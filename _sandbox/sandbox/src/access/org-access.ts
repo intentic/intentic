@@ -17,7 +17,11 @@ export const followOrgAccess = (services: Pick<Services, "members" | "auth" | "w
             return;
         }
         const moved = new Set([...was.keys(), ...now.keys()].filter((id) => was.get(id) !== now.get(id)));
-        for (const member of moved.size === 0 ? [] : await services.members.list()) {
+        if (moved.size === 0) {
+            return;
+        }
+        services.auth?.connections.revokeBots();
+        for (const member of await services.members.list()) {
             if (member.profile !== undefined && moved.has(member.profile)) {
                 revokeHeld(services, member.email);
             }

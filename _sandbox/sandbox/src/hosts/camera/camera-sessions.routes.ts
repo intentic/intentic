@@ -41,7 +41,7 @@ const personOf = (services: CameraRoutesServices, context: OrpcContext, what: st
     if (services.auth !== undefined && context.identity === undefined) {
         throw new ORPCError("FORBIDDEN", { message: `${what} is a person's; an agent does it with its \`camera\` tools.` });
     }
-    return actorOfCaller(context.identity, context.principal);
+    return actorOfCaller(context.actor);
 };
 
 export const createCameraRoutes = (services: CameraRoutesServices) => {
@@ -69,7 +69,7 @@ export const createCameraRoutes = (services: CameraRoutesServices) => {
             return read;
         }),
         stop: i.stop.handler(async ({ input, context }) => {
-            const session = await services.watching.stop(input.id, "asked", actorOfCaller(context.identity, context.principal));
+            const session = await services.watching.stop(input.id, "asked", actorOfCaller(context.actor));
             if (session === undefined) {
                 throw new ORPCError("NOT_FOUND", { message: `No watching session is called "${input.id}".` });
             }

@@ -3,11 +3,12 @@ import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import { memberRefusal } from "@intentic/sandbox-contract/protocol/member-reach";
 import { call } from "@orpc/server";
 import { unstubbed } from "@intentic/testing";
-import type { OrpcContext } from "../app-env.js";
+import { contextAs, type OrpcContext } from "../app-env.js";
 import type { Needs } from "./needs.js";
 import { createNeedsRoutes, type NeedsRoutesDeps } from "./needs.routes.js";
 import { opt } from "../opt.js";
 import { provenTurnHeaders } from "../seams/workload-stamp.testing.js";
+import { personActor, toolActor } from "../auth/actor.js";
 
 // A release is the one need its gate answers rather than the tier: the owner names its approvers from the whole roster,
 // so a viewer named on it must be able to release it, through a door of its own that takes nothing but a release.
@@ -22,12 +23,8 @@ const need = (subject: Need["subject"]): Need => ({
     updatedAt: 1,
 });
 
-const as = (email: string, role: MemberTier): OrpcContext => ({
-    headers: new Headers(),
-    method: "POST",
-    url: "/needs/need-1/release",
-    identity: { email, tier: role, methods: ["google"] },
-});
+const as = (email: string, role: MemberTier): OrpcContext =>
+    contextAs(personActor({ email, tier: role, methods: ["google"] }), { headers: new Headers(), method: "POST", url: "/needs/need-1/release" });
 
 const routesOver = (held: Need, maintainer = false, keepsSecrets = false) => {
     const kept: { readonly asked: string; readonly value: string }[] = [];
@@ -45,7 +42,7 @@ const routesOver = (held: Need, maintainer = false, keepsSecrets = false) => {
             return "SUDO_PASSWORD";
         },
         grants: unstubbed<NeedsRoutesDeps["grants"]>("grants", {}),
-        visible: (caller) => caller?.email !== "outsider@example.com",
+        visible: (caller) => caller.email !== "outsider@example.com",
         maintains: async () => maintainer,
         keepsSecrets: async () => keepsSecrets,
     };
@@ -105,9 +102,9 @@ describe("needs.answer", () => {
         const signedIn = routesOver(POWER, true);
         await call(signedIn.routes.answer, { id: "need-1", answer: { kind: "approve" } }, { context: as("owner@example.com", "owner") });
         expect(signedIn.answers).toEqual([{ answer: { kind: "approve" }, email: "owner@example.com", maintainer: true }]);
-        // A machine credential the route admits: no identity, and no bearer that clears the floor.
+        // A machine credential the route admits: no person, and no bearer that clears the floor.
         const panel = routesOver(POWER, false);
-        await call(panel.routes.answer, { id: "need-1", answer: { kind: "approve" } }, { context: { headers: new Headers(), method: "POST", url: "/needs/need-1/answer" } });
+        await call(panel.routes.answer, { id: "need-1", answer: { kind: "approve" } }, { context: { headers: new Headers(), method: "POST", url: "/needs/need-1/answer", actor: toolActor("panel") } });
         expect(panel.answers).toEqual([{ answer: { kind: "approve" }, email: undefined }]);
     });
 
@@ -149,7 +146,7 @@ test("needs.list leaves out what a gate asks on a card, unless the reader asks f
 // Every turn presents the same agent token: the conversation an agent's shell names is believed only with its turn's
 // proof, and one naming none raises a need in the one live turn but takes back or reads none of its.
 describe("an agent's shell", () => {
-    const shell = (headers: Record<string, string>): OrpcContext => ({ headers: new Headers({ "x-intentic-agent": "agent-token", ...headers }), method: "POST", url: "/needs/need-1/withdraw" });
+    const shell = (headers: Record<string, string>): OrpcContext => ({ headers: new Headers({ "x-intentic-agent": "agent-token", ...headers }), method: "POST", url: "/needs/need-1/withdraw", actor: toolActor("agent") });
     const withdrawn: (string | undefined)[] = [];
     const routes = createNeedsRoutes({
         needs: unstubbed<Needs>("needs", {

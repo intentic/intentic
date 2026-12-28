@@ -2,6 +2,7 @@ import { FULL_ACCESS_ROLE, NO_ACCOUNTS_ROLE, type Role } from "@intentic/sandbox
 import type { ProvenCaller } from "../auth/auth.js";
 import { memoryRolesStore } from "../harness/route-stores.testing.js";
 import { assistantsRefusal, reachableRoles, refuseUnlessReachable } from "./role-reach.js";
+import { OWNER_REACH } from "../auth/actor.js";
 
 // Which roles a person's folders hand over. The rule itself is the contract's role-home test; what is pinned here is that
 // it is asked of the folders an access names, and what each tier is refused.
@@ -66,7 +67,7 @@ describe("refuseUnlessReachable", () => {
         await expect(refuseUnlessReachable(services(), caller("owner"), "books")).resolves.toBeUndefined();
         await expect(refuseUnlessReachable(services(), caller("collaborator"), undefined)).resolves.toBeUndefined();
         await expect(refuseUnlessReachable(services(), caller("collaborator", ["support/"]), undefined)).resolves.toBeUndefined();
-        await expect(refuseUnlessReachable(services(), undefined, "books")).resolves.toBeUndefined();
+        await expect(refuseUnlessReachable(services(), OWNER_REACH, "books")).resolves.toBeUndefined();
     });
 });
 

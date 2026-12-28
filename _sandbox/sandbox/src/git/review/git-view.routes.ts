@@ -18,7 +18,7 @@ export const gitRoutesInViews = (services: Pick<Services, "agents">, routesFor: 
         const { view } = parsed.data;
         if (view?.agent !== undefined) {
             const entry = services.agents.entry(view.agent);
-            if (entry !== undefined) { refuseUnlessListed(context.identity, provenanceOf(entry)); }
+            if (entry !== undefined) { refuseUnlessListed(context.actor.reach, provenanceOf(entry)); }
         }
         const key = gitViewKey(view);
         if (key === "" || view === undefined) {

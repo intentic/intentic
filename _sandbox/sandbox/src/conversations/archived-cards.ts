@@ -1,6 +1,6 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
-import type { Caller } from "../auth/auth.js";
+import type { Reach } from "../auth/actor.js";
 import { framedSummary } from "../auth/fleet-scope.js";
 import type { Services } from "../composition.js";
 import { placedRoster } from "./registry/projection/board-places.js";
@@ -12,10 +12,7 @@ const ARCHIVE_SLICE = 200;
 
 // The archive, newest-archived first (registry.listArchived's order), as this caller may see it, each card with its place
 // among the ones shown.
-export const archivedCards = async (
-    agents: Pick<Services["agents"], "ids" | "entry" | "get">,
-    caller: Caller | undefined,
-): Promise<AgentSummary[]> => {
+export const archivedCards = async (agents: Pick<Services["agents"], "ids" | "entry" | "get">, caller: Reach): Promise<AgentSummary[]> => {
     const archived = agents
         .ids()
         .flatMap((id) => {

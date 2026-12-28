@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { contextAs } from "../app-env.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WORKSPACE_ROOT } from "@intentic/constants";
@@ -25,6 +26,7 @@ import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import type { ProvenCaller } from "../auth/auth.js";
 import { PREVIEW_PASS_PATH } from "../auth/previews/preview-guard.js";
 import { memoryPreviewGuards, memoryPreviewGuardStore } from "../auth/previews/preview-guard.testing.js";
+import { personActor, toolActor } from "../auth/actor.js";
 
 // The ports routes over PortsRoutesDeps; anything the routes can reach is in `deps` below, compiler-checked. Middleware
 // (auth, CORS, boot gate) is the app's and is tested there.
@@ -69,7 +71,7 @@ const clientAs = (deps: PortsRoutesDeps, identity?: ProvenCaller): ContractRoute
             fetch: async (request) => {
                 const url = new URL(request.url);
                 const asked = { headers: request.headers, method: request.method, url: url.pathname + url.search };
-                const { response } = await handler.handle(request, { context: identity === undefined ? asked : { ...asked, identity } });
+                const { response } = await handler.handle(request, { context: contextAs(identity === undefined ? toolActor("loopback") : personActor(identity), asked) });
                 return response ?? new Response("no matching procedure", { status: 404 });
             },
         }),
@@ -280,7 +282,7 @@ test("only a desktop-sync caller gets every repository's branch and tip beside t
     const listAs = async (headers: Record<string, string>) => {
         const handler = new OpenAPIHandler(createPortsRoutes(portsDeps({ bridgeHeads: { list: async () => heads } })));
         const request = new Request("http://sandbox/ports", { headers });
-        const { response } = await handler.handle(request, { context: { headers: request.headers, method: "GET", url: "/ports" } });
+        const { response } = await handler.handle(request, { context: { headers: request.headers, method: "GET", url: "/ports", actor: toolActor("computer") } });
         return SyncPortsListSchema.parse(await response?.json());
     };
     expect(await listAs({ "x-intentic-sync": "ist_tok" })).toEqual({ ports: [], bridgeHeads: heads });

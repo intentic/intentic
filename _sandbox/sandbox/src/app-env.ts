@@ -1,37 +1,44 @@
 import type { Context } from "hono";
 import type { ProvenCaller } from "./auth/auth.js";
-import type { Principal } from "./auth/principal.js";
+import { type Actor, NOBODY, personOf } from "./auth/actor.js";
+import { opt } from "./opt.js";
 
-// The Hono env: the bearer middleware stashes the caller's verified identity so the oRPC context below can
-// carry it to handlers (presence needs to know WHO is connected). Middleware-exempt paths, panel-token
-// callers, and loopback mode leave it unset, those callers have no member identity to show. A grant that names
-// a party (a control token) stashes a principal instead (auth/principal.ts): no member identity, but a name the
-// work can be attributed to.
+// The Hono env: admission (app.ts) stashes who the request comes from and what they may see and change here
+// (auth/actor.ts), which the oRPC context below carries to handlers.
 export interface AppEnv {
-    Variables: { identity?: ProvenCaller; principal?: Principal };
+    Variables: { actor: Actor };
 }
 
+/** Who a request comes from; nobody, who reaches nothing, where nothing admitted it. */
+export const actorOfRequest = (c: Context<AppEnv>): Actor => (c.get("actor") as Actor | undefined) ?? NOBODY;
+
+/** The signed-in person behind a request, if one is. For what is theirs alone; what they may reach is the actor's. */
+export const personOfRequest = (c: Context<AppEnv>): ProvenCaller | undefined => personOf(actorOfRequest(c));
+
 // Per-request context handed to every oRPC handler. Auth + CORS run as Hono middleware ahead of the oRPC
-// catch-all (the daemon owns its own auth), so handlers need nothing beyond the raw request metadata and the
-// verified identity, mirroring the platform/verification-api OrpcContext. The request's AbortSignal reaches
+// catch-all (the daemon owns its own auth), so handlers need nothing beyond the raw request metadata and who asks,
+// mirroring the platform/verification-api OrpcContext. The request's AbortSignal reaches
 // streaming handlers through oRPC's own `signal` handler option, not this context.
 export interface OrpcContext {
     headers: Headers;
     method: string;
     url: string;
+    // Whoever asks, always: every check of access reads their `reach`, so none can be asked about nobody by accident.
+    actor: Actor;
+    // The signed-in person, when that is who asks: attribution and what is theirs alone, never what they may reach.
     identity?: ProvenCaller;
-    principal?: Principal;
 }
+
+/** A request's context as `actor` asks it: the person behind it is read off them here alone, so the two never disagree. */
+export const contextAs = (actor: Actor, { headers, method, url }: Pick<OrpcContext, "headers" | "method" | "url">): OrpcContext => ({
+    headers,
+    method,
+    url,
+    actor,
+    ...opt("identity", personOf(actor)),
+});
 
 export const buildOrpcContext = (c: Context<AppEnv>): OrpcContext => {
     const url = new URL(c.req.url);
-    const identity = c.get("identity");
-    const principal = c.get("principal");
-    return {
-        headers: c.req.raw.headers,
-        method: c.req.method,
-        url: url.pathname + url.search,
-        ...(identity !== undefined ? { identity } : {}),
-        ...(principal !== undefined ? { principal } : {}),
-    };
+    return contextAs(actorOfRequest(c), { headers: c.req.raw.headers, method: c.req.method, url: url.pathname + url.search });
 };

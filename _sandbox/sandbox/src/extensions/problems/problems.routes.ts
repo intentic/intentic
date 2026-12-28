@@ -19,7 +19,8 @@ import type { z } from "zod";
 import { STOP_WAIT_MS } from "../../agent/run/frames/stop-grace.js";
 import { startsUnasked } from "../../capabilities/extension-inventory/declared-roles.js";
 import { actingContext, sayAtAgentDoor } from "../../agent/routes/agent.routes.js";
-import { type AppEnv, buildOrpcContext, type OrpcContext } from "../../app-env.js";
+import { type AppEnv, buildOrpcContext, contextAs, type OrpcContext } from "../../app-env.js";
+import { toolActor } from "../../auth/actor.js";
 import { type InstalledExtension, installedExtensions } from "../../capabilities/extension-inventory/installed-extensions.js";
 import type { Services } from "../../composition.js";
 import { archiveOnPress } from "../../conversations/registry/archive-press.js";
@@ -98,7 +99,7 @@ export const problemsDeps = (services: Services): ProblemsDeps => ({
             throw new Error(`no installed extension "${source.id}"`);
         }
         const headers = new Headers({ [EXTENSION_TOKEN_HEADER]: services.extensionBackend.grantFor(extension) });
-        return sayAs(services, { headers, method: "POST", url: "/agent" }, {}, turn);
+        return sayAs(services, contextAs(toolActor("extension"), { headers, method: "POST", url: "/agent" }), {}, turn);
     },
 });
 
@@ -107,7 +108,7 @@ export const problemsDeps = (services: Services): ProblemsDeps => ({
 export const pressedFix = (services: Services) => {
     const problems = createProblems(problemsDeps(services));
     return async (context: OrpcContext, problem: ExtensionProblem, job: string, press: AttemptPress = {}): Promise<ExtensionAttempt> => {
-        const refused = context.identity === undefined ? undefined : memberRefusal(context.identity, "POST", "/agent");
+        const refused = memberRefusal(context.actor.reach, "POST", "/agent");
         return refused === undefined
             ? problems.start(problem, job, undefined, (turn) => sayAs(services, context, pressOf(press), turn))
             : { kind: "refused", reason: refused.error };

@@ -6,6 +6,7 @@ import type { OrpcContext } from "../../app-env.js";
 import { errorCode } from "../../harness/route-client.testing.js";
 import { createAudioRoutes } from "./audio-sessions.routes.js";
 import type { ListeningSessions } from "./listening.js";
+import { toolActor } from "../../auth/actor.js";
 
 const SESSION: ListeningSession = {
     id: "listen-a1",
@@ -31,7 +32,7 @@ test("the transcript read answers the session's own read, and a session that doe
         },
     });
     const routes = createAudioRoutes(unstubbed<Parameters<typeof createAudioRoutes>[0]>("services", { auth: undefined, listening }));
-    const context: OrpcContext = { headers: new Headers(), method: "GET", url: "/system/audio/sessions/listen-a1/transcript" };
+    const context: OrpcContext = { headers: new Headers(), method: "GET", url: "/system/audio/sessions/listen-a1/transcript", actor: toolActor("loopback") };
     expect(await call(routes.transcript, { id: SESSION.id, after: "2", partial: "true" }, { context })).toEqual({ session: SESSION, segments: [segment], more: false });
     expect(asked).toEqual([{ id: SESSION.id, ask: { after: 2, partial: true } }]);
     expect(await errorCode(call(routes.transcript, { id: "listen-gone" }, { context }))).toBe("NOT_FOUND");

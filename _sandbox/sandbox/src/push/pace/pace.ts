@@ -208,11 +208,14 @@ export const createPacedSender = ({ sender, agents, endings, reach, roster, pres
     // for are still at work. An ending that stands and is not told yet is still on its way.
     const standing = async (email: string, away: Away) => {
         const caller = (await roster()).callerOf(email);
-        const cards = (caller === undefined ? [] : agents.list()).flatMap((card) => {
-            const framed = isHomeConversationId(card.id) ? undefined : framedSummary(caller, card);
-            const entry = agents.entry(card.id);
-            return framed === undefined || entry === undefined ? [] : [{ card, framed, entry }];
-        });
+        const cards =
+            caller === undefined
+                ? []
+                : agents.list().flatMap((card) => {
+                      const framed = isHomeConversationId(card.id) ? undefined : framedSummary(caller, card);
+                      const entry = agents.entry(card.id);
+                      return framed === undefined || entry === undefined ? [] : [{ card, framed, entry }];
+                  });
         // After a restart nobody is known to have left: the last chat they opened says when they were last here.
         const left = leftAt(email) || Math.max(0, ...cards.map(({ framed }) => framed.seenAt ?? 0));
         const since = left - endings.standsMs;

@@ -31,7 +31,7 @@ export const createAgentContinueRoutes = (services: Pick<Services, "agents" | "c
         // Answered with the queue it left, which holds no continuation when its time had already come and it carried on now.
         queueContinue: i.queueContinue.handler(async ({ input, context }) => {
             drivenBy(services, context, input.conversationId);
-            const refusal = refusalOf(await services.turns.continueAt({ ...input, ...spokenBy(speakerOf(context.identity, context.principal)) }));
+            const refusal = refusalOf(await services.turns.continueAt({ ...input, ...spokenBy(speakerOf(context.actor)) }));
             if (refusal !== undefined) {
                 throw refusal;
             }

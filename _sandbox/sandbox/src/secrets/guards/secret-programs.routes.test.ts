@@ -9,6 +9,7 @@ import type { ProgramWidenRequest } from "../gates/program-guard-gate.js";
 import { createSecretProgramRoutes, type SecretProgramRoutesDeps } from "./secret-programs.routes.js";
 import { secretsSliceFake } from "../secrets-slice.testing.js";
 import { provenTurnHeaders } from "../../seams/workload-stamp.testing.js";
+import { toolActor } from "../../auth/actor.js";
 
 // Who may change a secret's program guard turns on the change, as for the host guard: taking a program off or turning
 // any-field off is open to every caller the route admits; adding a program or an app, or turning any-field on, is the
@@ -43,7 +44,7 @@ const setup = async (options: { readonly owner: boolean; readonly widen?: WidenV
     return { routes: createSecretProgramRoutes(deps), slice, widened };
 };
 
-const signedIn: OrpcContext = { headers: new Headers(), method: "PUT", url: "/secrets/programs/RDP_PASSWORD" };
+const signedIn: OrpcContext = { headers: new Headers(), method: "PUT", url: "/secrets/programs/RDP_PASSWORD", actor: toolActor("loopback") };
 const agentCli: OrpcContext = { ...signedIn, headers: new Headers({ "x-intentic-agent": "agent-token", ...provenTurnHeaders("conv-7") }) };
 
 const MSTSC = { subject: "RDP_PASSWORD", programs: ["mstsc.exe"], packages: [], anyField: false };

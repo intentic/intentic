@@ -126,22 +126,22 @@ const rowFacts = (row: RosterRow | undefined, connected: readonly string[]): Par
     ...opt("profile", row?.profile),
 });
 
-// GET /members/self: what the signed-in person may do here, as the request's own identity carries it; the owner, and a
-// caller the sandbox cannot name (loopback, a panel), manage everything. The AI accounts are read off the roster rather
-// than the identity, which carries only what a route's floor reads; a roster that cannot be read leaves them out, and
+// GET /members/self: what whoever asks may do here, as the request's own actor carries it; the owner, and the owner's own
+// tools (loopback, a panel), manage everything. The AI accounts are read off the roster rather than the actor's reach,
+// which carries only what a route's floor reads; a roster that cannot be read leaves them out, and
 // the turn's own planning still refuses what is not theirs. Whether they have asked the owner for more rides along, so
 // the editor draws "asked" rather than offering the ask again.
 const selfAccess = async (
     services: Pick<MembersRoutesDeps, "members" | "accessRequests" | "accountConnectors">,
-    { identity }: Pick<OrpcContext, "identity">,
+    { actor: { reach } }: Pick<OrpcContext, "actor">,
 ): Promise<MemberSelf> => {
-    if (identity === undefined || identity.tier === "owner") {
-        return { tier: identity?.tier ?? "owner", agents: "run", edit: "all", lands: true, manages: [...MANAGE_RIGHTS] };
+    if (reach.tier === "owner") {
+        return { tier: reach.tier, agents: "run", edit: "all", lands: true, manages: [...MANAGE_RIGHTS] };
     }
-    const edits = identity.edits ?? "all";
+    const edits = reach.edits ?? "all";
     // Full access runs every part of the sandbox, so it is said whole rather than left for the editor to infer.
-    const manages = identity.tier === "maintainer" ? MANAGE_RIGHTS : identity.manages;
-    const email = identity.email.toLowerCase();
+    const manages = reach.tier === "maintainer" ? MANAGE_RIGHTS : reach.manages;
+    const email = reach.email?.toLowerCase() ?? "";
     // the list is a picker's courtesy; planning reads the roster again and refuses on its own.
     const row = (await services.members.list().catch(() => [])).find((member) => member.email.toLowerCase() === email);
     // the same courtesy; an unreadable record leaves the picker at the row's own list.
@@ -149,12 +149,12 @@ const selfAccess = async (
     // an unreadable request file costs the person only the "asked" mark, never their access answer.
     const asked = await services.accessRequests?.of(email).catch(() => undefined);
     return {
-        tier: identity.tier,
-        agents: identity.agents ?? "run",
+        tier: reach.tier,
+        agents: reach.agents ?? "run",
         edit: typeof edits === "string" ? edits : [...edits],
         ...opt("manages", manages === undefined || manages.length === 0 ? undefined : [...manages]),
-        ...opt("lands", callerLands(identity) ? (true as const) : undefined),
-        ...opt("areas", identity.areas === undefined ? undefined : [...identity.areas]),
+        ...opt("lands", callerLands(reach) ? (true as const) : undefined),
+        ...opt("areas", reach.areas === undefined ? undefined : [...reach.areas]),
         ...rowFacts(row, connected),
         ...opt("askedAt", asked?.at),
     };

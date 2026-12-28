@@ -12,6 +12,7 @@ import { controlScoped } from "./tokens/control-tokens.js";
 import { grantsOf } from "./grants.js";
 import { guestReach, homeLandReach, memberRefusal, routeFloor } from "@intentic/sandbox-contract/protocol/member-reach";
 import { MANAGE_RIGHTS } from "@intentic/sandbox-contract/schemas/members";
+import { OWNER_REACH } from "./actor.js";
 
 // Every route the contract declares, and what each gate in front of it decides (app.ts, member-reach.ts, grants.ts,
 // control-tokens.ts), held to what the route's own RouteMeta says it should be. The expectation is read off the
@@ -174,6 +175,7 @@ const machineGatesOf = async (method: string, path: string): Promise<string[]> =
         panelToken: "panel",
         agentToken: "agent",
         controlTokens: unstubbed<ControlTokens>("controlTokens", {}),
+        reachOfKey: async () => ({ ok: true, reach: OWNER_REACH }),
         verifySync: async (_presented, poll) => {
             checkedIn = poll;
             return { kind: "enrolled", id: "laptop", card: "laptop" };

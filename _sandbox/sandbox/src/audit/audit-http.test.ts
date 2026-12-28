@@ -4,6 +4,7 @@ import { RAW_ROUTE_LIST } from "@intentic/sandbox-contract/protocol/raw/raw-rout
 import { Hono } from "hono";
 import type { AppEnv } from "../app-env.js";
 import { AUDITED_CHANGES, AUDITED_READS, auditRequests, noteAudit } from "./audit-http.js";
+import { personActor } from "../auth/actor.js";
 
 const routeNames = new Set([...SANDBOX_ROUTES, ...RAW_ROUTE_LIST].map((route) => route.name));
 
@@ -13,13 +14,13 @@ test("every audited route name is a route this build serves", () => {
     expect(unknown).toEqual([]);
 });
 
-// A tiny app standing in for the daemon's: an identity set the way the bearer middleware sets it, the audit middleware
+// A tiny app standing in for the daemon's: a person set the way the bearer middleware sets it, the audit middleware
 // above it, and routes answering what the real ones would.
 const appWith = (reads: boolean, recorded: AuditEvent[], tier: "owner" | "viewer" = "owner") => {
     const app = new Hono<AppEnv>();
     app.use("*", auditRequests({ record: (event) => recorded.push(event), recordsReads: () => reads }));
     app.use("*", async (c, next) => {
-        c.set("identity", { email: "Ann@Example.com", tier, methods: ["google"] });
+        c.set("actor", personActor({ email: "Ann@Example.com", tier, methods: ["google"] }));
         await next();
     });
     app.post("/settings", (c) => {

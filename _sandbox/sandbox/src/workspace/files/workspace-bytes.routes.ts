@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import type { Context } from "hono";
 import type { Services } from "../../composition.js";
-import type { AppEnv } from "../../app-env.js";
+import { type AppEnv, actorOfRequest } from "../../app-env.js";
 import { extractTarToWorkspace, PathEscapeError } from "./archive/workspace-archive.js";
 import { computeUploadSkip, type UploadManifestEntry } from "./workspace-diff.js";
 import { sha256Text } from "./workspace-files.js";
@@ -45,29 +45,35 @@ const refusal = (error: unknown): { error: string; status: 400 | 403 | 404 | 412
     return { error: error.message, status: REFUSED.get(error.code) ?? 404 };
 };
 
-// Resolves path via scopedTarget and translates its ORPCError into this route's status shape; anything else propagates.
-// The same two questions the oRPC reads ask first — whose copy, and whether this caller may look there — since these
-// routes carry the bytes and would otherwise be the way around the fence the typed routes apply. The scope rides the
-// query string here (`agent`, or `branch` with `repo`), read as the typed routes read their input.
-export const scopedFileTarget = async (
-    services: Pick<Services, "workspaceScope" | "agents">,
-    path: string,
-    c: Context<AppEnv>,
-): Promise<{ target: string } | { error: string; status: 400 | 403 | 404 | 412 }> => {
-    const scope = scopeOf(c);
-    const caller = c.get("identity");
+type FileTarget = { target: string } | { error: string; status: 400 | 403 | 404 | 412 };
+
+// Where a path is on disk in the copy its scope names, whoever asks. The scope rides the query string here (`agent`, or
+// `branch` with `repo`), read as the typed routes read their input. An ORPCError is translated into this route's status
+// shape; anything else propagates.
+const placedFileTarget = async (services: Pick<Services, "workspaceScope">, path: string, c: Context<AppEnv>): Promise<FileTarget> => {
     try {
-        if (scope.agent !== undefined) {
-            const entry = services.agents.entry(scope.agent);
-            if (entry !== undefined) {
-                refuseUnlessListed(caller, provenanceOf(entry));
-            }
-        }
-        refuseFenced(callerFence(caller), path);
-        return { target: (await scopedTarget(services.workspaceScope, scope, path)).target };
+        return { target: (await scopedTarget(services.workspaceScope, scopeOf(c), path)).target };
     } catch (error) {
         return refusal(error);
     }
+};
+
+// The same, for the caller behind the request: the two questions the oRPC reads ask first — whose copy, and whether this
+// caller may look there — since these routes carry the bytes and would otherwise be the way around the fence the typed
+// routes apply.
+export const scopedFileTarget = async (services: Pick<Services, "workspaceScope" | "agents">, path: string, c: Context<AppEnv>): Promise<FileTarget> => {
+    const { agent } = scopeOf(c);
+    const caller = actorOfRequest(c).reach;
+    try {
+        const entry = agent === undefined ? undefined : services.agents.entry(agent);
+        if (entry !== undefined) {
+            refuseUnlessListed(caller, provenanceOf(entry));
+        }
+        refuseFenced(callerFence(caller), path);
+    } catch (error) {
+        return refusal(error);
+    }
+    return await placedFileTarget(services, path, c);
 };
 
 // Where an upload is written, or why it can't be: the sandbox's own state is never writable through the generic
@@ -134,7 +140,7 @@ const uploadRoot = async (services: WorkspaceBytesRoutesDeps, c: Context<AppEnv>
     try {
         const entry = scope.agent === undefined ? undefined : services.workspaceScope.entry(scope.agent);
         if (entry !== undefined) {
-            refuseUnlessListed(c.get("identity"), provenanceOf(entry));
+            refuseUnlessListed(actorOfRequest(c).reach, provenanceOf(entry));
         }
         return await workspaceWriteRootFor(services.workspaceScope, scope, c.req.query("path") ?? "");
     } catch (thrown) {
@@ -148,7 +154,7 @@ const uploadFileTarget = async (services: WorkspaceBytesRoutesDeps, c: Context<A
     if (root instanceof Response) {
         return root;
     }
-    const resolved = await uploadTarget(root, callerEditFence(c.get("identity")), c.req.query("path"));
+    const resolved = await uploadTarget(root, callerEditFence(actorOfRequest(c).reach), c.req.query("path"));
     return "error" in resolved ? c.json({ error: resolved.error }, resolved.status) : { root, target: resolved.target };
 };
 
@@ -238,7 +244,9 @@ const createWorkspaceBytesRoutes = (services: WorkspaceBytesRoutesDeps) => ({
         if (path === undefined) {
             return c.json({ error: "invalid path" }, 400);
         }
-        const scoped = await scopedFileTarget(services, path, c);
+        // The ticket is who asks: whoever minted it was held to their folders then (workspace.mediaTicket), and a request
+        // that carries only a ticket is nobody by itself (auth/actor.ts).
+        const scoped = await placedFileTarget(services, path, c);
         if ("error" in scoped) {
             return c.json({ error: scoped.error }, scoped.status);
         }
@@ -361,7 +369,7 @@ const createWorkspaceBytesRoutes = (services: WorkspaceBytesRoutesDeps) => ({
     // is a fact about a file, and a fenced caller learning it for `finance/payroll.csv` has learnt that it is there.
     uploadDiff: async (c: Context<AppEnv>): Promise<Response> => {
         const { files } = await c.req.json<{ files?: UploadManifestEntry[] }>();
-        const fence = callerFence(c.get("identity"));
+        const fence = callerFence(actorOfRequest(c).reach);
         const asked = (files ?? []).filter((entry) => fenceOpens(fence, entry.path));
         return c.json({ skip: await computeUploadSkip(services.workspace.root, asked) });
     },
@@ -382,7 +390,7 @@ const createWorkspaceBytesRoutes = (services: WorkspaceBytesRoutesDeps) => ({
         // Refused outright rather than filtered entry by entry: a dropped tree lands where its own paths say, and a
         // half-extracted archive is a worse answer to a fenced caller than a refusal they can act on.
         // Where they may edit, not where they may look: seeing everything is not changing everything.
-        if (callerEditFence(c.get("identity")) !== undefined) {
+        if (callerEditFence(actorOfRequest(c).reach) !== undefined) {
             return c.json({ error: "dropping a whole tree needs access to the whole workspace" }, 403);
         }
         try {

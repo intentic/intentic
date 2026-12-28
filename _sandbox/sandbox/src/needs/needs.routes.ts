@@ -4,7 +4,7 @@ import type { Need } from "@intentic/sandbox-contract/schemas/needs";
 import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
-import type { Caller } from "../auth/auth.js";
+import type { Reach } from "../auth/actor.js";
 import { opt } from "../opt.js";
 import { provenTurnOrRefuse } from "../auth/scope/proven-turn.js";
 import { NeedRefusal } from "../seams/gates/need-refusal.js";
@@ -24,7 +24,7 @@ export interface NeedsRoutesDeps {
     // The yeses those needs left standing, reviewed and taken back from Needs you.
     readonly grants: StandingGrantsDeps;
     // Whether this caller may see a conversation, by the fleet's own rule (auth/fleet-scope.ts).
-    readonly visible: (caller: Caller | undefined, conversationId: string) => boolean;
+    readonly visible: (caller: Reach, conversationId: string) => boolean;
     // Whether the request's own bearer clears the maintainer floor (auth/owner-gates.ts `isMaintainerBearer`), handed to the
     // need as `Answerer.maintainer` for a kind that asks (host-power): the route's floor admits machine credentials too.
     readonly maintains: (headers: Headers) => Promise<boolean>;
@@ -65,12 +65,12 @@ export const createNeedsRoutes = ({ needs, keepSecret, grants, visible, maintain
     };
     // A change to a phone's rules is asked of whoever manages the phone, and often from the private conversation of the
     // person they hold: its card is theirs to read and answer, the conversation behind it is not.
-    const askedOf = (need: Need, caller: Caller | undefined): boolean => need.subject.kind === "phone-rules" && caller !== undefined && tierAtLeast(caller.tier, "maintainer");
-    const readable = (need: Need, caller: Caller | undefined): boolean => visible(caller, need.conversationId) || askedOf(need, caller);
+    const askedOf = (need: Need, caller: Reach): boolean => need.subject.kind === "phone-rules" && tierAtLeast(caller.tier, "maintainer");
+    const readable = (need: Need, caller: Reach): boolean => visible(caller, need.conversationId) || askedOf(need, caller);
     // A need of a conversation the caller cannot see reads as no need at all, as that conversation does.
     const seen = async (id: string, context: OrpcContext): Promise<Need> => {
         const need = await needs.get(id);
-        if (need === undefined || !readable(need, context.identity)) {
+        if (need === undefined || !readable(need, context.actor.reach)) {
             throw new ORPCError("NOT_FOUND", { message: `No need is named "${id}".` });
         }
         return need;
@@ -79,10 +79,11 @@ export const createNeedsRoutes = ({ needs, keepSecret, grants, visible, maintain
         ask: i.ask.handler(({ input, context, signal }) =>
             needs.ask({ raise: input, conversationId: conversationOf(context), signal: signal ?? new AbortController().signal }),
         ),
-        // The header is the caller's to write: a member reads only the needs of a conversation they may see.
+        // The header is the caller's to write: a member or a key reads only the needs of a conversation they may see. The
+        // turn itself, on the agent's token, reads its own, a private one's too.
         mine: i.mine.handler(async ({ context }) => {
             const conversationId = conversationOf(context);
-            if (conversationId === undefined || (context.identity !== undefined && !visible(context.identity, conversationId))) {
+            if (conversationId === undefined || (context.actor.kind !== "tool" && !visible(context.actor.reach, conversationId))) {
                 return { needs: [] };
             }
             return { needs: [...(await needs.mine(conversationId))] };
@@ -91,12 +92,12 @@ export const createNeedsRoutes = ({ needs, keepSecret, grants, visible, maintain
         done: i.done.handler(({ input, context }) => answered(needs.done(input.id, owningTurn(context), input.how))),
         list: i.list.handler(async ({ input, context }) => ({
             // An editor from before a gate's ask was a need asks for none, and draws it as its card alone.
-            needs: (await needs.list(input)).filter((need) => (input.asks === true || gateCardOf(need) === undefined) && readable(need, context.identity)),
+            needs: (await needs.list(input)).filter((need) => (input.asks === true || gateCardOf(need) === undefined) && readable(need, context.actor.reach)),
         })),
         answer: i.answer.handler(async ({ input, context }) => {
             const { subject } = await seen(input.id, context);
             // The Secrets right lets a person below Full access through this door (needs.contract.ts) for a stack's secrets alone.
-            if (subject.kind !== "deploy" && context.identity !== undefined && !tierAtLeast(context.identity.tier, "maintainer")) {
+            if (subject.kind !== "deploy" && !tierAtLeast(context.actor.reach.tier, "maintainer")) {
                 throw new ORPCError("FORBIDDEN", { message: "Only the owner, or someone with Full access, answers this." });
             }
             const vouched = async (asked: boolean, holds: (headers: Headers) => Promise<boolean>): Promise<true | undefined> =>
@@ -124,16 +125,16 @@ export const createNeedsRoutes = ({ needs, keepSecret, grants, visible, maintain
             return answered(needs.provide(input.id, input.value, { email: context.identity?.email }, { keepOn: input.keepOn, hosts: input.hosts }));
         }),
         keepSecret: i.keepSecret.handler(async ({ input, context }) => {
-            if (!visible(context.identity, input.conversationId)) {
+            if (!visible(context.actor.reach, input.conversationId)) {
                 throw new ORPCError("NOT_FOUND", { message: `No conversation is named "${input.conversationId}".` });
             }
             return { name: await keepSecret(input) };
         }),
         // As visible as the conversations they widened, like the needs that made them; the sandbox's own have no
         // conversation to be hidden with, so the route's floor is their gate.
-        grants: i.grants.handler(({ context }) => standingGrants(grants, (conversationId) => visible(context.identity, conversationId))),
+        grants: i.grants.handler(({ context }) => standingGrants(grants, (conversationId) => visible(context.actor.reach, conversationId))),
         revokeGrant: i.revokeGrant.handler(async ({ input, context }) => {
-            if (!(await revokeGrant(grants, input, (conversationId) => visible(context.identity, conversationId)))) {
+            if (!(await revokeGrant(grants, input, (conversationId) => visible(context.actor.reach, conversationId)))) {
                 throw new ORPCError("NOT_FOUND", { message: "Nothing like that is allowed here any more." });
             }
             return { ok: true } as const;

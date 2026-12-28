@@ -9,12 +9,13 @@ import { fileDoorTokens } from "../auth/tokens/door-tokens.js";
 import type { Services } from "../composition.js";
 import { createWorkflowsRoutes } from "./workflows.routes.js";
 import { fileWorkflowRunsStore, fileWorkflowsStore } from "./workflows-store.js";
+import { toolActor } from "../auth/actor.js";
 
 // A door file this build cannot read is refused rather than re-minted (auth/tokens/door-tokens.ts). An operator's list
 // still loads, the gated row without its URL as a viewer sees it, and a save or rotation that needs the file answers
 // CONFLICT naming it.
 
-const context: OrpcContext = { headers: new Headers(), method: "POST", url: "/workflows" };
+const context: OrpcContext = { headers: new Headers(), method: "POST", url: "/workflows", actor: toolActor("loopback") };
 
 const gated: Workflow = {
     id: "release",

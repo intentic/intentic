@@ -7,6 +7,7 @@ import type { ProvenCaller } from "../auth/auth.js";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 import { createSettingsRoutes } from "./settings.routes.js";
+import { toolActor } from "../auth/actor.js";
 
 // What a person said about the getting-started checklist is theirs, kept by the sandbox so every device they open it on
 // agrees, and never another member's: one member putting it away must not take it off a teammate's screen.
@@ -19,7 +20,7 @@ const routesOnFreshVolume = () =>
     );
 
 const as = (email: string | undefined) => {
-    const context: OrpcContext = { headers: new Headers(), method: "POST", url: "/settings/getting-started" };
+    const context: OrpcContext = { headers: new Headers(), method: "POST", url: "/settings/getting-started", actor: toolActor("loopback") };
     if (email !== undefined) {
         const identity: ProvenCaller = { email, tier: "maintainer", methods: ["google"] };
         context.identity = identity;

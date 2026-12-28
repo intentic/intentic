@@ -8,7 +8,7 @@ import type { SendJob, SendSource, SendTarget } from "@intentic/sandbox-contract
 import { unstubbed } from "@intentic/testing";
 import { call } from "@orpc/server";
 import { Hono } from "hono";
-import type { AppEnv, OrpcContext } from "../app-env.js";
+import { type AppEnv, contextAs, type OrpcContext } from "../app-env.js";
 import type { Caller } from "../auth/auth.js";
 import { createMediaTickets } from "../auth/tokens/media-tickets.js";
 import { services } from "../harness/route-services.testing.js";
@@ -23,6 +23,7 @@ import { createSendsRoutes } from "./sends.routes.js";
 import type { HostClient } from "../hosts/host-peer.js";
 import type { SandboxWay } from "./targets.js";
 import { sendUploadRoute } from "./uploads.js";
+import { OWNER_REACH, personActor } from "../auth/actor.js";
 
 /* "SEND TO…" between two sandboxes over HTTP: files of one's workspace into the other's Downloads and into its messages,
  * past what one message or one request holds, over a way that drops and one that never answers, and what each person is
@@ -42,12 +43,8 @@ afterEach(async () => {
     roots = [];
 });
 
-const context = (caller: Caller): OrpcContext => ({
-    headers: new Headers(),
-    method: "POST",
-    url: "/sends",
-    identity: { ...caller, methods: ["google"] },
-});
+const context = (caller: Caller): OrpcContext =>
+    contextAs(personActor({ ...caller, methods: ["google"] }), { headers: new Headers(), method: "POST", url: "/sends" });
 const ADA = context(owner(OWNER_A));
 
 // A computer that hands over one file, and goes quiet over the other.
@@ -128,7 +125,7 @@ const bench = async () => {
         url: `http://${b.host}`,
         passes: Array.from({ length: files }, () => {
             const upload = randomUUID();
-            return { upload, pass: mintDownloadPass({ mediaTickets: tickets }, upload, undefined).pass };
+            return { upload, pass: mintDownloadPass({ mediaTickets: tickets }, upload, OWNER_REACH).pass };
         }),
     });
     return { root, theirs, a, b, send, toB, posted, failures, routes, list, meet: (with_: typeof meet) => void (meet = with_) };

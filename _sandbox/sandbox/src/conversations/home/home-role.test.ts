@@ -4,6 +4,7 @@ import { unstubbed } from "@intentic/testing";
 import type { Caller, Member } from "../../auth/auth.js";
 import type { Services } from "../../composition.js";
 import { givenRole, stopRefusal } from "./home-role.js";
+import { OWNER_REACH } from "../../auth/actor.js";
 
 // An assistant whose role somebody gave it: which role it wears, and what its person may stop.
 
@@ -52,6 +53,6 @@ describe("stopRefusal", () => {
 
     test("anyone with more than a guest's access works the board as before", () => {
         expect(stopRefusal({ email: "eve@example.com", tier: "collaborator" }, byPerson("ada@example.com"))).toBeUndefined();
-        expect(stopRefusal(undefined, bySandbox)).toBeUndefined();
+        expect(stopRefusal(OWNER_REACH, bySandbox)).toBeUndefined();
     });
 });

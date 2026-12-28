@@ -1,4 +1,5 @@
 import { type ControlTokens, ControlTokensUnreadableError } from "./tokens/control-tokens.js";
+import { type Actor, OWNER_REACH, type Reach, toolActor } from "./actor.js";
 import { admitByGrant, type GrantSources, grantsOf } from "./grants.js";
 
 // How each grant answers what it is presented. Which routes each one reaches is held for the whole contract by
@@ -11,6 +12,7 @@ const admit = (headers: Readonly<Record<string, string>>, method: string, path: 
             agentToken: "agent",
             // SAFETY: a grant only resolves and touches a control token.
             controlTokens: { resolve: async () => undefined, touch: async () => undefined } as unknown as ControlTokens,
+            reachOfKey: async () => ({ ok: true, reach: OWNER_REACH }),
             verifySync: async (presented) => (presented === "sync" ? { kind: "enrolled", id: "laptop", card: "laptop" } : { kind: "unknown" }),
             verifyExtension: () => undefined,
             ...sources,
@@ -22,14 +24,14 @@ const admit = (headers: Readonly<Record<string, string>>, method: string, path: 
 
 const UNAUTHORIZED = { admitted: false, status: 401, error: "unauthorized" } as const;
 
-test.each([
-    ["x-intentic-panel", "panel", "GET /capabilities", "POST /secrets/reveal", "panel token"],
-    ["x-intentic-agent", "agent", "GET /vpn", "GET /secrets", "agent token"],
-    ["x-intentic-sync", "sync", "GET /ports", "GET /secrets", "sync token"],
-])("%s admits its secret in scope, says so out of scope, and never falls through on a wrong secret", async (header, secret, open, shut, name) => {
+test.each<[string, string, string, string, string, Actor]>([
+    ["x-intentic-panel", "panel", "GET /capabilities", "POST /secrets/reveal", "panel token", toolActor("panel")],
+    ["x-intentic-agent", "agent", "GET /vpn", "GET /secrets", "agent token", toolActor("agent")],
+    ["x-intentic-sync", "sync", "GET /ports", "GET /secrets", "sync token", toolActor("computer")],
+])("%s admits its secret in scope as the owner's tool it is, says so out of scope, and never falls through on a wrong secret", async (header, secret, open, shut, name, actor) => {
     const [openMethod = "", openPath = ""] = open.split(" ");
     const [shutMethod = "", shutPath = ""] = shut.split(" ");
-    expect(await admit({ [header]: secret }, openMethod, openPath)).toEqual({ admitted: true });
+    expect(await admit({ [header]: secret }, openMethod, openPath)).toEqual({ admitted: true, actor });
     expect(await admit({ [header]: secret }, shutMethod, shutPath)).toEqual({ admitted: false, status: 403, error: `${name} not valid for this route` });
     expect(await admit({ [header]: "intruder" }, openMethod, openPath)).toEqual(UNAUTHORIZED);
     // An empty header is no credential at all, or an empty secret would authorize every request.
@@ -96,9 +98,9 @@ describe("the extension grant", () => {
     });
 });
 
-// A control token was minted by a person with a label: the principal an admission hands back and the last-use mark are
+// A control token was minted by a person with a label: the actor an admission hands back and the last-use mark are
 // the audit trail's only road to "which token started this".
-test("the control grant admits with its principal and marks the use, only when it lets the token in", async () => {
+test("the control grant admits with its actor and marks the use, only when it lets the token in", async () => {
     const touched: string[] = [];
     const controlTokens = {
         resolve: async (presented: string) => (presented === "ict_ci" ? { id: "ct-1", label: "nightly CI", scope: "read" as const } : undefined),
@@ -110,6 +112,42 @@ test("the control grant admits with its principal and marks the use, only when i
     expect(await asCi("POST", "/agent")).toMatchObject({ admitted: false, status: 403 });
     expect(await asCi("GET", "/agents", "ict_stranger")).toEqual(UNAUTHORIZED);
     expect(touched).toEqual([]);
-    expect(await asCi("GET", "/agents")).toEqual({ admitted: true, principal: { kind: "control", id: "ct-1", label: "nightly CI", scope: "read" } });
+    expect(await asCi("GET", "/agents")).toEqual({ admitted: true, actor: { kind: "key", id: "ct-1", label: "nightly CI", scope: "read", reach: OWNER_REACH } });
     expect(touched).toEqual(["ct-1"]);
+});
+
+// (2026-12-28) A key minted to act as a bot reached every folder: nothing told the routes whose it was.
+describe("a key that acts as a bot", () => {
+    const reach: Reach = { tier: "viewer", edits: "none", areas: ["support/"] };
+    const asBot = (path: string, reachOfKey: GrantSources["reachOfKey"] = async () => ({ ok: true, reach })) => {
+        const touched: string[] = [];
+        // SAFETY: a grant only resolves and touches a control token.
+        const controlTokens = {
+            resolve: async () => ({ id: "ct-2", label: "desk", scope: "read" as const, runAs: "helper" }),
+            touch: async (id: string) => void touched.push(id),
+        } as unknown as ControlTokens;
+        return admit({ "x-intentic-control": "ict_desk" }, "GET", path, { controlTokens, reachOfKey }).then((answer) => ({ answer, touched }));
+    };
+
+    test("is admitted with what the bot may see and change, as it stands now", async () => {
+        expect(await asBot("/workspace/tree")).toEqual({
+            answer: { admitted: true, actor: { kind: "key", id: "ct-2", label: "desk", scope: "read", runAs: "helper", reach } },
+            touched: ["ct-2"],
+        });
+    });
+
+    test("is refused with the reason once its bot can no longer act, and asked to try again when that cannot be read", async () => {
+        expect(await asBot("/workspace/tree", async () => ({ ok: false, reason: "The bot is gone." }))).toEqual({
+            answer: { admitted: false, status: 403, error: "this API key is refused. The bot is gone." },
+            touched: [],
+        });
+        const unread = async (): Promise<never> => {
+            throw new Error("members.json does not parse");
+        };
+        expect((await asBot("/workspace/tree", unread)).answer).toMatchObject({ admitted: false, status: 503, error: expect.stringContaining("members.json does not parse") });
+    });
+
+    test("stays off an extension's own pages, which answer with the extension's reach", async () => {
+        expect((await asBot("/x/acme.tool/board")).answer).toMatchObject({ admitted: false, status: 403, error: expect.stringContaining('"helper"') });
+    });
 });

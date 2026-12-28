@@ -1,7 +1,7 @@
 import { orgLockRefusal, orgSectionOfRoute } from "@intentic/sandbox-contract/policy/org-locks";
 import { sandboxRouteFor } from "@intentic/sandbox-contract";
 import type { MiddlewareHandler } from "hono";
-import type { AppEnv } from "../app-env.js";
+import { type AppEnv, personOfRequest } from "../app-env.js";
 import { ORG_POLICY_FIRST_ANSWER_MS, type OrgPolicyHolder } from "./org-policy.js";
 
 // An organisation's locks (org-policy.ts, sandbox-contract policy/org-locks.ts), mounted by app.ts after
@@ -31,6 +31,6 @@ export const orgLocks =
                 return next();
             }
         }
-        const refused = orgLockRefusal(policy, routeName(), c.get("identity")?.email);
+        const refused = orgLockRefusal(policy, routeName(), personOfRequest(c)?.email);
         return refused === undefined ? next() : c.json(refused, 403);
     };

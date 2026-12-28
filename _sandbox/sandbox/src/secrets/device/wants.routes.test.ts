@@ -5,11 +5,12 @@ import { fakeDevices, fakeKeyring, type FakeKeyring, pointerOf } from "./keyring
 import { createWantRoutes } from "./wants.routes.js";
 import { provenTurnHeaders } from "../../seams/workload-stamp.testing.js";
 import { errorCode } from "../../harness/route-client.testing.js";
+import { toolActor } from "../../auth/actor.js";
 
 // The sandbox's want routes through their handlers: a want relays the need and answers the name, and the wants read
 // lists this sandbox's own that still wait.
 
-const agent: OrpcContext = { headers: new Headers(provenTurnHeaders("c-9")), method: "POST", url: "/secrets/want" };
+const agent: OrpcContext = { headers: new Headers(provenTurnHeaders("c-9")), method: "POST", url: "/secrets/want", actor: toolActor("agent") };
 
 const setup = async (keyrings: Readonly<Record<string, FakeKeyring>>) => {
     const slice = secretsSliceFake(fakeDevices(keyrings));

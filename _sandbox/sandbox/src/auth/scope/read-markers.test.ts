@@ -3,6 +3,7 @@ import type { ProvenCaller } from "../auth.js";
 import { opt } from "../../opt.js";
 import type { Social } from "../../conversations/registry/agents-store.js";
 import { type MarkedSummary, markedSeen, OWNER_READER, ownSeen, readerOf, seenAtOf } from "./read-markers.js";
+import { OWNER_REACH } from "../actor.js";
 
 // Each person's own unread badge: what one person's open moves, what everyone else keeps, and how a record from when the
 // marker was shared reads after the update without lighting a badge that was dark.
@@ -19,7 +20,7 @@ const shared = (seenAt?: number): Social => ({ reactions: [], ...opt("seenAt", s
 describe("readerOf", () => {
     test("the owner and the owner's own tools are one reader; anyone else is their folded address", () => {
         expect(readerOf(owner)).toEqual(OWNER_READER);
-        expect(readerOf(undefined)).toEqual(OWNER_READER);
+        expect(readerOf(OWNER_REACH)).toEqual(OWNER_READER);
         expect(BEA).toEqual({ email: "bea@example.com" });
         expect(CY).toEqual({ email: "cy@example.com" });
     });
@@ -80,10 +81,15 @@ describe("ownSeen", () => {
         const marked = card({ seenAt: 400, seenBy: { "bea@example.com": 300 }, seenBefore: 100 });
         const keys = (shown: AgentSummary) => Object.keys(shown).filter((key) => key.startsWith("seen"));
         expect(ownSeen(owner, marked).seenAt).toBe(400);
-        expect(ownSeen(undefined, marked).seenAt).toBe(400);
+        expect(ownSeen(OWNER_REACH, marked).seenAt).toBe(400);
         expect(ownSeen(bea, marked).seenAt).toBe(300);
         expect(ownSeen(cy, marked).seenAt).toBe(100);
-        expect([owner, undefined, bea, cy].map((caller) => keys(ownSeen(caller, marked)))).toEqual([["seenAt"], ["seenAt"], ["seenAt"], ["seenAt"]]);
+        expect([owner, OWNER_REACH, bea, cy].map((caller) => keys(ownSeen(caller, marked)))).toEqual([
+            ["seenAt"],
+            ["seenAt"],
+            ["seenAt"],
+            ["seenAt"],
+        ]);
         // Nobody had ever opened it: nothing to hand anyone.
         expect(keys(ownSeen(bea, card({ seenBy: {} })))).toEqual([]);
     });

@@ -15,6 +15,8 @@ import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import { compressResponses } from "./http/compress-responses.js";
 import { watchResponseLength } from "./http/response-length.js";
+import { NOBODY, personActor, toolActor } from "./auth/actor.js";
+import { keyReach } from "./access/key-reach.js";
 import { bearerFrom, ForbiddenError, OwnerUnreadableError, PasskeyRequiredError } from "./auth/auth.js";
 import { PlatformKeyUnknownError } from "./auth/platform/platform-proofs.js";
 import { allowedOriginsOf, desktopBundleOnLoopback, originAllowedBy } from "./auth/browser-origins.js";
@@ -222,26 +224,27 @@ export const createApp = (services: Services): Hono<AppEnv> => {
             panelToken: services.panelToken,
             agentToken: services.agentToken,
             controlTokens: services.controlTokens,
+            reachOfKey: (key) => keyReach(services, key),
             verifySync: (presented, checkedIn) => verifySyncToken(services, presented, checkedIn),
             verifyExtension: (presented) => services.extensionBackend.verifyExtensionToken(presented),
         });
         app.use("*", async (c, next) => {
             const policy = policyOf(c);
+            // A door's caller proves themselves to the door: nobody here (auth/actor.ts), whatever else they present.
+            c.set("actor", NOBODY);
             if (policy.auth === "door") {
                 return next();
             }
             // The non-bearer credentials (a panel, the vpn CLI, a control token, the desktop-sync agent) are admitted
             // only here, per the table in auth/grants.ts.
-            // Identity stays unset for all of them, acting as the owner's tool; a control token that can name its
-            // holder hands back a principal instead (auth/principal.ts).
+            // Each names who it is and what they may reach (auth/actor.ts): the owner's own tools everything, a key that
+            // acts as a bot what the bot may.
             const admission = await admitByGrant(grants, (name) => c.req.header(name), c.req.method, routedPath(c.req.path));
             if (admission !== undefined) {
                 if (!admission.admitted) {
                     return c.json({ error: admission.error }, admission.status);
                 }
-                if (admission.principal !== undefined) {
-                    c.set("principal", admission.principal);
-                }
+                c.set("actor", admission.actor);
                 return next();
             }
             try {
@@ -251,7 +254,7 @@ export const createApp = (services: Services): Hono<AppEnv> => {
                     // bound to a device on a proof its key signed for this request (auth/proofs/session-proof.ts).
                     ...presentedBy((name) => c.req.header(name)),
                 });
-                c.set("identity", caller);
+                c.set("actor", personActor(caller));
                 // The tier floor (sandbox-contract protocol/member-reach.ts) applies here, after authentication, in one place: a member below
                 // a route's tier gets a 403 naming the tier, and a guest gets one for any door off its own list.
                 // Owner-only routes still keep their own in-route gates besides; this floor only keeps a viewer
@@ -284,6 +287,12 @@ export const createApp = (services: Services): Hono<AppEnv> => {
                 }
                 return c.json({ error: "unauthorized" }, 401);
             }
+            return next();
+        });
+    } else {
+        // Nobody signs in to a loopback daemon: whoever reaches it is the owner's own tool.
+        app.use("*", (c, next) => {
+            c.set("actor", toolActor("loopback"));
             return next();
         });
     }

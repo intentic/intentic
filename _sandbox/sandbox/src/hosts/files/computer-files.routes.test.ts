@@ -15,6 +15,7 @@ import { errorCode, proven, routesClient } from "../../harness/route-client.test
 import type { HostClient } from "../host-peer.js";
 import { computerFileRoute, createComputerFilesRoutes } from "./computer-files.routes.js";
 import { openComputerFile } from "./open-computer-file.js";
+import { toolActor } from "../../auth/actor.js";
 
 // The Files page's half of the daemon, with a fake computer behind it: who may ask, what a computer that cannot answer is
 // said to be, and one file's bytes behind a ticket. The computer's own rules are its own tests (machine tools/browse).
@@ -139,7 +140,7 @@ test("a member below Full access and a program are refused before the computer i
             await expect(asked).rejects.toMatchObject({ code: "FORBIDDEN" });
         }
     }
-    const program: OrpcContext = { headers: new Headers(), method: "GET", url: "/computer-files" };
+    const program: OrpcContext = { headers: new Headers(), method: "GET", url: "/computer-files", actor: toolActor("panel") };
     expect(await errorCode(call(createComputerFilesRoutes(services).list, { computer: "rog" }, { context: program }))).toBe("FORBIDDEN");
     expect(calls).toEqual([]);
     expect((await as("maintainer").list({ computer: "rog" })).path).toBe("C:\\Users\\me");

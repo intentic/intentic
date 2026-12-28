@@ -40,7 +40,7 @@ export const createSendsRoutes = (services: SendsRoutesDeps, way: SandboxWay = s
     // Settles that this caller may send there; an ORPC refusal where not.
     const allowed = async (context: OrpcContext, to: SendTarget, files: number): Promise<void> => {
         if (to.kind === "here") {
-            if (!fenceOpens(callerEditFence(context.identity), DOWNLOADS_FOLDER)) {
+            if (!fenceOpens(callerEditFence(context.actor.reach), DOWNLOADS_FOLDER)) {
                 throw refusedWith(403, "Downloads is outside your access to this sandbox.");
             }
             return;

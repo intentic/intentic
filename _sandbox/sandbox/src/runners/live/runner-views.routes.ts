@@ -2,7 +2,6 @@ import { runnersContract } from "@intentic/sandbox-contract/contracts/runners.co
 import type { RunnerOpenViewInput, RunnerView } from "@intentic/sandbox-contract/schemas/runner-views";
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../../app-env.js";
-import type { Caller } from "../../auth/auth.js";
 import type { Services } from "../../composition.js";
 import { type RunnerViewDeps, RunnerViewRefused, type RunnerViewTickets, runnerViewTickets } from "../uplink/runner-view-tickets.js";
 import type { RunnerSockets } from "./runner-calls.js";
@@ -16,7 +15,7 @@ import { runnerOf } from "./runner-stops.js";
 
 export const openRunnerView = (
     services: { readonly auth: unknown; readonly agents: RunnerViewDeps["agents"]; readonly runnerHub: RunnerSockets },
-    context: { readonly identity?: Caller | undefined },
+    context: Pick<OrpcContext, "actor">,
     input: RunnerOpenViewInput,
     tickets: RunnerViewTickets = runnerViewTickets,
 ): RunnerView => {
@@ -29,7 +28,7 @@ export const openRunnerView = (
         throw new ORPCError("BAD_REQUEST", { message: "this conversation runs in this sandbox: open its views here" });
     }
     try {
-        const minted = tickets.mint(services, { identity: context.identity, runner, conversationId: entry.id, kind: input.kind, session: input.session ?? "" });
+        const minted = tickets.mint(services, { caller: context.actor.reach, runner, conversationId: entry.id, kind: input.kind, session: input.session ?? "" });
         // Asked after the caller is known to be allowed, so a refusal says nothing of a runner's whereabouts.
         if (services.runnerHub.client(runner) === undefined) {
             throw new ORPCError("SERVICE_UNAVAILABLE", { message: services.runnerHub.offline(runner) });

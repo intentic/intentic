@@ -3,6 +3,7 @@ import type { ProvenCaller } from "./auth.js";
 import { framedEvent, framedSummary, listedTo, visibleTo } from "./fleet-scope.js";
 import { readVia, sealedCard } from "./seal-scope.js";
 import { provesOwner, turnProof } from "../seams/workload-stamp.js";
+import { OWNER_REACH } from "./actor.js";
 
 // Who reads a private conversation, as the pure rules every door applies: its readers, a grant for a day, an opening while
 // it lasts, and nobody else whatever their role; and what everyone else it is listed to is shown instead.
@@ -66,8 +67,8 @@ describe("visibleTo with a seal", () => {
     });
 
     test("the owner's own tools read nothing sealed", () => {
-        expect(visibleTo(undefined, { seal })).toBe(false);
-        expect(visibleTo(undefined, {})).toBe(true);
+        expect(visibleTo(OWNER_REACH, { seal })).toBe(false);
+        expect(visibleTo(OWNER_REACH, {})).toBe(true);
     });
 });
 
@@ -119,7 +120,7 @@ describe("framedSummary", () => {
     });
 
     test("the event stream cuts the cards for a program too", () => {
-        const framed = framedEvent(undefined, undefined, { kind: "agents", agents: [summary()], rev: 1 }, () => undefined);
+        const framed = framedEvent(OWNER_REACH, undefined, { kind: "agents", agents: [summary()], rev: 1 }, () => undefined);
         expect(framed).toMatchObject({ kind: "agents", agents: [{ id: "c1", seal: { sealed: true } }] });
         expect(framed !== undefined && "agents" in framed ? framed.agents[0]?.title : "gone").toBeUndefined();
     });

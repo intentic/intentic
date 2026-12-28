@@ -10,7 +10,7 @@ import { stewardOf } from "./steward.js";
 // The services unattended work runs as. A maintainer writes automations, so a maintainer may
 // name who they run as (the contract's floor); whoever writes one, its runs never reach more than its steward may.
 
-export type ServicesRoutesDeps = Pick<Services, "services" | "accessProfiles" | "members" | "ownerEmail" | "automations" | "s2s" | "controlTokens">;
+export type ServicesRoutesDeps = Pick<Services, "services" | "accessProfiles" | "members" | "ownerEmail" | "automations" | "s2s" | "controlTokens" | "auth">;
 
 // Why a steward cannot be named (steward.ts).
 const stewardRefusal = async (services: ServicesRoutesDeps, address: string): Promise<string | undefined> => {
@@ -48,6 +48,7 @@ export const createServicesRoutes = (services: ServicesRoutesDeps) => {
                 throw new ORPCError("BAD_REQUEST", { message: refused });
             }
             const revision = await services.services.upsertAt(service, base).catch(staleAs(errors.CONFLICT, ServiceSchema));
+            services.auth?.connections.revokeBots();
             noteAudit({ target: service.id, details: { profile: service.profile ?? "none" } });
             return { ok: true as const, revision };
         }),

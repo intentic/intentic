@@ -5,12 +5,13 @@ import { ciWorkspace } from "../../ci/ci.testing.js";
 import type { Services } from "../../composition.js";
 import { scriptedForge } from "../forge.testing.js";
 import { createForgeRoutes } from "./items.routes.js";
+import { toolActor } from "../../auth/actor.js";
 
 /* The forge routes as the forge-inbox extension's backend calls them: every mapped repository with the connected
    account's login, a repository's items through its own forge, and a refusal in the forge's words. A GitLab remote, so
    the suite reads the same wherever git rewrites github.com's URLs (a sandbox's credential gateway does). */
 
-const context: OrpcContext = { headers: new Headers(), method: "POST", url: "/forge/items" };
+const context: OrpcContext = { headers: new Headers(), method: "POST", url: "/forge/items", actor: toolActor("loopback") };
 
 const harness = async (script: Record<string, unknown>) => {
     const { root, capabilities } = await ciWorkspace("gitlab");

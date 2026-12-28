@@ -4,6 +4,7 @@ import type { Provenance } from "../fleet-scope.js";
 import { homeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { Services } from "../../composition.js";
 import { conversationTurnReader } from "./turn-reader.js";
+import { OWNER_REACH, type Reach } from "../actor.js";
 
 // One guest's own conversation, one fenced to finance, one started by somebody unfenced; `pruned` is a conversation the
 // registry no longer knows.
@@ -13,17 +14,17 @@ const conversations = new Map<string, Provenance>([
     ["everywhere", { startedBy: "owner@example.com" }],
 ]);
 const ids = [...conversations.keys(), "pruned", undefined];
-const readable = (caller: Caller | undefined): (string | undefined)[] => {
+const readable = (caller: Reach): (string | undefined)[] => {
     const reads = conversationReader(caller, (id) => conversations.get(id));
     return ids.filter((id) => reads(id));
 };
 const member = (role: Caller["tier"]): Caller => ({ email: `${role}@example.com`, tier: role });
 
 test("the owner, a maintainer and the owner's own tools read every conversation, and words tied to none", () => {
-    expect(readable(undefined)).toEqual(ids);
+    expect(readable(OWNER_REACH)).toEqual(ids);
     expect(readable(member("owner"))).toEqual(ids);
     expect(readable(member("maintainer"))).toEqual(ids);
-    expect([undefined, member("owner"), member("maintainer")].every(readsEverything)).toBe(true);
+    expect([OWNER_REACH, member("owner"), member("maintainer")].every(readsEverything)).toBe(true);
 });
 
 test("anyone else reads only conversations the roster shows them, never words tied to none", () => {

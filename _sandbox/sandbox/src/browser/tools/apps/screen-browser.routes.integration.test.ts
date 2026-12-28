@@ -9,6 +9,7 @@ import { errorCode } from "../../../harness/route-client.testing.js";
 import { screenBrowserOpened } from "./screen-browser-gate.js";
 import { screenBrowserSites } from "./screen-browser-sites.js";
 import { createScreenBrowserRoutes } from "./screen-browser.routes.js";
+import { toolActor } from "../../../auth/actor.js";
 
 // The owner's list of sites agents may use in the browser this sandbox shows on their screen: the owner's alone to read
 // and write, never an agent's, a panel's, an extension's or a control token's; nothing allowed until they add a site;
@@ -18,7 +19,7 @@ import { createScreenBrowserRoutes } from "./screen-browser.routes.js";
 const dir = mkdtempSync(join(tmpdir(), "screen-browser-sites-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-const context: OrpcContext = { headers: new Headers(), method: "GET", url: "/system/screen/browser-access" };
+const context: OrpcContext = { headers: new Headers(), method: "GET", url: "/system/screen/browser-access", actor: toolActor("loopback") };
 
 test("allows nothing until the owner adds a site, then keeps each site as a host with when it was first allowed", async () => {
     const grants = memoryGrants();

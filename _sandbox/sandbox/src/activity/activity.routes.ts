@@ -1,6 +1,6 @@
 import { activityContract } from "@intentic/sandbox-contract/contracts/activity.contract";
 import type { ActivityEvent, ActivityStatus } from "@intentic/sandbox-contract/schemas/activity";
-import type { Caller } from "../auth/auth.js";
+import type { Reach } from "../auth/actor.js";
 import { conversationReader, readsEverything, registryProvenance } from "../auth/scope/conversation-reader.js";
 import type { Provenance } from "../auth/fleet-scope.js";
 import { implement } from "@orpc/server";
@@ -42,7 +42,7 @@ type ActivityRoutesDeps = Pick<Services, "activity" | "agents" | "automations" |
 // read as its conversation is (conversation-reader.ts). Undefined reads everything.
 // (2026-10-13) Every member with a viewer floor read every colleague's prompts here.
 export const activityScope = (
-    caller: Caller | undefined,
+    caller: Reach,
     agentOf: (conversationId: string) => Provenance | undefined,
 ): ((event: ActivityEvent) => boolean) | undefined => {
     if (readsEverything(caller)) {
@@ -58,7 +58,7 @@ export const createActivityRoutes = (services: ActivityRoutesDeps) => {
     const i = implement(activityContract).$context<OrpcContext>();
     return {
         list: i.list.handler(async ({ input, context }) => {
-            const shows = activityScope(context.identity, registryProvenance(services.agents));
+            const shows = activityScope(context.actor.reach, registryProvenance(services.agents));
             return { events: await services.activity.list({ ...input, shows }) };
         }),
         status: i.status.handler(async () => {

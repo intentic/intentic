@@ -2,10 +2,11 @@ import { memberRefusal } from "@intentic/sandbox-contract/protocol/member-reach"
 import type { AlertRaise } from "@intentic/sandbox-contract/schemas/alerts";
 import { call } from "@orpc/server";
 import { createTurnMounts, type InProcessServer, type RpcMessage } from "../agent/tools/turn-mounts.js";
-import type { OrpcContext } from "../app-env.js";
+import { contextAs, type OrpcContext } from "../app-env.js";
 import { provenTurnHeaders } from "../seams/workload-stamp.testing.js";
 import { createAlertStore } from "./alerts-store.js";
 import { createAlertsRoutes } from "./alerts.routes.js";
+import { personActor, toolActor } from "../auth/actor.js";
 
 const RAISE: AlertRaise = {
     title: "theo posted on X",
@@ -29,13 +30,17 @@ const routesOver = (router?: InProcessServer) => {
         routes: createAlertsRoutes({ alerts, turnMounts, capabilities: { get: async (id) => ({ id, kind: "browser", config: { platform: "x" } }) } }),
     };
 };
-const turn = (conversation: string): OrpcContext => ({ headers: new Headers(provenTurnHeaders(conversation)), method: "POST", url: "/alerts/raise" });
-const PERSON: OrpcContext = {
+const turn = (conversation: string): OrpcContext => ({
+    headers: new Headers(provenTurnHeaders(conversation)),
+    method: "POST",
+    url: "/alerts/raise",
+    actor: toolActor("agent"),
+});
+const PERSON = contextAs(personActor({ email: "owner@example.com", tier: "owner", methods: ["google"] }), {
     headers: new Headers(),
     method: "POST",
     url: "/alerts/x/answer",
-    identity: { email: "owner@example.com", tier: "owner", methods: ["google"] },
-};
+});
 
 const DIRECT: AlertRaise = {
     ...RAISE,

@@ -35,6 +35,7 @@ import type { MessageWake } from "./messages/message-wake.js";
 import type { S2sFetch } from "./messages/outbox.js";
 import { createS2s, type S2s } from "./s2s-service.js";
 import { hostUrl, identityFetcher } from "./s2s-wiring.js";
+import { personActor } from "../auth/actor.js";
 
 // A WHOLE SANDBOX'S S2S SIDE ON A PORT, for suites that make two or three of them talk over HTTP as two daemons do: its
 // identity (real keys on disk), its contacts, admission, inbox and outbox, its calls door (whose methods a suite
@@ -226,7 +227,7 @@ export const s2sDaemon = async (name: string, options: S2sDaemonOptions): Promis
     app.use(async (c, next) => {
         const caller = options.roster[c.req.header("x-test-as") ?? ""];
         if (caller !== undefined) {
-            c.set("identity", { ...caller, methods: ["google"] });
+            c.set("actor", personActor({ ...caller, methods: ["google"] }));
         }
         await next();
     });

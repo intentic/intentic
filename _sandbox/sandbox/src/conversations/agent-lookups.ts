@@ -27,7 +27,7 @@ export const agentLookups = (services: Services, refuseUnlessHome: RefuseHome) =
     };
     const entryFor = (id: string, context: OrpcContext, drive?: "drive"): PersistedAgent => {
         const entry = known(id);
-        refuseUnlessVisible(context.identity, provenanceOf(entry));
+        refuseUnlessVisible(context.actor.reach, provenanceOf(entry));
         if (drive !== undefined) {
             refuseUnlessHome(services, context, id);
         }
@@ -35,7 +35,7 @@ export const agentLookups = (services: Services, refuseUnlessHome: RefuseHome) =
     };
     const workEntryFor = (id: string, context: OrpcContext, drive?: "drive"): PersistedAgent => {
         const entry = known(id);
-        refuseUnlessListed(context.identity, provenanceOf(entry));
+        refuseUnlessListed(context.actor.reach, provenanceOf(entry));
         if (drive !== undefined) {
             refuseUnlessHome(services, context, id);
         }
@@ -56,7 +56,7 @@ export const agentLookups = (services: Services, refuseUnlessHome: RefuseHome) =
         if (summary === undefined) {
             throw new ORPCError("NOT_FOUND", { message: "unknown agent" });
         }
-        const shown = framedSummary(context.identity, summary);
+        const shown = framedSummary(context.actor.reach, summary);
         if (shown === undefined) {
             throw new ORPCError("FORBIDDEN", { message: "not one of your conversations" });
         }

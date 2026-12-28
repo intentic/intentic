@@ -10,6 +10,7 @@ import { STATE_DIR } from "@intentic/constants";
 import type { AppEnv, OrpcContext } from "../../app-env.js";
 import type { Services } from "../../composition.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
+import type { Reach } from "../../auth/actor.js";
 import { callerEditFence } from "../../auth/caller-fence.js";
 import { fenceOpens } from "../../workspace/layout/workspace-fence.js";
 import { freeFileName } from "../../workspace/downloads/landing.js";
@@ -41,7 +42,7 @@ const STATE_FOLDERS = new Set([STATE_DIR, ".git"]);
 
 // The folder a save lands in, as the workspace's own upload decides one: inside the workspace however it is spelled or
 // linked, never a locked path, and inside the caller's own folders when they are fenced; and never the folders above.
-const saveFolder = async (services: DownloadsRoutesDeps, folder: string, caller: OrpcContext["identity"]): Promise<{ readonly path: string; readonly rel: string }> => {
+const saveFolder = async (services: DownloadsRoutesDeps, folder: string, caller: Reach): Promise<{ readonly path: string; readonly rel: string }> => {
     const resolved = await resolveWorkspacePath(services.workspace.root, folder);
     if (resolved.kind !== "inside" || resolved.realRel.split("/").some((segment) => STATE_FOLDERS.has(segment))) {
         throw new ORPCError("BAD_REQUEST", { message: "Pick a folder inside the workspace." });
@@ -67,7 +68,7 @@ export const createDownloadsRoutes = (services: DownloadsRoutesDeps) => {
             if (input.folder === undefined) {
                 return { path: relative(services.workspace.root, file) };
             }
-            const folder = await saveFolder(services, input.folder, context.identity);
+            const folder = await saveFolder(services, input.folder, context.actor.reach);
             await mkdir(folder.path, { recursive: true });
             const saved = await freeFileName(folder.path, name);
             if (saved === undefined) {

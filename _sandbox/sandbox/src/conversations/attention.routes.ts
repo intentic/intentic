@@ -3,6 +3,7 @@ import { fleetAttention, needsReader } from "@intentic/sandbox-contract/models/b
 import { turnWorking } from "@intentic/sandbox-contract/models/agent-standing";
 import { implement } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
+import { isOwnersTool, type Reach } from "../auth/actor.js";
 import { boardReader, framedSummary, theirs } from "../auth/fleet-scope.js";
 import { heldWakesShown } from "../automations/held-wakes-shown.js";
 import type { Services } from "../composition.js";
@@ -22,7 +23,7 @@ export const createAttentionRoutes = (services: Pick<Services, "agents" | "heldW
     const i = implement(agentsContract).$context<OrpcContext>();
     // What this caller's board is drawn from: the cards `list` sends them and the held wakes `pendingList` does. As `list`
     // does, a roster read refreshes the standings it counts.
-    const boardOf = async (caller: OrpcContext["identity"]) => {
+    const boardOf = async (caller: Reach) => {
         await standingsForRead(services.agents);
         return {
             agents: services.agents.list().flatMap((agent) => framedSummary(caller, agent) ?? []),
@@ -31,16 +32,16 @@ export const createAttentionRoutes = (services: Pick<Services, "agents" | "heldW
     };
     return {
         attention: i.attention.handler(async ({ context }) => {
-            const { agents, held } = await boardOf(context.identity);
+            const { agents, held } = await boardOf(context.actor.reach);
             return fleetAttention(agents, held);
         }),
         attentionMine: i.attentionMine.handler(async ({ context }) => {
-            const caller = context.identity;
+            const caller = context.actor.reach;
             const { agents, held } = await boardOf(caller);
             return {
                 needsYou: needsReader(agents, held, boardReader(caller)),
-                // No identity is the loopback owner, who answers for the whole sandbox.
-                working: agents.filter((agent) => turnWorking(agent) && (caller === undefined || theirs(caller, agent))).length,
+                // The owner's own tool names no person, and answers for the whole sandbox as the owner does.
+                working: agents.filter((agent) => turnWorking(agent) && (isOwnersTool(caller) || theirs(caller, agent))).length,
             };
         }),
         home: i.home.handler(({ context }) => homeConversationOf(services, context)),

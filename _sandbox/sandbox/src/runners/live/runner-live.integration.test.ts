@@ -22,6 +22,7 @@ import { stopOnRunner } from "./runner-stops.js";
 import { keptRemoteJobs, quietRemoteHalted } from "./remote-halt.js";
 import { payOwedStop, resetDeferredStopsForTest, resumeDeferredStops, stopRemoteTurn } from "../held-turns/runner-relay.js";
 import { openRunnerView } from "./runner-views.routes.js";
+import { type Actor, OWNER_REACH, personActor } from "../../auth/actor.js";
 
 /* A RUNNER CONVERSATION'S LIVE VIEWS at the seams between the parent and its runner (2026-11-23): the feed that brings a
    runner's jobs and watches to the parent's card, the stops carried back, the browsers and desktop merged into the
@@ -408,8 +409,8 @@ describe("a runner port's preview", () => {
     test("is a maintainer's who may read a conversation that runs on that runner, asked before the runner is", async () => {
         const asked: object[] = [];
         const { services, forwarded } = servicesWith({ vetPort: noting(asked, {}) });
-        for (const identity of [undefined, { email: "w@example.test", tier: "writer" as const }]) {
-            expect(await failureOf(forwardRunnerPort(services, identity, "r1", 5173, urlOf))).toMatchObject({ code: "FORBIDDEN" });
+        for (const caller of [OWNER_REACH, { email: "w@example.test", tier: "writer" as const }]) {
+            expect(await failureOf(forwardRunnerPort(services, caller, "r1", 5173, urlOf))).toMatchObject({ code: "FORBIDDEN" });
         }
         // No conversation runs there, so there is nothing of the runner's a person here is entitled to.
         const empty = servicesWith({ vetPort: noting(asked, {}) }, "r1", []);
@@ -436,8 +437,8 @@ describe("a runner port's preview", () => {
 });
 
 describe("runners.openView", () => {
-    const maintainer: Caller = { email: "m@example.test", tier: "maintainer" };
-    const viewer: Caller = { email: "v@example.test", tier: "viewer" };
+    const maintainer = personActor({ email: "m@example.test", tier: "maintainer", methods: ["google"] });
+    const viewer = personActor({ email: "v@example.test", tier: "viewer", methods: ["google"] });
     const entries = new Map([placed("c1", "r1"), placed("local", undefined)].map((entry) => [entry.id, entry]));
     const services = (online: boolean) => ({
         auth: {},
@@ -447,7 +448,7 @@ describe("runners.openView", () => {
 
     test("answers the runner view's path and a one-shot ticket the parent's netd redeems", () => {
         const tickets = createRunnerViewTickets();
-        const view = openRunnerView(services(true), { identity: maintainer }, { conversationId: "c1", kind: "terminal", session: "job-j1" }, tickets);
+        const view = openRunnerView(services(true), { actor: maintainer }, { conversationId: "c1", kind: "terminal", session: "job-j1" }, tickets);
         expect(view.runner).toBe("r1");
         expect(view.path).toBe("/system/runner-view/r1/system/terminal");
         expect(view.query).toMatch(/^session=job-j1&ticket=/);
@@ -457,9 +458,9 @@ describe("runners.openView", () => {
     test("refuses a conversation that runs here, a person below maintainer, a runner that is away and an unknown id", () => {
         const tickets = createRunnerViewTickets();
         const open =
-            (identity: Caller, conversationId: string, online = true) =>
+            (actor: Actor, conversationId: string, online = true) =>
             () =>
-                openRunnerView(services(online), { identity }, { conversationId, kind: "browser-view", session: "s1" }, tickets);
+                openRunnerView(services(online), { actor }, { conversationId, kind: "browser-view", session: "s1" }, tickets);
         expect(open(maintainer, "local")).toThrow(expect.objectContaining({ code: "BAD_REQUEST" }));
         expect(open(viewer, "c1")).toThrow(expect.objectContaining({ code: "FORBIDDEN" }));
         expect(open(maintainer, "c1", false)).toThrow(expect.objectContaining({ code: "SERVICE_UNAVAILABLE" }));

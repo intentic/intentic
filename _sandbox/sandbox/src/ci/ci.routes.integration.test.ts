@@ -9,9 +9,8 @@ import { call } from "@orpc/server";
 import { waitFor } from "@intentic/testing/bun";
 import { fileCapabilitiesStore } from "../capabilities/capabilities-store.js";
 import { writeExtensionEnablement } from "../capabilities/extension-inventory/extension-enablement.js";
-import type { OrpcContext } from "../app-env.js";
+import { contextAs, type OrpcContext } from "../app-env.js";
 import type { Services } from "../composition.js";
-import { opt } from "../opt.js";
 import { extensionThatStarted } from "../extensions/runtime/extension-conversations.js";
 import { fileCiStore } from "./ci-store.js";
 import { onRuntimeChange } from "../seams/runtime-feed.js";
@@ -21,12 +20,13 @@ import type { FetchFn } from "../forge/http.js";
 import { handOverRepair } from "./repair-hand-over.js";
 import { ciWorkspace } from "./ci.testing.js";
 import { createRunsCache } from "./runs-cache.js";
+import { type Actor, personActor, toolActor } from "../auth/actor.js";
 
 /* CI ingestion's routes: what the forges report, and the forge reads the pipelines extension's backend asks of the
    core's clients. (2026-11-26) What a Fix press starts, and main's failures on the runs list, are that backend's own
    (_extensions/pipelines/src/server), and tested there. */
 
-const context: OrpcContext = { headers: new Headers(), method: "GET", url: "/ci/runs" };
+const context: OrpcContext = { headers: new Headers(), method: "GET", url: "/ci/runs", actor: toolActor("loopback") };
 
 const RUN_ID = 41;
 
@@ -54,14 +54,14 @@ const harness = async (over: Partial<Services> = {}) => {
 test("a hook's recipe is told to an operator alone", async () => {
     const signedIn = await harness({ auth: unstubbed<NonNullable<Services["auth"]>>("auth", {}) });
     signedIn.services.ciRuns.replace([]);
-    const reposFor = async (identity?: OrpcContext["identity"]) => (await call(signedIn.routes.runs, undefined, { context: { ...context, ...opt("identity", identity) } })).repos;
-    const identityAt = (tier: "writer" | "maintainer") => unstubbed<NonNullable<OrpcContext["identity"]>>("identity", { tier });
-    for (const caller of [undefined, identityAt("writer")]) {
+    const reposFor = async (caller: Actor) => (await call(signedIn.routes.runs, undefined, { context: contextAs(caller, context) })).repos;
+    const personAt = (tier: "writer" | "maintainer") => personActor({ email: `${tier}@example.com`, tier, methods: ["host"] });
+    for (const caller of [toolActor("panel"), personAt("writer")]) {
         const [repo] = await reposFor(caller);
         expect(repo).toMatchObject({ repo: "web", hookWarning: "no admin rights" });
         expect(repo).not.toHaveProperty("hookRecipe");
     }
-    expect((await reposFor(identityAt("maintainer")))[0]?.hookRecipe).toBe("secret s3cret");
+    expect((await reposFor(personAt("maintainer")))[0]?.hookRecipe).toBe("secret s3cret");
 });
 
 // What main's fix agent reads of a failure, asked of the forge through the core's client: its failed jobs with the steps

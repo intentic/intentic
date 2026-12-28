@@ -9,11 +9,12 @@ import { failureOf, orpcLink } from "../peers/orpc-link.testing.js";
 import { measureHereForTest } from "../runners/fleet-advice.js";
 import { commandSignature, lineWords } from "@intentic/constants/memory-room";
 import type { AwayRun, PeakRecords } from "../system/resources/queue/command-peaks.js";
+import { toolActor } from "../auth/actor.js";
 
 // This sandbox's side of an offloaded command: whether a runner can take it, the runner's frames relayed unchanged, and
 // every way a runner cannot take it after all answering with one refusal, which sends the line back here.
 
-const context: OrpcContext = { headers: new Headers(), method: "POST", url: "/offload/runs" };
+const context: OrpcContext = { headers: new Headers(), method: "POST", url: "/offload/runs", actor: toolActor("loopback") };
 
 interface FakeRunner {
     readonly frames?: readonly RunnerCommandFrame[];

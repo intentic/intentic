@@ -1,5 +1,5 @@
 import type { WebExtDownloadPass } from "@intentic/sandbox-contract/schemas/webext";
-import type { OrpcContext } from "../app-env.js";
+import type { Reach } from "../auth/actor.js";
 import { callerEditFence } from "../auth/caller-fence.js";
 import type { Services } from "../composition.js";
 import { refusedWith } from "../http/refusal.js";
@@ -17,11 +17,11 @@ const PASS_MS = 8 * 60 * 60_000;
 
 const subjectOf = (upload: string): string => `webext-download:${upload}`;
 
-export const mintDownloadPass = (services: Pick<Services, "mediaTickets">, upload: string, caller: OrpcContext["identity"]): WebExtDownloadPass => {
+export const mintDownloadPass = (services: Pick<Services, "mediaTickets">, upload: string, caller: Reach): WebExtDownloadPass => {
     if (!fenceOpens(callerEditFence(caller), DOWNLOADS_FOLDER)) {
         throw refusedWith(403, "Files sent here land in a folder outside your access to this sandbox.");
     }
-    const { ticket, expiresAt } = services.mediaTickets.mint(subjectOf(upload), PASS_MS, caller?.email);
+    const { ticket, expiresAt } = services.mediaTickets.mint(subjectOf(upload), PASS_MS, caller.email);
     return { pass: `${PREFIX}${ticket}`, expiresAt };
 };
 

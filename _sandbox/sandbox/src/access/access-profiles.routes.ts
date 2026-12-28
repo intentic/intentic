@@ -19,19 +19,14 @@ import { refuseAccess } from "./refuse-access.js";
 export type AccessProfilesRoutesDeps = Pick<Services, "accessProfiles" | "services" | "members" | "roles" | "auth" | "wsTickets" | "mediaTickets" | "events"> &
     Partial<Pick<Services, "orgPolicy">>;
 
-// Undefined identity is the owner's own tool (loopback, a panel), which is already inside every fence.
-const refuseUnlessPeople = async (services: AccessProfilesRoutesDeps, context: OrpcContext, id: string): Promise<void> => {
-    const identity = context.identity;
-    if (identity === undefined) {
-        return;
-    }
-    if (!holdsRight(identity, "people")) {
+const refuseUnlessPeople = async (services: AccessProfilesRoutesDeps, { actor: { reach } }: OrpcContext, id: string): Promise<void> => {
+    if (!holdsRight(reach, "people")) {
         throw new ORPCError("FORBIDDEN", { message: "only someone who runs people and access decides what a shared access lets its holders reach" });
     }
-    if (identity.tier === "owner" || identity.tier === "maintainer") {
+    if (reach.tier === "owner" || reach.tier === "maintainer") {
         return;
     }
-    const email = identity.email.toLowerCase();
+    const email = reach.email?.toLowerCase();
     if ((await services.members.list()).some((member) => member.email.toLowerCase() === email && member.profile === id)) {
         throw new ORPCError("FORBIDDEN", { message: `"${id}" is the profile your own access comes from: the owner or someone with Full access changes it` });
     }
@@ -45,14 +40,16 @@ const refuseOrgProfile = async (services: AccessProfilesRoutesDeps, id: string):
 
 // The people a profile holds, with the tier it makes for them, and what their browsers still hold of the access it was
 // before closed, as a re-grade closes it. A profile never manages (profileAccess), so its tier is never a maintainer's.
-const settleHolders = async (services: AccessProfilesRoutesDeps, id: string): Promise<AccessProfileSaved["holders"]> =>
-    (await services.members.list()).flatMap(({ email, tier, profile }) => {
+const settleHolders = async (services: AccessProfilesRoutesDeps, id: string): Promise<AccessProfileSaved["holders"]> => {
+    services.auth?.connections.revokeBots();
+    return (await services.members.list()).flatMap(({ email, tier, profile }) => {
         if (profile !== id || tier === "maintainer") {
             return [];
         }
         revokeHeld(services, email);
         return [{ email: email.toLowerCase(), tier }];
     });
+};
 
 const HOLDER_WORDS = { person: (name: string) => name, bot: (name: string) => `the service "${name}"`, role: (name: string) => `the role "${name}"` } as const;
 

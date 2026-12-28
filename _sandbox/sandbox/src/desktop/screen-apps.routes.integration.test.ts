@@ -8,6 +8,7 @@ import type { OrpcContext } from "../app-env.js";
 import { errorCode } from "../harness/route-client.testing.js";
 import { createScreenAppsRoutes } from "./screen-apps.routes.js";
 import { launchScreenApp, ScreenAppRefusal, type ScreenAppsPlace } from "./screen-apps.js";
+import { toolActor } from "../auth/actor.js";
 
 /* What Intentic OS's launcher reads from a sandbox and the press that starts one of its apps, over a sandbox of fixture
    files: the desktop entries of a user, a Flatpak export and the system, their icons, a screen socket that is there or
@@ -88,7 +89,7 @@ const routes = createScreenAppsRoutes(() => place);
 // Watched for as long as it takes, for the apps that end at once: a loaded machine can take a while to run one.
 const patient: ScreenAppsPlace = { ...place, earlyExitMs: 20_000 };
 const patientRoutes = createScreenAppsRoutes(() => patient);
-const context: OrpcContext = { headers: new Headers(), method: "GET", url: "/system/screen/apps" };
+const context: OrpcContext = { headers: new Headers(), method: "GET", url: "/system/screen/apps", actor: toolActor("loopback") };
 const pngUrl = `data:image/png;base64,${PNG.toString("base64")}`;
 
 let server: Server | undefined;

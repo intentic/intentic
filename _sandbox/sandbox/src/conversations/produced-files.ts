@@ -7,7 +7,8 @@ import { producedDocumentPaths } from "@intentic/sandbox-contract/text/documents
 import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { defaultGit } from "@intentic/base/git";
 import type { Context } from "hono";
-import type { AppEnv } from "../app-env.js";
+import { actorOfRequest, type AppEnv } from "../app-env.js";
+import type { Reach } from "../auth/actor.js";
 import type { Services } from "../composition.js";
 import type { PersistedAgent, IsolatedAgent, RepoRecord } from "./registry/agents-store.js";
 import { branchOf } from "./land/branch/branch-repos.js";
@@ -106,7 +107,7 @@ export const documentsOf = async (services: Pick<Services, "transcripts">, entry
     producedDocumentPaths(await services.transcripts.read(entry));
 
 // Why this caller may not have this conversation's files, or undefined when it may.
-const refusalFor = (caller: AppEnv["Variables"]["identity"], entry: PersistedAgent): string | undefined => {
+const refusalFor = (caller: Reach, entry: PersistedAgent): string | undefined => {
     try {
         refuseUnlessVisible(caller, provenanceOf(entry));
     } catch {
@@ -115,8 +116,8 @@ const refusalFor = (caller: AppEnv["Variables"]["identity"], entry: PersistedAge
     // A guest's reach is narrower than its view: once a conversation is handed to someone else, the guest who started
     // it no longer takes its files away.
     const owner = entry.social.owner?.email ?? entry.identity.startedBy;
-    const theirs = owner?.toLowerCase() === caller?.email.toLowerCase();
-    return caller?.tier === "guest" && !theirs ? "not your conversation" : undefined;
+    const theirs = owner?.toLowerCase() === caller.email?.toLowerCase();
+    return caller.tier === "guest" && !theirs ? "not your conversation" : undefined;
 };
 
 // The file at `path` under the first of `roots` that holds it, open; "refused" when the path meets a link or a file
@@ -149,7 +150,7 @@ export const createProducedFileRoute =
         if (entry === undefined || path === undefined) {
             return c.json({ error: "not found" }, 404);
         }
-        const refusal = refusalFor(c.get("identity"), entry);
+        const refusal = refusalFor(actorOfRequest(c).reach, entry);
         if (refusal !== undefined) {
             return c.json({ error: refusal }, 403);
         }

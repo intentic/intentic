@@ -6,12 +6,13 @@ import { routeAccess } from "@intentic/sandbox-contract/protocol/route-meta";
 import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import { call } from "@orpc/server";
 import { unstubbed } from "@intentic/testing";
-import type { OrpcContext } from "../app-env.js";
+import { contextAs, type OrpcContext } from "../app-env.js";
 import type { Services } from "../composition.js";
 import { memberRefusal } from "@intentic/sandbox-contract/protocol/member-reach";
 import { homeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { createAttentionRoutes } from "./attention.routes.js";
 import { conversationEntry } from "./registry/agents-store.testing.js";
+import { personActor } from "../auth/actor.js";
 
 // What the desktop app's status bar reads over the loopback port: the board's Attention cards plus held wakes, and the
 // turns producing something, counted by the contract's own rules (models/board/places.ts), for the owner alone.
@@ -23,12 +24,10 @@ const agent = (id: string, status: AgentSummary["status"], extra: Partial<AgentS
 
 const OWNER: MemberTier = "owner";
 
-const asOwner: OrpcContext = {
-    headers: new Headers(),
-    method: "GET",
-    url: "/agents/attention",
-    identity: { email: "owner@example.com", tier: OWNER, methods: ["host"] },
-};
+const asMember = (email: string, role: MemberTier): OrpcContext =>
+    contextAs(personActor({ email, tier: role, methods: ["host"] }), { headers: new Headers(), method: "GET", url: "/agents/attention" });
+
+const asOwner = asMember("owner@example.com", OWNER);
 
 const routesOver = (agents: readonly AgentSummary[], held: readonly AutomationApproval[] = []) => {
     let refreshed = 0;
@@ -40,7 +39,9 @@ const routesOver = (agents: readonly AgentSummary[], held: readonly AutomationAp
             list: () => [...agents],
             entry: (id) => {
                 const found = agents.find((one) => one.id === id);
-                return found === undefined ? undefined : conversationEntry({ id, ...(found.seal === undefined ? {} : { seal: { since: 1, readers: found.seal.readers ?? [] } }) });
+                return found === undefined
+                    ? undefined
+                    : conversationEntry({ id, ...(found.seal === undefined ? {} : { seal: { since: 1, readers: found.seal.readers ?? [] } }) });
             },
             get: (id) => agents.find((one) => one.id === id),
         }),
@@ -97,8 +98,6 @@ test("only the owner reaches it, never a member, a program's token or a panel", 
     expect(access).toMatchObject({ auth: "session", floor: "owner", guest: false, agent: false, panel: false, control: "never" });
 });
 
-const asMember = (email: string, role: MemberTier): OrpcContext => ({ ...asOwner, identity: { email, tier: role, methods: ["host"] } });
-
 test("a member's own count is only the conversations they answer for, their subagents through the family's one card", async () => {
     const mine = { email: "ann@example.com", since: 1 };
     const { routes } = routesOver([
@@ -120,9 +119,15 @@ test("a member's own count is only the conversations they answer for, their suba
 test("the owner's own count is the Agents tile's: a failed automation run and a held wake wait on them, and on no member", async () => {
     const held = AutomationApprovalSchema.parse({ id: "wake-1", automationId: "nightly", createdAt: 1 });
     const origin = { automationId: "nightly", provider: "schedule" };
-    const { routes } = routesOver([agent("a-nightly-1", "error", { origin }), agent("a-nightly-2", "running", { origin: { ...origin, automationId: "hourly" } })], [held]);
+    const { routes } = routesOver(
+        [agent("a-nightly-1", "error", { origin }), agent("a-nightly-2", "running", { origin: { ...origin, automationId: "hourly" } })],
+        [held],
+    );
     expect(await call(routes.attentionMine, undefined, { context: asOwner })).toEqual({ needsYou: 2, working: 0 });
-    expect(await call(routes.attentionMine, undefined, { context: asMember("ann@example.com", "collaborator") })).toEqual({ needsYou: 0, working: 0 });
+    expect(await call(routes.attentionMine, undefined, { context: asMember("ann@example.com", "collaborator") })).toEqual({
+        needsYou: 0,
+        working: 0,
+    });
 });
 
 // The board lists a held wake only to those who may read the conversation it continues; a count that took every one said

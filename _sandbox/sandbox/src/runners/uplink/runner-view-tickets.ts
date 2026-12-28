@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { RUNNER_VIEW_PATH, RUNNER_VIEW_TICKET } from "@intentic/sandbox-contract/browser-wire";
 import type { Answer } from "@intentic/sandbox-contract/netd-wire";
 import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
-import type { Caller } from "../../auth/auth.js";
+import type { Reach } from "../../auth/actor.js";
 import { opt } from "../../opt.js";
 import { conversationReader, registryProvenance } from "../../auth/scope/conversation-reader.js";
 import type { PersistedAgent } from "../../conversations/registry/agents-store.js";
@@ -39,7 +39,7 @@ export interface RunnerViewDeps {
 }
 
 export interface RunnerViewRequest {
-    readonly identity: Caller | undefined;
+    readonly caller: Reach;
     readonly runner: string;
     readonly conversationId: string;
     readonly kind: RunnerViewKind;
@@ -81,17 +81,17 @@ const kindOf = (path: string): RunnerViewKind | undefined => KINDS.find((kind) =
 const refused = (reason: string): RunnerViewAnswer => ({ answer: "runnerView", allowed: false, reason });
 
 // Throws for a request no ticket may be minted for. Pure but for the registry it reads.
-const assertMayView = (deps: RunnerViewDeps, { identity, runner, conversationId, kind, session }: RunnerViewRequest): void => {
+const assertMayView = (deps: RunnerViewDeps, { caller, runner, conversationId, kind, session }: RunnerViewRequest): void => {
     if (!RUNNER_ID.test(runner)) {
         throw new RunnerViewRefused(`"${runner}" is not a runner's name`);
     }
     if (!(session === "" ? kind === "desktop-view" : SESSION.test(session))) {
         throw new RunnerViewRefused(`"${session}" is not a session a ${kind} can name`);
     }
-    if (deps.auth !== undefined && (identity === undefined || !tierAtLeast(identity.tier, "maintainer"))) {
+    if (deps.auth !== undefined && (caller.email === undefined || !tierAtLeast(caller.tier, "maintainer"))) {
         throw new RunnerViewRefused("a runner's views are opened by a maintainer");
     }
-    if (!conversationReader(identity, registryProvenance(deps.agents))(conversationId)) {
+    if (!conversationReader(caller, registryProvenance(deps.agents))(conversationId)) {
         throw new RunnerViewRefused("this conversation is not one you may read");
     }
     const placement = deps.agents.entry(conversationId)?.placement;
@@ -114,8 +114,8 @@ export const createRunnerViewTickets = (now: () => number = Date.now): RunnerVie
             assertMayView(deps, request);
             sweep();
             const ticket = randomBytes(32).toString("base64url");
-            const { identity, runner, kind, session } = request;
-            tickets.set(ticket, { identity, runner, kind, session, expiresAt: now() + TICKET_TTL_MS });
+            const { caller, runner, kind, session } = request;
+            tickets.set(ticket, { caller, runner, kind, session, expiresAt: now() + TICKET_TTL_MS });
             const query = new URLSearchParams(session === "" ? {} : { [VIEWS[kind].session]: session });
             query.set(RUNNER_VIEW_TICKET, ticket);
             return { ticket, path: `${RUNNER_VIEW_PATH}/${runner}${VIEWS[kind].path}?${query.toString()}` };
@@ -136,12 +136,12 @@ export const createRunnerViewTickets = (now: () => number = Date.now): RunnerVie
             if (held.runner !== runner || held.kind !== kind || held.session !== (params.get(VIEWS[kind].session) ?? "")) {
                 return refused("the ticket was minted for another view");
             }
-            return { answer: "runnerView", allowed: true, ...opt("member", held.identity?.email.toLowerCase()) };
+            return { answer: "runnerView", allowed: true, ...opt("member", held.caller.email?.toLowerCase()) };
         },
         revoke: (email) => {
             const target = email?.toLowerCase();
             for (const [ticket, held] of tickets) {
-                if (target === undefined || held.identity?.email.toLowerCase() === target) {
+                if (target === undefined || held.caller.email?.toLowerCase() === target) {
                     tickets.delete(ticket);
                 }
             }

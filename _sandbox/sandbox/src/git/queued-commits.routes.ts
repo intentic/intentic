@@ -3,7 +3,7 @@ import { changeIsFrom } from "@intentic/sandbox-contract/schemas/git/git-scope";
 import type { GitView } from "@intentic/sandbox-contract/schemas/git/git-view";
 import type { QueuedCommit } from "@intentic/sandbox-contract/schemas/git/queued-commit";
 import { ORPCError } from "@orpc/server";
-import type { Caller } from "../auth/auth.js";
+import type { Reach } from "../auth/actor.js";
 import type { Services } from "../composition.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { conversationShownTo } from "./every-push.js";
@@ -84,8 +84,8 @@ export const createGitQueuedCommits = (services: QueuedServices, doorFor: (view:
     });
 
 // One a caller is shown: their own press, or one whose conversation and copy they may see.
-const shownTo = (services: Pick<Services, "agents">, caller: Caller | undefined, record: QueuedCommit): boolean =>
-    (caller !== undefined && record.by === caller.email) || [record.origin, record.view?.agent].every((id) => conversationShownTo(services, caller, id));
+const shownTo = (services: Pick<Services, "agents">, caller: Reach, record: QueuedCommit): boolean =>
+    (caller.email !== undefined && record.by === caller.email) || [record.origin, record.view?.agent].every((id) => conversationShownTo(services, caller, id));
 
 interface QueuedCommitRouteDeps {
     readonly services: Pick<Services, "agents" | "auth">;
@@ -124,7 +124,7 @@ export const queuedCommitRoutes = (i: ReturnType<typeof gitImplementer>, { servi
         });
     }),
     queuedCommits: i.queuedCommits.handler(({ context }) => ({
-        commits: queued.list().filter((record) => shownTo(services, context.identity, record)),
+        commits: queued.list().filter((record) => shownTo(services, context.actor.reach, record)),
     })),
     dropQueuedCommit: i.dropQueuedCommit.handler(({ input }) => {
         try {

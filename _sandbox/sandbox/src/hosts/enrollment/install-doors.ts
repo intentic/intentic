@@ -3,7 +3,7 @@ import { orgTerminalRefusal } from "@intentic/sandbox-contract/policy/org-locks"
 import { type SyncEnrollmentAnswer, SyncEnrollmentRequestSchema } from "@intentic/sandbox-contract/schemas/devices";
 import { type PeerEnrollmentRequest, PeerEnrollmentRequestSchema } from "@intentic/sandbox-contract/schemas/hosts";
 import type { Context } from "hono";
-import type { AppEnv } from "../../app-env.js";
+import { type AppEnv, personOfRequest } from "../../app-env.js";
 import { ownerDenied, unavailableIfUnreadable } from "../../auth/owner-gates.js";
 import type { Services } from "../../composition.js";
 import { readBoundedJson } from "../../http/bounded-body.js";
@@ -131,7 +131,7 @@ export const enrollKey = async (c: Context<AppEnv>, services: Doors): Promise<Re
         if (denied !== undefined) {
             return denied;
         }
-        const held = orgTerminalRefusal(await services.orgPolicy.current(), c.get("identity")?.email);
+        const held = orgTerminalRefusal(await services.orgPolicy.current(), personOfRequest(c)?.email);
         if (held !== undefined) {
             return c.json({ error: held }, 403);
         }

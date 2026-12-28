@@ -11,11 +11,12 @@ import type { StorageRoots } from "./storage-catalog.js";
 import { createStorageRoutes } from "./storage.routes.js";
 import { type CheckoutActions, CheckoutActionRefused } from "./checkout-usage.js";
 import { plant, removeStorageTrees, storageTree } from "./storage.testing.js";
+import { toolActor } from "../../../auth/actor.js";
 
 // The four storage procedures over a real temp tree, through oRPC's own call so the contract's schemas judge every
 // input and answer: what a scan reports, what a clean frees, and what a clean refuses.
 
-const context: OrpcContext = { headers: new Headers(), method: "POST", url: "/system/storage" };
+const context: OrpcContext = { headers: new Headers(), method: "POST", url: "/system/storage", actor: toolActor("loopback") };
 const NOW = Date.now();
 const OLD = 30 * 24 * 60 * 60 * 1000;
 

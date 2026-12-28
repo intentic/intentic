@@ -1,10 +1,12 @@
+import { errorMessage } from "@intentic/base/errors";
 import { opt } from "../opt.js";
 import { type ExtensionReach, extensionRouteReach, listenerSegmentOf } from "@intentic/extension-manifest";
 import { EXTENSION_TOKEN_HEADER } from "@intentic/sandbox-contract/protocol/headers";
 import { sandboxRouteFor } from "@intentic/sandbox-contract";
 import { tokenEquals } from "./auth.js";
 import { type ControlTokens, ControlTokensUnreadableError, controlScoped, type ResolvedControlToken } from "./tokens/control-tokens.js";
-import type { Principal } from "./principal.js";
+import { type Actor, type Reach, toolActor } from "./actor.js";
+import type { KeyReach } from "../access/key-reach.js";
 import type { Presented } from "../peers/enrollment.js";
 
 // Grants: every credential the daemon accepts instead of the owner's Google bearer, in one table so each fails the same
@@ -16,17 +18,16 @@ import type { Presented } from "../peers/enrollment.js";
 export type GrantVerdict = "ok" | "unauthorized" | "out-of-scope" | "unavailable";
 
 // What a grant answers.
-// `principal` rides only on an admission from a grant whose credential names a party; a per-boot secret admits a
-// process and says nothing more.
+// `actor` rides on every admission: who the credential names, and what they may see and change behind the route
+// (actor.ts). A per-boot secret names a process of the owner's.
 // `unavailable` is a store this daemon could not read: its own problem, never a revocation the holder must act on.
 // `why` rides on a refusal the route itself makes, whatever the credential declared, said in place of the bare one.
 export type GrantOutcome =
-    | { readonly verdict: "ok"; readonly principal?: Principal }
+    | { readonly verdict: "ok"; readonly actor: Actor }
     | { readonly verdict: "unauthorized" }
     | { readonly verdict: "out-of-scope"; readonly why?: string }
     | { readonly verdict: "unavailable"; readonly detail: string };
 
-const OK: GrantOutcome = { verdict: "ok" };
 const UNAUTHORIZED: GrantOutcome = { verdict: "unauthorized" };
 const OUT_OF_SCOPE: GrantOutcome = { verdict: "out-of-scope" };
 
@@ -41,14 +42,14 @@ export interface Grant {
 // The shape the panel and agent grants share: one secret fixed for the daemon's lifetime, one declared reach.
 // Scope is checked before the secret on purpose: a wrong-route holder should be told which failure it is, not just
 // "your token is wrong".
-const fixedSecretGrant = (header: string, name: string, reaches: (method: string, path: string) => boolean, secret: string): Grant => ({
+const fixedSecretGrant = (header: string, name: string, actor: Actor, reaches: (method: string, path: string) => boolean, secret: string): Grant => ({
     header,
     name,
     authorize: async (presented, method, path) => {
         if (!reaches(method, path)) {
             return OUT_OF_SCOPE;
         }
-        return tokenEquals(presented, secret) ? OK : UNAUTHORIZED;
+        return tokenEquals(presented, secret) ? { verdict: "ok", actor } : UNAUTHORIZED;
     },
 });
 
@@ -110,7 +111,7 @@ export const callingExtension = (
 // present answers.
 // `undefined` means no grant header was presented at all, so the caller falls through to the bearer path.
 export type GrantAdmission =
-    | { readonly admitted: true; readonly principal?: Principal }
+    | { readonly admitted: true; readonly actor: Actor }
     | { readonly admitted: false; readonly status: 401 | 403 | 503; readonly error: string };
 
 export const admitByGrant = async (
@@ -126,7 +127,7 @@ export const admitByGrant = async (
         }
         const outcome = await grant.authorize(presented, method, path);
         if (outcome.verdict === "ok") {
-            return outcome.principal === undefined ? { admitted: true } : { admitted: true, principal: outcome.principal };
+            return { admitted: true, actor: outcome.actor };
         }
         // Out of scope is its own answer: the right credential on the wrong route reads "not for this route", not 401.
         if (outcome.verdict === "out-of-scope") {
@@ -145,6 +146,8 @@ export interface GrantSources {
     readonly panelToken: string;
     readonly agentToken: string;
     readonly controlTokens: ControlTokens;
+    // What a key's holder may see and change, as the bot it runs as stands now (access/key-reach.ts).
+    readonly reachOfKey: (key: ResolvedControlToken) => Promise<KeyReach>;
     // Passed in rather than imported, so this module stays free of platform/ and is testable with a one-line fake.
     // `checkedIn` is true only for the watcher's poll, not the transport; only the poll refreshes the heartbeat.
     readonly verifySync: (presented: string, checkedIn: boolean) => Promise<Presented>;
@@ -152,9 +155,23 @@ export interface GrantSources {
     readonly verifyExtension: (presented: string) => ExtensionGrant | undefined;
 }
 
-export const grantsOf = ({ panelToken, agentToken, controlTokens, verifySync, verifyExtension }: GrantSources): readonly Grant[] => [
-    fixedSecretGrant("x-intentic-panel", "panel token", panelReach, panelToken),
-    fixedSecretGrant("x-intentic-agent", "agent token", agentReach, agentToken),
+// The reach of a key as its bot stands now, or the refusal: a bot that can no longer act reaches nothing, and one whose
+// record this daemon cannot read is this daemon's problem, like a token it cannot read.
+const standingOf = async (
+    token: ResolvedControlToken,
+    reachOfKey: GrantSources["reachOfKey"],
+): Promise<{ readonly ok: true; readonly reach: Reach } | { readonly ok: false; readonly outcome: GrantOutcome }> => {
+    try {
+        const held = await reachOfKey(token);
+        return held.ok ? held : { ok: false, outcome: { verdict: "out-of-scope", why: `this API key is refused. ${held.reason}` } };
+    } catch (error) {
+        return { ok: false, outcome: { verdict: "unavailable", detail: errorMessage(error) } };
+    }
+};
+
+export const grantsOf = ({ panelToken, agentToken, controlTokens, reachOfKey, verifySync, verifyExtension }: GrantSources): readonly Grant[] => [
+    fixedSecretGrant("x-intentic-panel", "panel token", toolActor("panel"), panelReach, panelToken),
+    fixedSecretGrant("x-intentic-agent", "agent token", toolActor("agent"), agentReach, agentToken),
     {
         // An extension's daemon reach, its backend's and its processes' alike: the minted per-extension token resolves
         // to the manifest's `permissions.daemon`, in the same glob grammar the UI half's `permissions.sandbox` uses, plus
@@ -170,7 +187,7 @@ export const grantsOf = ({ panelToken, agentToken, controlTokens, verifySync, ve
             if (declared(method, path)?.extension === false) {
                 return EXTENSION_WITHHELD;
             }
-            return extensionReach(grant, method, path) ? OK : OUT_OF_SCOPE;
+            return extensionReach(grant, method, path) ? { verdict: "ok", actor: toolActor("extension") } : OUT_OF_SCOPE;
         },
     },
     {
@@ -196,9 +213,18 @@ export const grantsOf = ({ panelToken, agentToken, controlTokens, verifySync, ve
             if (!controlScoped(token.scope, method, path)) {
                 return OUT_OF_SCOPE;
             }
+            const standing = await standingOf(token, reachOfKey);
+            if (!standing.ok) {
+                return standing.outcome;
+            }
+            // An extension's backend answers with the extension's own reach and is told of a program by name alone, so it
+            // could hold a bot to nothing: a key kept to less than the owner's stays off it.
+            if (token.runAs !== undefined && path.startsWith("/x/")) {
+                return { verdict: "out-of-scope", why: `this API key acts as the bot "${token.runAs}", and an extension cannot hold a bot to its limits: use a key that acts for the owner` };
+            }
             // a failed last-used stamp must not reject an otherwise valid request.
             await controlTokens.touch(token.id).catch(() => undefined);
-            return { verdict: "ok", principal: { kind: "control", id: token.id, label: token.label, scope: token.scope, ...opt("runAs", token.runAs) } };
+            return { verdict: "ok", actor: { kind: "key", id: token.id, label: token.label, scope: token.scope, ...opt("runAs", token.runAs), reach: standing.reach } };
         },
     },
     {
@@ -216,7 +242,7 @@ export const grantsOf = ({ panelToken, agentToken, controlTokens, verifySync, ve
             if (holder.kind === "unreadable") {
                 return { verdict: "unavailable", detail: holder.detail };
             }
-            return holder.kind === "enrolled" ? OK : UNAUTHORIZED;
+            return holder.kind === "enrolled" ? { verdict: "ok", actor: toolActor("computer") } : UNAUTHORIZED;
         },
     },
 ];

@@ -3,6 +3,7 @@ import type { ProvenCaller } from "./auth.js";
 import type { SandboxMetrics } from "@intentic/sandbox-contract/schemas/metrics";
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
 import { framedEvent, framedMetrics, framedSubagents, type Provenance, visibleTo } from "./fleet-scope.js";
+import { OWNER_REACH } from "./actor.js";
 
 // The two fences over the fleet, as pure rules: whose conversation counts as a guest's, what a fenced member may see
 // of work that is not theirs, and which frames of the event stream reach either. The routes apply these; this pins
@@ -27,7 +28,7 @@ describe("visibleTo", () => {
 
     test("every other tier, and the owner's own tools, see the fleet whole", () => {
         expect(visibleTo(viewer, { owner: { email: "ada@example.com" } })).toBe(true);
-        expect(visibleTo(undefined, {})).toBe(true);
+        expect(visibleTo(OWNER_REACH, {})).toBe(true);
     });
 
     test("a home conversation is its owner's and the sandbox owner's to see, no other member's", () => {
@@ -112,7 +113,7 @@ describe("framedEvent", () => {
             paths: ["support/a.md"],
         });
         expect(framedEvent(viewer, undefined, changed, nowhere)).toBe(changed);
-        expect(framedEvent(undefined, undefined, changed, nowhere)).toBe(changed);
+        expect(framedEvent(OWNER_REACH, undefined, changed, nowhere)).toBe(changed);
     });
 
     // An empty batch already means "refetch the whole tree", and that refetch is itself fenced.
@@ -180,7 +181,7 @@ describe("framedEvent", () => {
         expect(framedEvent(fenced, ["support"], changed, adas)).toEqual({ ...changed, paths: ["support/a.md"] });
         expect(framedEvent(fenced, ["support"], { ...changed, paths: ["finance/b.csv"] }, adas)).toBeUndefined();
         expect(framedEvent(viewer, undefined, { ...changed, agent: "c-2" }, adas)).toBeUndefined();
-        expect(framedEvent(undefined, undefined, changed, nowhere)).toBe(changed);
+        expect(framedEvent(OWNER_REACH, undefined, changed, nowhere)).toBe(changed);
     });
 
     // Who is online is shared; which file a tab has open and which conversation it shows are places, cut like the rest.
@@ -222,7 +223,7 @@ describe("framedEvent", () => {
             ],
         });
         // The owner's own tools see every place.
-        expect(framedEvent(undefined, undefined, frame, agentOf)).toBe(frame);
+        expect(framedEvent(OWNER_REACH, undefined, frame, agentOf)).toBe(frame);
     });
 });
 
@@ -258,7 +259,7 @@ describe("framedMetrics", () => {
 
     test("a conversation the registry does not know is left out even for a caller who sees the fleet whole", () => {
         expect(Object.keys(framedMetrics(viewer, metrics, agentOf).sessions)).toEqual(["mine", "theirs", "support"]);
-        expect(Object.keys(framedMetrics(undefined, metrics, agentOf).sessions)).toEqual(["mine", "theirs", "support"]);
+        expect(Object.keys(framedMetrics(OWNER_REACH, metrics, agentOf).sessions)).toEqual(["mine", "theirs", "support"]);
     });
 
     // A card left out of the caller's frame still holds its memory: it moves to the rest, so the cards a caller sees and
@@ -307,6 +308,6 @@ describe("framedSubagents", () => {
 
     test("leaves out one whose parent the registry does not know, even for a caller who sees the fleet whole", () => {
         expect(ids(framedSubagents(viewer, sessions, agentOf))).toEqual(["call-1", "sub-2", "call-3"]);
-        expect(ids(framedSubagents(undefined, sessions, agentOf))).toEqual(["call-1", "sub-2", "call-3"]);
+        expect(ids(framedSubagents(OWNER_REACH, sessions, agentOf))).toEqual(["call-1", "sub-2", "call-3"]);
     });
 });

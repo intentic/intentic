@@ -12,6 +12,7 @@ import { testConfig } from "../env.config.testing.js";
 import { memorySettingsStore } from "../harness/route-stores.testing.js";
 import { readWorkspaceFile } from "../workspace/files/workspace-files.js";
 import { createSettingsRoutes } from "./settings.routes.js";
+import { toolActor } from "../auth/actor.js";
 
 // (2026-12-21) POST /settings/model-roles/own: an extension arranging a job it declares itself. The pipelines extension
 // asks it once, when main's CI repair became a job of its own (`pipeline-repair`, split from `pipeline-fix`): beside the
@@ -56,7 +57,7 @@ const harness = (initial: Partial<SandboxSettings> = {}) => {
     });
     const routes = createSettingsRoutes(services);
     const as = (token?: string) => {
-        const context: OrpcContext = { headers: new Headers(token === undefined ? {} : { [EXTENSION_TOKEN_HEADER]: token }), method: "POST", url: "/settings/model-roles/own" };
+        const context: OrpcContext = { headers: new Headers(token === undefined ? {} : { [EXTENSION_TOKEN_HEADER]: token }), method: "POST", url: "/settings/model-roles/own", actor: toolActor("extension") };
         return { context };
     };
     return { routes, as, placed: async () => (await services.sandboxSettings.get()).roleSetups, writes: () => writes };

@@ -13,7 +13,6 @@ import type { RunnerCommand } from "@intentic/sandbox-contract/protocol/doors/ru
 import { implement, ORPCError } from "@orpc/server";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
-import { areasOf } from "../auth/principal.js";
 import { type FleetAdviceDeps, fitsNeeds, fleetAdvice, fleetState, placeCommand, sessionFit } from "../runners/fleet-advice.js";
 import { relayCommand, stopRemoteCommand } from "../runners/offload/command-relay.js";
 import type { ExpectedRun } from "../system/resources/queue/command-peaks.js";
@@ -219,10 +218,10 @@ export const createOffloadRoutes = (deps: OffloadDeps) => {
         }),
         runs: i.runs.handler(() => ({ runs: records.map((entry) => ({ ...entry })) })),
         // Which machine a new session should start on; the caller's own folder limit decides whether a runner can take it.
-        placement: i.placement.handler(async ({ input, context }) => await fleetAdvice(deps, input, areasOf(context.identity))),
+        placement: i.placement.handler(async ({ input, context }) => await fleetAdvice(deps, input, context.actor.reach.areas)),
         // Its two halves, for an editor that shares one read of the machines across every draft open at once.
         fleet: i.fleet.handler(async () => await fleetState(deps)),
-        fit: i.fit.handler(async ({ input, context }) => await sessionFit(deps, input, areasOf(context.identity))),
+        fit: i.fit.handler(async ({ input, context }) => await sessionFit(deps, input, context.actor.reach.areas)),
         // The rules the queue applies, less the ones that exempt a line from it (a search, a dev server): those never
         // queue, so they are never heavy work to send anywhere.
         kinds: i.kinds.handler(async () => ({

@@ -3,7 +3,7 @@ import type { AuditActor } from "@intentic/sandbox-contract/schemas/audit";
 import { sandboxRouteFor } from "@intentic/sandbox-contract";
 import type { ContractRoute } from "@intentic/sandbox-contract/protocol/routes";
 import type { Context, Next } from "hono";
-import type { AppEnv } from "../app-env.js";
+import { actorOfRequest, type AppEnv } from "../app-env.js";
 import { opt } from "../opt.js";
 import { actorOfCaller } from "./audit-actor.js";
 import type { AuditService } from "./audit-service.js";
@@ -220,15 +220,14 @@ export const auditRequests =
         const note: AuditNote = {};
         await notes.run(note, next);
         const outcome = outcomeOf(c.res.status);
-        const identity = c.get("identity");
-        const principal = c.get("principal");
+        const actor = actorOfRequest(c);
         // An unauthenticated refusal names nobody; recording it would only record that the internet exists.
-        const anonymous = note.actor === undefined && identity === undefined && principal === undefined;
+        const anonymous = note.actor === undefined && actor.kind !== "person" && actor.kind !== "key";
         if (note.skip === true || outcome === undefined || (outcome === "refused" && anonymous)) {
             return;
         }
         audit.record({
-            actor: note.actor ?? actorOfCaller(identity, principal),
+            actor: note.actor ?? actorOfCaller(actor),
             action,
             ...opt("target", note.target ?? targetOf(c, route.path)),
             ...(outcome === "refused" ? { outcome } : {}),

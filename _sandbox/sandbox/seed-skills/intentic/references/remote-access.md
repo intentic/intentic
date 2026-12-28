@@ -73,7 +73,8 @@ An answer the sandbox would refuse waits in the panel as **Not saved** with the 
 changes their access.
 
 Under the people, **Bots** are who unattended work runs as (automations, sender rules, contacts and tokens name one in
-`runAs`), each acting for a person and holding a shared access or none.
+`runAs`), each acting for a person and holding a shared access or none. An API token that names a bot sees and changes
+what that bot may, on every request; one that names none acts for the owner.
 
 **Shared access** is reusable access (say, Interns) that people, bots and roles hold, asked in the same rows. Whoever
 holds one has what it says now: changing it changes them all, and one that is gone leaves them nothing. A role's limits

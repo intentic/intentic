@@ -5,11 +5,12 @@ import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 import { memorySettingsStore } from "../harness/route-stores.testing.js";
 import { createSettingsRoutes } from "./settings.routes.js";
+import { toolActor } from "../auth/actor.js";
 
 // `adoptTimezone` is the one settings write that must refuse to overwrite. Every browser that opens a workspace calls
 // it, so "last one wins" would mean a colleague in Tokyo silently moving an owner's nightly chores eight hours.
 
-const context: OrpcContext = { headers: new Headers(), method: "POST", url: "/settings/timezone" };
+const context: OrpcContext = { headers: new Headers(), method: "POST", url: "/settings/timezone", actor: toolActor("loopback") };
 
 test("the first browser's clock is taken, and no later one moves it or any other setting", async () => {
     const sandboxSettings = memorySettingsStore({ chatPages: false, systemPrompt: "Be brief." });

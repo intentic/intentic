@@ -1,6 +1,7 @@
 import type { DiagnosticsAnswer, DiagnosticsQuery } from "@intentic/sandbox-contract/schemas/diagnostics";
 import { Hono } from "hono";
 import type { AppEnv } from "../app-env.js";
+import { OWNER_REACH } from "../auth/actor.js";
 import { type ConversationReader, conversationReader, registryProvenance } from "../auth/scope/conversation-reader.js";
 import type { Services } from "../composition.js";
 import { createFleetReads } from "../conversations/recall/fleet-reads.js";
@@ -47,4 +48,4 @@ export const recordsDiagnostics = async (services: Pick<Services, "config" | "us
 });
 
 /** Whose eyes a sandbox-wide records read is made with: this sandbox's own tools', every conversation but a private one. */
-export const sandboxReader = (services: Pick<Services, "agents">): ConversationReader => conversationReader(undefined, registryProvenance(services.agents));
+export const sandboxReader = (services: Pick<Services, "agents">): ConversationReader => conversationReader(OWNER_REACH, registryProvenance(services.agents));

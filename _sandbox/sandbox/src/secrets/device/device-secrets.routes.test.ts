@@ -7,12 +7,13 @@ import { errorCode, rejectForbidden } from "../../harness/route-client.testing.j
 import { createDeviceSecretRoutes, type DeviceSecretRoutesDeps } from "./device-secrets.routes.js";
 import { fakeDevices, fakeKeyring, type FakeKeyring, pointerOf, SANDBOX_URL } from "./keyring.testing.js";
 import { secretsSliceFake } from "../secrets-slice.testing.js";
+import { toolActor } from "../../auth/actor.js";
 
 // The owner's Type into…, the keyrings this sandbox reaches, and pairing two of them, driven through the handlers: a
 // sandbox-held value goes sealed to the computer typing it under its own program guard, a keyring's entry is typed by its
 // keyring or relayed computer to computer, and each typing lands on the ledger with where it went.
 
-const owner: OrpcContext = { headers: new Headers(), method: "POST", url: "/secrets/type-into" };
+const owner: OrpcContext = { headers: new Headers(), method: "POST", url: "/secrets/type-into", actor: toolActor("loopback") };
 
 const setup = async (keyrings: Readonly<Record<string, FakeKeyring>>, options: { readonly owner?: boolean } = {}) => {
     const slice = secretsSliceFake(fakeDevices(keyrings));

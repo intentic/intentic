@@ -12,13 +12,15 @@ import { implement, ORPCError } from "@orpc/server";
 import type { z } from "zod";
 import { routeChat } from "../prompt/chat-router.js";
 import type { Services } from "../../composition.js";
-import type { OrpcContext } from "../../app-env.js";
+import { contextAs, type OrpcContext } from "../../app-env.js";
 import { resolveWithin } from "../../workspace/files/workspace-files-paths.js";
 import { type QueueChange, queueView } from "../../conversations/actor/conversation-queue.js";
 import { rewindConversation } from "../checkpoints/rewind.js";
 import { commandListOf, commandsOf } from "../providers/agent-commands.js";
 import { type AccountSwitch, switchAccount } from "../providers/accounts/switch-account.js";
-import { areasOf, runAsOf } from "../../auth/principal.js";
+import { personActor } from "../../auth/actor.js";
+import { holderOf } from "../../auth/connections.js";
+import { runAsOf } from "../../auth/principal.js";
 import { operatorHere } from "../../auth/operator.js";
 import { speakerOf, spokenBy } from "../../seams/turn-speaker.js";
 import { recordIfExtensionOpens } from "../../extensions/runtime/extension-conversations.js";
@@ -55,7 +57,7 @@ const replyNote = (input: AgentReply): AuditNote => ({
 const refuseFresh = (services: Services, context: OrpcContext, conversationId: string, freshOf: FreshOf | undefined): void => {
     const origin = freshOf === undefined ? undefined : services.agents.entry(freshOf.conversationId);
     if (origin !== undefined) {
-        refuseUnlessVisible(context.identity, provenanceOf(origin));
+        refuseUnlessVisible(context.actor.reach, provenanceOf(origin));
     }
     const refused = freshOf === undefined ? undefined : freshRefusal((id) => services.agents.entry(id), conversationId, freshOf);
     if (refused !== undefined) {
@@ -83,7 +85,7 @@ const openingOf = (
 const ownedBy = (services: Pick<Services, "agents">, context: OrpcContext, conversationId: string | undefined): void => {
     const entry = conversationId === undefined ? undefined : services.agents.entry(conversationId);
     if (entry !== undefined) {
-        refuseUnlessVisible(context.identity, provenanceOf(entry));
+        refuseUnlessVisible(context.actor.reach, provenanceOf(entry));
     }
 };
 
@@ -113,7 +115,7 @@ const stopTheirs = async (services: Services, context: OrpcContext, input: Param
         refuseUnlessTheirsToStop(context, live.speaker);
     }
     const stopped = await services.turns.stop(input);
-    const others = services.conversations.queued(input.conversationId).items.filter((item) => stopRefusal(context.identity, item.speaker) !== undefined);
+    const others = services.conversations.queued(input.conversationId).items.filter((item) => stopRefusal(context.actor.reach, item.speaker) !== undefined);
     if (stopped.stopped && others.length > 0) {
         void services.turns.release({ conversationId: input.conversationId, ids: others.map((item) => item.id) });
     }
@@ -154,8 +156,7 @@ export const actingContext = async (services: Services, context: OrpcContext): P
     if (acting.kind !== "person") {
         return { context, acting };
     }
-    const { principal: _program, ...rest } = context;
-    return { context: { ...rest, identity: acting.caller }, acting };
+    return { context: contextAs(personActor(acting.caller), context), acting };
 };
 type ActingAtDoor = Exclude<AgentDoorCaller, { readonly refused: string }>;
 
@@ -188,12 +189,12 @@ export const sayAtAgentDoor = async (services: Services, received: OrpcContext, 
     }
     // The card has to work in the part of the workspace this caller holds, and a guest has to name one at all;
     // checked before anything is started. An unfenced caller pays no read for this.
-    await refuseUnlessReachable(services, context.identity, input.actsAs);
+    await refuseUnlessReachable(services, context.actor.reach, input.actsAs);
     drivenBy(services, context, conversationId);
     await refuseFromBranch(services, conversationId, input);
     const opening = await withOpeningSeal(services, context, conversationId, openingOf(services, context, conversationId, input), input.private);
     // Who is asking, from what the middleware verified on this request, never from the body.
-    const speaker = speakerOf(context.identity, context.principal);
+    const speaker = speakerOf(context.actor);
     // An extension's backend opening a conversation hears its runs end (extension-conversations.ts), and the
     // conversation is latched as that extension's run of the job it named, which the board stacks by.
     const openedBy = await recordIfExtensionOpens(services, (name) => context.headers.get(name), conversationId);
@@ -216,8 +217,8 @@ export const sayAtAgentDoor = async (services: Services, received: OrpcContext, 
             {
                 ...onStandingPick({ ...asked, conversationId }, services.agents.entry(conversationId)),
                 ...spokenBy(speaker),
-                ...opt("areas", areasOf(context.identity)),
-                ...opt("runAs", runAsOf(context.principal)),
+                ...opt("areas", context.actor.reach.areas),
+                ...opt("runAs", runAsOf(context.actor)),
             },
             { ...opt("carry", carry), ...opt("handoff", handoff) },
             true,
@@ -236,8 +237,8 @@ export const sayAtAgentDoor = async (services: Services, received: OrpcContext, 
             ...opt("extension", extension),
             conversationId,
             ...spokenBy(speaker),
-            ...opt("areas", areasOf(context.identity)),
-            ...opt("runAs", runAsOf(context.principal)),
+            ...opt("areas", context.actor.reach.areas),
+            ...opt("runAs", runAsOf(context.actor)),
         },
     });
     if ("invalid" in receipt) {
@@ -314,11 +315,7 @@ export const createAgentRoutes = (services: Services) => {
             );
             // Registered like /events: a member removed, re-graded or re-fenced, or a control token revoked, stops
             // reading the run now, not at their next attach.
-            const holder = context.identity ?? context.principal;
-            const unregister =
-                holder === undefined
-                    ? undefined
-                    : services.auth?.connections.register(holder, () => cut(new ORPCError("FORBIDDEN", { message: "authorization revoked" })));
+            const unregister = services.auth?.connections.register(holderOf(context.actor), () => cut(new ORPCError("FORBIDDEN", { message: "authorization revoked" })));
             try {
                 yield head;
                 for await (const entry of entries) {
@@ -383,7 +380,7 @@ export const createAgentRoutes = (services: Services) => {
         steer: i.steer.handler(async ({ input, context }) => {
             drive(context, input.conversationId);
             const { conversationId, ...steer } = input;
-            const speaker = speakerOf(context.identity, context.principal);
+            const speaker = speakerOf(context.actor);
             const steered = await services.turns.steerIn(conversationId, { ...steer, speaker, by: await steeredBy(services, conversationId, speaker) });
             if ("invalid" in steered) {
                 throw new ORPCError("BAD_REQUEST", { message: steered.invalid });
@@ -469,7 +466,7 @@ export const createAgentRoutes = (services: Services) => {
         // composer waits on this before the first turn goes out, so a failure here must cost that turn nothing but a
         // sentence. Read within the asker's own fence, so a role it lands on is one they may actually send through.
         routeChat: i.routeChat.handler(({ input, context, signal }) =>
-            routeChat(services, input, context.identity?.areas, signal, assistantsOf(context.identity), context.identity?.email),
+            routeChat(services, input, context.actor.reach.areas, signal, assistantsOf(context.actor.reach), context.identity?.email),
         ),
     };
 };

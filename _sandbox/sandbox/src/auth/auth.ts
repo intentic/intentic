@@ -1,8 +1,9 @@
 import type { AccessProfile } from "@intentic/sandbox-contract/schemas/access-profiles";
 import type { AgentAccess, CredentialReach, EditScope, ManageRight } from "@intentic/sandbox-contract/schemas/members";
+import type { Reach } from "./actor.js";
 import { type ToolCeiling, ToolCeilingSchema } from "@intentic/sandbox-contract/schemas/tool-ceiling";
 import { entryId } from "@intentic/sandbox-contract/schemas/internal";
-import type { GrantedTier, MemberTier } from "@intentic/sandbox-contract/schemas/shared";
+import type { GrantedTier } from "@intentic/sandbox-contract/schemas/shared";
 import type { ProofMethod } from "@intentic/sandbox-contract/schemas/system";
 import {
     accessRefusal,
@@ -337,24 +338,9 @@ export { tokenEquals } from "./token-equals.js";
 
 // A verified identity plus the trust tier it holds here, what every authorized request acts as.
 // Role is resolved fresh on each authorize (owner + members re-read), so a re-grade applies on the very next request.
-export interface Caller extends VerifiedIdentity {
-    // The tier their access makes; an owner and a maintainer hold every other answer below.
-    readonly tier: MemberTier;
-    // Whether they may start agents, and where they may change files by hand (a subset of `areas`). Absent: what the
-    // tier means, which for the owner is everything.
-    readonly agents?: AgentAccess;
-    readonly edits?: "none" | "all" | readonly string[];
-    // A home-only member's answer to whether their home lands by itself and they may land it (`landsHere`).
-    readonly lands?: true;
-    // The folders of the workspace this caller reaches, and with them which role cards they may wear; absent means the
-    // whole workspace, which is what the owner always holds. Read off their row per request, so changing it narrows them
-    // on their very next call.
-    readonly areas?: readonly string[];
-    // A chatting guest's assistants by role id, inside what their folders hold; absent is every one they hold. For a
-    // home-only member, the one role their assistant wears (sandbox-contract `assistantRoleOf`).
-    readonly assistants?: readonly string[];
-    // The parts of the sandbox they were given (sandbox-contract `holdsRight`); the owner and a maintainer run every one.
-    readonly manages?: readonly ManageRight[];
+export interface Caller extends VerifiedIdentity, Reach {
+    readonly email: string;
+    readonly name?: string;
 }
 
 // What authorize() hands the middleware: the caller and the proof behind them, so a session renewal keeps its methods

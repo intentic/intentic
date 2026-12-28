@@ -2,7 +2,6 @@ import type { agentsContract } from "@intentic/sandbox-contract/contracts/agents
 import { type Implementer, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../../../app-env.js";
 import { listedTo, provenanceOf } from "../../../auth/fleet-scope.js";
-import { areasOf } from "../../../auth/principal.js";
 import type { Services } from "../../../composition.js";
 import { publishRuntimeChange } from "../../../seams/runtime-feed.js";
 import { speakerOf } from "../../../seams/turn-speaker.js";
@@ -53,8 +52,8 @@ export const queuedFixRoutes = (i: AgentsImplementer, services: Pick<Services, "
             queued.queue({
                 agent: entry.id,
                 by: context.identity?.email,
-                speaker: speakerOf(context.identity, context.principal),
-                areas: areasOf(context.identity),
+                speaker: speakerOf(context.actor),
+                areas: context.actor.reach.areas,
             }),
         );
     }),
@@ -62,12 +61,12 @@ export const queuedFixRoutes = (i: AgentsImplementer, services: Pick<Services, "
     queuedFixes: i.queuedFixes.handler(({ context }) => ({
         fixes: queued.list().filter((record) => {
             const entry = services.agents.entry(record.agent);
-            return entry === undefined ? record.by === context.identity?.email : listedTo(context.identity, provenanceOf(entry));
+            return entry === undefined ? record.by === context.identity?.email : listedTo(context.actor.reach, provenanceOf(entry));
         }),
     })),
     dropQueuedFix: i.dropQueuedFix.handler(({ input, context }) => {
         const entry = services.agents.entry(input.id);
-        if (entry !== undefined && !listedTo(context.identity, provenanceOf(entry))) {
+        if (entry !== undefined && !listedTo(context.actor.reach, provenanceOf(entry))) {
             throw new ORPCError("FORBIDDEN", { message: "not one of your conversations" });
         }
         refusedWhileAsking(() => queued.drop(input.id, input.fix));

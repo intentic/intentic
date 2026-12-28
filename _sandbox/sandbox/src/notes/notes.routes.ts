@@ -20,7 +20,7 @@ export const createNotesRoutes = (services: Services) => {
             const readable = fencedTo<{ readonly path: string }>(await fenceFor(context), ({ path }) => path);
             const named = (open: NoteOpen): NoteOpen[] => {
                 const entry = services.agents.entry(open.conversation);
-                return entry === undefined || !listedTo(context.identity, provenanceOf(entry)) ? [] : [{ ...open, ...opt("title", sharedTitleOf(entry)) }];
+                return entry === undefined || !listedTo(context.actor.reach, provenanceOf(entry)) ? [] : [{ ...open, ...opt("title", sharedTitleOf(entry)) }];
             };
             const folders = await noteInventory(services);
             return {

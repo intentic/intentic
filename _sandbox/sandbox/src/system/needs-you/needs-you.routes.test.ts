@@ -5,26 +5,26 @@ import { providersContract } from "@intentic/sandbox-contract/contracts/provider
 import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import { unstubbed } from "@intentic/testing";
 import { call, implement, type Router } from "@orpc/server";
-import type { OrpcContext } from "../../app-env.js";
-import type { ProvenCaller } from "../../auth/auth.js";
+import { contextAs, type OrpcContext } from "../../app-env.js";
 import type { Services } from "../../composition.js";
 import { createNeedsYouRoutes } from "./needs-you.routes.js";
+import { personActor, toolActor } from "../../auth/actor.js";
 
 // GET /system/needs-you over the daemon's own procedures: each asked as the caller, so the list says nothing its reader
 // could not have read. Which rows follow from the answers is the contract's (models/needs-you/needs-rule.test.ts).
 
 type SandboxRouter = Router<typeof sandboxContract, OrpcContext>;
 
-const context = (tier?: MemberTier): OrpcContext => ({
-    headers: new Headers(),
-    method: "GET",
-    url: "/system/needs-you",
-    ...(tier === undefined ? {} : { identity: { email: "ada@example.com", tier } as ProvenCaller }),
-});
+const context = (tier?: MemberTier): OrpcContext =>
+    contextAs(tier === undefined ? toolActor("loopback") : personActor({ email: "ada@example.com", tier, methods: ["google"] }), {
+        headers: new Headers(),
+        method: "GET",
+        url: "/system/needs-you",
+    });
 
 // The three procedures these tests answer, each noting who it was asked as; every other read fails, taking its row alone.
 const asked: string[] = [];
-const noted = (name: string, by: OrpcContext): void => void asked.push(`${name} as ${by.identity?.tier ?? "owner"}`);
+const noted = (name: string, by: OrpcContext): void => void asked.push(`${name} as ${by.actor.reach.tier}`);
 const router = {
     git: {
         remoteRepos: implement(gitContract).$context<OrpcContext>().remoteRepos.handler(({ context: by }) => {

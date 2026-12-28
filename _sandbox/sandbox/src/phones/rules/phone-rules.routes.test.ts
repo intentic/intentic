@@ -3,16 +3,18 @@ import { PhoneRulesConfigSchema, type PhoneRulesState } from "@intentic/sandbox-
 import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import { unstubbed } from "@intentic/testing";
 import { call } from "@orpc/server";
-import type { OrpcContext } from "../../app-env.js";
+import { contextAs, type OrpcContext } from "../../app-env.js";
 import type { Services } from "../../composition.js";
 import { PhoneRulesRefused } from "./phone-refusal.js";
 import type { PhoneReader, PhoneRules } from "./phone-rules.js";
 import { createPhoneRulesRoutes } from "./phone-rules.routes.js";
+import { personActor } from "../../auth/actor.js";
 
 // The rules' door: the person who carries the phone is often a guest here, so they get as far as reading their own phone
 // and asking for time on it, and everything that changes what holds them is a manager's.
 
-const as = (email: string, tier: MemberTier): OrpcContext => ({ headers: new Headers(), method: "POST", url: "/phone-rules", identity: { email, tier, methods: ["google"] } });
+const as = (email: string, tier: MemberTier): OrpcContext =>
+    contextAs(personActor({ email, tier, methods: ["google"] }), { headers: new Headers(), method: "POST", url: "/phone-rules" });
 const PAT = as("pat@example.com", "maintainer");
 const SAM = as("sam@example.com", "guest");
 

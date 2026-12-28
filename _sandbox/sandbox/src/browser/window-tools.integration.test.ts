@@ -12,7 +12,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
 import { call } from "@orpc/server";
 import { unstubbed } from "@intentic/testing";
-import type { AppEnv, OrpcContext } from "../app-env.js";
+import { type AppEnv, contextAs } from "../app-env.js";
 import type { Services } from "../composition.js";
 import { createDownloadsRoutes } from "./downloads/downloads.routes.js";
 import { createMediaTickets } from "../auth/tokens/media-tickets.js";
@@ -25,6 +25,7 @@ import { answerPermissionAsk, configurePermissions, sitePermissions } from "./pe
 import { answerFileChooser } from "./uploads/file-chooser.js";
 import { dropFiles } from "./uploads/drop.js";
 import { uploadedFiles, writeUploadPart } from "./uploads/upload-store.js";
+import { personActor } from "../auth/actor.js";
 
 /* The person's own window's tools through a real Chromium, started the way own-browser.ts starts it (a plain process
    with a debugging port, attached afterwards) but headless: a download lands in the workspace's downloads and is listed with
@@ -204,7 +205,7 @@ describe.skipIf(!chromium.runs)(chromium.title("a window's downloads, uploads, p
             history: unstubbed<Services["history"]>("history", { notifyUserWrite: () => undefined }),
             files: unstubbed<Services["files"]>("files", {}),
         });
-        const caller: OrpcContext = { headers: new Headers(), method: "POST", url: "/browser", identity: { email: "max@example.com", tier: "maintainer", methods: ["google"] } };
+        const caller = contextAs(personActor({ email: "max@example.com", tier: "maintainer", methods: ["google"] }), { headers: new Headers(), method: "POST", url: "/browser" });
         const pageId = [...(browserWindowRecord(NAME)?.pages.keys() ?? [])][0] ?? "";
         const printed = await call(routes.printPage, { name: NAME, pageId }, { context: caller });
         expect(printed).toMatchObject({ name: "Tools.pdf", url: `${origin}/`, state: "done" });

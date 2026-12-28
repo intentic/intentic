@@ -303,9 +303,9 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
 
     const routes = {
         merged: i.merged.handler(async ({ input, context }) => {
-            const fence = callerFence(context.identity);
+            const fence = callerFence(context.actor.reach);
             const repos = ["root", ...(await currentRepos(services.workspace.root))].filter((repo) => fenceOpens(fence, repo === "root" ? "" : repo));
-            const reads = conversationReader(context.identity, registryProvenance(services.agents));
+            const reads = conversationReader(context.actor.reach, registryProvenance(services.agents));
             return services.perf.track("git.merged", { repos: repos.length }, async () =>
                 mergedWork({
                     repos: await Promise.all(repos.map(async (repo) => ({ repo, dir: await repoDir(repo) }))),
@@ -318,7 +318,7 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
             );
         }),
         branchLandings: i.branchLandings.handler(async ({ input, context }) => {
-            refuseFenced(callerFence(context.identity), input.repo === "root" ? "" : input.repo);
+            refuseFenced(callerFence(context.actor.reach), input.repo === "root" ? "" : input.repo);
             const main = await repoDir(input.repo);
             const dir = await services.branchCheckouts.refresh(input.repo, input.branch);
             return branchLandings(dir, main, input.before);
@@ -543,7 +543,7 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
         // The Push button and Back up (remote/backup/backup.routes.ts); the push polled below.
         ...backupRoutes(i, { services, repoDir, pushRuns, inView: view !== undefined }),
         pushState: i.pushState.handler(({ input }) => pushRuns.state(input.repo)),
-        pushes: i.pushes.handler(({ context }) => pushes(context.identity)),
+        pushes: i.pushes.handler(({ context }) => pushes(context.actor.reach)),
         // Cancelling a settled push is harmless: the kill just finds no pid to act on.
         pushCancel: i.pushCancel.handler(({ input }) => {
             pushRuns.cancel(input.repo);

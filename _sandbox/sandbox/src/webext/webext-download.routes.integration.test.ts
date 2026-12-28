@@ -9,6 +9,7 @@ import { createMediaTickets } from "../auth/tokens/media-tickets.js";
 import type { Services } from "../composition.js";
 import { mintDownloadPass } from "./download-pass.js";
 import { createWebExtDownloadRoute } from "./webext.routes.js";
+import { OWNER_REACH } from "../auth/actor.js";
 
 // POST /system/webext/download: a file of the person's downloads, sent here from Intentic Browser in parts, on that
 // browser's enrollment token.
@@ -91,7 +92,7 @@ describe("a download sent here", () => {
     });
 
     test("comes on a pass of the person's own, for that one file and as long as they are one of its people", async () => {
-        const { pass } = mintDownloadPass({ mediaTickets: tickets }, UPLOAD, undefined);
+        const { pass } = mintDownloadPass({ mediaTickets: tickets }, UPLOAD, OWNER_REACH);
         const other = UPLOAD.replace(/1$/u, "2");
         expect((await send("words", { token: pass, upload: other })).status).toBe(401);
         expect((await send("first ", { token: pass, total: 11 })).answer).toEqual({ ok: true });

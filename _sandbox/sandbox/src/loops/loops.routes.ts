@@ -19,7 +19,7 @@ export const createLoopsRoutes = (services: Services) => {
     return {
         // A loop carries its goal and prompt: listed only to those who may read its conversation.
         list: i.list.handler(async ({ context }) => {
-            const reads = conversationReader(context.identity, registryProvenance(services.agents));
+            const reads = conversationReader(context.actor.reach, registryProvenance(services.agents));
             return { loops: (await services.loops.list()).filter((loop) => reads(loop.conversationId)) };
         }),
         start: i.start.handler(async ({ input }) => {

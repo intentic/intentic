@@ -4,7 +4,7 @@ import { assistantRoleRefusal } from "@intentic/sandbox-contract/schemas/members
 import { isBuiltInRole, type Role } from "@intentic/sandbox-contract/schemas/roles";
 import { ORPCError } from "@orpc/server";
 import type { Services } from "../composition.js";
-import type { Caller } from "../auth/auth.js";
+import type { Reach } from "../auth/actor.js";
 
 // Which roles a person may act through, derived, never granted on its own. A role lives somewhere
 // (policy/role-home.ts), a person holds folders, and the roles whose home those cover are the ones they
@@ -73,8 +73,8 @@ export const givenRoleRefusal = async (services: Pick<Services, "roles">, assist
 };
 
 /** The assistants a caller's own list narrows them to: a chatting guest's, never anyone else's (a list on any other row says nothing). */
-export const assistantsOf = (caller: Pick<Caller, "tier" | "agents" | "assistants"> | undefined): readonly string[] | undefined =>
-    caller?.tier === "guest" && caller.agents !== "home" ? caller.assistants : undefined;
+export const assistantsOf = (caller: Pick<Reach, "tier" | "agents" | "assistants">): readonly string[] | undefined =>
+    caller.tier === "guest" && caller.agents !== "home" ? caller.assistants : undefined;
 
 // What a refusal can offer instead. A fence that reaches no role says so rather than naming an empty list, which
 // would read as a bug in the message.
@@ -90,10 +90,7 @@ const insteadTry = (roles: readonly Role[]): string =>
  * they live nowhere, and the conversation's own fence still holds under them.
  * Costs nothing for an unfenced caller naming a role, which is every owner-driven turn.
  */
-export const refuseUnlessReachable = async (services: RoleReachDeps, caller: Caller | undefined, actsAs: string | undefined): Promise<void> => {
-    if (caller === undefined) {
-        return;
-    }
+export const refuseUnlessReachable = async (services: RoleReachDeps, caller: Reach, actsAs: string | undefined): Promise<void> => {
     // A home-only guest speaks to its own home conversation, which is no card (conversations/home/home-conversation.ts).
     const guest = caller.tier === "guest" && caller.agents !== "home";
     if (!guest && (actsAs === undefined || isBuiltInRole(actsAs) || caller.areas === undefined)) {

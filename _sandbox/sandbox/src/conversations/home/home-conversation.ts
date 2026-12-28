@@ -36,10 +36,10 @@ const ONLY_HOME = "Your access here is your assistant: speak to it, and it start
 const NOT_ISOLATED =
     "A home conversation works in a copy of its own, where the work its subagents finish gathers before it lands: open it with `isolated`.";
 
-type Caller = Pick<OrpcContext, "identity">;
+type Caller = Pick<OrpcContext, "actor" | "identity">;
 
 // The caller's home conversation id, or the refusal: only a verified person, or the loopback owner, has one.
-export const homeIdOf = (services: Pick<Services, "auth">, context: Caller): string => {
+export const homeIdOf = (services: Pick<Services, "auth">, context: Pick<OrpcContext, "identity">): string => {
     const email = context.identity?.email ?? (services.auth === undefined ? LOOPBACK_OWNER : undefined);
     if (email === undefined) {
         throw new ORPCError("FORBIDDEN", { message: NOT_A_PERSON });
@@ -87,7 +87,7 @@ export const homeOpening = (
  * that writes into, starts, or lands a conversation asks before acting. Nothing for anyone else.
  */
 export const refuseUnlessHome = (services: Pick<Services, "auth">, context: Caller, conversationId: string | undefined): void => {
-    if (context.identity?.agents === "home" && conversationId !== homeIdOf(services, context)) {
+    if (context.actor.reach.agents === "home" && conversationId !== homeIdOf(services, context)) {
         throw new ORPCError("FORBIDDEN", { message: ONLY_HOME });
     }
 };
@@ -98,6 +98,6 @@ export const homeConversationOf = (services: Pick<Services, "auth" | "agents">, 
     const conversationId = homeIdOf(services, context);
     // Framed like every other door's card, so it carries its person's own read marker (auth/scope/read-markers.ts).
     const card = boardCard(services.agents, conversationId);
-    const agent = card === undefined ? undefined : framedSummary(context.identity, card);
+    const agent = card === undefined ? undefined : framedSummary(context.actor.reach, card);
     return { conversationId, ...opt("agent", agent), lands: landsHereFor(services, context) ? "itself" : "asks" };
 };

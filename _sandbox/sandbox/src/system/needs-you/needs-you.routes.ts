@@ -39,8 +39,8 @@ export const createNeedsYouRoutes = (services: Services, router: () => Router<ty
     let again: ReturnType<typeof setTimeout> | undefined;
     return {
         needsYou: i.needsYou.handler(async ({ context }) => {
-            const caller = context.identity;
-            const key = caller === undefined ? "" : `${caller.email}\0${caller.tier}`;
+            const caller = context.actor.reach;
+            const key = JSON.stringify([caller.email, caller.tier, caller.areas]);
             return flights.run(key, async () => {
                 const client = createRouterClient(router(), {
                     context,
@@ -48,7 +48,7 @@ export const createNeedsYouRoutes = (services: Services, router: () => Router<ty
                         // The tier floor stands in front of the HTTP door (app.ts), which a call in process does not pass.
                         ({ procedure, next }) => {
                             const { method = "POST", path } = procedure["~orpc"].route;
-                            const refused = caller === undefined || path === undefined ? undefined : memberRefusal(caller, method, path);
+                            const refused = path === undefined ? undefined : memberRefusal(caller, method, path);
                             if (refused !== undefined) {
                                 throw new ORPCError("FORBIDDEN", { message: refused.error });
                             }
@@ -58,8 +58,7 @@ export const createNeedsYouRoutes = (services: Services, router: () => Router<ty
                 });
                 const rows = await readNeedsYou({
                     client,
-                    // No identity is the owner's own tool or a loopback run.
-                    maintains: caller === undefined || tierAtLeast(caller.tier, "maintainer"),
+                    maintains: tierAtLeast(caller.tier, "maintainer"),
                     hosted,
                     slug: () => ownSlug(services),
                     hostedBuild: () => hostedBuild(services),

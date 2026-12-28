@@ -1,6 +1,6 @@
 import { SignInCodeRequestSchema } from "@intentic/sandbox-contract/schemas/system";
 import type { Context } from "hono";
-import type { AppEnv } from "../../app-env.js";
+import { type AppEnv, personOfRequest } from "../../app-env.js";
 import { noteAudit } from "../../audit/audit-http.js";
 import type { Services } from "../../composition.js";
 import { readBoundedJson } from "../../http/bounded-body.js";
@@ -25,7 +25,7 @@ export const signInCodeRawRoutes = defineRawRoutes((services: SignInCodeDeps, co
         if (services.auth === undefined) {
             return c.json({ error: NO_SIGN_IN }, 404);
         }
-        const caller = c.get("identity");
+        const caller = personOfRequest(c);
         if (caller?.tier !== "owner" || !caller.methods.includes("host")) {
             return c.json({ error: "only the computer that runs this sandbox makes sign-in codes: run `ic sandbox code` there" }, 403);
         }

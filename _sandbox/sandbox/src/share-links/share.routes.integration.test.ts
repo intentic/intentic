@@ -6,7 +6,7 @@ import type { OcrLine } from "@intentic/ocr/paddle-ocr";
 import { call } from "@orpc/server";
 import { unstubbed } from "@intentic/testing";
 import sharp from "sharp";
-import type { OrpcContext } from "../app-env.js";
+import { contextAs, type OrpcContext } from "../app-env.js";
 import { pesel } from "@intentic/privacy-detect/testing";
 import { privacySliceFake } from "../privacy/privacy-slice.testing.js";
 import type { LocalReaders } from "../privacy/readers.js";
@@ -15,11 +15,12 @@ import { createShareLinksService } from "./share-links-service.js";
 import { type SnapshotDeps, takeSnapshot } from "./share-links-snapshot.js";
 import { fakePlatform, memoryShareLinkStore, openHere, type Opened } from "./share-links.testing.js";
 import { createShareRoutes, type ShareRoutesDeps } from "./share.routes.js";
+import { personActor, toolActor } from "../auth/actor.js";
 
 // `share.*` as editors from before 1.470.0 call it, each call a shared link this sandbox keeps: what they are answered,
 // what the link then opens, and who may ask.
 
-const context: OrpcContext = { headers: new Headers(), method: "POST", url: "/share/create" };
+const context: OrpcContext = { headers: new Headers(), method: "POST", url: "/share/create", actor: toolActor("loopback") };
 const agent = { identity: { startedBy: undefined, areas: undefined, home: undefined, fresh: undefined }, social: { owner: undefined }, seal: undefined };
 const VALUE = pesel(1985, 3, 14);
 const WIDTH = 200;
@@ -170,7 +171,7 @@ describe("a share of some turns", () => {
 describe("a private conversation", () => {
     const rows: TranscriptRow[] = [{ role: "user", text: "the private words", rowId: "u1", sentAt: 1000 }];
     const sealed = { ...agent, seal: { since: 1, readers: [{ email: "anna@example.com" }] } };
-    const as = (email: string, tier: "owner" | "maintainer"): OrpcContext => ({ ...context, identity: { email, tier } as NonNullable<OrpcContext["identity"]> });
+    const as = (email: string, tier: "owner" | "maintainer"): OrpcContext => contextAs(personActor({ email, tier, methods: ["host"] }), context);
     const reader = { context: as("anna@example.com", "maintainer") };
     const world = async () => {
         const over = await routesOver(rows, { entry: sealed });

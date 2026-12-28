@@ -5,7 +5,7 @@ import type { SubagentSession } from "@intentic/sandbox-contract/schemas/termina
 import { ORPCError } from "@orpc/server";
 import type { PersistedAgent } from "../conversations/registry/agents-store.js";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
-import type { Caller } from "./auth.js";
+import { isOwnersTool, type Reach } from "./actor.js";
 import { sameEmail } from "./members/member-caller.js";
 import { readerView, type SealHold, sealedCard, sealedFrom, readVia } from "./seal-scope.js";
 import { homeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
@@ -51,27 +51,24 @@ export const provenanceOf = ({ identity, social, seal }: Pick<PersistedAgent, "i
 });
 
 // Whether the caller answers for or started it: a guest's whole reach, and whose work a member's own count of what is working reads (attention.routes.ts).
-export const theirs = (caller: Caller, agent: Provenance): boolean =>
-    (agent.owner !== undefined && sameEmail(agent.owner.email, caller.email)) ||
-    (agent.startedBy !== undefined && sameEmail(agent.startedBy, caller.email));
+export const theirs = (caller: Reach, agent: Provenance): boolean =>
+    caller.email !== undefined &&
+    ((agent.owner !== undefined && sameEmail(agent.owner.email, caller.email)) || (agent.startedBy !== undefined && sameEmail(agent.startedBy, caller.email)));
 
 // The one rule behind both narrowings that involve a fence, what a fenced member may read of the fleet and who a
 // conversation may be handed to: the work's folders lie inside the holder's (`accessCovers`), read off the two lists alone
 // so every route and every event frame can afford to ask it.
-const withinFence = (caller: Caller, agent: Provenance): boolean => accessCovers(caller.areas, agent.areas);
+const withinFence = (caller: Reach, agent: Provenance): boolean => accessCovers(caller.areas, agent.areas);
 
-// Whether the caller is shown this conversation at all: its card on the board, its diff for whoever lands it. Undefined
-// identity is the owner's own tool (a panel, loopback), which is shown everything. A home conversation is its owner's own
-// chat with the sandbox: the sandbox's owner is shown it, and no other member is (its subagents' work stays on the board
-// like anyone's). Whether they may also READ it is `visibleTo`, which a seal narrows.
-export const listedTo = (caller: Caller | undefined, agent: Provenance): boolean => {
-    if (caller === undefined) {
-        return true;
-    }
+// Whether the caller is shown this conversation at all: its card on the board, its diff for whoever lands it. The owner's
+// own tools (a panel, loopback) are shown everything. A home conversation is its owner's own chat with the sandbox: the
+// sandbox's owner is shown it, and no other member or bot is (its subagents' work stays on the board like anyone's).
+// Whether they may also READ it is `visibleTo`, which a seal narrows.
+export const listedTo = (caller: Reach, agent: Provenance): boolean => {
     // A home-only member sees their home and what it started or opened to judge, the sessions its ledger names, and nothing
     // else: the rest of the sandbox is no part of their access (conversations/home/home-conversation.ts).
     if (caller.agents === "home") {
-        return ((agent.home === true && theirs(caller, agent)) || supervisorOf(agent) === homeConversationId(caller.email)) && withinFence(caller, agent);
+        return ((agent.home === true && theirs(caller, agent)) || (caller.email !== undefined && supervisorOf(agent) === homeConversationId(caller.email))) && withinFence(caller, agent);
     }
     if ((caller.tier === "guest" || agent.home === true) && caller.tier !== "owner" && !theirs(caller, agent)) {
         return false;
@@ -82,14 +79,14 @@ export const listedTo = (caller: Caller | undefined, agent: Provenance): boolean
 // Whether the caller may read this conversation: its transcript, its title, anything it said. Everything `listedTo` shows
 // them, less a private conversation they are not a reader of (seal-scope.ts), whatever their tier: a seal is the one
 // narrowing the sandbox's owner and Full access are held to as well, and a program reads past none.
-export const visibleTo = (caller: Caller | undefined, agent: Provenance): boolean => listedTo(caller, agent) && !sealedFrom(caller, agent.seal);
+export const visibleTo = (caller: Reach, agent: Provenance): boolean => listedTo(caller, agent) && !sealedFrom(caller, agent.seal);
 
 /**
  * A summary as this caller is shown it: whole for a reader, a sealed card for anyone else it is listed to, else nothing.
  * Either way with their own read marker as its `seenAt` and nobody else's (scope/read-markers.ts): the
  * roster's pushes are built once for every listener, and this is where each one becomes a reader's.
  */
-export const framedSummary = (caller: Caller | undefined, summary: RosterCard, now: number = Date.now()): AgentSummary | undefined => {
+export const framedSummary = (caller: Reach, summary: RosterCard, now: number = Date.now()): AgentSummary | undefined => {
     if (!listedTo(caller, summary)) {
         return undefined;
     }
@@ -97,16 +94,16 @@ export const framedSummary = (caller: Caller | undefined, summary: RosterCard, n
     if (own.seal === undefined) {
         return own;
     }
-    const via = readVia(caller?.email, own.seal, now);
+    const via = readVia(caller.email, own.seal, now);
     return via === undefined ? sealedCard(own, caller) : readerView(own, via);
 };
 
-/** The caller as the board's rules read them; no identity is the owner's own tools, whose everything is. */
-export const boardReader = (caller: Caller | undefined): Reader => (caller === undefined ? EVERYONES : { email: caller.email, operates: tierAtLeast(caller.tier, "maintainer") });
+/** The caller as the board's rules read them; a program is no person, so everything it is shown is its to hear. */
+export const boardReader = (caller: Reach): Reader => (caller.email === undefined ? EVERYONES : { email: caller.email, operates: tierAtLeast(caller.tier, "maintainer") });
 
 // What of its news is this reader's to hear, and what it has to tell them now, worked out here from everybody's answers and
 // from what was told of it, neither of which crosses the wire (scope/card-news.ts).
-const ownNews = (caller: Caller | undefined, summary: RosterCard): AgentSummary => {
+const ownNews = (caller: Reach, summary: RosterCard): AgentSummary => {
     const { told: _told, askedOn: _people, ...marked } = summary;
     const card = ownSeen(caller, marked);
     const reader = boardReader(caller);
@@ -114,22 +111,23 @@ const ownNews = (caller: Caller | undefined, summary: RosterCard): AgentSummary 
 };
 
 // How much of a conversation reaches a person is their own business: each reader is shown their own answer alone. The
-// owner's own tools (no identity) are shown every answer, as they are shown everything.
-const ownNotify = (caller: Caller | undefined, summary: AgentSummary): AgentSummary => {
-    if (caller === undefined || (summary.notify === undefined && summary.tellWhenDone === undefined)) {
+// owner's own tools are shown every answer, as they are shown everything, and a bot nobody's.
+const ownNotify = (caller: Reach, summary: AgentSummary): AgentSummary => {
+    if (isOwnersTool(caller) || (summary.notify === undefined && summary.tellWhenDone === undefined)) {
         return summary;
     }
     const { notify, tellWhenDone, ...rest } = summary;
+    const { email } = caller;
     const own = <T>(all: readonly T[] | undefined, whose: (one: T) => string): T[] | undefined => {
-        const mine = all?.filter((one) => sameEmail(whose(one), caller.email)) ?? [];
+        const mine = email === undefined ? [] : (all?.filter((one) => sameEmail(whose(one), email)) ?? []);
         return mine.length === 0 ? undefined : mine;
     };
-    return { ...rest, ...opt("notify", own(notify, (choice) => choice.email)), ...opt("tellWhenDone", own(tellWhenDone, (email) => email)) };
+    return { ...rest, ...opt("notify", own(notify, (choice) => choice.email)), ...opt("tellWhenDone", own(tellWhenDone, (one) => one)) };
 };
 
 // The refusal a guest meets on someone else's conversation. Unnamed on purpose: whose it is would say what the guest
 // may not know.
-export const refuseUnlessVisible = (caller: Caller | undefined, agent: Provenance): void => {
+export const refuseUnlessVisible = (caller: Reach, agent: Provenance): void => {
     if (!listedTo(caller, agent)) {
         throw new ORPCError("FORBIDDEN", { message: "not one of your conversations" });
     }
@@ -141,7 +139,7 @@ export const refuseUnlessVisible = (caller: Caller | undefined, agent: Provenanc
 
 // The refusal for the routes that act on a conversation's work rather than its words (its diff, its land, its archive):
 // whoever is shown its card may, a private one included.
-export const refuseUnlessListed = (caller: Caller | undefined, agent: Provenance): void => {
+export const refuseUnlessListed = (caller: Reach, agent: Provenance): void => {
     if (!listedTo(caller, agent)) {
         throw new ORPCError("FORBIDDEN", { message: "not one of your conversations" });
     }
@@ -150,7 +148,7 @@ export const refuseUnlessListed = (caller: Caller | undefined, agent: Provenance
 // The sandbox-wide figures whole, a conversation's only when the registry knows it and the caller may see it: which
 // agents behind a fence are busy is itself a reading of the work the fence hides. What the hidden ones hold is summed,
 // unnamed, into `unattributed.hidden`, so the sessions shown and the rest still add up to the total.
-export const framedMetrics = (caller: Caller | undefined, metrics: SandboxMetrics, agentOf: (id: string) => Provenance | undefined): SandboxMetrics => {
+export const framedMetrics = (caller: Reach, metrics: SandboxMetrics, agentOf: (id: string) => Provenance | undefined): SandboxMetrics => {
     const sessions: Record<string, SessionMetrics> = {};
     const hidden: SessionMetrics[] = [];
     for (const [id, session] of Object.entries(metrics.sessions)) {
@@ -183,7 +181,7 @@ const sumSessions = (sessions: readonly SessionMetrics[]): SessionMetrics => {
 // The subagents conversations the caller may see started, as agents.list tells it only of those conversations: a
 // subagent's ask and report are its parent's work in prose. One whose parent the registry does not know is nobody's.
 export const framedSubagents = (
-    caller: Caller | undefined,
+    caller: Reach,
     sessions: readonly SubagentSession[],
     agentOf: (id: string) => Provenance | undefined,
 ): SubagentSession[] =>
@@ -210,7 +208,7 @@ const framedRepos = <T extends { readonly repos: readonly string[] }>(fence: Fen
 // Ref moves cut as framedRepos cuts them, still naming whose own refs they were only when the reader is shown every one
 // of those conversations: naming one they are not would say it exists. Without the names the reader reads every review
 // again, which is never wrong.
-const framedRefs = (caller: Caller, fence: Fence, event: RefsChanged, agentOf: (id: string) => Provenance | undefined): RefsChanged => {
+const framedRefs = (caller: Reach, fence: Fence, event: RefsChanged, agentOf: (id: string) => Provenance | undefined): RefsChanged => {
     const { conversations, ...framed } = framedRepos(fence, event);
     const shown =
         conversations?.every((id) => {
@@ -240,7 +238,7 @@ const framedTree = (fence: Fence, event: TreeChanged): TreeChanged => {
 
 // Who is online is every member's to see; where each tab is (the file it has open, the conversation on its screen) is
 // cut like everything else, since a place outside the reader's fence is a reading of the work behind it.
-const framedPresence = (caller: Caller, fence: Fence, user: PresenceUser, agentOf: (id: string) => Provenance | undefined): PresenceUser => {
+const framedPresence = (caller: Reach, fence: Fence, user: PresenceUser, agentOf: (id: string) => Provenance | undefined): PresenceUser => {
     const { path, sessionId, ...shown } = user;
     const conversation = sessionId === undefined ? undefined : agentOf(sessionId);
     return {
@@ -257,7 +255,7 @@ const framedPresence = (caller: Caller, fence: Fence, user: PresenceUser, agentO
 // One rule for every tier including a guest: a guest is always fenced (auth.ts MemberSchema) and reads its own
 // files, so cutting its frames to that fence is what keeps its tree from going stale behind it.
 export const framedEvent = (
-    caller: Caller | undefined,
+    caller: Reach,
     fence: Fence,
     event: SystemEvent,
     agentOf: (id: string) => Provenance | undefined,
@@ -269,7 +267,7 @@ export const framedEvent = (
         const now = Date.now();
         return { ...event, agents: event.agents.flatMap((agent) => framedSummary(caller, agent, now) ?? []) };
     }
-    if (caller === undefined) {
+    if (isOwnersTool(caller)) {
         return event;
     }
     switch (event.kind) {

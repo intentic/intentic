@@ -2,7 +2,7 @@ import { signInContract } from "@intentic/sandbox-contract/contracts/sign-in.con
 import { implement } from "@orpc/server";
 import type { Context } from "hono";
 import type { Services } from "../composition.js";
-import type { AppEnv, OrpcContext } from "../app-env.js";
+import { type AppEnv, type OrpcContext, personOfRequest } from "../app-env.js";
 import { bearerFrom, ForbiddenError } from "./auth.js";
 import { presentedBy } from "./proofs/session-proof.js";
 import { endLive } from "./members/revoke-held.js";
@@ -21,7 +21,7 @@ const createAccessRoutes = (services: AccessRoutesDeps) => ({
     // Loopback mode has no identity to bind a ticket to and no gate on the upgrades either, so it 404s and the browser
     // connects without one.
     wsTicket: (c: Context<AppEnv>): Response => {
-        const identity = c.get("identity");
+        const identity = personOfRequest(c);
         if (services.auth === undefined || identity === undefined) {
             return c.json({ error: "no verified identity to mint a ticket for" }, 404);
         }

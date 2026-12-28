@@ -5,12 +5,13 @@ import type { OrpcContext } from "../app-env.js";
 import { errorCode } from "../harness/route-client.testing.js";
 import { createGuardrailsRoutes } from "./guardrails.routes.js";
 import { guardrailsFake } from "./guardrails.testing.js";
+import { toolActor } from "../auth/actor.js";
 
 // The owner's guardrails through their routes: every write answers the whole view again with what each use case answers
 // now, an answer a use case does not take or an item of a use case set only as a whole is refused before anything is
 // written, and only the owner or Full access reaches a write (the contract's meta, which the daemon's middleware holds).
 
-const context: OrpcContext = { headers: new Headers(), method: "PUT", url: "/guardrails/posture" };
+const context: OrpcContext = { headers: new Headers(), method: "PUT", url: "/guardrails/posture", actor: toolActor("loopback") };
 
 const setup = async () => {
     const guardrails = await guardrailsFake();

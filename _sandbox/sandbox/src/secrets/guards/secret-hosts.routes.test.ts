@@ -14,6 +14,7 @@ import { secretsSliceFake } from "../secrets-slice.testing.js";
 import { guardsUnderGuardrails } from "../secrets-slice.js";
 import { guardrailsAt } from "../../guardrails/guardrails.testing.js";
 import { provenTurnHeaders } from "../../seams/workload-stamp.testing.js";
+import { toolActor } from "../../auth/actor.js";
 
 // Who may change a secret's host guard turns on the change, not a role: turning it on or taking hosts off it is open to
 // every caller the route admits; turning it off or adding a host is the owner's, asked for on a card when the agent's
@@ -55,7 +56,7 @@ const setup = (options: {
     return { routes: createSecretHostRoutes(deps), slice, widened };
 };
 
-const signedIn: OrpcContext = { headers: new Headers(), method: "PUT", url: "/secrets/hosts/GITHUB_TOKEN" };
+const signedIn: OrpcContext = { headers: new Headers(), method: "PUT", url: "/secrets/hosts/GITHUB_TOKEN", actor: toolActor("loopback") };
 // The agent's CLI: the per-boot token the grant middleware already checked, and the conversation its shell belongs to.
 const agentCli: OrpcContext = { ...signedIn, headers: new Headers({ "x-intentic-agent": "agent-token", ...provenTurnHeaders("conv-7") }) };
 

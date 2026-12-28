@@ -32,7 +32,7 @@ const personOf = (services: AudioRoutesServices, context: OrpcContext): AuditAct
     if (services.auth !== undefined && context.identity === undefined) {
         throw new ORPCError("FORBIDDEN", { message: "A listening session is started by a person; an agent starts one with its `audio` tools." });
     }
-    return actorOfCaller(context.identity, context.principal);
+    return actorOfCaller(context.actor);
 };
 
 export const createAudioRoutes = (services: AudioRoutesServices) => {
@@ -51,7 +51,7 @@ export const createAudioRoutes = (services: AudioRoutesServices) => {
             return read;
         }),
         stop: i.stop.handler(async ({ input, context }) => {
-            const session = await services.listening.stop(input.id, "asked", actorOfCaller(context.identity, context.principal));
+            const session = await services.listening.stop(input.id, "asked", actorOfCaller(context.actor));
             if (session === undefined) {
                 throw new ORPCError("NOT_FOUND", { message: `No listening session is called "${input.id}".` });
             }

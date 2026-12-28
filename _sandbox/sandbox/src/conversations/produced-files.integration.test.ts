@@ -13,6 +13,7 @@ import { isolatedAgent } from "./registry/agents-store.testing.js";
 import { guestReach } from "@intentic/sandbox-contract/protocol/member-reach";
 import type { PersistedAgent } from "./registry/agents-store.js";
 import { createProducedFileRoute, includeProducedFiles } from "./produced-files.js";
+import { personActor } from "../auth/actor.js";
 
 // A conversation's recorded results as bytes (produced-files.ts): who may take them, which paths count, and which copy
 // of the file answers before and after its work is accepted. On disk, since links and missing checkouts are the point.
@@ -47,7 +48,7 @@ const deps = (agent: PersistedAgent) => ({
 const app = ({ email = guest, tier = "guest", agent = entry }: { email?: string; tier?: MemberTier; agent?: PersistedAgent } = {}) => {
     const hono = new Hono<AppEnv>();
     hono.use("*", async (c, next) => {
-        c.set("identity", { email, tier, methods: [] });
+        c.set("actor", personActor({ email, tier, methods: [] }));
         await next();
     });
     hono.get("/agents/:id/documents/raw", createProducedFileRoute(deps(agent)));

@@ -1,6 +1,6 @@
 import { dirname } from "node:path";
 import type { Context } from "hono";
-import type { AppEnv } from "../../../app-env.js";
+import { type AppEnv, actorOfRequest } from "../../../app-env.js";
 import { callerFence } from "../../../auth/caller-fence.js";
 import type { Services } from "../../../composition.js";
 import { defineRawRoutes } from "../../../http/raw-route-server.js";
@@ -27,7 +27,7 @@ const servePagePicture =
         }
         // A page carries whatever files it names from anywhere in the workspace, so somebody held to some folders of it is
         // told there is none rather than shown what lies outside them.
-        if (callerFence(c.get("identity")) !== undefined) {
+        if (callerFence(actorOfRequest(c).reach) !== undefined) {
             return c.json({ error: "not found" }, 404);
         }
         const scoped = await scopedFileTarget(services, path, c);

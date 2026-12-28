@@ -1,6 +1,6 @@
 import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
 import { ORPCError } from "@orpc/server";
-import type { Caller } from "../../auth/auth.js";
+import type { Reach } from "../../auth/actor.js";
 import { conversationReader, registryProvenance } from "../../auth/scope/conversation-reader.js";
 import type { PersistedAgent } from "../../conversations/registry/agents-store.js";
 import type { PortForwards } from "../../ports/port-forwards.js";
@@ -27,11 +27,11 @@ export interface RunnerPortDeps {
    auth and anything listening there is the runner's to the bone. */
 
 // Throws unless the caller may preview a port of this runner.
-const assertMayPreview = (services: Pick<RunnerPortDeps, "auth" | "agents">, identity: Caller | undefined, runner: string): void => {
-    if (services.auth !== undefined && (identity === undefined || !tierAtLeast(identity.tier, "maintainer"))) {
+const assertMayPreview = (services: Pick<RunnerPortDeps, "auth" | "agents">, caller: Reach, runner: string): void => {
+    if (services.auth !== undefined && (caller.email === undefined || !tierAtLeast(caller.tier, "maintainer"))) {
         throw new ORPCError("FORBIDDEN", { message: "a runner's ports are previewed by a maintainer" });
     }
-    const reads = conversationReader(identity, registryProvenance(services.agents));
+    const reads = conversationReader(caller, registryProvenance(services.agents));
     if (!services.agents.list().some((agent) => agent.runner === runner && reads(agent.id))) {
         throw new ORPCError("FORBIDDEN", { message: `no conversation you may read runs on the runner "${runner}"` });
     }
@@ -39,12 +39,12 @@ const assertMayPreview = (services: Pick<RunnerPortDeps, "auth" | "agents">, ide
 
 export const forwardRunnerPort = async (
     services: RunnerPortDeps & { readonly portForwards: Pick<PortForwards, "forwardRunner"> },
-    identity: Caller | undefined,
+    caller: Reach,
     runner: string,
     port: number,
     urlOf: (slot: string) => string | undefined,
 ): Promise<{ previewUrl?: string }> => {
-    assertMayPreview(services, identity, runner);
+    assertMayPreview(services, caller, runner);
     await assertEnrolled(services.runners, runner);
     const { refused, socket } = await actOnRunner(services.runnerHub, runner, "previews of its ports", (client) => client.vetPort({ port }));
     if (refused !== undefined) {

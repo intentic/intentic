@@ -164,7 +164,7 @@ export const createAutomationsRoutes = (services: Services) => {
             return { ok: true } as const;
         }),
         pendingList: i.pendingList.handler(async ({ context }) => {
-            const { wakes, unreadable } = await heldWakesShown(services, context.identity);
+            const { wakes, unreadable } = await heldWakesShown(services, context.actor.reach);
             return { approvals: wakes, unreadable };
         }),
         // Approve a held wake: run it now with its snapshotted payload (the guard already ran when it was held); then

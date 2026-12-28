@@ -22,8 +22,9 @@ import { moveOwnListsOntoRungs } from "./automation-save.js";
 import { savedAutomation } from "./automation-daemon.testing.js";
 import { fileAutomationsStore } from "./automations-store.js";
 import { installWatchKinds } from "./watch/watch-kinds.testing.js";
+import { toolActor } from "../auth/actor.js";
 
-const context: OrpcContext = { headers: new Headers(), method: "POST", url: "/automations" };
+const context: OrpcContext = { headers: new Headers(), method: "POST", url: "/automations", actor: toolActor("loopback") };
 
 const NIGHTLY: Automation["trigger"] = { kind: "schedule", cron: "0 3 * * *" };
 const HOUR = 3_600_000;

@@ -13,7 +13,7 @@ export const createHistoryRoutes = (services: Pick<Services, "history">) => {
         // guest, gets the points without the words.
         list: i.list.handler(async ({ context }) => {
             const snapshots = await services.history.list();
-            return { snapshots: seesWholeFleet(context.identity) ? snapshots : snapshots.map(({ label: _label, ...point }) => point) };
+            return { snapshots: seesWholeFleet(context.actor.reach) ? snapshots : snapshots.map(({ label: _label, ...point }) => point) };
         }),
         diff: i.diff.handler(async ({ input }) => {
             const changes = await services.history.diff(input.id);

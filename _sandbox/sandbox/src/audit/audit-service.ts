@@ -22,7 +22,7 @@ import { settingsDiff } from "./settings-diff.js";
 //     services.audit.record({ actor, action: "retention.swept", target: "transcripts", details: { deleted: 12 } });
 //
 // It returns at once and never throws; the write, the chain and the forward happen behind it. `actor` is
-// `actorOfCaller(identity, principal)` for a request (audit-actor.ts), `{ kind: "agent", conversationId }` for an agent's
+// `actorOfCaller(context.actor)` for a request (audit-actor.ts), `{ kind: "agent", conversationId }` for an agent's
 // own act, `{ kind: "system", reason }` for the sandbox's. Keep `details` to a few facts, never a secret's value.
 
 // The audit settings the trail last saw in force, kept beside it: settings.json lives in the workspace, where an agent or

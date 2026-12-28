@@ -1,6 +1,6 @@
 import { DiagnosticsAskSchema } from "@intentic/sandbox-contract/schemas/diagnostics";
 import type { Context } from "hono";
-import type { AppEnv } from "../app-env.js";
+import { type AppEnv, personOfRequest } from "../app-env.js";
 import type { Services } from "../composition.js";
 import { soleLiveConversation } from "../conversations/actor/conversation-holdings.js";
 import { turnStandingOf } from "../conversations/actor/turn-standing.js";
@@ -33,7 +33,7 @@ export const diagnosticsRawRoutes = defineRawRoutes((services: Services) => ({
         if (on !== undefined) {
             return relayDiagnostics(services, c, on, query);
         }
-        const turn = c.get("identity") === undefined ? provenTurn(services, c) : undefined;
+        const turn = personOfRequest(c) === undefined ? provenTurn(services, c) : undefined;
         if (turn !== undefined && turnStandingOf(services.conversations, turn)?.powers.files === "none") {
             return c.json({ ok: false, message: "This turn's role keeps it off the sandbox's files, and its records with them." }, 403);
         }

@@ -8,7 +8,7 @@ import { STATE_DIR } from "@intentic/constants";
 import { call } from "@orpc/server";
 import { unstubbed } from "@intentic/testing";
 import { Hono } from "hono";
-import type { AppEnv, OrpcContext } from "../app-env.js";
+import { type AppEnv, contextAs, type OrpcContext } from "../app-env.js";
 import { auditRequests } from "../audit/audit-http.js";
 import type { OutwardAsk } from "../guard/outbound-guard.js";
 import { privacySliceFake } from "../privacy/privacy-slice.testing.js";
@@ -17,6 +17,7 @@ import { createShareLinksService, type ShareLinksService } from "./share-links-s
 import { type SnapshotDeps, takeSnapshot } from "./share-links-snapshot.js";
 import { createShareLinksRoutes, type ShareLinksRoutesDeps } from "./share-links.routes.js";
 import { fakePlatform, memoryShareLinkStore, openLink } from "./share-links.testing.js";
+import { personActor, toolActor } from "../auth/actor.js";
 
 // Shared links end to end against a real workspace on disk and a platform held in memory: what is shared is taken,
 // sealed, uploaded, committed and opened again with nothing but the link (and a password), as a recipient would.
@@ -312,8 +313,9 @@ const routesWith = (links: ShareLinksService, verdict: { allow: true } | { allow
     return createShareLinksRoutes(services, links);
 };
 
-const person: OrpcContext = { headers: new Headers(), method: "POST", url: "/share-links", identity: { email: "ann@example.com", tier: "owner", methods: ["google"] } };
-const agent: OrpcContext = { headers: new Headers({ "x-intentic-agent": "token" }), method: "POST", url: "/share-links" };
+const ann = personActor({ email: "ann@example.com", tier: "owner", methods: ["google"] });
+const person = contextAs(ann, { headers: new Headers(), method: "POST", url: "/share-links" });
+const agent: OrpcContext = { headers: new Headers({ "x-intentic-agent": "token" }), method: "POST", url: "/share-links", actor: toolActor("agent") };
 
 test("a program's link asks the owner's guardrail for outward actions; a person's press does not", async () => {
     const { root, links, platform } = await setup();
@@ -342,7 +344,7 @@ test("no key reaches the list beyond the link itself, nor the audit at all", asy
     const app = new Hono<AppEnv>();
     app.use("*", auditRequests({ record: (event) => recorded.push(event), recordsReads: () => false }));
     app.use("*", async (c, next) => {
-        c.set("identity", { email: "ann@example.com", tier: "owner", methods: ["google"] });
+        c.set("actor", ann);
         await next();
     });
     app.post("/share-links", async (c) => c.json(await call(routes.create, await c.req.json(), { context: person })));

@@ -93,7 +93,7 @@ export const verifyCallerAssertion = (services: Pick<Services, "config">, assert
  */
 const callerOfRequest = async (
     services: Pick<Services, "auth" | "extensionBackend">,
-    { identity, principal, headers }: Pick<OrpcContext, "identity" | "principal" | "headers">,
+    { identity, actor, headers }: Pick<OrpcContext, "identity" | "actor" | "headers">,
 ): Promise<{ readonly caller: ExtensionCallerIdentity; readonly proof?: readonly string[] }> => {
     if (identity !== undefined) {
         const folders = callerFence(identity);
@@ -110,8 +110,8 @@ const callerOfRequest = async (
             proof: identity.methods,
         };
     }
-    if (principal !== undefined) {
-        return { caller: { kind: "program", id: principal.id, label: principal.label } };
+    if (actor.kind === "key") {
+        return { caller: { kind: "program", id: actor.id, label: actor.label } };
     }
     const extension = callingExtension(services.extensionBackend.verifyExtensionToken, (name) => headers.get(name) ?? undefined);
     if (extension !== undefined) {
@@ -126,7 +126,7 @@ const callerOfRequest = async (
 export const assertionOfRequest = async (
     services: Pick<Services, "auth" | "extensionBackend" | "config">,
     extension: string,
-    context: Pick<OrpcContext, "identity" | "principal" | "headers">,
+    context: Pick<OrpcContext, "identity" | "actor" | "headers">,
 ): Promise<string> => {
     const { caller, proof } = await callerOfRequest(services, context);
     return mintCallerAssertion(services, extension, caller, proof);

@@ -2,7 +2,7 @@ import { complianceContract } from "@intentic/sandbox-contract/contracts/complia
 import { implement } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
 import { noteAudit } from "../audit/audit-http.js";
-import { actorOf } from "../auth/principal.js";
+import { signerOf } from "../auth/principal.js";
 import type { Services } from "../composition.js";
 import { documentFilename, renderDocument } from "./drafts.js";
 import { markdownToDocx } from "./docx.js";
@@ -23,7 +23,7 @@ export const createComplianceRoutes = (
     // The audit trail records both writes by name (audit/audit-http.ts), with what only the handler knows noted there (which
     // items were applied, which document went out); this keeps the line in the daemon's log too.
     const log = (context: OrpcContext, event: { readonly kind: "preset.applied" | "document.downloaded" } & Record<string, string | readonly string[]>): void =>
-        services.logger.info({ compliance: event, actor: actorOf(context.identity, context.principal) }, `compliance: ${event.kind}`);
+        services.logger.info({ compliance: event, actor: signerOf(context.actor) }, `compliance: ${event.kind}`);
     return {
         report: i.report.handler(async () => reportOf(await gatherFacts(services))),
         document: i.document.handler(async ({ input, context }) => {

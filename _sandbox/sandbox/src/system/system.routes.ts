@@ -20,8 +20,8 @@ import {
 import { errorMessage } from "@intentic/base/errors";
 import { implement, ORPCError } from "@orpc/server";
 import { cachedAsync } from "@intentic/base/held";
-import type { Caller } from "../auth/auth.js";
-import type { Principal } from "../auth/principal.js";
+import { type Actor, personOf } from "../auth/actor.js";
+import { holderOf } from "../auth/connections.js";
 import { listSubagentSessions, pairLiveSubagents } from "../agent/subagents/subagents.js";
 import { createBrowserTabRoutes } from "../browser/tabs/browser-tabs.routes.js";
 import { createScreenAppsRoutes } from "../desktop/screen-apps.routes.js";
@@ -105,9 +105,9 @@ type EventsAsk = { readonly clientId?: string | undefined; readonly roster?: Ros
 async function* systemEvents(
     services: Services,
     signal: AbortSignal | undefined,
-    identity: Caller | undefined,
+    actor: Actor,
     { clientId, roster, capacity }: EventsAsk,
-    { headers, principal }: { readonly headers: Headers; readonly principal?: Principal },
+    { headers }: Pick<OrpcContext, "headers">,
 ): AsyncGenerator<SystemEvent> {
     if (signal?.aborted === true) {
         return;
@@ -119,9 +119,9 @@ async function* systemEvents(
     // A narrowed caller's stream is cut frame by frame (auth/fleet-scope.ts): a guest's own conversations and no
     // paths, a fenced member's own folders. Resolved once: a change of their access closes the connection, so this
     // never outlives the grant it was read from.
-    const fence = callerFence(identity);
+    const fence = callerFence(actor.reach);
     // Who this connection reads composer drafts as: a draft's push is for its writer's windows alone.
-    const reader = draftOwnerOf({ identity, principal });
+    const reader = draftOwnerOf({ actor });
     // Sent before subscribing so it appears before any wait.
     yield await helloFrame(services, fence);
     // Every subscription this connection holds, released together and last-first: at the end of the stream, or at the
@@ -141,7 +141,7 @@ async function* systemEvents(
         controller.abort();
     });
     const enqueue = (event: SystemEvent): void => {
-        const framed = framedEvent(identity, fence, event, services.agents.get);
+        const framed = framedEvent(actor.reach, fence, event, services.agents.get);
         if (framed !== undefined) {
             backlog.push(framed);
         }
@@ -161,8 +161,9 @@ async function* systemEvents(
         onWake();
     };
     // Registers before subscribing, so the broadcast reaches existing members before the snapshot paints back.
-    if (identity !== undefined && clientId !== undefined) {
-        releases.push(registerPresence(clientId, identity, isHandheld(headers.get("user-agent") ?? undefined)));
+    const person = personOf(actor);
+    if (person !== undefined && clientId !== undefined) {
+        releases.push(registerPresence(clientId, person, isHandheld(headers.get("user-agent") ?? undefined)));
     }
     releases.push(
         subscribePresence((users) => send({ kind: "presence", users })),
@@ -204,12 +205,9 @@ async function* systemEvents(
     }
     // Registered after every step that could throw, right before the loop, so a dead entry can't leak. A control token's
     // stream registers too, so revoking the token cuts it rather than only refusing its next request.
-    const holder = identity ?? principal;
-    if (holder !== undefined) {
-        const unregisterAccess = services.auth?.connections.register(holder, () => controller.abort());
-        if (unregisterAccess !== undefined) {
-            releases.push(unregisterAccess);
-        }
+    const unregisterAccess = services.auth?.connections.register(holderOf(actor), () => controller.abort());
+    if (unregisterAccess !== undefined) {
+        releases.push(unregisterAccess);
     }
     abort.addEventListener("abort", onWake);
     try {
@@ -488,7 +486,7 @@ export const createSystemRoutes = (services: Services) => {
             );
             return { ...minted, email, now: Date.now() };
         }),
-        events: i.events.handler(({ input, context, signal }) => systemEvents(services, signal, context.identity, input, context)),
+        events: i.events.handler(({ input, context, signal }) => systemEvents(services, signal, context.actor, input, context)),
         // A tab's self-report, accepted only for its own live connection; identity-less callers update nothing.
         presence: i.presence.handler(({ input, context }) => {
             if (context.identity !== undefined) {
@@ -528,7 +526,7 @@ export const createSystemRoutes = (services: Services) => {
             return { accounts: [...totals.values()] };
         }),
         // Measured by this request, never in the background; each caller is told only of conversations it may see.
-        metrics: i.metrics.handler(async ({ context }) => framedMetrics(context.identity, await services.liveMetrics.read(), services.agents.get)),
+        metrics: i.metrics.handler(async ({ context }) => framedMetrics(context.actor.reach, await services.liveMetrics.read(), services.agents.get)),
         // Every attachable session behind the terminal panel.
         // - web-*: the user's own shells
         // - panel-*: dev servers, labeled by panel key; dockerd and local-model panels read as kind "process", and a
@@ -554,7 +552,7 @@ export const createSystemRoutes = (services: Services) => {
         // watched spawn.
         subagents: i.subagents.handler(async ({ context }) => {
             await pairLiveSubagents(services.conversations);
-            return { sessions: framedSubagents(context.identity, listSubagentSessions(services.conversations), services.agents.get) };
+            return { sessions: framedSubagents(context.actor.reach, listSubagentSessions(services.conversations), services.agents.get) };
         }),
         // The three `system.*Device*` procedures are implemented in hosts/devices.routes.ts, beside the devices they
         // act on, and merged into this object by router.ts; the wire shape is the same either way.

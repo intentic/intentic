@@ -199,7 +199,7 @@ export const createMessagesRoutes = (services: Pick<Services, "s2s">, deps: Mess
         take: i.take.handler(async ({ input, context }) => {
             const { message } = await placedFor(services.s2s, deps.askers, context, input.id);
             const names = message.attachments.map((file) => file.name).filter((name) => input.files?.includes(name) ?? true);
-            const target = await takeTarget(deps.take, context.identity, input.dest, names, "a message's files");
+            const target = await takeTarget(deps.take, context.actor.reach, input.dest, names, "a message's files");
             for (const name of names) {
                 const opened = await services.s2s.threads.openFile(input.id, name);
                 if (opened !== undefined) {

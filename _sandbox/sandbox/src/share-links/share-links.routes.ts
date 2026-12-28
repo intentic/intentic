@@ -34,7 +34,7 @@ export const createShareLinksRoutes = (services: ShareLinksRoutesDeps, links: Sh
 
     // A conversation's link is as visible as the conversation; a file's or folder's as the workspace.
     const readable = (context: OrpcContext) => {
-        const reads = conversationReader(context.identity, registryProvenance(services.agents));
+        const reads = conversationReader(context.actor.reach, registryProvenance(services.agents));
         return (source: ShareLinkSource): boolean => source.kind !== "conversation" || reads(source.conversationId);
     };
 

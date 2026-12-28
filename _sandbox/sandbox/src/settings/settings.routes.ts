@@ -107,7 +107,7 @@ export const createSettingsRoutes = (services: Services) => {
             const [settings, jobs, cards] = await Promise.all([
                 services.sandboxSettings.get(),
                 servedModelRoles(services),
-                reachableRoles(services, context.identity?.areas, assistantsOf(context.identity)),
+                reachableRoles(services, context.actor.reach.areas, assistantsOf(context.actor.reach)),
             ]);
             return { roles: withPlacements(settings, jobs), worn: wornRoles(settings, cards, jobs) };
         }),

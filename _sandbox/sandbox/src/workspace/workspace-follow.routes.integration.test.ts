@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { unstubbed } from "@intentic/testing";
 import { call } from "@orpc/server";
-import type { OrpcContext } from "../app-env.js";
+import { contextAs, type OrpcContext } from "../app-env.js";
 import type { Services } from "../composition.js";
 import type { PersistedAgent } from "../conversations/registry/agents-store.js";
 import { conversationEntry, isolatedAgent } from "../conversations/registry/agents-store.testing.js";
@@ -10,6 +10,7 @@ import { createLogger } from "../logger.js";
 import { diskTree } from "./disk-tree.testing.js";
 import { checkoutFollow, closeCheckoutFollow, FOLLOW_LEASE_MS } from "./watch/checkout-follow.js";
 import { createWorkspaceFollowRoutes } from "./workspace-follow.routes.js";
+import { personActor, toolActor } from "../auth/actor.js";
 
 // Who may follow files in a conversation's own copy, and what is watched for them: the same two questions a read of
 // that copy asks (may this caller see the conversation, does their fence reach the path), the shared tree left to its
@@ -34,9 +35,9 @@ const routesOver = (entries: readonly PersistedAgent[]) => {
     );
 };
 
-// The owner's own tools carry no member identity; everyone else arrives as the member the bearer proved.
-const owner: OrpcContext = { headers: new Headers(), method: "POST", url: "/workspace/follow-checkout" };
-const as = (identity: NonNullable<OrpcContext["identity"]>): OrpcContext => ({ ...owner, identity });
+// The owner's own tools name no person; everyone else arrives as the member the bearer proved.
+const owner: OrpcContext = { headers: new Headers(), method: "POST", url: "/workspace/follow-checkout", actor: toolActor("loopback") };
+const as = (person: NonNullable<OrpcContext["identity"]>): OrpcContext => contextAs(personActor(person), owner);
 
 beforeEach(async () => {
     base = await diskTree({ "work/": "", "worktrees/c-1/docs/": "", "worktrees/c-1/support/": "" });

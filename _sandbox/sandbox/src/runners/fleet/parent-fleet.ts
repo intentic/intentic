@@ -10,7 +10,7 @@ import {
 } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import type { Context } from "hono";
 import { z } from "zod";
-import type { AppEnv } from "../../app-env.js";
+import { type AppEnv, personOfRequest } from "../../app-env.js";
 import type { Services } from "../../composition.js";
 import type { LiveTaint } from "../../guard/turn-taint.js";
 import { opt } from "../../opt.js";
@@ -160,7 +160,7 @@ const fromParent = (body: string): string => {
 // parent may have placed here, never a person at this runner nor a shell naming no turn or none it proves (turn-reader.ts).
 const relayedTurn = (services: FleetRelayDeps, c: Context<AppEnv>): { readonly fleet: ParentFleetCall; readonly named: string } | undefined => {
     const fleet = services.runnerParent.current?.fleet;
-    if (fleet === undefined || c.get("identity") !== undefined) {
+    if (fleet === undefined || personOfRequest(c) !== undefined) {
         return undefined;
     }
     const named = c.req.header("x-intentic-conversation");

@@ -143,12 +143,12 @@ export const createPrivacyRoutes = (services: PrivacyServices) => {
         }),
         // Each entry quotes the text around what was masked, so it is read as its conversation is.
         log: i.log.handler(async ({ context }) => {
-            const reads = conversationReader(context.identity, registryProvenance(services.agents));
+            const reads = conversationReader(context.actor.reach, registryProvenance(services.agents));
             return (await shield.ledger.recent()).filter((entry) => reads(entry.conversationId));
         }),
         // The conversation's own words, so read as the conversation is: one this caller cannot read answers as one never masked.
         shielded: i.shielded.handler(async ({ input, context }) => {
-            const reads = conversationReader(context.identity, registryProvenance(services.agents));
+            const reads = conversationReader(context.actor.reach, registryProvenance(services.agents));
             if (!reads(input.conversationId)) {
                 return [];
             }

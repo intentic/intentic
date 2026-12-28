@@ -85,7 +85,7 @@ export const createAccountsRoutes = (services: Services, doors: AccountDoors = a
         // Below Full access, a person reaches these through their own-accounts right, so only for what they connected.
         rename: i.rename.handler(async ({ input, context }) => {
             const door = doorOf(input.provider);
-            await attribution.ensureOwn(context.identity, input.provider, input.id);
+            await attribution.ensureOwn(context.actor.reach, input.provider, input.id);
             const renamed = await attempted(() => door.rename(input.id, input.label));
             if (renamed === undefined) {
                 throw new ORPCError("NOT_FOUND", { message: `No ${input.provider} account with that id is connected.` });
@@ -94,7 +94,7 @@ export const createAccountsRoutes = (services: Services, doors: AccountDoors = a
         }),
         disconnect: i.disconnect.handler(async ({ input, context }) => {
             const door = doorOf(input.provider);
-            await attribution.ensureOwn(context.identity, input.provider, input.id);
+            await attribution.ensureOwn(context.actor.reach, input.provider, input.id);
             await door.forget(input.id);
             await attribution.forgotten(input.provider, input.id);
             return { ok: true } as const;

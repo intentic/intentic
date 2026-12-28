@@ -19,7 +19,7 @@ import { arrivingFiles, fetchedFiles, landedFiles, listed, messageFiles } from "
 
 export type DownloadsListDeps = Pick<Services, "workspace" | "s2s" | "agents" | "ownerEmail" | "members" | "logger">;
 
-const worksTheBrowser = (context: OrpcContext): boolean => context.identity === undefined || tierAtLeast(context.identity.tier, "maintainer");
+const worksTheBrowser = (context: OrpcContext): boolean => tierAtLeast(context.actor.reach.tier, "maintainer");
 
 export const createDownloadsListRoutes = (services: DownloadsListDeps) => {
     const i = implement(downloadsContract).$context<OrpcContext>();
@@ -40,7 +40,7 @@ export const createDownloadsListRoutes = (services: DownloadsListDeps) => {
                 services.logger.warn({ err: error }, "downloads: what the browser kept apart could not be moved into downloads/"),
             );
             await kept;
-            const seesFolder = fenceOpens(callerFence(context.identity), DOWNLOADS_FOLDER);
+            const seesFolder = fenceOpens(callerFence(context.actor.reach), DOWNLOADS_FOLDER);
             const here = seesFolder ? await landedFiles(root) : { files: [], copied: new Set<string>() };
             const unlanded = worksTheBrowser(context) ? unlandedDownloads() : [];
             const failures = new Map(unlanded.flatMap(({ id, failure }) => (failure === undefined ? [] : [[id, failure] as const])));

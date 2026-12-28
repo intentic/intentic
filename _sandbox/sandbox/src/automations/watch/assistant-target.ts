@@ -1,8 +1,8 @@
 import { homeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { AutomationTarget } from "@intentic/sandbox-contract/schemas/automations";
+import { personActor } from "../../auth/actor.js";
 import type { Caller } from "../../auth/auth.js";
 import { rosterReader } from "../../auth/members/member-caller.js";
-import { areasOf } from "../../auth/principal.js";
 import type { Services } from "../../composition.js";
 import { homeOpening, LOOPBACK_OWNER } from "../../conversations/home/home-conversation.js";
 import { withOpeningSeal } from "../../conversations/seal/seal-birth.js";
@@ -44,7 +44,8 @@ const openAssistant = async (
         return { ok: false, error: `${owner.email} has not opened their assistant yet, and no model is set for this automation to open it on: put its job on a rung in Sandbox ▸ Agent ▸ Jobs.` };
     }
     // Nobody presents a credential here: the fire speaks for a person the roster vouches for.
-    const context = { identity: { ...owner, methods: [] } };
+    const person = { ...owner, methods: [] };
+    const context = { actor: personActor(person), identity: person };
     const opening = await withOpeningSeal(services, context, conversationId, homeOpening(services, context, { conversationId, isolated: true }), undefined);
     const receipt = await services.turns.say({
         voice: "sandbox",
@@ -59,7 +60,7 @@ const openAssistant = async (
             speaker: { kind: "sandbox", source: `automation:${automation.id}` },
             // Whose the conversation is and whose word it acts on, which nobody but them could have opened it to set.
             ...opt("owner", services.auth === undefined ? undefined : { email: owner.email }),
-            ...opt("areas", areasOf(owner)),
+            ...opt("areas", owner.areas),
         },
     });
     return wakeMessage(receipt, conversationId);

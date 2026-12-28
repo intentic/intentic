@@ -124,7 +124,7 @@ export const createAgentsRoutes = (services: Services) => {
     const shownCards = (ids: readonly string[], context: OrpcContext): AgentSummary[] =>
         ids.flatMap((id) => {
             const summary = services.agents.get(id);
-            return summary === undefined ? [] : (framedSummary(context.identity, summary) ?? []);
+            return summary === undefined ? [] : (framedSummary(context.actor.reach, summary) ?? []);
         });
     // Merged with attention.routes.ts in router.ts, whose SandboxRouter type fails the build for a dropped handler.
     return {
@@ -136,16 +136,16 @@ export const createAgentsRoutes = (services: Services) => {
             await standingsForRead(services.agents);
             // Approvals ride along as `held`; approve/reject stay the automations routes' own verbs. A guest sees its
             // own conversations and no held wake: a wake is somebody else's automation.
-            const caller = context.identity;
+            const caller = context.actor.reach;
             const now = Date.now();
             const agents = services.agents.list().flatMap((agent) => framedSummary(caller, agent, now) ?? []);
             const reads = conversationReader(caller, registryProvenance(services.agents));
-            const held = caller?.tier === "guest" ? [] : (await services.heldWakes.list()).filter((wake) => reads(wake.conversationId));
+            const held = caller.tier === "guest" ? [] : (await services.heldWakes.list()).filter((wake) => reads(wake.conversationId));
             return { agents, rev: services.agents.revision(), held };
         }),
         // Off `list` by construction, pulled on demand since /events never carries it; newest-archived first (listArchived).
         archived: i.archived.handler(async ({ context }) => ({
-            agents: await archivedCards(services.agents, context.identity),
+            agents: await archivedCards(services.agents, context.actor.reach),
             rev: services.agents.revision(),
         })),
         // Answers over the live roster and the archive, since the board hides finished/archived agents from the live
@@ -159,7 +159,7 @@ export const createAgentsRoutes = (services: Services) => {
             // each keystroke, on the thread every stream runs on, to read their titles (2026-12-27).
             const entries = services.agents.ids().flatMap((id) => {
                 const entry = services.agents.entry(id);
-                return entry !== undefined && visibleTo(context.identity, provenanceOf(entry)) ? [entry] : [];
+                return entry !== undefined && visibleTo(context.actor.reach, provenanceOf(entry)) ? [entry] : [];
             });
             // One query for the whole fleet, not a read per entry.
             const said = await services.saidIndex.search(term, "conversation", caseSensitive, { signal });
@@ -382,10 +382,10 @@ export const createAgentsRoutes = (services: Services) => {
         // badges on their every device and nobody else's.
         seen: i.seen.handler(async ({ input, context }) => {
             entryFor(input.id, context);
-            return framed(context, await services.agents.markSeen(input.id, readerOf(context.identity), Date.now()));
+            return framed(context, await services.agents.markSeen(input.id, readerOf(context.actor.reach), Date.now()));
         }),
         seenAll: i.seenAll.handler(async ({ context }) => {
-            const caller = context.identity;
+            const caller = context.actor.reach;
             // "All" is every card the caller is shown, the archived ones too: for the owner, the whole fleet.
             await services.agents.markAllSeen(readerOf(caller), Date.now(), (entry) => listedTo(caller, provenanceOf(entry)));
             return { agents: services.agents.list().flatMap((agent) => framedSummary(caller, agent) ?? []), rev: services.agents.revision() };
@@ -538,7 +538,7 @@ export const createAgentsRoutes = (services: Services) => {
         // since their steps must not point into an emptied archive.
         purge: i.purge.handler(async ({ context }) => {
             // The whole archive or nothing (purgeArchived), so a caller who cannot see all of it cannot empty it.
-            if (services.agents.listArchived().some((agent) => !listedTo(context.identity, agent))) {
+            if (services.agents.listArchived().some((agent) => !listedTo(context.actor.reach, agent))) {
                 throw new ORPCError("FORBIDDEN", { message: "the archive holds conversations outside your folders; only someone who can see all of it can empty it" });
             }
             // Same disarm-before-delete as `discard`: an outlived watch would try to start a turn on a removed id.

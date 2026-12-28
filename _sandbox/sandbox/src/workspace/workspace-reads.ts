@@ -15,7 +15,7 @@ import type { ReadScope } from "./layout/branch-view.js";
 // cannot disagree on who may look where.
 export const workspaceReads = (services: Pick<Services, "agents" | "workspaceScope">) => {
     // The caller's own fence, read per request so a change of folders lands on the very next one rather than at next sign-in.
-    const fenceFor = async (context: OrpcContext): Promise<Fence> => callerFence(context.identity);
+    const fenceFor = async (context: OrpcContext): Promise<Fence> => callerFence(context.actor.reach);
     // A conversation's checkout is its own. A caller who may not see the conversation may not read out of it either,
     // or every fence would have a second door marked with somebody else's id.
     const refuseUnseenAgent = (context: OrpcContext, agent: string | undefined): void => {
@@ -25,7 +25,7 @@ export const workspaceReads = (services: Pick<Services, "agents" | "workspaceSco
         const entry = services.agents.entry(agent);
         // An unknown id stays NOT_FOUND from the scope resolver; saying FORBIDDEN here would answer whether it exists.
         if (entry !== undefined) {
-            refuseUnlessListed(context.identity, provenanceOf(entry));
+            refuseUnlessListed(context.actor.reach, provenanceOf(entry));
         }
     };
     // Every scoped read asks both questions before a path reaches the resolver: whose copy, and whether this caller

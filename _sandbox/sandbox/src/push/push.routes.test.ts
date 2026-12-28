@@ -1,9 +1,10 @@
 import type { PushChannel, PushReach } from "@intentic/sandbox-contract/schemas/push";
 import { unstubbed } from "@intentic/testing";
 import { call } from "@orpc/server";
-import type { OrpcContext } from "../app-env.js";
+import { contextAs, type OrpcContext } from "../app-env.js";
 import type { Services } from "../composition.js";
 import { createPushRoutes } from "./push.routes.js";
+import { personActor, toolActor } from "../auth/actor.js";
 
 /* A device is filed under the member whose verified session registered it, which is what lets a notification skip
  * only the devices of the member who is looking (push.ts). The daemon knows the caller; the device never says. */
@@ -11,10 +12,10 @@ import { createPushRoutes } from "./push.routes.js";
 const laptop: PushChannel = { kind: "webpush", endpoint: "https://push.example/laptop", keys: { p256dh: "p256dh-key", auth: "auth-secret" } };
 
 // The request as the middleware hands it on: with no verified caller (loopback, no sign-in), or with the one it verified.
-const anonymous: OrpcContext = { headers: new Headers(), method: "POST", url: "/push/subscribe" };
-const signedIn = (email: string): OrpcContext => ({ ...anonymous, identity: { email, tier: "collaborator", methods: ["google"] } });
+const anonymous: OrpcContext = { headers: new Headers(), method: "POST", url: "/push/subscribe", actor: toolActor("loopback") };
+const signedIn = (email: string): OrpcContext => contextAs(personActor({ email, tier: "collaborator", methods: ["google"] }), anonymous);
 
-const asGuest = (email: string): OrpcContext => ({ ...anonymous, identity: { email, tier: "guest", methods: ["google"] } });
+const asGuest = (email: string): OrpcContext => contextAs(personActor({ email, tier: "guest", methods: ["google"] }), anonymous);
 const config = { platform: { url: "https://api.intentic.dev" } } as Services["config"];
 
 const routes = () => {

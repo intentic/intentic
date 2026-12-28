@@ -76,7 +76,7 @@ export const createPortsRoutes = (services: PortsRoutesDeps) => {
         }),
         forward: i.forward.handler(async ({ input, context }) => {
             if (input.runner !== undefined) {
-                return await forwardRunnerPort(services, context.identity, input.runner, input.port, (slot) => portUrl(slot, zone, sandboxId));
+                return await forwardRunnerPort(services, context.actor.reach, input.runner, input.port, (slot) => portUrl(slot, zone, sandboxId));
             }
             const listeners = await services.scanPorts();
             const endpoint = vetEndpoint(input.port, listeners, reserved, services.deviceTunnels.ports());

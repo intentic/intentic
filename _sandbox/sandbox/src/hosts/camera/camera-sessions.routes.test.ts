@@ -7,6 +7,7 @@ import { CameraRefused } from "./camera-broker.js";
 import { ZOOM } from "./camera-broker.testing.js";
 import { createCameraRoutes } from "./camera-sessions.routes.js";
 import type { WatchingSessions } from "./watching.js";
+import { toolActor } from "../../auth/actor.js";
 
 // The editor's `camera.*` procedures: events read with the
 // query's spelling parsed, a refusal mapped to its status, and a change of control made only by a person.
@@ -26,7 +27,7 @@ const SESSION: WatchingSession = {
     endsAt: "2026-12-02T13:00:00.000Z",
 };
 
-const context: OrpcContext = { headers: new Headers(), method: "GET", url: "/system/camera/sessions" };
+const context: OrpcContext = { headers: new Headers(), method: "GET", url: "/system/camera/sessions", actor: toolActor("loopback") };
 
 test("events are the sessions' own read with the query parsed; a missing session and a refused camera answer their codes", async () => {
     const asked: unknown[] = [];

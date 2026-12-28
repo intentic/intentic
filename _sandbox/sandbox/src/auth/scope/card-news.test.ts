@@ -4,6 +4,7 @@ import type { Caller } from "../auth.js";
 import { framedSummary } from "../fleet-scope.js";
 import { childActor } from "../principal.js";
 import { placedRoster, type RosterCard } from "../../conversations/registry/projection/board-places.js";
+import { OWNER_REACH, type Reach } from "../actor.js";
 
 /* WHOSE NEWS A CARD CARRIES: the registry's card holds everybody's answers, and each reader is sent their own part. */
 
@@ -23,7 +24,7 @@ const card = (id: string, over: Partial<RosterCard> = {}): RosterCard => ({
     ...over,
 });
 const asking = { status: "awaiting", attention: { ...NO_ATTENTION, question: true }, told: { asks: { at: 2_000 } } } as const;
-const shown = (to: Caller | undefined, id: string, ...fleet: RosterCard[]) => {
+const shown = (to: Reach, id: string, ...fleet: RosterCard[]) => {
     const own = placedRoster(fleet).find((one) => one.id === id);
     const framed = own === undefined ? undefined : framedSummary(to, own);
     return { news: framed?.news?.kind, hears: framed?.hears };
@@ -38,7 +39,7 @@ test("an ask waits on the people of the card it is drawn on; one nobody takes pa
     expect(shown(OWNER, "wake", nobodys)).toEqual({ news: "asks", hears: { asks: true, finished: false } });
     expect(shown(caller(ADA, "collaborator"), "wake", nobodys).news).toBeUndefined();
     // The owner's own tools are nobody signed in, and hear it all.
-    expect(shown(undefined, "child", parent, child).hears).toEqual({ asks: true, finished: true });
+    expect(shown(OWNER_REACH, "child", parent, child).hears).toEqual({ asks: true, finished: true });
 });
 
 // Until 2026-12-26 a chat whose only person had turned it off fell to whoever runs the sandbox, who may be that person.

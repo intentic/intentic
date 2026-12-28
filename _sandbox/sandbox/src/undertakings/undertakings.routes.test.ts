@@ -1,10 +1,11 @@
 import { UNDERTAKING_HEADER } from "@intentic/sandbox-contract/protocol/headers";
 import { UNDERTAKING_LEASE_DEFAULT_MS } from "@intentic/sandbox-contract/schemas/undertakings";
 import { call, ORPCError } from "@orpc/server";
-import type { OrpcContext } from "../app-env.js";
+import { contextAs, type OrpcContext } from "../app-env.js";
 import { opt } from "../opt.js";
 import { servedUndertaking, undertakingsRoutes } from "./undertakings.routes.js";
 import { createUndertakingStore } from "./undertakings-store.js";
+import { personActor, toolActor } from "../auth/actor.js";
 
 // Whose work a record is, by the caller the request was verified as (never the body), an extension by its token, and
 // refusals said in a status the client can tell apart. And a route's own request naming the record it does the work of.
@@ -12,12 +13,12 @@ import { createUndertakingStore } from "./undertakings-store.js";
 const EXTENSION_HEADER = "x-test-extension";
 // The extension a request comes from, by a header the suite sets: in the daemon, its verified token's manifest.
 const deps = { extensionOf: async (headers: Headers): Promise<string | undefined> => headers.get(EXTENSION_HEADER) ?? undefined };
-const request = (headers: Record<string, string>, email?: string): OrpcContext => ({
-    headers: new Headers(headers),
-    method: "POST",
-    url: "/undertakings/claim",
-    ...opt("identity", email === undefined ? undefined : { email, tier: "collaborator" as const, methods: ["google" as const] }),
-});
+const request = (headers: Record<string, string>, email?: string): OrpcContext =>
+    contextAs(email === undefined ? toolActor("extension") : personActor({ email, tier: "collaborator", methods: ["google"] }), {
+        headers: new Headers(headers),
+        method: "POST",
+        url: "/undertakings/claim",
+    });
 const ada = { context: request({}, "ada@example.com") };
 const bob = { context: request({}, "bob@example.com") };
 const pipelines = { context: request({ [EXTENSION_HEADER]: "intentic.pipelines" }) };

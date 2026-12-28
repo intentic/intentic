@@ -1,6 +1,7 @@
 import type { DiagnosticsQuery } from "@intentic/sandbox-contract/schemas/diagnostics";
 import type { Context } from "hono";
-import { type AppEnv, buildOrpcContext } from "../app-env.js";
+import { actorOfRequest, type AppEnv, buildOrpcContext, personOfRequest } from "../app-env.js";
+import { isOwnersTool } from "../auth/actor.js";
 import type { Services } from "../composition.js";
 import { liveTurnConversations, soleLiveConversation } from "../conversations/actor/conversation-holdings.js";
 import { provesOwner } from "../seams/workload-stamp.js";
@@ -41,15 +42,15 @@ const unreachable = (sandbox: string, message: string) => ({ ok: false, message:
 // acting for one, a person-scoped one for that person and their turns.
 const askerFor = async (deps: LinkReachDeps, c: Context<AppEnv>): Promise<S2sAsker> => {
     const askers = askerDepsOf(deps);
-    if (c.get("identity") !== undefined) {
+    if (personOfRequest(c) !== undefined) {
         return askerOf(askers, buildOrpcContext(c));
     }
     const turn = askingTurn(deps, c);
     if (turn !== undefined) {
         return turnAskerOf(askers, turn);
     }
-    // A shell naming no turn while none runs is the owner's own.
-    const owner = await deps.ownerEmail();
+    // A shell naming no turn while none runs is the owner's own; a key that acts as a bot never is.
+    const owner = isOwnersTool(actorOfRequest(c).reach) ? await deps.ownerEmail() : undefined;
     return owner !== undefined && liveTurnConversations(deps.conversations).length === 0 ? { kind: "person", email: owner.toLowerCase(), maintainer: true } : { kind: "nobody" };
 };
 
@@ -114,7 +115,7 @@ const fleetCall = async (deps: LinkReachDeps, c: Context<AppEnv>, row: ContactRo
 // in here has no use for it: their own editor reads the other sandbox as them directly.
 const personContact = async (deps: LinkReachDeps, c: Context<AppEnv>, name: string): Promise<ContactRow | Response> => {
     const none = `No contact is called "${name}" here (\`contacts\` lists them).`;
-    if (c.get("identity") !== undefined) {
+    if (personOfRequest(c) !== undefined) {
         return json({ ok: false, message: none }, 404);
     }
     const caller = await routeCallerOf(deps, c.req.raw.headers);

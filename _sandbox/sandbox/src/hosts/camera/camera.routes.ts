@@ -1,7 +1,7 @@
 import { DeviceCameraControlsSetSchema } from "@intentic/sandbox-contract/schemas/device-camera";
 import type { Context } from "hono";
 import { z } from "zod";
-import type { AppEnv } from "../../app-env.js";
+import { actorOfRequest, type AppEnv } from "../../app-env.js";
 import { actorOfCaller } from "../../audit/audit-actor.js";
 import type { Services } from "../../composition.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
@@ -48,8 +48,8 @@ const readerBy = (c: Context<AppEnv>): ReaderBy | { readonly refused: string } =
     if (claim.kind === "proven") {
         return { conversationId: claim.conversationId, label: "host-camera" };
     }
-    const identity = c.get("identity");
-    return identity === undefined ? { label: "host-camera in a terminal" } : { label: "the editor", actor: actorOfCaller(identity, c.get("principal")) };
+    const actor = actorOfRequest(c);
+    return actor.kind === "person" ? { label: "the editor", actor: actorOfCaller(actor) } : { label: "host-camera in a terminal" };
 };
 
 // A size, rate and quality as asked, each left out when it was.

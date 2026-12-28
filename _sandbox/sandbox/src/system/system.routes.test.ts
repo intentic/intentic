@@ -1,6 +1,6 @@
 import { unstubbed } from "@intentic/testing";
 import { call } from "@orpc/server";
-import type { OrpcContext } from "../app-env.js";
+import { contextAs } from "../app-env.js";
 import type { Services } from "../composition.js";
 import { memoryPresentationStore } from "./presentation/presentation-store.testing.js";
 import type { PresentationAnswer } from "./platform-client.js";
@@ -9,6 +9,7 @@ import { DOCKER_PANEL_KEY, LOCAL_MODEL_PREFIX } from "../ports/panel-keys.js";
 import type { ManagedProcesses } from "../processes/managed-processes.js";
 import { SHELL } from "../terminal/pane-state.js";
 import { createSystemRoutes, panelState } from "./system.routes.js";
+import { personActor } from "../auth/actor.js";
 
 /* What the terminals list calls a `panel-*` session. Three unrelated things share the prefix, and the difference
  * matters to the tab strip: a dev server is a place the user keeps, while a run that ended is a record they open
@@ -50,12 +51,7 @@ test("dockerd and local models stay processes: watched services, never a tab to 
 /* The sandbox's copy of its name and logo (presentation-mirror.ts), as a client that reaches it while the platform is
  * down reads it. The wire carries a missing logo as null, and keeps the digest, which only the daemon compares. */
 
-const signedIn: OrpcContext = {
-    headers: new Headers(),
-    method: "GET",
-    url: "/system/presentation",
-    identity: { email: "ada@example.com", tier: "viewer", methods: ["google"] },
-};
+const signedIn = contextAs(personActor({ email: "ada@example.com", tier: "viewer", methods: ["google"] }), { headers: new Headers(), method: "GET", url: "/system/presentation" });
 const heard = { name: "radarsu-intentic", digest: "1f2e", at: "2026-11-08T09:00:00.000Z" };
 
 const presentationRoutes = (ask: () => Promise<PresentationAnswer | undefined>) =>

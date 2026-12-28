@@ -1,40 +1,20 @@
-import type { ControlScope } from "@intentic/sandbox-contract/policy/control-scopes";
 import type { SessionOwner } from "@intentic/sandbox-contract/schemas/agents";
+import type { Actor } from "./actor.js";
 import type { Caller } from "./auth.js";
-
-// Who a non-bearer caller is, when the grant that admitted it can say: the per-boot secrets name a process, not a
-// party.
-// A control token is minted by a person and handed to one program, so it can be attributed (activity log rows, fleet
-// card provenance).
-export interface ControlPrincipal {
-    readonly kind: "control";
-    readonly id: string;
-    readonly label: string;
-    readonly scope: ControlScope;
-    // The service the turns it starts act as; absent, they act for the owner, unlimited.
-    readonly runAs?: string;
-}
-
-export type Principal = ControlPrincipal;
 
 /* WHO ASKED FOR A TURN, as the daemon verified it, never as the client said it (TurnInput, seams/turn-starter.ts). */
 
-// The one-line name a caller signs a turn with: a member's email, else the principal's label, prefixed so a token
-// labeled like an email can't read as the person.
-export const actorOf = (identity: Caller | undefined, principal: Principal | undefined): string | undefined =>
-    identity?.email ?? (principal === undefined ? undefined : `token:${principal.label}`);
+// The one-line name a request signs its work with: a member's email, else a key's label, prefixed so a key labeled like an
+// email can't read as the person. Undefined for the owner's own tools, which name a process and not a party.
+export const signerOf = (actor: Actor): string | undefined =>
+    actor.kind === "person" ? actor.reach.email : actor.kind === "key" ? `token:${actor.label}` : undefined;
 
-// A signed-in member owns what they start; a program (a control token) owns nothing, so its conversations stay
-// claimable.
+// A signed-in member owns what they start; a program (an API key) owns nothing, so its conversations stay claimable.
 export const ownerOf = (identity: Caller | undefined): Pick<SessionOwner, "email" | "name"> | undefined =>
     identity === undefined ? undefined : { email: identity.email, ...(identity.name !== undefined ? { name: identity.name } : {}) };
 
-// The service a turn acts as, from the principal that asked for it: a control token minted with one. Never from a body.
-export const runAsOf = (principal: Principal | undefined): string | undefined => principal?.runAs;
-
-// The fence a conversation is born with, from whoever opened it. Undefined for an unfenced member and for a program's
-// wake, which is the whole workspace; a fenced member hands over exactly the folders they hold.
-export const areasOf = (identity: Caller | undefined): readonly string[] | undefined => identity?.areas;
+// The service a turn acts as, from the key that asked for it: one minted with a bot. Never from a body.
+export const runAsOf = (actor: Actor): string | undefined => (actor.kind === "key" ? actor.runAs : undefined);
 
 // A child's starter names its parent conversation, prefixed like a token's so an id can never read as a person.
 const CHILD_PREFIX = "agent:";

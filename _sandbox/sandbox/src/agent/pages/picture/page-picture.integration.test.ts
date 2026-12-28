@@ -7,6 +7,7 @@ import { unstubbed } from "@intentic/testing";
 import type { PageAppearance } from "@intentic/sandbox-contract/text/pages";
 import sharp from "sharp";
 import type { AppEnv } from "../../../app-env.js";
+import { type Actor, personActor, toolActor } from "../../../auth/actor.js";
 import { serveRawRoutes } from "../../../http/raw-route-server.js";
 import { pagePicture, type PagePictureSize } from "./page-picture.js";
 import { pagePictureRawRoutes, type PagePictureRoutesDeps } from "./page-picture.routes.js";
@@ -80,9 +81,12 @@ describe.skipIf(!chromium.runs)(chromium.title("pagePicture"), () => {
 });
 
 describe("GET /pages/picture", () => {
-    const get = (query: string, headers: Record<string, string> = {}) =>
+    const get = (query: string, headers: Record<string, string> = {}, actor: Actor = toolActor("loopback")) =>
         serveRawRoutes(
-            new Hono<AppEnv>(),
+            new Hono<AppEnv>().use("*", (c, next) => {
+                c.set("actor", actor);
+                return next();
+            }),
             pagePictureRawRoutes(
                 unstubbed<PagePictureRoutesDeps>("page picture", {
                     workspace: unstubbed<PagePictureRoutesDeps["workspace"]>("workspace", { root }),
@@ -90,6 +94,12 @@ describe("GET /pages/picture", () => {
                 }),
             ),
         ).request(`/pages/picture?${query}`, { headers });
+
+    it("tells somebody kept to some folders there is none, even inside them", async () => {
+        write("site/index.html", "<main>hello</main>");
+        const kept = personActor({ email: "sam@example.com", tier: "collaborator", areas: ["site/"], methods: ["google"] });
+        expect((await get("path=site/index.html", {}, kept)).status).toBe(404);
+    });
 
     it("refuses what is not a page's picture to ask for, and a path out of the workspace", async () => {
         write("notes.md", "# hi");

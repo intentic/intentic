@@ -1,7 +1,7 @@
 import type { ActivityEvent, ActivityStatus } from "@intentic/sandbox-contract/schemas/activity";
-import type { Caller } from "../auth/auth.js";
 import type { Provenance } from "../auth/fleet-scope.js";
 import { activityScope, resolveConnections } from "./activity.routes.js";
+import { OWNER_REACH, type Reach } from "../auth/actor.js";
 
 type Conn = ActivityStatus["connections"][number];
 const conn = (gateway: Conn["gateway"], capabilityId = "discord"): Conn => ({ capabilityId, provider: "discord", gateway });
@@ -31,8 +31,8 @@ const EVENTS: ActivityEvent[] = [
 ];
 const ALL = EVENTS.map((event) => event.id);
 
-test.each<[string, Caller | undefined, readonly string[]]>([
-    ["the owner's own tools read every entry", undefined, ALL],
+test.each<[string, Reach, readonly string[]]>([
+    ["the owner's own tools read every entry", OWNER_REACH, ALL],
     ["the owner reads every entry", { email: "o@example.com", tier: "owner" }, ALL],
     ["a maintainer reads every entry", { email: "m@example.com", tier: "maintainer" }, ALL],
     ["an unfenced viewer reads the conversations, never entries tied to none", { email: "v@example.com", tier: "viewer" }, ["guest-own", "finance", "everywhere"]],

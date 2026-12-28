@@ -3,7 +3,7 @@ import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { Seal, SealAsk, SealGrant, SealOpen, SealPerson, SealVia, SealView } from "@intentic/sandbox-contract/schemas/seal";
 import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
 import { opt } from "../opt.js";
-import type { Caller } from "./auth.js";
+import type { Reach } from "./actor.js";
 import { sameEmail as same } from "./members/member-caller.js";
 
 /* WHO READS A PRIVATE CONVERSATION (schemas/seal.ts), as one rule for every door: the board, every route that hands out a
@@ -45,12 +45,14 @@ export const readVia = (email: string | undefined, seal: SealHold, now: number):
 };
 
 /** Whether a seal keeps this caller out. A conversation with no seal keeps nobody out. */
-export const sealedFrom = (caller: Pick<Caller, "email"> | undefined, seal: SealHold | undefined, now: number = Date.now()): boolean =>
-    seal !== undefined && readVia(caller?.email, seal, now) === undefined;
+export const sealedFrom = (caller: Pick<Reach, "email">, seal: SealHold | undefined, now: number = Date.now()): boolean =>
+    seal !== undefined && readVia(caller.email, seal, now) === undefined;
 
 /** Whether this caller is the seal's author or a reader they added: who may change it and answer who asks. */
-export const holdsSeal = (caller: Pick<Caller, "email"> | undefined, seal: SealHold): boolean =>
-    caller !== undefined && seal.readers?.some((reader) => same(reader.email, caller.email)) === true;
+export const holdsSeal = (caller: Pick<Reach, "email">, seal: SealHold): boolean => {
+    const { email } = caller;
+    return email !== undefined && seal.readers?.some((reader) => same(reader.email, email)) === true;
+};
 
 // The one opening waiting on a second person, if any.
 export const pendingOpen = (seal: SealHold) => seal.opens?.find((open) => open.pending === true && open.refusedBy === undefined);
@@ -119,12 +121,14 @@ const asPerson = (person: SealPerson): SealPerson => ({ email: person.email, ...
  * it, and the one thing the caller can do about it. The owner may open it without asking; whoever could be the second
  * person sees the opening waiting on them, with its reason, since that is what they are asked to judge.
  */
-export const sealedCard = (summary: AgentSummary, caller: Caller | undefined): AgentSummary => {
+export const sealedCard = (summary: AgentSummary, caller: Reach): AgentSummary => {
     const seal: SealHold = summary.seal ?? {};
     const pending = pendingOpen(seal);
-    const opener = pending !== undefined && caller !== undefined && same(pending.email, caller.email);
-    const approver = pending !== undefined && caller !== undefined && !opener && tierAtLeast(caller.tier, "maintainer");
-    const asked = caller !== undefined && seal.asks?.some((ask) => same(ask.email, caller.email)) === true;
+    // Only a person opens one, agrees to an opening or asks for one: a program is offered none of it.
+    const { email } = caller;
+    const opener = pending !== undefined && email !== undefined && same(pending.email, email);
+    const approver = pending !== undefined && email !== undefined && !opener && tierAtLeast(caller.tier, "maintainer");
+    const asked = email !== undefined && seal.asks?.some((ask) => same(ask.email, email)) === true;
     const view: SealView = { sealed: true };
     if (asked) {
         view.asked = true;
@@ -132,7 +136,7 @@ export const sealedCard = (summary: AgentSummary, caller: Caller | undefined): A
     if (pending !== undefined && (opener || approver)) {
         view.pending = pending;
     }
-    if (caller?.tier === "owner" && pending === undefined) {
+    if (email !== undefined && caller.tier === "owner" && pending === undefined) {
         view.canOpen = true;
     }
     if (approver) {

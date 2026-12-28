@@ -4,7 +4,7 @@ import type { TurnSpeaker } from "@intentic/sandbox-contract/schemas/speaker";
 import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
 import { ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../../app-env.js";
-import type { Caller } from "../../auth/auth.js";
+import type { Reach } from "../../auth/actor.js";
 import type { Services } from "../../composition.js";
 
 // A GUIDED ASSISTANT: a home-only member's home conversation (home-conversation.ts) wearing a role whoever manages the
@@ -36,19 +36,21 @@ const nameOf = (speaker: Extract<TurnSpeaker, { readonly kind: "person" }>): str
  * theirs; another person's are not, and neither is what nobody typed (a phone's report, a time the agent set, an
  * automation) in an assistant somebody else set up. Anyone with more than a guest's access works the board as before.
  */
-export const stopRefusal = (caller: Caller | undefined, speaker: TurnSpeaker | undefined): string | undefined => {
-    if (caller === undefined || tierAtLeast(caller.tier, "viewer")) {
+export const stopRefusal = (caller: Reach, speaker: TurnSpeaker | undefined): string | undefined => {
+    if (tierAtLeast(caller.tier, "viewer")) {
         return undefined;
     }
     if (speaker?.kind === "person") {
-        return sameEmail(speaker.email, caller.email) ? undefined : `${nameOf(speaker)} asked for this, so it is theirs to stop.`;
+        return caller.email !== undefined && sameEmail(speaker.email, caller.email)
+            ? undefined
+            : `${nameOf(speaker)} asked for this, so it is theirs to stop.`;
     }
     return assistantRoleOf(caller) === undefined ? undefined : "Your assistant is doing this for whoever set it up, so it is theirs to stop.";
 };
 
 /** `stopRefusal` as a route answers it. */
-export const refuseUnlessTheirsToStop = (context: Pick<OrpcContext, "identity">, speaker: TurnSpeaker | undefined): void => {
-    const refusal = stopRefusal(context.identity, speaker);
+export const refuseUnlessTheirsToStop = (context: Pick<OrpcContext, "actor">, speaker: TurnSpeaker | undefined): void => {
+    const refusal = stopRefusal(context.actor.reach, speaker);
     if (refusal !== undefined) {
         throw new ORPCError("FORBIDDEN", { message: refusal });
     }

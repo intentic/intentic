@@ -3,6 +3,7 @@ import { aiAccountKey } from "@intentic/sandbox-contract/schemas/members";
 import type { LoginStart, OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
 import { ORPCError } from "@orpc/server";
+import type { Reach } from "../../auth/actor.js";
 import type { ProvenCaller } from "../../auth/auth.js";
 import type { Services } from "../../composition.js";
 import type { AccountDoor } from "../providers/provider-module.js";
@@ -13,7 +14,7 @@ import type { AccountDoor } from "../providers/provider-module.js";
  * sign-in's row simply turns up in the account list. The first two name the account outright. For the third, each
  * attempt is remembered with the ids listed when it started, and a listing that finds a new id hands it to that
  * attempt's person, but only when one person alone has an attempt open for the provider: with two signing in at once a
- * new row could be either's, and it is left unattributed rather than guessed. The owner's own tools (no caller) record
+ * new row could be either's, and it is left unattributed rather than guessed. The owner's own tools (nobody's name) record
  * nothing, and their attempts count as somebody else's in that rule. A store that cannot be read or written costs the
  * record, never the sign-in or the listing. */
 
@@ -41,7 +42,7 @@ export interface AccountAttribution {
     // A listing: hands new rows to the one person signing in, then names each row's connector.
     readonly listed: (provider: NativeProvider, accounts: readonly OauthAccount[]) => Promise<OauthAccount[]>;
     // Refuses a rename or a disconnect of somebody else's account to a caller below Full access.
-    readonly ensureOwn: (identity: ProvenCaller | undefined, provider: NativeProvider, id: string) => Promise<void>;
+    readonly ensureOwn: (caller: Reach, provider: NativeProvider, id: string) => Promise<void>;
     // The account was disconnected: its record goes with it.
     readonly forgotten: (provider: NativeProvider, id: string) => Promise<void>;
 }
@@ -141,8 +142,8 @@ export const createAccountAttribution = (deps: AttributionDeps): AccountAttribut
             prune(attempts, now);
             return accounts.map((account) => connectedBy(account, known.get(aiAccountKey(provider, account.id))));
         },
-        ensureOwn: async (identity, provider, id) => {
-            if (identity === undefined || tierAtLeast(identity.tier, "maintainer")) {
+        ensureOwn: async (caller, provider, id) => {
+            if (tierAtLeast(caller.tier, "maintainer")) {
                 return;
             }
             let by: string | undefined;
@@ -152,7 +153,7 @@ export const createAccountAttribution = (deps: AttributionDeps): AccountAttribut
                 deps.logger.warn({ err: error, provider }, "accounts: who connected each account could not be read; a rename or disconnect below Full access is refused");
                 throw new ORPCError("SERVICE_UNAVAILABLE", { message: "who connected this account could not be read, so it cannot be renamed or disconnected from here just now; try again in a moment" });
             }
-            if (by !== identity.email.toLowerCase()) {
+            if (by === undefined || by !== caller.email?.toLowerCase()) {
                 throw new ORPCError("FORBIDDEN", { message: NOT_YOURS });
             }
         },

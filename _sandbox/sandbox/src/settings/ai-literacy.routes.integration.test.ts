@@ -5,9 +5,10 @@ import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settin
 import { call } from "@orpc/server";
 import { unstubbed } from "@intentic/testing";
 import type { ProvenCaller } from "../auth/auth.js";
-import type { OrpcContext } from "../app-env.js";
+import { contextAs } from "../app-env.js";
 import type { Services } from "../composition.js";
 import { createAiLiteracyRoutes } from "./ai-literacy.routes.js";
+import { personActor } from "../auth/actor.js";
 
 const fixture = () => {
     let settings = SandboxSettingsSchema.parse({});
@@ -20,8 +21,7 @@ const fixture = () => {
 };
 const as = (email: string) => {
     const identity: ProvenCaller = { email, tier: "viewer", methods: ["google"] };
-    const context: OrpcContext = { identity, headers: new Headers(), method: "GET", url: "/settings/ai-literacy/en" };
-    return { context };
+    return { context: contextAs(personActor(identity), { headers: new Headers(), method: "GET", url: "/settings/ai-literacy/en" }) };
 };
 
 test("confirmation is kept for one member and the notice reopens when its text changes", async () => {

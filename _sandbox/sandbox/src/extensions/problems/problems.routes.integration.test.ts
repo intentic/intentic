@@ -1,4 +1,6 @@
 import { mkdtempSync } from "node:fs";
+import { contextAs } from "../../app-env.js";
+import { personActor } from "../../auth/actor.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ExtensionManifestSchema } from "@intentic/extension-manifest";
@@ -134,7 +136,7 @@ test("a press opens the attempt as whoever pressed, inside their folders, on the
 test("a failure the sandbox found itself gets one agent, as whoever pressed and inside their folders, on the model the job is on", async () => {
     const { svc, specs } = world;
     const press = pressedFix(svc);
-    const by = (identity: ProvenCaller) => ({ headers: new Headers(), method: "POST", url: "/apps/fix", identity });
+    const by = (person: ProvenCaller) => contextAs(personActor(person), { headers: new Headers(), method: "POST", url: "/apps/fix" });
     const failure = { id: "app-fix-notes", title: "Fix Notes", brief: "Notes did not open", nudge: "Notes still does not open" };
     expect(await press(by(VIEWER), failure, "nightly-fix")).toMatchObject({ kind: "refused", reason: expect.any(String) });
     expect(svc.agents.ids()).not.toContain("app-fix-notes");

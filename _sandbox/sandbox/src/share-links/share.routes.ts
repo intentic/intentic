@@ -21,7 +21,7 @@ export const createShareRoutes = (services: ShareRoutesDeps, links: ShareLinksSe
 
     // What this caller may read, which is what they may publish, refresh or withdraw too: neither the owner nor a maintainer
     // reads past a private conversation's seal (conversation-reader.ts).
-    const readerOf = (context: OrpcContext): ConversationReader => conversationReader(context.identity, registryProvenance(services.agents));
+    const readerOf = (context: OrpcContext): ConversationReader => conversationReader(context.actor.reach, registryProvenance(services.agents));
     const rowsOf = async (conversationId: string) => {
         const agent = services.agents.entry(conversationId);
         return agent === undefined ? [] : services.transcripts.read(agent);

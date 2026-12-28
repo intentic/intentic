@@ -1,17 +1,17 @@
 import { homeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { unstubbed } from "@intentic/testing";
-import type { OrpcContext } from "../../app-env.js";
+import { contextAs, type OrpcContext } from "../../app-env.js";
 import type { Services } from "../../composition.js";
 import type { PersistedAgent } from "../registry/agents-store.js";
 import type { Member } from "../../auth/auth.js";
 import { homeOwnerLands } from "../../auth/operator.js";
 import { homeOpening, refuseUnlessHome } from "./home-conversation.js";
+import { type Actor, personActor, toolActor } from "../../auth/actor.js";
 
 // Who may speak into a home conversation, and what the turn opening it latches: the door's rules, apart from the route.
 
-const as = (email: string, tier: "owner" | "maintainer" | "collaborator"): Pick<OrpcContext, "identity"> => ({
-    identity: { email, tier, methods: ["google"] },
-});
+const by = (actor: Actor): OrpcContext => contextAs(actor, { headers: new Headers(), method: "POST", url: "/agent" });
+const as = (email: string, tier: "owner" | "maintainer" | "collaborator"): OrpcContext => by(personActor({ email, tier, methods: ["google"] }));
 
 const services = (entries: Record<string, PersistedAgent> = {}, auth = true): Pick<Services, "auth" | "agents"> => ({
     auth: auth ? unstubbed<NonNullable<Services["auth"]>>("auth", {}) : undefined,
@@ -50,17 +50,17 @@ test("it opens on a copy of its own, never the shared tree", () => {
 });
 
 test("a program has none; the loopback owner has one", () => {
-    expect(() => homeOpening(services(), {}, { conversationId: ADA, isolated: true })).toThrow(/a person's/);
+    expect(() => homeOpening(services(), by(toolActor("panel")), { conversationId: ADA, isolated: true })).toThrow(/a person's/);
     const loopback = homeConversationId("owner@loopback");
-    expect(homeOpening(services({}, false), {}, { conversationId: loopback, isolated: true })).toEqual({ home: true, conversationAutoLand: true });
+    expect(homeOpening(services({}, false), by(toolActor("loopback")), { conversationId: loopback, isolated: true })).toEqual({ home: true, conversationAutoLand: true });
 });
 
 // A home-only member (members.ts `agents: "home"`): their home is the one conversation they write into, and its work lands
 // by itself exactly when they may land it (`landsHere`), so the person and the agent never answer differently.
 describe("a home-only member", () => {
-    const homeOnly = (lands: boolean): Pick<OrpcContext, "identity"> => {
+    const homeOnly = (lands: boolean): OrpcContext => {
         const identity = { email: "bo@example.com", tier: "guest", agents: "home", methods: ["google"] } as const;
-        return { identity: lands ? { ...identity, lands: true } : identity };
+        return by(personActor(lands ? { ...identity, lands: true } : identity));
     };
     const BO = homeConversationId("bo@example.com");
 
@@ -73,7 +73,7 @@ describe("a home-only member", () => {
 
     test("nobody else is held to it", () => {
         expect(() => refuseUnlessHome(services(), as("ada@example.com", "collaborator"), "swift-otter-k9m2")).not.toThrow();
-        expect(() => refuseUnlessHome(services(), {}, "swift-otter-k9m2")).not.toThrow();
+        expect(() => refuseUnlessHome(services(), by(toolActor("panel")), "swift-otter-k9m2")).not.toThrow();
     });
 
     test("their home lands by itself only when they may land it", () => {

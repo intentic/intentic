@@ -20,7 +20,7 @@ type RemoteServices = Pick<Services, "auth" | "remoteAccess"> & ReachServices;
 
 // A person, never a program, with `full` saying whether they hold Full access.
 const readerOf = (services: RemoteServices, context: OrpcContext): RemoteCaller => {
-    const actor = actorOfCaller(context.identity, context.principal);
+    const actor = actorOfCaller(context.actor);
     if (services.auth === undefined) {
         return { actor, full: true };
     }

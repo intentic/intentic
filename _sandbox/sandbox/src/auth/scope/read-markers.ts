@@ -1,5 +1,5 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
-import type { Caller } from "../auth.js";
+import type { Reach } from "../actor.js";
 import { opt } from "../../opt.js";
 import type { Social } from "../../conversations/registry/agents-store.js";
 
@@ -28,15 +28,15 @@ export type MarkedSummary = AgentSummary & ReadMarks;
 
 /**
  * Whose marker a request reads and moves: the sandbox's owner, or one member or guest by their lowercased address. A
- * request with no verified identity is the owner's own tools (a panel, a program's token, the loopback port, a sandbox
- * nobody signs in to), the same person fleet-scope.ts shows everything to.
+ * program is the owner's here (a panel, an API key, the loopback port, a sandbox nobody signs in to), having no marker of
+ * its own.
  */
 export type Reader = { readonly owner: true } | { readonly email: string };
 
 export const OWNER_READER: Reader = { owner: true };
 
-export const readerOf = (caller: Caller | undefined): Reader =>
-    caller === undefined || caller.tier === "owner" ? OWNER_READER : { email: caller.email.toLowerCase() };
+export const readerOf = (caller: Reach): Reader =>
+    caller.email === undefined || caller.tier === "owner" ? OWNER_READER : { email: caller.email.toLowerCase() };
 
 /** When this reader last opened it: newer activity than this is what makes it unread for them. */
 export const seenAtOf = (marks: ReadMarks, reader: Reader): number | undefined => {
@@ -56,7 +56,7 @@ export const markedSeen = (social: Social, reader: Reader, now: number): Social 
  * The card as this caller is shown it: `seenAt` is their own marker, and nobody else's crosses the wire. The card itself
  * when no person-by-person marker was ever written to it, since its `seenAt` is then everybody's.
  */
-export const ownSeen = (caller: Caller | undefined, summary: MarkedSummary): AgentSummary => {
+export const ownSeen = (caller: Reach, summary: MarkedSummary): AgentSummary => {
     if (summary.seenBy === undefined && summary.seenBefore === undefined) {
         return summary;
     }

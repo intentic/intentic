@@ -3,7 +3,7 @@ import { UNDERTAKING_HEADER } from "@intentic/sandbox-contract/protocol/headers"
 import { toORPCError } from "@orpc/client";
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
-import { actorOf } from "../auth/principal.js";
+import { signerOf } from "../auth/principal.js";
 import type { Services } from "../composition.js";
 import { callingExtensionIdentity } from "../extensions/runtime/calling-extension.js";
 import { publishRuntimeChange, publishRuntimeMilestone } from "../seams/runtime-feed.js";
@@ -41,7 +41,7 @@ const answered = <T>(work: () => T): T => {
 
 // Who a request is, as the store reads a caller.
 const callerOf = async (context: OrpcContext, { extensionOf }: UndertakingsDeps): Promise<UndertakingCaller> => ({
-    actor: actorOf(context.identity, context.principal),
+    actor: signerOf(context.actor),
     extension: await extensionOf(context.headers),
 });
 

@@ -1,6 +1,6 @@
 import type { GitView } from "@intentic/sandbox-contract/schemas/git/git-view";
 import type { GitPushes } from "@intentic/sandbox-contract/schemas/git/git-pushes";
-import type { Caller } from "../auth/auth.js";
+import type { Reach } from "../auth/actor.js";
 import { listedTo, provenanceOf } from "../auth/fleet-scope.js";
 import type { Services } from "../composition.js";
 import { opt } from "../opt.js";
@@ -19,7 +19,7 @@ interface CopyPushes {
 }
 
 /** Whether the caller is shown the conversation `id`, or none is named: one that is gone is nobody's to read. */
-export const conversationShownTo = (services: Pick<Services, "agents">, caller: Caller | undefined, id: string | undefined): boolean => {
+export const conversationShownTo = (services: Pick<Services, "agents">, caller: Reach, id: string | undefined): boolean => {
     if (id === undefined) {
         return true;
     }
@@ -28,7 +28,7 @@ export const conversationShownTo = (services: Pick<Services, "agents">, caller: 
 };
 
 /** The `pushes` route's answer, for a caller. */
-export type PushesFor = (caller: Caller | undefined) => GitPushes;
+export type PushesFor = (caller: Reach) => GitPushes;
 
 /** Every push the copies built so far (`copies`, read at each ask) hold, as a caller may read them. */
 export const everyPush =

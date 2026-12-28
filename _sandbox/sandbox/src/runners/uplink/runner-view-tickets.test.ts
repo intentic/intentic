@@ -1,6 +1,7 @@
 import type { Caller } from "../../auth/auth.js";
 import type { PersistedAgent } from "../../conversations/registry/agents-store.js";
 import { createRunnerViewTickets, type RunnerViewDeps, RunnerViewRefused, type RunnerViewRequest } from "./runner-view-tickets.js";
+import { OWNER_REACH, type Reach } from "../../auth/actor.js";
 
 const maintainer: Caller = { email: "Maint@Example.test", tier: "maintainer" };
 const writer: Caller = { email: "writer@example.test", tier: "writer" };
@@ -27,7 +28,7 @@ const queryOf = (path: string): string => path.slice(path.indexOf("?") + 1);
 describe("a runner view ticket", () => {
     test("opens exactly the view it was minted for, once, and names its member", () => {
         const tickets = createRunnerViewTickets();
-        const minted = tickets.mint(depsOf(agent("r1")), { identity: maintainer, runner: "r1", conversationId: "c1", kind: "terminal", session: "agent-c1" });
+        const minted = tickets.mint(depsOf(agent("r1")), { caller: maintainer, runner: "r1", conversationId: "c1", kind: "terminal", session: "agent-c1" });
         expect(minted.path).toBe(`/system/runner-view/r1/system/terminal?session=agent-c1&ticket=${minted.ticket}`);
         const question = { runner: "r1", path: "/system/terminal", query: queryOf(minted.path) };
         expect(tickets.redeem(question)).toEqual({ answer: "runnerView", allowed: true, member: "maint@example.test" });
@@ -38,7 +39,7 @@ describe("a runner view ticket", () => {
     test("is spent by a use that does not match, and matches only its runner, view and session", () => {
         const tickets = createRunnerViewTickets();
         const deps = depsOf(agent("r1"));
-        const mint = () => tickets.mint(deps, { identity: maintainer, runner: "r1", conversationId: "c1", kind: "browser-view", session: "s1" });
+        const mint = () => tickets.mint(deps, { caller: maintainer, runner: "r1", conversationId: "c1", kind: "browser-view", session: "s1" });
         for (const wrong of [
             { runner: "r2", path: "/system/browser-view", query: (ticket: string) => `session=s1&ticket=${ticket}` },
             { runner: "r1", path: "/system/terminal", query: (ticket: string) => `session=s1&ticket=${ticket}` },
@@ -59,27 +60,27 @@ describe("a runner view ticket", () => {
     test("binds a desktop view to its window, or the whole desktop", () => {
         const tickets = createRunnerViewTickets();
         const deps = depsOf(agent("r1"));
-        const whole = tickets.mint(deps, { identity: maintainer, runner: "r1", conversationId: "c1", kind: "desktop-view", session: "" });
+        const whole = tickets.mint(deps, { caller: maintainer, runner: "r1", conversationId: "c1", kind: "desktop-view", session: "" });
         expect(whole.path).toBe(`/system/runner-view/r1/system/desktop-view?ticket=${whole.ticket}`);
         expect(tickets.redeem({ runner: "r1", path: "/system/desktop-view", query: `media=1&ticket=${whole.ticket}` })).toMatchObject({ allowed: true });
-        const one = tickets.mint(deps, { identity: maintainer, runner: "r1", conversationId: "c1", kind: "desktop-view", session: "w-1" });
+        const one = tickets.mint(deps, { caller: maintainer, runner: "r1", conversationId: "c1", kind: "desktop-view", session: "w-1" });
         expect(tickets.redeem({ runner: "r1", path: "/system/desktop-view", query: `ticket=${one.ticket}` })).toMatchObject({ allowed: false });
     });
 
     test("expires", () => {
         let now = 0;
         const tickets = createRunnerViewTickets(() => now);
-        const { path } = tickets.mint(depsOf(agent("r1")), { identity: maintainer, runner: "r1", conversationId: "c1", kind: "terminal", session: "t" });
+        const { path } = tickets.mint(depsOf(agent("r1")), { caller: maintainer, runner: "r1", conversationId: "c1", kind: "terminal", session: "t" });
         now = 30_001;
         expect(tickets.redeem({ runner: "r1", path: "/system/terminal", query: queryOf(path) })).toMatchObject({ allowed: false });
     });
 
     test("is minted only for a maintainer who may read the conversation that runner runs", () => {
         const tickets = createRunnerViewTickets();
-        const request: Omit<RunnerViewRequest, "identity"> = { runner: "r1", conversationId: "c1", kind: "terminal", session: "agent-c1" };
-        const refusedFor = (deps: RunnerViewDeps, identity: Caller | undefined, over: Partial<RunnerViewRequest> = {}): boolean => {
+        const request: Omit<RunnerViewRequest, "caller"> = { runner: "r1", conversationId: "c1", kind: "terminal", session: "agent-c1" };
+        const refusedFor = (deps: RunnerViewDeps, caller: Reach, over: Partial<RunnerViewRequest> = {}): boolean => {
             try {
-                tickets.mint(deps, { ...request, ...over, identity });
+                tickets.mint(deps, { ...request, ...over, caller });
                 return false;
             } catch (error) {
                 expect(error).toBeInstanceOf(RunnerViewRefused);
@@ -87,7 +88,7 @@ describe("a runner view ticket", () => {
             }
         };
         expect(refusedFor(depsOf(agent("r1")), writer)).toBe(true);
-        expect(refusedFor(depsOf(agent("r1")), undefined)).toBe(true);
+        expect(refusedFor(depsOf(agent("r1")), OWNER_REACH)).toBe(true);
         // Another runner's conversation, a local one, and one the registry does not know.
         expect(refusedFor(depsOf(agent("r2")), maintainer)).toBe(true);
         expect(refusedFor(depsOf(agent(undefined)), maintainer)).toBe(true);
@@ -99,13 +100,13 @@ describe("a runner view ticket", () => {
         expect(refusedFor(depsOf(agent("r1")), maintainer, { session: "a&ticket=x" })).toBe(true);
         expect(refusedFor(depsOf(agent("r1")), maintainer, { session: "" })).toBe(true);
         // A daemon without auth: the owner's own tools mint, for no member.
-        expect(refusedFor(depsOf(agent("r1"), true), undefined)).toBe(false);
+        expect(refusedFor(depsOf(agent("r1"), true), OWNER_REACH)).toBe(false);
     });
 
     test("is dropped by its member's revocation", () => {
         const tickets = createRunnerViewTickets();
         const deps = depsOf(agent("r1"));
-        const { path } = tickets.mint(deps, { identity: maintainer, runner: "r1", conversationId: "c1", kind: "terminal", session: "t" });
+        const { path } = tickets.mint(deps, { caller: maintainer, runner: "r1", conversationId: "c1", kind: "terminal", session: "t" });
         tickets.revoke("maint@example.test");
         expect(tickets.redeem({ runner: "r1", path: "/system/terminal", query: queryOf(path) })).toMatchObject({ allowed: false });
     });

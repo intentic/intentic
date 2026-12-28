@@ -11,8 +11,7 @@ import { publishRuntimeChangeTo } from "../../seams/runtime-feed.js";
 import { turnBegun } from "../actor/conversation-holdings.js";
 import type { AgentsRegistry } from "../registry/agents-registry.js";
 import { dropMarksIn, markedBy, markIn, marksIn, reactionsOf, type StoredMark, StoredMarkSchema } from "./draft-marks.js";
-import { actorOf, type Principal } from "../../auth/principal.js";
-import type { Caller } from "../../auth/auth.js";
+import { signerOf } from "../../auth/principal.js";
 import type { OrpcContext } from "../../app-env.js";
 
 /* EVERY MEMBER'S UNSENT WORDS, at <historyRoot>/composer-drafts.json, one per person and conversation: the one record a
@@ -147,8 +146,7 @@ export const heldSinceIn = (file: DraftsFile, conversationId: string): number | 
 // daemon with nobody signed in (auth off on a developer's machine) has one person, and its drafts are that person's.
 const NOBODY_SIGNED_IN = "-";
 // Also who an /events connection reads drafts as, so a draft's push reaches exactly the windows that read it back.
-export const draftOwnerOf = (context: { readonly identity?: Caller | undefined; readonly principal?: Principal | undefined }): string =>
-    actorOf(context.identity, context.principal) ?? NOBODY_SIGNED_IN;
+export const draftOwnerOf = ({ actor }: Pick<OrpcContext, "actor">): string => signerOf(actor) ?? NOBODY_SIGNED_IN;
 
 // What tells when a conversation's first turn has registered it.
 type Starting = Parameters<typeof turnBegun>[0];
@@ -167,7 +165,7 @@ export const answeredAfterDraft = async <T>(
         readonly conversations: Starting;
         readonly logger: Pick<Logger, "warn">;
     },
-    context: Pick<OrpcContext, "identity" | "principal">,
+    context: Pick<OrpcContext, "identity" | "actor">,
     sent: { readonly conversationId: string; readonly draft: number | undefined },
     answer: T,
 ): Promise<T> => {
@@ -195,7 +193,7 @@ export const adoptDraftMarks = async (
         readonly conversations: Starting;
         readonly logger: Pick<Logger, "warn">;
     },
-    context: Pick<OrpcContext, "identity" | "principal">,
+    context: Pick<OrpcContext, "identity" | "actor">,
     conversationId: string,
 ): Promise<void> => {
     // A mark is only ever left by a verified person (the route refuses anyone else), so nobody else has any to move.

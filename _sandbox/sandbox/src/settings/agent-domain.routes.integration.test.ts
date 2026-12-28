@@ -4,9 +4,10 @@ import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 import { createSettingsRoutes } from "./settings.routes.js";
 import { AGENT_DOMAIN_NOT_READY } from "../workload/domain/agent-domain-rollout.js";
+import { toolActor } from "../auth/actor.js";
 
 const context = (headers: Record<string, string> = {}): OrpcContext => ({
-    headers: new Headers(headers), method: "POST", url: "/settings/agent-domain",
+    headers: new Headers(headers), method: "POST", url: "/settings/agent-domain", actor: toolActor("loopback"),
 });
 
 const fixture = (authenticated: boolean, initial: "root" | "unprivileged" = "root") => {

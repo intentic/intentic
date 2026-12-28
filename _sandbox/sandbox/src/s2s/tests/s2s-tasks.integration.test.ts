@@ -32,6 +32,7 @@ import { contactStatusOf, decideContactTask, registerTakingKinds } from "../../l
 import { taskCallHandlers } from "../../links/contacts/contact-calls.js";
 import { taskOfTurn } from "../../links/contacts/task-of-turn.js";
 import { turnProof } from "../../seams/workload-stamp.js";
+import { personActor } from "../../auth/actor.js";
 
 // TASKS BETWEEN TWO SANDBOXES AS MESSAGES, each sandbox its real identity, contacts, admission,
 // inbox and outbox on a port, its real task books on its history volume, the taking side's kinds and status push, and the
@@ -229,7 +230,7 @@ const routesOf = (taking: Side) => {
     app.use(async (c, next) => {
         const caller = callerOf(callers, c.req.header("x-test-as") ?? "");
         if (caller !== undefined) {
-            c.set("identity", { ...caller, methods: ["google"] });
+            c.set("actor", personActor({ ...caller, methods: ["google"] }));
         }
         await next();
     });

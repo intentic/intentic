@@ -19,6 +19,7 @@ import {
 import { detectorFor } from "../policy-detector.js";
 import { type RevealDeps, revealer } from "../privacy.routes.js";
 import { privacySliceFake } from "../privacy-slice.testing.js";
+import { toolActor } from "../../auth/actor.js";
 
 // Leaks and the hardening against them: a reported value is masked from then on, an untrusted reader never reads one,
 // a scan suspects what stands under a personal field unmasked, and a proposal is measured against the leaks and recent
@@ -197,7 +198,7 @@ describe("who reads values", () => {
         privacyShield: shieldOn(trusted),
         agents: { entry: (id: string) => (id === "c1" ? { profile: { provider: "claude" } } : undefined) },
     });
-    const context = (headers: Record<string, string>): OrpcContext => ({ headers: new Headers(headers), method: "GET", url: "/privacy/leaks" });
+    const context = (headers: Record<string, string>): OrpcContext => ({ headers: new Headers(headers), method: "GET", url: "/privacy/leaks", actor: toolActor("loopback") });
     const agent = (conversation: string, proof = turnProof(conversation)) =>
         context({ "x-intentic-agent": "token", "x-intentic-conversation": conversation, "x-intentic-turn-proof": proof });
 

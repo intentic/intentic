@@ -43,10 +43,10 @@ export const createRolesRoutes = (services: Services, everyJob: EveryJob) => {
             // A fenced member is shown the roles that work in the part of the workspace they hold, and nothing about
             // the others, down to the accounts they name.
             const [roles, capabilities] = await Promise.all([
-                reachableRoles(services, context.identity?.areas, assistantsOf(context.identity)),
+                reachableRoles(services, context.actor.reach.areas, assistantsOf(context.actor.reach)),
                 services.capabilities.list(),
             ]);
-            const fenced = context.identity?.areas !== undefined || assistantsOf(context.identity) !== undefined;
+            const fenced = context.actor.reach.areas !== undefined || assistantsOf(context.actor.reach) !== undefined;
             const reachable = fenced ? new Set(roles.flatMap((role) => role.capabilities)) : undefined;
             // `hasSession`, not manifest presence: exists before login finishes, a cloned workspace's usual state. The
             // owner's own browser is a role's account too (policy/role-capability.ts), connected while its

@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { pathExists } from "@intentic/base/fs";
 import { ORPCError } from "@orpc/server";
-import type { Caller } from "../auth/auth.js";
+import type { Reach } from "../auth/actor.js";
 import { callerEditFence } from "../auth/caller-fence.js";
 import type { Services } from "../composition.js";
 import { resolveWorkspacePath } from "./files/workspace-files-paths.js";
@@ -13,7 +13,7 @@ import { fenceOpens } from "./layout/workspace-fence.js";
 
 export const takeTarget = async (
     services: Pick<Services, "workspace">,
-    caller: Caller | undefined,
+    caller: Reach,
     dest: string,
     names: readonly string[],
     what: string,
