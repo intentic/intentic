@@ -611,17 +611,22 @@ describe("a runner that drops and stays away", () => {
         const { services, through } = parent();
         await through([ENDLESS, { dieAfter: 1 }]);
         const lost: RunnerLinkLost[] = [];
-        const progress: Promise<readonly string[]>[] = [];
+        const progress: string[] = [];
         const runnerLink = (conversationId: string, link: RunnerLinkLost | undefined): void => {
             noteRunnerLink(actors, conversationId, link);
             if (link !== undefined) {
                 lost.push(link);
-                progress.push(progressOf(actors, "p1", { jobs: [], children: ["c1"] }));
             }
         };
-        const frames = await dispatched({ ...services, runnerLink, runnerGiveUpAfterMs: 100 });
+        // Read while the relay is held at the frame that says the link is lost: the bound cannot run out under a slow read.
+        const onFrame = async (frame: AgentEvent): Promise<void> => {
+            if (frame.kind === "agent_status" && frame.text?.startsWith("Lost the link") === true) {
+                progress.push(...(await progressOf(actors, "p1", { jobs: [], children: ["c1"] })));
+            }
+        };
+        const frames = await dispatched({ ...services, runnerLink, runnerGiveUpAfterMs: 100 }, { onFrame });
         expect(lost[0]).toMatchObject({ runner: "rog", givesUpAt: (lost[0]?.lostAt ?? 0) + 100 });
-        expect((await progress[0])?.[0]).toContain("runner rog unreachable");
+        expect(progress[0]).toContain("runner rog unreachable");
         expect(errors(frames)).toEqual([expect.stringContaining("never came back")]);
         expect(frames.at(-1)).toEqual(done);
         expect(actors.holdings(ROSTER).get("c1")?.runnerLink).toBeUndefined();
