@@ -96,6 +96,8 @@ class VM:
         # All its memory at once: left to itself QEMU hands over each piece when the machine first touches it, which no real
         # machine waits for and which took a quarter of a desktop's start.
         line += ["-object", f"memory-backend-ram,id=ram,size={memory}M,prealloc=on,prealloc-threads={cpus}", "-machine", "q35,memory-backend=ram"]
+        # On a busy host a few starts in a hundred stop for good after "BdsDxe: starting", before the kernel runs: the firmware
+        # waits for a processor whose wake-up KVM dropped. edk2 48a80b65d6 (2026-12-16) sends it again; 202611 does not.
         line += ["-drive", f"if=pflash,format=raw,readonly=on,file={OVMF}/OVMF_CODE.fd", "-drive", f"if=pflash,format=raw,file={f}/vars.fd"]
         line += [*screen, "-device", "qemu-xhci,id=xhci", "-serial", "none"]
         line += ["-device", "virtio-serial-pci", "-chardev", f"socket,id=con,path={f}/console,server=on,wait=off", "-device", "virtconsole,chardev=con"]
