@@ -65,7 +65,7 @@ const ENDED_HOW = { failed: "failed", cancelled: "was cancelled", gone: "is gone
  *  subagent's row, in a spawn's answer, and in the news below. */
 export const blockerWords = ({ child, stands }: ChildBlocker): string =>
     stands === "held"
-        ? `\`${child}\`'s work waits on its branch, not in your checkout (a clash with your edits, or work you judge before taking it): it starts once you bring that work in with merge, or say you did with settle`
+        ? `\`${child}\`'s work waits on its branch, not in your checkout (a clash with your edits, or work you judge before taking it): it starts once you bring that work in with merge, or say you did, with merge's \`alreadyIn\``
         : `\`${child}\` ${ENDED_HOW[stands]}, so it does not start by itself: it starts once \`${child}\` finishes with its work in (send \`${child}\` what to do), or when you send it a message`;
 
 const WAITING_OPENS = "waits after";

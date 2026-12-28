@@ -41,6 +41,13 @@ export interface ParentCredentials {
     readonly subagents?: ParentSubagentCall;
 }
 
+/** The parent answered, and not with a yes: apart from one that never answered, which a caller may ask again. */
+export class ParentAnswered extends Error {
+    constructor(readonly status: number) {
+        super(`the parent answered ${status}`);
+    }
+}
+
 /** One of the parent's JSON doors, asked with this runner's own bearer; throws for any answer but a good one. */
 export const askParent = async (identity: Pick<RunnerIdentity, "token">, url: string, body: object): Promise<unknown> => {
     const response = await fetch(url, {
@@ -50,7 +57,7 @@ export const askParent = async (identity: Pick<RunnerIdentity, "token">, url: st
         signal: AbortSignal.timeout(ASK_TIMEOUT_MS),
     });
     if (!response.ok) {
-        throw new Error(`the parent answered ${response.status}`);
+        throw new ParentAnswered(response.status);
     }
     return await response.json();
 };

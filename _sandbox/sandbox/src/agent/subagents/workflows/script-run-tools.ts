@@ -4,21 +4,17 @@ import { toolAnnotations } from "@intentic/sandbox-contract/peer-mcp-server";
 import { sdk } from "../../../engines/claude-sdk.js";
 import { opt } from "../../../opt.js";
 import { ResultValueSchema } from "../child-result.js";
+import { answer, move, type ServerTool } from "../waiting/moves.js";
 import { MAX_CALLS } from "./script-run-calls.js";
 import {
     DEFAULT_CONCURRENCY,
     MAX_CONCURRENCY,
     type ScriptRunDoor,
     type ScriptRunRefusal,
-    type ScriptRunStart,
-    type ScriptRunStatus,
-    type ScriptRunStopped,
 } from "./script-runs.js";
 
-// The fan-out tools a delegating turn gets on its `subagents` server (subagent-wait.ts): start a run, read or wait on
-// one, stop one. The run itself is script-runs.ts.
-// Named `workflow`, `workflow_status` and `workflow_stop` until 2026-12-19; fanout-tool-names.ts keeps the old
-// names reaching these.
+// The fan-out moves of a delegating turn (waiting/moves.ts): start a run, read or wait on one, stop one. The first is
+// also the `fanout` tool of its `subagents` server, under the words here. The run itself is script-runs.ts.
 
 const MAX_WAIT_S = 1800;
 
@@ -36,14 +32,8 @@ const FANOUT_WORDS =
 // Any JSON the script reads as `args`: an object or a list, as the run's caller passes it.
 const ARGS_FIELD = z.union([z.looseObject({}), z.array(z.unknown())]).optional().describe("What the script reads as `args`.");
 
-// Whatever a fan-out tool answers, as one JSON text block the model can branch on.
-type FanoutAnswer = ScriptRunStart | ScriptRunStatus | ScriptRunRefusal | ScriptRunStopped;
-// A type, not an interface: the SDK's result type has an index signature, which only a type literal meets implicitly.
-type TextResult = { content: [{ type: "text"; text: string }] };
-const answer = (payload: FanoutAnswer): TextResult => ({ content: [{ type: "text", text: JSON.stringify(payload) }] });
-
-/** The fan-out tools over this turn's door to its runs. */
-export const fanoutTools = (door: ScriptRunDoor, signal: AbortSignal) => [
+/** The fan-out moves over this turn's door to its runs. */
+export const fanoutMoves = (door: ScriptRunDoor, signal: AbortSignal): ServerTool[] => [
     sdk().tool(
         "fanout",
         FANOUT_WORDS,
@@ -84,25 +74,9 @@ export const fanoutTools = (door: ScriptRunDoor, signal: AbortSignal) => [
         // Commits allowance to every subagent it starts, and nothing later gives it back.
         { annotations: toolAnnotations("destructive") },
     ),
-    sdk().tool(
-        "fanout_status",
-        "Where a fan-out of yours stands: its phase, how many of its calls are running, done, failed or handed back from " +
-            "an earlier run, each worker's subagent id (wait, send or cancel it like any you spawned), its log, and once it " +
-            "ends, what it returned or the error it ended on. `waitSeconds` waits that long for it to end first, and returns " +
-            "early, with waitOutcome `message`, when something is said into your turn (as the wait tool does): read it, then call again.",
-        {
-            run: z.string().min(1).describe("The run's id, from fanout."),
-            waitSeconds: z.number().min(0).max(MAX_WAIT_S).optional().describe(`How long to wait for it to end first; default 0, at most ${MAX_WAIT_S}.`),
-        },
-        async (input) => answer(await door.status(input.run, Math.round((input.waitSeconds ?? 0) * 1000), signal)),
-        { annotations: toolAnnotations("read") },
+    // Read and stopped under the tools every other work is (waiting/subagent-wait.ts `wait` and `stop`).
+    move("fanout_status", { run: z.string().min(1), waitSeconds: z.number().min(0).max(MAX_WAIT_S).optional() }, async (input) =>
+        answer(await door.status(input.run, Math.round((input.waitSeconds ?? 0) * 1000), signal)),
     ),
-    sdk().tool(
-        "fanout_stop",
-        "Stop a fan-out of yours: its script ends, its subagents still working are stopped, and what they wrote stays in " +
-            "their worktrees. Its ending wakes you as usual, and `resume` with its id later keeps every call it finished.",
-        { run: z.string().min(1).describe("The run's id, from fanout.") },
-        async (input) => answer(door.stop(input.run)),
-        { annotations: toolAnnotations("destructive") },
-    ),
+    move("fanout_stop", { run: z.string().min(1) }, (input) => answer(door.stop(input.run))),
 ];

@@ -3,6 +3,7 @@ import { isHomeConversationId } from "@intentic/sandbox-contract/ids/conversatio
 import { z } from "zod";
 import { MCP_RESULT_CHARS, retainToolText, type McpOutputOptions } from "../../../guard/mcp-output.js";
 import { opt } from "../../../opt.js";
+import type { ResultValue } from "../child-result.js";
 
 // How much of its children's reports a wait hands over whole, the rest kept behind a retrieval handle: each report on its
 // own, and all of them together under what one tool result may carry.
@@ -21,9 +22,28 @@ export const HOME_REPORT_BOUND: ReportBound = { whole: 4_000, kept: 3_500 };
 export const reportBoundOf = (conversationId: string | undefined): ReportBound =>
     conversationId !== undefined && isHomeConversationId(conversationId) ? HOME_REPORT_BOUND : REPORT_BOUND;
 
+// The share of what a cut report keeps that is its head.
+const HEAD_SHARE = 4 / 11;
+
 // A report's head and tail around the cut, and the handle to all of it. A tail of 0 keeps none (slice(-0) is the whole).
 const cutReport = (report: string, path: string, head: number, tail: number): string =>
     `${report.slice(0, head)}\n… report middle omitted …\n${report.slice(report.length - tail)}\n--- ${report.length - head - tail} chars cut · full: retrieve-output ${path} [pattern]`;
+
+/**
+ * What a fan-out returned, as a wait on its run hands it over: whole up to what one report may be, and past that its text
+ * cut like a report's, the whole kept behind a handle. `budget` is what the whole answer may carry.
+ */
+export const fitRunResult = (result: ResultValue, options: McpOutputOptions, bound: ReportBound = REPORT_BOUND, budget: number = MCP_RESULT_CHARS): ResultValue => {
+    const text = typeof result === "string" ? result : JSON.stringify(result);
+    // Half the answer's room, the rest its workers' and its log's.
+    const keep = Math.min(bound.kept, Math.floor(budget / 2));
+    const path = text.length <= Math.min(bound.whole, budget / 2) ? undefined : retainToolText(text, options);
+    if (path === undefined) {
+        return result;
+    }
+    const head = Math.floor(keep * HEAD_SHARE);
+    return cutReport(text, path, head, keep - head);
+};
 
 // A wait's answer as plain JSON fields, in the order it was written: one child's report at the top (work-wait.ts
 // workWaitAnswer), several children's each in its row of `agents` (childrenWaitAnswer).
@@ -76,9 +96,8 @@ const evenShare = (costs: readonly number[], room: number): number => {
     return Number.POSITIVE_INFINITY;
 };
 
-// The marker and footer a cut report adds, and the share of what it keeps that is its head.
+// The marker and footer a cut report adds.
 const CUT_ROOM = 250;
-const HEAD_SHARE = 4 / 11;
 // A field a wait too long even without its reports keeps: anything this short in its JSON.
 const SMALL_FIELD = 1_000;
 // How many of the fields it left out such an answer names.

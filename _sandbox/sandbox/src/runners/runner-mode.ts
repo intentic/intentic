@@ -1,5 +1,6 @@
 import { RUNNER_PAIR_TOKEN_ENV, RUNNER_PARENT_URL_ENV } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import type { Services } from "../composition.js";
+import { opt } from "../opt.js";
 import { parentCredentialSource } from "./runner-credentials.js";
 import { ensureRunnerIdentity, readRunnerIdentity } from "./runner-identity.js";
 import { startRunnerLink } from "./runner-link.js";
@@ -58,6 +59,7 @@ export const startRunnerMode = async (services: Services, env: RunnerModeEnv | u
     await seedRunnerPresentation(filePresentationStore(services.config.historyRoot), identity).catch((err: Error) =>
         services.logger.warn({ err }, "runner: could not keep its name for its machine's listing"),
     );
+    const waking = parentWake({ identity, historyRoot: services.config.historyRoot, turns: services.turns, logger: services.logger });
     // Before the link, so the very first dispatched turn already resolves against the origin's providers.
     // And the owner of every conversation it runs: its own wakes go there (runners/ownership/wake.ts).
     // Its turns' fleet reads and writes go there too: the parent holds every conversation's record (runners/fleet/parent-fleet.ts).
@@ -65,12 +67,13 @@ export const startRunnerMode = async (services: Services, env: RunnerModeEnv | u
         ...parentCredentialSource(identity, services.logger),
         // Its accounts, model lists and model requests are the parent's too, for every loop there is.
         signIns: parentSignIns(identity),
-        wake: parentWake(identity, services.logger),
+        wake: waking.wake,
         fleet: parentFleetCall(identity),
         // And the subagents its turns supervise are the parent's: spawned, placed, supervised and landed there.
         subagents: parentSubagentCall(identity),
     };
-    startRunnerLink(services, identity, working, undefined, stops);
+    // What waited for the parent, from before a restart too, goes to it each time the link is up.
+    startRunnerLink(services, identity, working, { ...opt("stops", stops), connected: waking.queue.kick });
     // The parent reaches this runner's netd only down the uplink netd dials with the runner's own token (netd's
     // parent.blood): its terminals, browser and desktop views and previews, for the parent's people (parent-uplink.ts).
     parentUplink.want(identity);

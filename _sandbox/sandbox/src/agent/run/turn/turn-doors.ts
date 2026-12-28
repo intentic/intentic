@@ -152,7 +152,7 @@ export const turnDoors = (services: () => Services, body: TurnStarter["stream"])
         // A person's message, one at a time per conversation.
         ...admission,
         // A runner's own wake goes to the parent that owns the conversation, which dispatches its turn (runners/ownership/wake.ts).
-        say: async (said) => (await services().runnerParent.current?.wake?.(said)) ?? (await admission.say(said)),
+        say: async (said, where) => (where === "here" ? undefined : await services().runnerParent.current?.wake?.(said)) ?? (await admission.say(said)),
     };
 };
 

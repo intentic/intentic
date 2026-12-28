@@ -3,11 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import { unstubbed } from "@intentic/testing";
+import { z } from "zod";
 import type { ConversationActors } from "../../../../conversations/actor/conversation-actors.js";
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
 import { fileOverrunCommand, noteJobShell, openBackgroundJob } from "../../../tools/jobs/background-jobs.js";
 import type { ChildSpawnAsk, ChildSupervisor } from "../../children.js";
 import { openSpawnedChild, settleSpawnedChild } from "../../subagents.js";
+import { answer, move } from "../moves.js";
 import { type SubagentWaitDeps, subagentWaitServer } from "../subagent-wait.js";
 
 // The `subagents` server called as the CLI calls it, over its own connect(), so the SDK checks every argument against the
@@ -61,9 +63,9 @@ test("send refuses half a move and sends nothing, and passes a whole one on", as
         },
     });
     const call = await caller({ children });
-    expect(await call("send", { child: "kid-1", message: "Carry on.", provider: "claude" })).toMatchObject({ ok: false });
+    expect(await call("send", { to: "kid-1", message: "Carry on.", provider: "claude" })).toMatchObject({ ok: false });
     expect(sent).toEqual([]);
-    await call("send", { child: "kid-1", message: "Carry on.", provider: "claude", model: "claude-sonnet-4-6" });
+    await call("send", { to: "kid-1", message: "Carry on.", provider: "claude", model: "claude-sonnet-4-6" });
     expect(sent).toEqual([{ provider: "claude", model: "claude-sonnet-4-6" }]);
 });
 
@@ -195,4 +197,113 @@ test("stop ends a background job by the sandbox's id or by the CLI's, and says w
     expect(await stop("bnobody")).toMatchObject({ ok: false, outcome: "unknown" });
     rmSync(ran, { recursive: true, force: true });
     rmSync(backgrounded.dir, { recursive: true, force: true });
+});
+
+// One verb per act since 2026-12-28 (fourteen tools before, `cancel`, `fanout_stop` and `stop` among them): what is named
+// says which of the moves underneath runs.
+test("stop ends what its target names: a command, a subagent, or a fan-out's run", async () => {
+    const { conversations } = memoryFleet();
+    const made: unknown[] = [];
+    const children = unstubbed<ChildSupervisor>("children", {
+        cancel: async (child) => {
+            made.push({ cancel: child });
+            return { ok: true };
+        },
+    });
+    const fanoutStop = move("fanout_stop", { run: z.string() }, ({ run }) => {
+        made.push({ fanout_stop: run });
+        return answer({ ok: true });
+    });
+    const call = await caller({ conversations, children, more: [fanoutStop] });
+    const job = filed(openBackgroundJob({ conversationId: "parent", profile: {}, conversations }, { command: "pnpm dev", session: "agent-s", toolUseId: "tu-dev" }));
+    try {
+        expect(await call("stop", { target: job.id })).toMatchObject({ ok: true, outcome: "stopped", job: { id: job.id } });
+        expect(made).toEqual([]);
+        await call("stop", { target: "sub-1" });
+        await call("stop", { target: "all" });
+        await call("stop", { target: "wfr-brave-otter" });
+        expect(made).toEqual([{ cancel: "sub-1" }, { cancel: "all" }, { fanout_stop: "wfr-brave-otter" }]);
+    } finally {
+        rmSync(job.dir, { recursive: true, force: true });
+    }
+});
+
+test("a wait on a fan-out's run is answered in the wait's words, by itself only, and never waits past its ceiling", async () => {
+    const asked: unknown[] = [];
+    const answers = [
+        { run: "wfr-1", state: "done", result: 7, waitOutcome: "ended" },
+        { run: "wfr-1", state: "running", waitOutcome: "timeout" },
+        { run: "wfr-1", state: "running" },
+        { ok: false, message: "No such run." },
+    ];
+    const status = move("fanout_status", { run: z.string(), waitSeconds: z.number() }, (args) => {
+        asked.push(args);
+        return answer(answers.shift() ?? {});
+    });
+    const call = await caller({ conversations: memoryFleet().conversations, more: [status], appearMs: 0 });
+    expect(await call("wait", { target: "wfr-1" })).toEqual({ outcome: "finished", run: "wfr-1", state: "done", result: 7 });
+    expect(await call("wait", { targets: ["wfr-1"], timeoutSeconds: 9_999 })).toEqual({ outcome: "timeout", run: "wfr-1", state: "running" });
+    expect(await call("wait", { target: "wfr-1", timeoutSeconds: 0 })).toEqual({ outcome: "running", run: "wfr-1", state: "running" });
+    expect(await call("wait", { target: "wfr-gone" })).toEqual({ outcome: "unknown-target", note: "No such run." });
+    expect(await call("wait", { targets: ["wfr-1", "sub-1"] })).toMatchObject({ outcome: "refused" });
+    expect(asked).toEqual([
+        { run: "wfr-1", waitSeconds: 600 },
+        { run: "wfr-1", waitSeconds: 1_800 },
+        { run: "wfr-1", waitSeconds: 0 },
+        { run: "wfr-gone", waitSeconds: 600 },
+    ]);
+});
+
+test("a spawn with `to` hands the task to another sandbox, taking nothing that sandbox decides", async () => {
+    const handed: unknown[] = [];
+    const { asked, children } = spawning();
+    const both = unstubbed<ChildSupervisor>("children", {
+        spawn: children.spawn,
+        delegate: async (ask) => {
+            handed.push(ask);
+            return handed.length === 1 ? { ok: true, id: "linked-1", note: "Handed over." } : { ok: false, message: "A card asks first.", open: "need-1" };
+        },
+    });
+    const call = await caller({ children: both });
+    // Fields a model fills in with null are left out, here as in any spawn.
+    expect(await call("spawn", { to: "ops", prompt: "Count incidents.", description: "incidents", model: null })).toEqual({ ok: true, child: "linked-1", note: "Handed over." });
+    expect(await call("spawn", { to: "ops", prompt: "Count again." })).toEqual({ ok: false, state: "open", need: "need-1", message: "A card asks first." });
+    expect(handed).toMatchObject([{ to: "ops", task: "Count incidents.", description: "incidents" }, { to: "ops", task: "Count again." }]);
+    expect(await call("spawn", { to: "ops", prompt: "Count.", provider: "claude", more: [{ prompt: "And that." }] })).toEqual({
+        ok: false,
+        message: "Nothing was started: with `to`, the other sandbox decides how the task runs, so leave out `provider`, `more`.",
+    });
+    expect([handed.length, asked.length]).toEqual([2, 0]);
+});
+
+test("merge brings held work in, and with alreadyIn only records that it is", async () => {
+    const made: string[] = [];
+    const taking = (name: string) => async (child: string) => {
+        made.push(`${name} ${child}`);
+        return { ok: true } as const;
+    };
+    const children = unstubbed<ChildSupervisor>("children", { merge: taking("merge"), settle: taking("settle") });
+    const call = await caller({ children });
+    await call("merge", { child: "sub-1" });
+    await call("merge", { child: "sub-1", alreadyIn: false });
+    await call("merge", { child: "sub-1", alreadyIn: true });
+    expect(made).toEqual(["merge sub-1", "merge sub-1", "settle sub-1"]);
+});
+
+// Under its status tool's own name a run's result was cut by the MCP output guard, which leaves a wait's answers alone.
+test("a fan-out's long result is cut like a report, its whole kept behind a handle, and a short one is the value itself", async () => {
+    const logsDir = mkdtempSync(join(tmpdir(), "intentic-run-result-"));
+    try {
+        const findings = Array.from({ length: 2_000 }, (_, at) => ({ at, verdict: "real" }));
+        const results = [{ findings }, { findings: [] }];
+        const status = move("fanout_status", { run: z.string(), waitSeconds: z.number() }, ({ run }) => answer({ run, state: "done", result: results.shift(), waitOutcome: "ended" }));
+        const call = await caller({ conversations: memoryFleet().conversations, more: [status], logsDir });
+        const long = z.object({ outcome: z.literal("finished"), result: z.string() }).parse(await call("wait", { target: "wfr-1" }));
+        expect(long.result.length).toBeLessThan(12_000);
+        const kept = /full: retrieve-output (\S+)/u.exec(long.result)?.[1] ?? "";
+        expect(readFileSync(kept, "utf8").trim()).toBe(JSON.stringify({ findings }));
+        expect(await call("wait", { target: "wfr-1" })).toMatchObject({ result: { findings: [] } });
+    } finally {
+        rmSync(logsDir, { recursive: true, force: true });
+    }
 });

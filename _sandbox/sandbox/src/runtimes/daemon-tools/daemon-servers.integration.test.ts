@@ -107,16 +107,19 @@ const doorFor = (turn: Omit<DaemonServersTurn, "mounted">, served: DaemonServers
         });
         return AnswerSchema.parse(await response.json());
     };
-    const toolsOf = async (name: string): Promise<string[]> => ((await rpc(name, "tools/list")).result?.tools ?? []).map((tool) => tool.name);
+    const listed = async (name: string) => (await rpc(name, "tools/list")).result?.tools ?? [];
+    const toolsOf = async (name: string): Promise<string[]> => (await listed(name)).map((tool) => tool.name);
+    // The arguments one of a server's tools takes.
+    const fieldsOf = async (name: string, tool: string): Promise<string[]> => Object.keys((await listed(name)).find((each) => each.name === tool)?.inputSchema.properties ?? {});
     const call = async (name: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<string> =>
         ((await rpc(name, "tools/call", { name: tool, arguments: args }, signal)).result?.content ?? []).map((part) => part.text ?? "").join("\n");
-    return { built, lease, toolsOf, call, names: built.tools.map((tool) => tool.name) };
+    return { built, lease, toolsOf, fieldsOf, call, names: built.tools.map((tool) => tool.name) };
 };
 
 const AnswerSchema = z.object({
     result: z
         .object({
-            tools: z.array(z.object({ name: z.string() })).optional(),
+            tools: z.array(z.object({ name: z.string(), inputSchema: z.object({ properties: z.record(z.string(), z.unknown()).optional() }) })).optional(),
             content: z.array(z.object({ type: z.string(), text: z.string().optional() })).optional(),
         })
         .optional(),
@@ -182,15 +185,16 @@ test("a spawned child is offered what it needs to ask and report, and nothing a 
             granted: [],
             settings: PAGES_ON,
         });
-        return { names: door.names, ui: await door.toolsOf("ui"), subagents: await door.toolsOf("subagents") };
+        return { names: door.names, ui: await door.toolsOf("ui"), subagents: await door.toolsOf("subagents"), spawnTakes: await door.fieldsOf("subagents", "spawn") };
     };
     const child = await offered(1);
     expect(child.names).not.toContain("watch");
     expect(child.ui).toEqual(["ask"]);
     expect(child.subagents).toEqual(expect.arrayContaining(["spawn", "wait"]));
-    const leadOnly = ["delegate", "fanout"];
-    expect(child.subagents.filter((name) => leadOnly.includes(name))).toEqual([]);
-    expect((await offered()).subagents).toEqual(expect.arrayContaining(leadOnly));
+    // A hand-off is a spawn naming where, so a child's `spawn` takes no `to`.
+    const lead = await offered();
+    expect([child.subagents.includes("fanout"), child.spawnTakes.includes("to")]).toEqual([false, false]);
+    expect([lead.subagents.includes("fanout"), lead.spawnTakes.includes("to")]).toEqual([true, true]);
 });
 
 test("ask parks on a card: its frame waits for the loop, the watchdog is held while a person answers, the answer comes back", async () => {

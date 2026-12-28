@@ -59,9 +59,8 @@ const BY_MESSAGE: ReadonlySet<ContactRow["origin"]> = new Set(["request", "repor
  */
 const directs = (row: Pick<ContactRow, "theirGrants" | "origin">): boolean => row.theirGrants?.task?.control === true && !BY_MESSAGE.has(row.origin);
 
-// The contacts a conversation may use that say they give this sandbox tasks.
-const givingTasks = async (sends: ContactSends, conversationId: string): Promise<readonly ContactRow[]> =>
-    (await sends.usable(conversationId)).filter((row) => row.theirGrants?.task !== undefined);
+// Whether a contact says it gives this sandbox tasks.
+const givesTasks = (row: ContactRow): boolean => row.theirGrants?.task !== undefined;
 
 type Refused = Extract<Destination, { readonly refused: string }>;
 
@@ -78,11 +77,14 @@ const contactNamed = async (
     conversationId: string,
     to: string,
     prefer: "sandbox" | "person",
+    // What is asked of it: which contacts that leaves, and the words for it.
+    asked: { readonly of: (row: ContactRow) => boolean; readonly act: string } = { of: givesTasks, act: "hand work to" },
 ): Promise<ContactRow | Refused | undefined> => {
     const wanted = to.trim().toLowerCase();
     const ofKind = (rows: readonly ContactRow[]): ContactRow | undefined => rows.find((row) => row.scope.kind === prefer) ?? rows[0];
     const preferred = (rows: readonly ContactRow[]): ContactRow | undefined => ofKind(rows.filter(directs)) ?? ofKind(rows);
-    const giving = await givingTasks(sends, conversationId);
+    const usable = await sends.usable(conversationId);
+    const giving = usable.filter(asked.of);
     const exact = giving.filter((row) => row.id === to.trim() || row.address === wanted || namesOf(row, giving).includes(wanted));
     if (exact.length > 0) {
         return preferred(exact);
@@ -92,16 +94,20 @@ const contactNamed = async (
     if (named.length === 0) {
         return undefined;
     }
-    const others = (await sends.usable(conversationId)).filter((row) => answers(row) && !named.some((one) => one.document.fingerprint === row.document.fingerprint));
+    const others = usable.filter((row) => answers(row) && !named.some((one) => one.document.fingerprint === row.document.fingerprint));
     const keys = new Set(named.map((row) => row.document.fingerprint));
     if (keys.size > 1 || others.length > 0) {
         const candidates = [...new Set([...named, ...others].map((row) => `${nameOf(row)} (${row.address})`))];
         return {
-            refused: `"${to}" names more than one sandbox this conversation may hand work to: ${candidates.join(", ")}. Name the contact by its address or id (\`contacts\` lists them).`,
+            refused: `"${to}" names more than one sandbox this conversation may ${asked.act}: ${candidates.join(", ")}. Name the contact by its address or id (\`contacts\` lists them).`,
         };
     }
     return preferred(named);
 };
+
+/** The contact a conversation's words go to, by a name it goes by, whatever it lets this sandbox do besides; undefined for none. */
+export const contactToWrite = (sends: ContactSends, conversationId: string, to: string): Promise<ContactRow | Refused | undefined> =>
+    contactNamed(sends, conversationId, to, "sandbox", { of: () => true, act: "write to" });
 
 // What the contact engine needs of the linked children's own (linked-children.ts), handed in so neither imports the other.
 export interface ContactEngine {
@@ -139,30 +145,16 @@ const contactChild = (engine: ContactEngine, childId: string, contactId: string)
 };
 
 /**
- * Where a hand-over goes when it is a contact's: one this conversation may use, by its id (`via: "contact"`, its tool
- * server) or by a name it goes by. Undefined when no contact is named, so the person's contact in the sandbox they mean is
- * looked for; a contact asked for by id and not usable goes nowhere.
+ * Where a hand-over goes when it is a contact's: one this conversation may use, by a name it goes by. Undefined when no
+ * contact is named, so the person's contact in the sandbox they mean is looked for.
  */
 export const contactDestination = async (
     sends: ContactSends | undefined,
     conversationId: string,
-    ask: { readonly to: string; readonly via?: "person" | "contact" | undefined },
+    ask: { readonly to: string; readonly via?: "person" | undefined },
 ): Promise<{ readonly contact: ContactRow } | Refused | undefined> => {
-    const row =
-        sends === undefined
-            ? undefined
-            : ask.via === "contact"
-              ? (await givingTasks(sends, conversationId)).find((candidate) => candidate.id === ask.to)
-              : await contactNamed(sends, conversationId, ask.to, ask.via === "person" ? "person" : "sandbox");
-    if (row !== undefined && "refused" in row) {
-        return row;
-    }
-    if (row !== undefined) {
-        return { contact: row };
-    }
-    return ask.via === "contact"
-        ? { refused: `No contact "${ask.to}" that gives this sandbox tasks is this conversation's to hand work to: \`contacts\` lists the contacts it may use.` }
-        : undefined;
+    const row = sends === undefined ? undefined : await contactNamed(sends, conversationId, ask.to, ask.via === "person" ? "person" : "sandbox");
+    return row === undefined || "refused" in row ? row : { contact: row };
 };
 
 // A new hand-over as delegate files it: its roster id, its parent, the ask, and a line naming it.

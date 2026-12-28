@@ -24,10 +24,12 @@ export const RunnerWakeRequestSchema = z.object({
 });
 export type RunnerWakeRequest = z.infer<typeof RunnerWakeRequestSchema>;
 
-// `forwarded: false`: the conversation is not one the parent dispatched to this runner, so the runner keeps the wake.
+// `forwarded: false`: the conversation is not one the parent dispatched to this runner, so the runner keeps the wake,
+// unless `elsewhere` says it is the parent's all the same and runs somewhere else now (2026-12-28): a turn started here
+// would be one its owner never sees. A parent from before leaves that out.
 // Otherwise what the parent did with it: a receipt, or why it took nothing (`invalid`, `why`), as a local wake answers.
 export const RunnerWakeAnswerSchema = z.union([
-    z.object({ forwarded: z.literal(false) }),
+    z.object({ forwarded: z.literal(false), elsewhere: z.literal(true).optional() }),
     z.object({
         forwarded: z.literal(true),
         said: z.union([MessageReceiptSchema, z.object({ invalid: z.string() }), z.object({ why: z.string() })]),

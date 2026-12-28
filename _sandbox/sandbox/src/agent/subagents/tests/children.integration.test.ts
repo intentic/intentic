@@ -919,7 +919,7 @@ describe("a turn the child did not get from its parent", () => {
         const services = daemon(stopping(gate.promise));
         const id = await spawned(services, go);
         // The parent's wait for an ending keeps covering it, and a wait for a move hands it over with how to stop it.
-        expect(await waited(id, "blocked")).toMatchObject({ matched: { status: "paused", error: expect.stringContaining(`agents cancel ${id}`) } });
+        expect(await waited(id, "blocked")).toMatchObject({ matched: { status: "paused", error: expect.stringContaining(`agents stop ${id}`) } });
         const ended = settled(id);
         startsAgain(services, id);
         expect(rowOf(id)).toMatchObject({ status: "running", description: "Port the parser" });

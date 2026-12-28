@@ -48,7 +48,7 @@ network: what it draws from is inside it or attached beside it.
 ## Handing it work
 
 `contacts task` starts a conversation of its own over there. It prints an id (`linked-…`) that is a subagent of this
-conversation: `wait`, `send`, `answer` and `cancel` reach it (`agents wait <id>` from a shell), it shows under your card on
+conversation: `wait`, `send`, `answer` and `stop` reach it (`agents wait <id>` from a shell), it shows under your card on
 the board, and if your turn ends first its report wakes this conversation.
 
 **The grant over there decides everything else**, and nothing you say changes it:
@@ -107,12 +107,13 @@ Only a person's press gives this: the switch under Home's text area, or **Treat 
 
 ## A contact's own tools
 
-Each contact that gives this sandbox something has a tool server named after it, `mcp__<name>__…`:
+Each contact that gives this sandbox something has a tool server named after it, `mcp__<name>__…`. Tasks and words go
+through your own `spawn` and `send` (`to: "<name>"`), as to any subagent:
 
 | You want | Tool |
 |---|---|
 | what it lets this sandbox do there | `mcp__<name>__about` |
-| hand it a task (the same as `contacts task`) | `mcp__<name>__delegate(task, description)` |
+| hand it a task (the same as `contacts task`) | `mcp__subagents__spawn` with `to: "<name>"`, `prompt` and `description` |
 | its conversations, one transcript, its logs (while it grants records) | `mcp__<name>__conversations`, `mcp__<name>__conversation`, `mcp__<name>__diagnostics` |
 | files it shares (while it grants files) | `mcp__<name>__search_files`, `read_files`, `change_files`, `sync_files` |
 | run a command there, read or write a file (while it lets you operate it) | `mcp__<name>__run_command`, `read_file`, `write_file` |

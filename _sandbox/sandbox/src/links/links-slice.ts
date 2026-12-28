@@ -10,6 +10,7 @@ import { createLinkedChildren, type LinkedChildren } from "./linked-children.js"
 import { linkedChildrenDocument } from "./linked-children-store.js";
 import type { TaskBook } from "./task-book.js";
 import { personRoutesOf } from "./person-routes.js";
+import { type ContactWords, contactWordsOf } from "./contact-words.js";
 import { askerDepsOf } from "../s2s/s2s-wiring.js";
 import { contactSendsOf, type ContactSendsHub } from "../s2s/tasks/asking.js";
 import { contactMountsOf } from "../s2s/contacts/contact-mounts.js";
@@ -26,6 +27,8 @@ export interface LinksSlice {
     readonly contactSends: ContactSendsHub;
     // Outbound: tasks this sandbox's agents handed over, each on its parent's roster until it settles.
     readonly linkedChildren: LinkedChildren;
+    // Words an agent's `send` has for a contact; undefined where no contact its conversation may use goes by the name.
+    readonly contactWords: ContactWords;
     // A turn's contacts as tool servers on its lease, one per contact it may use (s2s/contacts/contact-mounts.ts).
     // `taken`: every other server name the turn mounts, which no contact's server may take (s2s/contacts/contact-mounts.ts).
     readonly contactMounts: (granted: readonly Capability[], lease: Pick<TurnLease, "open">, conversationId: string | undefined, taken?: ReadonlySet<string>) => Promise<AgentTool[]>;
@@ -77,7 +80,7 @@ const createLinksSlice = ({
             conversationId,
             taken,
         );
-    return { contactTasks, contactSends, linkedChildren, contactMounts };
+    return { contactTasks, contactSends, linkedChildren, contactWords: contactWordsOf(whole, contactSends), contactMounts };
 };
 
 export const linksSlice = defineSlice<LinksSlice>({

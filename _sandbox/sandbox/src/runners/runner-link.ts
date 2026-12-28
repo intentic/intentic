@@ -52,15 +52,15 @@ export const startRunnerLink = (
     services: Services,
     identity: RunnerIdentity,
     working: () => number,
-    readingPath = RUNNER_LINK_PATH,
-    stops?: RunnerCardStops,
+    // `connected`: what waits for the parent, tried when a line says the link is up (ownership/wake-queue.ts).
+    { stops, connected }: { readonly stops?: RunnerCardStops; readonly connected?: () => void } = {},
 ): PeerLink => {
     const handler = new RPCHandler(createRunnerService(services, identity, stops));
     let revoked = false;
     // Called only from the loop's callbacks, which it makes from its first dial on, never before dialPeer has returned
     // (that dial awaits `open`), and from the refresh below: `link` is always assigned by then.
     const publish = (): void =>
-        void writeReading(readingPath, runnerLinkReading(link, identity.parentUrl, revoked, working(), Date.now()));
+        void writeReading(RUNNER_LINK_PATH, runnerLinkReading(link, identity.parentUrl, revoked, working(), Date.now()));
     const link = dialPeer<WebSocket>({
         open: async () => ({
             socket: new WebSocket(runnerConnectUrl(identity.parentUrl), { perMessageDeflate: PEER_DEFLATE }),
@@ -96,6 +96,9 @@ export const startRunnerLink = (
         log: (message) => {
             services.logger.info({ parent: identity.parentUrl, id: identity.id }, `runner link: ${message}`);
             publish();
+            if (link.state() === "open") {
+                connected?.();
+            }
         },
         revoked: () => {
             revoked = true;

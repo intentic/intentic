@@ -137,12 +137,12 @@ describe("in default mode", () => {
         });
         const no = ownerSaying(false);
         const refusing = await cursorCustomTools(built.inProcess, no.owner);
-        expect(await refusing["mcp__subagents__cancel"]?.execute({ child: "sub-a" }, {})).toBe("Not now.");
+        expect(await refusing["mcp__subagents__stop"]?.execute({ target: "sub-a" }, {})).toBe("Not now.");
         expect(cancelled).toEqual([]);
         await refusing["mcp__subagents__providers"]?.execute({}, {});
-        expect(no.asked).toEqual(["mcp__subagents__cancel"]);
+        expect(no.asked).toEqual(["mcp__subagents__stop"]);
         const yes = ownerSaying(true);
-        await (await cursorCustomTools(built.inProcess, yes.owner))["mcp__subagents__cancel"]?.execute({ child: "sub-a" }, {});
+        await (await cursorCustomTools(built.inProcess, yes.owner))["mcp__subagents__stop"]?.execute({ target: "sub-a" }, {});
         expect(cancelled).toEqual(["sub-a"]);
         lease.release();
     });

@@ -1,4 +1,3 @@
-import { toolAnnotations } from "@intentic/sandbox-contract/peer-mcp-server";
 import { z } from "zod";
 import { sdk } from "../../../engines/claude-sdk.js";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
@@ -19,12 +18,12 @@ import {
     workWaitAnswer,
 } from "./work-wait.js";
 
-// The `wait` tool, apart from the server it is mounted on (subagent-wait.ts). A tool, not a CLI: a blocking shell command
-// would hit the soft-timeout and become the polling it replaces.
+// The `wait` move (moves.ts), with the words and fields the tool of that name has (subagent-wait.ts). A tool first, not a
+// CLI: a blocking shell command would hit the soft-timeout and become the polling it replaces.
 
 // Long enough for a real run, short enough to return if forgotten; a longer wait means calling again. Out-of-range
 // timeouts are clamped in the handler, never refused by the schema: a refused call costs the model a retry.
-export const WAIT_DEFAULT_S = 600;
+const WAIT_DEFAULT_S = 600;
 export const WAIT_MAX_S = 1800;
 
 /** The seconds a wait parks for: what it asks, clamped, or the default. */
@@ -50,7 +49,7 @@ const PATTERN_ON_ONE_COMMAND =
 const NOTHING_TO_WAIT_FOR =
     "Nothing to wait for: no subagent or background command of this conversation is still running under that id, or its ending was already reported.";
 
-const WAIT_WORDS =
+export const WAIT_WORDS =
     "Wait until work you started here needs you: a subagent, or a command you ran with run_in_background. Returns when " +
     "the target is blocked on input (a question or permission) or finishes. For an agent: its status, its last `report`, " +
     "`verification` (whether anything checked that work: `verified`, " +
@@ -155,46 +154,40 @@ const waitOnOne = async (
     return { ...opt("note", result.outcome === "unknown-target" ? NOTHING_TO_WAIT_FOR : undefined), ...workWaitAnswer(result, deps.lookups) };
 };
 
-/** The wait tool: on one target, several, "any" or "all", for states or, on one command, a line of its output. */
+/** What a wait names, and how long it parks. */
+export const WAIT_FIELDS = {
+    // Optional because `targets` stands in for it: required, it refused every call naming only `targets`, the
+    // way the description tells the model to wait on several (26 failed calls in 25 conversations, 10-16..10-26).
+    target: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(
+            'A subagent\'s id (from spawn, or your runtime\'s own agent call), a background command\'s ID, "any" or "all". Leave it out with `targets`.',
+        ),
+    targets: z.array(z.string().min(1)).min(1).optional().describe("Several subagent or background command ids, waited on as one."),
+    until: UntilSchema.describe(UNTIL_WORDS),
+    timeoutSeconds: z.number().optional().describe(`Default ${WAIT_DEFAULT_S}; clamped to 5..${WAIT_MAX_S} seconds`),
+};
+
+/** The wait move: on one target, several, "any" or "all", for states or, on one command, a line of its output. */
 export const waitTool = (deps: WaitToolDeps) =>
-    sdk().tool(
-        "wait",
-        WAIT_WORDS,
-        {
-            // Optional because `targets` stands in for it: required, it refused every call naming only `targets`, the
-            // way the description tells the model to wait on several (26 failed calls in 25 conversations, 10-16..10-26).
-            target: z
-                .string()
-                .min(1)
-                .optional()
-                .describe(
-                    'A subagent\'s id (from spawn, or your runtime\'s own agent call), a background command\'s ID, "any" or "all". Leave it out with `targets`.',
-                ),
-            targets: z.array(z.string().min(1)).min(1).optional().describe("Several subagent or background command ids, waited on as one."),
-            until: UntilSchema.describe(UNTIL_WORDS),
-            timeoutSeconds: z.number().optional().describe(`Default ${WAIT_DEFAULT_S}; clamped to 5..${WAIT_MAX_S} seconds`),
-        },
-        async (args) => {
-            const told = (json: string) => asText(deps.answerText?.(json) ?? json);
-            if (deps.conversationId === undefined) {
-                return asText(
-                    JSON.stringify({ outcome: "unknown-target", note: "This turn has no conversation, so it has no children to wait on." }),
-                );
-            }
-            const asked = untilAsked(args.until);
-            if ("refused" in asked) {
-                return asText(JSON.stringify({ outcome: "refused", note: asked.refused }));
-            }
-            const timeoutMs = Math.round(waitSeconds(args.timeoutSeconds) * 1000);
-            if (args.targets === undefined && args.target !== "all") {
-                return told(JSON.stringify(await waitOnOne(deps, deps.conversationId, args.target, asked, timeoutMs)));
-            }
-            if (asked.pattern !== undefined) {
-                return asText(JSON.stringify({ outcome: "refused", note: PATTERN_ON_ONE_COMMAND }));
-            }
-            const targets = await waitTargetsOf(deps.conversations, deps.conversationId, args.targets, deps.signal, deps.appearMs);
-            return told(JSON.stringify(await waitOnMany(deps, deps.conversationId, targets, timeoutMs)));
-        },
-        // Moves only which endings this conversation was told, marked as a wait settles, so parallel waits never share one.
-        { annotations: toolAnnotations("read") },
-    );
+    sdk().tool("wait", "wait", WAIT_FIELDS, async (args) => {
+        const told = (json: string) => asText(deps.answerText?.(json) ?? json);
+        if (deps.conversationId === undefined) {
+            return asText(JSON.stringify({ outcome: "unknown-target", note: "This turn has no conversation, so it has no children to wait on." }));
+        }
+        const asked = untilAsked(args.until);
+        if ("refused" in asked) {
+            return asText(JSON.stringify({ outcome: "refused", note: asked.refused }));
+        }
+        const timeoutMs = Math.round(waitSeconds(args.timeoutSeconds) * 1000);
+        if (args.targets === undefined && args.target !== "all") {
+            return told(JSON.stringify(await waitOnOne(deps, deps.conversationId, args.target, asked, timeoutMs)));
+        }
+        if (asked.pattern !== undefined) {
+            return asText(JSON.stringify({ outcome: "refused", note: PATTERN_ON_ONE_COMMAND }));
+        }
+        const targets = await waitTargetsOf(deps.conversations, deps.conversationId, args.targets, deps.signal, deps.appearMs);
+        return told(JSON.stringify(await waitOnMany(deps, deps.conversationId, targets, timeoutMs)));
+    });

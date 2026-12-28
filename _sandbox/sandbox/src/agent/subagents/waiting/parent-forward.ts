@@ -9,7 +9,7 @@ import type { ConversationActors } from "../../../conversations/actor/conversati
 import type { ParentSubagentCall, ToolArgs } from "../../../runners/fleet/parent-subagents.js";
 import { ROSTER, subagentRunning } from "../../../conversations/actor/subagent-roster.js";
 import { backgroundJobOf, runningJobsOf } from "../../tools/jobs/background-jobs.js";
-import type { ServerTool, SubagentToolsWrap } from "./subagent-wait.js";
+import type { MovesRoute, ServerTool, ToolExtra, ToolResult } from "./moves.js";
 import { fitWaitAnswer, reportBoundOf } from "./report-bound.js";
 import { childNamed } from "./wait-targets.js";
 import { RECEIPTED_TOOLS } from "../retries/call-receipts.js";
@@ -17,15 +17,18 @@ import { payloadHash, toJson } from "../retries/mutation-receipts.js";
 import { WAIT_MAX_S, waitSeconds } from "./wait-tool.js";
 import { WORDS_SAID, wordsSaid } from "./work-wait.js";
 import { opt } from "../../../opt.js";
+import { type SenderTurnRead, senderTaintOf } from "../../../conversations/recall/fleet-message.js";
 
-// A runner's turn hands the tools that touch children to its parent (runners/fleet/parent-subagents.ts has the call, and
-// says why); this wraps the `subagents` server's tools so each of those goes there, and the rest stays on the runner.
+// WHERE A MOVE RUNS, for whoever makes it: the agent's tools and the shell's commands alike (moves.ts). A runner's turn
+// hands the moves on children to its parent (runners/fleet/parent-subagents.ts has the call, and says why); this wraps the
+// table so each of those goes there, and the rest stays on the runner.
 
 /**
- * The tools the parent runs for a conversation it placed here; every other tool of the server runs on the runner. `result`
- * is a spawned child's: the parent files the value on its record of the child, where the end of the turn reads it.
+ * The moves the parent runs for a conversation it placed here; every other one runs on the runner. `result` is a spawned
+ * child's: the parent files the value on its record of the child, where the end of the turn reads it. `list` and `spent`
+ * are the shell's own (shell-moves.ts); a parent from before 2026-12-28 has neither, and they are served here.
  */
-export const PARENT_RUN_TOOLS: ReadonlySet<string> = new Set([
+export const PARENT_RUN_MOVES: ReadonlySet<string> = new Set([
     "providers",
     "spawn",
     "delegate",
@@ -39,6 +42,8 @@ export const PARENT_RUN_TOOLS: ReadonlySet<string> = new Set([
     "fanout_status",
     "fanout_stop",
     "result",
+    "list",
+    "spent",
 ]);
 
 // How long past a call's own wait the parent is given to answer before the link is called dropped.
@@ -62,10 +67,6 @@ export const callDeadlineMs = (tool: string, args: ToolArgs): number => {
     return PLAIN_CALL_MS;
 };
 
-type ToolResult = Awaited<ReturnType<ServerTool["handler"]>>;
-// What the SDK hands a handler beside its arguments, passed through untouched.
-type ToolExtra = Parameters<ServerTool["handler"]>[1];
-
 // What the forwarding itself answers, in the wait tool's and the supervision tools' own shape.
 interface ForwardAnswer {
     readonly ok?: false;
@@ -80,9 +81,12 @@ export interface ParentSubagentsDeps {
     readonly call: ParentSubagentCall;
     // This runner's own holdings: the commands and in-process subagents the conversation runs here, and steering.
     readonly conversations: Pick<ConversationActors, "holdings">;
+    // The turn's taint as read here, where it runs: what a message of its to another conversation is judged by there.
+    readonly senderTurn?: SenderTurnRead | undefined;
     readonly signal: AbortSignal;
-    // Where a report too long to hand over whole is kept, on this runner, so the turn can retrieve the rest.
-    readonly logsDir: string;
+    // Where a report too long to hand over whole is kept, on this runner, so the turn can retrieve the rest; left out, a
+    // report is handed over whole, to a caller that has no such ceiling (the shell).
+    readonly logsDir?: string | undefined;
     // The turn's own tree here, which a fan-out's `scriptPath` names a file in.
     readonly cwd: string;
     readonly logger: Pick<Logger, "warn">;
@@ -160,13 +164,16 @@ interface Bounded {
     readonly outcome: string | undefined;
 }
 
+// The moves whose answer carries reports or a run's result, however long.
+const WAITS: ReadonlySet<string> = new Set(["wait", "fanout_status"]);
+
 // The parent hands each report over whole: bounded here, where the rest is kept for this turn to retrieve.
 const boundedHere = (deps: ParentSubagentsDeps, result: RunnerSubagentResult): Bounded => {
     // SAFETY: the door relays the parent's tool result, content blocks the SDK's own tools produced.
     const relayed = result as ToolResult;
     const said = saidIn(result.content[0]);
-    if (said === undefined) {
-        return { result: relayed, outcome: undefined };
+    if (said === undefined || deps.logsDir === undefined) {
+        return { result: relayed, outcome: said?.outcome };
     }
     const fitted = fitWaitAnswer(said.json, { logsDir: deps.logsDir }, reportBoundOf(deps.conversationId));
     return { result: { ...relayed, content: [{ type: "text", text: fitted }, ...relayed.content.slice(1)] }, outcome: said.outcome };
@@ -230,7 +237,12 @@ const askParent = async (
     const both = AbortSignal.any([signal, listening.signal]);
     // Words said into this turn reach it here, never at the parent: a wait hands the turn back for them as it would locally.
     const heard = tool === "wait" ? wordsSaid(deps.conversations, deps.conversationId, both).then(() => ({ kind: "heard" as const })) : new Promise<never>(() => undefined);
-    const options = { timeoutMs: callDeadlineMs(tool, args), signal: both, ...opt("callId", call?.callId) };
+    const options = {
+        timeoutMs: callDeadlineMs(tool, args),
+        signal: both,
+        ...opt("callId", call?.callId),
+        ...opt("senderTurn", tool === "send" ? deps.senderTurn?.(deps.conversationId) : undefined),
+    };
     const answer = await Promise.race([deps.call(tool, sent, deps.conversationId, options), heard]);
     listening.abort();
     if (call !== undefined && answer.kind !== "heard") {
@@ -240,7 +252,7 @@ const askParent = async (
         case "heard":
             return { kind: "said", result: text({ outcome: "message", note: WORDS_SAID }) };
         case "answered":
-            if (tool !== "wait") {
+            if (!WAITS.has(tool)) {
                 // SAFETY: the door relays the parent's tool result, content blocks the SDK's own tools produced.
                 return { kind: "result", result: answer.result as ToolResult, outcome: undefined };
             }
@@ -387,12 +399,12 @@ const forwarded = (deps: ParentSubagentsDeps, tool: ServerTool): ServerTool["han
     return parentOrHere(deps, tool.name, args, here, RECEIPTED_TOOLS.has(tool.name) ? callIdFor(deps, tool.name, args, extra) : undefined);
 };
 
-/** The server's tools with each the parent runs handed to it; the rest as they were. */
-export const parentSubagentTools =
-    (deps: ParentSubagentsDeps) =>
-    (tools: ServerTool[], waitOn: (signal: AbortSignal) => ServerTool): ServerTool[] =>
-        tools.map((tool) => {
-            if (!PARENT_RUN_TOOLS.has(tool.name)) {
+/** The moves with each the parent runs handed to it; the rest as they were. */
+export const parentRoute =
+    (deps: ParentSubagentsDeps): MovesRoute =>
+    (moves, waitOn) =>
+        moves.map((tool) => {
+            if (!PARENT_RUN_MOVES.has(tool.name)) {
                 return tool;
             }
             return { ...tool, handler: tool.name === "wait" ? forwardedWait(deps, tool, waitOn) : forwarded(deps, tool) };
@@ -403,26 +415,27 @@ const TOLD_OLD = new Set<string>();
 
 export interface ParentSubagentsMount {
     readonly runnerParent?: { readonly current?: { readonly subagents?: ParentSubagentCall } };
-    readonly conversations: Pick<ConversationActors, "holdings">;
+    readonly conversations: ConversationActors;
     readonly logger: Pick<Logger, "warn">;
 }
 
 /**
- * How the `subagents` server of a turn is wrapped: on a runner, for a turn of a conversation, its children's tools go to
- * the parent; anywhere else, unchanged.
+ * Where a conversation's moves run: on a runner, its children's at the parent; anywhere else, all here. One answer for
+ * the turn's tools and for its shell.
  */
-export const parentSubagentsWrap = (
+export const movesRouteFor = (
     services: ParentSubagentsMount,
-    turn: { readonly conversationId: string | undefined; readonly signal: AbortSignal; readonly logsDir: string; readonly cwd: string },
-): SubagentToolsWrap => {
+    turn: { readonly conversationId: string | undefined; readonly signal: AbortSignal; readonly logsDir?: string; readonly cwd: string },
+): MovesRoute => {
     const call = services.runnerParent?.current?.subagents;
     if (call === undefined || turn.conversationId === undefined) {
-        return (tools) => tools;
+        return (moves) => moves;
     }
-    return parentSubagentTools({
+    return parentRoute({
         conversationId: turn.conversationId,
         call,
         conversations: services.conversations,
+        senderTurn: senderTaintOf(services),
         signal: turn.signal,
         logsDir: turn.logsDir,
         cwd: turn.cwd,

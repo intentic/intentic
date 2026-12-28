@@ -21,7 +21,7 @@ const metBy = (sandbox: string, row: ContactRow): Met => {
     const name = contactServerName(row);
     return {
         result: `${sandbox} is a contact of this sandbox now, "${name}".`,
-        use: [`From your next turn hand it tasks with \`contacts task ${name}\` (or \`mcp__${name}__delegate\`), or send it words and files with \`contacts send ${name}\`.`],
+        use: [`From your next turn hand it tasks with \`contacts task ${name}\` (or the \`spawn\` tool with \`to: "${name}"\`), or send it words and files with \`contacts send ${name}\`.`],
     };
 };
 

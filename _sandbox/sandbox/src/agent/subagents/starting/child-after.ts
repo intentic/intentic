@@ -45,7 +45,7 @@ export type Prerequisite =
 /** The `after` field's description, the same wherever a spawn takes it. */
 export const AFTER_WORDS =
     "Ids of your subagents that must finish first: this one starts by itself once their work is in your checkout. If one " +
-    "fails or its work is held, you are told and this one waits: merge or settle the work, send this one a message to " +
+    "fails or its work is held, you are told and this one waits: merge the work, send this one a message to " +
     "start anyway, or cancel it.";
 
 const listed = (ids: readonly string[]): string => ids.map((id) => `\`${id}\``).join(", ");

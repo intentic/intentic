@@ -1,166 +1,60 @@
-import { HISTORY_ROOT } from "@intentic/constants";
-import { join } from "node:path";
-import { spawnCatalogText } from "../spawn-catalog.js";
 import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
-import { sdk } from "../../../engines/claude-sdk.js";
-import { type AgentHarness, AgentHarnessSchema, type AgentProvider, AgentProviderSchema } from "@intentic/sandbox-contract/schemas/agent";
-import { toolAnnotations } from "@intentic/sandbox-contract/peer-mcp-server";
+import { join } from "node:path";
+import { parseJsonWith } from "@intentic/base/json";
+import { HISTORY_ROOT } from "@intentic/constants";
+import { AgentHarnessSchema, AgentProviderSchema } from "@intentic/sandbox-contract/schemas/agent";
+import { type ToolEffect, toolAnnotations } from "@intentic/sandbox-contract/peer-mcp-server";
 import { z } from "zod";
-import { type ChildRehome, type ChildSupervisor, type OwnLane, spawnedNote } from "../children.js";
-import { SPAWN_FIELDS, SPAWN_HARNESS_WORDS, type SpawnArgs, spawnArgsOf, spawnAsked, spawnsAsked } from "./spawn-args.js";
-import { type ChildResultDoor, resultTaken } from "../child-records.js";
-import { ResultValueSchema, resultValidator } from "../child-result.js";
-import { HALF_A_MOVE } from "../child-words.js";
-import { SETTLE_WORDS } from "../child-held.js";
-import { CHILD_BRIEF_WORDS } from "../starting/child-preamble.js";
-import type { ChildLookups } from "./work-wait.js";
-import { waitTool } from "./wait-tool.js";
-import { fitWaitAnswer, reportBoundOf } from "./report-bound.js";
-import { opt } from "../../../opt.js";
-import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
-import { backgroundJobOf, jobFinished, keepBackgroundJob, type KeepOutcome, stopBackgroundJob } from "../../tools/jobs/background-jobs.js";
-import { jobReport } from "../../tools/jobs/job-report.js";
+import { sdk } from "../../../engines/claude-sdk.js";
 import { loadedTools, type ToolLoading } from "../../../engines/tool-loading.js";
+import { opt } from "../../../opt.js";
+import { backgroundJobOf } from "../../tools/jobs/background-jobs.js";
+import type { OwnLane } from "../children.js";
+import { ResultValueSchema, resultValidator } from "../child-result.js";
+import { CHILD_BRIEF_WORDS } from "../starting/child-preamble.js";
+import { isRunId } from "./move-names.js";
+import { answer, type Moves, movesOf, type MovesRoute, type ServerTool, type SubagentMoveDeps, subagentMoves, type ToolExtra, type ToolResult, waitMove } from "./moves.js";
+import { fitRunResult, reportBoundOf } from "./report-bound.js";
+import { SPAWN_FIELDS, SPAWN_HARNESS_WORDS } from "./spawn-args.js";
+import { WAIT_FIELDS, WAIT_WORDS } from "./wait-tool.js";
 
-// One tool as the SDK's server takes it.
-export type ServerTool = NonNullable<Parameters<ReturnType<typeof sdk>["createSdkMcpServer"]>[0]["tools"]>[number];
+/* THE `subagents` SERVER AS A MODEL READS IT: ONE TOOL PER VERB (2026-12-28). Fourteen tools said the same few verbs once
+   per kind of thing they act on (a subagent, a fan-out, a command, a task in another sandbox), and each contact mounted a
+   `delegate` of its own beside them. Over 14 days `wait` was called 6,871 times and `stop` 1,064, `fanout_stop` 8 and
+   `delegate` 12, and every one of their schemas rode along. A verb takes whatever the conversation has now, and the kind
+   is read off what was named: a command's ID, a subagent's id, a fan-out's run id. Each tool is one or two of the moves
+   underneath (moves.ts), which keep their own names, since a runner and its parent are updated apart.
+   A tool's words say what it does and answers; what each call then does is the move's. */
 
-export interface SubagentWaitDeps {
-    // The conversation whose children this turn may wait on; a parent supervises only its own.
-    readonly conversationId: string | undefined;
-    // Where its children and background commands are held, the queue a report a wait took is withdrawn from, and the
-    // events a wait's name not found yet is looked for again on.
-    readonly conversations: Pick<ConversationActors, "holdings" | "queued" | "send" | "observe">;
-    // The turn's own abort; a parked wait settles when the turn is stopped.
-    readonly signal: AbortSignal;
-    // The child-agent engine (spawn, steer, answer); absent means the spawn/send/answer tools are not offered.
-    readonly children?: ChildSupervisor;
-    // Where this turn hands its result, when it is a spawned child its parent gave a result schema (children.ts
-    // childResultDoor); absent for every other turn, which gets no `result` tool.
-    readonly result?: ChildResultDoor;
-    // More tools for the same server, built by whoever mounts it: the fan-out tools over this turn's runs
-    // (agent/subagents/workflows/script-run-tools.ts), which reach the child engine from above, so this server never names them.
-    readonly extraTools?: readonly ServerTool[];
-    readonly logsDir?: string;
-    // Hands each report over whole, for a caller that bounds it where its reader can retrieve the rest: the parent answering
-    // a runner's turn (runners/fleet/runner-subagents.routes.ts), whose retained file would be on the wrong machine.
-    readonly wholeReports?: boolean;
-    // The most characters of one answer the turn's CLI hands over, where its profile lowers its cap
-    // (run/decide/profile-loop.ts turnResultCharsOf); absent, guard/mcp-output.ts MCP_RESULT_CHARS.
-    readonly resultChars?: number;
+export interface SubagentWaitDeps extends SubagentMoveDeps {
     // Which of the server's tools ride every request (engines/tool-loading.ts); absent loads them all.
     readonly loading?: ToolLoading;
     // The provider and model this turn runs on (child-spec.ts parentLaneOf), which the spawn's words name as what a child
     // naming neither runs on; absent, they ask for both.
     readonly lane?: OwnLane | undefined;
-    // The words that started this turn, which a spawn's `quoteTask` appends to a child's prompt word for word; absent
-    // where the turn has none to quote (a runner's forwarded call), and such a spawn is refused.
-    readonly task?: string | undefined;
-    // How long `wait` gives a name that matches nothing yet to appear (wait-targets.ts); absent, its few seconds.
-    readonly appearMs?: number;
 }
 
-// The text a wait's answer is handed over in: bounded here, or whole for a caller that bounds it where its reader can
-// retrieve the rest (wholeReports).
-const answerTextOf = (deps: SubagentWaitDeps): ((json: string) => string) | undefined =>
-    deps.wholeReports === true
-        ? undefined
-        : (json) =>
-              fitWaitAnswer(json, { logsDir: deps.logsDir ?? join(HISTORY_ROOT, "logs") }, reportBoundOf(deps.conversationId), deps.resultChars);
+/** What a tool here answers where its move is not one this turn is offered, which a turn's own mount never asks for. */
+const NOT_OFFERED: ToolResult = answer({ ok: false, message: "This turn is not offered that." });
 
-// What a wait reads of a spawned child beyond its row, from the child engine where this turn has one.
-const lookupsOf = (deps: SubagentWaitDeps): ChildLookups => ({
-    pendingQuestion: (childId) => deps.children?.pendingQuestion(childId),
-    // Whole: the wait's answer bounds every report it carries together (report-bound.ts fitWaitAnswer).
-    report: (childId) => deps.children?.report(childId),
-    landing: (childId) => deps.children?.landing(childId),
-    machine: (childId) => deps.children?.machine?.(childId),
-    result: (childId) => deps.children?.result(childId),
-});
+const made = async (moves: Moves, name: string, args: Readonly<Record<string, unknown>>, extra: ToolExtra): Promise<ToolResult> =>
+    (await moves.make(name, args, extra)) ?? NOT_OFFERED;
 
-const KEEP_ANSWERS = {
-    kept: "Kept: it keeps running for the person after your turn ends.",
-    unknown: "No background command of this conversation has that ID.",
-    ended: "That command has already exited, so there is nothing to keep running.",
-    stopped: "That command is being stopped, so it cannot be kept.",
-} as const satisfies Record<KeepOutcome, string>;
-
-/* A STOP THAT TAKES EVERY ID A JOB IS NAMED BY. A foreground call that runs past its time is filed as a job under the
-   sandbox's own id, the only one it has, and that id is what `wait` and every note about the job name. The CLI's TaskStop
-   cannot take it: its validateInput looks the id up in the CLI's own task list and answers "No task found with ID" before
-   any PreToolUse hook runs (Claude Code 0.3.310), so the hook agent-terminals.ts kept for exactly this never fired, and
-   about 55 stops a week failed and left the command running (170 from 10-02 to 10-26). This takes the CLI's id too, so
-   one tool stops any background command whichever id the agent holds. */
-const STOP_WORDS =
-    "Stop a background command of yours (run_in_background, or a Bash call that outlived its window) by the ID `wait` " +
-    "and its notes name it by, which TaskStop does not know, or the one its Bash call returned. Ends it and everything " +
-    "it started, and answers its exit code and output tail.";
-
-const STOP_ANSWERS = {
-    stopped: "Stopped: the command and what it started were ended. Nothing more to stop.",
-    ended: "That command had already exited, so there was nothing left to stop.",
-    unknown: "No background command of this conversation has that ID.",
-} as const;
-
-// The tool's whole answer as one JSON text block, so the model can branch on `outcome` without parsing prose.
-const answer = (payload: Record<string, unknown>): { content: [{ type: "text"; text: string }] } => ({
-    content: [{ type: "text", text: JSON.stringify(payload) }],
-});
-
-// What the send tool tells the model, kept outside the server it is mounted on.
-const SEND_WORDS =
-    "Steer or continue a subagent you spawned: a working one gets the message mid-turn where its runtime takes one; a " +
-    "finished one runs a follow-up turn in its own session, so refinement costs a message rather than a fresh agent. " +
-    "A message the owner must allow returns at once and goes when they do. The provider and " +
-    "model parameters move a finished, failed or paused one there: it carries on in its own worktree from its own record, the " +
-    "way on for a child refused on its provider, where a fresh spawn would start over.";
-
-// A move with a send: the provider and model its next turn runs on, the loop and effort only where named.
-const REHOME_FIELDS = {
-    provider: AgentProviderSchema.optional().describe("Move it to this provider for this turn; needs `model`."),
-    model: z.string().min(1).optional().describe("The model on that provider; needs `provider`."),
-    harness: AgentHarnessSchema.optional().describe(SPAWN_HARNESS_WORDS),
-    effort: z.string().optional().describe("How hard it should think there, where that provider offers a choice."),
+const served = <Shape extends z.ZodRawShape>(
+    name: string,
+    words: string,
+    fields: Shape,
+    effect: ToolEffect,
+    run: (args: z.infer<z.ZodObject<Shape>>, extra: ToolExtra) => Promise<ToolResult>,
+): ServerTool => {
+    const schema = z.object(fields);
+    return sdk().tool(name, words, fields, async (args, extra) => run(schema.parse(args), extra), { annotations: toolAnnotations(effect) });
 };
 
-const rehomeOf = (args: {
-    readonly provider?: AgentProvider | undefined;
-    readonly model?: string | undefined;
-    readonly harness?: AgentHarness | undefined;
-    readonly effort?: string | undefined;
-}): ChildRehome | undefined =>
-    args.provider === undefined || args.model === undefined
-        ? undefined
-        : { provider: args.provider, model: args.model, ...opt("harness", args.harness), ...opt("effort", args.effort) };
+const CHILD_FIELD = { child: z.string().min(1).describe("The subagent's id, from spawn.") };
 
-// The child's own door for its result: the input is the parent's schema itself, so its runtime shows the model the exact
-// shape and the SDK refuses a value that does not match before the handler runs, said back to the model to fix.
-const resultTool = (door: ChildResultDoor) =>
-    sdk().tool(
-        "result",
-        "Submit the structured result requested by the parent. `value` must match its schema; invalid values are refused. A later call replaces the stored result.",
-        { value: resultValidator(door.schema) },
-        async (args) => {
-            const parsed = ResultValueSchema.safeParse(args.value);
-            if (!parsed.success) {
-                return answer({ ok: false, message: "The value must be JSON." });
-            }
-            return answer(resultTaken(door.take(parsed.data)));
-        },
-        { annotations: toolAnnotations("write") },
-    );
-const MERGE_WORDS =
-    "Bring a subagent’s held work into this checkout, with conflict markers where it clashes. Work is held after conflicts, cancellation or when the parent reviews before merging; otherwise it lands automatically. `wait` reports the landing state.";
-
-// The parent's word that a held child's work is in its checkout already (child-held.ts settleHeldChild).
-const settleTool = (children: ChildSupervisor) =>
-    sdk().tool(
-        "settle",
-        SETTLE_WORDS,
-        { child: z.string().min(1).describe("The subagent's id, from spawn.") },
-        async (args) => answer(await children.settle(args.child)),
-        { annotations: toolAnnotations("write") },
-    );
+const PROVIDERS_WORDS =
+    "List connected providers, models, remaining allowances, active agents and recent exhaustion. Known exhausted models are omitted and cannot be spawned. Unmetered providers are identified. The budget reports how many children fit; excess starts wait until allowance is available. Unmeasured providers start one child before admitting more.";
 
 // A child naming no provider or model inherits its parent’s lane.
 const ownLaneWords = (own: OwnLane | undefined): string => {
@@ -178,222 +72,215 @@ const spawnWords = (own: OwnLane | undefined): string =>
         CHILD_BRIEF_WORDS
     } ${ownLaneWords(own)}`;
 
-// One child started, or why not, as the answer names it.
-type SpawnAnswer = { readonly ok: true; readonly child: string; readonly note: string } | { readonly ok: false; readonly message: string };
-
-const spawnOne = async (children: ChildSupervisor, args: Omit<SpawnArgs, "more">, task: string | undefined): Promise<SpawnAnswer> => {
-    const asked = spawnAsked(args, task);
-    if ("refused" in asked) {
-        return { ok: false, message: asked.refused };
-    }
-    const result = await children.spawn(asked);
-    return result.ok
-        ? { ok: true, child: result.id, note: spawnedNote(result.id, result.note, result.held === true) }
-        : { ok: false, message: result.message };
-};
-
-// One child answers as it always did; several start together, since the supervisor already admits concurrent spawns (a
-// workflow's agents start eight at once) and the tool runs alone, so a fan-out of separate calls started one per round
-// trip, about 9 s apart on 2026-11-30. Each still answers for itself: one refused does not undo its siblings.
-const spawnAll = async (
-    children: ChildSupervisor,
-    args: SpawnArgs,
-    task: string | undefined,
-): Promise<SpawnAnswer | { readonly ok: boolean; readonly children: readonly SpawnAnswer[] }> => {
-    const asked = spawnsAsked(args);
-    if (asked.length === 1) {
-        return spawnOne(children, args, task);
-    }
-    const started = await Promise.all(asked.map((each) => spawnOne(children, each, task)));
-    return { ok: started.some((each) => each.ok), children: started };
-};
-
-// The background commands' own tools, beside wait: keep one running for the person, or stop one.
-const commandTools = (deps: SubagentWaitDeps): ServerTool[] => [
-    sdk().tool(
-        "keep",
-        "Keep a background command running after this turn ends. Other commands stop at turn end. A kept command does not wake the conversation when it exits; the owner can stop it from chat or Preview.",
-        {
-            target: z.string().min(1).describe("The background command's ID, as its Bash call returned it"),
-            reason: z.string().min(1).max(200).describe('What the person gets, e.g. "dev server for you at http://localhost:5173"'),
-        },
-        (args) => {
-            if (deps.conversationId === undefined) {
-                return Promise.resolve(answer({ ok: false, message: "This turn has no conversation, so nothing it starts outlives it." }));
-            }
-            const outcome = keepBackgroundJob(deps.conversations, deps.conversationId, args.target, args.reason);
-            return Promise.resolve(answer({ ok: outcome === "kept", message: KEEP_ANSWERS[outcome] }));
-        },
-        // Changes what the turn's ending does with the job, and nothing else.
-        { annotations: toolAnnotations("write") },
-    ),
-    sdk().tool(
-        "stop",
-        STOP_WORDS,
-        { target: z.string().min(1).describe("The background command's ID, as `wait` or the note about it named it") },
-        async (args) => {
-            const job = deps.conversationId === undefined ? undefined : backgroundJobOf(deps.conversations, deps.conversationId, args.target);
-            if (job === undefined) {
-                return answer({ ok: false, outcome: "unknown", message: STOP_ANSWERS.unknown });
-            }
-            // A job an earlier turn's ending handed to a watch keeps it, as on TaskStop's path: its exit then wakes
-            // the conversation once, saying it ended.
-            const outcome = (await stopBackgroundJob(deps.conversations, job, "agent")) ? "stopped" : "ended";
-            return answer({
-                ok: true,
-                outcome,
-                message: STOP_ANSWERS[outcome],
-                ...opt("job", jobFinished(job) ? await jobReport(deps.conversations, job) : undefined),
-            });
-        },
-        { annotations: toolAnnotations("write") },
-    ),
-];
-
-// Starting children: what they could run on, and the spawn itself.
-const spawningTools = (deps: SubagentWaitDeps, children: ChildSupervisor): ServerTool[] => [
-    sdk().tool(
-        "providers",
-        "List connected providers, models, remaining allowances, active agents and recent exhaustion. Known exhausted models are omitted and cannot be spawned. Unmetered providers are identified. The budget reports how many children fit; excess starts wait until allowance is available. Unmeasured providers start one child before admitting more.",
-        {},
-        async () => {
-            // The listing as the CLI prints it: what each model has left and in which pool, how many
-            // agents already run on each provider, when each last ran out. Raw rows once went out
-            // here instead, and every word added to the listing for a fan-out never reached the model.
-            return { content: [{ type: "text" as const, text: spawnCatalogText(await children.providers()) }] };
-        },
-        { annotations: toolAnnotations("read") },
-    ),
-    sdk().tool(
-        "spawn",
-        spawnWords(deps.lane),
-        SPAWN_FIELDS,
-        async (args) => answer(await spawnAll(children, spawnArgsOf(args), deps.task)),
-        // Commits a provider's allowance to a new agent, and nothing later gives it back.
-        { annotations: toolAnnotations("destructive") },
-    ),
-    delegateTool(children),
-];
-
-// Handing a task to another sandbox as the person this conversation works for (links/linked-destinations.ts,
-// 2026-11-24): it need be no contact yet, so it lives here beside spawn. `to` names a contact first
-// (links/contact-children.ts), which also has its own `mcp__<contact>__delegate`.
-const delegateTool = (children: ChildSupervisor): ServerTool =>
-    sdk().tool(
-        "delegate",
-        "Send a task to another sandbox as the person this conversation serves, with their access. Work lands there under its rules. The first handoff requires a card: an `open` result means nothing was sent. Returns a subagent id accepted by wait, send, answer and cancel. Only the closing report comes back, as outside content. A named contact is resolved first and receives the task under its grant.",
-        {
-            to: z.string().min(1).describe("The sandbox's name or id, as the person knows it, or a contact's name or address."),
-            task: z.string().min(1).describe("The whole task, self-contained."),
-            description: z.string().max(200).optional().describe("One line naming the task, for the board on both sides."),
-        },
-        async (args) => {
-            const result = await children.delegate({ to: args.to, via: "person", task: args.task, description: args.description });
-            if (result.ok) {
-                return answer({ ok: true, child: result.id, ...opt("note", result.note) });
-            }
-            return answer(
-                result.open === undefined
-                    ? { ok: false, message: result.message }
-                    : { ok: false, state: "open", need: result.open, message: result.message },
-            );
-        },
-        // Starts work in another sandbox, on that person's allowance there, which nothing here can take back.
-        { annotations: toolAnnotations("destructive") },
+/* A TASK IN ANOTHER SANDBOX is a spawn that names where: the same id, report and verbs, with everything else the other
+   side's to decide, so `to` goes with the task and its name alone. */
+const TO_FIELD = z
+    .string()
+    .min(1)
+    .nullish()
+    .describe(
+        "Run it in another sandbox instead: a contact's name, address or id, or a sandbox of the person this conversation serves. Takes only `prompt` and `description` beside it. " +
+            "It works and lands there, under that sandbox's rules and allowance; its closing report comes back as outside content. An `open` answer is a card asking the person first: nothing was sent.",
     );
+const HAND_OVER_FIELDS: ReadonlySet<string> = new Set(["to", "prompt", "description"]);
 
-// Steering children once they run: words, a stop, an answer, and bringing in or settling their held work.
-const steeringTools = (children: ChildSupervisor): ServerTool[] => [
-    sdk().tool(
-        "send",
-        SEND_WORDS,
-        {
-            child: z.string().min(1).describe("The subagent's id, from spawn."),
-            message: z.string().min(1).describe("What to tell it, self-contained."),
-            ...REHOME_FIELDS,
-        },
-        async (args) => {
-            const rehome = rehomeOf(args);
-            if (rehome === undefined && [args.provider, args.model, args.harness, args.effort].some((part) => part !== undefined)) {
-                return answer(HALF_A_MOVE);
-            }
-            return answer(await children.send(args.child, args.message, rehome));
-        },
-        { annotations: toolAnnotations("write") },
-    ),
-    sdk().tool(
-        "cancel",
-        "Stop a subagent and its descendants, including running, pending and paused turns. `all` stops every child. Their work remains on their branches. They stay stopped until a message arrives; their background jobs and watches remain. This cannot withdraw an owner’s pending approval card.",
-        { child: z.string().min(1).describe("The subagent's id (from spawn, wait or `agents list`), or `all` for every one of yours.") },
-        async (args) => answer(await children.cancel(args.child)),
-        // Ends work in flight, and nothing gives it back but a new message.
-        { annotations: toolAnnotations("destructive") },
-    ),
-    sdk().tool(
-        "answer",
-        "Answer a QUESTION a subagent you spawned is parked on (wait reports blocked and carries the question). " +
-            "Pass one entry per question: its own text, and your picks as chosen option labels or your own words. " +
-            "Only questions: a permission hold or a plan approval is the owner's consent to give, and this tool " +
-            "refuses those.",
-        {
-            child: z.string().min(1).describe("The subagent's id, from spawn."),
-            // Never z.record: the SDK's JSON-schema converter throws on one, emptying this server's tools/list.
-            answers: z
-                .array(
-                    z.object({
-                        question: z.string().min(1).describe("The question's own text."),
-                        picks: z.array(z.string()).describe("The chosen option labels, or your own words."),
-                    }),
-                )
-                .describe("Your picks, one entry per question."),
-        },
-        async (args) => {
-            const picks = Object.fromEntries(args.answers.map((entry) => [entry.question, entry.picks]));
-            return answer(await children.answer(args.child, picks));
-        },
-        { annotations: toolAnnotations("write") },
-    ),
-    sdk().tool(
+const handOver = (to: string, args: Readonly<Record<string, unknown>>): MoveOrRefusal => {
+    const beyond = Object.keys(args).filter((field) => !HAND_OVER_FIELDS.has(field) && args[field] !== undefined && args[field] !== null);
+    return beyond.length > 0
+        ? { refused: `Nothing was started: with \`to\`, the other sandbox decides how the task runs, so leave out ${beyond.map((field) => `\`${field}\``).join(", ")}.` }
+        : { name: "delegate", args: { to, task: args["prompt"], ...opt("description", args["description"] ?? undefined) } };
+};
+type MoveOrRefusal = { readonly name: string; readonly args: Readonly<Record<string, unknown>> } | { readonly refused: string };
+
+const spawnTool = (moves: Moves, lane: OwnLane | undefined): ServerTool => {
+    const run = async (args: { readonly to?: string | null | undefined } & Readonly<Record<string, unknown>>, extra: ToolExtra): Promise<ToolResult> => {
+        const { to, ...own } = args;
+        if (to === undefined || to === null) {
+            return made(moves, "spawn", own, extra);
+        }
+        const asked = handOver(to, args);
+        return "refused" in asked ? answer({ ok: false, message: asked.refused }) : made(moves, asked.name, asked.args, extra);
+    };
+    // Commits a provider's allowance to a new agent, here or there, and nothing later gives it back. A turn that may not
+    // hand work on (another conversation spawned it) is not told of `to`.
+    return moves.offers("delegate")
+        ? served("spawn", spawnWords(lane), { ...SPAWN_FIELDS, to: TO_FIELD }, "destructive", run)
+        : served("spawn", spawnWords(lane), SPAWN_FIELDS, "destructive", run);
+};
+
+const RUN_WAIT_WORDS =
+    " A fan-out's run id, alone, waits for that run to end and answers its phase, calls, log and result; `timeoutSeconds: 0` answers where it stands now.";
+
+// How a run's answer reads in a wait's words: what ended the wait, and what the run is.
+const RUN_OUTCOMES: Readonly<Record<string, string>> = { ended: "finished", timeout: "timeout", message: "message", aborted: "aborted" };
+const RunAnswerSchema = z.looseObject({ ok: z.boolean().optional(), message: z.string().optional(), state: z.string().optional(), waitOutcome: z.string().optional(), result: ResultValueSchema.optional() });
+const TextResultSchema = z.object({ content: z.tuple([z.object({ type: z.literal("text"), text: z.string() })], z.unknown()) });
+
+// A run's own answer in a wait's words. Its result is bounded here, as a report is, since no hook cuts a wait's answer
+// after it (guard/mcp-output.ts cleanMcpResult), as one cut a run's under its status tool's name.
+const asWait = (result: ToolResult, deps: SubagentMoveDeps): ToolResult => {
+    const said = TextResultSchema.safeParse(result);
+    const run = said.success ? parseJsonWith(said.data.content[0].text, RunAnswerSchema) : undefined;
+    if (run === undefined) {
+        return result;
+    }
+    const { waitOutcome, ...rest } = run;
+    if (rest.ok === false) {
+        const { ok: _ok, message, ...more } = rest;
+        // A parent out of reach names its own outcome; anything else is a run this conversation has none of.
+        return { ...result, content: [{ type: "text", text: JSON.stringify({ outcome: "unknown-target", ...more, note: message }) }, ...result.content.slice(1)] };
+    }
+    const outcome = RUN_OUTCOMES[waitOutcome ?? ""] ?? (run.state === "running" ? "running" : "finished");
+    const returned =
+        rest.result === undefined ? undefined : fitRunResult(rest.result, { logsDir: deps.logsDir ?? join(HISTORY_ROOT, "logs") }, reportBoundOf(deps.conversationId), deps.resultChars);
+    return { ...result, content: [{ type: "text", text: JSON.stringify({ outcome, ...rest, ...opt("result", returned) }) }, ...result.content.slice(1)] };
+};
+
+const RUN_AMONG_TARGETS = "A fan-out's run id is waited on by itself, as `target`: its end also wakes this conversation. Leave it out of `targets`.";
+
+const waitServed = (moves: Moves, deps: SubagentMoveDeps): ServerTool => {
+    const runs = moves.offers("fanout_status");
+    // Moves only which endings this conversation was told, marked as a wait settles, so parallel waits never share one.
+    return served("wait", runs ? WAIT_WORDS + RUN_WAIT_WORDS : WAIT_WORDS, WAIT_FIELDS, "read", async (args, extra) => {
+        const run = [args.target, ...(args.targets ?? [])].find((name) => name !== undefined && isRunId(name));
+        if (!runs || run === undefined) {
+            return made(moves, "wait", args, extra);
+        }
+        return (args.targets?.length ?? 0) > 1 ? answer({ outcome: "refused", note: RUN_AMONG_TARGETS }) : asWait(await made(moves, "wait", args, extra), deps);
+    });
+};
+
+const SEND_WORDS =
+    "Say something to a subagent of yours, to another conversation of this sandbox, or to a contact. A working subagent gets the message mid-turn where its " +
+    "runtime takes one; a finished one runs a follow-up turn in its own session, so refinement costs a message rather than a " +
+    "fresh agent. Another conversation reads it as a peer's words, in its running turn or one it opens; a contact, as a message " +
+    "to that sandbox, whose reply comes back as one. A message the owner must allow returns at once and goes when they do. `provider` and `model` move a finished, " +
+    "failed or paused subagent there: it carries on in its own worktree from its own record, the way on for a child refused " +
+    "on its provider, where a fresh spawn would start over.";
+
+const SEND_FIELDS = {
+    to: z.string().min(1).describe("A subagent's id, a conversation's handle (`agents find` searches), or a contact's name, address or id."),
+    message: z.string().min(1).describe("What to tell it, self-contained."),
+    provider: AgentProviderSchema.optional().describe("Move the subagent to this provider for this turn; needs `model`."),
+    model: z.string().min(1).optional().describe("The model on that provider; needs `provider`."),
+    harness: AgentHarnessSchema.optional().describe(SPAWN_HARNESS_WORDS),
+    effort: z.string().optional().describe("How hard it should think there, where that provider offers a choice."),
+};
+
+const ANSWER_WORDS =
+    "Answer a QUESTION a subagent you spawned is parked on (wait reports blocked and carries the question). " +
+    "Pass one entry per question: its own text, and your picks as chosen option labels or your own words. " +
+    "Only questions: a permission hold or a plan approval is the owner's consent to give, and this tool " +
+    "refuses those.";
+
+const ANSWER_FIELDS = {
+    ...CHILD_FIELD,
+    // Never z.record: the SDK's JSON-schema converter throws on one, emptying this server's tools/list.
+    answers: z
+        .array(
+            z.object({
+                question: z.string().min(1).describe("The question's own text."),
+                picks: z.array(z.string()).describe("The chosen option labels, or your own words."),
+            }),
+        )
+        .describe("Your picks, one entry per question."),
+};
+
+/* A STOP THAT TAKES EVERY ID A JOB IS NAMED BY. A foreground call that runs past its time is filed as a job under the
+   sandbox's own id, the only one it has, and that id is what `wait` and every note about the job name. The CLI's TaskStop
+   cannot take it: its validateInput looks the id up in the CLI's own task list and answers "No task found with ID" before
+   any PreToolUse hook runs (Claude Code 0.3.310), so the hook agent-terminals.ts kept for exactly this never fired, and
+   about 55 stops a week failed and left the command running (170 from 10-02 to 10-26). This takes the CLI's id too, so
+   one tool stops any background command whichever id the agent holds. */
+const STOP_COMMAND_WORDS =
+    "a background command of yours (run_in_background, or a Bash call that outlived its window) by the ID `wait` " +
+    "and its notes name it by, which TaskStop does not know, or the one its Bash call returned: ended with everything " +
+    "it started, and answered with its exit code and output tail";
+const STOP_CHILD_WORDS =
+    "a subagent by its id, or `all` of them, with their descendants: running, pending and paused turns stop, their work stays on their branches, their background jobs and watches stay, and they stay " +
+    "stopped until a message arrives (an owner's pending approval card cannot be withdrawn)";
+const STOP_RUN_WORDS =
+    "a fan-out by its run id: its script and its working subagents stop, their work stays, and `resume` with that id later keeps every call it finished";
+
+const stopTool = (moves: Moves, deps: SubagentMoveDeps): ServerTool => {
+    const children = moves.offers("cancel");
+    const kinds = [STOP_COMMAND_WORDS, ...(children ? [STOP_CHILD_WORDS] : []), ...(moves.offers("fanout_stop") ? [STOP_RUN_WORDS] : [])];
+    const words = kinds.length === 1 ? `Stop ${kinds[0]}.` : `Stop work you started, whatever it is. ${kinds.map((kind) => `${kind.charAt(0).toUpperCase()}${kind.slice(1)}.`).join(" ")}`;
+    const isCommand = (id: string): boolean => deps.conversationId !== undefined && backgroundJobOf(deps.conversations, deps.conversationId, id) !== undefined;
+    return served(
+        "stop",
+        words,
+        { target: z.string().min(1).describe(children ? "The command's ID, the subagent's id, `all`, or the fan-out's run id." : "The background command's ID, as `wait` or the note about it named it") },
+        // Ends work in flight, and nothing gives it back.
+        "destructive",
+        async ({ target }, extra) => (children && !isCommand(target) ? made(moves, "cancel", { child: target }, extra) : made(moves, "stop", { target }, extra)),
+    );
+};
+
+const KEEP_WORDS =
+    "Keep a background command running after this turn ends. Other commands stop at turn end. A kept command does not wake the conversation when it exits; the owner can stop it from chat or Preview.";
+
+const MERGE_WORDS =
+    "Bring a subagent’s held work into this checkout, with conflict markers where it clashes. Work is held after conflicts, cancellation or when the parent reviews before merging; otherwise it lands automatically. `wait` reports the landing state.";
+const ALREADY_IN_WORDS =
+    "Its work is in your checkout already, brought in by hand (a patch, a port): records that and writes nothing. Its card files as landed and its branch keeps every commit. Not for work you keep back on purpose, which stays held.";
+
+const RESULT_WORDS =
+    "Submit the structured result requested by the parent. `value` must match its schema; invalid values are refused. A later call replaces the stored result.";
+
+// The moves on children as tools, where this turn may supervise any.
+const childTools = (moves: Moves, deps: SubagentWaitDeps): ServerTool[] => [
+    served("providers", PROVIDERS_WORDS, {}, "read", async (_args, extra) => made(moves, "providers", {}, extra)),
+    spawnTool(moves, deps.lane),
+    served("send", SEND_WORDS, SEND_FIELDS, "write", async ({ to, ...rest }, extra) => made(moves, "send", { child: to, ...rest }, extra)),
+    served("answer", ANSWER_WORDS, ANSWER_FIELDS, "write", async (args, extra) => made(moves, "answer", args, extra)),
+    served(
         "merge",
         MERGE_WORDS,
-        { child: z.string().min(1).describe("The subagent's id, from spawn.") },
-        async (args) => answer(await children.merge(args.child)),
-        { annotations: toolAnnotations("write") },
+        { ...CHILD_FIELD, alreadyIn: z.boolean().optional().describe(ALREADY_IN_WORDS) },
+        "write",
+        async ({ child, alreadyIn }, extra) => made(moves, alreadyIn === true ? "settle" : "merge", { child }, extra),
     ),
-    settleTool(children),
 ];
 
-/** The `wait` tool over this turn's children and commands, on the signal `deps` names. */
-const subagentWaitTool = (deps: SubagentWaitDeps): ServerTool =>
-    waitTool({
-        conversationId: deps.conversationId,
-        conversations: deps.conversations,
-        signal: deps.signal,
-        lookups: lookupsOf(deps),
-        ...opt("answerText", answerTextOf(deps)),
-        ...opt("appearMs", deps.appearMs),
-    });
+// A move whose tool is itself under its own words: a fan-out's start, which its own module describes.
+const FANOUT = "fanout";
 
-// What the mount may do with the server's tools: hand some elsewhere, given a `wait` of this turn's on a signal of its own.
-export type SubagentToolsWrap = (tools: ServerTool[], waitOn: (signal: AbortSignal) => ServerTool) => ServerTool[];
+/** Every tool of the server, over the moves of this turn. */
+const servedTools = (tools: readonly ServerTool[], deps: SubagentWaitDeps): ServerTool[] => {
+    const moves = movesOf(tools);
+    const { result } = deps;
+    return [
+        ...(moves.offers("spawn") ? childTools(moves, deps) : []),
+        waitServed(moves, deps),
+        ...(result === undefined ? [] : [served("result", RESULT_WORDS, { value: resultValidator(result.schema) }, "write", async (args, extra) => made(moves, "result", args, extra))]),
+        ...tools.filter((tool) => tool.name === FANOUT),
+        served(
+            "keep",
+            KEEP_WORDS,
+            {
+                target: z.string().min(1).describe("The background command's ID, as its Bash call returned it"),
+                reason: z.string().min(1).max(200).describe('What the person gets, e.g. "dev server for you at http://localhost:5173"'),
+            },
+            // Changes what the turn's ending does with the job, and nothing else.
+            "write",
+            async (args, extra) => made(moves, "keep", args, extra),
+        ),
+        stopTool(moves, deps),
+    ];
+};
 
-/** Every tool of the `subagents` server for this turn, as the server mounts them and the parent's runner door runs them. */
-export const subagentTools = (deps: SubagentWaitDeps): ServerTool[] => [
-    ...(deps.children === undefined ? [] : [...spawningTools(deps, deps.children), ...steeringTools(deps.children)]),
-    subagentWaitTool(deps),
-    ...(deps.result === undefined ? [] : [resultTool(deps.result)]),
-    ...(deps.extraTools ?? []),
-    ...commandTools(deps),
-];
-
-export const subagentWaitServer = (deps: SubagentWaitDeps, wrap: SubagentToolsWrap = (tools) => tools): McpSdkServerConfigWithInstance =>
+export const subagentWaitServer = (deps: SubagentWaitDeps, route: MovesRoute = (moves) => moves): McpSdkServerConfigWithInstance =>
     sdk().createSdkMcpServer({
         name: "subagents",
         // In the prompt, not behind tool search, at least `spawn` and `wait`: a supervising parent reaches for them
-        // mid-flight. `wrap` lets the mount hand some tools elsewhere (a runner's to its parent, parent-forward.ts).
+        // mid-flight. `route` lets the mount hand some moves elsewhere (a runner's to its parent, parent-forward.ts).
         ...loadedTools(
             "subagents",
-            wrap(subagentTools(deps), (signal) => subagentWaitTool({ ...deps, signal })),
+            servedTools(
+                route(subagentMoves(deps), (signal) => waitMove({ ...deps, signal })),
+                deps,
+            ),
             deps.loading,
         ),
     });

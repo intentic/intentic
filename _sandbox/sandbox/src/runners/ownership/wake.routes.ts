@@ -25,7 +25,7 @@ export const createRunnerWakeRoute =
         const entry = services.agents.entry(wake.conversationId);
         // Only a conversation placed on the runner asking: a runner reaches no other conversation through this door.
         if (entry === undefined || worktreeOf(entry)?.runner !== runner) {
-            return c.json({ forwarded: false } satisfies RunnerWakeAnswer);
+            return c.json({ forwarded: false, ...opt("elsewhere", entry === undefined ? undefined : (true as const)) } satisfies RunnerWakeAnswer);
         }
         const said = await deliverWake(
             { turns: services.turns },

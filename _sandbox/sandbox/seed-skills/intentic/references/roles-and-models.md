@@ -199,15 +199,18 @@ them, so "spawn the cheap work on model X" in `AGENTS.md` is followed, not enfor
   (`.intentic/records/artifacts/subagents/<id>/`), its siblings with their status and changed files, the build and test
   tools installed (`quiet`, `base run`, the test digest), and a four-part report. So a parent writes only the task.
 - **Order.** `after: [ids]` on a spawn (`agents spawn --after <id>,<id>`) files the child pending until each named
-  sibling has finished and its work is in the parent's checkout. One held on its branch waits for the parent's `merge`
-  or `settle`, one that failed waits for the parent. A message to it starts it at once.
-- **Cancel.** `cancel` (`agents cancel <id>`) stops a subagent and everything below it, asked by any agent above it.
-  `all` stops all of the caller's. A cancelled subagent stays stopped, with its jobs and watches, until a person or an
-  agent messages it. Its work stays on its branch. A person's **Stop all** on a card does the same.
+  sibling has finished and its work is in the parent's checkout. One held on its branch waits for the parent's
+  `merge`, one that failed waits for the parent. A message to it starts it at once.
+- **Stop.** `stop` (`agents stop <id>`) stops a subagent and everything below it, asked by any agent above it. `all`
+  stops all of the caller's; a background command's ID or a fan-out's run id stops that. A stopped subagent stays so,
+  with its jobs and watches, until a person or an agent messages it. Its work stays on its branch. A person's
+  **Stop all** on a card does the same.
+- **Words.** `send` (`agents send`) reaches a subagent of the caller's, another conversation of this sandbox by its
+  handle, or a contact.
 - A subagent placed on a runner whose copy cannot be prepared runs here instead, and its parent is told.
-- A **fan-out** (`mcp__subagents__fanout`, with `fanout_status` and `fanout_stop`) is a script the agent writes to
+- A **fan-out** (`mcp__subagents__fanout`; `wait` and `stop` take its run id) is a script the agent writes to
   run many subagents: each `agent()` call names its provider and model or takes the run's, under the same rules. The
-  old `workflow` tool names still work. Finished calls are kept, so a restart or a resumed edited script does not pay
+  older tool names still work. Finished calls are kept, so a restart or a resumed edited script does not pay
   again. A **chain of steps** designed in the Workflows extension is something else (`automations-and-extensions.md`).
 - An access without the **Subagents** shelf can do neither: the in-process agent tools are removed too.
 

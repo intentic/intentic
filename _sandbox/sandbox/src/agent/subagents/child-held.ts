@@ -10,7 +10,8 @@ import { ranInProcess } from "./subagents.js";
 
 // WHAT BECOMES OF A CHILD'S WORK HELD OFF ITS PARENT'S CHECKOUT. A child whose land clashed with its parent's edits keeps
 // its work on its branch, and its card reads `conflict` until something settles it. The parent has two doors here: `merge`
-// brings the work in with conflict markers to resolve, and `settle` says it already brought it in some other way.
+// brings the work in with conflict markers to resolve, and `settle` (the merge tool's `alreadyIn`) says it already
+// brought it in some other way.
 //
 // `settle` exists because a parent that brings held work in by hand (a patch applied with `git apply -3`, a fork porting
 // it onto files that moved) once left nothing the sandbox could recognise by content after the work was adapted
@@ -35,7 +36,7 @@ export const noSuchChild = (services: { readonly conversations: Actors }, parent
               message:
                   "That subagent ran in-process, inside this conversation's own turn: it has no conversation of its own to message, answer or cancel. Only the turn that started it reaches it, through its runtime's own tools.",
           }
-        : { ok: false, message: "No such child of this conversation. `list` shows yours." };
+        : { ok: false, message: "No such child of this conversation: `agents list` shows yours." };
 
 // What reading and settling a child's held work needs: the registry's records and land standing, which turns run, and
 // the land lease settleByHand writes under.
@@ -117,10 +118,3 @@ export const heldChildrenOf = (services: HeldWorkDeps, parentId: string): HeldCh
                 entry !== undefined && ownedBy(entry, parentId) && entry.archivedAt === undefined && heldNow(services, entry.id),
         )
         .map((entry) => ({ id: entry.id, title: entry.social.title?.text }));
-
-/** The settle door's description, the same on every runtime that mounts it (the subagents MCP server, Cursor's tools). */
-// Loaded on every request of a turn that may delegate since 2026-12-01 (engines/tool-loading.ts), so cut to what decides a call.
-export const SETTLE_WORDS =
-    "Record that a subagent's held work is already in your checkout, brought in by hand (a patch, a port) instead of with " +
-    "merge: its card files as landed, nothing is written, and its branch keeps every commit. Not for work you keep back " +
-    "on purpose, which stays held.";

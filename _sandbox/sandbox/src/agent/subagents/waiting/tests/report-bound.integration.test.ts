@@ -7,7 +7,7 @@ import { memoryFleet } from "../../../../conversations/registry/agents-registry.
 import type { ChildSupervisor } from "../../children.js";
 import { openSpawnedChild, settleSpawnedChild } from "../../subagents.js";
 import { fitWaitAnswer, HOME_REPORT_BOUND } from "../report-bound.js";
-import { subagentTools } from "../subagent-wait.js";
+import { subagentMoves } from "../moves.js";
 
 // How much of a child's report a wait hands its parent whole, the rest kept behind a retrieval handle.
 
@@ -102,7 +102,7 @@ test("the wait tool hands several finished children's long reports over in one r
         settleSpawnedChild(conversations, id, { status: "completed", report: written(id, 20_000) });
     }
     const children = unstubbed<ChildSupervisor>("children", { report: (id) => written(id, 20_000), landing: () => undefined, result: () => undefined, machine: () => undefined });
-    const wait = subagentTools({ conversationId: "parent", conversations, signal: new AbortController().signal, children, logsDir }).find((tool) => tool.name === "wait");
+    const wait = subagentMoves({ conversationId: "parent", conversations, signal: new AbortController().signal, children, logsDir }).find((tool) => tool.name === "wait");
     const reply = await wait?.handler({ targets: ids, timeoutSeconds: 5 }, {});
     const text = reply?.content[0]?.type === "text" ? reply.content[0].text : "";
     expect(text.length).toBeLessThanOrEqual(MCP_RESULT_CHARS);

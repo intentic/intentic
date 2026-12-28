@@ -63,7 +63,7 @@ export const fileAndQueue = async (
 
 /**
  * Files one message in its thread and the outbox, or answers why not. `task` binds it to a task the contact handed this
- * sandbox (its request id there): a task's own conversation sending it files back (messages.routes.ts taskOfTurn).
+ * sandbox (its request id there): a task's own conversation sending it files back (asker-send.ts boundTask).
  */
 export const sendMessage = async (deps: SendDeps, asker: S2sAsker, input: S2sMessageSend, task?: string): Promise<S2sMessageSendOutcome | SendRefusal> => {
     const row = await deps.contacts.get(input.to);

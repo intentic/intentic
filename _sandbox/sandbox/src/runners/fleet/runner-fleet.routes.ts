@@ -69,7 +69,7 @@ export const runnerFleetDoor =
 
 // The sending turn as its runner read it: what it had taken in, `source` absent for nothing; left off, or unreadable, a
 // turn nobody can see, which a message from outside its family is judged as a stranger's (fleet-message.ts messageTaint).
-const senderTurnOf = (c: Context<AppEnv>): SenderTurnRead => {
+export const senderTurnOf = (c: Context<AppEnv>): SenderTurnRead => {
     const carried = c.req.header(RUNNER_FLEET_SENDER_TURN_HEADER);
     let turn: { readonly source: string | undefined } | undefined;
     try {

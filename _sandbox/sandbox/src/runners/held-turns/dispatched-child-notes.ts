@@ -44,7 +44,7 @@ const NOT_TAKEN =
 
 /**
  * The `result` tool's door for a turn of a child dispatched here with its parent's result schema; undefined for any other.
- * The tool is one the parent runs (agent/subagents/waiting/parent-forward.ts PARENT_RUN_TOOLS), which files the value on
+ * The tool is one the parent runs (agent/subagents/waiting/parent-forward.ts PARENT_RUN_MOVES), which files the value on
  * its own record of the child, where the end of the turn reads it: this door is reached only where the parent did not
  * take the call, and files nothing.
  */

@@ -67,7 +67,7 @@ const endingWords = (run: string, record: ScriptRun): string => {
         record.state === "done"
             ? result.length <= WAKE_RESULT_CHARS
                 ? ["What it returned:", "```json", result, "```"]
-                : [`What it returned is ${result.length} characters: read it whole with fanout_status (run: "${run}").`]
+                : [`What it returned is ${result.length} characters: read it whole with wait (target: "${run}").`]
             : [record.error ?? ""];
     return [
         `Fan-out \`${record.name}\` (run \`${run}\`) ${head}: ${counts}.`,
@@ -79,7 +79,7 @@ const endingWords = (run: string, record: ScriptRun): string => {
 };
 
 // A run a person stopped wakes nobody: a turn it opened would read the ending as news and might start the run again,
-// the very thing the press stopped. Its record says who stopped it, for the next turn that asks fanout_status.
+// the very thing the press stopped. Its record says who stopped it, for the next turn that waits on it.
 const tellParent = async (services: Services, run: string, record: ScriptRun, stoppedBy?: RunStop): Promise<void> => {
     if (stoppedBy === "owner") {
         services.logger.info({ run, parent: record.parent }, "workflow run: a person stopped it, so its ending wakes nobody");
@@ -249,7 +249,7 @@ export const startScriptRun = async (services: Services, parent: ScriptParent, r
     return {
         ok: true,
         run: id,
-        note: `Running. Its workers show under you on the board; its ending wakes this conversation with what it returned, so you need not wait on it. fanout_status (run: "${id}") says where it is; fanout_stop stops it.`,
+        note: `Running. Its workers show under you on the board; its ending wakes this conversation with what it returned, so you need not wait on it. wait (target: "${id}", timeoutSeconds: 0) says where it is; stop (target: "${id}") stops it.`,
     };
 };
 
@@ -395,7 +395,7 @@ export const stopScriptRun = (parent: string, run: string, why: RunStop = "agent
     return { ok: true, message: "Stopping: its workers still working are stopped, and what they wrote stays in their worktrees. Its ending wakes you as usual." };
 };
 
-/** What a turn reaches its fan-outs through: its parent's own, from its tools (subagent-wait.ts). */
+/** What a turn reaches its fan-outs through: its parent's own, from its moves (waiting/moves.ts). */
 export interface ScriptRunDoor {
     readonly start: (request: ScriptRunRequest) => Promise<ScriptRunStart>;
     readonly status: (run: string, waitMs: number, signal: AbortSignal) => Promise<ScriptRunStatus | ScriptRunRefusal>;

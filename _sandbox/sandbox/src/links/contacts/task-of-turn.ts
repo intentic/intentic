@@ -1,4 +1,5 @@
 import { familyRootOf } from "../../auth/principal.js";
+import type { Services } from "../../composition.js";
 import type { TaskBook } from "../task-book.js";
 
 /* WHICH CONTACT'S TASK A TURN WORKS ON (2026-12-20): a message a task's own conversation sends to the contact that
@@ -24,3 +25,9 @@ export const taskOfTurn = async (deps: TaskOfTurnDeps, conversationId: string): 
     const owned = await deps.contactTasks.ownerOf(familyRootOf(deps.startedBy, conversationId));
     return owned === undefined ? undefined : { contact: owned.id, requestId: owned.task.requestId };
 };
+
+/** The same, read off this daemon: its contacts' tasks, and its registry's word on who started a conversation. */
+export const taskOfTurnIn =
+    (services: Pick<Services, "contactTasks" | "agents">) =>
+    (conversationId: string): Promise<TurnTask | undefined> =>
+        taskOfTurn({ contactTasks: services.contactTasks, startedBy: (id) => services.agents.entry(id)?.identity.startedBy }, conversationId);

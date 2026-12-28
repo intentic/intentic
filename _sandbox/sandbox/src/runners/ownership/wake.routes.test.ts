@@ -42,11 +42,15 @@ test("a watch that fired on the runner starts the turn here, said as the parent'
     });
 });
 
-test("a conversation not placed on that runner is left to the runner, and nothing is said here", async () => {
-    for (const entry of [undefined, entryOn(undefined), entryOn("rog")]) {
+test("a conversation not placed on that runner is left to the runner, told when it is this sandbox's and runs elsewhere, and nothing is said here", async () => {
+    for (const [entry, answer] of [
+        [undefined, { forwarded: false }],
+        [entryOn(undefined), { forwarded: false, elsewhere: true }],
+        [entryOn("rog"), { forwarded: false, elsewhere: true }],
+    ] as const) {
         const { said, wake } = route(entry);
         const response = await wake({ conversationId: "c1", prompt: "hi", voice: "agent" });
-        expect(await response.json()).toEqual({ forwarded: false });
+        expect(await response.json()).toEqual(answer);
         expect(said).toEqual([]);
     }
 });

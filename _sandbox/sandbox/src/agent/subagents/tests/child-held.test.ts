@@ -81,7 +81,7 @@ describe("settling a held child", () => {
             "held",
         ]);
         await expect(settleHeldChild(services, parent, "held")).resolves.toEqual({ ok: false, message: expect.stringContaining("still working") });
-        await expect(settleHeldChild(services, parent, "theirs")).resolves.toEqual({ ok: false, message: "No such child of this conversation. `list` shows yours." });
+        await expect(settleHeldChild(services, parent, "theirs")).resolves.toEqual({ ok: false, message: "No such child of this conversation: `agents list` shows yours." });
         expect(recorded).toEqual([]);
     });
 });

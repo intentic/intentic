@@ -194,11 +194,11 @@ export const cancelledWords = (below: number, quieted: QuietedWords | undefined)
 
 // A send naming only part of a move (a provider with no model, an effort with no provider): sent unmoved, its parent read
 // the plain "Sent" as the move having happened.
-export const HALF_A_MOVE: ChildActionResult = {
+export const HALF_A_MOVE = {
     ok: false,
     message:
         "Nothing was sent: to move it, name both a provider and a model (a loop or an effort only beside them), or neither to send it where it is.",
-};
+} as const satisfies ChildActionResult;
 
 // A linked task runs on the other sandbox's own providers, which this one does not choose.
 export const LINKED_REHOME: ChildActionResult = {

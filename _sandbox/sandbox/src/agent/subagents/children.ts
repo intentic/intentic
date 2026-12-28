@@ -63,6 +63,8 @@ import type { DelegateAsk } from "../../links/linked-children.js";
 import { type ChildRehome, type ChildSpawnAsk, canonicalRehome, canonicalSpawn, childOpening, childProfile, childRecordOf, childRouting, drivenTurn, failedOnCapacity, movesOn, onceOnly, onOwnLane, type OwnLane, parentLaneOf, pendingOf, providerRefusal, rehomeChild, rehomedSpec, repointedNote, runsAs, taskLine, wearingParent, withRun } from "./child-spec.js";
 import { LINKED_MERGE, LINKED_REHOME, NOT_STARTED, START_SUMMARY, carryOnWords, heldAnswer, heldMessage, heldStart, movedWords, headingsOf, nowhereToAsk, questionWords, quoted, startedWhy } from "./child-words.js";
 import { childEnding, takeServedModel } from "./child-listing.js";
+import type { SenderTurnRead } from "../../conversations/recall/fleet-message.js";
+import { sendElsewhere } from "./send-elsewhere.js";
 import { type HeldChild, heldChildrenOf, mergeChild, noSuchChild, settleHeldChild } from "./child-held.js";
 import type { ResultSchema, ResultValue } from "./child-result.js";
 import { briefOf, isAnswer, opensWithBrief, takeBriefRead, withBrief } from "./starting/child-brief.js";
@@ -1597,7 +1599,8 @@ export interface ChildSupervisor {
     readonly spawn: (spec: ChildSpawnAsk) => Promise<ChildSpawnResult>;
     // Read at call time, never snapshotted: an allowance can empty while a turn runs.
     readonly providers: () => Promise<readonly SpawnableProvider[]>;
-    // `rehome` moves a settled or paused child onto another provider and model for this turn, in its own worktree.
+    // `rehome` moves a settled or paused child onto another provider and model for this turn, in its own worktree. An id that
+    // is no child's is another conversation's handle, or a contact's name (send-elsewhere.ts).
     readonly send: (childId: string, message: string, rehome?: ChildRehome) => Promise<ChildActionResult>;
     readonly answer: (childId: string, answers: Record<string, string[]>) => Promise<ChildActionResult>;
     readonly pendingQuestion: (childId: string) => PendingChildCard | undefined;
@@ -1636,7 +1639,8 @@ export const childLookupsOf = (services: Services): Required<ChildLookups> => {
     };
 };
 
-export const childSupervisor = (services: Services, parent: ChildParent): ChildSupervisor => {
+/** `senderTurn` reads the parent's live turn where it runs elsewhere (a runner's), for its words to a conversation that is no child of its. */
+export const childSupervisor = (services: Services, parent: ChildParent, senderTurn?: SenderTurnRead): ChildSupervisor => {
     const linked = services.linkedChildren;
     const lookups = childLookupsOf(services);
     const ofParent =
@@ -1651,7 +1655,11 @@ export const childSupervisor = (services: Services, parent: ChildParent): ChildS
         providers: () => spawnableProviders(services),
         send: (childId, message, rehome) => {
             if (!linked.owns(childId)) {
-                return sendToChild(services, parent, childId, message, rehome === undefined ? undefined : canonicalRehome(rehome));
+                // Words to one that is no child of this conversation go where any conversation's may (send-elsewhere.ts); a
+                // move of its provider stays a parent's.
+                return rehome === undefined && childOf(services.conversations, parent.conversationId, childId) === undefined
+                    ? sendElsewhere(services, parent, childId, message, senderTurn)
+                    : sendToChild(services, parent, childId, message, rehome === undefined ? undefined : canonicalRehome(rehome));
             }
             return rehome === undefined ? linked.send(parent, childId, message) : Promise.resolve(LINKED_REHOME);
         },

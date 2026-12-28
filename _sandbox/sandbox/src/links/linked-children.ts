@@ -58,10 +58,10 @@ const REPORT_CHARS = 4_000;
 
 export interface DelegateAsk {
     // A contact's name: the agent's for the other sandbox; with `via: "person"`, a sandbox's name or id that the person this
-    // conversation acts for is in (linked-destinations.ts); with `via: "contact"`, a contact's id (its tool server,
-    // s2s/contacts/contact-mounts.ts). Any name is first looked for among the contacts the conversation may use.
+    // conversation acts for is in (linked-destinations.ts). Any name is first
+    // looked for among the contacts the conversation may use.
     readonly to: string;
-    readonly via?: "person" | "contact" | undefined;
+    readonly via?: "person" | undefined;
     readonly task: string;
     readonly description?: string | undefined;
 }

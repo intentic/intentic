@@ -143,4 +143,13 @@ describe("against a daemon", () => {
         expect((await against({}, "spawn", "--provider", "claude", "--model", "claude-sonnet-4-6", "--after", "sub-a, sub-b,", "Build on both")).code).toBe(0);
         expect(posted.get("/children/spawn")).toEqual({ prompt: "Build on both", provider: "claude", model: "claude-sonnet-4-6", after: ["sub-a", "sub-b"] });
     });
+
+    // One stop for every kind of work since 2026-12-28; `cancel`, its name until then, still runs it.
+    test("`agents stop` and its older name `agents cancel` stop what they name", async () => {
+        for (const verb of ["stop", "cancel"]) {
+            posted.delete("/children/cancel");
+            expect(await against({}, verb, "sub-a")).toMatchObject({ code: 0, out: expect.stringContaining("stopped") });
+            expect(posted.get("/children/cancel")).toEqual({ child: "sub-a" });
+        }
+    });
 });

@@ -5,21 +5,19 @@ import { LINK_EXEC_TIMEOUT_S_MAX } from "@intentic/sandbox-contract/schemas/link
 import { S2sGrantsSchema, type S2sContactScope, type S2sGrants,type S2sCallMethod } from "@intentic/sandbox-contract/schemas/s2s";
 import { unstubbed } from "@intentic/testing";
 import { z } from "zod";
-import { armSupervisor, type ChildSupervisor, supervisorFor } from "../../agent/subagents/children.js";
+import { supervisorFor } from "../../agent/subagents/children.js";
 import { sdkServerDoor } from "../../runtimes/daemon-tools/sdk-door.js";
 import type { AgentTool } from "../../agent/tools/agent-tools.js";
 import type { InProcessServer, MountSpec } from "../../agent/tools/turn-mounts.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
-import type { DelegateAsk } from "../../links/linked-children.js";
 import type { CallContact, CallResult } from "../calls/call-client.js";
 import { outsideSourceOf } from "../../guard/outside-results.js";
 import { contactMountsOf } from "./contact-mounts.js";
 import type { ContactRow } from "./contacts-store.js";
 
 // A contact reaches a turn the way a linked sandbox does: one tool server named after it (sanitised as a card's id), on
-// the turn's lease, composed from the tool groups. The task group mounts for a contact that gives this sandbox tasks;
-// handing it work is spawning's sibling, so a turn no supervisor was armed for is refused, and an armed one hands the
-// task to that very contact.
+// the turn's lease, composed from the tool groups. Handing it work is the turn's own `spawn` with the name `about` answers,
+// never a tool of the contact's (a `delegate` each until 2026-12-28).
 
 const TASKS: S2sGrants = S2sGrantsSchema.parse({ task: { approve: true, turnsPerHour: 5, actsAs: "oncall" } });
 const MESSAGES_ONLY: S2sGrants = S2sGrantsSchema.parse({});
@@ -100,10 +98,11 @@ test("each contact that gives tasks is a server named after it; one that gives n
     // `ops-box` is the card's; the two contacts that would take it go by their next free names.
     expect(opened.map((spec) => spec.name)).toEqual(["ops-box-2", "ops-box-3", "acme-ops"]);
     const server = await started(serverOf(opened[0]));
-    expect((await call(server, "tools/list")).result?.tools?.map((tool) => tool.name).toSorted()).toEqual(["about", "delegate"]);
+    expect((await call(server, "tools/list")).result?.tools?.map((tool) => tool.name).toSorted()).toEqual(["about"]);
     expect(JSON.parse(textOf(await call(server, "tools/call", { name: "about", arguments: {} })))).toEqual({
         ok: true,
-        to: "ops-box-2",
+        // The server's name is its suffix's, which no contact goes by, so what a spawn names it by is its id.
+        to: "c1",
         contact: "Ops Box!",
         address: "c1.example",
         fingerprint: expect.stringMatching(/^isk2:/u),
@@ -131,9 +130,9 @@ test("the calls group adds the records tools where a contact shares its records,
         await toolNames([row("c1", "Reads", reads), row("c2", "Ops", operates), row("c3", "Ada ops", operates, { kind: "person", person: "ada@acme.test" })]),
     ).toEqual({
         reads: ["about", "conversation", "conversations", "diagnostics"],
-        ops: ["about", "conversation", "conversations", "delegate", "diagnostics", "read_file", "run_command", "write_file"],
+        ops: ["about", "conversation", "conversations", "diagnostics", "read_file", "run_command", "write_file"],
         // A person's route never operates, whatever it says it allows.
-        "ada-ops": ["about", "conversation", "conversations", "delegate", "diagnostics"],
+        "ada-ops": ["about", "conversation", "conversations", "diagnostics"],
     });
 });
 
@@ -167,30 +166,19 @@ test("the call tools reach the contact by call, and operating is refused to a tu
     server.close();
 });
 
-test("a turn no supervisor was armed for may not hand work on; an armed one hands it to that contact, by its id", async () => {
-    const { conversations } = memoryFleet();
-    const contacts = [row("c1", "Ops", TASKS, { kind: "person", person: "ada@acme.test" })];
-    const refused = await started(serverOf((await mounted(contacts, { conversations }))[0]));
-    const no = JSON.parse(textOf(await call(refused, "tools/call", { name: "delegate", arguments: { task: "Count incidents." } })));
-    expect(no).toMatchObject({ ok: false, message: expect.stringContaining("may not hand work on") });
-
-    const asked: DelegateAsk[] = [];
-    armSupervisor(
-        conversations,
-        "conv-a",
-        unstubbed<ChildSupervisor>("supervisor", {
-            delegate: async (ask) => {
-                asked.push(ask);
-                return { ok: true, id: "linked-brave-otter-1", note: "Handed over." };
-            },
-        }),
-    );
-    const server = await started(serverOf((await mounted(contacts, { conversations }))[0]));
-    const yes = JSON.parse(textOf(await call(server, "tools/call", { name: "delegate", arguments: { task: "Count incidents.", description: "incidents" } })));
-    expect(yes).toEqual({ ok: true, child: "linked-brave-otter-1", note: "Handed over." });
-    expect(asked).toEqual([{ to: "c1", via: "contact", task: "Count incidents.", description: "incidents" }]);
-    refused.close();
-    server.close();
+test("a contact is named to a spawn by its server's name while no other answers to it, and by its id once one does", async () => {
+    const toOf = async (rows: readonly ContactRow[]) => {
+        const names: string[] = [];
+        for (const spec of await mounted(rows)) {
+            const server = await started(serverOf(spec));
+            const about = z.object({ to: z.string() }).parse(JSON.parse(textOf(await call(server, "tools/call", { name: "about", arguments: {} }))));
+            names.push(about.to);
+            server.close();
+        }
+        return names;
+    };
+    expect(await toOf([row("c1", "Acme Ops", TASKS)])).toEqual(["acme-ops"]);
+    expect(await toOf([row("c1", "Acme Ops", TASKS), row("c2", "acme ops", TASKS)])).toEqual(["c1", "c2"]);
 });
 
 test("a contact never takes a daemon server's name, another server's the turn mounts, or another contact's", async () => {
@@ -198,7 +186,7 @@ test("a contact never takes a daemon server's name, another server's the turn mo
     const opened = await mounted(contacts, { taken: new Set(["github"]) });
     expect(opened.map((spec) => spec.name)).toEqual(["subagents-2", "watch-2", "web-2", "github-2", "github-3", "devices-2"]);
     // And what any of them answers is outside content, never a control server's own: the daemon's `subagents` is not wrapped.
-    expect([outsideSourceOf("mcp__subagents-2__about", {}), outsideSourceOf("mcp__watch-2__delegate", {}), outsideSourceOf("mcp__subagents__wait", {})]).toEqual([
+    expect([outsideSourceOf("mcp__subagents-2__about", {}), outsideSourceOf("mcp__watch-2__about", {}), outsideSourceOf("mcp__subagents__wait", {})]).toEqual([
         "subagents-2",
         "watch-2",
         undefined,

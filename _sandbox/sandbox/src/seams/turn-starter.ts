@@ -212,8 +212,9 @@ export interface TurnStarter {
     // Words into the live turn: `invalid` names a reference escaping the workspace, false means no steerable turn.
     readonly steer: (conversationId: string, steer: Steer) => Promise<boolean | { readonly invalid: string }>;
     // Words said into the live turn, a turn of their own, or queued for the next; one message id twice gets the first
-    // answer back, and nobody's words reach an archived conversation (a person's door reopens it first).
-    readonly say: (said: Said) => Promise<MessageReceipt | Unsaid>;
+    // answer back, and nobody's words reach an archived conversation (a person's door reopens it first). On a runner they
+    // are handed to its parent first; `here` is for a wake the parent already said is not its own (runners/ownership/).
+    readonly say: (said: Said, where?: "here") => Promise<MessageReceipt | Unsaid>;
     // A person's message into the live turn and nowhere else, drawn as their row and answered the same way.
     readonly steerIn: (conversationId: string, steer: Omit<Steer, "voice" | "outside"> & { readonly speaker?: TurnSpeaker | undefined }) => Promise<MessageReceipt | Unsteered>;
     // Lets out what waits in the conversation's queue, as far as anything can take it now.

@@ -6,7 +6,7 @@ import { jsExecutionServer } from "../../../execution/js-tool.js";
 import { uiServer } from "../../pages/ui-server.js";
 import type { ChildSupervisor } from "../../subagents/children.js";
 import { subagentWaitServer } from "../../subagents/waiting/subagent-wait.js";
-import { fanoutTools } from "../../subagents/workflows/script-run-tools.js";
+import { fanoutMoves } from "../../subagents/workflows/script-run-tools.js";
 import { watchServer } from "../../verification/watch-server.js";
 import { alwaysLoadedOf, definitionChars, listedTools, type ListedTool } from "./sdk-server.testing.js";
 import { type ToolLoading, toolLoadingOf } from "../../../engines/tool-loading.js";
@@ -22,8 +22,8 @@ const subagentsServer = (loading: ToolLoading, delegates: boolean): McpSdkServer
     if (!delegates) {
         return subagentWaitServer(base);
     }
-    const workflows = fanoutTools(unstubbed<Parameters<typeof fanoutTools>[0]>("workflows", {}), signal);
-    return subagentWaitServer({ ...base, children: unstubbed<ChildSupervisor>("children", {}), extraTools: workflows });
+    const workflows = fanoutMoves(unstubbed<Parameters<typeof fanoutMoves>[0]>("workflows", {}), signal);
+    return subagentWaitServer({ ...base, children: unstubbed<ChildSupervisor>("children", {}), more: workflows });
 };
 
 // The four servers as a delegating turn with the page tools on mounts them: every one of their 20 tools.
@@ -105,9 +105,9 @@ test("core loading offers wait, stop and the question card, and nothing else of 
     expect(loadedChars(servers)).toBeLessThan(loadedChars(await listed("hot")) / 2);
 });
 
-test("the hot arm keeps spawn, merge, settle, wait, the question card and code.run, and defers every other tool", async () => {
+test("the hot arm keeps spawn, merge, wait, the question card and code.run, and defers every other tool", async () => {
     const servers = await listed("hot");
-    expect(alwaysLoaded(servers)).toEqual({ subagents: ["spawn", "merge", "settle", "wait"], ui: ["ask"], code: ["run"], watch: [] });
+    expect(alwaysLoaded(servers)).toEqual({ subagents: ["spawn", "merge", "wait"], ui: ["ask"], code: ["run"], watch: [] });
     // Deferred, not withheld: every tool is still listed, for ToolSearch to load.
     expect(Object.values(servers).flat()).toHaveLength(Object.values(await listed("all")).flat().length);
     // Paid on every request of every turn: 9,586 characters on 2026-12-15, and grown past this only on purpose.

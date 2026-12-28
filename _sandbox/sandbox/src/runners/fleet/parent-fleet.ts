@@ -190,7 +190,7 @@ export const writeDeadlineMs = (write: RunnerFleetWrite, body: string): number =
 };
 
 // The sender's own turn as RUNNER_FLEET_SENDER_TURN_HEADER carries it, or undefined to leave it off: none to read.
-const senderTurnHeader = (turn: LiveTaint | undefined): string | undefined =>
+export const senderTurnHeader = (turn: LiveTaint | undefined): string | undefined =>
     turn === undefined ? undefined : encodeURIComponent(JSON.stringify(opt("source", turn.source)));
 
 /**

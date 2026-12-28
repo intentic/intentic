@@ -3,7 +3,7 @@ import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities
 import type { AgentTool } from "../../agent/tools/agent-tools.js";
 import type { InProcessServer, TurnLease } from "../../agent/tools/turn-mounts.js";
 import type { ChildSupervisor } from "../../agent/subagents/children.js";
-import type { ServerTool } from "../../agent/subagents/waiting/subagent-wait.js";
+import type { ServerTool } from "../../agent/subagents/waiting/moves.js";
 import { toolAnnotations } from "@intentic/sandbox-contract/peer-mcp-server";
 import { sdk } from "../../engines/claude-sdk.js";
 import { opt } from "../../opt.js";
@@ -13,19 +13,19 @@ import type { CallContact, CallResult } from "../calls/call-client.js";
 import { contactCallTools } from "../calls/call-tools.js";
 import { contactFilesTools } from "../files/files-tools.js";
 import type { ContactMirrors } from "../files/mirrors.js";
-import { contactTaskTools } from "../tasks/task-tools.js";
 import type { ContactRow } from "./contacts-store.js";
 
 /* EACH CONTACT AS A TURN SEES IT (2026-11-27): one tool server per accepted contact this turn may use, named after it
  * (`mcp__<contact>__…`, sanitised as a card's id), mounted on the turn's lease beside its computers'. What the
  * server carries is composed from tool groups, each adding the tools the contact gives
- * this sandbox the grant for; a contact for which no group adds anything is not mounted at all.
+ * this sandbox the grant for; a contact for which no group adds anything, and which gives no tasks, is not mounted at all.
  *
  * THE EXTENSION POINT is CONTACT_TOOL_GROUPS: a `ContactToolGroup` takes the contact and the turn and answers its tools.
- * Tasks (`delegate`, s2s/tasks/task-tools.ts) are the first; the calls (the records tools, and where granted
- * `run_command`, `read_file` and `write_file`, s2s/calls/call-tools.ts) the second, reaching the contact by `call`; the
- * files it shares (`search_files`, `read_files`, `change_files`, `sync_files`, s2s/files/files-tools.ts) the third. A
- * mounted contact's server also carries `about` (below), what the contact said it allows, read off its row.
+ * The calls (the records tools, and where granted `run_command`, `read_file` and `write_file`, s2s/calls/call-tools.ts)
+ * are the first, reaching the contact by `call`; the files it shares (`search_files`, `read_files`, `change_files`,
+ * `sync_files`, s2s/files/files-tools.ts) the second. A mounted contact's server also carries `about` (below), what the
+ * contact said it allows, read off its row. Handing it a task is no tool of its server's since 2026-12-28 (it was
+ * `delegate`, one more per contact): `spawn` takes the contact as `to`, by the name `about` answers.
  *
  * A contact names itself, so its server's name is never one the daemon or the owner already uses: never a daemon server's
  * (RESERVED_MCP_SERVER_NAMES, the control ones whose answers go unwrapped among them), never a card's id, never another
@@ -37,6 +37,9 @@ import type { ContactRow } from "./contacts-store.js";
 export interface MountedContact {
     readonly row: ContactRow;
     readonly server: string;
+    // What names it, and no other, to a spawn or a send (links/contact-children.ts): its server's name, or its id where
+    // another contact answers to that name as well.
+    readonly to: string;
     readonly name: string;
     readonly call: <M extends S2sCallMethod>(method: M, input: S2sCallInput<M>, signal?: AbortSignal) => Promise<CallResult<M>>;
     // The mirror of the files it shares with this sandbox (s2s/files/mirrors.ts): as it stands, and synced now.
@@ -64,7 +67,7 @@ export type ContactToolGroup = (contact: MountedContact, turn: ContactTurn) => r
 const CONTACT_CLIENT_TIMEOUT_MS = (LINK_EXEC_TIMEOUT_S_MAX + 5 * 60) * 1_000;
 
 /** Every group a contact's server is composed from, in the order its tools are listed. */
-const CONTACT_TOOL_GROUPS: readonly ContactToolGroup[] = [contactTaskTools, contactCallTools, contactFilesTools];
+const CONTACT_TOOL_GROUPS: readonly ContactToolGroup[] = [contactCallTools, contactFilesTools];
 
 // What the layer above fills in: the turn engine's half (its supervisors, and the door an in-process server is served
 // through), so this module stands below it (_sandbox/sandbox/layers.json).
@@ -81,7 +84,7 @@ export interface ContactMountDeps {
     readonly mirrors: Pick<ContactMirrors, "status" | "sync">;
 }
 
-/** The name a contact goes by for an agent: its tool server's name, and what `delegate`'s `to` may say. */
+/** The name a contact goes by for an agent: its tool server's name, and what a spawn's or a send's `to` may say. */
 export const contactServerName = (row: Pick<ContactRow, "id" | "name" | "document">): string => {
     const cleaned = (row.name ?? row.document.name)
         .toLowerCase()
@@ -121,22 +124,25 @@ const named = (rows: readonly ContactRow[], taken: ReadonlySet<string>, deps: Pi
         if (server === undefined) {
             return [];
         }
+        const answers = (other: ContactRow): boolean => contactServerName(other) === server || (other.name ?? other.document.name).toLowerCase() === server;
+        const to = contactServerName(row) === server && !rows.some((other) => other.id !== row.id && answers(other)) ? server : row.id;
         const mirror = { status: () => deps.mirrors.status(row.id), sync: async () => deps.mirrors.sync(row.id) };
-        return [{ row, server, name: row.name ?? row.document.name, call: (method, input, signal) => deps.call(row, method, input, signal), mirror }];
+        return [{ row, server, to, name: row.name ?? row.document.name, call: (method, input, signal) => deps.call(row, method, input, signal), mirror }];
     });
 };
 
 // `about`, on every mounted contact's server: what the contact said it allows this sandbox (its grants as it sent them,
 // informational: what it actually allows is decided over there), its address, its key's fingerprint, when last heard from.
 const aboutTool = (contact: MountedContact) => {
-    const { name, row } = contact;
+    const { name, row, to } = contact;
     const theirs = row.theirGrants;
+    const takesTasks = theirs?.task === undefined ? "" : ` It takes tasks: \`spawn\` on the \`subagents\` server runs one there with \`to: "${to}"\`.`;
     return sdk().tool(
         "about",
         `What the contact "${name}" said it allows this sandbox (messages, reports, tasks with the role they wear there, ` +
             "whether each waits for its owner and how many turns an hour, records, operating, the folders it shares and where " +
             "the copy of them is kept here), its address, its key's " +
-            "fingerprint, and when it was last heard from. Read off this sandbox's own record: nothing is sent.",
+            `fingerprint, and when it was last heard from. Read off this sandbox's own record: nothing is sent.${takesTasks}`,
         {},
         async () => ({
             content: [
@@ -144,7 +150,7 @@ const aboutTool = (contact: MountedContact) => {
                     type: "text" as const,
                     text: JSON.stringify({
                         ok: true,
-                        to: contact.server,
+                        to,
                         contact: name,
                         address: row.address,
                         fingerprint: row.document.fingerprint,
@@ -189,7 +195,7 @@ export const contactMountsOf = async (
     const names = new Set([...taken, ...granted.map((capability) => capability.id)]);
     return named(await deps.usable(conversationId), names, deps).flatMap((contact) => {
         const tools = CONTACT_TOOL_GROUPS.flatMap((group) => group(contact, turn));
-        return tools.length === 0
+        return tools.length === 0 && contact.row.theirGrants?.task === undefined
             ? []
             : [
                   lease.open({

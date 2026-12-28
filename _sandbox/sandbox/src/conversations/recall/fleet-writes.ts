@@ -16,7 +16,7 @@ import { type ResumeAsk, resumeConversation } from "./fleet-resume.js";
 // this sandbox placed there (runners/fleet/runner-fleet.routes.ts), each with its own word on who is writing.
 
 // Ceiling on one message: a peer needs a paragraph or two, not a file. Anything longer is a file to point at.
-const MAX_MESSAGE_CHARS = 8_000;
+export const MAX_MESSAGE_CHARS = 8_000;
 
 // A wait's default and ceiling, the children's own (children.routes.ts): long enough for a real turn, short enough that a
 // forgotten wait still returns.

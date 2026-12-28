@@ -13,13 +13,14 @@ import { ROSTER } from "../../conversations/actor/subagent-roster.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { type ChildSpawnAsk, type ChildSupervisor, childSupervisor, resetChildrenForTest, spawnChild } from "../../agent/subagents/children.js";
 import { openSpawnedChild, settleSpawnedChild } from "../../agent/subagents/subagents.js";
-import { type ServerTool, subagentTools, subagentWaitServer } from "../../agent/subagents/waiting/subagent-wait.js";
+import { type ServerTool, subagentMoves } from "../../agent/subagents/waiting/moves.js";
+import { subagentWaitServer } from "../../agent/subagents/waiting/subagent-wait.js";
 import { noteJobShell, openBackgroundJob } from "../../agent/tools/jobs/background-jobs.js";
-import { callDeadlineMs, parentSubagentTools } from "../../agent/subagents/waiting/parent-forward.js";
+import { callDeadlineMs, parentRoute } from "../../agent/subagents/waiting/parent-forward.js";
 import { parentSubagentCall } from "./parent-subagents.js";
 import { receiptedSupervisor } from "../../agent/subagents/retries/call-receipts.js";
 import { pino } from "pino";
-import { parentToolsFor, runnerSubagentsDoor } from "./runner-subagents.routes.js";
+import { parentMovesFor, runnerSubagentsDoor } from "./runner-subagents.routes.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { Services } from "../../composition.js";
 import type { ResultSchema } from "../../agent/subagents/child-result.js";
@@ -79,7 +80,7 @@ const parentSupervisor = (): ChildSupervisor =>
 // dropped link end the wait parked at the parent.
 // Its spawn, send and cancel answered once per runner call id, as the door's own tools are (runner-subagents.routes.ts).
 const parentTools = (conversationId: string, signal: AbortSignal, callId?: string): readonly ServerTool[] =>
-    subagentTools({
+    subagentMoves({
         conversationId,
         conversations: parentFleet.conversations,
         signal,
@@ -218,7 +219,7 @@ const runnerTurn = async (conversationId: string, url = parentUrl, toldOld = new
     });
     const server = subagentWaitServer(
         { conversationId, conversations: fleet.conversations, signal: turn.signal, children, logsDir },
-        parentSubagentTools({
+        parentRoute({
             conversationId,
             call: parentSubagentCall({ parentUrl: url, id: "omen", token, enrolledAt: 0 }),
             conversations: fleet.conversations,
@@ -376,12 +377,12 @@ test("a child the runner spawned itself under an older parent is still sent to o
     const runner = await runnerTurn(PLACED);
     expect(json((await runner.call("spawn", SPAWN))[0])).toMatchObject({ ok: true, child: RUNNER_CHILD });
     doorless = false;
-    expect(json((await runner.call("send", { child: RUNNER_CHILD, message: "Also fix the lint." }))[0])).toMatchObject({ ok: true });
+    expect(json((await runner.call("send", { to: RUNNER_CHILD, message: "Also fix the lint." }))[0])).toMatchObject({ ok: true });
     expect(runner.localSends).toEqual([RUNNER_CHILD]);
     expect(parentSends).toEqual([]);
     // The parent's own child still goes to the parent.
     await runner.call("spawn", SPAWN);
-    await runner.call("send", { child: CHILD, message: "And the docs." });
+    await runner.call("send", { to: CHILD, message: "And the docs." });
     expect(parentSends).toEqual([CHILD]);
 });
 
@@ -443,7 +444,7 @@ describe("a child the parent placed on the runner with a result schema", () => {
         fileDispatchedChild(fleet.conversations, { conversationId: childId, resultSchema: VERDICT });
         const server = subagentWaitServer(
             { conversationId: childId, conversations: fleet.conversations, signal, logsDir, ...opt("result", dispatchedResultDoor(fleet.conversations, childId)) },
-            parentSubagentTools({
+            parentRoute({
                 conversationId: childId,
                 call: parentSubagentCall({ parentUrl: url, id: "omen", token: "omen-token", enrolledAt: 0 }),
                 conversations: fleet.conversations,
@@ -486,7 +487,7 @@ describe("a child the parent placed on the runner with a result schema", () => {
             linkedChildren: unstubbed<Services["linkedChildren"]>("linkedChildren", { owns: () => false }),
         });
         const app = new Hono<AppEnv>();
-        app.post("/system/runners/subagents/:tool", runnerSubagentsDoor(door, parentToolsFor(door)));
+        app.post("/system/runners/subagents/:tool", runnerSubagentsDoor(door, parentMovesFor(door)));
         const server = await new Promise<ServerType>((resolve) => {
             const started = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }, () => resolve(started));
         });

@@ -73,7 +73,7 @@ export const sayToParent = async (deps: ChildNewsDeps, parent: string, prompt: s
  */
 export const bookedRerunWords = (rerun: { readonly at?: number | undefined }, child?: string): string =>
     `The sandbox runs this same turn again by itself${rerun.at === undefined ? " shortly" : ` at ${new Date(rerun.at * 1000).toISOString().slice(11, 16)} UTC`}, and its report reaches you when that ends: do not send it the task again or give the task to another agent meanwhile.${
-        child === undefined ? "" : ` To have it not run again, cancel it (the cancel tool, or \`agents cancel ${child}\`), then decide yourself.`
+        child === undefined ? "" : ` To have it not run again, stop it (the stop tool, or \`agents stop ${child}\`), then decide yourself.`
     }`;
 
 // A conflict report's paths as a parent names them: workspace-relative, a nested repo's under its folder.
@@ -144,7 +144,7 @@ export const childLandingWords = (
     const where = target.kind === "parent" ? "your checkout" : "the main tree you work in";
     const clashing = conflictPaths(child.landing.conflicts ?? []);
     if (clashing.length > 0) {
-        return `Its changes clash with the edits in ${where} on ${listed(clashing, PATHS_NAMED)}, so nothing of them was written there: they wait on its branch. This is yours to settle: the owner is not asked about it. Bring them in with conflict markers to resolve yourself (the merge tool, or \`agents merge ${childId}\` from a shell). If you bring them in some other way (a patch, a port by hand), say so with the settle tool (\`agents settle ${childId}\`). If you leave them out, say in your reply what is missing and why.`;
+        return `Its changes clash with the edits in ${where} on ${listed(clashing, PATHS_NAMED)}, so nothing of them was written there: they wait on its branch. This is yours to settle: the owner is not asked about it. Bring them in with conflict markers to resolve yourself (the merge tool, or \`agents merge ${childId}\` from a shell). If you bring them in some other way (a patch, a port by hand), say so with \`alreadyIn\` on the merge tool (\`agents settle ${childId}\`). If you leave them out, say in your reply what is missing and why.`;
     }
     const { landedInto, repos } = child.placement;
     const landedHere = target.kind === "parent" ? landedInto !== undefined : repos.some(({ landedTip }) => landedTip !== undefined);

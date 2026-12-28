@@ -26,7 +26,7 @@ const personDestination = async (deps: DestinationDeps, conversationId: string, 
  * Where a task goes when it names no contact this conversation may use: a sandbox the person it acts for is in, as them. A
  * name asked for without `via: "person"` that is neither says both whys.
  */
-export const destinationAsPerson = async (deps: DestinationDeps, conversationId: string, ask: { readonly to: string; readonly via?: "person" | "contact" | undefined }): Promise<Destination> => {
+export const destinationAsPerson = async (deps: DestinationDeps, conversationId: string, ask: { readonly to: string; readonly via?: "person" | undefined }): Promise<Destination> => {
     const asPerson = await personDestination(deps, conversationId, ask.to);
     if (ask.via === "person" || !("refused" in asPerson) || asPerson.open !== undefined) {
         return asPerson;

@@ -17,7 +17,7 @@ const heldChildrenNote = (held: readonly HeldChild[]): string => {
         `${held.length === 1 ? "A subagent you started still holds work" : `${held.length} subagents you started still hold work`} on ${held.length === 1 ? "its branch" : "their branches"}, kept off your checkout by a land conflict:`,
         ...named,
         ...(rest > 0 ? [`- … +${rest} more`] : []),
-        "The owner is not told of this; it is yours to settle. Bring the work in with merge, or say with settle that you already did. If you leave any of it out and have not said so yet, say in your reply what is missing and why.",
+        "The owner is not told of this; it is yours to settle. Bring the work in with merge, or say with its `alreadyIn` that you already did. If you leave any of it out and have not said so yet, say in your reply what is missing and why.",
     ].join("\n");
 };
 
