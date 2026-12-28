@@ -313,7 +313,14 @@ export const mintSshKey = (): SshKey => {
 
 // A vendor's own API, reached with a key, lists its models under their dated API ids, which is not how a sign-in's
 // catalog names them: what the picker shows for a key is this list, not the sign-in's.
-const VENDOR_MODELS = new Map<string, readonly { id: string; label: string }[]>([
+const VENDOR_MODELS = new Map<string, readonly ServedModel[]>([
+    [
+        `deepseek`,
+        [
+            { id: `deepseek-flash`, label: `DeepSeek-V4.1-Flash`, contextWindow: 1_048_576, efforts: [`low`, `high`, `max`], acceptsImages: true },
+            { id: `deepseek-v4-pro`, label: `DeepSeek-V4-Pro`, contextWindow: 1_048_576, efforts: [`low`, `high`, `max`], acceptsImages: false },
+        ],
+    ],
     [
         `anthropic`,
         [
@@ -403,11 +410,11 @@ export const endpointLargerWindow = (id: string, model: string, tokens: number):
 };
 
 // What a key's vendor tells it about its credit, as the daemon reads it (endpoints/key-balance.ts): Moonshot its account's
-// balance, an OpenRouter key its own cap, every other vendor and any server of the shop's nothing.
+// balance, DeepSeek its credit, an OpenRouter key its own cap, every other vendor and any server of the shop's nothing.
 export const endpointBalance = (id: string): SandboxHandlerOutput<`endpoints`, `balance`> => {
     const endpoint = existing(id);
     const vendor = endpoint.kind === `endpoint` ? keyProviderFor(String(endpoint.config[`baseUrl`] ?? ``))?.id : undefined;
-    if (vendor === `moonshot`) {
+    if (vendor === `moonshot` || vendor === `deepseek`) {
         return { balance: { remaining: 18.42, currency: `USD`, measuredAt: Date.now() } };
     }
     if (vendor === `openrouter`) {

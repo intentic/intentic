@@ -39,3 +39,22 @@ test("nothing is written where the plain setting is enough, the window is unknow
     expect(await wideWindowConfig(codexHome, { kind: "container" }, "gpt-6-sol")).toEqual({});
     expect(readdirSync(codexHome)).toEqual([]);
 });
+
+test("a wide text-only model is not advertised to Codex as accepting pictures", async () => {
+    const credential: CodexCredential = {
+        kind: "codex-endpoint",
+        baseUrl: "https://api.deepseek.com",
+        authToken: "fixture",
+        hosted: { id: "intentic-endpoint-work", path: "", contextWindow: 1_048_576, acceptsImages: false, efforts: ["low", "high", "max"] },
+    };
+    const config = await wideWindowConfig(home(), credential, "deepseek-v4-pro");
+    const catalog: unknown = JSON.parse(readFileSync(String(config["model_catalog_json"]), "utf8"));
+    expect(catalog).toMatchObject({
+        models: [{
+            slug: "deepseek-v4-pro",
+            input_modalities: ["text"],
+            supported_reasoning_levels: [{ effort: "low" }, { effort: "high" }, { effort: "max" }],
+            default_reasoning_summary: "none",
+        }],
+    });
+});

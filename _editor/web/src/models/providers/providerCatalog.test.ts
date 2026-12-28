@@ -1,7 +1,7 @@
 // newerVersionOf: the one rule behind the composer pill's "older" word, the picker's older tag, and the newest version a
 // new chat opens on. Opus 5 and Opus 5.5 differ by two characters, so the rule has to say which one is behind.
 import "@intentic/testing/dom";
-import { endpointProviders, keyedBeside, keysBeside, newerVersionOf, perProvider, providerDisplayLabel, providerModels } from "./providerCatalog";
+import { endpointProviders, keyedBeside, keyPanelFor, keysBeside, newerVersionOf, perProvider, providerDisplayLabel, providerModels } from "./providerCatalog";
 
 const listed = (provider: string, ids: readonly string[]): void => {
     providerModels.value = { ...providerModels.value, [provider]: ids.map((id) => ({ label: id, value: id })) };
@@ -60,4 +60,14 @@ it(`files a vendor's key under its sign-in and names it as a key, unless two key
 
     endpointProviders.value = [...endpointProviders.value, { id: `endpoint/anthropic-2`, label: `anthropic-2`, kind: `endpoint`, beside: `claude` }];
     expect(providerDisplayLabel(`endpoint/anthropic-2`)).toBe(`anthropic-2`);
+});
+
+it(`groups renamed DeepSeek keys without offering a nonexistent subscription`, () => {
+    endpointProviders.value = [{ id: `endpoint/deepseek`, label: `deepseek`, kind: `endpoint`, beside: `deepseek` }];
+    expect(providerDisplayLabel(`endpoint/deepseek`)).toBe(`DeepSeek API key`);
+    expect(keyedBeside(`endpoint/deepseek`)).toBeUndefined();
+    endpointProviders.value = [{ id: `endpoint/work`, label: `work`, kind: `endpoint`, beside: `deepseek` }];
+    expect(keyPanelFor(`endpoint/work`)).toBe(`deepseek`);
+    expect(keysBeside(`deepseek`)).toEqual(endpointProviders.value);
+    expect(providerDisplayLabel(`endpoint/work`)).toBe(`work`);
 });

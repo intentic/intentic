@@ -12,6 +12,7 @@
     "types": "./dist/index.d.ts",
     "files": [
         "dist",
+        "LOBEHUB-LICENSE.txt",
         "src/*.ts",
         "src/node.mjs",
         "src/node.d.mts",

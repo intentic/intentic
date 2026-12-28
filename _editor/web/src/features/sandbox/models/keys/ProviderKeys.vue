@@ -15,7 +15,7 @@ import { fitsLine } from "../status/accountStatus";
 import ProviderSaid from "../status/ProviderSaid.vue";
 import ApiKeyOption from "./ApiKeyOption.vue";
 import FoundKeyRows from "./FoundKeyRows.vue";
-import { isProviderTile } from "../providerGrid";
+import { isVendorTile } from "../providerGrid";
 import { keyRows } from "./providerKeys";
 
 // THE API KEYS A PROVIDER'S CARD HOLDS, as rows after its accounts (ProviderPanel.vue): a key pasted under the sign-in
@@ -115,6 +115,6 @@ const renameKey = (capability: string) => async (typed: string): Promise<void> =
         </template>
     </ConnectionRow>
     <!-- A key the grid's Find API keys found for this vendor, one press from being a row above. -->
-    <FoundKeyRows v-if="offer && isProviderTile(provider)" :tile="provider" />
+    <FoundKeyRows v-if="offer && isVendorTile(provider)" :tile="provider" />
     <ApiKeyOption v-if="offer" :provider="provider" :another="rows.length > 0" @added="(endpoint, label) => emit(`added`, endpoint, label)" />
 </template>

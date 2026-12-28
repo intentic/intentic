@@ -15,11 +15,14 @@ import { sandboxWaking } from "../../../client/sandbox/wake/sandboxWaking";
 import { foundToOffer } from "../../../lib/foundOnComputer";
 import { bringPanelUp } from "../../../lib/geometry/panelUp";
 import { HOME_VIEW_HOST } from "../../../lib/routes/homeDetour";
-import { endpointProviders, keyedBeside, runnableReadFailure } from "../../../models/providers/providerCatalog";
+import { endpointProviders, keyPanelFor, runnableReadFailure } from "../../../models/providers/providerCatalog";
 import { refreshConnections } from "../../../models/conversations/accounts/useChat-accounts";
 import { holdSignInTab } from "../../../models/conversations/run/signInTab";
 import { holdModelsView, type SignInFailureKind } from "../../../models/conversations/run/signInOutcome";
 import { loadProviderModels } from "../../../models/conversations/accounts/useChat-catalog";
+import { showChat } from "../../../models/conversations/panel/chatPanelLayout";
+import { draftConversation } from "../../../models/conversations/panel/useChat-reveal";
+import { summonComposer } from "../../../models/fleet/agentActions";
 import { rememberedModelFor, rememberPick } from "../../../models/conversations/run/turnDefaults";
 import { useChat } from "../../../models/conversations/run/useChat";
 import { accessKnown, providerReady } from "../../../models/providers/access";
@@ -144,7 +147,7 @@ const select = (tile: TileKey): void => {
 // every other model this sandbox serves or is pointed at for Local models. The worst standing among them colours its dot.
 const STANDING_RANK = { attention: 0, blocked: 1, ready: 2, waiting: 3 } as const satisfies Record<ModelSourceStanding, number>;
 const sourcesOf = (tile: TileKey): readonly ModelSource[] =>
-    sources.value.filter((source) => tileOf(source.provider, keyedBeside) === tile);
+    sources.value.filter((source) => tileOf(source.provider, keyPanelFor) === tile);
 const tileFacts = computed(() =>
     Object.fromEntries(
         MODEL_TILES.map((tile) => {
@@ -185,7 +188,7 @@ const settleArrival = (): void => {
         return;
     }
     const asked = String(route.query[`provider`] ?? ``);
-    const arrival = asked === `` ? undefined : linkArrival(asked, providerReady, keyedBeside);
+    const arrival = asked === `` ? undefined : linkArrival(asked, providerReady, keyPanelFor);
     if (arrival !== undefined) {
         selected.value = arrival.tile;
         if (arrival.signIn && live.value?.provider !== asked && isProviderTile(asked)) {
@@ -214,7 +217,7 @@ const settleArrival = (): void => {
             found: route.query[`found`] === undefined ? undefined : foundRows.value[0],
             connected: sources.value.find((source) => source.standing === `ready`)?.provider,
         },
-        keyedBeside,
+        keyPanelFor,
     );
     selected.value = tiles.value.includes(tile) ? tile : tiles.value[0];
 };
@@ -322,7 +325,7 @@ const landedLabel = (provider: AgentProvider): string =>
     endpointProviders.value.find((endpoint) => endpoint.id === provider)?.label ??
     provider;
 const landedFor = (tile: TileKey): string | undefined =>
-    landed.value === undefined || tileOf(landed.value, keyedBeside) !== tile
+    landed.value === undefined || tileOf(landed.value, keyPanelFor) !== tile
         ? undefined
         : landedLine(landedLabel(landed.value), activeSandbox.value?.name);
 // What a sign-in's landing said about itself (who, replaced or new, a tab opened for it); none for a key or a local model.
@@ -330,7 +333,7 @@ const arrival = ref<{ readonly who?: string; readonly refreshed: boolean; readon
 // The provider panel's own arrival (ConnectLanded.vue): what connected, who, and which tab is now free to close.
 const landedCardFor = (tile: TileKey): LandedCard | undefined => {
     const provider = landed.value;
-    if (provider === undefined || tileOf(provider, keyedBeside) !== tile) {
+    if (provider === undefined || tileOf(provider, keyPanelFor) !== tile) {
         return undefined;
     }
     const facts = arrival.value;
@@ -381,6 +384,9 @@ const startChatting = async (): Promise<void> => {
         homeView.back(pick);
         return;
     }
+    // /chat shows the active tab. Seed a blank from the new pick first, leaving any draft or running chat intact.
+    showChat();
+    summonComposer(draftConversation());
     void router.push(here(page.chat()));
 };
 
@@ -513,9 +519,9 @@ watch([accessKnown, () => route.query[`provider`]], settleArrival);
                     ref="panel"
                     :key="selected"
                     :provider="selected"
-                    :attempt="attemptFor(selected)"
+                    :attempt="isProviderTile(selected) ? attemptFor(selected) : undefined"
                     :finishing="finishing"
-                    :other-live="otherLiveFor(selected)"
+                    :other-live="isProviderTile(selected) ? otherLiveFor(selected) : undefined"
                     :busy="starting !== undefined"
                     :landed="landedCardFor(selected)"
                     :chat-label="chatLabel"

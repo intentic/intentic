@@ -155,6 +155,8 @@ const hostedCodexRoute = async (services: CodexPlanDeps, input: AgentTurn, provi
                 id: `intentic-${routeSlug(provider)}`,
                 path: route.endpoint.path,
                 ...opt("contextWindow", route.modelRow?.contextWindow),
+                ...opt("acceptsImages", route.modelRow?.acceptsImages),
+                ...opt("efforts", route.via === "endpoint" ? route.modelRow?.efforts : undefined),
                 ...opt("headers", route.endpoint.headers),
             },
         },

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { endpointIdOf, endpointProvider, PROVIDER_VENDOR, providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
+import { DEEPSEEK_ROOT } from "@intentic/sandbox-contract/models/key-providers";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { profileEfforts, type ResolvedReasoning, templateArgsToSend } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
 import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
@@ -39,6 +40,7 @@ export interface OpenCodeRouteEntry {
 interface OpenCodeRouteModel {
     readonly id: string;
     readonly efforts?: readonly string[];
+    readonly acceptsImages?: boolean;
     readonly contextWindow?: number;
     // What the endpoint's Reasoning field declares for this model (endpoint-reasoning.ts): straight at the endpoint,
     // OpenCode is the one loop that can carry its thinking switch, budget and template arguments.
@@ -131,13 +133,12 @@ const variantsOf = (wire: RouteWire, model: OpenCodeRouteModel, body: RequestBod
 };
 
 // What a model is declared as. OpenCode has no catalog row for any of these, so a capability left out reads as absent:
-// tools said outright, and pictures only where every model on the route takes them (a ChatGPT plan's), since a picture
-// declared for a model that refuses one fails the turn while one left out is only named in the prompt.
+// tools said outright, and pictures where the model or the whole route (ChatGPT) takes them.
 const modelConfig = (entry: OpenCodeRouteEntry, model: OpenCodeRouteModel): ModelConfig => {
     const body = reasoningBody(entry.wire, model.reasoning);
     return {
         name: model.id,
-        capabilities: { tools: true, input: entry.provider === "codex" ? ["text", "image"] : ["text"], output: ["text"] },
+        capabilities: { tools: true, input: (model.acceptsImages ?? entry.provider === "codex") ? ["text", "image"] : ["text"], output: ["text"] },
         ...opt("body", body),
         ...opt("variants", variantsOf(entry.wire, model, body)),
         ...opt("limit", model.contextWindow === undefined ? undefined : { context: model.contextWindow }),
@@ -155,6 +156,11 @@ export const routeProviderConfig = (entries: readonly (OpenCodeRouteEntry & { re
                 {
                     name: entry.label,
                     package: PACKAGE[entry.wire],
+                    // These routes have custom ids and the shield can hide the host. Always replay DeepSeek's
+                    // reasoning_content with tool calls, as its native OpenCode provider does.
+                    ...(entry.wire === "openai-chat" && entry.base === DEEPSEEK_ROOT
+                        ? { compatibility: { reasoningField: "reasoning_content", requireReasoning: true, maxTokensField: "max_tokens" } }
+                        : {}),
                     settings: {
                         baseURL: routeUrl(entry, entry.gateway),
                         apiKey: entry.token,
@@ -182,7 +188,7 @@ export const routeSignature = (entries: readonly OpenCodeRouteEntry[]): string =
                 entry.headers ?? {},
                 [...entry.models]
                     .sort((a, b) => a.id.localeCompare(b.id))
-                    .map((model) => [model.id, [...(model.efforts ?? [])], model.contextWindow ?? 0, model.reasoning ?? null]),
+                    .map((model) => [model.id, [...(model.efforts ?? [])], model.acceptsImages, model.contextWindow ?? 0, model.reasoning ?? null]),
             ]),
     );
 
@@ -201,6 +207,7 @@ const entryOf = (route: ModelRoute, models: readonly Model[]): OpenCodeRouteEntr
     models: models.map((model) => ({
         id: model.id,
         ...opt("efforts", model.efforts),
+        ...opt("acceptsImages", model.acceptsImages),
         ...opt("contextWindow", model.contextWindow),
         ...opt("reasoning", model.reasoning),
     })),

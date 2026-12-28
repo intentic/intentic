@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { endpointProvider } from "@intentic/sandbox-contract/models/agent-catalog";
-import { keyBeside } from "@intentic/sandbox-contract/models/key-providers";
+import { isKeyOnlyProvider, keyBeside } from "@intentic/sandbox-contract/models/key-providers";
 import { messageOr } from "@intentic/ui/async";
 import { Button, Icon, LeaveAsk, RowNote, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
@@ -9,11 +9,8 @@ import { computed, nextTick, ref, useId, useTemplateRef } from "vue";
 import { refreshConnections } from "../../../../models/conversations/accounts/useChat-accounts";
 import { useCapabilities } from "../../../../models/capabilities/useCapabilities";
 
-// AN API KEY, FOR WHOEVER DECIDES ON ONE. The same models a provider's sign-in reaches, paid per token to its vendor instead
-// of through a plan. Never the default (owner, 2026-11-05): a key spends money a plan would not, so it stays one quiet line
-// at the foot of the provider's card, and opening it says what it costs before it asks for anything. What it adds is a
-// model endpoint, the same connection a key found on the owner's computer becomes (migrations/provider-keys.ts), which
-// lands as a row of this same card (ProviderKeyRows), beside the accounts.
+// A pasted key creates the same endpoint as a key found on a device. Where a plan is available, keep
+// the paid option folded until asked. A key-only provider opens straight onto the cost and key field.
 
 const t = useT();
 
@@ -28,6 +25,9 @@ const emit = defineEmits<{ added: [endpoint: AgentProvider, label: string] }>();
 const vendor = computed(() => keyBeside(provider));
 const { capabilities, add, remove, refetch } = useCapabilities();
 
+// On a key-only card the first key is the whole setup. Further keys stay folded.
+const keyOnly = computed(() => isKeyOnlyProvider(provider));
+const firstKey = computed(() => keyOnly.value && !another);
 const open = ref(false);
 const key = ref(``);
 const problem = ref<string | undefined>(undefined);
@@ -91,14 +91,14 @@ const submit = async (): Promise<void> => {
 <template>
     <RowNote v-if="vendor" variant="block">
         <!-- Folded: one quiet line, so the sign-in above stays the way in. -->
-        <button v-if="!open" type="button" :class="ui.textButton({ tone: `subtle`, size: `xs` })" @click="show">
+        <button v-if="!open && !firstKey" type="button" :class="ui.textButton({ tone: `subtle`, size: `xs` })" @click="show">
             <Icon name="key" class="text-2xs" />{{ another ? t(`connect.apiKey.offerAnother`, { vendor: vendor.label }) : t(`connect.apiKey.offer`, { vendor: vendor.label }) }}
         </button>
 
         <!-- Opened: what it costs first, then the field. -->
         <div v-else class="flex flex-col gap-2.5 text-xs">
             <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                <p class="text-sm font-medium text-content">{{ t(`connect.apiKey.title`, { vendor: vendor.label }) }}</p>
+                <p class="text-sm font-medium text-content">{{ firstKey ? t(`connect.providerKeys.title`) : t(`connect.apiKey.title`, { vendor: vendor.label }) }}</p>
                 <span class="flex gap-x-4">
                     <a v-if="vendor.pricingUrl" :href="vendor.pricingUrl" target="_blank" rel="noopener noreferrer" :class="ui.textButton({ size: `xs` })">
                         {{ t(`connect.apiKey.prices`) }}<Icon name="external-link" />
@@ -110,7 +110,8 @@ const submit = async (): Promise<void> => {
             </div>
             <!-- The cost, said once and marked as money, before the field asks for anything. -->
             <p class="flex items-center gap-2 rounded-md bg-warning-tint/50 px-2.5 py-1.5 text-content">
-                <Icon name="credit-card" class="shrink-0 text-sm text-warning" />{{ t(`connect.apiKey.cost`, { vendor: vendor.label }) }}
+                <Icon name="credit-card" class="shrink-0 text-sm text-warning" />
+                {{ keyOnly ? t(`connect.providerKeys.billed`, { vendor: vendor.label }) : t(`connect.apiKey.cost`, { vendor: vendor.label }) }}
             </p>
             <label :for="fieldId" class="sr-only">{{ t(`connect.apiKey.field`, { vendor: vendor.label }) }}</label>
             <div class="flex gap-2">
@@ -122,12 +123,12 @@ const submit = async (): Promise<void> => {
                     type="password"
                     name="providerApiKey"
                     autocomplete="off"
-                    :placeholder="t(`connect.apiKey.placeholder`, { vendor: vendor.label })"
+                    :placeholder="keyOnly ? t(`connect.apiKey.field`, { vendor: vendor.label }) : t(`connect.apiKey.placeholder`, { vendor: vendor.label })"
                     :class="ui.input({ size: `sm` }, `min-w-0 flex-1 font-mono`)"
                     @keydown.enter="submit"
                 />
                 <Button tier="accent" size="small" :label="t(`connect.apiKey.add`)" :loading="busy" :disabled="key.trim() === ``" @click="submit" />
-                <Button tier="quiet" size="small" :label="t(`ui.action.cancel`)" :disabled="busy" @click="close" />
+                <Button v-if="!firstKey" tier="quiet" size="small" :label="t(`ui.action.cancel`)" :disabled="busy" @click="close" />
             </div>
             <p v-if="problem" role="alert" class="text-danger">{{ problem }}</p>
         </div>

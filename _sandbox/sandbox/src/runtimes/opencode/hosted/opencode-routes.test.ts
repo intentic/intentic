@@ -139,3 +139,20 @@ test("the entries are every route that resolves now: the translator's pools sign
     expect(entries.find((found) => found.provider === "zai")).toMatchObject({ base: "https://api.z.ai/api/coding/paas", path: "/v4", token: "zai-key", wire: "openai-chat" });
     expect(entries.find((found) => found.provider === "endpoint/lab")).toMatchObject({ base: "http://lab.test", path: "/v1", token: "owner", models: [{ id: "qwen3" }] });
 });
+
+test("OpenCode keeps DeepSeek tool history behind the shield and advertises vision only on Flash", () => {
+    const models = [{ id: "deepseek-flash", acceptsImages: true, efforts: ["low", "high", "max"] }, { id: "deepseek-v4-pro", acceptsImages: false }];
+    const route = entry({ ...LAB, base: "https://api.deepseek.com", models });
+    const provider = routeProviderConfig([{ ...route, gateway: "http://shield.test" }])[route.id];
+    expect(provider).toMatchObject({
+        settings: { baseURL: "http://shield.test/v1" },
+        compatibility: { reasoningField: "reasoning_content", requireReasoning: true, maxTokensField: "max_tokens" },
+        models: {
+            "deepseek-flash": { capabilities: { input: ["text", "image"] } },
+            "deepseek-v4-pro": { capabilities: { input: ["text"] } },
+        },
+    });
+    expect(provider?.models?.["deepseek-flash"]?.variants?.at(-1)).toEqual({ id: "max", body: { reasoning_effort: "max" } });
+    expect(routeProviderConfig([{ ...route, base: "https://gateway.test" }])[route.id]?.compatibility).toBeUndefined();
+    expect(routeSignature([route])).not.toBe(routeSignature([{ ...route, models: models.map((model) => ({ ...model, acceptsImages: false })) }]));
+});

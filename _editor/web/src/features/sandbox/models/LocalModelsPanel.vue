@@ -8,7 +8,7 @@ import { computed } from "vue";
 import { z } from "zod";
 import { RouterLink } from "vue-router";
 import FactsHint from "../../../components/FactsHint.vue";
-import { endpointProviders, keyedBeside } from "../../../models/providers/providerCatalog";
+import { endpointProviders, keyPanelFor } from "../../../models/providers/providerCatalog";
 import { useCapabilities } from "../../../models/capabilities/useCapabilities";
 import { loadProviderModels } from "../../../models/conversations/accounts/useChat-catalog";
 import HostServerRows from "./HostServerRows.vue";
@@ -67,7 +67,7 @@ const entryOf = (provider: string) => {
 // is a row of the card of the sign-in it is the alternative to (keys/ProviderKeys.vue).
 const held = computed(() =>
     endpointProviders.value
-        .filter((endpoint) => keyedBeside(endpoint.id) === undefined)
+        .filter((endpoint) => keyPanelFor(endpoint.id) === undefined)
         .filter((endpoint) => {
             const config = ModelConfigSchema.safeParse(entryOf(endpoint.id)?.config);
             return endpoint.kind !== `localmodel` || !config.success || !offered.value.has(config.data.model);

@@ -307,3 +307,13 @@ describe.each(ON_CLAUDE_CODE.map((provider) => ({ provider })))("a $provider tur
         expect(!result.ok && result.message).toContain(PROVIDER_ACCESS[provider].requirement);
     });
 });
+
+test("Claude Code uses DeepSeek's 1M spelling only at its own Messages endpoint", () => {
+    const credential = { kind: "routed", baseUrl: "https://api.deepseek.com/anthropic", authToken: "fixture" } as const;
+    expect(cliModelOf(credential, "deepseek-flash")).toBe("deepseek-flash[1m]");
+    expect(harnessEnv(credential, { model: "deepseek-v4-pro" })).toMatchObject({
+        ANTHROPIC_DEFAULT_OPUS_MODEL: "deepseek-v4-pro[1m]",
+        CLAUDE_CODE_AUTO_COMPACT_WINDOW: "786432",
+    });
+    expect(cliModelOf({ ...credential, baseUrl: "https://other.test" }, "deepseek-flash")).toBe("deepseek-flash");
+});

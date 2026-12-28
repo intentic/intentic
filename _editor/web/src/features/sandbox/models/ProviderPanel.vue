@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isKeyOnlyProvider, keyBeside } from "@intentic/sandbox-contract/models/key-providers";
 import { providerTraits } from "@intentic/sandbox-contract/models/providers/provider-traits";
 import type { AccountState, TranslatorAccount } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
@@ -374,7 +375,7 @@ const foldedRows = computed(() => rows.value.filter((row, index) => index < VISI
 const shouldCollapse = computed(() => rows.value.length > COLLAPSE_THRESHOLD && foldedRows.value.length < rows.value.length);
 const shownRows = computed(() => (shouldCollapse.value && !expanded.value ? foldedRows.value : rows.value));
 
-const providerName = computed(() => spec.value?.accountLabel ?? provider);
+const providerName = computed(() => spec.value?.accountLabel ?? keyBeside(provider)?.label ?? provider);
 
 // What each way in is called, for the buttons that name it (accountRows.ts `connectWays`): Grok's three (its own xAI
 // account, Grok Build's sign-in, a SuperGrok subscription under Claude Code) and Kimi's two (Kimi CLI's sign-in, the
@@ -565,7 +566,7 @@ const otherName = computed(() => (otherLive === undefined ? `` : (providerSpec(o
 
         <!-- Nothing here yet: what connecting is like (before the press, since the press goes straight to the provider), and
              the button that does it; or, for a reader who may not connect it, who can and the press that asks them. -->
-        <RowNote v-if="!holdsAny && attempt === undefined" variant="block">
+        <RowNote v-if="!holdsAny && attempt === undefined && (!isKeyOnlyProvider(provider) || !canShip)" variant="block">
             <div class="flex flex-col items-start gap-4">
                 <div v-if="ways.length === 0 && !canShip" class="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted">
                     <span class="inline-flex min-w-0 items-center gap-2"><Icon name="lock" class="shrink-0" />{{ emptyLine }}</span>

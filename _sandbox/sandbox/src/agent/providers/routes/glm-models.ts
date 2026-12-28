@@ -1,3 +1,4 @@
+import { DEEPSEEK_ROOT } from "@intentic/sandbox-contract/models/key-providers";
 import { mintedVariants } from "@intentic/sandbox-contract/models/provider-specs";
 import { CLI_WIDE_WINDOW, windowEnv } from "./cli-window.js";
 
@@ -31,11 +32,14 @@ export interface ClaudeCodeSetup {
 }
 
 /**
- * Claude Code as Z.ai's guide sets it up, for a turn on one of its hosts; any other host's model as it is. A 1M model's
- * name carries `[1m]`, which the CLI takes off again before it sends: what reaches Z.ai is the `context-1m` beta header
- * its guide asks for. Only the CLI is given that name; the turn's own records keep the catalog's id.
+ * Z.ai and DeepSeek use the CLI's [1m] suffix for wide models. The CLI strips it before sending requests.
+ * The turn's own records keep the catalog id.
  */
 export const claudeCodeSetup = (baseUrl: string, model: string): ClaudeCodeSetup => {
+    // api-docs.deepseek.com/quick_start/agent_integrations/claude_code
+    if (baseUrl === `${DEEPSEEK_ROOT}/anthropic` && (model === "deepseek-flash" || model === "deepseek-v4-pro")) {
+        return { model: `${model}[1m]`, env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "786432" } };
+    }
     if (!isGlmHost(baseUrl)) {
         return { model, env: {} };
     }

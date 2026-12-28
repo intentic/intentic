@@ -343,6 +343,8 @@ export interface CodexHostedProvider {
     readonly path: string;
     // The model's window where its catalog knows one; absent leaves Codex's own fallback for an unknown model.
     readonly contextWindow?: number;
+    readonly acceptsImages?: boolean;
+    readonly efforts?: readonly string[];
     // Headers the owner declared on an endpoint card.
     readonly headers?: Readonly<Record<string, string>>;
 }

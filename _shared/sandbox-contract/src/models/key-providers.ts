@@ -14,8 +14,8 @@ export interface KeyProvider {
     readonly env: readonly string[];
     readonly baseUrl: string;
     readonly protocol: EndpointProtocol;
-    // The sign-in whose card offers this key as the deliberate alternative, where the vendor sells both: the same models,
-    // paid per token instead of through a plan.
+    // The Models card that holds the key. A vendor with a plan shares its sign-in's card. A key-only vendor can
+    // have a card of its own without adding a sign-in or a runnable provider before the key exists.
     readonly beside?: AgentProvider;
     // Where the vendor hands out keys, and where it says what they cost: both said before a key is asked for.
     readonly keysUrl?: string;
@@ -24,6 +24,13 @@ export interface KeyProvider {
     // the head is it.
     readonly startsOn?: string;
 }
+
+// DeepSeek serves Chat Completions, Responses and Messages on one key. Keep the existing /v1 address for imported
+// keys. api-docs.deepseek.com also documents the bare root for OpenAI clients.
+export const DEEPSEEK_ROOT = "https://api.deepseek.com";
+export const KEY_ONLY_PROVIDERS = ["deepseek"] as const;
+export type KeyOnlyProvider = (typeof KEY_ONLY_PROVIDERS)[number];
+export const isKeyOnlyProvider = (id: string): id is KeyOnlyProvider => KEY_ONLY_PROVIDERS.some((key) => key === id);
 
 export const KEY_PROVIDERS: readonly KeyProvider[] = [
     {
@@ -75,7 +82,18 @@ export const KEY_PROVIDERS: readonly KeyProvider[] = [
         keysUrl: "https://console.x.ai",
         pricingUrl: "https://docs.x.ai/docs/models",
     },
-    { id: "deepseek", label: "DeepSeek", aliases: [], env: ["DEEPSEEK_API_KEY"], baseUrl: "https://api.deepseek.com/v1", protocol: "openai" },
+    {
+        id: "deepseek",
+        label: "DeepSeek",
+        aliases: [],
+        env: ["DEEPSEEK_API_KEY"],
+        baseUrl: `${DEEPSEEK_ROOT}/v1`,
+        protocol: "openai",
+        beside: "deepseek",
+        keysUrl: "https://platform.deepseek.com/api_keys",
+        pricingUrl: "https://api-docs.deepseek.com/quick_start/pricing",
+        startsOn: "deepseek-flash",
+    },
     { id: "groq", label: "Groq", aliases: [], env: ["GROQ_API_KEY"], baseUrl: "https://api.groq.com/openai/v1", protocol: "openai" },
     { id: "mistral", label: "Mistral", aliases: [], env: ["MISTRAL_API_KEY"], baseUrl: "https://api.mistral.ai/v1", protocol: "openai" },
     {
@@ -91,7 +109,7 @@ export const KEY_PROVIDERS: readonly KeyProvider[] = [
     },
 ];
 
-// The key a provider's card offers as its alternative to signing in, if its vendor sells one.
+// The key a provider's card offers, if any.
 export const keyBeside = (provider: AgentProvider): KeyProvider | undefined => KEY_PROVIDERS.find((entry) => entry.beside === provider);
 
 // Its address without the slash a hand-typed one may end in, so the same API reads as the same API.
@@ -100,7 +118,8 @@ const sameBase = (one: string, other: string): boolean => one.trim().replace(/\/
 // The vendor an endpoint is the API of, read off its address: what a key becomes is an endpoint at exactly that base,
 // whether pasted beside a sign-in or copied from the owner's computer. Any other address (a gateway, a server of the
 // owner's) is no vendor's here, even one that serves the same models.
-export const keyProviderFor = (baseUrl: string): KeyProvider | undefined => KEY_PROVIDERS.find((entry) => sameBase(entry.baseUrl, baseUrl));
+export const keyProviderFor = (baseUrl: string): KeyProvider | undefined =>
+    KEY_PROVIDERS.find((entry) => sameBase(entry.baseUrl, baseUrl) || (entry.id === "deepseek" && sameBase(DEEPSEEK_ROOT, baseUrl)));
 
 // Whether a key's endpoint still carries the name it was given when it arrived: the vendor's id, numbered past one already
 // taken ("anthropic", "anthropic-2"), as both a pasted key (ApiKeyOption.vue) and a found one (migrations/provider-keys.ts)

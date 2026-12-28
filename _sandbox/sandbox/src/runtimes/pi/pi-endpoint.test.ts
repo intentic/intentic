@@ -206,3 +206,19 @@ test("which program serves the model: the catalog's word first, a hosted API nev
     // The sandbox's own server is llama.cpp even where /props did not answer.
     await expect(piServerOf({ baseUrl: "http://127.0.0.1:8000", protocol: "openai" }, {}, true, quiet.fetchImpl)).resolves.toEqual({ kind: "llamacpp" });
 });
+
+test("Pi receives DeepSeek Flash's advertised vision and reasoning capabilities", () => {
+    const turn = turnOf({ kind: "hosted" }, undefined, {
+        config: { baseUrl: "https://api.deepseek.com/v1", protocol: "openai" },
+        row: { id: "deepseek-flash", label: "DeepSeek Flash", contextWindow: 1_048_576, acceptsImages: true, badges: ["reasoning"], efforts: ["low", "high", "max"] },
+    });
+    expect(modelOf(turn).model).toMatchObject({
+        input: ["text", "image"],
+        reasoning: true,
+        contextWindow: 1_048_576,
+        thinkingLevelMap: { minimal: null, low: "low", medium: null, high: "high", xhigh: null, max: "max" },
+    });
+    const off = modelOf({ ...turn, row: { ...turn.row, reasoning: { mode: "omit" } } });
+    expect(off.model?.reasoning).toBe(false);
+    expect(off.model?.thinkingLevelMap).toBeUndefined();
+});

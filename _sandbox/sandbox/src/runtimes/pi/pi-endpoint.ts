@@ -1,6 +1,6 @@
 import { HARNESS_PROFILE_SETTINGS, type HarnessProfile, isLocalModelServer, LEAN_MINIMUM_WINDOW } from "@intentic/sandbox-contract/models/harness/harness-profile";
 import type { EndpointConfig } from "@intentic/sandbox-contract/schemas/capabilities";
-import { type ResolvedReasoning, type TemplateArgs, templateArgsToSend } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
+import { profileEfforts, type ResolvedReasoning, type TemplateArgs, templateArgsToSend } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { z } from "zod";
 import { LOCAL_FIRST_TOKEN_MS } from "../../agent/run/decide/turn-timeouts.js";
@@ -39,7 +39,7 @@ export interface PiServer {
 
 export interface PiEndpointTurn {
     readonly config: Pick<EndpointConfig, "baseUrl" | "protocol" | "apiKey" | "headers">;
-    readonly row: Pick<Model, "id" | "label" | "contextWindow" | "badges" | "reasoning">;
+    readonly row: Pick<Model, "id" | "label" | "contextWindow" | "badges" | "reasoning" | "acceptsImages" | "efforts">;
     readonly server: PiServer;
     /** The turn's harness profile; absent is the full one. */
     readonly profile?: HarnessProfile | undefined;
@@ -96,8 +96,8 @@ const kwargsRoute = (profile: ResolvedReasoning | undefined, efforts: readonly s
     return scalars.success && efforts.length === 0 ? { via: "chat-template", kwargs: scalars.data } : { via: "body", kwargs };
 };
 
-// The efforts a profile lets through: none under omit, its declared list otherwise.
-const effortsOf = (profile: ResolvedReasoning | undefined): readonly string[] => (profile?.mode === "omit" ? [] : (profile?.allowedEfforts ?? []));
+// Pi requires an explicit mapping for Max. Keep the model's published levels unless the endpoint overrides them.
+const effortsOf = (row: PiEndpointTurn["row"]): readonly string[] => profileEfforts(row.reasoning, "pi") ?? row.efforts ?? [];
 
 // Whether `reasoning_effort` is sent, where the profile says: never under omit, always for a declared list.
 const effortSent = (profile: ResolvedReasoning | undefined, efforts: readonly string[]): boolean | undefined => {
@@ -157,14 +157,15 @@ interface PiReasoningFields {
 //   level still drives a Qwen template's `enable_thinking` where the profile leaves it unsaid.
 // - With nothing declared, a llama.cpp template that takes `enable_thinking` is driven as Pi's llama.cpp provider drives
 //   it, and a hosted model the catalog badges as reasoning is told it reasons; Pi detects the rest from the URL.
-const reasoningFields = (profile: ResolvedReasoning | undefined, server: PiServer, badged: boolean): PiReasoningFields => {
-    const efforts = effortsOf(profile);
+const reasoningFields = ({ row, server }: PiEndpointTurn): PiReasoningFields => {
+    const profile = row.reasoning;
+    const efforts = effortsOf(row);
     const route = kwargsRoute(profile, efforts);
     const templated = server.kind === "llamacpp" && server.templateThinking === true;
     const format = thinkingFormatOf(route, templated);
     const thinkingVar = templated && profile?.thinking === undefined ? { enable_thinking: { $var: "thinking.enabled" as const } } : undefined;
     return {
-        reasoning: efforts.length > 0 || format !== undefined || (profile?.mode !== "omit" && badged),
+        reasoning: efforts.length > 0 || format !== undefined || (profile?.mode !== "omit" && row.badges?.includes("reasoning") === true),
         ...opt("thinkingLevelMap", levelsOf(efforts, format)),
         ...opt("samplingParams", route.via === "body" ? { chat_template_kwargs: route.kwargs } : undefined),
         compat: {
@@ -204,7 +205,7 @@ const anthropicFields = (turn: PiEndpointTurn): PiReasoningFields => {
     const profile = row.reasoning;
     const claude = claudeAnthropicTraits(row.id);
     const hosted = server.kind === "hosted" && claude !== undefined;
-    const efforts = effortsOf(profile);
+    const efforts = effortsOf(row);
     const reasoning =
         profile?.thinking ??
         (profile?.mode === "omit" ? false : efforts.length > 0 || row.badges?.includes("reasoning") === true || hosted);
@@ -252,7 +253,7 @@ export const piModelsJson = (turn: PiEndpointTurn) => {
     const anthropic = config.protocol === "anthropic";
     const window = windowOf(turn);
     const headers = Object.entries(parseHeaders(config.headers)).map(([name, value]) => [name, piLiteral(value)] as const);
-    const fields = anthropic ? anthropicFields(turn) : reasoningFields(row.reasoning, server, row.badges?.includes("reasoning") === true);
+    const fields = anthropic ? anthropicFields(turn) : reasoningFields(turn);
     const compat: PiCompat = { ...serverCompat(server, config.protocol), ...fields.compat };
     return {
         providers: {
@@ -268,7 +269,7 @@ export const piModelsJson = (turn: PiEndpointTurn) => {
                         name: row.label,
                         ...fields,
                         compat,
-                        input: ["text"],
+                        input: row.acceptsImages === true ? ["text", "image"] : ["text"],
                         ...opt("contextWindow", window),
                         // What a reply may take: the room compaction keeps free, which Pi clamps further to what is left.
                         ...opt("maxTokens", window === undefined ? undefined : Math.round(window * reserveShare(turn.profile))),

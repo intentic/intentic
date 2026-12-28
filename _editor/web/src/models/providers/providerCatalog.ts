@@ -11,7 +11,7 @@ import {
     PROVIDER_VENDOR,
     providerLabel,
 } from "@intentic/sandbox-contract/models/agent-catalog";
-import { KEY_PROVIDERS, keyBeside, keyNamedByDefault } from "@intentic/sandbox-contract/models/key-providers";
+import { isKeyOnlyProvider, KEY_PROVIDERS, keyBeside, keyNamedByDefault, type KeyOnlyProvider } from "@intentic/sandbox-contract/models/key-providers";
 import { makes } from "@intentic/sandbox-contract/models/endpoints/model-kinds";
 import { compareModelIds, familyOf } from "@intentic/sandbox-contract/models/model-order";
 import type { HelperOnly, ModelBadge } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
@@ -177,8 +177,8 @@ export const acpProviders = sandboxRef<readonly { id: string; label: string }[]>
 // a guest, which was otherwise told to connect a provider this sandbox already holds.
 export const nativeReady = sandboxRef<readonly AgentProvider[]>(() => []);
 
-// Installed model endpoints; `kind` distinguishes local weights from a remote server, for display only. `beside` is the
-// sign-in a vendor's API key is the per-token alternative to, as the daemon names it (providers.contract.ts).
+// Installed model endpoints. `kind` distinguishes local weights from a remote server. `beside` names the vendor's
+// Models card, which may have a sign-in too (providers.contract.ts).
 // `produces` is what it gives back where that is known before its server answers: weights installed to take decisions.
 export const endpointProviders = sandboxRef<
     readonly { id: string; label: string; kind: "endpoint" | "localmodel"; beside?: string; produces?: readonly string[] }[]
@@ -187,17 +187,20 @@ export const endpointProviders = sandboxRef<
 /** Whether a chat can run on this provider at all: everything but an endpoint whose model writes no text. */
 export const writesText = (provider: AgentProvider): boolean => makes(endpointProviders.value.find((endpoint) => endpoint.id === provider) ?? {}, `text`);
 
-// The provider a key endpoint is filed under (an Anthropic key under Claude): where Sandbox ▸ Models draws it as a row of
-// that provider's card and the picker offers it beside that provider's accounts. Undefined for anything else, and for a
-// provider this build does not know.
-export const keyedBeside = (provider: AgentProvider): NativeProvider | undefined => {
+// Models can group a key under its vendor even when there is no subscription to switch to in chat.
+export const keyPanelFor = (provider: AgentProvider): NativeProvider | KeyOnlyProvider | undefined => {
     const beside = endpointProviders.value.find((endpoint) => endpoint.id === provider)?.beside;
-    return NATIVE_PROVIDERS.find((native) => native === beside);
+    return beside !== undefined && isKeyOnlyProvider(beside) ? beside : NATIVE_PROVIDERS.find((native) => native === beside);
+};
+
+export const keyedBeside = (provider: AgentProvider): NativeProvider | undefined => {
+    const panel = keyPanelFor(provider);
+    return panel !== undefined && isKeyOnlyProvider(panel) ? undefined : panel;
 };
 
 // The key endpoints filed under one provider, in the daemon's order.
 export const keysBeside = (provider: AgentProvider): readonly { readonly id: AgentProvider; readonly label: string }[] =>
-    endpointProviders.value.filter((endpoint) => keyedBeside(endpoint.id) === provider);
+    endpointProviders.value.filter((endpoint) => keyPanelFor(endpoint.id) === provider);
 
 // Which glyph stands in for a provider with no brand mark; the one place that decision is made
 // (ProviderLogo draws it).
@@ -227,7 +230,7 @@ const endpointLabel = (provider: AgentProvider): string | undefined => {
         return t(`chat.providerCatalog.freeTrial`);
     }
     const label = endpointProviders.value.find((endpoint) => endpoint.id === provider)?.label;
-    const beside = keyedBeside(provider);
+    const beside = keyPanelFor(provider);
     const vendor = beside === undefined ? undefined : keyBeside(beside);
     const id = endpointIdOf(provider);
     if (beside !== undefined && vendor !== undefined && id !== undefined && keyNamedByDefault(id, vendor.id) && keysBeside(beside).length === 1) {

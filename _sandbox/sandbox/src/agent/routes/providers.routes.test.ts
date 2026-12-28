@@ -99,3 +99,17 @@ test("names the native providers that can run, in the contract's order, and neve
     expect(listing.native).toEqual([...ready]);
     expect(JSON.stringify(listing)).not.toMatch(/account|token|email/i);
 });
+
+test("DeepSeek keys keep their own card after a rename, unrelated endpoints stay separate", async () => {
+    const { endpoints, native } = await client([
+        { id: "team", kind: "endpoint", config: { baseUrl: "https://api.deepseek.com/v1/", protocol: "openai", apiKey: "fixture" } },
+        { id: "work", kind: "endpoint", config: { baseUrl: "https://api.deepseek.com", protocol: "openai" } },
+        { id: "deepseek", kind: "endpoint", config: { baseUrl: "https://api.deepseek.com.example.org/v1", protocol: "openai" } },
+    ]).list();
+    expect(native).toEqual([]);
+    expect(endpoints).toEqual([
+        { id: "endpoint/team", label: "team", kind: "endpoint", beside: "deepseek" },
+        { id: "endpoint/work", label: "work", kind: "endpoint", beside: "deepseek" },
+        { id: "endpoint/deepseek", label: "deepseek", kind: "endpoint" },
+    ]);
+});

@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { cachedAsync } from "@intentic/base/held";
 import { withReasoning } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
 import { byKind, kindsByName, makes, type ModelKind } from "@intentic/sandbox-contract/models/endpoints/model-kinds";
-import { keyProviderFor } from "@intentic/sandbox-contract/models/key-providers";
+import { DEEPSEEK_ROOT, keyProviderFor } from "@intentic/sandbox-contract/models/key-providers";
 import { compareUnrankedModelIds } from "@intentic/sandbox-contract/models/model-order";
 import { LOCAL_DECISION_MODELS } from "@intentic/sandbox-contract/models/endpoints/local-decision-models";
 import { type EndpointConfig, LOCAL_MODELS } from "@intentic/sandbox-contract/schemas/capabilities";
@@ -12,7 +12,7 @@ import { z } from "zod";
 import { opt } from "../opt.js";
 import { cacheFile } from "../store/open-document.js";
 import { localTolerantFetch } from "../system/tls/local-tls.js";
-import { endpointHeaders, isOpenRouter, unversionedBase, versionedBase } from "./endpoint-config.js";
+import { endpointHeaders, isDeepSeek, isOpenRouter, unversionedBase, versionedBase } from "./endpoint-config.js";
 import { nativeLists, nativeWindows } from "./native-windows.js";
 
 // Reads what an endpoint serves from the server itself, with no compile-time seed floor: live discovery, then the last
@@ -223,22 +223,44 @@ const producesOf = (entry: ListedModel, native: readonly string[] | undefined): 
 const ListedRowSchema = ModelSchema.extend({ voices: z.array(z.string()).optional() });
 type ListedRow = z.infer<typeof ListedRowSchema>;
 
+// api-docs.deepseek.com/api/list-models publishes the served window, thinking levels and vision per model.
+// Its optional fields are independent. An id alone is still a usable model.
+const DeepSeekList = z.object({
+    data: z.array(z.object({
+        id: z.string().min(1),
+        name: z.string().min(1).optional().catch(undefined),
+        context_window: z.number().int().positive().optional().catch(undefined),
+        input_modalities: z.array(z.string()).nonempty().optional().catch(undefined),
+        effort: z.object({ supported_levels: z.array(z.string()).nonempty() }).optional().catch(undefined),
+    })),
+});
+const deepSeekRows = (body: unknown): Model[] => {
+    const rows = DeepSeekList.safeParse(body).data?.data ?? [];
+    return rows.map((row): Model => ({
+        id: row.id,
+        label: row.name ?? row.id,
+        ...opt("acceptsImages", row.input_modalities?.includes("image")),
+        ...(row.context_window === undefined ? {} : { contextWindow: row.context_window, contextWindowSource: "reported" }),
+        ...(row.effort === undefined ? {} : { efforts: row.effort.supported_levels, badges: ["reasoning"] }),
+    }));
+};
+
 const discover = async (config: EndpointConfig, fetchImpl: typeof fetch): Promise<ListedRow[]> => {
-    // Every read at once: the probes are independent of the models list, so silence costs one timeout.
-    const [response, props, lists] = await Promise.all([
-        fetchImpl(modelsUrl(config), {
-            headers: endpointHeaders(config),
-            signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
-            // a server that cannot be reached discovers nothing, and the catalog falls back to the persisted list (see the top of this file).
-        }).catch(() => undefined),
-        servedProps(config, fetchImpl),
-        nativeLists(config, fetchImpl),
-    ]);
-    if (response === undefined || !response.ok) {
-        return [];
+    const deepSeek = isDeepSeek(config);
+    const reading = fetchImpl(deepSeek ? `${DEEPSEEK_ROOT}/models` : modelsUrl(config), {
+        headers: endpointHeaders(config),
+        signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
+        ...(deepSeek ? { redirect: "error" as const } : {}),
+    })
+        .then(async (response): Promise<unknown> => (response.ok ? response.json() : undefined))
+        // A server that cannot be reached or returns invalid JSON falls back to its persisted list.
+        .catch(() => undefined);
+    // No llama.cpp, Ollama or LM Studio probes on the vendor's API.
+    if (deepSeek) {
+        return deepSeekRows(await reading);
     }
-    // a body that is not JSON fails the schema like any malformed list, which falls back to the persisted one.
-    const parsed = ModelsResponseSchema.safeParse(await response.json().catch(() => undefined));
+    const [body, props, lists] = await Promise.all([reading, servedProps(config, fetchImpl), nativeLists(config, fetchImpl)]);
+    const parsed = ModelsResponseSchema.safeParse(body);
     if (!parsed.success) {
         return [];
     }

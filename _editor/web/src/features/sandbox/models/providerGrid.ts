@@ -1,6 +1,6 @@
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { isEndpointProvider, isFreeProvider, termsOf } from "@intentic/sandbox-contract/models/agent-catalog";
-import { KEY_PROVIDERS } from "@intentic/sandbox-contract/models/key-providers";
+import { isKeyOnlyProvider, KEY_ONLY_PROVIDERS, KEY_PROVIDERS, type KeyOnlyProvider } from "@intentic/sandbox-contract/models/key-providers";
 import { NATIVE_PROVIDERS, type NativeProvider } from "@intentic/sandbox-contract/models/provider-specs";
 import type { ProviderKey, ProviderKeySource } from "@intentic/sandbox-contract/state/arrival";
 import { t } from "@intentic/ui/i18n";
@@ -17,24 +17,24 @@ import type { ModelSourceStanding } from "./modelSources";
 
 /** The tile for models this sandbox runs itself, beside the providers' own. */
 export const LOCAL_TILE = `local`;
-export type TileKey = NativeProvider | typeof LOCAL_TILE;
+type VendorTile = NativeProvider | KeyOnlyProvider;
+export type TileKey = VendorTile | typeof LOCAL_TILE;
 
 /**
  * The grid, in the spec table's order (the product's own order of providers) and this machine last. Fixed: connecting
  * one never moves a tile, so a reader who learnt where Claude is finds it there next time.
  */
-export const MODEL_TILES: readonly TileKey[] = [...NATIVE_PROVIDERS, LOCAL_TILE];
+export const MODEL_TILES: readonly TileKey[] = [...NATIVE_PROVIDERS, ...KEY_ONLY_PROVIDERS, LOCAL_TILE];
 
 /** The grid a reader is drawn: Local models only for one who may add to them, since every press under that tile writes a connection. */
 export const shownTiles = (localOpen: boolean): readonly TileKey[] => MODEL_TILES.filter((tile) => tile !== LOCAL_TILE || localOpen);
 
 export const isProviderTile = (key: string): key is NativeProvider => NATIVE_PROVIDERS.some((provider) => provider === key);
 
-/**
- * The sign-in a vendor's API key is filed under (providerCatalog.ts `keyedBeside`), handed in so this module reads no
- * store; none by default.
- */
-export type BesideOf = (provider: AgentProvider) => NativeProvider | undefined;
+export const isVendorTile = (key: string): key is VendorTile => isProviderTile(key) || isKeyOnlyProvider(key);
+
+// The card a key belongs to (providerCatalog.ts keyPanelFor), handed in so this module reads no store.
+export type BesideOf = (provider: AgentProvider) => VendorTile | undefined;
 const besideNone: BesideOf = () => undefined;
 
 /**
@@ -43,7 +43,7 @@ const besideNone: BesideOf = () => undefined;
  * this sandbox serves or is pointed at.
  */
 export const tileOf = (provider: AgentProvider, besideOf: BesideOf = besideNone): TileKey | undefined =>
-    isProviderTile(provider) ? provider : (besideOf(provider) ?? (isEndpointProvider(provider) ? LOCAL_TILE : undefined));
+    isVendorTile(provider) ? provider : (besideOf(provider) ?? (isEndpointProvider(provider) ? LOCAL_TILE : undefined));
 
 /** Free to connect: a free sign-in, or the machine the reader already owns. A label on the tile, never its position. */
 export const isFreeTile = (key: TileKey): boolean => key === LOCAL_TILE || isFreeProvider(key);
@@ -152,12 +152,11 @@ export const offeredKeys = (keys: readonly ProviderKey[], addedHere: ReadonlySet
     keys.filter((key) => key.applicable && (!key.added || addedHere.has(key.id)));
 
 /**
- * The tile a found key is offered under: the sign-in its vendor sells beside it (an Anthropic key under Claude), as the
- * endpoint it becomes is filed (tileOf with `keyedBeside`), else Local models, where a gateway's key lives.
+ * A found key belongs on its vendor's card, just like a pasted key. Gateways stay under Local models.
  */
 export const keyTile = (key: Pick<ProviderKey, `provider`>): TileKey => {
     const beside = KEY_PROVIDERS.find((entry) => entry.id === key.provider)?.beside;
-    return beside !== undefined && isProviderTile(beside) ? beside : LOCAL_TILE;
+    return beside !== undefined && isVendorTile(beside) ? beside : LOCAL_TILE;
 };
 
 /** The found keys a tile's panel offers and its corner marks: its own, less any this sandbox holds by now. */

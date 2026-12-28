@@ -1,3 +1,4 @@
+import { DEEPSEEK_ROOT } from "@intentic/sandbox-contract/models/key-providers";
 import { providerTraits } from "@intentic/sandbox-contract/models/providers/provider-traits";
 import type { AgentLoop, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { EndpointConfig } from "@intentic/sandbox-contract/schemas/capabilities";
@@ -14,7 +15,7 @@ import { type MintedProvider, type MintedVariant, mintedVariant, providerSpec, t
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
-import { anthropicSignIn, parseHeaders, unversionedBase, versionedBase } from "../../../endpoints/endpoint-config.js";
+import { anthropicSignIn, isDeepSeek, parseHeaders, unversionedBase, versionedBase } from "../../../endpoints/endpoint-config.js";
 import { endpointModelId } from "../../../endpoints/endpoint-translator.js";
 import { type ModelEndpoint, modelEndpoint, type ModelEndpointDeps } from "../../../endpoints/model-endpoints.js";
 import type { TurnAllowance } from "../harness-credentials.js";
@@ -318,6 +319,18 @@ const endpointReach = async (
     resolved: string,
 ): Promise<Pick<ModelRoute, "wire" | "via" | "endpoint" | "model"> | RouteRefusal> => {
     const token = config.apiKey ?? "";
+    // DeepSeek supports both loops' native protocols. Keeping tool history in that protocol avoids losing
+    // thinking blocks on the trip through Chat Completions (api-docs.deepseek.com/quick_start/agent_integrations).
+    const deepSeek = isDeepSeek(config);
+    if (deepSeek && loop === "codex") {
+        const headers = parseHeaders(config.headers);
+        return {
+            wire: "openai-responses",
+            via: "endpoint",
+            endpoint: { base: DEEPSEEK_ROOT, path: "", token, ...opt("headers", Object.keys(headers).length === 0 ? undefined : headers) },
+            model: resolved,
+        };
+    }
     // OpenCode drives either protocol straight at the endpoint, its own key and headers included.
     if (loop === "opencode") {
         const headers = parseHeaders(config.headers);
@@ -331,13 +344,13 @@ const endpointReach = async (
             model: resolved,
         };
     }
-    if (config.protocol === "anthropic") {
+    if (config.protocol === "anthropic" || (deepSeek && loop === "claude-code")) {
         const signIn = anthropicSignIn(config);
         const declared = Object.keys(signIn.headers).length === 0 ? undefined : signIn.headers;
         return {
             wire: "anthropic-messages",
             via: "endpoint",
-            endpoint: { base: unversionedBase(config.baseUrl), path: "", token: signIn.token, ...opt("headers", declared) },
+            endpoint: { base: deepSeek ? `${DEEPSEEK_ROOT}/anthropic` : unversionedBase(config.baseUrl), path: "", token: signIn.token, ...opt("headers", declared) },
             model: resolved,
         };
     }

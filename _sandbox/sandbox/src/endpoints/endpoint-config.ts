@@ -1,3 +1,4 @@
+import { keyProviderFor } from "@intentic/sandbox-contract/models/key-providers";
 import { releaseOf } from "@intentic/sandbox-contract/models/model-order";
 import type { EndpointConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 
@@ -27,6 +28,9 @@ export const endpointAddress = (config: Pick<EndpointConfig, "baseUrl">): { read
 
 // API root without it, what ANTHROPIC_BASE_URL wants, since the harness appends /v1/messages itself.
 export const unversionedBase = (baseUrl: string): string => trimmed(baseUrl).replace(VERSION_SUFFIX, "");
+
+// Exact vendor addresses only. A gateway serving DeepSeek model ids still uses that gateway's protocols and key.
+export const isDeepSeek = (config: EndpointConfig): boolean => config.protocol === "openai" && keyProviderFor(config.baseUrl)?.id === "deepseek";
 
 /** Whether an endpoint is OpenRouter, whose API has more than OpenAI's shape: kinds in its list, and its own for pictures. */
 export const isOpenRouter = (config: Pick<EndpointConfig, "baseUrl">): boolean => new URL(versionedBase(config.baseUrl)).hostname === "openrouter.ai";

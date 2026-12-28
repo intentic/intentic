@@ -245,3 +245,45 @@ test("each row carries the profile its endpoint declares for it, and an edit rea
     expect(await reasoningOf(`{"models": {"qwen3:32b": {"mode": "omit", "thinking": false}}}`)).toEqual({ "gpt-oss:20b": undefined, "qwen3:32b": { mode: "omit", thinking: false } });
     expect(await reasoningOf("")).toEqual({ "gpt-oss:20b": undefined, "qwen3:32b": undefined });
 });
+
+test("a DeepSeek key reads only its vendor catalog, preserving Pro and opening on Flash when available", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "deepseek-catalog-"));
+    const config = { baseUrl: "https://api.deepseek.com/v1", protocol: "openai", apiKey: "fixture" } as const;
+    const calls: [string, string | null][] = [];
+    const pro = { id: "deepseek-v4-pro", name: "DeepSeek-V4-Pro", input_modalities: ["text"] };
+    const flash = {
+        id: "deepseek-flash",
+        name: "DeepSeek-V4.1-Flash",
+        context_window: 1_048_576,
+        input_modalities: ["text", "image"],
+        effort: { supported_levels: ["low", "high", "max"], default_level: "high" },
+    };
+    const fetchImpl = Object.assign(
+        async (url: string | URL | Request, init?: RequestInit) => {
+            calls.push([String(url), new Headers(init?.headers).get("authorization")]);
+            return jsonOf({ data: [pro, flash] });
+        },
+        { preconnect: () => undefined },
+    );
+    const catalog = await createEndpointCatalog(dir, fetchImpl).models("work", config);
+    expect(calls).toEqual([["https://api.deepseek.com/models", "Bearer fixture"]]);
+    expect(catalog.default).toBe(flash.id);
+    expect(catalog.models).toEqual([
+        { id: pro.id, label: pro.name, acceptsImages: false },
+        { id: flash.id, label: flash.name, contextWindow: 1_048_576, contextWindowSource: "reported", efforts: ["low", "high", "max"], badges: ["reasoning"], acceptsImages: true },
+    ]);
+    const limited = await catalogOf([{ id: pro.id }], undefined, "https://api.deepseek.com/");
+    expect(limited).toEqual({ default: pro.id, models: [{ id: pro.id, label: pro.id }] });
+});
+
+test("DeepSeek keeps the last good catalog during an outage without sharing it with a new key", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "deepseek-outage-"));
+    const config = { baseUrl: "https://api.deepseek.com", protocol: "openai", apiKey: "fixture" } as const;
+    const listed = { id: "deepseek-flash", name: "Flash", context_window: "unknown", input_modalities: ["text", "image"], effort: null };
+    const catalog = createEndpointCatalog(dir, nativeFetch([], { "/models": { data: [listed] } }));
+    const first = await catalog.models("work", config);
+    expect(first).toEqual({ default: listed.id, models: [{ id: listed.id, label: "Flash", acceptsImages: true }] });
+    const offline = createEndpointCatalog(dir, nativeFetch([], {}));
+    expect(await offline.models("work", config)).toEqual(first);
+    expect(await offline.models("another", { ...config, apiKey: "other" })).toEqual({ default: "", models: [] });
+});

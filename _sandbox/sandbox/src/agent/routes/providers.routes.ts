@@ -35,7 +35,7 @@ export const createProvidersRoutes = (services: ProvidersRoutesDeps) => {
                     return [];
                 }
                 const id = endpointProvider(capability.id);
-                // A vendor's own API is filed under the sign-in it is the alternative to, and a local model is nobody's.
+                // A vendor's API key belongs on its Models card even after a rename.
                 const beside = capability.kind === "endpoint" ? keyProviderFor(capability.config.baseUrl)?.beside : undefined;
                 // Known from the entry itself, since its server may be asleep or still downloading when this is read.
                 const produces = capability.kind === "localmodel" && isDecisionEntry(capability.config) ? ["decisions"] : undefined;

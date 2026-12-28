@@ -199,6 +199,7 @@ export type HelperOnly = z.infer<typeof HelperOnlySchema>;
 export const ModelSchema = z.object({
     id: z.string().describe("What to name when asking for this model."),
     label: z.string().describe("What to call it on screen."),
+    acceptsImages: z.boolean().optional().describe("Whether the model accepts image input, where the server says."),
     efforts: z.array(z.string()).optional().describe("The thinking levels it accepts, where the provider says. Empty means use your own defaults."),
     description: z
         .string()

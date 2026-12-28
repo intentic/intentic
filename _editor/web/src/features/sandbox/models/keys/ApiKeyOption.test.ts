@@ -102,3 +102,48 @@ it(`offers one more key on a card that holds one, and numbers the endpoint it be
     await flush();
     expect(add).toHaveBeenCalledWith(expect.objectContaining({ id: `anthropic-2`, config: expect.objectContaining({ apiKey: `sk-ant-second` }) }));
 });
+
+it(`opens DeepSeek on its first key with pricing and key creation, then uses the existing endpoint flow`, async () => {
+    const added = jest.fn();
+    const host = await mount(`deepseek`, added);
+    expect(host.textContent).toContain(`Billed per token by DeepSeek`);
+    expect([...host.querySelectorAll(`a`)].map((link) => link.href)).toEqual([
+        `https://api-docs.deepseek.com/quick_start/pricing`,
+        `https://platform.deepseek.com/api_keys`,
+    ]);
+    const field = host.querySelector<HTMLInputElement>(`input[type="password"]`)!;
+    field.value = `  fixture-key  `;
+    field.dispatchEvent(new Event(`input`));
+    await nextTick();
+    press(host, `Add key`);
+    await flush();
+    expect(add).toHaveBeenCalledWith({
+        id: `deepseek`,
+        kind: `endpoint`,
+        config: { baseUrl: `https://api.deepseek.com/v1`, protocol: `openai`, apiKey: `fixture-key` },
+    });
+    expect(added).toHaveBeenCalledWith(`endpoint/deepseek`, `DeepSeek`);
+    expect(field.value).toBe(``);
+});
+
+it(`folds additional DeepSeek keys until asked`, async () => {
+    const host = await mount(`deepseek`, undefined, true);
+    expect(host.querySelector(`input`)).toBeNull();
+    expect(host.textContent?.trim()).toBe(`Add another DeepSeek API key`);
+});
+
+it(`keeps the first DeepSeek field open for correction when the key lists no models`, async () => {
+    answerState = `pending`;
+    const added = jest.fn();
+    const host = await mount(`deepseek`, added);
+    const field = host.querySelector<HTMLInputElement>(`input[type="password"]`)!;
+    field.value = `wrong-key`;
+    field.dispatchEvent(new Event(`input`));
+    await nextTick();
+    press(host, `Add key`);
+    await flush();
+    expect(remove.mutateAsync).toHaveBeenCalledWith(`deepseek`);
+    expect(added).not.toHaveBeenCalled();
+    expect(host.querySelector(`[role="alert"]`)?.textContent).toContain(`DeepSeek didn't accept this key`);
+    expect(field.value).toBe(`wrong-key`);
+});

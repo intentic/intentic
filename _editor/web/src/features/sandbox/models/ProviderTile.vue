@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { keyBeside } from "@intentic/sandbox-contract/models/key-providers";
 import { providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
 import { Icon, StatusBadge } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
@@ -48,7 +49,7 @@ const corner = computed(() => {
     return undefined;
 });
 
-const name = computed(() => (tile === LOCAL_TILE ? t(`connect.providerGrid.local`) : (providerSpec(tile)?.accountLabel ?? tile)));
+const name = computed(() => (tile === LOCAL_TILE ? t(`connect.providerGrid.local`) : (providerSpec(tile)?.accountLabel ?? keyBeside(tile)?.label ?? tile)));
 const free = computed(() => isFreeTile(tile));
 const label = computed(() => (free.value ? `${name.value} · ${t(`connect.connect.free`)}` : name.value));
 

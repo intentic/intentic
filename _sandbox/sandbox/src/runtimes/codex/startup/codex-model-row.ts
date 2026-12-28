@@ -12,13 +12,12 @@ import { UNKNOWN_MODEL_PROMPT } from "./codex-unknown-model-prompt.js";
 // own says more, which is how Z.ai sets its models up for Codex too (docs.z.ai/devpack/tool/codex).
 const UNKNOWN_MODEL_CEILING = 272_000;
 
-// One model as Codex describes one it does not know (its fallback row), but for the window: the same prompt, tools and
-// limits, so a request differs in nothing else.
-const modelRow = (slug: string, window: number) => ({
+// Keep Codex's fallback tools and prompt. Use the window, image support and reasoning levels the endpoint published.
+const modelRow = (slug: string, window: number, acceptsImages = true, efforts: readonly string[] = []) => ({
     slug,
     display_name: slug,
     description: null,
-    supported_reasoning_levels: [],
+    supported_reasoning_levels: efforts.map((effort) => ({ effort, description: effort })),
     shell_type: "default",
     visibility: "none",
     supported_in_api: true,
@@ -26,8 +25,9 @@ const modelRow = (slug: string, window: number) => ({
     availability_nux: null,
     upgrade: null,
     base_instructions: UNKNOWN_MODEL_PROMPT,
-    supports_reasoning_summaries: false,
-    default_reasoning_summary: "auto",
+    // DeepSeek accepts the reasoning object for effort but generates no summary.
+    supports_reasoning_summaries: efforts.length > 0,
+    default_reasoning_summary: efforts.length > 0 ? "none" : "auto",
     support_verbosity: false,
     default_verbosity: null,
     apply_patch_tool_type: null,
@@ -37,7 +37,7 @@ const modelRow = (slug: string, window: number) => ({
     max_context_window: window,
     effective_context_window_percent: 95,
     experimental_supported_tools: [],
-    input_modalities: ["text", "image"],
+    input_modalities: acceptsImages ? ["text", "image"] : ["text"],
 });
 
 /**
@@ -46,11 +46,12 @@ const modelRow = (slug: string, window: number) => ({
  * file under CODEX_HOME, named by its content, so turns on one model share it and none rewrites another's.
  */
 export const wideWindowConfig = async (codexHome: string, credential: CodexCredential, model: string | undefined): Promise<Readonly<Record<string, JsonValue>>> => {
-    const window = credential.kind === "codex-endpoint" ? credential.hosted?.contextWindow : undefined;
+    const hosted = credential.kind === "codex-endpoint" ? credential.hosted : undefined;
+    const window = hosted?.contextWindow;
     if (model === undefined || window === undefined || window <= UNKNOWN_MODEL_CEILING || isCodexModel(model.split("/").at(-1) ?? model)) {
         return {};
     }
-    const text = JSON.stringify({ models: [modelRow(model, window)] });
+    const text = JSON.stringify({ models: [modelRow(model, window, hosted?.acceptsImages, hosted?.efforts)] });
     const dir = join(codexHome, "model-rows");
     const path = join(dir, `${createHash("sha256").update(text).digest("hex").slice(0, 16)}.json`);
     await mkdir(dir, { recursive: true });

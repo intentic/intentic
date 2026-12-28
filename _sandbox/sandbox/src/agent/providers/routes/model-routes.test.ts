@@ -183,3 +183,32 @@ describe("readiness, from what is on file alone", () => {
         expect(await routeReadiness(sandbox, "grok", "codex")).toEqual({ ready: false, detail: "Connect your SuperGrok subscription in Sandbox ▸ Agent to run Grok on Codex." });
     });
 });
+
+test("a renamed DeepSeek key reaches each native API without a translator or a model prefix", async () => {
+    const sandbox = await withEndpoint(services({ config: testConfig, ...endpointCatalog(["deepseek-flash", "deepseek-v4-pro"]) }), "work", {
+        baseUrl: "https://api.deepseek.com/v1",
+        protocol: "openai",
+        apiKey: "fixture",
+    });
+    for (const [loop, wire, url] of [
+        ["claude-code", "anthropic-messages", "https://api.deepseek.com/anthropic"],
+        ["codex", "openai-responses", "https://api.deepseek.com"],
+        ["opencode", "openai-chat", "https://api.deepseek.com/v1"],
+    ] as const) {
+        const route = await routed(sandbox, "endpoint/work", loop, { model: "deepseek-v4-pro" });
+        expect(route).toMatchObject({ wire, via: "endpoint", model: "deepseek-v4-pro", shield: "endpoint/work", endpoint: { token: "fixture" } });
+        expect(routeUrl(route.endpoint)).toBe(url);
+        expect(await routeReadiness(sandbox, "endpoint/work", loop)).toEqual({ ready: true });
+    }
+});
+
+test("a gateway serving DeepSeek models keeps its own route and credentials", async () => {
+    const sandbox = await withEndpoint(services({ config: withTranslator, ...endpointCatalog(["deepseek-flash"]) }), "deepseek", {
+        baseUrl: "https://example.test/deepseek/v1",
+        protocol: "openai",
+        apiKey: "gateway",
+    });
+    const route = await routed(sandbox, "endpoint/deepseek", "claude-code");
+    expect(route).toMatchObject({ via: "translator", model: "deepseek/deepseek-flash" });
+    expect(route.endpoint.base).toBe(withTranslator.translator.url);
+});

@@ -4,7 +4,7 @@ import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 // The marks themselves live in @intentic/constants: the landing page's cost band draws the same five, and a
 // path pasted into both is a path that eventually differs in one of them.
 import { PROVIDER_BRAND_PATHS, providerFillRule, type ProviderBrand } from "@intentic/constants";
-import { keyedBeside, providerGlyph } from "../../models/providers/providerCatalog";
+import { keyPanelFor, providerGlyph } from "../../models/providers/providerCatalog";
 
 const props = defineProps<{ provider: AgentProvider }>();
 // A provider with a brand mark draws it, and so does a vendor's API key, as the sign-in it is filed under (an Anthropic
@@ -13,7 +13,7 @@ const props = defineProps<{ provider: AgentProvider }>();
 // `ui-icon` makes the mark a glyph like any other: placed beside words, and kept its size in a row, by the kit's one rule.
 // Rendered as currentColor so the glyph tracks the surrounding text color (light/dark) like a font icon.
 // SAFETY: a lookup key, not a claim: a provider the brand table does not hold misses it, and draws its glyph below.
-const brand = computed(() => (keyedBeside(props.provider) ?? props.provider) as ProviderBrand);
+const brand = computed(() => (keyPanelFor(props.provider) ?? props.provider) as ProviderBrand);
 const path = computed(() => PROVIDER_BRAND_PATHS[brand.value]);
 const glyph = computed(() => providerGlyph(props.provider));
 </script>
