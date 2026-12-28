@@ -23,7 +23,7 @@ const { conversation, staged } = usePaneView();
 
 const plan = computed(() => props.ask.source === `card` && props.ask.field === `plan`);
 const page = computed(() => props.ask.source === `card` && props.ask.field === `pageAsk`);
-// A card the dock carries whole, folded to this line: its title and the fold open it again.
+// A card the dock carries whole, folded to this line: its title and its press open it again.
 const folded = computed(() => dockedBody(props.ask));
 const title = computed(() => askLabel(props.ask, t));
 // The title goes where the ask is read: a folded card opens here, a plan in the chat it was made in. A page's one press

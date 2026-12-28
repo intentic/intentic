@@ -32,7 +32,7 @@ const handoff = ref<string>(`summary`);
 <template>
     <section class="flex flex-col gap-4">
         <SectionHeader label="Dock over the composer" :heading="2" />
-        <p class="text-xs text-muted">One line at a time, joined to the message box; the icons switch it and the chevron folds it away. Warm: the agent waits on you. Green: done. The bright press is last.</p>
+        <p class="text-xs text-muted">One line at a time, joined to the message box; the icons switch it. Warm: the agent waits on you. Green: done. The bright press is last.</p>
         <div class="flex flex-wrap items-start gap-6">
             <div v-for="width in WIDTHS" :key="width.key" class="flex flex-col gap-4 @container" :class="width.frame">
                 <span class="text-3xs text-subtle uppercase">{{ width.label }}</span>

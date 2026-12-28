@@ -44,7 +44,7 @@ provide(
 );
 
 const selected = computed(() => dock?.selected.value);
-// THE OPEN CARD IS ITS OWN LINE'S HEAD: the same word for what it is before its title, where the folded line's stood,
+// THE OPEN CARD IS ITS OWN LINE'S HEAD: the same word for what it is before its title, where its line's stood,
 // the title going to where it was asked as a plan's does, and its count and its fold at the end.
 const opened = computed(() => (selected.value !== undefined && dock?.open.value === true && dockedBody(selected.value) ? selected.value : undefined));
 provide(

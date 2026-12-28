@@ -47,7 +47,7 @@ export const LeftOpenSchema = z.object({
 });
 export type LeftOpen = z.infer<typeof LeftOpenSchema>;
 // The answers one press gives where an item is read: `decide` and `doIt` hand a question or an errand back to the agent,
-// `do` and `skip` are for work it offers.
+// `do` is for work it offers, and `skip`, not needed, is said of anything.
 export const LeftOpenPickSchema = z.enum(["yes", "no", "decide", "done", "doIt", "do", "skip"]);
 export type LeftOpenPick = z.infer<typeof LeftOpenPickSchema>;
 export const LeftOpenAnswerSchema = z.object({

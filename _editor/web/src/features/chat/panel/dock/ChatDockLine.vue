@@ -2,7 +2,6 @@
 <script setup lang="ts">
 import type { IconName } from "@intentic/ui";
 import { computed } from "vue";
-import ChatDockFold from "./ChatDockFold.vue";
 import ChatDockInstead from "./ChatDockInstead.vue";
 import ChatDockRow from "./ChatDockRow.vue";
 import ChatDockSeats from "./ChatDockSeats.vue";
@@ -70,6 +69,5 @@ const FORWARDED = [`mark`, `meta`, `detail`, `default`] as const;
         </template>
         <template v-if="several" #icons><ChatDockSeats /></template>
         <template v-if="$slots[`tail`]" #tail><slot name="tail" /></template>
-        <template v-if="dock !== undefined" #end><ChatDockFold /></template>
     </ChatDockRow>
 </template>

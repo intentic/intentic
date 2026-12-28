@@ -25,11 +25,11 @@ const picked = ref<Readonly<Record<string, LeftPick>>>({ [listed[0]!]: `yes` });
                 </template>
                 <template #tail>
                     <ChatDockList count="1/3" header="Needs you">
-                        <ul class="grid gap-y-2 px-(--chat-card-inset) pb-3 @sm:grid-cols-[minmax(0,1fr)_auto]">
-                            <li v-for="question in listed" :key="question" class="grid items-center gap-1 @sm:col-span-full @sm:grid-cols-subgrid">
+                        <ul class="grid gap-y-2 px-(--chat-card-inset) pb-3 @lg:grid-cols-[minmax(0,1fr)_auto]">
+                            <li v-for="question in listed" :key="question" class="grid items-center gap-1 @lg:col-span-full @lg:grid-cols-subgrid">
                                 <span class="text-xs" :class="picked[question] ? `text-muted` : `text-content`">{{ question }}</span>
                                 <LeftOpenPicks
-                                    :picks="[`yes`, `no`, `decide`]"
+                                    :picks="[`yes`, `no`, `decide`, `skip`]"
                                     :picked="picked[question]"
                                     :label="question"
                                     @pick="picked = { ...picked, [question]: $event }"

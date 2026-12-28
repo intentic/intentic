@@ -382,9 +382,9 @@ class LeftOverView(private val ui: Ui, private val over: LeftOver, private val c
 
         /** The answers one press gives, the likeliest first (the web's `leftAnswers.ts`). */
         private val PICKS = mapOf(
-            LeftKind.YesNo to listOf(LeftPick.Yes, LeftPick.No, LeftPick.Decide),
-            LeftKind.Open to listOf(LeftPick.Decide),
-            LeftKind.Errand to listOf(LeftPick.Done, LeftPick.DoIt),
+            LeftKind.YesNo to listOf(LeftPick.Yes, LeftPick.No, LeftPick.Decide, LeftPick.Skip),
+            LeftKind.Open to listOf(LeftPick.Decide, LeftPick.Skip),
+            LeftKind.Errand to listOf(LeftPick.Done, LeftPick.DoIt, LeftPick.Skip),
             LeftKind.Offer to listOf(LeftPick.Do, LeftPick.Skip),
         )
 

@@ -62,19 +62,19 @@ const enter = (event: KeyboardEvent): void => {
 </script>
 
 <template>
-    <li class="grid min-w-0 gap-y-1.5 @sm:col-span-full @sm:grid-cols-subgrid @sm:items-start" data-left-open-item>
-        <p class="min-w-0 text-xs transition-colors" :class="[ink, wordsOnly ? `@sm:col-span-full` : `@sm:py-1.5`]">{{ item.text }}</p>
+    <li class="grid min-w-0 gap-y-1.5 @lg:col-span-full @lg:grid-cols-subgrid @lg:items-start" data-left-open-item>
+        <p class="min-w-0 text-xs transition-colors" :class="[ink, wordsOnly ? `@lg:col-span-full` : `@lg:py-1.5`]">{{ item.text }}</p>
         <LeftOpenPicks
             :picks="picksOf(item)"
             :picked="answer.pick"
             :label="item.text"
             :writing="wordsOnly ? undefined : writing"
-            :class="wordsOnly && `@sm:col-span-full`"
+            :class="wordsOnly && `@lg:col-span-full`"
             @pick="choose"
             @write="toggleWriting"
         >
             <template v-if="wordsOnly" #default><textarea v-grown v-bind="words" @input="typed" @keydown.enter="enter"></textarea></template>
         </LeftOpenPicks>
-        <textarea v-if="writing && !wordsOnly" ref="field" v-grown v-bind="words" class="rounded-lg bg-content/5 @sm:col-span-full" @input="typed" @keydown.enter="enter"></textarea>
+        <textarea v-if="writing && !wordsOnly" ref="field" v-grown v-bind="words" class="rounded-lg bg-content/5 @lg:col-span-full" @input="typed" @keydown.enter="enter"></textarea>
     </li>
 </template>

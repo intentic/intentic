@@ -1158,10 +1158,9 @@ button.chat-arrival-line:focus-visible {
     text-decoration-thickness: 1px;
     text-underline-offset: 2px;
 }
-/* THE DOCK OVER THE COMPOSER (ChatDock): the one line that stands (ChatDockLine), or its icons alone, a soft tile with no
-   stroke. An outline round it read as a box drawn round the footer (2026-11-25). With nothing in it the dock is not drawn
-   at all. */
-.chat-dock:not(:has(.chat-dock-row, .chat-dock-rail)) {
+/* THE DOCK OVER THE COMPOSER (ChatDock): the one line that stands (ChatDockLine), a soft tile with no stroke. An outline
+   round it read as a box drawn round the footer (2026-11-25). With nothing in it the dock is not drawn at all. */
+.chat-dock:not(:has(.chat-dock-row)) {
     display: none;
 }
 /* THE LINE IS THE MESSAGE BOX'S OWN TOP: its tile runs on behind the box's rounded corners, so the two read as one thing,
@@ -1230,8 +1229,8 @@ button.chat-arrival-line:focus-visible {
     --chat-dock-fill: color-mix(in oklab, var(--color-primary-500) 8%, var(--color-card));
 }
 /* A CARD THE DOCK CARRIES WHOLE heads its line where the folded line stood: its title's first line on the folded
-   title's (the line's 8px, then half of what a 26px press stands taller than a 16px line), its fold where the folded
-   line's was, so opening one moves nothing but what it opens onto. */
+   title's (the line's 8px, then half of what a 26px press stands taller than a 16px line), so opening one moves nothing
+   but what it opens onto. */
 .chat-dock .chat-card-header {
     align-items: start;
     padding-top: calc(0.5rem + 0.3125rem);

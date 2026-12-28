@@ -10,7 +10,7 @@ import { clearQuestionDraft, readQuestionDraft, writeQuestionDraft } from "../..
 // yourself.", counted off against a reply that had scrolled away. Kept outside the line that takes them, and in the
 // browser for a reload, as a question card's are, so a pane closed half-way through loses nothing.
 
-/** What one press answers: `decide` and `doIt` hand a question or an errand back to the agent; `do` and `skip` are for work it offers. */
+/** What one press answers: `decide` and `doIt` hand a question or an errand back to the agent; `do` is for work it offers; `skip`, not needed, is said of anything. */
 export type LeftPick = LeftOpenPick;
 
 export interface LeftAnswer {
@@ -21,9 +21,9 @@ export interface LeftAnswer {
 const NONE: LeftAnswer = { pick: undefined, words: `` };
 
 const PICKS = {
-    "yes-no": [`yes`, `no`, `decide`],
-    open: [`decide`],
-    errand: [`done`, `doIt`],
+    "yes-no": [`yes`, `no`, `decide`, `skip`],
+    open: [`decide`, `skip`],
+    errand: [`done`, `doIt`, `skip`],
     offer: [`do`, `skip`],
 } as const satisfies Record<NonNullable<LeftOpenItem["asks"]> | `errand` | `offer`, readonly LeftPick[]>;
 export type LeftKind = keyof typeof PICKS;

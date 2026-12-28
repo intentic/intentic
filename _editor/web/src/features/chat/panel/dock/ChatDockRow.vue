@@ -42,9 +42,9 @@ const marked = computed(() => !bare || slots[`mark`] !== undefined);
 
 <template>
     <div class="chat-dock-row text-2xs" :data-dock-tone="tone">
-        <!-- NARROW: the title, how many, and the fold in one row; then the detail, then the presses, each across the line. WIDE (the
-             pane at 28rem): the detail under the title, and beside both how many, the presses and the fold. -->
-        <div class="grid min-h-10.5 grid-cols-[minmax(0,1fr)_auto_auto] items-center py-2 pr-2 pl-(--chat-card-inset) @md:grid-cols-[minmax(0,1fr)_auto_auto_auto]">
+        <!-- NARROW: the title and how many in one row; then the detail, then the presses, each across the line. WIDE (the pane at
+             28rem): the detail under the title, and beside both how many and the presses. -->
+        <div class="grid min-h-10.5 grid-cols-[minmax(0,1fr)_auto_auto] items-center py-2 pr-2 pl-(--chat-card-inset)">
             <!-- The glyph in a box the title's first line tall, so it stands on that line however many the title wraps to. -->
             <div class="flex min-w-0 items-start gap-(--chat-card-gap)" :class="$slots[`detail`] ? `self-end` : `@md:row-span-2`">
                 <span v-if="marked" class="flex h-4 w-(--chat-card-mark) shrink-0 items-center justify-center" aria-hidden="true">
@@ -76,11 +76,10 @@ const marked = computed(() => !bare || slots[`mark`] !== undefined);
                 <slot name="tail" />
             </span>
             <span
-                v-if="$slots[`end`] || ($slots[`icons`] && !$slots[`actions`])"
-                class="col-start-3 row-start-1 -my-1 ml-1 flex shrink-0 items-center gap-1 self-start @md:col-start-4 @md:row-span-2 @md:self-center"
+                v-if="$slots[`icons`] && !$slots[`actions`]"
+                class="col-start-3 row-start-1 -my-1 ml-1 flex shrink-0 items-center self-start @md:row-span-2 @md:self-center"
             >
-                <slot v-if="!$slots[`actions`]" name="icons" />
-                <slot name="end" />
+                <slot name="icons" />
             </span>
             <div
                 v-if="$slots[`detail`]"
@@ -97,6 +96,8 @@ const marked = computed(() => !bare || slots[`mark`] !== undefined);
                 :class="
                     !$slots[`icons`] && [
                         `flex-wrap @max-md:pointer-coarse:[&_.p-button:not([data-dock-tight])]:flex-auto @max-md:pointer-coarse:[&>*:not([data-dock-tight])]:flex-auto`,
+                        // Tighter in themselves than a thumb's press stands elsewhere, so four answers stay on one row in every language.
+                        `@max-md:pointer-coarse:[&_.p-button:not([data-dock-tight])]:px-2.5`,
                         // On the words' own edge; a thumb's fill the row instead.
                         marked && `@max-md:pointer-fine:pl-[calc(var(--chat-card-mark)+var(--chat-card-gap))]`,
                     ]

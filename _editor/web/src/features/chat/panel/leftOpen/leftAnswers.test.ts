@@ -8,14 +8,14 @@ const SIGN: LeftOpenItem = { id: `q3`, kind: `owner`, text: `Sign in to the regi
 const DOCS: LeftOpenItem = { id: `w1`, kind: `work`, text: `Describe it in the guide` };
 
 it(`offers what one press can answer, by what is asked`, () => {
-    expect([DROP, WHICH, SIGN, DOCS].map(picksOf)).toEqual([[`yes`, `no`, `decide`], [`decide`], [`done`, `doIt`], [`do`, `skip`]]);
+    expect([DROP, WHICH, SIGN, DOCS].map(picksOf)).toEqual([[`yes`, `no`, `decide`, `skip`], [`decide`, `skip`], [`done`, `doIt`, `skip`], [`do`, `skip`]]);
     // An older sandbox does not say an item is a question; its words do.
-    expect(picksOf({ id: `q4`, kind: `owner`, text: `Drop the old column?` })).toEqual([`decide`]);
+    expect(picksOf({ id: `q4`, kind: `owner`, text: `Drop the old column?` })).toEqual([`decide`, `skip`]);
 });
 
 it(`takes answering another agent's card as an errand, including one an older record filed as open`, () => {
     const item: LeftOpenItem = { id: `q5`, kind: `owner`, asks: `open`, text: `answer fawn-8r92's approval card for deleting its leftover test files on jurek` };
-    expect(picksOf(item)).toEqual([`done`, `doIt`]);
+    expect(picksOf(item)).toEqual([`done`, `doIt`, `skip`]);
 });
 
 it(`keeps an answer until it is sent, and says it beside its question`, () => {

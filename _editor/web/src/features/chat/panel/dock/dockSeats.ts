@@ -21,8 +21,9 @@ import {
 // small icons at its end; a press on one stands it instead, and the dock is one line tall whatever is in it.
 //
 // WHO STANDS is decided here for all of them. Each line says which seat it has and what it is about; the seat's place in
-// the order below decides, until the reader picks another, or folds the dock down to its icons. Either holds until
-// something more pressing that they have not seen arrives: that is the next step there is, so it comes up by itself.
+// the order below decides, until the reader picks another. That holds until something more pressing that they have not seen
+// arrives: that is the next step there is, so it comes up by itself. There is no folding the line away (taken out
+// 2026-12-28, a day after the dock became one line): it is no taller than the icons it folded to.
 
 /** What a line's glyph says at a glance: the agent waits on the reader, done, under way, a risk, a failure, or a fact. */
 export type DockTone = `ask` | `done` | `busy` | `warning` | `danger` | `quiet`;
@@ -78,9 +79,9 @@ export interface DockEntry {
     readonly words?: DockWords | undefined;
 }
 
-/** What the reader did with the dock last: the line they brought up, or none where they folded it; and what they had seen by then. */
+/** The line the reader brought up last, and what they had seen by then. */
 export interface DockKept {
-    readonly seat: DockSeat | undefined;
+    readonly seat: DockSeat;
     readonly seen: readonly string[];
 }
 
@@ -88,13 +89,10 @@ const ASKING: ReadonlySet<DockTone> = new Set([`ask`, `warning`, `danger`]);
 const askedIn = (lines: readonly DockEntry[]): readonly string[] => lines.filter(({ tone }) => ASKING.has(tone)).flatMap(({ about }) => about);
 const unseenIn = (lines: readonly DockEntry[], seen: readonly string[]): boolean => askedIn(lines).some((key) => !seen.includes(key));
 
-/** The line that stands, of `lines` in their order; undefined while the dock is folded to its icons, or empty. */
+/** The line that stands, of `lines` in their order; undefined with none. */
 export const standingLine = (lines: readonly DockEntry[], kept: DockKept | undefined): DockEntry | undefined => {
     if (kept === undefined) {
         return lines[0];
-    }
-    if (kept.seat === undefined) {
-        return unseenIn(lines, kept.seen) ? lines[0] : undefined;
     }
     const at = lines.findIndex(({ seat }) => seat === kept.seat);
     return at >= 0 && !unseenIn(lines.slice(0, at), kept.seen) ? lines[at] : lines[0];
@@ -115,11 +113,8 @@ export interface Dock {
     readonly shown: ComputedRef<DockEntry | undefined>;
     /** Whether there is anything besides the line that stands, so the icons have something to switch to. */
     readonly several: ComputedRef<boolean>;
-    /** Folded to its icons: there are lines, and none stands. */
-    readonly folded: ComputedRef<boolean>;
     /** Stands this seat's line, now if it is there and as soon as it is if not. */
     readonly pick: (seat: DockSeat) => void;
-    readonly fold: () => void;
     /** Everything the lines ask now, and whether they ask something not among `seen`. */
     readonly asked: () => readonly string[];
     readonly news: (seen: readonly string[]) => boolean;
@@ -147,17 +142,14 @@ export const createDock = (conversationId: () => string): Dock => {
     const kept = computed(() => keptOf.get(conversationId()));
     const shown = computed(() => standingLine(lines.value, kept.value));
     const strips: Dock["strips"] = shallowRef();
-    const keep = (seat: DockSeat | undefined): void => void keptOf.set(conversationId(), { seat, seen: askedIn(lines.value) });
     return {
         lines,
         shown,
         several: computed(() => lines.value.length + (strips.value?.marks.length ?? 0) > 1),
-        folded: computed(() => shown.value === undefined && lines.value.length > 0),
         pick: (seat) => {
-            keep(seat);
+            keptOf.set(conversationId(), { seat, seen: askedIn(lines.value) });
             strips.value?.bring();
         },
-        fold: () => keep(undefined),
         asked: () => askedIn(lines.value),
         news: (seen) => unseenIn(lines.value, seen),
         stand: (entry) => {

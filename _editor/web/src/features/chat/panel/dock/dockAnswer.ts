@@ -5,8 +5,8 @@ import type { AskDock } from "../asks/askDock";
 import type { Dock, DockWords } from "./dockSeats";
 
 // THE MESSAGE BOX IS WHERE A QUESTION OVER IT IS ANSWERED IN THE READER'S OWN WORDS, so no line of the dock needs a field.
-// It answers the question that is up: with a payment or the land line up instead, words are a message, and a dock folded
-// away leaves them to the card the turn is parked on. One box for two things has to know which it holds, and it goes by
+// It answers the question that is up: with a payment or the land line up instead, words are a message, and where no line is
+// drawn (the scratch pad's one-line bar) they go to the card the turn is parked on. One box for two things has to know which it holds, and it goes by
 // when the words were begun:
 //
 // | The question over the box                    | Words begun while it stood | Words already in the box when it came |
@@ -19,7 +19,7 @@ import type { Dock, DockWords } from "./dockSeats";
 // them a message. An emptied box starts over.
 
 export interface DockAnswer {
-    /** The card typed words answer, a question or a page: the one that is up, or with the dock folded the one waiting. */
+    /** The card typed words answer, a question or a page: the one that is up, or with no line drawn the one waiting. */
     readonly askMessage: ComputedRef<ChatMessage | undefined>;
     /** The line whose question an empty box invites an answer to. */
     readonly standing: ComputedRef<DockWords | undefined>;

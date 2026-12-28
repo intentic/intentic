@@ -51,15 +51,16 @@ const next = (): void => {
 
 <template>
     <div class="flex min-h-0 flex-col" data-left-open-list>
-        <!-- One grid for both parts, so every row's answers stand in the one column; on a narrow pane they stand under its words. -->
+        <!-- One grid for both parts, so every row's answers stand in the one column. Under 32rem they stand under its words: four of them,
+             in the longer languages, left a question a column of five short lines. -->
         <div
             ref="list"
-            class="grid max-h-[50dvh] gap-y-3.5 overflow-y-auto overscroll-contain px-(--chat-card-inset) pt-0.5 pb-1 @sm:grid-cols-[minmax(0,1fr)_auto] @sm:gap-x-3 @md:gap-x-6 @sm:gap-y-2"
+            class="grid max-h-[50dvh] gap-y-3.5 overflow-y-auto overscroll-contain px-(--chat-card-inset) pt-0.5 pb-1 @lg:grid-cols-[minmax(0,1fr)_auto] @lg:gap-x-6 @lg:gap-y-2"
         >
             <template v-for="(section, index) in sections" :key="section.key">
                 <!-- The sheet is headed by the first. -->
-                <p v-if="index > 0" class="pt-1 font-medium text-subtle @sm:col-span-full @sm:pt-2">{{ t(`chat.chatLeftOpen.couldAlso`) }}</p>
-                <ul class="grid gap-y-3.5 @sm:col-span-full @sm:grid-cols-subgrid @sm:gap-y-2">
+                <p v-if="index > 0" class="pt-1 font-medium text-subtle @lg:col-span-full @lg:pt-2">{{ t(`chat.chatLeftOpen.couldAlso`) }}</p>
+                <ul class="grid gap-y-3.5 @lg:col-span-full @lg:grid-cols-subgrid @lg:gap-y-2">
                     <LeftOpenRow v-for="item in section.items" :key="item.id" :conversation-id="id" :item="item" @next="next" />
                 </ul>
             </template>

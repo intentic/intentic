@@ -1,4 +1,4 @@
-<!-- The end of the open ask's card header (CARD_HEADER_TAIL): which of the asks it is, and its fold, where a line of the dock has its own; the other lines' icons too, over a card with no row of answers for them. -->
+<!-- The end of the open ask's card header (CARD_HEADER_TAIL): which of the asks it is, and the fold back to its line; the other lines' icons too, over a card with no row of answers for them. -->
 <script setup lang="ts">
 import { ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";

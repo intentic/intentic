@@ -9,7 +9,7 @@ import { kindWord } from "../asks/askWords";
 import ChatDockLine from "../dock/ChatDockLine.vue";
 import ChatDockList from "../dock/ChatDockList.vue";
 import { type DockWords, useDock } from "../dock/dockSeats";
-import { isAnswered, isOffer, leftKind, type LeftPick, picksOf, pickWord } from "./leftAnswers";
+import { isAnswered, isOffer, isSkipped, leftKind, type LeftPick, picksOf, pickWord } from "./leftAnswers";
 import LeftOpenList from "./LeftOpenList.vue";
 import { useLeftSending } from "./leftSending";
 
@@ -20,7 +20,8 @@ import { useLeftSending } from "./leftSending";
 // of a side pane. Now the line is the first one still to answer; a press or the reader's own words from the message box
 // answers it and brings up the next, and with none left the line says so and sends them together (leftAnswers.ts). One
 // thing alone is answered there and then. The count opens the line out into all of them (LeftOpenList), to answer in
-// another order or take one back.
+// another order or take one back. Any of them can be skipped: until 2026-12-28 only one alone could, so with three asked
+// the way past the first was to answer it.
 //
 // AN OFFER NEVER ASKS. With offers alone the line is quiet and says the first of them; beside a question they are in the
 // list, and the line mentions them once the questions are answered.
@@ -68,6 +69,18 @@ const give = (pick: LeftPick | undefined, words = ``): void => {
     const item = current.value;
     if (item !== undefined) {
         (only.value === undefined ? left.answer : left.reply)(item, pick, words);
+    }
+};
+// Skipping one of several is its answer, which the message says beside the others'. One alone comes off the record at the
+// press, and so do questions all skipped: there is nothing to tell the agent, so nothing to send.
+const skip = (): void => {
+    if (only.value !== undefined) {
+        left.skip([only.value]);
+        return;
+    }
+    give(`skip`);
+    if (given.value.every((one) => isOffer(one.item) || isSkipped(one))) {
+        left.skip(forYou.value);
     }
 };
 const listed = ref(false);
@@ -127,7 +140,7 @@ watch(
             </ChatDockList>
         </template>
         <template #actions>
-            <Button v-if="only !== undefined" size="small" thumb tier="quiet" @click="left.skip([only])">{{ t(`chat.chatLeftOpen.skip`) }}</Button>
+            <Button v-if="presses.length > 0" size="small" thumb tier="quiet" @click="skip">{{ t(`chat.chatLeftOpen.skip`) }}</Button>
             <Button v-else-if="takesAll" size="small" thumb tier="quiet" @click="left.skip(items)">{{ t(`chat.chatLeftOpen.skipAll`) }}</Button>
             <!-- Bright only where the press sends: one of several is an answer on its way to the next question. -->
             <Button

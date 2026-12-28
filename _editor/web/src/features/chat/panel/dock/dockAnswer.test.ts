@@ -225,10 +225,10 @@ describe(`a card the turn waits on`, () => {
         expect(answer.askMessage.value).toBeUndefined();
     });
 
-    it(`takes them with the dock folded away, being what the turn is parked on`, async () => {
-        const { answer, dock, ask, type } = box();
+    it(`takes them where no line is drawn, being what the turn is parked on`, async () => {
+        const { answer, ask, selected, type } = box();
         ask();
-        dock.fold();
+        selected.value = undefined;
         await nextTick();
         type(`MIT`);
         expect([answer.askMessage.value?.question?.requestId, answer.typing.value]).toEqual([`q1`, true]);

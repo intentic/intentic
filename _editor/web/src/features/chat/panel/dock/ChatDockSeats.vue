@@ -1,4 +1,4 @@
-<!-- Everything over the composer as small icons, the one that stands lit: at the end of the dock's line, or alone while the dock is folded or another strip has its place. -->
+<!-- Everything over the composer as small icons, the one that stands lit: at the end of the dock's line, or alone while another strip has its place. -->
 <script setup lang="ts">
 import { ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
@@ -13,7 +13,6 @@ const marks = computed(() => dock?.strips.value?.marks ?? []);
 const lit = computed(() => (marks.value.some(({ on }) => on) ? undefined : dock?.shown.value?.seat));
 // How many it stands for, where the line itself is not there to say it.
 const counted = ({ seat, count = 1 }: DockEntry): boolean => count > 1 && seat !== lit.value;
-const press = ({ seat }: DockEntry): void => (seat === lit.value ? dock?.fold() : dock?.pick(seat));
 </script>
 
 <template>
@@ -26,8 +25,8 @@ const press = ({ seat }: DockEntry): void => (seat === lit.value ? dock?.fold() 
             :aria-pressed="line.seat === lit"
             :aria-label="line.label"
             :data-dock-seat-icon="line.seat"
-            v-tooltip.top="line.seat === lit ? { title: line.label, note: t(`chat.askDock.fold`) } : line.label"
-            @click="press(line)"
+            v-tooltip.top="line.label"
+            @click="dock.pick(line.seat)"
         >
             <Icon :name="line.icon" :spin="line.spin ?? false" class="text-xs" :class="DOCK_INK[line.tone]" />
             <span v-if="counted(line)" class="text-3xs text-muted tabular-nums">{{ line.count }}</span>

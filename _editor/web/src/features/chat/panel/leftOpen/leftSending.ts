@@ -50,9 +50,9 @@ export const useLeftSending = (answeredHere: () => void) => {
     };
 
     // What a send takes off the record, before the message goes: from then on a turn streams here, and nothing is held
-    // (useLeftOpen). An offer taken up stays on it, since the next closing says whether it was done, and so does a question
-    // whose answer is only written into the message box, until that is sent.
-    const settles = (one: GivenAnswer): boolean => (isOffer(one.item) ? isSkipped(one) : way.value !== `draft`);
+    // (useLeftOpen). What is skipped goes whatever becomes of the message. An offer taken up stays on it, since the next
+    // closing says whether it was done, and so does a question whose answer is only written into the message box, until that is sent.
+    const settles = (one: GivenAnswer): boolean => isSkipped(one) || (!isOffer(one.item) && way.value !== `draft`);
 
     // `note`: the reader's words for all of it, after the answers.
     const send = (from: readonly GivenAnswer[], note = ``): void => {

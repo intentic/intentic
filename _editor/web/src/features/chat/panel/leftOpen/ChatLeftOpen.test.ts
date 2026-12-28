@@ -203,6 +203,48 @@ describe(`with something asked`, () => {
         expect([DROP, WHICH].some((item) => isAnswered(leftAnswer(`c1`, item)))).toBe(false);
     });
 
+    // 2026-12-28: with several asked, the way past one was to answer it.
+    it(`skips one of several on the line, brings up the next, and says so beside the other answers`, async () => {
+        const { sent, aside, words, press } = draw([DROP, SIGN]);
+        await press(`Skip`);
+        expect(words()).toMatch(/^Needs you\s*Sign in to the registry\s*2\/2/u);
+        expect([sent(), aside()]).toEqual([[], []]);
+        await press(`Done`);
+        expect(words()).toMatch(/^All answered\s*Skip · Done/u);
+        await press(`Send 2 answers`);
+        expect([sent(), aside()]).toEqual([[`${DROP.text}\n→ Skip.\n\n${SIGN.text}\n→ Done.`], [[`q1`, `q3`]]]);
+    });
+
+    it(`takes a skip back in the list, and asks it again`, async () => {
+        const { words, open, press, pick } = draw([DROP, WHICH]);
+        await press(`Skip`);
+        await open();
+        await pick(DROP, `Skip`);
+        expect(words()).toContain(DROP.text);
+    });
+
+    it.each<[string, Parameters<typeof draw>[1]]>([
+        [`an account that can send`, {}],
+        [`one that cannot`, { servingState: { kind: `spent` } as AccountState }],
+    ])(`takes questions all skipped off the record at the last press, sending nothing, on %s`, async (_why, on) => {
+        const { chat, sent, answered, press } = draw([DROP, WHICH, EXCEL], on);
+        await press(`Skip`);
+        expect(answered()).toEqual([]);
+        await press(`Skip`);
+        expect(answered()).toEqual([{ q1: { pick: `skip`, words: `` }, q2: { pick: `skip`, words: `` } }]);
+        expect([sent(), chat.draft.value]).toEqual([[], ``]);
+        expect([DROP, WHICH].some((item) => isAnswered(leftAnswer(`c1`, item)))).toBe(false);
+    });
+
+    it(`takes questions all skipped in the list off the record where nothing can be sent now`, async () => {
+        const { chat, aside, open, pick, pressListed } = draw([DROP, SIGN], { servingState: { kind: `spent` } as AccountState });
+        await open();
+        await pick(DROP, `Skip`);
+        await pick(SIGN, `Skip`);
+        await pressListed(`Skip 2`);
+        expect([aside(), chat.draft.value]).toEqual([[[`q1`, `q3`]], ``]);
+    });
+
     it(`lets an approval-card errand be handed back, rather than offering only You decide`, async () => {
         const { sent, aside, button, press } = draw([APPROVAL, EXCEL, PROGRESS]);
         expect(button(`You decide`)).toBeUndefined();
