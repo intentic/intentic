@@ -33,6 +33,7 @@ import { inlineFiles } from "./files/runner-files.js";
 import { sweepArtifactsHome, sweepOutputsHome } from "./held-turns/runner-artifacts.js";
 import { workNotice } from "./held-turns/runner-work-notices.js";
 import { drainEnded, runnerDraining } from "./fleet/runner-drain.js";
+import type { RunnerUpdatedForTurn } from "../system/updates/runner-updates.js";
 import { carriedNotice, carriedPrompt, carriesOn } from "./held-turns/runner-carry.js";
 
 // One turn executed on a runner, the parent's side of the dispatch: mirrors the
@@ -72,6 +73,9 @@ export interface DispatchServices extends RunnerRulesSource {
     readonly config: Pick<Services["config"], "historyRoot">;
     // How long a turn's `done` waits for its branch; DONE_DELIVERY_MS unless a test says.
     readonly doneDeliveryMs?: number;
+    // Brings the runner up to date for a turn its build cannot take (system/updates/runner-updates.ts updateForTurn), saying
+    // what it waits for; absent, such a turn is refused at once.
+    readonly updateRunner?: (runnerId: string, conversationId: string, signal: AbortSignal | undefined) => AsyncGenerator<"updating", RunnerUpdatedForTurn | undefined>;
     // The exact member, service, role and organisation limits the parent resolved for this dispatched turn.
     readonly principalChain: PrincipalChainOf;
 }
@@ -170,6 +174,13 @@ const renamedNotices = (placed: ReadonlyMap<string, string>): AgentEvent[] => {
           ];
 };
 
+// What a person can do about a runner on a build that cannot take a turn, closing each such refusal.
+const WAYS_ON = "Update it (Devices, its Update button), or move this conversation here to go on in this sandbox.";
+
+/** Whether a turn ended refused for its runner's build, by the refusal's own words: no try on that build changes it, so
+ *  the conversation goes on in this sandbox (loops/leave-outdated-runner.ts). */
+export const refusedAsOutdated = (failure: string): boolean => failure.startsWith(`${RUNNER_PREP_FAILED}: the runner "`) && failure.endsWith(WAYS_ON);
+
 /** Why a runner cannot take a turn: its hello names no guarantee this sandbox needs (RUNNER_CAPABILITIES), so its sync
  *  may lose the turn's work; undefined when it can. A runner that has not said hello yet is judged by the turn's own
  *  sync. Prefixed like a failed preparation, so a spawned child goes on here by itself (children.ts). */
@@ -179,8 +190,7 @@ export const outdatedRunner = (services: { readonly runnerHub: Pick<RunnerHub, "
         return undefined;
     }
     return (
-        `${RUNNER_PREP_FAILED}: the runner "${runnerId}" runs an older build (${announced.version}), whose sync can lose a turn's uncommitted work, so nothing was sent there. ` +
-        "Update it (Devices, its Update button), or move this conversation here to go on in this sandbox."
+        `${RUNNER_PREP_FAILED}: the runner "${runnerId}" runs an older build (${announced.version}), whose sync can lose a turn's uncommitted work, so nothing was sent there.`
     );
 };
 
@@ -241,7 +251,7 @@ const unpolicyRunner = (
     const version = services.runnerHub.state(runnerId).announced?.version ?? "unknown";
     return (
         `${RUNNER_PREP_FAILED}: the runner "${runnerId}" runs an older build (${version}), which would drop this turn's role, permissions or resume context. ` +
-        "Nothing was sent there. Update it (Devices, its Update button), or move this conversation here to go on in this sandbox."
+        "Nothing was sent there."
     );
 };
 
@@ -250,7 +260,7 @@ const unmemberLimitedRunner = (services: { readonly runnerHub: Pick<RunnerHub, "
         return undefined;
     }
     const version = services.runnerHub.state(runnerId).announced?.version ?? "unknown";
-    return `${RUNNER_PREP_FAILED}: the runner "${runnerId}" runs an older build (${version}), which would ignore this turn's member, role or organisation limits. Nothing was sent there. Update it, or move this conversation here to go on in this sandbox.`;
+    return `${RUNNER_PREP_FAILED}: the runner "${runnerId}" runs an older build (${version}), which would ignore this turn's member, role or organisation limits. Nothing was sent there.`;
 };
 
 /** Why a runner's build cannot run this turn on this sandbox's sign-in (sign-ins/reach.ts), asked again once it is there:
@@ -263,8 +273,7 @@ const unlentRunner = (
 ): string | undefined =>
     unreachedOn(services, runnerId, turn) === undefined
         ? undefined
-        : `${RUNNER_PREP_FAILED}: the runner "${runnerId}" can't use this sandbox's ${providerLabel(turn.agent)} sign-in on the build it runs, so nothing was sent there. ` +
-          "Update it (Devices, its Update button), or move this conversation here to go on in this sandbox.";
+        : `${RUNNER_PREP_FAILED}: the runner "${runnerId}" can't use this sandbox's ${providerLabel(turn.agent)} sign-in on the build it runs, so nothing was sent there.`;
 
 /** What a turn an older build's own privacy shield turned away ends on, in place of that shield's words: they send the
  *  owner to a setting here which that build never hears of. Undefined for every other frame, and for a runner whose shield
@@ -283,7 +292,7 @@ const ownShieldRefusal = (
         kind: "error",
         message:
             `${RUNNER_PREP_FAILED}: the runner "${runnerId}" runs an older build (${version}) with a privacy shield of its own, which turned ${providerLabel(turn.agent)} away ` +
-            "whatever this sandbox's shield says, so nothing was sent. Update it (Devices, its Update button), or move this conversation here to go on in this sandbox.",
+            `whatever this sandbox's shield says, so nothing was sent. ${WAYS_ON}`,
     };
 };
 
@@ -298,10 +307,41 @@ const unpinningRunner = (services: { readonly runnerHub: Pick<RunnerHub, "state"
     const version = services.runnerHub.state(runnerId).announced?.version ?? "unknown";
     return (
         `${RUNNER_PREP_FAILED}: the runner "${runnerId}" runs an older build (${version}), which would rebase this subagent's branch onto its own main line ` +
-        "and hand the main line's newer commits back as the subagent's work, so nothing was sent there. " +
-        "Update it (Devices, its Update button), or move this conversation here to go on in this sandbox."
+        "and hand the main line's newer commits back as the subagent's work, so nothing was sent there."
     );
 };
+
+// The runner brought up to date for a turn its build cannot take, or why it was not; undefined where nothing here can
+// ask for it, or the turn was stopped as it waited.
+async function* broughtUp(
+    services: Pick<DispatchServices, "updateRunner">,
+    runnerId: string,
+    conversationId: string,
+    signal: AbortSignal | undefined,
+): AsyncGenerator<AgentEvent, RunnerUpdatedForTurn | undefined> {
+    const update = services.updateRunner?.(runnerId, conversationId, signal);
+    if (update === undefined) {
+        return undefined;
+    }
+    let said = false;
+    try {
+        for (let step = await update.next(); ; step = await update.next()) {
+            if (step.done === true) {
+                if (said) {
+                    yield { kind: "agent_status", key: UPDATE_STATUS, text: null };
+                }
+                return step.value;
+            }
+            if (!said) {
+                said = true;
+                yield { kind: "agent_status", key: UPDATE_STATUS, text: `Updating the runner "${runnerId}", which this turn needs a newer build of` };
+            }
+        }
+    } finally {
+        // A reader gone mid-wait stops the wait too; the update goes on.
+        await update.return(undefined);
+    }
+}
 
 // Repo id, workspace-relative dir ("" for the root), and each repo's own main branch, read from the parent's checkout
 // since the parent is the origin.
@@ -531,6 +571,8 @@ async function* prepareRunner(at: {
     readonly sync: (op: "pull" | "push") => RunnerSync;
     readonly line: FollowedLine | undefined;
     readonly principalChain: PrincipalChain;
+    // Set once its runner was updated for this turn: a build that still cannot take it is not updated for it again.
+    readonly updated?: true;
 }): AsyncGenerator<AgentEvent, RunnerClient | undefined> {
     const { services, runnerId, client, context, relayed, applied, worktree, home, sync, line } = at;
     await payOwedStop(context, client);
@@ -551,7 +593,7 @@ async function* prepareRunner(at: {
         return undefined;
     }
     // Checked here, after what the runner held came home and before the pull that would put this turn's work in its
-    // hands: a runner without the guarantees its sync needs is refused, not used (RUNNER_CAPABILITIES).
+    // hands: a runner without the guarantees its sync needs is updated for it, or refused, not used (RUNNER_CAPABILITIES).
     const outdated =
         outdatedRunner(services, runnerId) ??
         unpolicyRunner(services, runnerId, at.turn) ??
@@ -559,7 +601,15 @@ async function* prepareRunner(at: {
         unlentRunner(services, runnerId, at.turn) ??
         (line === undefined ? undefined : unpinningRunner(services, runnerId));
     if (outdated !== undefined) {
-        yield { kind: "error", message: outdated };
+        const brought = at.updated === true ? undefined : yield* broughtUp(services, runnerId, at.turn.conversationId, context.signal);
+        if (context.signal?.aborted === true) {
+            return undefined;
+        }
+        const back = services.runnerHub.client(runnerId);
+        if (brought?.updated === true && back !== undefined) {
+            return yield* prepareRunner({ ...at, client: back, updated: true });
+        }
+        yield { kind: "error", message: [outdated, ...(brought?.updated === false ? [brought.why] : []), WAYS_ON].join(" ") };
         return undefined;
     }
     if (line !== undefined) {

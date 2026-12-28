@@ -1,5 +1,4 @@
 import { join } from "node:path";
-import { missingRunnerCapabilities } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { RUNNER_RECLAIM_HOURS } from "@intentic/sandbox-contract/schemas/offload";
 import { panelKeyOf } from "@intentic/sandbox-contract/session-names";
 import { dockerPruneChore, pruneRunnerDocker } from "../capabilities/handlers/docker-prune.js";
@@ -51,12 +50,8 @@ import { type ReapPolicy, reapFinishedSessions } from "../terminal/terminal-sess
 import { pruneStore } from "../workspace/watch/state-janitor.js";
 import type { BootPhase } from "./boot-phase.js";
 import { OPERATORS } from "../push/push-audience.js";
-import { worktreeOf } from "../conversations/registry/agents-store.js";
-import { manageDeviceSandbox } from "../hosts/device-reports.js";
 import { dropUnusedInstalls } from "../hosts/enrollment/file-access.js";
-import { runnerUpdatesChore } from "../system/updates/runner-updates.js";
-import { runnerHoldOf } from "../runners/fleet/runner-drain.js";
-import { version } from "../version.js";
+import { runnersFollowRelease } from "../runners/fleet/runner-updating.js";
 
 // Persist housekeeping cadence in chore-clock.ts across restarts: git maintenance, storage/trash, dockerd and retention sweeps.
 // Log results; git upkeep waits for no running turn, build output is swept per checkout (archive.ts) and dockerd cleanup never starts an idle engine.
@@ -288,7 +283,7 @@ const choresOf = (phase: BootPhase): Chore[] => {
                   }),
               ]
             : []),
-        ...(role.roots ? [runnerReleaseChore(phase)] : []),
+        ...(role.roots ? [runnersFollowRelease(services)] : []),
     ];
 };
 
@@ -331,24 +326,6 @@ const runnerReclaimChoreOf = (phase: BootPhase): Chore => {
         logger,
     });
 };
-
-// This sandbox's runners, brought up to its own release while nothing of it runs on them (runner-updates.ts).
-const runnerReleaseChore = ({ logger, services }: BootPhase): Chore =>
-    runnerUpdatesChore({
-        own: version,
-        runners: async () =>
-            (await services.runners.list()).map((runner) => {
-                const state = services.runnerHub.state(runner.id);
-                const refused = state.announced !== undefined && missingRunnerCapabilities(state.announced.capabilities).length > 0;
-                return { id: runner.id, host: runner.host, online: state.online, version: state.announced?.version, refused };
-            }),
-        hostConnected: (host) => services.hostHub.client(host) !== undefined,
-        busy: (runnerId) => services.agents.ids().some((id) => worktreeOf(services.agents.entry(id))?.runner === runnerId && services.conversations.running(id)),
-        update: (host, slug) => manageDeviceSandbox(services, host, { op: "update", slug }),
-        ...runnerHoldOf(services.runnerHub),
-        logger,
-        now: Date.now,
-    });
 
 // Settled checkouts' build output, the disk-pressure watch's first relief: landed first, then the longest idle.
 const buildOutputRelief = (phase: BootPhase) =>

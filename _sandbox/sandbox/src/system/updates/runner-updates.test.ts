@@ -9,6 +9,7 @@ import {
     RUNNER_BACK_MS,
     runnerUpdateRetryMs,
     runRunnerUpdates,
+    updateForTurn,
 } from "./runner-updates.js";
 
 // A runner brought up to its parent's release, and every reason it is left alone instead: the omen case first (the
@@ -246,5 +247,144 @@ describe("a runner being updated takes no new work", () => {
         await runRunnerUpdates(state, deps);
         expect(h.warned).toHaveLength(1);
         expect(runnerDraining("omen-runner")).toBe(false);
+    });
+});
+
+/* A TURN THAT NEEDS A NEWER BUILD (2026-12-28: intentic-runner on 1.485.0 was never idle for two looks, and every wake and
+   Continue there died asking for an Update nobody was there to press). */
+describe("a turn its runner's build cannot take", () => {
+    // Its waiting turns, and what each said and came to; `each` runs as one pauses.
+    const asking = (h: Harness, each: () => void = () => undefined, deps: Partial<RunnerUpdateDeps> = {}) => {
+        const state = newRunnerUpdateState();
+        const seen: ReadonlySet<string>[] = [];
+        const all: RunnerUpdateDeps = {
+            ...h.deps,
+            own: "0.0.0",
+            busy: (_runner, waiting) => {
+                seen.push(new Set(waiting));
+                return h.busy;
+            },
+            pause: async (ms) => {
+                h.now += ms;
+                each();
+            },
+            ...deps,
+        };
+        const turn = async (conversationId: string, signal?: AbortSignal) => {
+            const said: string[] = [];
+            const steps = updateForTurn(state, all, { runnerId: "omen-runner", conversationId, signal });
+            for (let step = await steps.next(); ; step = await steps.next()) {
+                if (step.done === true) {
+                    return { said, ended: step.value };
+                }
+                said.push(step.value);
+            }
+        };
+        return { turn, state, seen, all };
+    };
+    const why = (text: string) => ({ updated: false, why: expect.stringContaining(text) });
+
+    test("has it updated at once where nothing else runs there, no look having found it idle first", async () => {
+        const h = harness();
+        const { turn, seen } = asking(h);
+        expect(await turn("breeze")).toEqual({ said: ["updating"], ended: { updated: true } });
+        expect(h.asked).toEqual(["radarsu-omen:runner-omen-runner"]);
+        // Its own turn is no reason to call the runner busy.
+        expect(seen[0]).toEqual(new Set(["breeze"]));
+    });
+
+    // The conversation goes on here instead (loops/leave-outdated-runner.ts).
+    test("never cuts off the other turns there: it ends at once, saying they run", async () => {
+        const h = harness();
+        h.busy = true;
+        const { turn } = asking(h);
+        expect(await turn("breeze")).toEqual({ said: [], ended: why("Other turns are running there") });
+        expect(h.now).toBe(0);
+        expect(h.asked).toEqual([]);
+    });
+
+    // Right after this sandbox restarted, its record knows of no turn there that the runner still runs.
+    test("nor one only the runner knows of", async () => {
+        const h = harness();
+        const { turn, all, state } = asking(h, undefined, { holdsTurn: async () => true });
+        expect((await turn("breeze")).ended).toEqual(why("Other turns are running there"));
+        await runRunnerUpdates(state, all);
+        await runRunnerUpdates(state, all);
+        expect(h.asked).toEqual([]);
+    });
+
+    test("shares one update with every other turn waiting for it, and with a look", async () => {
+        const h = harness();
+        const machine = Promise.withResolvers<void>();
+        const { turn, all, state } = asking(h, undefined, {
+            async *update(host, slug) {
+                h.asked.push(`${host}:${slug}`);
+                await machine.promise;
+                yield { kind: "result", message: "Updated." };
+            },
+        });
+        const turns = [turn("breeze"), turn("cider")];
+        await Promise.resolve();
+        await runRunnerUpdates(state, all);
+        machine.resolve();
+        expect((await Promise.all(turns)).map(({ ended }) => ended)).toEqual([{ updated: true }, { updated: true }]);
+        expect(h.asked).toHaveLength(1);
+    });
+
+    test("waits out an update a person asked for, and goes on with what it brought", async () => {
+        const h = harness();
+        const { turn } = asking(h, () => (h.runner = { ...OMEN, version: "1.487.0" }), { draining: () => h.runner.version === OMEN.version });
+        expect(await turn("breeze")).toEqual({ said: ["updating"], ended: { updated: true } });
+        expect(h.asked).toEqual([]);
+    });
+
+    test.each<[string, DeviceFlowLine, string]>([
+        ["has nothing newer", { kind: "result", message: "Already on the newest version. Nothing was restarted." }, "no newer build yet"],
+        ["cannot be updated", { kind: "error", message: "low disk." }, "low disk."],
+    ])("ends saying so where its runner %s, and is not asked again for a while", async (_which, line, says) => {
+        const h = harness();
+        h.answer = [line];
+        const { turn } = asking(h);
+        expect((await turn("breeze")).ended).toEqual(why(says));
+        h.now += 60_000;
+        expect((await turn("breeze")).ended).toEqual(why("a few minutes ago"));
+        expect(h.asked).toHaveLength(1);
+        h.now += 10 * 60_000;
+        await turn("breeze");
+        expect(h.asked).toHaveLength(2);
+    });
+
+    test("is asked again at once where the update before moved it, to a build that is still not enough", async () => {
+        const h = harness();
+        const { turn } = asking(h);
+        await turn("breeze");
+        h.runner = { ...OMEN, version: "1.486.0" };
+        expect((await turn("cider")).ended).toEqual({ updated: true });
+        expect(h.asked).toHaveLength(2);
+    });
+
+    test("says why where its machine is out of reach", async () => {
+        const h = harness();
+        const { turn } = asking(h, undefined, { hostConnected: () => false });
+        expect((await turn("breeze")).ended).toEqual(why("not connected"));
+    });
+
+    test("is let go by a stop, the update going on without it", async () => {
+        const h = harness();
+        const machine = Promise.withResolvers<void>();
+        const stop = new AbortController();
+        const { turn, state } = asking(h, undefined, {
+            async *update() {
+                stop.abort();
+                await machine.promise;
+                yield { kind: "result", message: "Updated." };
+            },
+        });
+        expect((await turn("breeze", stop.signal)).ended).toBeUndefined();
+        expect(state.underWay.has("omen-runner")).toBe(true);
+        machine.resolve();
+        await state.underWay.get("omen-runner");
+        await Promise.resolve();
+        expect(state.underWay.has("omen-runner")).toBe(false);
     });
 });

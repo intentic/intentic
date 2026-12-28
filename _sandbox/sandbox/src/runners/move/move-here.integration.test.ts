@@ -23,7 +23,7 @@ const placement = { kind: "worktree" as const, branch: "agent/c1", runner: "omen
 // SAFETY: every double supplies only the runner procedures its seam calls; anything missing fails that test.
 const double = <T>(value: object): T => value as T;
 
-const fakeServices = (options: { online?: boolean; held?: RunnerHeldTurn; push?: readonly RunnerSyncLine[]; capabilities?: readonly string[]; keptJob?: boolean; outputsFailure?: boolean; outputsUnlisted?: boolean; outputsMore?: number; root?: string; newRef?: boolean; refCut?: () => boolean; refsSkipped?: readonly string[]; older?: boolean; job?: boolean } = {}) => {
+const fakeServices = (options: { online?: boolean; held?: RunnerHeldTurn; push?: readonly RunnerSyncLine[]; capabilities?: readonly string[]; keptJob?: boolean; outputsFailure?: boolean; outputsUnlisted?: boolean; outputsMore?: number; root?: string; newRef?: boolean; refCut?: () => boolean; refsSkipped?: readonly string[]; older?: boolean; job?: boolean; watch?: string } = {}) => {
     // What a build without a door answers: its client is a proxy, so the procedure is there to call and the call rejects.
     const notFound = async (): Promise<never> => {
         throw new ORPCError("NOT_FOUND");
@@ -91,8 +91,10 @@ const fakeServices = (options: { online?: boolean; held?: RunnerHeldTurn; push?:
                 options.keptJob === true
                     ? unstubbed<ConversationState>("state", { runnerJobs: [{ id: "kept", label: "kept server", session: "s1", startedAt: 1, handed: true }] })
                     : options.job === true
-                      ? unstubbed<ConversationState>("state", { runnerJobs: [{ id: "build", label: "a build", session: "s1", startedAt: 1 }] })
-                      : undefined,
+                      ? unstubbed<ConversationState>("state", { runnerJobs: [{ id: "build", label: "a build", session: "s1", startedAt: 1 }], runnerWatches: [] })
+                      : options.watch === undefined
+                        ? undefined
+                        : unstubbed<ConversationState>("state", { runnerJobs: [], runnerWatches: [{ id: "w1", note: options.watch, intervalSeconds: 60, deadlineAt: 1 }] }),
         }),
         workspace: { root: options.root ?? "/nowhere" },
         config: { historyRoot: "/nowhere" },
@@ -206,6 +208,12 @@ test("background work is stopped only once everything else is here, and what it 
     await moveConversationHere(moved.services, "c1");
     expect(moved.asked).toEqual(["push", "outputs", "stop job", "stop watching", "push", "outputs"]);
     expect(moved.placed).toEqual(["c1"]);
+});
+
+test("a watch the move ends on the runner is named in the record", async () => {
+    const { services, rows } = fakeServices({ watch: "ask db2ee8ca for the laptop" });
+    await moveConversationHere(services, "c1");
+    expect(rows.map((row) => row.text)).toContainEqual(expect.stringContaining("ask db2ee8ca for the laptop"));
 });
 
 test("references cut off halfway leave nothing here, so the next Move here brings them whole", async () => {

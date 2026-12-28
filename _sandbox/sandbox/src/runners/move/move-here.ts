@@ -160,6 +160,7 @@ export const moveConversationHere = async (services: MoveHereDeps, conversationI
                 message: `the runner "${runner}" still holds reference entries that cannot come here (${listed(leftRefs)}). Copy or remove them there first, so the move leaves no work behind`,
             });
         }
+        const watched = (services.conversations.state(conversationId)?.runnerWatches ?? []).map(({ note }) => note);
         const quieted = await quietRemoteHalted(services, conversationId, "person");
         if (quieted.unreachable === true) {
             throw new ORPCError("CONFLICT", { message: `the runner "${runner}" could not stop this conversation's background work, so it stays on the runner` });
@@ -180,6 +181,8 @@ export const moveConversationHere = async (services: MoveHereDeps, conversationI
                     outdated ? ` That runner runs an older build, which sends a branch's commits only: anything its last turn left uncommitted there is still on it.` : ""}`,
                 outdated ? "warning" : "info",
             ),
+            // Said, since nothing here takes them up: breeze-4vhr came home on 2026-12-28 without the reminder it had set.
+            ...(watched.length === 0 ? [] : [notice(`What it waited for on the runner no longer wakes it: ${watched.join("; ")}. Set it again here if it still matters.`, "warning")]),
             ...works.map((work) => {
                 const said = workNotice(work, runner);
                 return notice(said.text, said.level);

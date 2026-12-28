@@ -31,7 +31,7 @@ import { drainRunner, resetRunnerDrainsForTest } from "./fleet/runner-drain.js";
 import { createRemoteTurns, type RemoteTurns } from "./held-turns/remote-turns.js";
 import { sweepArtifactsHome } from "./held-turns/runner-artifacts.js";
 import type { RunnerLinkLost } from "./held-turns/runner-relay.js";
-import { type DispatchedChild, dispatchRemoteTurn, type DispatchServices, RUNNER_PREP_FAILED } from "./runner-dispatch.js";
+import { type DispatchedChild, dispatchRemoteTurn, type DispatchServices, refusedAsOutdated, RUNNER_PREP_FAILED } from "./runner-dispatch.js";
 import { RUNNER_PEER, type RunnerAnnounced, type RunnerClient } from "./runner-peer.js";
 import { turnOf } from "./runner-service.js";
 
@@ -364,6 +364,90 @@ test("a runner whose build lacks the sync guarantees is refused before its pull"
     expect(work(frames)).toEqual([]);
     expect(errors(frames)[0]).toStartWith(RUNNER_PREP_FAILED);
     expect(frames.at(-1)).toEqual(done);
+});
+
+// 2026-12-28 (breeze-4vhr): two messages from other conversations and a Continue each died on a runner one release behind,
+// while that release sat downloaded on its machine.
+describe("a turn its runner's build would run without its role, permissions or resume context", () => {
+    const WAKE: Partial<RoutedTurn> = { resume: "continued" };
+    const OLDER: RunnerAnnounced = { version: "1.485.0", image: "dev", capabilities: RUNNER_CAPABILITIES.filter((capability) => capability !== "turn-policy") };
+
+    test("has the runner updated, says so while it waits, and runs on the build it comes back with", async () => {
+        const said = { ...OLDER };
+        const { services, dial, through } = parent({ said });
+        const [before] = await through([[delta("never"), done]]);
+        const after = await runnerAt([delta("a"), done]);
+        const asked: string[] = [];
+        const frames = await dispatched(
+            {
+                ...services,
+                async *updateRunner(runnerId, conversationId) {
+                    asked.push(`${runnerId}:${conversationId}`);
+                    yield "updating";
+                    yield "updating";
+                    Object.assign(said, { version: "1.487.0", capabilities: [...RUNNER_CAPABILITIES] });
+                    dial(after.client);
+                    return { updated: true };
+                },
+            },
+            { turn: WAKE },
+        );
+        expect(asked).toEqual(["rog:c1"]);
+        expect(work(frames)).toEqual(["a"]);
+        expect(errors(frames)).toEqual([]);
+        expect(before?.calls()).not.toContain("runTurn");
+        expect(after.received()).toHaveLength(1);
+        const waits = frames.flatMap((frame) => (frame.kind === "agent_status" && frame.key === "runner-update" ? [frame.text] : []));
+        expect(waits).toEqual([expect.stringContaining("Updating the runner"), null]);
+    });
+
+    test("ends refused, saying why no update helped, and is asked for one only once", async () => {
+        const { services, through } = parent({ said: OLDER });
+        const [runner] = await through([[delta("never"), done]]);
+        let asked = 0;
+        const ending = async (ended: { readonly updated: true } | { readonly updated: false; readonly why: string }) => {
+            const [message = ""] = errors(
+                await dispatched(
+                    {
+                        ...services,
+                        async *updateRunner() {
+                            asked += 1;
+                            yield "updating";
+                            return ended;
+                        },
+                    },
+                    { turn: WAKE },
+                ),
+            );
+            expect(refusedAsOutdated(message)).toBe(true);
+            return message;
+        };
+        expect(await ending({ updated: false, why: "Its release channel has no newer build yet." })).toContain("no newer build yet");
+        expect(asked).toBe(1);
+        // One that came back still too old.
+        expect(await ending({ updated: true })).toContain("(1.485.0)");
+        expect(asked).toBe(2);
+        expect(runner?.calls()).not.toContain("runTurn");
+    });
+
+    test("a turn stopped as it waits ends without a failure", async () => {
+        const { services, through } = parent({ said: OLDER });
+        await through([[delta("never"), done]]);
+        const stop = new AbortController();
+        const frames = await dispatched(
+            {
+                ...services,
+                async *updateRunner() {
+                    yield "updating";
+                    stop.abort();
+                    return undefined;
+                },
+            },
+            { turn: WAKE, signal: stop.signal },
+        );
+        expect(errors(frames)).toEqual([]);
+        expect(frames.at(-1)).toEqual(done);
+    });
 });
 
 // Said once it is connected: a turn begun before its hello was let through (sign-ins/reach.ts), and would be refused there

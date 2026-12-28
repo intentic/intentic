@@ -13,6 +13,7 @@ import { isSpawnedChild } from "../../subagents/children.js";
 import { composeReach, type ReachFrames } from "../../verification/agent-reach.js";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { ConversationWorktree } from "../../../conversations/worktrees/worktrees.js";
+import { updateRunnerForTurn } from "../../../runners/fleet/runner-updating.js";
 import type { DispatchServices } from "../../../runners/runner-dispatch.js";
 import { dispatchToRunner } from "../placement/runner-child-note.js";
 import type { ErrorFrame } from "../frames/classify-failure.js";
@@ -218,11 +219,13 @@ async function* settledOnParent(
     }
 }
 
-// The services a dispatch runs on, with its port for a dropped runner filled: a spawned child's roster record keeps the
-// loss for its parent's wait to say (wait-progress.ts). Carried through dispatchToRunner, which hands its services on.
-const withRunnerLinks = (services: Services): Services & Required<Pick<DispatchServices, "runnerLink">> => ({
+// The services a dispatch runs on, with its ports filled: for a dropped runner, whose loss a spawned child's roster record
+// keeps for its parent's wait to say (wait-progress.ts), and for a runner on a build that cannot take the turn, updated
+// for it. Carried through dispatchToRunner, which hands its services on.
+const withRunnerPorts = (services: Services): Services & Required<Pick<DispatchServices, "runnerLink" | "updateRunner">> => ({
     ...services,
     runnerLink: (conversationId, link) => noteRunnerLink(services.conversations, conversationId, link),
+    updateRunner: (runnerId, conversationId, signal) => updateRunnerForTurn(services, { runnerId, conversationId, signal }),
 });
 
 /** A runner turn as this sandbox runs it: dispatched (runner-child-note.ts), every failure decided here
@@ -239,5 +242,5 @@ export const dispatchSettled = (
 ): AsyncGenerator<AgentEvent> => {
     const root = capabilitiesOf(input.agent, input.harness).isolation === "namespace" ? services.workspace.root : worktree.cwd;
     const repos = worktree.repos.map(({ repo }) => ({ dir: repo === "root" ? "" : repo, checkout: services.agentWorktrees.worktreeDir(input.conversationId, repo) }));
-    return settledOnParent(services, { input, runner, replaced }, root, mirrorEdits(repos, root), dispatchToRunner(withRunnerLinks(services), input, runner, worktree, signal), signal);
+    return settledOnParent(services, { input, runner, replaced }, root, mirrorEdits(repos, root), dispatchToRunner(withRunnerPorts(services), input, runner, worktree, signal), signal);
 };
