@@ -18,7 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BoardRowsTest {
-    private fun card(id: String, lane: BoardLane, updatedAt: Double = 1.0) = boardCard(id, lane, updatedAt)
+    private fun card(id: String, lane: BoardLane = BoardLane.Active, updatedAt: Double = 1.0) = boardCard(id, lane, updatedAt)
 
     private fun cardsOf(rows: List<BoardRow>) = rows.filterIsInstance<BoardRow.Card>().map { it.card.id }
 
@@ -61,6 +61,71 @@ class BoardRowsTest {
         val kept = card("f2", BoardLane.Finished)
         val heading = boardRows(listOf(done, kept), archive = 2).first() as BoardRow.Lane
         assertEquals(BoardRow.Lane(BoardLane.Finished, 2, archive = 2, clearable = 1), heading)
+    }
+
+    private fun finished(count: Int) = List(count) { card("f$it", BoardLane.Finished, 100.0 - it) }
+
+    private fun foot(rows: List<BoardRow>) = rows.filterIsInstance<BoardRow.More>().singleOrNull()
+
+    @Test
+    fun aLongFinishedLaneDrawsItsWindowAndFoldsTheRestUnderItsFoot() {
+        val cards = finished(30).mapIndexed { at, card -> card.copy(unread = at % 2 == 0, clearable = true) }
+        val rows = boardRows(cards)
+        assertEquals(cards.take(7).map { it.id }, cardsOf(rows))
+        assertEquals(BoardRow.More(BoardLane.Finished, folded = 23, fresh = 11, opened = false), rows.last())
+        // The heading still speaks for the whole lane, and Clear files away what is folded too.
+        assertEquals(BoardRow.Lane(BoardLane.Finished, 30, clearable = 30), rows.first())
+        assertEquals(cards.map { it.id }, clearableIds(cards, BoardFilter()))
+    }
+
+    @Test
+    fun eachPressOnTheFootDrawsAPageMoreUntilOnlyTheWayBackIsLeft() {
+        val cards = finished(30)
+        val once = boardRows(cards, pages = mapOf(BoardLane.Finished to 1))
+        assertEquals(27, cardsOf(once).size)
+        assertEquals(BoardRow.More(BoardLane.Finished, folded = 3, fresh = 0, opened = true), foot(once))
+        val twice = boardRows(cards, pages = mapOf(BoardLane.Finished to 2))
+        assertEquals(30, cardsOf(twice).size)
+        assertEquals(BoardRow.More(BoardLane.Finished, folded = 0, fresh = 0, opened = true), foot(twice))
+        // Another lane's press is not this one's.
+        assertEquals(7, cardsOf(boardRows(cards, pages = mapOf(BoardLane.Active to 1))).size)
+    }
+
+    @Test
+    fun aFootIsNotDrawnForACardOrTwo() {
+        assertNull(foot(boardRows(finished(9))))
+        assertEquals(9, cardsOf(boardRows(finished(9))).size)
+        assertEquals(3, foot(boardRows(finished(10)))!!.folded)
+        // Opened, then filed away down to a lane that needs no foot.
+        assertNull(foot(boardRows(finished(9), pages = mapOf(BoardLane.Finished to 1))))
+    }
+
+    @Test
+    fun finishedWorkThatStillOwesSomethingKeepsItsPlaceInTheWindow() {
+        val cards = finished(30).toMutableList()
+        cards[20] = cards[20].copy(status = "ready")
+        val rows = boardRows(cards, unsent = setOf("f25"))
+        assertEquals(listOf("f0", "f1", "f2", "f3", "f4", "f20", "f25"), cardsOf(rows))
+        assertEquals(23, foot(rows)!!.folded)
+    }
+
+    @Test
+    fun whatNeedsTheReaderOrIsAtWorkIsNeverFolded() {
+        val waiting = List(20) { card("a$it", BoardLane.Attention) }
+        assertEquals(20, cardsOf(boardRows(waiting)).size)
+        assertNull(foot(boardRows(waiting)))
+        val active = List(5) { card("n$it") } + List(9) { card("w$it").copy(working = true) }
+        val rows = boardRows(active)
+        assertEquals(List(9) { "w$it" }, cardsOf(rows))
+        assertEquals(BoardRow.More(BoardLane.Active, folded = 5, fresh = 0, opened = false), foot(rows))
+    }
+
+    @Test
+    fun aFilterFoldsNothing() {
+        val cards = finished(30).map { it.copy(title = "Fix the checkout") }
+        val rows = boardRows(cards, BoardFilter(query = "checkout"))
+        assertEquals(30, cardsOf(rows).size)
+        assertNull(foot(rows))
     }
 
     @Test

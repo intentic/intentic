@@ -15,8 +15,8 @@ import dev.intentic.app.ui.Ui
 import dev.intentic.app.usage.UsageStrip
 
 /**
- * What a lane heading's presses reach: the Finished lane's archive door and Clear, the archive's Close; the Attention
- * lane's line of what waits elsewhere, whose Show goes there; the accounts' limits over the lanes; and the drafts.
+ * What a lane's presses reach: the Finished heading's archive door and Clear, the archive's Close; a long lane's foot; the
+ * Attention lane's line of what waits elsewhere, whose Show goes there; the accounts' limits over the lanes; and the drafts.
  */
 interface LaneActs {
     fun openArchive()
@@ -24,6 +24,12 @@ interface LaneActs {
     fun clearFinished()
 
     fun closeArchive()
+
+    /** Draws [LANE_PAGE] more of the cards [lane]'s foot folds. */
+    fun more(lane: BoardLane)
+
+    /** Folds [lane] back to its window. */
+    fun fewer(lane: BoardLane)
 
     /** Opens [sandbox], the one that waits, or the sandbox sheet when several do. */
     fun showElsewhere(sandbox: String?)
@@ -79,6 +85,7 @@ class BoardAdapter(private val ui: Ui, private val acts: CardActs, private val l
             is BoardRow.Elsewhere -> ELSEWHERE
             is BoardRow.Usage -> USAGE
             is BoardRow.Draft -> DRAFT
+            is BoardRow.More -> MORE
         }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder =
@@ -94,6 +101,9 @@ class BoardAdapter(private val ui: Ui, private val acts: CardActs, private val l
                     layoutParams = RecyclerView.LayoutParams(RecyclerView.LayoutParams.MATCH_PARENT, RecyclerView.LayoutParams.WRAP_CONTENT)
                 }
                 DRAFT -> DraftRow(ui, lanes, ages).apply { layoutParams = onItsOwn() }
+                MORE -> LaneFoot(ui).apply {
+                    layoutParams = RecyclerView.LayoutParams(RecyclerView.LayoutParams.MATCH_PARENT, RecyclerView.LayoutParams.WRAP_CONTENT)
+                }
                 else -> AgentCard(ui, acts, ages).apply { layoutParams = onItsOwn() }
             },
         )
@@ -111,6 +121,7 @@ class BoardAdapter(private val ui: Ui, private val acts: CardActs, private val l
             is BoardRow.Draft -> (holder.itemView as DraftRow).bind(row.draft, now)
             is BoardRow.Usage -> (holder.itemView as UsageStrip).bind(row.gauges)
             is BoardRow.Card -> (holder.itemView as AgentCard).bind(row, now)
+            is BoardRow.More -> (holder.itemView as LaneFoot).bind(row, lanes)
             is BoardRow.Elsewhere -> (holder.itemView as ElsewhereLine).apply {
                 bind(row, underHeading = position > 0)
                 setOnClickListener { lanes.showElsewhere(row.sandbox) }
@@ -130,10 +141,12 @@ class BoardAdapter(private val ui: Ui, private val acts: CardActs, private val l
         const val ELSEWHERE = 2
         const val USAGE = 3
         const val DRAFT = 4
+        const val MORE = 5
 
         val SAME = object : DiffUtil.ItemCallback<BoardRow>() {
             override fun areItemsTheSame(old: BoardRow, new: BoardRow): Boolean =
                 (old is BoardRow.Lane && new is BoardRow.Lane && old.lane == new.lane) ||
+                    (old is BoardRow.More && new is BoardRow.More && old.lane == new.lane) ||
                     (old is BoardRow.Archive && new is BoardRow.Archive) ||
                     (old is BoardRow.Elsewhere && new is BoardRow.Elsewhere) ||
                     (old is BoardRow.Usage && new is BoardRow.Usage) ||
@@ -264,27 +277,70 @@ class ElsewhereLine(private val ui: Ui) : TextView(ui.context) {
             res.getQuantityString(R.plurals.agents_agents_view_waiting_in_sandboxes, row.count, row.count.toString(), row.sandboxes.toString())
         }
         val show = context.getString(R.string.agents_agents_view_show_them)
-        val text = android.text.SpannableStringBuilder(words).append("  ·  ")
-        row.name?.let { name ->
-            val at = words.lastIndexOf(name)
-            if (at >= 0) mark(text, at, at + name.length, R.color.content)
-        }
-        val start = text.length
-        text.append(show)
-        mark(text, start, text.length, R.color.link)
-        this.text = text
+        text = ui.pressed(words, row.name, show, medium)
         contentDescription = "$words, $show"
     }
 
-    private fun mark(text: android.text.SpannableStringBuilder, from: Int, to: Int, ink: Int) {
-        text.setSpan(android.text.style.ForegroundColorSpan(ui.color(ink)), from, to, SPAN)
-        text.setSpan(Ui.FaceSpan(medium), from, to, SPAN)
-    }
-
     private companion object {
-        const val SPAN = android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
         // How far the line's target reaches up into the heading's foot, and down into the first card's top margin.
         const val HEADING_FOOT = 10
         const val CARD_MARGIN = 5
     }
+}
+
+/**
+ * The foot of a lane longer than its window: "53 earlier · 18 new · Show" draws the next of them over it, and Show fewer
+ * folds the lane again. How many are not read yet is said in the content's ink, as they are news the reader cannot see.
+ */
+class LaneFoot(private val ui: Ui) : LinearLayout(ui.context) {
+    private val medium = ui.face(R.font.public_sans, ui.weight(500))
+    private val line = ui.text("", Ui.Type.META).apply {
+        ui.onGround(this)
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        minHeight = ui.dp(48)
+        setPadding(ui.dp(16), 0, ui.dp(8), 0)
+        background = ui.press(null, 12f, insetX = 8, insetY = 6)
+        isClickable = true
+        isFocusable = true
+        layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+    }
+    private val fewer = ui.button(ui.context.getString(R.string.ui_action_show_fewer), Ui.Tier.QUIET) {}.apply {
+        layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+    }
+
+    init {
+        orientation = HORIZONTAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        setPadding(0, 0, ui.dp(8), 0)
+        addView(line)
+        addView(fewer)
+    }
+
+    fun bind(row: BoardRow.More, acts: LaneActs) {
+        // Only Finished is a history: what Active folds has yet to go.
+        val count = context.getString(if (row.lane == BoardLane.Finished) R.string.ui_action_show_earlier else R.string.agents_child_rows_calls_more, row.folded.toString())
+        val fresh = if (row.fresh > 0) context.resources.getQuantityString(R.plurals.chat_transcript_view_new_below, row.fresh, row.fresh.toString()) else null
+        val show = context.getString(R.string.agents_agents_view_show_them)
+        // Larger text takes a second line, which starts at a dot and never between a count and its word.
+        val (counted, news) = listOf(count, fresh).map { it?.replace(' ', '\u00A0') }
+        line.text = ui.pressed(listOfNotNull(counted, news).joinToString("  ·  "), news, show, medium)
+        line.contentDescription = listOfNotNull(count, fresh, show).joinToString(", ")
+        // Everything is on show: Show fewer keeps its place at the row's end.
+        line.visibility = if (row.folded > 0) VISIBLE else INVISIBLE
+        line.setOnClickListener { acts.more(row.lane) }
+        fewer.visibility = if (row.opened) VISIBLE else GONE
+        fewer.setOnClickListener { acts.fewer(row.lane) }
+    }
+}
+
+/** [words] on the board's own ground ending in a press: [strong] in them in the content's ink, [press] in the link's, both in [medium]. */
+private fun Ui.pressed(words: String, strong: String?, press: String, medium: android.graphics.Typeface): CharSequence {
+    val text = android.text.SpannableStringBuilder(words).append("  ·  ").append(press)
+    fun mark(from: Int, to: Int, ink: Int) {
+        text.setSpan(android.text.style.ForegroundColorSpan(color(ink)), from, to, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        text.setSpan(Ui.FaceSpan(medium), from, to, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+    strong?.let(words::lastIndexOf)?.takeIf { it >= 0 }?.let { mark(it, it + strong.length, R.color.content) }
+    mark(text.length - press.length, text.length, R.color.link)
+    return text
 }

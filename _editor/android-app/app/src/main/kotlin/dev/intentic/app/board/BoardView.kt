@@ -83,6 +83,8 @@ class BoardView(
     // once, back if the daemon refused), and the archive while its door is open.
     private var filter = BoardFilter()
     private var trays = TrayState()
+    // How many pages of its folded cards each lane's foot has been pressed for.
+    private var pages = emptyMap<BoardLane, Int>()
     private var hidden = emptySet<String>()
     private var archive: List<BoardCard>? = null
     private var archiveOf: String? = null
@@ -311,6 +313,7 @@ class BoardView(
             hidden = emptySet()
             draftsBefore = null
             trays = TrayState()
+            pages = emptyMap()
             header.closeSearch()
         }
         header.sandbox(next.openSandbox?.name ?: activity.getString(R.string.sandbox_sandbox_switcher_sandboxes), next.openSandbox?.logo)
@@ -355,7 +358,7 @@ class BoardView(
         val rows = if (archiveOpen) {
             archiveRows(archive.orEmpty(), filter, trays)
         } else {
-            boardRows(board.orEmpty(), filter, trays, archive?.size, elsewhere, drafts, usage).map { row ->
+            boardRows(board.orEmpty(), filter, trays, archive?.size, elsewhere, drafts, usage, pages, unsent.keys).map { row ->
                 if (row !is BoardRow.Card) return@map row
                 val settled = answered[row.card.id]
                 row.copy(
@@ -717,6 +720,16 @@ class BoardView(
         draw()
     }
 
+    override fun more(lane: BoardLane) {
+        pages = pages + (lane to (pages[lane] ?: 0) + 1)
+        draw()
+    }
+
+    override fun fewer(lane: BoardLane) {
+        pages = pages - lane
+        draw()
+    }
+
     override fun showElsewhere(sandbox: String?) =
         if (sandbox == null) sandboxes() else Calls.send(Request.OpenSandbox(RequestOpenSandboxInner(sandbox)))
 
@@ -737,14 +750,8 @@ class BoardView(
         }
     }
 
-    // Clear files away every finished card the lane shows that may go (`clearable`), in one press with one Undo.
-    override fun clearFinished() {
-        val ids = boardRows(snapshot.board.orEmpty().filter { it.id !in hidden }, filter.copy(query = ""), trays)
-            .filterIsInstance<BoardRow.Card>()
-            .filter { it.card.lane == BoardLane.Finished && it.card.clearable }
-            .map { it.card.id }
-        archive(ids)
-    }
+    // Clear files away every finished card of the lane that may go (`clearable`), folded or not, in one press with one Undo.
+    override fun clearFinished() = archive(clearableIds(snapshot.board.orEmpty().filter { it.id !in hidden }, filter.copy(query = "")))
 
     // --- The clocks ------------------------------------------------------------------------------------------------
 

@@ -605,6 +605,9 @@
         <item quantity="other">%1$s en attente dans %2$s sandboxes</item>
     </plurals>
     <string name="agents_agents_view_show_them">Afficher</string>
+    <string name="ui_action_show_earlier">%1$s plus anciens</string>
+    <string name="ui_action_show_fewer">Afficher moins</string>
+    <string name="agents_child_rows_calls_more">%1$s de plus</string>
     <plurals name="sandbox_recently_deleted_to_restore">
         <item quantity="one">%1$s sandbox à restaurer</item>
         <item quantity="many">%1$s sandboxes à restaurer</item>

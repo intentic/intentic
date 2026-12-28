@@ -550,6 +550,11 @@ ui.action.add
 agents.agentsView.waitingInSandbox
 agents.agentsView.waitingInSandboxes
 agents.agentsView.showThem
+
+# A long lane's foot: what it folds, and the way back.
+ui.action.showEarlier
+ui.action.showFewer
+agents.childRows.callsMore
 sandbox.recentlyDeleted.toRestore
 sandbox.accessProfiles.sandbox
 settings.section.notifications

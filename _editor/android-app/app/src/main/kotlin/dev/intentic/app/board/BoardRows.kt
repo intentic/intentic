@@ -30,6 +30,12 @@ sealed interface BoardRow {
         val unsent: String? = null,
     ) : BoardRow
 
+    /**
+     * A lane's foot: how many of its cards are folded under it, [fresh] of them not read yet, and whether the reader has
+     * [opened] some already, which it puts away again.
+     */
+    data class More(val lane: BoardLane, val folded: Int, val fresh: Int, val opened: Boolean) : BoardRow
+
     /** [open]: the archive itself, which its heading shuts; else the cards a filter found in it, under the board's. */
     data class Archive(val count: Int, val open: Boolean = true) : BoardRow
 
@@ -134,6 +140,15 @@ data class BoardFilter(
 /** Which trays the reader opened, and whose finished riders they unfolded, by host card id. */
 data class TrayState(val open: Set<String> = emptySet(), val finished: Set<String> = emptySet())
 
+/** How many cards a lane draws before its foot folds the rest: the web board's own cap (`FINISHED_WINDOW`), and about a phone's screen of them. */
+const val LANE_WINDOW = 7
+
+/** How many more each press on the foot draws. */
+const val LANE_PAGE = 20
+
+// Folding one or two cards would put a line nearly as tall in their place.
+private const val LEAST_FOLDED = 3
+
 // The web board's order (boardLanes.ts): what needs the person, then what is running, then what is done.
 private val LANES = listOf(BoardLane.Attention, BoardLane.Active, BoardLane.Finished)
 
@@ -148,6 +163,10 @@ fun matchCount(cards: List<BoardCard>, filter: BoardFilter, drafts: List<DraftCa
  * [elsewhere], what waits in other sandboxes, heads the Attention lane, or the board when that lane is empty; a filter
  * leaves it off, as it narrows this sandbox alone. [drafts], the reader's own messages waiting to be sent, follow what
  * needs them, before what runs without them; [usage] stands over it all, and a filter leaves it off too.
+ *
+ * A lane past [LANE_WINDOW] cards folds the rest under its foot, [LANE_PAGE] of them back for each of its [pages]; what
+ * may not go out of sight there is [holdsPlace]'s, [unsent] naming the agents the reader has words for. A filter folds
+ * nothing: every match is on show.
  */
 fun boardRows(
     cards: List<BoardCard>,
@@ -157,8 +176,10 @@ fun boardRows(
     elsewhere: BoardRow.Elsewhere? = null,
     drafts: List<DraftCard> = emptyList(),
     usage: List<Gauge> = emptyList(),
+    pages: Map<BoardLane, Int> = emptyMap(),
+    unsent: Set<String> = emptySet(),
 ): List<BoardRow> {
-    val rows = laneRows(cards, filter, trays, archive)
+    val rows = laneRows(cards, filter, trays, archive, pages, unsent)
     val attention = rows.takeIf { (it.firstOrNull() as? BoardRow.Lane)?.lane == BoardLane.Attention }
         ?.let { all -> all.take(1 + all.drop(1).takeWhile { it is BoardRow.Card }.size) }.orEmpty()
     val waits = elsewhere.takeUnless { filter.searching }
@@ -183,15 +204,46 @@ fun elsewhereOf(waiting: List<SandboxWaiting>, sandboxes: List<SandboxRow>, open
     return BoardRow.Elsewhere(count, only?.name, asking.size, only?.id)
 }
 
-private fun laneRows(cards: List<BoardCard>, filter: BoardFilter, trays: TrayState, archive: Int?): List<BoardRow> {
+/** What the Finished heading's Clear files away: every finished card that may go, the folded ones with the rest. */
+fun clearableIds(cards: List<BoardCard>, filter: BoardFilter): List<String> =
+    cardRows(cards, filter, TrayState()).filter { it.card.lane == BoardLane.Finished && it.card.clearable }.map { it.card.id }
+
+private fun laneRows(
+    cards: List<BoardCard>,
+    filter: BoardFilter,
+    trays: TrayState,
+    archive: Int?,
+    pages: Map<BoardLane, Int>,
+    unsent: Set<String>,
+): List<BoardRow> {
     val shown = cardRows(cards, filter, trays)
     return LANES.flatMap { lane ->
         val inLane = shown.filter { it.card.lane == lane }
         val door = if (lane == BoardLane.Finished && !filter.searching) archive?.takeIf { it > 0 } else null
         if (inLane.isEmpty() && door == null) return@flatMap emptyList()
         val clearable = if (lane == BoardLane.Finished && !filter.searching) inLane.count { it.card.clearable } else 0
-        listOf(BoardRow.Lane(lane, inLane.size, door, clearable)) + inLane
+        val drawn = if (filter.searching) inLane else folded(lane, inLane, pages[lane] ?: 0, unsent)
+        listOf(BoardRow.Lane(lane, inLane.size, door, clearable)) + drawn
     }
+}
+
+// The lane's cards in their own order down to its window, then its foot.
+private fun folded(lane: BoardLane, cards: List<BoardRow.Card>, pages: Int, unsent: Set<String>): List<BoardRow> {
+    if (cards.size < LANE_WINDOW + LEAST_FOLDED) return cards
+    val (held, others) = cards.partition { holdsPlace(lane, it.card, unsent) }
+    val room = (LANE_WINDOW - held.size).coerceAtLeast(0) + pages * LANE_PAGE
+    if (others.size < room + LEAST_FOLDED) return if (pages == 0) cards else cards + BoardRow.More(lane, folded = 0, fresh = 0, opened = true)
+    val away = others.drop(room)
+    val gone = away.mapTo(HashSet()) { it.card.id }
+    return cards.filter { it.card.id !in gone } + BoardRow.More(lane, away.size, away.count { it.card.unread }, opened = pages > 0)
+}
+
+// What a lane never folds: anything that needs the reader, what is at work now, and in Finished what still owes a press
+// or holds the reader's own words. It takes its place in the window first.
+private fun holdsPlace(lane: BoardLane, card: BoardCard, unsent: Set<String>): Boolean = when (lane) {
+    BoardLane.Attention -> true
+    BoardLane.Active -> card.working || card.familyGoing || card.startedHere != null
+    BoardLane.Finished -> card.id in unsent || card.status == "ready" || card.status == "landing"
 }
 
 // Each card that stands on its own, the filter's own or bringing a rider that is, with its tray.

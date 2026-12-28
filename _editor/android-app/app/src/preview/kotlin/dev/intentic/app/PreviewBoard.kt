@@ -99,7 +99,7 @@ import java.util.UUID
  * usage none` nothing measured. A message waits as a draft, and Draft in the New agent sheet keeps another beside it.
  *
  * `--es cards none` is a sandbox where no agent works, with an archive; `--es cards odd` words that break layouts
- * ([PreviewOdd]).
+ * ([PreviewOdd]); `--es cards many` a busy day's lanes, each past what it draws at once.
  *
  * The board's own requests are answered here too ([FixtureAsks.board]): a card archived, restored or continued moves,
  * and a search finds what [FixtureAsks.said] quotes, the archive's one card included ("the invoices").
@@ -236,6 +236,19 @@ class PreviewBoard : Activity() {
                     card("odd$at", words, BoardLane.Attention, at * minute, "error").copy(standing = Standing.Error, failure = words, continues = true),
                     card("oddrun$at", words, BoardLane.Active, at * minute, "working").copy(working = true, startedAt = now - 65_000, activity = words),
                 )
+            }
+            // Three at work and nine booked for tonight, then sixty finished: a third unread, one far down with work to land.
+            "many" -> cards.take(3) + List(3) { at ->
+                card("run$at", MANY[at], BoardLane.Active, at * minute, "working").copy(working = true, startedAt = now - (at + 1) * 65_000)
+            } + List(9) { at ->
+                card("next$at", MANY[at + 3], BoardLane.Active, (20 + at) * minute).copy(standing = Standing.Scheduled, booked = Booked(at = now + 5 * 60 * minute, turn = false))
+            } + List(60) { at ->
+                val done = card("done$at", MANY[at % MANY.size], BoardLane.Finished, (4 + at * 17) * minute, if (at % 4 == 1) "idle" else "landed")
+                when {
+                    at == 40 -> done.copy(status = "ready", diffFiles = 3u, diffInsertions = 41u, diffDeletions = 9u)
+                    at % 3 == 0 -> done.copy(unread = true, standing = Standing.New)
+                    else -> done
+                }
             }
             else -> cards
         }
@@ -427,6 +440,16 @@ class PreviewBoard : Activity() {
 
     private companion object {
         const val WAITING_AGAIN = 2_000L
+        /** What a shop's agents were asked over a day, for `--es cards many`. */
+        val MANY = listOf(
+            "Add Stripe webhooks for refunds", "Move the cart to server actions", "Profile the slow category page",
+            "Refresh the staging data", "Weekly dependency update", "Write the changelog for 2.14", "Audit image alt texts",
+            "Rebuild the search index", "Check broken links on the blog", "Translate the checkout into Polish",
+            "Compare shipping providers' rates", "Tidy unused feature flags", "Fix rounding in the VAT line",
+            "Show stock on the product card", "Explain the spike in 502s last night", "Let guests save a wishlist before they sign up",
+            "Sort reviews by most helpful", "Drop the old coupon table", "Make the order e-mail readable in dark mode",
+            "Cache the exchange rates", "Fix the flaky upload test",
+        )
         const val PICTURE_W = 540
         const val LOGO_SIDE = 256
         // A throwing star, a lit half and a shaded one to each blade, its colours in a style that has others for a light page.
