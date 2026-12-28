@@ -17,7 +17,7 @@ test("a queued call: queued as a need, nothing ran, not to go around it, and tha
         'Queued for the owner: this turn took in outside content (a fetched web page), so running this on "rog" waits for their yes. ' +
             "It has not run yet. It waits for them as a need (need-q1) with no time limit, and this turn may end while it does: if they " +
             "allow it, this conversation is woken to make this exact call again, and it goes through then, once. Nothing is broken and nothing " +
-            "refused it, and the same call made again meanwhile gets this same answer. Do not run a different command to do the same thing. " +
+            "refused it, and the same call made again meanwhile gets this same answer. `needs cancel need-q1` takes it back. Do not run a different command to do the same thing. " +
             "Only the owner changes what their guardrails queue, on Sandbox ▸ Guardrails; `guardrails` prints them.",
     );
 });

@@ -22,7 +22,8 @@ import { opt } from "../../opt.js";
    records that its yes was spent. What was asked, and then the yes, are pinned outside the workspace, in the approvals
    ledger (approvals/approval-decisions.ts `GateYeses`), since every turn can write the needs file (2026-12-21). A no with a
    note wakes it with the note, and the same call is refused with the no; a bare no reaches a live turn alone. No check
-   meets it: only an answer does.
+   meets it: only an answer does. It is taken back once its conversation is over, archived or deleted, since a yes only lets
+   its agent make the call: until 2026-12-28 such a card stayed on the Asks page for good, over an Allow that did nothing.
 
    Who may answer: an ask drawn as a card, whoever its card admits (guard/answerers.ts), which is anybody who may answer the
    conversation's cards, a release's approvers, the bound owner alone, or, for one of the editor's own actions an agent asked
@@ -39,6 +40,8 @@ export interface QueuedNeedDeps {
     readonly ownerEmail: () => Promise<string | undefined>;
     // Where what was asked and the yes to it are kept until the call spends it.
     readonly yeses: Pick<GateYeses, "asked" | "record" | "forget">;
+    // Whether nothing works in the conversation any more, so nobody would make the call a yes allows.
+    readonly over: (conversationId: string) => boolean;
     readonly logger: Pick<Logger, "warn">;
 }
 
@@ -54,12 +57,13 @@ const reachOf = (subject: GateNeed, answer: NeedAnswer): YesReach | undefined =>
     answer.kind !== "approve" || subject.kind !== "asked" || (answer.reach === "everything" && subject.standing !== "any") ? undefined : answer.reach;
 
 // What a need closed without an answer says of how it ended: its call went through on the conversation's standing yes, or
-// on the owner's guardrails as they had become; its turn was stopped; it no longer reads as it was asked; or the agent
-// asked the same thing again in other words.
+// on the owner's guardrails as they had become; its turn was stopped; it no longer reads as it was asked; the agent
+// asked the same thing again in other words; or its conversation was filed away.
 const WENT_THROUGH = "It went through before anyone answered, since nothing holds it any more, so there is nothing left to allow.";
 const STOPPED = "Its turn was stopped before anyone answered, so there is nothing left to allow.";
 const CHANGED = "It changed after it was asked, so the sandbox lets nothing run on a yes to it. The agent's next try asks again.";
 const REPLACED = "The agent asked again with a changed call, so its newer card took this one's place.";
+const OVER = "Its conversation was archived or deleted before anyone answered, so there is nothing left to allow.";
 
 export const queuedNeed = (deps: QueuedNeedDeps): NeedKindHandler => {
     const record = (need: AskNeed, outcome: AskOutcome): Promise<void> =>
@@ -76,7 +80,7 @@ export const queuedNeed = (deps: QueuedNeedDeps): NeedKindHandler => {
             code: "invalid",
             message: "A call's ask is raised by the gate that holds it, never asked for: make the call itself, and it says whether it waits for a person.",
         }),
-        check: async () => undefined,
+        check: async ({ conversationId }) => (deps.over(conversationId) ? { gone: OVER, withdrawn: true } : undefined),
         raised: async (need) => {
             if (isGateNeed(need)) {
                 await deps.yeses.asked(need);

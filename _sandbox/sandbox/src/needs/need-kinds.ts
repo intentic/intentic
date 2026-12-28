@@ -38,9 +38,11 @@ export interface Met {
     readonly subject?: NeedSubject;
 }
 
-// A need whose subject was answered elsewhere: what the conversation is told when it is declined for it.
+// A need whose subject was answered elsewhere: what the conversation is told when it is declined for it. `withdrawn`: nobody
+// answered it and nobody waits for it any more, so it is taken back with that sentence, and nobody is told.
 export interface Gone {
     readonly gone: string;
+    readonly withdrawn?: true;
 }
 
 export const isGone = (checked: Met | Gone | undefined): checked is Gone => checked !== undefined && "gone" in checked;

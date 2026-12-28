@@ -1,6 +1,7 @@
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { RequestField, TranscriptRequests } from "@intentic/sandbox-contract/events/transcript";
 import { settledRequests } from "@intentic/sandbox-contract/policy/request-status";
+import { isNeedId } from "@intentic/sandbox-contract/schemas/needs";
 import { t } from "@intentic/ui/i18n";
 import { ref } from "vue";
 import { type AnsweredPark, cardAnswered } from "./cardAnswered";
@@ -171,9 +172,12 @@ export class CardReplies {
     // away is waited for, the answer on its way until then, rather than failed at: the turn is parked there all the while.
     async reply(requestId: string, answer: CardAnswer): Promise<boolean> {
         const field = FIELD_OF[answer.kind];
+        const rows = this.host.transcript.messages.value.filter((row) => row[field]?.requestId === requestId);
         // More than one where a later turn met a gate's ask still open and drew it again.
-        const holding = this.host.transcript.messages.value.filter((row) => row[field]?.status === `pending` && row[field]?.requestId === requestId);
-        if (holding.length === 0 || this.replying.value.has(requestId)) {
+        const holding = rows.filter((row) => row[field]?.status === `pending`);
+        // A gate's ask from before the rows this window read, drawn from its need (pendingAsks.ts): no turn here holds on it.
+        const unloaded = rows.length === 0 && isNeedId(requestId);
+        if ((holding.length === 0 && !unloaded) || this.replying.value.has(requestId)) {
             return false;
         }
         this.host.peek.value = false;
@@ -204,7 +208,7 @@ export class CardReplies {
             left.delete(requestId);
             this.replying.value = left;
         }
-        const next = afterReply(answer);
+        const next = unloaded ? `go on` : afterReply(answer);
         if (next === `end`) {
             this.host.turn.endedByReader(`dismiss`);
         } else if (next === `stop`) {

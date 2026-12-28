@@ -89,6 +89,9 @@ export interface DomainEventMap {
     // A land's commit message stopped being written (conversations/land/message/landed-subject.ts): `written`, on the card by
     // now; `failed`; or `withdrawn`, with nothing left to describe. What a commit queued on the message waits for.
     readonly "landing.described": { readonly conversationId: string; readonly outcome: "written" | "failed" | "withdrawn" };
+    // Conversations were filed away (conversations/registry/archive.ts): nothing works in them until a person writes there
+    // again, so what a gate still asked for one of them is asked for nobody (needs/queued/queued-need.ts).
+    readonly "conversations.archived": { readonly ids: readonly string[] };
     // Conversations left the registry for good, discarded or purged (conversations/registry/archive.ts): whatever waited
     // on one of them, or on its copy of the workspace, waits for nothing now.
     readonly "conversations.forgotten": { readonly ids: readonly string[] };
@@ -130,6 +133,7 @@ export const createDomainEvents = (failed: (name: DomainEventName, error: unknow
         "tree.written": new Set(),
         "landing.describing": new Set(),
         "landing.described": new Set(),
+        "conversations.archived": new Set(),
         "conversations.forgotten": new Set(),
         "phone.reported": new Set(),
         "block.made": new Set(),

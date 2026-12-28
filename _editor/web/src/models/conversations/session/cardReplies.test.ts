@@ -257,6 +257,19 @@ describe(`reply`, () => {
         expect(chat.host.peek.value).toBe(false);
     });
 
+    // Drawn from its need alone (pendingAsks.ts): whatever turn runs here now is not the one that asked.
+    it(`answers a gate's ask from before the rows it holds, and leaves the running turn alone`, async () => {
+        const chat = parkedOn({ kind: `permission`, requestId: `need-near`, toolName: `Bash` });
+        expect(await chat.replies.reply(`need-old`, { kind: `permission`, decision: `deny` })).toBe(true);
+        expect(replyRoute.mock.calls.map(([sent]) => sent)).toEqual([{ kind: `permission`, requestId: `need-old`, decision: `deny` }]);
+        expect(chat.turn.stop).not.toHaveBeenCalled();
+        expect(chat.cardOf(`permission`, `need-near`)).toMatchObject({ status: `pending` });
+        // One whose row is here goes by its row: answered already, it is sent nothing more.
+        await chat.replies.reply(`need-near`, { kind: `permission`, decision: `once` });
+        expect(await chat.replies.reply(`need-near`, { kind: `permission`, decision: `once` })).toBe(false);
+        expect(replyRoute).toHaveBeenCalledTimes(2);
+    });
+
     it(`ends the turn on a dismissed question and stops it on a bare denial`, async () => {
         const asked = parkedOn({ kind: `question`, requestId: `r1`, questions: QUESTIONS });
         await asked.replies.reply(`r1`, { kind: `question`, cancelled: true });

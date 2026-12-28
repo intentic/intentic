@@ -75,6 +75,7 @@ import { type DriftSweep, createDriftSweep } from "./environment/drift-sweep.js"
 import { fileRuntimeInstallsStore, runtimeInstallsDocument, type RuntimeInstallsStore } from "./environment/runtime-installs.js";
 import { agentSessionName } from "@intentic/sandbox-contract/session-names";
 import { turnStandingOf } from "./conversations/actor/turn-standing.js";
+import { isOver } from "./conversations/registry/archive.js";
 import { turnNotice, turnRunOf } from "./conversations/actor/conversation-holdings.js";
 import { automationsListen } from "./automations/announced-events.js";
 import { clearTurnTaint } from "./guard/turn-taint.js";
@@ -396,14 +397,7 @@ const createReaper = ({
         // A watch keeps the conversation for its wake; its finished turn's processes go regardless (2026-10-05).
         processOwnerLive: (owner) => owner === DAEMON_OWNER || conversations.turnInFlight(owner),
         ownerKnown: (owner) => agents.entry(owner) !== undefined,
-        // Gone only on the registry's word: one that lists no conversation at all says nothing about any.
-        ownerGone: (owner) => {
-            if (agents.ids().length === 0) {
-                return undefined;
-            }
-            const entry = agents.entry(owner);
-            return entry === undefined || entry.archivedAt !== undefined;
-        },
+        ownerGone: (owner) => isOver(agents, owner),
         liveSessionNames: () =>
             new Set([
                 ...conversations.liveSessionIds().flatMap((sessionId) => agentSessionName(sessionId) ?? []),

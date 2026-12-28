@@ -26,6 +26,7 @@ import { liveRequestRun } from "../conversations/actor/card-deps.js";
 import { expectWords, liveRunOf } from "../conversations/actor/conversation-holdings.js";
 import { turnStandingOf } from "../conversations/actor/turn-standing.js";
 import { conversationProfile } from "../conversations/registry/agents-store.js";
+import { isOver } from "../conversations/registry/archive.js";
 import { appDeclaration, declareApp, removeApp } from "../environment/apps/apps.js";
 import { approvedBlock, declaredNix, readNixCoverage } from "../environment/nix/nix-coverage.js";
 import { approveDraft, proposeDraft, rejectDraft, removeFromEnvironment, toolStanding } from "../environment/environment.js";
@@ -243,6 +244,7 @@ const gateNeedsOf = (whole: NeedsSliceDeps["whole"], logger: NeedsSliceDeps["log
         yeses,
         answered: (need, outcome) => askAnswered(whole(), need, outcome),
         ownerEmail: async () => (whole().auth === undefined ? undefined : await whole().ownerEmail()),
+        over: (conversationId) => liveRunOf(whole().conversations, conversationId) === undefined && isOver(whole().agents, conversationId) === true,
         logger,
     });
     return { queued: handler, asked: handler };
@@ -381,7 +383,8 @@ const passSiteChecks = (whole: NeedsSliceDeps["whole"]) => {
 };
 
 // What makes a needs pass run now rather than on the fallback timer (2026-10-20): the runtime domains above, a secret
-// stored anywhere, and a keyring read that may list a new entry.
+// stored anywhere, a keyring read that may list a new entry, and conversations filed away or gone, whose approval cards go
+// with them.
 const worldChangesOf =
     (whole: NeedsSliceDeps["whole"], logger: NeedsSliceDeps["logger"]): NonNullable<NeedsDeps["subscribeWorldChanges"]> =>
     (recheck) => {
@@ -394,6 +397,8 @@ const worldChangesOf =
             }, logger),
             services.onSecretsChanged(recheck),
             services.keyringLink.onRefreshed(() => recheck()),
+            services.events.subscribe("conversations.archived", () => recheck()),
+            services.events.subscribe("conversations.forgotten", () => recheck()),
         ];
         return () => {
             for (const stop of stops) {

@@ -1,4 +1,4 @@
-import { type TranscriptRow, TranscriptRowSchema } from "@intentic/sandbox-contract/events/transcript";
+import { REQUEST_FIELDS, type TranscriptRow, TranscriptRowSchema } from "@intentic/sandbox-contract/events/transcript";
 import { positionRowId } from "@intentic/sandbox-contract/ids/row-ids";
 import { parseJsonOr } from "@intentic/base/json";
 import { previewOf } from "./record-rows.js";
@@ -25,6 +25,9 @@ export interface TranscriptWindow {
     // and they fit one page; otherwise the latest page, said not to be `continuous`. Ignored beside `before`.
     readonly after?: number | undefined;
     readonly afterRow?: string | undefined;
+    // Cards still waiting on a person, by request id: a page read back goes on past `turns` to the turn that asked each,
+    // as far as `maxRows` and `maxBytes` let it, and is the page it would have been where they do not.
+    readonly reach?: readonly string[] | undefined;
 }
 
 export interface TranscriptPage {
@@ -99,11 +102,15 @@ interface PageBounds {
     readonly turns: number;
     readonly maxRows: number;
     readonly maxBytes: number;
+    readonly reach: readonly string[];
 }
 
-// Walks back from `end` collecting rows until `turns` user messages have opened, or `maxRows`/`maxBytes` is hit; only
-// collected rows are parsed.
-const scanBack = async (at: Taken, end: number, { turns, maxRows, maxBytes }: PageBounds): Promise<TranscriptPage> => {
+// Walks back from `end` collecting rows until `turns` user messages have opened and every card of `reach` is in, or
+// `maxRows`/`maxBytes` is hit; only collected rows are parsed.
+const scanBack = async (at: Taken, end: number, { turns, maxRows, maxBytes, reach }: PageBounds): Promise<TranscriptPage> => {
+    const unmet = new Set(reach);
+    // The last turn past `turns` worth ending the page on: the one that completes the count, then each that brought a card in.
+    let whole: { readonly rows: number; readonly from: number; readonly unmet: number } | undefined;
     const rows: TranscriptRow[] = [];
     let from = end;
     let seen = 0;
@@ -123,15 +130,30 @@ const scanBack = async (at: Taken, end: number, { turns, maxRows, maxBytes }: Pa
         rows.unshift(...rowsTaken);
         bytes += taken.bytes;
         from = index;
+        for (const row of unmet.size === 0 ? [] : rowsTaken) {
+            for (const field of REQUEST_FIELDS) {
+                unmet.delete(row[field]?.requestId ?? "");
+            }
+        }
         // Stops on the user row that opens the oldest wanted turn, not the row after it, so its answers keep their
         // question.
-        if (seen === turns) {
-            break;
+        if (rowsTaken[0]?.role === "user" && seen >= turns) {
+            if (whole === undefined || unmet.size < whole.unmet) {
+                whole = { rows: rows.length, from, unmet: unmet.size };
+            }
+            if (unmet.size === 0) {
+                break;
+            }
         }
         // Row ceiling wins over the turn boundary; `more` carries whatever a fanned-out turn leaves behind.
         if (end - from >= maxRows) {
             break;
         }
+    }
+    // A card further back than a page may hold: the turns walked for it alone are left out again.
+    if (unmet.size > 0 && whole !== undefined) {
+        rows.splice(0, rows.length - whole.rows);
+        from = whole.from;
     }
     let prompt: TranscriptPage["prompt"];
     if (from > 0 && rows[0]?.role !== "user") {
@@ -240,8 +262,8 @@ export const pageIn = (at: Positioned, window: TranscriptWindow): Promise<Transc
     pageOf(
         window,
         (forward) => forwardIn(at, forward),
-        ({ before, turns = DEFAULT_WINDOW_TURNS, maxRows = MAX_WINDOW_ROWS, maxBytes = MAX_WINDOW_BYTES, fit }) =>
-            scanBack(at.taken(fit), pageEnd(before, at.length), { turns, maxRows, maxBytes }),
+        ({ before, turns = DEFAULT_WINDOW_TURNS, maxRows = MAX_WINDOW_ROWS, maxBytes = MAX_WINDOW_BYTES, fit, reach = [] }) =>
+            scanBack(at.taken(fit), pageEnd(before, at.length), { turns, maxRows, maxBytes, reach }),
     );
 
 // Same windowing as `window`, for a caller that already holds the whole record in memory.

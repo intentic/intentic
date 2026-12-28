@@ -259,3 +259,22 @@ test("two tries at once leave one card, and one of them hears it was replaced", 
     expect(await waiting()).toHaveLength(1);
     expect(heard.filter((text) => typeof text === "string" && text.includes("took the place"))).toHaveLength(1);
 });
+
+// Until 2026-12-28 an archived conversation's card stayed on the Asks page for good, over an Allow that woke nobody.
+test("a conversation filed away takes its waiting calls with it: nobody is told, and one a person reopens asks again", async () => {
+    const card = { kind: "permission" as const, requestId: "", toolName: "Bash" };
+    await queue();
+    await raiseNeed(h.deps, { ...callOf("asked"), wait: { budgetMs: 0 } }, () => ({ title: "Run this?", subject: { kind: "asked", card, source: "posture" } }), () => undefined);
+    await h.needs().recheck();
+    expect((await h.all()).map(({ status }) => status)).toEqual(["open", "open"]);
+    h.turnEnds();
+    h.archived = true;
+    await h.needs().recheck();
+    const over = { status: "cancelled", outcome: "Its conversation was archived or deleted before anyone answered, so there is nothing left to allow." };
+    expect(await h.all()).toMatchObject([over, over]);
+    expect(h.woken).toEqual([]);
+    h.archived = false;
+    h.turnStarts();
+    expect(await queue()).toEqual(QUEUED);
+    expect((await h.all()).map(({ status }) => status)).toEqual(["open", "cancelled", "cancelled"]);
+});

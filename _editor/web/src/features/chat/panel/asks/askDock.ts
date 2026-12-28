@@ -45,7 +45,7 @@ export interface AskDock {
     readonly find: (key: string) => PendingAsk | undefined;
     /** From a stub: open the dock on this ask and hand its answer the keyboard. */
     readonly answer: (key: string) => void;
-    /** From the dock: the row the ask was made in, brought on screen above the footer. */
+    /** From the dock: the row the ask was made in, brought on screen above the footer, read back to where it is not loaded yet. */
     readonly showInChat: (key: string) => Promise<void>;
     /** Answers a card the dock carries, then follows the turn it lets go on. */
     readonly reply: (requestId: string, answer: CardAnswer) => Promise<void>;
@@ -183,19 +183,41 @@ const settleAnsweredElsewhere = (view: ConversationView, gateAsks: ReturnType<ty
     });
 };
 
+// The row an ask was made in, reading the pages above until one holds it: it may be from long before the turns this window
+// opened on. Undefined where none does, or a page could not be read.
+const rowOfAsk = async (view: ConversationView, pane: ParentNode, key: string): Promise<HTMLElement | undefined> => {
+    const { transcript } = view.conversation.value;
+    for (;;) {
+        const row = askRowIn(pane, key);
+        const from = transcript.historyFrom.value;
+        if (row !== undefined || !transcript.historyMore.value) {
+            return row;
+        }
+        await transcript.loadOlder();
+        if (transcript.historyFrom.value === from) {
+            return undefined;
+        }
+        await nextTick();
+    }
+};
+
 export const provideAskDock = (host: AskDockHost): AskDock => {
     const { view } = host;
     const conversationId = (): string => view.conversation.value.conversationId;
     const store = useNeeds();
     settleAnsweredElsewhere(view, store.asks);
     const needs = store.openFor(conversationId);
+    // Gate asks answered here whose need has not heard yet: with no row to read as answered, each would stand there a
+    // moment longer with its buttons on.
+    const answered = ref<ReadonlySet<string>>(new Set());
+    const gateNeeds = computed(() => store.asks.value.filter((need) => need.conversationId === conversationId() && isOpenNeed(need) && !answered.value.has(need.id)));
     const callers = useCallers(view);
     const elsewhere = useElsewhere(view, store);
     const read = pendingAsksReader();
     const waiting = computed(() =>
         read(view.messages.value, {
             ended: view.ending.value !== undefined,
-            needs: needs.value,
+            needs: [...needs.value, ...gateNeeds.value],
             needById: store.byId,
             callers: callers.value,
             elsewhere: elsewhere.value,
@@ -259,13 +281,14 @@ export const provideAskDock = (host: AskDockHost): AskDock => {
             setFolded(true);
             await nextTick();
         }
-        const row = askRowIn(pane, key);
+        const row = await rowOfAsk(view, pane, key);
         if (row !== undefined) {
             revealRow(row, scroller, footer());
         }
     };
     const reply = async (requestId: string, choice: CardAnswer): Promise<void> => {
         if (await view.conversation.value.requests.reply(requestId, choice)) {
+            answered.value = new Set(answered.value).add(requestId);
             host.pin();
         }
     };

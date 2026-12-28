@@ -17,6 +17,20 @@ const needOf = (id: string, subject: Need[`subject`], extra: Partial<Need> = {})
     NeedSchema.parse({ id, conversationId: `c1`, subject, title: `The ${id} need`, status: `open`, createdAt: 1, updatedAt: 1, ...extra });
 const SECRET = needOf(`n1`, { kind: `secret`, name: `NPM_TOKEN`, where: `the publish step` });
 const TOOL = needOf(`n2`, { kind: `environment`, tool: `ffmpeg`, steps: `RUN apt-get install -y ffmpeg` }, { createdAt: 5 });
+// A gate's ask, kept as a need whose card a row draws under its id.
+const GATE = needOf(
+    `need-g1`,
+    {
+        kind: `asked`,
+        gate: `command`,
+        source: `posture`,
+        standing: `any`,
+        key: `k1`,
+        words: { doing: `running this`, notYet: `It has not run yet`, again: `Run it again.`, declinedSo: `it did not run` },
+        card: { kind: `permission`, requestId: ``, toolName: `Bash`, displayName: `Delete the old builds` },
+    },
+    { createdAt: 3 },
+);
 
 const asksOf = (messages: readonly ChatMessage[], sources: Partial<AskSources> = {}) =>
     pendingAsksReader()(messages, { ended: false, needs: [], needById: () => undefined, callers: [], elsewhere: { needs: [], chats: [] }, waitsOn: undefined, ...sources });
@@ -27,6 +41,7 @@ const keys = (messages: readonly ChatMessage[], sources?: Partial<AskSources>): 
 
 const question = (header: string, text: string) => ({ header, question: text, multiSelect: false, options: [{ label: `MIT`, description: `` }] });
 const card = (id: number, asked: Partial<ChatMessage>): ChatMessage => ({ id, role: `assistant`, text: ``, ...asked });
+const gateRow = (status: `pending` | `allowed`): ChatMessage => card(9, { permission: { requestId: GATE.id, toolName: `Bash`, status } });
 const ROWS: ChatMessage[] = [
     card(1, { plan: { requestId: `p0`, text: `# Old plan`, status: `approved` } }),
     card(2, { permission: { requestId: `r1`, toolName: `Bash`, displayName: `Run a command`, status: `pending` } }),
@@ -45,6 +60,10 @@ it.each<[string, readonly ChatMessage[], Partial<AskSources>, string]>([
         { needs: [TOOL, SECRET] },
         `card:r1 need:n1 need:n2`,
     ],
+    [`a gate's ask with no row here, as the card it is drawn as`, ROWS.slice(0, 2), { needs: [TOOL, GATE, SECRET] }, `card:r1 need:n1 card:need-g1 need:n2`],
+    [`one drawn here once`, [gateRow(`pending`)], { needs: [GATE] }, `card:need-g1`],
+    [`not one answered here that its need has not heard of yet`, [gateRow(`allowed`)], { needs: [GATE] }, ``],
+    [`nor one of a turn a person ended`, [], { needs: [GATE], ended: true }, ``],
     [`only the needs of a turn a person ended, which outlive it`, ROWS, { ended: true, needs: [SECRET] }, `need:n1`],
     [`the agents list's word until a card is drawn`, [], { waitsOn: `question` }, `undrawn`],
     [`not over a drawn card`, ROWS, { waitsOn: `question` }, `card:r1 need:n1 card:q1`],
@@ -76,6 +95,12 @@ it(`ends with the cards of other chats its reply asked for: the need itself, or 
     const asks = asksOf(ROWS, { needs: [SECRET], elsewhere: { needs: [gate, met, SECRET], chats: [other] } });
     expect(asks.map(({ key }) => key)).toEqual([`card:r1`, `need:n1`, `card:q1`, `need:n7`, `child:c9`]);
     expect(asks.at(-1)).toMatchObject({ kind: `permission`, label: `Clean up`, icon: `comments` });
+});
+
+it(`names a gate's ask with no row here as its card would, and docks its whole card`, () => {
+    const [ask] = asksOf([], { needs: [GATE] });
+    expect(ask).toMatchObject({ source: `card`, kind: `permission`, requestId: GATE.id, label: `Delete the old builds`, message: { permission: { status: `pending` } } });
+    expect(ask === undefined ? undefined : dockedBody(ask)).toBe(true);
 });
 
 it(`names each ask by the few words a person would use, and docks every card but a plan's`, () => {

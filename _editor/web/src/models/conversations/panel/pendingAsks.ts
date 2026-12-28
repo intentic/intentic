@@ -1,4 +1,5 @@
-import { isOpenNeed, type Need } from "@intentic/sandbox-contract/schemas/needs";
+import { gateRowOf } from "@intentic/sandbox-contract/policy/guardrails/gate-card";
+import { isNeedId, isOpenNeed, type Need } from "@intentic/sandbox-contract/schemas/needs";
 import { REQUEST_FIELDS, type RequestField } from "@intentic/sandbox-contract/events/transcript";
 import { formatMoney } from "@intentic/sandbox-contract/protocol/cards/card-purchase";
 import { planParts } from "@intentic/sandbox-contract/text/title";
@@ -166,15 +167,31 @@ const cardAskIn = (message: ChatMessage): CardAsk | undefined => {
 
 const needAskOf = (need: Need): NeedAsk => ({ source: `need`, key: `need:${need.id}`, need, icon: NEED_ICONS[need.subject.kind], label: needLabel(need) });
 
+// The id of a row this list draws from a need alone: no row of the transcript's has it.
+const NO_ROW = -1;
+
+// A need this window holds no row of, as its row would list it: a gate's as the card it is drawn as, any other as itself.
+const unloadedAskOf = (need: Need): PendingAsk | undefined => {
+    const row = gateRowOf(need);
+    return row === undefined ? needAskOf(need) : cardAskIn({ ...row, id: NO_ROW });
+};
+
+// The gate's ask a row's card shows answered: the need behind it may read open here for a moment longer.
+const answeredIn = (message: ChatMessage): string | undefined => REQUEST_FIELDS.map((field) => message[field]?.requestId).find((id) => id !== undefined && isNeedId(id));
+
 // A row's part in the list: the card it holds, or the need it raised. A need row stands for the need's LIVE state, read
 // at the end, so here it says where in the order the need was asked, and what the row recorded of it.
-type Found = { readonly card: CardAsk } | { readonly snapshot: Need };
+type Found = { readonly card: CardAsk } | { readonly snapshot: Need } | { readonly answered: string };
 const foundIn = (message: ChatMessage): Found | undefined => {
     if (message.role === `notice` && message.need !== undefined) {
         return { snapshot: message.need };
     }
     const card = cardAskIn(message);
-    return card === undefined ? undefined : { card };
+    if (card !== undefined) {
+        return { card };
+    }
+    const answered = answeredIn(message);
+    return answered === undefined ? undefined : { answered };
 };
 
 /** Another conversation as the dock reads it off the fleet. */
@@ -186,7 +203,7 @@ export interface ChildStanding extends AgentStanding {
 export interface AskSources {
     /** Whether a person has ended this turn: a turn ended owes nobody an answer, whatever it is still unwinding. */
     readonly ended: boolean;
-    /** The needs this chat raised that are still open, live. */
+    /** The needs this chat raised that are still open, live, a gate's asks among them. */
     readonly needs: readonly Need[];
     /** A need's live state by id, whatever its standing: what a row's need is read as, its own record when the store has none. */
     readonly needById: (id: string) => Need | undefined;
@@ -236,7 +253,12 @@ export const pendingAsksReader = (): ((messages: readonly ChatMessage[], sources
         const open = new Map(sources.needs.filter(isOpenNeed).map((need) => [need.id, need]));
         const asks: PendingAsk[] = [];
         for (const found of scan(messages)) {
+            if (`answered` in found) {
+                open.delete(found.answered);
+                continue;
+            }
             if (`card` in found) {
+                open.delete(found.card.requestId);
                 // A gate's card is drawn again in the next turn that meets it open, one ask either way.
                 if (!sources.ended && !asks.some((ask) => ask.key === found.card.key)) {
                     asks.push(found.card);
@@ -251,7 +273,14 @@ export const pendingAsksReader = (): ((messages: readonly ChatMessage[], sources
             open.delete(need.id);
         }
         // Needs whose row this window does not hold (raised before the rows it read, or on its way), in the order raised.
-        asks.push(...[...open.values()].sort((a, b) => a.createdAt - b.createdAt).map(needAskOf));
+        // A gate's among them: until 2026-12-28 its card waited unseen above a chat the board said "Needs you" of, since a
+        // window reads a chat's last twenty turns.
+        for (const need of [...open.values()].sort((a, b) => a.createdAt - b.createdAt)) {
+            const ask = unloadedAskOf(need);
+            if (ask !== undefined && !(sources.ended && ask.source === `card`)) {
+                asks.push(ask);
+            }
+        }
         asks.push(...sources.callers.map(callerAskOf));
         const elsewhere = [...sources.elsewhere.needs.filter(isOpenNeed).map(needAskOf), ...sources.elsewhere.chats.map(chatAskOf)];
         asks.push(...elsewhere.filter(({ key }) => !asks.some((ask) => ask.key === key)));

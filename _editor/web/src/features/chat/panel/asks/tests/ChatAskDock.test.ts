@@ -91,6 +91,36 @@ const EXPLAINED: ChatMessage = {
         questions: [{ ...QUESTION.question!.questions[0]!, options: [{ label: `MIT`, description: `Anyone may sell it.` }] }],
     },
 };
+/** A command a gate asked about, kept as a need. */
+const gateNeed = (id: string, told: Partial<Need> = {}): Need =>
+    NeedSchema.parse({
+        id,
+        conversationId: `c1`,
+        title: `Run a command`,
+        status: `open`,
+        createdAt: 1,
+        updatedAt: 1,
+        subject: {
+            kind: `asked`,
+            gate: `command`,
+            source: `posture`,
+            standing: `any`,
+            key: `k-${id}`,
+            words: {
+                doing: `running this`,
+                notYet: `It has not run yet`,
+                again: `Run it again.`,
+                declinedSo: `it did not run`,
+            },
+            card: {
+                kind: `permission`,
+                requestId: id,
+                toolName: `Bash`,
+                displayName: `Run a command`,
+            },
+        },
+        ...told,
+    });
 const RUN = permission(2, `r1`, `Run a command`);
 const PLAN: ChatMessage = { id: 2, role: `assistant`, text: ``, plan: { requestId: `d1`, text: `# Ship the importer\n\nSteps.`, status: `pending` } };
 
@@ -311,48 +341,62 @@ it(`stands what parks the turn before an older need`, async () => {
 
 // Its turn is over, so no stream tells this window: the need is what every window hears.
 it(`reads a gate's card as it was answered in another window, and leaves the ones still open`, async () => {
-    const need = (id: string, told: Partial<Need> = {}): Need =>
-        NeedSchema.parse({
-            id,
-            conversationId: `c1`,
-            title: `Run a command`,
-            status: `open`,
-            createdAt: 1,
-            updatedAt: 1,
-            subject: {
-                kind: `asked`,
-                gate: `command`,
-                source: `posture`,
-                standing: `any`,
-                key: `k-${id}`,
-                words: {
-                    doing: `running this`,
-                    notYet: `It has not run yet`,
-                    again: `Run it again.`,
-                    declinedSo: `it did not run`,
-                },
-                card: {
-                    kind: `permission`,
-                    requestId: id,
-                    toolName: `Bash`,
-                    displayName: `Run a command`,
-                },
-            },
-            ...told,
-        });
     // `need-b` drawn again by a later turn is one line.
     const { chat, dock, lines, settle } = await dockOver([
         permission(1, `need-a`, `Run a command`),
         permission(2, `need-b`, `Run a command`),
         permission(3, `need-b`, `Run a command`),
     ]);
-    gateAsks.value = [need(`need-a`), need(`need-b`)];
+    gateAsks.value = [gateNeed(`need-a`), gateNeed(`need-b`)];
     await settle();
     expect(dock.asks.value).toHaveLength(2);
-    gateAsks.value = [need(`need-a`, { status: `met`, answeredBy: `owner@corp.com` }), need(`need-b`)];
+    gateAsks.value = [gateNeed(`need-a`, { status: `met`, answeredBy: `owner@corp.com` }), gateNeed(`need-b`)];
     await settle();
     expect(chat.transcript.messages.value[0]?.permission?.status).toBe(`allowed`);
     expect(lines()).toEqual([`Answer need-b`]);
+});
+
+// A window reads a chat's last twenty turns: on 2026-12-28 a card asked before them held the chat on "Needs you" with nothing
+// over its composer until the reader scrolled up to it.
+describe(`a gate's card asked before the turns this window read`, () => {
+    it(`stands over the composer from its need, is answered there, and goes`, async () => {
+        gateAsks.value = [gateNeed(`need-old`), gateNeed(`need-other`, { conversationId: `c9` }), gateNeed(`need-met`, { status: `met` })];
+        const { chat, dock, pin, lines, press, settle } = await dockOver([RUN]);
+        expect(dock.asks.value.map(({ key }) => key)).toEqual([`card:r1`, `card:need-old`]);
+        dock.pick(`card:need-old`);
+        await settle();
+        expect(lines()).toEqual([`Answer need-old`]);
+        const reply = jest.spyOn(chat.requests, `reply`).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+        // One the daemon did not take stays up to be answered again.
+        await press(`Answer need-old`);
+        expect([lines(), pin.mock.calls.length]).toEqual([[`Answer need-old`], 0]);
+        await press(`Answer need-old`);
+        expect(reply.mock.calls.map(([requestId]) => requestId)).toEqual([`need-old`, `need-old`]);
+        // Before its need says so: its buttons do not come back.
+        expect(lines()).toEqual([`Answer r1`]);
+    });
+
+    it(`is found where it was asked by reading back to it, and no further once a page fails`, async () => {
+        gateAsks.value = [gateNeed(`need-old`)];
+        const { chat, dock, element } = await dockOver([]);
+        element.classList.add(`chat-pane`);
+        const scroller = document.createElement(`div`);
+        scroller.className = `chat-scroller`;
+        const scrolled = jest.fn();
+        scroller.scrollBy = scrolled;
+        element.append(scroller);
+        const { historyFrom, historyMore } = chat.transcript;
+        [historyFrom.value, historyMore.value] = [60, true];
+        const read = jest.spyOn(chat.transcript, `loadOlder`).mockResolvedValueOnce(undefined);
+        await dock.showInChat(`card:need-old`);
+        expect(read).toHaveBeenCalledTimes(1);
+        read.mockImplementation(async () => {
+            historyFrom.value -= 20;
+            scroller.innerHTML = historyFrom.value === 20 ? `<div data-ask-row="card:need-old"></div>` : ``;
+        });
+        await dock.showInChat(`card:need-old`);
+        expect([read.mock.calls.length, historyFrom.value]).toEqual([3, 20]);
+    });
 });
 
 it(`answers a plan at the end of its line, with the notes in the box, its body left in the transcript`, async () => {

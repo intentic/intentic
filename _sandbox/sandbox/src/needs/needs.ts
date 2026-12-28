@@ -386,7 +386,7 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
                 return undefined;
             });
             if (isGone(checked)) {
-                await settle(need.id, "declined", checked.gone, undefined);
+                await settle(need.id, checked.withdrawn === true ? "cancelled" : "declined", checked.gone, undefined);
             } else if (checked !== undefined) {
                 await settle(need.id, "met", checked.result, undefined, checked);
             }

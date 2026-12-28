@@ -144,7 +144,8 @@ export const queuedWords = (because: string, words: AskWords, need: string | und
     `Queued for ${mid(words)}: ${because}, so ${words.doing} waits for their yes. ${words.notYet}. ` +
     `It waits for them as a need${need === undefined ? "" : ` (${need})`} with no time limit, and this turn may end while it does: ` +
     `if they allow it, this conversation is woken to make this exact call again, and it goes through then, once. ` +
-    `Nothing is broken and nothing refused it, and the same call made again meanwhile gets this same answer.${ending(notAnother(words))} ` +
+    `Nothing is broken and nothing refused it, and the same call made again meanwhile gets this same answer.` +
+    `${need === undefined ? "" : ` \`needs cancel ${need}\` takes it back.`}${ending(notAnother(words))} ` +
     `Only the owner changes what their guardrails queue, on Sandbox ▸ Guardrails; \`guardrails\` prints them.`;
 
 /** Said after `queuedWords` where the call took the place of earlier ones (queue/queued-asks.ts `standsInFor`), by their needs. Pure. */

@@ -74,6 +74,8 @@ export interface AskHarness {
     stands: "nothing" | "everything" | "mark";
     // Whether a wake goes nowhere, as when the daemon goes down between the answer and its wake.
     deaf: boolean;
+    // Whether the conversation was filed away.
+    archived: boolean;
     // A fresh file, ledger and turn, with nothing heard or standing: for a suite's beforeEach.
     readonly reset: () => void;
 }
@@ -142,7 +144,7 @@ export const askHarness = ({ conversationId = ASKED_IN, answered = async () => u
     const standing: AskDeps["standing"] = async (_conversationId, hardRule) => harness.stands === "mark" || (harness.stands === "everything" && !hardRule);
     const build = () => {
         const store = needsStoreOver(file);
-        const queued = queuedNeed({ yeses, answered, ownerEmail: async () => OWNER, logger: quiet });
+        const queued = queuedNeed({ yeses, answered, ownerEmail: async () => OWNER, over: () => harness.archived, logger: quiet });
         const kinds: NeedKinds = {
             capability: inert,
             secret: inert,
@@ -237,6 +239,7 @@ export const askHarness = ({ conversationId = ASKED_IN, answered = async () => u
         },
         stands: "nothing",
         deaf: false,
+        archived: false,
         reset: () => {
             file = textNeedsFile();
             yeses = gateYeses(textLedger());
@@ -245,6 +248,7 @@ export const askHarness = ({ conversationId = ASKED_IN, answered = async () => u
             }
             harness.stands = "nothing";
             harness.deaf = false;
+            harness.archived = false;
             harness.restart();
             harness.turnStarts();
         },

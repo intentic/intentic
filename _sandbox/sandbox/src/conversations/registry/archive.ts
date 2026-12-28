@@ -31,14 +31,29 @@ import { boardCard } from "./board-card.js";
 // - ready: held work nobody has landed yet
 // - error/interrupted: a failure or a daemon death nobody has seen
 // - watching: an idle card parked on an armed watch is waiting for its wake, not finished
+// - a flag raised: an idle card whose agent asked a person something and went on is in Attention, and archiving takes its
+//   approval cards with it (2026-12-28)
 // - waiting words: a message booked for later (a time, another agent's land) or held by a stop or a refusal is work
 //   still to come, which an archive would drop; a conversation a booking opened has no checkout or branch yet either,
 //   which the boot's vanished-checkout pass must not read as one ended for good
 export const archivable = (agent: AgentSummary): boolean =>
     agent.archivedAt === undefined &&
     (agent.status === "landed" || agent.status === "idle") &&
+    !Object.values(agent.attention).some((flag) => flag === true) &&
     (agent.watches ?? []).length === 0 &&
     (agent.queue?.items.length ?? 0) === 0;
+
+/**
+ * Whether nothing works in the conversation any more: it is archived, or it left the registry. Undefined where the
+ * registry lists no conversation at all, which says nothing about any one of them.
+ */
+export const isOver = (agents: Pick<AgentsRegistry, "ids" | "entry">, id: string): boolean | undefined => {
+    if (agents.ids().length === 0) {
+        return undefined;
+    }
+    const entry = agents.entry(id);
+    return entry === undefined || entry.archivedAt !== undefined;
+};
 
 // Aged out per the retention setting: the unattended sweep's rule, narrower than the board's Clear, which names its ids.
 // A conversation somebody's composer still holds an unsent message for is waiting on them, not finished, however long
@@ -63,7 +78,7 @@ export interface AgentArchiveDeps {
     readonly turns?: Pick<TurnStarter, "stop">;
     // What ends the children and watches of a conversation leaving; a suite that arms and spawns nothing leaves it out.
     readonly turnEngine?: Pick<TurnEngine, "familyOf" | "cancelFamily" | "cancelWatchersFor">;
-    // Where a conversation leaving for good is announced, so what waited on it lets go; a suite that queues nothing
+    // Where a conversation filed away or leaving for good is announced, so what waited on it lets go; a suite that queues nothing
     // leaves it out.
     readonly events?: Pick<DomainEvents, "publish">;
 }
@@ -155,6 +170,7 @@ export const archiveAgents = async (deps: AgentArchiveDeps, ids: readonly string
             await deps.turnEngine?.cancelWatchersFor(id);
             await deps.reaper?.reapConversation(id, { force: true });
         }
+        deps.events?.publish("conversations.archived", { ids: archived });
         // Their children stop with them, by hand, by the Clear and by the aged sweep alike: filed away first, so a child
         // stopped now tells its parent nothing and lands as any conversation does.
         await endFamily(deps, familyBelow(deps, archived), "archived");

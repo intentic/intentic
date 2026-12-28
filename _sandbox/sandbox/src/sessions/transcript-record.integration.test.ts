@@ -32,6 +32,32 @@ const ageBlobs = async (root: string): Promise<void> => {
 // SAFETY: a matcher standing in for the id the record mints as it appends, compared only by toEqual.
 const ROW_ID = expect.any(String) as string;
 
+// 2026-12-28: a chat opened on its last turns with nothing to answer, the card it waited with a page above.
+describe("a page that has cards to reach back to", () => {
+    const waits = (requestId: string): TranscriptRow => ({ role: "assistant", text: `ask ${requestId}`, permission: { requestId, toolName: "Bash", status: "pending" } });
+    // Eight turns of a question and an answer, with a card after the answer in the second and the fourth.
+    const rows: TranscriptRow[] = Array.from({ length: 8 }, (_, turn) => [asked(`q${turn}`), said(`a${turn}`), ...(turn === 1 || turn === 3 ? [waits(`need-${turn}`)] : [])]).flat();
+    const opensOn = async (window: Parameters<typeof windowOf>[1]) => {
+        const { rows: page, from, more } = await windowOf(rows, { turns: 2, ...window });
+        expect(rows.slice(from).map(({ text }) => text)).toEqual(textsOf(page));
+        return [page[0]?.text, more];
+    };
+
+    it("opens on the turn that asked the oldest of them, and on its own turns where none waits further back", async () => {
+        expect(await opensOn({})).toEqual(["q6", true]);
+        expect(await opensOn({ reach: ["need-3"] })).toEqual(["q3", true]);
+        expect(await opensOn({ reach: ["need-3", "need-1"] })).toEqual(["q1", true]);
+        expect(await opensOn({ turns: 6, reach: ["need-3"] })).toEqual(["q2", true]);
+    });
+
+    it("goes no further than a page may hold, and carries nothing for a card it could not reach", async () => {
+        expect(await opensOn({ reach: ["need-1"], maxRows: 12 })).toEqual(["q6", true]);
+        expect(await opensOn({ reach: ["need-3", "need-1"], maxRows: 13 })).toEqual(["q3", true]);
+        expect(await opensOn({ reach: ["need-gone"] })).toEqual(["q6", true]);
+        expect(await opensOn({ reach: ["need-gone"], turns: 20 })).toEqual(["q0", false]);
+    });
+});
+
 describe("fileTranscriptRecord", () => {
     // The row index is kept across calls and extended over the appended tail; every answer must still be what a fresh
     // read of the file would say.

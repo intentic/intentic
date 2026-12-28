@@ -177,6 +177,8 @@ export const services = (overrides: ServiceOverrides = {}): Services => {
         // No owner bound, so nobody is an invitee and no turn is jailed for whom it acts for (access/invitee-turns.ts).
         // First too, for the same reason.
         ownerEmail: async () => undefined,
+        // Nothing asked of anybody: a chat's page is read back to the cards that wait in it (conversations/transcript-page-answer.ts).
+        needs: unstubbed("needs", { list: async () => [] }),
         ...authSliceFake({ auth }, rest.passkeys),
         ...appStateSliceFake(),
         ...automationsSliceFake((conversationId) => conversationsFake.agents.entry(conversationId)?.archivedAt !== undefined),

@@ -4,6 +4,7 @@ import { IN_MEMORY } from "@intentic/base/sqlite";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { openConversationsDb } from "../../store/conversations-db.js";
 import { beginTurn } from "../actor/conversation-actors.testing.js";
+import { createDomainEvents } from "../../seams/domain-events.js";
 import { fakeTurns } from "../../seams/turn-starter.testing.js";
 import { fleetStoreOver } from "./agents-registry.testing.js";
 import { noPresences } from "../land/tests/landed-presence.testing.js";
@@ -27,6 +28,7 @@ import {
     archivableByAge,
     archiveAgents,
     goesWithParent,
+    isOver,
     purgeArchived,
     sweepAgedAgents,
     sweepQuietCheckouts,
@@ -112,6 +114,8 @@ describe("archivable", () => {
         // Daemon died mid-turn; not `running`, so sweeping it away unread is what this status prevents.
         expect(archivable(card({ status: "interrupted" }))).toBe(false);
         expect(archivable(card({ archivedAt: 1 }))).toBe(false);
+        // Its agent asked a person something and went on: the ask goes with the card, so it is not aged out from under them.
+        expect(archivable(card({ status: "idle", attention: { ...card().attention, need: true } }))).toBe(false);
         // Parked on an armed watch: waiting for its wake, not finished.
         expect(archivable(card({ status: "idle", watches: [{ id: "watch-k3f9", note: "CI", intervalSeconds: 60, deadlineAt: 1 }] }))).toBe(false);
         // A message booked for later, or held, is work still to come: archiving would drop it.
@@ -190,11 +194,19 @@ describe("agedFamilies", () => {
 });
 
 describe("archiveAgents", () => {
-    it("retires each checkout, then marks the entries", async () => {
-        const { agents, conversations } = await settledFleet("c1");
+    it("retires each checkout, marks the entries, then says they are filed away", async () => {
+        const { agents, conversations } = await settledFleet("c1", "c2");
         const { worktrees, retire } = stubWorktrees();
+        const events = createDomainEvents(() => undefined);
+        const said: unknown[] = [];
+        events.subscribe("conversations.archived", ({ ids }) => said.push(ids.map((id) => [id, isOver(agents, id)])));
 
-        const { archived, failed } = await archiveAgents({ agents, conversations, agentWorktrees: worktrees, logger }, ["c1"], 9_000);
+        const { archived, failed } = await archiveAgents({ agents, conversations, agentWorktrees: worktrees, logger, events }, ["c1"], 9_000);
+
+        expect(said).toEqual([[["c1", true]]]);
+        expect([isOver(agents, "c2"), isOver(agents, "deleted")]).toEqual([false, true]);
+        // A registry that lists nothing (one not read yet) says nothing of any conversation.
+        expect(isOver({ ids: () => [], entry: () => undefined }, "c1")).toBeUndefined();
 
         expect(archived).toEqual(["c1"]);
         expect(failed).toEqual([]);
