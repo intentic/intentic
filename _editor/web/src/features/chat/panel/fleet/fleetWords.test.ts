@@ -36,13 +36,14 @@ it.each<[string, Partial<MachineLoad>, string[]]>([
     [`the computer is`, { host: HOST }, [`rog low on memory · 4.2 GB free`]],
     [`the VM's stranded part stays in the hover`, { host: { ...HOST, vmUnusedMb: 40 } }, [`rog low on memory · 4.2 GB free`]],
     [`the agent read nothing of the VM`, { host: { ...HOST, vmMb: undefined, vmUnusedMb: undefined } }, [`rog low on memory · 4.2 GB free`]],
-    [`something else is shorter`, { host: HOST, strain: [`agents`, `memory`], agents: 8 }, [`8 agents running and Windows has only 4.2 GB`]],
-    [`the sandbox's own budget is`, { host: { ...HOST, availableMb: 20 * MB, binding: false } }, [`this sandbox has only 1.1 GB`]],
-    [`the host says nothing of its memory`, {}, [`only 1.1 GB of memory free`]],
+    [`something else is shorter`, { host: HOST, strain: [`agents`, `memory`], agents: 8 }, [`Busy · 8 agents running · 4.2 GB RAM free in Windows`]],
+    [`the CPUs are shorter`, { host: HOST, strain: [`cpu`, `memory`] }, [`Busy · CPU full · 4.2 GB RAM free in Windows`]],
+    [`the sandbox's own budget is`, { host: { ...HOST, availableMb: 20 * MB, binding: false } }, [`1.1 GB RAM free in this sandbox`]],
+    [`the host says nothing of its memory`, {}, [`1.1 GB RAM free`]],
     [
         `the disk is refused, whatever is free on it`,
         { strain: [`disk`], diskRefusal: `C: is under the 95 GB it keeps.` },
-        [`C: is under the 95 GB it keeps.`],
+        [`Busy · C: is under the 95 GB it keeps`],
     ],
 ])(`names what is short where %s`, (_name, over, said) => {
     for (const part of said) {
@@ -90,11 +91,11 @@ const freed = (given: number, before: number, after?: number): MemoryReclaimResu
 });
 // A move inside Windows' own noise is no gain, and one the sandbox gave nothing toward is not its doing.
 it.each<[string, MemoryReclaimResult, string]>([
-    [`a gain`, freed(1.5, 4.2, 5.4), `Windows gained 1.2 GB`],
-    [`a loss`, freed(1, 4.2, 4.15), `Windows got nothing back`],
-    [`noise`, freed(1, 4.2, 4.25), `Windows got nothing back`],
-    [`nothing given`, freed(0, 4.2, 6), `Nothing came back`],
-    [`a computer that stopped answering`, freed(1, 4.2), `rog didn't say what Windows has now`],
+    [`a gain`, freed(1.5, 4.2, 5.4), `Windows gained 1.2 GB · 5.4 GB free`],
+    [`a loss`, freed(1, 4.2, 4.15), `Nothing gained · WSL kept 1.0 GB`],
+    [`noise`, freed(1, 4.2, 4.25), `Nothing gained · WSL kept 1.0 GB`],
+    [`nothing given`, freed(0, 4.2, 6), `Nothing to free in this sandbox`],
+    [`a computer that stopped answering`, freed(1, 4.2), `no reading from rog`],
 ])(`says what a press came to: %s`, (_name, result, said) => {
     expect(reclaimWords(result)).toContain(said);
 });

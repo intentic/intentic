@@ -11,7 +11,7 @@ it(`runs one press at a time, keeps it when asked to clear, then holds what came
     expect([reclaim.mock.calls.length, state.value]).toEqual([1, { kind: `running` }]);
     answer.resolve({ outcome: `refused`, why: `small` });
     await first;
-    expect(state.value).toEqual({ kind: `done`, text: `This sandbox holds too little memory to give any back.` });
+    expect(state.value).toEqual({ kind: `done`, text: `This sandbox has too little to free` });
     clear();
     expect(state.value).toEqual({ kind: `idle` });
 });

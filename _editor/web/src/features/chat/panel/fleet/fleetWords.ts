@@ -27,7 +27,8 @@ const memoryFree = (load: MachineLoad): string | undefined => (load.memoryFreeMb
 /* WHICH MEMORY IS SHORT, IN ONE GLANCE (2026-12-27). The strip names the computer and Windows' own Available, as Task
    Manager shows it; the WSL, reserve and sandbox figures belong in its hover, not in a paragraph over the composer.
    Where the sandbox's own budget is what is short, the line says "this sandbox". A host that says nothing (a Linux host,
-   an agent older than the reading) keeps the sentence it always had. */
+   an agent older than the reading) gets the figure alone. Every line here, what a press came to included, is a few words
+   joined by dots, so the strip's buttons stay on its row. */
 
 // The computer under this machine, when it is the strongest reason the machine is not calm: memory leads the strains and
 // the computer's room is what that memory came to.
@@ -45,7 +46,7 @@ const memoryPhrase = (load: MachineLoad): string => {
     return load.host === undefined ? t(`chat.fleetAdvice.strainMemory`, { free }) : t(`chat.fleetAdvice.strainMemorySandbox`, { free });
 };
 
-// A machine's refusal of disk work as a clause: its sentence without the stop, to sit inside one of ours.
+// A machine's refusal of disk work: its sentence without the stop, to sit between our dots.
 const refusalWords = (refusal: string): string => refusal.replace(/\.$/u, ``);
 
 // One strain in a few words, the figure that shows it where there is one.
