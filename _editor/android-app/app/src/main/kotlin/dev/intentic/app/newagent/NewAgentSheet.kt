@@ -315,7 +315,7 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         if (ask.shared) shared = true
         if (!showing) {
             showing = true
-            composer.modelsOwed()
+            composer.catchUp()
             back.isEnabled = true
             visibility = VISIBLE
             host.sheetShown(true)
@@ -461,7 +461,7 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
     private fun fork(of: ForkOf, words: String?) {
         val source = AppState.snapshot.board?.firstOrNull { it.id == of.conversationId }
         fork = of
-        composer.fork(words, source)
+        composer.fork(of.conversationId, words, source)
         val name = source?.title ?: activity.getString(R.string.agents_agent_status_untitled_agent)
         val said = SpannableStringBuilder(activity.getString(R.string.chat_chat_fork_line_forked)).apply {
             setSpan(ForegroundColorSpan(ui.color(R.color.muted)), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -512,9 +512,9 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         if (kept.getBoolean(UP)) open(Ask(shared = kept.getBoolean(SHARED)), animate = false)
     }
 
-    /** The app is looked at again: a model connected on the web's page meanwhile is there to pick. */
+    /** The app is looked at again: a model connected on the web's page meanwhile is there to pick, and what was switched there shows. */
     fun resumed() {
-        if (showing) composer.modelsOwed()
+        if (showing) composer.catchUp()
     }
 
     // ---- Where it goes.
@@ -552,7 +552,7 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         // A sandbox asleep, or one just signed in to, answers no read until its link is up.
         val wasLive = live
         live = snapshot.link is LinkState.Live
-        if (live && !wasLive) composer.modelsOwed()
+        if (live && !wasLive) composer.catchUp()
         drawWhere()
         val before = awaiting ?: return
         snapshot.board.orEmpty().firstOrNull { it.startedHere != null && it.id !in before }?.let { reveal(it.id) }

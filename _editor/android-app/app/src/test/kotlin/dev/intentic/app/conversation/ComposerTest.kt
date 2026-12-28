@@ -151,16 +151,19 @@ class ComposerTest {
     @Test
     fun aControlRidesTheRowOnceSetAndWaitsInMoreUntilThen() {
         val picks = Picks()
-        assertEquals(emptyList<Control>(), picks.chips(opening = true))
-        assertEquals(Control.entries.toList(), picks.overflow(opening = true))
+        assertEquals(emptyList<Control>(), picks.chips(opening = true, landing = true))
+        assertEquals(Control.entries.toList(), picks.overflow(opening = true, landing = true))
         picks.mode = AgentMode.Plan
         picks.lands = true
-        assertEquals(listOf(Control.MODE, Control.LAND), picks.chips(opening = true))
-        assertEquals(listOf(Control.PLACEMENT, Control.START, Control.ROLE), picks.overflow(opening = true))
+        assertEquals(listOf(Control.MODE, Control.LAND), picks.chips(opening = true, landing = true))
+        assertEquals(listOf(Control.PLACEMENT, Control.START, Control.ROLE), picks.overflow(opening = true, landing = true))
+        // How work lands is not offered until the sandbox has said, nor to who may not land there.
+        assertEquals(listOf(Control.MODE), picks.chips(opening = true, landing = false))
+        assertEquals(listOf(Control.PLACEMENT, Control.START, Control.ROLE), picks.overflow(opening = true, landing = false))
         // After the first message, where it runs, starts and lands is settled, so none of them is offered.
         picks.runner = "build-1"
-        assertEquals(listOf(Control.MODE), picks.chips(opening = false))
-        assertEquals(listOf(Control.ROLE), picks.overflow(opening = false))
+        assertEquals(listOf(Control.MODE), picks.chips(opening = false, landing = true))
+        assertEquals(listOf(Control.ROLE), picks.overflow(opening = false, landing = true))
     }
 
     @Test

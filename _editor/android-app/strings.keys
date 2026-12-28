@@ -170,6 +170,7 @@ chat.failure.held
 chat.failure.cutShort
 chat.failure.command
 agents.agentStatus.idle
+agents.agentStatus.keptSeparate
 shared.running
 agents.agentStatus.stopping
 agents.agentStatus.finishing
@@ -479,6 +480,8 @@ sandbox.builtInRoles.noAccounts
 sandbox.builtInRoles.noAccountsNote
 chat.words.manageRoles
 chat.composerMore.landWhenDone
+chat.composerMore.plain.keepSeparate
+chat.composerMore.plain.keepSeparateNote
 chat.composerMore.landWhenDoneNote
 chat.composerMore.holdOnBranchNote
 chat.composerMore.on
@@ -531,6 +534,7 @@ chat.composerQuickPick.now
 chat.composerQuickPick.here
 chat.composerQuickPick.landOn
 chat.composerQuickPick.landOff
+chat.composerQuickPick.plain.goesInItself
 chat.chatCapacityRail.accounts
 workspace.workspaceScopeChip.startHint
 shared.agents

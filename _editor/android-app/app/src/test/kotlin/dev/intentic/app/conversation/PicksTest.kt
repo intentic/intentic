@@ -3,6 +3,7 @@ package dev.intentic.app.conversation
 import dev.intentic.app.core.AgentMode
 import dev.intentic.app.core.StartBranch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PicksTest {
@@ -23,6 +24,41 @@ class PicksTest {
         assertEquals(chosen, Picks.read(chosen.write()))
         assertEquals(Picks(), Picks.read(null))
         assertEquals(Picks(), Picks.read("not ours"))
+    }
+
+    // "Off" cleared the choice in a sandbox that lands by itself too, and the work a person had held landed.
+    @Test
+    fun workIsHeldWhereTheSandboxLandsItAndLandsWhereItHoldsIt() {
+        val lands = Landing(byDefault = true, plain = true)
+        val holds = Landing(byDefault = false, plain = false)
+        val picks = Picks()
+        // Nothing picked: the sandbox's own answer is shown, and none is sent.
+        assertEquals(true, picks.landsIn(lands))
+        assertEquals(false, picks.landsIn(holds))
+        assertNull(picks.options(emptyList(), opening = true).lands)
+
+        picks.land(false, lands, fork = false)
+        assertEquals(false, picks.landsIn(lands))
+        assertEquals(false, picks.options(emptyList(), opening = true).lands)
+        // Back to the sandbox's own: the conversation follows it again.
+        picks.land(true, lands, fork = false)
+        assertNull(picks.options(emptyList(), opening = true).lands)
+
+        picks.land(true, holds, fork = false)
+        assertEquals(true, picks.options(emptyList(), opening = true).lands)
+        picks.land(false, holds, fork = false)
+        assertNull(picks.options(emptyList(), opening = true).lands)
+    }
+
+    // One that says nothing takes the hold on what it was cut from.
+    @Test
+    fun aForkAlwaysSaysWhetherItsWorkLands() {
+        val lands = Landing(byDefault = true, plain = true)
+        val picks = Picks(lands = false)
+        picks.land(true, lands, fork = true)
+        assertEquals(true, picks.options(emptyList(), opening = true).lands)
+        picks.land(false, lands, fork = true)
+        assertEquals(false, picks.options(emptyList(), opening = true).lands)
     }
 
     @Test

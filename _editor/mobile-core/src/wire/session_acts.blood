@@ -137,10 +137,12 @@ pub struct RewindResult {
     @jsonx.Json(omit: true) pub snapshot: Option<str> = .None
 }
 
-/// The part of `SandboxSettingsSchema` that says whether finished work lands by itself: its standing rules. Read
-/// leniently (every other setting ignored), since a phone needs one answer out of a hundred fields.
+/// The part of `SandboxSettingsSchema` that says whether finished work lands by itself: its standing rules, and the mode
+/// that words it. Read leniently (every other setting ignored), since a phone needs two answers out of a hundred fields.
 @derive(jsonx.Json, Eq, Default)
 pub struct SettingsRules {
+    /// `hands-on` or `hands-off`; absent from a daemon from before the mode, which runs hands-on.
+    @jsonx.Json(omit: true) pub mode: Option<str> = .None
     @jsonx.Json(default: true) pub rules: Vec<SettingsRule>
 }
 
@@ -192,6 +194,9 @@ pub fn SettingsRules.lands_by_default(s: SettingsRules) -> bool {
     }
     false
 }
+
+/// The web's `audienceOfMode`: a hands-off sandbox speaks plain words to everyone on it.
+pub fn SettingsRules.hands_off(s: SettingsRules) -> bool { s.mode == .Some("hands-off") }
 
 /// Whether a conversation with no answer of its own goes ahead without asking: `agents.questions` allows.
 pub fn GuardrailsView.proceeds_by_default(g: GuardrailsView) -> bool {

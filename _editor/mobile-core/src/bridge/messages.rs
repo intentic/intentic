@@ -215,8 +215,8 @@ pub enum Request {
     SessionFacts {
         agent: String,
     },
-    /// The open sandbox's own answers the session sheet's toggles fall back to: answered with
-    /// [`Outcome::SessionDefaults`]. Either reads false when the sandbox would not say (a reader below maintainer).
+    /// The open sandbox's own answers for a conversation that gives none, which the session sheet's toggles and a new
+    /// agent's landing show: answered with [`Outcome::SessionDefaults`].
     SessionDefaults,
     /// Whether `agent`'s finished work lands by itself; absent clears its own answer, so it follows the sandbox's.
     #[serde(rename_all = "camelCase")]
@@ -983,8 +983,12 @@ pub enum Outcome {
     },
     #[serde(rename_all = "camelCase")]
     SessionDefaults {
-        lands_by_default: bool,
+        /// Whether finished work lands by itself; absent when the sandbox would not say, which is no answer to show.
+        lands_by_default: Option<bool>,
+        /// Reads false when the sandbox would not say (a reader below maintainer).
         proceeds_by_default: bool,
+        /// The sandbox runs hands-off, whose words for landing are the web's plain ones.
+        hands_off: bool,
     },
     Asks {
         asks: Vec<AskCard>,

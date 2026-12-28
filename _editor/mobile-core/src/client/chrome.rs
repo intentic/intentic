@@ -204,9 +204,11 @@ impl Client {
             self.read_open::<SettingsRules>(SETTINGS.path),
             self.read_open::<GuardrailsView>(GUARDRAILS.path),
         );
+        let settings = settings.ok();
         Outcome::SessionDefaults {
-            lands_by_default: settings.is_ok_and(|settings| settings.lands_by_default()),
+            lands_by_default: settings.as_ref().map(SettingsRules::lands_by_default),
             proceeds_by_default: guardrails.is_ok_and(|rules| rules.proceeds_by_default()),
+            hands_off: settings.is_some_and(|settings| settings.hands_off()),
         }
     }
 

@@ -196,6 +196,7 @@ class ConversationScreen(
             // Refused while the sandbox was out of reach: asked again by itself, once, when it is back.
             val back = snapshot.link == LinkState.Live
             if (back && !reached && refused != null) open()
+            if (back && !reached && frame == null) askDefaults()
             reached = back
             empty(snapshot)
             linked(snapshot)
@@ -385,7 +386,8 @@ class ConversationScreen(
     }
 
     private fun askDefaults() {
-        if (defaults != null) return
+        // Out of reach, the sandbox did not say.
+        if (defaults?.landsByDefault != null) return
         Calls.send(Request.SessionDefaults) { outcome -> if (outcome is Outcome.SessionDefaults) defaults = outcome.content }
     }
 

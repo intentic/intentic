@@ -163,6 +163,7 @@
     <string name="chat_failure_cut_short">El agente se detuvo antes de terminar.</string>
     <string name="chat_failure_command">El agente leyó esto como un comando que no tiene.</string>
     <string name="agents_agent_status_idle">Inactivo</string>
+    <string name="agents_agent_status_kept_separate">Se mantiene aparte</string>
     <string name="shared_running">En marcha</string>
     <string name="agents_agent_status_stopping">Deteniendo…</string>
     <string name="agents_agent_status_finishing">Terminando…</string>
@@ -527,6 +528,8 @@
     <string name="sandbox_built_in_roles_no_accounts_note">Ninguna cuenta con sesión: no puede publicar ni navegar como tú.</string>
     <string name="chat_words_manage_roles">Gestionar roles</string>
     <string name="chat_composer_more_land_when_done">Integrar al terminar</string>
+    <string name="chat_composer_more_plain_keep_separate">Mantener aparte</string>
+    <string name="chat_composer_more_plain_keep_separate_note">Sus cambios no entran en tus archivos.</string>
     <string name="chat_composer_more_land_when_done_note">Su trabajo terminado se integra solo.</string>
     <string name="chat_composer_more_hold_on_branch_note">Deja su trabajo terminado en la rama.</string>
     <string name="chat_composer_more_on">Activado</string>
@@ -579,6 +582,7 @@
     <string name="chat_composer_quick_pick_here">Aquí</string>
     <string name="chat_composer_quick_pick_land_on">Se integra solo</string>
     <string name="chat_composer_quick_pick_land_off">Se retiene en la rama</string>
+    <string name="chat_composer_quick_pick_plain_goes_in_itself">Entra solo</string>
     <string name="chat_chat_capacity_rail_accounts">Cuentas</string>
     <string name="workspace_workspace_scope_chip_start_hint">Una copia nueva del espacio de trabajo compartido</string>
     <string name="shared_agents">Agentes</string>

@@ -113,7 +113,8 @@ import java.util.UUID
  * Redesign area 6: the fixture is said once the core has said its own first word (that nobody is signed in), so a cold
  * start shows it too. `--ez newagent true` opens the New agent sheet over it, `--ez dictate true` the sheet with
  * dictation, `--es fork p1` a fork of that card's conversation in it, and `--ez unconnected true` has no model connected;
- * a share sent here (`-a android.intent.action.SEND …`) is handed on to the app as another app's would be.
+ * a share sent here (`-a android.intent.action.SEND …`) is handed on to the app as another app's would be. `--es mode
+ * hands-off` (or `unsaid`) is how the sandbox lands finished work ([PreviewStage.defaults]).
  * The requests the sheet makes of a sandbox (who reads a new agent, the models, the runners, an upload, the draft, the
  * first message) are answered here ([Calls.preview]): a sent one puts its card at the top of Active, as the core does.
  */
@@ -127,6 +128,7 @@ class PreviewBoard : Activity() {
             WebHost.heard = { message -> Log.i("WebBridge", message) }
         }
         unconnected = intent.getBooleanExtra("unconnected", false)
+        mode = intent.getStringExtra("mode")
         opened = intent.getIntExtra("rows", 0)
         Catalog.providers = models()
         drafts.clear()
@@ -372,6 +374,7 @@ class PreviewBoard : Activity() {
     // What a sandbox would answer the New agent sheet; anything else goes to the core.
     private fun answer(request: Request): Outcome? = when (request) {
         Request.Seal -> Outcome.Seal(OutcomeSealInner(offered = true, startsPrivate = false))
+        Request.SessionDefaults -> PreviewStage.defaults(mode)
         Request.Models -> Outcome.Models(OutcomeModelsInner(models()))
         is Request.PlacedOn -> Outcome.PlacedOn(OutcomePlacedOnInner("studio".takeIf { request.content.provider == "claude" }))
         Request.Runners -> Outcome.Runners(OutcomeRunnersInner(listOf(
@@ -465,6 +468,7 @@ class PreviewBoard : Activity() {
         const val PICTURE_H = 1140
         const val TITLE_WORDS = 7
         var unconnected = false
+        var mode: String? = null
         /** The rows a pressed card's conversation opens with; 0 leaves it to the signed-out core, which has none. */
         var opened = 0
         fun models(): List<ModelProvider> = PreviewModels.PROVIDERS.let { all -> if (unconnected) all.map { it.copy(runnable = false) } else all }

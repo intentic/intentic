@@ -161,6 +161,7 @@
     <string name="chat_failure_cut_short">Der Agent hat aufgehört, bevor er fertig war.</string>
     <string name="chat_failure_command">Der Agent hat dies als einen Befehl gelesen, den er nicht hat.</string>
     <string name="agents_agent_status_idle">Untätig</string>
+    <string name="agents_agent_status_kept_separate">Separat gehalten</string>
     <string name="shared_running">Läuft</string>
     <string name="agents_agent_status_stopping">Stoppt…</string>
     <string name="agents_agent_status_finishing">Wird abgeschlossen…</string>
@@ -510,6 +511,8 @@
     <string name="sandbox_built_in_roles_no_accounts_note">Kein angemeldetes Konto: kann nicht als Sie posten oder surfen.</string>
     <string name="chat_words_manage_roles">Rollen verwalten</string>
     <string name="chat_composer_more_land_when_done">Landen, wenn fertig</string>
+    <string name="chat_composer_more_plain_keep_separate">Separat halten</string>
+    <string name="chat_composer_more_plain_keep_separate_note">Nichts davon kommt in deine Dateien.</string>
     <string name="chat_composer_more_land_when_done_note">Die fertige Arbeit landet von selbst.</string>
     <string name="chat_composer_more_hold_on_branch_note">Die fertige Arbeit auf dem Branch halten.</string>
     <string name="chat_composer_more_on">An</string>
@@ -562,6 +565,7 @@
     <string name="chat_composer_quick_pick_here">Hier</string>
     <string name="chat_composer_quick_pick_land_on">Landet von selbst</string>
     <string name="chat_composer_quick_pick_land_off">Bleibt auf dem Branch</string>
+    <string name="chat_composer_quick_pick_plain_goes_in_itself">Kommt von selbst hinein</string>
     <string name="chat_chat_capacity_rail_accounts">Konten</string>
     <string name="workspace_workspace_scope_chip_start_hint">Eine neue Kopie des geteilten Workspace</string>
     <string name="shared_agents">Agenten</string>

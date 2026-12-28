@@ -1,0 +1,30 @@
+/// What the open sandbox answers for a conversation that gives no answer of its own.
+namespace mobile
+
+/// 2026-12-28: a sandbox that had not said read as one that holds, and the New agent sheet said "Holds on branch" in one that lands.
+test "says how a sandbox lands work only once it has said so" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.platform(["sbx_1"])
+            s.daemon("sbx_1", [])
+            s.sign_in()
+            s.link("sbx_1", .Live)
+
+            s.fake.on("GET", "/sbx_1/settings", refusal(403, r#"{"defined":false,"code":"FORBIDDEN","status":403,"message":"Forbidden"}"#))
+            assert s.call(.SessionDefaults) == .SessionDefaults { proceeds_by_default: false, hands_off: false }
+
+            s.fake.clear("/sbx_1/settings")
+            s.fake.on("GET", "/sbx_1/settings", json(sample_of("sessions", "unschemed:SettingsRules", "holds, a narrower rule first")))
+            assert s.call(.SessionDefaults) == .SessionDefaults { lands_by_default: .Some(false), proceeds_by_default: false, hands_off: false }
+
+            s.fake.clear("/sbx_1/settings")
+            s.fake.on("GET", "/sbx_1/settings", json(sample_of("sessions", "unschemed:SettingsRules", "lands, run hands-off")))
+            s.fake.on("GET", "/sbx_1/guardrails", json(sample_of("sessions", "GuardrailsViewSchema", "comfort")))
+            assert s.call(.SessionDefaults) == .SessionDefaults { lands_by_default: .Some(true), proceeds_by_default: true, hands_off: true }
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}

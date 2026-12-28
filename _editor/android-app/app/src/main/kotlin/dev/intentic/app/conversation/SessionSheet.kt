@@ -124,10 +124,16 @@ class SessionSheet(
         sheet.divider()
         // The sandbox's own answer is no answer of the conversation's: choosing it, the conversation follows the sandbox again.
         fun own(on: Boolean, default: Boolean?): Boolean? = on.takeIf { it != default }
-        if (ships && facts.branch != null) {
-            sheet.toggle(R.drawable.ic_session_land, activity.getString(R.string.chat_composer_more_land_when_done), activity.getString(R.string.chat_composer_more_land_when_done_note),
-                on = facts.autoLand ?: defaults?.landsByDefault ?: false) { on, back ->
-                set(Request.SetAutoLand(RequestSetAutoLandInner(agent, own(on, defaults?.landsByDefault))), back)
+        // Not offered where neither the conversation nor the sandbox has said: a switch shows one of two answers.
+        val lands = facts.autoLand ?: defaults?.landsByDefault
+        if (ships && facts.branch != null && lands != null) {
+            // A hands-off sandbox lands everything, so the web asks there what is kept out of it (`composerMore.ts`).
+            val keeps = defaults?.handsOff == true
+            sheet.toggle(if (keeps) R.drawable.ic_branch else R.drawable.ic_session_land,
+                activity.getString(if (keeps) R.string.chat_composer_more_plain_keep_separate else R.string.chat_composer_more_land_when_done),
+                activity.getString(if (keeps) R.string.chat_composer_more_plain_keep_separate_note else R.string.chat_composer_more_land_when_done_note),
+                on = lands != keeps) { on, back ->
+                set(Request.SetAutoLand(RequestSetAutoLandInner(agent, own(on != keeps, defaults?.landsByDefault))), back)
             }
         }
         if (drives) {

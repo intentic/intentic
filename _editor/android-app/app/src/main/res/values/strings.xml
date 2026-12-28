@@ -161,6 +161,7 @@
     <string name="chat_failure_cut_short">The agent stopped before it finished.</string>
     <string name="chat_failure_command">The agent read this as a command it does not have.</string>
     <string name="agents_agent_status_idle">Idle</string>
+    <string name="agents_agent_status_kept_separate">Kept separate</string>
     <string name="shared_running">Running</string>
     <string name="agents_agent_status_stopping">Stopping…</string>
     <string name="agents_agent_status_finishing">Finishing…</string>
@@ -510,6 +511,8 @@
     <string name="sandbox_built_in_roles_no_accounts_note">No signed-in account: it can\'t post or browse as you.</string>
     <string name="chat_words_manage_roles">Manage roles</string>
     <string name="chat_composer_more_land_when_done">Land when done</string>
+    <string name="chat_composer_more_plain_keep_separate">Keep separate</string>
+    <string name="chat_composer_more_plain_keep_separate_note">Its changes stay out of your files.</string>
     <string name="chat_composer_more_land_when_done_note">Its finished work lands by itself.</string>
     <string name="chat_composer_more_hold_on_branch_note">Hold its finished work on the branch.</string>
     <string name="chat_composer_more_on">On</string>
@@ -562,6 +565,7 @@
     <string name="chat_composer_quick_pick_here">Here</string>
     <string name="chat_composer_quick_pick_land_on">Lands by itself</string>
     <string name="chat_composer_quick_pick_land_off">Holds on branch</string>
+    <string name="chat_composer_quick_pick_plain_goes_in_itself">Goes in by itself</string>
     <string name="chat_chat_capacity_rail_accounts">Accounts</string>
     <string name="workspace_workspace_scope_chip_start_hint">A new copy of the shared workspace</string>
     <string name="shared_agents">Agents</string>

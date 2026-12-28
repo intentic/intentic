@@ -61,15 +61,17 @@ fn answer_left(core: Core, agent: str, answers: Vec<mobile.bridge.LeftAnswer>, o
 }
 
 fn session_defaults(core: Core, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } {
-    let .Ok(sandbox) = (try open_sandbox(core)) else { return .SessionDefaults { lands_by_default: false, proceeds_by_default: false } }
+    let .Ok(sandbox) = (try open_sandbox(core)) else { return .SessionDefaults { proceeds_by_default: false, hands_off: false } }
     let wants: Vec<Want> = [
         .From { sandbox: sandbox.clone(), way: .Held, route: get(mobile.wire.SETTINGS.path) },
         .From { sandbox, way: .Held, route: get(mobile.wire.GUARDRAILS.path) },
     ]
     let answers = read_all(core, wants, errand)
+    let settings: Option<mobile.wire.SettingsRules> = (try read_of<mobile.wire.SettingsRules>(answers[0])).ok()
     .SessionDefaults {
-        lands_by_default: if (try read_of<mobile.wire.SettingsRules>(answers[0])) is .Ok(rules) { rules.lands_by_default() } else { false }
+        lands_by_default: if settings is .Some(said) { .Some(said.lands_by_default()) } else { .None }
         proceeds_by_default: if (try read_of<mobile.wire.GuardrailsView>(answers[1])) is .Ok(view_of) { view_of.proceeds_by_default() } else { false }
+        hands_off: if settings is .Some(said) { said.hands_off() } else { false }
     }
 }
 

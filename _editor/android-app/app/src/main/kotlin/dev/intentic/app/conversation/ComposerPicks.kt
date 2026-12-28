@@ -20,6 +20,12 @@ data class Composed(val text: String, val attachments: List<String>, val options
 /** No choice made: each keeps what the conversation already runs with. */
 fun noOptions(): SendOptions = SendOptions(mentions = emptyList(), auto = false, sendAfterTurn = false)
 
+/**
+ * How the open sandbox answers for a conversation that gives no answer of its own: whether its finished work lands by
+ * itself ([byDefault]), and whether that is said in the web's plain words ([plain]), as a hands-off sandbox says it.
+ */
+data class Landing(val byDefault: Boolean, val plain: Boolean)
+
 /** The controls the composer's row and its More menu share (`composerMore.ts`), in the order both read them. */
 enum class Control { MODE, PLACEMENT, START, ROLE, LAND }
 
@@ -78,6 +84,7 @@ data class Picks(
     var runner: String? = null,
     var actsAs: String? = null,
     var private: Boolean? = null,
+    /** Whether its finished work lands by itself; null follows the sandbox's own answer ([Landing]). */
     var lands: Boolean? = null,
     var fromBranch: StartBranch? = null,
     var fromCopy: String? = null,
@@ -104,6 +111,21 @@ data class Picks(
      * how its work lands were said of the one that was sent, and are at their defaults again.
      */
     fun next(): Picks = Picks(provider = provider, model = model, auto = auto, effort = effort)
+
+    /** Whether the work lands by itself in a sandbox that answers [landing]: the reader's own answer, else the sandbox's. */
+    fun landsIn(landing: Landing): Boolean = lands ?: landing.byDefault
+
+    /**
+     * The reader's answer to whether the work lands by itself. The sandbox's own is no answer of the conversation's, which
+     * then follows the sandbox (`composerLanding.ts`); a [fork] always says which, for one that says nothing takes the
+     * hold on what it was cut from.
+     *
+     * (2026-12-28) "Off" cleared the answer whatever the sandbox's was, so in one that lands by itself the work a person
+     * held landed all the same.
+     */
+    fun land(on: Boolean, landing: Landing, fork: Boolean) {
+        lands = on.takeIf { fork || it != landing.byDefault }
+    }
 
     /** The provider and model the next message goes on: those picked, else what the conversation [runs] on, else the default. */
     fun goesOn(runs: Runs): Pair<String, String?> {
@@ -156,12 +178,16 @@ data class Picks(
     fun effortInForce(ladder: List<String>, running: String?, opening: Boolean): String? =
         ladder.getOrNull(ComposerRungs.rung(ladder, effort ?: running ?: STARTING_EFFORT.takeIf { opening }))
 
-    /** Whether [control] exists for this conversation at all; [opening] while nothing has been sent. */
-    fun offered(control: Control, opening: Boolean): Boolean =
+    /**
+     * Whether [control] exists for this conversation at all; [opening] while nothing has been sent, [landing] while how its
+     * work lands is known and the reader's to say.
+     */
+    fun offered(control: Control, opening: Boolean, landing: Boolean): Boolean =
         when (control) {
             Control.MODE, Control.ROLE -> true
             // Read only from the message that opens it: afterwards there is nothing to choose.
-            Control.PLACEMENT, Control.START, Control.LAND -> opening
+            Control.PLACEMENT, Control.START -> opening
+            Control.LAND -> opening && landing
         }
 
     /** Whether [control] is set to something other than its default, which moves it from More onto the row. */
@@ -175,10 +201,10 @@ data class Picks(
         }
 
     /** The controls on the row as chips: offered, and set. */
-    fun chips(opening: Boolean): List<Control> = Control.entries.filter { offered(it, opening) && set(it) }
+    fun chips(opening: Boolean, landing: Boolean): List<Control> = Control.entries.filter { offered(it, opening, landing) && set(it) }
 
     /** The controls waiting in More: offered, at their default. */
-    fun overflow(opening: Boolean): List<Control> = Control.entries.filter { offered(it, opening) && !set(it) }
+    fun overflow(opening: Boolean, landing: Boolean): List<Control> = Control.entries.filter { offered(it, opening, landing) && !set(it) }
 
     companion object {
         /** What [write] kept, or no choice at all when this build cannot read it. */

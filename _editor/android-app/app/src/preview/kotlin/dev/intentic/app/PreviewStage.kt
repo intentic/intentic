@@ -17,6 +17,8 @@ import dev.intentic.app.core.Event
 import dev.intentic.app.core.EventLinkInner
 import dev.intentic.app.core.LinkState
 import dev.intentic.app.core.LinkStateReconnectingInner
+import dev.intentic.app.core.Outcome
+import dev.intentic.app.core.OutcomeSessionDefaultsInner
 import dev.intentic.app.core.SessionState
 import dev.intentic.app.state.AppState
 import dev.intentic.app.ui.Looks
@@ -82,6 +84,14 @@ internal object PreviewStage : Application.ActivityLifecycleCallbacks {
             if (said.session is SessionState.SignedIn && said.sandboxes.isEmpty()) Handler(Looper.getMainLooper()).post { AppState.apply(sandboxes) }
         }
     }
+
+    /**
+     * How the preview's sandbox answers for work nobody answered for: `hands-off` lands it by itself and says so in plain
+     * words, `unsaid` has not said, and any other holds it for a press.
+     */
+    fun defaults(mode: String?): Outcome = Outcome.SessionDefaults(OutcomeSessionDefaultsInner(
+        landsByDefault = (mode == "hands-off").takeIf { mode != "unsaid" }, proceedsByDefault = false, handsOff = mode == "hands-off",
+    ))
 
     private fun turnTo(activity: Activity, way: String?) {
         activity.requestedOrientation = when (way) {

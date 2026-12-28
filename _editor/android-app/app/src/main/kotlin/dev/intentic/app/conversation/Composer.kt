@@ -48,6 +48,7 @@ import dev.intentic.app.core.RequestDraftInner
 import dev.intentic.app.core.RequestFindFilesInner
 import dev.intentic.app.core.RequestKeepDraftInner
 import dev.intentic.app.core.RequestParkDraftInner
+import dev.intentic.app.core.RequestSessionFactsInner
 import dev.intentic.app.core.RequestTakeDraftInner
 import dev.intentic.app.core.SandboxRow
 import dev.intentic.app.newagent.Ask
@@ -119,6 +120,12 @@ class Composer(
     private var started = Picks()
     // The choices a fork's own stand in for, back once it is sent or let go.
     private var picksAside: Picks? = null
+    // The conversation the box is a fork of.
+    private var forked: String? = null
+        set(value) {
+            field = value
+            menus.fork = value != null
+        }
     private var openIn: String? = null
     private var watching: AutoCloseable? = null
     private var listening: AutoCloseable? = null
@@ -368,6 +375,7 @@ class Composer(
             start()
             menus.loadModels(::listed)
             readSeal()
+            readLanding()
         }
     }
 
@@ -436,6 +444,22 @@ class Composer(
                 chipsShown = null
                 redraw()
             }
+        }
+    }
+
+    // How the open sandbox lands a new agent's work, for the sheet's pill: a conversation's is its session sheet's.
+    private fun readLanding() {
+        if (sheet) menus.loadLanding(::redraw)
+    }
+
+    // A fork goes on with its source's work, so it is held where that is (the web's `seedFork`): its pill says so, and its
+    // first message with it.
+    private fun heldWith(source: String) {
+        Calls.send(Request.SessionFacts(RequestSessionFactsInner(source))) { outcome ->
+            val held = (outcome as? Outcome.SessionFacts)?.content?.facts?.autoLand == false
+            if (!held || forked != source || picks.lands != null) return@send
+            picks.lands = false
+            redraw()
         }
     }
 
@@ -542,11 +566,13 @@ class Composer(
     }
 
     /**
-     * A fork's first message in the box: [words], the one it asks differently, or nothing yet. It starts on what
-     * [source] runs, as the web's fork does. What was unsent, and what was chosen for it, waits until [forkOver].
+     * The first message of a fork of conversation [of] in the box: [words], the one it asks differently, or nothing yet. It
+     * starts on what [source], its card, runs, as the web's fork does. What was unsent, and what was chosen for it, waits
+     * until [forkOver].
      */
-    fun fork(words: String?, source: BoardCard?) {
+    fun fork(of: String, words: String?, source: BoardCard?) {
         edit(words.orEmpty())
+        forked = of
         if (picksAside == null) picksAside = picks.copy()
         val runs = Runs.of(source)
         val provider = runs.provider ?: Catalog.providerOf(runs.model)?.id
@@ -557,6 +583,7 @@ class Composer(
             picks.model = runs.model
             picks.effort = runs.effort
         }
+        heldWith(of)
         redraw()
     }
 
@@ -564,6 +591,7 @@ class Composer(
     fun forkOver(keep: Boolean) {
         picksAside?.let(picks::become)
         picksAside = null
+        forked = null
         if (keep) {
             aside = false
             kept = NOTHING
@@ -746,6 +774,7 @@ class Composer(
         picks.actsAs = null
         picks.account = null
         seal = null
+        menus.forgetLanding()
         commandsOf = null
         found = null
         if (carry) kept = NOTHING else show(NOTHING)
@@ -762,12 +791,17 @@ class Composer(
         }
         menus.loadModels(::listed)
         readSeal()
+        readLanding()
         redraw()
     }
 
-    /** Reads the models again while none that can run is known: a first sign-in builds this before any sandbox answers. */
-    fun modelsOwed() {
+    /**
+     * Reads again what a new agent starts from in the open sandbox: the models while none that can run is known, since a
+     * first sign-in builds this before any sandbox answers, and how its work lands, which the web can have switched since.
+     */
+    fun catchUp() {
         if (!Catalog.runs()) menus.loadModels(::listed)
+        readLanding()
     }
 
     /**
@@ -902,7 +936,7 @@ class Composer(
     // The choices set for this message, each its glyph alone as the web's narrow composer draws them, and before the
     // first message who reads the conversation. Made again only when what they say changed.
     private fun drawChips() {
-        val chips = picks.chips(opening).map { control -> control to menus.value(control) }
+        val chips = picks.chips(opening, menus.landing != null).map { control -> control to menus.value(control) }
         val house = seal?.takeIf { opening && it.offered }
         val private = house?.let { picks.private ?: it.startsPrivate }
         if (chipsShown == chips to private) return
@@ -921,12 +955,15 @@ class Composer(
 
     // The sheet's pills (the mock's `.pills`): before the first message, who reads it and how its work lands, worded,
     // then any other choice set for it; where it runs is the sheet's own, before them. Made again only when what they say changed.
+    //
+    // (2026-12-28) How it lands said "Holds on branch" until it was picked, in a sandbox that lands everything by itself.
+    // It says what will happen, and nothing at all until the sandbox has said what that is.
     private fun drawPills() {
         val unconnected = Catalog.unconnected
         val house = seal?.takeIf { opening && it.offered }
         val private = house?.let { picks.private ?: it.startsPrivate }
-        val chips = picks.chips(opening).filter { it != Control.PLACEMENT && it != Control.LAND }.map { control -> control to menus.value(control) }
-        val lands = menus.value(Control.LAND)
+        val chips = picks.chips(opening, landing = false).filter { it != Control.PLACEMENT }.map { control -> control to menus.value(control) }
+        val lands = if (opening && menus.landing != null) menus.value(Control.LAND) else null
         val shown = listOf(chips, private, lands, unconnected)
         if (chipsShown == shown) return
         chipsShown = shown
@@ -941,8 +978,8 @@ class Composer(
             val said = words(if (private) R.string.chat_seal_private else R.string.chat_seal_shared)
             labels.addView(pill(if (private) R.drawable.ic_lock else R.drawable.ic_unlock, said, "${words(R.string.chat_seal_who)}: $said") { menus.seal(house.startsPrivate) })
         }
-        if (opening) {
-            labels.addView(pill(if (picks.lands == true) R.drawable.ic_land else R.drawable.ic_branch, lands, "${menus.title(Control.LAND)}: $lands") { menus.land() })
+        if (lands != null) {
+            labels.addView(pill(if (menus.lands) R.drawable.ic_land else R.drawable.ic_branch, lands, "${menus.title(Control.LAND)}: $lands") { menus.land() })
         }
         chips.forEach { (control, value) ->
             labels.addView(pill(menus.icon(control), value, "${menus.title(control)}: $value") { menus.open(control) })
@@ -1252,7 +1289,7 @@ class Composer(
             // Nothing but the token itself is nothing to book: a time picked for it would send nothing and say nothing.
             Setting(words(R.string.chat_composer_quick_pick_send_later), words(R.string.chat_composer_quick_pick_now), R.drawable.ic_clock) { menus.later(book = ::book) }
                 .takeIf { bookable && (attachments.any || input.text.toString().removeRange(mention.start, input.selectionStart).isNotBlank()) },
-            Setting(menus.title(Control.LAND), words(if (picks.lands == true) R.string.chat_composer_quick_pick_land_on else R.string.chat_composer_quick_pick_land_off), R.drawable.ic_land) { menus.land() }.takeIf { opening },
+            Setting(menus.title(Control.LAND), menus.landsSaid(), R.drawable.ic_land) { menus.land() }.takeIf { opening && menus.landing != null },
         )
     }
 

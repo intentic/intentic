@@ -165,6 +165,7 @@
     <string name="chat_failure_cut_short">Agent zatrzymał się, zanim skończył.</string>
     <string name="chat_failure_command">Agent odczytał to jako polecenie, którego nie ma.</string>
     <string name="agents_agent_status_idle">Bezczynny</string>
+    <string name="agents_agent_status_kept_separate">Trzymane osobno</string>
     <string name="shared_running">Działa</string>
     <string name="agents_agent_status_stopping">Zatrzymywanie…</string>
     <string name="agents_agent_status_finishing">Kończenie…</string>
@@ -544,6 +545,8 @@
     <string name="sandbox_built_in_roles_no_accounts_note">Żadne zalogowane konto: nie opublikuje ani nie przegląda jako ty.</string>
     <string name="chat_words_manage_roles">Zarządzaj rolami</string>
     <string name="chat_composer_more_land_when_done">Scal po zakończeniu</string>
+    <string name="chat_composer_more_plain_keep_separate">Trzymaj osobno</string>
+    <string name="chat_composer_more_plain_keep_separate_note">Zmiany nie trafią do Twoich plików.</string>
     <string name="chat_composer_more_land_when_done_note">Gotowa praca scali się sama.</string>
     <string name="chat_composer_more_hold_on_branch_note">Zatrzymaj gotową pracę na gałęzi.</string>
     <string name="chat_composer_more_on">Wł.</string>
@@ -596,6 +599,7 @@
     <string name="chat_composer_quick_pick_here">Tutaj</string>
     <string name="chat_composer_quick_pick_land_on">Scala się sam</string>
     <string name="chat_composer_quick_pick_land_off">Czeka na gałęzi</string>
+    <string name="chat_composer_quick_pick_plain_goes_in_itself">Trafia samo do plików</string>
     <string name="chat_chat_capacity_rail_accounts">Konta</string>
     <string name="workspace_workspace_scope_chip_start_hint">Nowa kopia współdzielonej przestrzeni roboczej</string>
     <string name="shared_agents">Agenty</string>

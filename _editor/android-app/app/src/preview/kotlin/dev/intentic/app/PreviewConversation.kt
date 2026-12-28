@@ -66,6 +66,7 @@ internal const val FIXTURE = "soft-deletes.json"
  * its own and another chat's card wait beside it. `--es ask open` (or `secret`, `choices`) has the turn wait on that question, and
  * `--ez refused true` has every answer refused as one whose secret could not be stored. With a state it runs on Claude's
  * account `studio`: `--es account work` (or `lab`, signed out) puts it on another, and `none` on none, which leaves it to the sandbox.
+ * `--es mode hands-off` (or `unsaid`) is how the sandbox lands finished work ([PreviewStage.defaults]).
  */
 class PreviewConversation : ConversationActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -89,6 +90,7 @@ class PreviewConversation : ConversationActivity() {
             when (request) {
                 is Request.Asks -> ask?.let { Outcome.Asks(OutcomeAsksInner(listOf(it), secrets = true)) }
                 is Request.Answer, is Request.AnswerLeft -> refused
+                Request.SessionDefaults -> PreviewStage.defaults(intent.getStringExtra("mode"))
                 else -> null
             }
         }

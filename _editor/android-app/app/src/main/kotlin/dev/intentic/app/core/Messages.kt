@@ -1519,8 +1519,12 @@ data class OutcomeSessionFactsInner (
 /// Generated type representing the anonymous struct variant `SessionDefaults` of the `Outcome` Rust enum
 @Serializable
 data class OutcomeSessionDefaultsInner (
-	val landsByDefault: Boolean,
-	val proceedsByDefault: Boolean
+	/// Whether finished work lands by itself; absent when the sandbox would not say, which is no answer to show.
+	val landsByDefault: Boolean? = null,
+	/// Reads false when the sandbox would not say (a reader below maintainer).
+	val proceedsByDefault: Boolean,
+	/// The sandbox runs hands-off, whose words for landing are the web's plain ones.
+	val handsOff: Boolean
 )
 
 /// Generated type representing the anonymous struct variant `Asks` of the `Outcome` Rust enum
@@ -2334,8 +2338,8 @@ sealed class Request {
 	@Serializable
 	@SerialName("SessionFacts")
 	data class SessionFacts(val content: RequestSessionFactsInner): Request()
-	/// The open sandbox's own answers the session sheet's toggles fall back to: answered with
-	/// [`Outcome::SessionDefaults`]. Either reads false when the sandbox would not say (a reader below maintainer).
+	/// The open sandbox's own answers for a conversation that gives none, which the session sheet's toggles and a new
+	/// agent's landing show: answered with [`Outcome::SessionDefaults`].
 	@Serializable
 	@SerialName("SessionDefaults")
 	object SessionDefaults: Request()

@@ -9,6 +9,7 @@ import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import dev.intentic.app.R
+import dev.intentic.app.board.SandboxSheet
 import dev.intentic.app.core.AgentMode
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.BranchChoice
@@ -42,6 +43,16 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
     /** A turn is under way: it finishes on what it started with, and a pick is for the message after it. */
     var live = false
 
+    /** The message is a fork's first ([Picks.land]). */
+    var fork = false
+
+    /**
+     * How the open sandbox lands work nobody answered for. Null until it has said, and for a reader who may not land here,
+     * whose answer it would not take: the choice is not offered then, rather than shown as a guess.
+     */
+    var landing: Landing? = null
+        private set
+
     private val memory = PickMemory(activity)
     private var modelsFailed: String? = null
     private val runnerLabels = HashMap<String, String>()
@@ -62,6 +73,27 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
             }
             then()
         }
+    }
+
+    /** Reads [landing] again: its rules and its mode can have been switched on the web since. [then] once it is known. */
+    fun loadLanding(then: () -> Unit) {
+        val asked = AppState.snapshot
+        if (!SandboxSheet.atLeast(asked.openSandbox?.role, "maintainer")) {
+            landing = null
+            return then()
+        }
+        Calls.send(Request.SessionDefaults) { outcome ->
+            // Another sandbox opened meanwhile is asked for itself.
+            if (outcome !is Outcome.SessionDefaults || AppState.snapshot.open != asked.open) return@send
+            // One that would not say this time leaves what it said before.
+            landing = Landing(outcome.content.landsByDefault ?: return@send, outcome.content.handsOff)
+            then()
+        }
+    }
+
+    /** Another sandbox is open: what the last one answered is nothing of this one's. */
+    fun forgetLanding() {
+        landing = null
     }
 
     /** The provider and model the next message goes on: those picked, else what the conversation runs, else the default. */
@@ -204,7 +236,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
                     this.later(book = book)
                 }
             }
-            (picks.overflow(opening) - elsewhere).forEach { control ->
+            (picks.overflow(opening, landing != null) - elsewhere).forEach { control ->
                 sheet.row(title(control), note(control), icon(control), value = value(control)) {
                     sheet.dismiss()
                     open(control)
@@ -229,7 +261,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
                 Control.PLACEMENT -> R.string.chat_words_where_runs
                 Control.START -> R.string.chat_composer_more_start_from
                 Control.ROLE -> R.string.chat_words_acts
-                Control.LAND -> R.string.chat_composer_more_land_when_done
+                Control.LAND -> if (landing?.plain == true) R.string.chat_composer_more_plain_keep_separate else R.string.chat_composer_more_land_when_done
             },
         )
 
@@ -240,7 +272,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
                 Control.PLACEMENT -> R.string.chat_composer_more_where_runs_note
                 Control.START -> R.string.chat_composer_more_start_from_note
                 Control.ROLE -> R.string.chat_composer_more_one_roles_accounts_only
-                Control.LAND -> R.string.chat_composer_more_land_when_done_note
+                Control.LAND -> if (landing?.plain == true) R.string.chat_composer_more_plain_keep_separate_note else R.string.chat_composer_more_land_when_done_note
             },
         )
 
@@ -264,8 +296,24 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
                 Picks.NO_ACCOUNTS -> words(R.string.sandbox_built_in_roles_no_accounts)
                 else -> roleLabels[role] ?: role
             }
-            Control.LAND -> words(if (picks.lands == true) R.string.chat_chat_pane_lands_when_done else R.string.chat_chat_pane_holds_on_branch)
+            Control.LAND -> landWords(R.string.chat_chat_pane_lands_when_done, R.string.chat_chat_pane_holds_on_branch)
         }
+
+    /** Whether the first message's work lands by itself, as the composer shows it. */
+    val lands: Boolean get() = landing?.let(picks::landsIn) == true
+
+    /** How the work lands, as the "@" list says it beside the control's name (`composerQuickPick.ts`). */
+    fun landsSaid(): String = landWords(R.string.chat_composer_quick_pick_land_on, R.string.chat_composer_quick_pick_land_off)
+
+    // [on] or [off], or the plain words a hands-off sandbox says for either wherever it says them (`vocabulary.ts`).
+    private fun landWords(on: Int, off: Int): String =
+        words(
+            when {
+                landing?.plain != true -> if (lands) on else off
+                lands -> R.string.chat_composer_quick_pick_plain_goes_in_itself
+                else -> R.string.agents_agent_status_kept_separate
+            },
+        )
 
     fun modeLabel(mode: AgentMode): String =
         words(
@@ -438,16 +486,20 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
     }
 
     fun land() {
-        PickSheet(activity, ui, words(R.string.chat_composer_more_land_when_done)).fill { sheet ->
-            sheet.row(words(R.string.chat_composer_more_on), words(R.string.chat_composer_more_land_when_done_note), checked = picks.lands == true) {
-                picks.lands = true
-                changed()
-                sheet.dismiss()
-            }
-            sheet.row(words(R.string.chat_composer_more_off), words(R.string.chat_composer_more_hold_on_branch_note), checked = picks.lands != true) {
-                picks.lands = null
-                changed()
-                sheet.dismiss()
+        val landing = landing ?: return
+        PickSheet(activity, ui, title(Control.LAND)).fill { sheet ->
+            fun choice(on: Boolean, said: Int, note: Int?) =
+                sheet.row(words(said), note?.let(::words), checked = picks.landsIn(landing) == on) {
+                    picks.land(on, landing, fork)
+                    changed()
+                    sheet.dismiss()
+                }
+            if (landing.plain) {
+                choice(true, R.string.chat_composer_quick_pick_plain_goes_in_itself, null)
+                choice(false, R.string.agents_agent_status_kept_separate, R.string.chat_composer_more_plain_keep_separate_note)
+            } else {
+                choice(true, R.string.chat_composer_more_on, R.string.chat_composer_more_land_when_done_note)
+                choice(false, R.string.chat_composer_more_off, R.string.chat_composer_more_hold_on_branch_note)
             }
         }.show()
     }

@@ -268,4 +268,34 @@ async fn lists_the_models_with_what_each_provider_let_be_read() {
             account: Some("claude-ada".into())
         }
     );
+
+    // How it lands work nobody answered for: no answer until it says one, never "held".
+    let defaults = || {
+        let asked = core.call(Request::SessionDefaults);
+        let Event::Reply { outcome, .. } = until(
+            &events,
+            |event| matches!(event, Event::Reply { id, .. } if *id == asked),
+        ) else {
+            unreachable!()
+        };
+        outcome
+    };
+    assert_eq!(
+        defaults(),
+        Outcome::SessionDefaults {
+            lands_by_default: None,
+            proceeds_by_default: false,
+            hands_off: false
+        }
+    );
+    let settings = samples("sessions")["unschemed:SettingsRules"]["lands, run hands-off"].clone();
+    answers(&server, "/settings", bearer, 200, settings).await;
+    assert_eq!(
+        defaults(),
+        Outcome::SessionDefaults {
+            lands_by_default: Some(true),
+            proceeds_by_default: false,
+            hands_off: true
+        }
+    );
 }
