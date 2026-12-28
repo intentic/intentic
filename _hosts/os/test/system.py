@@ -776,6 +776,14 @@ def colours(vm):
     return len({seen[i : i + 3] for i in range(15, len(seen) - 3, 291)})
 
 
+def written(vm):
+    """How many lines of text there are at the screen's left edge. What QEMU and the firmware show before that is in its middle."""
+    vm.qmp("screendump", filename=inside(vm.folder / "drawn.ppm"), format="ppm")
+    size, _, dots = (vm.folder / "drawn.ppm").read_bytes().removeprefix(b"P6\n").partition(b"\n255\n")
+    across = int(size.split()[0]) * 3
+    return sum(any(any(dots[at : at + 480]) for at in range(line, line + 16 * across, across)) for line in range(0, len(dots), 16 * across))
+
+
 def drawn(vm, timeout=90):
     """Until the app's own background is on the screen, by its many colours. No picture is taken before the app has a window,
     and then one a second, as plain bytes: while QEMU makes one, the machine's chip and its screen wait. With ten a second
@@ -944,11 +952,18 @@ def test_release():
 
     with VM(folder, [("~stick", images / "release" / "disk.img", "usb"), ("main", disk, "nvme")]) as vm:
         began = time.time()
-        wait(vm, "the question which disk", lambda: colours(vm) > 1, 90)
-        # The disks are listed under the greeting, and whoever is asked takes a moment.
-        time.sleep(5)
+        # Its name, the question, the one disk there is, and where the answer goes. What is typed before that is lost.
+        wait(vm, "the question which disk", lambda: written(vm) >= 4, 150)
         picture(vm, "install")
-        vm.type("1\n")
+        asked = written(vm)
+        for _ in range(6):
+            # The question can be there before the keyboard's driver is, and whoever sees nothing happen presses again.
+            vm.type("1\n")
+            until = time.time() + 15
+            while written(vm) == asked and time.time() < until:
+                time.sleep(1)
+            if written(vm) > asked:
+                break
         time.sleep(1)
         vm.type("ERASE\n")
         wait(vm, "the disk's own partitions", partitioned, 60)
@@ -963,11 +978,11 @@ def test_release():
         note("release, stick to the app of an installed machine", time.time() - began)
         assert b"<<here>>" not in vm.harness.data, "a published image has the tests' root shell"
         # The copy goes on behind the app; the next start needs all of it.
-        written = lambda: os.stat(disk).st_blocks
-        size = [0, written()]
+        copied = lambda: os.stat(disk).st_blocks
+        size = [0, copied()]
         while size[-1] != size[-2]:
             time.sleep(10)
-            size.append(written())
+            size.append(copied())
     with VM(folder, [("main", disk, "nvme")]) as vm:
         began = time.time()
         wait(vm, "the app from the disk", lambda: colours(vm) > 600, 120)

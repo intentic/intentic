@@ -94,10 +94,10 @@ fi
 
 # ---- the base
 export BASE=$work/base
-# Blood keeps what it built in the home of whoever builds; that belongs in the work folder.
-export BLOOD_DB=$work/blood-store
+# Blood keeps what it built in the home of whoever builds; that belongs in the work folder. Said by --db, because it takes
+# no folder inside a checkout from BLOOD_DB, and the Run button's (metal/run.py) is in one.
 rm -rf "$work/base-src" && cp -r "$here/base" "$work/base-src" && rm -rf "$work/base-src/.blood"
-(cd "$work/base-src" && blood test && blood build base.main --target x86_64-unknown-linux-musl -o "$BASE")
+(cd "$work/base-src" && blood --db "$work/blood-store" test && blood --db "$work/blood-store" build base.main --target x86_64-unknown-linux-musl -o "$BASE")
 
 [ -z "${OS_NO_FIRMWARE:-}" ] || OS_FIRMWARE=""
 if [ "${OS_ONLY:-}" = inputs ]; then
