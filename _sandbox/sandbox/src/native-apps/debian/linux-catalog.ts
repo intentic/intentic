@@ -19,7 +19,7 @@ export interface CatalogApp extends AppListing {
 const RECIPES = join(packageRoot(import.meta.url), "app-recipes");
 
 /** A recipe as the catalog's row, its pictures read from `folder`, where it stands. */
-const catalogApp = (folder: string, { mark: { image, ...mark }, builds, ...what }: AppRecipe): CatalogApp => {
+const catalogApp = (folder: string, { mark: { image, ...mark }, builds, kind: _kind, ...what }: AppRecipe): CatalogApp => {
     const { linux, windows, macos } = builds;
     const picture = (name: string): string => recipePicture(folder, name);
     return {

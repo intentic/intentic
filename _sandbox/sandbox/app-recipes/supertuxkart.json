@@ -3,6 +3,7 @@
     "name": "SuperTuxKart",
     "summary": "3D kart racing with Tux and friends",
     "category": "games",
+    "kind": "game",
     "publisher": "The SuperTuxKart team",
     "homepage": "https://supertuxkart.net",
     "mark": { "color": "#D04A1E" },

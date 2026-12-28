@@ -5,9 +5,11 @@ One JSON file for each app with a window that Get apps offers: what it is, where
 ## Rules
 
 - The schema is [app-recipe.ts](../../../_shared/sandbox-contract/src/schemas/app-recipe.ts), with every field explained. The tests refuse a field it does not have.
-- An id is shared with every other source of apps. Spell it as the Windows apps extension's catalog does (`discord`, `vlc`), or one app is listed twice.
+- An id is shared with every other source of apps. Spell it as the Windows apps extension's recipes do (`discord`, `vlc`), or one app is listed twice.
+- `kind` is `game`, or `store` for one that installs games of its own (Steam, itch). An app needs none.
 - `linux.debian` is Debian's package. Only where Debian has none, `linux.vendor` says where its maker keeps the current `.deb`.
 - `checked` says what somebody saw in a run, never more. What nobody tried is `untested`.
+- A build's `note` is for whoever tries it or changes the recipe next: why it is installed as it is, or what kept it from being tried. The Apps view shows the `note` of a run instead.
 - `needs` is what the app is of no use without. It is not a permission: every app can reach all of the sandbox.
 - `commands` are the buttons Intentic Browser has on its bar while the app is in front ("New private window"). An app has the ones its own desktop entry lists, so write them only where that lists none or the wrong ones. Each has to open a window: a press opens a tab for it.
 - `data` names the home folders a copy to another sandbox takes. Leave it out when they are named after the app.

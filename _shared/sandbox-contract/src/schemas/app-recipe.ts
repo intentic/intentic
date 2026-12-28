@@ -6,7 +6,7 @@ import { AppCommandSchema, AppFactSchema, AppListingSchema, AppMarkSchema, MOST_
 // system's build of it comes from, how it starts in a sandbox, where it keeps its settings, and what a run of it showed.
 // It holds no program. Discord, GIMP and Notepad++ go on shipping what they ship, and a recipe points at that, so an app
 // needs nothing from its maker to be offered here. The sandbox's own are in _sandbox/sandbox/app-recipes/ (its README
-// says how to write one).
+// says how to write one), and the Windows apps extension keeps its own in the same shape.
 //
 // READ LENIENTLY, as an extension's manifest is: a field this version does not know is left out, so a newer recipe still
 // reads on an older sandbox. A test holds the sandbox's own to having no such field, which is how a typo is caught.
@@ -46,7 +46,7 @@ export type RecipeHost = z.infer<typeof RecipeHostSchema>;
 // `untested` altogether.
 export const RecipeCheckSchema = z.object({
     at: z.iso.date(),
-    // What it ran on: "Debian trixie", "wine-12.0".
+    // What it ran on, as the Apps view says it: "Debian trixie", "Wine 12.0".
     on: z.string().min(1),
     host: RecipeHostSchema,
     // `broken` is an app that would not start, or was of no use, with no press that changes it: `note` says why.
@@ -59,6 +59,10 @@ export type RecipeCheck = z.infer<typeof RecipeCheckSchema>;
 
 // What an app is of no use without: a graphics card, KVM for a virtual machine, Direct3D 12.
 const NeedsSchema = z.array(z.enum(["gpu", "kvm", "d3d12"])).min(1);
+
+// What the next person to try a build or change its recipe should know and no run says: why it is installed the way it is,
+// what stood in the way of trying it. The Apps view does not show it; what a run showed is that run's own note.
+const BuildNoteSchema = z.string().min(1).max(200);
 
 // --- The Linux build ---
 
@@ -138,6 +142,7 @@ export const LinuxBuildSchema = z
         // In place of the ones its desktop entry has (its `[Desktop Action …]` groups), which are its commands without this.
         commands: z.array(RecipeCommandSchema).min(1).max(MOST_APP_COMMANDS).optional(),
         data: RecipeDataSchema.optional(),
+        note: BuildNoteSchema.optional(),
         checked: z.array(RecipeCheckSchema).min(1).optional(),
     })
     .refine(({ debian, vendor }) => debian === undefined || vendor === undefined, "Debian's package and its maker's own: keep one");
@@ -161,27 +166,47 @@ export const WindowsInstallerSchema = z.object({
     sizeMB: z.number().positive().optional(),
 });
 
+// What ProtonDB's readers report of a Steam game in Proton: its tier there, and how many reports that is from. Theirs and
+// not a run of ours, so it is never a verdict: it is what there is to say of a game nobody tried here. Its data is under the
+// Open Database License, so whoever keeps recipes with it says where it is from (the Windows apps extension's
+// app-recipes/README.md).
+export const ProtonDbSchema = z.object({
+    tier: z.enum(["platinum", "gold", "silver", "bronze", "borked", "native", "pending"]),
+    reports: z.number().int().nonnegative(),
+});
+export type ProtonDb = z.infer<typeof ProtonDbSchema>;
+
 // What runs it where there is no Windows: Wine, Proton, Steam's own client (`steamApp` is its number there), or a Windows
 // in a virtual machine. A Windows computer needs none of it and installs the winget package.
-export const WindowsBuildSchema = z.object({
-    winget: DevicePackageIdSchema.optional(),
-    runs: z.enum(["wine", "proton", "steam", "vm"]).optional(),
-    installer: WindowsInstallerSchema.optional(),
-    steamApp: z.number().int().positive().optional(),
-    // Its id in umu's database, which picks the fixes Proton applies to it.
-    umu: z.string().min(1).optional(),
-    needs: NeedsSchema.optional(),
-    // An anti-cheat in the Windows kernel runs neither in Proton nor in a virtual machine: listed, never installed.
-    antiCheat: z.literal("kernel").optional(),
-    checked: z.array(RecipeCheckSchema).min(1).optional(),
-});
+export const WindowsBuildSchema = z
+    .object({
+        winget: DevicePackageIdSchema.optional(),
+        runs: z.enum(["wine", "proton", "steam", "vm"]).optional(),
+        installer: WindowsInstallerSchema.optional(),
+        steamApp: z.number().int().positive().optional(),
+        // Its id in umu's database, which picks the fixes Proton applies to it.
+        umu: z.string().min(1).optional(),
+        needs: NeedsSchema.optional(),
+        // An anti-cheat in the Windows kernel runs neither in Proton nor in a virtual machine: listed, never installed.
+        antiCheat: z.literal("kernel").optional(),
+        protondb: ProtonDbSchema.optional(),
+        note: BuildNoteSchema.optional(),
+        checked: z.array(RecipeCheckSchema).min(1).optional(),
+    })
+    .refine(({ protondb, steamApp }) => protondb === undefined || steamApp !== undefined, "ProtonDB knows a game by its Steam number: steamApp");
 export type WindowsBuild = z.infer<typeof WindowsBuildSchema>;
 
 export const MacosBuildSchema = z.object({ brew: DevicePackageIdSchema.optional() });
 
 // --- The recipe ---
 
+// What it is, where its category does not say: a store has games of its own to install and is on their shelf with them.
+export const RecipeKindSchema = z.enum(["app", "game", "store"]);
+export type RecipeKind = z.infer<typeof RecipeKindSchema>;
+
 export const AppRecipeSchema = AppListingSchema.pick({ id: true, name: true, summary: true, category: true, publisher: true, homepage: true }).extend({
+    // Absent: an app.
+    kind: RecipeKindSchema.optional(),
     mark: AppMarkSchema.omit({ image: true }).extend({ image: MarkImageSchema.optional() }),
     // One for each system the app is built for, empty where nothing more is known than that there is one.
     builds: z

@@ -3,6 +3,7 @@
     "name": "Luanti",
     "summary": "Block-building voxel games, formerly Minetest",
     "category": "games",
+    "kind": "game",
     "publisher": "The Luanti team",
     "homepage": "https://www.luanti.org",
     "mark": { "slug": "minetest", "color": "#53AC56" },

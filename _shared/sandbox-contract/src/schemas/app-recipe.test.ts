@@ -11,7 +11,7 @@ const recipe = (builds: unknown): unknown => ({
 const reads = (builds: unknown): boolean => AppRecipeSchema.safeParse(recipe(builds)).success;
 const from = (address: string) => ({ linux: { vendor: { package: "notes", from: { kind: "url", url: address } } } });
 
-// As the Windows apps extension's catalog has it (extensions/windows-apps catalog/catalog.json).
+// As the Windows apps extension has it (extensions/windows-apps app-recipes/).
 test("an app for Windows that runs in Wine reads whole", () => {
     const processExplorer = recipe({
         windows: {
@@ -26,10 +26,18 @@ test("an app for Windows that runs in Wine reads whole", () => {
                 tricks: ["vcrun2022"],
                 sizeMB: 3.4,
             },
-            checked: [{ at: "2026-12-10", on: "wine-11.0", host: "cpu", verdict: "works" }],
+            checked: [{ at: "2026-12-10", on: "Wine 11.0", host: "cpu", verdict: "works" }],
         },
     });
     expect(AppRecipeSchema.parse(processExplorer)).toEqual(processExplorer as AppRecipe);
+});
+
+test("a Steam game carries what ProtonDB says of it, by its number there, and why nobody tried it", () => {
+    const protondb = { tier: "gold", reports: 1960 };
+    const game = { ...(recipe({ windows: { runs: "steam", steamApp: 1245620, umu: "umu-1245620", needs: ["gpu"], protondb, note: "Not tried: 60 GB." } }) as object), kind: "game" };
+    expect(AppRecipeSchema.parse(game)).toEqual(game as AppRecipe);
+    expect(reads({ windows: { protondb } })).toBe(false);
+    expect(reads({ windows: { steamApp: 620, protondb: { ...protondb, tier: "great" } } })).toBe(false);
 });
 
 test("what goes into a shell holds nothing a shell reads twice", () => {

@@ -3,6 +3,7 @@
     "name": "0 A.D.",
     "summary": "Real-time strategy across ancient civilisations",
     "category": "games",
+    "kind": "game",
     "publisher": "Wildfire Games",
     "homepage": "https://play0ad.com",
     "mark": { "color": "#7A1F1F" },

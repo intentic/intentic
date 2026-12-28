@@ -37,6 +37,7 @@ test("every listing and its fit here is one the contract accepts, and no two app
         `package ${packageHere(each) ?? each.id}`,
     ]);
     expect(claimed.filter((name, at) => claimed.indexOf(name) !== at)).toEqual([]);
+    expect(linuxCatalog().filter((each) => "kind" in each)).toEqual([]);
 });
 
 // Discord's entry ends its command with `--`, after which an argument is a link to open.

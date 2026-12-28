@@ -43,6 +43,8 @@ export const EXTENSION_WIRE = [
     "@intentic/sandbox-contract/schemas/activity",
     "@intentic/sandbox-contract/schemas/agent",
     "@intentic/sandbox-contract/schemas/agents",
+    // (2026-12-28) One app in one file (`AppRecipeSchema`), so the Windows apps extension keeps its catalog in the sandbox's shape.
+    "@intentic/sandbox-contract/schemas/app-recipe",
     "@intentic/sandbox-contract/schemas/approvals",
     // (2026-12-20, 2.84.0) Every kind of work that starts by itself read on three axes, When / Runs / Lasts
     // (`automationAxes`, `conditionWatchAxes`, `LOOP_AXES`), beside the schemas it reads, so the automations extension
