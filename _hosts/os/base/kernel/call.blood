@@ -20,6 +20,7 @@ pub shareable extern service Kernel {
     fn w3p4l(nr: i64, ...a: u64, b: u64, c: u64, @ptr d: [u8], e: u64) -> i64 fails { std.os.Errno } = "syscall"
     fn m4m5(nr: i64, ...a: u64, b: u64, c: u64, @ptr mut d: [u8], @ptr mut e: [u8]) -> i64 fails { std.os.Errno } = "syscall"
     fn p2p5(nr: i64, ...a: u64, @ptr b: [u8], c: u64, d: u64, @ptr e: [u8], f: u64) -> i64 fails { std.os.Errno } = "syscall"
+    fn p2p4(nr: i64, ...a: u64, @ptr b: [u8], c: u64, @ptr d: [u8], e: u64) -> i64 fails { std.os.Errno } = "syscall"
     fn w4p5(nr: i64, ...a: u64, b: u64, c: u64, d: u64, @ptr e: [u8]) -> i64 fails { std.os.Errno } = "syscall"
     fn w2p3(nr: i64, ...a: u64, @ptr b: [u8], c: u64) -> i64 fails { std.os.Errno } = "syscall"
     fn add_key(nr: i64, ...@ptr kind: [u8], @ptr name: [u8], @ptr payload: [u8], size: u64, ring: u64) -> i64 fails { std.os.Errno } = "syscall"

@@ -8,6 +8,8 @@ struct Init {
     data: bool = false
     /// The recovery menu was up, so this start is not stopped for it again.
     asked: bool = false
+    /// The engine's view of the files, or -1 while there is none.
+    room: i32 = -1
 }
 
 pub fn init() needs { Kernel, std.sys.Env } {
@@ -16,8 +18,11 @@ pub fn init() needs { Kernel, std.sys.Env } {
     let _ = (try prctl(4, 0, 0)).ok()
     allow_many_files()
     make_cgroups()
+    guard_settings("/sys/fs/cgroup/work") catch { std.os.Errno { code } => warn("init", "containers can change this machine's settings: ${errno_text(code)}") }
     apply_kernel_settings("/usr/lib/os/kernel.settings")
     for d in ["/run/os", LIVE, "/run/lock", "/run/user", "/run/intentic-os"] { let _ = try mkdir(d, 0o755) }
+    // The engine's own socket is in here (engine/door.blood).
+    let _ = try mkdir("/run/os/engine", 0o700)
     // Where the image's own link in /etc leads.
     let _ = try symlink("$LIVE/resolv.conf", "/run/os/resolv.conf")
     let _ = try mkdir("/run/user/$OWNER", 0o700)
@@ -65,7 +70,8 @@ priv fn take_data(mut me: Init) needs { Kernel } {
         return ()
     }
     me.data = there
-    if me.data { say("init", "data after ${now_ms()} ms"); note_running(); look_at_trial(); if has_desktop() { keep_screens() } }
+    if me.data { say("init", "data after ${now_ms()} ms"); note_running(); look_at_trial(); if has_desktop() { keep_screens() }
+        me.room = make_engine_room() catch { std.os.Errno { code } => { warn("init", "no view of the files for the engine: ${errno_text(code)}"); -1i32 } } }
     name_machine(me.data)
     let _ = try save_file(DATA_KNOWN, if me.data { "yes" } else { "no" }, 0o644)
 }
@@ -82,11 +88,11 @@ priv fn start_what_can(mut me: Init) needs { Kernel, std.sys.Env } {
     for i in 0..me.running.len() {
         if me.running[i].state != .Waiting || me.running[i].not_before_ms > now { continue }
         let can = match me.running[i].service.need { .Nothing => true, .Data => me.data }
-        if can { start(mut me.running[i]) }
+        if can { start(mut me.running[i], me.room) }
     }
 }
 
-priv fn start(mut r: Running) needs { Kernel, std.sys.Env } {
+priv fn start(mut r: Running, room: i32) needs { Kernel, std.sys.Env } {
     let group = "/sys/fs/cgroup/os/${r.service.name}"
     let _ = try mkdir(group, 0o755)
     if r.service.weight != 100 { for w in ["cpu.weight", "io.weight"] { let _ = try_put("$group/$w", "${r.service.weight}") } }
@@ -100,7 +106,7 @@ priv fn start(mut r: Running) needs { Kernel, std.sys.Env } {
         }
     }
     if f.pid == 0 {
-        run_service(r.service)
+        run_service(r.service, room)
         exit(if r.service.once { 0 } else { 1 })
     }
     close(cg)
@@ -111,7 +117,7 @@ priv fn start(mut r: Running) needs { Kernel, std.sys.Env } {
 }
 
 /// In the child: give it its own session, its log and its descriptors, then become the service.
-priv fn run_service(s: Service) needs { Kernel, std.sys.Env } {
+priv fn run_service(s: Service, room: i32) needs { Kernel, std.sys.Env } {
     unblock_signals()
     setsid()
     let _ = (try prctl(PR_SET_PDEATHSIG, SIGKILL, 0)).ok()
@@ -120,6 +126,8 @@ priv fn run_service(s: Service) needs { Kernel, std.sys.Env } {
         std.os.Errno { .. } => open("/dev/kmsg", O_WRONLY, 0) catch { std.os.Errno { .. } => null }
     }
     for pair in [(null, 0i32), (log, 1i32), (log, 2i32)] { let _ = try dup_to(pair.0, pair.1) }
+    // Without that view it does not run at all: a container would then be given what a link leads to.
+    if s.in_room { enter(room) catch { std.os.Errno { code } => { warn("init", "${s.name} cannot have the engine's view of the files: ${errno_text(code)}"); exit(1) } } }
     close_from(3)
     match s.run {
         .Own(task) => run_task(task)
@@ -255,6 +263,8 @@ priv fn stop(mut me: Init, how: Stop) needs { Kernel } {
         sleep_ms(5)
     }
     kill(-1, SIGKILL)
+    // It holds the disk as everything mounted does.
+    close(me.room)
     close_data()
     let _ = Kernel.w6(162, 0, 0, 0, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 }
     let command: u64 = match how { .Off => 0x4321fedc, .Restart => 0x01234567 }

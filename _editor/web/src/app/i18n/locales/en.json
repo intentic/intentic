@@ -15770,6 +15770,7 @@
         "addDevice": {
             "connected": "Device connected",
             "canWork": "The agent can work on it from its next turn.",
+            "onlyLooks": "It runs Intentic OS, so the agent can't run commands on it until you allow it.",
             "another": "Add another",
             "open": "Open {name}",
             "couldNotStart": "Could not start adding this device.",

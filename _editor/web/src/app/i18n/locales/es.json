@@ -15770,6 +15770,7 @@
         "addDevice": {
             "connected": "Dispositivo conectado",
             "canWork": "El agente puede trabajar en él desde su próximo turno.",
+            "onlyLooks": "Usa Intentic OS: el agente no ejecuta comandos en él hasta que lo permitas.",
             "another": "Añadir otro",
             "open": "Abrir {name}",
             "couldNotStart": "No se pudo empezar a añadir este dispositivo.",

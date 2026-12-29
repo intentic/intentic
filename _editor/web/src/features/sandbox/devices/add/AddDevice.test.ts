@@ -69,7 +69,7 @@ jest.doMock(`../../../../client/sandbox/useSandbox`, () => ({
 }));
 jest.doMock(`../../../../models/sandbox/devices/useDevices`, () => ({ useDevices: () => ({ devices: ref([]), refetch: () => {} }) }));
 // The computers' door: a mint per card, and the roster the page is pushed as one connects.
-const computers = ref<{ id: string; online: boolean; facts?: { hostname: string } }[]>([]);
+const computers = ref<{ id: string; online: boolean; facts?: { hostname: string; intenticOs?: object } }[]>([]);
 const minted: string[] = [];
 const realPeerConnect = { ...actualPeerConnect };
 jest.doMock(`../../../../models/sandbox/devices/usePeerConnect`, () => ({
@@ -137,8 +137,8 @@ const press = async (label: string): Promise<void> => {
     button(label)?.click();
     await nextTick();
 };
-const connects = async (id: string, hostname: string): Promise<void> => {
-    computers.value = [...computers.value, { id, online: true, facts: { hostname } }];
+const connects = async (id: string, hostname: string, more: { intenticOs?: object } = {}): Promise<void> => {
+    computers.value = [...computers.value, { id, online: true, facts: { hostname, ...more } }];
     await nextTick();
 };
 
@@ -224,6 +224,22 @@ it(`opens a new computer in full where the guardrails say so, and sends the othe
     adding.access.value = `observe`;
     await waitFor(() => expect(added).toHaveLength(2));
     expect(added[1]).toMatchObject({ id: `windows`, config: { shell: `off`, screen: `on`, admin: `off` } });
+});
+
+// The sandbox set its card to only looking as it connected (hosts/enrollment/first-meeting.ts), whatever it was made with.
+it(`asks again what the agent may do on a PC that turns out to run Intentic OS`, async () => {
+    await open();
+    await press(`Windows PC`);
+    await waitFor(() => expect(minted).toHaveLength(1));
+    await connects(`windows`, `BOX`, { intenticOs: {} });
+    await waitFor(() => expect(shown()).toContain(`It runs Intentic OS`));
+    expect(shown()).not.toContain(`The agent can work on it`);
+    expect(adding.access.value).toBe(`observe`);
+    await waitFor(() => expect(renamed).toEqual([{ id: `windows`, to: `box` }]));
+
+    adding.access.value = `full`;
+    await waitFor(() => expect(added).toHaveLength(2));
+    expect(added[1]).toMatchObject({ id: `box`, config: { shell: `on`, admin: `on` } });
 });
 
 it(`says why a device could not be added, and stays on the choice`, async () => {

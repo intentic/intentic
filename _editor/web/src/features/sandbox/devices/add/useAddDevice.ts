@@ -2,7 +2,7 @@ import type { CapabilityCatalogEntry } from "@intentic/capability-catalog";
 import type { NoticeModel } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
-import { computed, onScopeDispose, ref, shallowRef } from "vue";
+import { computed, onScopeDispose, ref, shallowRef, watch } from "vue";
 import { useAccess } from "../../../../client/sandbox/access/useAccess";
 import { buildConfig, type FormValues, seedValues } from "../../../../models/capabilities/form";
 import { catalogEntries } from "../../../../models/capabilities/tiles";
@@ -26,7 +26,7 @@ export function useAddDevice() {
     const { capabilities, add } = useCapabilities();
     const { enabled } = useExtensions();
     const guardrails = useGuardrails();
-    const { ownName } = useAddedPeers();
+    const { ownName, onIntenticOs } = useAddedPeers();
 
     const mayAdd = computed(() => can(`capabilities.add`) && can(`peers.pairHost`));
     const kinds = computed(() => deviceKinds(catalogEntries(enabled.value, capabilities.value)));
@@ -136,6 +136,15 @@ export function useAddDevice() {
         }
     };
 
+    // A PC that turns out to run Intentic OS was set to Observe as it connected, whatever its card was made with, so the
+    // question is asked again where it is announced.
+    const askedAgain = computed(() => added.value !== undefined && onIntenticOs(added.value));
+    watch(askedAgain, (again) => {
+        if (again) {
+            answers.value = { ...answers.value, ...hostPresets().find(({ key }) => key === `observe`)?.grants };
+        }
+    });
+
     // The reader has what they came for, so leaving is closing a window and gives nothing up.
     const taken = computed(() => draft.value?.handed !== undefined);
     const handed = (what: `pairing` | `standing`): void => {
@@ -147,7 +156,26 @@ export function useAddDevice() {
     // Leaving the page is leaving the dialog.
     onScopeDispose(leave);
 
-    return { mayAdd, kinds, open, start, back, step, draft, ready, error, answers, access, accessChoices, handed, taken, added, ownName, pick };
+    return {
+        mayAdd,
+        kinds,
+        open,
+        start,
+        back,
+        step,
+        draft,
+        ready,
+        error,
+        answers,
+        access,
+        accessChoices,
+        handed,
+        taken,
+        added,
+        askedAgain,
+        ownName,
+        pick,
+    };
 }
 
 export type AddDevice = ReturnType<typeof useAddDevice>;

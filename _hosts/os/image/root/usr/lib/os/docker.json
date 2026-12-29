@@ -1,7 +1,7 @@
 {
     "containerd": "/run/containerd/containerd.sock",
-    "hosts": ["unix:///run/docker.sock"],
-    "group": "docker",
+    "hosts": ["unix:///run/os/engine/docker.sock"],
+    "group": "root",
     "data-root": "/var/lib/docker",
     "exec-root": "/run/docker",
     "cgroup-parent": "/work",

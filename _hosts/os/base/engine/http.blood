@@ -1,0 +1,101 @@
+/// One request to the engine, as far as it is read here: the first line and the headers. Whatever two readers could take
+/// apart differently is refused, since one of them says yes and the other acts.
+namespace base
+
+pub struct HeadLine { name: str, value: str }
+
+pub struct Head { method: str, target: str, headers: Vec<HeadLine> }
+
+/// The longest head there is: a push carries the passwords of every registry in one header.
+pub const HEAD_LIMIT: u64 = 1 << 20
+
+/// Where a head ends, after its empty line. `None` while it is not all there.
+pub fn head_end(b: [u8]) -> Option<u64> {
+    let i: u64 = 3
+    while i < b.len {
+        if b[i] == '\n' && b[i - 1] == '\r' && b[i - 2] == '\n' && b[i - 3] == '\r' { return .Some(i + 1) }
+        i += 1
+    }
+    .None
+}
+
+/// Reads a head, its empty line included.
+pub fn head_of(text: str) -> Option<Head> {
+    if !text.ends_with("\r\n\r\n") { return .None }
+    let lines = parts_of(text[0..text.len() - 4].clone(), "\r\n")
+    for l in lines { for i in 0..l.len() { if l.byte(i) < 0x20 && l.byte(i) != '\t' || l.byte(i) == 0x7f { return .None } } }
+    let first = lines[0].split(" ")
+    if first.len() != 3 || first[2] != "HTTP/1.1" || !is_token(first[0]) || !first[1].starts_with("/") { return .None }
+    let headers: Vec<HeadLine> = []
+    for i in 1..lines.len() {
+        let colon = lines[i].find(":") catch { NotFound { .. } => return .None }
+        let name = lines[i][0..colon].clone()
+        if !is_token(name) { return .None }
+        headers.push(HeadLine { name, value: lines[i][colon + 1..lines[i].len()].trim() })
+    }
+    let head = Head { method: first[0].clone(), target: first[1].clone(), headers }
+    // How long the rest is may be said once, and in one way.
+    let sizes = head.all("content-length")
+    let codings = head.all("transfer-encoding")
+    if sizes.len() + codings.len() > 1 { return .None }
+    if codings.len() == 1 && codings[0].ascii_lower_str() != "chunked" { return .None }
+    if sizes.len() == 1 && as_size(sizes[0]) is .None { return .None }
+    .Some(head)
+}
+
+priv fn is_token(s: str) -> bool {
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let letter = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+        if !letter && !"!#$$%&'*+-.^_`|~".contains(s[i..i + 1]) { return false }
+    }
+    s.len() > 0
+}
+
+priv fn as_size(s: str) -> Option<u64> {
+    for i in 0..s.len() { if s.byte(i) < '0' || s.byte(i) > '9' { return .None } }
+    if s.len() == 0 || s.len() > 15 { return .None }
+    .Some(std.num.parse_u64(s) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None })
+}
+
+/// Every value of a header, whose name is given in small letters.
+pub fn Head.all(h: Head, name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for one in h.headers { if one.name.ascii_lower_str() == name { out.push(one.value.clone()) } }
+    out
+}
+
+/// The head without one of its headers.
+pub fn Head.without(h: Head, name: str) -> Head {
+    let headers: Vec<HeadLine> = []
+    for one in h.headers { if one.name.ascii_lower_str() != name { headers.push(one.clone()) } }
+    Head { method: h.method.clone(), target: h.target.clone(), headers }
+}
+
+/// How many bytes follow the head. `None` when they come in pieces that say it themselves.
+pub fn Head.size(h: Head) -> Option<u64> {
+    if h.all("transfer-encoding").len() > 0 { return .None }
+    let said = h.all("content-length")
+    if said.len() == 0 { .Some(0) } else { as_size(said[0]) }
+}
+
+/// The head as the engine gets it. It is told to answer once and hang up: what follows on the same connection was never
+/// looked at here. `talks` lets it change the connection to the program's own instead, as a terminal and a build ask.
+pub fn Head.passed_on(h: Head, talks: bool) -> str {
+    let out = "${h.method} ${h.target} HTTP/1.1\r\n"
+    let turns = false
+    for one in h.headers {
+        let name = one.name.ascii_lower_str()
+        if among("connection keep-alive proxy-connection te http2-settings", name) { continue }
+        if name == "upgrade" { if !talks { continue }; turns = true }
+        out.push("${one.name}: ${one.value}\r\n")
+    }
+    out.push("Connection: ${if turns { "Upgrade, close" } else { "close" }}\r\n\r\n")
+    out
+}
+
+/// No, in the engine's own form, which its programs show as they show its errors.
+pub fn refusal(status: str, why: str) -> str {
+    let body = "{\"message\":${std.json.encode(why)}}\n"
+    "HTTP/1.1 $status\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\nConnection: close\r\n\r\n$body"
+}

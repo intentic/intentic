@@ -59,6 +59,8 @@ export const useAddedPeers = () => {
     const phones = usePeerConnect(PHONE_DOOR);
     return {
         isIn: ({ entry, id }: DeviceAdd): boolean => (entry.kind === `phone` ? phones : computers).peerFor(id)?.online === true,
+        /** A PC with Intentic OS, whose card starts with agents only looking (sandbox hosts/enrollment/first-meeting.ts). */
+        onIntenticOs: ({ entry, id }: DeviceAdd): boolean => entry.kind === `device` && computers.peerFor(id)?.facts?.intenticOs !== undefined,
         ownName: ({ entry, id }: DeviceAdd): string | undefined =>
             entry.kind === `phone` ? phoneOwnName(phones.peerFor(id)?.facts) : computerOwnName(computers.peerFor(id)?.facts),
     };

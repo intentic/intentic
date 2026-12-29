@@ -6,12 +6,14 @@ Let your sandbox's agents work on your Windows or Linux PC: run commands, handle
 2. Under **The agent may**, choose **Full control** or **Observe**.
 3. Run the command on that computer, in PowerShell or a terminal. In the desktop app, **Connect this computer** runs it for you.
 
-It connects by itself and takes its own hostname as its name. You and the agent use that name to refer to it.
+It connects by itself, under its own hostname.
 
 | Access | Agents may |
 | --- | --- |
 | **Observe** | See the screen and read files |
 | **Full control** | Everything, including deleting and running as administrator |
+
+A PC with Intentic OS starts at **Observe**, whatever you chose: you are asked again once it is connected.
 
 To set each switch yourself, edit the computer in **Connections** once it is connected. **Folders it may touch** takes one folder per line. Empty means your home folder.
 

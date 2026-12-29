@@ -6,10 +6,10 @@
 use super::super::view::View;
 use super::super::{accounts, cookies, Browser};
 use super::page::Kind;
-use super::Sheet;
+use super::{container, Sheet};
 use crate::state::AppState;
 use crate::windows::hosted;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 use tokio::sync::OnceCell;
 
@@ -23,6 +23,9 @@ pub struct Moved {
 /// The file WebKitGTK writes a profile's cookies in, as wry has it do.
 const JAR: &str = "cookies";
 
+const WEB: &str = "web";
+const WORKSPACE: &str = "workspace";
+
 /// Has the cookies of before in the profile of page `id` before it goes anywhere, and holds every other page of it as long.
 /// They are the person's as they usually are, and no other account's.
 pub async fn with(app: &AppHandle, id: u32, kind: Kind) {
@@ -32,12 +35,12 @@ pub async fn with(app: &AppHandle, id: u32, kind: Kind) {
         return;
     }
     let (once, name) = match kind {
-        Kind::Web { private: false } => (&moved.web, "web"),
-        Kind::Editor => (&moved.workspace, "workspace"),
+        Kind::Web { private: false } => (&moved.web, WEB),
+        Kind::Editor => (&moved.workspace, WORKSPACE),
         Kind::Web { .. } | Kind::File { .. } => return,
     };
     once.get_or_init(|| async {
-        let mark = super::process::home(app).join(format!("moved-{name}"));
+        let mark = mark(app, name);
         if mark.exists() {
             return;
         }
@@ -58,6 +61,26 @@ pub async fn with(app: &AppHandle, id: u32, kind: Kind) {
         let _ = std::fs::write(mark, "");
     })
     .await;
+}
+
+/// What says they came along to the profile `name`: beside what the engine keeps, or where that is another account's, among
+/// what the app does.
+fn mark(app: &AppHandle, name: &str) -> PathBuf {
+    let home = super::process::home(app);
+    if container::is_wanted() {
+        home.with_file_name(format!("engine-moved-{name}"))
+    } else {
+        home.join(format!("moved-{name}"))
+    }
+}
+
+/// What the engine kept in `home` goes to another account, and what came along to it before does not again.
+pub fn along(app: &AppHandle, home: &Path) {
+    for name in [WEB, WORKSPACE] {
+        if home.join(format!("moved-{name}")).exists() {
+            let _ = std::fs::write(mark(app, name), "");
+        }
+    }
 }
 
 fn before(app: &AppHandle, kind: Kind) -> Vec<cookies::Cookie> {

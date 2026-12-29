@@ -1,0 +1,335 @@
+/// WHAT THE OWNER'S PROGRAMS MAY ASK OF THE CONTAINER ENGINE.
+///
+/// The engine works as root and does what it is told: a container with every right, or with a folder of the system in it, is
+/// root on this machine. The owner's programs are not, and nor is an agent or a page that got to run one of them. So what they
+/// ask goes through [[door_service]], which reads it by the rules here. The engine itself listens where only root can.
+///
+/// A container may have a folder of the owner's own, a volume, the devices sandboxes are given, and the rights a sandbox
+/// needs to mount things for itself. What that last one leaves open is closed for every container at once (kernel/guard.blood).
+/// One in a virtual machine (`--runtime=kata`) may have every right there is: it is root in there.
+///
+/// The engine reads names in any mix of capitals, and takes the last of two. So a name that is not known here as it is written
+/// is refused when it says anything, and a text with one name twice is refused whole ([[strict_json]]).
+namespace base
+
+/// What a request is, as far as it matters here.
+@derive(std.Eq) pub enum Ask {
+    /// Goes on as it is.
+    Pass
+    /// Goes on, and the connection is the program's own from there: a terminal, a build.
+    Talk
+    /// What it holds is read first.
+    Container
+    Command
+    Volume
+    Refuse { why: str }
+}
+
+/// What may be changed by asking, by the words of its address; `*` is any one word, and `**` any number of them. Reading
+/// and removing are not listed: both are fine. New addresses of a newer engine are refused until they are put here.
+const CHANGES: str = "
+    auth build build/cancel build/prune commit containers/prune
+    containers/*/start containers/*/stop containers/*/restart containers/*/kill containers/*/pause containers/*/unpause
+    containers/*/wait containers/*/resize containers/*/rename containers/*/update containers/*/archive
+    exec/*/resize images/create images/load images/prune images/**/push images/**/tag
+    networks/create networks/prune networks/*/connect networks/*/disconnect volumes/prune "
+
+const TALKS: str = " containers/*/attach exec/*/start session grpc "
+
+/// What `method` on `target` is, `target` being the address with what follows its `?`.
+pub fn ask_of(method: str, target: str) -> Ask {
+    let end = target.find("?") catch { NotFound { .. } => target.len() }
+    let path = target[0..end].clone()
+    if !path.starts_with("/") { return Ask.Refuse { why: "the address of a request begins with /" } }
+    if method == "GET" || method == "HEAD" || method == "DELETE" {
+        return if path.ends_with("/attach/ws") { Ask.Refuse { why: "attach over a web socket is not offered here" } } else { Ask.Pass }
+    }
+    if method != "POST" && method != "PUT" { return Ask.Refuse { why: "no request of the engine is called $method" } }
+    // The engine undoes percent signs and dots before it reads an address, and this does not.
+    if path.contains("%") || path.contains("//") || path.contains("/.") { return Ask.Refuse { why: "an address that is written twice over is not taken" } }
+    let words = parts_of(path[1..path.len()].clone(), "/")
+    if words.len() > 1 && is_version(words[0]) { words = words.slice(1, words.len()) }
+    let asked = std.text.join(words, "/")
+    if asked == "containers/create" { return Ask.Container }
+    if asked == "volumes/create" { return Ask.Volume }
+    if words.len() == 3 && words[0] == "containers" && words[2] == "exec" { return Ask.Command }
+    // What a start may say there is a checkpoint, which the engine reads as root from a folder the program names.
+    if words.len() == 3 && words[2] == "start" && words[0] == "containers" && target.len() > end + 1 { return Ask.Refuse { why: "containers are not started from a checkpoint here" } }
+    if is_one_of(words, TALKS) { return Ask.Talk }
+    if is_one_of(words, CHANGES) { return Ask.Pass }
+    Ask.Refuse { why: "$PC_STAYS: the engine's $asked is only for the system itself" }
+}
+
+const PC_STAYS: str = "this PC does not let a program do that"
+
+/// The parts of a text, each a text of its own.
+pub fn parts_of(text: str, at: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for one in text.split(at) { out.push(one.clone()) }
+    out
+}
+
+priv fn is_version(word: str) -> bool {
+    if word.len() < 2 || word.byte(0) != 'v' { return false }
+    for i in 1..word.len() { if !(word.byte(i) >= '0' && word.byte(i) <= '9' || word.byte(i) == '.') { return false } }
+    true
+}
+
+priv fn is_one_of(asked: Vec<str>, list: str) -> bool {
+    for one in list.split_whitespace() { if goes_with(asked, 0, one.split("/"), 0) { return true } }
+    false
+}
+
+priv fn goes_with(asked: Vec<str>, at: u64, known: Vec<str>, of: u64) -> bool {
+    if of == known.len() { return at == asked.len() }
+    if known[of] == "**" {
+        for i in at + 1..asked.len() + 1 { if goes_with(asked, i, known, of + 1) { return true } }
+        return false
+    }
+    at < asked.len() && (known[of] == "*" || known[of] == asked[at]) && goes_with(asked, at + 1, known, of + 1)
+}
+
+// ---- what a request holds
+
+/// The fields of one object, looked up by name. What is left at the end was not known.
+struct Fields { all: Vec<Member>, known: Vec<bool> }
+
+priv fn fields_of(v: Js) -> Option<Fields> {
+    match v {
+        .Object { of } => .Some(Fields { all: of.clone(), known: [false for _ in of] }),
+        .Null => .Some(Fields { all: [], known: [] }),
+        _ => .None,
+    }
+}
+
+/// The value of a field; `Null` when it is not there.
+priv fn said_of(mut f: Fields, name: str) -> Js {
+    for i in 0..f.all.len() { if f.all[i].name == name { f.known[i] = true; return f.all[i].value.clone() } }
+    Js.Null
+}
+
+/// The names of fields that need no look.
+priv fn no_look(mut f: Fields, names: str) { for n in names.split_whitespace() { let _ = said_of(mut f, n) } }
+
+/// A field nobody here knows and that says something.
+priv fn unknown_field(f: Fields) -> Option<str> {
+    for i in 0..f.all.len() { if !f.known[i] && !f.all[i].value.says_nothing() { return .Some(f.all[i].name.clone()) } }
+    .None
+}
+
+/// A text, or empty when it was not given. `None` when it is something else.
+priv fn as_text(v: Js) -> Option<str> { match v { .Null => .Some(""), .Text { is } => .Some(is.clone()), _ => .None } }
+
+priv fn as_texts(v: Js) -> Option<Vec<str>> {
+    match v {
+        .Null => .Some([]),
+        .List { of } => { let out: Vec<str> = []; for one in of { out.push(as_text(one)?) }; .Some(out) }
+        _ => .None,
+    }
+}
+
+priv fn as_list(v: Js) -> Option<Vec<Js>> { match v { .Null => .Some([]), .List { of } => .Some(of.clone()), _ => .None } }
+
+/// Whether a word is one of those in a list.
+pub fn among(list: str, word: str) -> bool {
+    for one in list.split_whitespace() { if one == word { return true } }
+    false
+}
+
+priv fn is_unsaid_or(list: str, word: str) -> bool { word == "" || among(list, word) }
+
+const NOT_READ: str = "$PC_STAYS: the request could not be read for certain"
+
+const CONTAINER_FIELDS: str = "
+    Hostname Domainname User AttachStdin AttachStdout AttachStderr ExposedPorts Tty OpenStdin StdinOnce Env Cmd Healthcheck
+    ArgsEscaped Image Volumes WorkingDir Entrypoint NetworkDisabled MacAddress OnBuild Labels StopSignal StopTimeout Shell
+    NetworkingConfig "
+
+/// Those of the engine's side that take nothing from this machine but a share of what it has.
+const SHARE_FIELDS: str = "
+    ContainerIDFile PortBindings RestartPolicy AutoRemove VolumesFrom ConsoleSize Dns DnsOptions DnsSearch ExtraHosts GroupAdd
+    CapDrop Links OomScoreAdj PublishAllPorts ReadonlyRootfs StorageOpt Tmpfs ShmSize Sysctls CpuShares Memory NanoCpus
+    BlkioWeight BlkioWeightDevice BlkioDeviceReadBps BlkioDeviceWriteBps BlkioDeviceReadIOps BlkioDeviceWriteIOps CpuPeriod
+    CpuQuota CpuRealtimePeriod CpuRealtimeRuntime CpusetCpus CpusetMems DeviceRequests KernelMemory KernelMemoryTCP
+    MemoryReservation MemorySwap MemorySwappiness OomKillDisable PidsLimit Ulimits CpuCount CpuPercent IOMaximumIOps
+    IOMaximumBandwidth Init "
+
+/// Why this container is not made. `None` when it may be.
+pub fn container_refused(body: str) -> Option<str> {
+    let .Some(all) = strict_json(body) else { return .Some(NOT_READ) }
+    let .Some(f) = fields_of(all) else { return .Some(NOT_READ) }
+    let host = said_of(mut f, "HostConfig")
+    no_look(mut f, CONTAINER_FIELDS)
+    if unknown_field(f) is .Some(name) { return .Some("$PC_STAYS: $name is not known here") }
+    let .Some(h) = fields_of(host) else { return .Some(NOT_READ) }
+    host_refused(mut h) ?? .Some(NOT_READ)
+}
+
+/// The same for the engine's side of it. No answer at all means that something was not of the kind it should be.
+priv fn host_refused(mut h: Fields) -> Option<Option<str>> {
+    let runtime = as_text(said_of(mut h, "Runtime"))?
+    if !(runtime == "" || runtime == "runc" || runtime == "kata") { return .Some(.Some("$PC_STAYS: there is no runtime $runtime here")) }
+    let apart = runtime == "kata"
+
+    let every_right = match said_of(mut h, "Privileged") { .Null => false, .Truth { is } => is, _ => return .None }
+    if every_right && !apart {
+        return .Some(.Some("$PC_STAYS: with every right (--privileged) a container could read everything on it, the browser's sign-ins too. In a virtual machine of its own it may have them: --runtime=kata"))
+    }
+    let rights = as_texts(said_of(mut h, "CapAdd"))?
+    if !apart { for r in rights { if !may_have(r) { return .Some(.Some("$PC_STAYS: the right $r (--cap-add) would reach out of the container. In a virtual machine of its own it may have it: --runtime=kata")) } } }
+
+    for (name, flag) in [("PidMode", "--pid"), ("IpcMode", "--ipc"), ("UTSMode", "--uts"), ("CgroupnsMode", "--cgroupns")] {
+        if as_text(said_of(mut h, name))? == "host" { return .Some(.Some("$PC_STAYS: $flag=host puts a container among this PC's own programs")) }
+    }
+    // It changes nothing here, since containers have no users of their own.
+    let _ = as_text(said_of(mut h, "UsernsMode"))?
+    if as_text(said_of(mut h, "NetworkMode"))? == "host" {
+        for r in rights { if !among("NET_ADMIN NET_RAW NET_BIND_SERVICE", right_of(r)) { return .Some(.Some("$PC_STAYS: a container on this PC's own network (--network=host) gets no $r beside it")) } }
+    }
+    // Every container is below one group, which is where they are kept from the keyboard and from this machine's settings.
+    for (name, flag) in [("CgroupParent", "--cgroup-parent"), ("Cgroup", "--cgroup")] {
+        if as_text(said_of(mut h, name))? != "" { return .Some(.Some("$PC_STAYS: where a container is counted ($flag) is the system's to say")) }
+    }
+    for name in ["MaskedPaths", "ReadonlyPaths"] {
+        if !(said_of(mut h, name) is .Null) && !apart { return .Some(.Some("$PC_STAYS: what of the kernel a container sees is the system's to say")) }
+    }
+    for o in as_texts(said_of(mut h, "SecurityOpt"))? {
+        let known = false
+        // The engine's own list of system calls keeps a container that may mount from the ones that reach further: with
+        // swapon, what other programs had in memory would come to a file of the container's.
+        if (o.starts_with("seccomp=") || o.starts_with("seccomp:")) && !apart && reaches(rights) { return .Some(.Some("$PC_STAYS: a container with the right SYS_ADMIN keeps the engine's own list of system calls (no --security-opt seccomp)")) }
+        for start in ["no-new-privileges", "seccomp=", "seccomp:", "apparmor=", "apparmor:", "label=", "label:"] { if o.starts_with(start) { known = true } }
+        if !known { return .Some(.Some("$PC_STAYS: --security-opt $o is not known here")) }
+    }
+    if !(said_of(mut h, "Annotations").says_nothing()) { return .Some(.Some("$PC_STAYS: a container has no annotations here")) }
+    if !is_unsaid_or("default", as_text(said_of(mut h, "Isolation"))?) { return .Some(.Some("$PC_STAYS: there is no other isolation here")) }
+    if !is_unsaid_or("local", as_text(said_of(mut h, "VolumeDriver"))?) { return .Some(.Some("$PC_STAYS: volumes are on this PC's own disk")) }
+
+    let .Some(log) = fields_of(said_of(mut h, "LogConfig")) else { return .None }
+    // The others have the engine connect, as root, to an address the program names.
+    if !is_unsaid_or("local json-file journald none", as_text(said_of(mut log, "Type"))?) { return .Some(.Some("$PC_STAYS: a container's log stays on this PC (--log-driver local)")) }
+
+    for d in as_list(said_of(mut h, "Devices"))? {
+        let .Some(one) = fields_of(d) else { return .None }
+        let path = as_text(said_of(mut one, "PathOnHost"))?
+        if !is_lent_device(path) { return .Some(.Some("$PC_STAYS: $path is not a device that containers get")) }
+        no_look(mut one, "PathInContainer CgroupPermissions")
+        if unknown_field(one).is_some() { return .None }
+    }
+    for rule in as_texts(said_of(mut h, "DeviceCgroupRules"))? {
+        // Game controllers. Which of the input devices those are, the guard over all containers knows.
+        if rule != "c 13:* rw" { return .Some(.Some("$PC_STAYS: --device-cgroup-rule $rule would open more than containers get")) }
+    }
+
+    for bind in as_texts(said_of(mut h, "Binds"))? { if bind_refused(bind) is .Some(why) { return .Some(.Some(why)) } }
+    for m in as_list(said_of(mut h, "Mounts"))? { if mount_refused(m)? is .Some(why) { return .Some(.Some(why)) } }
+
+    no_look(mut h, SHARE_FIELDS)
+    if unknown_field(h) is .Some(name) { return .Some(.Some("$PC_STAYS: $name is not known here")) }
+    .Some(.None)
+}
+
+/// A right by its bare name.
+priv fn right_of(r: str) -> str {
+    let up = r.trim().ascii_upper_str()
+    if up.starts_with("CAP_") { up[4..up.len()].clone() } else { up }
+}
+
+/// What a container has anyway, and what sandboxes are given beside it: to mount for themselves, to look at their own
+/// programs, to shape their own network, and to ask for memory and processor time in earnest.
+priv fn may_have(r: str) -> bool {
+    among("AUDIT_WRITE CHOWN DAC_OVERRIDE FOWNER FSETID KILL MKNOD NET_BIND_SERVICE NET_RAW SETFCAP SETGID SETPCAP SETUID SYS_CHROOT", right_of(r)) ||
+        among("SYS_ADMIN SYS_PTRACE NET_ADMIN SYS_NICE SYS_RESOURCE IPC_LOCK", right_of(r))
+}
+
+priv fn reaches(rights: Vec<str>) -> bool {
+    for r in rights { if right_of(r) == "SYS_ADMIN" { return true } }
+    false
+}
+
+priv fn is_lent_device(path: str) -> bool {
+    if among("/dev/kvm /dev/ntsync /dev/fuse /dev/net/tun /dev/nvidiactl /dev/nvidia-uvm /dev/nvidia-uvm-tools /dev/nvidia-modeset", path) { return true }
+    for start in ["/dev/dri/renderD", "/dev/nvidia"] {
+        if path.starts_with(start) && is_number(path[start.len()..path.len()].clone()) { return true }
+    }
+    false
+}
+
+priv fn is_number(s: str) -> bool {
+    for i in 0..s.len() { if s.byte(i) < '0' || s.byte(i) > '9' { return false } }
+    s.len() > 0 && s.len() < 6
+}
+
+/// Where a folder given to a container may be. No link in these is followed for the engine (room.blood), so a path leads
+/// where it says.
+pub fn lent_folders() -> Vec<str> { [OWNER_HOME, "/home/intentic", "/run/user/$OWNER/intentic", "/run/intentic"] }
+
+/// Why this folder of the machine is not given to a container.
+priv fn path_refused(path: str) -> Option<str> {
+    if path.ends_with("/docker.sock") { return .Some("$PC_STAYS: with the engine itself (docker.sock) a container could start any other") }
+    let clean = if path.len() > 1 && path.ends_with("/") { path[0..path.len() - 1].clone() } else { path.clone() }
+    let steps = parts_of(clean[1..clean.len()].clone(), "/")
+    for s in steps { if s == "" || s == "." || s == ".." { return .Some("$PC_STAYS: write the folder $path without dots and double slashes") } }
+    for folder in lent_folders() { if clean == folder || clean.starts_with("$folder/") { return .None } }
+    .Some("$PC_STAYS: $path is not in your home folder, and only what is there can be given to a container")
+}
+
+/// Why `source:target:options`, as `-v` has it, is not taken. A source that is no path names a volume.
+priv fn bind_refused(bind: str) -> Option<str> {
+    let parts = bind.split(":")
+    if parts.len() > 3 { return .Some(NOT_READ) }
+    if parts.len() > 2 { for o in parts[2].split(",") { if spreads(o) { return .Some("$PC_STAYS: a folder is given to a container without what is mounted there later (:$o)") } } }
+    if parts.len() < 2 || !parts[0].starts_with("/") { return .None }
+    path_refused(parts[0])
+}
+
+priv fn spreads(option: str) -> bool { among("shared rshared slave rslave", option) }
+
+priv fn mount_refused(m: Js) -> Option<Option<str>> {
+    let .Some(f) = fields_of(m) else { return .None }
+    let kind = as_text(said_of(mut f, "Type"))?
+    let source = as_text(said_of(mut f, "Source"))?
+    let .Some(bound) = fields_of(said_of(mut f, "BindOptions")) else { return .None }
+    let .Some(volume) = fields_of(said_of(mut f, "VolumeOptions")) else { return .None }
+    no_look(mut f, "Target ReadOnly Consistency TmpfsOptions ImageOptions")
+    if spreads(as_text(said_of(mut bound, "Propagation"))?) { return .Some(.Some("$PC_STAYS: a folder is given to a container without what is mounted there later")) }
+    no_look(mut bound, "NonRecursive CreateMountpoint ReadOnlyNonRecursive ReadOnlyForceRecursive")
+    let .Some(driver) = fields_of(said_of(mut volume, "DriverConfig")) else { return .None }
+    no_look(mut volume, "NoCopy Labels Subpath")
+    if driver_refused(mut driver)? is .Some(why) { return .Some(.Some(why)) }
+    if unknown_field(f).is_some() || unknown_field(bound).is_some() || unknown_field(volume).is_some() { return .None }
+    match kind {
+        "bind" => if source.starts_with("/") { .Some(path_refused(source)) } else { .None },
+        "volume" | "tmpfs" | "image" => .Some(.None),
+        _ => .Some(.Some("$PC_STAYS: there is no mount of the kind $kind here")),
+    }
+}
+
+/// A volume is a folder the engine keeps. Told otherwise it mounts, as root, whatever it is told.
+priv fn driver_refused(mut f: Fields) -> Option<Option<str>> {
+    let name = as_text(said_of(mut f, "Name"))?
+    let options = said_of(mut f, "Options")
+    if unknown_field(f).is_some() { return .None }
+    if !is_unsaid_or("local", name) || !options.says_nothing() { return .Some(.Some("$PC_STAYS: a volume is on this PC's own disk, without options")) }
+    .Some(.None)
+}
+
+/// Why this volume is not made.
+pub fn volume_refused(body: str) -> Option<str> {
+    let .Some(all) = strict_json(body) else { return .Some(NOT_READ) }
+    let .Some(f) = fields_of(all) else { return .Some(NOT_READ) }
+    let driver = Fields { all: [Member { name: "Name", value: said_of(mut f, "Driver") }, Member { name: "Options", value: said_of(mut f, "DriverOpts") }], known: [false, false] }
+    no_look(mut f, "Name Labels")
+    if unknown_field(f) is .Some(name) { return .Some("$PC_STAYS: $name is not known here") }
+    driver_refused(mut driver) ?? .Some(NOT_READ)
+}
+
+/// Why this program is not started in a container that runs.
+pub fn command_refused(body: str) -> Option<str> {
+    let .Some(all) = strict_json(body) else { return .Some(NOT_READ) }
+    let .Some(f) = fields_of(all) else { return .Some(NOT_READ) }
+    if !said_of(mut f, "Privileged").says_nothing() { return .Some("$PC_STAYS: with every right (exec --privileged) a program in a container could read everything on it") }
+    no_look(mut f, "User Tty ConsoleSize AttachStdin AttachStdout AttachStderr DetachKeys Detach Env WorkingDir Cmd")
+    if unknown_field(f) is .Some(name) { return .Some("$PC_STAYS: $name is not known here") }
+    .None
+}

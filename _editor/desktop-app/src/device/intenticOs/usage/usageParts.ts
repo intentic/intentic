@@ -11,6 +11,9 @@ export type Family = (typeof FAMILIES)[number];
 
 const NAMED: Readonly<Record<string, Family>> = {
     "session/browser": `browser`,
+    // The service that starts it, and the one everything asks Docker through.
+    browser: `browser`,
+    docker: `docker`,
     "session/app": `app`,
     "session/sound": `sound`,
     engine: `docker`,

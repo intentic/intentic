@@ -2,8 +2,8 @@
 /// cgroup rule, no CAP_MKNOD and the folder the controller service fills mounted at /dev/input read-only, and with them
 /// /dev/ntsync for Wine, unless the leave to draw brought it already; and hardware virtualization, as /dev/kvm with the
 /// group that owns it. Read when the line is built, so a grant reaches a sandbox at its next recreate, as the render nodes
-/// do. A privileged line has every device already, and the kernel's filter lets it open the controllers while any sandbox is
-/// granted them; a Kata line can reach none. So neither gets anything, and a line that adds CAP_MKNOD back could fill /dev/input itself, so it gets
+/// do. A privileged line would have every device already ([[ic.os.policy]] leaves none on this kernel), and a Kata line can
+/// reach none. So neither gets anything, and a line that adds CAP_MKNOD back could fill /dev/input itself, so it gets
 /// no controllers. None of that touches /dev/ntsync, which opens nothing but sync objects of its own: it comes with the
 /// controllers grant wherever the machine has it, whether or not the controllers themselves can be handed out.
 namespace ic.os.policy.handed

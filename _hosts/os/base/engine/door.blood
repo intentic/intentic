@@ -1,0 +1,131 @@
+/// The container engine's door: `/run/docker.sock`, where every program of the owner's finds the engine, as on any other
+/// Linux. The engine itself listens at a socket only root can reach. What asks here is read by the rules in asks.blood and
+/// handed on, or refused in the engine's own words.
+///
+/// One request, one connection, one process, as at the machine's own sockets (control/serve.blood).
+namespace base
+
+pub const DOCKER_SOCKET: str = "/run/docker.sock"
+/// Said to the engine in ../image/root/usr/lib/os/docker.json.
+pub const ENGINE_SOCKET: str = "/run/os/engine/docker.sock"
+
+/// The group of the accounts that may ask (../image/root/etc/group).
+const ASKERS: u64 = 990
+
+/// The longest description of a container.
+const BODY_LIMIT: u64 = 8 << 20
+
+/// How long a program waits for an engine that is being started again.
+const ENGINE_LIMIT_MS: u64 = 15_000
+
+pub fn door_service() needs { Kernel } {
+    // Whoever waits for this socket waits for the engine.
+    while !answers(ENGINE_SOCKET) { sleep_ms(4) }
+    let at = door(DOCKER_SOCKET, 0o660, ASKERS) catch { std.os.Errno { code } => { warn("docker", errno_text(code)); return () } }
+    answer_each(at, "docker", { c => { let _ = try serve_asker(c) } })
+}
+
+priv fn serve_asker(c: i32) needs { Kernel } fails { std.os.Errno } {
+    // Root needs nobody's leave: the system's own services.
+    if peer(c).1 == 0 { relay(c, to_engine()?)?; return () }
+    // A head that never comes is not waited for. The programs keep connections they opened too early, and drop them.
+    read_timeout(c, 60_000)?
+    let got = std.bytes.Bytes.new()
+    let end = (read_until_head(c, mut got)?) ?? { return () }
+    let .Some(head) = head_of(got.to_str_range(0, end) ?? "") else { say_no(c, "400 Bad Request", "the request could not be read for certain")?; return () }
+    let ask = ask_of(head.method, head.target)
+    let rest = copied(got.view_of()[end..got.len()])
+    match ask {
+        .Refuse { why } => say_no(c, "403 Forbidden", why)?,
+        .Pass | .Talk => {
+            read_timeout(c, 0)?
+            let engine = to_engine()?
+            write_all(engine, head.passed_on(ask == .Talk))?
+            write_all(engine, rest)?
+            relay(c, engine)?
+        }
+        .Container | .Command | .Volume => {
+            let size = head.size() ?? { say_no(c, "411 Length Required", "say how long the description is")?; return () }
+            if size > BODY_LIMIT || rest.len() > size { say_no(c, "413 Content Too Large", "the description is longer than was said, or than is read")?; return () }
+            if head.all("expect").len() > 0 { write_all(c, "HTTP/1.1 100 Continue\r\n\r\n")? }
+            let body = std.bytes.Bytes.from_vec(move rest)
+            let chunk: [u8; 16384] = [0; 16384]
+            while body.len() < size {
+                let n = read(c, mut chunk)?
+                if n == 0 { return () }
+                body.push_bytes(chunk[0..n])
+            }
+            if body.len() > size { say_no(c, "400 Bad Request", "the description is longer than was said")?; return () }
+            let text = std.text.from_utf8_slice(body.view_of()) ?? ""
+            let why = match ask { .Container => container_refused(text), .Command => command_refused(text), _ => volume_refused(text) }
+            if why is .Some(said) { say_no(c, "403 Forbidden", said)?; return () }
+            read_timeout(c, 0)?
+            let engine = to_engine()?
+            write_all(engine, head.without("expect").passed_on(false))?
+            write_all(engine, text)?
+            relay(c, engine)?
+        }
+    }
+}
+
+/// Reads until the head is all there, and answers where it ends. `None` when the program left, or says too much.
+priv fn read_until_head(c: i32, mut got: std.bytes.Bytes) -> Option<u64> needs { Kernel } fails { std.os.Errno } {
+    let chunk: [u8; 16384] = [0; 16384]
+    while got.len() < HEAD_LIMIT {
+        let n = read(c, mut chunk)?
+        if n == 0 { return .None }
+        // The end may be in two reads.
+        let from = if got.len() > 3 { got.len() - 3 } else { 0 }
+        got.push_bytes(chunk[0..n])
+        if head_end(got.view_of()[from..got.len()]) is .Some(end) { return .Some(from + end) }
+    }
+    .None
+}
+
+priv fn say_no(c: i32, status: str, why: str) needs { Kernel } fails { std.os.Errno } {
+    warn("docker", "refused: $why")
+    write_all(c, refusal(status, why))?
+    // What it still had to say is read and dropped, or the kernel would take the answer back.
+    hang_up(c, 1)
+    read_timeout(c, 1000)?
+    let chunk: [u8; 16384] = [0; 16384]
+    for _ in 0..1024 { if read(c, mut chunk)? == 0 { return () } }
+}
+
+priv fn to_engine() -> i32 needs { Kernel } fails { std.os.Errno } {
+    let until = now_ms() + ENGINE_LIMIT_MS
+    loop {
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)?
+        let there: Result<(), std.os.Errno> = try { connect(fd, unix_address(ENGINE_SOCKET))? }
+        match there {
+            .Ok(_) => break fd,
+            .Err(e) => { close(fd); if now_ms() > until { fail e } }
+        }
+        sleep_ms(50)
+        continue()
+    }
+}
+
+/// Carries both ways until the engine is done. Each way has a process of its own, so neither side can hold up the other: a
+/// terminal's output goes on while its input waits.
+priv fn relay(c: i32, engine: i32) needs { Kernel } fails { std.os.Errno } {
+    let f = fork_into(-1, 0)?
+    if f.pid == 0 {
+        let _ = try carry(c, engine)
+        // The program said all it had to; the engine still answers.
+        hang_up(engine, 1)
+        exit(0)
+    }
+    let _ = try carry(engine, c)
+    hang_up(c, 2)
+    pidfd_kill(f.pidfd, SIGKILL)
+}
+
+priv fn carry(from: i32, to: i32) needs { Kernel } fails { std.os.Errno } {
+    let chunk = zeros(65536)
+    while true {
+        let n = read(from, mut chunk)?
+        if n == 0 { return () }
+        write_all(to, chunk[0..n])?
+    }
+}

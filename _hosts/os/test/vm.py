@@ -98,6 +98,8 @@ class VM:
         line += ["-object", f"memory-backend-ram,id=ram,size={memory}M,prealloc=on,prealloc-threads={cpus}", "-machine", "q35,memory-backend=ram"]
         # On a busy host a few starts in a hundred stop for good after "BdsDxe: starting", before the kernel runs: the firmware
         # waits for a processor whose wake-up KVM dropped. edk2 48a80b65d6 (2026-12-16) sends it again; 202611 does not.
+        # KVM drops the timer of a running machine too (2026-12-29, Linux 6.12): it stands still for 20 s, its console then has
+        # "rcu_preempt kthread timer wakeup didn't happen", or it takes itself for hung and restarts.
         line += ["-drive", f"if=pflash,format=raw,readonly=on,file={OVMF}/OVMF_CODE.fd", "-drive", f"if=pflash,format=raw,file={f}/vars.fd"]
         line += [*screen, "-device", "qemu-xhci,id=xhci", "-serial", "none"]
         line += ["-device", "virtio-serial-pci", "-chardev", f"socket,id=con,path={f}/console,server=on,wait=off", "-device", "virtconsole,chardev=con"]
@@ -146,6 +148,10 @@ class VM:
             raise RuntimeError((self.folder / "qemu.log").read_text())
         self.seq = self.mark = 0
         self.talking = threading.Lock()
+        # QEMU makes this one last, on a busy host a moment after the others.
+        until = time.time() + 15
+        while not (self.folder / "qmp").exists() and time.time() < until:
+            time.sleep(0.002)
         s = socket.socket(socket.AF_UNIX)
         s.connect(str(self.folder / "qmp"))
         self.monitor = s.makefile("rw")
@@ -235,8 +241,8 @@ class VM:
         self.mark = len(self.harness.data)
         return self.ready(timeout)
 
-    def ended(self, timeout=30):
-        """Waits for the machine to turn itself off."""
+    def ended(self, timeout=90):
+        """Waits for the machine to turn itself off. All it still had to write goes to the host's disk first, which others use too."""
         return self.process.wait(timeout)
 
     def stop(self):
@@ -257,7 +263,13 @@ class VM:
     def __enter__(self):
         return self
 
-    def __exit__(self, *_):
+    def __exit__(self, wrong, *_):
+        if wrong:
+            # Of a machine that says nothing any more, this tells whether its processors work, wait or were never woken.
+            try:
+                (self.folder / "processors.log").write_text(self.qmp("human-monitor-command", **{"command-line": "info registers -a"}))
+            except (OSError, ValueError, RuntimeError):
+                pass
         self.stop()
 
 

@@ -13,7 +13,7 @@ use std::io;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -66,7 +66,8 @@ impl Process {
     }
 }
 
-/// Where the engine keeps what its pages keep.
+/// Where the engine keeps what its pages keep. On Intentic OS it is that of before: the browser's own account has it now
+/// (container.rs).
 pub fn home(app: &AppHandle) -> PathBuf {
     beside(&app.state::<Browser>().profile)
 }
@@ -120,7 +121,7 @@ pub fn is_up(app: &AppHandle) -> bool {
 }
 
 /// Where a program's libraries are looked for before the system's folders: how the engine's own, which is one, is found.
-pub(super) const LIBRARIES: &str = "LD_LIBRARY_PATH";
+const LIBRARIES: &str = "LD_LIBRARY_PATH";
 
 fn before(engine: &Path, libraries: Option<&OsStr>) -> OsString {
     let mut all = engine.as_os_str().to_owned();
@@ -142,7 +143,16 @@ fn class() -> &'static str {
 }
 
 /// The program as any other of the person's.
-fn outside(supply: &Supply) -> Command {
+fn outside(
+    app: &AppHandle,
+    supply: &Supply,
+    wire: OwnedFd,
+    ciscos: Option<PathBuf>,
+) -> io::Result<Child> {
+    let home = home(app);
+    std::fs::create_dir_all(&home)?;
+    let mut held = OsString::from("--home=");
+    held.push(&home);
     let mut command = Command::new(&supply.program);
     let mut libraries = std::env::var_os(LIBRARIES);
     if let Some(image) = std::env::var_os("APPDIR").filter(|dir| !dir.is_empty()) {
@@ -157,40 +167,44 @@ fn outside(supply: &Supply) -> Command {
             };
         }
     }
-    command.env(LIBRARIES, before(&supply.engine, libraries.as_deref()));
     command
+        .env(LIBRARIES, before(&supply.engine, libraries.as_deref()))
+        .envs(ciscos.map(|file| (openh264::LIBRARY, file)))
+        .arg("--wire=0")
+        .arg(held)
+        .arg(format!("--name={}", class()))
+        .stdin(Stdio::from(wire))
+        .stdout(Stdio::null())
+        .spawn()
+}
+
+/// The program that runs, and who is asked how it ended.
+enum Runs {
+    Ours(Child),
+    TheSystems(container::Running),
+}
+
+impl Runs {
+    fn wait(self) -> io::Result<Option<i32>> {
+        match self {
+            Runs::Ours(mut child) => child.wait().map(|status| status.code()),
+            Runs::TheSystems(running) => running.wait().map(Some),
+        }
+    }
 }
 
 fn start(app: &AppHandle, supply: &Supply) -> io::Result<Out> {
-    let home = home(app);
-    std::fs::create_dir_all(&home)?;
     supply::tidy(app, &supply.engine);
     let ciscos = openh264::begins(app, &supply.engine);
     protected::begins(app);
     let (ours, theirs) = UnixStream::pair()?;
-    let mut held = OsString::from("--home=");
-    held.push(&home);
-    let (mut command, kept) = if container::is_wanted() {
-        let libraries = before(&supply.engine, std::env::var_os(LIBRARIES).as_deref());
-        let (command, held) = container::around(app, supply, libraries, ciscos.as_deref())?;
-        (command, Some(held))
-    } else {
-        let mut command = outside(supply);
-        command.envs(ciscos.map(|file| (openh264::LIBRARY, file)));
-        (command, None)
-    };
-    if kept.is_some() {
-        command.arg("--picks");
-    }
-    command
-        .arg("--wire=0")
-        .arg(held)
-        .arg(format!("--name={}", class()))
-        .stdin(Stdio::from(OwnedFd::from(theirs)))
-        .stdout(Stdio::null());
-    let mut child = command.spawn()?;
     // Its end of the socket is its own alone, or nobody would hear it end.
-    drop(command);
+    let theirs = OwnedFd::from(theirs);
+    let runs = if container::is_wanted() {
+        Runs::TheSystems(container::start(app, theirs, ciscos.as_deref())?)
+    } else {
+        Runs::Ours(outside(app, supply, theirs, ciscos)?)
+    };
     let (out, orders) = channel::<(Order, Vec<u8>)>();
     let mut to = ours.try_clone()?;
     std::thread::spawn(move || {
@@ -216,8 +230,7 @@ fn start(app: &AppHandle, supply: &Supply) -> io::Result<Out> {
             }
         }
         drop(from);
-        let ended = child.wait();
-        drop(kept);
+        let ended = runs.wait();
         eprintln!("intentic: the browser's engine ended: {ended:?}");
         came_down(&app);
     });

@@ -1,0 +1,154 @@
+/// JSON read strictly, for a text that is looked at here and then acted on by somebody else. Whatever another reader could
+/// take for something else is refused: a name twice in one object, a character that is none, words after the end.
+namespace base
+
+pub enum Js {
+    Null
+    Truth { is: bool }
+    /// As it is written.
+    Number { text: str }
+    Text { is: str }
+    List { of: Vec<Js> }
+    Object { of: Vec<Member> }
+}
+
+pub struct Member { name: str, value: Js }
+
+/// How deep one thing may be in another.
+const JSON_DEEPEST: u64 = 64
+
+/// The one value of a text. `None` when it is anything else.
+pub fn strict_json(text: str) -> Option<Js> {
+    let at: u64 = 0
+    let value = js_value(text, mut at, 0)?
+    js_space(text, mut at)
+    if at != text.len() { return .None }
+    .Some(value)
+}
+
+priv fn js_space(t: str, mut at: u64) {
+    while at < t.len() && (t.byte(at) == ' ' || t.byte(at) == '\n' || t.byte(at) == '\t' || t.byte(at) == '\r') { at += 1 }
+}
+
+/// The next character that is no space, without taking it. 0 at the end.
+priv fn js_next(t: str, mut at: u64) -> u8 {
+    js_space(t, mut at)
+    if at < t.len() { t.byte(at) } else { 0 }
+}
+
+priv fn js_value(t: str, mut at: u64, depth: u64) -> Option<Js> {
+    if depth > JSON_DEEPEST { return .None }
+    let c = js_next(t, mut at)
+    if c == '"' { return .Some(Js.Text { is: js_string(t, mut at)? }) }
+    if c == '{' { return js_object(t, mut at, depth) }
+    if c == '[' { return js_list(t, mut at, depth) }
+    for (word, is) in [("true", Js.Truth { is: true }), ("false", Js.Truth { is: false }), ("null", Js.Null)] {
+        if t[at..t.len()].starts_with(word) { at += word.len(); return .Some(is.clone()) }
+    }
+    let from = at
+    while at < t.len() && (t.byte(at) >= '0' && t.byte(at) <= '9' || "+-.eE".contains(t[at..at + 1])) { at += 1 }
+    if at == from { .None } else { .Some(Js.Number { text: t[from..at].clone() }) }
+}
+
+priv fn js_object(t: str, mut at: u64, depth: u64) -> Option<Js> {
+    let of: Vec<Member> = []
+    at += 1
+    if js_next(t, mut at) == '}' { at += 1; return .Some(Js.Object { of }) }
+    while true {
+        if js_next(t, mut at) != '"' { return .None }
+        let name = js_string(t, mut at)?
+        for m in of { if m.name == name { return .None } }
+        if js_next(t, mut at) != ':' { return .None }
+        at += 1
+        of.push(Member { name, value: js_value(t, mut at, depth + 1)? })
+        let c = js_next(t, mut at)
+        if c != ',' && c != '}' { return .None }
+        at += 1
+        if c == '}' { break }
+    }
+    .Some(Js.Object { of })
+}
+
+priv fn js_list(t: str, mut at: u64, depth: u64) -> Option<Js> {
+    let of: Vec<Js> = []
+    at += 1
+    if js_next(t, mut at) == ']' { at += 1; return .Some(Js.List { of }) }
+    while true {
+        of.push(js_value(t, mut at, depth + 1)?)
+        let c = js_next(t, mut at)
+        if c != ',' && c != ']' { return .None }
+        at += 1
+        if c == ']' { break }
+    }
+    .Some(Js.List { of })
+}
+
+priv fn js_string(t: str, mut at: u64) -> Option<str> {
+    let out = std.bytes.Bytes.new()
+    at += 1
+    while true {
+        if at >= t.len() { return .None }
+        let c = t.byte(at)
+        at += 1
+        if c == '"' { break }
+        if c < 0x20 { return .None }
+        if c != '\\' { out.push_byte(c); continue }
+        if at >= t.len() { return .None }
+        let e = t.byte(at)
+        at += 1
+        match e {
+            '"' | '\\' | '/' => out.push_byte(e),
+            'b' => out.push_byte(8),
+            'f' => out.push_byte(12),
+            'n' => out.push_byte(10),
+            'r' => out.push_byte(13),
+            't' => out.push_byte(9),
+            'u' => push_character(mut out, js_character(t, mut at)?),
+            _ => return .None,
+        }
+    }
+    .Some(out.to_str() catch { std.Malformed { .. } => return .None })
+}
+
+/// The character after `\u`, which may take two of them.
+priv fn js_character(t: str, mut at: u64) -> Option<u32> {
+    let first = js_four(t, mut at)?
+    if first < 0xd800 || first > 0xdfff { return .Some(first) }
+    if first > 0xdbff || at + 2 > t.len() || t.byte(at) != '\\' || t.byte(at + 1) != 'u' { return .None }
+    at += 2
+    let second = js_four(t, mut at)?
+    if second < 0xdc00 || second > 0xdfff { return .None }
+    .Some(0x10000 + ((first - 0xd800) << 10) + (second - 0xdc00))
+}
+
+priv fn js_four(t: str, mut at: u64) -> Option<u32> {
+    if at + 4 > t.len() { return .None }
+    let n: u32 = 0
+    for i in 0..4 { n = n << 4 | nibble(t.byte(at + i))?.to_u32() }
+    at += 4
+    .Some(n)
+}
+
+priv fn push_character(mut out: std.bytes.Bytes, c: u32) {
+    if c < 0x80 { out.push_byte(c.to_u8()); return () }
+    if c < 0x800 { out.push_byte((0xc0 | c >> 6).to_u8()) } else {
+        if c < 0x10000 { out.push_byte((0xe0 | c >> 12).to_u8()) } else {
+            out.push_byte((0xf0 | c >> 18).to_u8())
+            out.push_byte((0x80 | c >> 12 & 63).to_u8())
+        }
+        out.push_byte((0x80 | c >> 6 & 63).to_u8())
+    }
+    out.push_byte((0x80 | c & 63).to_u8())
+}
+
+/// Whether a value says nothing: what a field that was never set is.
+pub fn Js.says_nothing(v: Js) -> bool {
+    match v {
+        .Null => true,
+        .Truth { is } => !is,
+        .Number { text } => text == "0",
+        .Text { is } => is == "",
+        .List { of } => of.len() == 0,
+        .Object { of } => of.len() == 0,
+    }
+}

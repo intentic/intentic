@@ -15,9 +15,15 @@
 /// [[ic.os.policy.line]] reads a run line, [[ic.os.policy.desktop]] adds what a sandbox needs to draw on this machine's
 /// screen, [[ic.os.policy.handed]] the devices its owner hands it, and [[ic.os.policy.downloads]] the owner's Downloads.
 ///
-/// `trusted` in the owner's file names the sandboxes that `auto` and `vm` leave on this machine's own kernel, privileged
-/// or not (`ic os trust <slug>`): a virtual machine cannot share the graphics card or the memory at full speed, and the
-/// owner may want both from a sandbox they would trust with the machine anyway. An image's defaults cannot name one.
+/// `trusted` in the owner's file names the sandboxes that `auto` and `vm` leave on this machine's own kernel (`ic os trust
+/// <slug>`): a virtual machine cannot share the graphics card, the screen or the memory at full speed. An image's defaults
+/// cannot name one.
+///
+/// NO SANDBOX HAS THIS MACHINE'S KERNEL AND DOCKER OF ITS OWN. A privileged container under runc is root on the machine, so
+/// the logins of its browser and every other sandbox would be a program's in it for the taking. One that stays on this
+/// kernel is started without the privilege, its graphics card and its windows as they were, and is told so
+/// ([[WITHHELD_ENV]]); its owner chooses between the two with `ic os trust`. The base refuses such a line too
+/// (`_hosts/os/base/engine`), whoever sends it.
 namespace ic.os.policy
 
 /// How sandbox containers run.
@@ -206,9 +212,9 @@ pub fn trust(slug: str, on: bool) needs { ic.Device } fails { ic.Fail } {
     }
     keep_trust(slug, on)?
     ic.ui.Screen.done(if on {
-        "$slug runs on this machine's own kernel once it is made again: ic sandbox rebuild $slug"
+        "$slug runs on this machine's own kernel, without a Docker of its own, once it is made again: ic sandbox rebuild $slug"
     } else {
-        "$slug runs in a virtual machine again once it is made again, if it has its own Docker: ic sandbox rebuild $slug"
+        "Once it is made again, $slug runs in a virtual machine if it has its own Docker: ic sandbox rebuild $slug"
     })
 }
 
@@ -289,6 +295,16 @@ pub fn vm_runtime(argv: [str], policy: Policy, kata_available: bool) -> Decision
 /// The run line with `--runtime=kata` right after its leading `run`; any other line as it is.
 pub fn with_kata(argv: [str]) -> Vec<str> { ic.sandbox.labels.into_run(argv, ["--runtime=kata"]) }
 
+/// Tells a sandbox that its Docker was left out here, and why: it reads this in its environment, and its Docker entry says it
+/// (`capabilities/handlers/docker.handler.ts`).
+pub const WITHHELD_ENV: str = "SANDBOX_DOCKER=own-kernel"
+
+/// The line of a sandbox that stays on this machine's kernel: never privileged there.
+fn on_this_kernel(argv: [str]) -> Vec<str> {
+    if !line.read(argv).privileged { return argv.to_vec() }
+    ic.sandbox.labels.into_run(line.without_privileged(argv), ["-e", WITHHELD_ENV])
+}
+
 /// A sandbox's run line under the host's runtime and desktop policies. Off Intentic OS nothing changes. What runtime was
 /// decided is said once a run; the desktop socket, and with it the GPU and a browser-sized /dev/shm, is given only where
 /// it can cross the container boundary.
@@ -297,7 +313,8 @@ pub fn sandbox_run(move argv: Vec<str>) -> Vec<str> needs { ic.Device } fails { 
     let policy = current()?
     let paths = ic.os.Paths.here()
     let fenced = !(policy.isolation is .Container)
-    let own_kernel = fenced && line.slug(argv) is .Some(slug) && trusted(paths).contains(slug)
+    // Trust gives a sandbox this machine's kernel and its screen, and not what would make it the machine.
+    let own_kernel = fenced && !line.read(argv).requires_vm && line.slug(argv) is .Some(slug) && trusted(paths).contains(slug)
     // Container isolation needs no question to Docker about its runtimes, but still gets the desktop policy below.
     let kata = fenced && !own_kernel && kata_here()
     let first = ic.os.Once.first("isolation")
@@ -316,6 +333,15 @@ pub fn sandbox_run(move argv: Vec<str>) -> Vec<str> needs { ic.Device } fails { 
         .Refuse { why } => fail ic.Fail {
             said: "This sandbox requires a Kata microVM (isolation: $asked), but $why. Refusing to start it as a host container.",
         },
+    }
+    let run = if line.value_of(line.options(run), "runtime") == .Some("kata") { run } else {
+        if first && line.read(run).privileged {
+            let instead = if own_kernel { "ic os trust <sandbox> --off" } else { "\"isolation\": \"auto\" in ${paths.policy_owner()}" }
+            ic.ui.Screen.warn(
+                "this sandbox runs without its own Docker: with this machine's kernel as well, Docker would be the whole machine. To have Docker in it instead, in a virtual machine and without this machine's screen and graphics card: $instead",
+            )
+        }
+        on_this_kernel(run)
     }
     downloads.mount(handed.mount(desktop.mount(run, paths), paths), paths)
 }

@@ -1,0 +1,68 @@
+/// What keeps every container from this machine's settings.
+///
+/// A sandbox may mount things for itself (CAP_SYS_ADMIN), and one of the things it can mount is the kernel's own `/proc`. In it
+/// are the settings of the whole machine, among them which program the kernel starts, as root and outside of any container,
+/// when another one crashes. So the kernel asks this program, on the group above every container, about each setting that is
+/// written, and it lets through what a container has of its own: its network (`net/`) and its shared memory and message
+/// queues. Everything can still be read.
+///
+/// Taking the guard away needs the group's own folder, which is outside what a container's view of the groups shows. The
+/// keyboard has another guard on the same group (../../../ic/shim/linux.c).
+namespace base
+
+/// The settings a container has of its own, by how their names begin. Each is read in steps of 4, 4 and 2 letters.
+const OWN_SETTINGS: str = " net/ fs/mqueue/ kernel/msg kernel/sem kernel/shm "
+
+/// Where a program that is asked about settings is attached (`BPF_CGROUP_SYSCTL`).
+const CGROUP_SETTING: u64 = 18
+
+/// The room for a name. A longer one is cut, which these can tell apart long before.
+const NAME_ROOM: i64 = 64
+
+pub fn guard_settings(group: str) needs { Kernel } fails { std.os.Errno } {
+    let at = open(group, O_RDONLY | O_DIRECTORY, 0)?
+    defer close(at)
+    let program = bpf_program(PROGRAM_CGROUP_SETTING, settings_program(OWN_SETTINGS), CGROUP_SETTING)?
+    defer close(program)
+    bpf_attach_for_good(program, at, CGROUP_SETTING)?
+}
+
+/// The program: 1 lets a setting be used, 0 does not.
+pub fn settings_program(own: str) -> Vec<u8> {
+    let c = code()
+    // Is it written? The first register is what the kernel tells about it.
+    c.load32(2, 1, 0)
+    c.if_not(2, 0, "written")
+    c.end(1)
+    c.label("written")
+    // Its whole name goes to the program's own memory.
+    c.same(2, 10)
+    c.add(2, -NAME_ROOM)
+    c.set(3, NAME_ROOM)
+    c.set(4, 0)
+    c.call(101)
+    for name in own.split_whitespace() {
+        for (at, size, word) in pieces(name) {
+            let from = at.to_i64() - NAME_ROOM
+            if size == 4 { c.load32(2, 10, from) } else { c.load16(2, 10, from) }
+            c.if_not(2, word.to_i64(), "not $name")
+        }
+        c.end(1)
+        c.label("not $name")
+    }
+    c.end(0)
+    c.finished()
+}
+
+/// A name's beginning as numbers to compare: where, how many letters, and what they are. Letters that do not fill a piece
+/// are left out, so a name here is 4, 8 or 10 long, or says enough without its end.
+priv fn pieces(name: str) -> Vec<(u64, u64, u64)> {
+    let out: Vec<(u64, u64, u64)> = []
+    let b = copied(name)
+    for at in [0u64, 4, 8] {
+        let size: u64 = if at == 8 { 2 } else { 4 }
+        if at + size > b.len() { break }
+        out.push((at, size, if size == 4 { le32(b, at).to_u64() } else { le16(b, at).to_u64() }))
+    }
+    out
+}

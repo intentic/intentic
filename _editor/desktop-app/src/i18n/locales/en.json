@@ -1046,6 +1046,8 @@
                 "power": "Battery and power",
                 "another": "Another program",
                 "machineAgent": "Machine agent",
+                "askingDocker": "Requests to Docker",
+                "browserStart": "Starting the browser",
                 "rest": "Sleep and screen lock",
                 "seat": "Access to the screen",
                 "helpers": "Helpers",

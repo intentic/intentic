@@ -33,7 +33,7 @@ const { adding, rows } = defineProps<{
     rows: readonly MachineRow[];
 }>();
 
-const { open, kinds, step, draft, ready, error, answers, access, accessChoices, taken, added, ownName } = adding;
+const { open, kinds, step, draft, ready, error, answers, access, accessChoices, taken, added, askedAgain, ownName } = adding;
 
 const router = useRouter();
 const { mobile } = useDevice();
@@ -137,13 +137,22 @@ const openAdded = (): void => {
                 </HostConnectDialog>
             </template>
 
-            <div v-else-if="added && entry" class="flex items-center gap-4 py-2" role="status" data-device-added>
-                <StateMark size="md" tone="success"><BrandMark :size="48" :name="addedName" v-bind="entryMark(entry)" /></StateMark>
-                <div class="flex min-w-0 flex-col">
-                    <p class="truncate text-base font-semibold text-content">{{ addedName }}</p>
-                    <p class="text-sm text-muted">{{ t(`sandbox.addDevice.canWork`) }}</p>
+            <template v-else-if="added && entry">
+                <div class="flex items-center gap-4 py-2" role="status" data-device-added>
+                    <StateMark size="md" tone="success"><BrandMark :size="48" :name="addedName" v-bind="entryMark(entry)" /></StateMark>
+                    <div class="flex min-w-0 flex-col">
+                        <p class="truncate text-base font-semibold text-content">{{ addedName }}</p>
+                        <p class="text-sm text-muted">{{ askedAgain ? t(`sandbox.addDevice.onlyLooks`) : t(`sandbox.addDevice.canWork`) }}</p>
+                    </div>
                 </div>
-            </div>
+                <div v-if="askedAgain" class="flex flex-col gap-2" data-device-access>
+                    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                        <span class="text-xs text-muted">{{ t(`capabilities.words.agentMay`) }}</span>
+                        <SegmentedControl v-model="access" :options="accessChoices" size="xs" :aria-label="t(`capabilities.words.agentMay`)" />
+                    </div>
+                    <GrantChips :chips="grants" />
+                </div>
+            </template>
         </div>
 
         <template v-if="step !== `kind`" #footer>

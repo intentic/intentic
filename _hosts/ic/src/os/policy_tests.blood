@@ -226,6 +226,28 @@ test "a line a microvm cannot honour is not started" {
     }
 }
 
+test "trust gives no line the machine itself" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set(ic.os.ROOT_VAR, "/os")
+        let paths = ic.os.Paths.here()
+        ic.fake.file(paths.release(), r#"{"edition":"desktop"}"#)
+        ic.fake.file(paths.policy_owner(), r#"{"trusted":["work"]}"#)
+        bounded.Script.on("docker info", bounded.said(r#"{"kata":{}}"#))
+        for extra in ["--pid=host", "--network host", "-v /run/docker.sock:/api", "--use-api-socket"] {
+            assert (try sandbox_run(contract_line(extra))).is_err()
+        }
+        assert sandbox_run(contract_line("--cap-add=ALL"))? == with_kata(contract_line("--cap-add=ALL"))
+        // An owner who wants a microVM for none has no Docker in a container either.
+        ic.fake.file(paths.policy_owner(), r#"{"isolation":"container"}"#)
+        for flag in ["--privileged", "--privileged=true", "--privileged --privileged=false"] {
+            assert on_this_kernel(contract_line(flag)) == on_this_kernel(contract_line("--privileged"))
+        }
+        assert !line.read(on_this_kernel(contract_line("--privileged"))).privileged
+        assert on_this_kernel(contract_line("")) == contract_line("")
+    }
+}
+
 test "trusting a sandbox keeps the rest of the owners file" {
     let owner = ic.fake.json(r#"{"isolation":"vm","egress":{"mode":"open"},"trusted":["work"]}"#)
     let both = with_trust(owner, "home", true)
@@ -241,7 +263,7 @@ test "the owner trusts one sandbox and takes it back" {
         trust("work", true)?
         trust("lab", true)?
         assert trusted(ic.os.Paths.here()) == ["work", "lab"]
-        assert std.sys.Stdio.Capture.stdout_text()?.contains("work runs on this machine's own kernel once it is made again: ic sandbox rebuild work")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("work runs on this machine's own kernel, without a Docker of its own, once it is made again: ic sandbox rebuild work")
         trust("work", false)?
         assert trusted(ic.os.Paths.here()) == ["lab"]
         assert (try trust("../work", true)).err().get()?.said == "\"../work\" is not a sandbox slug."
@@ -274,8 +296,14 @@ test "a trusted sandbox keeps this machines kernel unless the owner wants it so 
         ic.fake.file(paths.policy_defaults(), r#"{"trusted":["lab"]}"#)
         ic.fake.file(paths.policy_owner(), r#"{"trusted":["work"]}"#)
         bounded.Script.on("docker info", bounded.said(r#"{"kata":{}}"#))
-        assert sandbox_run(contract_line("--privileged"))? == contract_line("--privileged")
+        // Its Docker is left out, and it is told: it would be root on the machine.
+        let told: Vec<str> = ["-e", WITHHELD_ENV]
+        let bare = ic.sandbox.labels.into_run(contract_line("--gpus=all"), told)
+        assert sandbox_run(contract_line("--privileged --gpus=all"))? == bare
         assert std.sys.Stdio.Capture.stdout_text()?.contains("this sandbox is trusted with this machine's own kernel (ic os trust).")
+        assert std.sys.Stdio.Capture.stderr_text()?.count("ic os trust <sandbox> --off") == 1
+        // One without Docker is started as it always was.
+        assert sandbox_run(contract_line("--gpus=all"))? == contract_line("--gpus=all")
         // dockerd is asked about microVMs for one that needs it.
         assert bounded.Script.lines().is_empty()
         ic.fake.file(paths.policy_owner(), r#"{"trusted":["work2"]}"#)

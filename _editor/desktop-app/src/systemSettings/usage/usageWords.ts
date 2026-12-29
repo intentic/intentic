@@ -1,6 +1,16 @@
 import type { IntenticOsPartUsage, IntenticOsUsage, IntenticOsUsageStep } from "@intentic/sandbox-contract/schemas/intentic-os-usage";
 import type { IconName } from "@intentic/ui";
-import { formatBinaryBytes, formatBytes, formatClock, formatDayHeadingShort, formatDayMonthTime, formatElapsed, formatFixed, formatList, formatPercent } from "@intentic/ui/format";
+import {
+    formatBinaryBytes,
+    formatBytes,
+    formatClock,
+    formatDayHeadingShort,
+    formatDayMonthTime,
+    formatElapsed,
+    formatFixed,
+    formatList,
+    formatPercent,
+} from "@intentic/ui/format";
 import type { TypedT } from "@intentic/ui/i18n";
 import type { Span } from "../../device/intenticOs/usage/usage";
 import { cacheOf, heldOf, type Measure, memoryHeld, type UsageRow } from "../../device/intenticOs/usage/usageMeasures";
@@ -94,11 +104,13 @@ const PARTS = {
     ahead: `ahead`,
     bluetooth: `bluetooth`,
     brightness: `brightness`,
+    browser: `browserStart`,
     buttons: `buttons`,
     clock: `clock`,
     containerd: `containers`,
     control: `control`,
     devices: `devices`,
+    docker: `askingDocker`,
     engine: `engine`,
     input: `controllers`,
     kernel: `kernel`,
@@ -178,7 +190,26 @@ export const factsOf = (
     stores: IntenticOsUsage[`stores`],
 ): readonly Fact[] => {
     const { machine, seconds } = all;
-    const fact = (key: `now` | `highest` | `hottest` | `drawn` | `slowed` | `on` | `programs` | `files` | `free` | `memoryWaits` | `read` | `written` | `space` | `received` | `sent` | `used`, value: string): Fact => ({
+    const fact = (
+        key:
+            | `now`
+            | `highest`
+            | `hottest`
+            | `drawn`
+            | `slowed`
+            | `on`
+            | `programs`
+            | `files`
+            | `free`
+            | `memoryWaits`
+            | `read`
+            | `written`
+            | `space`
+            | `received`
+            | `sent`
+            | `used`,
+        value: string,
+    ): Fact => ({
         key,
         label: t(`desktop.os.usage.fact.${key}`),
         value,
@@ -192,7 +223,9 @@ export const factsOf = (
             return facts(
                 now === undefined ? undefined : fact(`now`, formatPercent(now, 0)),
                 peak === undefined ? undefined : fact(`highest`, formatPercent(peak, 0)),
-                machine.celsius === undefined ? undefined : fact(`hottest`, t(`desktop.os.usage.celsius`, { degrees: formatFixed(machine.celsius, 0) })),
+                machine.celsius === undefined
+                    ? undefined
+                    : fact(`hottest`, t(`desktop.os.usage.celsius`, { degrees: formatFixed(machine.celsius, 0) })),
                 machine.packageJoules === undefined
                     ? undefined
                     : fact(`drawn`, t(`desktop.os.usage.watts`, { watts: formatFixed(machine.packageJoules / seconds, 1) })),
@@ -244,7 +277,9 @@ export const factsOf = (
 /** What else is known of one line of the list than what it is sorted by. */
 export const factsOfPart = (t: TypedT, part: IntenticOsPartUsage, all: Whole, sortedBy: Measure): readonly Fact[] => {
     const amount = (measure: `processor` | `memory` | `graphics`, of: number | undefined): Fact | undefined =>
-        !of || measure === sortedBy ? undefined : { key: measure, label: t(`desktop.os.usage.measure.${measure}`), value: saidAmount(measure, of, all, 0) };
+        !of || measure === sortedBy
+            ? undefined
+            : { key: measure, label: t(`desktop.os.usage.measure.${measure}`), value: saidAmount(measure, of, all, 0) };
     const bytes = (key: `read` | `written` | `received` | `sent`): Fact | undefined =>
         part[key] ? { key, label: t(`desktop.os.usage.fact.${key}`), value: formatBytes(whole(part[key])) } : undefined;
     const binary = (key: `memoryPeak` | `files`, of: number | undefined): Fact | undefined =>
@@ -286,7 +321,9 @@ export const detailOfTrouble = (t: TypedT, trouble: Trouble, now: number): strin
         case `unexplained`:
             return formatList(
                 [
-                    trouble.processor === undefined ? undefined : t(`desktop.os.usage.ofProcessor`, { percent: formatPercent(trouble.processor * 100, 0) }),
+                    trouble.processor === undefined
+                        ? undefined
+                        : t(`desktop.os.usage.ofProcessor`, { percent: formatPercent(trouble.processor * 100, 0) }),
                     trouble.memory === undefined ? undefined : t(`desktop.os.usage.ofMemory`, { size: formatBinaryBytes(whole(trouble.memory)) }),
                 ].filter((part) => part !== undefined),
             );

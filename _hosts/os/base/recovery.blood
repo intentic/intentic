@@ -71,7 +71,7 @@ pub fn recovery_talk() needs { Kernel } {
         for i in 0..ways.len() { show(tty, "    ${i + 1}  ${way_text(ways[i])}\n") }
         if patience > 0 { show(tty, "\n  It starts as usual after $patience seconds.") }
         show(tty, "\n  Number: ")
-        if patience > 0 && !typed_within(tty, patience * 1000) { show(tty, "\n\n  Starting.\n"); go_on(); return () }
+        if patience > 0 && !ready_within(tty, patience * 1000) { show(tty, "\n\n  Starting.\n"); go_on(); return () }
         patience = 0
         let pick = std.num.parse_u64(hear_line(tty)) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
         if pick == 0 || pick > ways.len() { continue }

@@ -17,7 +17,13 @@ import { capabilityCtx } from "../capabilities/capability.js";
 import { opt } from "../opt.js";
 import { deviceHandler, refreshDeviceSkill } from "../capabilities/handlers/device.handler.js";
 import type { Services } from "../composition.js";
-import { type CardRule, type HostEnrollmentFields, HostEnrollmentFieldsSchema, hostEnrollmentsDocument, hostPairConsumedDocument } from "../peers/enrollment.js";
+import {
+    type CardRule,
+    type HostEnrollmentFields,
+    HostEnrollmentFieldsSchema,
+    hostEnrollmentsDocument,
+    hostPairConsumedDocument,
+} from "../peers/enrollment.js";
 import { PEER_BRIDGES, type PeerDoor } from "../peers/peer.js";
 import type { PeerHub } from "../peers/peer-hub.js";
 import { createPeerRoutes } from "../peers/peer-routes.js";
@@ -26,6 +32,7 @@ import { bootstrapEnvironments } from "./environment-bootstrap.js";
 import { warmPull } from "./device-reports.js";
 import { installRules, noteInstall } from "./enrollment/file-access.js";
 import { revokeSuperseded } from "./host-dedupe.js";
+import { meet } from "./enrollment/first-meeting.js";
 import { enrollInstall } from "./enrollment/install-doors.js";
 import { phoneLeaseGate } from "./android/phone-lease-gate.js";
 import { hostCallGate } from "./host-call-gate.js";
@@ -59,7 +66,6 @@ export const HOST_CARD_RULE: CardRule<HostEnrollmentFields> = {
     },
     relabel: (entry, card) => ({ ...entry, card, id: hostConnectionKey(card, entry.environment) }),
 };
-
 
 export const HOST_PEER: PeerDoor<HostHello, HostAnnounced, typeof HostEnrollmentFieldsSchema.shape> = {
     slug: PEER_BRIDGES.device,
@@ -201,7 +207,9 @@ export const cardlessHosts = async (services: Pick<Services, "capabilities" | "h
     if (enrolled.length === 0) {
         return [];
     }
-    const cards = new Set((files?.cards ?? (await services.capabilities.list())).flatMap((capability) => (capability.kind === "device" ? [capability.id] : [])));
+    const cards = new Set(
+        (files?.cards ?? (await services.capabilities.list())).flatMap((capability) => (capability.kind === "device" ? [capability.id] : [])),
+    );
     return enrolled.filter((entry) => !cards.has(entry.card)).map(({ id, card, environment }) => ({ id, card, environment }));
 };
 
@@ -239,10 +247,16 @@ export const hostPeerRoutes = (services: Services, guards: HostGuardDeps) =>
             bootstrapEnvironments(services, id, facts);
             // Its first reading, asked for now rather than by the first reader, who would wait out the whole of it.
             warmPull(services, id);
-            // The skill was written when the card was applied, before the machine said what it is (an Intentic OS box).
-            void refreshDeviceSkill(capabilityCtx(services), id).catch((err: Error) =>
-                services.logger.warn({ err, id }, "hosts: could not bring the device's skill up to date with what it said as it connected"),
-            );
+            // The skill was written when the card was applied, before the machine said what it is (an Intentic OS box), and so
+            // were the card's switches, which one of those starts with off.
+            void meet(services, id, facts)
+                .then(async () => await refreshDeviceSkill(capabilityCtx(services), id))
+                .catch((err: Error) =>
+                    services.logger.warn(
+                        { err, id },
+                        "hosts: could not bring the device's card and skill up to date with what it said as it connected",
+                    ),
+                );
         },
         // A call naming a distro goes to that distro's own agent while the card's Windows side is down, and any other
         // call is told which sides are up (host-call-route.ts). Asked before the gate, which judges where it runs.

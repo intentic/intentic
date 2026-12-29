@@ -1,7 +1,7 @@
 import { stubEnv, unstubAllEnvs } from "@intentic/testing/bun";
 import { packFragment, readPack } from "../../image/packs.js";
 import { registry } from "../registry.js";
-import { addressPoolOf, isPrivileged, optionStatuses, withEngineSettings } from "./docker.handler.js";
+import { addressPoolOf, isPrivileged, optionStatuses, unprivilegedStatus, withEngineSettings } from "./docker.handler.js";
 
 beforeEach(() => stubEnv("SANDBOX_VM", undefined));
 afterEach(unstubAllEnvs);
@@ -36,6 +36,17 @@ test("a hosted gpu ask composes no device request and reads unsupported, even be
     expect(fragment).not.toContain("nvidia-container-toolkit");
     expect(await optionStatuses({ gpu: "on" })).toEqual([{ state: "error", detail: "GPU access: unsupported on hosted sandboxes" }]);
     expect(await optionStatuses({ gpu: "off" })).toEqual([]);
+});
+
+// Intentic OS leaves the privilege out of a sandbox on the PC's own kernel: a rebuild would change nothing, so none is asked.
+test("a sandbox the PC keeps without Docker says why instead of asking for a rebuild", async () => {
+    stubEnv("SANDBOX_GPU", "unsupported");
+    stubEnv("SANDBOX_DOCKER", undefined);
+    expect(await unprivilegedStatus({})).toEqual({ state: "pending", detail: "rebuild required" });
+    stubEnv("SANDBOX_DOCKER", "own-kernel");
+    expect(await unprivilegedStatus({})).toEqual({ state: "error", detail: expect.stringContaining("Docker is off here") });
+    // The card is the entry's other half: what is wrong with it is said before what was never coming.
+    expect(await unprivilegedStatus({ gpu: "on" })).toEqual({ state: "error", detail: expect.stringContaining("no usable NVIDIA GPU") });
 });
 
 // Merge, never overwrite: the GPU option's `nvidia-ctk runtime configure` writes the nvidia runtime into this same file

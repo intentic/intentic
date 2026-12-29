@@ -1046,6 +1046,8 @@
                 "power": "Batterie et alimentation",
                 "another": "Un autre programme",
                 "machineAgent": "Agent de la machine",
+                "askingDocker": "Demandes à Docker",
+                "browserStart": "Démarrage du navigateur",
                 "rest": "Veille et verrouillage de l’écran",
                 "seat": "Accès à l’écran",
                 "helpers": "Programmes auxiliaires",

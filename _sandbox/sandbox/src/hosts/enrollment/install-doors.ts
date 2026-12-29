@@ -12,6 +12,7 @@ import type { FileGrant } from "../../peers/enrollment.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 import { sshdHostKey } from "../desktop-sync-ssh.js";
 import { cardPerComputer } from "./card-per-computer.js";
+import { cardsWithComputers, isFirstOf } from "./first-meeting.js";
 import { grantFiles, identityLearned, isValidAuthorizedKey } from "./file-access.js";
 import { revokeSuperseded } from "../host-dedupe.js";
 import { nameOf, otherSyncHolder } from "./install-records.js";
@@ -102,6 +103,7 @@ const redeemed = async (
     if (refused !== undefined) {
         return refused;
     }
+    const known = await cardsWithComputers(services);
     // The record is written with the machine id its agent said, so it is that computer's from its first write.
     const device = await hosts.enroll(pair, (pairing) => ({ ...identityLearned(said, pairing), ...opt("files", files) }));
     const enrolled = device ?? (files === undefined ? undefined : await grantFiles(services, files, said));
@@ -109,6 +111,9 @@ const redeemed = async (
         return c.json({ error: expired }, 401);
     }
     if (device !== undefined) {
+        if (!known.has(device.card)) {
+            isFirstOf(device.id);
+        }
         // And the records that computer's install held before it go at once, as they do when it connects. The pairing is
         // spent by now, so the token is answered whatever becomes of them.
         await revokeSuperseded(services, device.id).catch((err: Error) => {

@@ -14661,6 +14661,7 @@
         "addDevice": {
             "connected": "Urządzenie połączone",
             "canWork": "Agent może na nim pracować od następnej tury.",
+            "onlyLooks": "Działa na nim Intentic OS: agent nie uruchomi na nim poleceń, dopóki na to nie pozwolisz.",
             "another": "Dodaj kolejne",
             "open": "Otwórz {name}",
             "couldNotStart": "Nie udało się zacząć dodawania tego urządzenia.",

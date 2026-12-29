@@ -1,0 +1,48 @@
+/// The engine's own view of the files here.
+///
+/// A folder of the owner's may be given to a container (asks.blood), and the engine opens it by its path, as root. Were one
+/// step of that path a link, it could lead anywhere, and a program can put one there after the path was looked at. So in the
+/// engine's view no link that is in the owner's folders is followed. For everybody else they work as always.
+namespace base
+
+/// What the owner's programs write to and containers are given folders of.
+priv fn owned_folders() -> Vec<str> { ["/var/home", "/run/user/$OWNER"] }
+
+/// Makes the view and answers a descriptor that keeps it.
+pub fn make_engine_room() -> i32 needs { Kernel } fails { std.os.Errno } {
+    let (ready, tell) = pipe()?
+    let f = fork_into(-1, CLONE_NEWNS)?
+    if f.pid == 0 {
+        let made: Result<(), std.os.Errno> = try {
+            // What is mounted later, a drive among it, comes in here, and nothing of the engine's goes out.
+            mount("none", "/", "", MS_REC | MS_SLAVE, "")?
+            mount("none", "/", "", MS_REC | MS_SHARED, "")?
+            for at in owned_folders() {
+                mount(at, at, "", MS_BIND | MS_REC, "")?
+                follow_no_links(at)?
+            }
+            write_all(tell, "y")?
+        }
+        if made is .Err(e) { warn("init", "the engine's view of the files: ${errno_text(e.code)}"); exit(1) }
+        while true { sleep_ms(1000) }
+    }
+    close(tell)
+    let word: [u8; 1] = [0; 1]
+    let good = read(ready, mut word) catch { std.os.Errno { .. } => 0 }
+    close(ready)
+    let room: Result<i32, std.os.Errno> = try { if good == 1 { open("/proc/${f.pid}/ns/mnt", O_RDONLY, 0)? } else { fail std.os.Errno { code: EINVAL } } }
+    pidfd_kill(f.pidfd, SIGKILL)
+    let _ = wait_for(f.pid)
+    close(f.pidfd)
+    room?
+}
+
+/// For everything mounted at a place and below it.
+priv fn follow_no_links(at: str) needs { Kernel } fails { std.os.Errno } {
+    let how: [u8; 32] = [0; 32]
+    put64(mut how, 0, 0x200000)
+    let _ = Kernel.p2p4(442, AT_FDCWD, z(at), 0x8000, how, 32)?
+}
+
+/// Goes into a view of the files, for good.
+pub fn enter(room: i32) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.w6(308, room.to_u64(), CLONE_NEWNS, 0, 0, 0, 0)? }

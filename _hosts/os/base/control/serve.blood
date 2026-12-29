@@ -2,8 +2,8 @@
 namespace base
 
 pub fn control_service() needs { Kernel, std.sys.Env } {
-    let owner = door(OWNER_SOCKET, 0o660) catch { std.os.Errno { code } => { warn("control", errno_text(code)); return () } }
-    let status = door(STATUS_SOCKET, 0o666) catch { std.os.Errno { code } => { warn("control", errno_text(code)); return () } }
+    let owner = door(OWNER_SOCKET, 0o660, OWNER) catch { std.os.Errno { code } => { warn("control", errno_text(code)); return () } }
+    let status = door(STATUS_SOCKET, 0o666, OWNER) catch { std.os.Errno { code } => { warn("control", errno_text(code)); return () } }
     let ep = epoll() catch { std.os.Errno { .. } => return () }
     epoll_add(ep, owner, 1) catch { std.os.Errno { .. } => return () }
     epoll_add(ep, status, 2) catch { std.os.Errno { .. } => return () }
@@ -24,14 +24,43 @@ pub fn control_service() needs { Kernel, std.sys.Env } {
     }
 }
 
-priv fn door(path: str, mode: u64) -> i32 needs { Kernel } fails { std.os.Errno } {
+/// A socket that listens, for root and for whoever is in `group`.
+priv fn door(path: str, mode: u64, group: u64) -> i32 needs { Kernel } fails { std.os.Errno } {
     let _ = try unlink(path)
     let fd = socket(AF_UNIX, SOCK_STREAM, 0)?
     bind(fd, unix_address(path))?
-    chown(path, 0, 1000)?
+    chown(path, 0, group)?
     chmod(path, mode)?
     listen(fd)?
     fd
+}
+
+/// Answers everyone who comes to a socket, each in a process of its own: a slow one keeps nobody waiting, and what goes wrong
+/// with it ends with it.
+pub fn answer_each(at: i32, name: str, answer: i32 -> ()) needs { Kernel } {
+    let signals = signal_fd([SIGCHLD]) catch { std.os.Errno { .. } => return () }
+    let ep = epoll() catch { std.os.Errno { .. } => return () }
+    epoll_add(ep, at, 1) catch { std.os.Errno { .. } => return () }
+    epoll_add(ep, signals, 2) catch { std.os.Errno { .. } => return () }
+    while true {
+        for tag in epoll_wait(ep, -1) {
+            if tag == 2 {
+                while read_signal(signals) != 0 {}
+                while reap() is .Some(_) {}
+                continue
+            }
+            let c = accept(at) catch { std.os.Errno { .. } => continue }
+            let f = fork_into(-1, 0) catch { std.os.Errno { code } => { warn(name, errno_text(code)); close(c); continue } }
+            if f.pid == 0 {
+                for fd in [at, ep, signals] { close(fd) }
+                unblock_signals()
+                answer(c)
+                exit(0)
+            }
+            close(c)
+            close(f.pidfd)
+        }
+    }
 }
 
 /// The longest request there is: an install with a passphrase.
@@ -83,7 +112,7 @@ priv fn show_key_beside_session(key: str) -> Reply needs { Kernel } {
     close_from(4)
     show(3, "\x1b[2J\x1b[H\n  This disk's recovery key. If this PC can no longer open the disk, only this\n  key will. Write it down and keep it away from the PC:\n\n    $key\n\n  Press Enter once it is written down.")
     switch_terminal(3, 2)
-    if typed_within(3, KEY_FOR_MS) { let _ = hear_line(3); note_key_on_paper() }
+    if ready_within(3, KEY_FOR_MS) { let _ = hear_line(3); note_key_on_paper() }
     show(3, "\x1b[2J\x1b[3J\x1b[H")
     switch_terminal(3, 1)
     exit(0)

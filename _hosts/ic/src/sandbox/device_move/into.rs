@@ -789,7 +789,7 @@ pub fn tar_in_args(name: &str, volume: &str, docker_data: bool, helper: &str) ->
     .map(|s| s.to_string())
     .collect();
     if docker_data {
-        args.push("--privileged".into());
+        args.push("--cap-add=SYS_ADMIN".into());
     }
     args.extend([
         "-v".into(),
@@ -1099,11 +1099,11 @@ mod tests {
     }
 
     #[test]
-    fn the_writing_helper_is_privileged_only_for_docker_data() {
+    fn the_writing_helper_reads_dockers_marks_only_in_docker_data() {
         let plain = tar_in_args("h", "vol", false, "img");
         assert!(plain.contains(&"vol:/to".to_string()) && plain.contains(&"-i".to_string()));
-        assert!(!plain.contains(&"--privileged".to_string()));
-        assert!(tar_in_args("h", "vol", true, "img").contains(&"--privileged".to_string()));
+        assert!(!plain.contains(&"--cap-add=SYS_ADMIN".to_string()));
+        assert!(tar_in_args("h", "vol", true, "img").contains(&"--cap-add=SYS_ADMIN".to_string()));
         assert_eq!(Manager::parse("compose"), Some(Manager::Compose));
         assert_eq!(Manager::parse("swarm"), None);
     }

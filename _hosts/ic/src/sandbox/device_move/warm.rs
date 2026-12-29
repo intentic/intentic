@@ -134,7 +134,7 @@ pub fn look_tar_args(
     .map(|s| s.to_string())
     .collect();
     if docker_data {
-        args.push("--privileged".into());
+        args.push("--cap-add=SYS_ADMIN".into());
     }
     args.extend([
         "-v".into(),
@@ -199,7 +199,7 @@ pub fn look_args(name: &str, volume: &str, docker_data: bool, helper: &str) -> V
     .map(|s| s.to_string())
     .collect();
     if docker_data {
-        args.push("--privileged".into());
+        args.push("--cap-add=SYS_ADMIN".into());
     }
     args.extend([
         "-v".into(),
@@ -230,7 +230,7 @@ pub fn remove_args(name: &str, volume: &str, docker_data: bool, helper: &str) ->
     .map(|s| s.to_string())
     .collect();
     if docker_data {
-        args.push("--privileged".into());
+        args.push("--cap-add=SYS_ADMIN".into());
     }
     args.extend(
         [
@@ -740,11 +740,11 @@ mod tests {
         );
         assert!(strict.contains(&"-i".to_string()), "the list rides stdin");
         assert!(!strict.contains(&"--ignore-failed-read".to_string()));
-        assert!(!strict.contains(&"--privileged".to_string()));
+        assert!(!strict.contains(&"--cap-add=SYS_ADMIN".to_string()));
         let live = look_tar_args("h", "vol", true, "img", true);
         assert!(
             live.contains(&"--ignore-failed-read".to_string())
-                && live.contains(&"--privileged".to_string())
+                && live.contains(&"--cap-add=SYS_ADMIN".to_string())
         );
         assert_eq!(&live[live.len() - 2..], ["-cf", "-"]);
         let look = look_args("h", "vol", false, "img");
@@ -755,7 +755,9 @@ mod tests {
         assert!([&strict, &look, &rm]
             .iter()
             .all(|args| args.join(" ").contains("--name h ")));
-        assert!(rm.contains(&"vol:/to".to_string()) && rm.contains(&"--privileged".to_string()));
+        assert!(
+            rm.contains(&"vol:/to".to_string()) && rm.contains(&"--cap-add=SYS_ADMIN".to_string())
+        );
         assert_eq!(
             &rm[rm.len() - 7..],
             ["xargs", "img", "-0", "-r", "rm", "-rf", "--"]

@@ -142,7 +142,7 @@ pub struct Plan {
 pub struct PlanVolume {
     pub name: String,
     pub destination: String,
-    /// Holds a Docker engine's own data: copied by a privileged helper (engine/moves.rs DOCKER_DATA).
+    /// Holds a Docker engine's own data: copied by a helper that may read its marks (engine/moves.rs DOCKER_DATA).
     pub docker_data: bool,
     pub bytes: u64,
     #[serde(default)]

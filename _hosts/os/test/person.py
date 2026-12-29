@@ -53,6 +53,15 @@ if (new URLSearchParams(location.search).has('film')) {
     document.body.append(film);
     film.play().then(() => say('film', 'plays'), (error) => say('film', String(error)));
 }
+if (new URLSearchParams(location.search).has('keep')) {
+    // What a site keeps of who came: the moment of their first visit. A tab that is opened again finds that one, or makes
+    // another where nothing was kept, so nobody takes the second for the first.
+    const kept = () => [document.cookie.replace('who=', ''), localStorage.who ?? ''], had = kept();
+    say('had', had);
+    if (!had[0]) document.cookie = `who=${Date.now()}; max-age=864000`;
+    if (!had[1]) localStorage.who = Date.now();
+    say('kept', kept());
+}
 say('ready', navigator.userAgent);
 </script>"""
 

@@ -2,12 +2,14 @@
 /// GNU tar and find.
 namespace ic.sandbox.device_move
 
-/// The start of a helper's run line. `name` is what a helper that outlives its docker is removed by.
+/// The start of a helper's run line. `name` is what a helper that outlives its docker is removed by. Docker marks its own
+/// data with attributes (`trusted.*`) that tar neither reads nor writes without SYS_ADMIN, and says nothing about it. More
+/// than that right it does not need, and Intentic OS starts no privileged container on its own kernel.
 priv fn helper_run(name: str, docker_data: bool, fed: bool) -> Vec<str> {
     let args: Vec<str> = ["run", "--rm"]
     if fed { args.push("-i") }
     args.append_move(["--name", "$name", "--network", "none", "--log-driver", "none"])
-    if docker_data { args.push("--privileged") }
+    if docker_data { args.push("--cap-add=SYS_ADMIN") }
     args
 }
 

@@ -1,0 +1,85 @@
+namespace base
+
+priv fn asked_as(method: str, target: str) -> str {
+    match ask_of(method, target) { .Pass => "pass", .Talk => "talk", .Container => "container", .Command => "command", .Volume => "volume", .Refuse { .. } => "no" }
+}
+
+test "what may be asked of the engine" {
+    for (asked, kind) in [
+        ("GET /_ping", "pass"), ("HEAD /_ping", "pass"), ("GET /v1.51/containers/json?all=1", "pass"), ("DELETE /v1.51/containers/ab?force=1", "pass")
+        ("GET /v1.51/containers/a/logs?follow=1", "pass"), ("GET /v1.51/events", "pass"), ("HEAD /v1.51/containers/a/archive?path=%2Fa", "pass")
+        ("POST /v1.51/containers/create?name=a", "container"), ("POST /containers/create", "container")
+        ("POST /v1.51/containers/a/exec", "command"), ("POST /v1.51/exec/a/start", "talk"), ("POST /v1.51/exec/a/resize?h=1&w=2", "pass")
+        ("POST /v1.51/containers/a/attach?stream=1", "talk"), ("POST /v1.51/containers/a/start", "pass"), ("POST /v1.51/containers/a/start?", "pass")
+        ("POST /v1.51/containers/a/wait?condition=next-exit", "pass"), ("POST /v1.51/containers/a/update", "pass"), ("PUT /v1.51/containers/a/archive?path=%2F", "pass")
+        ("POST /v1.51/build?t=a", "pass"), ("POST /session", "talk"), ("POST /grpc", "talk"), ("POST /v1.51/images/create?fromImage=a", "pass")
+        ("POST /v1.51/images/localhost:5000/a/b/push?tag=1", "pass"), ("POST /v1.51/images/a/tag?repo=b", "pass"), ("POST /v1.51/volumes/create", "volume")
+        ("POST /v1.51/networks/create", "pass"), ("POST /v1.51/networks/a/connect", "pass"), ("POST /v1.51/volumes/prune", "pass")
+    ] {
+        let words = asked.split(" ")
+        assert asked_as(words[0].clone(), words[1].clone()) == kind
+    }
+}
+
+test "what only the system asks of it, and what is written so that it could be missed" {
+    for asked in [
+        "POST /v1.51/plugins/pull", "POST /v1.51/plugins/a/enable", "POST /v1.51/swarm/init", "POST /v1.51/services/create", "POST /v1.51/secrets/create"
+        "POST /v1.51/containers/a/start?checkpoint=b", "POST /v1.51/containers/a/start?check%70oint=b", "POST /v1.51/containers/a/checkpoints"
+        "POST /v1.51/containers/%63reate", "POST /v1.51//containers/create", "POST /v1.51/x/../containers/create", "POST /v1.51/containers/create/"
+        "POST /x/containers/create", "POST /v1.51/v1.51/containers/create", "POST /v1.51/images//push", "POST /v1.51/Containers/create"
+        "PATCH /v1.51/containers/a", "OPTIONS /v1.51/containers/create", "post /v1.51/containers/create", "POST http://a/containers/create"
+        "GET /v1.51/containers/a/attach/ws"
+    ] {
+        let words = asked.split(" ")
+        assert asked_as(words[0].clone(), words[1].clone()) == "no"
+    }
+}
+
+priv fn container(host: str) -> str { container_refused(r#"{"Image":"a","Cmd":["b"],"Hostname":"","NetworkingConfig":{"EndpointsConfig":{}},"HostConfig":{HOST}}"#.replace("HOST", host)) ?? "" }
+
+test "a container as every program asks for one" {
+    for host in [
+        "", r#""Binds":["/var/home/intentic/a:/a:ro","data:/b","/home/intentic/b:/c"]"#, r#""Privileged":false,"PidMode":"","IpcMode":"private","CgroupnsMode":"private""#
+        r#""CapAdd":["SYS_ADMIN","CAP_SYS_PTRACE","net_admin"],"CapDrop":["ALL"]"#, r#""NetworkMode":"host","CapDrop":["ALL"],"CapAdd":["NET_ADMIN"]"#
+        r#""Devices":[{"PathOnHost":"/dev/dri/renderD128","PathInContainer":"/dev/dri/renderD128","CgroupPermissions":"rwm"},{"PathOnHost":"/dev/nvidia0","PathInContainer":"/dev/nvidia0","CgroupPermissions":"rw"}]"#
+        r#""DeviceRequests":[{"Driver":"","Count":-1,"DeviceIDs":null,"Capabilities":[["gpu"]],"Options":{}}]"#, r#""DeviceCgroupRules":["c 13:* rw"]"#
+        r#""Mounts":[{"Type":"volume","Source":"a","Target":"/a","VolumeOptions":{"NoCopy":true}},{"Type":"bind","Source":"/run/intentic/pc-downloads","Target":"/b","BindOptions":{"Propagation":"rprivate"}},{"Type":"tmpfs","Target":"/c"}]"#
+        r#""LogConfig":{"Type":"local","Config":{"max-size":"1m"}},"Memory":1,"MaskedPaths":null,"RestartPolicy":{"Name":"always","MaximumRetryCount":0},"Isolation":"""#
+        r#""SecurityOpt":["no-new-privileges"]"#, r#""SecurityOpt":["seccomp={}"]"#
+        r#""Runtime":"kata","Privileged":true,"MaskedPaths":[],"CapAdd":["SYS_MODULE"],"SecurityOpt":["seccomp=unconfined"]"#
+    ] {
+        assert container(host) == ""
+    }
+    // Docker's own programs send the names an older engine had, empty.
+    assert container_refused(r#"{"Image":"a","HostConfig":null}"#) is .None
+}
+
+test "a container that would be root on this machine" {
+    for host in [
+        r#""Privileged":true"#, r#""privileged":true"#, r#""Privileged":"yes""#, r#""Privileged":false,"Privileged":true"#, r#""Privileged":true,"Runtime":"runc""#
+        r#""Runtime":"other""#, r#""Runtime":"io.containerd.runc.v2""#, r#""CapAdd":["ALL"]"#, r#""CapAdd":["SYS_MODULE"]"#, r#""CapAdd":["cap_sys_rawio"]"#, r#""CapAdd":["DAC_READ_SEARCH"]"#
+        r#""PidMode":"host""#, r#""IpcMode":"host""#, r#""UTSMode":"host""#, r#""CgroupnsMode":"host""#, r#""CgroupParent":"/""#, r#""CgroupParent":"/os","Runtime":"kata""#
+        r#""NetworkMode":"host","CapAdd":["SYS_ADMIN"]"#, r#""MaskedPaths":[]"#, r#""ReadonlyPaths":[]"#, r#""SecurityOpt":["systempaths=unconfined"]"#
+        r#""SecurityOpt":["seccomp=unconfined"],"CapAdd":["CAP_SYS_ADMIN"]"#, r#""Annotations":{"a":"b"}"#, r#""VolumeDriver":"b""#, r#""Isolation":"process""#
+        r#""LogConfig":{"Type":"gelf","Config":{"gelf-address":"udp://a"}}"#, r#""Devices":[{"PathOnHost":"/dev/nvme0n1","PathInContainer":"/a","CgroupPermissions":"r"}]"#
+        r#""Devices":[{"PathOnHost":"/dev"}]"#, r#""Devices":[{"PathOnHost":"/dev/dri/renderD1/../../sda"}]"#, r#""DeviceCgroupRules":["a *:* rwm"]"#, r#""DeviceCgroupRules":["b 259:* r"]"#
+        r#""Binds":["/:/h"]"#, r#""Binds":["/var:/h"]"#, r#""Binds":["/var/home:/h"]"#, r#""Binds":["/var/home/intentic/../..:/h"]"#, r#""Binds":["/var/home/intentic2:/h"]"#
+        r#""Binds":["/var/run/docker.sock:/var/run/docker.sock"]"#, r#""Binds":["/var/home/intentic/a:/a:rshared"]"#, r#""Binds":["/run/user/1000:/a"]"#, r#""Binds":["/var/lib/docker:/a:ro"]"#
+        r#""Mounts":[{"Type":"bind","Source":"/etc","Target":"/a"}]"#, r#""Mounts":[{"Type":"npipe","Source":"/etc","Target":"/a"}]"#, r#""Mounts":[{"Type":"bind","source":"/etc","Target":"/a"}]"#
+        r#""Mounts":[{"Type":"volume","Target":"/a","VolumeOptions":{"DriverConfig":{"Name":"local","Options":{"type":"none","o":"bind","device":"/"}}}}]"#
+        r#""Mounts":[{"Type":"bind","Source":"/var/home/intentic/a","Target":"/a","BindOptions":{"Propagation":"shared"}}]"#, r#""SomethingNew":{"a":1}"#
+    ] {
+        assert container(host).starts_with("this PC does not let a program do that")
+    }
+    assert container_refused(r#"{"Image":"a","hostconfig":{"Privileged":true}}"#) is .Some(_)
+    assert container_refused(r#"{"Image":"a","HostConfig":{},"HostConfig":{"Privileged":true}}"#) is .Some(_)
+    assert container_refused("[]") is .Some(_)
+}
+
+test "a volume is a folder of the engine's, and a program in a container gets no more than the container" {
+    assert volume_refused(r#"{"Name":"a","Driver":"local","DriverOpts":{},"Labels":null}"#) is .None && volume_refused("{}") is .None
+    assert volume_refused(r#"{"Name":"a","DriverOpts":{"type":"none","o":"bind","device":"/"}}"#) is .Some(_)
+    assert volume_refused(r#"{"Name":"a","Driver":"other"}"#) is .Some(_) && volume_refused(r#"{"ClusterVolumeSpec":{"a":1}}"#) is .Some(_)
+    assert command_refused(r#"{"User":"0","Privileged":false,"Tty":true,"AttachStdin":true,"Cmd":["sh"],"ConsoleSize":null}"#) is .None
+    assert command_refused(r#"{"Privileged":true,"Cmd":["sh"]}"#) is .Some(_) && command_refused(r#"{"PRIVILEGED":true}"#) is .Some(_)
+}

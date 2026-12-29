@@ -10,7 +10,6 @@ const STORES_EVERY_MS: u64 = 3 * 3_600_000
 /// A machine that starts has other things to do.
 const STORES_FIRST_MS: u64 = 600_000
 const STORES_LONGEST_MS: u64 = 300_000
-const DOCKER_SOCKET: str = "/run/docker.sock"
 const DOCKER_AT: str = "/var/lib/docker"
 const STORES_TAG: u64 = 3
 
@@ -31,7 +30,7 @@ pub fn Stores.keep_up(mut s: Stores, ep: i32) needs { Kernel } {
     s.next = now_ms() + STORES_LONGEST_MS
     let fd = socket(AF_UNIX, SOCK_STREAM | 0o2004000, 0) catch { std.os.Errno { .. } => return () }
     try {
-        connect(fd, unix_address(DOCKER_SOCKET))?
+        connect(fd, unix_address(ENGINE_SOCKET))?
         // The older kind of request, whose answer ends where the connection does.
         write_all(fd, "GET /v1.47/system/df?type=image&type=build-cache&type=container HTTP/1.0\r\nHost: docker\r\n\r\n")?
         epoll_add(ep, fd, STORES_TAG)?

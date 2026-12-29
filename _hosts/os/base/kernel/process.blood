@@ -222,6 +222,8 @@ pub fn bind(fd: i32, address: [u8]) needs { Kernel } fails { std.os.Errno } { le
 pub fn connect(fd: i32, address: [u8]) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p2(42, fd.to_u64(), address, address.len, 0, 0, 0)? }
 pub fn listen(fd: i32) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.w6(50, fd.to_u64(), 64, 0, 0, 0, 0)? }
 pub fn accept(fd: i32) -> i32 needs { Kernel } fails { std.os.Errno } { Kernel.w6(288, fd.to_u64(), 0, 0, O_CLOEXEC, 0, 0)?.to_i32() }
+/// Says that this side has said all it had to (1), or that it is done for both (2).
+pub fn hang_up(fd: i32, how: u64) needs { Kernel } { let _ = (try Kernel.w6(48, fd.to_u64(), how, 0, 0, 0, 0)).ok() }
 pub fn send_to(fd: i32, bytes: [u8], address: [u8]) needs { Kernel } fails { std.os.Errno } {
     let _ = Kernel.p2p5(44, fd.to_u64(), bytes, bytes.len, 0, address, address.len)?
 }

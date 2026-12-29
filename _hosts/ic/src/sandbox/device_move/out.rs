@@ -867,7 +867,7 @@ pub fn tar_out_args(name: &str, volume: &str, docker_data: bool, helper: &str) -
     .map(|s| s.to_string())
     .collect();
     if docker_data {
-        args.push("--privileged".into());
+        args.push("--cap-add=SYS_ADMIN".into());
     }
     args.extend([
         "-v".into(),
@@ -1010,11 +1010,11 @@ mod tests {
     }
 
     #[test]
-    fn the_reading_helper_is_privileged_only_for_docker_data() {
+    fn the_reading_helper_reads_dockers_marks_only_in_docker_data() {
         let plain = tar_out_args("h", "vol", false, "img");
-        assert!(!plain.contains(&"--privileged".to_string()));
+        assert!(!plain.contains(&"--cap-add=SYS_ADMIN".to_string()));
         assert!(plain.contains(&"vol:/from:ro".to_string()));
-        assert!(tar_out_args("h", "vol", true, "img").contains(&"--privileged".to_string()));
+        assert!(tar_out_args("h", "vol", true, "img").contains(&"--cap-add=SYS_ADMIN".to_string()));
     }
 
     #[test]

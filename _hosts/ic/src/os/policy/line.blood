@@ -155,19 +155,29 @@ fn mount_source(spec: str) -> str {
     ""
 }
 
-/// The line without the capability to trace other processes. Only the option itself goes: option values and the image's
-/// own command keep every word.
-pub fn without_ptrace(argv: [str]) -> Vec<str> {
+/// The line without the options `drop` names. Only the option itself goes: option values and the image's own command keep
+/// every word.
+fn without(argv: [str], drop: (Given) -> bool) -> Vec<str> {
     let dropped: Vec<u64> = []
     for one in options(argv) {
-        let capability = one.value ?? ""
-        let traces = capability.eq_ignore_ascii_case("SYS_PTRACE") || capability.eq_ignore_ascii_case("CAP_SYS_PTRACE")
-        if one.name != "cap-add" || !traces { continue }
+        if !drop(one) { continue }
         dropped.push(one.at)
-        if argv[one.at] == "--cap-add" { dropped.push(one.at + 1) }
+        // Its value, where that is a word of its own.
+        if argv[one.at] == "--${one.name}" && takes_a_value(one.name) { dropped.push(one.at + 1) }
     }
     [argv[i].clone() for i in 0..argv.len() if !dropped.contains(i)]
 }
+
+/// The line without the capability to trace other processes.
+pub fn without_ptrace(argv: [str]) -> Vec<str> {
+    without(argv, { one =>
+        let capability = one.value ?? ""
+        one.name == "cap-add" && (capability.eq_ignore_ascii_case("SYS_PTRACE") || capability.eq_ignore_ascii_case("CAP_SYS_PTRACE"))
+    })
+}
+
+/// The line as one that is not started privileged. Everything else it asks for stays, a graphics card among it.
+pub fn without_privileged(argv: [str]) -> Vec<str> { without(argv, { one => one.name == "privileged" }) }
 
 /// The sandbox a line is for: its host-stamped label, runners' too. Values inside environment flags and the image's own
 /// arguments are not options.

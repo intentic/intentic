@@ -1,7 +1,7 @@
 /// BPF: small programs of ours that the kernel runs inside itself, at a place we name, and the maps they count into. They are
 /// written here one instruction at a time, so an image needs no compiler and holds no file for it, and the kernel checks each
 /// before it takes it. What they are attached with is a file: it ends when that is closed, so nothing outlives the service
-/// that began it.
+/// that began it, but for what [[bpf_attach_for_good]] attaches.
 namespace base
 
 pub const MAP_HASH: u64 = 1
@@ -10,6 +10,7 @@ pub const MAP_RANGES: u64 = 11
 
 pub const PROGRAM_TRACEPOINT: u64 = 5
 pub const PROGRAM_CGROUP_PACKET: u64 = 8
+pub const PROGRAM_CGROUP_SETTING: u64 = 23
 
 priv fn bpf(command: u64, mut attr: [u8]) -> i64 needs { Kernel } fails { std.os.Errno } {
     Kernel.m2(321, command, mut attr, attr.len, 0, 0, 0)?
@@ -93,6 +94,17 @@ pub fn bpf_attach(program: i32, target: i32, place: u64) -> i32 needs { Kernel }
     bpf(28, mut a)?.to_i32()
 }
 
+/// Attaches a program at a place of `target` for as long as that is there, whoever ends. Others may be put below it, and none
+/// of those can allow what this does not.
+pub fn bpf_attach_for_good(program: i32, target: i32, place: u64) needs { Kernel } fails { std.os.Errno } {
+    let a: [u8; 128] = [0; 128]
+    put32(mut a, 0, target.to_u64())
+    put32(mut a, 4, program.to_u64())
+    put32(mut a, 8, place)
+    put32(mut a, 12, 2)
+    let _ = bpf(8, mut a)?
+}
+
 // ---- the instructions, as many as our programs use. A register is its number; 10 is the end of the program's own memory.
 
 pub struct Code { bytes: Vec<u8>, jumps: Vec<(u64, str)>, labels: std.Map<str, u64> }
@@ -114,6 +126,7 @@ pub fn Code.add(mut c: Code, to: u64, value: i64) { c.op(0x07, to, 0, 0, value) 
 pub fn Code.add_register(mut c: Code, to: u64, from: u64) { c.op(0x0f, to, from, 0, 0) }
 pub fn Code.subtract_register(mut c: Code, to: u64, from: u64) { c.op(0x1f, to, from, 0, 0) }
 pub fn Code.times(mut c: Code, to: u64, value: i64) { c.op(0x27, to, 0, 0, value) }
+pub fn Code.load16(mut c: Code, to: u64, from: u64, offset: i64) { c.op(0x69, to, from, offset, 0) }
 pub fn Code.load32(mut c: Code, to: u64, from: u64, offset: i64) { c.op(0x61, to, from, offset, 0) }
 pub fn Code.load64(mut c: Code, to: u64, from: u64, offset: i64) { c.op(0x79, to, from, offset, 0) }
 pub fn Code.store32(mut c: Code, at: u64, offset: i64, from: u64) { c.op(0x63, at, from, offset, 0) }

@@ -1,0 +1,73 @@
+namespace base
+
+const ASKS: str = r#"{"wire":3,"session":4,"lent":5,"fetched":6,"was":7,"folder":"/var/home/intentic/p","vars":{"LANG":"pl_PL.UTF-8","LD_LIBRARY_PATH":"/usr/lib/a","SWAYSOCK":"/run/user/1000/sway.sock"}}"#
+
+priv fn asked_for(asks: str) -> Option<Wanted> { wanted_of(strict_json(asks)?) }
+
+priv fn walls_of(h264: bool, here: Vec<str>) -> Vec<str> {
+    let .Some(w) = asked_for(ASKS) else { return [] }
+    walls(w, "/nix/store/engine", h264, "/usr/lib/os/programs/gl", here)
+}
+
+/// Where `words` are one after another in `all`.
+priv fn words_at(all: Vec<str>, words: Vec<str>) -> Option<u64> {
+    for i in 0..all.len() {
+        if i + words.len() > all.len() { break }
+        let same = true
+        for j in 0..words.len() { if all[i + j] != words[j] { same = false } }
+        if same { return .Some(i) }
+    }
+    .None
+}
+
+test "what the app asks for is read whole or not at all" {
+    let .Some(w) = asked_for(ASKS) else { assert false; return () }
+    assert w.wire == 3 && w.session == 4 && w.lent == 5 && w.fetched == 6 && w.was == .Some(7) && w.plays is .None
+    assert w.vars.len() == 2 && w.vars[0].0 == "LANG" && w.vars[1].0 == "LD_LIBRARY_PATH"
+    for (part, other) in [
+        (r#""wire":3,"#, ""), (r#""wire":3"#, r#""wire":-3"#), (r#""wire":3"#, r#""wire":"3""#), (r#""fetched":6,"#, "")
+        ("/var/home/intentic/p", "/var/home/intentic/../p"), ("/var/home/intentic/p", "/etc"), ("/var/home/intentic/p", "/var/home/intentic/"), ("/var/home/intentic/p", "/var/home/intentic")
+    ] { assert asked_for(ASKS.replace(part, other)) is .None }
+}
+
+test "the browser is told what the session looks like, and to load only what is the system's" {
+    for (name, value) in [
+        ("LANG", "pl_PL.UTF-8"), ("LC_TIME", "C"), ("XCURSOR_SIZE", "24"), ("TZ", ":/usr/share/zoneinfo/Europe/Warsaw"), ("VK_LOADER_DRIVERS_DISABLE", "*nvidia*")
+        ("XDG_DATA_DIRS", "/usr/share:/nix/store/a/share"), ("LIBVA_DRIVERS_PATH", "/run/opengl-driver/lib/dri"), ("LD_LIBRARY_PATH", "")
+    ] { assert is_told(name, value) }
+    for (name, value) in [
+        ("LD_PRELOAD", "/usr/lib/a.so"), ("SWAYSOCK", "a"), ("DOCKER_HOST", "a"), ("INTENTIC_TOKEN", "a"), ("WAYLAND_DISPLAY", "wayland-1"), ("PATH", "/usr/bin"), ("HOME", "/var/home/intentic")
+        ("LD_LIBRARY_PATH", "/usr/lib:/var/home/intentic/a"), ("LIBVA_DRIVERS_PATH", "/nix/../var/home/intentic"), ("GIO_EXTRA_MODULES", "./a"), ("GSETTINGS_SCHEMA_DIR", "/tmp/a"), ("LC_ALL", "../a")
+    ] { assert !is_told(name, value) }
+}
+
+test "it sees the system's programs, its own folders and nothing else of the owner's" {
+    let all = walls_of(true, ["/dev/shm", "/dev/pts", "/dev/snd", "/dev/kvm", "/dev/tty1"])
+    let writes: Vec<str> = []
+    for i in 0..all.len() {
+        if !all[i].contains("bind") { continue }
+        let from = all[i + 1].clone()
+        if all[i] == "--bind" { writes.push(from.clone()) }
+        for hidden in ["/", "/etc", "/run", "/var", "/run/os", VAULT, OWNER_HOME, "/run/user/1000", "/run/docker.sock"] { assert from != hidden }
+        for owners in ["/var/home/", "/run/user/", "/home/"] { assert !from.starts_with(owners) }
+    }
+    assert writes == ["/run/os/rooms/profile", "/run/os/rooms/fetched", "/run/os/rooms/session/tmp"]
+    // The home is emptied before anything of it is put back.
+    let emptied = words_at(all, ["--tmpfs", OWNER_HOME]) ?? 999
+    let filled = words_at(all, ["/run/os/rooms/profile", "/var/home/intentic/p/engine-profile"]) ?? 0
+    assert emptied < filled
+    assert words_at(all, ["--uid", "1000", "--gid", "1000"]) is .Some(_) && words_at(all, ["--cap-drop", "ALL"]) is .Some(_)
+    // Whoever would nest a sandbox in it, as Chromium does for its pages, can.
+    assert !all.contains("--disable-userns")
+    assert words_at(all, ["--setenv", "LD_LIBRARY_PATH", "/nix/store/engine:/usr/lib/a"]) is .Some(_)
+    assert words_at(all, ["--setenv", "WAYLAND_DISPLAY", "/run/session/wayland-0"]) is .Some(_)
+    // What it leaves there is under the same name to whoever is told of it.
+    assert words_at(all, ["/run/os/rooms/session/tmp", "/run/user/1000/intentic-browser/tmp"]) is .Some(_) && words_at(all, ["--setenv", "TMPDIR", "/run/user/1000/intentic-browser/tmp"]) is .Some(_)
+    assert words_at(all, ["--ro-bind", "/run/os/rooms/h264", "/run/h264.so"]) is .Some(_) && words_at(all, ["--setenv", "OPENH264_LIBRARY", "/run/h264.so"]) is .Some(_)
+}
+
+test "a device that is not here is not hidden either" {
+    let all = walls_of(false, ["/dev/shm"])
+    assert words_at(all, ["--tmpfs", "/dev/shm"]) is .Some(_)
+    for absent in ["/dev/snd", "/dev/pts", "/dev/kvm", "/dev/tty1", "/run/h264.so", "OPENH264_LIBRARY"] { assert !all.contains(absent) }
+}

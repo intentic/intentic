@@ -9,7 +9,7 @@
 
 use super::super::view::View;
 use super::super::{tell, Browser};
-use super::{openh264, process, protocol};
+use super::{container, openh264, process, protocol};
 use serde_json::json;
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -30,7 +30,7 @@ const LOOKS_EVERY: Duration = Duration::from_secs(5);
 struct Without {
     /// What a document says it by.
     say: String,
-    widevine: Option<PathBuf>,
+    widevine: bool,
     h264: Option<PathBuf>,
     /// The tabs whose site was told there is none.
     tabs: HashSet<u32>,
@@ -65,11 +65,16 @@ fn show(app: &AppHandle, id: u32) {
     }
 }
 
+/// Whether the engine has Widevine. On Intentic OS its folder is another account's, and the system is asked.
+fn has_widevine(app: &AppHandle) -> bool {
+    process::home(app).join(THERE).exists() || container::has_widevine()
+}
+
 /// A run begins, which openh264.rs knows of already.
 pub fn begins(app: &AppHandle) {
-    let widevine = Some(process::home(app).join(THERE)).filter(|file| !file.exists());
+    let widevine = !has_widevine(app);
     let h264 = openh264::missed(app);
-    let without = (widevine.is_some() || h264.is_some()).then(|| Without {
+    let without = (widevine || h264.is_some()).then(|| Without {
         say: format!("i{}", uuid::Uuid::new_v4().simple()),
         widevine,
         h264,
@@ -126,13 +131,10 @@ fn say(app: &AppHandle) -> Option<String> {
 /// Has the documents of `session` say it, in a run that is without.
 pub fn begin(app: &AppHandle, id: u32, session: &str) {
     let browser = app.state::<Browser>();
-    let source = browser.engine.protected.with(|without| {
-        script(
-            &without.say,
-            without.widevine.is_some(),
-            without.h264.is_some(),
-        )
-    });
+    let source = browser
+        .engine
+        .protected
+        .with(|without| script(&without.say, without.widevine, without.h264.is_some()));
     if let Some(source) = source {
         let given = json!({ "source": source, "runImmediately": true });
         let method = "Page.addScriptToEvaluateOnNewDocument";
@@ -171,14 +173,18 @@ pub fn heard(app: &AppHandle, id: u32, name: &str) -> bool {
 /// Waits for what was missing, and then shows the tabs that miss it.
 fn look(app: &AppHandle) {
     let app = app.clone();
-    let missing = app.state::<Browser>().engine.protected.with(|without| {
-        let files = [&without.widevine, &without.h264];
-        files.into_iter().flatten().cloned().collect::<Vec<_>>()
-    });
-    let missing = missing.unwrap_or_default();
+    let missing = app
+        .state::<Browser>()
+        .engine
+        .protected
+        .with(|without| (without.widevine, without.h264.clone()));
+    let (widevine, h264) = missing.unwrap_or_default();
+    let is_there = move |app: &AppHandle| {
+        (!widevine || has_widevine(app)) && h264.iter().all(|file| file.exists())
+    };
     tauri::async_runtime::spawn(async move {
         // allow(product-polling): the engine says nothing of what it fetched; only in the first run on a computer, once a site asked, and until it is there
-        while !missing.iter().all(|file| file.exists()) {
+        while !is_there(&app) {
             tokio::time::sleep(LOOKS_EVERY).await;
             if !super::is_running(&app) {
                 return;

@@ -9,7 +9,7 @@ pub const VERSION: u32 = 1
 pub struct PlanVolume {
     name: str
     destination: str
-    /// Holds a Docker engine's own data: copied by a privileged helper ([[ic.engine.moves.DOCKER_DATA]]).
+    /// Holds a Docker engine's own data: copied by a helper that may read its marks ([[ic.engine.moves.DOCKER_DATA]]).
     docker_data: bool
     bytes: u64
     @jsonx.Json(default: true)

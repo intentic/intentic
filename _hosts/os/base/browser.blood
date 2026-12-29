@@ -1,0 +1,369 @@
+/// THE BROWSER, AND WHAT IT KEEPS.
+///
+/// On this system the browser is the screen, and what it keeps are the person's sign-ins to everything. So it has an account
+/// of its own: what is in its folder no program of the owner's can read, nor an agent that runs one, nor a container that was
+/// given the whole home. The app that shows it (`_editor/desktop-app`, browser/engine/container.rs) asks for it here, and
+/// says what is to go in and out; this starts the program that the image has, around it bubblewrap, and tells it what of
+/// this machine it sees:
+///
+/// - the system's programs, its own profile, the graphics cards and the cameras, and the network;
+/// - one folder of the session, [`INSIDE`], with a Wayland socket that shows it its own windows and no other, the sound
+///   server at an address of its own, and the session's bus through a proxy;
+/// - what the app hands it (`engine-lent`), and where it leaves what it fetches (`engine-fetched`);
+/// - the name servers and the time zone, which change while it runs ([[LIVE]]).
+///
+/// Not Docker, not the compositor's own socket, not another program's process or memory, and nothing else of the home.
+///
+/// The folders it shares with the app are the owner's, and the browser is somebody else. The kernel is told to take the one
+/// for the other in these alone (an id-mapped mount): what either puts there is the other's as well.
+///
+/// What this does not keep apart: whoever runs as the owner in the session can be the app, and tell the browser where to go.
+namespace base
+
+pub const BROWSER_SOCKET: str = "/run/os/browser.sock"
+
+/// The account (../image/root/etc/passwd).
+const BROWSER: u64 = 83
+
+/// Where it keeps everything. Root's, so nobody can put another in its place.
+const VAULT: str = "/var/lib/os/browser"
+
+/// Where what the browser gets is put together, in a view of the files that only it has.
+const ROOMS: str = "/run/os/rooms"
+
+/// Where the container has its folder of the session.
+const INSIDE: str = "/run/session"
+const SESSION_RUN: str = "/run/user/$OWNER"
+/// That folder, as the session has it (../image/desktop/usr/lib/os/desktop/session). What lasts a moment is in `tmp`, by the
+/// same name in there as out here: a notification's pictures are named to who draws it, by their files.
+const SESSION_FOLDER: str = "$SESSION_RUN/intentic-browser"
+
+/// The engine writes it last (`_editor/browser-engine`, decoder.rs `THERE`).
+const WIDEVINE: str = "WidevineCdm/latest-component-updated-widevine-cdm"
+
+/// What the app may say of its surroundings. Whatever else is there may be nobody's business but the app's.
+const SAYABLE: str = "
+    LANG LANGUAGE TZ FONTCONFIG_FILE ALSA_CONFIG_UCM2 XKB_CONFIG_ROOT XDG_DATA_DIRS XDG_SESSION_TYPE XDG_CURRENT_DESKTOP
+    GDK_PIXBUF_MODULE_FILE GIO_EXTRA_MODULES LIBVA_DRIVER_NAME LIBVA_DRIVERS_PATH __EGL_VENDOR_LIBRARY_FILENAMES
+    VK_LOADER_DRIVERS_DISABLE LD_LIBRARY_PATH "
+const SAYABLE_BEGINNING: str = "LC_ XCURSOR_ GSETTINGS_"
+
+/// One that ran this long works.
+const WORKS_AFTER_MS: u64 = 60_000
+
+/// What the app asks for. The numbers are descriptors it has open.
+struct Wanted {
+    /// The socket the two speak through from then on.
+    wire: u64
+    /// The folder of the session, what the app hands in, and what is fetched.
+    session: u64
+    lent: u64
+    fetched: u64
+    /// The folder of before, when the browser was the owner's own program.
+    was: Option<u64>
+    /// Cisco's decoder of H.264.
+    plays: Option<u64>
+    /// What the app calls the folder that `engine-profile` and its like are in: the browser is told the same names.
+    folder: str
+    vars: Vec<(str, str)>
+}
+
+pub fn browser_service() needs { Kernel } {
+    let _ = try mkdir(ROOMS, 0o755)
+    let at = door(BROWSER_SOCKET, 0o660, OWNER) catch { std.os.Errno { code } => { warn("browser", errno_text(code)); return () } }
+    answer_each(at, "browser", { c => { let _ = try serve_app(c) } })
+}
+
+priv fn serve_app(c: i32) needs { Kernel } fails { std.os.Errno } {
+    let (pid, uid) = peer(c)
+    // What an agent runs on this machine is counted elsewhere, and cannot move here (init/parts.blood).
+    if uid != OWNER || !(read_text("/proc/$pid/cgroup") ?? "").starts_with("0::/os/session/") { say_to_app(c, "no", "only the app on this screen starts the browser")?; return () }
+    read_timeout(c, 5000)?
+    let text = read_line_of(c, 1 << 20)?
+    let .Some(asked) = strict_json(text) else { say_to_app(c, "no", "not a request this system knows")?; return () }
+    if member(asked, "asks") is .Text { is } && is == "widevine" {
+        write_all(c, if exists("$VAULT/profile/$WIDEVINE") { "{\"there\":true}\n" } else { "{\"there\":false}\n" })?
+        return ()
+    }
+    let .Some(wanted) = wanted_of(asked) else { say_to_app(c, "no", "not a request this system knows")?; return () }
+    let done: Result<u64, std.os.Errno> = try { run_browser(c, pid, wanted)? }
+    match done {
+        .Ok(code) => write_all(c, "{\"ended\":$code}\n")?,
+        .Err(e) => { warn("browser", errno_text(e.code)); say_to_app(c, "no", errno_text(e.code))? }
+    }
+}
+
+priv fn say_to_app(c: i32, what: str, why: str) needs { Kernel } fails { std.os.Errno } { write_all(c, "{\"$what\":${std.json.encode(why)}}\n")? }
+
+/// What comes until the first new line.
+priv fn read_line_of(c: i32, longest: u64) -> str needs { Kernel } fails { std.os.Errno } {
+    let text = std.bytes.Bytes.new()
+    let chunk: [u8; 4096] = [0; 4096]
+    while text.len() < longest {
+        let n = read(c, mut chunk)?
+        if n == 0 { break }
+        text.push_bytes(chunk[0..n])
+        if chunk[n - 1] == '\n' { break }
+    }
+    std.text.from_utf8_slice(text.view_of()) ?? ""
+}
+
+/// The value of a member; `Null` when it is not there.
+priv fn member(v: Js, name: str) -> Js {
+    if v is .Object { of } { for m in of { if m.name == name { return m.value.clone() } } }
+    Js.Null
+}
+
+priv fn descriptor_of(v: Js) -> Option<u64> {
+    if v is .Number { text } { return .Some(std.num.parse_u64(text) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }) }
+    .None
+}
+
+priv fn wanted_of(asked: Js) -> Option<Wanted> {
+    let .Text { is: folder } = member(asked, "folder") else { return .None }
+    // Only a name: nothing is opened by it out here.
+    if !folder.starts_with("$OWNER_HOME/") || folder.contains("//") || folder.contains("/.." ) || folder.ends_with("/") { return .None }
+    let vars: Vec<(str, str)> = []
+    if member(asked, "vars") is .Object { of } { for m in of { if m.value is .Text { is } && is_told(m.name, is) { vars.push((m.name.clone(), is.clone())) } } }
+    .Some(Wanted {
+        wire: descriptor_of(member(asked, "wire"))?
+        session: descriptor_of(member(asked, "session"))?
+        lent: descriptor_of(member(asked, "lent"))?
+        fetched: descriptor_of(member(asked, "fetched"))?
+        was: descriptor_of(member(asked, "was"))
+        plays: descriptor_of(member(asked, "plays"))
+        folder: folder.clone()
+        vars
+    })
+}
+
+/// Whether the browser is told this. Many of these name a file that is loaded into it, so each has to be the system's own.
+priv fn is_told(name: str, value: str) -> bool {
+    let begins = false
+    for b in SAYABLE_BEGINNING.split_whitespace() { if name.starts_with(b) { begins = true } }
+    if !begins && !among(SAYABLE, name) { return false }
+    for part in parts_of(value, ":") {
+        if !part.contains("/") { continue }
+        let system = false
+        for start in ["/usr/", "/nix/", "/run/opengl-driver/"] { if part.starts_with(start) { system = true } }
+        if !system || part.contains("/..") { return false }
+    }
+    true
+}
+
+/// Starts it and waits until it has ended. The app is told when it runs, and that the folder of before can go once this one
+/// has proved itself.
+priv fn run_browser(c: i32, pid: u64, w: Wanted) -> u64 needs { Kernel } fails { std.os.Errno } {
+    // The disk is there by now: the app is on it.
+    for d in [VAULT, "$VAULT/h264"] { let _ = try mkdir(d, 0o700) }
+    let app = Kernel.w6(434, pid, 0, 0, 0, 0, 0)?.to_i32()
+    let theirs = users_of_the_other()?
+    let wire = lent_by(app, w.wire)?
+    let session = shared(lent_by(app, w.session)?, theirs, 2 | 4)?
+    let lent = shared(lent_by(app, w.lent)?, theirs, 1 | 2 | 4 | 8)?
+    let fetched = shared(lent_by(app, w.fetched)?, theirs, 2 | 4 | 8)?
+    let was: Option<i32> = match w.was { .Some(n) => .Some(shared(lent_by(app, n)?, theirs, 1 | 2 | 4 | 8)?), .None => .None }
+    let h264: Option<str> = match w.plays { .Some(n) => decoder(lent_by(app, n)?) catch { std.os.Errno { code } => { warn("browser", "no H.264: ${errno_text(code)}"); .None } }, .None => .None }
+    let known = exists("$VAULT/profile")
+    if !known { move_in(was)? }
+    let argv = around(w, h264)
+    let part = open("/sys/fs/cgroup/os/session/browser", O_RDONLY | O_DIRECTORY, 0)?
+    let f = fork_into(part, CLONE_NEWNS)?
+    if f.pid == 0 {
+        try {
+            make_rooms()?
+            for (what, name) in [(session, "session"), (lent, "lent"), (fetched, "fetched")] { put_mount(what, "$ROOMS/$name")? }
+            mkdir("$ROOMS/profile", 0o755)?
+            mount("$VAULT/profile", "$ROOMS/profile", "", MS_BIND, "")?
+            if h264 is .Some(file) { save_file("$ROOMS/h264", "", 0o644)?; mount(file, "$ROOMS/h264", "", MS_BIND, "")? }
+            dup_to(wire, 0)?
+            dup_to(open("/dev/null", O_WRONLY, 0)?, 1)?
+            close_from(3)
+            as_browser()?
+            exec("$PROGRAMS/bin/bwrap", argv, ["PATH=/usr/bin:$PROGRAMS/bin"])?
+        } catch { std.os.Errno { code } => warn("browser", "it could not be started: ${errno_text(code)}") }
+        exit(127)
+    }
+    // The app hears the wire end when the browser does, and not before.
+    for fd in [wire, session, lent, fetched, theirs] { close(fd) }
+    let over = was.is_some() && known && exists("$VAULT/used") && !exists("/run/os/trial")
+    write_all(c, "{\"up\":true,\"over\":$over}\n")?
+    // It ends with the machine and with nothing else, so whether it works in its new place is not known by how it ends.
+    if !ready_within(f.pidfd, WORKS_AFTER_MS) { let _ = try save_file("$VAULT/used", "", 0o600) }
+    exit_code(wait_for(f.pid))
+}
+
+/// Gives up being root for the browser's account, which may open the graphics cards and the cameras.
+priv fn as_browser() needs { Kernel } fails { std.os.Errno } {
+    prctl(38, 1, 0)?
+    become(BROWSER, BROWSER, [39, 105])?
+    chdir("/")?
+}
+
+/// What the app has open under this number. It waits for its answer meanwhile, and closes nothing.
+priv fn lent_by(app: i32, number: u64) -> i32 needs { Kernel } fails { std.os.Errno } { Kernel.w6(438, app.to_u64(), number, 0, 0, 0, 0)?.to_i32() }
+
+/// Users as a folder of the owner's has them, for the browser: the one is the other.
+priv fn users_of_the_other() -> i32 needs { Kernel } fails { std.os.Errno } {
+    let f = fork_into(-1, 0x10000000)?
+    if f.pid == 0 { while true { sleep_ms(1000) } }
+    let made: Result<i32, std.os.Errno> = try {
+        for map in ["uid_map", "gid_map"] { put_text("/proc/${f.pid}/$map", "$OWNER $BROWSER 1")? }
+        open("/proc/${f.pid}/ns/user", O_RDONLY, 0)?
+    }
+    pidfd_kill(f.pidfd, SIGKILL)
+    let _ = wait_for(f.pid)
+    close(f.pidfd)
+    made?
+}
+
+/// A folder of the owner's as one of the browser's, to be put somewhere. `how` is 1 for reading alone, and 2, 4 and 8 for no
+/// set-user bits, no devices and no programs in it.
+priv fn shared(folder: i32, users: i32, how: u64) -> i32 needs { Kernel } fails { std.os.Errno } {
+    let copy = Kernel.p2(428, folder.to_u64(), z(""), 1 | O_CLOEXEC | 0x1000, 0, 0, 0)?.to_i32()
+    let set: [u8; 32] = [0; 32]
+    put64(mut set, 0, how | 0x100000)
+    put64(mut set, 24, users.to_u64())
+    let _ = Kernel.p2p4(442, copy.to_u64(), z(""), 0x1000, set, 32)?
+    close(folder)
+    copy
+}
+
+priv fn put_mount(what: i32, at: str) needs { Kernel } fails { std.os.Errno } {
+    mkdir(at, 0o755)?
+    let _ = Kernel.p2p4(429, what.to_u64(), z(""), AT_FDCWD, z(at), 4)?
+}
+
+/// An empty place that nobody else sees, in a process that has a view of the files of its own.
+priv fn make_rooms() needs { Kernel } fails { std.os.Errno } {
+    mount("none", "/", "", MS_REC | MS_PRIVATE, "")?
+    mount("tmpfs", ROOMS, "tmpfs", MS_NOSUID | MS_NODEV, "mode=755,size=1m")?
+}
+
+/// Makes the browser its folder: with what it had when it was the owner's program, or empty. Whole or not at all. The old
+/// one stays as it is, for the system of before, should this one be given up.
+priv fn move_in(was: Option<i32>) needs { Kernel } fails { std.os.Errno } {
+    let new = "$VAULT/profile.new"
+    if exists(new) { let _ = ran_as_root("/usr/bin/rm", ["rm", "-rf", new.clone()])? }
+    mkdir(new, 0o700)?
+    chown(new, BROWSER, BROWSER)?
+    if was is .Some(old) {
+        let f = fork_into(-1, CLONE_NEWNS)?
+        if f.pid == 0 {
+            try {
+                make_rooms()?
+                put_mount(old, "$ROOMS/was")?
+                mkdir("$ROOMS/new", 0o755)?
+                mount(new, "$ROOMS/new", "", MS_BIND, "")?
+                as_browser()?
+                // The disk shares what is the same, so this takes no room and hardly any time.
+                exec("/usr/bin/cp", ["cp", "-a", "--reflink=auto", "$ROOMS/was/.", "$ROOMS/new/"], ["PATH=/usr/bin"])?
+            } catch { std.os.Errno { code } => warn("browser", "what it kept could not be brought along: ${errno_text(code)}") }
+            exit(127)
+        }
+        let code = exit_code(wait_for(f.pid))
+        close(f.pidfd)
+        if code != 0 { warn("browser", "what it kept did not come along whole ($code)"); fail std.os.Errno { code: EIO } }
+        // Who had it open then does not any more.
+        for name in ["SingletonLock", "SingletonCookie", "SingletonSocket"] { let _ = try unlink("$new/$name") }
+        say("browser", "what the browser kept is in its own account now")
+    }
+    let _ = ran_as_root("/usr/bin/sync", ["sync"])?
+    rename(new, "$VAULT/profile")?
+}
+
+priv fn ran_as_root(path: str, argv: Vec<str>) -> u64 needs { Kernel } fails { std.os.Errno } {
+    let f = fork_into(-1, 0)?
+    if f.pid == 0 {
+        let _ = try exec(path, argv, ["PATH=/usr/bin"])
+        exit(127)
+    }
+    close(f.pidfd)
+    exit_code(wait_for(f.pid))
+}
+
+/// Cisco's decoder, where what the app fetched is that: the system knows it by its hash (../nix/desktop.nix). The app has it
+/// in the home, where it could have become anything since, so what was looked at is what is kept.
+priv fn decoder(theirs: i32) -> Option<str> needs { Kernel } fails { std.os.Errno } {
+    defer close(theirs)
+    let hash = (read_text("$PROGRAMS/h264.sha256") ?? "").trim()
+    if hash == "" { return .None }
+    let file = "$VAULT/h264/$hash.so"
+    if exists(file) { return .Some(file) }
+    let bytes = std.bytes.Bytes.new()
+    let chunk = zeros(65536)
+    while bytes.len() <= 16 << 20 {
+        let n = read(theirs, mut chunk)?
+        if n == 0 { break }
+        bytes.push_bytes(chunk[0..n])
+    }
+    if hex(std.crypto.sha256(bytes.view_of())) != hash { warn("browser", "what should be Cisco's OpenH264 is not"); return .None }
+    for old in list_dir("$VAULT/h264") { let _ = try unlink("$VAULT/h264/$old") }
+    save_file(file, bytes.view_of(), 0o644)?
+    .Some(file)
+}
+
+/// What bubblewrap is told, the browser's program and what that is told among it.
+priv fn around(w: Wanted, h264: Option<str>) -> Vec<str> needs { Kernel } {
+    let program = read_link("$PROGRAMS/browser") ?? "$PROGRAMS/browser"
+    let engine = read_link("$PROGRAMS/browser-engine") ?? "$PROGRAMS/browser-engine"
+    let here: Vec<str> = []
+    for path in ["/dev/shm", "/dev/pts", "/dev/snd", "/dev/kvm", "/dev/tty1"] { if exists(path) { here.push(path.clone()) } }
+    let argv = walls(w, engine, h264.is_some(), read_link("/run/opengl-driver") ?? "$PROGRAMS/gl", here)
+    for a in ["--", "$program/intentic-browser", "--picks", "--wire=0", "--home=${w.folder}/engine-profile", "--name=intentic-browser"] { argv.push(a.clone()) }
+    argv
+}
+
+/// `here` are those of a few devices that this machine has.
+fn walls(w: Wanted, engine: str, h264: bool, drivers: str, here: Vec<str>) -> Vec<str> {
+    let a: Vec<str> = ["bwrap"]
+    for alone in ["user", "pid", "ipc", "uts", "cgroup-try"] { a.push("--unshare-$alone") }
+    // In there it has the owner's number, which is what the message bus asks of who speaks to it.
+    put_words(mut a, "--uid $OWNER --gid $OWNER")
+    // Not ended with the app, which gives it time to write down what its pages keep: it ends itself as their socket closes.
+    put_words(mut a, "--new-session --cap-drop ALL")
+
+    for d in ["/usr", "/nix"] { put_words(mut a, "--ro-bind-try $d $d") }
+    put_words(mut a, "--symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64")
+    for f in ["passwd", "group", "nsswitch.conf", "hosts", "ssl", "fonts"] { put_words(mut a, "--ro-bind-try /etc/$f /etc/$f") }
+    put_words(mut a, "--ro-bind-try $LIVE $LIVE")
+    for f in ["resolv.conf", "localtime"] { put_words(mut a, "--symlink $LIVE/$f /etc/$f") }
+    put_words(mut a, "--symlink $drivers /run/opengl-driver --proc /proc")
+    // Which graphics card and which cameras there are.
+    for d in ["/sys/bus", "/sys/class", "/sys/dev", "/sys/devices", "/run/udev"] { put_words(mut a, "--ro-bind-try $d $d") }
+    // Whole, for a camera that is plugged in later. The system opens few of its devices to this account, and these are not the
+    // browser's even so. Sound is the sound server's.
+    put_words(mut a, "--dev-bind /dev /dev")
+    for d in ["/dev/shm", "/dev/pts", "/dev/snd"] { if here.contains(d) { put_words(mut a, "--tmpfs $d") } }
+    for d in ["/dev/kvm", "/dev/tty1"] { if here.contains(d) { put_words(mut a, "--ro-bind /dev/null $d") } }
+
+    put_words(mut a, "--tmpfs /tmp --tmpfs $OWNER_HOME")
+    put_bind(mut a, "--bind", "profile", "${w.folder}/engine-profile")
+    put_bind(mut a, "--bind", "fetched", "${w.folder}/engine-fetched")
+    put_bind(mut a, "--ro-bind", "lent", "${w.folder}/engine-lent")
+    put_words(mut a, "--perms 0700 --dir $SESSION_RUN")
+    put_bind(mut a, "--ro-bind", "session", INSIDE)
+    put_bind(mut a, "--bind", "session/tmp", "$SESSION_FOLDER/tmp")
+    if h264 { put_bind(mut a, "--ro-bind", "h264", "/run/h264.so") }
+
+    let libraries = engine.clone()
+    for (name, value) in w.vars { if name == "LD_LIBRARY_PATH" { if value != "" { libraries = "$engine:$value" } } else { put_var(mut a, name, value) } }
+    put_var(mut a, "LD_LIBRARY_PATH", libraries)
+    put_var(mut a, "PATH", "/usr/bin:$PROGRAMS/bin")
+    put_var(mut a, "HOME", OWNER_HOME)
+    put_var(mut a, "XDG_RUNTIME_DIR", SESSION_RUN)
+    put_var(mut a, "TMPDIR", "$SESSION_FOLDER/tmp")
+    put_var(mut a, "WAYLAND_DISPLAY", "$INSIDE/wayland-0")
+    put_var(mut a, "PULSE_SERVER", "unix:$INSIDE/pulse")
+    put_var(mut a, "DBUS_SESSION_BUS_ADDRESS", "unix:path=$INSIDE/bus")
+    if h264 { put_var(mut a, "OPENH264_LIBRARY", "/run/h264.so") }
+    put_words(mut a, "--chdir $OWNER_HOME")
+    a
+}
+
+priv fn put_words(mut a: Vec<str>, words: str) { for x in words.split_whitespace() { a.push(x.clone()) } }
+
+/// What is `from` the rooms, at `to`.
+priv fn put_bind(mut a: Vec<str>, how: str, from: str, to: str) { a.push(how.clone()); a.push("$ROOMS/$from"); a.push(to.clone()) }
+
+priv fn put_var(mut a: Vec<str>, name: str, value: str) { a.push("--setenv"); a.push(name.clone()); a.push(value.clone()) }

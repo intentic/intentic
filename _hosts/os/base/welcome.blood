@@ -112,7 +112,7 @@ priv fn install_alone(tty: i32) -> bool needs { Kernel } {
     let name = ""
     for d in disks() { if d.path == disk { name = "${d.name}, ${size_text(d.bytes)}" } }
     show(tty, "  This installs on $name ($disk).\n  Everything on it will be erased in $STOP_WITHIN seconds. Press Enter to stop.\n\n")
-    if typed_within(tty, STOP_WITHIN * 1000) {
+    if ready_within(tty, STOP_WITHIN * 1000) {
         let _ = hear_line(tty)
         show(tty, "  Nothing was changed.\n\n")
         return false
@@ -122,11 +122,11 @@ priv fn install_alone(tty: i32) -> bool needs { Kernel } {
     install_on(tty, disk, false)
 }
 
-/// Whether something was typed within so many milliseconds.
-pub fn typed_within(tty: i32, ms: u64) -> bool needs { Kernel } {
+/// Whether something happens on a descriptor within so many milliseconds: a terminal is typed at, a process ends.
+pub fn ready_within(fd: i32, ms: u64) -> bool needs { Kernel } {
     let ep = epoll() catch { std.os.Errno { .. } => { sleep_ms(ms); return false } }
     defer close(ep)
-    epoll_add(ep, tty, 0) catch { std.os.Errno { .. } => { sleep_ms(ms); return false } }
+    epoll_add(ep, fd, 0) catch { std.os.Errno { .. } => { sleep_ms(ms); return false } }
     epoll_wait(ep, ms.to_i64()).len() > 0
 }
 

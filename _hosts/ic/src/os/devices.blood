@@ -31,9 +31,9 @@
 ///   without it, and a tap device would also need CAP_NET_ADMIN, which an image asks for with its own runtime directive
 ///   where it wants one. What it costs is the kernel's KVM code, which a sandbox's programs then reach directly.
 ///
-/// A privileged sandbox (the Docker capability) has a file for every host device from its creation under runc, so neither
-/// grant adds anything to its line. The filter keeps it from the keyboard too, and lets it open the controllers while some
-/// sandbox is granted them. One in a Kata microVM reaches neither; the run line says so rather than pretending. Only the
+/// No sandbox is made privileged under runc any more ([[ic.os.policy]]). One made before that has a file for every host
+/// device, so neither grant adds anything to it; the filter keeps it from the keyboard too, and lets it open the controllers
+/// while some sandbox is granted them. One in a Kata microVM reaches neither; the run line says so rather than pretending. Only the
 /// owner grants: no device tool asks for either, the machine agent refuses the verb, and a command marked as an agent's is
 /// refused here ([[set]]). Withdrawing controllers empties the folder at once and revokes what the sandbox still holds
 /// open; withdrawing KVM, and /dev/ntsync with controllers, waits for the next recreate, since the container keeps its

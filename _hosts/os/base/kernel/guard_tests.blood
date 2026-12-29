@@ -1,0 +1,44 @@
+namespace base
+
+/// Runs the program as the kernel would, for the instructions it is made of, and answers what it says.
+priv fn judged(p: Vec<u8>, name: str, write: bool) -> u64 {
+    let r: [u64; 11] = [0; 11]
+    let stack = zeros(64)
+    let pc: u64 = 0
+    while pc * 8 < p.len() {
+        let at = pc * 8
+        let to = (p[at + 1] & 15).to_u64()
+        let from = (p[at + 1] >> 4).to_u64()
+        let off = le16(p, at + 2).to_u64()
+        let n = le32(p, at + 4).to_u64()
+        pc += 1
+        match p[at] {
+            0x61 | 0x69 => {
+                if from == 1 { r[to] = if write { 1 } else { 0 }; continue }
+                assert from == 10
+                let i = off + 64 - 0x10000
+                r[to] = if p[at] == 0x61 { le32(stack, i).to_u64() } else { le16(stack, i).to_u64() }
+            }
+            0x55 => if r[to] != n { pc += off },
+            0xb7 => r[to] = n,
+            0xbf | 0x07 => {}
+            0x85 => { assert n == 101; for i in 0..name.len() { if i < 63 { stack[i] = name.byte(i) } } }
+            0x95 => return r[0],
+            _ => { assert false; return 9 }
+        }
+    }
+    9
+}
+
+test "a container changes its own settings and none of the machine's" {
+    let p = settings_program(" net/ fs/mqueue/ kernel/msg kernel/sem kernel/shm ")
+    for name in ["net/ipv4/ip_forward", "net/core/somaxconn", "fs/mqueue/msg_max", "kernel/msgmax", "kernel/sem", "kernel/shmmax", "kernel/shm_rmid_forced"] { assert judged(p, name, true) == 1 }
+    for name in [
+        "kernel/core_pattern", "kernel/modprobe", "kernel/poweroff_cmd", "kernel/yama/ptrace_scope", "kernel/usermodehelper/bset", "vm/overcommit_memory", "fs/protected_symlinks"
+        "fs/suid_dumpable", "fs/binfmt_misc/register", "kernel/", "kernel/s", "ne", "", "netx", "user/max_user_namespaces", "debug/exception-trace", "dev/tty/ldisc_autoload"
+        "kernel/core_pattern/a/very/long/name/that/goes/on/past/what/there/is/room/for/in/the/program"
+    ] {
+        assert judged(p, name, true) == 0
+        assert judged(p, name, false) == 1
+    }
+}

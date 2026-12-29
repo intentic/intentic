@@ -12,7 +12,9 @@ An update goes into the spare of two slots and starts once. It becomes permanent
 - The build stops when the kernel did not take an option from [kernel/base.config](kernel/base.config).
 - An image built with `OS_HARNESS=1` has a root shell on a virtual port. Never publish one.
 - `OS_TRACE=1` builds a kernel that can be traced ([kernel/trace.config](kernel/trace.config)), for PCs of our own. The published kernel leaves tracing out, for safety, and `publish-os.sh` takes no such image.
-- The desktop's browser runs in a container the app starts ([container.rs](../../_editor/desktop-app/src-tauri/src/browser/engine/container.rs)): no Docker, no sway, nothing of the home. A file or socket of the system it is to have is named there too. The `apart` test looks from inside.
+- The desktop's browser has an account of its own and runs in a container the base starts ([base/browser.blood](base/browser.blood)): no Docker, no sway, nothing of the home. What it keeps is in `/var/lib/os/browser`, which only it and root can read. A file or socket of the system it is to have is named there too. The `apart` test looks from inside, `vault` from outside.
+- The owner's programs reach Docker through the base ([base/engine](base/engine)), which refuses what would make a container root on the PC. Whatever a newer Docker adds is refused until it is written there. The `closed` test tries both sides.
+- A sandbox may mount (`SYS_ADMIN`), and so could write the kernel's settings if [base/kernel/guard.blood](base/kernel/guard.blood) did not refuse it. `BINFMT_MISC` and a lockdown below `confidentiality` would each be a way around it, so both stay off.
 - Names in `base/` are global: two functions with the same name in different files do not compile.
 - It is proven on one real PC, a laptop with a security chip and two graphics chips.
 - Losing a release key ends updates: machines take new keys only from a release signed with the old ones ([Releases](#releases)).
@@ -166,5 +168,6 @@ The `controllers` VM test uses a virtual gamepad. No physical controller has bee
 - [base/recovery.blood](base/recovery.blood) and [base/verdict.blood](base/verdict.blood): the recovery menu, and when a start counts as good.
 - [base/bluetooth.blood](base/bluetooth.blood) and [base/backlight.blood](base/backlight.blood): Bluetooth and brightness.
 - [base/control/wire.blood](base/control/wire.blood): every request a machine accepts.
+- [base/engine/asks.blood](base/engine/asks.blood): what a program may ask of Docker.
 - [test/system.py](test/system.py): what is known to work.
 - [metal/rescue-start.sh](metal/rescue-start.sh): how a test PC always comes back.

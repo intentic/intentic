@@ -1,0 +1,33 @@
+namespace base
+
+/// A value as short text, to compare.
+priv fn shown(v: Js) -> str {
+    match v {
+        .Null => "null",
+        .Truth { is } => if is { "yes" } else { "no" },
+        .Number { text } => text.clone(),
+        .Text { is } => "'$is'",
+        .List { of } => "[${std.text.join([shown(x) for x in of], " ")}]",
+        .Object { of } => "{${std.text.join(["${m.name}=${shown(m.value)}" for m in of], " ")}}",
+    }
+}
+
+priv fn read_as(text: str) -> str { match strict_json(text) { .Some(v) => shown(v), .None => "refused" } }
+
+test "json is read as it is written" {
+    assert read_as(r#" {"a": [1, -2.5e3, true, false, null], "b": {"c": "d"}, "e": {}, "f": []} "#) == "{a=[1 -2.5e3 yes no null] b={c='d'} e={} f=[]}"
+    assert read_as(r#""a\"\\\/\n\u0041\u00e9\u20ac\ud83d\ude00é""#) == "'a\"\\/\nAé€😀é'"
+}
+
+test "what two readers could read differently is refused" {
+    for text in [
+        "", "{", "{}x", "[1,]", r#"{"a":1,}"#, r#"{"a":1,"a":2}"#, r#"{"a":1,"\u0061":2}"#, r#"{a:1}"#, "'a'", r#""a"#
+        r#""\x""#, r#""\ud83d""#, r#""\ude00\ud83d""#, r#""\u12""#, "\"a\nb\"", "tru", r#"{"a" 1}"#, "[1 2]", "{} {}"
+    ] {
+        assert read_as(text) == "refused"
+    }
+    let deep = ""
+    for _ in 0..70 { deep.push("[") }
+    for _ in 0..70 { deep.push("]") }
+    assert read_as(deep) == "refused"
+}

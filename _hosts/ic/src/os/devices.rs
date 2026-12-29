@@ -50,8 +50,8 @@ recreate, as the render nodes do:
   without it, and a tap device would also need CAP_NET_ADMIN, which an image asks for with its own runtime directive
   where it wants one. What it costs is the kernel's KVM code, which a sandbox's programs then reach directly.
 
-A privileged sandbox (the Docker capability) already sees every host device under runc, so neither grant adds anything
-there, and one in a Kata microVM reaches neither; the run line says so rather than pretending. Only the owner grants:
+No sandbox is made privileged under runc any more (policy.rs); one made before that already sees every host device, so
+neither grant adds anything there, and one in a Kata microVM reaches neither; the run line says so rather than pretending. Only the owner grants:
 no device tool asks for either, the machine agent refuses the verb, and a command marked as an agent's is refused here
 ([`set`]). Withdrawing controllers empties the folder at once and revokes what the sandbox still holds open
 (mirror.rs); withdrawing KVM, and /dev/ntsync with controllers, waits for the next recreate, since the container keeps

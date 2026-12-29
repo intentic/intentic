@@ -9,4 +9,5 @@ docker:x:990:intentic
 intentic:x:1000:
 messagebus:x:81:
 bluetooth:x:82:
+browser:x:83:
 nobody:x:65534:

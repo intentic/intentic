@@ -23,9 +23,12 @@ runner), and never on the tunnel sidecar. A run line a microVM cannot honour (th
 the Docker socket, a GPU), or a dockerd without the `kata` runtime, is refused before Docker can start it. The
 decision is a pure function of the line, the policy and whether dockerd has the runtime, so every branch is a test.
 
-`trusted` in the owner's file names the sandboxes that `auto` and `vm` leave on this machine's own kernel, privileged or
-not (`ic os trust <slug>`): a virtual machine cannot share the graphics card or the memory at full speed, and the owner may
-want both from a sandbox they would trust with the machine anyway. An image's defaults cannot name one. */
+`trusted` in the owner's file names the sandboxes that `auto` and `vm` leave on this machine's own kernel (`ic os trust
+<slug>`): a virtual machine cannot share the graphics card, the screen or the memory at full speed. An image's defaults
+cannot name one.
+
+NO SANDBOX HAS THIS MACHINE'S KERNEL AND DOCKER OF ITS OWN: a privileged container under runc is root on the machine. One
+that stays on this kernel is started without the privilege and is told so ([`WITHHELD_ENV`]). */
 
 /// How sandbox containers run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -264,9 +267,9 @@ pub fn trust(slug: &str, on: bool) -> crate::util::Result<()> {
     }
     keep_trust(&Paths::here(), slug, on)?;
     crate::ui::done(&if on {
-        format!("{slug} runs on this machine's own kernel once it is made again: ic sandbox rebuild {slug}")
+        format!("{slug} runs on this machine's own kernel, without a Docker of its own, once it is made again: ic sandbox rebuild {slug}")
     } else {
-        format!("{slug} runs in a virtual machine again once it is made again, if it has its own Docker: ic sandbox rebuild {slug}")
+        format!("Once it is made again, {slug} runs in a virtual machine if it has its own Docker: ic sandbox rebuild {slug}")
     });
     Ok(())
 }
@@ -362,6 +365,7 @@ pub fn sandbox_run(argv: Vec<String>) -> crate::util::Result<Vec<String>> {
     let first = !SAID.swap(true, Ordering::SeqCst);
     #[cfg(target_os = "linux")]
     let own_kernel = policy.isolation != Isolation::Container
+        && !read_line(&argv).requires_vm
         && screen_slug(&argv).is_some_and(|slug| trusted(&Paths::here()).contains(&slug));
     #[cfg(not(target_os = "linux"))]
     let own_kernel = false;
@@ -396,11 +400,47 @@ pub fn sandbox_run(argv: Vec<String>) -> crate::util::Result<Vec<String>> {
             );
         }
     };
+    let vm = options(&argv)
+        .iter()
+        .any(|(name, value)| name == "runtime" && value.as_deref() == Some("kata"));
+    let argv = if vm {
+        argv
+    } else {
+        if first && read_line(&argv).privileged {
+            let instead = if own_kernel {
+                "ic os trust <sandbox> --off".to_string()
+            } else {
+                format!(
+                    "\"isolation\": \"auto\" in {}",
+                    Paths::here().policy_owner().display()
+                )
+            };
+            crate::ui::warn(&format!(
+                "this sandbox runs without its own Docker: with this machine's kernel as well, Docker would be the whole machine. To have Docker in it instead, in a virtual machine and without this machine's screen and graphics card: {instead}"
+            ));
+        }
+        on_this_kernel(argv)
+    };
     #[cfg(target_os = "linux")]
     let argv = screen_mount(argv, &Paths::here());
     #[cfg(target_os = "linux")]
     let argv = device_mount(argv, &Paths::here());
     Ok(argv)
+}
+
+/// Tells a sandbox that its Docker was left out here, and why: it reads this in its environment, and its Docker entry
+/// says it (`capabilities/handlers/docker.handler.ts`).
+pub const WITHHELD_ENV: &str = "SANDBOX_DOCKER=own-kernel";
+
+/// The line of a sandbox that stays on this machine's kernel: never privileged there. Pure.
+fn on_this_kernel(argv: Vec<String>) -> Vec<String> {
+    if !read_line(&argv).privileged {
+        return argv;
+    }
+    crate::sandbox::labels::into_run(
+        &without_privileged(argv),
+        &["-e".to_string(), WITHHELD_ENV.to_string()],
+    )
 }
 
 /// The sandbox's host-stamped label supplies its identity, including runners. Values inside environment flags and
@@ -938,6 +978,16 @@ fn without_ptrace(mut argv: Vec<String>) -> Vec<String> {
         {
             let count = if argv[index] == "--cap-add" { 2 } else { 1 };
             argv.drain(index..index + count);
+        }
+    }
+    argv
+}
+
+/// The line as one that is not started privileged. Everything else it asks for stays, a graphics card among it.
+fn without_privileged(mut argv: Vec<String>) -> Vec<String> {
+    for (index, name, _) in indexed_options(&argv).into_iter().rev() {
+        if name == "privileged" {
+            argv.remove(index);
         }
     }
     argv

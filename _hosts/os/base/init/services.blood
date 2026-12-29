@@ -4,7 +4,7 @@
 /// loaded or linked to start one. A foreign one is a program from the verified root.
 namespace base
 
-@derive(Copy, std.Eq) pub enum Task { Devices, Memory, Network, Clock, Engine, Control, Welcome, Verdict, Programs, Updates, Buttons, Keys, Session, Ahead, Watchdog, Power, Rest, Brightness, Bluetooth, Telemetry, Boost }
+@derive(Copy, std.Eq) pub enum Task { Devices, Memory, Network, Clock, Engine, Control, Welcome, Verdict, Programs, Updates, Buttons, Keys, Session, Ahead, Watchdog, Power, Rest, Brightness, Bluetooth, Telemetry, Boost, Door, Browser }
 
 pub enum Run { Own(Task), Foreign { path: str, args: Vec<str> } }
 
@@ -20,6 +20,8 @@ pub struct Service {
     ready: str = ""
     /// Its share of the processors and of the disk when they are all wanted, beside the 100 of every other.
     weight: u64 = 100
+    /// It sees the files as the container engine does (engine/room.blood).
+    in_room: bool = false
     /// What it is counted by, each a group below its own (parts.blood). It starts in the first. Empty: it is counted whole.
     parts: Vec<str> = []
 }
@@ -54,13 +56,17 @@ pub fn services(edition: str, has: Extras) -> Vec<Service> {
             run: .Foreign { path: "/usr/bin/containerd", args: ["--config", "/usr/lib/os/containerd.toml"] }
             need: .Data
             ready: "/run/containerd/containerd.sock"
+            in_room: true
         }
         Service {
             name: "engine"
             run: .Own(.Engine)
             need: .Data
-            ready: "/run/docker.sock"
+            ready: ENGINE_SOCKET
+            in_room: true
         }
+        // What everybody but root asks it through (engine/door.blood).
+        Service { name: "docker", run: .Own(.Door), need: .Data, ready: DOCKER_SOCKET }
         Service { name: "memory", run: .Own(.Memory), need: .Nothing, once: true }
         Service { name: "verdict", run: .Own(.Verdict), need: .Data, once: true }
         Service { name: "programs", run: .Own(.Programs), need: .Data, parts: ["keeper"] }
@@ -81,6 +87,8 @@ pub fn services(edition: str, has: Extras) -> Vec<Service> {
         list.push(Service { name: "bluetooth", run: .Own(.Bluetooth), need: .Data })
         // Ends at once where there is no such card.
         list.push(Service { name: "boost", run: .Own(.Boost), need: .Nothing, once: true })
+        // Starts the browser for the session's app, in an account of its own.
+        list.push(Service { name: "browser", run: .Own(.Browser), need: .Data, ready: BROWSER_SOCKET })
         // What a person sees comes before what the machine does beside it, at a start more than ever.
         list.push(Service { name: "session", run: .Own(.Session), need: .Data, weight: 1000, parts: ["sway", "app", "browser", "sound", "helpers"] })
     }

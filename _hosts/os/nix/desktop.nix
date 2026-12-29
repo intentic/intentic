@@ -74,6 +74,9 @@ let
       disallowedReferences = [ pkgs.stdenv.cc.cc pkgs.zstd ];
       dontStrip = true;
     };
+  # Cisco's decoder of H.264, which goes from Cisco to each PC (the app's browser/engine/openh264.rs) and is not in the image:
+  # what the image has of it is how to tell it from anything else in its place.
+  ciscos = let said = builtins.fromJSON (builtins.readFile "${engine}/openh264.json"); in pkgs.fetchurl { inherit (said) url sha256; };
   engineLibraries = with pkgs; [
     alsa-lib at-spi2-core cairo cups dbus expat glib libgbm libxkbcommon nspr nss pango stdenv.cc.cc.lib systemdLibs
     libx11 libxcb libxcomposite libxdamage libxext libxfixes libxrandr
@@ -165,6 +168,10 @@ pkgs.runCommand "intentic-os-desktop" { passthru = { inherit app engine fonts pr
   for p in ${toString (map lib.getLib (with pkgs; [ libdrm libgbm wayland libx11 libxext libxcb ]))}; do
     for f in $p/lib/*.so.*; do case ''${f##*.so.} in *.*) ;; *) ln -s $f $out/gl-nvidia/needs/ ;; esac; done
   done
+  # The browser's program and its Chromium, for who starts it (../base/browser.blood).
+  ln -s ${app}/lib/Intentic/browser-engine $out/browser
+  ln -s ${engine} $out/browser-engine
+  bzip2 -dc ${ciscos} | sha256sum | cut -d ' ' -f 1 > $out/h264.sha256
   ln -s ${fonts} $out/fonts.conf
   ln -s ${pkgs.alsa-ucm-conf}/share/alsa $out/alsa
   ln -s ${pkgs.xkeyboard_config}/share/X11/xkb $out/xkb

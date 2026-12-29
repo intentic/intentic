@@ -124,6 +124,12 @@ const privileged = async (): Promise<boolean> => isPrivileged(await readFile("/p
 // file does, so that is what it is told. Read fresh each call, like SANDBOX_GPU.
 const composeRun = (): boolean => process.env["SANDBOX_MANAGER"]?.trim() === COMPOSE_MANAGER;
 
+// Intentic OS starts a sandbox that runs on the PC's own kernel without the privilege, and says so here
+// (_hosts/ic/src/os/policy.blood WITHHELD_ENV). No rebuild changes that, so none is asked for.
+const withheld = (): boolean => process.env["SANDBOX_DOCKER"] === "own-kernel";
+const WITHHELD =
+    "This sandbox uses this PC's screen and graphics card directly. With Docker as well it would control the whole PC, so Docker is off here. Use it in another sandbox on this PC.";
+
 // What makes the container privileged, said where it is missing.
 const notPrivileged = (): string =>
     composeRun()
@@ -197,7 +203,12 @@ export const optionStatuses = async (config: unknown): Promise<CapabilityStatus[
         return [{ state: "pending", detail: "GPU access: rebuild required" }];
     }
     if (state === "unsupported") {
-        return [{ state: "error", detail: "GPU access: no usable NVIDIA GPU on this host; check its GPU driver and nvidia-container-toolkit or CDI configuration" }];
+        return [
+            {
+                state: "error",
+                detail: "GPU access: no usable NVIDIA GPU on this host; check its GPU driver and nvidia-container-toolkit or CDI configuration",
+            },
+        ];
     }
     return (await gpuVisible()) ? [] : [{ state: "error", detail: "GPU access: passed through but no device answers, check the host's driver" }];
 };
@@ -205,6 +216,18 @@ export const optionStatuses = async (config: unknown): Promise<CapabilityStatus[
 // Error beats pending: only one fact fits on the status line.
 const worst = (statuses: readonly CapabilityStatus[]): CapabilityStatus | undefined =>
     statuses.find((status) => status.state === "error") ?? statuses[0];
+
+// What a container without the privilege reads as. The graphics card is this entry's too, and comes without Docker: whoever
+// added it for the card has what they asked for.
+export const unprivilegedStatus = async (config: unknown): Promise<CapabilityStatus> => {
+    if (!withheld()) {
+        return { state: "pending", detail: "rebuild required" };
+    }
+    const options = await optionStatuses(config);
+    return gpuAsked(config) && options.length === 0
+        ? { state: "active", detail: `GPU access only. ${WITHHELD}` }
+        : (worst(options) ?? { state: "error", detail: WITHHELD });
+};
 
 // Reports each option's status on every path where the engine is up, including one already running, so a switch flip
 // gets feedback beyond "already running".
@@ -258,6 +281,11 @@ export const dockerHandler: CapabilityHandler = {
         // Unprivileged is a soft outcome: the add still lands in the manifest, and the file outlives this container.
         if (!(await privileged())) {
             await applyEngineSettings(ctx, config);
+            if (withheld()) {
+                yield { kind: "log", message: `Stored ${id}. ${WITHHELD}` };
+                yield* reportOptions(config);
+                return;
+            }
             yield {
                 kind: "log",
                 message: `Stored ${id}, this sandbox isn't running privileged yet. ${notPrivileged()}`,
@@ -283,7 +311,7 @@ export const dockerHandler: CapabilityHandler = {
             return worst(await optionStatuses(config)) ?? { state: "active" };
         }
         if (!(await privileged())) {
-            return { state: "pending", detail: "rebuild required" };
+            return unprivilegedStatus(config);
         }
         if (ctx.panels.running(DOCKER_PANEL_KEY)) {
             return { state: "pending", detail: "starting", settling: true };
@@ -302,7 +330,7 @@ export const startDockerdIfEnabled = async (ctx: CapabilityCtx): Promise<void> =
         return;
     }
     if (!(await privileged())) {
-        ctx.logger.warn(`docker: capability enabled but the container is not privileged. ${notPrivileged()}`);
+        ctx.logger.warn(`docker: capability enabled but the container is not privileged. ${withheld() ? WITHHELD : notPrivileged()}`);
         return;
     }
     await startDockerd(ctx);

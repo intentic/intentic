@@ -1,17 +1,17 @@
 namespace ic.sandbox.device_move
 
-test "a helper is privileged only for docker's own data" {
+test "a helper reads docker's own marks only in docker's own data" {
     for args in [
         tar_out_args("h", "vol", false, "img"), tar_in_args("h", "vol", false, "img"), look_args("h", "vol", false, "img"),
         look_tar_args("h", "vol", false, "img", false), remove_args("h", "vol", false, "img"),
     ] {
-        assert !args.contains("--privileged")
+        assert !args.contains("--cap-add=SYS_ADMIN")
         assert args.contains("h")
     }
     for args in [
         tar_out_args("h", "vol", true, "img"), tar_in_args("h", "vol", true, "img"), look_args("h", "vol", true, "img"),
         look_tar_args("h", "vol", true, "img", true), remove_args("h", "vol", true, "img"),
-    ] { assert args.contains("--privileged") }
+    ] { assert args.contains("--cap-add=SYS_ADMIN") && !args.contains("--privileged") }
     // Only what writes can write.
     assert tar_out_args("h", "vol", false, "img").contains("vol:/from:ro")
     let writes = tar_in_args("h", "vol", false, "img")

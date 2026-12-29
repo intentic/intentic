@@ -21,12 +21,12 @@ priv fn os_spec() -> ic.cli.Spec {
         ]),
         os_lock_spec(),
         ic.cli.command("trust", """
-            Let a sandbox that has its own Docker run on this machine's own kernel, sharing its graphics card and memory at
-            full speed, instead of in a virtual machine. Such a sandbox can do anything to this machine, so it is the
+            Let a sandbox run on this machine's own kernel, sharing its graphics card, screen and memory at full speed,
+            instead of in a virtual machine. It then has no Docker of its own, which would be the whole machine. It is the
             owner's to say, at the machine
             """, [
             ic.cli.operand("slug", "The sandbox").must(),
-            ic.cli.flag("off", "Trust it no longer: from its next restart it runs in a virtual machine again"),
+            ic.cli.flag("off", "Trust it no longer: once it is made again it runs in a virtual machine, with its own Docker if it has one"),
         ]),
         ic.cli.command("status", """
             Where this machine stands: edition, version, channel, the booted, staged and rollback images, whether a

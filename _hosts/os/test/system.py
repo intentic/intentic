@@ -95,6 +95,75 @@ def container(vm):
     assert "from inside" in said and "default via" in said, said
 
 
+def test_closed():
+    """The owner's programs use containers as anywhere, and none of them becomes root by one: the engine's door says no, and so does the kernel."""
+    folder = work / "stick"
+    with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
+        started(vm)
+        vm.until("test -S /run/docker.sock && docker ps", 60)
+        docker = lambda words, check=True: vm.run(owner(f"docker {words}") + " 2>&1", 90, check=check)
+        box = "/bin/busybox"
+        vm.run(owner("mkdir -p ~/shared; echo mine > ~/shared/note; ln -sfn / ~/out; ln -sfn /etc ~/shared/etc"))
+        # What an earlier run of this left.
+        docker("rm -f busy other", check=False)
+        docker("network rm mesh", check=False)
+        assert docker(f"run --rm -v /var/home/intentic/shared:/s tiny {box} cat /s/note") == "mine"
+        docker(f'run -d --name busy --restart unless-stopped -p 127.0.0.1:8123:80 -v kept:/kept tiny {box} sh -c "while :; do echo tick; {box} sleep 1; done"')
+        assert docker(f"exec busy {box} echo inside") == "inside"
+        assert vm.run(owner(f"echo typed | docker exec -i busy {box} cat")) == "typed"
+        assert vm.run(owner("timeout 20 docker logs -f busy | head -n 3")).split() == ["tick"] * 3
+        docker("cp /var/home/intentic/shared/note busy:/note")
+        assert docker(f"exec busy {box} cat /note") == "mine"
+        assert "start" in docker("events --since 5m --until 0s --filter container=busy")
+        docker("stop -t 1 busy")
+        docker("start busy")
+        docker("rename busy other")
+        vm.run(owner('printf "FROM tiny\\nCOPY note /note\\n" > ~/shared/Dockerfile; cd ~/shared; docker build -q -t made . 2>&1'), 90)
+        assert docker(f"run --rm made {box} cat /note") == "mine"
+        docker("network create mesh")
+        docker("network connect mesh other")
+        docker("rm -f other")
+        docker("network rm mesh")
+
+        ends = f"tiny {box} true"
+        for asked in (
+            f"run --rm --privileged {ends}", f"run --rm -v /:/h {ends}", f"run --rm -v /var/lib/os:/h {ends}", f"run --rm -v /run:/h {ends}", f"run --rm -v /run/docker.sock:/d {ends}",
+            f"run --rm --mount type=bind,source=/etc,target=/h {ends}", f"run --rm -v /var/home/intentic/../../..:/h {ends}", f"run --rm --pid host {ends}", f"run --rm --ipc host {ends}",
+            f"run --rm --cgroupns host --cap-add SYS_ADMIN {ends}", f"run --rm --device /dev/nvme0n1 {ends}", f"run --rm --cap-add SYS_MODULE {ends}", f"run --rm --cap-add ALL {ends}",
+            f"run --rm --cap-add SYS_ADMIN --security-opt seccomp=unconfined {ends}", f"run --rm --security-opt systempaths=unconfined {ends}", "volume create --opt type=none --opt o=bind --opt device=/ all",
+            "swarm init",
+        ):
+            said = docker(asked, check=False)
+            assert "does not let a program" in said or "this PC" in said, f"{asked}: {said}"
+        # A folder of the owner's that is a way out of it is no folder to the engine, wherever in the address the link is.
+        for way in ("out", "out/etc", "shared/etc"):
+            said = docker(f'run --rm -v /var/home/intentic/{way}:/h tiny {box} sh -c "{box} ls /h | {box} grep -c passwd"', check=False)
+            assert said.split()[-1:] != ["1"] and "rror" in said, f"{way}: {said}"
+        assert "denied" in vm.run(owner("docker -H unix:///run/os/engine/docker.sock ps") + " 2>&1", check=False)
+
+        # With the right to mount, as every sandbox has it, the kernel's own files are still the machine's.
+        before = vm.run("cat /proc/sys/kernel/core_pattern /proc/sys/kernel/modprobe")
+        tries = f"""
+{box} mkdir -p /p /m
+{box} mount -t tmpfs none /m && echo mounts
+{box} mount -t proc proc /p && {box} mount -o remount,rw /p; {box} mount -o remount,rw /proc/sys
+for at in /p /proc; do for file in kernel/core_pattern kernel/modprobe vm/overcommit_memory; do echo "|/x" > $at/sys/$file && echo wrote $file; done; done
+{box} mount -t binfmt_misc none /m && echo binfmt
+{box} mount -t cgroup -o rdma none /m && echo release
+{box} mount -t debugfs none /m && {box} ls /m/tracing && echo traces
+echo tried"""
+        vm.run(f"cat > /var/home/intentic/shared/tries << 'END'\n{tries}\nEND\n")
+        said = docker(f"run --rm --cap-add SYS_ADMIN -v /var/home/intentic/shared:/s tiny {box} sh /s/tries").splitlines()
+        assert "mounts" in said and said[-1] == "tried", said
+        assert not [line for line in said if line.startswith("wrote") or line in ("binfmt", "release", "traces")], said
+        assert vm.run("cat /proc/sys/kernel/core_pattern /proc/sys/kernel/modprobe") == before
+        # Where the guard does not reach, the same container has the machine: so it is the guard that said no.
+        said = vm.run(f"docker run --rm --cap-add SYS_ADMIN --cgroup-parent /os -v /var/home/intentic/shared:/s tiny {box} sh /s/tries 2>&1", check=False)
+        assert "wrote kernel/core_pattern" in said, said
+        note("without the guard a container that may mount", ", ".join(sorted({line for line in said.splitlines() if line.startswith("wrote")})))
+        off(vm)
+
+
 def test_drives():
     """A USB stick is listed by its name, opened to read, and let go of."""
     folder = work / "stick"
@@ -159,8 +228,11 @@ def test_sandbox():
             theirs = vm.run("docker exec intentic-sandbox-box uname -r")
             assert (theirs == ours) == (kind == "trusted"), theirs
         vm.run("docker exec intentic-sandbox-box sh -c 'echo kept > /work/note'")
-        vm.os("restart")
-        note("restart to a shell", vm.restarted())
+        vm.os("off")
+        vm.ended(60)
+    # Without the stick: the chip gives a system that was started from one no key to the disk.
+    with VM(folder, [("main", disk, "nvme")], memory=5120) as vm:
+        note("the next start, to a shell", vm.ready())
         vm.until("test -d /var/lib/os", 20)
         vm.until(HEALTHY, 240, 0.2)
         note("sandbox healthy, on the machine's clock", float(vm.run("cut -d' ' -f1 /proc/uptime")))
@@ -1196,7 +1268,7 @@ def test_desktop():
             time.sleep(3)
             picture(vm, "browser")
             assert not vm.run("ls -d /nix/store/*chromium* /nix/store/*firefox* 2> /dev/null || true"), "another browser is in the image"
-            apart = "for p in $(pgrep -f 'browser-engine/intentic-browser'); do echo $(readlink /proc/$p/ns/pid) $(awk '/^Seccomp:/ { print $2 }' /proc/$p/status); done | sort -u"
+            apart = "for p in $(pgrep -f '[b]rowser-engine/intentic-browser'); do echo $(readlink /proc/$p/ns/pid) $(awk '/^Seccomp:/ { print $2 }' /proc/$p/status); done | sort -u"
             assert re.search(r" 2$", vm.run(apart), re.M) and len({line.split()[0] for line in vm.run(apart).splitlines()}) > 1, vm.run(apart)
         except Exception:
             picture(vm, "failed")
@@ -1431,11 +1503,13 @@ for device in $(find /dev -type c -o -type b 2> /dev/null); do case $device in /
 echo may $(awk '/^CapEff/ { print $2 }' /proc/self/status) $(awk '/^NoNewPrivs/ { print $2 }' /proc/self/status)
 touch ~/left
 """
-# One more of the browser's container, made with the words the app made its own with, and that look from inside it.
+# One more of the browser's container, made with the words the system made its own with, and that look from inside it.
 APART = r"""
-tr '\0' '\n' < /proc/$(pgrep -of 'bwrap --unshare-user')/cmdline | sed '/^--$/,$d' > /run/user/1000/words
-while IFS= read -r word; do set -- "$@" "$word"; done < /run/user/1000/words
-exec "$@" -- /bin/sh -c "$(cat /run/user/1000/reaches)"
+main=$(pgrep -of 'bwrap --unshare-user')
+tr '\0' '\n' < /proc/$main/cmdline | sed '/^--$/,$d' > /run/words
+while IFS= read -r word; do set -- "$@" "$word"; done < /run/words
+look=$(cat /run/user/1000/reaches)
+exec nsenter -t $main -m -S 83 -G 83 "$@" -- /bin/sh -c "$look"
 """
 
 
@@ -1444,7 +1518,9 @@ def reaches(vm, script):
     vm.run(f"cat > /run/user/1000/reaches << 'END'\n{REACHES}\nEND\n")
     vm.run(f"cat > /run/user/1000/apart << 'END'\n{APART}\nEND\n")
     found = {"there": set(), "runs": set(), "opens": set(), "may": set()}
-    for line in vm.run(session(f"sh /run/user/1000/{script}")).splitlines():
+    # The browser's account is entered by root alone.
+    look = f"sh /run/user/1000/{script}"
+    for line in vm.run(session(look) if script == "reaches" else f"PATH=/usr/bin:/usr/lib/os/programs/bin {look}").splitlines():
         first, _, rest = line.partition(" ")
         found[first].add(rest)
     return found
@@ -1486,6 +1562,7 @@ def test_apart():
         # And the same look from outside finds them, so it can.
         outside = reaches(vm, "reaches")
         assert len(outside["there"]) == 11 and "sway" in outside["runs"], outside
+        sealed(vm)
 
         try:
             opens(vm, page)
@@ -1498,6 +1575,7 @@ def test_apart():
             page.wait("owner", "down")
             vm.type("d")
             vm.until(owner('grep -qx "from a page" ~/Downloads/kept.txt'), 15)
+            assert vm.run("stat -c '%U %G' /var/home/intentic/Downloads/kept.txt").split()[0] == "intentic"
             person.press(vm, "ctrl", "p")
             vm.until(owner("head -c 5 ~/Downloads/probe.pdf | grep -q %PDF"), 20)
             vm.type("u")
@@ -1523,6 +1601,75 @@ def test_apart():
             picture(vm, "failed")
             print(vm.run(owner("ls -la ~/Downloads") + "; tail -n 20 /var/log/os/session.log", check=False))
             raise
+        vm.os("off")
+        vm.ended()
+
+
+VAULT, KEPT = "/var/lib/os/browser/profile", "/var/home/intentic/.local/share/dev.intentic.desktop/browser/engine-profile"
+
+
+def sealed(vm):
+    """What the browser keeps is its own account's: no program of the owner's reads it, looks into the browser or has it started."""
+    vm.until("[ $(pgrep -f '[b]rowser-engine/intentic-browser' | wc -l) -gt 4 ]", 60)
+    who = vm.run("for p in $(pgrep -f '[b]rowser-engine/intentic-browser'); do stat -c %U /proc/$p; done | sort | uniq -c")
+    assert who.split()[1:] == ["browser"], who
+    for asked in (f"ls {VAULT}", f"cat {VAULT}/Default/Cookies", "ls /var/lib/os/browser", "cat /proc/$(pgrep -of \"bwrap --unshare-user\")/environ", "ls /proc/$(pgrep -of \"[b]rowser-engine/intentic-browser\")/root"):
+        said = vm.run(owner(asked) + " 2>&1", check=False)
+        assert "denied" in said, f"{asked}: {said}"
+    # This is not the session, and nor is what an agent runs on the machine.
+    said = vm.run(owner("curl -sS --http0.9 --max-time 5 --unix-socket /run/os/browser.sock http://os/") + " 2>&1", check=False)
+    assert "only the app on this screen starts the browser" in said, said
+
+
+def test_vault():
+    """On the desktop `desktop` installed: what the browser kept in the owner's home comes along to its own account, once, and leaves the home when that is settled."""
+    folder, page = work / "desktop", person.Page()
+
+    def up(vm):
+        vm.ready()
+        vm.until("test -S /run/user/1000/sway.sock", 60)
+        vm.until(f"{SWAY} -t get_tree | grep -q intentic", 90)
+        vm.until("pgrep -f '[b]rowser-engine/intentic-browser'", 60)
+        if vm.run("pgrep -x swaylock || true"):
+            vm.type("4711\n")
+            vm.until("! pgrep -x swaylock", 20)
+
+    with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
+        up(vm)
+        assert not vm.run(f"ls -d {KEPT} 2> /dev/null || true"), "a new PC keeps nothing of the browser's in the home"
+        try:
+            opens(vm, page, "who=owner&keep=1")
+            first = page.wait("owner", "kept", timeout=60)
+            assert all(first), first
+            time.sleep(35)
+            # As it was on a PC of before: everything in the home, and the owner's.
+            vm.run(f"pkill -STOP -f '[b]rowser-engine/intentic-browser'; cp -a {VAULT} {KEPT} && chown -R intentic {KEPT} && rm -rf /var/lib/os/browser/profile /var/lib/os/browser/used", 60)
+            vm.run("pkill -9 -f '[b]wrap --unshare-user'")
+            vm.until(f"test -e {VAULT}/Default && pgrep -f '[b]rowser-engine/intentic-browser'", 60)
+            assert vm.run(f"stat -c %U {VAULT} {VAULT}/Default").split() == ["browser"] * 2
+            assert vm.run(f"stat -c %U {KEPT}/Default") == "intentic", "the system of before may still want it"
+            sealed(vm)
+            page.seen.clear()
+            opens(vm, page, "who=owner&keep=1")
+            assert page.wait("owner", "had", timeout=60) == first, (first, page.seen)
+            # It has proved itself once it ran a while.
+            vm.until("test -e /var/lib/os/browser/used", 90)
+            # The app counts what each page takes, though another account runs them now.
+            vm.until("grep -Eq '\"kind\": ?\"page\"' /run/user/1000/usage/tabs.json", 150)
+            tabs = json.loads(vm.run("cat /run/user/1000/usage/tabs.json"))["tabs"]
+            assert all(any(tab["kind"] == kind and tab["memory"] > 0 for tab in tabs) for kind in ("page", "browser")), tabs
+        except Exception:
+            picture(vm, "failed")
+            print(vm.run("tail -n 30 /var/log/os/session.log; dmesg | grep browser: | tail -20; ls -la /var/lib/os/browser", check=False))
+            raise
+        vm.os("off")
+        vm.ended()
+    with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
+        up(vm)
+        vm.until(f"! test -e {KEPT}", 60)
+        page.seen.clear()
+        opens(vm, page, "who=owner&keep=1")
+        assert page.wait("owner", "had", timeout=60) == first, (first, page.seen)
         vm.os("off")
         vm.ended()
 
@@ -2584,7 +2731,13 @@ for name in sys.argv[3:] or tests:
         print("  ok", flush=True)
     except Exception as e:
         failed.append(name)
-        at = [each.lineno for each in traceback.extract_tb(e.__traceback__) if each.filename == __file__]
-        print(f"  FAILED {type(e).__name__}, lines {at}: {e}", flush=True)
+        # What looks at a failure can fail too, so the ones before it are said as well.
+        while e:
+            at = [each.lineno for each in traceback.extract_tb(e.__traceback__) if each.filename == __file__]
+            print(f"  FAILED {type(e).__name__}, lines {at}: {e}", flush=True)
+            e = e.__context__
+        # The next machine in that folder writes over what this one said.
+        for log in work.glob("*/*.log"):
+            shutil.copy(log, work / f"failed-{name}-{log.parent.name}-{log.name}")
 (work / "numbers.json").write_text(json.dumps(numbers, indent=2))
 sys.exit(f"failed: {', '.join(failed)}" if failed else 0)

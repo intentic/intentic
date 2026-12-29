@@ -173,13 +173,13 @@ enum OsCommand {
     /// The optional screen PIN and automatic screen lock
     #[command(subcommand)]
     Lock(LockCommand),
-    /// Let a sandbox that has its own Docker run on this machine's own kernel, sharing its graphics card and memory at
-    /// full speed, instead of in a virtual machine. Such a sandbox can do anything to this machine, so it is the
+    /// Let a sandbox run on this machine's own kernel, sharing its graphics card, screen and memory at full speed,
+    /// instead of in a virtual machine. It then has no Docker of its own, which would be the whole machine. It is the
     /// owner's to say, at the machine
     Trust {
         /// The sandbox
         slug: String,
-        /// Trust it no longer: from its next restart it runs in a virtual machine again
+        /// Trust it no longer: once it is made again it runs in a virtual machine, with its own Docker if it has one
         #[arg(long)]
         off: bool,
     },

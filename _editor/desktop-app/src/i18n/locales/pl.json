@@ -1046,6 +1046,8 @@
                 "power": "Bateria i zasilanie",
                 "another": "Inny program",
                 "machineAgent": "Agent komputera",
+                "askingDocker": "Zapytania do Dockera",
+                "browserStart": "Uruchamianie przeglądarki",
                 "rest": "Usypianie i blokada ekranu",
                 "seat": "Dostęp do ekranu",
                 "helpers": "Programy pomocnicze",
