@@ -41,10 +41,13 @@ export interface ComposerControlSituation {
     /** This chat's own untouched posture (Auto for isolated, Plan for main-tree), not one hard-coded default. */
     readonly startingMode: PermissionMode;
     /**
-     * Whether there is anywhere else to run: a runner is paired, another sandbox is reachable, or the chat is already
-     * placed. A chat the board has seen keeps the row too, since placement is fixed then and the menu says where it runs.
+     * Whether there is anywhere else to run: a runner is paired (busy, asleep or not), another sandbox is reachable, or the
+     * chat is already placed. A chat the board has seen keeps the row too, since placement is fixed then and the menu says
+     * where it runs.
      */
     readonly placementOffered: boolean;
+    /** What its other places come to right now ("All runners are busy"), under the row's name; absent with nothing to say. */
+    readonly placementNote?: string | undefined;
     /** Running somewhere other than this sandbox: on one of its runners, or in another box. */
     readonly placed: boolean;
     /**
@@ -84,8 +87,8 @@ export interface ComposerControlSituation {
     /** Whether that answer is the chat's own rather than the sandbox's. */
     readonly landOwn: boolean;
     /**
-     * Plain words keep how much it does before asking and whether its work stays out of the files, worded without the
-     * developer's terms.
+     * Plain words keep how much it does before asking, where it runs and whether its work stays out of the files, worded
+     * without the developer's terms.
      * Model and effort have their own controls in either audience. Absent reads as the developer's menu.
      */
     readonly plain?: boolean;
@@ -136,10 +139,13 @@ const appliesIn = (situation: ComposerControlSituation): ControlFlags => {
     };
 };
 
-// What More offers a reader of plain words: the mode, who reads it, and whether the work stays out of the files, since a
-// hands-off sandbox lands everything else, so this is the one way to ask something of an agent without its edits going in.
-// The rest are a developer's tools. Set all the same (a press on the fleet's offer, an `@` pick), they are shown.
-const PLAIN_OFFERS: ReadonlySet<ComposerControl> = new Set([`mode`, `seal`, `land`]);
+// What More offers a reader of plain words: the mode, where it runs, who reads it, and whether the work stays out of the
+// files, since a hands-off sandbox lands everything else, so this is the one way to ask something of an agent without its
+// edits going in. The rest are a developer's tools. Set all the same (an `@` pick), they are shown.
+//
+// Where it runs was one of the rest until 2026-12-29: the owner, on a hands-off sandbox with runners, read a menu with no
+// word of them as the runners being gone. The strip offered one of them whenever this machine was busy, and `@` did always.
+const PLAIN_OFFERS: ReadonlySet<ComposerControl> = new Set([`mode`, `placement`, `seal`, `land`]);
 
 // Whether a control is doing something to the next send; the whole rule turns on this predicate. A
 // running loop counts (its row is also its stop), and so does a mode the agent moved itself into.
@@ -198,7 +204,7 @@ export const rowFor = (control: ComposerControl, situation: ComposerControlSitua
                 value: t(`shared.thisSandbox`),
                 ...(situation.placementFixed === true
                     ? { description: t(`chat.composerMore.whereRunsFixedNote`), locked: true as const }
-                    : { description: t(`chat.composerMore.whereRunsNote`) }),
+                    : { description: situation.placementNote ?? t(`chat.composerMore.whereRunsNote`) }),
             };
         case `startFrom`:
             return {

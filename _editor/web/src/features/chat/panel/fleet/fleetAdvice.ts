@@ -20,12 +20,12 @@ import type { Conversation } from "../../../../models/conversations/session/conv
 const POLL_MS = 10_000;
 
 // The advice for one conversation, read while the draft could still be placed: `advice` is this
-// draft's, `fleet` the machines' read every draft shares.
-export const useFleetAdvice = (of: MaybeRefOrGetter<Conversation>) => {
+// draft's, `fleet` the machines' read every draft shares. `wanted` holds both reads to while it is true.
+export const useFleetAdvice = (of: MaybeRefOrGetter<Conversation>, wanted: () => boolean = () => true) => {
     const { ready } = useRunners();
     const open = computed(() => {
         const conversation = toValue(of);
-        return !conversation.registered.value && conversation.box.value === undefined && ready.value.length > 0;
+        return wanted() && !conversation.registered.value && conversation.box.value === undefined && ready.value.length > 0;
     });
     const session = () => {
         const conversation = toValue(of);
@@ -48,12 +48,13 @@ export const useFleetAdvice = (of: MaybeRefOrGetter<Conversation>) => {
         // the strip blinking out and back.
         placeholderData: keepPreviousData,
     });
-    // A runner back on another build may use a sign-in the one before could not.
+    // A runner back on another build may use a sign-in the one before could not, and one back at all is no longer away.
     watch(
         () => ready.value.map(({ id, version, parity }) => [id, version, parity].join(` `)).join(`,`),
         () => {
             if (open.value) {
                 void fitQuery.refetch();
+                void fleetQuery.refetch();
             }
         },
     );

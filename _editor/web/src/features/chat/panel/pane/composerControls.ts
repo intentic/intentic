@@ -8,6 +8,8 @@ import { placedRunner } from "../../../../models/placement/runnerPlacement";
 import { runnerNameOf, useRunners } from "../../../../models/sandbox/devices/useRunners";
 import { providerDisplayLabel } from "../../../../models/providers/providerCatalog";
 import { draftFleet } from "../fleet/fleetPlacement";
+import { seatLine, seatsLine } from "../fleet/fleetWords";
+import { useRunnerSeats } from "../fleet/useRunnerSeats";
 import { rosterCard } from "../../session/chatQueues";
 import { useComposerLanding } from "../../composer/composerLanding";
 import type { useStartFrom } from "../../composer/composerStartFrom";
@@ -79,10 +81,11 @@ export interface ControlsHost {
     readonly startFrom: ReturnType<typeof useStartFrom>;
 }
 
-// What a pane's own refs say beside its host: where else it could run, whether the agent's voice is armed, whether it
-// lives in another sandbox, whether it has a transcript to write into, and its answer about landing.
+// What a pane's own refs say beside its host: where else it could run and how that stands, whether the agent's voice is
+// armed, whether it lives in another sandbox, whether it has a transcript to write into, and its answer about landing.
 interface PaneFacts {
     readonly placementShown: boolean;
+    readonly placementNote: string | undefined;
     readonly voiceAgent: boolean;
     readonly remote: boolean;
     readonly placeable: boolean;
@@ -105,6 +108,7 @@ const situationOf = (host: ControlsHost, facts: PaneFacts): ComposerControlSitua
         mode: host.mode.value,
         startingMode: startingMode(conversation.isolated.value, conversation.conversationId),
         placementOffered: facts.placementShown,
+        placementNote: facts.placementNote,
         placed: placedElsewhere(conversation),
         placementFixed: conversation.registered.value,
         ...host.startFrom.situation.value,
@@ -148,10 +152,28 @@ export const useComposerControls = (host: ControlsHost) => {
         conversationBox.value === undefined ? undefined : (boxNameOf.value.get(conversationBox.value) ?? t(`chat.chatPlacementMenu.anotherSandbox`)),
     );
     const { runners: pairedRunners } = useRunners();
-    // Offered where there is somewhere else to run, or once the chat is placed.
+    // How full they are is read while the menu is open, which is where it is said.
+    const { seats, unread } = useRunnerSeats(conversation, () => moreOpen.value);
+    // Offered where there is somewhere else to run, whether or not it can take this chat now, or once the chat is placed. A
+    // list of runners that could not be read is no list without any.
     const placementShown = computed(
-        () => pairedRunners.value.length > 0 || sandboxesElsewhere.value || placedRunner(conversation()) !== undefined || remote.value,
+        () => pairedRunners.value.length > 0 || unread.value || sandboxesElsewhere.value || placedRunner(conversation()) !== undefined || remote.value,
     );
+    // The runner it is placed on as it stands, else what they all come to; nothing of them for a chat in another sandbox.
+    const placementNote = computed((): string | undefined => {
+        if (remote.value) {
+            return undefined;
+        }
+        if (unread.value) {
+            return t(`chat.runnerSeats.unread`);
+        }
+        const at = placedRunner(conversation());
+        if (at === undefined) {
+            return seatsLine(seats.value);
+        }
+        const seat = seats.value.find(({ runner }) => runner === at);
+        return seat === undefined ? undefined : seatLine(seat);
+    });
     // Writing as the agent needs a registry entry to place into, which the chat has from its first turn on.
     const placeable = computed(() => conversation().registered.value || rosterCard(conversation()) !== undefined);
     // Whether its finished work lands by itself, as this chat answers it (composerLanding.ts); where a new agent starts.
@@ -178,7 +200,7 @@ export const useComposerControls = (host: ControlsHost) => {
     );
 
     const controlSituation = computed(() =>
-        situationOf(host, { placementShown: placementShown.value, voiceAgent: voiceAgent.value, remote: remote.value, placeable: placeable.value, landing, seal: seal.value }),
+        situationOf(host, { placementShown: placementShown.value, placementNote: placementNote.value, voiceAgent: voiceAgent.value, remote: remote.value, placeable: placeable.value, landing, seal: seal.value }),
     );
     // Whether the send's caret may book this message for later: a booking is held by this sandbox's own daemon, for a
     // send nothing else claims (a workflow or a loop takes the message somewhere a booking cannot follow).

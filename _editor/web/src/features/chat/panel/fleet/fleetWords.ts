@@ -1,9 +1,10 @@
 import { type MemoryReclaimResult, reclaimCameTo } from "@intentic/sandbox-contract/schemas/metrics";
-import type { FleetUnfit, MachineHost, MachineLoad, MachineStanding, MachineStrain } from "@intentic/sandbox-contract/schemas/offload";
+import type { MachineHost, MachineLoad, MachineStanding, MachineStrain } from "@intentic/sandbox-contract/schemas/offload";
 import { formatBytes, type Tip } from "@intentic/ui";
 import { formatFixed } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 import type { DraftUnfit, UnfitRunner } from "./fleetPlacement";
+import { type RunnerSeat, type SeatHold, seatsVerdict } from "./runnerSeats";
 
 // The words for the fleet advice (GET /offload/placement): how full a machine is, why, and why a session could not start
 // on a runner. Kept apart from the components so each sentence is pinned without mounting anything; every key is
@@ -83,27 +84,76 @@ const strainWords = (load: MachineLoad): string | undefined => {
         : t(`chat.fleetAdvice.strainBoth`, { first: strainPhrase(first, load), second: strainPhrase(second, load) });
 };
 
-// The line under a machine in the placement menu: how full, how many agents of its slots, what memory is free.
+// The line under a machine in the placement menu: with room, how many agents of its slots and what memory is free; without,
+// what it is short of, which the figures left the reader to work out.
 export const loadLine = (load: MachineLoad): string => {
+    const why = load.standing === `calm` ? undefined : strainWords(load);
     const free = memoryFree(load);
     return [
         STANDING[load.standing](),
-        t(`chat.fleetAdvice.agentsOfSlots`, { agents: load.agents, slots: load.slots }, load.slots),
-        ...(free === undefined ? [] : [t(`chat.fleetAdvice.memoryFree`, { free })]),
-        ...(load.diskRefusal === undefined ? [] : [refusalWords(load.diskRefusal)]),
+        ...(why === undefined
+            ? [
+                  t(`chat.fleetAdvice.agentsOfSlots`, { agents: load.agents, slots: load.slots }, load.slots),
+                  ...(free === undefined ? [] : [t(`chat.fleetAdvice.memoryFree`, { free })]),
+              ]
+            : [why]),
     ].join(` · `);
 };
 
-const UNFIT = {
+const HOLD = {
     offline: () => t(`chat.chatPlacementMenu.runnerOffline`),
-    unmeasured: () => t(`chat.fleetAdvice.unfitUnmeasured`),
+    updating: () => t(`chat.runnerSeats.updating`),
     credentials: () => t(`chat.fleetAdvice.unfitCredentials`),
-    outdated: () => t(`chat.fleetAdvice.unfitOutdated`),
+    // While agents run there an update would cut them, and the sandbox makes it by itself once they end (runner-updates.ts).
+    outdated: ({ load }) => ((load?.agents ?? 0) > 0 ? t(`chat.runnerSeats.outdatedInUse`) : t(`chat.fleetAdvice.unfitOutdated`)),
     privacy: () => t(`chat.fleetAdvice.unfitPrivacy`),
     areas: () => t(`chat.fleetAdvice.unfitAreas`),
-} as const satisfies Readonly<Record<FleetUnfit, () => string>>;
-// Why a new session could not start on a runner now, said where the runner is listed.
-export const unfitWords = (unfit: FleetUnfit): string => UNFIT[unfit]();
+} as const satisfies Readonly<Record<SeatHold, (seat: RunnerSeat) => string>>;
+
+// The line under a runner in the placement menu: why this chat cannot start there, else how full it is.
+export const seatLine = (seat: RunnerSeat): string => {
+    if (seat.hold !== undefined) {
+        return HOLD[seat.hold](seat);
+    }
+    const { load, facts } = seat;
+    const line =
+        load !== undefined
+            ? loadLine(load)
+            : facts === undefined
+              ? t(`chat.chatPlacementMenu.runnerReady`)
+              : t(`chat.chatPlacementMenu.runnerLoad`, { cpus: facts.cpus, load: facts.load.toFixed(2) });
+    return seat.behind ? `${line} · ${t(`chat.chatPlacementMenu.runnerOutdated`)}` : line;
+};
+
+// Why no runner has room, by the runner's name where there is only one. A reason of the chat's own is the same for any.
+const NONE = {
+    busy: (only) => (only === undefined ? t(`chat.runnerSeats.busyAll`) : t(`chat.runnerSeats.busyOne`, { runner: only })),
+    offline: (only) => (only === undefined ? t(`chat.runnerSeats.offlineAll`) : t(`chat.runnerSeats.offlineOne`, { runner: only })),
+    updating: (only) => (only === undefined ? t(`chat.runnerSeats.updatingAll`) : t(`chat.runnerSeats.updatingOne`, { runner: only })),
+    outdated: (only) => (only === undefined ? t(`chat.runnerSeats.outdatedAll`) : t(`chat.runnerSeats.outdatedOne`, { runner: only })),
+    credentials: () => t(`chat.fleetAdvice.unfitCredentialsShort`),
+    privacy: () => t(`chat.fleetAdvice.unfitPrivacyShort`),
+    areas: () => t(`chat.runnerSeats.areas`),
+} as const satisfies Readonly<Record<SeatHold | `busy`, (only: string | undefined) => string>>;
+
+// What the runners come to, on the menu's own row before the picker is opened; undefined with nothing to say of them.
+export const seatsLine = (seats: readonly RunnerSeat[]): string | undefined => {
+    const verdict = seatsVerdict(seats);
+    switch (verdict?.kind) {
+        case undefined:
+            return undefined;
+        case `room`: {
+            const [first, ...more] = verdict.seats;
+            return first !== undefined && more.length === 0
+                ? t(`chat.runnerSeats.roomOne`, { runner: first.name })
+                : t(`chat.runnerSeats.room`, { count: verdict.seats.length }, verdict.seats.length);
+        }
+        case `none`:
+            return NONE[verdict.why](verdict.only?.name);
+        case `mixed`:
+            return t(`chat.runnerSeats.mixed`);
+    }
+};
 
 // What the strip says of this machine while it is not calm, the same line above every draft: led by the computer under it
 // when that is what is short. Its destination button already says where this draft can go; do not repeat that in prose.

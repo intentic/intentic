@@ -51,12 +51,14 @@ it.each<[string, Partial<ComposerControlSituation>, string, string]>([
         `mode runThrough`,
         ``,
     ],
-    [`plain words`, { plain: true }, ``, `mode land`],
-    [`plain words, kept separate`, { plain: true, landOwn: true }, `land`, `mode`],
+    // (2026-12-29) Runners paired, and a hands-off menu with no word of them.
+    [`plain words`, { plain: true }, ``, `mode placement land`],
+    [`plain words with nowhere else to run`, { plain: true, placementOffered: false }, ``, `mode land`],
+    [`plain words, kept separate`, { plain: true, landOwn: true }, `land`, `mode placement`],
     // (2026-12-25) "Start on <computer>" pressed in a hands-off sandbox left a composer that looked untouched.
     [`plain words, placed on another computer`, { plain: true, placed: true }, `placement`, `mode land`],
     [`plain words with everything set`, { ...DRAFT, ...SET, plain: true }, ALL, ``],
-    [`a plain-words draft`, { ...DRAFT, plain: true }, ``, `mode seal land`],
+    [`a plain-words draft`, { ...DRAFT, plain: true }, ``, `mode placement seal land`],
     [`a guest`, { ...DRAFT, ...SET, guest: true }, ``, ``],
     // An agent on this computer has no sandbox to place it in, start it from, land its work or give it a role.
     [`an agent on this computer`, { ...DRAFT, computer: true }, `mode`, ``],
@@ -87,6 +89,14 @@ it(`words the landing answer as keeping a chat separate where the words are plai
 it(`reads placement as locked once the first message fixed it`, () => {
     const placement = (state: Partial<ComposerControlSituation>) => overflowRows({ ...PLAIN, ...state }).find(({ key }) => key === `placement`);
     expect([placement({})?.locked, placement({ placementFixed: true })?.locked]).toEqual([undefined, true]);
+});
+
+it(`says how the other places stand on where it runs, until the first message fixed it`, () => {
+    const note = (state: Partial<ComposerControlSituation>) =>
+        overflowRows({ ...PLAIN, ...state }).find(({ key }) => key === `placement`)?.description;
+    expect(note({})).toBe(`Which computer its agent runs on.`);
+    expect(note({ placementNote: `All runners are busy` })).toBe(`All runners are busy`);
+    expect(note({ placementNote: `All runners are busy`, placementFixed: true })).toBe(`Set by its first message.`);
 });
 
 // A control missing from the naming order would be set and said nowhere.

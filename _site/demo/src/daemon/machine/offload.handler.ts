@@ -1,12 +1,26 @@
-import type { FleetAdvice, FleetFit } from "@intentic/sandbox-contract/schemas/offload";
+import type { FleetAdvice, FleetFit, MachineLoad } from "@intentic/sandbox-contract/schemas/offload";
 import { demoState } from "../../states";
 import type { Doors } from "../doors";
 
-// Where a new chat should start: the demo pairs no runner, so this machine is the only one, and it has room.
-const FLEET = {
-    mode: `suggest` as const,
+const ROOMY: MachineLoad = {
+    standing: `calm`,
+    strain: [],
+    cpus: 32,
+    load: 0.22,
+    memoryFreeMb: 96_410,
+    memoryLimitMb: 122_880,
+    agents: 2,
+    slots: 8,
+    headroom: 0.75,
+};
+// The runner on the old laptop, asleep in every state (peers.ts).
+const ASLEEP = { runner: `old-thinkpad`, name: `old-thinkpad`, online: false, unfit: `offline` as const };
+
+// Where a new chat should start: here, which has room, as the build server has.
+const FLEET: FleetAdvice = {
+    mode: `suggest`,
     here: {
-        standing: `calm` as const,
+        standing: `calm`,
         strain: [],
         cpus: 8,
         load: 0.18,
@@ -16,7 +30,7 @@ const FLEET = {
         slots: 6,
         headroom: 0.83,
     },
-    machines: [],
+    machines: [{ runner: `build-box`, name: `build-box`, online: true, load: ROOMY }, ASLEEP],
 };
 
 const BUSY: FleetAdvice = {
@@ -72,13 +86,37 @@ const OUTDATED: FleetAdvice = {
     suggestion: BEHIND,
 };
 
+// Nowhere to go, for a reason of each runner's own (peers.ts lists the same ones): no slot left, its CPU full, its update
+// under way (connected, and held from new work), a release behind for this model, asleep.
+const { suggestion: _none, ...HERE_BUSY } = BUSY;
+const TAKEN: FleetAdvice = {
+    ...HERE_BUSY,
+    machines: [
+        { runner: `build-box`, name: `build-box`, online: true, load: { ...ROOMY, standing: `full`, strain: [`agents`], agents: 8, headroom: 0 } },
+        { runner: `omen`, name: `omen`, online: true, load: { ...ROOMY, standing: `busy`, strain: [`cpu`], load: 1.1, headroom: 0 } },
+        { runner: `marta`, name: `marta`, online: false, unfit: `offline` },
+        { runner: `studio`, name: `studio`, online: true, load: { ...ROOMY, agents: 0 } },
+        ASLEEP,
+    ],
+};
+
+const FLEETS: Readonly<Record<NonNullable<ReturnType<typeof demoState<`fleet`>>>, FleetAdvice>> = {
+    blocked: BUSY,
+    offer: BUSY,
+    outdated: OUTDATED,
+    taken: TAKEN,
+};
 const fleet = (): FleetAdvice => {
     const asked = demoState(`fleet`);
-    return asked === undefined ? FLEET : asked === `outdated` ? OUTDATED : BUSY;
+    return asked === undefined ? FLEET : FLEETS[asked];
 };
 
 // The blocked fixture's model holds a credential that only this machine has.
-const FITS: Readonly<Record<string, FleetFit>> = { blocked: { unfit: `credentials` }, outdated: { outdated: [BEHIND.runner] } };
+const FITS: Readonly<Record<string, FleetFit>> = {
+    blocked: { unfit: `credentials` },
+    outdated: { outdated: [BEHIND.runner] },
+    taken: { outdated: [`studio`] },
+};
 
 // The kinds a fresh sandbox sorts heavy work into, so "Where heavy work runs" draws its rows; nothing ever ran on a
 // runner in a recording, and sending a command to one needs a machine this demo does not have.

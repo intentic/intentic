@@ -7,6 +7,7 @@ import { demoDevices, switchDemoPairings } from "../../fixture/devices";
 import { ruledPhones } from "../../fixture/phones/phoneRules";
 import { capabilityList } from "../account/capabilities";
 import { demoStateCopyStatus } from "../../stateCopy";
+import { demoState } from "../../states";
 import { pause, pushDomains } from "./machineKit";
 
 // The machines on the other end of this sandbox's doors (the daemon's hosts/, phones/, runners/, sync/): the desktop
@@ -106,6 +107,12 @@ const runners: RunnerSummary[] = [
         drift: [{ subject: `Environment overlay`, detail: `The runner was built before postgresql-client and Playwright joined the image; it needs a rebuild.` }],
     },
 ];
+
+// The other machines the fleet's states speak of (offload.handler.ts), paired only while one of them is asked for.
+const FLEET_RUNNERS: Readonly<Record<string, readonly string[]>> = { blocked: [`omen`], offer: [`omen`], taken: [`omen`, `marta`, `studio`] };
+for (const id of FLEET_RUNNERS[demoState(`fleet`) ?? ``] ?? []) {
+    runners.splice(-1, 0, { id, host: id, online: true, version: `1.320.4`, channel: `stable`, lastSeen: STARTED, parity: id === `studio` ? `outdated` : `current` });
+}
 
 export const runnersList = (): RunnerSummary[] => runners.map((runner) => ({ ...runner }));
 

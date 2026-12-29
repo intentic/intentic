@@ -4,16 +4,16 @@ import { boxNameOf } from "../../../models/fleet/fleetScope";
 import type { Conversation } from "../../../models/conversations/session/conversation";
 import { placeByHand } from "./pane/composerControls";
 import { type BoxFleet, otherBoxes, subscribe as watchOtherBoxes } from "../../../models/sandbox/live/fleetAcross";
-import { useRunners } from "../../../models/sandbox/devices/useRunners";
 import { placedRunner } from "../../../models/placement/runnerPlacement";
-import { runnerTitle } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { Button, SectionHeader } from "@intentic/ui";
 import { startAgent } from "../../../models/fleet/agentActions";
 import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import { useMoveHere } from "../session/chatPresses";
 import { useT } from "@intentic/ui/i18n";
-import { useFleetAdvice } from "./fleet/fleetAdvice";
-import { loadLine, unfitWords } from "./fleet/fleetWords";
+import { loadLine, seatLine } from "./fleet/fleetWords";
+import PlaceRow from "./fleet/PlaceRow.vue";
+import type { RunnerSeat } from "./fleet/runnerSeats";
+import { useRunnerSeats } from "./fleet/useRunnerSeats";
 
 // Where this conversation runs — three answers to one question:
 //
@@ -24,7 +24,7 @@ import { loadLine, unfitWords } from "./fleet/fleetWords";
 // A remote conversation doesn't carry this box's open file, mentions, roles or account pick (turnRequest.ts
 // spells out each omission); provider and model still cross. Offered only before the first turn, since placement
 // latches with the branch then (Conversation.registered) and that box is the only one that can continue it.
-// Offline runners and unreachable sandboxes are listed but not selectable.
+// Every runner and sandbox is listed: one this chat cannot start on is dimmed, not selectable, and says why (runnerSeats.ts).
 //
 // Once it has latched the menu stops being a list of choices: rows that cannot be picked drew people into pressing each
 // in turn before finding the one line that said why. It reads instead as where the chat runs, locked, the reason, and
@@ -36,11 +36,9 @@ const t = useT();
 const emit = defineEmits<{ selected: [] }>();
 const { conversation } = defineProps<{ conversation: Conversation }>();
 
-const { runners } = useRunners();
-// How full each machine is right now, and the one a new chat should start on while this one is busy (fleetAdvice.ts):
-// read while the menu is open on a draft, the same query the composer's strip reads.
-const { advice } = useFleetAdvice(() => conversation);
-const machineOf = (id: string) => advice.value?.machines.find((machine) => machine.runner === id);
+// Each runner as this chat could use it, how full each machine is right now, and the one a new chat should start on while
+// this one is busy (fleetAdvice.ts): read while the menu is open on a draft, the same query the composer's strip reads.
+const { seats, advice, update, unread, retry } = useRunnerSeats(() => conversation);
 const suggested = computed(() => advice.value?.suggestion?.runner);
 const hereLine = computed(() => (advice.value === undefined ? t(`chat.chatPlacementMenu.runsOnMachineWorkspace`) : loadLine(advice.value.here)));
 
@@ -53,27 +51,12 @@ const pickedRunner = computed(() => placedRunner(conversation));
 // The board seeing this conversation settles its placement (Conversation.registered); a draft is the window.
 const settled = computed(() => conversation.registered.value);
 
-// The row's line under the name: an outdated runner is still offered and says so — it still runs turns, and
-// updating first vs. running now is the user's call (Devices has the button).
-// With the fleet advice in hand the line is the machine's standing, or why this chat could not start there; without it
-// (a settled conversation, a daemon that predates it) the hello's own figures.
-const detail = (runner: { id: string; online: boolean; parity: string; facts?: { cpus: number; load: number } }): string => {
-    if (!runner.online) {
-        return t(`chat.chatPlacementMenu.runnerOffline`);
-    }
-    const machine = machineOf(runner.id);
-    if (machine?.unfit === `outdated`) {
-        return unfitWords(machine.unfit);
-    }
-    const load =
-        machine?.unfit !== undefined
-            ? unfitWords(machine.unfit)
-            : machine?.load !== undefined
-              ? loadLine(machine.load)
-              : runner.facts === undefined
-                ? t(`chat.chatPlacementMenu.runnerReady`)
-                : t(`chat.chatPlacementMenu.runnerLoad`, { cpus: runner.facts.cpus, load: runner.facts.load.toFixed(2) });
-    return runner.parity === `outdated` ? `${load} · ${t(`chat.chatPlacementMenu.runnerOutdated`)}` : load;
+// The one hold a press ends, here as on the composer's strip: never under agents running there, whose machine it restarts.
+const updatable = (seat: RunnerSeat): boolean => seat.hold === `outdated` && (seat.load?.agents ?? 0) === 0 && update.offers(seat.runner);
+// How a press on it ended, while the runner is as old as before, in place of the reason that led to it.
+const lineOf = (seat: RunnerSeat): string => {
+    const run = update.last.value;
+    return seat.hold === `outdated` && run?.kind === `ended` && run.runner === seat.runner ? run.text : seatLine(seat);
 };
 
 // A box that's never answered isn't offered: a turn posted to an absent daemon fails at the door.
@@ -98,8 +81,8 @@ const placedRow = computed(() => {
         };
     }
     if (pickedRunner.value !== undefined) {
-        const runner = runners.value.find((candidate) => candidate.id === pickedRunner.value);
-        return { icon: `desktop` as const, name: runner === undefined ? pickedRunner.value : runnerTitle(runner), line: runner === undefined ? undefined : detail(runner) };
+        const seat = seats.value.find((candidate) => candidate.runner === pickedRunner.value);
+        return { icon: `desktop` as const, name: seat?.name ?? pickedRunner.value, line: seat === undefined ? undefined : seatLine(seat) };
     }
     return { icon: `box` as const, name: t(`shared.thisSandbox`), line: hereLine.value };
 });
@@ -150,65 +133,58 @@ const place = (at: { box?: string; runner?: string }): void => {
         <p v-if="moveFailure !== undefined" role="alert" class="px-2.5 pb-1.5 text-2xs text-danger">{{ moveFailure }}</p>
     </div>
     <div v-else class="flex flex-col p-1">
-        <button
-            type="button"
-            class="ui-row-select flex items-start gap-2 rounded-lg px-2.5 py-1.5 text-left max-md:py-3 text-sm md:text-xs"
-            :class="{ 'ui-row-select-on': picked === undefined && pickedRunner === undefined }"
-            @click="place({})"
+        <PlaceRow
+            icon="box"
+            :name="t(`shared.thisSandbox`)"
+            :line="hereLine"
+            :standing="advice?.here.standing"
+            :picked="picked === undefined && pickedRunner === undefined"
+            @pick="place({})"
+        />
+        <PlaceRow
+            v-for="seat in seats"
+            :key="seat.runner"
+            icon="desktop"
+            :name="seat.name"
+            :line="lineOf(seat)"
+            :standing="seat.hold === undefined ? seat.load?.standing : undefined"
+            :picked="pickedRunner === seat.runner"
+            :held="seat.hold !== undefined"
+            @pick="place({ runner: seat.runner })"
         >
-            <Icon name="box" data-select-glyph class="text-xs text-subtle" />
-            <span class="flex min-w-0 flex-col">
-                <span data-select-title class="text-sm text-content md:text-xs">{{ t(`shared.thisSandbox`) }}</span>
-                <span class="text-2xs text-subtle">{{ hereLine }}</span>
-            </span>
-        </button>
-        <button
-            v-for="runner in runners"
-            :key="runner.id"
-            type="button"
-            class="ui-row-select flex items-start gap-2 rounded-lg px-2.5 py-1.5 text-left max-md:py-3 text-sm md:text-xs"
-            :class="{ 'ui-row-select-on': pickedRunner === runner.id }"
-            :disabled="!runner.online"
-            @click="place({ runner: runner.id })"
-        >
-            <Icon name="desktop" data-select-glyph class="text-xs text-subtle" />
-            <span class="flex min-w-0 flex-1 flex-col">
-                <span class="flex items-center gap-1.5">
-                    <span data-select-title class="text-sm text-content md:text-xs">{{ runnerTitle(runner) }}</span>
-                    <!-- The machine the fleet would start this chat on, said where the person is already choosing. -->
-                    <span v-if="suggested === runner.id" class="rounded-full bg-primary-500/15 px-1.5 text-2xs font-medium text-link">{{
-                        t(`chat.fleetAdvice.suggested`)
-                    }}</span>
-                </span>
-                <span class="text-2xs text-subtle">{{ detail(runner) }}</span>
-            </span>
-        </button>
+            <!-- The machine the fleet would start this chat on, said where the person is already choosing. -->
+            <template v-if="suggested === seat.runner" #mark>
+                <span class="shrink-0 rounded-full bg-primary-500/15 px-1.5 text-2xs font-medium text-link">{{ t(`chat.fleetAdvice.suggested`) }}</span>
+            </template>
+            <template v-if="updatable(seat)" #action>
+                <Button size="small" tier="boring" class="mr-1.5 shrink-0" @click="update.press(seat)">{{ t(`ui.action.update`) }}</Button>
+            </template>
+        </PlaceRow>
+        <div v-if="unread" class="flex items-center gap-2 px-2.5 py-1.5" role="alert">
+            <span class="min-w-0 flex-1 text-2xs text-danger">{{ t(`chat.runnerSeats.unread`) }}</span>
+            <Button size="small" tier="boring" class="shrink-0" @click="retry()">{{ t(`ui.action.tryAgain`) }}</Button>
+        </div>
 
         <!-- Other workspaces on this account, under their own heading (a bigger step than the rows above); absent on a single-sandbox account. -->
         <template v-if="otherBoxes.length > 0">
             <SectionHeader :label="t(`chat.chatPlacementMenu.otherSandboxes`)" density="dense" class="mt-1 px-2.5 pb-0.5 pt-1.5" />
-            <button
+            <PlaceRow
                 v-for="box in otherBoxes"
                 :key="box.sandbox.id"
-                type="button"
-                class="ui-row-select flex items-start gap-2 rounded-lg px-2.5 py-1.5 text-left max-md:py-3 text-sm md:text-xs"
-                :class="{ 'ui-row-select-on': picked === box.sandbox.id }"
-                :disabled="!answering(box)"
-                @click="place({ box: box.sandbox.id })"
-            >
-                <Icon name="boxes" data-select-glyph class="text-xs text-subtle" />
-                <span class="flex min-w-0 flex-col">
-                    <span data-select-title class="truncate text-sm text-content md:text-xs">{{ box.sandbox.name }}</span>
-                    <span class="text-2xs text-subtle">{{ boxDetail(box) }}</span>
-                </span>
-            </button>
+                icon="boxes"
+                :name="box.sandbox.name"
+                :line="boxDetail(box)"
+                :picked="picked === box.sandbox.id"
+                :held="!answering(box)"
+                @pick="place({ box: box.sandbox.id })"
+            />
             <!-- Said once under the section, not per row: the whole difference from this sandbox and its runners is what a remote turn is served by. -->
             <p class="px-2.5 py-1 text-2xs text-subtle">
                 {{ t(`chat.chatPlacementMenu.turnRunsStreamsBack`) }}
             </p>
         </template>
 
-        <p v-if="runners.length === 0 && otherBoxes.length === 0" class="px-2.5 py-1.5 text-2xs text-subtle">
+        <p v-if="seats.length === 0 && otherBoxes.length === 0 && !unread" class="px-2.5 py-1.5 text-2xs text-subtle">
             {{ t(`chat.chatPlacementMenu.noRunnersYetAdd`) }}
         </p>
     </div>

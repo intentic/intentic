@@ -5818,10 +5818,26 @@
             "unfitOutdatedShort": "{machine} nécessite une mise à jour pour ce modèle",
             "unfitPrivacy": "Le bouclier de confidentialité garde les nouvelles sessions sur cette machine",
             "unfitPrivacyShort": "La confidentialité conserve cette session ici",
-            "unfitUnmeasured": "N'a pas encore indiqué sa capacité",
             "updateFailed": "Impossible de mettre à jour {machine}",
             "updateNothingNewer": "Pas encore de version plus récente pour {machine}",
             "updating": "Mise à jour de {machine}…"
+        },
+        "runnerSeats": {
+            "areas": "Un runner ne peut pas isoler vos dossiers",
+            "busyAll": "Tous les runners sont occupés",
+            "busyOne": "{runner} est occupé",
+            "mixed": "Aucun runner n'est libre pour l'instant",
+            "offlineAll": "Tous les runners sont hors ligne",
+            "offlineOne": "{runner} est hors ligne",
+            "outdatedAll": "Tous les runners sont à mettre à jour",
+            "outdatedInUse": "Se mettra à jour pour ce modèle une fois inactif",
+            "outdatedOne": "{runner} est à mettre à jour",
+            "room": "{count} runner est disponible | {count} runners sont disponibles",
+            "roomOne": "{runner} est disponible",
+            "unread": "Impossible de lire vos runners",
+            "updating": "Mise à jour en cours, de retour dans quelques minutes",
+            "updatingAll": "Tous les runners se mettent à jour",
+            "updatingOne": "{runner} se met à jour"
         },
         "messageMenu": {
             "selectText": "Sélectionner le texte",

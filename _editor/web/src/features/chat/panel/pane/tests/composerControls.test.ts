@@ -15,7 +15,8 @@ import type { ChatMessage } from "../../../../../models/conversations/transcript
 
 // The runners this sandbox has paired, as the row reads them.
 const runners = ref<RunnerSummary[]>([]);
-jest.doMock("../../../../../models/sandbox/devices/useRunners", () => ({ ...useRunnersOriginal, useRunners: () => ({ runners }) }));
+const runnersUnread = ref<string>();
+jest.doMock("../../../../../models/sandbox/devices/useRunners", () => ({ ...useRunnersOriginal, useRunners: () => ({ runners, ready: computed(() => runners.value.filter(({ online }) => online)), error: runnersUnread, refetch: jest.fn() }) }));
 
 const { useComposerControls } = await import("../composerControls");
 const { Conversation } = await import("../../../../../models/conversations/session/conversation");
@@ -49,6 +50,7 @@ const rowOf = () => {
 afterEach(() => {
     unmount();
     runners.value = [];
+    runnersUnread.value = undefined;
     resetSandboxScope();
 });
 
@@ -88,6 +90,16 @@ it(`offers a runner to place it on, and says a chat placed elsewhere, registered
     expect([places()[0], row.placementLabel.value]).toEqual([`placement`, `r1`]);
     chat.registered.value = true;
     expect(places()[0]).toBe(`placement`);
+});
+
+// (2026-12-29) The owner, over a menu that left them out: "it would be cleaner if we named reason".
+it(`offers where it runs with every runner asleep, or their list unread, and says which`, () => {
+    const { row, places } = rowOf();
+    const note = () => row.moreRows.value.find(({ key }) => key === `placement`)?.description;
+    runnersUnread.value = `502`;
+    expect([places()[1], note()]).toEqual([expect.stringContaining(`placement`), `Couldn't read your runners`]);
+    runners.value = [RunnerSummarySchema.parse({ id: `r1`, label: `omen`, online: false, parity: `unknown` })];
+    expect(note()).toBe(`omen is offline`);
 });
 
 it(`says so once a new agent starts from a branch or another agent's copy, but not for a check on one`, () => {

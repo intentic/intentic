@@ -5818,10 +5818,26 @@
             "unfitOutdatedShort": "{machine} needs an update for this model",
             "unfitPrivacy": "The privacy shield keeps new sessions on this machine",
             "unfitPrivacyShort": "Privacy keeps this session here",
-            "unfitUnmeasured": "Hasn't said how big it is yet",
             "updateFailed": "Couldn't update {machine}",
             "updateNothingNewer": "No newer version of {machine} is out yet",
             "updating": "Updating {machine}…"
+        },
+        "runnerSeats": {
+            "areas": "Runners can't fence off your folders",
+            "busyAll": "All runners are busy",
+            "busyOne": "{runner} is busy",
+            "mixed": "No runner is free right now",
+            "offlineAll": "All runners are offline",
+            "offlineOne": "{runner} is offline",
+            "outdatedAll": "All runners need an update",
+            "outdatedInUse": "Updates for this model once it's idle",
+            "outdatedOne": "{runner} needs an update",
+            "room": "{count} runner has room | {count} runners have room",
+            "roomOne": "{runner} has room",
+            "unread": "Couldn't read your runners",
+            "updating": "Updating, back in a few minutes",
+            "updatingAll": "All runners are updating",
+            "updatingOne": "{runner} is updating"
         },
         "messageMenu": {
             "selectText": "Select text",

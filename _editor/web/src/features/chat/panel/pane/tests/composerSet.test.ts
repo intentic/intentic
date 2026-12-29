@@ -16,7 +16,10 @@ import type { Operation } from "../../../../../workbench/operations/operationRun
 import type { RunThrough, RunThroughState } from "../../../models/run-settings/useRunThrough";
 
 const OMEN = RunnerSummarySchema.parse({ id: `r1`, label: `radarsu-omen`, online: true, parity: `current` });
-jest.doMock("../../../../../models/sandbox/devices/useRunners", () => ({ ...useRunnersOriginal, useRunners: () => ({ runners: ref([OMEN]) }) }));
+jest.doMock("../../../../../models/sandbox/devices/useRunners", () => ({
+    ...useRunnersOriginal,
+    useRunners: () => ({ runners: ref([OMEN]), ready: ref([OMEN]), error: ref(undefined), refetch: jest.fn() }),
+}));
 
 // A hands-off sandbox's own answer: finished work lands by itself.
 const settings = ref<{ rules: readonly Rule[] }>({ rules: [] });

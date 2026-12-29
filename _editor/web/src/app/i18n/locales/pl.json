@@ -5818,10 +5818,26 @@
             "unfitOutdatedShort": "{machine} wymaga aktualizacji dla tego modelu",
             "unfitPrivacy": "Tarcza prywatności zatrzymuje nowe sesje na tej maszynie",
             "unfitPrivacyShort": "Prywatność pozostawia tę sesję tutaj",
-            "unfitUnmeasured": "Jeszcze nie podała swoich zasobów",
             "updateFailed": "Nie udało się zaktualizować {machine}",
             "updateNothingNewer": "Nie ma jeszcze nowszej wersji dla {machine}",
             "updating": "Aktualizowanie {machine}…"
+        },
+        "runnerSeats": {
+            "areas": "Runnery nie odgrodzą twoich folderów",
+            "busyAll": "Wszystkie runnery są zajęte",
+            "busyOne": "{runner} jest zajęty",
+            "mixed": "Żaden runner nie jest teraz wolny",
+            "offlineAll": "Wszystkie runnery są offline",
+            "offlineOne": "{runner} jest offline",
+            "outdatedAll": "Wszystkie runnery wymagają aktualizacji",
+            "outdatedInUse": "Zaktualizuje się dla tego modelu, gdy nic tam nie będzie działać",
+            "outdatedOne": "{runner} wymaga aktualizacji",
+            "room": "{count} runner ma zapas | {count} runnery mają zapas | {count} runnerów ma zapas",
+            "roomOne": "{runner} ma zapas",
+            "unread": "Nie udało się odczytać runnerów",
+            "updating": "Aktualizuje się, wróci za kilka minut",
+            "updatingAll": "Wszystkie runnery się aktualizują",
+            "updatingOne": "{runner} się aktualizuje"
         },
         "messageMenu": {
             "selectText": "Zaznacz tekst",
