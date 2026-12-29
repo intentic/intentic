@@ -18,6 +18,7 @@ import { ContextMenu, Icon, SandboxLogo, type TooltipValue, ui, useDevice, vMidd
 import type { MenuItem } from "primevue/menuitem";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useT } from "@intentic/ui/i18n";
+import { swallowRest } from "../../lib/swallowClick";
 import { wheelSideways } from "../../lib/wheelSideways";
 import { type Point, type StripCarrier, useStripCarry } from "./strip/stripCarry";
 import type { StripSide } from "./strip/stripPlace";
@@ -105,6 +106,7 @@ const crowds = (): boolean => {
 };
 
 const measure = (): void => {
+    carry.changed();
     const front = [...(stripEl.value?.querySelectorAll<HTMLElement>(FRONT) ?? [])];
     const [first, last] = [front[0], front.at(-1)];
     indicator.value =
@@ -188,7 +190,8 @@ const openMenu = (event: MouseEvent, tab: StripTab): void => {
 
 // ===== Dragging a tab along its run, or off the strip =====
 
-const tabEl = (id: string): HTMLElement | null | undefined => stripEl.value?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"]`);
+const tabEl = (id: string): HTMLElement | null | undefined =>
+    stripEl.value?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"]:not(.tab-leave-active)`);
 const tabOf = (id: string): StripTab | undefined => tabs.find((tab) => tab.id === id);
 const onTab = (does: ((tab: StripTab, at: Point) => void) | undefined) => (id: string, at: Point) => {
     const tab = tabOf(id);
@@ -201,9 +204,7 @@ const carry = useStripCarry({
     bar: () => stripEl.value?.closest<HTMLElement>(`[data-window-bar]`),
     boxOf: (id) => {
         const tab = tabEl(id);
-        return tab === null || tab === undefined
-            ? undefined
-            : { left: tab.getBoundingClientRect().left, offset: tab.offsetLeft, width: tab.offsetWidth };
+        return tab === null || tab === undefined ? undefined : { offset: tab.offsetLeft, width: tab.offsetWidth };
     },
     standing: () => tabs.map((tab) => ({ id: tab.id, unit: unitOf(tabs, tab.id)[0]?.id ?? tab.id })),
     runOf: (id, alone) => runOf(tabs, id, alone).map((tab) => tab.id),
@@ -219,11 +220,12 @@ const carry = useStripCarry({
                   back: carrier.back,
                   drop: onTab(carrier.drop),
                   joins: (id, by, side) => {
-                      const tab = tabOf(id);
-                      if (tab !== undefined) {
-                          carrier.joins?.(tab, by === undefined ? undefined : tabOf(by), side);
+                      const [tab, other] = [tabOf(id), tabOf(by)];
+                      if (tab !== undefined && other !== undefined) {
+                          carrier.joins?.(tab, other, side);
                       }
                   },
+                  apart: carrier.apart,
               },
     moved: (id, to) => {
         const tab = tabOf(id);
@@ -243,11 +245,30 @@ const carry = useStripCarry({
             emit(`join`, tab, other, side);
         }
     },
+    pressed: (id, whole) => {
+        const tab = tabOf(id);
+        if (tab !== undefined) {
+            (whole ? onSeam : pick)(tab);
+        }
+    },
 });
 const onPress = (event: PointerEvent, tab: StripTab): void => {
-    if (tab.movable === true) {
+    // Its close and its speaker are pressed and never dragged by, or a hand that shakes on one does nothing at all.
+    const on = event.target instanceof Element ? event.target.closest(`button`) : null;
+    if (tab.movable === true && (on === null || on.role === `tab`)) {
         carry.press(event, tab.id);
     }
+};
+// Pressed twice from behind, a tab is picked once: it is in front by the second, and a press there may do something else
+// (`folded`).
+let cameBy: string | undefined;
+const pick = (tab: StripTab, press = 1): void => {
+    if (press < 2) {
+        cameBy = tab.id === activeId ? undefined : tab.id;
+    } else if (cameBy === tab.id) {
+        return;
+    }
+    emit(`pick`, tab);
 };
 // The strip as it would be, let go now: what a tab is drawn as one with while one is carried in among them, or out.
 const drawn = computed((): readonly StripTab[] =>
@@ -267,6 +288,11 @@ const onSeam = (tab: StripTab): void => {
     if (!front.value.has(tab.id)) {
         emit(`pick`, tab);
     }
+};
+// By a third press the two have moved apart, and what is under the pointer is the close of one.
+const letGo = (tab: StripTab): void => {
+    swallowRest();
+    emit(`separate`, tab);
 };
 // One carried goes past the last tab over the rest of the bar, uncut, unless there are more tabs than are in sight: those
 // stay in their own stretch.
@@ -309,11 +335,12 @@ const hoverOf = (tab: StripTab): TooltipValue => {
 <template>
     <!-- The tabs scroll on their own once even their narrowest no longer fit, so the + after them never scrolls away. -->
     <div class="@container/strip flex min-w-0 flex-1 items-end">
-        <!-- a browser's page tabs, each closable, dragged and lifted onto the page: documents, not the parts of one view -->
+        <!-- a browser's page tabs, each closable, dragged and lifted onto the page: documents, not the parts of one view.
+             Nothing here is words to pick out, which a press beside a tab's own button and dragged over names would do. -->
         <div
             ref="stripEl"
             role="tablist"
-            class="scrollbar-none relative flex min-w-0 items-end px-2"
+            class="scrollbar-none relative flex min-w-0 select-none items-end px-2"
             :class="roams ? `` : `overflow-x-auto overflow-y-hidden`"
             @wheel="wheelSideways($event, stripEl)"
         >
@@ -392,7 +419,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                             "
                             @pointerdown.stop="item.tab.movable === true && carry.press($event, item.tab.id, true)"
                             @click.stop="onSeam(item.tab)"
-                            @dblclick.stop="emit(`separate`, item.tab)"
+                            @dblclick.stop="letGo(item.tab)"
                         />
                         <button
                             type="button"
@@ -402,7 +429,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                             class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch rounded-t-lg pl-3 pr-1 text-left text-xs focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500 @max-[4.5rem]:justify-center @max-[4.5rem]:px-0"
                             :aria-label="item.tab.compact === true ? [item.tab.label, item.tab.account?.name].filter(Boolean).join(`, `) : undefined"
                             v-tooltip.bottom="hoverOf(item.tab)"
-                            @click="emit('pick', item.tab)"
+                            @click="pick(item.tab, $event.detail)"
                         >
                             <!-- Squeezed, a tab gives up what a browser's does: the selected one its glyph and then its title, keeping
                                  its close; the rest their title, keeping the glyph that still says what each is. -->
@@ -565,7 +592,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
         <slot name="list" :crowded="crowded" />
 
         <!-- The empty run of strip past the last tab: where a double-click opens another, as in any browser. -->
-        <div class="min-w-4 flex-1 self-stretch" @dblclick="emit('quickOpen')" />
+        <div class="min-w-4 flex-1 select-none self-stretch" @dblclick="emit('quickOpen')" />
 
         <!-- The strip's far end, where a browser keeps its list of everything open. -->
         <slot name="end" />
@@ -790,6 +817,11 @@ const hoverOf = (tab: StripTab): TooltipValue => {
         max-width 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
         min-width 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
         opacity 160ms ease;
+}
+
+/* A tab that folds away is closed already: there is nothing to press or to carry on it. */
+.tab-leave-active {
+    pointer-events: none;
 }
 
 .tab-enter-from,

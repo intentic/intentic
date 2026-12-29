@@ -432,7 +432,7 @@ window.addEventListener(`drop`, ({ defaultPrevented, dataTransfer }) => {
 const close = (id: number): void => {
     const at = state.tabs.findIndex((tab) => tab.id === id);
     const beside = splitOf(state.tabs, id).find((tab) => tab.id !== id);
-    const tabs = [...gone(state.tabs, id)];
+    const tabs = [...led(gone(state.tabs, id))];
     const was = state.tabs[at];
     const closed = was === undefined || was.url === `` ? state.closed : [was, ...state.closed];
     frames.get(id)?.remove();
@@ -699,7 +699,7 @@ const act = (asked: LocalBrowserAct): void => {
             }
             break;
         case `select`:
-            state = { ...state, active: asked.id };
+            state = { ...state, active: state.tabs.some((tab) => tab.id === asked.id) ? asked.id : state.active };
             break;
         case `close`:
             close(asked.id);

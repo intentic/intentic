@@ -35,8 +35,8 @@ export const useTabCarry = (landing: () => Landing | undefined, act: (asked: Loc
     const carrier: StripCarrier<StripTab> = {
         over: (tab, { x, y }) => (carried.value = { id: Number(tab.id), face: tab, x, y }),
         back: () => (carried.value = undefined),
-        joins: (tab, by, side) =>
-            (joining.value = by === undefined ? undefined : { id: Number(tab.id), face: tab, by: Number(by.id), byFace: by, side }),
+        joins: (tab, by, side) => (joining.value = { id: Number(tab.id), face: tab, by: Number(by.id), byFace: by, side }),
+        apart: () => (joining.value = undefined),
         drop: ({ id }, { x, y }) => {
             const lands = landing();
             const at = { x, y, viewport: window.innerWidth };

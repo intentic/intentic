@@ -22,12 +22,16 @@ export interface StripCarrier<Thing> {
     /** It is over the strip again, or let be: nothing came of it. */
     readonly back: () => void;
     readonly drop: (thing: Thing, at: Point) => void;
-    /** On the strip still, it is shown to come next to another as one with it; to none any more, with neither. */
-    readonly joins?: ((thing: Thing, by: Thing | undefined, side: NextTo[`side`]) => void) | undefined;
+    /** On the strip still, it is shown to come next to another as one with it. */
+    readonly joins?: ((thing: Thing, by: Thing, side: NextTo[`side`]) => void) | undefined;
+    /** It is shown to come next to none any more. Of no thing, since that may be gone by then. */
+    readonly apart?: (() => void) | undefined;
 }
 
 // Far enough that a click with a shaky hand still picks the tab, as every drag in the app.
 const DRAG_THRESHOLD_PX = 5;
+// And no further than this at any time, let go where it was, it was a click all the same: a hand in a hurry moves as it presses.
+const SHAKES_PX = 24;
 // How far past the strip's edge a tab goes before it is off it, and how near it comes back: apart, or a hand on the edge
 // would have it come and go.
 const LEAVES_PX = 22;
@@ -39,6 +43,11 @@ const REST_PX = 12;
 const REST_MS = 140;
 // How long what was let go is drawn where it goes, for the strip to be told that it is there.
 const LET_GO_MS = 400;
+// Held this near an end of a strip with more on it than is in sight, the rest comes by, this fast at the end itself.
+const NEAR_END_PX = 40;
+const SCROLLS_PX_PER_MS = 0.9;
+// What the strip leaves free after its last one.
+const END_PX = 8;
 
 export interface Bounds {
     readonly left: number;
@@ -57,8 +66,6 @@ export const isOffStrip = (at: Point, strip: Bounds, was: boolean): boolean => {
 interface Carried {
     readonly box: CarriedBox;
     readonly others: readonly Stood[];
-    // From the page's pixels to the strip's own.
-    readonly along: number;
 }
 
 interface Held {
@@ -67,6 +74,11 @@ interface Held {
     readonly whole: boolean;
     readonly pressed: Point;
     readonly at: Point;
+    // The furthest it has been from where it was pressed.
+    readonly went: number;
+    // Along the strip, which may scroll under it: what it was pressed at, and where the pointer is.
+    readonly grip: number;
+    readonly along: number;
     // It has travelled: a drag, no longer a press.
     readonly carried?: Carried;
     readonly isOff: boolean;
@@ -78,11 +90,8 @@ interface Stands {
     readonly thrown: Place;
 }
 
-/** Where a thing stands along the strip. */
+/** Where a thing stands along the strip, from the start of what that scrolls. */
 export interface StripBox {
-    /** In the page's pixels. */
-    readonly left: number;
-    /** From the start of what the strip scrolls. */
     readonly offset: number;
     readonly width: number;
 }
@@ -107,6 +116,8 @@ export interface StripCarryOptions {
     readonly parted?: (id: string, to: number) => void;
     /** It was let go next to `by`: one it stood with already, or one it is to stand with. */
     readonly joined?: (id: string, nextTo: NextTo) => void;
+    /** It was pressed by a hand that shook. The click itself never comes, since it was carried. */
+    readonly pressed?: (id: string, whole: boolean) => void;
 }
 
 export interface StripCarry {
@@ -128,6 +139,8 @@ export interface StripCarry {
     readonly standing: () => readonly { readonly id: string; readonly unit: string }[];
     /** The strip is as what was let go left it. */
     readonly settled: () => void;
+    /** Under what is carried the strip is another: some came or went, or are of another width. What is gone is let go of. */
+    readonly changed: () => void;
     /** The one off the strip. */
     readonly lifted: Readonly<Ref<string | undefined>>;
 }
@@ -190,16 +203,25 @@ export function useStripCarry(options: StripCarryOptions): StripCarry {
         });
         const from = others.filter((other) => other.offset < first.offset).length;
         const box = { ids: own.map((one) => one.id), unit, offset: first.offset, width: last.offset + last.width - first.offset, from };
-        return { box, others, along: first.offset - first.left };
+        return { box, others };
     };
 
-    const dxOf = (now: Held): number => now.at.x - now.pressed.x;
+    const alongOf = ({ x }: Point): number => {
+        const strip = options.strip();
+        return strip === null || strip === undefined ? x : x - strip.getBoundingClientRect().left + strip.scrollLeft;
+    };
+    const dxOf = (now: Held): number => now.along - now.grip;
 
     let told: NextTo | undefined;
     const tellJoins = (now: Held, nextTo: NextTo | undefined): void => {
         if (told?.by !== nextTo?.by || told?.side !== nextTo?.side) {
             told = nextTo;
-            options.carrier?.()?.joins?.(now.id, nextTo?.by, nextTo?.side ?? `right`);
+            const carrier = options.carrier?.();
+            if (nextTo === undefined) {
+                carrier?.apart?.();
+            } else {
+                carrier?.joins?.(now.id, nextTo.by, nextTo.side);
+            }
         }
     };
 
@@ -208,8 +230,8 @@ export function useStripCarry(options: StripCarryOptions): StripCarry {
         if (now.carried === undefined) {
             return;
         }
-        const { box, others, along } = now.carried;
-        const { place, onto, thrown } = reachOnStrip(box, others, dxOf(now), now.at.x + along);
+        const { box, others } = now.carried;
+        const { place, onto, thrown } = reachOnStrip(box, others, dxOf(now), now.along);
         const unit = now.isOff ? undefined : others.find((other) => other.id === onto?.nextTo?.by)?.unit;
         if (unit !== met.value) {
             met.value = undefined;
@@ -254,7 +276,14 @@ export function useStripCarry(options: StripCarryOptions): StripCarry {
         if (held.value === undefined) {
             return;
         }
-        let now: Held = { ...held.value, at: { x: event.clientX, y: event.clientY } };
+        // The button is up and its release was never seen (the platform ate it): nothing is held any more.
+        if ((event.buttons & 1) === 0) {
+            onLost();
+            return;
+        }
+        const at = { x: event.clientX, y: event.clientY };
+        const went = Math.max(held.value.went, Math.hypot(at.x - held.value.pressed.x, at.y - held.value.pressed.y));
+        let now: Held = { ...held.value, at, went, along: alongOf(at) };
         if (now.carried === undefined) {
             const along = Math.abs(now.at.x - now.pressed.x);
             const away = Math.abs(now.at.y - now.pressed.y);
@@ -266,10 +295,63 @@ export function useStripCarry(options: StripCarryOptions): StripCarry {
             }
             now = { ...now, carried };
             holdPointer(options.strip(), event);
+            options.strip()?.addEventListener(`scroll`, onScroll);
+            scrolls(performance.now());
         }
         now = leave(now);
         held.value = now;
         settle(now);
+    };
+
+    const changed = (): void => {
+        const was = held.value;
+        if (was?.carried === undefined) {
+            return;
+        }
+        const carried = measured(was);
+        if (carried === undefined) {
+            onLost();
+            return;
+        }
+        // The same part of it is under the pointer, however wide it is and wherever it stands now.
+        const [before, after] = [was.carried.box, carried.box];
+        const part = before.width === 0 ? 0 : (was.grip - before.offset) / before.width;
+        const now = { ...was, carried, grip: after.offset + part * after.width, along: alongOf(was.at) };
+        held.value = now;
+        settle(now);
+    };
+
+    /* A STRIP WITH MORE ON IT THAN IS IN SIGHT, which scrolls under what is carried: by the wheel, or as that is held near an end. */
+    let frame = 0;
+    // No further than its last one ends: what is carried past that would have it go on for ever.
+    const mostOf = (strip: HTMLElement, { box, others }: Carried): number =>
+        Math.max(0, Math.max(...[box, ...others].map(({ offset, width }) => offset + width)) + END_PX - strip.clientWidth);
+    function onScroll(): void {
+        const [now, strip] = [held.value, options.strip()];
+        if (now?.carried === undefined || strip === null || strip === undefined) {
+            return;
+        }
+        strip.scrollLeft = Math.min(strip.scrollLeft, mostOf(strip, now.carried));
+        held.value = { ...now, along: alongOf(now.at) };
+        settle(held.value);
+    }
+    const scrolls = (since: number): void => {
+        frame = requestAnimationFrame((time) => {
+            const [now, strip] = [held.value, options.strip()];
+            if (now?.carried === undefined || strip === null || strip === undefined) {
+                return;
+            }
+            const { left, right } = strip.getBoundingClientRect();
+            const isRight = now.at.x > now.pressed.x;
+            const near = isRight ? now.at.x - (right - NEAR_END_PX) : left + NEAR_END_PX - now.at.x;
+            const most = mostOf(strip, now.carried);
+            // A tab that was pressed at an end is on its way from there.
+            if (!now.isOff && near > 0 && most > 0) {
+                const by = Math.min(1, near / NEAR_END_PX) * SCROLLS_PX_PER_MS * Math.max(0, time - since) * (isRight ? 1 : -1);
+                strip.scrollLeft = Math.min(most, Math.max(0, strip.scrollLeft + by));
+            }
+            scrolls(time);
+        });
     };
 
     const stop = (): Held | undefined => {
@@ -278,6 +360,8 @@ export function useStripCarry(options: StripCarryOptions): StripCarry {
         window.removeEventListener(`pointerup`, onUp);
         window.removeEventListener(`pointercancel`, onLost);
         window.removeEventListener(`keydown`, onKey, true);
+        options.strip()?.removeEventListener(`scroll`, onScroll);
+        cancelAnimationFrame(frame);
         rest.leave();
         if (was !== undefined) {
             tellJoins(was, undefined);
@@ -323,6 +407,8 @@ export function useStripCarry(options: StripCarryOptions): StripCarry {
             stands.value = { place, thrown: place };
             dropped.value = was.carried;
             dropEnds = setTimeout(settled, LET_GO_MS);
+        } else if (was.went <= SHAKES_PX) {
+            options.pressed?.(was.id, was.whole);
         }
     }
 
@@ -345,9 +431,11 @@ export function useStripCarry(options: StripCarryOptions): StripCarry {
         if (event.button !== 0 || event.pointerType === `touch`) {
             return;
         }
+        onLost();
         settled();
         const pressed = { x: event.clientX, y: event.clientY };
-        held.value = { id, whole, pressed, at: pressed, isOff: false };
+        const along = alongOf(pressed);
+        held.value = { id, whole, pressed, at: pressed, went: 0, grip: along, along, isOff: false };
         window.addEventListener(`pointermove`, onMove);
         window.addEventListener(`pointerup`, onUp);
         window.addEventListener(`pointercancel`, onLost);
@@ -396,6 +484,7 @@ export function useStripCarry(options: StripCarryOptions): StripCarry {
         busy: () => riding.value !== undefined,
         standing: () => standing.value,
         settled,
+        changed,
         lifted: readonly(lifted),
     };
 }

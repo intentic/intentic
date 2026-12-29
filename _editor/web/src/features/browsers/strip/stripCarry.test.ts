@@ -17,9 +17,9 @@ it(`is off the strip a little past its edge, and back nearer than it left`, () =
     expect(isOffStrip({ x: 960, y: 20 }, STRIP, false)).toBe(true);
 });
 
-const pointer = (type: string, clientX: number, clientY: number): PointerEvent =>
+const pointer = (type: string, clientX: number, clientY: number, buttons = type === `pointerup` ? 0 : 1): PointerEvent =>
     // SAFETY: a pointer's event as the carry reads one: a mouse's, with which pointer it is.
-    Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX, clientY }), {
+    Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX, clientY, buttons }), {
         pointerType: `mouse`,
         pointerId: 1,
     }) as unknown as PointerEvent;
@@ -29,6 +29,7 @@ describe(`one with somewhere to go`, () => {
     const UNITS: Readonly<Record<string, string>> = { a: `a`, b: `b`, b2: `b`, c: `c` };
     const ORDER = [`a`, `b`, `b2`, `c`];
     const stage = ({ leaves = true, joins = false } = {}) => {
+        let order = ORDER;
         const strip = document.createElement(`div`);
         strip.getBoundingClientRect = () => new DOMRect(0, 0, 400, 32);
         const bar = document.createElement(`div`);
@@ -38,27 +39,33 @@ describe(`one with somewhere to go`, () => {
             over: (id, at) => void said.push(`${id} over ${at.x},${at.y}`),
             back: () => void said.push(`back`),
             drop: (id, at) => void said.push(`${id} dropped at ${at.x},${at.y}`),
-            joins: (id, by, side) => void said.push(by === undefined ? `${id} joins none` : `${id} ${side} of ${by}?`),
+            joins: (id, by, side) => void said.push(`${id} ${side} of ${by}?`),
+            apart: () => void said.push(`joins none`),
         };
         const scope = effectScope();
         const carry = scope.run(() =>
             useStripCarry({
                 strip: () => strip,
                 bar: () => bar,
-                boxOf: (id) => ({ left: ORDER.indexOf(id) * 100, offset: ORDER.indexOf(id) * 100, width: 100 }),
-                standing: () => ORDER.map((id) => ({ id, unit: UNITS[id] ?? id })),
-                runOf: () => ORDER,
+                boxOf: (id) => (order.includes(id) ? { offset: order.indexOf(id) * 100, width: 100 } : undefined),
+                standing: () => order.map((id) => ({ id, unit: UNITS[id] ?? id })),
+                runOf: () => order,
                 joins: () => joins,
                 carrier: () => (leaves ? carrier : undefined),
                 moved: (id, to) => void said.push(`moved ${id} to ${to}`),
                 parted: (id, to) => void said.push(`parted ${id} to ${to}`),
                 joined: (id, { by, side }) => void said.push(`joined ${id} ${side} of ${by}`),
+                pressed: (id, whole) => void said.push(`pressed ${id}${whole ? ` and its own` : ``}`),
             }),
         );
         if (carry === undefined) {
             throw new Error(`the scope ran nothing`);
         }
-        return { said, carry, scope };
+        const now = (ids: readonly string[]): void => {
+            order = [...ids];
+            carry.changed();
+        };
+        return { said, carry, scope, strip, now };
     };
     const move = (x: number, y: number): boolean => window.dispatchEvent(pointer(`pointermove`, x, y));
 
@@ -106,7 +113,7 @@ describe(`one with somewhere to go`, () => {
         move(120, 16);
         expect(carry.standing().map((one) => one.unit === carry.standing()[1]?.unit)).toEqual([false, true, false, false]);
         window.dispatchEvent(pointer(`pointerup`, 120, 16));
-        // Not far enough to be out, it is where it was.
+        // Not far enough to be out, it is where it was, and pressed.
         carry.press(pointer(`pointerdown`, 150, 10), `b`);
         move(140, 16);
         window.dispatchEvent(pointer(`pointerup`, 140, 16));
@@ -119,7 +126,7 @@ describe(`one with somewhere to go`, () => {
         // Nor do they leave the strip together.
         move(270, 90);
         window.dispatchEvent(pointer(`pointerup`, 270, 90));
-        expect(said).toEqual([`parted b to 1`, `joined b right of b2`, `moved b2 to 2`]);
+        expect(said).toEqual([`parted b to 1`, `pressed b`, `joined b right of b2`, `moved b2 to 2`]);
         scope.stop();
     });
 
@@ -139,7 +146,7 @@ describe(`one with somewhere to go`, () => {
         // In its place beside it, wherever the pointer is.
         expect(carry.shiftOf(`c`)).toBe(0);
         window.dispatchEvent(pointer(`pointerup`, 270, 16));
-        expect(said).toEqual([`c right of b2?`, `c joins none`, `joined c right of b2`]);
+        expect(said).toEqual([`c right of b2?`, `joins none`, `joined c right of b2`]);
         said.length = 0;
         // Thrown over it, it is past it.
         carry.press(pointer(`pointerdown`, 50, 10), `a`);
@@ -163,6 +170,72 @@ describe(`one with somewhere to go`, () => {
         move(140, 80);
         second.scope.stop();
         expect(second.said.at(-1)).toBe(`back`);
+    });
+
+    it(`is let go of where the button is up and nobody saw it go up`, () => {
+        jest.useFakeTimers();
+        const { said, carry, scope } = stage({ joins: true });
+        carry.press(pointer(`pointerdown`, 350, 10), `c`);
+        move(290, 16);
+        jest.advanceTimersByTime(200);
+        expect(carry.docked()).toBe(true);
+        window.dispatchEvent(pointer(`pointermove`, 40, 16, 0));
+        expect([carry.busy(), carry.joining(`b2`)]).toEqual([false, false]);
+        move(200, 90);
+        expect(said).toEqual([`c right of b2?`, `joins none`]);
+        scope.stop();
+        jest.useRealTimers();
+    });
+
+    it(`was pressed all the same by a hand that shook, and not by one that went away and came back`, () => {
+        const { said, carry, scope } = stage();
+        for (const [id, whole, ...by] of [
+            [`a`, false, 9],
+            [`b2`, true, -14],
+            [`a`, false, 45, 2],
+        ] as const) {
+            carry.press(pointer(`pointerdown`, 50, 10), id, whole);
+            by.forEach((x) => move(50 + x, 12));
+            window.dispatchEvent(pointer(`pointerup`, 52, 12));
+        }
+        expect(said).toEqual([`pressed a`, `pressed b2 and its own`]);
+        scope.stop();
+    });
+
+    it(`goes on along the strip as that has become meanwhile, and is let go of once it is gone from it`, () => {
+        const { said, carry, scope, now } = stage();
+        carry.press(pointer(`pointerdown`, 330, 10), `c`);
+        move(310, 16);
+        // The one before the two is gone: it is a place nearer to the start, and no further from the pointer.
+        now([`b`, `b2`, `c`]);
+        expect(carry.shiftOf(`c`)).toBe(80);
+        move(90, 16);
+        window.dispatchEvent(pointer(`pointerup`, 90, 16));
+        expect(said).toEqual([`moved c to 0`]);
+        carry.press(pointer(`pointerdown`, 230, 10), `c`);
+        move(240, 90);
+        now([`b`, `b2`]);
+        expect([carry.busy(), carry.lifted.value]).toEqual([false, undefined]);
+        window.dispatchEvent(pointer(`pointerup`, 240, 90));
+        expect(said.slice(1)).toEqual([`c over 240,90`, `back`]);
+        scope.stop();
+    });
+
+    it(`stays under the pointer as the strip scrolls, and near an end has the rest of it come by as far as it goes`, async () => {
+        const { carry, scope, strip } = stage();
+        Object.defineProperties(strip, { clientWidth: { value: 250 } });
+        strip.getBoundingClientRect = () => new DOMRect(0, 0, 250, 32);
+        carry.press(pointer(`pointerdown`, 30, 10), `a`);
+        move(60, 16);
+        strip.scrollLeft = 70;
+        strip.dispatchEvent(new Event(`scroll`));
+        expect(carry.shiftOf(`a`)).toBe(100);
+        move(245, 16);
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        // Four of 100, and what is free after them, in 250.
+        expect(strip.scrollLeft).toBe(158);
+        window.dispatchEvent(pointer(`pointerup`, 245, 16));
+        scope.stop();
     });
 
     it(`trades places on the strip and goes no further where nothing has it off it`, () => {

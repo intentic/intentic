@@ -48,6 +48,11 @@ export const useThingCarry = ({ bar, carrier, setsOut, onBar }: ThingCarryOption
         if (held === undefined) {
             return;
         }
+        // The button is up and its release was never seen (the platform ate it).
+        if ((event.buttons & 1) === 0) {
+            onLost();
+            return;
+        }
         const at = { x: event.clientX, y: event.clientY };
         if (!held.isOut) {
             if (Math.hypot(at.x - held.pressed.x, at.y - held.pressed.y) < SETS_OUT_PX) {

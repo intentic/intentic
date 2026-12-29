@@ -11,7 +11,10 @@ const own: StripGroup = { id: `own`, label: `Your browser`, mark: { kind: `icon`
 const tab = (id: string): StripTab => ({ id, label: id, icon: `globe`, closable: true, movable: true, pinned: false, group: own });
 
 const pointer = (type: string, clientX: number): Event =>
-    Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX }), { pointerType: `mouse`, pointerId: 1 });
+    Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX, buttons: type === `pointerup` ? 0 : 1 }), {
+        pointerType: `mouse`,
+        pointerId: 1,
+    });
 
 test(`a carried tab lands where it is let go and is not picked; Escape puts it back, and a press that never travels picks`, async () => {
     const moved: [string, number][] = [];
@@ -92,6 +95,38 @@ test(`of two that stand as one, each is pulled out by itself, and the seam betwe
     seam.dispatchEvent(new MouseEvent(`dblclick`, { bubbles: true }));
     seam.click();
     expect(said).toEqual([`part p3 2`, `join p3 left of p2`, `move p3 0`, `separate p3`, `pick p3`]);
+});
+
+test(`a close is pressed and never dragged by, a tab pressed twice from behind is picked once, and a third press on a seam is nobody's`, async () => {
+    const said: string[] = [];
+    const host = mount(LiveTabStrip, {
+        tabs: [tab(`p1`), { ...tab(`p2`), split: `7` }, { ...tab(`p3`), split: `7` }],
+        activeId: `p1`,
+        onPick: (one: StripTab) => said.push(`pick ${one.id}`),
+        onClose: (one: StripTab) => said.push(`close ${one.id}`),
+        onSeparate: (one: StripTab) => said.push(`separate ${one.id}`),
+        onMove: (one: StripTab) => said.push(`move ${one.id}`),
+    });
+    await nextTick();
+    const buttonsOf = (id: string): readonly HTMLButtonElement[] => [...host.querySelectorAll<HTMLButtonElement>(`[data-tab-id="${id}"] button`)];
+    const click = (on: Element | undefined, detail: number): boolean | undefined =>
+        on?.dispatchEvent(new MouseEvent(`click`, { bubbles: true, cancelable: true, detail }));
+    const [name, close] = [buttonsOf(`p2`)[0], buttonsOf(`p2`).at(-1)];
+    close?.dispatchEvent(pointer(`pointerdown`, 90));
+    window.dispatchEvent(pointer(`pointermove`, 250));
+    window.dispatchEvent(pointer(`pointerup`, 98));
+    click(close, 1);
+    click(name, 1);
+    click(name, 2);
+    expect(said).toEqual([`close p2`, `pick p2`]);
+    said.length = 0;
+    // The two have moved apart by the third, and it is the close of one that is there.
+    host.querySelector(`.tab-seam`)?.dispatchEvent(new MouseEvent(`dblclick`, { bubbles: true, detail: 2 }));
+    click(close, 3);
+    click(close, 4);
+    expect(said).toEqual([`separate p3`]);
+    click(close, 1);
+    expect(said).toEqual([`separate p3`, `close p2`]);
 });
 
 test(`what is folded into the tab in front is said to be out or not, with what came to it`, async () => {

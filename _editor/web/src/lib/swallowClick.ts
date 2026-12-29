@@ -9,3 +9,17 @@ export const swallowClick = (): void => {
     window.addEventListener(`click`, swallow, { capture: true, once: true });
     setTimeout(() => window.removeEventListener(`click`, swallow, { capture: true }), 0);
 };
+
+// The clicks after a double-click that belong to it: a hand that presses three times or four is done after two, and what has
+// come under the pointer by then was never what it pressed. The next click that is one of its own goes through.
+export const swallowRest = (): void => {
+    const swallow = (event: MouseEvent): void => {
+        if (event.detail > 2) {
+            event.preventDefault();
+            event.stopPropagation();
+        } else {
+            window.removeEventListener(`click`, swallow, { capture: true });
+        }
+    };
+    window.addEventListener(`click`, swallow, { capture: true });
+};
