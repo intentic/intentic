@@ -7,22 +7,22 @@
         }
     },
     "devin": {
-        "version": "3000.18.2",
+        "version": "3000.18.13",
         "hash": {
-            "x86_64-linux": "sha512-CgWLG4m0y63c1RXQCPgdJh+SmeWx4tkOoqWz+r6EyluqcwLaRC2CDve9JG+o1WU6jUDg+wCewFwf1egeoPcV5Q==",
-            "aarch64-linux": "sha512-u0gCiGaAWsv0CzrsteSyK1yv6C0JONfYcUxYlMQWbQGMP4O1uMdo8NdQlS4tZSxUoyVZFF7sbwRXjfNPgq3AIw=="
+            "x86_64-linux": "sha512-gFDD+KExn4v/rCoBG/WyCfkOWyw+vxig8zVl1D9O6fZj7530RQ7qnP6I3f7Fn9dC4y+Ky8YilfTx5SFX9WbtLA==",
+            "aarch64-linux": "sha512-CenBubz8feIDnbT5qu8yeeliiXwk5oz1PIcODuN+P8sEDmeKS/hCSzqKckN7SEZtSfvqh93oR1cTeF/Ve1JOYg=="
         }
     },
     "grok-build": {
-        "version": "1.0.116",
+        "version": "1.0.122",
         "hash": {
-            "x86_64-linux": "042653b4480e9f43e7de448e0fb79a10c720dd85109c316ff7202fb6f5b77861",
-            "aarch64-linux": "022c2aa1f02922cdb19cb2cfbc39830bb6fae21c3e53147cb4bffb08f22d86ce"
+            "x86_64-linux": "9262e819e7f808cbadb291d89b26162dd05cbb2c70c7e8e1b0cb792c7219108d",
+            "aarch64-linux": "e2451e67f38d1268e1fa716b800ad1c5c458e119fa9f09ccc3340c06bedbf91b"
         }
     },
     "kimi": {
-        "version": "2.11.0",
-        "hash": "sha512-iN2AVIKnSGhXGNMXM4KxAK65THA7dOoYxeX6lzoXOGdZlNLqXztQkEI+fys54z/PMjS2RDEq2YOv3jlHBi2Nqg=="
+        "version": "2.11.1",
+        "hash": "sha512-uNtYZ1jlPOm6cpFPFUdMmFKkkFys4Jdsv88tZWSzRl+oQq0ambL6p9woCEcxg5dM6+FVnUEPeGwFmigLCsPgZg=="
     },
     "muse": {
         "version": "1.5.5-R11585.1",
@@ -39,10 +39,10 @@
         }
     },
     "translator": {
-        "version": "8.1.37",
+        "version": "8.1.40",
         "hash": {
-            "x86_64-linux": "e63e89304a3be3a43351acc6a204b6a84b54759ce220fae53e7e99fda5548044",
-            "aarch64-linux": "d565cb943f420bae23ed3bbc29f9842c93c8fc105b95d52578447209f855e837"
+            "x86_64-linux": "12f37b25f34401284bb98c6848a96abd817fe54c2df86f698b80ba0e4e485d62",
+            "aarch64-linux": "024383924a96de212417c578734c7b293a310a34a586b6360958e31139d3d088"
         }
     }
 }

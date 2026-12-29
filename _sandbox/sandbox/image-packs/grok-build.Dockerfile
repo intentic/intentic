@@ -7,10 +7,10 @@
 # xAI names its builds `linux-x86_64` and `linux-aarch64`, the kernel's own words. It publishes no checksum, so each
 # build's sha256 is the one recorded beside the version in engines.json, and a download that differs fails the build.
 # ponytail: engines.json blesses this pin; bump-engines.mjs moves both.
-RUN version=1.0.116 \
+RUN version=1.0.122 \
     && case "$(uname -m)" in \
-        x86_64) arch=x86_64; sha=042653b4480e9f43e7de448e0fb79a10c720dd85109c316ff7202fb6f5b77861 ;; \
-        aarch64 | arm64) arch=aarch64; sha=022c2aa1f02922cdb19cb2cfbc39830bb6fae21c3e53147cb4bffb08f22d86ce ;; \
+        x86_64) arch=x86_64; sha=9262e819e7f808cbadb291d89b26162dd05cbb2c70c7e8e1b0cb792c7219108d ;; \
+        aarch64 | arm64) arch=aarch64; sha=e2451e67f38d1268e1fa716b800ad1c5c458e119fa9f09ccc3340c06bedbf91b ;; \
         *) echo "grok-build: xAI publishes no Linux build for $(uname -m)" >&2; exit 1 ;; \
     esac \
     && curl -fsSL --retry 5 --retry-all-errors "https://x.ai/cli/grok-${version}-linux-${arch}.gz" -o /tmp/grok.gz \
