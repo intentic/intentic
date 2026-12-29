@@ -165,8 +165,8 @@ export const consultWith = async (
 // Every command here runs in this container; a device command is judged in hosts/host-command-guard.ts instead.
 const SANDBOX: CommandLocus = "sandbox";
 
-// Takes matches, not classes, so `live` rides along: a class whose every fragment sits in a heredoc, comment or quoted
-// arg is one the hard rule declines. One consult per class, not a decide handed a list.
+// Takes matches, not classes, so `live` rides along: a class whose every fragment sits in a comment, or a heredoc or
+// quoted arg no shell reads, is one the hard rule declines. One consult per class, not a decide handed a list.
 const hardRuled = (matches: readonly CommandMatch[]): CommandClass | undefined =>
     matches.find((match) => guard(commandRun, { commandClass: match.commandClass, locus: SANDBOX, live: match.live }).effect !== "allow")
         ?.commandClass;

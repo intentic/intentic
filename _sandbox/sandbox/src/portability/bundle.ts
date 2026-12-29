@@ -1,4 +1,4 @@
-import { mkdtemp, open, readdir, readlink, rm } from "node:fs/promises";
+import { mkdtemp, open, readdir, readlink, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { pipeline, Readable } from "node:stream";
@@ -27,6 +27,7 @@ import {
     workspacePortability,
 } from "./classify.js";
 import { deriveDefinition, sweepVaults } from "../definition/definition.js";
+import { bareGitFile, gitSignIns } from "./bundle-git.js";
 import { levelledGzip } from "./bundle-gzip.js";
 import { webStream } from "@intentic/base/web-stream";
 
@@ -73,6 +74,20 @@ export const packFile = async (packer: Pack, name: string, absPath: string): Pro
     }
 };
 
+// The same entry over bytes other than the file's own: its size is theirs, its mode and mtime the file's.
+const packBytes = async (packer: Pack, name: string, absPath: string, bytes: Buffer): Promise<number | undefined> => {
+    const stats = await stat(absPath).catch(undefinedIfMissing);
+    if (stats === undefined) {
+        return undefined;
+    }
+    await new Promise<void>((resolve, reject) => {
+        packer.entry({ name, size: bytes.byteLength, mode: stats.mode & 0o7777, mtime: stats.mtime, type: "file" }, bytes, (error) =>
+            error === null || error === undefined ? resolve() : reject(error),
+        );
+    });
+    return bytes.byteLength;
+};
+
 const packSymlink = (packer: Pack, name: string, linkname: string): Promise<void> =>
     new Promise((resolve, reject) => {
         packer.entry({ name, linkname, type: "symlink" }, (error) => (error === null ? resolve() : reject(error)));
@@ -92,6 +107,8 @@ const packTree = async (
         // Below this folder no ignore rule applies: what it holds is an app's, not a project's build output.
         readonly whole?: (relPath: string) => boolean;
         readonly packing: (name: string) => Promise<void>;
+        // The bytes to pack in place of a file's own, or that it is left out; undefined packs it as it is.
+        readonly instead?: (relPath: string, absPath: string) => Promise<Buffer | "left-out" | undefined>;
     },
     scope?: IgnoreScope,
 ): Promise<{ files: number; bytes: number }> => {
@@ -130,8 +147,13 @@ const packTree = async (
                 // Sockets, fifos and device nodes have no meaning on the other side of a restore.
                 continue;
             }
-            await decide.packing(`${prefix}${relPath}`);
-            const packed = await packFile(packer, `${prefix}${relPath}`, absPath);
+            const instead = await decide.instead?.(relPath, absPath);
+            if (instead === "left-out") {
+                continue;
+            }
+            const name = `${prefix}${relPath}`;
+            await decide.packing(name);
+            const packed = instead === undefined ? await packFile(packer, name, absPath) : await packBytes(packer, name, absPath, instead);
             if (packed === undefined) {
                 continue;
             }
@@ -246,14 +268,18 @@ export const packBundle = (services: Services, options: { readonly secrets: bool
             // this is the one moment they can be captured into something portable. Best-effort — a platform that
             // does not answer costs the bundle its presentation, never the export.
             const presentation = await services.presentation.forExport().catch(() => undefined);
+            const repos = (await discoverRepos(services.workspace.root)).toSorted();
             const manifest: BundleManifest = {
                 version: 3,
                 ...sourceBlocks(services.config.sandbox.name, presentation),
                 createdAt: options.now,
                 secrets: options.secrets,
-                repos: (await discoverRepos(services.workspace.root)).toSorted(),
+                repos,
                 definition: (await deriveDefinition(services)).definition,
-                excluded: excludedEntries(options.secrets, authRootOutside(services)),
+                excluded: [
+                    ...excludedEntries(options.secrets, authRootOutside(services)),
+                    ...(options.secrets ? [] : await gitSignIns(services.config.historyRoot, ["root", ...repos])),
+                ],
             };
             const body = Buffer.from(`${JSON.stringify(manifest, undefined, 2)}\n`);
             packer.entry({ name: BUNDLE_MANIFEST_ENTRY, size: body.byteLength, type: "file" }).end(body);
@@ -304,6 +330,8 @@ export const packBundle = (services: Services, options: { readonly secrets: bool
                     enter: (relPath) => historyMayContain(relPath, options.secrets) && !leftOutOfBundle(relPath, true),
                     whole: (relPath) => relPath === basename(appHomesDir(services.config.historyRoot)),
                     packing,
+                    // A git dir is carried either way, and its config holds whatever sign-in its remotes were given.
+                    ...(options.secrets ? {} : { instead: bareGitFile }),
                 },
                 await createIgnoreScope().descend(services.config.historyRoot, ""),
             );

@@ -144,7 +144,7 @@ const destructiveRefusal = (classes: readonly CommandClass[]): string =>
 
 // Which gated classes this command falls in, empty for ordinary work. Read at the `device` locus: `~`, `C:` and
 // `/Users` are roots here, and `/usr` is the operating system rather than a layer of an image. Only where the
-// fragment would run: `match.live` is false when it sits in a heredoc, a comment or an echo's quotes.
+// fragment would run: `match.live` is false when it sits in a comment, or in a heredoc or an echo's quotes no shell reads.
 export const destructiveClasses = (command: string): CommandClass[] =>
     matchCommand(command, { locus: "device" })
         .filter((match) => match.live && GATED_CLASSES.has(match.commandClass))

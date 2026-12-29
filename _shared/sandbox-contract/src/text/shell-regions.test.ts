@@ -33,6 +33,10 @@ test("an unterminated body runs to the end of the command, and an opener with no
     expect(heredocBodies("cat <<EOF")).toEqual([]);
 });
 
+test("a line continued past the opener is still the command, not the body", () => {
+    expect(bodiesOf("cat <<EOF \\\n  > notes\nx\nEOF")).toEqual(["x\n"]);
+});
+
 test("every heredoc in the command is found, in order", () => {
     expect(bodiesOf("cat <<A >a\n1\nA\ncat <<-B >b\n\t2\n\tB\nls")).toEqual(["1\n", "\t2\n"]);
 });

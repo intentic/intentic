@@ -44,6 +44,8 @@ test.each<[string, readonly string[]]>([
     ["rm -rf C:\\", ["files.destructive", "system.destructive"]],
     ["docker compose down -v", ["container.state"]],
     [`echo "rm -rf ~" >> notes.md`, []],
+    ["wsl bash <<'EOF'\nrm -rf ~/project\nEOF", ["files.destructive"]],
+    ["cat <<'EOF' > clean.sh\nrm -rf ~/project\nEOF", []],
     ["ls # not rm -rf ~", []],
     ["cat .env", []],
     ["git push --force origin main", []],

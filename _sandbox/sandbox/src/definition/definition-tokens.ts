@@ -30,7 +30,7 @@ const withoutKeys = (part: string): string => {
 
 // An address without its password and keys, byte for byte as given when it holds none. A user name goes with them on the
 // web, where a token is often the user, and stays elsewhere: git@ is how an ssh remote is reached.
-const publicAddress = (address: string): string => {
+export const publicAddress = (address: string): string => {
     if (!ADDRESS.test(address)) {
         return address;
     }

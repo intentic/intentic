@@ -150,6 +150,7 @@ test.each<[string, Partial<CommandGuardOptions>, string, Decided]>([
     // The hard rule: what nothing here undoes is asked about whatever the judge says or whether it runs.
     ["a disk wiped, whatever the judge allows", { judge: always("allow") }, MKFS, { allowed: true, title: WIPE, hard: true, explain: "It does the thing.", log: ["allow", "allowed", "allowed"] }],
     ["the root removed", { judge: always("allow") }, "rm -rf /", { allowed: true, title: WIPE, hard: true, explain: "It does the thing.", log: ["allow", "allowed", "allowed"] }],
+    ["the root removed by a shell reading it on stdin", { judge: always("allow") }, "cat <<'EOF' | bash\nrm -rf /\nEOF", { allowed: true, title: WIPE, hard: true, explain: "It does the thing.", log: ["allow", "allowed", "allowed"] }],
     ["a disk wiped, refused by the judge", { judge: always("refuse") }, MKFS, { allowed: false, log: ["refuse", "refused"] }],
     ["a disk wiped, the judge watched and unreachable", { judging: "watch", judge: BROKEN }, MKFS, { allowed: true, title: WIPE, hard: true, explain: UNREACHABLE, log: RAN_ON_A_YES }],
     [

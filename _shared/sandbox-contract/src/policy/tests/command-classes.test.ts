@@ -409,6 +409,82 @@ describe("live", () => {
         expect(found(command, commandClass)?.live).toBe(live);
     });
 
+    // Text handed to a shell on its stdin is that shell's program, however the shell is reached.
+    test.each([
+        "bash <<'EOF'\nrm -rf ~/project\nEOF",
+        "bash -s <<EOF\nrm -rf ~/project\nEOF",
+        "bash -euo pipefail -s -- one two <<EOF\nrm -rf ~/project\nEOF",
+        "bash <<'EOF' 2>&1 | tee run.log\nrm -rf ~/project\nEOF",
+        "cd /tmp && FOO=1 zsh -x > run.log 2>&1 <<-EOF\n\trm -rf ~/project\n\tEOF",
+        "if true; then sh - <<EOF\nrm -rf ~/project\nEOF\nfi",
+        "bash /dev/stdin <<EOF\nrm -rf ~/project\nEOF",
+        "cat <<'EOF' | bash\nrm -rf ~/project\nEOF",
+        "cat <<'EOF' |\nrm -rf ~/project\nEOF\nbash",
+        "cat <<'EOF' | tee run.sh 2>&1 | sudo -u root dash\nrm -rf ~/project\nEOF",
+        "cat <<EOF \\\n  | bash\nrm -rf ~/project\nEOF",
+        "wsl bash <<'EOF'\nrm -rf ~/project\nEOF",
+        "wsl.exe -d Ubuntu -u root -- bash -s <<'EOF'\nrm -rf ~/project\nEOF",
+        "wsl -d Ubuntu <<'EOF'\nrm -rf ~/project\nEOF",
+        "ssh -i key -p 22 me@box <<EOF\nrm -rf ~/project\nEOF",
+        "ssh me@box 'cd /srv && sudo bash -s' <<EOF\nrm -rf ~/project\nEOF",
+        "docker exec -i -u root web sh <<EOF\nrm -rf ~/project\nEOF",
+        "docker compose exec -T web bash <<EOF\nrm -rf ~/project\nEOF",
+        "env -i PATH=/bin /bin/ksh <<EOF\nrm -rf ~/project\nEOF",
+        "timeout 60 bash <<'EOF'\nrm -rf ~/project\nEOF",
+        "timeout -k 5 --signal KILL 2m sudo bash -s <<EOF\nrm -rf ~/project\nEOF",
+        "nohup bash > run.log 2>&1 <<EOF\nrm -rf ~/project\nEOF",
+        "nice -n 10 setsid -w stdbuf -oL bash <<EOF\nrm -rf ~/project\nEOF",
+        "fish <<EOF\nrm -rf ~/project\nEOF",
+        "powershell.exe -NoProfile -ExecutionPolicy Bypass -Command - <<'EOF'\nRemove-Item -Recurse project\nEOF",
+        "echo 'Remove-Item -Recurse project' | pwsh -NoProfile",
+        "bash <<'EOF'\n# tidy up, don't ask\ncat > note <<'END'\nhello\nEND\nrm -rf ~/project\nEOF",
+        "echo 'rm -rf ~' | sh",
+        `printf "rm -rf ~\\n" | sudo bash`,
+        "echo 'rm -rf ~' 2>&1 | ssh me@box",
+        "echo 'rm -rf ~' |& \\\n  bash",
+        "bash <<< 'rm -rf ~'",
+        "cat <<< 'rm -rf ~' | bash",
+    ])("a shell reads and runs it: %j", (command) => {
+        expect(found(command, "files.destructive")?.live).toBe(true);
+    });
+
+    // Agents write text about deletes all day: read by anything but a shell, or by a shell as data, it stays text.
+    test.each([
+        "cat <<EOF > deploy.sh\nrm -rf /\nEOF",
+        "cat > deploy.sh <<'EOF' && bash deploy.sh\nrm -rf /\nEOF",
+        "cat <<'EOF' > deploy.sh\nrm -rf /\nEOF\nbash deploy.sh",
+        "cat <<EOF | sudo tee /etc/deploy.sh > /dev/null\nrm -rf /\nEOF",
+        "git commit -F - <<EOF\nstop bash running rm -rf /\nEOF",
+        "git commit -F - <<'EOF' || bash recover.sh\nrm -rf /\nEOF",
+        "gh pr create --body-file - <<'EOF' 2>&1 | tail -3\nrm -rf /\nEOF",
+        "python3 - <<'EOF'\nprint('rm -rf /')\nEOF",
+        "python3 - <<'EOF' | bash\nprint('echo rm -rf /')\nEOF",
+        "node <<'EOF'\nconsole.log('rm -rf /')\nEOF",
+        "bash check.sh <<EOF\nrm -rf /\nEOF",
+        "bash -c 'cat > note' <<EOF\nrm -rf /\nEOF",
+        "bash -n <<'EOF'\nrm -rf /\nEOF",
+        "ssh me@box 'cat > note' <<EOF\nrm -rf /\nEOF",
+        `ssh me@box "mkdir -p docs && cat > docs/bash" <<EOF\nrm -rf /\nEOF`,
+        "ssh me@box python3 - <<EOF\nprint('rm -rf /')\nEOF",
+        "wsl -d Ubuntu tee note <<EOF\nrm -rf /\nEOF",
+        "timeout 60 bash check.sh <<EOF\nrm -rf /\nEOF",
+        "timeout 60 python3 - <<EOF\nprint('rm -rf /')\nEOF",
+        "docker exec -i web sh -c 'cat > note' <<EOF\nrm -rf /\nEOF",
+        "docker exec -i db psql -U bash <<EOF\n-- rm -rf /\nEOF",
+        "pwsh -NoProfile -File check.ps1 <<EOF\nrm -rf /\nEOF",
+        "bash <<'EOF'\n# not rm -rf /\necho 'rm -rf /'\ncat > note <<'END'\nrm -rf /\nEND\nEOF",
+        "echo 'rm -rf /' > note",
+        "echo 'rm -rf /' | tee -a note; bash build.sh",
+        "echo 'rm -rf /' || bash build.sh",
+        "echo 'rm -rf /' | ssh me@box 'cat >> note'",
+        "echo 'rm -rf /' | grep bash",
+        "grep 'rm -rf' build.sh | bash count.sh",
+        "git log --oneline | grep 'rm -rf'",
+        "git commit -m 'bash: never rm -rf /' | sh",
+    ])("nothing runs it: %j", (command) => {
+        expect(found(command, "files.destructive")?.live).toBe(false);
+    });
+
     // 2026-12-22: Comfort's one card in the sandbox kept going up for commands that wipe nothing, at night too. The class
     // still fires on them, for Secure's judge; the hard rule does not.
     test.each([
