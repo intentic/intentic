@@ -206,6 +206,7 @@ export const conversationIdentity = (
     conversationId,
     isolated: placement.isolated,
     ...opt("runner", placement.runner),
+    ...opt("dispatched", input.dispatched),
     prompt: input.prompt,
     profile: profileOf(input),
     ...opt("title", input.title),

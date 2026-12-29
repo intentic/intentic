@@ -114,12 +114,19 @@ export const runnerParentWords = (runner: string): string =>
     "(where they hold it, it waits for the owner's Land): nothing of it comes into your checkout, and it never reads your " +
     "unlanded edits. Give it work that stands without them, or do that part yourself.";
 
-// Where such a child's work stands once its turn ended: in the main tree, or waiting for the owner there.
-const runnerChildWords = (runner: string, landed: boolean, files: number): string =>
-    `You run on the runner "${runner}", so its changes (${plural(files, "file")}) went to the main tree, not your checkout: ${ 
-    landed
-        ? "they have landed there, and reach your checkout when your branch next moves onto the main line."
-        : "they wait there for the owner's Land, under the landing rules. Build nothing of yours on them until they land."}`;
+// Where such a child's work stands once its turn ended: in the main tree, held off it by a clash (sent back to the child
+// where work lands by itself, settle/resolve-conflict.ts, else the owner's), or waiting for the owner there.
+const runnerChildWords = (runner: string, landed: boolean, files: number, clashing: readonly string[]): string => {
+    const bound = `You run on the runner "${runner}", so its changes (${plural(files, "file")}) go to the main tree, not your checkout: `;
+    if (clashing.length > 0) {
+        return `${bound}they clash with the main line on ${listed(clashing, PATHS_NAMED)}, so nothing of its last turn is there yet. That is not yours to settle: where finished work lands by itself it resolves the clash in a turn of its own, elsewhere the owner has it resolved. Its work brought in from your side as well would clash with it again.`;
+    }
+    return `${bound}${
+        landed
+            ? "they have landed there, and reach your checkout when your branch next moves onto the main line."
+            : "they wait there for the owner's Land, under the landing rules. Build nothing of yours on them until they land."
+    }`;
+};
 
 // Where a child's landed work is to be read. Its parent's checkout may have been put away while it rested, and then the
 // agent above took the work (land-target.ts landTargetOf).
@@ -143,13 +150,14 @@ export const childLandingWords = (
         return undefined;
     }
     const target = recordedTargetOf(agents, child);
+    const clashing = conflictPaths(child.landing.conflicts ?? []);
     if (target.kind === "main" && target.ruled) {
         const runner = runnerOfParent(agents.entry(parentOfActor(child.identity.startedBy) ?? ""));
         const files = child.landing.diff?.files ?? 0;
-        return runner === undefined || files === 0 ? undefined : runnerChildWords(runner, child.placement.repos.some(({ landedTip }) => landedTip !== undefined), files);
+        const landed = child.placement.repos.some(({ landedTip }) => landedTip !== undefined);
+        return runner === undefined || files === 0 ? undefined : runnerChildWords(runner, landed, files, clashing);
     }
     const where = target.kind === "parent" ? "your checkout" : "the main tree you work in";
-    const clashing = conflictPaths(child.landing.conflicts ?? []);
     if (clashing.length > 0) {
         return `Its changes clash with the edits in ${where} on ${listed(clashing, PATHS_NAMED)}, so nothing of them was written there: they wait on its branch. This is yours to settle: the owner is not asked about it. Bring them in with conflict markers to resolve yourself (the merge tool, or \`agents merge ${childId}\` from a shell). If you bring them in some other way (a patch, a port by hand), say so with \`alreadyIn\` on the merge tool (\`agents settle ${childId}\`). If you leave them out, say in your reply what is missing and why.`;
     }

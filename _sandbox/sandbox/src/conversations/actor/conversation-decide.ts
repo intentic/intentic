@@ -72,6 +72,8 @@ export interface BeginTurn {
     readonly isolated: boolean;
     // Latched like `isolated`; only a conversation never seen before takes the request's runner.
     readonly runner?: string;
+    // On a runner: the turn came from the sandbox it works for (WorktreePlacement.dispatched).
+    readonly dispatched?: true;
     readonly title?: string;
     // `model` when the title is a name an agent chose rather than a head cut from a prompt (seams/turn-starter.ts).
     readonly titleSource?: "model";

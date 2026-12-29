@@ -99,6 +99,9 @@ const WorktreePlacementSchema = z.object({
     // what brought outside content into the turn that asked. Done once that turn has ended (loops/asked-move.ts), and gone
     // with the runner.
     leaving: z.object({ at: z.number(), why: z.string(), source: z.string().optional() }).optional(),
+    // Added 2026-12-29, optional: on a runner, the sandbox it works for sent this conversation's turns, and says where its
+    // work goes (land-target.ts recordedTargetOf). A row from before it takes it with its next turn.
+    dispatched: z.literal(true).optional(),
 });
 export type WorktreePlacement = z.infer<typeof WorktreePlacementSchema>;
 export type LeavingRunner = NonNullable<WorktreePlacement["leaving"]>;

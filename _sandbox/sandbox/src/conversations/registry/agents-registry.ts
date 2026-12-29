@@ -174,6 +174,10 @@ const freshEntry = (turn: BeginTurn, entryOf: (id: string) => PersistedAgent | u
     updatedAt: now,
 });
 
+// Marked by any turn sent here, not the opening one alone: a runner holds rows from before the mark.
+const placedBy = (placement: PersistedAgent["placement"], turn: BeginTurn): PersistedAgent["placement"] =>
+    turn.dispatched === true && placement.kind === "worktree" ? { ...placement, dispatched: true } : placement;
+
 // The entry a turn opens: every record carried whole, since each outlives the turn that wrote it, except what a turn
 // restates (identity it may still fill in, settings, title and owner). Its ending is the resting state for a turn that
 // never reports back: only a daemon killed mid-turn ever sees it. Never archived: an archived conversation refuses the
@@ -190,6 +194,7 @@ const openedEntry = (
     const held: PersistedAgent = { ...stored, profile: before, ...opt("pick", pick) };
     return {
         ...held,
+        placement: placedBy(held.placement, turn),
         identity: {
             ...identityOf(held.identity, turn, entryOf, held.totals.turns === 0),
             ...peopleOfConversation(held, turn, entryOf),

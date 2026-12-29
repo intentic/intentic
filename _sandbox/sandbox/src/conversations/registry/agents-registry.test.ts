@@ -1138,6 +1138,11 @@ describe("agents registry", () => {
         await conversations.send("here", { kind: "settle" }, 4_500).settled;
         await beginTurn(conversations, turn({ conversationId: "here", runner: "rog" }), 5_000);
         expect(worktreeOf(registry.entry("here"))?.runner).toBeUndefined();
+        // One from before a runner marked what it was sent takes the mark with its next turn, and keeps it.
+        await ranTurn(conversations, 6_000, [], { dispatched: true });
+        await ranTurn(conversations, 7_000);
+        expect(worktreeOf(registry.entry("c1"))).toMatchObject({ dispatched: true, runner: "rog" });
+        expect(worktreeOf(registry.entry("here"))?.dispatched).toBeUndefined();
     });
 
     it("releases a rewind's hold on the conversation when the rewind throws", async () => {

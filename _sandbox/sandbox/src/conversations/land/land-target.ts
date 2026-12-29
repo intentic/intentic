@@ -49,8 +49,13 @@ const targetUnder = (agents: LandTargetDeps["agents"], parentId: string | undefi
 
 // The target as the registry alone reads it, with no git: what a report's words and a wait's answer are drawn from.
 // A parent's checkout counts as there; landTargetOf asks git whether each repo of it is still attached.
+// A turn a runner was sent goes nowhere there, its parent's checkout beside it included: the sandbox that sent it lands
+// it. From 2026-12-28 a sent turn named the agent that asked for it, so a runner holding both wrote the child into the
+// parent, with every main-line commit the parent's branch did not have yet, and cut the child from it. The same work then
+// went home on both branches, each clashing with the main line, one child's until a person pressed Resolve (2026-12-29,
+// sub-dew-8xpy).
 export const recordedTargetOf = (agents: LandTargetDeps["agents"], child: IsolatedAgent): LandTarget =>
-    targetUnder(agents, parentOfActor(child.identity.startedBy), child.placement.repos);
+    child.placement.dispatched === true ? OWN : targetUnder(agents, parentOfActor(child.identity.startedBy), child.placement.repos);
 
 // The runner a parent's turns run on, which is why its children land on their own: this sandbox cannot write into that
 // checkout, so a child is cut from the main line and lands there under the landing rules, as any conversation's work

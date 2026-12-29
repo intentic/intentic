@@ -67,6 +67,18 @@ describe("where a child's work went, as its parent reads it beside the report", 
         { says: "waiting for a parent that judges its children first", told: words(home), names: ["wait on its branch for you", 'conversationId: "c1", kind: "review"', "agents merge c1"] },
         { says: "waiting again after a merge a later turn added to", told: words(home, { landedInto: "p1" }, undefined, "ready"), names: ["wait on its branch for you"] },
         { says: "in the main tree, waiting there, for a parent on a runner", told: words(onRunner), names: ['runner "omen"', "owner's Land"] },
+        {
+            says: "clashing with the main line, for a parent on a runner, and not the parent's to bring in",
+            told: words(
+                onRunner,
+                {},
+                {
+                    diff: { files: 2, insertions: 3, deletions: 1 },
+                    conflicts: [{ repo: "api", paths: [{ path: "src/a.ts", reason: "diverged" }], clean: 1 }],
+                },
+            ),
+            names: ['runner "omen"', "clash with the main line on `api/src/a.ts`", "not yours to settle", "a turn of its own"],
+        },
         { says: "landed in the main tree, for a parent on a runner", told: words(onRunner, { repos: landedRepos }), names: ['runner "omen"', "they have landed there"] },
         {
             says: "held off by a clash, with the doors that bring it in",

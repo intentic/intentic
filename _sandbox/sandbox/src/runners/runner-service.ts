@@ -98,8 +98,10 @@ export const turnOf = (input: RunnerTurn): { turn?: ConversationTurn; refusal?: 
             isolated: true,
             agent: provider.data,
             harness: harness.data,
-            // The parent lands, never this mirror; work stays on the branch regardless of the runner's own settings.
+            // The parent lands, never this mirror; work stays on the branch regardless of the runner's own settings, and of
+            // whose child it is here (land-target.ts recordedTargetOf).
             autoLand: false,
+            dispatched: true,
             ...opt("attachments", input.attachments?.length ? input.attachments.map((file) => file.path) : undefined),
             // A spawned child's branch, kept by the parent on its own parent's newest work: opened as it came and pinned
             // there (worktree-placement.ts), never rebased onto this runner's main line, which that work may not stand on

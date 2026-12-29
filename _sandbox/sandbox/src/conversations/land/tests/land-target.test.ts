@@ -29,6 +29,13 @@ describe("where a conversation's work goes", () => {
         expect(await landTargetOf({ agents: registry(inMain), agentWorktrees: attachedAll }, child())).toEqual({ kind: "main", ruled: false });
     });
 
+    it("sends a child whose turns another sandbox sent here to no checkout here, its parent's beside it included", async () => {
+        const sent = child({ placement: { kind: "worktree", branch: "agent/c1", repos: ROOT, dispatched: true } });
+        expect(await landTargetOf({ agents: registry(parent()), agentWorktrees: attachedAll }, sent)).toEqual({ kind: "main", ruled: true });
+        const beside = registry(conversationEntry({ id: "p1" }));
+        expect(await landTargetOf({ agents: beside, agentWorktrees: attachedAll }, sent)).toEqual({ kind: "main", ruled: true });
+    });
+
     it("leaves a child to land as any conversation does where its parent cannot take it", async () => {
         const own: LandTarget = { kind: "main", ruled: true };
         const deps = (...entries: PersistedAgent[]) => ({ agents: registry(...entries), agentWorktrees: attachedAll });
