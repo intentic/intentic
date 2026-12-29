@@ -30,6 +30,7 @@ pub mod engine;
 mod extensions;
 mod fetching;
 mod find;
+mod fold;
 mod hidden;
 mod history;
 mod icons;
@@ -266,6 +267,8 @@ pub struct Browser {
     blocker: Mutex<blocker::Blocker>,
     /// What the person took out of sites' pages by hand (hidden.rs). Taken after the hosts, never before.
     hidden: Mutex<hidden::Hidden>,
+    /// Where the bar is folded (fold.rs). Taken after the hosts, never before.
+    folds: Mutex<fold::Folds>,
     session: Mutex<Session>,
     /// The person's other accounts (accounts.rs). Taken after the hosts, never before.
     accounts: Mutex<accounts::Accounts>,
@@ -339,6 +342,7 @@ impl Browser {
             looks: Mutex::new(looks::Looks::load(folder.join("looks.json"))),
             blocker: Mutex::new(blocker::Blocker::load(folder.join("blocker.json"))),
             hidden: Mutex::new(hidden::Hidden::load(folder.join("hidden.json"))),
+            folds: Mutex::new(fold::Folds::load(folder.join("folds.json"))),
             session: Mutex::new(Session::load(folder.join("session.json"), |sandbox| {
                 editor::address_of(&base, sandbox)
             })),
@@ -411,6 +415,10 @@ impl Browser {
 
     fn hidden(&self) -> MutexGuard<'_, hidden::Hidden> {
         self.hidden.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn folds(&self) -> MutexGuard<'_, fold::Folds> {
+        self.folds.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn session(&self) -> MutexGuard<'_, Session> {
@@ -490,6 +498,9 @@ pub struct State {
     active: Option<u32>,
     /// The pages on screen: what the host has in the place of each stays to be seen until it is.
     laid: Vec<u32>,
+    /// Whether the bar is away, folded into the tab in front (fold.rs); not said where it cannot be.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fold: Option<bool>,
     /// What the page in front comes on, where it is to be shown in the dark (looks.rs).
     ground: Option<&'static str>,
     closed: Vec<Tab>,
@@ -588,6 +599,7 @@ fn state_of(app: &AppHandle, label: &str) -> State {
         }
     }
     drop(hosts);
+    state.fold = fold::of(app, label);
     state.small = small::shown(app, label);
     programs::equip(app, &mut state.tabs);
     let asking = state.active.and_then(|tab| browser.asks().of(tab).cloned());
@@ -700,6 +712,7 @@ fn draw(app: &AppHandle, label: &str) {
         let browser = handle.state::<Browser>();
         // A face the frame is not showing keeps its tabs, out of sight with it.
         let drawn = host.is_drawn();
+        let folded = fold::of(&handle, &label) == Some(true);
         // What stands in a tab is laid by the size the window has.
         let across = view::stood(&handle, &label)
             .map_or(0.0, |stood| f64::from(stood.size.0) / stood.scale.max(0.1));
@@ -742,6 +755,7 @@ fn draw(app: &AppHandle, label: &str) {
             let fronts: Vec<(u32, Front, f64)> = panes
                 .filter_map(|(id, share)| Some((id, has(held.tabs.get(id)?), share)))
                 .collect();
+            held.stage.folds(folded);
             let plan = held.stage.next(&fronts);
             let windows = programs::laid(held, &plan.programs, across);
             (
@@ -1628,6 +1642,11 @@ pub enum Act {
         count: u32,
         at: u32,
     },
+    /// The bar is to be away over what is in tab `id`, or to be there, from now on (fold.rs).
+    Fold {
+        id: u32,
+        on: bool,
+    },
     /// The keyboard came to what the host draws round tab `id`'s page, which stays without it.
     Pane {
         id: u32,
@@ -1739,6 +1758,7 @@ fn act_on(app: &AppHandle, label: &str, act: Act) -> Option<String> {
         Act::Found { id, count, at } if is_own(app, label, id) => {
             find::found(app, id, count, at, true);
         }
+        Act::Fold { id, on } if is_own(app, label, id) => fold::turn(app, id, on),
         Act::Pane { id } if is_own(app, label, id) => keys_in_pane(app, id),
         Act::Back { id } => match returns(app, label, id) {
             // First the one it goes to: its neighbour on the strip would be in front for a moment.
@@ -1959,6 +1979,9 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
                 host.tabs.pin(id, is_pinned);
                 pinned = Some(id);
                 let tab = host.tabs.get(id).filter(|_| host.private.is_none());
+                if let Some(tab) = tab {
+                    browser.folds().sees(tab);
+                }
                 kept = tab
                     .filter(|tab| tab.drawn == Some(Drawn::Editor))
                     .and_then(|tab| Some((tab.sandbox.clone()?, is_pinned)));
@@ -2100,6 +2123,7 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
             | Act::Busy { .. }
             | Act::Small { .. }
             | Act::Found { .. }
+            | Act::Fold { .. }
             | Act::Pane { .. }
             | Act::Sandbox { .. } => return,
         }
@@ -2256,6 +2280,7 @@ fn forget_pages(app: &AppHandle, gone: &Host) {
         browser.looks().private_gone();
         browser.blocker().private_gone();
         browser.hidden().private_gone();
+        browser.folds().private_gone();
         browser.translations().private_gone();
         #[cfg(target_os = "linux")]
         browser.engine.dangers.private_gone();

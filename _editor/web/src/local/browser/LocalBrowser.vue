@@ -6,16 +6,18 @@
      Over it stands the strip (strip/BrowserStrip.vue), and under that THE BAR, THE SAME FOR WHATEVER IS IN FRONT (2026-12-25):
      back, forward and reload, the address, then the page's own part (bar/PageBar.vue), then the browser's. A sandbox has all of it,
      as a website does: it has pages to go back through, one that hangs is loaded again, and where it is can be read and
-     copied. Nothing in the window moves as one tab gives way to another. What is only of the web's (its adverts, its
+     copied. What is only of the web's (its adverts, its
      colours, the extensions) is drawn for a website alone. Until then a sandbox had the whole stage, up to the
      strip. Of tabs side by side it is about the one the keyboard is in.
+     WHERE IT HAS NOTHING TO SAY IT IS FOLDED INTO THE TAB IN FRONT (2026-12-29, fold/useFold.ts): over a game, an app or a
+     pinned site, and over any website by hand. A press on that tab has it over the page.
      THE MIDDLE IS A SANDBOX'S WHERE IT HAS SOMETHING FOR IT (2026-12-28, bar/PageCentre.vue): its address is its name, which
      needs little of a bar that has nothing else in it, and its search was a row of its own over every page. Written in, the
      address has the room back. -->
 <script setup lang="ts">
 import { oneLine } from "@intentic/base/one-line";
 import { passedOn } from "@intentic/base/tracking";
-import { AnchoredOverlay, Icon, ui } from "@intentic/ui";
+import { AnchoredOverlay, Button, Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 import type {
@@ -67,6 +69,7 @@ import PageBar from "./bar/PageBar.vue";
 import PageCentre from "./bar/PageCentre.vue";
 import BrowserStage from "./split/BrowserStage.vue";
 import { useTabCarry } from "./split/useTabCarry";
+import { useFold } from "./fold/useFold";
 import { useOpening } from "./opener/useOpening";
 import BrowserStrip from "./strip/BrowserStrip.vue";
 import BrowserTranslate from "./translate/BrowserTranslate.vue";
@@ -176,7 +179,7 @@ const agents = useTemplateRef<{
 }>(`agents`);
 const translate = useTemplateRef<{ open: () => void; isListed: boolean }>(`translate`);
 const translation = computed(() => (canTranslate() ? state.value?.translation : undefined));
-const downloads = useTemplateRef<{ open: () => void; isListed: boolean }>(`downloads`);
+const downloads = useTemplateRef<{ open: () => void; isListed: boolean; newest: number }>(`downloads`);
 const history = useTemplateRef<{ toggle: () => void }>(`history`);
 const stage = useTemplateRef<InstanceType<typeof BrowserStage>>(`stage`);
 
@@ -184,6 +187,7 @@ const stage = useTemplateRef<InstanceType<typeof BrowserStage>>(`stage`);
 const held = useHeldAddress(computed(() => (active.value === undefined ? undefined : { id: String(active.value.id), url: active.value.url })));
 const go = (url: string, newTab: boolean): void => {
     const tab = active.value;
+    fold.close();
     if (newTab || tab === undefined || tab.program !== undefined) {
         act({ do: `open`, url });
     } else {
@@ -213,9 +217,11 @@ const isAddressing = ref(false);
 const isAddress = ({ target }: FocusEvent): boolean => target instanceof HTMLInputElement;
 const row = useTemplateRef<HTMLElement>(`row`);
 const barWidth = ref(0);
+const barHeight = ref(0);
 const rowSizes = new ResizeObserver(() => {
     const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     barWidth.value = (row.value?.clientWidth ?? 0) / rem;
+    barHeight.value = row.value?.offsetHeight ?? 0;
 });
 onMounted(() => row.value !== null && rowSizes.observe(row.value));
 onBeforeUnmount(() => rowSizes.disconnect());
@@ -233,6 +239,31 @@ const intoField = (): void => {
     if (centre.value?.field !== undefined && !isWritingHere()) {
         inBar(centre.value.id, { is: `keys` });
         middle.value?.focus();
+    }
+};
+
+/* THE BAR AWAY, in the tab in front. */
+const fold = useFold(host, () => state.value, { root, bar: row, news: () => downloads.value?.newest ?? 0 });
+const { isFolded, isOpen: isBarOut, isSliding: isBarSliding } = fold;
+const foldedInto = computed(() =>
+    isFolded.value ? { open: isBarOut.value, news: fold.hasNews.value ? t(`browsers.tools.downloads`) : undefined } : undefined,
+);
+// Only over a page this one is seen through: over another there is a hole as large as the bar, from its first frame to its last.
+const slides = computed(() => host.seesThrough === true && active.value?.program === undefined);
+const barPlace = computed(() => {
+    if (!isFolded.value) {
+        return ``;
+    }
+    const at = `absolute inset-x-0 top-(--bar-height) z-10`;
+    if (!slides.value) {
+        // It is seen until the page is back over it.
+        return isBarOut.value ? at : `${at} invisible ${isBarSliding.value ? `transition-[visibility] delay-100 duration-0` : ``}`;
+    }
+    return `${at} ${isBarOut.value ? `` : `invisible -translate-y-full`} ${isBarSliding.value ? `transition-[translate,visibility] duration-150` : ``}`;
+});
+const keepBar = (): void => {
+    if (active.value !== undefined) {
+        void done({ do: `fold`, id: active.value.id, on: false }).then(() => host.focusPage());
     }
 };
 
@@ -315,12 +346,12 @@ const step = (verb: `back` | `forward` | `reload` | `stop`): void => {
 /* THE KEYBOARD, while this page has it; a web page's own keys are heard by the app, which asks here for what this page draws. */
 const SHOWS = {
     newTab: () => strip.value?.openNew(),
-    address: () => omnibox.value?.focus(),
-    history: () => history.value?.toggle(),
+    address: () => fold.withBar(() => omnibox.value?.focus()),
+    history: () => fold.withBar(() => history.value?.toggle()),
     // Once what the app said with it is drawn, the field among it.
     find: () => void nextTick(() => front.value !== undefined && stage.value?.focusFind(front.value)),
     dark: () => void host.darkSite().catch((error: unknown) => console.warn(`browser: this page has nothing to turn dark`, error)),
-    downloads: () => downloads.value?.open(),
+    downloads: () => fold.withBar(() => downloads.value?.open()),
     field: intoField,
     window: () => void host.newWindow(),
     privateWindow: () => void host.newWindow({ private: true }),
@@ -335,10 +366,10 @@ const commands = computed(() => {
         newWindow: (isPrivateOne) => void host.newWindow({ private: isPrivateOne }),
         history: SHOWS.history,
         passwords: (view) => void host.openPasswords(view),
-        translate: translate.value?.isListed === true ? () => translate.value?.open() : undefined,
-        downloads: downloads.value?.isListed === true ? () => downloads.value?.open() : undefined,
-        accounts: takesAccounts === true ? () => accounts.value?.open() : undefined,
-        video: h264 === undefined ? undefined : () => video.value?.open(),
+        translate: translate.value?.isListed === true ? () => fold.withBar(() => translate.value?.open()) : undefined,
+        downloads: downloads.value?.isListed === true ? SHOWS.downloads : undefined,
+        accounts: takesAccounts === true ? () => fold.withBar(() => accounts.value?.open()) : undefined,
+        video: h264 === undefined ? undefined : () => fold.withBar(() => video.value?.open()),
     });
 });
 const goInto = (id: string): void => act({ do: `sandbox`, path: sandboxPath(id) });
@@ -410,7 +441,7 @@ onBeforeUnmount(() => {
 <template>
     <div
         ref="root"
-        class="flex h-full min-h-0 w-full flex-col overflow-hidden"
+        class="relative flex h-full min-h-0 w-full flex-col overflow-hidden"
         @contextmenu="quietMenu"
         @dragenter="onDragEnter"
         @dragover="(event) => filesOffered(event) && onDragOver(event)"
@@ -427,9 +458,12 @@ onBeforeUnmount(() => {
             :marks="marks"
             :commands="commands"
             :thing-carrier="opening.carrier"
+            :folded="foldedInto"
+            class="z-20"
+            @bar="fold.toggle"
             @open="opening.open"
             @aim="opening.aim"
-            @name-account="(wanted) => accounts?.ask(wanted)"
+            @name-account="(wanted) => fold.withBar(() => accounts?.ask(wanted))"
         />
 
         <!-- With a middle, the address and what stands after it have half of the rest each, and either gives way to the other's
@@ -437,7 +471,11 @@ onBeforeUnmount(() => {
         <div
             ref="row"
             class="view-header @container/bar h-10 shrink-0 items-center gap-0.5 px-2"
-            :class="centre === undefined || isAddressing ? `flex` : `grid grid-cols-[minmax(15rem,1fr)_minmax(8rem,24rem)_minmax(max-content,1fr)]`"
+            :class="[
+                centre === undefined || isAddressing ? `flex` : `grid grid-cols-[minmax(15rem,1fr)_minmax(8rem,24rem)_minmax(max-content,1fr)]`,
+                barPlace,
+            ]"
+            :data-over-page="isFolded && (isBarOut || slides) ? `` : undefined"
         >
             <div class="flex min-w-0 flex-1 items-center gap-0.5">
                 <button
@@ -507,7 +545,7 @@ onBeforeUnmount(() => {
                     @switch-tab="(tab) => opening.goTo(Number(tab.pageId))"
                     @place="(found) => goInto(found.id)"
                     @command="({ id }) => commands.find((one) => one.id === id)?.run()"
-                    @cancel="host.focusPage()"
+                    @cancel="fold.toPage"
                     @site="pageSite.show"
                 >
                     <template v-if="accountFace" #start>
@@ -619,6 +657,7 @@ onBeforeUnmount(() => {
                     :places="sendPlaces(roster?.sandboxes ?? [], agents?.sandboxes ?? [])"
                     :menu="menuTrigger ?? undefined"
                 />
+                <Button v-if="isBarOut" size="small" tier="quiet" :label="t(`local.browser.fold.keep`)" class="mx-1" @click="keepBar" />
                 <!-- On a screen the strip says it, by what goes back from them. -->
                 <span
                     v-if="isPrivate && state?.screen !== true"
@@ -691,6 +730,7 @@ onBeforeUnmount(() => {
             :carried="carried"
             :joining="joining"
             :aimed="aimed"
+            :bar="{ bar: barHeight, folded: isFolded }"
             @go="go"
             @laid="onLaid"
         >

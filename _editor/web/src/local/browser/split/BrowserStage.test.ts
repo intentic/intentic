@@ -26,6 +26,7 @@ const held = async (face: OpenFace, { seesThrough = false } = {}) => {
         carried: undefined,
         joining,
         aimed: undefined,
+        bar: { bar: 40, folded: false },
     });
     const stage = mount(BrowserStage, props, { plugins: [(app) => app.use(PrimeVue, { unstyled: true })] });
     await nextTick();
@@ -83,6 +84,7 @@ it(`puts a window's picture away with its tab, whatever has the place then`, asy
         carried: undefined,
         joining: undefined,
         aimed: undefined,
+        bar: { bar: 40, folded: false },
     });
     const stage = mount(BrowserStage, props, { plugins: [(app) => app.use(PrimeVue, { unstyled: true })] });
     // The browser's own page is nothing that hangs over it.

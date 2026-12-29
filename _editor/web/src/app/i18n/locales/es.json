@@ -7404,6 +7404,11 @@
             "pinTab": "Fijar pestaña",
             "unpinTab": "Desfijar pestaña",
             "pinnedPage": "Volver a la página fijada",
+            "fold": {
+                "site": "Plegar la barra en este sitio",
+                "app": "Plegar la barra para esta aplicación",
+                "keep": "Mantener la barra"
+            },
             "tabPlace": {
                 "beside": "Abrir al lado",
                 "join": "Unir con",

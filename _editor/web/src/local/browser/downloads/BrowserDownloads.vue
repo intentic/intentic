@@ -28,7 +28,9 @@ const isListed = computed(() => list.value !== undefined);
 const arriving = computed(() => (list.value ?? []).map(arrivingOf));
 const ring = computed(() => ringPercent(arriving.value));
 const count = computed(() => underway(arriving.value).length);
-const label = computed(() => (count.value === 0 ? t(`browsers.tools.downloads`) : t(`browsers.tools.downloading`, { count: count.value }, count.value)));
+const label = computed(() =>
+    count.value === 0 ? t(`browsers.tools.downloads`) : t(`browsers.tools.downloading`, { count: count.value }, count.value),
+);
 
 const button = useTemplateRef<HTMLElement>(`button`);
 const shown = ref(false);
@@ -62,7 +64,10 @@ onMounted(() => {
 });
 onBeforeUnmount(() => stop());
 
-defineExpose({ open, isListed });
+// The last of what the button is there for.
+const newest = computed(() => Math.max(0, ...(list.value ?? []).filter(({ isNew }) => isNew).map(({ id }) => id)));
+
+defineExpose({ open, isListed, newest });
 </script>
 
 <template>

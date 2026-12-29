@@ -7404,6 +7404,11 @@
             "pinTab": "Épingler l’onglet",
             "unpinTab": "Détacher l’onglet",
             "pinnedPage": "Revenir à la page épinglée",
+            "fold": {
+                "site": "Replier la barre sur ce site",
+                "app": "Replier la barre pour cette application",
+                "keep": "Garder la barre"
+            },
             "tabPlace": {
                 "beside": "Ouvrir à côté",
                 "join": "Joindre à",

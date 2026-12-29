@@ -18279,6 +18279,11 @@
             "pinTab": "Przypnij kartę",
             "unpinTab": "Odepnij kartę",
             "pinnedPage": "Wróć do przypiętej strony",
+            "fold": {
+                "site": "Zwiń pasek na tej stronie",
+                "app": "Zwiń pasek dla tej aplikacji",
+                "keep": "Zostaw pasek"
+            },
             "tabPlace": {
                 "beside": "Otwórz obok",
                 "join": "Połącz z",

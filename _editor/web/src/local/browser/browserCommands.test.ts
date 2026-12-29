@@ -48,3 +48,15 @@ it(`does the reverse of what is so already`, () => {
     run(`newPrivate`);
     expect(said).toEqual([{ do: `small`, on: false }, { do: `pin`, id: 3, pinned: false }, { do: `read`, id: 3, on: false }, `private`]);
 });
+
+it(`folds the bar where it can be, in the word for what is in front`, () => {
+    const at = (tab: Partial<LocalBrowserTab>, fold: boolean) => {
+        const { commands, said, run } = made(tab, { fold });
+        run(`fold`);
+        return { name: commands.find(({ id }) => id === `fold`)?.name, listed: commands.find(({ id }) => id === `fold`)?.listed, said };
+    };
+    expect(at({}, false)).toEqual({ name: t(`local.browser.fold.site`), listed: true, said: [{ do: `fold`, id: 3, on: true }] });
+    expect(at({ program: `app` }, false).name).toBe(t(`local.browser.fold.app`));
+    // Folded, the bar has a button for it.
+    expect(at({}, true)).toEqual({ name: t(`local.browser.fold.keep`), listed: undefined, said: [{ do: `fold`, id: 3, on: false }] });
+});

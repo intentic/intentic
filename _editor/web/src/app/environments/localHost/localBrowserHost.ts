@@ -488,6 +488,9 @@ export interface LocalBrowserState {
     /** The tabs whose pages are on screen in their places; what this page drew there is to be seen until they are. Never one of
      *  a `program`. */
     readonly laid: readonly number[];
+    /** Whether the bar is away, folded into the tab in front (its browser/fold.rs); none where it cannot be, nor in an app
+     *  older than that (2026-12-29). */
+    readonly fold?: boolean;
     /** The colour the page in front comes on, where it is to be shown in the dark. */
     readonly ground?: string | null;
     /** Closed tabs, newest first, under the ids they had. */
@@ -557,6 +560,8 @@ export type LocalBrowserAct =
     | { readonly do: `hide`; readonly id: number; readonly how: `on` | `wider` | `undo` | `done` | `all` }
     /** Of a document, which this page looks through itself: how many places the words stand at, and which is shown. */
     | { readonly do: `found`; readonly id: number; readonly count: number; readonly at: number }
+    /** The bar is to be away over the site or the app in tab `id`, or to be there, from now on. */
+    | { readonly do: `fold`; readonly id: number; readonly on: boolean }
     /** The keyboard came to what is drawn here round tab `id`'s page, and stays there: the bar is about that tab. */
     | { readonly do: `pane`; readonly id: number }
     /** The tab on `path` of the editor's: a sandbox, which has one tab and is come back to as it was left, or a page of the
@@ -655,6 +660,9 @@ export interface LocalBrowserPlace {
     /** How wide and how high this page is in those pixels, which the app's own may not match. */
     readonly viewport: number;
     readonly tall: number;
+    /** How high the bar over it is, and whether that is away: the app lays a page that comes up by which it is about to be. */
+    readonly bar?: number;
+    readonly folded?: boolean;
 }
 
 /** A part of that rectangle something of this page's lies over: the web page is cut out there. */

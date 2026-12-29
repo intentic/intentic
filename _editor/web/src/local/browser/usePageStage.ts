@@ -29,6 +29,9 @@ export interface StagePane {
     readonly row: boolean;
 }
 
+/** How high the bar over them is, and whether it is away (fold/useFold.ts). */
+export type StageBar = Required<Pick<LocalBrowserPlace, `bar` | `folded`>>;
+
 /** Where `element` is drawn on this page, as the app lays a webview over it. */
 export const placeOf = (element: HTMLElement): LocalBrowserPlace => {
     const { x, y, width, height } = element.getBoundingClientRect();
@@ -116,6 +119,8 @@ export const usePageStage = (
     rowOf: (id: number) => number,
     /** Tab `id` is laid where it was not. */
     laid: (id: number) => void,
+    /** The bar over them. */
+    bar: () => StageBar,
 ): void => {
     const isLaid = (pane: StagePane): boolean => !pane.drawn;
     const leaving = useLeaving();
@@ -188,7 +193,8 @@ export const usePageStage = (
         }
         const now = panes.value;
         const { cuts: over, surfaces } = covers.value;
-        const place = placeOf(element);
+        const placeNow = (): LocalBrowserPlace => ({ ...placeOf(element), ...bar() });
+        const place = placeNow();
         const tabs = now.map(({ id }) => id);
         const stilled = now.filter(isStilled).map(({ id }) => id);
         const away = now.filter((pane) => pane.drawn || isStilled(pane)).map(({ id }) => id);
@@ -214,7 +220,7 @@ export const usePageStage = (
             await drawn;
         }
         if (own === turn) {
-            await say({ place: placeOf(element), cuts, tabs, own: away, rows });
+            await say({ place: placeNow(), cuts, tabs, own: away, rows });
             dropped(own, now, stilled);
         }
     };

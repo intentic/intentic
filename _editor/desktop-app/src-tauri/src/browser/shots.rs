@@ -170,8 +170,7 @@ pub mod tests {
             y,
             width,
             height,
-            viewport: 0.0,
-            tall: 0.0,
+            ..Place::default()
         }
     }
 

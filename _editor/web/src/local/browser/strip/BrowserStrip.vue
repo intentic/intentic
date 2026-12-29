@@ -46,7 +46,7 @@ import StripEnd from "./StripEnd.vue";
 import { SYSTEM_END } from "./systemEnd";
 import { soundOf, usePlaying } from "./usePlaying";
 
-const { host, state, roster, sandboxes, carrier, marks, commands, thingCarrier } = defineProps<{
+const { host, state, roster, sandboxes, carrier, marks, commands, thingCarrier, folded } = defineProps<{
     host: LocalBrowserHost;
     /** Of the window whose strip this is, once it is known. */
     state: LocalBrowserState | undefined;
@@ -62,10 +62,14 @@ const { host, state, roster, sandboxes, carrier, marks, commands, thingCarrier }
     marks: PageMarks;
     /** What the browser does, which the + finds too. */
     commands: readonly BrowserCommand[];
+    /** The bar is away, in the tab in front (fold/useFold.ts). */
+    folded: StripTab[`folded`];
 }>();
 const emit = defineEmits<{
     open: [thing: OpenThing, beside: LocalBrowserBeside | undefined];
     aim: [thing: OpenThing | undefined];
+    /** The bar is to come out of the tab in front, or to go back into it. */
+    bar: [];
     /** A page is to open with an account that is still to be named. */
     nameAccount: [wanted: LocalBrowserUnnamed];
 }>();
@@ -104,7 +108,12 @@ const accountOf = ({ account }: LocalBrowserTab) => (account === undefined ? und
 const stripTab = (tab: LocalBrowserTab): StripTab =>
     withAccount(stripTabOf(tab, tabWords.value, boxOf(tab.sandbox), isAmongPinned(tabs.value, tab)), accountOf(tab));
 const strip = computed(() =>
-    tabs.value.map((tab): StripTab => ({ ...stripTab(tab), waiting: waitingIn(tab), sound: soundOf(playing.value, tab.id) })),
+    tabs.value.map((tab): StripTab => ({
+        ...stripTab(tab),
+        waiting: waitingIn(tab),
+        sound: soundOf(playing.value, tab.id),
+        folded: tab.id === front.value ? folded : undefined,
+    })),
 );
 const elsewhere = async (): Promise<readonly StripTab[]> => (await host.elsewhere()).map(stripTab);
 // And in the ones that are not open, on the way to them, but for while a new tab says it of each. The clock of Intentic OS's
@@ -301,7 +310,7 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             :joins="canJoin"
             :new-tab-note="waitingUnopened"
             :new-tab-open="state?.private === true ? undefined : opener?.isOpen === true"
-            @pick="(tab) => onTab(`select`, tab)"
+            @pick="(tab) => (tab.folded === undefined ? onTab(`select`, tab) : emit(`bar`))"
             @close="(tab) => onTab(`close`, tab)"
             @quick-open="openNew"
             @mute="(tab) => does(idOf(tab), { do: `mute`, on: tab.sound === `playing` })"

@@ -7404,6 +7404,11 @@
             "pinTab": "Tab anheften",
             "unpinTab": "Tab lösen",
             "pinnedPage": "Zur angehefteten Seite",
+            "fold": {
+                "site": "Leiste auf dieser Website einklappen",
+                "app": "Leiste für diese App einklappen",
+                "keep": "Leiste behalten"
+            },
             "tabPlace": {
                 "beside": "Daneben öffnen",
                 "join": "Zusammenlegen mit",

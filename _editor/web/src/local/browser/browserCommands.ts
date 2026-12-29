@@ -1,5 +1,5 @@
 import type { TypedT } from "@intentic/ui/i18n";
-import type { LocalBrowserAct, LocalBrowserState } from "../../app/environments/localHost";
+import type { LocalBrowserAct, LocalBrowserState, LocalBrowserTab } from "../../app/environments/localHost";
 import type { CommandCandidate } from "../../features/browsers/omnibox/rank";
 import { hasWords } from "./localTabs";
 
@@ -28,6 +28,13 @@ export interface CommandHands {
     readonly video?: (() => void) | undefined;
 }
 
+const foldName = (t: TypedT, isFolded: boolean, front: LocalBrowserTab): string => {
+    if (isFolded) {
+        return t(`local.browser.fold.keep`);
+    }
+    return front.drawn === undefined && front.program === undefined ? t(`local.browser.fold.site`) : t(`local.browser.fold.app`);
+};
+
 export const browserCommands = (t: TypedT, state: LocalBrowserState | undefined, hands: CommandHands): readonly BrowserCommand[] => {
     const isScreen = state?.screen === true;
     const front = state?.tabs.find((tab) => tab.id === state.active);
@@ -52,6 +59,15 @@ export const browserCommands = (t: TypedT, state: LocalBrowserState | undefined,
                 name: t(`local.browser.findInPage`),
                 listed: true,
                 run: () => hands.act({ do: `find`, id: front.id }),
+            },
+        // Folded, the bar has a button that keeps it.
+        front !== undefined &&
+            state?.fold !== undefined && {
+                id: `fold`,
+                icon: state.fold ? `chevron-down` : `chevron-up`,
+                name: foldName(t, state.fold, front),
+                ...(state.fold ? {} : { listed: true }),
+                run: () => hands.toPage({ do: `fold`, id: front.id, on: state.fold !== true }),
             },
         translate && { id: `translate`, icon: `translate`, name: t(`local.browser.translate.menu`), listed: true, run: translate },
         downloads && { id: `downloads`, icon: `download`, name: t(`browsers.tools.downloads`), listed: true, run: downloads },

@@ -7404,6 +7404,11 @@
             "pinTab": "Pin tab",
             "unpinTab": "Unpin tab",
             "pinnedPage": "Back to pinned page",
+            "fold": {
+                "site": "Fold the bar on this site",
+                "app": "Fold the bar for this app",
+                "keep": "Keep the bar"
+            },
             "tabPlace": {
                 "beside": "Open beside",
                 "join": "Join with",

@@ -122,6 +122,9 @@ pub struct Tab {
     /// The address it was pinned at, which it comes back on (pinned_site.rs).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub home: Option<String>,
+    /// Where one pinned before such an address was kept came back. It is not brought back there: only what is known of it.
+    #[serde(skip)]
+    pub stood: Option<String>,
     /// The tab whose page opened it.
     #[serde(skip)]
     pub opener: Option<u32>,
@@ -215,6 +218,12 @@ impl Tab {
         self.drawn.is_none() && self.program.is_none()
     }
 
+    /// The address it is known to be pinned on, where it is pinned.
+    pub fn pinned_on(&self) -> Option<&str> {
+        let on = self.home.as_deref().or(self.stood.as_deref());
+        on.filter(|_| self.pinned)
+    }
+
     /// Whether it is a new tab: no page yet, and no window.
     pub fn is_new(&self) -> bool {
         self.url.is_empty() && self.program.is_none()
@@ -252,6 +261,7 @@ impl Tabs {
             .into_iter()
             .map(|tab| Tab {
                 id: id(),
+                stood: (tab.pinned && tab.home.is_none()).then(|| tab.url.clone()),
                 url: tab.url,
                 title: tab.title,
                 favicon: tab.favicon,
@@ -452,6 +462,7 @@ impl Tabs {
             key: (key != tab.id).then_some(key),
             pinned: was.pinned,
             home: was.home.clone(),
+            stood: was.stood.clone(),
             split: was.split,
             share: was.share,
             // What the editor draws is signed in as nobody but the person.
@@ -757,6 +768,7 @@ impl Tabs {
             favicon: was.favicon,
             pinned: was.pinned,
             home: was.home,
+            stood: was.stood,
             drawn: was.drawn,
             sandbox: was.sandbox,
             account: was.account,
@@ -899,6 +911,26 @@ mod tests {
         );
         tabs.pin(4, false);
         assert_eq!(tabs.get(4).unwrap().home, None);
+    }
+
+    #[test]
+    fn one_pinned_before_its_address_was_kept_is_known_by_where_it_came_back() {
+        let mut tabs = three();
+        tabs.pin(2, true);
+        tabs.get_mut(2).unwrap().home = None;
+        let kept = tabs.kept(&Stands::default()).unwrap();
+        let mut next = 20;
+        let mut back = Tabs::restored(kept, || {
+            next += 1;
+            next
+        });
+        let on = |tabs: &Tabs, id| tabs.get(id).unwrap().pinned_on().map(str::to_string);
+        back.get_mut(21).unwrap().url = "https://far.test/".to_string();
+        assert_eq!(on(&back, 21).as_deref(), Some("https://2.test/"));
+        // It is not brought back there, and a tab that is not pinned is on nothing.
+        assert_eq!((&back.get(21).unwrap().home, on(&back, 22)), (&None, None));
+        back.pin(21, false);
+        assert_eq!(on(&back, 21), None);
     }
 
     #[test]

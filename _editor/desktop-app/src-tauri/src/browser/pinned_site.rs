@@ -22,6 +22,11 @@ fn site_of(address: &str) -> Option<String> {
     Some(name.unwrap_or(host).to_string())
 }
 
+/// Whether `one` and `other` are of one site. Pure.
+pub(super) fn is_one(one: &str, other: &str) -> bool {
+    site_of(one).is_some_and(|site| site_of(other) == Some(site))
+}
+
 /// Whether a link to `to` leads out of a tab pinned on `from`. One that says where to come back to, as a sign-in does, is
 /// followed there. Pure.
 #[cfg_attr(not(windows), allow(dead_code))]

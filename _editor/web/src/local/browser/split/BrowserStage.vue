@@ -19,7 +19,7 @@ import type {
 import CardAhead from "../CardAhead.vue";
 import { isKept, type OpenFace } from "../opener/openThings";
 import { faceOf } from "../paneFace";
-import { type StagePane, usePageStage } from "../usePageStage";
+import { type StageBar, type StagePane, usePageStage } from "../usePageStage";
 import BrowserPane from "./BrowserPane.vue";
 import LandingPreview from "./LandingPreview.vue";
 import SplitDivider from "./SplitDivider.vue";
@@ -27,7 +27,7 @@ import { besideOf, comingOf, inFront, type Landing, landingOf, paneBoxes, paneSt
 import { useShares } from "./useShares";
 import type { Carried, Joining } from "./useTabCarry";
 
-const { host, state, roster, act, carried, joining, aimed } = defineProps<{
+const { host, state, roster, act, carried, joining, aimed, bar } = defineProps<{
     host: LocalBrowserHost;
     state: LocalBrowserState | undefined;
     roster: LocalBrowserRoster | undefined;
@@ -39,6 +39,7 @@ const { host, state, roster, act, carried, joining, aimed } = defineProps<{
     joining: Joining | undefined;
     /** What a press would open beside the one in front. */
     aimed: OpenFace | undefined;
+    bar: StageBar;
 }>();
 const emit = defineEmits<{
     go: [url: string, newTab: boolean];
@@ -80,6 +81,7 @@ usePageStage(
     (id) => paneOf(id)?.still,
     (id) => paneOf(id)?.rowHeight() ?? 0,
     (id) => emit(`laid`, id),
+    () => bar,
 );
 
 const isCovered = computed(() => tabs.value.length > 0 && tabs.value.every((tab) => isLaid(tab.id)));

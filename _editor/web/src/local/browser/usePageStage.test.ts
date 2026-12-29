@@ -61,6 +61,7 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
                 (id) => stills.get(id),
                 () => 36,
                 () => {},
+                () => ({ bar: 40, folded: false }),
             );
             return () => null;
         },

@@ -129,6 +129,11 @@ fn app_in(path: &str) -> Option<(String, Option<String>)> {
     Some((said("app").unwrap_or_default(), said("name")))
 }
 
+/// Whether an app is what the page at `url` is of, or the desktop they are on. Pure.
+pub(super) fn is_app(url: &str) -> bool {
+    app_in(url).is_some()
+}
+
 /// The app that the page at `url` is of, as its sandbox has it. Pure.
 pub(super) fn app_at(url: &str) -> Option<String> {
     app_in(url)

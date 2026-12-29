@@ -20,7 +20,7 @@ use super::tabs::{Drawn, Program, Tab};
 use super::{bar, pinned_apps};
 use super::{changed, editor, focus_front, forget, moving, screen, Browser, Host};
 use crate::seams::Standing;
-use crate::setup_link::apps::Command;
+use crate::setup_link::apps::{Command, Installed};
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use tauri::{AppHandle, Manager};
@@ -44,11 +44,43 @@ pub struct Window {
 /// Whether `app`, as a program calls itself or a sandbox has it, is the one a sandbox has as `key`: `org.gimp.GIMP` is
 /// `debian:gimp`. Pure.
 pub(super) fn is_app(app: Option<&str>, key: &str) -> bool {
-    let own = |name: &str| {
-        let name = name.split_once(':').map_or(name, |(_, id)| id);
-        name.rsplit('.').next().unwrap_or(name).to_lowercase()
+    app.is_some_and(|app| !own_name(app).is_empty() && own_name(app) == own_name(key))
+}
+
+/// What an app goes by, whoever names it. Pure.
+pub(super) fn own_name(app: &str) -> String {
+    let name = app.split_once(':').map_or(app, |(_, id)| id);
+    name.rsplit('.').next().unwrap_or(name).to_lowercase()
+}
+
+/// The app `sandbox` has that is called `app`, by the sandbox or by itself. Pure.
+fn known_as<'a>(apps: &'a pinned_apps::Apps, sandbox: &str, app: &str) -> Option<&'a Installed> {
+    let installed = apps.get(sandbox).map_or(&[][..], Vec::as_slice);
+    let known = installed.iter().find(|it| it.key == app);
+    known.or_else(|| installed.iter().find(|it| is_app(Some(app), &it.key)))
+}
+
+/// Which of `tabs` are of an app that is opened with something else too, and has that on the bar: by its window, or by its
+/// page until that is there, so the bar is over the one as it is over the other (fold.rs).
+pub(super) fn with_more(app: &AppHandle, tabs: &[Tab]) -> Vec<u32> {
+    let name_of = |tab: &Tab| match tab.program {
+        Some(_) => tab.app.clone(),
+        None => tab.drawn.and_then(|_| editor::app_at(&tab.url)),
     };
-    app.is_some_and(|app| !own(app).is_empty() && own(app) == own(key))
+    let named: Vec<(u32, String, String)> = tabs
+        .iter()
+        .filter_map(|tab| Some((tab.id, tab.sandbox.clone()?, name_of(tab)?)))
+        .collect();
+    if named.is_empty() {
+        return Vec::new();
+    }
+    let has = |apps: &pinned_apps::Apps| {
+        let with = named.iter().filter(|(_, sandbox, name)| {
+            known_as(apps, sandbox, name).is_some_and(|it| !it.commands.is_empty())
+        });
+        with.map(|(id, ..)| *id).collect()
+    };
+    pinned_apps::read(app, has).unwrap_or_default()
 }
 
 /// What `tab`, which a window of an app stands in, has on the bar, of what the sandboxes have: each leads to the app's own page
@@ -58,9 +90,7 @@ fn commands_of(tab: &Tab, apps: &pinned_apps::Apps) -> Vec<bar::Item> {
     let Some((sandbox, app)) = its.filter(|_| tab.program == Some(Program::App)) else {
         return Vec::new();
     };
-    let installed = apps.get(sandbox).map_or(&[][..], Vec::as_slice);
-    let known = installed.iter().find(|it| it.key == app);
-    let Some(it) = known.or_else(|| installed.iter().find(|it| is_app(Some(app), &it.key))) else {
+    let Some(it) = known_as(apps, sandbox, app) else {
         return Vec::new();
     };
     let item = |command: &Command| bar::Item {
@@ -756,6 +786,7 @@ mod tests {
             height: 520.0,
             viewport: 1000.0,
             tall: 600.0,
+            ..Default::default()
         };
         let laid = laid(&host, &[(1, place), (9, place)], 2000.0);
         assert_eq!(laid.len(), 1);

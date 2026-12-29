@@ -7,7 +7,8 @@
      from more than one window, each window's run of tabs opens with a small mark of whose it is. A web page shows
      its site's icon at rest and a speaker while it plays sound (pressed, it mutes); a right-click opens the tab's own
      menu, whose rows the caller gives; and a tab is dragged along its own window's run to a new place, or, where the
-     caller has somewhere to put it (`carrier`), off the strip. TABS SIDE BY SIDE STAND HERE AS ONE (`split`): one shape with
+     caller has somewhere to put it (`carrier`), off the strip. What stood over its page can be folded into the tab in front
+     (`folded`), which has an arrow then. TABS SIDE BY SIDE STAND HERE AS ONE (`split`): one shape with
      a segment for each, lifted together, each pressed, closed and pulled out by itself. The seam between two holds them:
      dragged it moves them all, double-clicked it lets them go. A tab held over another (`joins`) comes to stand as one with
      it, and is drawn so before it is let go. What a tab IS stays the caller's: this draws, it decides nothing. -->
@@ -388,10 +389,9 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                             type="button"
                             role="tab"
                             :aria-selected="item.tab.id === activeId"
+                            :aria-expanded="item.tab.folded?.open"
                             class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch rounded-t-lg pl-3 pr-1 text-left text-xs focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500 @max-[4.5rem]:justify-center @max-[4.5rem]:px-0"
-                            :aria-label="
-                                item.tab.compact === true ? [item.tab.label, item.tab.account?.name].filter(Boolean).join(`, `) : undefined
-                            "
+                            :aria-label="item.tab.compact === true ? [item.tab.label, item.tab.account?.name].filter(Boolean).join(`, `) : undefined"
                             v-tooltip.bottom="hoverOf(item.tab)"
                             @click="emit('pick', item.tab)"
                         >
@@ -437,6 +437,17 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                             <span class="min-w-0 flex-1 truncate @max-[4.5rem]:hidden">{{ item.tab.label }}</span>
                             <span v-if="item.tab.account" class="sr-only">, {{ item.tab.account.name }}</span>
                             <span v-if="item.tab.kind" class="sr-only">, {{ item.tab.kind }}</span>
+                            <span
+                                v-if="item.tab.folded"
+                                class="relative flex shrink-0 text-muted"
+                                :class="item.tab.compact === true ? `-ml-1.5` : ``"
+                            >
+                                <Icon name="chevron-down" class="text-2xs transition-transform" :class="item.tab.folded.open ? `rotate-180` : ``" />
+                                <template v-if="item.tab.folded.news">
+                                    <span class="absolute inset-x-0 -top-1.5 mx-auto size-1.5 rounded-full bg-primary-500" aria-hidden="true" />
+                                    <span class="sr-only">, {{ item.tab.folded.news }}</span>
+                                </template>
+                            </span>
                         </button>
                         <!-- The window's picture is being recorded, and this tab is what it shows. -->
                         <span

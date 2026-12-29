@@ -93,3 +93,15 @@ test(`of two that stand as one, each is pulled out by itself, and the seam betwe
     seam.click();
     expect(said).toEqual([`part p3 2`, `join p3 left of p2`, `move p3 0`, `separate p3`, `pick p3`]);
 });
+
+test(`what is folded into the tab in front is said to be out or not, with what came to it`, async () => {
+    const drawn = (folded: StripTab[`folded`]): HTMLElement => {
+        const host = mount(LiveTabStrip, { tabs: [{ ...tab(`p1`), folded }, tab(`p2`)], activeId: `p1` });
+        return host.querySelector<HTMLElement>(`[data-tab-id="p1"] button[role="tab"]`)!;
+    };
+    expect(drawn(undefined).hasAttribute(`aria-expanded`)).toBe(false);
+    expect(drawn({ open: false }).getAttribute(`aria-expanded`)).toBe(`false`);
+    const out = drawn({ open: true, news: `Downloads` });
+    expect(out.getAttribute(`aria-expanded`)).toBe(`true`);
+    expect(out.textContent).toContain(`Downloads`);
+});

@@ -11,7 +11,7 @@ const GAP: f64 = 8.0;
 /// The rectangle a host leaves for what is in front, in its own CSS pixels, of which its page is `viewport` wide and
 /// `tall` high. An engine may draw a CSS pixel larger than one of the window's (WebKitGTK follows the desktop's font
 /// size), so a place is taken by how much of the host it is ([`Place::over`]).
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
 pub struct Place {
     pub x: f64,
     pub y: f64,
@@ -20,6 +20,11 @@ pub struct Place {
     pub viewport: f64,
     #[serde(default)]
     pub tall: f64,
+    /// How high the bar over it is, and whether that was away as the host said this (fold.rs).
+    #[serde(default)]
+    pub bar: f64,
+    #[serde(default)]
+    pub folded: bool,
 }
 
 /// A part of the host that something of its own lies over the page in: the page is cut out there, and what is under it
@@ -56,6 +61,23 @@ impl Place {
             height: ((self.y + self.height) * scale).round() - y,
             viewport: width,
             tall: self.tall * scale,
+            bar: self.bar * scale,
+            folded: self.folded,
+        }
+    }
+
+    /// The same with the bar over it away, or there, whichever it was as the host said this: the host is about to have it so.
+    fn folds(self, folded: bool) -> Self {
+        let more = match (self.folded, folded) {
+            (false, true) => self.bar,
+            (true, false) => -self.bar,
+            _ => 0.0,
+        };
+        Place {
+            y: self.y - more,
+            height: (self.height + more).max(1.0),
+            folded,
+            ..self
         }
     }
 
@@ -171,6 +193,8 @@ struct Pane {
 pub struct Stage {
     /// The rectangle, as the host said last.
     place: Option<Place>,
+    /// The bar over what is in front is away.
+    folded: bool,
     cuts: Vec<Cut>,
     /// The host draws over all of it.
     over: bool,
@@ -184,8 +208,15 @@ pub struct Stage {
 }
 
 impl Stage {
+    /// Where what is in front goes.
     pub fn place(&self) -> Option<Place> {
-        self.place
+        self.place.map(|place| place.folds(self.folded))
+    }
+
+    /// Whether the bar over what is in front is away (fold.rs), which a page that comes up is laid by at once: the host says
+    /// its place anew only once it has drawn itself so.
+    pub fn folds(&mut self, folded: bool) {
+        self.folded = folded;
     }
 
     pub fn cuts(&self) -> &[Cut] {
@@ -303,7 +334,7 @@ impl Stage {
         let ids: Vec<u32> = front.iter().map(|(id, ..)| *id).collect();
         self.stand(&ids);
         let shares: Vec<f64> = front.iter().map(|(.., share)| *share).collect();
-        let places = self.place.filter(|_| !self.over);
+        let places = self.place().filter(|_| !self.over);
         let places = places.map_or_else(Vec::new, |place| place.panes(&shares));
         let mut plan = Plan::default();
         let mut waits = false;
@@ -392,6 +423,8 @@ mod tests {
         height: 781.0,
         viewport: 1344.0,
         tall: 864.0,
+        bar: 40.0,
+        folded: false,
     };
 
     fn stage() -> Stage {
@@ -534,6 +567,26 @@ mod tests {
         // A host that never said how tall it is has the page where it was.
         let old = Place { tall: 0.0, ..PLACE };
         assert_eq!(old.resized(1000.0, 600.0), old);
+    }
+
+    #[test]
+    fn a_page_is_laid_by_whether_the_bar_is_away_before_the_host_is() {
+        let mut stage = stage();
+        let at = |stage: &mut Stage| {
+            let place = page(stage, 1).laid[0].place;
+            assert_eq!(stage.place(), Some(place));
+            (place.y, place.height)
+        };
+        let away = (PLACE.y - 40.0, PLACE.height + 40.0);
+        stage.folds(true);
+        assert_eq!(at(&mut stage), away);
+        // The host has drawn itself so, and says where that leaves the page.
+        let said = PLACE.folds(true);
+        assert_eq!((said.y, said.height, said.folded), (away.0, away.1, true));
+        stage.said(Some(said), Vec::new(), &[1], &[], &[], &[1]);
+        assert_eq!(at(&mut stage), away);
+        stage.folds(false);
+        assert_eq!(at(&mut stage), (PLACE.y, PLACE.height));
     }
 
     #[test]

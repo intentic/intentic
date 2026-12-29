@@ -28,6 +28,7 @@ import { answerBar, barOf } from "./devBar";
 import { articleHtml, articlePicture } from "./devArticle";
 import { downloadVerbs } from "./devDownloads";
 import { looked } from "./devFind";
+import { foldSaid, placeWith, turnFold } from "./devFold";
 import { historyIcons, historyVerbs, wentTo } from "./devHistory";
 import { installDevOs, osVerb } from "./devOs";
 import { beginPlaying, playingVerbs } from "./devPlaying";
@@ -268,6 +269,7 @@ const said = (): LocalBrowserState => ({
     tabs: [...state.tabs],
     active: state.active,
     laid: laid(),
+    fold: foldSaid(inFront(), state.active),
     closed: [...state.closed],
     private: isPrivate,
     ...(query.has(`os`) ? { screen: true, privateTabs } : {}),
@@ -721,6 +723,12 @@ const act = (asked: LocalBrowserAct): void => {
         case `resetZoom`:
             put(asked.id, { zoom: undefined });
             break;
+        case `fold`:
+            turnFold(
+                state.tabs.find((tab) => tab.id === asked.id),
+                asked.on,
+            );
+            break;
         case `pane`:
             state = { ...state, active: asked.id };
             break;
@@ -775,14 +783,15 @@ const middleOf = (at: LocalBrowserPlace): LocalBrowserPlace => {
 const lay = (): void => {
     const front = inFront();
     const whole = front.reduce((sum, { share = 1 }) => sum + share, 0);
-    const wide = (placed?.at.width ?? 0) - GAP * (front.length - 1);
-    let left = placed?.at.x ?? 0;
+    const place = placed === null ? null : placeWith(placed.at, foldSaid(front, state.active) === true);
+    const wide = (place?.width ?? 0) - GAP * (front.length - 1);
+    let left = place?.x ?? 0;
     const seen = new Set<HTMLIFrameElement>();
     for (const tab of front) {
         const width = (wide * (tab.share ?? 1)) / whole;
-        if (placed !== null && isUp(tab)) {
+        if (placed !== null && place !== null && isUp(tab)) {
             const row = placed.rows.get(tab.id) ?? 0;
-            const room = { ...placed.at, x: left, y: placed.at.y + row, width, height: placed.at.height - row };
+            const room = { ...place, x: left, y: place.y + row, width, height: place.height - row };
             const at = tab.program === `app` ? middleOf(room) : room;
             const frame = frameOf(tab);
             seen.add(frame);

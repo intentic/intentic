@@ -56,12 +56,17 @@ pub(super) fn put(tab: &mut Tab, items: Vec<Item>) -> bool {
 
 /// Tab `id`'s page, at `page`, says which shortcuts its site has.
 pub(super) fn named(app: &AppHandle, id: u32, page: &str, shortcuts: Vec<Shortcut>) {
-    let told = app.state::<Browser>().with_host_of(id, |label, host| {
+    let browser = app.state::<Browser>();
+    let told = browser.with_host_of(id, |label, host| {
         let tab = host
             .tabs
             .get_mut(id)
             .filter(|tab| tab.drawn.is_none() && same(&tab.url, page))?;
-        put(tab, items_for(page, shortcuts)).then(|| label.to_string())
+        let is_news = put(tab, items_for(page, shortcuts));
+        if host.private.is_none() {
+            browser.folds().sees(tab);
+        }
+        is_news.then(|| label.to_string())
     });
     if let Some(label) = told.flatten() {
         tell(app, &label);

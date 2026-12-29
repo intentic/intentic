@@ -41,6 +41,9 @@ export interface StripTab {
     // The account its page is signed in with, where that is another than the reader's usual one: its letter on its colour after
     // the icon, and in the note.
     readonly account?: StripAccount | undefined;
+    // What stood over its page is folded into it, on the tab in front: a press puts that out, and away again. What came to it
+    // unseen, in a word.
+    readonly folded?: { readonly open: boolean; readonly news?: string | undefined } | undefined;
     // How much in it waits for the reader, on a tab that is not in front: a small count after the title.
     readonly waiting?: { readonly count: number; readonly note: string } | undefined;
     // Tabs of the same one, next to each other, are shown side by side, and stand on the strip as one.

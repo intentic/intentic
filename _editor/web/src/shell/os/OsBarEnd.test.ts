@@ -70,6 +70,7 @@ const mount = async (now: LocalBrowserState = state, whose = roster) => {
                 sandboxes: [],
                 carrier,
                 thingCarrier: carrier,
+                folded: undefined,
                 marks: NO_MARKS,
                 commands: [],
                 state: shown.value,
