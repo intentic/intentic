@@ -28,6 +28,7 @@ import { accountOf, accountsSaid, accountVerbs } from "./devAccounts";
 import { answerBar, barOf } from "./devBar";
 import { articleHtml, articlePicture } from "./devArticle";
 import { downloadVerbs } from "./devDownloads";
+import { dialogsPicture, layDialogs } from "./devDialog";
 import { looked } from "./devFind";
 import { foldSaid, placeWith, turnFold } from "./devFold";
 import { historyIcons, historyVerbs, wentTo } from "./devHistory";
@@ -44,7 +45,8 @@ import { translatedHtml, translateVerbs, translationOf } from "./devTranslate";
    `?split=2|3` starts with that many side by side, and `?windows` has other strips to send a tab to. `?os` is Intentic OS's
    screen (devOs.ts), with a program's window of one size in a tab, which nothing can be cut out of, and `?privateTabs=<n>` there;
    `?accounts` has others to open a page with (devAccounts.ts), and with `?tabs` a site open as one of them beside the usual one;
-   `?playing` has something play in the first site's tab (devPlaying.ts);
+   `?playing` has something play in the first site's tab (devPlaying.ts), and `?dialog` a dialog over a program's window
+   (devDialog.ts);
    an app opened there has an updater's window in its tab first, then its own. Any page but the front of its site is an article,
    and `?read` starts on one read as a document; one at `thin.` has nothing in it to read. With `?translate` they are in German
    (devTranslate.ts). */
@@ -806,11 +808,15 @@ const lay = (): void => {
     const wide = (place?.width ?? 0) - GAP * (front.length - 1);
     let left = place?.x ?? 0;
     const seen = new Set<HTMLIFrameElement>();
+    const programs: { id: number; at: LocalBrowserPlace; isUp: boolean }[] = [];
     for (const tab of front) {
         const width = (wide * (tab.share ?? 1)) / whole;
-        if (placed !== null && place !== null && isUp(tab)) {
-            const row = placed.rows.get(tab.id) ?? 0;
-            const room = { ...place, x: left, y: place.y + row, width, height: place.height - row };
+        const row = placed?.rows.get(tab.id) ?? 0;
+        const room = place === null ? undefined : { ...place, x: left, y: place.y + row, width, height: place.height - row };
+        if (room !== undefined && tab.program === `app`) {
+            programs.push({ id: tab.id, at: middleOf(room), isUp: isUp(tab) });
+        }
+        if (placed !== null && room !== undefined && isUp(tab)) {
             const at = tab.program === `app` ? middleOf(room) : room;
             const frame = frameOf(tab);
             seen.add(frame);
@@ -827,6 +833,7 @@ const lay = (): void => {
         left += width + GAP;
     }
     [...frames.values()].filter((frame) => !seen.has(frame)).forEach((frame) => (frame.style.display = `none`));
+    layDialogs(programs);
 };
 const place = ({ place: at, cuts, own, rows }: Pick<Given, `place` | `cuts` | `own` | `rows`>): void => {
     const before = laid().join(` `);
@@ -1087,6 +1094,7 @@ const pageVerbs = (given: Given, args: InvokeArgs | undefined): Verbs => ({
     browser_act: () => act(given.act),
     browser_place: () => place(given),
     browser_picture: () => picture(Number(given.id)),
+    browser_dialogs: dialogsPicture,
     browser_focus_page: () => undefined,
     browser_elsewhere: () => (isPrivate ? [] : ELSEWHERE),
     browser_reading: () => {

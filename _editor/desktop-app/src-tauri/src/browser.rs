@@ -2531,23 +2531,17 @@ fn page_in_front(webview: &View) -> Option<View> {
 pub async fn browser_picture(webview: View, id: u32) -> Result<tauri::ipc::Response, String> {
     refused(&webview)?;
     let app = webview.app_handle();
-    let across = across(app, webview.label());
-    let (window, room) = {
+    let window = {
         let browser = app.state::<Browser>();
         let hosts = browser.hosts();
         let host = hosts.get(webview.label());
-        let place = host.and_then(|host| host.stage.pane_of(id, &host.tabs.panes()));
-        let room = place.map(|place| place.over(across));
-        (
-            host.and_then(|host| host.tabs.get(id))
-                .map(|tab| tab.window),
-            room.map(|room| (room.width as i64, room.height as i64)),
-        )
+        host.and_then(|host| host.tabs.get(id))
+            .map(|tab| tab.window)
     };
     let picture = match (window, view_of(app, id)) {
         (Some(Some(window)), _) => {
             let app = app.clone();
-            let taken = move || crate::seams::screen().picture_of(&app, window, room);
+            let taken = move || crate::seams::screen().picture_of(&app, window);
             tauri::async_runtime::spawn_blocking(taken)
                 .await
                 .unwrap_or_default()
@@ -2556,6 +2550,28 @@ pub async fn browser_picture(webview: View, id: u32) -> Result<tauri::ipc::Respo
         _ => None,
     };
     Ok(tauri::ipc::Response::new(picture.unwrap_or_default()))
+}
+
+/// The dialogs over the windows in front, as they look now: one picture as large as the host, seen through everywhere else, as
+/// image bytes; empty where there are none.
+#[tauri::command]
+pub async fn browser_dialogs(webview: View) -> Result<tauri::ipc::Response, String> {
+    refused(&webview)?;
+    let (app, label) = (webview.app_handle().clone(), webview.label().to_string());
+    let across = across(&app, &label);
+    let windows = {
+        let browser = app.state::<Browser>();
+        let hosts = browser.hosts();
+        let host = hosts.get(&label);
+        host.map_or_else(Vec::new, |host| programs::standing(host, across))
+    };
+    if windows.is_empty() {
+        return Ok(tauri::ipc::Response::new(Vec::new()));
+    }
+    let taken = move || crate::seams::screen().picture_over(&app, &label, &windows);
+    let picture = tauri::async_runtime::spawn_blocking(taken).await;
+    let picture = picture.unwrap_or_default().unwrap_or_default();
+    Ok(tauri::ipc::Response::new(picture))
 }
 
 /// The keyboard to the page in front.

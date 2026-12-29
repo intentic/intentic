@@ -49,6 +49,7 @@ const emit = defineEmits<{
 
 const t = useT();
 const stage = useTemplateRef<HTMLElement>(`stage`);
+const dialogs = useTemplateRef<HTMLCanvasElement>(`dialogs`);
 
 const tabs = computed(() => inFront(state?.tabs ?? [], state?.active));
 const isPrivate = computed(() => state?.private === true);
@@ -79,6 +80,7 @@ usePageStage(
     stage,
     stagePanes,
     (id) => paneOf(id)?.still,
+    dialogs,
     (id) => paneOf(id)?.rowHeight() ?? 0,
     (id) => emit(`laid`, id),
     () => bar,
@@ -195,7 +197,7 @@ defineExpose({ landing, focusFind });
         <div
             v-if="leavingAt !== undefined"
             data-over-page
-            class="pointer-events-none absolute inset-y-0 flex flex-col items-center justify-center gap-2 bg-canvas px-4 text-sm text-muted"
+            class="pointer-events-none absolute inset-y-0 z-40 flex flex-col items-center justify-center gap-2 bg-canvas px-4 text-sm text-muted"
             :style="styles[leavingAt]"
         >
             <Icon name="separate-tabs" class="text-xl" aria-hidden="true" />
@@ -206,12 +208,14 @@ defineExpose({ landing, focusFind });
             <LandingPreview
                 v-if="marked"
                 data-over-page
-                class="split-landing pointer-events-none absolute inset-y-2"
+                class="split-landing pointer-events-none absolute inset-y-2 z-40"
                 :face="marked.face"
                 :low="marked.low"
                 :style="{ left: `${marked.box.left + LANDING_INSET}px`, width: `${marked.box.width - 2 * LANDING_INSET}px` }"
             />
         </Transition>
+        <!-- Over the strip and its bar as well, and under what hangs there: as large as this page, wherever the stage is. -->
+        <canvas ref="dialogs" hidden aria-hidden="true" class="pointer-events-none fixed inset-0 z-30 size-full" />
         <slot />
         <!-- Asked for is not there yet: a sandbox takes seconds to come, and until then nothing lies over this. -->
         <div v-if="host.seesThrough !== true" class="pointer-events-none absolute inset-y-0 overflow-hidden" :style="styles[0]">

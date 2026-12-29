@@ -1,10 +1,11 @@
 import { within } from "@intentic/base/async";
 import { type ComputedRef, onBeforeUnmount, onMounted, type ShallowRef, watch } from "vue";
 import type { LocalBrowserCut, LocalBrowserHost, LocalBrowserPlace, LocalBrowserRow } from "../../app/environments/localHost";
-import { afterPaint } from "../../lib/afterPaint";
 import { isHint, overlaps, useCovers } from "./coverOf";
+import { useDialogsOver } from "./dialogsOver";
 import { useLeaving } from "./leaving";
 import { presented } from "./presented";
+import { draw, imageOf } from "./stills";
 
 // THE RECTANGLE WHAT IS IN FRONT IS LAID OVER, one tab or a few side by side: said to the app as this page's layout moves,
 // with what of this page's lies over it, and which of those tabs this page draws itself. Whatever is said is said so that
@@ -12,7 +13,8 @@ import { presented } from "./presented";
 // is not (leaving.ts).
 //
 // A PROGRAM'S WINDOW is the system's, and lies over all of this page's whatever engine draws that: nothing can be cut out of
-// it. So while anything hangs there, its pane has a picture of it instead.
+// it. So while anything hangs there, its pane has a picture of it instead, and this page one of the dialogs over it
+// (dialogsOver.ts).
 
 // Past this a dialog matters more than what is behind it.
 const PICTURE_MS = 300;
@@ -75,29 +77,13 @@ const same = (one: Said | undefined, other: Said): boolean => JSON.stringify(one
 
 const isSame = (one: readonly LocalBrowserCut[], other: readonly LocalBrowserCut[]): boolean => JSON.stringify(one) === JSON.stringify(other);
 
-/** The page's picture, ready to be drawn; none where it is late or will not be read, and the dialog is shown without. */
-const imageOf = async (picture: Promise<Blob | undefined>): Promise<ImageBitmap | undefined> => {
-    try {
-        const taken = await within(picture, PICTURE_MS, undefined);
-        return taken === undefined ? undefined : await createImageBitmap(taken);
-    } catch (error) {
-        console.warn(`browser: the page's picture could not be drawn`, error);
-        return undefined;
-    }
-};
-
 /** Where a program's window begins that is this large: in the middle of its place, or at its corner where it is larger, as the
  *  app has it (its shell/programs.rs). */
 const middleOf = (size: number): string => `max(0px, round(down, 50% - ${size / 2}px, 1px))`;
 
-/** A page's picture is in the screen's pixels, and fills its place. A window's is as large as that is, or, with its dialogs over it,
- *  as its place. */
-const draw = async (canvas: HTMLCanvasElement, image: ImageBitmap, isWindow: boolean): Promise<void> => {
-    [canvas.width, canvas.height] = [image.width, image.height];
-    [canvas.style.left, canvas.style.top] = isWindow ? [middleOf(image.width), middleOf(image.height)] : [``, ``];
-    canvas.getContext(`2d`)?.drawImage(image, 0, 0);
-    canvas.hidden = false;
-    await afterPaint();
+/** A window's picture is as large as that is. A page's is in the screen's pixels, and fills its place. */
+const stand = ({ style }: HTMLCanvasElement, { width, height }: ImageBitmap, isWindow: boolean): void => {
+    [style.left, style.top] = isWindow ? [middleOf(width), middleOf(height)] : [``, ``];
 };
 
 /** Calls `moved` each time `stage` or the window is another size, for as long as the component is up. */
@@ -116,12 +102,14 @@ const useMoves = (stage: Readonly<ShallowRef<HTMLElement | null>>, moved: () => 
 };
 
 export const usePageStage = (
-    host: Pick<LocalBrowserHost, `place` | `picture` | `seesThrough`>,
+    host: Pick<LocalBrowserHost, `place` | `picture` | `dialogs` | `onDialogs` | `seesThrough`>,
     stage: Readonly<ShallowRef<HTMLElement | null>>,
     /** The tabs in front, left to right. */
     panes: ComputedRef<readonly StagePane[]>,
     /** Where tab `id`'s picture is drawn, while something stands over it that it cannot be seen behind. */
     stillOf: (id: number) => HTMLCanvasElement | null | undefined,
+    /** And where the dialogs over them are: over all of this page. */
+    dialogs: Readonly<ShallowRef<HTMLCanvasElement | null>>,
     /** How high the row over tab `id`'s page is. */
     rowOf: (id: number) => number,
     /** Tab `id` is laid where it was not. */
@@ -151,6 +139,7 @@ export const usePageStage = (
     // The state asked for last: what an older one still waits for is dropped.
     let turn = 0;
     const stills = new Set<number>();
+    const over = useDialogsOver(host, dialogs);
 
     const say = async (now: Said): Promise<void> => {
         const release = leaving.release();
@@ -171,11 +160,12 @@ export const usePageStage = (
         }
     };
     const still = async ({ id, program }: StagePane, own: number): Promise<void> => {
-        const image = await imageOf(host.picture(id));
+        const image = await imageOf(within(host.picture(id), PICTURE_MS, undefined));
         const canvas = stillOf(id);
         if (own === turn && image !== undefined && canvas !== null && canvas !== undefined) {
             stills.add(id);
-            await draw(canvas, image, program);
+            stand(canvas, image, program);
+            await draw(canvas, image);
         }
         image?.close();
     };
@@ -186,6 +176,9 @@ export const usePageStage = (
         const isBack = (id: number): boolean => now.some((pane) => pane.id === id && pane.program && !pane.drawn);
         done.filter((id) => !isBack(id)).forEach(drop);
         const programs = done.filter(isBack);
+        if (own === turn && !now.some((pane) => pane.program && stilled.includes(pane.id))) {
+            over.putAway(isBack, BACK_MS);
+        }
         if (programs.length > 0) {
             setTimeout(() => own === turn && programs.forEach(drop), BACK_MS);
         }
@@ -196,18 +189,25 @@ export const usePageStage = (
         const own = turn;
         const element = stage.value;
         if (element === null || panes.value.length === 0) {
+            over.end();
+            over.putAway(() => false, 0);
             return;
         }
         const now = panes.value;
-        const { cuts: over, surfaces } = covers.value;
+        const { cuts: hanging, surfaces } = covers.value;
         const placeNow = (): LocalBrowserPlace => ({ ...placeOf(element), ...bar() });
         const place = placeNow();
         const tabs = now.map(({ id }) => id);
         const pictured = now.filter(isStilled);
         const stilled = pictured.map(({ id }) => id);
+        const programs = pictured.filter(({ program }) => program).map(({ id }) => id);
+        if (programs.length === 0) {
+            // Before the app hears so: whatever hangs there next is over them as they are by then.
+            over.end();
+        }
         const away = now.filter((pane) => pane.drawn || isStilled(pane)).map(({ id }) => id);
         // Nothing is cut out of a page that is not there.
-        const cuts = away.length === now.length ? [] : over;
+        const cuts = away.length === now.length ? [] : hanging;
         const kept = host.seesThrough === true ? cuts : keptCuts(said?.cuts ?? [], cuts);
         const rows = now.filter((pane) => pane.row && !pane.drawn).map(({ id }) => [id, rowOf(id)] as const);
         const roomy = keptRows(said?.rows ?? [], rows);
@@ -220,6 +220,7 @@ export const usePageStage = (
                 : []),
             // One away already has its picture up, but for a tab this page drew something in the place of until now.
             ...pictured.filter(({ id }) => !gone.includes(id) || !stills.has(id)).map((pane) => still(pane, own)),
+            ...(programs.length === 0 ? [] : [within(over.show(programs, JSON.stringify(place)), PICTURE_MS, undefined)]),
         ]);
         if (away.length < now.length) {
             await say({ place, cuts: kept, tabs, own: gone, rows: roomy });
@@ -228,7 +229,9 @@ export const usePageStage = (
             await drawn;
         }
         if (own === turn) {
-            await say({ place: placeNow(), cuts, tabs, own: away, rows });
+            const there = placeNow();
+            await say({ place: there, cuts, tabs, own: away, rows });
+            over.follow(JSON.stringify(there));
             dropped(own, now, stilled);
         }
     };

@@ -5,6 +5,9 @@
 //! Which windows are dialogs is sway's own word, given as one opens: it floats what has a parent or can have one size alone.
 //! That is kept with the window by a mark, since every window put in a tab floats from then on.
 //!
+//! A dialog comes up in the middle of its window, and stays where somebody drags it from there: out of sight and back too
+//! ([`Dialog`]). Sway says nothing of a drag, so where one stands is looked at before it is put anywhere else.
+//!
 //! What can have one size alone has a tab only while its program has no other window: many show a small one first (Discord's
 //! updater), and the one they are after takes that tab, whether it comes over the small one or once that is gone
 //! ([`Programs::passes`]).
@@ -85,6 +88,56 @@ impl Rect {
     }
 }
 
+/// A dialog, as far as where it stands goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Dialog {
+    /// The window it is over.
+    pub of: i64,
+    /// As large as it came.
+    size: (i64, i64),
+    aside: Option<Aside>,
+}
+
+/// Where somebody moved a dialog to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Aside {
+    corner: (i64, i64),
+    /// Where its window was then.
+    of: Rect,
+}
+
+impl Dialog {
+    /// Where it stands while its window is `at` this place of the `screen`: in the middle of that, or as far from it as it was
+    /// moved. All of it is on the screen if it fits there, unless it was moved off it and its window is where it was. Pure.
+    pub fn place(&self, at: Rect, screen: Rect) -> Rect {
+        let (width, height) = self.size;
+        let middle = at.middle(self.size);
+        let (x, y) = match self.aside {
+            None => (middle.x, middle.y),
+            Some(Aside { corner, of }) => {
+                let right = (2 * at.x + at.width - 2 * of.x - of.width) / 2;
+                let down = (2 * at.y + at.height - 2 * of.y - of.height) / 2;
+                if (right, down) == (0, 0) {
+                    let (x, y) = corner;
+                    return Rect {
+                        x,
+                        y,
+                        width,
+                        height,
+                    };
+                }
+                (corner.0 + right, corner.1 + down)
+            }
+        };
+        Rect {
+            x: x.min(screen.x + screen.width - width).max(screen.x),
+            y: y.min(screen.y + screen.height - height).max(screen.y),
+            width,
+            height,
+        }
+    }
+}
+
 /// What a window is to the tabs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -118,9 +171,18 @@ pub(super) struct Known {
     twice: bool,
     /// As large as it stayed though it was.
     keeps: Option<(i64, i64)>,
+    aside: Option<Aside>,
 }
 
 impl Known {
+    fn dialog(&self) -> Option<Dialog> {
+        let Kind::OverWindow(of) = self.kind else {
+            return None;
+        };
+        let (size, aside) = (self.size, self.aside);
+        Some(Dialog { of, size, aside })
+    }
+
     fn mark(&self, id: i64) -> String {
         let mark = match self.kind {
             Kind::Tab { fixed } => format!("{IN_TAB}{id}{}", if fixed { FIXED } else { "" }),
@@ -143,6 +205,18 @@ pub(super) struct Strip {
     /// Its window.
     pub window: i64,
     pub rect: Rect,
+}
+
+impl Strip {
+    /// The place on the screens of what is `at` this one of its page.
+    pub fn room(&self, at: &Standing) -> Rect {
+        Rect {
+            x: self.rect.x + at.x.round() as i64,
+            y: self.rect.y + at.y.round() as i64,
+            width: at.width.round() as i64,
+            height: at.height.round() as i64,
+        }
+    }
 }
 
 /// Where a window is put: on this workspace, there.
@@ -182,7 +256,7 @@ pub(super) fn called(window: &Value) -> String {
 }
 
 /// The window that `window`, a dialog, stands over, by its mark. Pure.
-pub(super) fn over(window: &Value) -> Option<i64> {
+fn over(window: &Value) -> Option<i64> {
     let id = window["id"].as_i64()?.to_string();
     let marks = window["marks"].as_array()?.iter();
     marks.filter_map(Value::as_str).find_map(|mark| {
@@ -267,6 +341,46 @@ impl Programs {
         over.map(|(id, _)| *id)
     }
 
+    /// Every dialog there is.
+    pub fn dialogs(&self) -> impl Iterator<Item = (i64, Dialog)> + '_ {
+        let known = self.known.iter();
+        known.filter_map(|(window, known)| Some((*window, known.dialog()?)))
+    }
+
+    /// Whether one that is in sight is about to be put elsewhere ([`Programs::dragged`]).
+    pub fn moves_a_dialog(&self, strips: &[Strip]) -> bool {
+        self.dialogs().any(|(window, _)| {
+            let is_seen = self.seen(window).is_some();
+            is_seen && self.put.get(&window) != Some(&self.place(window, strips))
+        })
+    }
+
+    /// Sway has `windows` like this now: a dialog that is not where it was put was moved there, and stays so far from the middle
+    /// of its window from now on.
+    pub fn dragged(&mut self, windows: &[&Value]) {
+        let at = |id: i64| {
+            let window = windows.iter().find(|window| window["id"] == id)?;
+            let is_full = window["fullscreen_mode"].as_i64().unwrap_or_default() != 0;
+            Rect::of(window).filter(|_| !is_full)
+        };
+        let corner = |at: Rect| (at.x, at.y);
+        let aside = |(window, Dialog { of, .. }): (i64, Dialog)| {
+            let (_, put) = self.seen(window)?;
+            let (_, its) = self.seen(of)?;
+            // With both of them elsewhere it is the screen that is another, and sway that moved them.
+            let is_there = corner(at(of)?) == corner(*its);
+            let corner = Some(corner(at(window)?)).filter(|now| *now != corner(*put));
+            let (corner, of) = (corner.filter(|_| is_there)?, *its);
+            Some((window, Aside { corner, of }))
+        };
+        let moved: Vec<(i64, Aside)> = self.dialogs().filter_map(aside).collect();
+        for (window, aside) in moved {
+            if let Some(known) = self.known.get_mut(&window) {
+                known.aside = Some(aside);
+            }
+        }
+    }
+
     /// Whether `window` may only have been on the way to the one its program is about, which comes some time after it closed.
     pub fn passes(&self, window: i64) -> bool {
         let known = self.known.get(&window);
@@ -292,6 +406,7 @@ impl Programs {
             size: (rect.width, rect.height),
             twice: false,
             keeps: None,
+            aside: None,
         };
         self.marks.insert(id, known.mark(id));
         self.known.insert(id, known);
@@ -363,13 +478,7 @@ impl Programs {
         strips.iter().find_map(|strip| {
             let (_, windows) = self.fronts.get(&strip.label)?;
             let at = windows.iter().find(|standing| standing.window == window)?;
-            let rect = Rect {
-                x: strip.rect.x + at.x.round() as i64,
-                y: strip.rect.y + at.y.round() as i64,
-                width: at.width.round() as i64,
-                height: at.height.round() as i64,
-            };
-            Some((strip.workspace.clone(), rect))
+            Some((strip.workspace.clone(), strip.room(at)))
         })
     }
 
@@ -390,8 +499,10 @@ impl Programs {
                 Some((workspace, size.map_or(room, |size| room.middle(size))))
             }
             Kind::OverWindow(of) => {
-                let (workspace, rect) = self.place(*of, strips)?;
-                Some((workspace, rect.middle(known.size)))
+                let (workspace, at) = self.place(*of, strips)?;
+                let screen = strips.iter().find(|strip| strip.workspace == workspace)?;
+                let place = known.dialog()?.place(at, screen.rect);
+                Some((workspace, place))
             }
             Kind::OverTab { strip: label, tab } => {
                 let strip = strips.iter().find(|strip| strip.label == *label)?;
@@ -780,6 +891,97 @@ mod tests {
             "[con_id=51] unmark intentic-over-51-41, mark --add intentic-tab-51-fixed, border none"
         ));
         assert!(promoted.ends_with("resize set 320 px 200 px, move absolute position 0 px 480 px"));
+    }
+
+    /// Dialog 51 over window 41, which has all the room of a tab, and what sway then says of both: moved by this much from there.
+    fn with_a_dialog() -> (Programs, impl Fn(&Programs, i64, i64) -> [Value; 2]) {
+        let mut programs = Programs::default();
+        programs.opened(&window(41, 7, "con", "home"), false);
+        programs.opened(&window(51, 7, "floating_con", "home"), false);
+        programs.stand("browser-1", vec![5], vec![standing(41, 0.0, 1920.0)]);
+        arrange(&mut programs);
+        let said = |programs: &Programs, right: i64, down: i64| {
+            [(41, 0, 0), (51, right, down)].map(|(id, right, down)| {
+                let (_, at) = programs.seen(id).unwrap();
+                let (x, y) = (at.x + right, at.y + down);
+                json!({ "id": id, "rect": { "x": x, "y": y, "width": at.width, "height": at.height } })
+            })
+        };
+        (programs, said)
+    }
+
+    fn at(programs: &Programs, window: i64) -> Option<(i64, i64)> {
+        programs.seen(window).map(|(_, rect)| (rect.x, rect.y))
+    }
+
+    #[test]
+    fn a_dialog_dragged_aside_comes_back_to_where_that_was() {
+        let (mut programs, said) = with_a_dialog();
+        assert_eq!(at(&programs, 51), Some((760, 480)));
+        assert!(!programs.moves_a_dialog(&strips()), "it is there");
+        // Partly off the screen, as somebody has one out of the way.
+        let dragged = said(&programs, 1000, -300);
+        programs.stand("browser-1", vec![5], Vec::new());
+        assert!(programs.moves_a_dialog(&strips()));
+        programs.dragged(&dragged.iter().collect::<Vec<_>>());
+        arrange(&mut programs);
+        assert_eq!(at(&programs, 51), None);
+        assert!(!programs.moves_a_dialog(&strips()), "none is in sight");
+        programs.stand("browser-1", vec![5], vec![standing(41, 0.0, 1920.0)]);
+        let commands = arrange(&mut programs);
+        assert!(
+            commands.ends_with("move absolute position 1760 px 180 px"),
+            "{commands}"
+        );
+        // Nobody moved it since.
+        let there = said(&programs, 0, 0);
+        programs.dragged(&there.iter().collect::<Vec<_>>());
+        assert!(arrange(&mut programs).is_empty());
+    }
+
+    #[test]
+    fn a_dialog_dragged_aside_goes_along_with_its_window_and_stays_in_reach() {
+        let (mut programs, said) = with_a_dialog();
+        let dragged = said(&programs, -500, 200);
+        programs.dragged(&dragged.iter().collect::<Vec<_>>());
+        let mut stands = |x: f64, width: f64| {
+            programs.stand("browser-1", vec![5], vec![standing(41, x, width)]);
+            arrange(&mut programs);
+            at(&programs, 51).unwrap()
+        };
+        // As far from the middle of each: that of the right half, of the left, and of all of it again.
+        assert_eq!(stands(964.0, 956.0), (742, 680));
+        assert_eq!(stands(0.0, 956.0), (0, 680), "it would be off the screen");
+        assert_eq!(stands(0.0, 1920.0), (260, 680));
+    }
+
+    #[test]
+    fn a_dialog_the_screen_was_changed_under_was_not_dragged() {
+        let (mut programs, said) = with_a_dialog();
+        let mut moved = said(&programs, -200, 40);
+        moved[0]["rect"]["x"] = json!(-300);
+        programs.dragged(&moved.iter().collect::<Vec<_>>());
+        // Nor one that fills the screen.
+        let mut full = said(&programs, -760, -480);
+        full[1]["fullscreen_mode"] = json!(1);
+        programs.dragged(&full.iter().collect::<Vec<_>>());
+        assert!(arrange(&mut programs).is_empty());
+        assert!(programs.dialogs().all(|(_, dialog)| dialog.aside.is_none()));
+    }
+
+    /// Its buttons are at its foot and its right.
+    #[test]
+    fn a_dialog_larger_than_its_pane_is_whole_on_the_screen() {
+        let mut programs = Programs::default();
+        programs.opened(&window(41, 7, "con", "home"), false);
+        let mut large = window(51, 7, "floating_con", "home");
+        large["rect"] = json!({ "x": 0, "y": 0, "width": 900, "height": 1040 });
+        programs.opened(&large, false);
+        for (x, there) in [(0.0, (0, 40)), (1285.0, (1020, 40))] {
+            programs.stand("browser-1", vec![5], vec![standing(41, x, 635.0)]);
+            arrange(&mut programs);
+            assert_eq!(at(&programs, 51), Some(there));
+        }
     }
 
     #[test]

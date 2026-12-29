@@ -193,13 +193,18 @@ impl crate::seams::Screen for Answers {
     }
 
     #[cfg(target_os = "linux")]
-    fn picture_of(
+    fn picture_of(&self, _app: &tauri::AppHandle, window: i64) -> Option<Vec<u8>> {
+        picture::of(window)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn picture_over(
         &self,
         _app: &tauri::AppHandle,
-        window: i64,
-        room: Option<(i64, i64)>,
+        label: &str,
+        windows: &[crate::seams::Standing],
     ) -> Option<Vec<u8>> {
-        picture::of(window, room)
+        picture::over(label, windows)
     }
 
     fn resized(&self, app: &tauri::AppHandle) {

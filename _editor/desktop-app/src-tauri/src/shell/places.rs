@@ -6,7 +6,7 @@
 //!
 //! One thread hears sway and what the browser asks, and says to sway what follows, one command after another.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
-use super::programs::{Kind, Known, Programs, Rect, Strip, APART};
+use super::programs::{Dialog, Kind, Known, Programs, Rect, Strip, APART};
 use crate::browser::playing;
 use crate::browser::programs::{self as tabs, Window};
 use crate::browser::screen::{self, Monitor};
@@ -59,6 +59,7 @@ struct Seen {
     workspaces: HashSet<String>,
     /// Where the app's main window is on one.
     own: Option<String>,
+    dialogs: BTreeMap<i64, Dialog>,
 }
 
 static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
@@ -87,6 +88,25 @@ pub(super) fn strips_now() -> Vec<(String, i64, Rect)> {
     strips
         .map(|strip| (strip.label.clone(), strip.window, strip.rect))
         .collect()
+}
+
+/// The strip of page `label`, and every dialog there is.
+pub(super) fn dialogs_on(label: &str) -> Option<(Strip, BTreeMap<i64, Dialog>)> {
+    let seen = seen();
+    let seen = seen.as_ref()?;
+    let strip = seen.strips.iter().find(|strip| strip.label == label)?;
+    Some((strip.clone(), seen.dialogs.clone()))
+}
+
+/// The windows a dialog came up over, or went from, between these two times. Pure.
+fn asked_over(before: &BTreeMap<i64, Dialog>, now: &BTreeMap<i64, Dialog>) -> BTreeSet<i64> {
+    let each = |dialogs: &BTreeMap<i64, Dialog>| -> BTreeSet<(i64, i64)> {
+        let each = dialogs.iter().map(|(dialog, its)| (*dialog, its.of));
+        each.collect()
+    };
+    let (before, now) = (each(before), each(now));
+    let other = before.symmetric_difference(&now);
+    other.map(|(_, of)| *of).collect()
 }
 
 /// The strip of the monitor under a pointer `at` this place of the page of strip `label`.
@@ -973,18 +993,30 @@ impl Shell {
 
     /// Every window where it is to be, and whoever asks told where that is.
     fn settle(&mut self) {
+        if self.programs.moves_a_dialog(&self.strips) {
+            if let Ok(tree) = ipc::tree() {
+                self.programs.dragged(&intentic_sway_ipc::windows(&tree));
+            }
+        }
         if self.programs.arrange(&self.strips, sway) {
             let now = Instant::now();
             self.looks = LOOKS.map(|after| now + after).to_vec();
         }
         let own = self.own.and_then(|window| self.programs.seen(window));
         let own = own.map(|(workspace, _)| workspace.clone());
-        let is_news = {
+        let dialogs: BTreeMap<i64, Dialog> = self.programs.dialogs().collect();
+        let (is_news, asked) = {
             let mut seen = seen();
             let seen = seen.get_or_insert_with(Seen::default);
             seen.strips.clone_from(&self.strips);
-            std::mem::replace(&mut seen.own, own.clone()) != own
+            let asked = asked_over(&seen.dialogs, &dialogs);
+            seen.dialogs = dialogs;
+            let was = std::mem::replace(&mut seen.own, own.clone());
+            (was != own, asked)
         };
+        for window in asked {
+            tabs::dialogs_changed(&self.app, window);
+        }
         if is_news {
             crate::shown::place_changed(&self.app);
         }
@@ -1030,6 +1062,27 @@ mod tests {
     const SANDBOXES: &str = include_str!(
         "../../../../../_hosts/os/image/desktop/usr/lib/os/desktop/sandbox-windows.conf"
     );
+
+    #[test]
+    fn a_dialog_that_came_or_went_is_news_of_its_window_and_one_that_moved_is_not() {
+        let mut programs = Programs::default();
+        let mut opens = |id: i64, over: Option<i64>| {
+            let marks = over.map_or(json!([]), |of| json!([format!("intentic-over-{id}-{of}")]));
+            let window = json!({
+                "id": id, "pid": id, "type": "con", "marks": marks,
+                "sandbox_engine": "dev.intentic.trusted-sandbox", "sandbox_app_id": "home",
+                "rect": { "x": 0, "y": 0, "width": 300, "height": 350 },
+            });
+            programs.opened(&window, false).unwrap();
+            programs.dialogs().collect::<BTreeMap<_, _>>()
+        };
+        let (none, one) = (opens(41, None), opens(51, Some(41)));
+        let two = opens(52, Some(42));
+        assert_eq!(asked_over(&none, &one), BTreeSet::from([41]));
+        assert_eq!(asked_over(&two, &one), BTreeSet::from([42]));
+        assert_eq!(asked_over(&two, &none), BTreeSet::from([41, 42]));
+        assert_eq!(asked_over(&two, &two), BTreeSet::new());
+    }
 
     /// By the program itself, or by another that it started before it ended: the same app of the same sandbox.
     #[test]

@@ -27,7 +27,8 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
     };
     const panes = shallowRef(first);
     const bar = shallowRef({ bar: 40, folded: false });
-    const stills = new Map([1, 2].map((id) => [id, Object.assign(document.createElement(`canvas`), { hidden: true })]));
+    const canvasOf = (): HTMLCanvasElement => Object.assign(document.createElement(`canvas`), { hidden: true });
+    const stills = new Map([1, 2].map((id) => [id, canvasOf()]));
     const stillUp = (): readonly number[] => [...stills].flatMap(([id, canvas]) => (canvas.hidden ? [] : [id]));
     const told: string[] = [];
     const bars: unknown[] = [];
@@ -42,6 +43,9 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
         heard();
         await answers;
     };
+    // The dialogs there are, as the app has them in one picture: none, until one is put here.
+    const [dialogs, over] = [canvasOf(), [] as (Blob | undefined)[]];
+    let asks = (_id: number): void => {};
     // The app answers nothing it is told from here on, until what this gives is called.
     const holdUp = (): (() => void) => {
         const { promise, resolve } = Promise.withResolvers<void>();
@@ -56,12 +60,22 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
     document.body.append(root);
     const app = createApp({
         setup: () => {
-            const host = { place, picture: async (id: number) => new Blob([`page ${id}`]), seesThrough };
+            const host = {
+                place,
+                picture: async (id: number) => new Blob([`page ${id}`]),
+                dialogs: async () => over.at(-1),
+                onDialogs: (listener: (id: number) => void) => {
+                    asks = listener;
+                    return () => {};
+                },
+                seesThrough,
+            };
             usePageStage(
                 host,
                 shallowRef(box(document.createElement(`main`))),
                 computed(() => panes.value),
                 (id) => stills.get(id),
+                shallowRef(dialogs),
                 () => 36,
                 () => {},
                 () => bar.value,
@@ -77,7 +91,11 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
     const dialog = box(document.createElement(`div`));
     const menu = document.createElement(`div`);
     menu.getBoundingClientRect = () => new DOMRect(700, 0, 200, 300);
-    return { app, told, bars, next, dialog, menu, panes, bar, holdUp, stills, stillUp, mount: () => void app.mount(root) };
+    const dialogOver = (id: number, one: Blob | undefined): void => {
+        over.push(one);
+        asks(id);
+    };
+    return { app, told, bars, next, dialog, menu, panes, bar, holdUp, stills, stillUp, dialogs, dialogOver, mount: () => void app.mount(root) };
 };
 const page = (id: number): StagePane => ({ id, drawn: false, program: false, row: false });
 const drawing = globalThis.createImageBitmap;
@@ -161,6 +179,81 @@ it(`has a window's picture as large as the window and where that is, and a page'
     expect(at(1)).toEqual([401, 230, ``, ``]);
     expect(at(2)).toEqual([401, 230, `max(0px, round(down, 50% - 200.5px, 1px))`, `max(0px, round(down, 50% - 115px, 1px))`]);
     app.unmount();
+});
+
+describe(`the dialogs over a program's window`, () => {
+    const program = (id: number): StagePane => ({ id, drawn: false, program: true, row: false });
+    const [one, two] = [new Blob([`a dialog`]), new Blob([`and another`])];
+    const over = async (first: readonly StagePane[]) => {
+        const stage = laidOver(first, { seesThrough: true });
+        const read: Blob[] = [];
+        globalThis.createImageBitmap = async (blob: ImageBitmapSource) => {
+            read.push(blob as Blob);
+            return { width: 1000, height: 600, close: () => {} };
+        };
+        await stage.next(stage.mount);
+        jest.useFakeTimers();
+        const settled = async (act: () => void): Promise<boolean> => {
+            act();
+            await jest.advanceTimersByTimeAsync(1000);
+            return !stage.dialogs.hidden;
+        };
+        /** How often either was drawn. */
+        const drawn = (): readonly number[] => [one, two].map((blob) => read.filter((it) => it === blob).length);
+        return { ...stage, settled, drawn };
+    };
+
+    it(`are seen while something hangs there, one that comes up meanwhile too, and none once it is gone`, async () => {
+        const { app, menu, settled, drawn, dialogOver } = await over([page(1), program(2)]);
+        expect(await settled(() => dialogOver(2, undefined))).toBe(false);
+        expect(await settled(() => document.body.append(menu))).toBe(false);
+        // It may have drawn nothing yet as it came up, and is looked at once more.
+        expect(await settled(() => dialogOver(2, one))).toBe(true);
+        expect(drawn()).toEqual([2, 0]);
+        // Of a tab that is not in front.
+        await settled(() => dialogOver(7, two));
+        expect(drawn()).toEqual([2, 0]);
+        expect(await settled(() => dialogOver(2, undefined))).toBe(false);
+        expect(await settled(() => dialogOver(2, two))).toBe(true);
+        expect(await settled(() => menu.remove())).toBe(false);
+        const before = drawn();
+        await settled(() => dialogOver(2, one));
+        expect(drawn()).toEqual(before);
+        app.unmount();
+    });
+
+    it(`are there before the windows go and until they are back, and are drawn anew each time`, async () => {
+        const { app, told, next, menu, dialogs, drawn, dialogOver } = await over([program(2)]);
+        dialogOver(2, one);
+        jest.useRealTimers();
+        const seen: boolean[] = [];
+        const heard = async (act: () => void): Promise<void> => {
+            await next(act);
+            seen.push(!dialogs.hidden);
+        };
+        await heard(() => document.body.append(menu));
+        await heard(() => menu.remove());
+        // Under another menu before the last picture is gone.
+        await heard(() => document.body.append(menu));
+        expect(told.slice(1)).toEqual([`laid  own 2 still 2 cuts 0`, `laid 2 own  still 2 cuts 0`, `laid  own 2 still 2 cuts 0`]);
+        expect(seen).toEqual([true, true, true]);
+        expect(drawn()).toEqual([2, 0]);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(dialogs.hidden).toBe(false);
+        app.unmount();
+    });
+
+    it(`go at once with the tab they are of`, async () => {
+        const { app, menu, panes, dialogs, settled, dialogOver } = await over([program(2)]);
+        dialogOver(2, one);
+        expect(await settled(() => document.body.append(menu))).toBe(true);
+        panes.value = [page(1)];
+        await jest.advanceTimersByTimeAsync(150);
+        expect(dialogs.hidden).toBe(true);
+        expect(await settled(() => (panes.value = [program(2)]))).toBe(true);
+        expect(await settled(() => (panes.value = []))).toBe(false);
+        app.unmount();
+    });
 });
 
 it(`draws a new tab there before the page that was goes`, async () => {

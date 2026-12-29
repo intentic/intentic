@@ -40,6 +40,11 @@ const drop = (files: FileList): void => {
     chrome?.webview?.postMessageWithAdditionalObjects?.(JSON.stringify({ intentic: `browser-drop` }), files);
 };
 
+const pictureOf = async (asked: Promise<ArrayBuffer>): Promise<Blob | undefined> => {
+    const bytes = await asked;
+    return bytes.byteLength === 0 ? undefined : new Blob([bytes]);
+};
+
 const SystemPanel = defineAsyncComponent(() => import(`../systemPanel/SystemPanel.vue`));
 
 export const browserHost = (): LocalBrowserHost => ({
@@ -56,10 +61,9 @@ export const browserHost = (): LocalBrowserHost => ({
     roster: async () => (await invoke<LocalBrowserRoster | null>(`browser_roster`)) ?? undefined,
     onRoster: (listener) => heard(`browser://roster`, listener),
     place: (place, cuts, tabs, own, rows) => invoke(`browser_place`, { place: place ?? null, cuts, tabs, own, rows }),
-    picture: async (id) => {
-        const bytes = await invoke<ArrayBuffer>(`browser_picture`, { id });
-        return bytes.byteLength === 0 ? undefined : new Blob([bytes]);
-    },
+    picture: (id) => pictureOf(invoke(`browser_picture`, { id })),
+    dialogs: () => pictureOf(invoke(`browser_dialogs`)),
+    onDialogs: (listener) => heard(`browser://dialogs`, listener),
     playing: () => invoke<readonly LocalBrowserPlaying[]>(`browser_playing`),
     onPlaying: (listener) => heard(`browser://playing`, listener),
     play: (id, does) => invoke(`browser_play`, { id, does }),

@@ -32,6 +32,7 @@ const COMMANDS: &[&str] = &[
     "browser_act",
     "browser_place",
     "browser_picture",
+    "browser_dialogs",
     "browser_focus_page",
     "browser_history",
     "browser_elsewhere",

@@ -9,6 +9,7 @@
         "allow-browser-act",
         "allow-browser-place",
         "allow-browser-picture",
+        "allow-browser-dialogs",
         "allow-browser-focus-page",
         "allow-browser-history",
         "allow-browser-elsewhere",

@@ -190,6 +190,7 @@ pub fn run() {
             browser::browser_act,
             browser::browser_place,
             browser::browser_picture,
+            browser::browser_dialogs,
             browser::browser_focus_page,
             browser::browser_history,
             browser::browser_elsewhere,

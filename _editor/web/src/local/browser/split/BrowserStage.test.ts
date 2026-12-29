@@ -19,7 +19,7 @@ const held = async (face: OpenFace, { seesThrough = false } = {}) => {
     const state: LocalBrowserState = { tabs: [NEWS], active: 1, laid: [1], closed: [] };
     const joining: Joining = { id: 2, face, by: 1, byFace: newsFace, side: `right` };
     const props = shallowReactive<Record<string, unknown> & { joining: Joining | undefined }>({
-        host: unstubbed<LocalBrowserHost>(`host`, { seesThrough, place: async () => undefined, picture: async () => undefined }),
+        host: unstubbed<LocalBrowserHost>(`host`, { seesThrough, place: async () => undefined, picture: async () => undefined, onDialogs: () => () => {} }),
         state,
         roster: undefined,
         act: async () => undefined,
@@ -77,7 +77,13 @@ it(`puts a window's picture away with its tab, whatever has the place then`, asy
     const program = (id: number, title: string): LocalBrowserTab => ({ ...NEWS, id, url: `intentic-window:${id}`, title, program: `app` });
     const [steam, discord] = [program(1, `Steam`), program(2, `Discord`)];
     const props = shallowReactive<Record<string, unknown> & { state: LocalBrowserState }>({
-        host: unstubbed<LocalBrowserHost>(`host`, { seesThrough: true, place: async () => undefined, picture: async () => new Blob([`a window`]) }),
+        host: unstubbed<LocalBrowserHost>(`host`, {
+            seesThrough: true,
+            place: async () => undefined,
+            picture: async () => new Blob([`a window`]),
+            dialogs: async () => new Blob([`its dialog`]),
+            onDialogs: () => () => {},
+        }),
         state: { tabs: [steam], active: 1, laid: [], closed: [] },
         roster: undefined,
         act: async () => undefined,
@@ -98,7 +104,8 @@ it(`puts a window's picture away with its tab, whatever has the place then`, asy
     try {
         await settled();
         document.body.append(menu);
-        expect(await settled()).toBe(1);
+        // Of the window, and of what stands over that.
+        expect(await settled()).toBe(2);
         // Picked there, the other one's tab comes to the front as the list goes.
         props.state = { tabs: [steam, discord], active: 2, laid: [], closed: [] };
         menu.remove();

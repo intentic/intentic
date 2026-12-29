@@ -342,6 +342,25 @@ pub fn asks(app: &AppHandle, window: i64) {
     }
 }
 
+const DIALOGS_EVENT: &str = "browser://dialogs";
+
+/// A dialog came up over `window`, or went: the strip that may have a picture of those up has another to draw ([`standing`]).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn dialogs_changed(app: &AppHandle, window: i64) {
+    if let Some((label, id)) = at(app, window) {
+        super::view::say(app, &label, DIALOGS_EVENT, id);
+    }
+}
+
+/// The windows in front of `host`, which is `width` wide, each in the place its tab has there, whether it is in that or this
+/// page has a picture of it. Pure.
+pub(super) fn standing(host: &Host, width: f64) -> Vec<Standing> {
+    let panes = host.tabs.panes();
+    let place = |(id, _): &(u32, f64)| Some((*id, host.stage.pane_of(*id, &panes)?));
+    let places: Vec<(u32, super::stage::Place)> = panes.iter().filter_map(place).collect();
+    laid(host, &places, width)
+}
+
 /* THE APP'S MAIN WINDOW (2026-12-28), whose tab is called after the page that is in it, and has that page's mark. */
 
 /// What that window last said it is on: its page, and what that is called. Said before the window has a tab too.
