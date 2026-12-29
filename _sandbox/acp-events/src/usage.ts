@@ -1,5 +1,6 @@
 import type { PromptResponse, SessionUpdate, Usage } from "@agentclientprotocol/sdk/unstable";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { opt } from "./opt.js";
 
 /* WHAT AN ACP TURN COST, WHERE THE AGENT SAYS.
 
@@ -15,6 +16,9 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
      by. The protocol advises against reading a turn off it because it also counts subagents and work between turns;
      those are the account's spend too, and the only other reading of such an agent is that it used nothing.
 
+   Of the four only the second names a price for what it counts, and it is the turn's whichever of them gave the tokens. A
+   turn with no price is unpriced, never free.
+
    What a session used between turns goes on its next turn's frame: no turn's own, but paid for. An agent that reports
    nothing is recorded as reporting nothing, never as a turn that cost zero. 2026-10-25: every ACP turn was recorded at
    zero tokens (Devin's 28 among them), the usage on its response never read. */
@@ -29,6 +33,9 @@ interface ReportedUsage {
 }
 
 export type AnsweredPrompt = PromptResponse & { readonly usage?: ReportedUsage | null };
+
+/** What one prompt used, and what it cost where the agent knows the whole of that. */
+export type PromptUsage = Usage & { readonly costUsd?: number };
 
 // Counted apart, as a usage frame has them: `input` is what the cache neither served nor stored.
 interface Totals {
@@ -74,8 +81,9 @@ const usageTotals = (usage: Usage): Totals => {
 interface SessionUsage {
     // Its model calls' usage since the last frame.
     calls: Totals | undefined;
-    // Its prompts' usage since the last frame, as the agent's own messages say it.
-    prompts: Totals | undefined;
+    // Its prompts' usage since the last frame, as the agent's own messages say it, and their cost while every one of them
+    // named its own: a sum with one missing would read as the whole price.
+    prompts: { readonly totals: Totals; readonly costUsd: number | undefined } | undefined;
     // Its running total as last reported, and what that grew by since the last frame. Undefined until there is a reading
     // to count from.
     total: Totals | undefined;
@@ -99,7 +107,7 @@ export interface UsageLedger {
      */
     readonly heard: (session: string, update: SessionUpdate, child?: boolean) => void;
     /** What one whole prompt used, said in a message of the agent's own (dialects/dialect.ts `DialectFrames.used`). */
-    readonly reported: (session: string, usage: Usage) => void;
+    readonly reported: (session: string, usage: PromptUsage) => void;
     /** The session's usage frame since the last one, as its turn ends however it does; undefined where it reported none. */
     readonly taken: (session: string, response: AnsweredPrompt | undefined) => AgentEvent | undefined;
     readonly forget: (session: string) => void;
@@ -146,7 +154,11 @@ export const usageLedger = (): UsageLedger => {
         reported: (session, usage) => {
             const held = of(session);
             held.finer = true;
-            held.prompts = plus(held.prompts, usageTotals(usage));
+            const before = held.prompts ?? { totals: ZERO, costUsd: 0 };
+            held.prompts = {
+                totals: plus(before.totals, usageTotals(usage)),
+                costUsd: before.costUsd === undefined || usage.costUsd === undefined ? undefined : before.costUsd + usage.costUsd,
+            };
         },
         taken: (session, response) => {
             const held = of(session);
@@ -161,10 +173,17 @@ export const usageLedger = (): UsageLedger => {
                 held.answered = now;
                 held.finer = true;
             }
-            const used = calls ?? prompts ?? answered ?? (held.finer ? undefined : grown);
+            const used = calls ?? prompts?.totals ?? answered ?? (held.finer ? undefined : grown);
             return used === undefined
                 ? undefined
-                : { kind: "usage", inputTokens: used.input, outputTokens: used.output, cacheReadTokens: used.cacheRead, cacheCreationTokens: used.cacheWrite };
+                : {
+                      kind: "usage",
+                      ...opt("costUsd", prompts?.costUsd),
+                      inputTokens: used.input,
+                      outputTokens: used.output,
+                      cacheReadTokens: used.cacheRead,
+                      cacheCreationTokens: used.cacheWrite,
+                  };
         },
         forget: (session) => {
             sessions.delete(session);

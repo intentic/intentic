@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { SessionNotification, Usage } from "@agentclientprotocol/sdk/unstable";
+import type { SessionNotification } from "@agentclientprotocol/sdk/unstable";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { sessionUpdateEvent } from "../events.js";
+import type { PromptUsage } from "../usage.js";
 import { type AcpDialect, childFrame, dialectReading, type DialectReader, type Json, placeUpdate, type VendorQuestion } from "./dialect.js";
 
 // Replays a recorded ACP exchange through a dialect the way a connection routes it (runtimes/acp/acp-routing.ts):
@@ -23,7 +24,7 @@ export interface Replay {
     // Each frame with the session whose turn draws it.
     readonly frames: readonly { readonly sessionId: string; readonly event: AgentEvent }[];
     // What the agent said its prompts used, with the session whose turn counts it.
-    readonly used: readonly { readonly sessionId: string; readonly usage: Usage }[];
+    readonly used: readonly { readonly sessionId: string; readonly usage: PromptUsage }[];
     readonly questions: readonly VendorQuestion[];
     readonly reader: DialectReader;
 }
@@ -42,7 +43,7 @@ const CWD = "/workspace/project";
 export const replay = (dialect: AcpDialect, lines: readonly Line[], until = lines.length): Replay => {
     const reader = dialect.reader();
     const frames: { sessionId: string; event: AgentEvent }[] = [];
-    const used: { sessionId: string; usage: Usage }[] = [];
+    const used: { sessionId: string; usage: PromptUsage }[] = [];
     const questions: VendorQuestion[] = [];
     for (const { direction, message } of lines.slice(0, until)) {
         if (direction !== "in" || message.method === undefined) {

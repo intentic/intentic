@@ -1,5 +1,6 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { GROK_DIALECT, type Json, KIMI_DIALECT } from "./index.js";
+import { opt } from "../opt.js";
 import { fixture, replay } from "./replay.testing.js";
 
 // Recorded traffic replayed through each dialect (replay.testing.ts says where every fixture comes from).
@@ -60,21 +61,22 @@ test("Grok's subagents cancelled with the turn end as killed", () => {
     expect(reader.live("session-1").subagents).toEqual([]);
 });
 
-// Every prompt's figure as Grok recorded it, and the subagents it left out: those still running when the prompt was stopped.
-test.each<[string, string, readonly (readonly [number, number, number])[]]>([
-    ["a prompt's figure already includes the subagent it waited for", "grok-1.0.46-subagent-foreground.jsonl", [[69_762, 529, 37_888]]],
-    ["and one that finished in the background before it ended", "grok-1.0.46-subagent-background.jsonl", [[93_445, 618, 47_488]]],
+// Every prompt's figure as Grok recorded it, and the subagents it left out: those still running when the prompt was stopped,
+// which leaves the prompt without a price.
+test.each<[string, string, readonly (readonly [number, number, number, number?])[]]>([
+    ["a prompt's figure already includes the subagent it waited for", "grok-1.0.46-subagent-foreground.jsonl", [[69_762, 529, 37_888, 0.02919444]]],
+    ["and one that finished in the background before it ended", "grok-1.0.46-subagent-background.jsonl", [[93_445, 618, 47_488, 0.04058444]]],
     [
         "a subagent stopped with its prompt is counted beside it, whichever ended first",
         "grok-1.0.46-subagent-stop.jsonl",
-        [[22_476, 321, 6_656], [13_659, 89, 1_152], [47_043, 968, 30_208], [13_659, 89, 1_152], [49_584, 786, 48_256]],
+        [[22_476, 321, 6_656], [13_659, 89, 1_152, 0.00888216], [47_043, 968, 30_208], [13_659, 89, 1_152, 0.00888216], [49_584, 786, 48_256, 0.01071]],
     ],
     ["a prompt the agent started itself counts as well", "grok-background-task.jsonl", [[69_127, 207, 35_968], [34_928, 219, 34_688]]],
 ])("what Grok's prompts used: %s", (_title, recording, expected) => {
     expect(replay(GROK_DIALECT, fixture(recording)).used).toEqual(
-        expected.map(([inputTokens, outputTokens, cachedReadTokens]) => ({
+        expected.map(([inputTokens, outputTokens, cachedReadTokens, costUsd]) => ({
             sessionId: "session-1",
-            usage: { totalTokens: inputTokens + outputTokens, inputTokens, outputTokens, cachedReadTokens, cachedWriteTokens: 0 },
+            usage: { totalTokens: inputTokens + outputTokens, inputTokens, outputTokens, cachedReadTokens, cachedWriteTokens: 0, ...opt("costUsd", costUsd) },
         })),
     );
 });
@@ -91,6 +93,19 @@ test("a Grok subagent left running when its prompt ended is counted once it ends
     expect(ended("s", 20)).toMatchObject([{ sessionId: "s", used: [{ inputTokens: 20 }] }]);
     expect(ended("s", 0)).toEqual([]);
     expect(say("s", { sessionUpdate: "turn_completed" })).toEqual([]);
+    // Stopped before its first call was counted, which is a cost not known and so has to be said.
+    const stopped = { inputTokens: 0, outputTokens: 0, usageIsIncomplete: true };
+    expect(say("s", { sessionUpdate: "turn_completed", usage: stopped })).toMatchObject([{ sessionId: "s", used: [{ totalTokens: 0 }] }]);
+});
+
+test.each<[string, { readonly [key: string]: Json }, number | undefined]>([
+    ["is dollars", { costUsdTicks: 25_000_000_000 }, 2.5],
+    ["of zero is one it was not told", { costUsdTicks: 0 }, undefined],
+    ["of only some of its calls is not its price", { costUsdTicks: 25_000_000_000, costIsPartial: true }, undefined],
+    ["of a figure still missing calls is not its price", { costUsdTicks: 25_000_000_000, usageIsIncomplete: true }, undefined],
+])("a Grok prompt's cost %s", (_title, cost, costUsd) => {
+    const update = { sessionUpdate: "turn_completed", usage: { inputTokens: 10, outputTokens: 1, ...cost } };
+    expect(GROK_DIALECT.reader().notification("_x.ai/session/update", { sessionId: "s", update })?.[0]?.used?.[0]?.costUsd).toBe(costUsd);
 });
 
 test("Grok's ask-user request is the shared question card, answered in Grok's own shape", () => {

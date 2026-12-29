@@ -15,7 +15,7 @@ It does no work of its own: starting the agent, the turn loop and answering perm
 - [src/events.ts](src/events.ts): one `session/update` to at most one event.
 - [src/tool-cards.ts](src/tool-cards.ts): the tool card every runtime builds.
 - [src/modes.ts](src/modes.ts): an agent's modes and which one a turn maps to.
-- [src/usage.ts](src/usage.ts): what a turn's tokens were, from each place an agent may report them.
+- [src/usage.ts](src/usage.ts): what a turn's tokens and cost were, from each place an agent may report them.
 - [src/dialects/dialect.ts](src/dialects/dialect.ts): the hooks a dialect may fill.
 - [src/dialects/replay.testing.ts](src/dialects/replay.testing.ts): replays recorded traffic through a dialect.
 

@@ -5,7 +5,7 @@ import { type AnsweredPrompt, usageLedger } from "./usage.js";
 // What an ACP turn cost, from whichever place its agent says it: per model call, per prompt in its own words, on the prompt
 // response, or as the session's running total.
 
-const frame = (inputTokens: number, outputTokens: number, cacheReadTokens = 0, cacheCreationTokens = 0): AgentEvent => ({ kind: "usage", inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens });
+const frame = (inputTokens: number, outputTokens: number, cacheReadTokens = 0, cacheCreationTokens = 0) => ({ kind: "usage" as const, inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens });
 const call = (usage: Usage): SessionUpdate => ({ sessionUpdate: "token_usage", usage });
 const total = (cumulativeUsage?: CumulativeUsage | null): SessionUpdate => ({ sessionUpdate: "usage_update", used: 1, size: 10, ...(cumulativeUsage === undefined ? {} : { cumulativeUsage }) });
 const ran = (inputTokens: number, outputTokens: number): CumulativeUsage => ({ totalTokens: inputTokens + outputTokens, inputTokens, outputTokens });
@@ -80,6 +80,20 @@ describe("usage per model call", () => {
         usage.heard("s-1", call(ran(100, 10)));
         expect(usage.taken("s-1", ended)).toEqual(frame(100, 10));
         expect(usage.taken("s-1", ended)).toBeUndefined();
+    });
+
+    test("a turn's prompts are priced together, and not at all once one of them names no price", () => {
+        const usage = usageLedger();
+        usage.reported("s-1", { ...ran(100, 10), costUsd: 0.5 });
+        usage.reported("s-1", { ...ran(50, 5), costUsd: 0.25 });
+        expect(usage.taken("s-1", ended)).toEqual({ ...frame(150, 15), costUsd: 0.75 });
+        usage.reported("s-1", { ...ran(100, 10), costUsd: 0.5 });
+        usage.reported("s-1", ran(50, 5));
+        usage.reported("s-1", { ...ran(1, 1), costUsd: 0.25 });
+        expect(usage.taken("s-1", ended)).toEqual(frame(151, 16));
+        // The next turn is priced on its own.
+        usage.reported("s-1", { ...ran(1, 1), costUsd: 0.25 });
+        expect(usage.taken("s-1", ended)).toEqual({ ...frame(1, 1), costUsd: 0.25 });
     });
 
     test("what reopening a session replays is not counted again", () => {

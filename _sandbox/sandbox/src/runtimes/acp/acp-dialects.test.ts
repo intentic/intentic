@@ -48,9 +48,9 @@ test("Grok's subagent and its own calls land on the turn, under the call that sp
     expect(events.at(-1)).toEqual({ kind: "done" });
 });
 
-test("a Grok turn says what its prompt used, and one on a reopened session only its own", async () => {
+test("a Grok turn says what its prompt used and cost, and one on a reopened session only its own", async () => {
     const lines = fixture("grok-1.0.46-subagent-foreground.jsonl");
-    const usage = { kind: "usage" as const, inputTokens: 69_762 - 37_888, outputTokens: 529, cacheReadTokens: 37_888, cacheCreationTokens: 0 };
+    const usage = { kind: "usage" as const, costUsd: 0.02919444, inputTokens: 69_762 - 37_888, outputTokens: 529, cacheReadTokens: 37_888, cacheCreationTokens: 0 };
     const started = await run(fakeAcpConnection(replayedAcpAgentApp(lines), { loadSession: false }, GROK_DIALECT));
     expect(started.filter((event) => event.kind === "usage")).toEqual([usage]);
     // Grok replays every earlier prompt's ending, its figure included, before it answers the load.

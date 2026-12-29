@@ -23,7 +23,7 @@ import { TurnCompletedSchema } from "./grok-turns.js";
 // the 1.0.46–1.0.70 traffic Orca recorded (github.com/stablyai/orca at 5127e857010, src/main/acp/fixtures, MIT),
 // transcribed into this folder's fixtures. What it says beyond ACP:
 // - `_x.ai/session_notification` (and `_x.ai/session/update`): `{ sessionId, update }` with update kinds of its own:
-//   subagent_spawned/progress/finished, turn_completed (what the prompt used: grok-turns.ts), response_completed,
+//   subagent_spawned/progress/finished, turn_completed (what the prompt used and cost: grok-turns.ts), response_completed,
 //   retry_state.
 // - `_x.ai/task_backgrounded` / `_x.ai/task_completed`: a background task's life.
 // - `_x.ai/queue/changed`, `_x.ai/models/update`, `_x.ai/session/prompt_complete` and others: nothing a chat draws here.
