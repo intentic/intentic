@@ -34,4 +34,6 @@ The Desktop app puts the built files into each page before the site's own script
 - [src/translate/lines.ts](src/translate/lines.ts): what of a page is translated together, and what stays.
 - [src/bar/shortcuts.ts](src/bar/shortcuts.ts): the shortcuts a site's manifest names.
 - [src/disguise/disguise.ts](src/disguise/disguise.ts): what a site is told of the computer, and how that is taken back.
+- [src/hidden/picker.ts](src/hidden/picker.ts): picking what to hide on a page, and [src/hidden/naming.ts](src/hidden/naming.ts): how that is found again.
+- [src/playing/small.ts](src/playing/small.ts): which video goes on in a small window.
 - [src/stands/standing.ts](src/stands/standing.ts): how a page stands, and how it is put back.

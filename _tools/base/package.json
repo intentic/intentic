@@ -304,6 +304,17 @@
                 "default": "./dist/node/download.js"
             }
         },
+        "./tracking": {
+            "types": "./dist/web/tracking.d.ts",
+            "import": {
+                "@intentic/src": "./src/web/tracking.ts",
+                "default": "./dist/web/tracking.js"
+            },
+            "require": {
+                "@intentic/src": "./src/web/tracking.ts",
+                "default": "./dist/web/tracking.js"
+            }
+        },
         "./capped-read": {
             "types": "./dist/web/capped-read.d.ts",
             "import": {

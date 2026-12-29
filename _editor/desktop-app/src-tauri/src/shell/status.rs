@@ -8,7 +8,8 @@
 //! at once after a long run and backing off while it keeps failing. It keeps the last reading and tells the pages each
 //! time it changes: those that draw the strip, and the system settings, by a DOM event evaluated into the page
 //! ([`PAGE_EVENT`]). It tells them again when a page that has just started listening asks
-//! (`intentic://shell?status=hello`, setup_link.rs). Kiosk mode only (shell.rs).
+//! (`intentic://shell?status=hello`, setup_link.rs). Whether a network the computer has just joined wants a sign-in first,
+//! captive.rs sees. Kiosk mode only (shell.rs).
 
 use std::io::{BufRead as _, BufReader};
 use std::process::Stdio;
@@ -118,6 +119,7 @@ fn keep(app: &AppHandle, next: OsStatus) {
     );
     if news {
         tell(app, &next);
+        super::captive::heard(app, next.network.as_ref());
         ask_pin(app);
     }
 }

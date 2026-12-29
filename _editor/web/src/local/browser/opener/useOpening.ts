@@ -17,7 +17,19 @@ export interface OpeningOptions {
 /** What the + offers, on its way to where it was asked to stand, which the stage shows until it does. */
 export const useOpening = ({ act, front, carried, landing }: OpeningOptions) => {
     const aimed = shallowRef<OpenFace>();
+    /** To a tab that is open already. A new tab that was only the way there goes. */
+    const goTo = async (id: number): Promise<void> => {
+        const left = front.value;
+        await act({ do: `select`, id });
+        if (left !== undefined && left.id !== id && left.split === undefined && isKept(left)) {
+            await act({ do: `close`, id: left.id });
+        }
+    };
     const open = async (thing: OpenThing, beside: LocalBrowserBeside | undefined): Promise<void> => {
+        if (beside === undefined && thing.opens.kind === `tab`) {
+            await goTo(thing.opens.id);
+            return;
+        }
         aimed.value = beside === undefined ? undefined : thing.face;
         await act(actOf(thing.opens, front.value, beside));
         aimed.value = undefined;
@@ -37,6 +49,7 @@ export const useOpening = ({ act, front, carried, landing }: OpeningOptions) => 
         aimed: readonly(aimed) as Readonly<Ref<OpenFace | undefined>>,
         aim: (thing: OpenThing | undefined) => (aimed.value = thing?.face),
         open,
+        goTo,
         carrier,
     };
 };

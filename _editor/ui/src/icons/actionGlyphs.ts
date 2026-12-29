@@ -39,6 +39,7 @@ export const ACTION_GLYPHS = {
     link: { outline: `M10 6l2-2a5.7 5.7 0 0 1 8 8l-2 2 M14 18l-2 2a5.7 5.7 0 0 1-8-8l2-2 M9 15l6-6` },
     "link-broken": { outline: `M11 6l2-2a5 5 0 0 1 7 7l-2 2 M13 18l-2 2a5 5 0 0 1-7-7l2-2 M4 4l4 4 M16 16l4 4` },
     pencil: { outline: `m3 21 1-6L17 2l5 5L9 20Z M13 6l5 5` },
+    equals: { outline: `M5 9h14 M5 15h14` },
     eraser: { outline: `m3 14 11-11 8 8-10 10H8Z M8 9l8 8 M12 21h9` },
     pin: { outline: `M8 3h8 M9 3v7l-4 5h14l-4-5V3 M12 15v7` },
     play: { outline: `m7 3 14 9-14 9Z` },

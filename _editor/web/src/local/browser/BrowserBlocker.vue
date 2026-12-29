@@ -2,25 +2,28 @@
      and a card that says what was kept out of the page, whether the site was told no to its cookies, and lets the site have
      it all when it needs it. Letting it loads the page again, so the shield itself changes nothing when pressed. It is on
      every site and the one way to all of this, so it stays, struck through, where nothing is kept out anywhere (the app's
-     browser/blocker.rs). -->
+     browser/blocker.rs). What no list knows the person takes out themselves, from the same card (PageHiding.vue). -->
 <script setup lang="ts">
 import { errorMessage } from "@intentic/base/errors";
-import { AnchoredOverlay, Icon, ToggleSwitch, ui } from "@intentic/ui";
+import { AnchoredOverlay, Button, Icon, ToggleSwitch, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useTemplateRef, watch } from "vue";
-import type { LocalBrowserBlocker, LocalBrowserHost } from "../../app/environments/localHost";
+import type { LocalBrowserBlocker, LocalBrowserHides, LocalBrowserHost } from "../../app/environments/localHost";
 import { siteName } from "../../features/browsers/siteInfo/permissionWords";
 
-const { host, url, state, stopped, refused } = defineProps<{
+const { host, url, state, hides, stopped, refused } = defineProps<{
     host: Pick<LocalBrowserHost, `blocker` | `blockerSite`>;
     // The page in front, when it is a web page.
     url: string | undefined;
     state: LocalBrowserBlocker;
+    // What the person took out of the site in front themselves.
+    hides?: LocalBrowserHides | undefined;
     // What was kept out of the page in front.
     stopped: number;
     // The site in front asked about cookies and was told no.
     refused: boolean;
 }>();
+const emit = defineEmits<{ hide: [how: `on` | `all`] }>();
 
 const t = useT();
 const button = useTemplateRef<HTMLElement>(`button`);
@@ -46,6 +49,10 @@ const change = async (made: Promise<void>): Promise<void> => {
     } catch (error) {
         failed.value = errorMessage(error);
     }
+};
+const point = (): void => {
+    shown.value = false;
+    emit(`hide`, `on`);
 };
 const open = (): void => {
     failed.value = undefined;
@@ -80,6 +87,17 @@ const open = (): void => {
                     @update:model-value="(on: boolean) => change(host.blockerSite(on))"
                 />
             </label>
+            <div v-if="hides" class="flex flex-col gap-2">
+                <Button size="small" tier="boring" :label="t(`local.browser.hiding.hide`)" @click="point">
+                    <template #icon><Icon name="eraser" /></template>
+                </Button>
+                <div v-if="hides.count > 0" class="flex items-center gap-3">
+                    <span class="min-w-0 flex-1 text-2xs text-muted">{{ t(`local.browser.hiding.byYou`, { count: hides.count }, hides.count) }}</span>
+                    <button type="button" :class="ui.textButton({ tone: `quiet`, size: `xs`, flush: true })" @click="emit(`hide`, `all`)">
+                        {{ t(`local.browser.hiding.all`) }}
+                    </button>
+                </div>
+            </div>
             <div class="flex flex-col gap-2.5 border-t border-line pt-3">
                 <label class="flex cursor-pointer items-center gap-3">
                     <span class="min-w-0 flex-1 text-xs text-content">{{ t(`local.browser.blocker.everywhere`) }}</span>

@@ -203,6 +203,7 @@ fn rules(pid: u32) -> String {
     let engine = crate::browser::engine::container::ENGINE;
     let own = crate::frame::OWN;
     let floats = "\"floating enable, sticky enable\"";
+    let small = format!("[sandbox_engine=\"^{engine}$\" app_id=\"^$\"]");
     strips
         .chain([
             format!("assign [pid={pid} title=\"^{own}$\"] workspace \"{APART}\""),
@@ -210,6 +211,9 @@ fn rules(pid: u32) -> String {
             format!("for_window [pid={pid} title=\"^(?!({browser}( [0-9])?|{own})$)\"] {floats}"),
             // A sign-in of a page's, which stands over the tab of that.
             format!("for_window [app_id=\"^{class}$\" title=\"^(?!{browser}( [0-9])?$)\"] \"floating enable\""),
+            // The small window of a video whose tab was left (programs.rs), while the person types into another.
+            format!("for_window {small} \"floating enable\""),
+            format!("no_focus {small}"),
             format!("for_window [app_id=\"^xdg-desktop-portal\"] {floats}"),
             // Where it is typed is for a press to say: with two windows side by side, the pointer only passes over one.
             "focus_follows_mouse no".to_string(),
@@ -458,6 +462,11 @@ fn strips(tree: &Value, all: &[(String, u8, Option<String>)]) -> Vec<Strip> {
         })
     };
     all.iter().filter_map(strip).collect()
+}
+
+/// Whether `window` is the one a video of a page's plays on in: the engine has an app's name for every other. Pure.
+fn is_small(window: &Value) -> bool {
+    window["sandbox_engine"] == crate::browser::engine::container::ENGINE && window["app_id"] == ""
 }
 
 /// A small window that closed while its program runs on ([`Programs::passes`]), and whose tab is for the next one of that.
@@ -779,7 +788,8 @@ impl Shell {
         }
     }
 
-    /// What is no sandbox's: the main window once it is asked for, a folder's window, and a sign-in a page opened.
+    /// What is no sandbox's: the main window once it is asked for, a folder's window, and of the browser's engine a sign-in a
+    /// page opened and a video's small window.
     fn own(&mut self, id: i64, window: &Value) -> Option<()> {
         let title = window["name"].as_str().unwrap_or_default();
         let in_tab = Kind::Tab { fixed: false };
@@ -798,6 +808,10 @@ impl Shell {
                     && window.title().is_ok_and(|its| its == title)
             });
             return is_folder.then(|| self.programs.add(window, in_tab, None))?;
+        }
+        if is_small(window) {
+            let (strip, _) = screen::front(&self.app)?;
+            return self.programs.add(window, Kind::Small { strip }, None);
         }
         let is_strip = self.strips.iter().any(|strip| strip.window == id);
         let is_browsers = window["app_id"] == crate::browser::engine::CLASS;
@@ -1206,6 +1220,8 @@ mod tests {
             "assign [title=\"^Intentic Browser 9$\"] workspace \"9:Intentic Browser\"",
             "assign [pid=12 title=\"^Intentic page$\"] workspace \"99:Out of sight\"",
             "assign [sandbox_engine=\"^(?!dev.intentic.browser$).+\"] workspace \"99:Out of sight\"",
+            "for_window [sandbox_engine=\"^dev.intentic.browser$\" app_id=\"^$\"] \"floating enable\"",
+            "no_focus [sandbox_engine=\"^dev.intentic.browser$\" app_id=\"^$\"]",
         ] {
             assert!(rules.contains(rule), "{rule}");
         }

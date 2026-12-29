@@ -8,9 +8,13 @@ On Intentic OS it is the whole screen.
 
 Press **+** to open a website, sandbox or app. Drag a tab out to make a window, or onto another tab to put two or three pages side by side. See [two accounts on one site](browser-accounts.md).
 
+The address bar also goes to a tab you have open, works out sums such as `18% of 240`, and runs the browser's own commands by name.
+
 Tabs and history (**Ctrl+H**) stay on this computer. **Ctrl+D** pins a tab. Private windows keep no history or sign-ins and allow no agents.
 
-An unseen website tab sleeps after an hour, or sooner when memory runs short, only if it can return as it was. Pinned, private and agent tabs stay awake, as does anything unsaved or playing.
+An unseen website tab sleeps after an hour, or sooner when memory runs short, only if it can return as it was. Pinned, private and agent tabs stay awake, as does anything unsaved or playing. On Linux and Intentic OS, a row names an unseen tab that keeps the computer busy for three minutes and can put it to sleep.
+
+There, a video you leave while it plays goes on in a small window. Its tab brings it back. The sign of what is playing turns this off.
 
 ## Read, download and control a site
 
@@ -20,7 +24,9 @@ The **translate** sign puts a page into your language without sending its text a
 
 Use a download's **Send to…** button to copy it into a connected sandbox. Sites receive only files you choose for them.
 
-Ads, trackers and cookie notices are blocked by default. The shield changes this for one site or everywhere. The padlock holds the site's camera, microphone, location, notification and clipboard permissions.
+Ads, trackers and cookie notices are blocked by default. The shield changes this for one site or everywhere. Links you copy lose their tracking parts. The padlock holds the site's camera, microphone, location, notification and clipboard permissions.
+
+To remove something from a site's pages for good, right-click it, choose **Hide this on this site** and click it. The shield shows it again.
 
 ## Let an agent use a site
 

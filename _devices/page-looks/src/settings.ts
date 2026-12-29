@@ -1,5 +1,6 @@
 import type { Bar } from "./bar/shortcuts.js";
 import type { Look } from "./dark/engine.js";
+import type { Taken } from "./hidden/picker.js";
 import type { Reads } from "./reading/readable.js";
 import type { Stands } from "./stands/standing.js";
 import type { Words } from "./translate/parts.js";
@@ -27,6 +28,8 @@ export type Asked =
     | { readonly say: `stopped`; readonly url: string; readonly pictures: readonly string[]; readonly frames: readonly string[] }
     /** How to tell the site no where it asks about cookies at `url`: the page itself, or a frame of it. */
     | { readonly say: `cookies`; readonly url: string; readonly top: boolean }
+    /** What the person took out of this site's pages by hand (hidden/hidden.ts), and whether they are at it. */
+    | { readonly say: `hidden`; readonly url: string }
     /** What `code` comes to in the page's own world. */
     | { readonly say: `run`; readonly code: string; readonly top: boolean }
     /** These words in the person's language, since they asked for that the `turn`th time. */
@@ -39,6 +42,9 @@ export type Word =
     | { readonly say: `toward`; readonly url: string }
     /** A site that asked about cookies was told no. */
     | { readonly say: `refused` }
+    /** The person pointed at this to have it out (hidden/picker.ts), or pressed Escape. */
+    | ({ readonly say: `hides` } & Taken)
+    | { readonly say: `picked` }
     | Stands
     | Reads
     | Written

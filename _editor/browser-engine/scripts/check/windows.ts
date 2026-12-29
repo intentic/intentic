@@ -16,6 +16,7 @@ import { join, resolve } from "node:path";
 import type { Duplex, Readable } from "node:stream";
 import { setTimeout as pause } from "node:timers/promises";
 import { BUS_CONFIG, Notices } from "./notices.ts";
+import { Frames, framed } from "./wire.ts";
 
 const [program = "", engine = "", screen = "x11"] = process.argv.slice(2);
 const ANSWER_MS = 15_000;
@@ -124,7 +125,7 @@ class App {
     private readonly waits = new Set<(word: Word) => void>();
     private readonly protocol = new Map<number, (answer: Answer) => void>();
     private readonly told = new Map<string, (given: unknown) => void>();
-    private left = Buffer.alloc(0);
+    private readonly frames = new Frames();
     private next = 1;
 
     constructor(env: Record<string, string>, more: readonly string[] = []) {
@@ -159,15 +160,8 @@ class App {
     }
 
     private take(more: Buffer): void {
-        this.left = Buffer.concat([this.left, more]);
-        while (this.left.length >= 8) {
-            const [line, bytes] = [this.left.readUInt32LE(0), this.left.readUInt32LE(4)];
-            if (this.left.length < 8 + line + bytes) {
-                return;
-            }
-            const word = JSON.parse(this.left.subarray(8, 8 + line).toString()) as Omit<Word, "bytes">;
-            this.hear({ ...word, bytes: Buffer.from(this.left.subarray(8 + line, 8 + line + bytes)) });
-            this.left = this.left.subarray(8 + line + bytes);
+        for (const { line, bytes } of this.frames.take(more)) {
+            this.hear({ ...(JSON.parse(line) as Omit<Word, "bytes">), bytes });
         }
     }
 
@@ -208,11 +202,7 @@ class App {
     }
 
     send(order: object, bytes = ""): void {
-        const [line, rest] = [Buffer.from(JSON.stringify(order)), Buffer.from(bytes)];
-        const head = Buffer.alloc(8);
-        head.writeUInt32LE(line.length, 0);
-        head.writeUInt32LE(rest.length, 4);
-        this.wire.write(Buffer.concat([head, line, rest]));
+        this.wire.write(framed(order, bytes));
     }
 
     until(what: string, is: (word: Word) => boolean): Promise<Word> {

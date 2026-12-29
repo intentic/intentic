@@ -12,6 +12,7 @@
 <script setup lang="ts">
 import { writeClipboard } from "@intentic/ui/clipboard";
 import { oneLine } from "@intentic/base/one-line";
+import { passedOn } from "@intentic/base/tracking";
 import { useT } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, inject, shallowRef, useTemplateRef } from "vue";
@@ -34,6 +35,7 @@ import type { StripCarrier } from "../../../features/browsers/strip/stripCarry";
 import type { StripTab } from "../../../features/browsers/stripTab";
 import { accountFaces, withAccount } from "../accounts/accountMark";
 import SendToSandbox from "../agents/SendToSandbox.vue";
+import type { BrowserCommand } from "../browserCommands";
 import { closedOf, isAmongPinned, pageOf, placeOnStrip, stripTabOf } from "../localTabs";
 import OpenPanel from "../opener/OpenPanel.vue";
 import type { OpenThing } from "../opener/openThings";
@@ -45,7 +47,7 @@ import StripEnd from "./StripEnd.vue";
 import { SYSTEM_END } from "./systemEnd";
 import { soundOf, usePlaying } from "./usePlaying";
 
-const { host, state, roster, sandboxes, carrier, marks, thingCarrier } = defineProps<{
+const { host, state, roster, sandboxes, carrier, marks, commands, thingCarrier } = defineProps<{
     host: LocalBrowserHost;
     /** Of the window whose strip this is, once it is known. */
     state: LocalBrowserState | undefined;
@@ -59,6 +61,8 @@ const { host, state, roster, sandboxes, carrier, marks, thingCarrier } = defineP
     thingCarrier: StripCarrier<OpenThing>;
     /** The sites' icons, for what the + finds. */
     marks: PageMarks;
+    /** What the browser does, which the + finds too. */
+    commands: readonly BrowserCommand[];
 }>();
 const emit = defineEmits<{
     open: [thing: OpenThing, beside: LocalBrowserBeside | undefined];
@@ -100,7 +104,9 @@ const faces = computed(() => accountFaces(accounts.value));
 const accountOf = ({ account }: LocalBrowserTab) => (account === undefined ? undefined : faces.value.get(account));
 const stripTab = (tab: LocalBrowserTab): StripTab =>
     withAccount(stripTabOf(tab, tabWords.value, boxOf(tab.sandbox), isAmongPinned(tabs.value, tab)), accountOf(tab));
-const strip = computed(() => tabs.value.map((tab): StripTab => ({ ...stripTab(tab), waiting: waitingIn(tab), sound: soundOf(playing.value, tab.id) })));
+const strip = computed(() =>
+    tabs.value.map((tab): StripTab => ({ ...stripTab(tab), waiting: waitingIn(tab), sound: soundOf(playing.value, tab.id) })),
+);
 const elsewhere = async (): Promise<readonly StripTab[]> => (await host.elsewhere()).map(stripTab);
 // And in the ones that are not open, on the way to them, but for while a new tab says it of each. The clock of Intentic OS's
 // bar has it of every one (shell/os/OsInbox.vue).
@@ -193,10 +199,9 @@ const openWithOf = ({ id, account: own, drawn, program }: LocalBrowserTab): TabM
     if (accounts.value.length === 0) {
         return { label, run: nameOne };
     }
-    const others = [
-        { id: USUAL_ACCOUNT, name: t(`local.browser.accounts.usual`) },
-        ...accounts.value,
-    ].filter((other) => other.id !== (own ?? USUAL_ACCOUNT));
+    const others = [{ id: USUAL_ACCOUNT, name: t(`local.browser.accounts.usual`) }, ...accounts.value].filter(
+        (other) => other.id !== (own ?? USUAL_ACCOUNT),
+    );
     return {
         label,
         among: [
@@ -262,12 +267,13 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             pinnedPage: home === undefined || home === listed.url ? undefined : () => act({ do: `navigate`, id, url: home }),
             mute: (on) => does(id, { do: `mute`, on }),
             ...placesOf(id),
-            copyAddress: () => void writeClipboard(listed.url),
+            copyAddress: () => void writeClipboard(state?.blocker?.on === true ? passedOn(listed.url) : listed.url),
             settings: own.drawn === `editor` && box !== undefined ? () => act({ do: `sandbox`, path: sandboxSettingsPath(box) }) : undefined,
             // A sandbox has none of this computer's files, and is itself no page of another's browser.
             openInSandbox: (own.drawn !== undefined || listed.url.startsWith(`file:`) ? [] : sandboxes).map((sandbox) => ({
                 label: t(`local.browser.send.openIn`, { name: sandbox.name }),
-                run: () => (sending.value = { sandbox, tab: { id, url: listed.url, account: accounts.value.find((held) => held.id === own.account) } }),
+                run: () =>
+                    (sending.value = { sandbox, tab: { id, url: listed.url, account: accounts.value.find((held) => held.id === own.account) } }),
             })),
             close: () => act({ do: `close`, id }),
             closeOthers: () => closeAll(tabs.value),
@@ -316,11 +322,13 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             :system="isBar ? systemEnd : undefined"
             :privacy="privacy"
             :playing="playing"
+            :small="state?.small"
             :panel="host.systemPanel"
             @go="(path) => act({ do: `sandbox`, path })"
             @passwords="host.openPasswords(`kept`)"
             @private="act({ do: `private` })"
             @play="does"
+            @small="(on) => act({ do: `small`, on })"
             @tab="(id) => act({ do: `select`, id })"
         />
         <OpenPanel
@@ -329,6 +337,7 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             :state="state"
             :roster="roster"
             :marks="marks"
+            :commands="commands"
             :anchor="tabStrip?.plus"
             :bar="bar"
             :carrier="thingCarrier"

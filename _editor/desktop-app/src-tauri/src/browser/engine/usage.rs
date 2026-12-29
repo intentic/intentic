@@ -6,16 +6,19 @@
 //! it is asked for nothing but which processes a page is in, and only pages the app knows are taken from it. It costs the
 //! engine that one answer. Its own task manager would keep measuring every process each second (`window/src/processes.rs`).
 //!
+//! Of a tab nobody looks at that uses much the person is told, here and anywhere else the engine is our own (busy.rs). That
+//! is said on their screen and nowhere else, whether or not they let anything be written.
+//!
 //! What is written goes to whoever keeps this computer's figures: numbers, and one word of [`Kind`] each. Nothing here may
 //! come to know a title or an address.
 
-use super::super::Browser;
-use super::{container, send};
+use super::super::{busy, Browser};
+use super::{container, process, send};
 use crate::state::write_json;
 use intentic_browser_wire::{Order, Runs};
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::DirBuilder;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
@@ -39,32 +42,47 @@ const CHOICES: [&str; 2] = ["/etc/intentic/os.json", "/usr/lib/intentic-os/os.js
 struct Places {
     proc: PathBuf,
     choices: [PathBuf; 2],
-    /// In the session's folder, where the system reads it.
-    file: PathBuf,
+    /// In the session's folder, where the system reads it. None where nobody does.
+    file: Option<PathBuf>,
 }
 
 impl Places {
-    fn here() -> Option<Places> {
-        let session = std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty())?;
-        Some(Places {
+    fn here() -> Places {
+        let session = std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty());
+        let session = session.filter(|_| container::is_wanted());
+        Places {
             proc: "/proc".into(),
             choices: CHOICES.map(Into::into),
-            file: Path::new(&session).join("usage/tabs.json"),
-        })
+            file: session.map(|session| Path::new(&session).join("usage/tabs.json")),
+        }
+    }
+
+    fn is_written(&self) -> bool {
+        let said = || self.choices.each_ref().map(|file| std::fs::read(file).ok());
+        self.file.is_some() && !is_off(said())
     }
 
     fn write(&self, figures: &Figures) {
-        let folder = self.file.parent().unwrap_or(&self.file);
+        let Some(file) = &self.file else { return };
+        let folder = file.parent().unwrap_or(file);
         let made = DirBuilder::new().recursive(true).mode(0o700).create(folder);
         match made {
-            Ok(()) => drop(write_json(&self.file, figures)),
+            Ok(()) => drop(write_json(file, figures)),
             Err(error) => eprintln!("intentic: no folder for the browser's figures: {error}"),
         }
     }
 
     fn forget(&self) {
-        let _ = std::fs::remove_file(&self.file);
+        if let Some(file) = &self.file {
+            let _ = std::fs::remove_file(file);
+        }
     }
+}
+
+/// Whom a round is for beside the file: whether somebody `looks` for a page that is `busy`, and is told what each used.
+struct Beside<Looks, Busy> {
+    looks: Looks,
+    busy: Busy,
 }
 
 /// What the engine's answers come to its count by, for as long as it runs: none where nothing is counted.
@@ -107,6 +125,7 @@ impl Usage {
         said: Receiver<Vec<Runs>>,
         ask: impl Fn(),
         numbers: impl Fn() -> Vec<u32>,
+        beside: Beside<impl Fn() -> bool, impl Fn(HashMap<u32, f64>)>,
     ) {
         let mut last = Some(Round::begins());
         loop {
@@ -116,15 +135,13 @@ impl Usage {
                 Ok(_) => continue,
                 Err(RecvTimeoutError::Disconnected) => return,
             }
-            if is_off(
-                places
-                    .choices
-                    .each_ref()
-                    .map(|file| std::fs::read(file).ok()),
-            ) {
+            let is_written = places.is_written();
+            if !is_written {
                 places.forget();
-                last = None;
-                continue;
+                if !(beside.looks)() {
+                    last = None;
+                    continue;
+                }
             }
             ask();
             let Ok(pages) = said.recv_timeout(ANSWERS_WITHIN) else {
@@ -134,11 +151,14 @@ impl Usage {
             // With none before, it is not known since when what runs used what it did.
             let figures = last.as_ref().map(|before| round.since(before));
             last = Some(round);
+            if let Some(figures) = &figures {
+                (beside.busy)(figures.parts(&alone(&pages)));
+            }
             let _run = self.run();
             if said.try_recv() == Err(TryRecvError::Disconnected) {
                 return;
             }
-            if let Some(figures) = figures {
+            if let Some(figures) = figures.filter(|_| is_written) {
                 places.write(&figures);
             }
         }
@@ -147,23 +167,24 @@ impl Usage {
 
 /// The engine is up: it is counted until it ends.
 pub fn begins(app: &AppHandle) {
-    let Some(places) = Places::here().filter(|_| container::is_wanted()) else {
-        return;
-    };
+    let places = Places::here();
     let said = app.state::<Browser>().engine.usage.begins(&places);
     let app = app.clone();
     std::thread::spawn(move || {
         let ask = || send(&app, Order::Processes);
         let usage = &app.state::<Browser>().inner().engine.usage;
-        usage.count(&places, EVERY, said, ask, container::processes);
+        let numbers = || process::numbers(&app);
+        let beside = Beside {
+            looks: || busy::is_any(&app),
+            busy: |parts| busy::heard(&app, &parts),
+        };
+        usage.count(&places, EVERY, said, ask, numbers, beside);
     });
 }
 
 /// The engine ended, or is about to, and nothing is said of it any more.
 pub fn ends(app: &AppHandle) {
-    if let Some(places) = Places::here() {
-        app.state::<Browser>().engine.usage.ends(&places);
-    }
+    app.state::<Browser>().engine.usage.ends(&Places::here());
 }
 
 /// The engine's answer to a round.
@@ -174,7 +195,7 @@ pub fn heard(app: &AppHandle, mut pages: Vec<Runs>) {
     engine.usage.heard(pages);
 }
 
-/// Whether the owner wants nothing measured, `said` being what is in [`CHOICES`]: the first that says anything of it. Pure.
+/// Whether the owner wants nothing written, `said` being what is in [`CHOICES`]: the first that says anything of it. Pure.
 fn is_off(said: [Option<Vec<u8>>; 2]) -> bool {
     let choice = said.into_iter().flatten().find_map(|said| {
         let said: Value = serde_json::from_slice(&said).ok()?;
@@ -219,6 +240,29 @@ struct Figures {
     /// How long they are for.
     seconds: u64,
     tabs: Vec<Line>,
+}
+
+impl Figures {
+    /// The part of one processor each of `pages` used.
+    fn parts(&self, pages: &HashSet<u32>) -> HashMap<u32, f64> {
+        let own = |line: &&Line| line.kind == Kind::Page && pages.contains(&line.tab);
+        let milliseconds = self.seconds.max(1) as f64 * 1000.0;
+        let lines = self.tabs.iter().filter(own);
+        lines
+            .map(|line| (line.tab, line.cpu_ms as f64 / milliseconds))
+            .collect()
+    }
+}
+
+/// The pages that share no process with another, and so have what theirs use to answer for. Pure.
+fn alone(pages: &[Runs]) -> HashSet<u32> {
+    let mut held: HashMap<u32, u32> = HashMap::new();
+    for process in pages.iter().flat_map(|runs| &runs.processes) {
+        *held.entry(*process).or_default() += 1;
+    }
+    let is_alone = |runs: &&Runs| runs.processes.iter().all(|process| held[process] == 1);
+    let pages = pages.iter().filter(is_alone);
+    pages.filter_map(|runs| runs.page).collect()
 }
 
 /* COUNTING. */
@@ -418,6 +462,39 @@ fn used(stat: &[u8]) -> Option<(u64, u64)> {
     Some((number(11)? + number(12)?, number(19)?))
 }
 
+/// Which process began this one. Pure.
+fn beginner(stat: &[u8]) -> Option<u32> {
+    let stat = String::from_utf8_lossy(stat);
+    let mut fields = stat.rsplit_once(')')?.1.split_ascii_whitespace();
+    fields.nth(1)?.parse().ok()
+}
+
+/// Process `first`, and all that came of it.
+pub fn under(first: u32) -> Vec<u32> {
+    let all = std::fs::read_dir("/proc").into_iter().flatten().flatten();
+    let begun: Vec<(u32, u32)> = all
+        .filter_map(|entry| {
+            let number = entry.file_name().to_str()?.parse().ok()?;
+            Some((
+                number,
+                beginner(&std::fs::read(entry.path().join("stat")).ok()?)?,
+            ))
+        })
+        .collect();
+    let mut found = vec![first];
+    let mut at = 0;
+    while let Some(by) = found.get(at).copied() {
+        found.extend(
+            begun
+                .iter()
+                .filter(|(_, one)| *one == by)
+                .map(|(one, _)| one),
+        );
+        at += 1;
+    }
+    found
+}
+
 /// The bytes that are a process's own, of its `status`: as the engine's own task manager has it. Pure.
 fn held(status: &[u8]) -> u64 {
     let status = String::from_utf8_lossy(status);
@@ -446,6 +523,7 @@ fn is_worker(at: &Path) -> bool {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     const TITLE: &str = "/usr/lib/intentic-browser --type=renderer --user-data-dir=/home/ada/profile --renderer-client-id=";
 
@@ -687,8 +765,9 @@ mod tests {
         let places = Places {
             proc: proc.0.clone(),
             choices: ["owner.json", "system.json"].map(|name| proc.0.join(name)),
-            file: proc.0.join("run/usage/tabs.json"),
+            file: Some(proc.0.join("run/usage/tabs.json")),
         };
+        let file = proc.0.join("run/usage/tabs.json");
         let usage = Usage::default();
         let said = usage.begins(&places);
         let until = |is: &dyn Fn() -> bool| {
@@ -702,28 +781,73 @@ mod tests {
             }
         };
         std::thread::scope(|scope| {
-            let (usage, places) = (&usage, &places);
+            let (usage, places, file) = (&usage, &places, &file);
             let ask = || usage.heard(vec![runs(4, &[7])]);
             let every = Duration::from_millis(5);
-            scope.spawn(move || usage.count(places, every, said, ask, || vec![1]));
-            until(&|| places.file.exists());
-            let read = std::fs::read(&places.file).unwrap();
+            let looked: &AtomicBool = Box::leak(Box::default());
+            let (tell, told) = channel();
+            let beside = Beside {
+                looks: move || looked.load(Ordering::Relaxed),
+                busy: move |parts| drop(tell.send(parts)),
+            };
+            scope.spawn(move || usage.count(places, every, said, ask, || vec![1], beside));
+            until(&|| file.exists());
+            let read = std::fs::read(file).unwrap();
             let read: Value = serde_json::from_slice(&read).unwrap();
             assert_eq!(
                 (&read["tabs"][0]["tab"], &read["tabs"][0]["kind"]),
                 (&4.into(), &"page".into())
             );
-            let folder = std::fs::metadata(places.file.parent().unwrap()).unwrap();
+            let folder = std::fs::metadata(file.parent().unwrap()).unwrap();
             assert_eq!(folder.permissions().mode() & 0o777, 0o700);
             std::fs::write(&places.choices[0], r#"{"telemetry":"off"}"#).unwrap();
-            until(&|| !places.file.exists());
+            until(&|| !file.exists());
+            // Whoever looks for a busy page is told all the same, and nothing is written of it.
+            while told.try_recv().is_ok() {}
+            looked.store(true, Ordering::Relaxed);
+            let parts: HashMap<u32, f64> = told.recv().unwrap();
+            assert_eq!(parts.keys().collect::<Vec<_>>(), [&4]);
+            assert!(!file.exists());
             std::fs::remove_file(&places.choices[0]).unwrap();
-            until(&|| places.file.exists());
+            until(&|| file.exists());
             usage.ends(places);
-            assert!(!places.file.exists());
+            assert!(!file.exists());
         });
         // The count has ended too, and wrote nothing on its way out.
-        assert!(!places.file.exists());
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn a_page_answers_only_for_what_it_shares_with_no_other() {
+        let pages = [
+            runs(4, &[1, 2]),
+            runs(5, &[2]),
+            runs(6, &[3]),
+            runs(None, &[7]),
+        ];
+        assert_eq!(alone(&pages), HashSet::from([6]));
+        let figures = Figures {
+            at: 0,
+            seconds: 60,
+            tabs: vec![
+                line(Kind::Page, 4, 60_000, 1),
+                line(Kind::Page, 6, 30_000, 1),
+            ],
+        };
+        assert_eq!(figures.parts(&alone(&pages)), HashMap::from([(6, 0.5)]));
+    }
+
+    #[test]
+    fn what_came_of_a_process_is_found() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("20")
+            .spawn()
+            .unwrap();
+        let found = under(std::process::id());
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(found.contains(&child.id()) && found[0] == std::process::id());
+        assert!(!under(child.id()).contains(&std::process::id()));
     }
 
     /// This process against what it knows of itself.

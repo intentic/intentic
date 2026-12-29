@@ -12,6 +12,7 @@
     },
     "devDependencies": {
         "@duckduckgo/autoconsent": "catalog:",
+        "@intentic/base": "workspace:*",
         "@intentic/testing": "workspace:*",
         "@intentic/tsconfig": "workspace:*",
         "@types/bun": "catalog:",

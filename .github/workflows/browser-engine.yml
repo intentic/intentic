@@ -14,10 +14,14 @@
 # that would compile to the same bytes (ccache.conf). Between two versions of Chrome that is from none, where Chrome's profile
 # of how it is used is new, to nearly all. A change of our own finds nearly all.
 #
-# What passes `check` is published, in the one release `browser-engine`: an archive of each engine, and newest.json, which
+# `speed` then runs what passes `check` by turns with the newest published engine. A slowdown it proves on the same Chromium
+# is ours, and stops the engine. One that comes with another Chromium is a warning, for that one has security fixes, and
+# whatever goes wrong with the measuring is no more than that either.
+#
+# What passes both is published, in the one release `browser-engine`: an archive of each engine, and newest.json, which
 # names the newest with its size and its hash. From there the desktop app's next version takes it
-# (browser-program.yml), with proof that this workflow made it on main (newest.sh). A build that will not start or fails
-# `check` is a failing run and nobody's browser.
+# (browser-program.yml), with proof that this workflow made it on main (newest.sh). A build that will not start, fails
+# `check` or is held by `speed` is a failing run and nobody's browser.
 name: Browser engine
 
 on:
@@ -247,11 +251,76 @@ jobs:
         with:
           engine: engine
 
+  # Each step before `gate` may fail, which leaves `gate` nothing to go by, and it says so and holds nothing back.
+  speed:
+    needs: [target, check]
+    if: ${{ !cancelled() && needs.check.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # The build may be an earlier run's.
+      actions: read
+    outputs:
+      held: ${{ steps.gate.outputs.held }}
+    env:
+      NAME: ${{ needs.target.outputs.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: ${{ env.NAME }}
+          path: engine-out
+          run-id: ${{ needs.target.outputs.built-by || github.run_id }}
+          github-token: ${{ github.token }}
+      # In /tmp, where the browser's own user may read. The windows' program is one for both, made on the older engine: it
+      # starts on a later one too, and what differs is then the engine alone.
+      - name: The published engine, this one, and the windows' program
+        id: sides
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/speed/new
+          _editor/browser-engine/scripts/newest.sh /tmp/speed/published
+          [ -d /tmp/speed/published ] || exit 0
+          zstd -q -d --long=26 -c "engine-out/$NAME.tar.zst" | tar -xf - -C /tmp/speed/new --strip-components=1
+          sudo apt-get update -q && sudo apt-get install -y -q ninja-build xvfb
+          _editor/browser-engine/scripts/browser.sh /tmp/speed/published /tmp/speed/intentic-browser
+          echo "there=true" >> "$GITHUB_OUTPUT"
+      # As root, whom alone the kernel tells what a page's process holds. The browser itself runs as nobody, with the page
+      # sandbox on, which Ubuntu lets only named programs have (AppArmor) until it is told otherwise.
+      - name: Both by turns
+        if: steps.sides.outputs.there == 'true'
+        continue-on-error: true
+        timeout-minutes: 48
+        run: |
+          sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
+          sudo "$(command -v node)" _editor/browser-engine/scripts/speed/compare.ts --minutes 40 --rounds 40 --json /tmp/speed/speed.json \
+            --engine /tmp/speed/published --program /tmp/speed/intentic-browser --b-engine /tmp/speed/new
+      - name: Is it slower by our own doing
+        id: gate
+        if: ${{ !cancelled() }}
+        run: node _editor/browser-engine/scripts/speed/gate.ts /tmp/speed/speed.json /tmp/speed/published
+      - uses: ./.github/actions/upload-artifact-retry
+        if: ${{ !cancelled() }}
+        with:
+          name: speed-${{ env.NAME }}
+          path: /tmp/speed/speed.json
+          if-no-files-found: ignore
+          retention-days: 90
+
   # One release holds every engine, so the page people look for the app's versions on names it once. It is a pre-release and
   # never the latest, which is what the app's own downloads go by.
   publish:
-    needs: [target, check]
-    if: ${{ !cancelled() && needs.check.result == 'success' && github.ref == 'refs/heads/main' }}
+    needs: [target, check, speed]
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.speed.outputs.held != 'true' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

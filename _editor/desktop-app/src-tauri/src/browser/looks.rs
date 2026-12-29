@@ -318,6 +318,19 @@ enum Word {
     },
     /// Its site asked about cookies and was told no.
     Refused,
+    /// What the person took out of its site's pages by hand (hidden.rs), and whether they are at it.
+    Hidden {
+        id: u64,
+        url: String,
+    },
+    /// They pointed at this; `instead` of what went last, which was a part of what they meant.
+    Hides {
+        at: String,
+        frees: bool,
+        instead: bool,
+    },
+    /// They want to point at nothing more.
+    Picked,
     /// A link to another site was pressed, and the press may yet be a click.
     Toward {
         url: String,
@@ -509,6 +522,17 @@ pub(super) fn heard(
             Box::new(move |is_so| answer(given(number, Some(&is_so.to_string()), ""))),
         ),
         Word::Refused => blocker::refused(app, id),
+        Word::Hidden { id: number, url } => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let gone = super::hidden::begins(&app, id, &url).await;
+                answer(given(number, gone.as_deref(), ""));
+            });
+        }
+        Word::Hides { at, frees, instead } => {
+            super::hidden::pointed(app, id, super::hidden::Gone::new(at, frees), instead);
+        }
+        Word::Picked => super::hidden::over(app, id),
     }
 }
 
@@ -681,6 +705,15 @@ mod tests {
             Ok(Word::Run { top: false, .. })
         ));
         assert!(matches!(read(r#"{"say":"refused"}"#), Ok(Word::Refused)));
+        assert!(matches!(
+            read(r#"{"say":"hidden","id":4,"url":"https://a.test/"}"#),
+            Ok(Word::Hidden { id: 4, .. })
+        ));
+        assert!(matches!(
+            read(r##"{"say":"hides","at":"#chat","frees":true,"instead":false}"##),
+            Ok(Word::Hides { frees: true, .. })
+        ));
+        assert!(matches!(read(r#"{"say":"picked"}"#), Ok(Word::Picked)));
         assert!(read(r#"{"say":"other"}"#).is_err());
     }
 }

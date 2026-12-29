@@ -29,6 +29,10 @@ const glyphOf = (row: OmniboxRow): IconName => {
             return `search`;
         case `place`:
             return `box`;
+        case `command`:
+            return row.command.icon;
+        case `sum`:
+            return `equals`;
     }
 };
 
@@ -62,6 +66,10 @@ const partsOf = (row: OmniboxRow): RowParts => {
             return { main: row.text, note: undefined, link: false };
         case `place`:
             return { main: row.name, note: plain(row.place.note ?? t(`agents.words.sandbox`)), link: false };
+        case `command`:
+            return { main: row.name, note: undefined, link: false };
+        case `sum`:
+            return { main: plain(row.sum), note: undefined, link: false };
     }
 };
 </script>
@@ -100,5 +108,7 @@ const partsOf = (row: OmniboxRow): RowParts => {
         class="shrink-0 text-3xs text-warning"
         :aria-label="t(`browsers.bookmarks.bookmarked`)"
     />
-    <span v-if="row.kind === `tab`" :class="ui.chip({ size: `sm` }, `shrink-0 text-content`)">{{ t(`browsers.omnibox.switchToTab`) }}</span>
+    <span v-if="row.kind === `tab` || row.kind === `sum`" :class="ui.chip({ size: `sm` }, `shrink-0 text-content`)">{{
+        row.kind === `tab` ? t(`browsers.omnibox.switchToTab`) : t(`ui.action.copy`)
+    }}</span>
 </template>

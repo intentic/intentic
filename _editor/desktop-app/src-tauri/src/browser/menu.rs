@@ -34,12 +34,21 @@ pub struct Words {
     open_usual: String,
     /// And with one that is still to be named.
     open_other: String,
+    /// What was pressed on is to go from this site's pages (hidden.rs).
+    #[serde(default)]
+    hide: String,
     /// What there is of these for the page pressed on, as it is filled in for each menu ([`Words::with`]).
     #[serde(skip)]
     accounts: Option<Vec<(u32, Option<String>)>>,
 }
 
 impl Words {
+    /// The same for a page of no site's.
+    pub fn hiding_nothing(mut self) -> Self {
+        self.hide.clear();
+        self
+    }
+
     /// The same for a page whose links may open with `accounts` beside its own, each by its name, the usual one without.
     pub fn with(mut self, accounts: Vec<(u32, Option<String>)>) -> Self {
         self.accounts = Some(accounts);
@@ -81,6 +90,7 @@ pub enum Does {
     Name(String),
     /// In a tab that comes to the front; empty, for whatever is selected in the page.
     Search(String),
+    Hide,
 }
 
 /// One of the engine's rows as it names it, whatever language it is written in.
@@ -177,6 +187,11 @@ pub fn rows(theirs: &[Theirs], under: &Under, words: Option<&Words>, private: bo
         } else if !DROPPED.contains(&item.name.as_str()) {
             rows.push(Row::Theirs(at));
         }
+    }
+    let is_text = under.field || under.selected.is_some();
+    if let Some(words) = words.filter(|words| !words.hide.is_empty() && !is_text) {
+        rows.push(Row::Line);
+        rows.push(Row::Own(words.hide.clone(), Does::Hide));
     }
     // Lines stand between rows: none first, none last, no two together.
     let mut tidy: Vec<Row> = Vec::with_capacity(rows.len());
@@ -436,6 +451,7 @@ mod tests {
             open_as: "as {account}".into(),
             open_usual: "as usual".into(),
             open_other: "as another".into(),
+            hide: String::new(),
             accounts: None,
         }
     }
@@ -494,6 +510,30 @@ mod tests {
             )
         };
         assert_eq!(own(&two, false), [with("as usual", 0), with("as Work", 3)]);
+    }
+
+    #[test]
+    fn what_was_pressed_on_can_go_unless_it_is_text_selected_or_written() {
+        let menu = theirs(&["back", "-"]);
+        let words = Words {
+            hide: "hide".into(),
+            ..words()
+        };
+        let shown =
+            |under: &Under, words: &Words| read(&menu, &rows(&menu, under, Some(words), false));
+        assert_eq!(shown(&Under::default(), &words), ["back", "-", "*hide"]);
+        let none = words.clone().hiding_nothing();
+        assert_eq!(shown(&Under::default(), &none), ["back"]);
+        let field = Under {
+            field: true,
+            ..Under::default()
+        };
+        assert_eq!(shown(&field, &words), ["back"]);
+        let selected = Under {
+            selected: Some("text".into()),
+            ..Under::default()
+        };
+        assert!(!shown(&selected, &words).contains(&"*hide".to_string()));
     }
 
     #[test]

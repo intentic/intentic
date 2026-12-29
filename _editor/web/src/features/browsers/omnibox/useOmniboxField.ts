@@ -1,9 +1,19 @@
 import type { SearchEngine } from "@intentic/sandbox-contract/schemas/browsing";
+import { writeClipboard } from "@intentic/ui/clipboard";
+import { activeLocale } from "@intentic/ui/i18n";
 import { primaryHeld } from "@intentic/ui/keys";
 import { computed, type ComputedRef, nextTick, type Ref, ref, watch } from "vue";
 import { toUrl, wrappedUrl } from "../address";
 import type { PageMarks } from "../bookmarks/bookmarkTree";
-import { type InlineCompletion, markHistory, type OmniboxRow, type PlaceCandidate, rankOmnibox, type TabCandidate } from "./rank";
+import {
+    type CommandCandidate,
+    type InlineCompletion,
+    markHistory,
+    type OmniboxRow,
+    type PlaceCandidate,
+    rankOmnibox,
+    type TabCandidate,
+} from "./rank";
 import { useBrowsingHistory } from "./useBrowsingHistory";
 import { useSearchSuggestions } from "./useSearchSuggestions";
 
@@ -22,16 +32,21 @@ export interface OmniboxFieldOptions {
     readonly tabs: Ref<readonly TabCandidate[]>;
     /** The sandboxes the text may name; none where they are not gone to from here. */
     readonly places?: Ref<readonly PlaceCandidate[]>;
+    /** What the browser does that can be asked for by its name; nothing where this field is no browser's own. */
+    readonly commands?: Ref<readonly CommandCandidate[]>;
     // The bookmarks and site icons the pages are marked with (bookmarks/bookmarkTree.ts).
     readonly marks: Ref<PageMarks>;
     /** Whether an empty field offers pages before anything is typed; it does unless this says not. */
     readonly offering?: Ref<boolean>;
     /** Things are opened from this field, so what a name is begun of comes before a search for it (rank.ts). */
     readonly opening?: boolean;
+    /** An address that a tab shows is gone back to there (rank.ts). */
+    readonly returning?: boolean;
     readonly input: Ref<HTMLInputElement | undefined>;
     readonly submit: (url: string) => void;
     readonly switchTab: (tab: TabCandidate) => void;
     readonly openPlace?: (place: PlaceCandidate) => void;
+    readonly run?: (command: CommandCandidate) => void;
     readonly cancel: () => void;
 }
 
@@ -99,16 +114,21 @@ const useRanking = (options: OmniboxFieldOptions, state: FieldState, focused: Re
             history: marked.value,
             tabs: options.tabs.value,
             places: options.places?.value ?? [],
+            commands: options.commands?.value,
             terms: history.value.terms,
             remote: remote.value,
             engine: options.engine.value,
             complete: state.completing.value,
             opening: options.opening === true,
+            returning: options.returning === true,
+            locale: activeLocale.value,
         }),
     );
     const open = computed(() => asked.value && ranked.value.rows.length > 0);
     const rows = computed(() => ranked.value.rows);
-    const inline = computed<InlineCompletion | undefined>(() => (state.arrowed.value || state.highlight.value !== 0 ? undefined : ranked.value.inline));
+    const inline = computed<InlineCompletion | undefined>(() =>
+        state.arrowed.value || state.highlight.value !== 0 ? undefined : ranked.value.inline,
+    );
     const shown = computed(() => {
         if (state.typed.value === undefined) {
             return options.value.value;
@@ -258,12 +278,26 @@ export const useOmniboxField = (options: OmniboxFieldOptions): OmniboxField => {
         resetState(state);
         input.value?.blur();
     };
+    // What it comes to is copied, and stands in the field, to go on with or to write over.
+    const takeSum = (value: string): void => {
+        void writeClipboard(value, input.value);
+        resetState(state);
+        state.typed.value = value;
+        paint();
+        input.value?.select();
+    };
     const choose = (row: OmniboxRow): void => {
+        if (row.kind === `sum`) {
+            takeSum(row.fill);
+            return;
+        }
         finish();
         if (row.kind === `tab`) {
             options.switchTab(row.tab);
         } else if (row.kind === `place`) {
             options.openPlace?.(row.place);
+        } else if (row.kind === `command`) {
+            options.run?.(row.command);
         } else {
             options.submit(row.url);
         }

@@ -16,6 +16,7 @@ pub mod answers;
 pub mod asking;
 pub mod bar;
 mod blocker;
+mod busy;
 mod by_site;
 mod cookies;
 #[cfg(target_os = "linux")]
@@ -29,6 +30,7 @@ pub mod engine;
 mod extensions;
 mod fetching;
 mod find;
+mod hidden;
 mod history;
 mod icons;
 mod keys;
@@ -53,6 +55,7 @@ pub mod send;
 mod session;
 #[cfg(target_os = "linux")]
 pub mod shots;
+mod small;
 mod stage;
 mod stands;
 mod tabs;
@@ -261,6 +264,8 @@ pub struct Browser {
     looks: Mutex<looks::Looks>,
     /// Which sites' adverts are kept out, and what knows one (blocker.rs).
     blocker: Mutex<blocker::Blocker>,
+    /// What the person took out of sites' pages by hand (hidden.rs). Taken after the hosts, never before.
+    hidden: Mutex<hidden::Hidden>,
     session: Mutex<Session>,
     /// The person's other accounts (accounts.rs). Taken after the hosts, never before.
     accounts: Mutex<accounts::Accounts>,
@@ -283,6 +288,10 @@ pub struct Browser {
     logins: Mutex<logins::Logins>,
     /// What plays in its tabs (playing.rs). Taken after the hosts, never before.
     playing: Mutex<playing::Playing>,
+    /// Films that go on in a small window (small.rs). Taken after the hosts, never before.
+    small: Mutex<small::Small>,
+    /// The tab that keeps the computer at work (busy.rs). Taken after the hosts, never before.
+    busy: Mutex<busy::Busy>,
     extensions: Mutex<extensions::Extensions>,
     #[cfg(windows)]
     panel: Mutex<extensions::popup::Panel>,
@@ -329,6 +338,7 @@ impl Browser {
             icons: Mutex::new(icons::Icons::load(folder.join("icons.json"))),
             looks: Mutex::new(looks::Looks::load(folder.join("looks.json"))),
             blocker: Mutex::new(blocker::Blocker::load(folder.join("blocker.json"))),
+            hidden: Mutex::new(hidden::Hidden::load(folder.join("hidden.json"))),
             session: Mutex::new(Session::load(folder.join("session.json"), |sandbox| {
                 editor::address_of(&base, sandbox)
             })),
@@ -346,6 +356,8 @@ impl Browser {
             asks: Mutex::default(),
             logins: Mutex::default(),
             playing: Mutex::default(),
+            small: Mutex::new(small::Small::load(folder.join("small.json"))),
+            busy: Mutex::default(),
             extensions: Mutex::new(extensions::Extensions::load(folder.join("extensions"))),
             #[cfg(windows)]
             panel: Mutex::default(),
@@ -385,8 +397,20 @@ impl Browser {
         self.playing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn small(&self) -> MutexGuard<'_, small::Small> {
+        self.small.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn busy(&self) -> MutexGuard<'_, busy::Busy> {
+        self.busy.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn blocker(&self) -> MutexGuard<'_, blocker::Blocker> {
         self.blocker.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn hidden(&self) -> MutexGuard<'_, hidden::Hidden> {
+        self.hidden.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn session(&self) -> MutexGuard<'_, Session> {
@@ -478,9 +502,18 @@ pub struct State {
     /// When a light site is shown in the dark.
     dark: looks::When,
     blocker: blocker::Shown,
+    /// What is out of the pages of the site in front, taken out by hand.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hides: Option<hidden::Shown>,
     /// What the page in front is in, and whether it is put into the person's language, where that can be done.
     #[serde(skip_serializing_if = "Option::is_none")]
     translation: Option<translate::Shown>,
+    /// Whether a film goes on in a small window as its tab is left, where it can.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    small: Option<bool>,
+    /// A tab of these that nobody looks at keeps the computer at work.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    busy: Option<busy::Shown>,
     /// What the page in front asks to use, until it is answered.
     asking: Option<Asking>,
     /// The site it is from, or the way to it, wants a name and a password.
@@ -549,11 +582,13 @@ fn state_of(app: &AppHandle, label: &str) -> State {
         ..State::default()
     });
     if let Some(host) = hosts.get(label) {
+        state.busy = browser.busy().shown(host);
         for tab in &mut state.tabs {
             tab.returns = host.tabs.returns(tab.id).is_some();
         }
     }
     drop(hosts);
+    state.small = small::shown(app, label);
     programs::equip(app, &mut state.tabs);
     let asking = state.active.and_then(|tab| browser.asks().of(tab).cloned());
     let login = state
@@ -573,6 +608,7 @@ fn state_of(app: &AppHandle, label: &str) -> State {
         state.private,
         blocker::tells(app, label),
     );
+    let hides = site.and_then(|tab| browser.hidden().shown(tab, state.private));
     let ground = site.and_then(|tab| looks::ground(app, &tab.url, state.private));
     let accounts = match state.private {
         true => Vec::new(),
@@ -593,6 +629,7 @@ fn state_of(app: &AppHandle, label: &str) -> State {
         #[cfg(target_os = "linux")]
         sharing: browser.engine.sharing(),
         blocker,
+        hides,
         ground,
         translation,
         ..state
@@ -603,6 +640,16 @@ fn tell(app: &AppHandle, label: &str) {
     entitle(app, label);
     let state = state_of(app, label);
     view::say(app, label, STATE_EVENT, state);
+}
+
+/// The same to the window tab `id` is in.
+fn tell_of(app: &AppHandle, id: u32) {
+    let label = app
+        .state::<Browser>()
+        .with_host_of(id, |label, _| label.to_string());
+    if let Some(label) = label {
+        tell(app, &label);
+    }
 }
 
 /// The browser's own window is named after its page, as the taskbar and the window switcher show it. A monitor's has neither
@@ -707,6 +754,7 @@ fn draw(app: &AppHandle, label: &str) {
                 windows,
             )
         };
+        small::drawn(&handle, &label, if drawn { &fronts } else { &[] });
         // One that comes from another window with all it shows is this one's from here on.
         let ours = |page: Option<View>| page.filter(|page| pages::rehost(&host, page));
         let lay = |id: u32, page: View| match plan.laid.iter().find(|laid| laid.page == id) {
@@ -805,6 +853,9 @@ fn forget(app: &AppHandle, id: u32) {
     logins::moved(app, id, None);
     looks::page_gone(app, id);
     blocker::page_gone(app, id);
+    app.state::<Browser>().hidden().page_gone(id);
+    app.state::<Browser>().busy().page_gone(id);
+    app.state::<Browser>().small().page_gone(id);
     app.state::<Browser>().translations().page_gone(id);
     playing::over(app, id, None);
     documents::gone(app, id);
@@ -1243,6 +1294,10 @@ fn menu_words(app: &AppHandle, id: u32) -> (Option<menu::Words>, bool) {
             (label.to_string(), host.private.is_some(), account)
         })
         .unwrap_or_default();
+    let words = words.map(|words| match hidden::can(app, id) {
+        true => words,
+        false => words.hiding_nothing(),
+    });
     if private || !accounts::offered(app, &label) {
         return (words, private);
     }
@@ -1266,6 +1321,7 @@ fn chosen(app: &AppHandle, id: u32, does: menu::Does) {
             }
             menu::Does::As { url, account } => opened_as(&app, id, &url, false, account),
             menu::Does::Name(url) => accounts::name_one(&app, id, &url),
+            menu::Does::Hide => hidden::pick(&app, id, hidden::Pick::Here),
             menu::Does::Search(text) => {
                 let text = if text.trim().is_empty() {
                     selected_in(&app, id).await
@@ -1552,6 +1608,20 @@ pub enum Act {
     ResetZoom {
         id: u32,
     },
+    /// Whether films go on in a small window as their tab is left (small.rs).
+    Small {
+        on: bool,
+    },
+    /// Said of a tab that keeps the computer at work: it is to sleep, or to be let be (busy.rs).
+    Busy {
+        id: u32,
+        rests: bool,
+    },
+    /// Something on its page is to go by hand, or to come back (hidden.rs).
+    Hide {
+        id: u32,
+        how: hidden::Pick,
+    },
     /// What the host found itself, of a document it draws.
     Found {
         id: u32,
@@ -1658,6 +1728,13 @@ fn act_on(app: &AppHandle, label: &str, act: Act) -> Option<String> {
             if let Some(page) = view_of(app, id) {
                 pages::reset_zoom(&page);
             }
+        }
+        Act::Small { on } => small::turn(app, on),
+        Act::Busy { id, rests } if is_own(app, label, id) => busy::answered(app, id, rests),
+        Act::Hide { id, how } if is_own(app, label, id) => {
+            hidden::pick(app, id, how);
+            // Escape is the page's to hear, and what was pressed is the browser's.
+            focus_page(app, label);
         }
         Act::Found { id, count, at } if is_own(app, label, id) => {
             find::found(app, id, count, at, true);
@@ -2019,6 +2096,9 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
             | Act::FindStep { .. }
             | Act::FindEnd { .. }
             | Act::ResetZoom { .. }
+            | Act::Hide { .. }
+            | Act::Busy { .. }
+            | Act::Small { .. }
             | Act::Found { .. }
             | Act::Pane { .. }
             | Act::Sandbox { .. } => return,
@@ -2161,6 +2241,7 @@ fn let_go(app: &AppHandle, label: &str) -> Option<Host> {
     // By itself: what follows asks for the hosts again.
     let gone = browser.hosts().remove(label);
     let gone = gone?;
+    browser.small().window_gone(label);
     forget_pages(app, &gone);
     Some(gone)
 }
@@ -2174,6 +2255,7 @@ fn forget_pages(app: &AppHandle, gone: &Host) {
     if gone.private.is_some() && !browser.hosts().values().any(|host| host.private.is_some()) {
         browser.looks().private_gone();
         browser.blocker().private_gone();
+        browser.hidden().private_gone();
         browser.translations().private_gone();
         #[cfg(target_os = "linux")]
         browser.engine.dangers.private_gone();

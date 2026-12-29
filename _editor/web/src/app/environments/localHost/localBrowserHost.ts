@@ -396,6 +396,21 @@ export interface LocalBrowserExtension {
     readonly waiting: boolean;
 }
 
+/** A tab nobody looks at that keeps the computer at work (its browser/busy.rs). */
+export interface LocalBrowserBusy {
+    readonly tab: number;
+    /** It can be put to sleep, and is as it was when it is looked at again. */
+    readonly rests: boolean;
+}
+
+/** What the person took out of the pages of the site in front by hand (its browser/hidden.rs). */
+export interface LocalBrowserHides {
+    /** How many things are out of them. */
+    readonly count: number;
+    /** While they point at them: how many went since they began. */
+    readonly picking?: number;
+}
+
 /** H.264 video, played by Cisco's decoder, which each computer fetches from Cisco (its browser/engine/openh264.rs). */
 export interface LocalBrowserH264 {
     readonly on: boolean;
@@ -481,6 +496,11 @@ export interface LocalBrowserState {
     readonly private?: boolean;
     readonly dark?: LocalBrowserDark;
     readonly blocker?: LocalBrowserBlocker;
+    /** Only while a site's page is in front, and not in an app older than that. */
+    readonly hides?: LocalBrowserHides;
+    readonly busy?: LocalBrowserBusy;
+    /** Whether a film goes on in a small window as its tab is left; none where it cannot (its browser/small.rs). */
+    readonly small?: boolean;
     /** Not where this browser cannot translate. */
     readonly translation?: LocalBrowserTranslation;
     readonly asking?: LocalBrowserAsking | null;
@@ -529,6 +549,12 @@ export type LocalBrowserAct =
     | { readonly do: `findEnd`; readonly id: number }
     /** Its page as large as it was made. */
     | { readonly do: `resetZoom`; readonly id: number }
+    | { readonly do: `small`; readonly on: boolean }
+    /** Of a tab that keeps the computer at work: put it to sleep, or say no more of it. */
+    | { readonly do: `busy`; readonly id: number; readonly rests: boolean }
+    /** Things on its page go by hand: `on` lets the person point at them, `wider` takes what is around the last one with it, `undo`
+     *  brings that back, `all` everything of this site's. */
+    | { readonly do: `hide`; readonly id: number; readonly how: `on` | `wider` | `undo` | `done` | `all` }
     /** Of a document, which this page looks through itself: how many places the words stand at, and which is shown. */
     | { readonly do: `found`; readonly id: number; readonly count: number; readonly at: number }
     /** The keyboard came to what is drawn here round tab `id`'s page, and stays there: the bar is about that tab. */
@@ -687,6 +713,8 @@ export interface LocalBrowserMenuWords {
     readonly openAs: string;
     readonly openUsual: string;
     readonly openOther: string;
+    /** What was pressed on is to go from this site's pages. */
+    readonly hide: string;
 }
 
 /** A page that is to open with an account the person has yet to name. */

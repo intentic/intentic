@@ -7600,7 +7600,8 @@
                 "openOther": "Abrir enlace con otra cuenta",
                 "openImage": "Abrir imagen en una pestaña nueva",
                 "search": "Buscar «{text}» en {engine}",
-                "searchSelection": "Buscar esto en {engine}"
+                "searchSelection": "Buscar esto en {engine}",
+                "hide": "Ocultar esto en este sitio"
             },
             "dark": {
                 "title": "Páginas oscuras",
@@ -7671,7 +7672,9 @@
                 "next": "Siguiente",
                 "previous": "Anterior",
                 "position": "Posición",
-                "private": "Pestaña privada"
+                "private": "Pestaña privada",
+                "small": "Seguir viendo los vídeos en otras pestañas",
+                "notSmall": "Dejar de mostrar los vídeos en otras pestañas"
             },
             "downloads": {
                 "send": "Enviar a…",
@@ -7679,6 +7682,19 @@
                 "sending": "Enviando a {name}: {sent} de {total}",
                 "sent": "En {name}: {path}",
                 "gone": "Movido o eliminado"
+            },
+            "hiding": {
+                "hide": "Ocultar algo en esta página",
+                "point": "Haz clic en lo que quieras ocultar",
+                "gone": "{count} oculto | {count} ocultos",
+                "wider": "Ocultar más alrededor",
+                "byYou": "{count} oculto por ti | {count} ocultos por ti",
+                "all": "Volver a mostrar"
+            },
+            "busy": {
+                "slows": "{name} está ralentizando este ordenador",
+                "go": "Ir a la pestaña",
+                "rest": "Suspender"
             }
         }
     },

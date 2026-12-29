@@ -527,6 +527,8 @@ export type {
     LocalBrowserCut,
     LocalBrowserBlocker,
     LocalBrowserH264,
+    LocalBrowserHides,
+    LocalBrowserBusy,
     LocalBrowserTranslate,
     LocalBrowserTranslating,
     LocalBrowserTranslation,

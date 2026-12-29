@@ -11,7 +11,7 @@ import type { LocalBrowserPlay, LocalBrowserPlaying, LocalBrowserRoster } from "
 import BrowserYou from "./BrowserYou.vue";
 import PlayingSign from "./PlayingSign.vue";
 
-const { roster, system, privacy, playing, panel } = defineProps<{
+const { roster, system, privacy, playing, small, panel } = defineProps<{
     roster: LocalBrowserRoster | undefined;
     /** The system's end, while the strip is the bar of a screen. */
     system: Component | undefined;
@@ -19,17 +19,33 @@ const { roster, system, privacy, playing, panel } = defineProps<{
     privacy: { readonly count: number; readonly on: boolean } | undefined;
     /** What plays in the tabs, here and on the other monitors. */
     playing: readonly LocalBrowserPlaying[];
+    /** Whether a film goes on in a small window as its tab is left; none where it cannot. */
+    small: boolean | undefined;
     /** What opens under one of the system's signs. */
     panel: Component | undefined;
 }>();
-const emit = defineEmits<{ go: [path: string]; passwords: []; private: []; play: [id: number, does: LocalBrowserPlay]; tab: [id: number] }>();
+const emit = defineEmits<{
+    go: [path: string];
+    passwords: [];
+    private: [];
+    play: [id: number, does: LocalBrowserPlay];
+    small: [on: boolean];
+    tab: [id: number];
+}>();
 const t = useT();
 const go = (path: string): void => emit(`go`, path);
 </script>
 
 <template>
     <div class="strip-end flex shrink-0 items-center gap-1 self-stretch px-1.5 pb-1">
-        <PlayingSign v-if="system" :playing="playing" @does="(id, does) => emit(`play`, id, does)" @go="(id) => emit(`tab`, id)" />
+        <PlayingSign
+            v-if="system"
+            :playing="playing"
+            :small="small"
+            @does="(id, does) => emit(`play`, id, does)"
+            @small="(on) => emit(`small`, on)"
+            @go="(id) => emit(`tab`, id)"
+        />
         <button
             v-if="privacy"
             type="button"

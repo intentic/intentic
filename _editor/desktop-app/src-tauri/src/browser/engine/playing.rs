@@ -6,6 +6,7 @@
 //! as it goes by ([`HANDS`]), and does it when the app's world asks.
 
 use super::super::playing::{self, Does, Place, Word};
+use super::super::small;
 use super::protocol::{bind, call, say, world};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -87,12 +88,22 @@ pub fn hears(app: &AppHandle, id: u32, session: &str, frame: Value) {
 #[derive(Deserialize)]
 struct Said {
     frame: String,
+    #[serde(default)]
     plays: Option<Word>,
+    /// What became of a film of it, and nothing else then.
+    #[serde(default)]
+    small: Option<small::Turn>,
 }
 
 /// A document of page `id` said `text`, out of `world` of `session`.
 pub fn heard(app: &AppHandle, id: u32, session: &str, world: &Value, text: &str) {
-    if let Ok(Said { frame, plays }) = serde_json::from_str(text) {
+    let Ok(said) = serde_json::from_str::<Said>(text) else {
+        return;
+    };
+    if let Some(turn) = said.small {
+        small::turned(app, id, turn);
+    } else {
+        let Said { frame, plays, .. } = said;
         let place = Place {
             session: session.to_string(),
             world: world.clone(),

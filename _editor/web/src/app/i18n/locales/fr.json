@@ -7600,7 +7600,8 @@
                 "openOther": "Ouvrir le lien avec un autre compte",
                 "openImage": "Ouvrir l’image dans un nouvel onglet",
                 "search": "Rechercher « {text} » avec {engine}",
-                "searchSelection": "Rechercher ceci avec {engine}"
+                "searchSelection": "Rechercher ceci avec {engine}",
+                "hide": "Masquer ceci sur ce site"
             },
             "dark": {
                 "title": "Pages sombres",
@@ -7671,7 +7672,9 @@
                 "next": "Suivant",
                 "previous": "Précédent",
                 "position": "Position",
-                "private": "Onglet privé"
+                "private": "Onglet privé",
+                "small": "Garder les vidéos visibles dans les autres onglets",
+                "notSmall": "Ne plus garder les vidéos visibles dans les autres onglets"
             },
             "downloads": {
                 "send": "Envoyer vers…",
@@ -7679,6 +7682,19 @@
                 "sending": "Envoi vers {name} : {sent} sur {total}",
                 "sent": "Dans {name} : {path}",
                 "gone": "Déplacé ou supprimé"
+            },
+            "hiding": {
+                "hide": "Masquer un élément de cette page",
+                "point": "Cliquez sur ce que vous voulez masquer",
+                "gone": "{count} masqué | {count} masqués",
+                "wider": "Masquer plus autour",
+                "byYou": "{count} masqué par vous | {count} masqués par vous",
+                "all": "Réafficher"
+            },
+            "busy": {
+                "slows": "{name} ralentit cet ordinateur",
+                "go": "Aller à l’onglet",
+                "rest": "Mettre en veille"
             }
         }
     },

@@ -37,7 +37,9 @@ const query = (text: string, more: Partial<OmniboxQuery> = {}): OmniboxQuery => 
 });
 
 const kinds = (rows: readonly OmniboxRow[]): string[] =>
-    rows.map((row) => `${row.kind} ${`url` in row ? row.url : `tab` in row ? row.tab.url : `place` in row ? row.place.name : ``}`.trim());
+    rows.map((row) =>
+        `${row.kind} ${`url` in row ? row.url : `tab` in row ? row.tab.url : `place` in row ? row.place.name : `command` in row ? row.command.id : row.kind === `sum` ? row.sum : ``}`.trim(),
+    );
 
 describe("inline completion", () => {
     test("a host's first digits complete to the host visited, the rest selected", () => {
@@ -123,7 +125,13 @@ describe("ranking", () => {
         // An address being completed is still where Enter goes.
         expect(rows(`git`).slice(0, 2)).toEqual([`history https://github.com/`, `place GitHub mirror`]);
         const [first] = rankOmnibox(query(`INTENTIC`, { places })).rows;
-        expect(first).toEqual({ kind: `place`, id: `p:intentic`, fill: `intentic`, place: { id: `intentic`, name: `intentic` }, name: [{ text: `intentic`, match: true }] });
+        expect(first).toEqual({
+            kind: `place`,
+            id: `p:intentic`,
+            fill: `intentic`,
+            place: { id: `intentic`, name: `intentic` },
+            name: [{ text: `intentic`, match: true }],
+        });
     });
 
     test("where things are opened by name, one named comes before a search for it, and more of them are offered", () => {
@@ -150,6 +158,54 @@ describe("ranking", () => {
         ];
         const { rows } = rankOmnibox(query(`github.com`, { tabs }));
         expect(kinds(rows).filter((row) => row.endsWith(`https://github.com/`))).toEqual([`address https://github.com/`, `tab https://github.com/`]);
+    });
+
+    test("in one's own browser an address that is open is gone back to, and opened again by the row under it", () => {
+        const tabs = [
+            { session: ``, pageId: `7`, url: `https://github.com`, title: `GitHub` },
+            { session: ``, pageId: `8`, url: `https://github.com/`, title: `GitHub` },
+            { session: ``, pageId: `9`, url: `https://gist.github.com/radar/abc`, title: `A gist` },
+        ];
+        const { rows, inline } = rankOmnibox(query(`gi`, { tabs, returning: true }));
+        expect(kinds(rows).slice(0, 3)).toEqual([
+            `tab https://github.com`,
+            `address https://github.com/`,
+            `history https://github.com/intentic/intentic/pulls`,
+        ]);
+        expect(kinds(rows).filter((row) => row.startsWith(`tab`))).toEqual([`tab https://github.com`, `tab https://gist.github.com/radar/abc`]);
+        // What the field completes to is the same page.
+        expect([inline?.text, rows[0]?.fill]).toEqual([`github.com`, `github.com`]);
+        // Another page of the site is another page.
+        expect(kinds(rankOmnibox(query(`github.com/intentic`, { tabs, returning: true, complete: false })).rows)[0]).toBe(
+            `address https://github.com/intentic`,
+        );
+        // A search is never a tab, whatever is open.
+        expect(kinds(rankOmnibox(query(`gist`, { tabs, returning: true, complete: false })).rows)[0]).toBe(
+            `search https://search.brave.com/search?q=gist`,
+        );
+    });
+
+    test("a sum is what Enter does where it can be nothing else, and is under the search where it can", () => {
+        const rows = (text: string, more: Partial<OmniboxQuery> = {}): string[] => kinds(rankOmnibox(query(text, more)).rows);
+        expect(rows(`1200 * 3`)).toEqual([`sum 3,600`, `search https://search.brave.com/search?q=1200%20*%203`]);
+        expect(rankOmnibox(query(`1200 * 3`)).rows[0]?.fill).toBe(`3600`);
+        expect(rows(`1200 * 3`, { locale: `de` })[0]).toBe(`sum 3.600`);
+        expect(rows(`24/7`)).toEqual([`search https://search.brave.com/search?q=24%2F7`, `sum 3.42857142857`]);
+        // An address stays one.
+        expect(rows(`10.5/2`).slice(0, 2)).toEqual([`address https://10.5/2`, `sum 5.25`]);
+    });
+
+    test("what the browser does is found by name, accents aside, and never taken by Enter alone", () => {
+        const commands = [
+            { id: `find`, name: `Znajdź na stronie`, icon: `search` },
+            { id: `passwords`, name: `Hasła`, icon: `key` },
+            { id: `history`, name: `Historia`, icon: `history` },
+        ] as const;
+        const rows = (text: string): string[] => kinds(rankOmnibox(query(text, { commands, complete: false, opening: true })).rows);
+        expect(rows(`hasla`)).toEqual([`search https://search.brave.com/search?q=hasla`, `command passwords`]);
+        expect(rows(`stron zna`)[1]).toBe(`command find`);
+        expect(rows(`h`)).not.toContain(`command history`);
+        expect(rows(`history of rome`)).toEqual([`search https://search.brave.com/search?q=history%20of%20rome`]);
     });
 
     test("past searches, then the engine's suggestions, none repeated", () => {
@@ -198,12 +254,21 @@ describe("bookmarks", () => {
     test("a bookmark never visited is found, under its own name and icon, and completes inline", () => {
         const result = rankOmnibox(query(`dash`, { history: marked }));
         expect(result.inline).toEqual({ text: `dashboard.stripe.com`, url: `https://dashboard.stripe.com/` });
-        expect(result.rows[0]).toMatchObject({ kind: `history`, url: `https://dashboard.stripe.com/`, bookmarked: true, favicon: ICON, fill: `dashboard.stripe.com` });
+        expect(result.rows[0]).toMatchObject({
+            kind: `history`,
+            url: `https://dashboard.stripe.com/`,
+            bookmarked: true,
+            favicon: ICON,
+            fill: `dashboard.stripe.com`,
+        });
     });
 
     test("a bookmarked page ranks above plain history at an equal match", () => {
         // Both match "guide" in their address, at the start of a part of it; the plain page is visited far more.
-        const equal = prepareHistory([page(`https://docs.example.com/guide/a`, 20_000, { title: `A` }), page(`https://vuejs.org/guide/introduction.html`, 3, { title: `B` })]);
+        const equal = prepareHistory([
+            page(`https://docs.example.com/guide/a`, 20_000, { title: `A` }),
+            page(`https://vuejs.org/guide/introduction.html`, 3, { title: `B` }),
+        ]);
         const rows = rankOmnibox(query(`guide`, { history: markHistory(equal, marks), complete: false })).rows;
         expect(kinds(rows)).toEqual([
             `search https://search.brave.com/search?q=guide`,

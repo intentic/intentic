@@ -15,11 +15,14 @@ The main window holds two webviews: the local editor, built into the app, and th
 - Two or three tabs can stand side by side: they share a `split` (`browser/tabs.rs`), and the address bar is about the one with the keyboard.
 - What is pressed is what moves: a tab dragged onto another and rested there joins it, one pulled out of its pair leaves alone, and the seam between two moves both. A double-click on the seam, or on the divider between the pages, separates them. Where a tab comes is `_editor/web/src/features/browsers/strip/stripPlace.ts`.
 - Opening something never takes the page away to ask what: the + and its keys only ask the strip's page to list it (`Ask::NewTab`), and an act says where it goes (`beside`).
-- On Intentic OS every open thing is a tab: no window floats but the app's cards and a program's own dialogs, which stay over its tab (`shell/programs.rs`). Each monitor has its own strip.
+- On Intentic OS every open thing is a tab: no window floats but the app's cards, a program's own dialogs, which stay over its tab, and the small window of a video whose tab was left (`shell/programs.rs`). Each monitor has its own strip.
 - There is no This computer there: the main window shows one page at a time, in a tab (`TAB_PAGES` in `windows.rs`), and the PC's sandboxes are in System settings. Repair must open with every sandbox broken.
 - The Print Screen key is Intentic OS's alone: sway names the press (`sway.conf`), `shell/capture.rs` takes the screen, `src/capture` draws. Its windows lie on a layer of the compositor's, so nothing under them moves or loses the keyboard.
 - What a page has on the browser's bar (`browser/bar.rs`) it says in words; the browser draws it. A page never draws there.
 - A tab sleeps (`browser/rest.rs`) only if it can come back as it was.
+- A video with sound that the person leaves while it plays goes on in a small window (`browser/small.rs`), and is back in its page with its tab. One they close stays closed. Only our own engine has that window.
+- What the person hid on a site's pages (`browser/hidden.rs`) stays on this computer, and of a private tab nowhere.
+- A tab is said to slow the computer (`browser/busy.rs`) once it took half a core for three minutes in a row without being looked at, playing, in a call or an agent's. It is asked about once, and nothing is done to it unasked.
 - A tab may be signed in with another of the person's accounts (`browser/accounts.rs`): cookies, storage and permissions of its own, and what opens from it stays in it. Only our own engine has them. Whatever is allowed on a site is kept under `accounts::site`, or a yes for one account becomes a yes for another.
 - A hidden page in our Chromium rests without its tab going to sleep. Whatever asks one something keeps it awake meanwhile (`awake` in `browser/engine/protocol.rs`). The editor's own and an agent's never rest (`NEVER_RESTS` and `is_agents` in `browser/engine/page.rs`).
 - A pinned tab keeps to its site, and starts where it was pinned (`browser/pinned_site.rs`).
@@ -33,6 +36,7 @@ The main window holds two webviews: the local editor, built into the app, and th
 - A tracker under a site's own name (a CNAME) is found on the pages of our own Chromium alone (`browser/blocker/cloaked.rs`). WebKitGTK judges requests by itself, and Windows' WebView2 does not say whom it asks for a name. None is looked up where a proxy is set, or where a name server is one of the internet's, which the engine may be asking over HTTPS.
 - On Intentic OS that Chromium is in a container (`browser/engine/container.rs`) and may have been taken over: what it asks for beyond it (a file, a new sandbox, control of the PC) the person allows on a card the app draws itself (`windows/ask_card.rs`), never on the browser's page.
 - On Intentic OS the app writes what each page uses to `$XDG_RUNTIME_DIR/usage/tabs.json` once a minute (`browser/engine/usage.rs`), for the system's telemetry. It may hold numbers and what kind of thing each is, never a title, an address or a name.
+- On Intentic OS the app asks for `http://intentic.dev/` each time the computer joins a network (`shell/captive.rs`), and says nothing in it but the app's version. An answer that is not that site's is a Wi-Fi's page to sign in on, which opens in a tab and closes once the computer is online.
 - Linux builds need glibc 2.39: Ubuntu 24.04, Debian 13, Fedora 40, RHEL 10, Leap 16.0 or newer. That floor is also in `tauri.conf.json`, the download page and the quickstart.
 - Every cargo command needs the staged scripts and binaries, so use the package scripts, not bare `cargo`.
 - A machine that installs the app over and over sets `INTENTIC_TELEMETRY_INTERNAL=1`, or counts as a user.

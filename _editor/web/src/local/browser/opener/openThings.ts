@@ -98,7 +98,7 @@ export const namedThings = (sections: readonly OpenSection[]): readonly (PlaceCa
             thing,
         }));
 
-/** What a row the field found opens. */
+/** What a row the field found opens; none of what the browser does by itself, and of a sum. */
 export const thingOfRow = (row: OmniboxRow, named: ReadonlyMap<string, OpenThing>): OpenThing | undefined => {
     switch (row.kind) {
         case `place`:
@@ -115,6 +115,9 @@ export const thingOfRow = (row: OmniboxRow, named: ReadonlyMap<string, OpenThing
         case `keyword`:
         case `suggestion`:
             return { id: row.id, face: { label: row.query, icon: `search` }, opens: { kind: `site`, url: row.url } };
+        case `command`:
+        case `sum`:
+            return undefined;
     }
 };
 

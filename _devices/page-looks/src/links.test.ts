@@ -1,5 +1,5 @@
 import "@intentic/testing/dom";
-import { awayOf, besideOf, follow } from "./links.js";
+import { awayOf, besideOf, follow, lend } from "./links.js";
 
 // No press a test makes is one the engine trusts, so this is what a trusted one looks like.
 const press = (on: string, given: Partial<MouseEvent> = {}): MouseEvent => {
@@ -40,6 +40,19 @@ describe(`a link pressed on a page`, () => {
         expect(to(`#far`, { defaultPrevented: true })).toBe(FAR);
         expect(to(`#word`)).toBe(`${FAR}?freed`);
         expect(to(`#near`)?.endsWith(`/b`)).toBe(true);
+    });
+
+    it(`says for a moment what is to be copied of it as its menu is asked for, and then what the page wrote`, async () => {
+        const near = document.querySelector(`#near`);
+        const says = (): string | null | undefined => near?.getAttribute(`href`);
+        lend(press(`#near`, { button: 2 }), (url) => `${url}?clean`);
+        expect(says()?.endsWith(`/b?clean`)).toBe(true);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        expect(says()).toBe(`/b`);
+        // The page has a menu of its own there, or there is nothing to clean.
+        lend(press(`#near`, { button: 2, defaultPrevented: true }), (url) => `${url}?clean`);
+        lend(press(`#near`, { button: 2 }), (url) => url);
+        expect(says()).toBe(`/b`);
     });
 
     it(`opens beside the page with the middle button or Ctrl, in front with Shift`, () => {

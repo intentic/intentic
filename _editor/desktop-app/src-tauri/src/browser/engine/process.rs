@@ -14,6 +14,7 @@ use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -47,6 +48,8 @@ enum Run {
 pub struct Process {
     run: Mutex<Run>,
     changed: Condvar,
+    /// The system's number of it, where it is the app's own to start.
+    number: AtomicU32,
 }
 
 impl Process {
@@ -203,7 +206,10 @@ fn start(app: &AppHandle, supply: &Supply) -> io::Result<Out> {
     let runs = if container::is_wanted() {
         Runs::TheSystems(container::start(app, theirs, ciscos.as_deref())?)
     } else {
-        Runs::Ours(outside(app, supply, theirs, ciscos)?)
+        let child = outside(app, supply, theirs, ciscos)?;
+        let process = &app.state::<Browser>().inner().engine.process;
+        process.number.store(child.id(), Ordering::Relaxed);
+        Runs::Ours(child)
     };
     let (out, orders) = channel::<(Order, Vec<u8>)>();
     let mut to = ours.try_clone()?;
@@ -235,6 +241,18 @@ fn start(app: &AppHandle, supply: &Supply) -> io::Result<Out> {
         came_down(&app);
     });
     Ok(out)
+}
+
+/// Every process of the engine's.
+pub fn numbers(app: &AppHandle) -> Vec<u32> {
+    if container::is_wanted() {
+        return container::processes();
+    }
+    let process = &app.state::<Browser>().inner().engine.process;
+    match process.number.load(Ordering::Relaxed) {
+        0 => Vec::new(),
+        number => usage::under(number),
+    }
 }
 
 pub fn came_up(app: &AppHandle, chromium: &str, speaks: u32) {

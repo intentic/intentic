@@ -13,6 +13,8 @@
      needs little of a bar that has nothing else in it, and its search was a row of its own over every page. Written in, the
      address has the room back. -->
 <script setup lang="ts">
+import { oneLine } from "@intentic/base/one-line";
+import { passedOn } from "@intentic/base/tracking";
 import { AnchoredOverlay, Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
@@ -31,6 +33,7 @@ import { pageMarks } from "../../features/browsers/bookmarks/bookmarkTree";
 import { provideSiteIcons } from "../../features/browsers/siteInfo/siteIcons";
 import { engineName, searchUrl } from "../../features/browsers/omnibox/engines";
 import Omnibox from "../../features/browsers/Omnibox.vue";
+import { siteName } from "../../features/browsers/siteInfo/permissionWords";
 import SiteInfo from "../../features/browsers/siteInfo/SiteInfo.vue";
 import { filesOffered } from "../../features/workspace/explorer/transfer/dragSource";
 import { useFilesDropped } from "../../features/workspace/explorer/transfer/useFilesDropped";
@@ -39,6 +42,7 @@ import { accountFaces } from "./accounts/accountMark";
 import BrowserAccounts from "./accounts/BrowserAccounts.vue";
 import BrowserAgents from "./agents/BrowserAgents.vue";
 import BrowserBlocker from "./BrowserBlocker.vue";
+import { browserCommands } from "./browserCommands";
 import BrowserDark from "./BrowserDark.vue";
 import BrowserVideo from "./BrowserVideo.vue";
 import BrowserExtensions from "./BrowserExtensions.vue";
@@ -49,8 +53,10 @@ import ExtensionOffer from "./ExtensionOffer.vue";
 import { extensionAt, type StoreExtension } from "./extensionStores";
 import HistoryPanel from "./history/HistoryPanel.vue";
 import { provideLocalBrowsing } from "./localBrowsing";
-import { addressShown, fileIconOf, hasWords, pageOf, pressedOf, programIconOf, sandboxPressed } from "./localTabs";
+import { addressShown, fileIconOf, pageOf, pressedOf, programIconOf, sandboxPressed } from "./localTabs";
 import PageAsking from "./PageAsking.vue";
+import PageBusy from "./PageBusy.vue";
+import PageHiding from "./PageHiding.vue";
 import PageLogin from "./PageLogin.vue";
 import PageRestart from "./PageRestart.vue";
 import PageSharing from "./PageSharing.vue";
@@ -75,6 +81,9 @@ const { host, sandboxes } = defineProps<{
      *  rail beside it holds them. */
     sandboxes?: boolean;
 }>();
+
+/** As much of a tab's name as a row over the page has room for. */
+const NAME_MOST = 60;
 
 const t = useT();
 const state = shallowRef<LocalBrowserState>();
@@ -116,6 +125,13 @@ const webPage = computed(() => (isDrawn.value ? undefined : page.value));
 const ownIcon = computed(() =>
     active.value === undefined || box.value !== undefined ? undefined : (fileIconOf(active.value) ?? programIconOf(active.value)),
 );
+// As it is sent to somebody, on a site trackers are kept out of.
+const passes = computed(() => (webPage.value !== undefined && state.value?.blocker?.here === true ? passedOn(webPage.value.url) : undefined));
+const busy = computed(() => state.value?.busy);
+const busyName = computed(() => {
+    const tab = tabs.value.find(({ id }) => id === busy.value?.tab);
+    return oneLine(tab?.title ?? siteName(tab?.url) ?? ``, NAME_MOST);
+});
 const marks = computed(() => pageMarks([], pages.value, icons.value));
 provideSiteIcons(computed(() => marks.value.icons));
 const pageSite = usePageSite(
@@ -138,6 +154,7 @@ const menuWords = computed(() => {
         openAs: t(`local.browser.pageMenu.openAs`, { account: `{account}` }),
         openUsual: t(`local.browser.pageMenu.openUsual`),
         openOther: t(`local.browser.pageMenu.openOther`),
+        hide: t(`local.browser.pageMenu.hide`),
     };
 });
 watch(
@@ -158,7 +175,6 @@ const agents = useTemplateRef<{
 }>(`agents`);
 const translate = useTemplateRef<{ open: () => void; isListed: boolean }>(`translate`);
 const translation = computed(() => (canTranslate() ? state.value?.translation : undefined));
-const video = useTemplateRef<{ open: () => void }>(`video`);
 const downloads = useTemplateRef<{ open: () => void; isListed: boolean }>(`downloads`);
 const history = useTemplateRef<{ toggle: () => void }>(`history`);
 const stage = useTemplateRef<InstanceType<typeof BrowserStage>>(`stage`);
@@ -308,6 +324,22 @@ const SHOWS = {
     window: () => void host.newWindow(),
     privateWindow: () => void host.newWindow({ private: true }),
 } as const;
+const video = useTemplateRef<{ open: () => void }>(`video`);
+const commands = computed(() => {
+    const { takesAccounts, h264 } = state.value ?? {};
+    return browserCommands(t, state.value, {
+        act,
+        toPage: (told) => void done(told).then(() => host.focusPage()),
+        newTab: SHOWS.newTab,
+        newWindow: (isPrivateOne) => void host.newWindow({ private: isPrivateOne }),
+        history: SHOWS.history,
+        passwords: (view) => void host.openPasswords(view),
+        translate: translate.value?.isListed === true ? () => translate.value?.open() : undefined,
+        downloads: downloads.value?.isListed === true ? () => downloads.value?.open() : undefined,
+        accounts: takesAccounts === true ? () => accounts.value?.open() : undefined,
+        video: h264 === undefined ? undefined : () => video.value?.open(),
+    });
+});
 const goInto = (id: string): void => act({ do: `sandbox`, path: sandboxPath(id) });
 const onKey = (event: KeyboardEvent): void => {
     // Its own parts, and what it stands in: a press on empty space leaves the keyboard with the shell around it. What the +
@@ -392,6 +424,7 @@ onBeforeUnmount(() => {
             :sandboxes="agents?.sandboxes ?? []"
             :carrier="carrier"
             :marks="marks"
+            :commands="commands"
             :thing-carrier="opening.carrier"
             @open="opening.open"
             @aim="opening.aim"
@@ -441,6 +474,7 @@ onBeforeUnmount(() => {
                     ref="omnibox"
                     editable
                     :value="held.shown.value ?? (active?.program === undefined ? addressShown(active?.url ?? ``) : ``)"
+                    :passes="passes"
                     :page="page"
                     :unproven="active?.unproven"
                     :dangerous="active?.dangerous"
@@ -454,6 +488,8 @@ onBeforeUnmount(() => {
                     :engine="engine.engine.value"
                     :tabs="switchable"
                     :places="roster?.sandboxes"
+                    :commands="commands"
+                    returning
                     :marks="marks"
                     :offering="false"
                     :site-label="t(`browsers.tools.siteInfo`)"
@@ -467,8 +503,9 @@ onBeforeUnmount(() => {
                         }
                     "
                     @focusout="isAddressing = false"
-                    @switch-tab="(tab) => act({ do: `select`, id: Number(tab.pageId) })"
+                    @switch-tab="(tab) => opening.goTo(Number(tab.pageId))"
                     @place="(found) => goInto(found.id)"
+                    @command="({ id }) => commands.find((one) => one.id === id)?.run()"
                     @cancel="host.focusPage()"
                     @site="pageSite.show"
                 >
@@ -523,8 +560,10 @@ onBeforeUnmount(() => {
                             :host="host"
                             :url="site"
                             :state="state.blocker"
+                            :hides="state.hides"
                             :stopped="active?.blocked ?? 0"
                             :refused="active?.refused === true"
+                            @hide="(how) => active && act({ do: `hide`, id: active.id, how })"
                         />
                         <BrowserDark :host="host" :url="site" :look="active?.look" :when="state?.dark ?? `never`" />
                     </template>
@@ -601,57 +640,15 @@ onBeforeUnmount(() => {
                 </button>
                 <AnchoredOverlay v-model="menuOpen" :anchor="menuTrigger ?? undefined" side="bottom" cross="end">
                     <div class="flex w-60 flex-col gap-0.5 p-1">
-                        <button type="button" :class="MENU_ROW" @click="fromMenu(SHOWS.newTab)">
-                            <Icon name="plus" class="shrink-0 text-2xs text-muted" />
-                            <span class="min-w-0 flex-1 truncate">{{ t(`browsers.browsers.newTab`) }}</span>
-                        </button>
-                        <!-- A screen has one strip, which is a window's: there is no other to open on it. -->
-                        <button v-if="state?.screen !== true" type="button" :class="MENU_ROW" @click="fromMenu(() => host.newWindow())">
-                            <Icon name="browsers" class="shrink-0 text-2xs text-muted" />
-                            <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.newWindow`) }}</span>
-                        </button>
-                        <button type="button" :class="MENU_ROW" @click="fromMenu(() => host.newWindow({ private: true }))">
-                            <Icon name="eye-slash" class="shrink-0 text-2xs text-muted" />
-                            <span class="min-w-0 flex-1 truncate">{{
-                                state?.screen === true ? t(`local.browser.newPrivateTab`) : t(`local.browser.newPrivateWindow`)
-                            }}</span>
-                        </button>
-                        <button type="button" :class="MENU_ROW" @click="fromMenu(SHOWS.history)">
-                            <Icon name="history" class="shrink-0 text-2xs text-muted" />
-                            <span class="min-w-0 flex-1 truncate">{{ t(`browsers.history.title`) }}</span>
-                        </button>
                         <button
-                            v-if="active && hasWords(active)"
+                            v-for="one in commands.filter(({ listed }) => listed)"
+                            :key="one.id"
                             type="button"
                             :class="MENU_ROW"
-                            @click="fromMenu(() => active && act({ do: `find`, id: active.id }))"
+                            @click="fromMenu(one.run)"
                         >
-                            <Icon name="search" class="shrink-0 text-2xs text-muted" />
-                            <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.findInPage`) }}</span>
-                        </button>
-                        <button v-if="translate?.isListed" type="button" :class="MENU_ROW" @click="fromMenu(() => translate?.open())">
-                            <Icon name="translate" class="shrink-0 text-2xs text-muted" />
-                            <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.translate.menu`) }}</span>
-                        </button>
-                        <button v-if="downloads?.isListed" type="button" :class="MENU_ROW" @click="fromMenu(() => downloads?.open())">
-                            <Icon name="download" class="shrink-0 text-2xs text-muted" />
-                            <span class="min-w-0 flex-1 truncate">{{ t(`browsers.tools.downloads`) }}</span>
-                        </button>
-                        <button v-if="state?.takesAccounts" type="button" :class="MENU_ROW" @click="fromMenu(() => accounts?.open())">
-                            <Icon name="users" class="shrink-0 text-2xs text-muted" />
-                            <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.accounts.title`) }}</span>
-                        </button>
-                        <button type="button" :class="MENU_ROW" @click="fromMenu(() => host.openPasswords(`kept`))">
-                            <Icon name="key" class="shrink-0 text-2xs text-muted" />
-                            <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.passwords`) }}</span>
-                        </button>
-                        <button v-if="!isPrivate" type="button" :class="MENU_ROW" @click="fromMenu(() => host.openPasswords(`import`))">
-                            <Icon name="arrow-down-left" class="shrink-0 text-2xs text-muted" />
-                            <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.importPasswords`) }}</span>
-                        </button>
-                        <button v-if="state?.h264" type="button" :class="MENU_ROW" @click="fromMenu(() => video?.open())">
-                            <Icon name="video" class="shrink-0 text-2xs text-muted" />
-                            <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.h264.title`) }}</span>
+                            <Icon :name="one.icon" class="shrink-0 text-2xs text-muted" />
+                            <span class="min-w-0 flex-1 truncate">{{ one.name }}</span>
                         </button>
                         <SearchEngineRow :row="MENU_ROW" />
                     </div>
@@ -676,6 +673,8 @@ onBeforeUnmount(() => {
                 />
             </div>
         </div>
+        <PageBusy v-if="busy" :key="busy.tab" :busy="busy" :name="busyName" :act="act" />
+        <PageHiding v-if="active && state?.hides?.picking !== undefined" :tab="active.id" :picking="state.hides.picking" :act="act" />
         <PageAsking v-if="state?.asking" :host="host" :asking="state.asking" />
         <PageLogin v-if="state?.login" :key="state.login.id" :host="host" :login="state.login" />
         <PageRestart v-if="state?.restartPlays" :host="host" />

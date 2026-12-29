@@ -160,8 +160,31 @@ fn goes(answer: Answer) -> Option<Vec<(String, String)>> {
     (!answer.stays && is_written && size <= STORED).then_some(answer.kept)
 }
 
+/// Whether nothing is against letting go of tab `id`'s page.
+pub(super) async fn could(app: &AppHandle, id: u32) -> bool {
+    let is_free = app.state::<Browser>().with_host_of(id, |_, host| {
+        host.tabs.get(id).is_some_and(|tab| may_rest(host, tab))
+    });
+    is_free == Some(true) && leave_of(app, id).await.is_some()
+}
+
 /// Lets go of tab `id`'s page where nothing is against it; whether it did.
 pub(super) async fn let_rest(app: &AppHandle, id: u32) -> Option<()> {
+    let (url, kept) = leave_of(app, id).await?;
+    let (say, heard) = tokio::sync::oneshot::channel();
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let _ = say.send(lay_down(&handle, id, &url, kept));
+    })
+    .ok()?;
+    heard.await.ok()?
+}
+
+/// What a site keeps for one tab of its own, thing by thing.
+type Kept = Vec<(String, String)>;
+
+/// Asks everybody who may have something against tab `id`'s page being let go of. The page it is on, and what is kept of it.
+async fn leave_of(app: &AppHandle, id: u32) -> Option<(String, Kept)> {
     let browser = app.state::<Browser>();
     let page = view::of(app, &pages::label(id))?;
     let url = browser
@@ -183,13 +206,7 @@ pub(super) async fn let_rest(app: &AppHandle, id: u32) -> Option<()> {
         return None;
     }
     let kept = goes(ask(&page).await?)?;
-    let (say, heard) = tokio::sync::oneshot::channel();
-    let handle = app.clone();
-    app.run_on_main_thread(move || {
-        let _ = say.send(lay_down(&handle, id, &url, kept));
-    })
-    .ok()?;
-    heard.await.ok()?
+    Some((url, kept))
 }
 
 async fn is_quiet(page: &View) -> bool {

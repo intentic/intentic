@@ -30,12 +30,26 @@ export const follow = (event: MouseEvent, freed: (url: string) => string): void 
     }
 };
 
+/** A link whose menu is asked for says what `passedOn` makes of it, for as long as the engine takes to read it: "Copy link" is
+ *  the engine's own row, on Windows as much as in our Chromium, and copies what the link says at that moment. */
+export const lend = (event: MouseEvent, passedOn: (url: string) => string): void => {
+    const link = event.isTrusted && !event.defaultPrevented ? pressedOf(event) : undefined;
+    const own = link?.getAttribute(`href`);
+    const to = link === undefined ? undefined : passedOn(link.href);
+    if (link === undefined || to === undefined || own === null || own === undefined || to === link.href) {
+        return;
+    }
+    link.setAttribute(`href`, to);
+    setTimeout(() => link.getAttribute(`href`) === to && link.setAttribute(`href`, own));
+};
+
 /** `toward` hears of a link to another site as it is pressed, which is a moment before the page leaves for it; `freed` says
- *  where a link goes in the end. Listens each time what it answers is called, and never twice over. */
+ *  where a link goes in the end, and `passedOn` how it is copied. Listens each time what it answers is called, and never twice over. */
 export const hearLinks = (
     open: (url: string, front: boolean) => void,
     toward: (url: string) => void,
     freed: (url: string) => string,
+    passedOn: (url: string) => string,
 ): (() => void) => {
     const heard = (event: MouseEvent): void => {
         const beside = besideOf(event);
@@ -46,6 +60,7 @@ export const hearLinks = (
             follow(event, freed);
         }
     };
+    const asked = (event: MouseEvent): void => lend(event, passedOn);
     const pressed = (event: PointerEvent): void => {
         const url = awayOf(event);
         if (url !== undefined) {
@@ -56,5 +71,6 @@ export const hearLinks = (
         addEventListener(`pointerdown`, pressed, { capture: true, passive: true });
         addEventListener(`click`, heard);
         addEventListener(`auxclick`, heard);
+        addEventListener(`contextmenu`, asked);
     };
 };

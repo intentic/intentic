@@ -22,6 +22,7 @@ import { useSiteIcon } from "../../../features/browsers/siteInfo/siteIcons";
 import type { StripCarrier } from "../../../features/browsers/strip/stripCarry";
 import { ADD_SANDBOX_PATH } from "../../../models/sandbox/addSandbox";
 import ViewBadgeChip from "../../../workbench/views/ViewBadgeChip.vue";
+import type { BrowserCommand } from "../browserCommands";
 import { frequentSites } from "../localTabs";
 import { appBands, likeOf, ownOf } from "../newTab/tabApps";
 import ThisPc from "../newTab/ThisPc.vue";
@@ -35,12 +36,13 @@ import { namedThings, openSections, type OpenThing, siteThing, stepOver, thingOf
 import { useOpener } from "./useOpener";
 import { useThingCarry } from "./useThingCarry";
 
-const { host, state, roster, marks, anchor, bar, carrier } = defineProps<{
+const { host, state, roster, marks, commands, anchor, bar, carrier } = defineProps<{
     host: LocalBrowserHost;
     state: LocalBrowserState | undefined;
     /** None beside a rail that holds the sandboxes itself, and until it is known. */
     roster: LocalBrowserRoster | undefined;
     marks: PageMarks;
+    commands: readonly BrowserCommand[];
     /** The +. */
     anchor: HTMLElement | null | undefined;
     /** The strip it is on, as wide as what is under it. */
@@ -107,12 +109,19 @@ const field = useOmniboxField({
     engine: choice.engine,
     tabs: switchable,
     places: named,
+    // Not the one that opens this.
+    commands: computed(() => commands.filter(({ id }) => id !== `newTab`)),
     marks: computed(() => marks),
     offering: ref(false),
     opening: true,
+    returning: true,
     input,
     submit: toSite,
     switchTab: () => {},
+    run: ({ id }) => {
+        isOpen.value = false;
+        commands.find((one) => one.id === id)?.run();
+    },
     cancel: () => {},
 });
 const typed = computed(() => field.shown.value.trim() !== ``);
@@ -144,7 +153,12 @@ const onKey = (event: KeyboardEvent): void => {
         isLeft = true;
     } else if (event.key === `Enter` && !primaryHeld(event) && !composingKey(event)) {
         event.preventDefault();
-        choose(picked.value, event.shiftKey);
+        const row = typed.value ? rows.value[field.highlight.value] : undefined;
+        if (row !== undefined && row.thing === undefined) {
+            field.choose(row.row);
+        } else {
+            choose(picked.value, event.shiftKey);
+        }
     } else if (typed.value) {
         field.onKeydown(event);
         void reveal();
@@ -310,6 +324,18 @@ defineExpose({
                             <OmniboxRowFace :row="row">
                                 <template v-if="row.kind === `place`" #mark><OpenMark :face="thing.face" class="scale-[0.8]" /></template>
                             </OmniboxRowFace>
+                        </OpenRow>
+                        <OpenRow
+                            v-else
+                            :id="idOf(index)"
+                            :name="row.fill"
+                            :picked="isPicked(index)"
+                            :beside="undefined"
+                            :wanted="false"
+                            @hover="field.hover(index)"
+                            @open="field.choose(row)"
+                        >
+                            <OmniboxRowFace :row="row" />
                         </OpenRow>
                     </template>
                 </div>

@@ -1170,6 +1170,9 @@ importers:
       '@duckduckgo/autoconsent':
         specifier: 'catalog:'
         version: 19.6.0
+      '@intentic/base':
+        specifier: workspace:*
+        version: link:../../_tools/base
       '@intentic/testing':
         specifier: workspace:*
         version: link:../../_tools/testing

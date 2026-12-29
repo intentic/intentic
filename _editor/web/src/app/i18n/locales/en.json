@@ -7600,7 +7600,8 @@
                 "openOther": "Open link with another account",
                 "openImage": "Open image in new tab",
                 "search": "Search {engine} for “{text}”",
-                "searchSelection": "Search {engine} for this"
+                "searchSelection": "Search {engine} for this",
+                "hide": "Hide this on this site"
             },
             "dark": {
                 "title": "Dark pages",
@@ -7671,7 +7672,9 @@
                 "next": "Next",
                 "previous": "Previous",
                 "position": "Position",
-                "private": "Private tab"
+                "private": "Private tab",
+                "small": "Keep videos in view in other tabs",
+                "notSmall": "Stop keeping videos in view in other tabs"
             },
             "downloads": {
                 "send": "Send to…",
@@ -7679,6 +7682,19 @@
                 "sending": "Sending to {name}: {sent} of {total}",
                 "sent": "In {name}: {path}",
                 "gone": "Moved or deleted"
+            },
+            "hiding": {
+                "hide": "Hide something on this page",
+                "point": "Click what you want to hide",
+                "gone": "{count} hidden | {count} hidden",
+                "wider": "Hide more around it",
+                "byYou": "{count} hidden by you | {count} hidden by you",
+                "all": "Show again"
+            },
+            "busy": {
+                "slows": "{name} is slowing this computer down",
+                "go": "Go to tab",
+                "rest": "Put to sleep"
             }
         }
     },

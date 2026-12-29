@@ -14,6 +14,7 @@ import { NO_MARKS } from "../../../features/browsers/bookmarks/bookmarkTree";
 import { BROWSING_SOURCE } from "../../../features/browsers/omnibox/browsingSource";
 import { provided } from "../../../testing/inSetup";
 import { mounting } from "../../../testing/mounting";
+import type { BrowserCommand } from "../browserCommands";
 import OpenPanel from "./OpenPanel.vue";
 import type { OpenThing } from "./openThings";
 
@@ -35,6 +36,12 @@ const ROSTER: LocalBrowserRoster = {
     ],
 };
 const NEWS: LocalBrowserTab = { id: 3, url: `https://news.test/`, title: `News`, loading: false, back: false, forward: false };
+
+let ran: string[] = [];
+const COMMANDS: readonly BrowserCommand[] = [
+    { id: `newTab`, name: `New tab`, icon: `plus`, run: () => void ran.push(`newTab`) },
+    { id: `history`, name: `History`, icon: `history`, run: () => void ran.push(`history`) },
+];
 
 const opened = async (more: { tabs?: readonly LocalBrowserTab[]; roster?: LocalBrowserRoster; width?: number } = {}) => {
     const opens: [name: string, beside: LocalBrowserBeside | undefined][] = [];
@@ -59,6 +66,7 @@ const opened = async (more: { tabs?: readonly LocalBrowserTab[]; roster?: LocalB
             state,
             roster: more.roster ?? ROSTER,
             marks: NO_MARKS,
+            commands: COMMANDS,
             anchor: plus,
             bar,
             carrier: { over: () => undefined, back: () => undefined, drop: () => undefined },
@@ -113,6 +121,21 @@ it(`opens what is typed and entered in a tab, as a new tab's address bar does, a
     await key(`Enter`);
     expect(opens).toEqual([[`GIMP`, undefined]]);
     await waitFor(() => expect(isUp()).toBe(false));
+});
+
+it(`does what the browser is asked for by name, and gives a sum's answer without going anywhere`, async () => {
+    ran = [];
+    const { opens, key, type, row, isUp } = await opened();
+    await type(`new tab`);
+    expect(row(`New tab`)).toBeUndefined();
+    await type(`2*21`);
+    expect(row(`42`)?.textContent).toContain(`42`);
+    await key(`Enter`);
+    expect([opens, isUp()]).toEqual([[], true]);
+    await type(`hist`);
+    row(`History`)?.click();
+    await waitFor(() => expect(isUp()).toBe(false));
+    expect([ran, opens]).toEqual([[`history`], []]);
 });
 
 it(`goes over the list with the arrows, and puts what they are on beside with Shift and Enter`, async () => {

@@ -1,0 +1,74 @@
+<!doctype html>
+<!-- A page as heavy as an ordinary one, for the tabs of the speed test. A first few lines are drawn at once, by which the test
+     sees that it is there: its ground is of the colour its address says. All that makes it heavy comes after that, so that a new
+     tab's time is the browser's and not this page's: some thousand elements, a picture, a few megabytes its script holds on to,
+     and a timer that works on them once a second, as a page with news or a chat does. -->
+<meta charset="utf-8" />
+<title>a page</title>
+<script>
+    document.documentElement.style.background = `#${new URLSearchParams(location.search).get("colour")}`;
+</script>
+<style>
+    body {
+        margin: 40px;
+        font: 15px/1.5 sans-serif;
+    }
+    main {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+        gap: 16px;
+    }
+    article {
+        padding: 12px;
+        border-radius: 8px;
+        background: #fff;
+    }
+    ul {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 0;
+        list-style: none;
+    }
+    li {
+        padding: 2px 8px;
+        border-radius: 9px;
+        background: #dde;
+    }
+</style>
+<h1>A page</h1>
+<p id="now">It has some words of its own.</p>
+<main></main>
+<script>
+    const WORDS = "the page has some words of its own and they are laid out in lines as any text on the web is".split(" ");
+    const words = (from, count) => Array.from({ length: count }, (_, at) => WORDS[(from * 7 + at * 3) % WORDS.length]).join(" ");
+    const made = (name, textContent) => Object.assign(document.createElement(name), { textContent });
+
+    const fill = () => {
+        const kept = Array.from({ length: 20_000 }, (_, id) => ({ id, name: `${words(id, 4)} ${id}`, isRead: id % 3 === 0, at: id * 1000 }));
+
+        const picture = Object.assign(document.createElement("canvas"), { width: 1200, height: 400 });
+        const paint = picture.getContext("2d");
+        for (let line = 0; line < 400; line++) {
+            paint.fillStyle = `hsl(${line} 60% 60%)`;
+            paint.fillRect(line * 3, 200 - 180 * Math.sin(line / 20), 3, 360 * Math.abs(Math.sin(line / 20)));
+        }
+
+        const main = document.querySelector("main");
+        main.before(picture);
+        for (let card = 0; card < 150; card++) {
+            const [article, list] = [made("article", ""), made("ul", "")];
+            list.append(...kept.slice(card * 8, card * 8 + 8).map(({ id }) => made("li", words(id, 1))));
+            article.append(made("h2", words(card, 4)), made("p", words(card, 40)), list);
+            main.append(article);
+        }
+
+        let news = [];
+        setInterval(() => {
+            news = kept.filter(({ isRead }) => !isRead).map((one) => ({ ...one, name: one.name.toUpperCase() }));
+            document.querySelector("#now").textContent = `${new Date().toISOString()}, ${news.length} not read`;
+        }, 1000);
+    };
+    // After the first picture of it is out.
+    requestAnimationFrame(() => setTimeout(fill, 50));
+</script>

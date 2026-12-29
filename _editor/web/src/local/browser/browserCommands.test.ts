@@ -1,0 +1,50 @@
+import "@intentic/testing/dom";
+import { t } from "@intentic/ui/i18n";
+import type { LocalBrowserAct, LocalBrowserState, LocalBrowserTab } from "../../app/environments/localHost";
+import { browserCommands, type CommandHands } from "./browserCommands";
+
+const PAGE: LocalBrowserTab = { id: 3, url: `https://news.test/`, title: `News`, loading: false, back: false, forward: false };
+
+const made = (tab: Partial<LocalBrowserTab> = {}, more: Partial<LocalBrowserState> = {}, hands: Partial<CommandHands> = {}) => {
+    const said: unknown[] = [];
+    const says = (asked: LocalBrowserAct): void => void said.push(asked);
+    const commands = browserCommands(
+        t,
+        { tabs: [{ ...PAGE, ...tab }], active: 3, laid: [], closed: [], ...more },
+        {
+            act: says,
+            toPage: says,
+            newTab: () => void said.push(`tab`),
+            newWindow: (isPrivate) => void said.push(isPrivate ? `private` : `window`),
+            history: () => void said.push(`history`),
+            passwords: (view) => void said.push(view),
+            ...hands,
+        },
+    );
+    return { said, commands, ids: commands.map(({ id }) => id), run: (id: string) => commands.find((one) => one.id === id)?.run() };
+};
+
+it(`has in the menu what has no sign of its own on the bar`, () => {
+    const { commands } = made({ readable: true, zoom: 150 }, { closed: [PAGE] });
+    expect(commands.filter(({ listed }) => listed !== true).map(({ id }) => id)).toEqual([`reopen`, `pin`, `read`, `resetZoom`]);
+});
+
+it(`offers only what can be done now`, () => {
+    expect(made().ids).toEqual([`newTab`, `newWindow`, `newPrivate`, `history`, `find`, `passwords`, `importPasswords`, `pin`]);
+    // On a screen there is one window, a new tab has no words and nothing to pin, and a private one takes no passwords in.
+    expect(made({ url: `` }, { screen: true, private: true }).ids).toEqual([`newTab`, `newPrivate`, `history`, `passwords`]);
+    expect(made({}, { hides: { count: 0 } }).ids).toContain(`hide`);
+    const open = (): void => {};
+    expect(made({}, {}, { translate: open, downloads: open, accounts: open, video: open }).ids).toEqual(
+        expect.arrayContaining([`translate`, `downloads`, `accounts`, `video`]),
+    );
+});
+
+it(`does the reverse of what is so already`, () => {
+    const { said, run } = made({ pinned: true, reading: { at: 0, here: true } }, { small: true });
+    run(`small`);
+    run(`pin`);
+    run(`read`);
+    run(`newPrivate`);
+    expect(said).toEqual([{ do: `small`, on: false }, { do: `pin`, id: 3, pinned: false }, { do: `read`, id: 3, on: false }, `private`]);
+});

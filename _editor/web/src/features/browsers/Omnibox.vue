@@ -11,12 +11,13 @@ import { computed, ref, toRef, useId } from "vue";
 import { addressParts, securityOf } from "./address";
 import { NO_MARKS, type PageMarks } from "./bookmarks/bookmarkTree";
 import OmniboxDropdown from "./omnibox/OmniboxDropdown.vue";
-import type { PlaceCandidate, TabCandidate } from "./omnibox/rank";
+import type { CommandCandidate, PlaceCandidate, TabCandidate } from "./omnibox/rank";
 import { useOmniboxField } from "./omnibox/useOmniboxField";
 import { useNavigationLine } from "./pageProgress";
 
 const {
     value,
+    passes,
     editable = false,
     placeholder = ``,
     copyLabel,
@@ -31,6 +32,8 @@ const {
     engine = DEFAULT_SEARCH_ENGINE,
     tabs = [],
     places = [],
+    commands = [],
+    returning = false,
     variant = `bar`,
     busy = false,
     siteLabel,
@@ -39,6 +42,8 @@ const {
 } = defineProps<{
     // The page's own address; empty for a blank page. Typing never changes it, the caller does after `submit`.
     value: string;
+    // What the address is copied as, where that is not the address itself: without what only says how the reader got there.
+    passes?: string | undefined;
     // False for a closed browser's record: the address can still be read and copied, not sent anywhere.
     editable?: boolean;
     placeholder?: string;
@@ -65,6 +70,10 @@ const {
     tabs?: readonly TabCandidate[];
     // The sandboxes found by their names.
     places?: readonly PlaceCandidate[];
+    // What the browser does, found by its name.
+    commands?: readonly CommandCandidate[];
+    // An address one of the tabs shows is that tab, for Enter as well.
+    returning?: boolean;
     // `hero` is the start page's big search box; `bar` the toolbar's.
     variant?: `bar` | `hero`;
     // Something is on its way (the browser starting): the field waits, with a spinner.
@@ -81,9 +90,16 @@ const loading = computed(() => page?.loading === true);
 const status = useNavigationLine(computed(() => page));
 
 // `submit` is an address to go to (a search already made one); `switchTab` is an open tab picked from the list and `place` a
-// sandbox; `cancel` is Escape with nothing left to undo: the caller puts the keyboard back on the page; `site` is the padlock pressed, with
+// sandbox; `command` is something the browser itself is to do; `cancel` is Escape with nothing left to undo: the caller puts the keyboard back on the page; `site` is the padlock pressed, with
 // itself to anchor the site's information to.
-const emit = defineEmits<{ submit: [url: string]; switchTab: [tab: TabCandidate]; place: [place: PlaceCandidate]; cancel: []; site: [anchor: HTMLElement] }>();
+const emit = defineEmits<{
+    submit: [url: string];
+    switchTab: [tab: TabCandidate];
+    place: [place: PlaceCandidate];
+    command: [command: CommandCandidate];
+    cancel: [];
+    site: [anchor: HTMLElement];
+}>();
 
 const input = ref<HTMLInputElement | undefined>();
 const writable = computed(() => editable && !busy);
@@ -94,12 +110,15 @@ const field = useOmniboxField({
     engine: toRef(() => engine),
     tabs: toRef(() => tabs),
     places: toRef(() => places),
+    commands: toRef(() => commands),
+    returning,
     marks: toRef(() => marks),
     offering: toRef(() => offering),
     input,
     submit: (url) => emit(`submit`, url),
     switchTab: (tab) => emit(`switchTab`, tab),
     openPlace: (found) => emit(`place`, found),
+    run: (command) => emit(`command`, command),
     cancel: () => emit(`cancel`),
 });
 const { focused, open, rows, highlight } = field;
@@ -108,7 +127,9 @@ const listId = `omnibox-${useId()}`;
 // Off the real address, never the draft: typing changes nothing until Enter.
 const security = computed(() => (unproven && securityOf(value) !== undefined ? `insecure` : securityOf(value)));
 const parts = computed(() =>
-    place === undefined ? addressParts(value) : { host: place.name, rest: place.page === undefined || place.page === place.name ? `` : ` / ${place.page}` },
+    place === undefined
+        ? addressParts(value)
+        : { host: place.name, rest: place.page === undefined || place.page === place.name ? `` : ` / ${place.page}` },
 );
 // The drawn address stands over the input only while it is at rest; typing happens in the input itself. What was selected in
 // it stays so when a page takes the keyboard, and Chromium would paint that text in the selection's own colour.
@@ -139,6 +160,16 @@ const pressSite = (event: MouseEvent): void => {
 };
 
 const focus = (): void => input.value?.focus();
+
+// Ctrl+C on the whole address is the button beside it; a part of it, and what was typed, are copied as they are.
+const copy = (event: ClipboardEvent): void => {
+    const box = input.value;
+    const isWhole = box !== undefined && box.value === value && box.selectionStart === 0 && box.selectionEnd === value.length;
+    if (isWhole && passes !== undefined && event.clipboardData !== null) {
+        event.clipboardData.setData(`text/plain`, passes);
+        event.preventDefault();
+    }
+};
 
 // A click that brings the keyboard here selects the whole address, unless it was dragged over a part of it. Focusing selects
 // it already (useOmniboxField.ts), and Chromium leaves it so; WebKit puts the caret where the press is let go.
@@ -182,7 +213,14 @@ defineExpose({ focus });
             <span v-if="place && kind === undefined && !focused" class="flex size-4 items-center justify-center overflow-hidden rounded-sm text-3xs">
                 <SandboxLogo :image="place.image" :name="place.name" />
             </span>
-            <Icon v-else :name="glyph" :class="[variant === 'hero' ? 'text-xs' : 'text-2xs', glyph === 'unlock' ? 'text-warning' : glyph === 'exclamation-triangle' ? 'text-danger' : 'text-subtle']" />
+            <Icon
+                v-else
+                :name="glyph"
+                :class="[
+                    variant === 'hero' ? 'text-xs' : 'text-2xs',
+                    glyph === 'unlock' ? 'text-warning' : glyph === 'exclamation-triangle' ? 'text-danger' : 'text-subtle',
+                ]"
+            />
         </component>
         <div class="relative flex min-w-0 flex-1 items-center">
             <!-- a browser's address field (a URL, or words to search the web for on Enter), not a filter over a list -->
@@ -202,13 +240,17 @@ defineExpose({ focus });
                 :placeholder="dressed ? undefined : placeholder"
                 :aria-label="placeholder || undefined"
                 class="field-bare min-w-0 flex-1 truncate"
-                :class="[variant === 'hero' ? '' : 'md:text-xs', dressed ? 'text-transparent selection:bg-transparent selection:text-transparent' : writable ? '' : 'text-muted']"
+                :class="[
+                    variant === 'hero' ? '' : 'md:text-xs',
+                    dressed ? 'text-transparent selection:bg-transparent selection:text-transparent' : writable ? '' : 'text-muted',
+                ]"
                 @mousedown.left="press"
                 @mouseup.left="release"
                 @focus="field.onFocus"
                 @blur="field.onBlur"
                 @input="field.onInput"
                 @keydown="field.onKeydown"
+                @copy="copy"
             />
             <!-- The address at rest, laid exactly over the input's own text so a click lands in the input underneath. -->
             <span
@@ -225,11 +267,15 @@ defineExpose({ focus });
         </div>
         <Icon v-if="busy" name="spinner" spin class="shrink-0 text-xs text-muted" />
         <span v-if="status && !focused" class="max-w-[45%] shrink-0 truncate text-2xs text-subtle" role="status">{{ status }}</span>
-        <span v-if="loading" aria-hidden="true" class="pointer-events-none absolute inset-x-4 bottom-0 h-0.5 animate-pulse rounded-full bg-primary-500" />
+        <span
+            v-if="loading"
+            aria-hidden="true"
+            class="pointer-events-none absolute inset-x-4 bottom-0 h-0.5 animate-pulse rounded-full bg-primary-500"
+        />
         <!-- Out of the way until the pointer comes: this bar is for typing, copying is the second thing. -->
         <CopyButton
             v-if="value"
-            :text="value"
+            :text="passes ?? value"
             class="shrink-0 rounded-full opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
             :aria-label="copyLabel"
             v-tooltip.bottom="copyLabel"

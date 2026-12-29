@@ -63,7 +63,17 @@ const mount = async (now: LocalBrowserState = state, whose = roster) => {
     const shown = shallowRef(now);
     const carrier = { over: quiet, back: quiet, drop: quiet };
     app = createApp({
-        render: () => h(BrowserStrip, { host, roster: whose, sandboxes: [], carrier, thingCarrier: carrier, marks: NO_MARKS, state: shown.value }),
+        render: () =>
+            h(BrowserStrip, {
+                host,
+                roster: whose,
+                sandboxes: [],
+                carrier,
+                thingCarrier: carrier,
+                marks: NO_MARKS,
+                commands: [],
+                state: shown.value,
+            }),
     });
     app.provide(SYSTEM_END, OsBarEnd);
     app.use(PrimeVue, { unstyled: true });

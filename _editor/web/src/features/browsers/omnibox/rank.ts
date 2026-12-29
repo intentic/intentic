@@ -1,16 +1,23 @@
 import type { BrowsingEntry, BrowsingTerm, SearchEngine } from "@intentic/sandbox-contract/schemas/browsing";
+import type { IconName } from "@intentic/ui";
 import { addressOf } from "../address";
 import type { PageMarks } from "../bookmarks/bookmarkTree";
 import { engineName, type Keyword, parseKeyword, searchUrl } from "./engines";
+import { sumOf } from "./sum";
 
 // What the address bar offers for the text typed so far, ranked here on every keystroke from what the editor already
 // holds (the profile's history, the open tabs, the engine's last suggestions), so it answers at the speed of typing
 // rather than of a round trip.
 //
 // The first row is what Enter does: the page the text completes to inline ("192" to "192.168.0.168", the rest selected),
-// a keyword search, the sandbox the text names in full, the address typed, or a search. Below it: sandboxes, pages from
-// history, open tabs to switch to, the search itself when it is not first, past searches, and the engine's suggestions. A bookmarked page is found whether or not it
-// was ever visited, and ranks above plain history at an equal match (`markHistory`).
+// a keyword search, the sandbox the text names in full, the address typed, what a sum comes to, or a search. Below it:
+// sandboxes, what the browser itself does by that name, pages from history, open tabs to switch to, the search itself when it
+// is not first, past searches, and the engine's suggestions. A bookmarked page is found whether or not it was ever visited,
+// and ranks above plain history at an equal match (`markHistory`).
+//
+// ONE OPEN ALREADY IS GONE BACK TO (2026-12-29, `returning`): in the person's own browser an address that a tab shows is that
+// tab, and opening it a second time is the row under it. A command never is what Enter does by itself: whoever types
+// "translate" wants to read about that as often as not.
 
 // One history page, with what matching reads precomputed once per snapshot rather than per keystroke.
 export interface PreparedEntry {
@@ -102,6 +109,13 @@ export interface PlaceCandidate {
     readonly note?: string | undefined;
 }
 
+/** Something the browser itself does, by the name its menu has for it. */
+export interface CommandCandidate {
+    readonly id: string;
+    readonly name: string;
+    readonly icon: IconName;
+}
+
 interface RowBase {
     // Stable across keystrokes, for the dropdown's keys and the active option's id.
     readonly id: string;
@@ -123,7 +137,10 @@ export type OmniboxRow =
     | (RowBase & { readonly kind: `keyword`; readonly url: string; readonly query: string; readonly site: Keyword })
     | (RowBase & { readonly kind: `suggestion`; readonly url: string; readonly query: string; readonly past: boolean; readonly text: Segment[] })
     | (RowBase & { readonly kind: `tab`; readonly tab: TabCandidate; readonly title: Segment[]; readonly address: Segment[] })
-    | (RowBase & { readonly kind: `place`; readonly place: PlaceCandidate; readonly name: Segment[] });
+    | (RowBase & { readonly kind: `place`; readonly place: PlaceCandidate; readonly name: Segment[] })
+    | (RowBase & { readonly kind: `command`; readonly command: CommandCandidate; readonly name: Segment[] })
+    /** `fill` is what is copied, and `sum` the same as it is read. */
+    | (RowBase & { readonly kind: `sum`; readonly sum: string });
 
 // Where Enter goes from the default row while the field shows the inline completion.
 export interface InlineCompletion {
@@ -137,6 +154,7 @@ export interface OmniboxQuery {
     readonly history: readonly PreparedEntry[];
     readonly tabs: readonly TabCandidate[];
     readonly places: readonly PlaceCandidate[];
+    readonly commands?: readonly CommandCandidate[] | undefined;
     readonly terms: readonly BrowsingTerm[];
     // The engine's suggestions for this text (or the last text, while this one's are on their way).
     readonly remote: readonly string[];
@@ -145,6 +163,10 @@ export interface OmniboxQuery {
     readonly complete: boolean;
     // What the text names comes before a search for it, as where things are opened from; a page's address still comes first.
     readonly opening?: boolean;
+    // An address that one of `tabs` shows is that tab.
+    readonly returning?: boolean;
+    // How the reader writes numbers.
+    readonly locale?: string;
 }
 
 export interface OmniboxResult {
@@ -156,6 +178,9 @@ const MAX_HISTORY = 5;
 const MAX_TABS = 2;
 const MAX_PLACES = 3;
 const MAX_PLACES_OPENING = 6;
+const MAX_COMMANDS = 2;
+// One letter begins half of what a browser does.
+const COMMAND_LETTERS = 2;
 const MAX_PAST = 2;
 const MAX_REMOTE = 4;
 const MAX_EMPTY = 6;
@@ -221,7 +246,7 @@ export const segmentsOf = (text: string, tokens: readonly string[]): Segment[] =
         }
     }
     const segments: Segment[] = [];
-    for (let start = 0; start < text.length; ) {
+    for (let start = 0; start < text.length;) {
         let end = start;
         while (end < text.length && marked[end] === marked[start]) {
             end += 1;
@@ -377,7 +402,9 @@ const defaultRow = (query: OmniboxQuery, text: string, inline: InlineCompletion 
 // The page Enter opens again while a tab already shows it: its address alone, since the tab's own row below carries the
 // title. Two rows with one title and one address would leave a person guessing which of them switches.
 const plainly = (row: OmniboxRow, open: ReadonlySet<string>): OmniboxRow =>
-    row.kind === `history` && open.has(trimSlash(row.url)) ? { kind: `address`, id: row.id, url: row.url, fill: row.fill, address: row.address } : row;
+    row.kind === `history` && open.has(trimSlash(row.url))
+        ? { kind: `address`, id: row.id, url: row.url, fill: row.fill, address: row.address }
+        : row;
 
 // The open tabs the text finds, one for each address: a page open twice reads the same twice, and either will do.
 const matchedTabs = (tabs: readonly TabCandidate[], tokens: readonly string[]): TabCandidate[] => {
@@ -398,11 +425,30 @@ const placeRow = (place: PlaceCandidate, tokens: readonly string[]): OmniboxRow 
     name: segmentsOf(place.name, tokens),
 });
 
+const tabRow = (tab: TabCandidate, tokens: readonly string[], fill?: string): OmniboxRow => ({
+    kind: `tab`,
+    id: `t:${tab.session}:${tab.pageId}`,
+    fill: fill ?? shownAddress(tab.url),
+    tab,
+    title: segmentsOf(tab.title ?? shownAddress(tab.url), tokens),
+    address: segmentsOf(shownAddress(tab.url), tokens),
+});
+
+// "hasla" finds "Hasła": who writes a name in the address bar leaves its accents out.
+const unaccented = (text: string): string => text.toLowerCase().normalize(`NFD`).replaceAll(/\p{M}/gu, ``).replaceAll(`ł`, `l`);
+const isNamed = (name: string, tokens: readonly string[]): boolean => tokens.every((token) => boundaryMatch(unaccented(name), unaccented(token)));
+
+const commandRows = ({ commands = [] }: OmniboxQuery, text: string, tokens: readonly string[]): OmniboxRow[] =>
+    text.length < COMMAND_LETTERS
+        ? []
+        : commands
+              .filter(({ name }) => isNamed(name, tokens))
+              .slice(0, MAX_COMMANDS)
+              .map((command) => ({ kind: `command`, id: `c:${command.id}`, fill: text, command, name: segmentsOf(command.name, tokens) }));
+
 // The sandboxes the text finds, each word at the start of one of the name's, in the person's own order.
 const matchedPlaces = ({ places, opening }: OmniboxQuery, tokens: readonly string[]): PlaceCandidate[] =>
-    places
-        .filter((place) => tokens.every((token) => boundaryMatch(place.name.toLowerCase(), token)))
-        .slice(0, opening === true ? MAX_PLACES_OPENING : MAX_PLACES);
+    places.filter((place) => isNamed(place.name, tokens)).slice(0, opening === true ? MAX_PLACES_OPENING : MAX_PLACES);
 
 export const rankOmnibox = (query: OmniboxQuery): OmniboxResult => {
     const text = query.text.trim();
@@ -415,14 +461,24 @@ export const rankOmnibox = (query: OmniboxQuery): OmniboxResult => {
     const tabs = matchedTabs(query.tabs, tokens);
     const openUrls = new Set(tabs.map((tab) => trimSlash(tab.url)));
     const places = matchedPlaces(query, tokens);
-    const usual = plainly(defaultRow(query, text, inline, tokens), openUrls);
+    const typed = defaultRow(query, text, inline, tokens);
+    const isAt = (tab: TabCandidate): boolean =>
+        (typed.kind === `history` || typed.kind === `address`) && trimSlash(tab.url) === trimSlash(typed.url);
+    const open = query.returning === true ? query.tabs.find(isAt) : undefined;
+    const usual = plainly(typed, open === undefined ? openUrls : new Set([...openUrls, trimSlash(open.url)]));
     // Named in full it is what is meant, unless the text is on its way to a page's address.
     const begun =
         query.opening === true && usual.kind === `search`
             ? (places.find((place) => place.name.toLowerCase().startsWith(lower)) ?? places[0])
             : undefined;
     const named = inline === undefined ? (places.find((place) => place.name.toLowerCase() === lower) ?? begun) : undefined;
-    const first = named === undefined ? usual : placeRow(named, tokens);
+    const sum = sumOf(text, query.locale ?? `en`);
+    const sumRow: OmniboxRow | undefined = sum === undefined ? undefined : { kind: `sum`, id: `sum`, fill: sum.plain, sum: sum.shown };
+    const isMeant = sum?.sure === true && usual.kind === `search`;
+    const first =
+        named !== undefined ? placeRow(named, tokens) : open !== undefined ? tabRow(open, tokens, usual.fill) : isMeant && sumRow ? sumRow : usual;
+    // What Enter would have done, right under what it does.
+    const second = first.kind === `tab` ? [usual] : [];
     const searching = usual.kind === `search` || usual.kind === `keyword`;
 
     // Best few pages, kept in a short sorted list rather than sorting every page that matched.
@@ -436,27 +492,16 @@ export const rankOmnibox = (query: OmniboxQuery): OmniboxResult => {
         top.sort((left, right) => right.score - left.score);
         top.length = Math.min(top.length, MAX_HISTORY + 1);
     }
-    const taken = new Set([`url` in first ? first.url : ``]);
+    const taken = new Set([`url` in usual ? usual.url : ``]);
     const pages = top
         .filter(({ page }) => !taken.has(page.entry.url) && !openUrls.has(trimSlash(page.entry.url)))
         // A search's history is only what matched it well; an address's is anything that matched.
         .filter(({ score, page }) => !searching || score - page.worth >= 350 * tokens.length)
         .slice(0, searching ? 3 : MAX_HISTORY)
         .map(({ page }) => historyRow(page, tokens));
-    const tabRows = tabs.map(
-        (tab): OmniboxRow => ({
-            kind: `tab`,
-            id: `t:${tab.session}:${tab.pageId}`,
-            fill: shownAddress(tab.url),
-            tab,
-            title: segmentsOf(tab.title ?? shownAddress(tab.url), tokens),
-            address: segmentsOf(shownAddress(tab.url), tokens),
-        }),
-    );
+    const tabRows = tabs.filter((tab) => first.kind !== `tab` || !isAt(tab)).map((tab) => tabRow(tab, tokens));
     const said = new Set([lower]);
-    const past = query.terms
-        .filter((term) => term.term.toLowerCase().startsWith(lower) && !said.has(term.term.toLowerCase()))
-        .slice(0, MAX_PAST);
+    const past = query.terms.filter((term) => term.term.toLowerCase().startsWith(lower) && !said.has(term.term.toLowerCase())).slice(0, MAX_PAST);
     for (const term of past) {
         said.add(term.term.toLowerCase());
     }
@@ -473,7 +518,10 @@ export const rankOmnibox = (query: OmniboxQuery): OmniboxResult => {
     return {
         rows: [
             first,
+            ...second,
+            ...(sumRow === undefined || first === sumRow ? [] : [sumRow]),
             ...places.filter((place) => place !== named).map((place) => placeRow(place, tokens)),
+            ...commandRows(query, text, tokens),
             ...pages,
             ...tabRows,
             ...(first.kind === `search` ? [] : [searchRow(text, query.engine)]),

@@ -52,9 +52,9 @@ def check_box(x, width, top=80, title="Wide", surface=None):
     assert window(title)["rect"] == expected
 
 
-def click(x, title):
+def click(x, title, y=350):
     # Aim at pixel centres. Sway converts these coordinates to single-precision fractions of the output.
-    command(f"seat seat0 cursor set {x + 0.5} 350.5; seat seat0 cursor press button1; seat seat0 cursor release button1")
+    command(f"seat seat0 cursor set {x + 0.5} {y + 0.5}; seat seat0 cursor press button1; seat seat0 cursor release button1")
     assert window(title)["focused"], f"Expected a click at {x} to focus {title}"
 
 
@@ -96,6 +96,15 @@ def check():
             f'[con_id={small}] mark --add intentic-tab-{small}, border none, floating enable, '
             'move container to workspace "1", resize set 635 px 1000 px, move absolute position 0 px 80 px')
     check_box(0, 635, title="Small", surface=(117, 480, 400, 200))
+
+    # The small window of a video stays above a tab that comes after it, and above one that is pressed.
+    command(f"[con_id={small}] unmark intentic-tab-{small}, mark --add intentic-small-{small}, "
+            "resize set 400 px 200 px, move absolute position 1504 px 864 px")
+    command(f'{target} move container to workspace "1", resize set 1920 px 1000 px, move absolute position 0 px 80 px')
+    check_box(0, 1920)
+    click(1700, "Small", y=960)
+    click(100, "Wide")
+    click(1700, "Small", y=960)
 
 
 runtime = Path.cwd()

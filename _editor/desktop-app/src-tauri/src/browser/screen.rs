@@ -558,6 +558,31 @@ pub fn open_page(app: &AppHandle, url: &Url) {
     );
 }
 
+/// The page of a network that wants a sign-in first (shell/captive.rs), in a tab in front: which that is.
+pub fn open_sign_in(app: &AppHandle, page: &Url) -> Option<u32> {
+    open_page(app, page);
+    let (_, tab) = front(app)?;
+    site_in(app, tab).map(|_| tab)
+}
+
+/// The host tab `id` is on, while it is there.
+pub fn site_in(app: &AppHandle, id: u32) -> Option<String> {
+    let at = app.state::<Browser>().with_host_of(id, |_, host| {
+        let url = Url::parse(&host.tabs.get(id)?.url).ok()?;
+        url.host_str().map(str::to_string)
+    });
+    at.flatten()
+}
+
+pub fn close(app: &AppHandle, id: u32) {
+    let label = app
+        .state::<Browser>()
+        .with_host_of(id, |label, _| label.to_string());
+    if let Some(label) = label {
+        act_on(app, &label, Act::Close { id });
+    }
+}
+
 /// What a new tab can be, listed over what is in front there; a new tab that stands there has all of it itself, and the
 /// keyboard in its address bar.
 pub fn new_tab(app: &AppHandle) {

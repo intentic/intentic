@@ -29,6 +29,10 @@ const IN_TAB: &str = "intentic-tab-";
 /// The end of the mark of one that can have one size alone.
 const FIXED: &str = "-fixed";
 const OVER: &str = "intentic-over-";
+// Above all the others, which the compositor sees to (sway-tabs.patch).
+const SMALL: &str = "intentic-small-";
+/// How far from the edges of the screen that one is.
+const MARGIN: i64 = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Rect {
@@ -60,6 +64,18 @@ impl Rect {
         }
     }
 
+    /// One this large in the corner a page has the least in, or as large as it is.
+    fn corner(self, (width, height): (i64, i64)) -> Self {
+        let width = width.min(self.width - 2 * MARGIN);
+        let height = height.min(self.height - 2 * MARGIN);
+        Rect {
+            x: self.x + self.width - width - MARGIN,
+            y: self.y + self.height - height - MARGIN,
+            width,
+            height,
+        }
+    }
+
     pub fn has(self, (x, y): (f64, f64)) -> bool {
         let within = |at: f64, from: i64, size: i64| at >= from as f64 && at < (from + size) as f64;
         within(x, self.x, self.width) && within(y, self.y, self.height)
@@ -75,6 +91,9 @@ pub(super) enum Kind {
     OverWindow(i64),
     /// It stands over this tab, on the strip of this window.
     OverTab { strip: String, tab: u32 },
+    /// The small window of a video that plays on once its tab was left (browser/small.rs): in a corner of the strip of this
+    /// window, whichever tab is in front.
+    Small { strip: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,6 +123,7 @@ impl Known {
             Kind::Tab { fixed } => format!("{IN_TAB}{id}{}", if fixed { FIXED } else { "" }),
             Kind::OverWindow(of) => format!("{OVER}{id}-{of}"),
             Kind::OverTab { .. } => format!("{OVER}{id}"),
+            Kind::Small { .. } => format!("{SMALL}{id}"),
         };
         // The tab names the sandbox. An untrusted window keeps its frame as well.
         let bare = self.trusted && matches!(self.kind, Kind::Tab { .. });
@@ -295,7 +315,7 @@ impl Programs {
         let of = match self.known.get(&window)?.kind {
             Kind::Tab { .. } => window,
             Kind::OverWindow(of) => of,
-            Kind::OverTab { .. } => return None,
+            Kind::OverTab { .. } | Kind::Small { .. } => return None,
         };
         self.had_keys.retain(|had| *had != of);
         self.had_keys.push(of);
@@ -369,6 +389,10 @@ impl Programs {
                 let (tabs, _) = self.fronts.get(label)?;
                 let is_front = tabs.contains(tab);
                 is_front.then(|| (strip.workspace.clone(), strip.rect.middle(known.size)))
+            }
+            Kind::Small { strip: label } => {
+                let strip = strips.iter().find(|strip| strip.label == *label)?;
+                Some((strip.workspace.clone(), strip.rect.corner(known.size)))
             }
         }
     }
@@ -903,6 +927,29 @@ mod tests {
     }
 
     /// The app was started again, and each window has floated since the last run put it in its tab.
+    /// Whichever tab is in front, and wherever the person has moved it to since.
+    #[test]
+    fn the_small_window_of_a_video_stands_in_a_corner_of_its_strip() {
+        let mut programs = Programs::default();
+        let mut small = window(51, 7, "floating_con", "home");
+        small["sandbox_engine"] = json!("dev.intentic.browser");
+        small["rect"] = json!({ "x": 700, "y": 300, "width": 480, "height": 270 });
+        let strip = "browser-1".to_string();
+        programs.add(&small, Kind::Small { strip }, None).unwrap();
+        let said = arrange(&mut programs);
+        assert!(said.contains("mark --add intentic-small-51"), "{said}");
+        assert!(
+            said.contains("move absolute position 1424 px 794 px"),
+            "{said}"
+        );
+        assert!(!said.contains("resize"), "{said}");
+        programs.stand("browser-1", vec![3], vec![standing(41, 0.0, 1920.0)]);
+        assert_eq!(arrange(&mut programs), "", "another tab is no news to it");
+        assert_eq!(programs.has_keys(51), None);
+        assert_eq!(programs.tabs().count(), 0);
+        assert!(!programs.gone(51), "it had no tab");
+    }
+
     #[test]
     fn what_a_window_is_outlives_the_app() {
         let mut programs = Programs::default();

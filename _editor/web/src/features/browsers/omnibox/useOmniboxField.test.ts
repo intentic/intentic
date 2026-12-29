@@ -15,7 +15,11 @@ const page = (url: string, frecency: number, title?: string): BrowsingEntry => {
     return title === undefined ? entry : { ...entry, title };
 };
 
-const HISTORY = [page(`http://192.168.0.168/`, 600, `FRITZ!Box`), page(`https://github.com/`, 900, `GitHub`), page(`https://github.com/intentic`, 300, `intentic`)];
+const HISTORY = [
+    page(`http://192.168.0.168/`, 600, `FRITZ!Box`),
+    page(`https://github.com/`, 900, `GitHub`),
+    page(`https://github.com/intentic`, 300, `intentic`),
+];
 
 let profiles = 0;
 
@@ -47,6 +51,9 @@ const mountField = (address = `https://example.com/`, tabs: readonly TabCandidat
                 input: ref(input),
                 submit: (url) => said.push(`submit ${url}`),
                 switchTab: (tab) => said.push(`switch ${tab.session}/${tab.pageId}`),
+                commands: ref([{ id: `history`, name: `History`, icon: `history` as const }]),
+                run: (command) => said.push(`run ${command.id}`),
+                returning: true,
                 cancel: () => said.push(`cancel`),
             }),
         { provides: [provided(BROWSING_SOURCE, source)] },
@@ -181,5 +188,46 @@ test("an address nobody typed over follows its page while it has the keyboard, a
     box.value.value = `file:///C:/other.pdf`;
     await box.settle();
     expect(box.input.value).toBe(`zzz`);
+    box.stop();
+});
+
+test("Enter on the address of an open tab goes back to it, and on the row under it opens it again", async () => {
+    const box = mountField(`https://example.com/`, [{ session: ``, pageId: `4`, url: `https://github.com/`, title: `GitHub` }]);
+    for (const [down, said] of [
+        [0, `switch /4`],
+        [1, `submit https://github.com/`],
+    ] as const) {
+        await box.focus();
+        box.type(`gi`);
+        expect(box.input.value).toBe(`github.com`);
+        Array.from({ length: down }).forEach(() => box.press(`ArrowDown`));
+        box.press(`Enter`);
+        expect(box.said.at(-1)).toBe(said);
+    }
+    box.stop();
+});
+
+test("Enter on a sum copies what it comes to, and leaves that in the field to go on with", async () => {
+    const copied: string[] = [];
+    Object.defineProperty(navigator, `clipboard`, { configurable: true, value: { writeText: async (text: string) => void copied.push(text) } });
+    const box = mountField();
+    await box.focus();
+    box.type(`1200 * 3`);
+    expect(box.field.rows.value[0]).toMatchObject({ kind: `sum`, sum: `3,600` });
+    box.press(`Enter`);
+    await box.settle();
+    expect([copied, box.said, box.input.value, box.field.open.value]).toEqual([[`3600`], [], `3600`, false]);
+    expect([box.input.selectionStart, box.input.selectionEnd]).toEqual([0, 4]);
+    box.stop();
+});
+
+test("something the browser does is run once it is picked", async () => {
+    const box = mountField();
+    await box.focus();
+    box.type(`hist`);
+    box.press(`ArrowDown`);
+    expect(box.input.value).toBe(`hist`);
+    box.press(`Enter`);
+    expect(box.said).toEqual([`run history`]);
     box.stop();
 });

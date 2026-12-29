@@ -18461,7 +18461,8 @@
                 "openOther": "Otwórz link na innym koncie",
                 "openImage": "Otwórz obraz w nowej karcie",
                 "search": "Szukaj „{text}” w {engine}",
-                "searchSelection": "Szukaj tego w {engine}"
+                "searchSelection": "Szukaj tego w {engine}",
+                "hide": "Ukryj to na tej stronie"
             },
             "dark": {
                 "title": "Ciemne strony",
@@ -18532,7 +18533,9 @@
                 "next": "Następny",
                 "previous": "Poprzedni",
                 "position": "Pozycja",
-                "private": "Karta prywatna"
+                "private": "Karta prywatna",
+                "small": "Pokazuj filmy także w innych kartach",
+                "notSmall": "Nie pokazuj filmów w innych kartach"
             },
             "downloads": {
                 "send": "Wyślij do…",
@@ -18540,6 +18543,19 @@
                 "sending": "Wysyłanie do {name}: {sent} z {total}",
                 "sent": "W {name}: {path}",
                 "gone": "Przeniesiony lub usunięty"
+            },
+            "hiding": {
+                "hide": "Ukryj coś na tej stronie",
+                "point": "Kliknij to, co chcesz ukryć",
+                "gone": "Ukryto: {count} | Ukryto: {count} | Ukryto: {count}",
+                "wider": "Ukryj więcej wokół",
+                "byYou": "Ukryte przez Ciebie: {count} | Ukryte przez Ciebie: {count} | Ukryte przez Ciebie: {count}",
+                "all": "Pokaż znowu"
+            },
+            "busy": {
+                "slows": "{name} spowalnia ten komputer",
+                "go": "Przejdź do karty",
+                "rest": "Uśpij"
             }
         }
     },

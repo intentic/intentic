@@ -2,7 +2,7 @@ import "@intentic/testing/dom";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
 import PrimeVue from "primevue/config";
-import type { LocalBrowserBlocker, LocalBrowserHost } from "../../app/environments/localHost";
+import type { LocalBrowserBlocker, LocalBrowserHides, LocalBrowserHost } from "../../app/environments/localHost";
 import { mounting } from "../../testing/mounting";
 import BrowserBlocker from "./BrowserBlocker.vue";
 
@@ -14,7 +14,7 @@ const mount = mounting();
 beforeEach(() => jest.spyOn(HTMLElement.prototype, `getBoundingClientRect`).mockReturnValue(new DOMRect(0, 0, 24, 24)));
 afterEach(() => jest.restoreAllMocks());
 
-const shieldOver = (state: Partial<LocalBrowserBlocker> = {}, refused = false) => {
+const shieldOver = (state: Partial<LocalBrowserBlocker> = {}, refused = false, hides?: LocalBrowserHides) => {
     const asked: unknown[] = [];
     const place = mount(
         BrowserBlocker,
@@ -30,6 +30,8 @@ const shieldOver = (state: Partial<LocalBrowserBlocker> = {}, refused = false) =
             state: { on: true, notices: false, strict: true, here: true, counts: true, ...state },
             stopped: 0,
             refused,
+            hides,
+            onHide: (how: string) => void asked.push([`hide`, how]),
         },
         { plugins: [(app) => app.use(PrimeVue, { unstyled: true })] },
     );
@@ -87,4 +89,19 @@ it(`stays where nothing is kept out anywhere, being the way to have it so again`
     const { asked, switches } = shieldOver({ on: false, here: false });
     (await switches())[1]?.click();
     await waitFor(() => expect(asked).toEqual([[`all`, true, false, true]]));
+});
+
+it(`lets the person point at what is to go from this site, and has all of that shown again`, async () => {
+    const { asked, switches } = shieldOver({}, false, { count: 2 });
+    await switches();
+    const press = (name: string): void =>
+        [...document.querySelectorAll<HTMLElement>(`[role=dialog] button`)].find((one) => one.textContent?.includes(name))?.click();
+    expect(document.querySelector(`[role=dialog]`)?.textContent).toContain(`2 hidden by you`);
+    press(`Show again`);
+    press(`Hide something on this page`);
+    expect(asked).toEqual([
+        [`hide`, `all`],
+        [`hide`, `on`],
+    ]);
+    await waitFor(() => expect(document.querySelector(`[role=dialog]`)).toBeNull());
 });

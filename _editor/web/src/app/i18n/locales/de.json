@@ -7600,7 +7600,8 @@
                 "openOther": "Link mit anderem Konto öffnen",
                 "openImage": "Bild in neuem Tab öffnen",
                 "search": "Mit {engine} nach „{text}“ suchen",
-                "searchSelection": "Mit {engine} danach suchen"
+                "searchSelection": "Mit {engine} danach suchen",
+                "hide": "Auf dieser Website ausblenden"
             },
             "dark": {
                 "title": "Dunkle Seiten",
@@ -7671,7 +7672,9 @@
                 "next": "Weiter",
                 "previous": "Zurück",
                 "position": "Position",
-                "private": "Privater Tab"
+                "private": "Privater Tab",
+                "small": "Videos auch in anderen Tabs anzeigen",
+                "notSmall": "Videos nicht mehr in anderen Tabs anzeigen"
             },
             "downloads": {
                 "send": "Senden an…",
@@ -7679,6 +7682,19 @@
                 "sending": "Wird an {name} gesendet: {sent} von {total}",
                 "sent": "In {name}: {path}",
                 "gone": "Verschoben oder gelöscht"
+            },
+            "hiding": {
+                "hide": "Etwas auf dieser Seite ausblenden",
+                "point": "Klicke auf das, was weg soll",
+                "gone": "{count} ausgeblendet | {count} ausgeblendet",
+                "wider": "Mehr darum herum ausblenden",
+                "byYou": "{count} von dir ausgeblendet | {count} von dir ausgeblendet",
+                "all": "Wieder anzeigen"
+            },
+            "busy": {
+                "slows": "{name} bremst diesen Computer aus",
+                "go": "Zum Tab",
+                "rest": "Schlafen legen"
             }
         }
     },

@@ -5,6 +5,8 @@
 //
 // A sound that is over before anybody could reach for it is not among them, nor one nobody hears, nor a call.
 
+import { Small, type Turn } from "./small.js";
+
 /** What the page's own world hands over (the app's browser/engine/playing.rs): what is played, and what its site answers to. */
 export const PLAYS = `plays`;
 export const CAN = `can:`;
@@ -33,7 +35,9 @@ export interface Plays {
 export type Does =
     | { readonly do: `play` | `pause` | `next` | `previous` }
     | { readonly do: `seek`; readonly to: number }
-    | { readonly do: `mute`; readonly on: boolean };
+    | { readonly do: `mute`; readonly on: boolean }
+    /** Its page is out of sight, or in it again: a film goes on in a small window meanwhile. */
+    | { readonly do: `out` | `in` };
 
 /** In seconds: a chime, a click, a ringtone's first note. */
 const SHORT = 5;
@@ -80,8 +84,10 @@ export class Playing {
     #gone: ReturnType<typeof setTimeout> | undefined;
 
     readonly #say: (plays: Plays | undefined) => void;
-    constructor(say: (plays: Plays | undefined) => void) {
+    readonly #small: Small;
+    constructor(say: (plays: Plays | undefined) => void, turned: (turn: Turn) => void = () => undefined) {
         this.#say = say;
+        this.#small = new Small(turned);
     }
 
     /** `hands` is what the page's own world and this one alone know (`PLAYS`, `CAN`, `DO`). */
@@ -139,6 +145,14 @@ export class Playing {
             case `mute`:
                 player.muted = asked.on;
                 break;
+            case `out`:
+                if (isHeard(player)) {
+                    void this.#small.out(player);
+                }
+                break;
+            case `in`:
+                void this.#small.back();
+                break;
         }
     }
 
@@ -177,6 +191,7 @@ export class Playing {
             return;
         }
         this.#known.add(player);
+        this.#small.knows(player);
         player.addEventListener(`playing`, () => this.#began(player));
         for (const over of [`pause`, `ended`, `emptied`]) {
             player.addEventListener(over, () => this.#stopped(player));

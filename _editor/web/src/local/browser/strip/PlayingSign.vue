@@ -5,7 +5,7 @@
      Nothing here knows a service by name: a site says what it plays by the web's own standard (its browser/playing.rs). How
      loud it is belongs to the sound's sign, two marks on. One of the bar's panels (barPanels.ts). -->
 <script setup lang="ts">
-import { AnchoredOverlay, Icon, ui } from "@intentic/ui";
+import { AnchoredOverlay, Icon, ToggleSwitch, ui } from "@intentic/ui";
 import { formatDuration } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
@@ -13,11 +13,13 @@ import type { LocalBrowserPlay, LocalBrowserPlaying } from "../../../app/environ
 import { joinBar } from "./barPanels";
 import { farOf, toggled } from "./usePlaying";
 
-const { playing } = defineProps<{
+const { playing, small } = defineProps<{
     /** The one it is about first. */
     playing: readonly LocalBrowserPlaying[];
+    /** Whether a film goes on in a small window as its tab is left; none where it cannot. */
+    small?: boolean | undefined;
 }>();
-const emit = defineEmits<{ does: [id: number, does: LocalBrowserPlay]; go: [id: number] }>();
+const emit = defineEmits<{ does: [id: number, does: LocalBrowserPlay]; small: [on: boolean]; go: [id: number] }>();
 
 const t = useT();
 const first = computed(() => playing[0]);
@@ -83,7 +85,13 @@ const canSkip = computed(() => first.value?.can.some((hand) => hand !== `seek`) 
 </script>
 
 <template>
-    <div v-if="first" class="flex h-(--icon-rail-tile-size) shrink-0 items-center" role="group" :aria-label="t(`local.browser.playing.title`)" data-playing>
+    <div
+        v-if="first"
+        class="flex h-(--icon-rail-tile-size) shrink-0 items-center"
+        role="group"
+        :aria-label="t(`local.browser.playing.title`)"
+        data-playing
+    >
         <button
             type="button"
             :class="ui.textButton({ tone: `quiet`, flush: true }, `h-full shrink-0 rounded-md px-1.5 hover:bg-overlay`)"
@@ -186,6 +194,10 @@ const canSkip = computed(() => first.value?.can.some((hand) => hand !== `seek`) 
                     </button>
                 </li>
             </ul>
+            <label v-if="small !== undefined" class="flex cursor-pointer items-center gap-3 border-t border-line pt-3">
+                <span class="min-w-0 flex-1 text-xs text-content">{{ t(`local.browser.playing.small`) }}</span>
+                <ToggleSwitch :model-value="small" @update:model-value="(on: boolean) => emit(`small`, on)" />
+            </label>
         </div>
     </AnchoredOverlay>
 </template>

@@ -103,11 +103,11 @@ fn switches() -> Vec<(&'static str, Option<String>)> {
         (
             "disable-features",
             Some(format!(
-                "{OWN_TILL},{OWN_SIGN_IN},{NO_WAY_BACK},{ASKS_GOOGLE}"
+                "{OWN_TILL},{OWN_SIGN_IN},{NO_WAY_BACK},{ASKS_GOOGLE},{HANGS_UP}"
             )),
         ),
     ];
-    let mut unoffered = format!("{OWN_MODELS},{AD_AUCTIONS},{OWN_EARS}");
+    let mut unoffered = format!("{OWN_MODELS},{AD_AUCTIONS},{OWN_EARS},{ANY_WINDOW}");
     if picks::are_by_the_app() {
         unoffered = format!("{unoffered},{WRITES}");
     }
@@ -133,6 +133,11 @@ const AD_AUCTIONS: &str = "Fledge,AdInterestGroupAPI,TopicsAPI,AttributionReport
 /// refused, so its microphone did nothing. A page could have a model of Google's fetched for it instead, with nobody asked.
 /// Without either a page does as in Firefox, and shows none. It goes by two names.
 const OWN_EARS: &str = "ScriptedSpeechRecognition,UnprefixedSpeechRecognition";
+
+/// A page may have a window of its own over every other, with anything in it (`documentPictureInPicture`). Chromium makes that
+/// one out of a window of Chrome's, and there is none here: a page was told it could, and then refused each time
+/// (2026-12-29). Without it a call or a player does as in Firefox: it has the engine's window for a video, which works.
+const ANY_WINDOW: &str = "DocumentPictureInPictureAPI";
 
 /// What asks Google something at every start, for parts of Chrome no window here has: whether its address bar may offer AI
 /// Mode, what time it is, and what its translation bar orders languages by.
@@ -165,6 +170,12 @@ const BOUND_SESSIONS: &str =
 /// a camera or a lock, or may notify, which Chromium knows by itself. Whoever asks such a page something wakes it first
 /// (`engine/protocol.rs` in the app), and a page of the app's own holds a lock.
 const RESTS: &str = "InfiniteTabsFreezing:num_protected_tabs/8";
+
+/// Chromium hangs up a page's line to its site (WebSocket) as the page stops, for all that it goes on a minute later: of
+/// seven chats behind others five were cut off within 42 seconds (2026-12-29). Without it the line stays, and what came
+/// over it is read when the page is on again. It cannot answer its site meanwhile, so a page with such a line is best not
+/// stopped at all, which takes a patch of the engine.
+const HANGS_UP: &str = "DisconnectWebSocketOnBFCache";
 
 wrap_browser_process_handler! {
     struct Starts;

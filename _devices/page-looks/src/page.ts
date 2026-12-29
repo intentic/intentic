@@ -1,8 +1,10 @@
+import { freed, passedOn, withoutNumbers } from "@intentic/base/tracking";
 import { Shortcuts } from "./bar/shortcuts.js";
-import { freed, withoutNumbers } from "./blocker/addresses.js";
 import { Hiding, type Met } from "./blocker/hiding.js";
 import { refuse } from "./consent/refusing.js";
 import { DarkPage } from "./dark/engine.js";
+import { type Gone, Hidden } from "./hidden/hidden.js";
+import { Picker } from "./hidden/picker.js";
 import { hearLinks } from "./links.js";
 import { Readable } from "./reading/readable.js";
 import { type Asked, darkFor, type Settings, type Word } from "./settings.js";
@@ -29,6 +31,11 @@ interface Link {
     intenticLooksGive?: (id: number, body: string | null, kind: string) => void;
     /** Addresses this page asked for and was not let have. */
     intenticLooksBlocked?: (urls: readonly string[]) => void;
+    /** What the person took out of this site's pages by hand is this now. */
+    intenticLooksHides?: (gone: readonly Gone[]) => void;
+    /** The person points at what is to go: from anywhere, from where they asked for the page's menu, or no longer; or what went
+     *  last was a part of what they meant. */
+    intenticLooksPick?: (how: `on` | `here` | `off` | `wider`) => void;
     /** What the page's first document is given back, where it is of a tab that was let go of. */
     intenticCame?: Came | undefined;
     /** The app's ear where the engine is WebKit, whose answer is each word's own. */
@@ -123,6 +130,48 @@ link.intenticLooksReads = () => {
     readable?.again();
     writing?.again();
 };
+/* WHAT IS OUT BY HAND: the page's own things, of which a frame of another site is one. */
+let hidden: Hidden | undefined;
+const picker = isTop
+    ? new Picker(
+          (taken) => say({ say: `hides`, ...taken }),
+          () => say({ say: `picked` }),
+      )
+    : undefined;
+link.intenticLooksHides = (gone) => {
+    if (isTop && (hidden !== undefined || gone.length > 0)) {
+        hidden ??= new Hidden();
+        hidden.set(gone);
+    }
+};
+link.intenticLooksPick = (how) => {
+    if (how === `off`) {
+        picker?.end();
+    } else if (how === `wider`) {
+        picker?.widen();
+    } else {
+        picker?.begin(how === `here`);
+    }
+};
+const beginHidden = async (): Promise<void> => {
+    const page = document;
+    hidden = undefined;
+    const given = await ask({ say: `hidden`, url: location.href }, (body) => read<{ readonly gone: readonly Gone[]; readonly picks: boolean }>(body));
+    if (given === undefined || page !== document) {
+        return;
+    }
+    link.intenticLooksHides?.(given.gone);
+    if (given.picks) {
+        // There is nothing to point at yet.
+        const pick = (): void => link.intenticLooksPick?.(`on`);
+        if (document.readyState === `loading`) {
+            document.addEventListener(`DOMContentLoaded`, pick, { once: true });
+        } else {
+            pick();
+        }
+    }
+};
+
 let dark: DarkPage | undefined;
 
 const told = (settings: Settings, live: boolean): void => {
@@ -215,6 +264,9 @@ const begin = (settings: Settings): void => {
     readable?.begin();
     writing?.begin();
     shortcuts?.begin();
+    if (isTop) {
+        void beginHidden();
+    }
     const refusal: Refusal = {};
     void hide(location.href, refusal);
     refusing(location.href, refusal);
@@ -236,8 +288,10 @@ const hearAsked = hearLinks(
     (url, front) => say({ say: `open`, url, front }),
     (url) => say({ say: `toward`, url }),
     (url) => (blocks ? freed(url) : url),
+    (url) => (blocks ? passedOn(url) : url),
 );
 const listen = (): void => {
+    picker?.listen();
     addEventListener(`message`, handedDown);
     addEventListener(`pagehide`, leaving);
     // Should that have been missed, once it is read.

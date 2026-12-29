@@ -1,5 +1,6 @@
 //! Intentic OS's desktop shell. The compositor integration runs only in the Linux kiosk session.
 
+mod captive;
 mod left_behind;
 pub mod lock;
 pub mod screen;

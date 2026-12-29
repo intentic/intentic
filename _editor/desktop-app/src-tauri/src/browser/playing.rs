@@ -65,8 +65,15 @@ pub enum Does {
     Pause,
     Next,
     Previous,
-    Seek { to: f64 },
-    Mute { on: bool },
+    Seek {
+        to: f64,
+    },
+    Mute {
+        on: bool,
+    },
+    /// A film goes on in a small window, and back in its page (small.rs).
+    Out,
+    In,
 }
 
 #[derive(Debug, Clone)]
@@ -124,6 +131,21 @@ impl Playing {
         self.0
             .retain(|one| one.tab != tab || frame.is_some_and(|frame| one.place.frame != frame));
         self.0.len() != before
+    }
+
+    /// The documents of tab `tab` that are asked for `does`: the one it is about, and which had a film out is only known there.
+    fn asked(&self, tab: u32, does: Does) -> Vec<Place> {
+        let its = self.0.iter().filter(|one| one.tab == tab);
+        let first = self.first().into_iter().find(|one| one.tab == tab);
+        match does {
+            Does::In => its.map(|one| one.place.clone()).collect(),
+            _ => first.map(|one| one.place.clone()).into_iter().collect(),
+        }
+    }
+
+    /// Whether something is heard in tab `tab`, or seen.
+    pub(super) fn is_going(&self, tab: u32) -> bool {
+        self.0.iter().any(|one| one.tab == tab && one.said.going)
     }
 
     fn pictured(&mut self, art: &str, picture: &str) -> bool {
@@ -271,20 +293,14 @@ pub(super) fn over(app: &AppHandle, tab: u32, frame: Option<&str>) {
     }
 }
 
-fn act(app: &AppHandle, tab: u32, does: Does) {
-    let place = {
-        let browser = app.state::<Browser>();
-        let playing = browser.playing();
-        let first = playing.first();
-        let one = first.iter().find(|one| one.tab == tab);
-        one.map(|one| one.place.clone())
-    };
+pub(super) fn act(app: &AppHandle, tab: u32, does: Does) {
+    let places = app.state::<Browser>().playing().asked(tab, does);
     #[cfg(target_os = "linux")]
-    if let Some(place) = place {
+    for place in places {
         super::engine::act_on_playing(app, tab, &place, does);
     }
     #[cfg(not(target_os = "linux"))]
-    let _ = (place, does);
+    drop(places);
 }
 
 /* THE KEYBOARD'S OWN KEYS, and a headset's, which come as those. */
@@ -398,6 +414,20 @@ mod tests {
         assert_eq!(tabs(&playing), [2, 1]);
         playing.hear(3, place("c"), Some(word("three", false)), 6);
         assert_eq!(tabs(&playing), [2, 1, 3]);
+    }
+
+    #[test]
+    fn what_is_asked_goes_to_the_one_it_is_about_and_a_film_is_asked_back_of_all() {
+        let mut playing = Playing::default();
+        playing.hear(1, place("page"), Some(word("film", false)), 1);
+        playing.hear(1, place("frame"), Some(word("advert", true)), 2);
+        let asked = |does| {
+            let places = playing.asked(1, does).into_iter();
+            places.map(|place| place.frame).collect::<Vec<_>>()
+        };
+        assert_eq!(asked(Does::Out), ["frame"]);
+        assert_eq!(asked(Does::In).len(), 2);
+        assert!(playing.is_going(1) && !playing.is_going(2));
     }
 
     #[test]

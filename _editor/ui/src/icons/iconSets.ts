@@ -75,6 +75,7 @@ export const ICONS = {
     download: ACTION_GLYPHS[`download`],
     ellipsis: NAVIGATION_GLYPHS[`ellipsis`],
     envelope: OBJECT_GLYPHS[`envelope`],
+    equals: ACTION_GLYPHS[`equals`],
     eraser: ACTION_GLYPHS[`eraser`],
     // Older extensions and diagram sources use these names too; attention has one drawing everywhere.
     exclamation: STATUS_GLYPHS[`exclamation-circle`],

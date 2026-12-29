@@ -35,6 +35,7 @@ Your files, sandboxes and settings live apart from both system slots. [Recovery]
 ## Good to know
 
 - **PrtSc** takes [screenshots and recordings](screenshots.md); Bluetooth devices pair in **System settings**.
+- On a Wi-Fi that asks you to sign in, that page opens by itself and closes once you are online. To notice it, the PC asks `intentic.dev` for a page each time it joins a network.
 - **System settings ▸ Usage** shows what uses the PC. The figures stay there.
 - A TPM 2.0 chip opens the encrypted disk itself. Without one, choose a passphrase; with neither, the disk is not encrypted. Keep the recovery key elsewhere.
 - NVIDIA cards work from the GTX 16 and RTX 20 on, also for [games](intentic-os-games.md). Give one to a sandbox with `ic os trust <sandbox>` and **GPU access** in its Docker capability. It then has the card and no Docker.

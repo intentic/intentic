@@ -17,7 +17,10 @@ interface Link {
 const link = globalThis as unknown as Link;
 
 let frame = ``;
-const playing = new Playing((plays: Plays | undefined) => link.intenticPlayingSay?.(JSON.stringify({ frame, plays: plays ?? null })));
+const playing = new Playing(
+    (plays: Plays | undefined) => link.intenticPlayingSay?.(JSON.stringify({ frame, plays: plays ?? null })),
+    (small) => link.intenticPlayingSay?.(JSON.stringify({ frame, small })),
+);
 link.intenticPlayingHeard = (own) => {
     frame = own;
     playing.again();
