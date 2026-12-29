@@ -299,7 +299,8 @@
         "other": "Otras",
         "readingAutomations": "Leyendo tus automatizaciones…",
         "runHistoryCantUndone": "¿y su historial de ejecuciones? Esto no se puede deshacer.",
-        "showAll": "Mostrar las {count}",
+        "showAll": "Mostrar todas",
+        "switchedOffForFailing": "Desactivadas por fallos",
         "takeOneOffersBelow": "Toma una de las ofertas de abajo, o construye la tuya con",
         "visitorChatOff": "La extensión Chat de visitantes no está activada en este sandbox, así que no se puede mostrar su código de inserción. Actívala en Extensiones."
     },
@@ -380,7 +381,7 @@
         "today": "Hoy",
         "previousWeek": "Semana anterior",
         "nextWeek": "Semana siguiente",
-        "paused": "{count} desactivada | {count} desactivadas",
+        "paused": "Mostrar las desactivadas",
         "allDay": "Todo el día",
         "throughTheDay": "Se ejecuta durante el día",
         "nothingThisWeek": "Esta semana nada despierta por horario.",
@@ -423,9 +424,7 @@
         "failing": "Con fallos",
         "group": "Grupo",
         "groups": "Grupos",
-        "on": "Activadas",
-        "show": "Mostrar",
-        "total": "Total"
+        "show": "Mostrar"
     },
     "automationDetail": {
         "allSettings": "Todos los ajustes",

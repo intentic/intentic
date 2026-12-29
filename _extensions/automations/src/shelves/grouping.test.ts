@@ -58,7 +58,6 @@ it(`counts as failing a last run that failed, or one the sandbox itself switched
         automation(`switched-back-on`, { runs: [fine, failed], quarantined }),
     ];
     expect(filed.filter(isFailing).map(({ id }) => id)).toEqual([`failing`, `off-by-sandbox`, `off-by-sandbox-run-by-hand`]);
-    expect(shelvesOf(filed, words)).toMatchObject([{ on: 3, failing: 3 }]);
 });
 
 it.each<[string, string, string]>([

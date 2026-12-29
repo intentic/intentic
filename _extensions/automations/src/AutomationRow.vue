@@ -108,13 +108,15 @@ const TILE: Record<Health, string> = {
     done: `bg-overlay text-subtle`,
     off: `bg-content/5 text-subtle`,
 };
+// Off because the sandbox stopped it for failing, not because somebody chose to: it keeps the failing hue and its name's
+// full ink, since it is the one row somebody is asked to look at.
+const stopped = computed(() => switchedOffForFailing(props.automation));
 const health = computed<Health>(() => {
     if (spent.value) {
         return lastRun.value?.outcome === `error` ? `failed` : `done`;
     }
     if (!props.automation.enabled) {
-        // Off because the sandbox stopped it for failing, not because somebody chose to: it keeps the failing hue.
-        return switchedOffForFailing(props.automation) ? `failed` : `off`;
+        return stopped.value ? `failed` : `off`;
     }
     return lastRun.value?.outcome === `error` ? `failed` : `on`;
 });
@@ -198,7 +200,7 @@ const { mobile } = useDevice();
 
         <template #title>
             <span class="flex min-w-0 items-center gap-1.5">
-                <span class="truncate" :class="automation.enabled ? `text-content` : `text-subtle`">{{ automation.id }}</span>
+                <span class="truncate" :class="automation.enabled || stopped ? `text-content` : `text-subtle`">{{ automation.id }}</span>
                 <!-- A chore wakes only when its own check finds something. -->
                 <Icon
                     v-if="automation.guard"

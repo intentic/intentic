@@ -299,7 +299,8 @@
         "other": "Sonstige",
         "readingAutomations": "Ihre Automationen werden gelesen…",
         "runHistoryCantUndone": "und ihre Lauf-Historie? Das lässt sich nicht rückgängig machen.",
-        "showAll": "Alle {count} anzeigen",
+        "showAll": "Alle anzeigen",
+        "switchedOffForFailing": "Nach Fehlschlägen abgeschaltet",
         "takeOneOffersBelow": "Nehmen Sie eines der Angebote unten, oder bauen Sie Ihr eigenes mit",
         "visitorChatOff": "Die Erweiterung Besucher-Chat ist in dieser Sandbox nicht eingeschaltet, daher lässt sich ihr Einbettungscode nicht zeigen. Schalten Sie sie unter Erweiterungen ein."
     },
@@ -380,7 +381,7 @@
         "today": "Heute",
         "previousWeek": "Vorherige Woche",
         "nextWeek": "Nächste Woche",
-        "paused": "{count} ausgeschaltet | {count} ausgeschaltet",
+        "paused": "Ausgeschaltete anzeigen",
         "allDay": "Ganztägig",
         "throughTheDay": "Läuft über den Tag",
         "nothingThisWeek": "Diese Woche wacht nichts nach der Uhr auf.",
@@ -423,9 +424,7 @@
         "failing": "Fehlschlagend",
         "group": "Gruppe",
         "groups": "Gruppen",
-        "on": "An",
-        "show": "Anzeigen",
-        "total": "Gesamt"
+        "show": "Anzeigen"
     },
     "automationDetail": {
         "allSettings": "Alle Einstellungen",

@@ -299,7 +299,8 @@
         "other": "Pozostałe",
         "readingAutomations": "Odczytywanie Twoich automatyzacji…",
         "runHistoryCantUndone": "i jej historię przebiegów? Tego nie można cofnąć.",
-        "showAll": "Pokaż wszystkie ({count})",
+        "showAll": "Pokaż wszystkie",
+        "switchedOffForFailing": "Wyłączone po błędach",
         "takeOneOffersBelow": "Weź jedną z ofert poniżej albo zbuduj własną za pomocą",
         "visitorChatOff": "Rozszerzenie Czat na stronie nie jest włączone w tej piaskownicy, więc nie można pokazać jego kodu osadzenia. Włącz je w Rozszerzeniach."
     },
@@ -380,7 +381,7 @@
         "today": "Dziś",
         "previousWeek": "Poprzedni tydzień",
         "nextWeek": "Następny tydzień",
-        "paused": "{count} wyłączona | {count} wyłączone | {count} wyłączonych",
+        "paused": "Pokaż wyłączone",
         "allDay": "Cały dzień",
         "throughTheDay": "Działa przez cały dzień",
         "nothingThisWeek": "W tym tygodniu nic nie budzi się według zegara.",
@@ -423,9 +424,7 @@
         "failing": "Z błędami",
         "group": "Grupa",
         "groups": "Grupy",
-        "on": "Włączone",
-        "show": "Pokaż",
-        "total": "Razem"
+        "show": "Pokaż"
     },
     "automationDetail": {
         "allSettings": "Wszystkie ustawienia",

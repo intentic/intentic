@@ -16,8 +16,6 @@ export interface ShelfOf {
 
 export interface Shelf extends ShelfOf {
     readonly automations: readonly AutomationSummary[];
-    readonly on: number;
-    readonly failing: number;
 }
 
 // The shelf no automation names: the remainder.
@@ -81,8 +79,6 @@ export const shelvesOf = (automations: readonly AutomationSummary[], words: Shel
         .map(({ of, automations: filed }) => ({
             ...of,
             automations: filed,
-            on: filed.filter((automation) => automation.enabled).length,
-            failing: filed.filter(isFailing).length,
         }))
         .toSorted((left, right) => Number(left.kind === `other`) - Number(right.kind === `other`) || left.label.localeCompare(right.label));
 };

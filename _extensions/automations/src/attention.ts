@@ -10,7 +10,7 @@ import { t } from "./i18n.js";
 // failed runs, a job that stopped without anybody choosing it. Its maker's phone is told once (the daemon's
 // quarantineIfSpinning), but only while they are away; at a screen, this is where they see it. A failing automation still
 // switched on is not counted, since it keeps trying and a badge per failed run is the noise the daemon's own pushes
-// refuse; the page's Errors carries those.
+// refuse; a point on its shelf and the page's Errors carry those.
 
 // The page's own read of the list, which useAutomations shares, so the badge's read is the page's first paint.
 export const automationsQuery = () => ({
@@ -31,10 +31,14 @@ export const automationsAttention = sandboxPoll<readonly AutomationSummary[]>({
     read: async (api) => (await api.sandbox.fetch({ ...automationsQuery(), staleTime: 0, gcTime: Number.POSITIVE_INFINITY })).automations,
 });
 
+// THE TILE'S NUMBER IS THE ONLY ONE ON THE PAGE (2026-12-29, the owner: the shelves counted what they held, and none of
+// those numbers was the one that had led there). A shelf in the rail and the group over the page wear it for their own part.
 // Below maintainer nothing here is that reader's to switch back on: the daemon floors the switch.
-export const attentionBadge = (): ViewBadge | undefined => {
-    const count = automationsAttention.state.value.filter(switchedOffForFailing).length;
+export const switchedOffBadge = (automations: readonly AutomationSummary[]): ViewBadge | undefined => {
+    const count = automations.filter(switchedOffForFailing).length;
     return count === 0 || !tierAtLeast(host().sandbox.role(), `maintainer`)
         ? undefined
         : { count, tone: `danger`, tooltip: t(`extension.switchedOff`, { count }, count) };
 };
+
+export const attentionBadge = (): ViewBadge | undefined => switchedOffBadge(automationsAttention.state.value);

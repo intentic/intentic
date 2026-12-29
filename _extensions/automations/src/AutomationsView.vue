@@ -25,14 +25,16 @@ import { useBlocks } from "./blocked/useBlocks";
 import AutomationCalendar from "./calendar/AutomationCalendar.vue";
 import AutomationDraft from "./draft/AutomationDraft.vue";
 import { NEW_AUTOMATION } from "./draft/keptDraft";
+import { switchedOffBadge } from "./attention";
 import AutomationRail, { type RailShelf } from "./shelves/AutomationRail.vue";
+import BadgeChip from "./shelves/BadgeChip.vue";
 import AutomationRow from "./AutomationRow.vue";
 import { host } from "./host";
 import { availableTemplates, glyph, shareCatalog, withAvailability } from "./catalog";
 import { shareRoleList } from "./role/useRoleReach";
 import { shareServices } from "./service/useServices";
 import { openVisitorChatInstall, shareReaderZone, shareSandboxZone, shareTargetNames, useAutomations } from "./useAutomations";
-import { gistOf, isFailing } from "./shelves/grouping";
+import { gistOf, isFailing, switchedOffForFailing } from "./shelves/grouping";
 import { useShelves } from "./shelves/useShelves";
 import StandingRow from "./standing/StandingRow.vue";
 import { type Standing, standingMatches } from "./standing/standing";
@@ -49,6 +51,9 @@ import { t } from "./i18n.js";
 // Two lenses on the automations. The Calendar opens by default: what wakes when this week, what piles onto the same
 // night, what ran and failed. The List shows every trigger kind with its state and controls. Only clock-driven
 // automations have a place on the calendar.
+//
+// Over either lens, what the sandbox switched off itself for failing: the tile's number, answered at the top of the page
+// it opens. No week shows a job that is not coming, and in the list it was the last, dimmest row of its shelf.
 
 const { automations, loaded, setEnabled, remove, run } = useAutomations();
 const { standing, stop: stopStanding, ending, open: openStanding } = useStanding();
@@ -132,12 +137,15 @@ const createAt = ref<number | undefined>(undefined);
 // The automation the calendar opened, drawn above it as its own row, open: every value of it is changed where it is shown,
 // exactly as in the list. The list opens its rows in place instead.
 const openedId = useRemembered<string | undefined>(`automations.calendar.open`, undefined, `place`);
-const openedAutomation = computed(() => automations.value.find((automation) => automation.id === openedId.value));
+// One switched off for failing already stands over the calendar, and opens there.
+const openedAutomation = computed(() => automations.value.find((automation) => automation.id === openedId.value && !switchedOffForFailing(automation)));
 // The card a press further down opened, brought into view: a slot of the calendar can be a screen below it, and a
 // suggestion under the list is always several, where the press seemed to do nothing. That one is shown from its top:
 // the draft is taller than a phone, and `nearest` would stop at its end.
 const topCard = ref<HTMLElement>();
-const revealTop = (block: ScrollLogicalPosition = `nearest`): void => void nextTick(() => topCard.value?.scrollIntoView({ block, behavior: `smooth` }));
+const stoppedCard = ref<HTMLElement>();
+const revealTop = (block: ScrollLogicalPosition = `nearest`): void =>
+    void nextTick(() => (topCard.value ?? stoppedCard.value)?.scrollIntoView({ block, behavior: `smooth` }));
 
 const topError = computed(() => actionError.value ?? listError.value ?? catalogError.value);
 
@@ -149,13 +157,13 @@ const CONVERSATIONS_SHELF = `@conversations`;
 const standingShelf = computed<RailShelf | undefined>(() =>
     standing.value.length === 0
         ? undefined
-        : { key: CONVERSATIONS_SHELF, label: t(`standing.shelf`), kind: `conversation`, total: standing.value.length, on: standing.value.length, failing: 0 },
+        : { key: CONVERSATIONS_SHELF, label: t(`standing.shelf`), kind: `conversation` },
 );
 // Whom no agent is started on by itself (blocked/), last, there while anybody is: none of it is work that runs, so it is in
-// no other shelf and no count of them.
+// no other shelf.
 const BLOCKED_SHELF = `@blocked`;
 const blockedShelf = computed<RailShelf | undefined>(() =>
-    blocks.value.length === 0 ? undefined : { key: BLOCKED_SHELF, label: t(`blocked.shelf`), kind: `blocked`, total: blocks.value.length, on: 0, failing: 0 },
+    blocks.value.length === 0 ? undefined : { key: BLOCKED_SHELF, label: t(`blocked.shelf`), kind: `blocked` },
 );
 const ownShelves = computed<RailShelf[]>(() => [standingShelf.value, blockedShelf.value].filter((shelf) => shelf !== undefined));
 const railed = computed(() => shelves.value.length + ownShelves.value.length > 1 || blockedShelf.value !== undefined);
@@ -172,20 +180,23 @@ const railShelf = computed<string>({
     set: (value) => (shelfParam.value = value),
 });
 const railShelves = computed<RailShelf[]>(() => [
-    ...shelves.value.map((shelf) => ({ key: shelf.key, label: shelf.label, kind: shelf.kind, total: shelf.automations.length, on: shelf.on, failing: shelf.failing })),
+    ...shelves.value.map((shelf) => ({
+        key: shelf.key,
+        label: shelf.label,
+        kind: shelf.kind,
+        badge: switchedOffBadge(shelf.automations),
+        failing: shelf.automations.some(isFailing),
+    })),
     ...ownShelves.value,
 ]);
-const allShelf = computed<RailShelf>(() => ({
-    key: ``,
-    label: t(`automationRail.all`),
-    kind: `all`,
-    total: automations.value.length + standing.value.length,
-    on: automations.value.filter((automation) => automation.enabled).length + standing.value.length,
-    failing: automations.value.filter(isFailing).length,
-}));
 // What the page stands on, for the list and the calendar alike: one shelf's automations, or every one. The
 // conversations' shelf holds none of them, and nothing of it has a place on the calendar.
 const inShelf = computed(() => (onStanding.value ? [] : (activeShelf.value?.automations ?? automations.value)));
+// What the tile counts, first on the page and in no other group of it. Over the filters, since none of them may hide it.
+const stopped = computed(() => (onBlocked.value ? [] : inShelf.value.filter(switchedOffForFailing)));
+const listed = computed(() => inShelf.value.filter((automation) => !switchedOffForFailing(automation)));
+// The rest of it, on a shelf the page does not stand on: a phone's folded rail has no row to say so.
+const stoppedElsewhere = computed(() => switchedOffBadge(automations.value.filter((automation) => !stopped.value.includes(automation))));
 // What conversations armed on themselves, where the page shows them: on their own shelf and on everything's.
 const standingInShelf = computed<readonly Standing[]>(() => (activeShelf.value === undefined ? standing.value : []));
 
@@ -196,24 +207,16 @@ const matchesSearch = (automation: AutomationSummary): boolean => {
         [automation.id, automation.note ?? ``, automation.prompt].some((text) => text.toLowerCase().includes(needle))
     );
 };
-const searched = computed(() => inShelf.value.filter(matchesSearch));
+const searched = computed(() => listed.value.filter(matchesSearch));
 // Armed is on: neither kind is switched off, and a failure of either is said in its conversation.
 const searchedStanding = computed(() => standingInShelf.value.filter((each) => standingMatches(each, search.value)));
-const counts = computed(() => ({
-    all: searched.value.length + searchedStanding.value.length,
-    on: searched.value.filter((automation) => automation.enabled).length + searchedStanding.value.length,
-    off: searched.value.filter((automation) => !automation.enabled).length,
-    failing: searched.value.filter(isFailing).length,
-}));
 // The Errors tab appears only once something fails, so its presence is itself the alert; it stays while active so a
 // fixed run can't strand the filter.
-const viewOptions = computed<{ label: string; value: View; badge: number; tone?: `danger` }[]>(() => [
-    { label: t(`automationsView.all`), value: `all`, badge: counts.value.all },
-    { label: t(`automationsView.on`), value: `on`, badge: counts.value.on },
-    { label: t(`automationsView.off`), value: `off`, badge: counts.value.off },
-    ...(counts.value.failing > 0 || view.value === `failing`
-        ? [{ label: t(`automationsView.errors`), value: `failing` as const, badge: counts.value.failing, tone: `danger` as const }]
-        : []),
+const viewOptions = computed<{ label: string; value: View }[]>(() => [
+    { label: t(`automationsView.all`), value: `all` },
+    { label: t(`automationsView.on`), value: `on` },
+    { label: t(`automationsView.off`), value: `off` },
+    ...(searched.value.some(isFailing) || view.value === `failing` ? [{ label: t(`automationsView.errors`), value: `failing` as const }] : []),
 ]);
 
 // Fixed order (enabled, then name), so a row never moves under the cursor when a run lands; the Errors filter finds
@@ -228,6 +231,15 @@ const shown = computed(() =>
 
 // Its own shelf has no on and off to filter by, so it hides the state filter and shows every one it holds.
 const shownStanding = computed(() => (onStanding.value || view.value === `all` || view.value === `on` ? searchedStanding.value : []));
+
+// Nothing left under the filter, said only where the filter is what left nothing: not of a shelf whose one automation stands
+// over it, nor of words that found that one.
+const nothingMatches = computed(
+    () =>
+        shown.value.length + shownStanding.value.length === 0 &&
+        listed.value.length + standingInShelf.value.length > 0 &&
+        !(search.value.trim() !== `` && stopped.value.some(matchesSearch)),
+);
 
 const shownBlocks = computed(() => blocks.value.filter((block) => blockMatches(block, search.value)));
 
@@ -276,6 +288,9 @@ const createAtSlot = (at: number): void => {
 const openFromCalendar = (id: string): void => {
     closeComposer();
     openedId.value = id;
+    if (stopped.value.some((automation) => automation.id === id)) {
+        expand(id);
+    }
     revealTop();
 };
 const openNew = (): void => {
@@ -312,6 +327,15 @@ const attempt = async (press: () => Promise<unknown>, refusal: string): Promise<
 // Enablement is its own mutation: a switch changes one fact and never serializes the automation around it.
 const toggle = (automation: AutomationSummary, enabled: boolean): Promise<boolean> =>
     attempt(() => setEnabled.mutateAsync({ id: automation.id, enabled }), t(`automationsView.couldntUpdate`));
+
+// Switched back on, it leaves the top of the page for its own place. Read open over the calendar, it stays open there: a week
+// has no row for it to be open in.
+const switchBackOn = (automation: AutomationSummary): Promise<boolean> => {
+    if (lens.value === `calendar` && expanded.value.has(automation.id)) {
+        openedId.value = automation.id;
+    }
+    return toggle(automation, true);
+};
 
 // Only confirms the fire started; the daemon runs it detached, same as its own cron would, so the outcome shows up
 // later in the run history.
@@ -361,7 +385,7 @@ const toggleDetail = (id: string): void => {
              list is read too, its shelves as placeholders: a page someone comes back to has its jobs on shelves, and the rail
              arriving with them moved the title and the whole column sideways. -->
         <template v-if="railed || loaded.state === `waiting`" #rail>
-            <AutomationRail v-model="railShelf" :all="allShelf" :shelves="railShelves" :reading="loaded.state === `waiting`" />
+            <AutomationRail v-model="railShelf" :shelves="railShelves" :elsewhere="stoppedElsewhere" :reading="loaded.state === `waiting`" />
         </template>
 
         <template #detail>
@@ -378,6 +402,29 @@ const toggleDetail = (id: string): void => {
                         @created="expand($event)"
                         @close="closeComposer"
                     />
+                </div>
+
+                <!-- What the tile counts, under its number, whichever lens is on. On everything's page a row's line keeps the shelf its
+                     note opens with, since no heading over it says it. -->
+                <div v-if="stopped.length > 0" ref="stoppedCard">
+                    <RowGroup :label="t(`automationsView.switchedOffForFailing`)" tone="danger">
+                        <template #info><BadgeChip :badge="switchedOffBadge(stopped)" /></template>
+                        <AutomationRow
+                            v-for="automation in stopped"
+                            :key="automation.id"
+                            :automation="automation"
+                            :gist="gistOf(automation, activeShelf?.label)"
+                            :listener-sources="listenerSources"
+                            :templates="offered"
+                            :expanded="expanded.has(automation.id)"
+                            :busy="setEnabled.isPending.value || run.isPending.value"
+                            @toggle="switchBackOn(automation)"
+                            @expand="toggleDetail(automation.id)"
+                            @remove="confirmRemoveId = automation.id"
+                            @run="runNow(automation)"
+                            @install="openInstall(automation.id)"
+                        />
+                    </RowGroup>
                 </div>
 
                 <!-- The automation a calendar slot opened: its own row, open, the same one the list draws, so its schedule, prompt and
@@ -431,7 +478,7 @@ const toggleDetail = (id: string): void => {
                     <div v-else :class="ui.emptyState('py-5')">
                         {{ t(`automationsView.nothingMatchesFilter`) }}
                         <button type="button" class="cursor-pointer text-link hover:underline" @click="search = ``">
-                            {{ t(`automationsView.showAll`, { count: blocks.length }) }}
+                            {{ t(`automationsView.showAll`) }}
                         </button>
                     </div>
                 </div>
@@ -506,7 +553,7 @@ const toggleDetail = (id: string): void => {
                             <SegmentedControl v-if="!onStanding" v-model="view" :options="viewOptions" class="ml-auto" />
                         </div>
 
-                        <div v-if="shown.length === 0 && shownStanding.length === 0" :class="ui.emptyState('py-5')">
+                        <div v-if="nothingMatches" :class="ui.emptyState('py-5')">
                             {{ t(`automationsView.nothingMatchesFilter`) }}
                             <button
                                 type="button"
@@ -516,7 +563,7 @@ const toggleDetail = (id: string): void => {
                                     view = 'all';
                                 "
                             >
-                                {{ t(`automationsView.showAll`, { count: inShelf.length + standingInShelf.length }) }}
+                                {{ t(`automationsView.showAll`) }}
                             </button>
                         </div>
 

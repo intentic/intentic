@@ -299,7 +299,8 @@
         "other": "Other",
         "readingAutomations": "Reading your automations…",
         "runHistoryCantUndone": "and its run history? This can't be undone.",
-        "showAll": "Show all {count}",
+        "showAll": "Show all",
+        "switchedOffForFailing": "Switched off after failing",
         "takeOneOffersBelow": "Take one of the offers below, or build your own with",
         "visitorChatOff": "The Visitor chat extension is not installed or not on in this sandbox, so its embed code cannot be shown. Install it or switch it on under Extensions."
     },
@@ -380,7 +381,7 @@
         "today": "Today",
         "previousWeek": "Previous week",
         "nextWeek": "Next week",
-        "paused": "{count} switched off | {count} switched off",
+        "paused": "Show switched off",
         "allDay": "All day",
         "throughTheDay": "Runs through the day",
         "nothingThisWeek": "Nothing wakes on a clock this week.",
@@ -423,9 +424,7 @@
         "failing": "Failing",
         "group": "Group",
         "groups": "Groups",
-        "on": "On",
-        "show": "Show",
-        "total": "Total"
+        "show": "Show"
     },
     "automationDetail": {
         "allSettings": "All settings",

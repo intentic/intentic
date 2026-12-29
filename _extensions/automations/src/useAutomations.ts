@@ -1,3 +1,4 @@
+import { sandboxScopeGuard } from "@intentic/extension-api";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { Automation, AutomationSummary, SenderSeen, WatchSource } from "@intentic/sandbox-contract/schemas/automations";
 import { asZone, localZone, UTC, type Zone } from "@intentic/sandbox-contract/time";
@@ -147,10 +148,16 @@ export function useAutomations() {
         ...list,
         select: (answer): AutomationSummary[] => answer.automations,
     });
-    // The tile's badge reads the list on its own poll; a press here refreshes it too, so switching one back on clears it.
+    // The tile's badge reads the list on its own poll, in a queue with every other extension's; a press here hands it the
+    // page's own answer, so the number leaves the tile and the page together (it stood two to three seconds longer, 2026-12-29).
     const invalidate = async (): Promise<void> => {
+        const inScope = sandboxScopeGuard();
         automationsAttention.refresh();
         await queryClient.invalidateQueries({ queryKey: list.queryKey });
+        const answer = queryClient.getQueryData<Awaited<ReturnType<typeof list.queryFn>>>(list.queryKey);
+        if (answer !== undefined && inScope()) {
+            automationsAttention.state.value = answer.automations;
+        }
     };
 
     const save = useMutation({

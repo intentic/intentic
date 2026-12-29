@@ -94,13 +94,7 @@ const close = (): void => {
 const showing = (paused: boolean, automation: AutomationSummary): boolean => !paused || showPaused.value || automation.id === peekAutomation.value?.id;
 const entries = computed(() => week.value.entries.filter((entry) => showing(entry.state === `paused`, entry.automation)));
 const lane = computed(() => week.value.lane.filter((bar) => showing(bar.paused, bar.automation)));
-const pausedCount = computed(
-    () =>
-        new Set([
-            ...week.value.entries.filter((entry) => entry.state === `paused`).map((entry) => entry.automation.id),
-            ...week.value.lane.filter((bar) => bar.paused).map((bar) => bar.automation.id),
-        ]).size,
-);
+const anyPaused = computed(() => week.value.entries.some((entry) => entry.state === `paused`) || week.value.lane.some((bar) => bar.paused));
 
 const isToday = (day: number): boolean => day <= now.value && now.value < addDays(day, 1);
 const columns = computed(() =>
@@ -267,14 +261,14 @@ const HOUR_LINES = {
             <div class="ml-auto flex items-center gap-3">
                 <span v-if="zoneNote" class="text-2xs text-subtle">{{ zoneNote }}</span>
                 <button
-                    v-if="pausedCount > 0"
+                    v-if="anyPaused"
                     type="button"
                     :class="ui.chip({ on: showPaused })"
                     :aria-pressed="showPaused"
                     @click="showPaused = !showPaused"
                 >
                     <Icon name="pause" />
-                    {{ t(`calendar.paused`, { count: pausedCount }, pausedCount) }}
+                    {{ t(`calendar.paused`) }}
                 </button>
             </div>
         </div>

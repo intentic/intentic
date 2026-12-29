@@ -10,6 +10,7 @@ It runs in the browser. The sandbox fires automations and records runs ([src/aut
 - When, Runs and Lasts are worked out from the stored records ([automation-axes.ts](../../_shared/sandbox-contract/src/schemas/automation-axes.ts)), not stored.
 - The sandbox saves only a whole automation, so single-field changes are queued and each is applied to the latest copy.
 - Send a model rung only when the user picked one here, or a save undoes a move made on the Jobs page.
+- The only number on the page is the rail tile's own ([attention.ts](src/attention.ts)): what the sandbox switched off for failing, on its shelf and over the group that opens the page. No shelf or filter says how many it holds.
 - A conversation's watches and loops are read from the agents list, not from `automations.json`, and end with their conversation.
 
 ## Key files
