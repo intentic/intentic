@@ -52,6 +52,25 @@ def check_box(x, width, top=80, title="Wide", surface=None):
     assert window(title)["rect"] == expected
 
 
+def check_picture(title, width, height):
+    """What the app shows in the window's place while a menu hangs over it (shell/places.rs `picture_of`)."""
+    one = window(title)["foreign_toplevel_identifier"]
+    seen = None
+
+    def whole():
+        nonlocal seen
+        header, size, maximum, pixels = subprocess.check_output(["grim", "-t", "ppm", "-T", one, "-"]).split(b"\n", 3)
+        assert (header, maximum) == (b"P6", b"255")
+        blue = pixels.count(b"\x00\x00\xff")
+        seen = f"{size.decode()} pixels, {blue} of them the window's"
+        return size == f"{width} {height}".encode() and blue == width * height
+
+    try:
+        until(whole)
+    except AssertionError as error:
+        raise AssertionError(f"Expected a picture of {title} alone, {width} {height}, and got {seen}") from error
+
+
 def click(x, title, y=350):
     # Aim at pixel centres. Sway converts these coordinates to single-precision fractions of the output.
     command(f"seat seat0 cursor set {x + 0.5} {y + 0.5}; seat seat0 cursor press button1; seat seat0 cursor release button1")
@@ -97,6 +116,20 @@ def check():
             'move container to workspace "1", resize set 635 px 1000 px, move absolute position 0 px 80 px')
     check_box(0, 635, title="Small", surface=(117, 480, 400, 200))
 
+    # The picture of a window is that window, as large as its tab, without the shadow it draws around itself.
+    shadowed = until(lambda: window("Shadowed"))["id"]
+    command(f'[con_id={small}] move container to workspace "99:Out of sight"; '
+            f'[con_id={shadowed}] mark --add intentic-tab-{shadowed}, border none, floating enable, '
+            'move container to workspace "1", resize set 1920 px 1000 px, move absolute position 0 px 80 px')
+    check_box(0, 1920, title="Shadowed")
+    check_picture("Shadowed", 1920, 1000)
+    # Another size, and out of sight, as it is by the time the menu is up.
+    command(f"[con_id={shadowed}] resize set 635 px 960 px, move absolute position 0 px 120 px")
+    check_box(0, 635, top=120, title="Shadowed")
+    command(f'[con_id={shadowed}] move container to workspace "99:Out of sight"')
+    check_picture("Shadowed", 635, 960)
+    command(f'[con_id={small}] move container to workspace "1"')
+
     # The small window of a video stays above a tab that comes after it, and above one that is pressed.
     command(f"[con_id={small}] unmark intentic-tab-{small}, mark --add intentic-small-{small}, "
             "resize set 400 px 200 px, move absolute position 1504 px 864 px")
@@ -117,7 +150,7 @@ default_border none
 default_floating_border none
 xwayland disable
 focus_follows_mouse no
-assign [title="^(Wide|Small)$"] workspace "99:Out of sight"
+assign [title="^(Wide|Small|Shadowed)$"] workspace "99:Out of sight"
 """)
 with subprocess.Popen(["sway", "-c", config]) as sway:
     try:

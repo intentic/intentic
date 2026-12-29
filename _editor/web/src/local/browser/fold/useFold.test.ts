@@ -125,6 +125,49 @@ it(`goes with the keyboard: at Escape that nothing else took, and as the page ha
     expect(fold.isOpen.value).toBe(false);
 });
 
+describe(`over an app`, () => {
+    it(`is a row, and over a site it is not`, async () => {
+        const { fold, to } = show(at(1, true));
+        fold.toggle();
+        expect([fold.isOpen.value, fold.isRow.value]).toEqual([true, false]);
+        await to(at(3, true));
+        expect(fold.isRow.value).toBe(false);
+        fold.toggle();
+        expect([fold.isOpen.value, fold.isRow.value]).toEqual([true, true]);
+    });
+
+    it(`stays out while the app and the strip are worked in, until the press that put it out`, () => {
+        const { fold, press, focused } = show(at(3, true));
+        fold.toggle();
+        window.dispatchEvent(new Event(`blur`));
+        press(`b`);
+        press(`[data-pane]`);
+        expect(fold.isRow.value).toBe(true);
+        expect(focused).not.toHaveBeenCalled();
+        fold.toggle();
+        expect([fold.isOpen.value, fold.isRow.value]).toEqual([false, false]);
+        expect(focused).toHaveBeenCalledTimes(1);
+    });
+
+    it(`goes with what it came out for`, async () => {
+        const { fold, press } = show(at(3, true));
+        fold.withBar(() => document.body.append(document.createElement(`section`)));
+        await nextTick();
+        await nextTick();
+        expect(fold.isRow.value).toBe(true);
+        press(`[data-pane]`);
+        expect(fold.isOpen.value).toBe(false);
+    });
+
+    it(`is still there as the one beside it is gone to`, async () => {
+        const beside = [tab(1, { split: 7 }), tab(3, { program: `app`, split: 7 })];
+        const { fold, to } = show({ ...at(3, true), tabs: beside });
+        fold.toggle();
+        await to({ ...at(1, true), tabs: beside });
+        expect(fold.isRow.value).toBe(true);
+    });
+});
+
 it(`goes without a move as another tab comes to the front`, async () => {
     const { fold, to } = show(at(1, true));
     fold.toggle();

@@ -2,13 +2,19 @@ import { computed, nextTick, onBeforeUnmount, onMounted, type Ref, ref, watch } 
 import type { LocalBrowserHost, LocalBrowserState } from "../../../app/environments/localHost";
 import { isHint } from "../coverOf";
 import { stays } from "../leaving";
+import { inFront } from "../split/splitLayout";
 
 // THE BAR, FOLDED INTO THE TAB IN FRONT (2026-12-29). Over a game, an app and a site the person pinned it had nothing to say,
 // and took a row of every screen. The app says of which it is away (its browser/fold.rs); here is how it comes back.
 //
-// IT COMES OVER THE PAGE, AND MOVES NOTHING: a press on the tab in front puts it out, and so does whatever needs it (Ctrl+L, the
-// history). It goes at the same press, at Escape, and at a press on the page. Never by itself: no edge to hit by accident, and
-// no page that jumps as it is scrolled. "Keep the bar" on it ends that for the site or the app, and it is a row again.
+// OVER A SITE IT COMES OVER THE PAGE, AND MOVES NOTHING: a press on the tab in front puts it out, and so does whatever needs it
+// (Ctrl+L, the history). It goes at the same press, at Escape, and at a press on the page. Never by itself: no edge to hit by
+// accident, and no page that jumps as it is scrolled. "Keep the bar" on it ends that for the site or the app, and it is a row
+// again.
+//
+// OVER AN APP IT IS A ROW, AND THE APP MAKES ROOM (2026-12-29, the owner: it was eating the top of Discord). What an app is
+// worked by is along its top, and a program's window could not even be seen past the bar, only a picture of it. So it stays
+// out while the app is worked in, which would else move under the press that is to do something there.
 
 /** How long the page before another stays up for it (the app's browser.rs `HELD_UP`), and a little: where the bar was over that
  *  one it goes with it, and not before, which would leave an empty row over the page. */
@@ -25,8 +31,10 @@ export interface FoldParts {
 export interface Fold {
     /** It is away, in the tab in front. */
     readonly isFolded: Readonly<Ref<boolean>>;
-    /** It is out for now, over the page. */
+    /** It is out for now. */
     readonly isOpen: Readonly<Ref<boolean>>;
+    /** It is out in a row of its own, for which what is in front makes room; else over that. */
+    readonly isRow: Readonly<Ref<boolean>>;
     /** The person sees it come or go; not where a tab gives way to another, nor where something is about to hang from it. */
     readonly isSliding: Readonly<Ref<boolean>>;
     /** Something came to it that nobody has seen. */
@@ -48,6 +56,7 @@ export const useFold = (
     const isOpen = ref(false);
     const isSliding = ref(false);
     const front = computed(() => state()?.active ?? undefined);
+    const fronts = computed(() => inFront(state()?.tabs ?? [], front.value));
     const isAway = computed(() => state()?.fold === true);
     // A program's window is nothing the app waits for.
     const isUp = computed(() => {
@@ -69,10 +78,12 @@ export const useFold = (
         },
         { immediate: true },
     );
-    watch([front, isFolded], () => {
+    // Gone to beside it in a split, the other one is under the same bar.
+    watch([() => fronts.value.map(({ id }) => id).join(` `), isFolded], () => {
         isOpen.value = false;
         isSliding.value = false;
     });
+    const isRow = computed(() => isFolded.value && isOpen.value && fronts.value.some((tab) => tab.program !== undefined || tab.drawn !== undefined));
 
     // What the bar came out for alone, which hangs from it (the history): it goes with that.
     let hangs: Element | undefined;
@@ -83,6 +94,8 @@ export const useFold = (
             isOpen.value = open;
         }
     };
+    // For the bar itself, and not for what hangs from it.
+    const isKept = (): boolean => isRow.value && hangs?.isConnected !== true;
     const close = (): void => put(false, true);
     const toPage = (): void => {
         close();
@@ -115,7 +128,7 @@ export const useFold = (
         const isElsewhere = target instanceof Element && root.value?.contains(target) === true && bar.value?.contains(target) !== true;
         // Pressed itself, it is wanted for more than that.
         hangs = target instanceof Node && bar.value?.contains(target) === true ? undefined : hangs;
-        if (!isOpen.value || !isElsewhere || target.closest(`[data-tab-id="${front.value}"]`) !== null) {
+        if (!isOpen.value || !isElsewhere || isKept() || target.closest(`[data-tab-id="${front.value}"]`) !== null) {
             return;
         }
         // The picture of a program under it is that program, to whoever presses it.
@@ -139,20 +152,25 @@ export const useFold = (
             toPage();
         }
     };
+    // The page is no part of this one: all that is heard of a press there is that the keyboard went.
+    const onBlur = (): void => {
+        if (!isKept()) {
+            close();
+        }
+    };
     onMounted(() => {
         document.addEventListener(`pointerdown`, onPress, true);
         window.addEventListener(`keydown`, onEscape, true);
         window.addEventListener(`keydown`, onKey);
-        // The page is no part of this one: all that is heard of a press there is that the keyboard went.
-        window.addEventListener(`blur`, close);
+        window.addEventListener(`blur`, onBlur);
     });
     onBeforeUnmount(() => {
         clearTimeout(late);
         document.removeEventListener(`pointerdown`, onPress, true);
         window.removeEventListener(`keydown`, onEscape, true);
         window.removeEventListener(`keydown`, onKey);
-        window.removeEventListener(`blur`, close);
+        window.removeEventListener(`blur`, onBlur);
     });
 
-    return { isFolded, isOpen, isSliding, hasNews, toggle, close, toPage, withBar: (does) => void withBar(does) };
+    return { isFolded, isOpen, isRow, isSliding, hasNews, toggle, close, toPage, withBar: (does) => void withBar(does) };
 };

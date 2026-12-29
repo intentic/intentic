@@ -244,14 +244,14 @@ const intoField = (): void => {
 
 /* THE BAR AWAY, in the tab in front. */
 const fold = useFold(host, () => state.value, { root, bar: row, news: () => downloads.value?.newest ?? 0 });
-const { isFolded, isOpen: isBarOut, isSliding: isBarSliding } = fold;
+const { isFolded, isOpen: isBarOut, isRow: isBarRow, isSliding: isBarSliding } = fold;
 const foldedInto = computed(() =>
     isFolded.value ? { open: isBarOut.value, news: fold.hasNews.value ? t(`browsers.tools.downloads`) : undefined } : undefined,
 );
 // Only over a page this one is seen through: over another there is a hole as large as the bar, from its first frame to its last.
 const slides = computed(() => host.seesThrough === true && active.value?.program === undefined);
 const barPlace = computed(() => {
-    if (!isFolded.value) {
+    if (!isFolded.value || isBarRow.value) {
         return ``;
     }
     const at = `absolute inset-x-0 top-(--bar-height) z-10`;
@@ -261,6 +261,8 @@ const barPlace = computed(() => {
     }
     return `${at} ${isBarOut.value ? `` : `invisible -translate-y-full`} ${isBarSliding.value ? `transition-[translate,visibility] duration-150` : ``}`;
 });
+// Out in a row, it has its room already, whether the app has it folded or by then kept.
+const stageBar = computed(() => ({ bar: isBarRow.value ? 0 : barHeight.value, folded: isFolded.value }));
 const keepBar = (): void => {
     if (active.value !== undefined) {
         void done({ do: `fold`, id: active.value.id, on: false }).then(() => host.focusPage());
@@ -475,7 +477,7 @@ onBeforeUnmount(() => {
                 centre === undefined || isAddressing ? `flex` : `grid grid-cols-[minmax(15rem,1fr)_minmax(8rem,24rem)_minmax(max-content,1fr)]`,
                 barPlace,
             ]"
-            :data-over-page="isFolded && (isBarOut || slides) ? `` : undefined"
+            :data-over-page="isFolded && !isBarRow && (isBarOut || slides) ? `` : undefined"
         >
             <div class="flex min-w-0 flex-1 items-center gap-0.5">
                 <button
@@ -730,7 +732,7 @@ onBeforeUnmount(() => {
             :carried="carried"
             :joining="joining"
             :aimed="aimed"
-            :bar="{ bar: barHeight, folded: isFolded }"
+            :bar="stageBar"
             @go="go"
             @laid="onLaid"
         >

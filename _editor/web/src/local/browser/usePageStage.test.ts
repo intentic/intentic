@@ -26,13 +26,16 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
         return element;
     };
     const panes = shallowRef(first);
+    const bar = shallowRef({ bar: 40, folded: false });
     const stills = new Map([1, 2].map((id) => [id, Object.assign(document.createElement(`canvas`), { hidden: true })]));
     const stillUp = (): readonly number[] => [...stills].flatMap(([id, canvas]) => (canvas.hidden ? [] : [id]));
     const told: string[] = [];
+    const bars: unknown[] = [];
     let heard = (): void => {};
     let answers: Promise<void> | undefined;
     const place: LocalBrowserHost[`place`] = async (at, cuts, tabs, own, rows) => {
         const laid = at === undefined ? [] : tabs.filter((id) => !own.includes(id));
+        bars.push([at?.bar, at?.folded]);
         told.push(
             `laid ${laid.join(`,`)} own ${own.join(`,`)} still ${stillUp().join(`,`)} cuts ${cuts.length}${rows.map(([id, high]) => ` row ${id}:${high}`).join(``)}`,
         );
@@ -61,7 +64,7 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
                 (id) => stills.get(id),
                 () => 36,
                 () => {},
-                () => ({ bar: 40, folded: false }),
+                () => bar.value,
             );
             return () => null;
         },
@@ -74,7 +77,7 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
     const dialog = box(document.createElement(`div`));
     const menu = document.createElement(`div`);
     menu.getBoundingClientRect = () => new DOMRect(700, 0, 200, 300);
-    return { app, told, next, dialog, menu, panes, holdUp, stillUp, mount: () => void app.mount(root) };
+    return { app, told, bars, next, dialog, menu, panes, bar, holdUp, stillUp, mount: () => void app.mount(root) };
 };
 const page = (id: number): StagePane => ({ id, drawn: false, program: false, row: false });
 const drawing = globalThis.createImageBitmap;
@@ -168,6 +171,19 @@ it(`keeps a row over one page and makes room for it once it is drawn, and none w
         `laid 2 own 1 still  cuts 0`,
     ]);
     app.unmount();
+});
+
+// Out in a row over an app and then kept there, it leaves the page where that was.
+it(`says that the bar is another, though what it leaves is as large`, async () => {
+    const { app, bars, next, bar, mount } = laidOver([page(1)]);
+    bar.value = { bar: 0, folded: true };
+    await next(mount);
+    await next(() => (bar.value = { bar: 40, folded: false }));
+    app.unmount();
+    expect(bars.slice(0, 2)).toEqual([
+        [0, true],
+        [40, false],
+    ]);
 });
 
 // A tooltip gone with the press that ended it: said while the app was still at the hole for it, the page's return was heard

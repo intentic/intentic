@@ -1,0 +1,31 @@
+A picture of a window (`grim -T`, a call that shares it) is of the window alone, without the shadow it draws around itself.
+The app has such a picture in a window's place while a menu hangs over it (shell/places.rs `picture_of`): Discord shrank
+between black bars there. ../test/tabs.py says whether it still does. wlroots-picture.patch has the rest.
+
+--- a/sway/desktop/xdg_shell.c
++++ b/sway/desktop/xdg_shell.c
+@@ -288,6 +288,16 @@
+ 	.destroy = destroy,
+ };
+ 
++// INTENTIC OS: A PICTURE OF A WINDOW IS OF THE WINDOW ALONE. It had the shadow round it as well, in black, and the window was
++// that much smaller in it. The window's own surfaces are the first child of its tree; its menus come after, and stay whole.
++static void clip_picture(struct sway_xdg_shell_view *xdg_shell_view, const struct wlr_box *geometry) {
++	struct wlr_scene_tree *tree = xdg_shell_view->image_capture_tree;
++	if (tree != NULL && !wl_list_empty(&tree->children)) {
++		struct wlr_scene_node *surfaces = wl_container_of(tree->children.next, surfaces, link);
++		wlr_scene_subsurface_tree_set_clip(surfaces, geometry);
++	}
++}
++
+ static void handle_commit(struct wl_listener *listener, void *data) {
+ 	struct sway_xdg_shell_view *xdg_shell_view =
+ 		wl_container_of(listener, xdg_shell_view, commit);
+@@ -311,6 +321,7 @@
+ 	}
+ 
+ 	struct wlr_box *new_geo = &xdg_surface->geometry;
++	clip_picture(xdg_shell_view, new_geo);
+ 	bool new_size = new_geo->width != view->geometry.width ||
+ 			new_geo->height != view->geometry.height ||
+ 			new_geo->x != view->geometry.x ||

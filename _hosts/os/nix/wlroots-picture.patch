@@ -1,0 +1,28 @@
+A picture of a window (sway-picture.patch) is as large as what is drawn of it. A shadow that is a surface of its own is cut away
+whole, and was still counted.
+
+--- a/types/ext_image_capture_source_v1/scene.c
++++ b/types/ext_image_capture_source_v1/scene.c
+@@ -36,6 +36,11 @@
+ 
+ static void _get_scene_node_extents(struct wlr_scene_node *node, int lx, int ly,
+ 		int *x_min, int *y_min, int *x_max, int *y_max) {
++	// INTENTIC OS: nothing is drawn of it, so it takes no room.
++	if (!node->enabled) {
++		return;
++	}
++
+ 	switch (node->type) {
+ 	case WLR_SCENE_NODE_TREE:;
+ 		struct wlr_scene_tree *scene_tree = wlr_scene_tree_from_node(node);
+@@ -71,6 +76,10 @@
+ 	*box = (struct wlr_box){ .x = INT_MAX, .y = INT_MAX };
+ 	int x_max = INT_MIN, y_max = INT_MIN;
+ 	_get_scene_node_extents(node, lx, ly, &box->x, &box->y, &x_max, &y_max);
++	if (x_max < box->x || y_max < box->y) {
++		*box = (struct wlr_box){0};
++		return;
++	}
+ 	box->width = x_max - box->x;
+ 	box->height = y_max - box->y;
+ }

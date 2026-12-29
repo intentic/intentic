@@ -20,7 +20,8 @@ pub struct Place {
     pub viewport: f64,
     #[serde(default)]
     pub tall: f64,
-    /// How high the bar over it is, and whether that was away as the host said this (fold.rs).
+    /// How high the bar over it is, and whether that was away as the host said this (fold.rs). None of one that is out for now
+    /// in a row of its own: it has its room, whether it is away or kept by then.
     #[serde(default)]
     pub bar: f64,
     #[serde(default)]

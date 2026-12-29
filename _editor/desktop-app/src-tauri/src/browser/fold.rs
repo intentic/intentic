@@ -1,6 +1,7 @@
 //! WHETHER THE BAR IS OUT OF THE WAY OF WHAT IS IN FRONT (2026-12-29). The strip always stays, with the tabs and the clock on
-//! it; the bar under it folds into the tab in front, which wears an arrow for it, and comes back over the page at a press
-//! there (the web's local/browser/fold/useFold.ts). What is here says of which tab it does.
+//! it; the bar under it folds into the tab in front, which wears an arrow for it, and comes back at a press there: over a
+//! site's page, and in a row of its own over an app, which makes room (the web's local/browser/fold/useFold.ts). What is here
+//! says of which tab it does.
 //!
 //! BY ITSELF IT FOLDS ONLY WHERE IT HAS NOTHING TO SAY: over a game or an app, which has no address, and over a site the person
 //! pinned, which they know. One with something of its own on the bar (bar.rs) keeps it. Any other website keeps it until it

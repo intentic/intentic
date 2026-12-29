@@ -660,7 +660,8 @@ export interface LocalBrowserPlace {
     /** How wide and how high this page is in those pixels, which the app's own may not match. */
     readonly viewport: number;
     readonly tall: number;
-    /** How high the bar over it is, and whether that is away: the app lays a page that comes up by which it is about to be. */
+    /** How high the bar over it is, and whether that is away: the app lays a page that comes up by which it is about to be.
+     *  No height is said of one that is out for now in a row of its own, whose room it has already. */
     readonly bar?: number;
     readonly folded?: boolean;
 }

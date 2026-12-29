@@ -232,7 +232,8 @@ export const usePageStage = (
         }
     };
 
-    watch([panes, covers], soon, { flush: `post` });
+    // The bar may be kept, or fold, and leave the rectangle as large as it was.
+    watch([panes, covers, () => bar().bar, () => bar().folded], soon, { flush: `post` });
     useMoves(stage, moved);
     onMounted(soon);
     onBeforeUnmount(() => {
