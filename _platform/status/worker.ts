@@ -303,15 +303,40 @@ const check = async (env: Env, at: number): Promise<void> => {
     await alert(env, transitions);
 };
 
-// The log, probing live first when there is nothing recorded yet (a fresh deploy before its first cron).
-const current = async (env: Env): Promise<Kept[]> => {
-    const log = logOf(env);
-    const found = await log.read();
-    if (found.length > 0) {
-        return found;
+// Samples answered without the log: an empty day, which a kept one never is, says the history is unavailable.
+const unkept = (samples: readonly Sample[]): Kept[] =>
+    samples.map((sample) => ({ state: sample.state, since: sample.at, latest: sample, day: [] }));
+const hasHistory = ({ day }: Kept): boolean => day.length > 0;
+
+// How long one live round answers every reader of this isolate while the log is refused.
+const LIVE_MS = 60_000;
+// The finished round, never its promise: a Worker may not wait on I/O another request started.
+let live: { readonly at: number; readonly samples: readonly Sample[] } | undefined;
+
+// The answer without the log: a live round, with no history and no confirmation by a second sample.
+const probedLive = async (): Promise<Kept[]> => {
+    const now = Date.now();
+    if (live === undefined || now - live.at >= LIVE_MS) {
+        live = { at: now, samples: await probeAll(now) };
     }
-    await log.record(await probeAll(Date.now()));
-    return log.read();
+    return unkept(live.samples);
+};
+
+// The log, probing live first when there is nothing recorded yet (a fresh deploy before its first cron). Storage that
+// refuses (the free tier's daily rows spent, 2026-12-28) costs the page its history, not its answer.
+const current = async (env: Env): Promise<Kept[]> => {
+    try {
+        const log = logOf(env);
+        const found = await log.read();
+        if (found.length > 0) {
+            return found;
+        }
+        await log.record(await probeAll(Date.now()));
+        return await log.read();
+    } catch (cause) {
+        console.error(`[status] the log is unavailable, answering from a live round: ${String(cause)}`);
+        return probedLive();
+    }
 };
 
 const iso = (ms: number): string => new Date(ms).toISOString();
@@ -319,12 +344,14 @@ const iso = (ms: number): string => new Date(ms).toISOString();
 const statusJson = (log: readonly Kept[]) => ({
     updatedAt: log.length === 0 ? null : iso(Math.max(...log.map(({ latest }) => latest.at))),
     overall: worst(log.map((kept) => kept.state)),
-    components: log.map(({ state, since, latest }) => ({
+    // False while storage refuses: the states are one live check, and since when is unknown.
+    history: log.every(hasHistory),
+    components: log.map(({ state, since, latest, day }) => ({
         id: latest.id,
         name: COMPONENT_BY_ID.get(latest.id)?.name ?? latest.id,
         state,
         latencyMs: latest.latencyMs,
-        since: iso(since),
+        since: day.length === 0 ? null : iso(since),
         detail: latest.detail === `` ? null : latest.detail,
         checkedAt: iso(latest.at),
     })),
@@ -365,15 +392,19 @@ const componentHtml = ({ state, since, latest, day }: Kept, now: number): string
             return `<i class="${slice?.state ?? `none`}" title="${title}"></i>`;
         })
         .join(``);
+    const history =
+        day.length === 0
+            ? `<p class="facts">The last 24 hours are unavailable right now. This is one live check.</p>`
+            : `<div class="bar" role="img" aria-label="The last 24 hours of ${escapeHtml(meta?.name ?? latest.id)}">${bars}</div>
+  <p class="scale"><span>24 h ago</span><span>${uptimeOf(day)} operational</span><span>now</span></p>`;
     const latency = latest.latencyMs === null ? `no answer` : `${latest.latencyMs} ms`;
     return `<section class="component">
   <header>
     <div><h2>${escapeHtml(meta?.name ?? latest.id)}</h2><p>${escapeHtml(meta?.about ?? ``)}</p></div>
     <span class="pill ${state}">${LABEL[state]}</span>
   </header>
-  <p class="facts">${latency} · since ${timeTag(since)}${latest.detail === `` ? `` : ` · ${escapeHtml(latest.detail)}`}</p>
-  <div class="bar" role="img" aria-label="The last 24 hours of ${escapeHtml(meta?.name ?? latest.id)}">${bars}</div>
-  <p class="scale"><span>24 h ago</span><span>${uptimeOf(day)} operational</span><span>now</span></p>
+  <p class="facts">${latency}${day.length === 0 ? `` : ` · since ${timeTag(since)}`}${latest.detail === `` ? `` : ` · ${escapeHtml(latest.detail)}`}</p>
+  ${history}
 </section>`;
 };
 
@@ -420,7 +451,7 @@ const pageHtml = (log: readonly Kept[], now: number): string => {
   <p class="brand">intentic status</p>
   <div class="overall ${overall}"><h1>${HEADLINE[overall]}</h1></div>
   ${sections.join(`\n  `)}
-  <footer>Checked every minute from Cloudflare's network, outside the platform's own servers. Last check ${checked}.
+  <footer>${log.every(hasHistory) ? `Checked every minute` : `Checked live`} from Cloudflare's network, outside the platform's own servers. Last check ${checked}.
     Refreshes by itself. As JSON: <a href="/api/status">/api/status</a>.</footer>
 </main>
 <script>

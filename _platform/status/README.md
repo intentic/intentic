@@ -2,7 +2,7 @@
 
 A Cloudflare Worker that checks the platform every minute and serves status.intentic.dev.
 
-It runs outside the server it watches, so it can report that the server is down. It probes the api (`/api/identity`, which needs the database), the editor and the edge (`/health`). No answer or a wrong one is `down`. A slow one is `degraded`, and so is the editor served from its edge copy. A state changes only after two checks agree. `GET /api/status` gives the same as JSON.
+It runs outside the server it watches, so it can report that the server is down. It probes the api (`/api/identity`, which needs the database), the editor and the edge (`/health`). No answer or a wrong one is `down`. A slow one is `degraded`, and so is the editor served from its edge copy. A state changes only after two checks agree. If its storage refuses, it answers from a live check, without history. `GET /api/status` gives the same as JSON.
 
 ## Deploying
 
