@@ -145,7 +145,6 @@ const agents = useTemplateRef<{
     sandboxes: readonly LocalBrowserSandbox[];
 }>(`agents`);
 const video = useTemplateRef<{ open: () => void }>(`video`);
-const extensionList = useTemplateRef<{ open: () => void }>(`extensionList`);
 const downloads = useTemplateRef<{ open: () => void; isListed: boolean }>(`downloads`);
 const history = useTemplateRef<{ toggle: () => void }>(`history`);
 const stage = useTemplateRef<InstanceType<typeof BrowserStage>>(`stage`);
@@ -516,11 +515,9 @@ onBeforeUnmount(() => {
                 <BrowserExtensions
                     v-if="!isPrivate"
                     :here="!isDrawn"
-                    ref="extensionList"
                     :host="host"
                     :list="extensions"
                     :own="agents?.isOn ?? true"
-                    :menu="menuTrigger ?? undefined"
                     @go="(url) => go(url, page !== undefined)"
                     @review="(extension) => (reviewing = extension)"
                     @own="agents?.open()"
@@ -598,10 +595,6 @@ onBeforeUnmount(() => {
                         <button v-if="state?.h264" type="button" :class="MENU_ROW" @click="fromMenu(() => video?.open())">
                             <Icon name="video" class="shrink-0 text-2xs text-muted" />
                             <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.h264.title`) }}</span>
-                        </button>
-                        <button v-if="!isPrivate" type="button" :class="MENU_ROW" @click="fromMenu(() => extensionList?.open())">
-                            <Icon name="extensions" class="shrink-0 text-2xs text-muted" />
-                            <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.extensions`) }}</span>
                         </button>
                         <SearchEngineRow :row="MENU_ROW" />
                     </div>

@@ -6,19 +6,17 @@
 import { errorMessage } from "@intentic/base/errors";
 import { AnchoredOverlay, AppBrand, Button, Icon, ToggleSwitch, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref, useTemplateRef } from "vue";
+import { computed, ref, useTemplateRef, watch } from "vue";
 import type { LocalBrowserExtension, LocalBrowserHost } from "../../app/environments/localHost";
 import { STORE_URL, type StoreExtension } from "./extensionStores";
 import { placeOf } from "./usePageStage";
 
-const { host, list, own, menu, here } = defineProps<{
+const { host, list, own, here } = defineProps<{
     host: LocalBrowserHost;
     // Those of a store; none at all where the engine runs none.
     list: readonly LocalBrowserExtension[] | undefined;
     // Whether Intentic's own is on: whether agents may work here at all.
     own: boolean;
-    // What the list opens from while there is no button of its own.
-    menu: HTMLElement | undefined;
     // What is in front is a website, which is all they work on: its button is there.
     here: boolean;
 }>();
@@ -27,6 +25,8 @@ const emit = defineEmits<{ go: [url: string]; review: [extension: StoreExtension
 const t = useT();
 const button = useTemplateRef<HTMLElement>(`button`);
 const shown = ref(false);
+// Its button goes with the website in front, and the card with that: it is not to be back by itself at the next one.
+watch(button, (is) => (shown.value &&= is !== null));
 const failed = ref<string>();
 const open = (): void => {
     failed.value = undefined;
@@ -43,8 +43,8 @@ const run = async (made: Promise<void>, done = false): Promise<void> => {
     }
 };
 const press = (extension: LocalBrowserExtension): void => {
-    const under = button.value ?? menu;
-    void run(host.openExtension(extension.id, extension.popup && under !== undefined ? placeOf(under) : `settings`), true);
+    const under = button.value;
+    void run(host.openExtension(extension.id, extension.popup && under !== null ? placeOf(under) : `settings`), true);
 };
 const leave = (then: () => void): void => {
     shown.value = false;
@@ -58,8 +58,6 @@ const stores = computed(() =>
               { label: `Edge Add-ons`, url: STORE_URL.edge },
           ],
 );
-
-defineExpose({ open });
 </script>
 
 <template>
@@ -76,7 +74,7 @@ defineExpose({ open });
     >
         <Icon name="extensions" class="text-xs" />
     </button>
-    <AnchoredOverlay v-model="shown" :anchor="button ?? menu" side="bottom" cross="end">
+    <AnchoredOverlay v-model="shown" :anchor="button" side="bottom" cross="end">
         <div class="flex w-80 flex-col gap-1 p-2" role="dialog" :aria-label="t(`local.browser.extensions`)">
             <div class="flex max-h-96 flex-col overflow-y-auto">
                 <div class="flex items-center gap-1 rounded-md px-1.5 py-1" data-extension>

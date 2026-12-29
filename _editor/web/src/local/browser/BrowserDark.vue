@@ -5,7 +5,7 @@
 import { errorMessage } from "@intentic/base/errors";
 import { AnchoredOverlay, Icon, SegmentedControl, ToggleSwitch, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref, useTemplateRef } from "vue";
+import { computed, ref, useTemplateRef, watch } from "vue";
 import type { LocalBrowserDark, LocalBrowserHost, LocalBrowserLook } from "../../app/environments/localHost";
 import { siteName } from "../../features/browsers/siteInfo/permissionWords";
 
@@ -21,6 +21,8 @@ const { host, url, look, when } = defineProps<{
 const t = useT();
 const button = useTemplateRef<HTMLElement>(`button`);
 const shown = ref(false);
+// Its button goes with the website in front, and the card with that: it is not to be back by itself at the next one.
+watch(button, (is) => (shown.value &&= is !== null));
 const failed = ref<string>();
 const site = computed(() => (url === undefined || !/^https?:/.test(url) ? undefined : siteName(new URL(url).origin)));
 const isDark = computed(() => look !== undefined && look !== `off`);
