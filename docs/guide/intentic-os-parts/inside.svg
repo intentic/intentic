@@ -40,7 +40,7 @@ text{font-family:"Public Sans",ui-sans-serif,system-ui,-apple-system,"Segoe UI",
 <text x="28" y="432" class="b">The disk</text>
 <rect x="28" y="444" width="120" height="50" rx="6" class="tile"/><text x="88" y="465" class="m">System A</text><text x="88" y="484" class="s m">read-only</text>
 <rect x="160" y="444" width="120" height="50" rx="6" class="tile"/><text x="220" y="465" class="m">System B</text><text x="220" y="484" class="s m">next update</text>
-<rect x="292" y="444" width="120" height="50" rx="6" class="data"/><text x="352" y="465" class="m d">Your data</text><text x="352" y="484" class="s m">never replaced</text>
+<rect x="292" y="444" width="120" height="50" rx="6" class="data"/><text x="352" y="465" class="m d">Your data</text><text x="352" y="484" class="s m">writable</text>
 <path d="M220 542V497" class="w" marker-end="url(#a)"/>
 <text x="232" y="530" class="s">one image per release</text>
 <rect x="12" y="542" width="416" height="58" rx="8" class="ghost"/>

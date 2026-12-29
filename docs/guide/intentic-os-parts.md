@@ -14,13 +14,14 @@ Intentic OS is a Linux kernel, one program of ours and Docker Engine, with a bro
 | **Docker Engine** | The standard one, with containerd, so ordinary Docker commands work |
 | **Our program** | Does the work of systemd, an installer and an updater. Written in [Blood](https://github.com/anomalyco/blood) |
 | **Linux kernel** | Built by us. It starts only the exact system it was released with |
+| **Your data** | The only writable part of the disk: sandboxes, browser profile, downloads, settings |
 | **Nix** | Fetches the parts we take from others, each at a fixed version |
 
 Sandboxes use Nix too, on any machine: agents add tools with it, without a rebuild.
 
 ## Which engine runs your sandboxes
 
-A container engine starts sandboxes and keeps them apart. Which one it is depends on the machine.
+Which container engine starts them depends on the machine.
 
 ![Intentic OS has Docker Engine built in. A Windows PC has intentic-engine in WSL 2, which holds Docker Engine or, if you choose it, engined. Linux uses Docker Engine and a Mac uses Docker Desktop. The sandboxes are the same on all of them.](intentic-os-parts/engines.svg)
 

@@ -3552,16 +3552,16 @@
           "what": ": the one stylesheet import."
         }
       ],
-      "behind": 80,
+      "behind": 81,
       "component": "editor",
       "dir": "_editor/ui",
       "files": 300,
       "hasTests": false,
-      "loc": 40504,
+      "loc": 40505,
       "name": "@intentic/ui",
       "oneLiner": "The design system every editor surface mounts, holding the Vue components, composables, icons, theme tokens, translations and the product's one markdown engine.",
       "readmeRev": "9aa7613cf87d5b6558e1167bcea87e3c0106d111",
-      "reason": "80 commits have touched this package since its README was written",
+      "reason": "81 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798067160000
     },
@@ -3596,16 +3596,16 @@
           "what": ": the few files the start is built into."
         }
       ],
-      "behind": 75,
+      "behind": 78,
       "component": "editor",
       "dir": "_editor/web",
-      "files": 5491,
+      "files": 5492,
       "hasTests": true,
-      "loc": 633843,
+      "loc": 633937,
       "name": "@intentic/web",
       "oneLiner": "The Vue app the user works in, with files, chat, terminals and agents, talking to the platform for the account and straight to the sandbox daemon for everything else.",
       "readmeRev": "15923835acde31935fa9348a24efeccd1a09e710",
-      "reason": "75 commits have touched this package since its README was written",
+      "reason": "78 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798404383000
     },
@@ -7155,7 +7155,7 @@
           "what": ", cache-policy.ts: the compressed pages, and how long a browser keeps a file."
         }
       ],
-      "behind": 1,
+      "behind": 2,
       "component": "website",
       "dir": "_site/site",
       "files": 111,
@@ -7164,7 +7164,7 @@
       "name": "@intentic/site",
       "oneLiner": "The Astro site behind intentic.dev: static pages served by a Cloudflare Worker.",
       "readmeRev": "f9ce2d9de2d3475eac2b70ba8464f37ee23ee5ca",
-      "reason": "1 commit has touched this package since its README was written",
+      "reason": "2 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798495367000
     },
@@ -7759,7 +7759,7 @@
       "updatedAt": 1792927378000
     }
   ],
-  "generatedAt": 1798502346808,
+  "generatedAt": 1798502968927,
   "guides": [
     {
       "id": "autonomous-employees",
