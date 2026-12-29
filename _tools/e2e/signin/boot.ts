@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, openSync, statSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { startContainer } from "@intentic/testing/containers";
 import { GenericContainer, type StartedTestContainer, Wait } from "testcontainers";
 import { newGoogleKey } from "./google.js";
 import { serveWeb, type WebServer } from "./serve-web.js";
@@ -54,12 +55,14 @@ const database = async (): Promise<{ readonly url: string; readonly container?: 
     if (given !== undefined && given !== ``) {
         return { url: given };
     }
-    const container = await new GenericContainer(POSTGRES_IMAGE)
-        .withEnvironment({ POSTGRES_USER: `app`, POSTGRES_PASSWORD: `app`, POSTGRES_DB: `app`, POSTGRES_INITDB_ARGS: `--no-sync` })
-        .withExposedPorts(5432)
-        // Twice: the entrypoint's temporary init server says it first, the real one second.
-        .withWaitStrategy(Wait.forLogMessage(/database system is ready to accept connections/u, 2))
-        .start();
+    const container = await startContainer(() =>
+        new GenericContainer(POSTGRES_IMAGE)
+            .withEnvironment({ POSTGRES_USER: `app`, POSTGRES_PASSWORD: `app`, POSTGRES_DB: `app`, POSTGRES_INITDB_ARGS: `--no-sync` })
+            .withExposedPorts(5432)
+            // Twice: the entrypoint's temporary init server says it first, the real one second.
+            .withWaitStrategy(Wait.forLogMessage(/database system is ready to accept connections/u, 2))
+            .start(),
+    );
     return { url: `postgresql://app:app@${container.getHost()}:${container.getMappedPort(5432)}/app`, container };
 };
 

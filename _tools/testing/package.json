@@ -19,6 +19,10 @@
             "types": "./src/e2e.ts",
             "default": "./src/e2e.ts"
         },
+        "./containers": {
+            "types": "./src/containers.ts",
+            "default": "./src/containers.ts"
+        },
         "./requires": {
             "types": "./src/requires.ts",
             "default": "./src/requires.ts"
