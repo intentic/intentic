@@ -5,6 +5,7 @@
 import { basePx, initialsOf } from "@intentic/ui";
 import { computed } from "vue";
 import { identityHue } from "../../../lib/identityHue";
+import { markCorner } from "../apps/iconGrid";
 
 const { name, repo, size } = defineProps<{
     name: string;
@@ -19,8 +20,8 @@ const tint = computed(() => (repo === undefined ? `var(--color-muted)` : `hsl(${
 
 <template>
     <span
-        class="own-mark flex shrink-0 items-center justify-center rounded-xl leading-none font-semibold tracking-tight select-none"
-        :style="{ '--own-tint': tint, width: basePx(size), height: basePx(size), fontSize: basePx(size * 0.36) }"
+        class="own-mark flex shrink-0 items-center justify-center leading-none font-semibold tracking-tight select-none"
+        :style="{ '--own-tint': tint, width: basePx(size), height: basePx(size), borderRadius: basePx(markCorner(size)), fontSize: basePx(size * 0.36) }"
         aria-hidden="true"
         >{{ letters }}</span
     >

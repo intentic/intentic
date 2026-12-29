@@ -6,6 +6,7 @@ import type { AppMark } from "@intentic/sandbox-contract/schemas/native-apps";
 import { basePx } from "@intentic/ui";
 import { type Brand, brandUrl, loadBrand } from "@intentic/ui/brand-mark";
 import { computed, ref, watch } from "vue";
+import { markCorner } from "./iconGrid";
 import { MARK_SHARE, markInk } from "./markInk";
 
 const {
@@ -51,10 +52,10 @@ const ink = computed(() => markInk(mark));
 <template>
     <span
         class="relative flex shrink-0 items-center justify-center overflow-hidden transition-[filter,opacity]"
-        :class="[flush ? `` : `${size >= 48 ? `rounded-2xl` : size >= 28 ? `rounded-xl` : `rounded-md`} ring-1 ring-line-subtle ring-inset`, idle ? `opacity-45 grayscale` : ``]"
+        :class="[flush ? `` : `ring-1 ring-line-subtle ring-inset`, idle ? `opacity-45 grayscale` : ``]"
         :style="{
             backgroundColor: mark.color,
-            ...(flush ? { width: `auto`, height: `100%`, aspectRatio: `1` } : { width: basePx(size), height: basePx(size) }),
+            ...(flush ? { width: `auto`, height: `100%`, aspectRatio: `1` } : { width: basePx(size), height: basePx(size), borderRadius: basePx(markCorner(size)) }),
         }"
         aria-hidden="true"
     >
