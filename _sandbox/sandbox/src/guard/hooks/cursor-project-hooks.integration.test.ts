@@ -91,6 +91,19 @@ describe("cursorProjectHookSet", () => {
         expect((await cursorProjectHookSet(place))?.digest).not.toBe(set?.digest);
     });
 
+    // The project writes the file, so none of it may hold the daemon's one thread: a run of slashes once took exponential time.
+    test("comments after a comma are read once, whatever stands in them", async () => {
+        const place = fresh();
+        const file = join(place.cwd, ".cursor", "mcp.json");
+        await writeText(file, `{ "mcpServers": { "a": { "command": "x" }, // not the last }\n "b": { "command": "y" }, /* the last */ // }\n } }`);
+        expect((await cursorProjectHookSet(place))?.servers).toEqual(["a", "b"]);
+
+        for (const endless of [`,${"//".repeat(50_000)}`, `,${"/**/".repeat(50_000)}`, `,${"*//*".repeat(50_000)}`, "/*".repeat(50_000), `"${`\\"`.repeat(50_000)}`]) {
+            await writeText(file, `{ "mcpServers": {} ${endless}`);
+            expect((await cursorProjectHookSet(place))?.servers).toEqual(["*"]);
+        }
+    });
+
     // Cursor takes a project's file from the repository's root, whichever of its folders the turn stands in.
     test("the repository root's .cursor/mcp.json counts in a folder below it, and one no reading takes is pinned by its bytes", async () => {
         const place = fresh();

@@ -150,9 +150,16 @@ export const claudeProjectServers = async (place: ScriptPlace): Promise<ProjectS
 const CURSOR_SERVERS = join(".cursor", "mcp.json");
 const NOT_JSON: unique symbol = Symbol("not JSON");
 
-// Comments cut only where they stand outside a string, since an address holds `//`, and a comma before a closing bracket.
-const JSONC = /("(?:[^"\\]|\\.)*")|\/\/[^\n]*|\/\*[\s\S]*?\*\/|,(?=(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*[}\]])/gu;
-const plainJson = (text: string): string => text.replace(/^\uFEFF/u, "").replaceAll(JSONC, (_match, string: string | undefined) => string ?? "");
+// Comments go first, only where they stand outside a string, since an address holds `//`; then a comma before a closing
+// bracket. The project writes this text, so nothing here may read any of it twice: a string or a comment that never ends
+// is taken to the end of the text and kept, which leaves it no JSON.
+const COMMENT = /("(?:[^"\\]|\\.)*"?)|\/\/[^\n]*|\/\*(?:[\s\S]*?\*\/|([\s\S]*))/gu;
+const LAST_COMMA = /("(?:[^"\\]|\\.)*"?)|,(?=\s*[}\]])/gu;
+const plainJson = (text: string): string =>
+    text
+        .replace(/^\uFEFF/u, "")
+        .replaceAll(COMMENT, (match, string: string | undefined, unended: string | undefined) => (unended === undefined ? (string ?? "") : match))
+        .replaceAll(LAST_COMMA, (_match, string: string | undefined) => string ?? "");
 
 const repositoryRoot = async (place: ScriptPlace): Promise<string> => {
     for (const folder of upFrom(place.cwd)) {

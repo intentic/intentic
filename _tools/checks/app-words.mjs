@@ -13,8 +13,9 @@ const KIT = "_editor/ui/";
 const SOURCE = /^_editor\/(?:web|ui)\/src\/.*\.(?:vue|ts)$/u;
 const NOT_A_VIEW = /\.(?:test|d)\.ts$/u;
 
-// Any quoted key says it, called at once or carried by a table to a `t(row.label)`; a line that opens as prose does not.
-const PROSE = /^\s*(?:\/\/|\/?\*|<!--).*$/gmu;
+// Any quoted key says it, called at once or carried by a table to a `t(row.label)`; a line that opens as prose does not,
+// nor any line of a comment that goes on over several.
+const PROSE = /<!--[\s\S]*?--!?>|^\s*(?:\/\*[\s\S]*?\*\/|\/\/.*$)/gmu;
 const QUOTED = /[`"']([a-z]\w*(?:\.\w+)+)[`"']/giu;
 const PREFIX = /`([a-z]\w*(?:\.\w+)*\.)\$\{/giu;
 
