@@ -134,7 +134,6 @@ export const offRefusedKey = async <T extends RoutedTurn>(services: Services, tu
  */
 export const releaseKeyHolds = async (
     services: Services,
-    now: number,
     sendKept: (held: HeldRecord, routing: Pick<KeyMove, "agent" | "harness" | "model">) => Promise<void>,
 ): Promise<void> => {
     for (const { conversationId } of services.conversations.refused()) {
@@ -148,10 +147,9 @@ export const releaseKeyHolds = async (
         }
         const ids = waitingOf(services.conversations.queued(conversationId)).map((item) => item.id);
         services.logger.info({ conversationId, messages: ids.length, from: move.from, to: move.agent }, "resume pass: words a refused API key held go on its sign-in");
-        await carryingOn(services.conversations, conversationId, "account", async () => {
-            services.conversations.send(conversationId, { kind: "queue-released", routing: { agent: move.agent, harness: move.harness, model: move.model }, ids }, now);
-            await services.turns.drain(conversationId);
-        });
+        await carryingOn(services.conversations, conversationId, "account", () =>
+            services.turns.drain(conversationId, { routing: { agent: move.agent, harness: move.harness, model: move.model }, ids }),
+        );
     }
     for (const { conversationId, record } of services.conversations.stranded()) {
         if (record.reason !== "door" || record.fired || !keyRefused(services.agents.entry(conversationId)?.ending)) {

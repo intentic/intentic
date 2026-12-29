@@ -17,7 +17,7 @@ import type { FailedEnding, PersistedAgent, PriorEnding } from "../registry/agen
 import { keptHold, type StoredLimitHold, storedLimitHold } from "./limit-hold.js";
 import type { HeldReading } from "./limit-booking.js";
 import { answers, comingBackNow, endingSetAside, failureOf, onReturned, sanitizeFailure, withdrawRefusal } from "./turn-failure.js";
-import { BROADCAST, queueWrites, unchanged, withQueue, withResume } from "./decide/decision-parts.js";
+import { BROADCAST, queueWrites, unchanged, withQueue, withResume, writtenQueue } from "./decide/decision-parts.js";
 import { onClaim, onRewindLeased, onRewindReleased, onRunEnded, refusesArchived, settledPhase } from "./decide/holder-decide.js";
 import { onGrantTaken } from "./decide/grant-decide.js";
 import { onSteerCaptured, onSteerReserved } from "./decide/steer-decide.js";
@@ -226,7 +226,8 @@ export type ConversationEvent =
     | { readonly kind: "loop-shown"; readonly loop: NonNullable<AgentSummary["loop"]> }
     // The workflow step it runs, as that step starts.
     | { readonly kind: "workflow-shown"; readonly workflow: NonNullable<AgentSummary["workflow"]> }
-    // A message joins the queue: it arrived while a turn that could not take it ran, or behind others waiting.
+    // A message joins the queue: it arrived while a turn that could not take it ran, or behind others waiting. A person's
+    // lets go what the queue held. Written, and told to nobody: as `queue-released`, below.
     | { readonly kind: "queue-joined"; readonly item: Omit<QueuedItem, "revision"> }
     // A person's scheduled send joins the queue booked by `booking`, its own and no other message's: until an instant (a
     // time they chose, a spent allowance's reopen), or until another conversation's work lands. `opening` is the conversation's
@@ -245,8 +246,12 @@ export type ConversationEvent =
     | { readonly kind: "queue-removed"; readonly id: string; readonly revision: number }
     | { readonly kind: "queue-edited"; readonly id: string; readonly revision: number; readonly text: string }
     // A held queue is let go, with the bookings of the messages `ids` names (every one's, when it names none), what a
-    // person waits with pointed at who the press names to serve it.
+    // person waits with pointed at who the press names to serve it. Written, and told to nobody: what it lets go mostly
+    // goes at once, and windows told of it first drew words on their way out as waiting for the agent to be free, for as
+    // long as the next roster took (2026-12-29). They hear with the change that takes the words, or by `queue-told`.
     | { readonly kind: "queue-released"; readonly routing?: ResumeRouting; readonly ids?: readonly string[] }
+    // Nothing of what was let go could go: every window hears of the queue as that left it (turn-admission.ts).
+    | { readonly kind: "queue-told" }
     // A person picked who serves the conversation: what a person waits with (held, queued or booked; every message, when
     // `ids` names none) goes on that pick, and nothing is let go. The account a waiting message goes on is the
     // conversation's current pick, as a spent allowance's held turn already follows it (held-repointed): left on the
@@ -740,7 +745,7 @@ const HANDLERS: { readonly [K in ConversationEvent["kind"]]: Handler<K> } = {
     "loop-shown": (state, event) => ({ state: { ...state, loop: event.loop }, effects: BROADCAST, reply: undefined }),
     "workflow-shown": (state, event) => ({ state: { ...state, workflow: event.workflow }, effects: BROADCAST, reply: undefined }),
     "steers-taken": (state) => unchanged({ ...state, steers: { ...state.steers, slots: [] } }, state.steers.slots.map((box) => box.checkpoint)),
-    "queue-joined": (state, event) => withQueue(state, joined(state.queue, event.item), undefined),
+    "queue-joined": (state, event) => writtenQueue(state, joined(state.queue, event.item)),
     "queue-scheduled": (state, event) => {
         const booked = withQueue(state, scheduled(state.queue, event.item, event.booking), undefined);
         // The entry first: the queue is written onto it, and the persist after both carries them together.
@@ -766,7 +771,8 @@ const HANDLERS: { readonly [K in ConversationEvent["kind"]]: Handler<K> } = {
         return withQueue(state, queue, change);
     },
     "queue-released": (state, event) =>
-        withQueue(state, released(event.routing === undefined ? state.queue : rerouted(state.queue, event.routing, event.ids), event.ids), undefined),
+        writtenQueue(state, released(event.routing === undefined ? state.queue : rerouted(state.queue, event.routing, event.ids), event.ids)),
+    "queue-told": (state) => ({ state, effects: BROADCAST, reply: undefined }),
     "queue-rerouted": (state, event) => withQueue(state, rerouted(state.queue, event.routing, event.ids), undefined),
     "keepable-noted": (state, event) =>
         state.turn.keepable?.budget === event.keepable?.budget

@@ -195,7 +195,7 @@ priv fn show_kept(core: Core, room: mobile.conversation.Room, sandbox: str) need
         }
         for one in waiting {
             if one.agent == room.agent && !held.awaits(one.message_id) {
-                let change = held.sent(one.row())
+                let change = held.sent(one.row(), one.goes())
                 say_rows(room.agent, held, change)
             }
         }

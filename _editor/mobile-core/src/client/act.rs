@@ -49,6 +49,23 @@ impl Outgoing {
         }))
         .expect("a message is a row")
     }
+
+    /// When it goes, for its place among the messages that wait: 0 as soon as it can, else the moment it is booked for,
+    /// and last where that is the end of another agent's work, which nobody knows.
+    pub(super) fn goes(&self) -> u64 {
+        if self.options.send_after.is_some() {
+            return u64::MAX;
+        }
+        booked_for(&self.options).unwrap_or(0)
+    }
+}
+
+/// The moment the composer booked, where it is one.
+fn booked_for(options: &SendOptions) -> Option<u64> {
+    options
+        .send_at
+        .filter(|at| at.is_finite() && *at > 0.0)
+        .map(|at| at as u64)
 }
 
 /// The id of a conversation started here, as the web client draws one (`conversation-ids.ts` newConversationId): a word
@@ -237,10 +254,7 @@ pub(super) fn message_for(outgoing: &Outgoing, pick: Option<ModelPick>) -> SendM
                 conversation_id,
                 kind: FreshKind::Ask,
             }),
-        send_at: options
-            .send_at
-            .filter(|at| at.is_finite() && *at > 0.0)
-            .map(|at| at as u64),
+        send_at: booked_for(options),
         send_after: options.send_after.clone(),
         send_after_turn: (options.send_after.is_some() && options.send_after_turn).then_some(True),
         fork_of: outgoing.fork_of.clone(),
@@ -708,6 +722,22 @@ mod tests {
                 "sendAfterTurn": true
             })
         );
+    }
+
+    #[test]
+    fn goes_as_soon_as_it_can_or_when_it_is_booked_for_or_last_after_another_agents_work() {
+        let goes = |send_at: Option<f64>, send_after: Option<&str>| {
+            outgoing(SendOptions {
+                send_at,
+                send_after: send_after.map(Into::into),
+                ..SendOptions::default()
+            })
+            .goes()
+        };
+        assert_eq!(goes(None, None), 0);
+        assert_eq!(goes(Some(0.0), None), 0);
+        assert_eq!(goes(Some(1_765_000_000_000.0), None), 1_765_000_000_000);
+        assert_eq!(goes(Some(1_765_000_000_000.0), Some("cnv_auth")), u64::MAX);
     }
 
     #[test]

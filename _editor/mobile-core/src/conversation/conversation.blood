@@ -43,6 +43,8 @@ struct Run {
 /// A message this phone sent, whose row waits for the daemon's copy.
 struct Waits {
     id: str
+    /// When it goes: 0 as soon as it can, else the moment it is booked for (`Outgoing.goes`).
+    goes: u64
     /// The daemon had it in its queue.
     queued: bool = false
     /// It was in the queue and is there no more: a run took it, or somebody removed it.
@@ -270,6 +272,14 @@ priv fn Conversation.waiting(c: Conversation) -> u64 {
     count
 }
 
+/// When the message of row `index`, one of those waiting, goes.
+priv fn Conversation.goes_at(c: Conversation, index: u64) -> u64 {
+    if c.rows[index].message_id is .Some(id) {
+        for one in c.pending { if one.id == id { return one.goes } }
+    }
+    0
+}
+
 /// The row this phone shows for message `id` waits for the daemon's copy.
 pub fn Conversation.awaits(c: Conversation, id: str) -> bool {
     for one in c.pending { if one.id == id { return true } }
@@ -291,7 +301,8 @@ pub fn Conversation.queue_holds(mut c: Conversation, ids: Vec<str>) {
 pub fn Conversation.unsent(mut c: Conversation, id: str) -> Option<Change> { c.settle([id.clone()]).get_cloned(0) }
 
 /// Which of the messages waited for have come, as `rows` of the daemon's come in. Messages that wait in its queue together go into one
-/// turn, whose first row has the first one's id and all their words: the others come under no id of their own.
+/// turn, whose first row has the first one's id and all their words, in the order they were sent, which is `pending`'s and not always the
+/// rows': the others come under no id of their own.
 priv fn Conversation.come_with(c: Conversation, rows: [mobile.wire.TranscriptRow]) -> Vec<str> {
     let come: Vec<str> = []
     if c.pending.is_empty() { return come }
@@ -304,18 +315,24 @@ priv fn Conversation.come_with(c: Conversation, rows: [mobile.wire.TranscriptRow
         come.push(id.clone())
         if row.role != .User { continue }
         let read: u64 = 0
-        for mine in c.rows {
-            let .Some(waits) = mine.message_id.clone() else { continue }
-            if mine.run is .Some(_) || waits == id || !c.awaits(waits) { continue }
+        for waits in c.pending {
+            if waits.id == id { continue }
+            let .Some(mine) = c.row_sent(waits.id) else { continue }
             if mine.text == "" {
-                if carries(row, mine) { come.push(waits.clone()) }
+                if carries(row, mine) { come.push(waits.id.clone()) }
             } else if after_paragraph(row.text, mine.text, read) is .Some(end) {
                 read = end
-                come.push(waits.clone())
+                come.push(waits.id.clone())
             }
         }
     }
     come
+}
+
+/// The row this phone shows for its message `id`.
+priv fn Conversation.row_sent(c: Conversation, id: str) -> Option<mobile.wire.TranscriptRow> {
+    for row in c.rows { if row.run is .None && row.message_id is .Some(one) && one == id { return .Some(row.clone()) } }
+    .None
 }
 
 /// `row` has every file of `mine`, which has at least one.
@@ -350,12 +367,18 @@ pub fn Conversation.local(mut c: Conversation, move rows: Vec<mobile.wire.Transc
     c.reset(mobile.wire.AgentTranscript { messages: rows, from: 0, more: false })
 }
 
-/// A message this phone just sent, shown at once; the daemon's own row for it takes its place when it comes.
-pub fn Conversation.sent(mut c: Conversation, move row: mobile.wire.TranscriptRow) -> Change {
-    if row.message_id is .Some(id) { c.pending.push(Waits { id: id.clone() }) }
-    c.rows.push(row)
-    c.slots.push(c.slot())
-    .Inserted { at: c.rows.len() - 1, count: 1 }
+/// A message this phone just sent, shown at once; the daemon's own row for it takes its place when it comes. Those that wait stand
+/// in the order they go (`goes`, as `Waits` has it), as at the foot of the web's chat (chatFoot.ts): below one booked for later, a
+/// message sent now jumped above it as its turn began.
+pub fn Conversation.sent(mut c: Conversation, move row: mobile.wire.TranscriptRow, goes: u64 = 0) -> Change {
+    let at: u64 = c.rows.len()
+    for _ in 0..c.waiting() {
+        if c.goes_at(at - 1) <= goes { break }
+        at -= 1
+    }
+    if row.message_id is .Some(id) { c.pending.push(Waits { id: id.clone(), goes }) }
+    c.put(at, row)
+    .Inserted { at, count: 1 }
 }
 
 /// Takes away the sent rows of the messages `ids`.

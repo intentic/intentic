@@ -231,8 +231,9 @@ export interface TurnStarter {
     readonly say: (said: Said, where?: "here") => Promise<MessageReceipt | Unsaid>;
     // A person's message into the live turn and nowhere else, drawn as their row and answered the same way.
     readonly steerIn: (conversationId: string, steer: Omit<Steer, "voice" | "outside"> & { readonly speaker?: TurnSpeaker | undefined }) => Promise<MessageReceipt | Unsteered>;
-    // Lets out what waits in the conversation's queue, as far as anything can take it now.
-    readonly drain: (conversationId: string) => Promise<void>;
+    // Lets out what waits in the conversation's queue, as far as anything can take it now. `letGo`: the sandbox first lets
+    // go of these messages by itself (a booking whose time came, room for a held one), as `release` does at a person's press.
+    readonly drain: (conversationId: string, letGo?: Omit<QueueResume, "conversationId">) => Promise<void>;
     // Changes to what waits, each refused as stale when the message changed since it was read. Taking back the message
     // that opened its conversation, with nothing else in it, takes the conversation too (Unqueued).
     readonly unqueue: (ref: QueuedMessageRef) => Promise<Unqueued>;

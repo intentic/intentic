@@ -21,6 +21,13 @@ export const withResume = (state: ConversationState, resume: Partial<Conversatio
 export const queueWrites = (before: TurnQueue, after: TurnQueue): readonly ConversationEffect[] =>
     before === after ? [] : [{ kind: "queue-written", queue: after }, { kind: "persist" }];
 
+// The state with this queue, written where it moved and shown to nobody yet.
+export const writtenQueue = (state: ConversationState, queue: TurnQueue): Decision<undefined> => ({
+    state: queue === state.queue ? state : { ...state, queue },
+    effects: queueWrites(state.queue, queue),
+    reply: undefined,
+});
+
 // The state with this queue, written and shown where it moved; the same state, and nothing to do, where it did not.
 export const withQueue = <R>(state: ConversationState, queue: TurnQueue, reply: R): Decision<R> =>
     queue === state.queue

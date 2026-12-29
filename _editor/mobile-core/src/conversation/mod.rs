@@ -76,6 +76,8 @@ const NEST_LIMIT: usize = 64;
 /// A message this phone sent, whose row waits for the daemon's copy.
 struct Waits {
     id: String,
+    /// When it goes: 0 as soon as it can, else the moment it is booked for (`Outgoing::goes`).
+    goes: u64,
     /// The daemon had it in its queue.
     queued: bool,
     /// It was in the queue and is there no more: a run took it, or somebody removed it.
@@ -383,8 +385,8 @@ impl Conversation {
     }
 
     /// Which of the messages waited for have come, as `rows` of the daemon's come in. Messages that wait in its queue
-    /// together go into one turn, whose first row has the first one's id and all their words: the others come under no
-    /// id of their own.
+    /// together go into one turn, whose first row has the first one's id and all their words, in the order they were
+    /// sent, which is `pending`'s and not always the rows': the others come under no id of their own.
     fn come_with(&self, rows: &[TranscriptRow]) -> Vec<String> {
         if self.pending.is_empty() {
             return Vec::new();
@@ -410,21 +412,19 @@ impl Conversation {
                 continue;
             }
             let mut read = 0;
-            for mine in self.rows.iter().filter(|mine| mine.run.is_none()) {
-                let Some(waits) = mine
-                    .message_id
-                    .as_deref()
-                    .filter(|waits| *waits != id && self.awaits(waits))
-                else {
+            for waits in self.pending.iter().filter(|waits| waits.id != id) {
+                let Some(mine) = self.rows.iter().find(|mine| {
+                    mine.run.is_none() && mine.message_id.as_deref() == Some(waits.id.as_str())
+                }) else {
                     continue;
                 };
                 if mine.text.is_empty() {
                     if carries(row, mine) {
-                        come.push(waits.to_owned());
+                        come.push(waits.id.clone());
                     }
                 } else if let Some(end) = after_paragraph(&row.text, &mine.text, read) {
                     read = end;
-                    come.push(waits.to_owned());
+                    come.push(waits.id.clone());
                 }
             }
         }
@@ -460,20 +460,39 @@ impl Conversation {
 
     /// A message this phone just sent, shown at once; the daemon's own row for it takes its place when it comes.
     pub fn sent(&mut self, row: TranscriptRow) -> Change {
+        self.sent_to_go(row, 0)
+    }
+
+    /// The same of a message that goes at `goes` (as [`Waits`] has it). Those that wait stand in the order they go, as at
+    /// the foot of the web's chat (chatFoot.ts): below one booked for later, a message sent now jumped above it as its
+    /// turn began.
+    pub fn sent_to_go(&mut self, row: TranscriptRow, goes: u64) -> Change {
+        let later = self
+            .rows
+            .iter()
+            .rev()
+            .take(self.waiting())
+            .take_while(|row| self.goes(row) > goes)
+            .count();
+        let at = self.rows.len() - later;
         if let Some(id) = &row.message_id {
             self.pending.push(Waits {
                 id: id.clone(),
+                goes,
                 queued: false,
                 left: false,
             });
         }
-        self.rows.push(row);
-        let slot = self.slot();
-        self.rendered.push(slot);
-        Change::Inserted {
-            at: self.rows.len() - 1,
-            count: 1,
-        }
+        self.put(at, row);
+        Change::Inserted { at, count: 1 }
+    }
+
+    /// When the message of `row`, one of those waiting, goes.
+    fn goes(&self, row: &TranscriptRow) -> u64 {
+        self.pending
+            .iter()
+            .find(|waits| Some(waits.id.as_str()) == row.message_id.as_deref())
+            .map_or(0, |waits| waits.goes)
     }
 
     /// Takes away the sent rows of the messages `ids`.

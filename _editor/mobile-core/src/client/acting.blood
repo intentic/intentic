@@ -46,7 +46,7 @@ fn send(core: Core, agent: Option<str>, text: str, attachments: Vec<str>, option
     Shared.with_mutex(core.state) { mut s => if !errand.is_over() { queued(core, mut s, sandbox, message, starts) } }
     if core.rows(message.agent) is .Some(rows) {
         Shared.with_mutex(rows) { mut held =>
-            let change = held.sent(message.row())
+            let change = held.sent(message.row(), message.goes())
             say_rows(message.agent, held, change)
         }
         Shared.release_mutex(move rows)

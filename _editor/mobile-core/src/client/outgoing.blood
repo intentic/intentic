@@ -85,7 +85,7 @@ pub fn Outgoing.message(o: Outgoing, pick: Option<mobile.wire.ModelPick>) -> mob
     } else if options.from_copy is .Some(agent) {
         message.fresh_of = .Some(mobile.wire.FreshOf { conversation_id: agent.clone(), kind: .Ask })
     }
-    if options.send_at is .Some(at) && at > 0.0 && at.is_finite() { message.send_at = .Some(at.to_u64()) }
+    message.send_at = booked_for(options)
     message.send_after = options.send_after.clone()
     if options.send_after is .Some(_) && options.send_after_turn { message.send_after_turn = .Some(mobile.wire.True {}) }
     message.fork_of = o.fork_of.clone()
@@ -110,6 +110,17 @@ pub fn Outgoing.to_route(o: Outgoing) -> mobile.wire.RouteChat {
 /// The row that shows the message until the daemon's own row for it comes.
 pub fn Outgoing.row(o: Outgoing) -> mobile.wire.TranscriptRow {
     mobile.wire.TranscriptRow { role: .User, text: o.text.clone(), message_id: .Some(o.message_id.clone()), attachments: .Some(o.attachments.clone()) }
+}
+
+/// When it goes, for its place among the messages that wait: 0 as soon as it can, else the moment it is booked for, and last where that
+/// is the end of another agent's work, which nobody knows.
+pub fn Outgoing.goes(o: Outgoing) -> u64 {
+    if o.options.send_after is .Some(_) { std.u64.MAX } else { booked_for(o.options) ?? 0 }
+}
+
+/// The moment the composer booked, where it is one.
+priv fn booked_for(options: mobile.bridge.SendOptions) -> Option<u64> {
+    if options.send_at is .Some(at) && at > 0.0 && at.is_finite() { .Some(at.to_u64()) } else { .None }
 }
 
 /// The bridge's fork link in the contract's shape.

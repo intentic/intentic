@@ -277,7 +277,7 @@ impl Follower {
         }
         for outgoing in waiting {
             if outgoing.agent == self.agent && !held.awaits(&outgoing.message_id) {
-                let change = held.sent(outgoing.row());
+                let change = held.sent_to_go(outgoing.row(), outgoing.goes());
                 client.say_rows(&self.agent, &held, change);
             }
         }

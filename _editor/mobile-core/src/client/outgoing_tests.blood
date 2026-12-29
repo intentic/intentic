@@ -64,6 +64,17 @@ test "sends every choice the composer made" {
         "sendAt":1765000000000,"sendAfter":"cnv_auth","sendAfterTurn":true}"#)
 }
 
+test "goes as soon as it can, at the moment it is booked for, or last after another agent's work" {
+    let options = plain()
+    assert outgoing(options).goes() == 0
+    options.send_at = .Some(0.0)
+    assert outgoing(options).goes() == 0
+    options.send_at = .Some(1_765_000_000_000.0)
+    assert outgoing(options).goes() == 1_765_000_000_000
+    options.send_after = .Some("cnv_auth")
+    assert outgoing(options).goes() == std.u64.MAX
+}
+
 test "starts from another agent's copy as the person's ask" {
     let options = plain()
     options.from_copy = .Some("cnv_stripe")

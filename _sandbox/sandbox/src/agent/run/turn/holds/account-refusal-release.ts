@@ -47,7 +47,7 @@ const servableNow = async (services: Services, conversationId: string, turns: re
 };
 
 /** Lets go the words an account's refusal held, in every conversation where the provider can now serve them. */
-export const releaseAccountHolds = async (services: Services, now: number): Promise<void> => {
+export const releaseAccountHolds = async (services: Services): Promise<void> => {
     for (const { conversationId } of services.conversations.refused()) {
         if (!accountRefused(services.agents.entry(conversationId)?.ending)) {
             continue;
@@ -60,9 +60,6 @@ export const releaseAccountHolds = async (services: Services, now: number): Prom
         services.logger.info({ conversationId, messages: ids.length }, "resume pass: an account refusal's words go again, the provider can serve them now");
         // Releasing ends the hold the card stated, so the words are a turn on its way until it begins; the turn itself
         // moves off the blocked account as any turn does (turn-facts.ts accountRouteOf).
-        await carryingOn(services.conversations, conversationId, "account", async () => {
-            services.conversations.send(conversationId, { kind: "queue-released", ids }, now);
-            await services.turns.drain(conversationId);
-        });
+        await carryingOn(services.conversations, conversationId, "account", () => services.turns.drain(conversationId, { ids }));
     }
 };

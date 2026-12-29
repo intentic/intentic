@@ -3,7 +3,7 @@ import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../../../composition.js";
-import { holdOf, waitingOf } from "../../../../conversations/actor/conversation-queue.js";
+import { holdOf } from "../../../../conversations/actor/conversation-queue.js";
 import type { HeldRecord } from "../../../../conversations/actor/conversation-state.js";
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
 import type { StandingPick } from "../../../../conversations/registry/pick/standing-pick.js";
@@ -37,7 +37,7 @@ const setup = (params: {
     readonly pick?: StandingPick;
 }) => {
     const { conversations } = memoryFleet();
-    const drained: string[] = [];
+    const drained: Parameters<Services["turns"]["drain"]>[] = [];
     const services = unstubbed<Services>("services", {
         conversations,
         agents: unstubbed<Services["agents"]>("agents", {
@@ -51,8 +51,8 @@ const setup = (params: {
                     : undefined,
         }),
         turns: unstubbed<Services["turns"]>("turns", {
-            drain: async (id: string) => {
-                drained.push(id);
+            drain: async (...call) => {
+                drained.push(call);
             },
         }),
         capabilities: unstubbed<Services["capabilities"]>("capabilities", { list: async () => [endpoint(params.baseUrl ?? "https://api.anthropic.com")] }),
@@ -120,17 +120,15 @@ describe("releaseKeyHolds", () => {
             items: [{ id: "m-1", voice: "person", queuedAt: 1, turn: { ...turnOnKey, prompt: "carry on" } }],
         });
         expect(holdOf(conversations.queued(CONVERSATION))).toBe("refused");
-        await releaseKeyHolds(services, Date.now(), async () => {});
-        expect(drained).toEqual([CONVERSATION]);
-        expect(holdOf(conversations.queued(CONVERSATION))).toBeUndefined();
-        expect(waitingOf(conversations.queued(CONVERSATION))[0]?.turn).toMatchObject({ agent: "claude", harness: "native", model: OPUS });
+        await releaseKeyHolds(services, async () => {});
+        expect(drained).toEqual([[CONVERSATION, { ids: ["m-1"], routing: { agent: "claude", harness: "native", model: OPUS } }]]);
     });
 
     test("a turn the sandbox kept at the door is sent again on the sign-in", async () => {
         const { services, conversations } = setup({});
         conversations.send(CONVERSATION, { kind: "turn-held", held: { input: turnOnKey, reason: "door", ran: false, run: "run-refused" } });
         const sent: { readonly held: HeldRecord; readonly agent: string; readonly model: string }[] = [];
-        await releaseKeyHolds(services, Date.now(), async (held, routing) => {
+        await releaseKeyHolds(services, async (held, routing) => {
             sent.push({ held, agent: routing.agent, model: routing.model });
         });
         expect(sent).toEqual([{ held: expect.objectContaining({ reason: "door", run: "run-refused" }), agent: "claude", model: OPUS }]);
@@ -143,7 +141,7 @@ describe("releaseKeyHolds", () => {
             items: [{ id: "m-1", voice: "person", queuedAt: 1, turn: { ...turnOnKey, prompt: "carry on" } }],
         });
         const sent: HeldRecord[] = [];
-        await releaseKeyHolds(services, Date.now(), async (held) => {
+        await releaseKeyHolds(services, async (held) => {
             sent.push(held);
         });
         expect(drained).toEqual([]);

@@ -379,6 +379,34 @@ test "messages that waited together come as one row, with the first one's id" {
     assert texts(c) == ["go", "yes\n\nyes", "ye", "yes"]
 }
 
+/// A message sent now stood below one booked for later, and jumped above it as its turn began.
+test "messages that wait stand in the order they go" {
+    let c: Conversation = Conversation.new(Settings {})
+    let _ = c.reset(page_of([of_run(.User, "go"), of_run(.Assistant, "Done")], 0))
+    assert c.sent(sent_row("m1", "after her work lands"), std.u64.MAX) == .Inserted { at: 2, count: 1 }
+    assert c.sent(sent_row("m2", "at ten"), 10) == .Inserted { at: 2, count: 1 }
+    assert c.sent(sent_row("m3", "at nine"), 9) == .Inserted { at: 2, count: 1 }
+    assert c.sent(sent_row("m4", "at ten too"), 10) == .Inserted { at: 4, count: 1 }
+    assert c.sent(sent_row("m5", "now")) == .Inserted { at: 2, count: 1 }
+    assert c.sent(sent_row("m6", "and now")) == .Inserted { at: 3, count: 1 }
+    let waiting: Vec<str> = ["go", "Done", "now", "and now", "at nine", "at ten", "at ten too", "after her work lands"]
+    assert texts(c) == waiting
+    // Its turn begins, and no row moves past another.
+    let _ = c.attached("r2", [taken_by("r2", sent_row("m5", "now"))])
+    assert texts(c) == waiting
+}
+
+/// The daemon joins them as they were sent, whatever order they stand in here.
+test "a booked message that came due goes in one turn with the one sent since" {
+    let c: Conversation = Conversation.new(Settings {})
+    let _ = c.attached("r", [of_run(.User, "go")])
+    let _ = c.sent(sent_row("m1", "at nine"), 9)
+    let _ = c.sent(sent_row("m2", "now"))
+    assert texts(c) == ["go", "now", "at nine"]
+    let _ = c.attached("r2", [taken_by("r2", sent_row("m1", "at nine\n\nnow"))])
+    assert texts(c) == ["go", "at nine\n\nnow"]
+}
+
 test "a message somebody took out of the queue goes with the next word from the daemon" {
     let c: Conversation = Conversation.new(Settings {})
     let _ = c.attached("r", [of_run(.User, "go")])

@@ -122,8 +122,5 @@ export const releaseRoomHolds = async (services: Services, now: number, due: Due
     }
     const ids = waitingOf(services.conversations.queued(conversationId)).map((item) => item.id);
     // Releasing ends the hold the card stated (`next`), so the words are a turn on its way until it begins.
-    await carryingOn(services.conversations, conversationId, "room", async () => {
-        services.conversations.send(conversationId, { kind: "queue-released", ids }, now);
-        await services.turns.drain(conversationId);
-    });
+    await carryingOn(services.conversations, conversationId, "room", () => services.turns.drain(conversationId, { ids }));
 };

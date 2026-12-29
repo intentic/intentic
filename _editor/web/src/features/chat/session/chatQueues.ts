@@ -1,4 +1,5 @@
 import { computed, type Ref, watch } from "vue";
+import { type ChatCard, continueNamed } from "../../../models/agent-status/chatOf";
 import type { Conversation } from "../../../models/conversations/session/conversation";
 import { conversations } from "../../../models/conversations/tabs/useChat-tabs";
 import { archived, registry } from "../../../models/fleet/useAgents-registry";
@@ -21,6 +22,12 @@ export const rosterCard = (chat: Conversation) => {
 const followed = ({ turn }: Conversation, run: string | undefined): boolean =>
     run === undefined ? turn.streaming.value : turn.liveRun.value === run;
 
+// Whether a turn this window does not draw yet has what left the queue: one under way that it does not follow, or one on its
+// way, which takes the words as it is claimed and begins, naming its run, seconds later on a loaded sandbox. A conversation
+// that comes back and still offers its Continue only waits (an outage), so words that left it were taken back.
+const takenElsewhere = (chat: Conversation, card: ChatCard): boolean =>
+    card.status === `resuming` ? continueNamed(card) === undefined : card.status === `running` && !followed(chat, card.run);
+
 // Every window has its own open tabs, including ones no pane draws. A local press can already have a newer answer
 // than the roster. A refresh with the same revision is no change, even if it reconstructed the entire card.
 // Only what the cards say wakes it, never what hearing one writes: woken by that, a chat whose conversation went with its
@@ -30,9 +37,8 @@ export const startChatQueues = (open: Readonly<Ref<readonly Conversation[]>> = c
         () => open.value.map((chat) => ({ chat, card: rosterCard(chat) })),
         (seen) => {
             for (const { chat, card } of seen) {
-                const heard = card?.queue;
-                if (heard !== undefined && heard.revision > (chat.queue.value?.revision ?? -1)) {
-                    chat.turn.hearQueue(heard, card?.status === `running` && !followed(chat, card.run));
+                if (card?.queue !== undefined && card.queue.revision > (chat.queue.value?.revision ?? -1)) {
+                    chat.turn.hearQueue(card.queue, takenElsewhere(chat, card));
                 }
             }
         },

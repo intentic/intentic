@@ -357,6 +357,21 @@ export const createAdmission = (
         return delivered;
     };
 
+    // The same for a queue just let go (`queue-released`, `queue-joined`), which no window was told of: what takes the words
+    // out of it tells them where they went, and where nothing did they are told here that the words wait.
+    const deliverLetGo = async (conversationId: string, pressed?: true): Promise<Map<string, MessageReceipt>> => {
+        let went = false;
+        try {
+            const delivered = await deliver(conversationId, pressed);
+            went = delivered.size > 0;
+            return delivered;
+        } finally {
+            if (!went) {
+                services().conversations.send(conversationId, { kind: "queue-told" });
+            }
+        }
+    };
+
     // A message said into the live turn, when it takes words now; undefined when it has to wait.
     const intoLive = async (item: Omit<QueuedItem, "revision">, live: LiveRun | undefined): Promise<MessageReceipt | Unsaid | undefined> => {
         const daemon = services();
@@ -415,7 +430,7 @@ export const createAdmission = (
         // Only a person's words let a hold go (conversation-queue.ts joined).
         const pressed = item.voice === "person" ? toldOfMemory(services(), conversationId) : undefined;
         services().conversations.send(conversationId, { kind: "queue-joined", item });
-        const delivered = await deliver(conversationId, pressed);
+        const delivered = await deliverLetGo(conversationId, pressed);
         kept(conversationId, delivered);
         return delivered.get(item.id) ?? { delivered: "queued" };
     };
@@ -486,11 +501,16 @@ export const createAdmission = (
             }),
         carries: (conversationId, run) => carried.idsOf(conversationId, run),
         returned: (conversationId) => inTurn(conversationId, async () => carried.handBack(services(), conversationId)),
-        drain: (conversationId) =>
-            inTurn(conversationId, async () => {
+        drain: (conversationId, letGo) => {
+            // At the call rather than behind the lock: a press made meanwhile is a person's newer word on the same messages.
+            if (letGo !== undefined) {
+                services().conversations.send(conversationId, { kind: "queue-released", ...opt("routing", letGo.routing), ...opt("ids", letGo.ids) });
+            }
+            return inTurn(conversationId, async () => {
                 carried.handBack(services(), conversationId);
-                kept(conversationId, await deliver(conversationId));
-            }),
+                kept(conversationId, await (letGo === undefined ? deliver : deliverLetGo)(conversationId));
+            });
+        },
         // The message taken back, and with it the conversation it opened when nothing else is in it: the card goes in every
         // window, and its words are the taker's to put back in the composer they came from. Under the conversation's own
         // lock, so no message sent meanwhile can land in a conversation on its way out.
@@ -520,7 +540,7 @@ export const createAdmission = (
                 const daemon = services();
                 const pressed = toldOfMemory(daemon, conversationId);
                 daemon.conversations.send(conversationId, { kind: "queue-released", ...opt("routing", routing), ...opt("ids", ids) });
-                const delivered = await deliver(conversationId, pressed);
+                const delivered = await deliverLetGo(conversationId, pressed);
                 kept(conversationId, delivered);
                 const run = [...delivered.values()].find((receipt) => receipt.delivered === "started")?.run;
                 const why = run === undefined ? releaseHeldBy(daemon.conversations, conversationId) : undefined;
@@ -550,7 +570,7 @@ export const createAdmission = (
                 }
                 if (booking === undefined) {
                     daemon.conversations.send(conversationId, { kind: "queue-released", ...opt("ids", ids) });
-                    kept(conversationId, await deliver(conversationId));
+                    kept(conversationId, await deliverLetGo(conversationId));
                     return "released";
                 }
                 return rebooked(daemon, conversationId, booking, daemon.conversations.send(conversationId, { kind: "queue-rescheduled", booking, ...opt("ids", ids) }).reply);

@@ -594,6 +594,62 @@ fn messages_that_waited_together_come_as_one_row_with_the_first_ones_id() {
     assert_eq!(texts(&conversation), ["go", "yes\n\nyes", "ye", "yes"]);
 }
 
+/// A message sent now stood below one booked for later, and jumped above it as its turn began.
+#[test]
+fn messages_that_wait_stand_in_the_order_they_go() {
+    let mut conversation = Conversation::default();
+    conversation.attached(
+        "r".into(),
+        vec![
+            row(Role::User, "go", Some("r")),
+            row(Role::Assistant, "Done", Some("r")),
+        ],
+    );
+    for (id, text, goes, at) in [
+        ("m1", "after her work lands", u64::MAX, 2),
+        ("m2", "at ten", 10, 2),
+        ("m3", "at nine", 9, 2),
+        ("m4", "at ten too", 10, 4),
+        ("m5", "now", 0, 2),
+        ("m6", "and now", 0, 3),
+    ] {
+        assert_eq!(
+            conversation.sent_to_go(sent_row(id, text), goes),
+            Change::Inserted { at, count: 1 },
+            "{text}"
+        );
+    }
+    let waiting = [
+        "go",
+        "Done",
+        "now",
+        "and now",
+        "at nine",
+        "at ten",
+        "at ten too",
+        "after her work lands",
+    ];
+    assert_eq!(texts(&conversation), waiting);
+    // Its turn begins, and no row moves past another.
+    conversation.attached("r2".into(), vec![taken_by("r2", sent_row("m5", "now"))]);
+    assert_eq!(texts(&conversation), waiting);
+}
+
+/// The daemon joins them as they were sent, whatever order they stand in here.
+#[test]
+fn a_booked_message_that_came_due_goes_in_one_turn_with_the_one_sent_since() {
+    let mut conversation = Conversation::default();
+    conversation.attached("r".into(), vec![row(Role::User, "go", Some("r"))]);
+    conversation.sent_to_go(sent_row("m1", "at nine"), 9);
+    conversation.sent(sent_row("m2", "now"));
+    assert_eq!(texts(&conversation), ["go", "now", "at nine"]);
+    conversation.attached(
+        "r2".into(),
+        vec![taken_by("r2", sent_row("m1", "at nine\n\nnow"))],
+    );
+    assert_eq!(texts(&conversation), ["go", "at nine\n\nnow"]);
+}
+
 #[test]
 fn a_message_somebody_took_out_of_the_queue_goes_with_the_next_word_from_the_daemon() {
     let go = || row(Role::User, "go", Some("r"));

@@ -73,10 +73,7 @@ const letGo = async (services: Services, conversationId: string, due: readonly B
               : "resume pass: a scheduled send's time came, it goes out",
     );
     // Releasing ends the booking the card stated (`next`), so the words are a turn on its way until it begins.
-    await carryingOn(services.conversations, conversationId, "booked", async () => {
-        services.conversations.send(conversationId, { kind: "queue-released", ids }, now);
-        await services.turns.drain(conversationId);
-    });
+    await carryingOn(services.conversations, conversationId, "booked", () => services.turns.drain(conversationId, { ids }));
 };
 
 // A person's scheduled sends whose time has come (turn-admission.ts, bookingFor): their bookings are let go and they go

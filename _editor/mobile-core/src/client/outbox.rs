@@ -134,7 +134,7 @@ impl Client {
         if let Some(rows) = self.conversation(&outgoing.agent)
             && let Ok(mut held) = rows.lock()
         {
-            let change = held.sent(outgoing.row());
+            let change = held.sent_to_go(outgoing.row(), outgoing.goes());
             self.say_rows(&outgoing.agent, &held, change);
         }
         {

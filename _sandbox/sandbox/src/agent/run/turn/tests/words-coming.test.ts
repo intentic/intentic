@@ -108,6 +108,8 @@ test("the sandbox's words behind a Stop are nothing on their way: the card reads
     const said = doors.say({ voice: "sandbox", turn: { conversationId: "c1", prompt: "Resolve the conflict" } });
     await asked;
     await conversations.send("c1", { kind: "queue-joined", item: { id: "m1", voice: "person", queuedAt: 1_050, turn: { conversationId: "c1", prompt: "and the logout one" } } }).settled;
+    // As the door says it of a message that has to wait (turn-admission.ts).
+    await conversations.send("c1", { kind: "queue-told" }).settled;
     await conversations.send("c1", { kind: "stop", ending: "stopped" }).settled;
     await settle(fleet);
     answered.resolve({ applied: false });

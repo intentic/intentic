@@ -1,6 +1,7 @@
 import "@intentic/testing/dom";
 import type { AgentAttention, AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { ConversationQueue } from "@intentic/sandbox-contract/schemas/agent";
+import type { ChatState } from "@intentic/sandbox-contract/schemas/chat-state";
 import { NO_ATTENTION } from "../../../../../models/agent-status/agentStatus-lanes";
 import { createApp, effectScope, nextTick, ref, shallowRef } from "vue";
 import { registry } from "../../../../../models/fleet/useAgents-registry";
@@ -11,7 +12,13 @@ import * as sessionsOriginal from "../../../../../models/conversations/run/useCh
 
 // The sandbox's roster, by conversation id; a status, the run it names and its queue are all a turn's standing is read
 // from here, and every card carries its attention block, so a row here names only the waits it is about.
-type Card = { readonly status: string; readonly run?: string; readonly queue?: ConversationQueue; readonly attention?: Partial<AgentAttention> };
+type Card = {
+    readonly status: string;
+    readonly run?: string;
+    readonly queue?: ConversationQueue;
+    readonly attention?: Partial<AgentAttention>;
+    readonly chat?: ChatState;
+};
 const roster = (rows: Record<string, Card>): void => {
     registry.value = Object.entries(rows).map(([id, row]) => ({ id, ...row, attention: { ...NO_ATTENTION, ...row.attention } }) as AgentSummary);
 };
@@ -185,7 +192,22 @@ describe(`the chat's queue`, () => {
     // 2026-12-28, peak-bknq: memory freed up and the sandbox sent the held message by itself.
     it.each<[string, Card, string[]]>([
         [`stands as sending once a turn this window does not follow has it`, { status: `running`, run: `r2`, queue: queue(2) }, [`do the thing`]],
+        // Taken as the turn is claimed, which names no run until it begins (horse-2mps, 2026-12-29).
+        [
+            `stands as sending once a turn on its way has it`,
+            { status: `resuming`, queue: queue(2), chat: { situation: `returning`, offers: [] } },
+            [`do the thing`],
+        ],
         [`is gone where it was taken back in another window`, { status: `idle`, queue: queue(2) }, []],
+        [
+            `is gone where it was taken back while the conversation waits out an outage`,
+            {
+                status: `resuming`,
+                queue: queue(2),
+                chat: { situation: `returning`, offers: [{ kind: `continue`, id: `r1` }], ending: { reason: `outage`, scheduled: true } },
+            },
+            [],
+        ],
     ])(`a waiting message that leaves it %s`, async (_name, next, standing) => {
         const chat = new Conversation(`a`);
         follow(chat);

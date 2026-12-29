@@ -732,14 +732,14 @@ export const createTurnResumeScheduler = (services: Services, backstopMs = RESUM
             services.logger.error({ err: error }, "resume pass: a low-memory hold could not be let go, the next pass tries again");
         }
         try {
-            await releaseKeyHolds(services, now, async (held, routing) => {
+            await releaseKeyHolds(services, async (held, routing) => {
                 await fireBooking(services, held, rerunOf(services, held, routing), false);
             });
         } catch (error) {
             services.logger.error({ err: error }, "resume pass: what a refused API key held could not be sent on its sign-in, the next pass tries again");
         }
         try {
-            await releaseAccountHolds(services, now);
+            await releaseAccountHolds(services);
         } catch (error) {
             services.logger.error({ err: error }, "resume pass: an account refusal's words could not be let go, the next pass tries again");
         }
