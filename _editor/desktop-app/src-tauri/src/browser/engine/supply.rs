@@ -5,14 +5,13 @@
 //!
 //! Until it is there the browser is drawn by the one before it, or by the system's engine.
 
+use super::super::fetching::{brought, hash};
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufReader, Write};
+use std::fs::{self, File};
+use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
 /// The program's folder among the app's own files, and the engines' among those the app keeps.
@@ -28,9 +27,6 @@ const PROFILED: &str = "/usr/lib/Intentic/browser-engine/intentic-browser";
 
 /// What every engine's folder has.
 const LIBRARY: &str = "libcef.so";
-
-/// How long a server may say nothing.
-const SAYS_WITHIN: Duration = Duration::from_secs(60);
 
 /// The program, and the engine to run it on.
 pub struct Supply {
@@ -196,65 +192,11 @@ async fn fetched(named: &Named, folder: &Path) -> Result<(), String> {
     let said = |error: io::Error| error.to_string();
     fs::create_dir_all(folder).map_err(said)?;
     let part = folder.join(format!("{}.part", named.name));
-    brought(&named.url, named.size, &part).await?;
+    brought(&named.url, named.size, &part, |_| true).await?;
     let (named, folder) = (named.clone(), folder.to_path_buf());
     tauri::async_runtime::spawn_blocking(move || unpacked(&named, &part, &folder))
         .await
         .map_err(|error| error.to_string())?
-}
-
-/// Has the `size` bytes at `url` in `part`, going on from what is there of it.
-pub(super) async fn brought(url: &str, size: u64, part: &Path) -> Result<(), String> {
-    let length = || fs::metadata(part).map_or(0, |part| part.len());
-    crate::tls::install_provider();
-    let client = reqwest::Client::builder()
-        .https_only(true)
-        .connect_timeout(SAYS_WITHIN)
-        .read_timeout(SAYS_WITHIN)
-        .build()
-        .map_err(|error| error.to_string())?;
-    // As long as each time brings more of it.
-    while length() < size {
-        let had = length();
-        let came = more(&client, (url, size), part, had).await;
-        if length() <= had {
-            return Err(came.err().unwrap_or_else(|| "nothing more came".into()));
-        }
-    }
-    Ok(())
-}
-
-/// Adds to `part`, which has `had` bytes of the `size` there are, for as long as the server sends.
-async fn more(
-    client: &reqwest::Client,
-    (url, size): (&str, u64),
-    part: &Path,
-    had: u64,
-) -> Result<(), String> {
-    let said = |error: reqwest::Error| error.to_string();
-    let mut asked = client.get(url);
-    if had > 0 {
-        asked = asked.header(reqwest::header::RANGE, format!("bytes={had}-"));
-    }
-    let answer = asked.send().await.map_err(said)?;
-    let mut answer = answer.error_for_status().map_err(said)?;
-    let goes_on = answer.status() == reqwest::StatusCode::PARTIAL_CONTENT;
-    let mut file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .append(goes_on)
-        .truncate(!goes_on)
-        .open(part)
-        .map_err(|error| error.to_string())?;
-    let mut left = size.saturating_sub(if goes_on { had } else { 0 });
-    while let Some(bytes) = answer.chunk().await.map_err(said)? {
-        // What is too long is not it, whatever its hash would come to.
-        left = left
-            .checked_sub(bytes.len() as u64)
-            .ok_or("more came than it has")?;
-        file.write_all(&bytes).map_err(|error| error.to_string())?;
-    }
-    Ok(())
 }
 
 /// Puts the engine packed in `part` into `folder`, whole or not at all.
@@ -282,26 +224,9 @@ fn unpacked(named: &Named, part: &Path, folder: &Path) -> Result<(), String> {
     fs::remove_file(part).map_err(said)
 }
 
-pub(super) fn hash(file: &Path) -> io::Result<String> {
-    let mut hashed = Sha256::new();
-    let mut from = BufReader::with_capacity(1 << 20, File::open(file)?);
-    loop {
-        let bytes = io::BufRead::fill_buf(&mut from)?;
-        if bytes.is_empty() {
-            break;
-        }
-        hashed.update(bytes);
-        let read = bytes.len();
-        io::BufRead::consume(&mut from, read);
-    }
-    let digest = hashed.finalize();
-    Ok(digest.iter().map(|byte| format!("{byte:02x}")).collect())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Read;
 
     fn folder(name: &str) -> PathBuf {
         let folder = std::env::temp_dir().join(format!("engine-{name}-{}", std::process::id()));
@@ -404,60 +329,6 @@ mod tests {
         unpacked(&named, &part, &at).unwrap();
         assert_eq!(usable(&at, &named), Some(at.join(&named.name)));
         assert_eq!(fs::read_dir(&at).unwrap().count(), 1);
-        fs::remove_dir_all(at).unwrap();
-    }
-
-    /// A server that sends `bytes` from where it is asked to, `most` of them each time, and what was asked.
-    fn server(bytes: Vec<u8>, most: usize) -> (String, std::sync::mpsc::Receiver<Option<usize>>) {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = format!("http://{}/engine", listener.local_addr().unwrap());
-        let (tell, told) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let mut stream = stream.unwrap();
-                let mut asked = [0; 4096];
-                let read = stream.read(&mut asked).unwrap();
-                let asked = String::from_utf8_lossy(&asked[..read]).to_lowercase();
-                let from: Option<usize> = asked
-                    .split("range: bytes=")
-                    .nth(1)
-                    .and_then(|range| range.split('-').next()?.parse().ok());
-                let _ = tell.send(from);
-                let rest = &bytes[from.unwrap_or(0)..];
-                let status = if from.is_some() {
-                    "206 Partial Content"
-                } else {
-                    "200 OK"
-                };
-                let head = format!(
-                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    rest.len()
-                );
-                let _ = stream.write_all(head.as_bytes());
-                let _ = stream.write_all(&rest[..most.min(rest.len())]);
-            }
-        });
-        (address, told)
-    }
-
-    #[test]
-    fn a_line_that_breaks_goes_on_from_where_it_did() {
-        let at = folder("more");
-        let part = at.join("part");
-        let (url, told) = server(vec![7; 1000], 400);
-        crate::tls::install_provider();
-        let client = reqwest::Client::new();
-        let length = || fs::metadata(&part).map_or(0, |part| part.len());
-        for had in [0, 400, 800] {
-            assert_eq!(length(), had);
-            let _ = tauri::async_runtime::block_on(more(&client, (&url, 1000), &part, had));
-        }
-        assert_eq!(fs::read(&part).unwrap(), [7; 1000]);
-        let asked: Vec<Option<usize>> = told.try_iter().collect();
-        assert_eq!(asked, [None, Some(400), Some(800)]);
-
-        let came = tauri::async_runtime::block_on(more(&client, (&url, 10), &part, 0));
-        assert_eq!(came, Err("more came than it has".to_string()));
         fs::remove_dir_all(at).unwrap();
     }
 }

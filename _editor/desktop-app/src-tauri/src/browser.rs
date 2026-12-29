@@ -27,6 +27,7 @@ pub mod editor;
 #[cfg(target_os = "linux")]
 pub mod engine;
 mod extensions;
+mod fetching;
 mod find;
 mod history;
 mod icons;
@@ -55,6 +56,7 @@ pub mod shots;
 mod stage;
 mod stands;
 mod tabs;
+pub mod translate;
 pub mod view;
 
 use activity::Activity;
@@ -266,6 +268,8 @@ pub struct Browser {
     stands: Mutex<Stands>,
     /// What its tabs read as documents (reading.rs). Taken after the hosts and what the tabs are, never before.
     readings: Mutex<Readings>,
+    /// Which of its tabs are put into the person's language (translate.rs). Taken after the hosts, never before.
+    translations: Mutex<translate::Translations>,
     /// Which sites agents may work on (agent_access.rs).
     agents: Mutex<agent_access::Allowed>,
     /// What they did here (activity.rs).
@@ -331,6 +335,10 @@ impl Browser {
             accounts: Mutex::new(accounts),
             stands: Mutex::default(),
             readings: Mutex::new(Readings::load(folder.join("reading"))),
+            translations: Mutex::new(translate::Translations::load(
+                folder.join("translate.json"),
+                folder.join("translate"),
+            )),
             agents: Mutex::new(agent_access::Allowed::load(&folder.join("agents.json"))),
             activity: Mutex::new(Activity::load(folder.join("activity.json"))),
             downloads: Mutex::new(downloads::Downloads::load(folder.join("downloads.json"))),
@@ -395,6 +403,12 @@ impl Browser {
 
     fn readings(&self) -> MutexGuard<'_, Readings> {
         self.readings.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn translations(&self) -> MutexGuard<'_, translate::Translations> {
+        self.translations
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     fn agents(&self) -> MutexGuard<'_, agent_access::Allowed> {
@@ -464,6 +478,9 @@ pub struct State {
     /// When a light site is shown in the dark.
     dark: looks::When,
     blocker: blocker::Shown,
+    /// What the page in front is in, and whether it is put into the person's language, where that can be done.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    translation: Option<translate::Shown>,
     /// What the page in front asks to use, until it is answered.
     asking: Option<Asking>,
     /// The site it is from, or the way to it, wants a name and a password.
@@ -561,6 +578,10 @@ fn state_of(app: &AppHandle, label: &str) -> State {
         true => Vec::new(),
         false => browser.accounts().list().to_vec(),
     };
+    let front = site
+        .filter(|tab| by_site::site_of(&tab.url).is_some())
+        .map(|tab| (tab.id, tab.url.as_str()));
+    let translation = translate::of(app, label, front, state.private);
     State {
         accounts,
         takes_accounts: !state.private && accounts::offered(app, label),
@@ -573,6 +594,7 @@ fn state_of(app: &AppHandle, label: &str) -> State {
         sharing: browser.engine.sharing(),
         blocker,
         ground,
+        translation,
         ..state
     }
 }
@@ -783,6 +805,7 @@ fn forget(app: &AppHandle, id: u32) {
     logins::moved(app, id, None);
     looks::page_gone(app, id);
     blocker::page_gone(app, id);
+    app.state::<Browser>().translations().page_gone(id);
     playing::over(app, id, None);
     documents::gone(app, id);
     #[cfg(target_os = "linux")]
@@ -2151,6 +2174,7 @@ fn forget_pages(app: &AppHandle, gone: &Host) {
     if gone.private.is_some() && !browser.hosts().values().any(|host| host.private.is_some()) {
         browser.looks().private_gone();
         browser.blocker().private_gone();
+        browser.translations().private_gone();
         #[cfg(target_os = "linux")]
         browser.engine.dangers.private_gone();
     }

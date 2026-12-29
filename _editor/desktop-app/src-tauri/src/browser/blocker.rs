@@ -43,7 +43,7 @@ use tokio::sync::watch;
 pub mod cloaked;
 pub mod consent;
 pub mod disguise;
-mod languages;
+pub mod languages;
 pub(super) mod lists;
 #[cfg(windows)]
 mod third_party;

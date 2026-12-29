@@ -1927,7 +1927,7 @@ fn heard_prefetch(app: &AppHandle, base: Arc<Mutex<(u64, u64)>>, said: Arc<Mutex
 }
 
 #[cfg(windows)]
-fn metered() -> bool {
+pub(crate) fn metered() -> bool {
     let mut command = std::process::Command::new("powershell.exe");
     command.args([
         "-NoProfile",
@@ -1986,7 +1986,7 @@ pub fn metered_by_network_manager(value: u32) -> bool {
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-fn metered() -> bool {
+pub(crate) fn metered() -> bool {
     false
 }
 

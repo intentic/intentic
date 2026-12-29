@@ -332,6 +332,18 @@ enum Word {
         page: String,
         yes: bool,
     },
+    /// What it is written in: the language it says, and some of its words (translate.rs).
+    Written {
+        page: String,
+        lang: Option<String>,
+        text: String,
+    },
+    /// Some of its words, to put into the person's language.
+    Translate {
+        id: u64,
+        turn: u64,
+        texts: Vec<super::translate::Text>,
+    },
     /// What its site has for the bar (bar.rs).
     Bar {
         page: String,
@@ -389,6 +401,15 @@ pub(super) fn heard(
                 super::tell(app, &label);
             }
         }
+        Word::Written { page, lang, text } => super::translate::written(app, id, page, lang, text),
+        Word::Translate {
+            id: number,
+            turn,
+            texts,
+        } => super::translate::asked(app, id, turn, texts, move |made| {
+            let body = made.map(|made| json!(made).to_string());
+            answer(given(number, body.as_deref(), ""));
+        }),
         Word::Bar { page, items } => super::bar::named(app, id, &page, items),
         Word::Stands {
             page,
@@ -642,6 +663,14 @@ mod tests {
         assert!(matches!(
             read(r#"{"say":"reads","page":"https://a.test/","yes":true}"#),
             Ok(Word::Reads { yes: true, .. })
+        ));
+        assert!(matches!(
+            read(r#"{"say":"translate","id":3,"turn":1,"texts":[{"text":"Ja","marked":false}]}"#),
+            Ok(Word::Translate { turn: 1, .. })
+        ));
+        assert!(matches!(
+            read(r#"{"say":"written","page":"https://a.test/","lang":null,"text":"Ja"}"#),
+            Ok(Word::Written { lang: None, .. })
         ));
         assert!(matches!(
             read(r#"{"say":"cookies","id":1,"url":"https://a.test/","top":true}"#),

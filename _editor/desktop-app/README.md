@@ -25,6 +25,7 @@ The main window holds two webviews: the local editor, built into the app, and th
 - A pinned tab keeps to its site, and starts where it was pinned (`browser/pinned_site.rs`).
 - Back in a tab a page opened, with nothing before it, closes it for the tab it came from (`Tabs::returns`).
 - A page read as a document (`browser/reading.rs`) runs no code of its site's and sends no cookie.
+- A page is translated (`browser/translate.rs`) on this computer and only once the person asked: its words go to nobody, not even where what does it is fetched from. That is Mozilla's, of Firefox: the Bergamot engine (WebAssembly and its script) and the models, both under the MPL 2.0. They are in neither this repository nor the app, which fetches each file from Mozilla by its hash (`browser/translate/models.json`, made by `scripts/translation-models.mjs`) and keeps it unchanged. Vendor none of them. What language a page is in is told by `whatlang` (MIT).
 - The sandboxes pinned to the strip are the account's (`browser/pinned.rs`, kept by `windows/prefs.rs`), not this computer's.
 - What the browser's page calls must be in `capabilities/browser.json` and `browser/engine/calls.rs` too.
 - A file in a browser tab is a read-only page of the app's (`document-<id>`). Name it in no capability; tell no page or agent of it.

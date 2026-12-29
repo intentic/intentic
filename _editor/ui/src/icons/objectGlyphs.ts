@@ -26,6 +26,8 @@ export const OBJECT_GLYPHS = {
     "pull-request": {
         outline: `M6 8v8 M8 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M8 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M20 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M18 16V9a3 3 0 0 0-3-3h-4 M13 3l-3 3 3 3`,
     },
+    // From one language into another: a sign of the one behind, a letter of the other before it.
+    translate: { outline: `M2 5h12 M8 2v3 M11 5c-1 5-4 8-9 10 M5 9c1 3 3 5 6 6 M12 22l5-12 5 12 M14 18h6` },
     cog: {
         outline: `M10 2h4l.5 2.8 1.3 .6 2.4-1.6 2 2-1.6 2.4 .6 1.3L22 10v4l-2.8 .5-.6 1.3 1.6 2.4-2 2-2.4-1.6-1.3 .6L14 22h-4l-.5-2.8-1.3-.6-2.4 1.6-2-2 1.6-2.4-.6-1.3L2 14v-4l2.8-.5 .6-1.3-1.6-2.4 2-2 2.4 1.6 1.3-.6Z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z`,
     },

@@ -2,6 +2,8 @@ import type { Bar } from "./bar/shortcuts.js";
 import type { Look } from "./dark/engine.js";
 import type { Reads } from "./reading/readable.js";
 import type { Stands } from "./stands/standing.js";
+import type { Words } from "./translate/parts.js";
+import type { Written } from "./translate/written.js";
 
 /** What the person chose, as the app hands it to every page (`looks.rs`). */
 export interface Settings {
@@ -26,7 +28,9 @@ export type Asked =
     /** How to tell the site no where it asks about cookies at `url`: the page itself, or a frame of it. */
     | { readonly say: `cookies`; readonly url: string; readonly top: boolean }
     /** What `code` comes to in the page's own world. */
-    | { readonly say: `run`; readonly code: string; readonly top: boolean };
+    | { readonly say: `run`; readonly code: string; readonly top: boolean }
+    /** These words in the person's language, since they asked for that the `turn`th time. */
+    | { readonly say: `translate`; readonly turn: number; readonly texts: readonly Words[] };
 
 /** What a page says to the app. */
 export type Word =
@@ -37,6 +41,7 @@ export type Word =
     | { readonly say: `refused` }
     | Stands
     | Reads
+    | Written
     | Bar
     | (Asked & { readonly id: number });
 

@@ -63,6 +63,8 @@ import BrowserStage from "./split/BrowserStage.vue";
 import { useTabCarry } from "./split/useTabCarry";
 import { useOpening } from "./opener/useOpening";
 import BrowserStrip from "./strip/BrowserStrip.vue";
+import BrowserTranslate from "./translate/BrowserTranslate.vue";
+import { canTranslate } from "./translate/translator";
 import { usePageSite } from "./usePageSite";
 import SearchEngineRow from "./SearchEngineRow.vue";
 import { useSwitchable } from "./useSwitchable";
@@ -154,6 +156,8 @@ const agents = useTemplateRef<{
     isOn: boolean;
     sandboxes: readonly LocalBrowserSandbox[];
 }>(`agents`);
+const translate = useTemplateRef<{ open: () => void; isListed: boolean }>(`translate`);
+const translation = computed(() => (canTranslate() ? state.value?.translation : undefined));
 const video = useTemplateRef<{ open: () => void }>(`video`);
 const downloads = useTemplateRef<{ open: () => void; isListed: boolean }>(`downloads`);
 const history = useTemplateRef<{ toggle: () => void }>(`history`);
@@ -498,6 +502,14 @@ onBeforeUnmount(() => {
                         >
                             <Icon name="book" class="text-2xs" :class="isRead ? 'text-link' : ''" />
                         </button>
+                        <BrowserTranslate
+                            v-if="translation"
+                            ref="translate"
+                            :host="host"
+                            :tab="site === undefined ? undefined : active?.id"
+                            :state="translation"
+                            :menu="menuTrigger ?? undefined"
+                        />
                         <BrowserAgents
                             v-if="!isPrivate"
                             ref="agents"
@@ -616,6 +628,10 @@ onBeforeUnmount(() => {
                         >
                             <Icon name="search" class="shrink-0 text-2xs text-muted" />
                             <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.findInPage`) }}</span>
+                        </button>
+                        <button v-if="translate?.isListed" type="button" :class="MENU_ROW" @click="fromMenu(() => translate?.open())">
+                            <Icon name="translate" class="shrink-0 text-2xs text-muted" />
+                            <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.translate.menu`) }}</span>
                         </button>
                         <button v-if="downloads?.isListed" type="button" :class="MENU_ROW" @click="fromMenu(() => downloads?.open())">
                             <Icon name="download" class="shrink-0 text-2xs text-muted" />

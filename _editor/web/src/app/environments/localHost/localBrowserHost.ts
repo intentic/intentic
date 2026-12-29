@@ -405,6 +405,67 @@ export interface LocalBrowserH264 {
     readonly restart: boolean;
 }
 
+/** What to do with the pages in a language the reader does not read. */
+export type LocalBrowserTranslating = `offer` | `always` | `never`;
+
+/** Pages put into the reader's language on this computer (its browser/translate.rs). Languages go by their tags. */
+export interface LocalBrowserTranslation {
+    /** The page in front, where it is a website's. */
+    readonly page: {
+        /** What it is written in; not known of one that says too little. */
+        readonly from: string | null;
+        /** The reader reads that. */
+        readonly read: boolean;
+        readonly on: boolean;
+        /** It is in a language the reader does not read, and they said nothing against. */
+        readonly offered: boolean;
+        /** There is what it takes to put this language into that one. */
+        readonly can: boolean;
+        /** What has yet to be fetched for that, in bytes, and how much of it came where it is on its way. */
+        readonly fetch: number;
+        readonly came: number | null;
+        /** Why it is not done: what it takes did not come, could not do it, or the page is longer than one yes is good for. */
+        readonly failed: `network` | `engine` | `long` | null;
+    } | null;
+    /** What pages are put into. */
+    readonly to: string;
+    /** The languages something was said of. */
+    readonly choices: Readonly<Record<string, Exclude<LocalBrowserTranslating, `offer`>>>;
+    /** What was fetched and is kept for it, in bytes. */
+    readonly kept: number;
+}
+
+export type LocalBrowserTranslate =
+    /** Puts tab `id`'s page into the reader's language, fetching what that takes, or shows it as it was. */
+    | { readonly does: `on` | `off`; readonly id: number }
+    /** It is in this language, or pages are to be put into that one. */
+    | { readonly does: `from` | `to`; readonly id: number; readonly language: string }
+    | { readonly does: `choose`; readonly language: string; readonly choice: LocalBrowserTranslating }
+    /** Takes what was fetched off this computer. */
+    | { readonly does: `forget` };
+
+/** What translates `from` one language `to` another, by the names of its files (`translationPart`). */
+export interface LocalBrowserTranslator {
+    readonly script: string;
+    readonly wasm: string;
+    /** One, or two of which the second goes on from what the first made. */
+    readonly models: readonly {
+        readonly from: string;
+        readonly to: string;
+        readonly model: string;
+        readonly lex: string;
+        readonly vocabs: readonly string[];
+    }[];
+}
+
+/** Words of a page for this page to translate. */
+export interface LocalBrowserTranslationJob {
+    readonly job: number;
+    readonly with: LocalBrowserTranslator;
+    /** `marked` ones have marks among their words, written as HTML is, which go where those words go. */
+    readonly texts: readonly { readonly text: string; readonly marked: boolean }[];
+}
+
 export interface LocalBrowserState {
     readonly tabs: readonly LocalBrowserTab[];
     /** The tab in front: of those side by side, the one the address bar is about and the keyboard is in. */
@@ -420,6 +481,8 @@ export interface LocalBrowserState {
     readonly private?: boolean;
     readonly dark?: LocalBrowserDark;
     readonly blocker?: LocalBrowserBlocker;
+    /** Not where this browser cannot translate. */
+    readonly translation?: LocalBrowserTranslation;
     readonly asking?: LocalBrowserAsking | null;
     readonly login?: LocalBrowserLogin | null;
     /** The site in front has a video, protected or H.264, and what plays such a one came only after this browser started
@@ -757,6 +820,13 @@ export interface LocalBrowserHost {
     dark(when: LocalBrowserDark): Promise<void>;
     /** Shows the site in front in the dark, or as it was made; with neither, the other of what it is. */
     darkSite(on?: boolean): Promise<void>;
+    /** The languages pages can be in and be put into, to a reader of this app in `language`. */
+    translation(language: string): Promise<{ readonly from: readonly string[]; readonly to: readonly string[] }>;
+    translate(act: LocalBrowserTranslate): Promise<void>;
+    /** Hears what this page is to translate, which it answers with `translated`: as many texts, or none where it could not. */
+    onTranslate(listener: (job: LocalBrowserTranslationJob) => void): () => void;
+    translated(job: number, texts: readonly string[] | undefined): Promise<void>;
+    translationPart(name: string): Promise<ArrayBuffer>;
     /** Keeps adverts and trackers out of every site nothing was said of, or of none; cookie notices with them; and is
      *  `strict` with what a site learns. */
     blocker(on: boolean, notices: boolean, strict: boolean | undefined): Promise<void>;

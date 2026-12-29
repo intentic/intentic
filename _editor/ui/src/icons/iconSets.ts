@@ -201,6 +201,7 @@ export const ICONS = {
     times: ACTION_GLYPHS[`times`],
     toolbox: OBJECT_GLYPHS[`toolbox`],
     trackpad: OBJECT_GLYPHS[`trackpad`],
+    translate: OBJECT_GLYPHS[`translate`],
     trash: ACTION_GLYPHS[`trash`],
     undo: ACTION_GLYPHS[`undo`],
     unlock: STATUS_GLYPHS[`unlock`],

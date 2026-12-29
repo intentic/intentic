@@ -18467,6 +18467,33 @@
                 "app": "Jak Intentic",
                 "always": "Ciemne"
             },
+            "translate": {
+                "menu": "Tłumaczenie",
+                "title": "Przetłumacz tę stronę",
+                "into": "Przetłumacz na {language}",
+                "original": "Pokaż oryginał",
+                "unknown": "Język strony nie jest znany",
+                "comes": "Pobieranie od Mozilli, {came} z {size}",
+                "same": "Strona jest już w tym języku",
+                "none": "Niedostępne dla tych języków",
+                "fetches": "Wymaga {size} od Mozilli, jeden raz. Tekst strony zostaje na tym komputerze.",
+                "here": "Na tym komputerze, nic nie jest wysyłane",
+                "rest": "Przetłumacz resztę",
+                "from": "Z języka",
+                "to": "Na język",
+                "pagesIn": "Strony w języku: {language}",
+                "kept": "{size} zapisane na tym komputerze",
+                "choice": {
+                    "offer": "Proponuj",
+                    "always": "Zawsze",
+                    "never": "Nigdy"
+                },
+                "failed": {
+                    "network": "Pobieranie od Mozilli nie zostało ukończone.",
+                    "engine": "Tej strony nie udało się przetłumaczyć.",
+                    "long": "Ta strona jest bardzo długa, reszta została w oryginale."
+                }
+            },
             "blocker": {
                 "title": "Reklamy i śledzenie",
                 "here": "Blokuj reklamy i śledzenie na tej stronie",

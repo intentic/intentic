@@ -7,6 +7,8 @@ import { hearLinks } from "./links.js";
 import { Readable } from "./reading/readable.js";
 import { type Asked, darkFor, type Settings, type Word } from "./settings.js";
 import { type Came, Standing } from "./stands/standing.js";
+import { Translating, type Turn } from "./translate/translating.js";
+import { Writing } from "./translate/written.js";
 
 // THE ONE SCRIPT Intentic Browser runs in each page and each frame of it, before anything of the page's own, in a world the
 // page cannot reach. What it is to do comes with it (`intenticLooks`, written before it by the app), so the first frame is
@@ -21,6 +23,8 @@ interface Link {
     intenticLooksTold?: (settings: Settings) => void;
     /** The page is at another address, with no new document. */
     intenticLooksReads?: () => void;
+    /** The person wants the page in their language, or as it was made. */
+    intenticLooksTranslate?: (turn: Turn | null) => void;
     /** What the app answers a question with, by its number. */
     intenticLooksGive?: (id: number, body: string | null, kind: string) => void;
     /** Addresses this page asked for and was not let have. */
@@ -69,13 +73,15 @@ link.intenticLooksGive = (id, body, kind) => {
 };
 let next = 0;
 const PATIENCE_MS = 9000;
-const ask = <Answer>(question: Asked, made: (body: string, kind: string) => Answer): Promise<Answer | undefined> =>
+/** What translates may have to be started first, and has other pages before this one. */
+const TRANSLATES_MS = 60_000;
+const ask = <Answer>(question: Asked, made: (body: string, kind: string) => Answer, patience = PATIENCE_MS): Promise<Answer | undefined> =>
     new Promise((resolve) => {
         next += 1;
         const id = next;
         asked.set(id, (body, kind) => resolve(body === undefined ? undefined : made(body, kind)));
         say({ ...question, id });
-        setTimeout(() => link.intenticLooksGive?.(id, null, ``), PATIENCE_MS);
+        setTimeout(() => link.intenticLooksGive?.(id, null, ``), patience);
     });
 
 // Most answer a page that asks without its cookies, and mostly from the cache.
@@ -100,12 +106,23 @@ const fetchPicture = async (url: string): Promise<Blob | undefined> =>
 const fetchManifest = async (url: string): Promise<string | undefined> =>
     (await openly(url))?.text() ?? ask({ say: `fetch`, what: `manifest`, url }, (text) => text);
 
+// SAFETY: what the app answers with is what it was asked for, made by it as JSON (looks.rs).
+const read = <Answer>(body: string): Answer => JSON.parse(body) as Answer;
+
 const isTop = window.top === window;
 // A tab comes back as its own page was, not as the frames in it were.
 const standing = isTop ? new Standing(say) : undefined;
 const readable = isTop ? new Readable(say) : undefined;
 const shortcuts = isTop ? new Shortcuts(say, fetchManifest) : undefined;
-link.intenticLooksReads = () => readable?.again();
+const translating = isTop
+    ? new Translating((turn, texts) => ask({ say: `translate`, turn, texts }, (body) => read<string[]>(body), TRANSLATES_MS))
+    : undefined;
+const writing = translating === undefined ? undefined : new Writing(say, translating.wordsOf, translating.langOf);
+link.intenticLooksTranslate = (turn) => translating?.turn(turn);
+link.intenticLooksReads = () => {
+    readable?.again();
+    writing?.again();
+};
 let dark: DarkPage | undefined;
 
 const told = (settings: Settings, live: boolean): void => {
@@ -143,8 +160,6 @@ const handedDown = (event: MessageEvent): void => {
     }
 };
 
-// SAFETY: what the app answers with is what it was asked for, made by it as JSON (`blocker.rs`).
-const read = <Answer>(body: string): Answer => JSON.parse(body) as Answer;
 /** Whether adverts are kept out of this page. */
 let blocks = false;
 /** The page's notices are told no, and hidden as long as that takes (consent/veil.ts): what became of it, once it is over. */
@@ -198,6 +213,7 @@ const begin = (settings: Settings): void => {
     standing?.begin(link.intenticCame);
     link.intenticCame = undefined;
     readable?.begin();
+    writing?.begin();
     shortcuts?.begin();
     const refusal: Refusal = {};
     void hide(location.href, refusal);
@@ -229,6 +245,8 @@ const listen = (): void => {
     hearAsked();
     standing?.listen();
     readable?.listen();
+    writing?.listen();
+    translating?.listen();
     dark?.listen();
 };
 

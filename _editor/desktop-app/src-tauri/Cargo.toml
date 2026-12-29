@@ -60,6 +60,11 @@ tokio = { version = "1.53.3", features = ["time", "sync"] }
 # Both already in the graph at these versions, through rustls and the updater.
 aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys"] }
 flate2 = "1.1.10"
+# What is fetched packed with zstd, unpacked in Rust alone: the browser's engine (src/browser/engine/supply.rs), and
+# Mozilla's that translates (src/browser/translate/files.rs), whose models are gzip's.
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
+# Which language a page is written in, by the letters that go together in it (src/browser/translate/tongues.rs). MIT.
+whatlang = "0.18.0"
 # The one HTTP call this app makes for a page: a local window's account menu and Settings, sent with the session the
 # workspace signed in with (src/account.rs), since that page cannot hold it. The updater's client, at the updater's
 # features (rustls with no provider of its own), so this names what is already compiled into the graph rather than
@@ -133,8 +138,6 @@ webview2-com = "0.39.1"
 [target.'cfg(target_os = "linux")'.dependencies]
 # What the app and the browser's own windows say to each other (src/browser/engine.rs): both are built on this file.
 intentic-browser-wire = { path = "../../browser-engine/wire" }
-# The browser's engine, unpacked once it is fetched (src/browser/engine/supply.rs): zstd's decoder, in Rust alone.
-ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 # Cisco's decoder of H.264, unpacked once it is fetched (src/browser/engine/openh264.rs): bzip2, in Rust alone.
 bzip2 = "0.6"
 # deep-link 2.6.2 constructs ParseOption with two fields. rust-ini 0.21.2/3 added required fields in a patch

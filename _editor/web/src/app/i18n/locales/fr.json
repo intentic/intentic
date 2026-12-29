@@ -7612,6 +7612,33 @@
                 "app": "Comme Intentic",
                 "always": "Sombres"
             },
+            "translate": {
+                "menu": "Traduction",
+                "title": "Traduire cette page",
+                "into": "Traduire en {language}",
+                "original": "Afficher l'original",
+                "unknown": "La langue de la page n'est pas connue",
+                "comes": "Téléchargement depuis Mozilla, {came} sur {size}",
+                "same": "La page est déjà dans cette langue",
+                "none": "Indisponible pour ces langues",
+                "fetches": "Nécessite {size} de Mozilla, une seule fois. Le texte de la page reste sur cet ordinateur.",
+                "here": "Sur cet ordinateur, rien n'est envoyé",
+                "rest": "Traduire le reste",
+                "from": "De",
+                "to": "Vers",
+                "pagesIn": "Pages en {language}",
+                "kept": "{size} conservés sur cet ordinateur",
+                "choice": {
+                    "offer": "Proposer",
+                    "always": "Toujours",
+                    "never": "Jamais"
+                },
+                "failed": {
+                    "network": "Le téléchargement depuis Mozilla n'a pas abouti.",
+                    "engine": "Cette page n'a pas pu être traduite.",
+                    "long": "Cette page est très longue, le reste est en version originale."
+                }
+            },
             "blocker": {
                 "title": "Publicités et traceurs",
                 "here": "Bloquer les publicités et traceurs sur ce site",

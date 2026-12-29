@@ -7612,6 +7612,33 @@
                 "app": "With Intentic",
                 "always": "Dark"
             },
+            "translate": {
+                "menu": "Translation",
+                "title": "Translate this page",
+                "into": "Translate into {language}",
+                "original": "Show the original",
+                "unknown": "Its language is not known",
+                "comes": "Fetching from Mozilla, {came} of {size}",
+                "same": "It is in this language already",
+                "none": "Not available for these languages",
+                "fetches": "Needs {size} from Mozilla, once. The page's text stays on this computer.",
+                "here": "On this computer, nothing is sent",
+                "rest": "Translate the rest",
+                "from": "From",
+                "to": "To",
+                "pagesIn": "Pages in {language}",
+                "kept": "{size} kept on this computer",
+                "choice": {
+                    "offer": "Offer",
+                    "always": "Always",
+                    "never": "Never"
+                },
+                "failed": {
+                    "network": "The download from Mozilla did not finish.",
+                    "engine": "This page could not be translated.",
+                    "long": "This page is very long, and its rest is as it was."
+                }
+            },
             "blocker": {
                 "title": "Ads and trackers",
                 "here": "Keep ads and trackers out of this site",

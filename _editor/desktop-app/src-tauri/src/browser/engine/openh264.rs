@@ -6,8 +6,8 @@
 //!
 //! The engine takes it up only as it starts. What comes later, or is turned off or on, holds from the next start.
 
+use super::super::fetching::{brought, hash};
 use super::super::Browser;
-use super::supply;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io;
@@ -209,7 +209,7 @@ fn bring(app: &AppHandle, run: Run) {
 async fn fetched(run: &Run) -> Result<(), String> {
     fs::create_dir_all(&run.folder).map_err(|error| error.to_string())?;
     let part = run.folder.join(format!("{}.part", run.cisco.file()));
-    supply::brought(&run.cisco.url, run.cisco.size, &part).await?;
+    brought(&run.cisco.url, run.cisco.size, &part, |_| true).await?;
     let run = run.clone();
     tauri::async_runtime::spawn_blocking(move || unpacked(&run, &part))
         .await
@@ -219,7 +219,7 @@ async fn fetched(run: &Run) -> Result<(), String> {
 /// Puts what is packed in `part` in its place, whole or not at all, and any before it out of the way.
 fn unpacked(run: &Run, part: &Path) -> Result<(), String> {
     let said = |error: io::Error| error.to_string();
-    if supply::hash(part).map_err(said)? != run.cisco.sha256 {
+    if hash(part).map_err(said)? != run.cisco.sha256 {
         // Going on from it would come to the same.
         fs::remove_file(part).map_err(said)?;
         return Err("what came is not it".into());
@@ -296,7 +296,7 @@ mod tests {
         fs::write(&part, &packed).unwrap();
         fs::write(folder.join("libopenh264-2.6.0.so"), "an older one").unwrap();
         fs::write(folder.join(OFF), "").unwrap();
-        run.cisco.sha256 = supply::hash(&part).unwrap();
+        run.cisco.sha256 = hash(&part).unwrap();
         unpacked(&run, &part).unwrap();
         assert_eq!(fs::read(run.file()).unwrap(), b"a decoder");
         assert!(!is_on(&folder), "what the person chose stays");

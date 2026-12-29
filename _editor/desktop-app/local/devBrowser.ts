@@ -32,6 +32,7 @@ import { historyIcons, historyVerbs, wentTo } from "./devHistory";
 import { installDevOs, osVerb } from "./devOs";
 import { beginPlaying, playingVerbs } from "./devPlaying";
 import { broughtBeside, gone, led, moved, parted, separated, splitOf } from "./devSplit";
+import { translatedHtml, translateVerbs, translationOf } from "./devTranslate";
 
 /* THE BROWSER STOOD IN FOR ON A DEV SERVER (src-tauri/src/browser.rs): its tabs kept here, and each page in front a frame laid
    over its part of the rectangle the editor leaves, above everything the editor draws, as the app's own webviews are. A site that refuses
@@ -43,7 +44,8 @@ import { broughtBeside, gone, led, moved, parted, separated, splitOf } from "./d
    `?accounts` has others to open a page with (devAccounts.ts), and with `?tabs` a site open as one of them beside the usual one;
    `?playing` has something play in the first site's tab (devPlaying.ts);
    an app opened there has an updater's window in its tab first, then its own. Any page but the front of its site is an article,
-   and `?read` starts on one read as a document; one at `thin.` has nothing in it to read. */
+   and `?read` starts on one read as a document; one at `thin.` has nothing in it to read. With `?translate` they are in German
+   (devTranslate.ts). */
 
 let next = 1;
 let state: { tabs: LocalBrowserTab[]; active: number | null; closed: LocalBrowserTab[] } = { tabs: [], active: null, closed: [] };
@@ -256,6 +258,12 @@ const WINDOWS = query.has(`os`)
       ];
 let privateTabs = Number(query.get(`privateTabs`) ?? 0);
 
+const translated = (): Pick<LocalBrowserState, `translation`> => {
+    const front = state.tabs.find((tab) => tab.id === state.active);
+    const translation = translationOf(state.active, front !== undefined && front.drawn === undefined && /^https?:/u.test(front.url));
+    return translation === undefined ? {} : { translation };
+};
+
 const said = (): LocalBrowserState => ({
     tabs: [...state.tabs],
     active: state.active,
@@ -272,6 +280,7 @@ const said = (): LocalBrowserState => ({
     h264,
     sharing,
     ...accountsSaid(isPrivate),
+    ...translated(),
 });
 
 const TROUBLES: readonly LocalBrowserTrouble[] = [`gone`, `denied`, `locked`, `tooLarge`, `failed`];
@@ -296,7 +305,7 @@ const htmlOf = (tab: LocalBrowserTab): string => {
     if (tab.drawn === `editor`) {
         return sandboxHtml(tab);
     }
-    return tab.drawn === `app` || tab.program !== undefined ? appHtml(tab.title ?? ``) : siteHtml(tab.url);
+    return tab.drawn === `app` || tab.program !== undefined ? appHtml(tab.title ?? ``) : (translatedHtml(tab.id) ?? siteHtml(tab.url));
 };
 const inFront = () => splitOf(state.tabs, state.active);
 // One for each tab, made as it is first in front and kept until the tab goes, as its page is.
@@ -777,6 +786,10 @@ const lay = (): void => {
             const at = tab.program === `app` ? middleOf(room) : room;
             const frame = frameOf(tab);
             seen.add(frame);
+            const page = translatedHtml(tab.id);
+            if (page !== undefined && tab.program === undefined && tab.drawn === undefined && frame.srcdoc !== page) {
+                frame.srcdoc = page;
+            }
             // A program's window is the system's: nothing of the page's is over it.
             const cuts = tab.program === undefined ? placed.cuts : [];
             const box = { left: `${at.x}px`, top: `${at.y}px`, width: `${at.width}px`, height: `${at.height}px` };
@@ -1071,6 +1084,7 @@ export const browserVerb = (command: string, args: InvokeArgs | undefined): (() 
         ...historyVerbs(args),
         ...lookVerbs(given),
         ...playingVerbs(args),
+        ...translateVerbs(args, state.active, tell),
         ...downloadVerbs(
             given,
             (url) => act({ do: `open`, url }),

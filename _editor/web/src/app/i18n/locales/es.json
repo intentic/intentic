@@ -7612,6 +7612,33 @@
                 "app": "Como Intentic",
                 "always": "Oscuros"
             },
+            "translate": {
+                "menu": "Traducción",
+                "title": "Traducir esta página",
+                "into": "Traducir al {language}",
+                "original": "Mostrar el original",
+                "unknown": "No se conoce el idioma de la página",
+                "comes": "Descargando de Mozilla, {came} de {size}",
+                "same": "La página ya está en este idioma",
+                "none": "No disponible para estos idiomas",
+                "fetches": "Necesita {size} de Mozilla, una sola vez. El texto de la página se queda en este equipo.",
+                "here": "En este equipo, no se envía nada",
+                "rest": "Traducir el resto",
+                "from": "De",
+                "to": "A",
+                "pagesIn": "Páginas en {language}",
+                "kept": "{size} guardados en este equipo",
+                "choice": {
+                    "offer": "Ofrecer",
+                    "always": "Siempre",
+                    "never": "Nunca"
+                },
+                "failed": {
+                    "network": "La descarga de Mozilla no terminó.",
+                    "engine": "No se pudo traducir esta página.",
+                    "long": "Esta página es muy larga y el resto está en el original."
+                }
+            },
             "blocker": {
                 "title": "Anuncios y rastreadores",
                 "here": "Bloquear anuncios y rastreadores en este sitio",

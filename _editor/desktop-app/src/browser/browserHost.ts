@@ -10,6 +10,7 @@ import type {
     LocalBrowserRoster,
     LocalBrowserSource,
     LocalBrowserState,
+    LocalBrowserTranslationJob,
     LocalBrowserWanted,
 } from "@intentic/web/local-host";
 import { defineAsyncComponent } from "vue";
@@ -115,6 +116,11 @@ export const browserHost = (): LocalBrowserHost => ({
     logIn: (id, given) => invoke(`browser_log_in`, { id, given: given ?? null }),
     dark: (when) => invoke(`browser_dark`, { when }),
     darkSite: (on) => invoke(`browser_dark_site`, { on: on ?? null }),
+    translation: (language) => invoke(`browser_translation`, { language }),
+    translate: (act) => invoke(`browser_translate`, { act }),
+    onTranslate: (listener) => heard<LocalBrowserTranslationJob>(`browser://translate`, listener),
+    translated: (job, texts) => invoke(`browser_translated`, { job, texts: texts ?? null }),
+    translationPart: (name) => invoke<ArrayBuffer>(`browser_translation_part`, { name }),
     blocker: (on, notices, strict) => invoke(`browser_blocker`, { on, notices, strict: strict ?? null }),
     blockerSite: (on) => invoke(`browser_blocker_site`, { on }),
     permissions: async () => {
