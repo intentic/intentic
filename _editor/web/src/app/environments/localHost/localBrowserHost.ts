@@ -491,6 +491,8 @@ export interface LocalBrowserState {
     /** Whether the bar is away, folded into the tab in front (its browser/fold.rs); none where it cannot be, nor in an app
      *  older than that (2026-12-29). */
     readonly fold?: boolean;
+    /** It is there because it was asked for on that tab, whose arrow has it away again. */
+    readonly foldArrow?: boolean;
     /** The colour the page in front comes on, where it is to be shown in the dark. */
     readonly ground?: string | null;
     /** Closed tabs, newest first, under the ids they had. */
@@ -661,7 +663,7 @@ export interface LocalBrowserPlace {
     readonly viewport: number;
     readonly tall: number;
     /** How high the bar over it is, and whether that is away: the app lays a page that comes up by which it is about to be.
-     *  No height is said of one that is out for now in a row of its own, whose room it has already. */
+     *  No height is said of one that is out for now, whose room it has already. */
     readonly bar?: number;
     readonly folded?: boolean;
 }

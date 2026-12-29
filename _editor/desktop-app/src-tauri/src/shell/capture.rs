@@ -12,7 +12,7 @@
 
 mod clipboard;
 mod delivery;
-mod frame;
+pub(super) mod frame;
 mod names;
 mod recorder;
 mod surface;

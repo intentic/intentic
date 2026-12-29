@@ -58,7 +58,7 @@ export const browserHost = (): LocalBrowserHost => ({
     place: (place, cuts, tabs, own, rows) => invoke(`browser_place`, { place: place ?? null, cuts, tabs, own, rows }),
     picture: async (id) => {
         const bytes = await invoke<ArrayBuffer>(`browser_picture`, { id });
-        return bytes.byteLength === 0 ? undefined : new Blob([bytes], { type: `image/jpeg` });
+        return bytes.byteLength === 0 ? undefined : new Blob([bytes]);
     },
     playing: () => invoke<readonly LocalBrowserPlaying[]>(`browser_playing`),
     onPlaying: (listener) => heard(`browser://playing`, listener),

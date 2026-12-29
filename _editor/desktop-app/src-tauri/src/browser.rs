@@ -504,6 +504,9 @@ pub struct State {
     /// Whether the bar is away, folded into the tab in front (fold.rs); not said where it cannot be.
     #[serde(skip_serializing_if = "Option::is_none")]
     fold: Option<bool>,
+    /// It is there as a press on that tab had it, whose arrow has it away again.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    fold_arrow: bool,
     /// What the page in front comes on, where it is to be shown in the dark (looks.rs).
     ground: Option<&'static str>,
     closed: Vec<Tab>,
@@ -602,7 +605,9 @@ fn state_of(app: &AppHandle, label: &str) -> State {
         }
     }
     drop(hosts);
-    state.fold = fold::of(app, label);
+    let bar = fold::of(app, label);
+    state.fold = bar.map(|stands| stands.away);
+    state.fold_arrow = bar.is_some_and(|stands| !stands.away && stands.by_hand);
     state.small = small::shown(app, label);
     programs::equip(app, &mut state.tabs);
     let asking = state.active.and_then(|tab| browser.asks().of(tab).cloned());
@@ -715,7 +720,7 @@ fn draw(app: &AppHandle, label: &str) {
         let browser = handle.state::<Browser>();
         // A face the frame is not showing keeps its tabs, out of sight with it.
         let drawn = host.is_drawn();
-        let folded = fold::of(&handle, &label) == Some(true);
+        let folded = fold::of(&handle, &label).is_some_and(|stands| stands.away);
         // What stands in a tab is laid by the size the window has.
         let across = view::stood(&handle, &label)
             .map_or(0.0, |stood| f64::from(stood.size.0) / stood.scale.max(0.1));

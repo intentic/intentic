@@ -86,8 +86,14 @@ const imageOf = async (picture: Promise<Blob | undefined>): Promise<ImageBitmap 
     }
 };
 
-const draw = async (canvas: HTMLCanvasElement, image: ImageBitmap): Promise<void> => {
+/** Where a program's window begins that is this large: in the middle of its place, or at its corner where it is larger, as the
+ *  app has it (its shell/programs.rs). */
+const middleOf = (size: number): string => `max(0px, round(down, 50% - ${size / 2}px, 1px))`;
+
+/** A page's picture is in the screen's pixels, and fills its place. A window's is as large as that is. */
+const draw = async (canvas: HTMLCanvasElement, image: ImageBitmap, isWindow: boolean): Promise<void> => {
     [canvas.width, canvas.height] = [image.width, image.height];
+    [canvas.style.left, canvas.style.top] = isWindow ? [middleOf(image.width), middleOf(image.height)] : [``, ``];
     canvas.getContext(`2d`)?.drawImage(image, 0, 0);
     canvas.hidden = false;
     await afterPaint();
@@ -163,12 +169,12 @@ export const usePageStage = (
             canvas.hidden = true;
         }
     };
-    const still = async (id: number, own: number): Promise<void> => {
+    const still = async ({ id, program }: StagePane, own: number): Promise<void> => {
         const image = await imageOf(host.picture(id));
         const canvas = stillOf(id);
         if (own === turn && image !== undefined && canvas !== null && canvas !== undefined) {
             stills.add(id);
-            await draw(canvas, image);
+            await draw(canvas, image, program);
         }
         image?.close();
     };
@@ -196,7 +202,8 @@ export const usePageStage = (
         const placeNow = (): LocalBrowserPlace => ({ ...placeOf(element), ...bar() });
         const place = placeNow();
         const tabs = now.map(({ id }) => id);
-        const stilled = now.filter(isStilled).map(({ id }) => id);
+        const pictured = now.filter(isStilled);
+        const stilled = pictured.map(({ id }) => id);
         const away = now.filter((pane) => pane.drawn || isStilled(pane)).map(({ id }) => id);
         // Nothing is cut out of a page that is not there.
         const cuts = away.length === now.length ? [] : over;
@@ -211,7 +218,7 @@ export const usePageStage = (
                 ? [presented(element)]
                 : []),
             // One away already has its picture up, but for a tab this page drew something in the place of until now.
-            ...stilled.filter((id) => !gone.includes(id) || !stills.has(id)).map((id) => still(id, own)),
+            ...pictured.filter(({ id }) => !gone.includes(id) || !stills.has(id)).map((pane) => still(pane, own)),
         ]);
         if (away.length < now.length) {
             await say({ place, cuts: kept, tabs, own: gone, rows: roomy });
@@ -232,7 +239,7 @@ export const usePageStage = (
         }
     };
 
-    // The bar may be kept, or fold, and leave the rectangle as large as it was.
+    // The bar may come, or go, and leave the rectangle as large as it was.
     watch([panes, covers, () => bar().bar, () => bar().folded], soon, { flush: `post` });
     useMoves(stage, moved);
     onMounted(soon);

@@ -62,7 +62,7 @@ const { host, state, roster, sandboxes, carrier, marks, commands, thingCarrier, 
     marks: PageMarks;
     /** What the browser does, which the + finds too. */
     commands: readonly BrowserCommand[];
-    /** The bar is away, in the tab in front (fold/useFold.ts). */
+    /** The bar goes into the tab in front, and comes back out of it (fold/useFold.ts). */
     folded: StripTab[`folded`];
 }>();
 const emit = defineEmits<{

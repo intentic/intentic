@@ -50,13 +50,14 @@ it(`does the reverse of what is so already`, () => {
 });
 
 it(`folds the bar where it can be, in the word for what is in front`, () => {
-    const at = (tab: Partial<LocalBrowserTab>, fold: boolean) => {
-        const { commands, said, run } = made(tab, { fold });
+    const at = (tab: Partial<LocalBrowserTab>, fold: boolean, foldArrow?: true) => {
+        const { commands, said, run } = made(tab, { fold, ...(foldArrow ? { foldArrow } : {}) });
         run(`fold`);
         return { name: commands.find(({ id }) => id === `fold`)?.name, listed: commands.find(({ id }) => id === `fold`)?.listed, said };
     };
     expect(at({}, false)).toEqual({ name: t(`local.browser.fold.site`), listed: true, said: [{ do: `fold`, id: 3, on: true }] });
     expect(at({ program: `app` }, false).name).toBe(t(`local.browser.fold.app`));
-    // Folded, the bar has a button for it.
-    expect(at({}, true)).toEqual({ name: t(`local.browser.fold.keep`), listed: undefined, said: [{ do: `fold`, id: 3, on: false }] });
+    // The tab in front has the arrow for it.
+    expect(at({}, true)).toEqual({ name: t(`local.browser.fold.show`), listed: undefined, said: [{ do: `fold`, id: 3, on: false }] });
+    expect(at({}, false, true)).toEqual({ name: t(`local.browser.fold.site`), listed: undefined, said: [{ do: `fold`, id: 3, on: true }] });
 });

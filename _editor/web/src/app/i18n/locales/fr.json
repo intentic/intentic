@@ -7407,7 +7407,7 @@
             "fold": {
                 "site": "Replier la barre sur ce site",
                 "app": "Replier la barre pour cette application",
-                "keep": "Garder la barre"
+                "show": "Afficher la barre"
             },
             "tabPlace": {
                 "beside": "Ouvrir à côté",

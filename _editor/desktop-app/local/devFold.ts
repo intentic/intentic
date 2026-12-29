@@ -1,4 +1,4 @@
-import type { LocalBrowserPlace, LocalBrowserTab } from "@intentic/web/local-host";
+import type { LocalBrowserPlace, LocalBrowserState, LocalBrowserTab } from "@intentic/web/local-host";
 
 /* THE BAR FOLDED INTO THE TAB IN FRONT, STOOD IN FOR ON A DEV SERVER (src-tauri/src/browser/fold.rs): of which tab it is, and
    where that leaves its page. */
@@ -22,10 +22,11 @@ const foldOf = (tab: LocalBrowserTab): boolean | undefined => {
 };
 
 /** Of those side by side in front, of which the bar is about `active`. */
-export const foldSaid = (front: readonly LocalBrowserTab[], active: number | null): boolean | undefined => {
+export const foldSaid = (front: readonly LocalBrowserTab[], active: number | null): Pick<LocalBrowserState, `fold` | `foldArrow`> => {
     const own = front.find((tab) => tab.id === active);
     const isAwayBeside = front.every((tab) => tab === own || foldOf(tab) === true);
-    return own === undefined || !isAwayBeside ? undefined : foldOf(own);
+    const fold = own === undefined || !isAwayBeside ? undefined : foldOf(own);
+    return fold === undefined ? {} : { fold, ...(!fold && own !== undefined && said.has(keyOf(own)) ? { foldArrow: true } : {}) };
 };
 
 export const turnFold = (tab: LocalBrowserTab | undefined, on: boolean): void => {

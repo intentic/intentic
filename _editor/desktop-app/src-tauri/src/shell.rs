@@ -11,6 +11,8 @@ mod calls;
 #[cfg(target_os = "linux")]
 pub mod capture;
 #[cfg(target_os = "linux")]
+mod picture;
+#[cfg(target_os = "linux")]
 mod places;
 #[cfg(target_os = "linux")]
 mod programs;
@@ -192,7 +194,7 @@ impl crate::seams::Screen for Answers {
 
     #[cfg(target_os = "linux")]
     fn picture_of(&self, _app: &tauri::AppHandle, window: i64) -> Option<Vec<u8>> {
-        places::picture_of(window)
+        picture::of(window)
     }
 
     fn resized(&self, app: &tauri::AppHandle) {

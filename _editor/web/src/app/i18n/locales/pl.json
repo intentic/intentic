@@ -18282,7 +18282,7 @@
             "fold": {
                 "site": "Zwiń pasek na tej stronie",
                 "app": "Zwiń pasek dla tej aplikacji",
-                "keep": "Zostaw pasek"
+                "show": "Pokaż pasek"
             },
             "tabPlace": {
                 "beside": "Otwórz obok",

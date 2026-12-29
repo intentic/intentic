@@ -7407,7 +7407,7 @@
             "fold": {
                 "site": "Plegar la barra en este sitio",
                 "app": "Plegar la barra para esta aplicación",
-                "keep": "Mantener la barra"
+                "show": "Mostrar la barra"
             },
             "tabPlace": {
                 "beside": "Abrir al lado",

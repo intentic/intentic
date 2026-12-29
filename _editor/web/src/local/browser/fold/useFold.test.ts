@@ -77,20 +77,26 @@ it(`stands until the page that is to lie there does, but not for one that never 
     expect(fold.isFolded.value).toBe(true);
 });
 
-it(`comes out at a press on the tab and goes at the next, with the keyboard back in the page`, () => {
-    const { fold, focused } = show(at(1, true));
-    fold.toggle();
-    expect([fold.isOpen.value, fold.isSliding.value]).toEqual([true, true]);
-    expect(focused).not.toHaveBeenCalled();
-    fold.toggle();
-    expect(fold.isOpen.value).toBe(false);
-    expect(focused).toHaveBeenCalledTimes(1);
+it(`is seen to go where it was folded by hand, and not where one tab gives way to another`, async () => {
+    const { fold, to } = show(at(1, false));
+    await to(at(1, true));
+    expect([fold.isFolded.value, fold.isSliding.value]).toEqual([true, true]);
+    await to(at(2, true));
+    expect(fold.isSliding.value).toBe(false);
+    await to(at(1, false));
+    await to(at(2, true));
+    expect([fold.isFolded.value, fold.isSliding.value]).toEqual([true, false]);
 });
 
-it(`does not come out where it is not away`, () => {
-    const { fold } = show(at(1, false));
-    fold.toggle();
-    expect(fold.isOpen.value).toBe(false);
+it(`is there, and still, for what needs it, and not where it was there anyway`, async () => {
+    const { fold, to } = show(at(1, true));
+    const seen: boolean[] = [];
+    fold.withBar(() => seen.push(fold.isLent.value));
+    await nextTick();
+    expect([seen, fold.isSliding.value]).toEqual([[true], false]);
+    await to(at(1, false));
+    fold.withBar(() => seen.push(fold.isLent.value));
+    expect(seen).toEqual([true, false]);
 });
 
 it.each([
@@ -101,13 +107,13 @@ it.each([
     [`the picture of a program under it`, `[data-pane]`, false],
 ])(`hears of a press on %s`, (_name, where, stays) => {
     const { fold, press } = show(at(1, true));
-    fold.toggle();
+    fold.withBar(() => {});
     press(where);
-    expect(fold.isOpen.value).toBe(stays);
+    expect(fold.isLent.value).toBe(stays);
 });
 
-it(`goes with the keyboard: at Escape that nothing else took, and as the page has it`, () => {
-    const { fold } = show(at(1, true));
+it(`goes at Escape that nothing else took, with the keyboard back in the page`, () => {
+    const { fold, focused } = show(at(1, true));
     const escape = (taken: boolean): void => {
         const event = new KeyboardEvent(`keydown`, { key: `Escape`, cancelable: true });
         if (taken) {
@@ -115,72 +121,37 @@ it(`goes with the keyboard: at Escape that nothing else took, and as the page ha
         }
         window.dispatchEvent(event);
     };
-    fold.toggle();
+    fold.withBar(() => {});
     escape(true);
-    expect(fold.isOpen.value).toBe(true);
+    expect([fold.isLent.value, focused.mock.calls.length]).toEqual([true, 0]);
     escape(false);
-    expect(fold.isOpen.value).toBe(false);
-    fold.toggle();
-    window.dispatchEvent(new Event(`blur`));
-    expect(fold.isOpen.value).toBe(false);
+    expect([fold.isLent.value, fold.isSliding.value, focused.mock.calls.length]).toEqual([false, true, 1]);
 });
 
-describe(`over an app`, () => {
-    it(`is a row, and over a site it is not`, async () => {
-        const { fold, to } = show(at(1, true));
-        fold.toggle();
-        expect([fold.isOpen.value, fold.isRow.value]).toEqual([true, false]);
-        await to(at(3, true));
-        expect(fold.isRow.value).toBe(false);
-        fold.toggle();
-        expect([fold.isOpen.value, fold.isRow.value]).toEqual([true, true]);
-    });
-
-    it(`stays out while the app and the strip are worked in, until the press that put it out`, () => {
-        const { fold, press, focused } = show(at(3, true));
-        fold.toggle();
-        window.dispatchEvent(new Event(`blur`));
-        press(`b`);
-        press(`[data-pane]`);
-        expect(fold.isRow.value).toBe(true);
-        expect(focused).not.toHaveBeenCalled();
-        fold.toggle();
-        expect([fold.isOpen.value, fold.isRow.value]).toEqual([false, false]);
-        expect(focused).toHaveBeenCalledTimes(1);
-    });
-
-    it(`goes with what it came out for`, async () => {
-        const { fold, press } = show(at(3, true));
-        fold.withBar(() => document.body.append(document.createElement(`section`)));
-        await nextTick();
-        await nextTick();
-        expect(fold.isRow.value).toBe(true);
-        press(`[data-pane]`);
-        expect(fold.isOpen.value).toBe(false);
-    });
-
-    it(`is still there as the one beside it is gone to`, async () => {
-        const beside = [tab(1, { split: 7 }), tab(3, { program: `app`, split: 7 })];
-        const { fold, to } = show({ ...at(3, true), tabs: beside });
-        fold.toggle();
-        await to({ ...at(1, true), tabs: beside });
-        expect(fold.isRow.value).toBe(true);
-    });
-});
-
-it(`goes without a move as another tab comes to the front`, async () => {
-    const { fold, to } = show(at(1, true));
-    fold.toggle();
-    await to(at(2, true));
-    expect([fold.isFolded.value, fold.isOpen.value, fold.isSliding.value]).toEqual([true, false, false]);
-});
-
-it(`is there, and still, for what hangs from it`, async () => {
+it(`goes as the page has the keyboard, once the press that gave it that is over`, () => {
+    jest.useFakeTimers();
     const { fold } = show(at(1, true));
-    const seen: boolean[] = [];
-    fold.withBar(() => seen.push(fold.isOpen.value));
-    await nextTick();
-    expect([seen, fold.isSliding.value]).toEqual([[true], false]);
+    fold.withBar(() => {});
+    window.dispatchEvent(new Event(`blur`));
+    jest.advanceTimersByTime(100);
+    expect(fold.isLent.value).toBe(true);
+    // Asked for again by then.
+    window.dispatchEvent(new Event(`focus`));
+    jest.runAllTimers();
+    expect(fold.isLent.value).toBe(true);
+    window.dispatchEvent(new Event(`blur`));
+    jest.runAllTimers();
+    expect(fold.isLent.value).toBe(false);
+});
+
+it(`goes without a move as another tab comes to the front, and not as the one beside it is gone to`, async () => {
+    const beside = [tab(1, { split: 7 }), tab(2), tab(3, { program: `app`, split: 7 })];
+    const { fold, to } = show({ ...at(3, true), tabs: beside });
+    fold.withBar(() => {});
+    await to({ ...at(1, true), tabs: beside });
+    expect(fold.isLent.value).toBe(true);
+    await to({ ...at(2, true), tabs: beside });
+    expect([fold.isFolded.value, fold.isLent.value, fold.isSliding.value]).toEqual([true, false, false]);
 });
 
 it(`goes with what it came out for, but not where that kept the key to itself or the bar was pressed since`, async () => {
@@ -202,13 +173,13 @@ it(`goes with what it came out for, but not where that kept the key to itself or
     };
     const history = await opened();
     escape(() => {});
-    expect(fold.isOpen.value).toBe(true);
+    expect(fold.isLent.value).toBe(true);
     escape(() => history.remove());
-    expect(fold.isOpen.value).toBe(false);
+    expect(fold.isLent.value).toBe(false);
     const again = await opened();
     press(`u`);
     escape(() => again.remove());
-    expect(fold.isOpen.value).toBe(true);
+    expect(fold.isLent.value).toBe(true);
 });
 
 it(`tells of what came to it unseen, until it is seen`, async () => {
@@ -219,9 +190,9 @@ it(`tells of what came to it unseen, until it is seen`, async () => {
     };
     await comes(4);
     expect(fold.hasNews.value).toBe(true);
-    fold.toggle();
+    fold.withBar(() => {});
     await nextTick();
-    fold.toggle();
+    fold.close();
     await nextTick();
     expect(fold.hasNews.value).toBe(false);
     await comes(5);

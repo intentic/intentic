@@ -10,14 +10,14 @@
      colours, the extensions) is drawn for a website alone. Until then a sandbox had the whole stage, up to the
      strip. Of tabs side by side it is about the one the keyboard is in.
      WHERE IT HAS NOTHING TO SAY IT IS FOLDED INTO THE TAB IN FRONT (2026-12-29, fold/useFold.ts): over a game, an app or a
-     pinned site, and over any website by hand. A press on that tab has it over the page.
+     pinned site, and over any website by hand. A press on that tab has it back, and it stays as it was left.
      THE MIDDLE IS A SANDBOX'S WHERE IT HAS SOMETHING FOR IT (2026-12-28, bar/PageCentre.vue): its address is its name, which
      needs little of a bar that has nothing else in it, and its search was a row of its own over every page. Written in, the
      address has the room back. -->
 <script setup lang="ts">
 import { oneLine } from "@intentic/base/one-line";
 import { passedOn } from "@intentic/base/tracking";
-import { AnchoredOverlay, Button, Icon, ui } from "@intentic/ui";
+import { AnchoredOverlay, Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 import type {
@@ -244,30 +244,36 @@ const intoField = (): void => {
 
 /* THE BAR AWAY, in the tab in front. */
 const fold = useFold(host, () => state.value, { root, bar: row, news: () => downloads.value?.newest ?? 0 });
-const { isFolded, isOpen: isBarOut, isRow: isBarRow, isSliding: isBarSliding } = fold;
-const foldedInto = computed(() =>
-    isFolded.value ? { open: isBarOut.value, news: fold.hasNews.value ? t(`browsers.tools.downloads`) : undefined } : undefined,
-);
+const { isFolded, isLent: isBarLent, isSliding: isBarSliding } = fold;
+// The arrow the tab in front has for it: always while it is away, and where a press there had it back.
+const arrow = computed(() => {
+    if (!isFolded.value) {
+        return state.value?.fold === false && state.value.foldArrow === true ? { open: true } : undefined;
+    }
+    return { open: isBarLent.value, news: fold.hasNews.value ? t(`browsers.tools.downloads`) : undefined };
+});
+const onArrow = (): void => {
+    if (isBarLent.value) {
+        fold.toPage();
+    } else if (active.value !== undefined) {
+        void done({ do: `fold`, id: active.value.id, on: !isFolded.value }).then(() => host.focusPage());
+    }
+};
 // Only over a page this one is seen through: over another there is a hole as large as the bar, from its first frame to its last.
 const slides = computed(() => host.seesThrough === true && active.value?.program === undefined);
 const barPlace = computed(() => {
-    if (!isFolded.value || isBarRow.value) {
+    if (!isFolded.value || isBarLent.value) {
         return ``;
     }
-    const at = `absolute inset-x-0 top-(--bar-height) z-10`;
-    if (!slides.value) {
-        // It is seen until the page is back over it.
-        return isBarOut.value ? at : `${at} invisible ${isBarSliding.value ? `transition-[visibility] delay-100 duration-0` : ``}`;
+    const away = `invisible absolute inset-x-0 top-(--bar-height) z-10`;
+    if (!isBarSliding.value) {
+        return away;
     }
-    return `${at} ${isBarOut.value ? `` : `invisible -translate-y-full`} ${isBarSliding.value ? `transition-[translate,visibility] duration-150` : ``}`;
+    // Else it is seen until the page is back over it.
+    return `${away} ${slides.value ? `-translate-y-full transition-[translate,visibility] duration-150` : `transition-[visibility] delay-100 duration-0`}`;
 });
-// Out in a row, it has its room already, whether the app has it folded or by then kept.
-const stageBar = computed(() => ({ bar: isBarRow.value ? 0 : barHeight.value, folded: isFolded.value }));
-const keepBar = (): void => {
-    if (active.value !== undefined) {
-        void done({ do: `fold`, id: active.value.id, on: false }).then(() => host.focusPage());
-    }
-};
+// Lent, it has its room already, whether the app has it folded or by then there.
+const stageBar = computed(() => ({ bar: isBarLent.value ? 0 : barHeight.value, folded: isFolded.value }));
 
 // Come to, the browser has the keyboard: the page in front once it is laid, or a new tab's address bar (the watch below).
 // Never later, when it may be somebody's who is writing in the chat beside it.
@@ -460,9 +466,9 @@ onBeforeUnmount(() => {
             :marks="marks"
             :commands="commands"
             :thing-carrier="opening.carrier"
-            :folded="foldedInto"
+            :folded="arrow"
             class="z-20"
-            @bar="fold.toggle"
+            @bar="onArrow"
             @open="opening.open"
             @aim="opening.aim"
             @name-account="(wanted) => fold.withBar(() => accounts?.ask(wanted))"
@@ -477,7 +483,7 @@ onBeforeUnmount(() => {
                 centre === undefined || isAddressing ? `flex` : `grid grid-cols-[minmax(15rem,1fr)_minmax(8rem,24rem)_minmax(max-content,1fr)]`,
                 barPlace,
             ]"
-            :data-over-page="isFolded && !isBarRow && (isBarOut || slides) ? `` : undefined"
+            :data-over-page="isFolded && !isBarLent && slides ? `` : undefined"
         >
             <div class="flex min-w-0 flex-1 items-center gap-0.5">
                 <button
@@ -659,7 +665,6 @@ onBeforeUnmount(() => {
                     :places="sendPlaces(roster?.sandboxes ?? [], agents?.sandboxes ?? [])"
                     :menu="menuTrigger ?? undefined"
                 />
-                <Button v-if="isBarOut" size="small" tier="quiet" :label="t(`local.browser.fold.keep`)" class="mx-1" @click="keepBar" />
                 <!-- On a screen the strip says it, by what goes back from them. -->
                 <span
                     v-if="isPrivate && state?.screen !== true"

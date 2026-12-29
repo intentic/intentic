@@ -134,7 +134,8 @@ defineExpose({
                 :key="tab.id"
                 hidden
                 aria-hidden="true"
-                class="pointer-events-none absolute inset-0 size-full object-cover object-left-top"
+                class="pointer-events-none absolute"
+                :class="tab.program === undefined ? `inset-0 size-full object-cover object-left-top` : ``"
             />
         </div>
     </div>

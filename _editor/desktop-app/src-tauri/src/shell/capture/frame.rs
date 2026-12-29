@@ -114,19 +114,23 @@ impl Frame {
     }
 
     pub fn png(&self) -> Result<Vec<u8>, String> {
-        let mut bytes = Vec::with_capacity(self.rgb.len() / 4);
-        let mut encoder = png::Encoder::new(&mut bytes, self.width, self.height);
-        encoder.set_color(png::ColorType::Rgb);
-        encoder.set_depth(png::BitDepth::Eight);
-        // Whoever pressed the key waits for this one.
-        encoder.set_compression(png::Compression::Fast);
-        let mut writer = encoder.write_header().map_err(|error| error.to_string())?;
-        writer
-            .write_image_data(&self.rgb)
-            .map_err(|error| error.to_string())?;
-        writer.finish().map_err(|error| error.to_string())?;
-        Ok(bytes)
+        png_of((self.width, self.height), png::ColorType::Rgb, &self.rgb)
     }
+}
+
+/// Packed soon rather than small: somebody waits for each of these, who pressed a key or a sign on the bar.
+pub fn png_of(size: (u32, u32), colour: png::ColorType, pixels: &[u8]) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::with_capacity(pixels.len() / 4);
+    let mut encoder = png::Encoder::new(&mut bytes, size.0, size.1);
+    encoder.set_color(colour);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::Fast);
+    let mut writer = encoder.write_header().map_err(|error| error.to_string())?;
+    writer
+        .write_image_data(pixels)
+        .map_err(|error| error.to_string())?;
+    writer.finish().map_err(|error| error.to_string())?;
+    Ok(bytes)
 }
 
 #[cfg(test)]

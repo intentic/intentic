@@ -12,7 +12,7 @@ The address bar also finds open tabs, does sums (`18% of 240`) and runs commands
 
 Tabs and history (**Ctrl+H**) stay on this computer. **Ctrl+D** pins a tab. Private windows keep no history or sign-ins.
 
-Over games, apps and pinned sites the bar folds into the tab; press the tab to see it.
+Over games, apps and pinned sites the bar folds into the tab; press the tab to open or fold it.
 
 An unseen tab sleeps after an hour, or sooner when memory runs short. Pinned, private, agent, unsaved and playing tabs stay awake.
 

@@ -43,13 +43,16 @@ pub(super) struct Rect {
 }
 
 impl Rect {
+    /// All of `window`, as it is told where to be and how large. Sway leaves the title of one that has it out of `rect`: with
+    /// that missing, an ordinary sandbox's never filled its tab, and was moved down in it.
     pub fn of(window: &Value) -> Option<Self> {
         let side = |side: &str| window["rect"][side].as_i64();
+        let title = window["deco_rect"]["height"].as_i64().unwrap_or_default();
         Some(Rect {
             x: side("x")?,
-            y: side("y")?,
+            y: side("y")? - title,
             width: side("width")?,
-            height: side("height")?,
+            height: side("height")? + title,
         })
     }
 
@@ -787,6 +790,34 @@ mod tests {
         // What is seen of its tab is all the room there is.
         let (_, room) = programs.room(41, &strips()).unwrap();
         assert_eq!((room.x, room.y, room.width), (0, 80, 1000));
+    }
+
+    /// In the frame of an ordinary sandbox's, as sway 1.12 says it: `rect` begins under the title.
+    fn in_a_frame(id: i64, kind: &str) -> Value {
+        let mut framed = window(id, id, kind, "lab");
+        framed["sandbox_engine"] = json!("dev.intentic.sandbox");
+        framed["rect"] = json!({ "x": 0, "y": 27, "width": 406, "height": 203 });
+        framed["deco_rect"] = json!({ "x": 0, "y": 0, "width": 406, "height": 27 });
+        framed
+    }
+
+    #[test]
+    fn a_window_in_a_frame_is_as_large_as_that_with_its_title() {
+        let mut programs = Programs::default();
+        programs.opened(&in_a_frame(41, "con"), false);
+        programs.opened(&in_a_frame(42, "floating_con"), true);
+        let windows = vec![standing(41, 0.0, 1000.0), standing(42, 1000.0, 800.0)];
+        programs.stand("browser-1", vec![5, 6], windows);
+        let commands = arrange(&mut programs);
+        let own = "resize set 406 px 230 px, move absolute position 1197 px 465 px";
+        assert!(commands.ends_with(own), "{commands}");
+        // It fills its tab, whose room was all it was told.
+        let mut told = in_a_frame(41, "floating_con");
+        told["rect"] = json!({ "x": 0, "y": 107, "width": 1000, "height": 973 });
+        let rect = Rect::of(&told).unwrap();
+        programs.sized(41, (rect.width, rect.height), &strips());
+        assert!(arrange(&mut programs).is_empty());
+        assert_eq!((rect.x, rect.y), (0, 80));
     }
 
     #[test]

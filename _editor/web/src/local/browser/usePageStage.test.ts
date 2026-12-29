@@ -77,7 +77,7 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
     const dialog = box(document.createElement(`div`));
     const menu = document.createElement(`div`);
     menu.getBoundingClientRect = () => new DOMRect(700, 0, 200, 300);
-    return { app, told, bars, next, dialog, menu, panes, bar, holdUp, stillUp, mount: () => void app.mount(root) };
+    return { app, told, bars, next, dialog, menu, panes, bar, holdUp, stills, stillUp, mount: () => void app.mount(root) };
 };
 const page = (id: number): StagePane => ({ id, drawn: false, program: false, row: false });
 const drawing = globalThis.createImageBitmap;
@@ -146,6 +146,20 @@ it(`puts that picture away where this page draws something there, or another tab
     expect(await settled(() => (panes.value = [{ ...program, drawn: true }]))).toEqual([]);
     expect(await settled(() => (panes.value = [program]))).toEqual([2]);
     expect(await settled(() => (panes.value = [page(1)]))).toEqual([]);
+    app.unmount();
+});
+
+it(`has a window's picture as large as the window and where that is, and a page's over all its place`, async () => {
+    globalThis.createImageBitmap = async () => ({ width: 401, height: 230, close: () => {} });
+    const { app, next, dialog, mount, stills } = laidOver([page(1), { id: 2, drawn: false, program: true, row: false }]);
+    await next(mount);
+    await next(() => document.body.append(dialog));
+    const at = (id: number): readonly unknown[] => {
+        const { width, height, style } = stills.get(id) ?? document.createElement(`canvas`);
+        return [width, height, style.left, style.top];
+    };
+    expect(at(1)).toEqual([401, 230, ``, ``]);
+    expect(at(2)).toEqual([401, 230, `max(0px, round(down, 50% - 200.5px, 1px))`, `max(0px, round(down, 50% - 115px, 1px))`]);
     app.unmount();
 });
 

@@ -1,11 +1,11 @@
 //! WHETHER THE BAR IS OUT OF THE WAY OF WHAT IS IN FRONT (2026-12-29). The strip always stays, with the tabs and the clock on
-//! it; the bar under it folds into the tab in front, which wears an arrow for it, and comes back at a press there: over a
-//! site's page, and in a row of its own over an app, which makes room (the web's local/browser/fold/useFold.ts). What is here
-//! says of which tab it does.
+//! it; the bar under it folds into the tab in front, which wears an arrow for it, and comes back at a press there, in its own
+//! row (the web's local/browser/fold/useFold.ts). What is here says of which tab it does.
 //!
 //! BY ITSELF IT FOLDS ONLY WHERE IT HAS NOTHING TO SAY: over a game or an app, which has no address, and over a site the person
 //! pinned, which they know. One with something of its own on the bar (bar.rs) keeps it. Any other website keeps it until it
-//! is folded there by hand, and what was said by hand is kept for the site or the app, either way.
+//! is folded there by hand. OPENED BY HAND IT STAYS OPEN, AND FOLDED IT STAYS AWAY, for the site or the app (the owner), and
+//! the arrow is there for the other of the two.
 //!
 //! IT IS BACK BY ITSELF where somebody has to read it: a pinned tab that was sent to another site, a connection that proves
 //! nothing, a site known to do harm. Nothing else moves it, no pointer near the edge and no scrolling, for a page that
@@ -24,13 +24,21 @@ use tauri::{AppHandle, Manager, Url};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct Known {
-    /// Where it was folded, or kept, by hand, by [`key_of`].
+    /// Where it was folded, or opened, by hand, by [`key_of`].
     #[serde(default)]
     said: Sites,
     /// The pinned sites that were seen with something of their own on the bar. A page says it only once it is there, and the
     /// bar would go and come back at each start.
     #[serde(default)]
     has: BTreeSet<String>,
+}
+
+/// How the bar over what is in front stands, where it can be away at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stands {
+    pub away: bool,
+    /// As a press had it, and not by itself.
+    pub by_hand: bool,
 }
 
 #[derive(Debug, Default)]
@@ -84,22 +92,33 @@ impl Folds {
         tab.program.is_some() || editor::is_app(&tab.url)
     }
 
-    /// Whether the bar over `tab` is away; none where it cannot be. Pure.
-    fn of(&self, tab: &Tab, more: bool, private: bool) -> Option<bool> {
+    /// How the bar over `tab` stands; none where it cannot be away. Pure.
+    fn of(&self, tab: &Tab, more: bool, private: bool) -> Option<Stands> {
         if !may(tab) {
             return None;
         }
         let said = self.known.said.of(&key_of(tab)?, private);
-        Some(said.unwrap_or_else(|| self.usually(tab, more)))
+        Some(Stands {
+            away: said.unwrap_or_else(|| self.usually(tab, more)),
+            by_hand: said.is_some(),
+        })
     }
 
-    /// The same of the tabs in front, of which the bar is about `active`: away only where each of them has it so, for it would
+    /// Whether what was said by hand of `key` is news to save. It is kept where the bar would be so anyway too, for the
+    /// arrow it is had back by.
+    fn says(&mut self, key: &str, folded: bool, private: bool) -> bool {
+        self.known.said.tell(key, folded, !folded, private)
+    }
+
+    /// How it stands over the tabs in front, of which it is about `active`: away only where each of them has it so, for it would
     /// go and come as one or the other is worked in. None where a press on "fold" would do nothing. Pure.
-    fn of_front(&self, front: &[Tab], active: u32, more: &[u32], private: bool) -> Option<bool> {
+    fn of_front(&self, front: &[Tab], active: u32, more: &[u32], private: bool) -> Option<Stands> {
         let of = |tab: &Tab| self.of(tab, more.contains(&tab.id), private);
         let own = of(front.iter().find(|tab| tab.id == active)?)?;
         let mut others = front.iter().filter(|tab| tab.id != active);
-        others.all(|tab| of(tab) == Some(true)).then_some(own)
+        others
+            .all(|tab| of(tab).is_some_and(|stands| stands.away))
+            .then_some(own)
     }
 
     /// The last private window closed.
@@ -163,8 +182,8 @@ fn may(tab: &Tab) -> bool {
     }
 }
 
-/// Whether the bar in window `label` is away; none where it cannot be, and there is nothing to offer.
-pub(super) fn of(app: &AppHandle, label: &str) -> Option<bool> {
+/// How the bar in window `label` stands; none where it cannot be away, and there is nothing to offer.
+pub(super) fn of(app: &AppHandle, label: &str) -> Option<Stands> {
     let browser = app.state::<Browser>();
     let (front, active, private) = {
         let hosts = browser.hosts();
@@ -178,7 +197,7 @@ pub(super) fn of(app: &AppHandle, label: &str) -> Option<bool> {
     folds.of_front(&front, active, &more, private)
 }
 
-/// Folds the bar for what is in tab `id`, or keeps it there, from now on and in every window.
+/// Folds the bar for what is in tab `id`, or has it there, from now on and in every window.
 pub(super) fn turn(app: &AppHandle, id: u32, folded: bool) {
     let browser = app.state::<Browser>();
     let tab = browser.with_host_of(id, |_, host| {
@@ -190,11 +209,9 @@ pub(super) fn turn(app: &AppHandle, id: u32, folded: bool) {
     let Some(key) = key_of(&tab).filter(|_| may(&tab)) else {
         return;
     };
-    let more = !programs::with_more(app, std::slice::from_ref(&tab)).is_empty();
     {
         let mut folds = browser.folds();
-        let usual = folds.usually(&tab, more);
-        if folds.known.said.tell(&key, folded, usual, private) {
+        if folds.says(&key, folded, private) {
             folds.keep();
         }
     }
@@ -243,17 +260,20 @@ mod tests {
         Tab::drawn(id, &url, drawn, Some("box-a".into()))
     }
 
-    /// Says of `tab` what a press says, with nothing of its app's besides.
+    /// Says of `tab` what a press says.
     fn say(folds: &mut Folds, tab: &Tab, folded: bool) {
-        let usual = folds.usually(tab, false);
-        let key = key_of(tab).unwrap();
-        folds.known.said.tell(&key, folded, usual, false);
+        folds.says(&key_of(tab).unwrap(), folded, false);
+    }
+
+    /// Whether the bar over `tab` is away, whoever had it so.
+    fn is_away(folds: &Folds, tab: &Tab) -> Option<bool> {
+        folds.of(tab, false, false).map(|stands| stands.away)
     }
 
     #[test]
     fn it_folds_by_itself_over_a_pinned_site_and_an_app() {
         let folds = Folds::default();
-        let of = |tab: &Tab| folds.of(tab, false, false);
+        let of = |tab: &Tab| is_away(&folds, tab);
         assert_eq!(of(&pinned(1, "https://mail.test/inbox")), Some(true));
         assert_eq!(of(&window(1, "org.gimp.GIMP")), Some(true));
         assert_eq!(of(&page(1, "/floating/app?app=a", Drawn::App)), Some(true));
@@ -275,20 +295,22 @@ mod tests {
     fn what_has_something_on_the_bar_keeps_it() {
         let mut folds = Folds::default();
         assert_eq!(
-            folds.of(&window(1, "org.gimp.GIMP"), true, false),
+            folds
+                .of(&window(1, "org.gimp.GIMP"), true, false)
+                .map(|stands| stands.away),
             Some(false)
         );
         let mut mail = pinned(1, "https://mail.test/");
         mail.bar = shortcut();
-        assert_eq!(folds.of(&mail, false, false), Some(false));
+        assert_eq!(is_away(&folds, &mail), Some(false));
         assert!(folds.known.has.insert(key_of(&mail).unwrap()));
         // Its page has not said it yet, the next time.
         assert_eq!(
-            folds.of(&pinned(2, "https://mail.test/"), false, false),
+            is_away(&folds, &pinned(2, "https://mail.test/")),
             Some(false)
         );
         say(&mut folds, &mail, true);
-        assert_eq!(folds.of(&mail, false, false), Some(true));
+        assert_eq!(is_away(&folds, &mail), Some(true));
     }
 
     #[test]
@@ -299,7 +321,7 @@ mod tests {
             url: url.into(),
             ..mail.clone()
         };
-        let of = |tab: &Tab| folds.of(tab, false, false);
+        let of = |tab: &Tab| is_away(&folds, tab);
         assert_eq!(of(&at("https://calendar.mail.test/")), Some(true));
         assert_eq!(of(&at("https://id.test/sign-in")), None);
         assert_eq!(of(&at("http://mail.test/inbox")), None);
@@ -333,7 +355,7 @@ mod tests {
             stood: Some("https://mail.test/thread/7".into()),
             ..pinned(1, url)
         };
-        let of = |tab: &Tab| folds.of(tab, false, false);
+        let of = |tab: &Tab| is_away(&folds, tab);
         assert_eq!(of(&at("https://mail.test/inbox")), Some(true));
         assert_eq!(of(&at("https://id.test/sign-in")), None);
         let unknown = Tab {
@@ -349,24 +371,38 @@ mod tests {
         let news = Tab::new(1, "https://www.news.test/today");
         say(&mut folds, &news, true);
         assert_eq!(
-            folds.of(&Tab::new(2, "https://news.test/"), false, false),
+            is_away(&folds, &Tab::new(2, "https://news.test/")),
             Some(true)
         );
         assert_eq!(
-            folds.of(&Tab::new(2, "https://other.test/"), false, false),
+            is_away(&folds, &Tab::new(2, "https://other.test/")),
             Some(false)
         );
         let gimp = page(1, "/floating/app?app=debian%3Agimp", Drawn::App);
         say(&mut folds, &gimp, false);
         // The window that takes the place of its page is the same app.
+        assert_eq!(is_away(&folds, &window(2, "org.gimp.GIMP")), Some(false));
         assert_eq!(
-            folds.of(&window(2, "org.gimp.GIMP"), false, false),
-            Some(false)
-        );
-        assert_eq!(
-            folds.of(&window(2, "org.inkscape.Inkscape"), false, false),
+            is_away(&folds, &window(2, "org.inkscape.Inkscape")),
             Some(true)
         );
+    }
+
+    #[test]
+    fn the_arrow_is_there_for_what_was_said_by_hand_and_no_more() {
+        let mut folds = Folds::default();
+        let stands = |away, by_hand| Some(Stands { away, by_hand });
+        let news = Tab::new(1, "https://news.test/");
+        assert_eq!(folds.of(&news, false, false), stands(false, false));
+        say(&mut folds, &news, true);
+        assert_eq!(folds.of(&news, false, false), stands(true, true));
+        // As it would be by itself, and it was folded here before.
+        say(&mut folds, &news, false);
+        assert_eq!(folds.of(&news, false, false), stands(false, true));
+        let mail = pinned(2, "https://mail.test/");
+        assert_eq!(folds.of(&mail, false, false), stands(true, false));
+        say(&mut folds, &mail, false);
+        assert_eq!(folds.of(&mail, false, false), stands(false, true));
     }
 
     #[test]
@@ -375,8 +411,10 @@ mod tests {
         let mail = pinned(1, "https://mail.test/");
         let news = Tab::new(2, "https://news.test/");
         let new = Tab::new(3, "");
-        let of =
-            |folds: &Folds, front: &[Tab], active: u32| folds.of_front(front, active, &[], false);
+        let of = |folds: &Folds, front: &[Tab], active: u32| {
+            let stands = folds.of_front(front, active, &[], false);
+            stands.map(|stands| stands.away)
+        };
         let both = [mail.clone(), news.clone()];
         assert_eq!(of(&folds, &both, 1), None);
         // Folded there, it is away for both.

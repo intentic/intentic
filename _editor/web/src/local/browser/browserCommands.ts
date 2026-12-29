@@ -30,7 +30,7 @@ export interface CommandHands {
 
 const foldName = (t: TypedT, isFolded: boolean, front: LocalBrowserTab): string => {
     if (isFolded) {
-        return t(`local.browser.fold.keep`);
+        return t(`local.browser.fold.show`);
     }
     return front.drawn === undefined && front.program === undefined ? t(`local.browser.fold.site`) : t(`local.browser.fold.app`);
 };
@@ -60,13 +60,13 @@ export const browserCommands = (t: TypedT, state: LocalBrowserState | undefined,
                 listed: true,
                 run: () => hands.act({ do: `find`, id: front.id }),
             },
-        // Folded, the bar has a button that keeps it.
+        // Where the tab in front has an arrow for it, that is the way.
         front !== undefined &&
             state?.fold !== undefined && {
                 id: `fold`,
                 icon: state.fold ? `chevron-down` : `chevron-up`,
                 name: foldName(t, state.fold, front),
-                ...(state.fold ? {} : { listed: true }),
+                ...(state.fold || state.foldArrow === true ? {} : { listed: true }),
                 run: () => hands.toPage({ do: `fold`, id: front.id, on: state.fold !== true }),
             },
         translate && { id: `translate`, icon: `translate`, name: t(`local.browser.translate.menu`), listed: true, run: translate },

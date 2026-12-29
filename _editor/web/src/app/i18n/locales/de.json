@@ -7407,7 +7407,7 @@
             "fold": {
                 "site": "Leiste auf dieser Website einklappen",
                 "app": "Leiste für diese App einklappen",
-                "keep": "Leiste behalten"
+                "show": "Leiste anzeigen"
             },
             "tabPlace": {
                 "beside": "Daneben öffnen",

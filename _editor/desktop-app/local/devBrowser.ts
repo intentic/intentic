@@ -269,7 +269,7 @@ const said = (): LocalBrowserState => ({
     tabs: [...state.tabs],
     active: state.active,
     laid: laid(),
-    fold: foldSaid(inFront(), state.active),
+    ...foldSaid(inFront(), state.active),
     closed: [...state.closed],
     private: isPrivate,
     ...(query.has(`os`) ? { screen: true, privateTabs } : {}),
@@ -778,12 +778,12 @@ const GAP = 8;
 const PROGRAM = { width: 960, height: 600 };
 const middleOf = (at: LocalBrowserPlace): LocalBrowserPlace => {
     const [width, height] = [Math.min(PROGRAM.width, at.width), Math.min(PROGRAM.height, at.height)];
-    return { ...at, x: at.x + (at.width - width) / 2, y: at.y + (at.height - height) / 2, width, height };
+    return { ...at, x: at.x + Math.floor((at.width - width) / 2), y: at.y + Math.floor((at.height - height) / 2), width, height };
 };
 const lay = (): void => {
     const front = inFront();
     const whole = front.reduce((sum, { share = 1 }) => sum + share, 0);
-    const place = placed === null ? null : placeWith(placed.at, foldSaid(front, state.active) === true);
+    const place = placed === null ? null : placeWith(placed.at, foldSaid(front, state.active).fold === true);
     const wide = (place?.width ?? 0) - GAP * (front.length - 1);
     let left = place?.x ?? 0;
     const seen = new Set<HTMLIFrameElement>();

@@ -71,6 +71,21 @@ def check_picture(title, width, height):
         raise AssertionError(f"Expected a picture of {title} alone, {width} {height}, and got {seen}") from error
 
 
+def check_frame(title, x, y, width, height, room):
+    """What shell/programs.rs `Rect::of` and shell/picture.rs `room_in` take the size of a window in a frame from."""
+
+    def framed():
+        one = window(title)
+        rect, bar, inside = one["rect"], one["deco_rect"]["height"], one["window_rect"]
+        return bar and (rect["x"], rect["y"] - bar, rect["width"], rect["height"] + bar,
+                        inside["width"], inside["height"] + bar) == (x, y, width, height, *room)
+
+    try:
+        until(framed)
+    except AssertionError as error:
+        raise AssertionError(f"Expected {title} in a frame at {x}, {y}, {width} by {height}: {window(title)}") from error
+
+
 def click(x, title, y=350):
     # Aim at pixel centres. Sway converts these coordinates to single-precision fractions of the output.
     command(f"seat seat0 cursor set {x + 0.5} {y + 0.5}; seat seat0 cursor press button1; seat seat0 cursor release button1")
@@ -128,6 +143,13 @@ def check():
     check_box(0, 635, top=120, title="Shadowed")
     command(f'[con_id={shadowed}] move container to workspace "99:Out of sight"')
     check_picture("Shadowed", 635, 960)
+    # In the frame of an ordinary sandbox's (sandbox-windows.conf), it is told its size with that and the title.
+    command(f'[con_id={shadowed}] border normal 3, move container to workspace "1", '
+            "resize set 1920 px 1000 px, move absolute position 0 px 80 px")
+    check_frame("Shadowed", 0, 80, 1920, 1000, room=(1914, 997))
+    bar = window("Shadowed")["deco_rect"]["height"]
+    check_picture("Shadowed", 1914, 997 - bar)
+    command(f'[con_id={shadowed}] border none, move container to workspace "99:Out of sight"')
     command(f'[con_id={small}] move container to workspace "1"')
 
     # The small window of a video stays above a tab that comes after it, and above one that is pressed.

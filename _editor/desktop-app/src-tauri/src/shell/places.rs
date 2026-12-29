@@ -8,7 +8,6 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
@@ -100,23 +99,6 @@ pub(super) fn strip_at(label: &str, at: (f64, f64)) -> Option<String> {
         .iter()
         .find(|strip| strip.label != label && strip.rect.has(at))?;
     Some(there.label.clone())
-}
-
-/// What `window` shows now, as a JPEG: its own picture rather than the screen's, so an agent goes on with it while the
-/// screen is dark or locked, and nothing that stands over it is in it.
-pub(super) fn picture_of(window: i64) -> Option<Vec<u8>> {
-    let tree = ipc::tree().ok()?;
-    let window = intentic_sway_ipc::windows(&tree)
-        .into_iter()
-        .find(|each| each["id"].as_i64() == Some(window))?;
-    let taken = std::process::Command::new("grim")
-        .args(["-t", "jpeg", "-q", "85", "-T"])
-        .arg(window["foreign_toplevel_identifier"].as_str()?)
-        .arg("-")
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    taken.status.success().then_some(taken.stdout)
 }
 
 /* WHAT IS ASKED OF IT. */
