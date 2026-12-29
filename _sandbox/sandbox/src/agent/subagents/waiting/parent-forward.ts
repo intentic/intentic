@@ -224,21 +224,34 @@ type ParentReply =
     | { readonly kind: "here"; readonly old: boolean }
     | { readonly kind: "said"; readonly result: ToolResult; readonly unreachable?: true };
 
-// One call asked of the parent, its words-heard race and its fallbacks read; `signal` ends it.
-const askParent = async (
+// How long a single wait HTTP round-trip to the parent may stay parked: below Cloudflare's ~100 s origin timeout
+// (524) so long waits against an older parent (or through an edge proxy that buffers whitespace beats) never drop the
+// wait, looping cleanly until the caller's own deadline expires or work moves.
+const WAIT_SLICE_S = 50;
+
+// The remaining budget of a chunked wait, clamped to [1, WAIT_SLICE_S] seconds; undefined when the caller's deadline
+// has already elapsed.
+const remainingSliceS = (deadlineAt: number, now: number): number | undefined => {
+    const leftMs = deadlineAt - now;
+    if (leftMs <= 0) {
+        return undefined;
+    }
+    return Math.min(WAIT_SLICE_S, Math.max(1, Math.ceil(leftMs / 1000)));
+};
+
+const askParentOnce = async (
     deps: ParentSubagentsDeps,
     tool: string,
-    args: ToolArgs,
+    sent: ToolArgs,
     signal: AbortSignal,
     call?: ForwardedCall,
 ): Promise<ParentReply> => {
-    const sent = tool === "fanout" ? await withScriptRead(deps.cwd, args) : args;
     const listening = new AbortController();
     const both = AbortSignal.any([signal, listening.signal]);
     // Words said into this turn reach it here, never at the parent: a wait hands the turn back for them as it would locally.
     const heard = tool === "wait" ? wordsSaid(deps.conversations, deps.conversationId, both).then(() => ({ kind: "heard" as const })) : new Promise<never>(() => undefined);
     const options = {
-        timeoutMs: callDeadlineMs(tool, args),
+        timeoutMs: callDeadlineMs(tool, sent),
         signal: both,
         ...opt("callId", call?.callId),
         ...opt("senderTurn", tool === "send" ? deps.senderTurn?.(deps.conversationId) : undefined),
@@ -269,6 +282,39 @@ const askParent = async (
             return { kind: "said", result: unreachable(tool, answer.message), unreachable: true };
         case "aborted":
             return { kind: "said", result: text({ outcome: "aborted" }) };
+    }
+};
+
+// One call asked of the parent, its words-heard race and its fallbacks read; `signal` ends it. Long waits (> WAIT_SLICE_S)
+// are chunked into <= 50 s parent requests so edge proxies (Cloudflare 524 at 100 s) never sever a long wait.
+const askParent = async (
+    deps: ParentSubagentsDeps,
+    tool: string,
+    args: ToolArgs,
+    signal: AbortSignal,
+    call?: ForwardedCall,
+): Promise<ParentReply> => {
+    const sent = tool === "fanout" ? await withScriptRead(deps.cwd, args) : args;
+    if (tool !== "wait") {
+        return askParentOnce(deps, tool, sent, signal, call);
+    }
+    const asked = NumberField.safeParse(sent);
+    const totalS = waitSeconds(asked.success ? asked.data.timeoutSeconds : undefined);
+    if (totalS <= WAIT_SLICE_S) {
+        return askParentOnce(deps, tool, sent, signal, call);
+    }
+    const deadlineAt = Date.now() + totalS * 1000;
+    for (;;) {
+        const sliceS = remainingSliceS(deadlineAt, Date.now());
+        if (sliceS === undefined) {
+            return askParentOnce(deps, tool, { ...sent, timeoutSeconds: 5 }, signal, call);
+        }
+        const reply = await askParentOnce(deps, tool, { ...sent, timeoutSeconds: sliceS }, signal, call);
+        // Stop on any non-timeout outcome (finished, blocked, message, unknown-target, unreachable, aborted, fallback)
+        // or once the caller's full deadline has been reached.
+        if (reply.kind !== "result" || reply.outcome !== "timeout" || Date.now() >= deadlineAt - 1000 || signal.aborted) {
+            return reply;
+        }
     }
 };
 

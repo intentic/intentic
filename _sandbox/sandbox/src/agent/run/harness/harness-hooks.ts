@@ -192,7 +192,7 @@ const dirtyFilesOf = (
             const onDisk = join(context.localCwd, path);
             return { onDisk, path: fromWorktree(onDisk, context.base.spec.isolation?.plan) };
         }),
-        ...(await installs().catch((): string[] => [])).map((path) => ({ onDisk: join(deps.workspace.root, path), path })),
+        ...(await installs(since).catch((): string[] => [])).map((path) => ({ onDisk: join(deps.workspace.root, path), path })),
     ];
 };
 

@@ -428,15 +428,28 @@ export interface CheckoutReclaimRule {
     readonly atMost?: number;
 }
 
+// The live checkouts on disk as a set, read in one directory listing so quiet-checkout sweeps never spawn one
+// `git rev-parse` / `presence` probe per absent conversation (3,026 git calls/8h in the 2026-12-29 audit).
+// Uses Object.hasOwn so an unstubbed test Proxy that only stubs `presence` falls back cleanly without throwing.
+const standingOnDisk = async (worktrees: AgentArchiveDeps["agentWorktrees"]): Promise<ReadonlySet<string> | undefined> =>
+    Object.hasOwn(worktrees, "onDisk") ? await worktrees.onDisk() : undefined;
+
 export const sweepQuietCheckouts = async (deps: AgentArchiveDeps, rule: CheckoutReclaimRule, runningJobs: RunningJobs): Promise<string[]> => {
     const reclaimed: string[] = [];
     const due = deps.agents.list().filter((agent) => rule.due(agent) && !deps.conversations.running(agent.id));
+    if (due.length === 0) {
+        return reclaimed;
+    }
+    const onDisk = await standingOnDisk(deps.agentWorktrees);
     for (const agent of rule.order === undefined ? due : due.toSorted(rule.order)) {
         if (reclaimed.length === rule.atMost) {
             break;
         }
         const entry = deps.agents.entry(agent.id);
-        if (entry === undefined || !isIsolated(entry) || (await deps.agentWorktrees.presence(agent.id)) !== "present") {
+        if (entry === undefined || !isIsolated(entry)) {
+            continue;
+        }
+        if (onDisk !== undefined ? !onDisk.has(agent.id) : (await deps.agentWorktrees.presence(agent.id)) !== "present") {
             continue;
         }
         // Earlier reclaims and the disk probe yield: somebody may have used this card since the pass began.

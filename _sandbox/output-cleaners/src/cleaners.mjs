@@ -537,8 +537,8 @@ const READS_KEPT_OUTPUT = /\bretrieve-output\b|\/raw-output\//;
 
 // File-backed store of commandHash → bodyHash under <logsDir>/output-cache/<sessionKey>.json, read once and rewritten
 // on each miss. Fail-open on I/O error.
-export const openCacheStore = (logsDir, sessionKey) => {
-    const file = join(logsDir, "output-cache", `${sessionKey}.json`);
+export const openCacheStore = (logsDir, sessionKey, cacheDir) => {
+    const file = join(cacheDir ?? join(logsDir, "output-cache"), `${sessionKey}.json`);
     let map;
     try {
         map = new Map(Object.entries(JSON.parse(readFileSync(file, "utf8"))));

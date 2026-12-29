@@ -32,3 +32,24 @@ test("a runner brings back what its turns had running, and starts none of the ap
     await startWorkspaceApps(phaseOf(true, { processes, config: testConfig, panelToken: "token" }));
     expect(restored).toEqual(["restore"]);
 });
+
+test("a runner skips extension host, extension processes, local models and translator at boot", async () => {
+    const start = jest.fn(async () => undefined);
+    const { startBootRestores } = await import("./boot-restores.js");
+    // Only services touched by non-extension/non-resident restores are stubbed; touching extensionBackend,
+    // local models or translator would throw or call `start`.
+    const services = unstubbed<Services>("services", {
+        config: { ...testConfig, translator: { url: "http://127.0.0.1:8317", apiKey: "" } },
+        workspace: unstubbed<Services["workspace"]>("workspace", { root: "/nowhere" }),
+        capabilities: unstubbed<Services["capabilities"]>("capabilities", { list: async () => [] }),
+        sshKeys: unstubbed<Services["sshKeys"]>("sshKeys", {}),
+        pcDownloads: unstubbed<Services["pcDownloads"]>("pcDownloads", { start: async () => () => undefined }),
+        deviceTunnels: unstubbed<Services["deviceTunnels"]>("deviceTunnels", {}),
+        boot: unstubbed<Services["boot"]>("boot", { converged: new Promise(() => undefined) }),
+        extensionBackend: unstubbed<Services["extensionBackend"]>("extensionBackend", { start }),
+        logger,
+    });
+    startBootRestores(phaseOf(true, services));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(start).not.toHaveBeenCalled();
+});

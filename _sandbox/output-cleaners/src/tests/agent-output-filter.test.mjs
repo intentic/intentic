@@ -260,7 +260,7 @@ describe("the image's copy of the filter", () => {
         return seen;
     };
 
-    it.each(["agent-output-filter.mjs", "retrieve-output.mjs"])("copies every module %s imports where its import looks", (entry) => {
+    it.each(["agent-output-filter.mjs", "filter-worker.mjs", "retrieve-output.mjs"])("copies every module %s imports where its import looks", (entry) => {
         const copied = copiedToBin();
         const misplaced = [...reached(entry)].filter((file) => copied.get(file) !== posix.join(BIN, posix.dirname(file)));
         expect(misplaced.map((file) => `${file} -> ${copied.get(file) ?? "not copied"}`)).toEqual([]);

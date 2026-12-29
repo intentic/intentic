@@ -16,8 +16,19 @@ const overCapDue = (agent: AgentSummary, now: number): boolean => agent.home !==
 
 export const sweepCheckoutsOverCap = async (deps: AgentArchiveDeps, now: number, runningJobs: RunningJobs, cap: number = CHECKOUT_CAP): Promise<string[]> => {
     let standing = 0;
-    for (const { id } of deps.agents.list()) {
-        standing += (await deps.agentWorktrees.presence(id)) === "present" ? 1 : 0;
+    if (Object.hasOwn(deps.agentWorktrees, "onDisk")) {
+        // Single directory listing instead of calling presence(id) (which falls through to `git branchSha`) for every
+        // retired conversation on the board.
+        const onDisk = await deps.agentWorktrees.onDisk();
+        for (const { id } of deps.agents.list()) {
+            if (onDisk.has(id)) {
+                standing += 1;
+            }
+        }
+    } else {
+        for (const { id } of deps.agents.list()) {
+            standing += (await deps.agentWorktrees.presence(id)) === "present" ? 1 : 0;
+        }
     }
     if (standing <= cap) {
         return [];

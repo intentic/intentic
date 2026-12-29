@@ -203,6 +203,15 @@ export const openSearchStore = (dir: string): SearchStore => {
     db.exec(DDL);
     db.prepare("INSERT INTO meta(key, value) VALUES('schema', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(SCHEMA_VERSION);
 
+    // FTS5 contentless_delete shadow tables encode segment ids as `(segment << 37) | page`, which crosses
+    // Number.MAX_SAFE_INTEGER at segment 65536 (9007336693694464) when automerge runs inside an INSERT/DELETE.
+    // Node's StatementSync.run() converts sqlite3_last_insert_rowid() to a JS number and throws unless BigInts are
+    // enabled on the statement (none of these statements use the returned lastInsertRowid).
+    const bigIntStmt = (sql: string) => {
+        const stmt = db.prepare(sql);
+        stmt.setReadBigInts(true);
+        return stmt;
+    };
     const openSource = db.prepare("INSERT INTO source(key, kind) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET kind = excluded.kind RETURNING id");
     const insertLine = db.prepare("INSERT INTO line(source, rank) VALUES(?, ?)");
     const shelves = (deeds: boolean): readonly Shelf[] => (deeds ? [SPEECH, DEEDS] : [SPEECH]);
@@ -210,8 +219,8 @@ export const openSearchStore = (dir: string): SearchStore => {
         shelves(true).map((shelf) => [
             shelf,
             {
-                text: db.prepare(`INSERT INTO ${shelf.text}(id, text) VALUES(?, ?)`),
-                index: db.prepare(`INSERT INTO ${shelf.index}(rowid, words) VALUES(?, ?)`),
+                text: bigIntStmt(`INSERT INTO ${shelf.text}(id, text) VALUES(?, ?)`),
+                index: bigIntStmt(`INSERT INTO ${shelf.index}(rowid, words) VALUES(?, ?)`),
             },
         ]),
     );
@@ -219,8 +228,8 @@ export const openSearchStore = (dir: string): SearchStore => {
         ...shelves(true).flatMap(({ index, text }) => [forgetSql(index, "rowid"), forgetSql(text, "id")]),
         "DELETE FROM line WHERE source = (SELECT id FROM source WHERE key = ?)",
         "DELETE FROM source WHERE key = ?",
-    ].map((sql) => db.prepare(sql));
-    const stampSource = db.prepare(`
+    ].map(bigIntStmt);
+    const stampSource = bigIntStmt(`
         INSERT INTO source(key, kind, version, lines) VALUES(?, ?, ?, ?)
         ON CONFLICT(key) DO UPDATE SET kind = excluded.kind, version = excluded.version, lines = excluded.lines
     `);

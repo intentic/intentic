@@ -184,23 +184,31 @@ const bringUp = async (state: PulseState): Promise<boolean> => {
         state.reason = "the sandbox's audio server would not start";
         return false;
     }
-    // What an earlier daemon offered is offered afresh: nobody writes into its pipes any more, and its screen sink may
-    // be on a FIFO the host has since made anew.
-    for (const [index = "", name = ""] of lines(await seams.pactl("list", "short", "modules"))) {
-        if (name === "module-pipe-source" || name === "module-pipe-sink" || name === "module-suspend-on-idle") {
-            await seams.pactl("unload-module", index);
+    // Fetch existing modules, sources, and sinks concurrently (instead of three sequential pactl spawns), then unload
+    // stale pipes and load any missing defaults in parallel.
+    const [modulesOut, sourcesOut, sinksOut] = await Promise.all([
+        seams.pactl("list", "short", "modules"),
+        seams.pactl("list", "short", "sources"),
+        seams.pactl("list", "short", "sinks"),
+    ]);
+    const unload = lines(modulesOut)
+        .filter(([, name = ""]) => name === "module-pipe-source" || name === "module-pipe-sink" || name === "module-suspend-on-idle")
+        .map(([index = ""]) => seams.pactl("unload-module", index));
+    const sources = lines(sourcesOut).map(([, name]) => name);
+    const sinks = lines(sinksOut).map(([, name]) => name);
+    const ensureSource = async (): Promise<void> => {
+        if (!sources.includes(SILENT_SOURCE)) {
+            await seams.pactl("load-module", "module-null-source", `source_name=${SILENT_SOURCE}`, "rate=48000", "channels=2");
         }
-    }
-    const sources = lines(await seams.pactl("list", "short", "sources")).map(([, name]) => name);
-    if (!sources.includes(SILENT_SOURCE)) {
-        await seams.pactl("load-module", "module-null-source", `source_name=${SILENT_SOURCE}`, "rate=48000", "channels=2");
-    }
-    await seams.pactl("set-default-source", SILENT_SOURCE);
-    const sinks = lines(await seams.pactl("list", "short", "sinks")).map(([, name]) => name);
-    if (!sinks.includes(DISCARD_SINK)) {
-        await seams.pactl("load-module", "module-null-sink", `sink_name=${DISCARD_SINK}`, "rate=48000", "channels=2");
-    }
-    await seams.pactl("set-default-sink", DISCARD_SINK);
+        await seams.pactl("set-default-source", SILENT_SOURCE);
+    };
+    const ensureSink = async (): Promise<void> => {
+        if (!sinks.includes(DISCARD_SINK)) {
+            await seams.pactl("load-module", "module-null-sink", `sink_name=${DISCARD_SINK}`, "rate=48000", "channels=2");
+        }
+        await seams.pactl("set-default-sink", DISCARD_SINK);
+    };
+    await Promise.all([...unload, ensureSource(), ensureSink()]);
     state.running = true;
     state.reason = undefined;
     runningServer = serverOf(state.deps.dir);
@@ -315,20 +323,28 @@ const withdraw = async (state: PulseState, ref: string): Promise<void> => {
 const sourcesPass = async (state: PulseState): Promise<void> => {
     const granted = new Set((await state.deps.broker.sources()).filter((source) => source.granted).map((source) => source.ref));
     state.wantsSources = granted.size > 0;
+    const wasRunning = state.running;
     if (!(await serveAsNeeded(state))) {
         return;
     }
+    let changed = !wasRunning;
     for (const ref of state.offered.keys()) {
         if (!granted.has(ref)) {
             await withdraw(state, ref);
+            changed = true;
         }
     }
     for (const ref of granted) {
         if (!state.offered.has(ref)) {
             await offer(state, ref);
+            changed = true;
         }
     }
-    await refreshIndices(state);
+    // Skip `pactl list short sources` when nothing changed and indices are already populated (saves one pactl fork
+    // every 15 s for the daemon's entire lifetime while an audio source stays granted).
+    if (changed || state.indices.size === 0) {
+        await refreshIndices(state);
+    }
     // A server this pass had to start again has no screen sink yet.
     await offerScreen(state);
 };

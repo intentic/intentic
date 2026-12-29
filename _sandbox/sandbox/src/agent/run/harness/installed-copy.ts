@@ -6,7 +6,7 @@ import { extensionIdOf, type ExtensionManifest } from "@intentic/extension-manif
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { extensionDir, extensionRootOf, extensionsRoot, readExtensionManifest } from "../../../capabilities/extension-dirs.js";
 import { statusPaths } from "../../../git/changes/changes.js";
-import { readOnFeed } from "../../../git/feed/checkout-feed.js";
+import { readOnFeed, stoodStillSince } from "../../../git/feed/checkout-feed.js";
 import { parseRemote, remoteUrlsOf } from "../../../git/remote/remote-urls.js";
 import { discoverRepos } from "../../../workspace/layout/repo-discovery.js";
 
@@ -183,9 +183,11 @@ const uncachedGit: GitRunner = (dir, args, env) => defaultGit(dir, args, env);
 // Every dirty file in the installs' checkouts, workspace-relative (.intentic/local/extensions/<id>/<path>), for the
 // shell edit tracker: a build or a `sed -i` inside an install shows up as a change the command made, so the note above
 // answers it too. Installs are git clones, so their own status is the honest reading.
+// With `since`, an install whose checkout feed reports no writes since `since` is skipped with zero git spawns —
+// matching checkoutDirtyPaths so read-only Bash commands never scan installed extensions.
 export const installedCopyDirtyPaths =
     (root: string) =>
-    async (): Promise<string[]> => {
+    async (since?: number): Promise<string[]> => {
         const base = extensionsRoot(root);
         // No installs folder is no install; any other refusal reaches the caller.
         const dirs = await readdir(base, { withFileTypes: true }).catch((error: unknown) => {
@@ -197,11 +199,15 @@ export const installedCopyDirtyPaths =
         const listed = await Promise.all(
             dirs
                 .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
-                .map(async (entry) =>
-                    (await installStatusPaths(join(base, entry.name)).catch((): string[] => [])).map(
+                .map(async (entry) => {
+                    const dir = join(base, entry.name);
+                    if (since !== undefined && (await stoodStillSince(dir, since))) {
+                        return [];
+                    }
+                    return (await installStatusPaths(dir).catch((): string[] => [])).map(
                         (path) => `.intentic/local/extensions/${entry.name}/${path}`,
-                    ),
-                ),
+                    );
+                }),
         );
         return listed.flat();
     };

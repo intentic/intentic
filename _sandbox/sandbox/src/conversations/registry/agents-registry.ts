@@ -40,7 +40,7 @@ import type { BeginTurn, SettleFlush } from "../actor/conversation-decide.js";
 import { repeatedFailure, turnedAwayEntry, withdrawnEntry } from "../actor/turn-failure.js";
 import { unfinishedOf } from "./unfinished-work.js";
 import { identityOf, peopleOfConversation, servicesOfConversation } from "../actor/identity-latch.js";
-import { activityLive, NO_USAGE } from "../actor/conversation-state.js";
+import { activityLive, type ConversationState, NO_USAGE } from "../actor/conversation-state.js";
 import { conversationStatus, needsUndrawn, parkedKinds, permissionAskOf } from "../actor/conversation-status.js";
 import { type AgentsStore, type AgentTitleSource, type Composition, type Ending, endingStatus, isIsolated, type LeavingRunner, type LeftOpenHeld, type PersistedAgent, type Postures, profileOn, type Remover, type RepoRecord, type Social } from "./agents-store.js";
 import type { LandOutcome } from "../land/land.js";
@@ -669,15 +669,61 @@ export const createFleet = (
         marks: marksSource,
     }: { readonly rosterWindowMs?: number; readonly refusalRecheckMs?: number; readonly settings?: WallAnswersSource; readonly marks?: AutoApproveSource } = {},
 ): Fleet => {
+    // Monotonic versions for shared inputs that `summaryOf` reads outside the entry and actor state.
+    let answersVersion = 0;
+    let marksVersion = 0;
+    let archivedVersion = 0;
+
+    // Per-card memo of `summaryOf(entry)` keyed by conversation id. Every input `summaryOf` reads is either
+    // checked directly by reference/value here or gated by one of the versions above. Cards whose `press`/`chat`
+    // depend on wall-clock time or an active provider outage hold (`state?.resume.held !== undefined`) bypass the
+    // cache so time-sensitive fields (`nextAt`, `restsUntil`, provider outage backoff) stay exact.
+    interface SummaryCache {
+        readonly entry: PersistedAgent;
+        readonly state: ConversationState | undefined;
+        readonly standing: LandStanding;
+        readonly conflictCauses: readonly LandConflictReason[];
+        readonly presence: LandedPresence | undefined;
+        readonly removerTitle: string | undefined;
+        readonly draft: LandedMessageDraft | undefined;
+        readonly stale: boolean;
+        readonly coming: boolean;
+        readonly subRunning: number;
+        readonly subTotal: number;
+        readonly answersVersion: number;
+        readonly marksVersion: number;
+        readonly summary: AgentSummary;
+    }
+    const summaryCache = new Map<string, SummaryCache>();
+    let archivedCache: { readonly version: number; readonly summaries: readonly AgentSummary[] } | undefined;
+
+    const invalidateArchived = (): void => {
+        archivedVersion += 1;
+        archivedCache = undefined;
+    };
+
+    const EMPTY_CONFLICT_CAUSES: readonly LandConflictReason[] = [];
+    const sameCauses = (left: readonly LandConflictReason[], right: readonly LandConflictReason[]): boolean =>
+        left === right || (left.length === right.length && left.every((cause, index) => cause === right[index]));
+
     // The answers each card's `next` is derived by: its own, else the sandbox's, followed as Settings changes them.
     const answers = wallAnswersFollower(settings);
-    const marks = autoApproveMarks(marksSource, (id) => entryOf(id), () => broadcast());
+    const marks = autoApproveMarks(
+        marksSource,
+        (id) => entryOf(id),
+        () => {
+            marksVersion += 1;
+            invalidateArchived();
+            broadcast();
+        },
+    );
     // Insertion-ordered by last write (oldest first, newest last), matching the array order it replaced: O(1) lookup,
     // replace and dirty flush without copying all archived conversations or rebuilding the index map on every write.
     // `boardIds` tracks only non-archived ids in the same order so `list`, `refusing` and standing probes never scan
     // thousands of archived conversations.
     const entries = new Map<string, PersistedAgent>();
     const boardIds = new Set<string>();
+    const archivedIds = new Set<string>();
     let sealedTotal = 0;
     const putEntry = (next: PersistedAgent): void => {
         const previous = entries.get(next.id);
@@ -690,16 +736,42 @@ export const createFleet = (
         entries.delete(next.id);
         entries.set(next.id, next);
         boardIds.delete(next.id);
+        const wasArchived = archivedIds.delete(next.id);
         if (next.archivedAt === undefined) {
             boardIds.add(next.id);
+            if (wasArchived) {
+                invalidateArchived();
+            }
+        } else {
+            archivedIds.add(next.id);
+            invalidateArchived();
         }
+        summaryCache.delete(next.id);
+        // If a conversation was renamed, invalidate `archivedCache` only if its title could be reflected in an
+        // archived card's `landedPresence.removedBy`.
+        if (next.archivedAt === undefined && previous?.social.title?.text !== next.social.title?.text && archivedIds.size > 0) {
+            invalidateArchived();
+        }
+        // Invalidate any cached summary if an archived conversation's own metadata changed above, and if this entry
+        // gained a new parent/identity during `adopted` or `init`, invalidate any descendant summary if marks exist.
     };
     const deleteEntry = (id: string): void => {
-        if (entries.get(id)?.seal !== undefined) {
+        const previous = entries.get(id);
+        if (previous?.seal !== undefined) {
             sealedTotal -= 1;
         }
         entries.delete(id);
         boardIds.delete(id);
+        if (archivedIds.delete(id)) {
+            invalidateArchived();
+        }
+        // Dropping an ancestor clears any inherited auto-approve mark on descendants.
+        if (previous !== undefined && marksVersion > 0) {
+            summaryCache.clear();
+            invalidateArchived();
+        } else {
+            summaryCache.delete(id);
+        }
     };
     const boardEntries = (): PersistedAgent[] => {
         const result: PersistedAgent[] = [];
@@ -723,13 +795,6 @@ export const createFleet = (
     // The roster's listeners and revision line; reads the projection below, built once the actors are.
     const sends = rosterSends({ list: () => list(), cardsOf: (ids) => cardsOf(ids) }, rosterWindowMs);
     const { broadcast } = sends;
-
-    // Who can clear what is still refusing, from the same live probe the verdict came from. Only while the card is
-    // actually refusing: a list left on a landed card would offer a press about nothing.
-    const conflictCausesOf = (status: AgentStatus, id: string): LandConflictReason[] | undefined => {
-        const causes = status === "conflict" ? standings.causesOf(id) : [];
-        return causes.length === 0 ? undefined : [...causes];
-    };
 
     const entryOf = (id: string): PersistedAgent | undefined => entries.get(id);
 
@@ -1000,26 +1065,40 @@ export const createFleet = (
         },
     };
     const conversations = createConversationActors(books);
+    // An actor state change on an archived conversation (rare, e.g. a queued-message or watch clear) invalidates
+    // `archivedCache` immediately so a cached archive array can never serve pre-event state.
+    conversations.observe((id) => {
+        if (archivedIds.has(id)) {
+            invalidateArchived();
+        }
+    });
 
     // What the checkout has landed and how that stands: the base it sits on, the drafted message and its live account,
     // the diffstat, and whether what landed is still in the tree. Worktree conversations only.
-    const landingClause = (entry: PersistedAgent, status: AgentStatus) => {
+    const landingClause = (
+        entry: PersistedAgent,
+        status: AgentStatus,
+        conflictCauses: readonly LandConflictReason[],
+        presence: LandedPresence | undefined,
+        draft: LandedMessageDraft | undefined,
+    ) => {
         if (entry.placement.kind === "main") {
             return {};
         }
         const { repos } = entry.placement;
+        const base = (repos.find((repo) => repo.repo === "root") ?? repos[0])?.base.slice(0, 7);
         return {
-            ...opt("base", (repos.find((repo) => repo.repo === "root") ?? repos[0])?.base.slice(0, 7)),
+            ...opt("base", base),
             // Rides beside the attention flag, from the same live probe: the flag says a press is owed, this says whose.
-            ...opt("conflictCauses", conflictCausesOf(status, entry.id)),
+            ...opt("conflictCauses", status === "conflict" && conflictCauses.length > 0 ? [...conflictCauses] : undefined),
             // Live account of the commit message being drafted; kept until the next land replaces it.
-            ...opt("landedMessageDraft", messageDrafts.get(entry.id)),
+            ...opt("landedMessageDraft", draft),
             // The finished sentence itself, the moment it exists, for the Changes panel's 'From' chip.
             ...opt("landedMessage", entry.landing.message),
             ...opt("diff", countsOf(entry.landing.diff)),
             ...opt("modules", rankedModules(entry.landing.diff?.modules)),
             // Present only when some of what this agent landed is no longer in the tree; absence says nothing.
-            ...opt("landedPresence", presenceOnCard(presences.of(entry.id), entryOf)),
+            ...opt("landedPresence", presenceOnCard(presence, entryOf)),
             // Stands until a land runs to a verdict, whatever turns run meanwhile.
             ...opt("landFailure", entry.landing.failure === undefined ? undefined : landFailureOnCard(entry.landing.failure)),
             // What its last land did in the owner's folder, on a project sandbox.
@@ -1029,11 +1108,39 @@ export const createFleet = (
 
     const summaryOf = (entry: PersistedAgent): AgentSummary => {
         const state = conversations.state(entry.id);
+        const standing = standingOfEntry(entry, standings);
+        const conflictCauses = standing === "conflict" ? standings.causesOf(entry.id) : EMPTY_CONFLICT_CAUSES;
+        const presence = entry.placement.kind === "main" ? undefined : presences.of(entry.id);
+        const removerTitle = presence?.removedBy?.kind === "agent" ? entryOf(presence.removedBy.id)?.social.title?.text : undefined;
+        const draft = entry.placement.kind === "main" ? undefined : messageDrafts.get(entry.id);
+        const stale = staleLeftOpen.has(entry.id);
+        const coming = turnComing(conversations, entry.id);
+        const subagents = subagentCountsOf(conversations, entry.id);
+        const cacheable = state?.resume.held === undefined;
+        if (cacheable) {
+            const cached = summaryCache.get(entry.id);
+            if (
+                cached !== undefined &&
+                cached.entry === entry &&
+                cached.state === state &&
+                cached.standing === standing &&
+                sameCauses(cached.conflictCauses, conflictCauses) &&
+                cached.presence === presence &&
+                cached.removerTitle === removerTitle &&
+                cached.draft === draft &&
+                cached.stale === stale &&
+                cached.coming === coming &&
+                cached.subRunning === subagents.running &&
+                cached.subTotal === subagents.total &&
+                cached.answersVersion === answersVersion &&
+                cached.marksVersion === marksVersion
+            ) {
+                return cached.summary;
+            }
+        }
         // A turn holding any unanswered card reads as `awaiting`, whatever else is in flight beside it.
         const parked = parkedKinds(state);
-        const standing = standingOfEntry(entry, standings);
-        const coming = turnComing(conversations, entry.id);
-        const held = { ...spentBy(entry.totals, state?.turn.usage ?? NO_USAGE, subagentCountsOf(conversations, entry.id)), ...liveReadings(entry, state) };
+        const held = { ...spentBy(entry.totals, state?.turn.usage ?? NO_USAGE, subagents), ...liveReadings(entry, state) };
         const next = nextOf(state, entry, answers.of(entry.postures));
         const byItself = landsItself(entry, answers.rules());
         const facts = {
@@ -1042,7 +1149,7 @@ export const createFleet = (
             landsLater: byItself && landingComes({ ...held, next }),
         };
         const status = conversationStatus(state, endingStatus(entry.ending), standing, facts);
-        const atRest = { status, atWork: held, stale: staleLeftOpen.has(entry.id) };
+        const atRest = { status, atWork: held, stale };
         const card: AgentSummary = {
             id: entry.id,
             status,
@@ -1079,7 +1186,7 @@ export const createFleet = (
             // Only while its turn runs: a settled card must not name the run it just finished as under way.
             ...(state?.phase.kind === "running" ? opt("run", state.phase.run) : {}),
             ...queueClause(entry, state),
-            ...landingClause(entry, status),
+            ...landingClause(entry, status, conflictCauses, presence, draft),
         };
         // What a press does now and what its chat shows, off the card's own fields and the turn the actor holds
         // (turn-ending.ts): the very ending the record states, so a chat's strip cannot say otherwise than its card. A land runs beside the turn's ending,
@@ -1090,7 +1197,28 @@ export const createFleet = (
                 ? conversationStatus({ ...state, turn: { ...state.turn, landing: false } }, endingStatus(entry.ending), standing, facts)
                 : status;
         const rested = resting === status ? card : { ...card, status: resting, ...reportedFailure(entry.ending, resting, limitHold(state)) };
-        return { ...card, press: pressOf(rested, state?.resume.held), chat: chatOf(rested, state, coming) };
+        const summary: AgentSummary = { ...card, press: pressOf(rested, state?.resume.held), chat: chatOf(rested, state, coming) };
+        if (cacheable) {
+            summaryCache.set(entry.id, {
+                entry,
+                state,
+                standing,
+                conflictCauses: conflictCauses.length === 0 ? EMPTY_CONFLICT_CAUSES : [...conflictCauses],
+                presence,
+                removerTitle,
+                draft,
+                stale,
+                coming,
+                subRunning: subagents.running,
+                subTotal: subagents.total,
+                answersVersion,
+                marksVersion,
+                summary,
+            });
+        } else {
+            summaryCache.delete(entry.id);
+        }
+        return summary;
     };
 
     const list = (): RosterCard[] => placedRoster(boardEntries().map(summaryOf));
@@ -1114,18 +1242,56 @@ export const createFleet = (
         return cardOf(next);
     };
 
+    const listArchived = (): AgentSummary[] => {
+        if (archivedCache !== undefined && archivedCache.version === archivedVersion) {
+            return [...archivedCache.summaries];
+        }
+        const archived: PersistedAgent[] = [];
+        for (const id of archivedIds) {
+            const entry = entries.get(id);
+            if (entry !== undefined && entry.archivedAt !== undefined) {
+                archived.push(entry);
+            }
+        }
+        archived.sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0));
+        const summaries = archived.map(summaryOf);
+        const cacheable = archived.every((entry) => {
+            const state = conversations.state(entry.id);
+            return (
+                state === undefined &&
+                (entry.placement.kind === "main" || (presences.of(entry.id) === undefined && messageDrafts.get(entry.id) === undefined)) &&
+                !staleLeftOpen.has(entry.id) &&
+                !turnComing(conversations, entry.id) &&
+                subagentCountsOf(conversations, entry.id).total === 0
+            );
+        });
+        archivedCache = cacheable ? { version: archivedVersion, summaries } : undefined;
+        return [...summaries];
+    };
+
     const agents: AgentsRegistry = {
         init: async () => {
             entries.clear();
             boardIds.clear();
+            archivedIds.clear();
+            summaryCache.clear();
+            invalidateArchived();
             sealedTotal = 0;
             const loaded = store.agents.load().map(restored).map(withHomeTitle);
             for (const entry of loaded) {
                 putEntry(entry);
             }
             activateLoadedFleet(loaded, conversations, broadcast, reprobe);
-            await answers.follow(broadcast);
+            await answers.follow(() => {
+                answersVersion += 1;
+                invalidateArchived();
+                broadcast();
+            });
+            answersVersion += 1;
+            invalidateArchived();
             await marks.follow();
+            marksVersion += 1;
+            invalidateArchived();
         },
         adopted: (ids) => {
             const arrived = new Set(ids);
@@ -1164,11 +1330,7 @@ export const createFleet = (
         },
         ids: () => [...entries.keys()],
         list,
-        listArchived: () =>
-            [...entries.values()]
-                .filter((entry) => entry.archivedAt !== undefined)
-                .toSorted((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0))
-                .map(summaryOf),
+        listArchived,
         sealedCount: () => sealedTotal,
         get: (id) => {
             const entry = entryOf(id);
@@ -1256,6 +1418,10 @@ export const createFleet = (
             } else {
                 messageDrafts.set(id, draft);
             }
+            summaryCache.delete(id);
+            if (archivedIds.has(id)) {
+                invalidateArchived();
+            }
             broadcast();
         },
         // Broadcasts so the badge clears on every surface its reader has open; each frame is framed to its own reader.
@@ -1313,6 +1479,10 @@ export const createFleet = (
                 staleLeftOpen.add(id);
             } else {
                 staleLeftOpen.delete(id);
+            }
+            summaryCache.delete(id);
+            if (archivedIds.has(id)) {
+                invalidateArchived();
             }
             if (entryOf(id)?.leftOpen !== undefined) {
                 broadcast();

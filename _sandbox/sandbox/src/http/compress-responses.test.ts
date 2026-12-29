@@ -51,8 +51,15 @@ app.get("/proxied", () => {
     return new Response(text, { headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(text)) } });
 });
 
-const get = async (path: string, acceptEncoding?: string): Promise<Response> =>
-    app.request(path, acceptEncoding === undefined ? {} : { headers: { "accept-encoding": acceptEncoding } });
+// NOTE: Hono's app.request("/path") constructs http://localhost/path, so pass an explicit external host in the
+// helper below to exercise non-loopback compression (direct loopback requests intentionally skip compression).
+const get = async (path: string, acceptEncoding?: string): Promise<Response> => {
+    const headers: Record<string, string> = { host: "sandbox.example.dev" };
+    if (acceptEncoding !== undefined) {
+        headers["accept-encoding"] = acceptEncoding;
+    }
+    return app.request(path, { headers });
+};
 
 const zstdText = async (response: Response): Promise<string> => zstdDecompressSync(Buffer.from(await response.arrayBuffer())).toString("utf8");
 
@@ -166,5 +173,16 @@ describe("compressResponses", () => {
         expect(held.headers.get("content-encoding")).toBeNull();
         expect(held.headers.get("vary")).toBeNull();
         expect(await held.json()).toEqual(big);
+    });
+
+    test("direct loopback requests skip compression, while proxied loopback requests still compress", async () => {
+        const direct = await app.request("/big", { headers: { host: "127.0.0.1:4100", "accept-encoding": "zstd" } });
+        expect(direct.headers.get("content-encoding")).toBeNull();
+        expect(await direct.json()).toEqual(big);
+
+        const proxied = await app.request("/big", {
+            headers: { host: "127.0.0.1:4100", "x-forwarded-for": "203.0.113.5", "accept-encoding": "zstd" },
+        });
+        expect(proxied.headers.get("content-encoding")).toBe("zstd");
     });
 });

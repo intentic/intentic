@@ -8,8 +8,13 @@ const withSandbox = (overrides: Partial<Config["sandbox"]>, rest: Partial<Config
     sandbox: { ...testConfig.sandbox, ...overrides },
 });
 
-test("a runner is a container that does nothing by itself for a person and writes no main line, which a local folder does", () => {
-    expect(profileTraits(withSandbox({}), true)).toEqual({ ...profileTraits(withSandbox({})), residentAutomation: false, ownsMainLines: false });
+test("a runner is a container that does nothing by itself for a person, runs no extension host, and writes no main line, which a local folder does", () => {
+    expect(profileTraits(withSandbox({}), true)).toEqual({
+        ...profileTraits(withSandbox({})),
+        residentAutomation: false,
+        ownsMainLines: false,
+        extensionHost: false,
+    });
     expect(profileTraits(withSandbox({ profile: "local" })).ownsMainLines).toBe(true);
 });
 

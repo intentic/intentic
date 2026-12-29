@@ -92,11 +92,28 @@ const encodeWhole = async (c: Context, response: Response, coding: Coding, heade
     return new Response(encoded, init);
 };
 
+// Direct local loopback clients (the extension host, local CLIs, netd) that did NOT traverse a reverse proxy/tunnel
+// gain nothing from gzip/brotli/zstd over 127.0.0.1; a request carrying proxy headers (`x-forwarded-for`, `cf-ray`,
+// `cf-connecting-ip`, `forwarded`) crossed a tunnel from a remote browser and still compresses.
+const LOOPBACK_HOST = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/iu;
+const isDirectLoopback = (c: Context): boolean => {
+    const host = c.req.header("host");
+    if (host === undefined || !LOOPBACK_HOST.test(host)) {
+        return false;
+    }
+    return (
+        c.req.header("x-forwarded-for") === undefined &&
+        c.req.header("cf-ray") === undefined &&
+        c.req.header("cf-connecting-ip") === undefined &&
+        c.req.header("forwarded") === undefined
+    );
+};
+
 export const compressResponses = (): MiddlewareHandler => async (c, next) => {
     await next();
     const response = c.res;
     const coding = codingFor(c.req.header("accept-encoding"));
-    if (coding === undefined || leftAlone(c.req.method, response) || response.body === null) {
+    if (coding === undefined || isDirectLoopback(c) || leftAlone(c.req.method, response) || response.body === null) {
         return;
     }
     const type = response.headers.get("content-type");

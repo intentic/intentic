@@ -29,3 +29,25 @@ test("a search is planned through the index and reads no text, and a forget goes
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test("FTS5 contentless_delete writes and forgets survive 64-bit shadow-table rowids past Number.MAX_SAFE_INTEGER", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "said-bigint-"));
+    try {
+        const index = openSearchIndex(dir);
+        try {
+            // Re-putting a source triggers a contentless_delete DELETE on FTS5, which writes a tombstone segment to
+            // said_data with id >= 2^53 (65537 << 37 = 9007336693694464) — leaving sqlite3_last_insert_rowid() above
+            // Number.MAX_SAFE_INTEGER for subsequent DELETE/INSERT statements on the same connection.
+            await index.put("c1", "conversation", "1", [{ text: "alpha beta gamma", speaker: "user" }]);
+            await index.put("c1", "conversation", "2", [{ text: "alpha beta gamma updated", speaker: "user" }]);
+            await index.put("c2", "conversation", "1", [{ text: "delta epsilon zeta", speaker: "user" }]);
+            await index.forget("c2");
+            const found = await index.search("updated", "conversation", false);
+            expect([...found.keys()]).toEqual(["c1"]);
+        } finally {
+            await index.close();
+        }
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});

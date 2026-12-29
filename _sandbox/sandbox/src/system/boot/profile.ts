@@ -44,8 +44,10 @@ const CONTAINER: ProfileTraits = {
 
 // A container in all but whose work it does. Until 2026-12-25 it booted as a sandbox of its own: it would have fired the
 // parent's automations beside the parent, it served the parent's apps to nobody, and it committed its own settings onto
-// the main line it copies.
-const RUNNER: ProfileTraits = { ...CONTAINER, residentAutomation: false, ownsMainLines: false };
+// the main line it copies. Extension hosts, messaging gateways and the translator belong to the parent too (2026-12-29):
+// running them on every headless runner wasted ~430 MiB and ~166 threads per runner and let extensions like pipelines and
+// operations claim CI repairs or open conversations on the runner.
+const RUNNER: ProfileTraits = { ...CONTAINER, residentAutomation: false, ownsMainLines: false, extensionHost: false };
 
 const LOCAL: ProfileTraits = {
     convergeHome: false,

@@ -45,11 +45,13 @@ const PERSON_NEED_MB = PERSON_RESERVE_BYTES / MB;
 // Room for fewer agents than this is busy: the next one fits, the one after may not.
 const BUSY_AGENTS_OF_MEMORY = 3;
 // Load averages over the cores (1 = every core busy) and CPU pressure (percent of ten seconds something waited for a
-// CPU). Agents mostly wait on their model, so CPU says busy only once builds and tests are saturating it.
+// CPU). Agents mostly wait on their model, so CPU says busy only once builds and tests are saturating it; tighter
+// pressure thresholds (35% busy, 65% full) keep an 8-core runner with 12 slots from accepting more turns when local
+// compilers or LLMs are already starving the cores.
 const CPU_BUSY_LOAD = 0.9;
 const CPU_FULL_LOAD = 1.5;
-const CPU_BUSY_PRESSURE = 40;
-const CPU_FULL_PRESSURE = 80;
+const CPU_BUSY_PRESSURE = 35;
+const CPU_FULL_PRESSURE = 65;
 // The share of a machine's slots in use from which it reads busy.
 const AGENTS_BUSY_SHARE = 0.75;
 /* DISK IS ROOM TOO (2026-11-24). Placement weighed memory and CPU alone, so omen took ten subagents at 02:06 while its C:

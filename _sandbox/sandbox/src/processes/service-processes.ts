@@ -12,6 +12,7 @@ import type { Logger } from "pino";
 import { opt } from "../opt.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { SERVICE_SESSION_PREFIX } from "../terminal/terminal-session.js";
+import { childEnv } from "../workload/child-env.js";
 import { killGroup } from "../workload/process-group.js";
 
 // Daemon-supervised background services (messaging gateways, `contributes.processes` extensions), not terminal panels:
@@ -130,7 +131,7 @@ export const createServiceProcesses = (logsDir: string, logger: Logger, timing: 
         const child = spawnAs({ class: "service" }, "sh", ["-c", entry.spec.command], {
             cwd: entry.spec.cwd,
             env: {
-                ...process.env,
+                ...childEnv({ ...process.env, UV_THREADPOOL_SIZE: "4", GOMAXPROCS: "4" }),
                 ...entry.spec.env,
                 PATH: `${binDir}:${process.env["PATH"] ?? ""}`,
                 PORT: String(entry.port),

@@ -32,7 +32,7 @@ const startTranslatorIfPacked = async ({ config, logger, services }: BootPhase):
 
 // Container role only: ~/.ssh, the docker socket and the tmux server are shared, so only the claiming daemon converges them.
 export const startBootRestores = (phase: BootPhase): void => {
-    const { config, logger, role, services, shutdown } = phase;
+    const { config, logger, role, services, shutdown, traits } = phase;
     if (!role.container) {
         return;
     }
@@ -72,19 +72,25 @@ export const startBootRestores = (phase: BootPhase): void => {
     void startDockerdIfEnabled(bootCtx).catch((error: unknown) =>
         logger.warn({ err: error }, "docker: the engine could not be restored at boot, saving the Docker capability starts it"),
     );
-    void startLocalModelsIfEnabled(bootCtx).catch((error: unknown) =>
-        logger.warn({ err: error }, "localmodel: model servers could not be restored at boot"),
-    );
-    void startTranslatorIfPacked(phase).catch((error: unknown) => logger.warn({ err: error }, "translator: start gate failed"));
-    // Provider gateways (e.g. ext-discord) are extension processes, so the daemon holds no gateway of its own to restore.
-    const processesStarted = startAllExtensionProcesses(services).catch((error: unknown) =>
-        logger.warn({ err: error }, "extensions: extension processes could not be started at boot"),
-    );
-    // A failure is a row on the Extensions tab, not a boot failure.
-    const backendStarted = services.extensionBackend.start().catch((error: unknown) => logger.warn({ err: error }, "extension backend host failed to start"));
-    void Promise.all([processesStarted, backendStarted]).then(() => resumeExtensionHealthWatches(services)).catch((error: unknown) =>
-        logger.warn({ err: error }, "extension update: health watches could not be resumed at boot"),
-    );
+    // Local model servers, the translator proxy, and the extension host/gateways belong to a user-serving sandbox, never
+    // to a headless runner (which relays model calls through parentSignIns and runs no resident extensions).
+    if (traits.residentAutomation) {
+        void startLocalModelsIfEnabled(bootCtx).catch((error: unknown) =>
+            logger.warn({ err: error }, "localmodel: model servers could not be restored at boot"),
+        );
+        void startTranslatorIfPacked(phase).catch((error: unknown) => logger.warn({ err: error }, "translator: start gate failed"));
+    }
+    if (traits.extensionHost) {
+        // Provider gateways (e.g. ext-discord) are extension processes, so the daemon holds no gateway of its own to restore.
+        const processesStarted = startAllExtensionProcesses(services).catch((error: unknown) =>
+            logger.warn({ err: error }, "extensions: extension processes could not be started at boot"),
+        );
+        // A failure is a row on the Extensions tab, not a boot failure.
+        const backendStarted = services.extensionBackend.start().catch((error: unknown) => logger.warn({ err: error }, "extension backend host failed to start"));
+        void Promise.all([processesStarted, backendStarted]).then(() => resumeExtensionHealthWatches(services)).catch((error: unknown) =>
+            logger.warn({ err: error }, "extension update: health watches could not be resumed at boot"),
+        );
+    }
     // tmux.conf covers server start; this re-arms hooks on a server that outlived a daemon restart.
     void applyTmuxLogHooks(config.historyRoot);
     // The pane-log hooks above and queue-run's memory gate exec these by name; a dev build's dist lands without +x.

@@ -68,7 +68,8 @@ describe("how full a machine is", () => {
         ["memory stalling a little", { memoryStall: 12 }, 0, { standing: "busy", strain: ["memory-stall"] }],
         // Agents mostly wait on their model: CPU reads busy only once something is really saturating the cores.
         ["saturated cores by load", { load: 0.95 }, 0, { standing: "busy", strain: ["cpu"] }],
-        ["saturated cores by pressure", { cpuPressure: 45 }, 0, { standing: "busy", strain: ["cpu"] }],
+        ["saturated cores by pressure", { cpuPressure: 40 }, 0, { standing: "busy", strain: ["cpu"] }],
+        ["cores starved by sustained CPU pressure", { cpuPressure: 70 }, 0, { standing: "full", strain: ["cpu"] }],
         ["cores far past saturated", { load: 1.6 }, 0, { standing: "full", strain: ["cpu"] }],
         ["every slot taken", {}, 12, { standing: "full", strain: ["agents"] }],
         ["three quarters of the slots taken", {}, 9, { standing: "busy", strain: ["agents"] }],

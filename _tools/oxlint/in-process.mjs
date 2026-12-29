@@ -10,7 +10,7 @@
 //
 // These are the package's own modules, not its public interface. Where they do not load, or hold something else after an
 // upgrade, there is no report from here and the caller runs the command (added.mjs).
-import { closeSync, existsSync, fstatSync, mkdtempSync, openSync, readSync, rmSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, ftruncateSync, mkdtempSync, openSync, readSync, rmSync } from "node:fs";
 import * as nodeModule from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -25,25 +25,28 @@ export const OXLINT_ENV = { MIMALLOC_ALLOW_THP: `0` };
 
 const STDOUT = 1;
 
-// Descriptor 1 moved to a file only this process holds: the lowest free descriptor is the one an open takes. Undefined
-// when it did not, with the answer then going nowhere anyone reads.
+// Descriptor 1 moved to a file only this process holds: the lowest free descriptor is the one an open takes. Opened with
+// `a+` (O_APPEND) so native writes always start at the current end even after `ftruncateSync(1, 0)` clears the previous
+// call's output in a long-lived worker process. Undefined when it did not, with the answer then going nowhere anyone reads.
 const captureStdout = () => {
     const folder = mkdtempSync(join(tmpdir(), `oxlint-report-`));
     try {
         closeSync(STDOUT);
-        return openSync(join(folder, `report.json`), `w+`) === STDOUT;
+        return openSync(join(folder, `report.json`), `a+`) === STDOUT;
     } finally {
         // The open descriptor keeps the file; its name is not needed again.
         rmSync(folder, { recursive: true, force: true });
     }
 };
 
-// What was printed since `from`, and where it ends.
-const printedSince = (from) => {
-    const end = fstatSync(STDOUT).size;
-    const bytes = Buffer.alloc(end - from);
-    readSync(STDOUT, bytes, 0, bytes.length, from);
-    return { text: bytes.toString(`utf8`), end };
+// What was printed since the start of this call, with the scratch file truncated right after so a long-lived worker never
+// accumulates past reports on disk.
+const drainPrinted = () => {
+    const size = fstatSync(STDOUT).size;
+    const bytes = Buffer.alloc(size);
+    readSync(STDOUT, bytes, 0, bytes.length, 0);
+    ftruncateSync(STDOUT, 0);
+    return bytes.toString(`utf8`);
 };
 
 // A plugin's TypeScript read as an ES module at once. No package.json says it is one, so node first tries it as CommonJS,
@@ -85,7 +88,6 @@ const load = async (oxlint, checkout) => {
 };
 
 let loading;
-let printed = 0;
 
 /** What oxlint prints for `args`, run from `checkout` in this process; undefined when it cannot run here. */
 export const lintHere = async (oxlint, checkout, args) => {
@@ -95,11 +97,10 @@ export const lintHere = async (oxlint, checkout, args) => {
         if (lint === undefined) {
             return undefined;
         }
+        ftruncateSync(STDOUT, 0);
         process.chdir(checkout);
         await lint(args);
-        const { text, end } = printedSince(printed);
-        printed = end;
-        return text;
+        return drainPrinted();
     } catch {
         // whatever kept it from running here, the command is asked instead and says so itself
         return undefined;

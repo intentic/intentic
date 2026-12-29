@@ -18,9 +18,10 @@ export const PERF_ROLLUPS_FILE = "perf-rollups.jsonl";
 // Ten minutes, on the clock: windows from every boot line up, so two daemons' rows for one window simply add.
 export const ROLLUP_WINDOW_MS = 10 * 60_000;
 
-// Subjects one op writes rows for in a window, most total time first; the rest fold into OTHER_SUBJECT. With the op-only
-// rows this keeps a window to about 120 rows at 2026-11 load (7 git spans and 3.5 requests a second), about 4 MB a day.
-const SUBJECT_ROWS = 24;
+// Subjects one op writes rows for in a window, most total time first; the rest fold into OTHER_SUBJECT.
+// Raised from 24 to 64 (2026-12-29): at 24, 37% of HTTP requests (18,906 reqs / 1,042s) collapsed into "(other)" on a
+// busy sandbox whose editor touches ~50 distinct routes.
+const SUBJECT_ROWS = 64;
 // Subjects counted apart within a window before any new one goes straight to OTHER_SUBJECT: a path the id folding
 // misses must not grow the daemon's memory with every id it carries. (2026-12-22) At 64 it was full before the costly
 // routes arrived: 64% of requests and 54% of their time were filed under "(other)", most of the names preflights and one

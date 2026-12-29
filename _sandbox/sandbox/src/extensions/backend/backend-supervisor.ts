@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { readFile } from "node:fs/promises";
 import type { ChildProcess } from "node:child_process";
 import { killGroup } from "../../workload/process-group.js";
+import { childEnv } from "../../workload/child-env.js";
 import { detachedStamp } from "../../seams/workload-stamp.js";
 import { spawnAs } from "../../workload/workload-class.js";
 import { createHash, randomBytes } from "node:crypto";
@@ -481,8 +482,9 @@ export const createExtensionBackend = (
         const command = hostCommand();
         const child = spawnAs({ class: "service" }, command.file, command.args, {
             // Stamped, since its own group is out of reach of netd's group kill: the boot sweep ends one an
-            // earlier daemon run left behind.
-            env: { ...process.env, ...detachedStamp("backend-host"), [BACKEND_CONFIG_ENV]: JSON.stringify(config) },
+            // earlier daemon run left behind. Bounded thread pools via childEnv so the daemon's UV_THREADPOOL_SIZE=32
+            // does not leak 32 idle libuv worker threads into the extension host.
+            env: { ...childEnv({ ...process.env, UV_THREADPOOL_SIZE: "4", GOMAXPROCS: "4" }), ...detachedStamp("backend-host"), [BACKEND_CONFIG_ENV]: JSON.stringify(config) },
             // A process group of its own, killable as a unit with whatever its backends started.
             detached: true,
             stdio: ["ignore", "pipe", "pipe", "ipc"],

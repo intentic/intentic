@@ -125,7 +125,7 @@ test("a timer that wakes a window late marks the row with when it was written", 
     expect(rowsOf(windows.flush("boundary"))[0]).toMatchObject({ at: "2026-11-06T11:20:00.000Z", from: "2026-11-06T11:25:00.000Z" });
 });
 
-test("an op's rows stop at its 24 costliest subjects, the rest folded into one, so a window stays bounded", () => {
+test("an op's rows stop at its 64 costliest subjects, the rest folded into one, so a window stays bounded", () => {
     const time = clock(T("11:00:00.000"));
     const windows = createRollupWindows(time.now);
     // 400 paths, path n costing n ms: past the 256 tracked apart, new ones count straight into the fold.
@@ -135,13 +135,13 @@ test("an op's rows stop at its 24 costliest subjects, the rest folded into one, 
     time.set(T("11:10:00.000"));
     const rows = rowsOf(windows.flush("boundary"));
 
-    expect(rows).toHaveLength(25);
+    expect(rows).toHaveLength(65);
     const other = rows.find((row) => row.subject === OTHER_SUBJECT);
-    // Every span is still counted: the 24 rows plus the fold hold all 400.
+    // Every span is still counted: the 64 rows plus the fold hold all 400.
     expect(rows.reduce((total, row) => total + row.count, 0)).toBe(400);
-    expect(other?.count).toBe(376);
-    // The rows kept apart are the costliest of the 256 tracked: paths 233 to 256.
-    expect(rows.filter((row) => row.subject !== OTHER_SUBJECT).map((row) => row.maxMs)).toEqual(Array.from({ length: 24 }, (_, index) => 256 - index));
+    expect(other?.count).toBe(336);
+    // The rows kept apart are the costliest of the 256 tracked: paths 193 to 256.
+    expect(rows.filter((row) => row.subject !== OTHER_SUBJECT).map((row) => row.maxMs)).toEqual(Array.from({ length: 64 }, (_, index) => 256 - index));
     expect(other?.maxMs).toBe(400);
 });
 

@@ -5,9 +5,12 @@
 // `filterRun` is the whole pass with its inputs resolved; this file's `main` is the sandbox's adapter onto it (argv and
 // the daemon's env).
 
-import { appendFileSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { basename, join } from "node:path";
+import { createConnection } from "node:net";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import {
     bodyBytes,
     CACHE_MARKER,
@@ -460,11 +463,15 @@ export const filterRun = (
         enabled = new Set(CLEANERS),
         holdout = 0,
         logsDir,
+        rawOutputDir,
+        outputCacheDir,
+        filterStatsPath,
         runName,
         sessionKey,
         conversationId,
         values = [],
         outcomes,
+        cwd,
         random = Math.random,
         now = Date.now,
     } = {},
@@ -478,15 +485,20 @@ export const filterRun = (
         // when no conversation id is present.
         heldOut = conversationHeldOut(conversationId, holdout, random);
         // Held-out commands never open the cache: they must not teach it a body the model never saw collapsed.
+        const cacheRoot = outputCacheDir ?? (logsDir === undefined ? undefined : join(logsDir, "output-cache"));
         const cacheStore =
-            !heldOut && enabled.has("cache") && logsDir !== undefined && sessionKey !== undefined ? openCacheStore(logsDir, sessionKey) : undefined;
+            !heldOut && enabled.has("cache") && cacheRoot !== undefined && sessionKey !== undefined ? openCacheStore(dirname(cacheRoot), sessionKey, cacheRoot) : undefined;
         if (!heldOut) {
-            const retain =
-                logsDir !== undefined && runName !== undefined && runName !== "" ? retainIn(join(logsDir, "raw-output"), runName, values) : undefined;
+            const rawRoot = rawOutputDir ?? (logsDir === undefined ? undefined : join(logsDir, "raw-output"));
+            const retain = rawRoot !== undefined && runName !== undefined && runName !== "" ? retainIn(rawRoot, runName, values) : undefined;
+            const probeOptions = { command, exitCode, pipeline, enabled };
+            if (cwd !== undefined) {
+                probeOptions.cwd = cwd;
+            }
             const filtered = withSearchProbes(
                 raw,
                 withTestDigest(raw, filterOutput(raw, { command, exitCode, durationS, retain, enabled, cacheStore, values, pipeline }), { command, outcomes, now }),
-                { command, exitCode, pipeline, enabled },
+                probeOptions,
             );
             out = filtered.out;
             stages = filtered.stages;
@@ -497,11 +509,12 @@ export const filterRun = (
     }
     // One NDJSON telemetry line per command; cleaners/matched/heldOut attribute the saving to the active config,
     // stageBytes to the mechanism. Own try: a ledger that cannot be written costs the ledger, never the trim.
-    if (logsDir !== undefined) {
+    const statsFile = filterStatsPath ?? (logsDir === undefined ? undefined : join(logsDir, "filter-stats.jsonl"));
+    if (statsFile !== undefined) {
         try {
             const stat = ledgerRow(raw, out, { command, exitCode, durationS, enabled, heldOut, stages, conversationId, runName, now });
-            mkdirSync(logsDir, { recursive: true });
-            appendFileSync(join(logsDir, "filter-stats.jsonl"), `${JSON.stringify(stat)}\n`);
+            mkdirSync(dirname(statsFile), { recursive: true });
+            appendFileSync(statsFile, `${JSON.stringify(stat)}\n`);
             // the tool result below is the product and the ledger only accounts for it, so a
             // full disk or a read-only data dir must cost the row, never the command's answer.
         } catch {
@@ -528,13 +541,105 @@ const testOutcomesOf = (terminalsDir) => {
     return { dir, cwd: process.cwd(), by: process.env["INTENTIC_TURN_OWNER"] };
 };
 
+// Env keys read by filterRun / cleaners / secretValues / testDigest. Forwarded per-request to the warm worker so a
+// long-lived worker preserves 100% per-invocation env semantics without leaking unrelated ambient variables.
+const WORKER_ENV_KEYS = [
+    "INTENTIC_OUTPUT_CLEANERS",
+    "INTENTIC_CLEANERS",
+    "INTENTIC_OUTPUT_HOLDOUT",
+    "INTENTIC_TERMINAL_LOGS_DIR",
+    "INTENTIC_TURN_OWNER",
+    "INTENTIC_TEST_OUTCOMES",
+    "INTENTIC_FILTER_STATS",
+    "INTENTIC_RAW_OUTPUT_DIR",
+    "INTENTIC_OUTPUT_CACHE_DIR",
+    "AGENT_AUTH_DIR",
+    "WORKSPACE_ROOT",
+    "INTENTIC_AT_REST_KEY_FILE",
+    "INTENTIC_AT_REST_PREVIOUS_KEY_FILE",
+    "PATH",
+    "HOME",
+];
+
+const workerSocketFor = (env = process.env) => {
+    const base = env["TMPDIR"] !== undefined && env["TMPDIR"] !== "" ? env["TMPDIR"] : tmpdir();
+    const uid = process.getuid?.() ?? 0;
+    return join(base, `intentic-filter-${String(uid)}.sock`);
+};
+
+const forwardEnvOf = (env = process.env) => {
+    const out = {};
+    for (const key of WORKER_ENV_KEYS) {
+        if (env[key] !== undefined) {
+            out[key] = env[key];
+        }
+    }
+    return out;
+};
+
+const tryWorker = (socketPath, header, rawBuf, timeoutMs = 15_000) =>
+    new Promise((resolve) => {
+        const socket = createConnection(socketPath);
+        const chunks = [];
+        let settled = false;
+        const done = (value) => {
+            if (!settled) {
+                settled = true;
+                socket.destroy();
+                resolve(value);
+            }
+        };
+        socket.setTimeout(timeoutMs, () => done(undefined));
+        socket.once("error", () => done(undefined));
+        socket.once("connect", () => {
+            const headBuf = Buffer.from(JSON.stringify(header), "utf8");
+            const prefix = Buffer.allocUnsafe(4);
+            prefix.writeUInt32BE(headBuf.length, 0);
+            socket.write(prefix);
+            socket.write(headBuf);
+            socket.end(rawBuf);
+        });
+        socket.on("data", (chunk) => chunks.push(chunk));
+        socket.once("end", () => done(Buffer.concat(chunks)));
+    });
+
+const spawnWorkerDetached = (socketPath) => {
+    try {
+        const workerScript = join(import.meta.dirname, "filter-worker.mjs");
+        if (!existsSync(workerScript)) {
+            return;
+        }
+        const env = { ...process.env };
+        delete env["NODE_OPTIONS"];
+        const child = spawn(process.execPath, [workerScript, "--socket", socketPath], {
+            detached: true,
+            stdio: "ignore",
+            env,
+        });
+        child.unref();
+    } catch {
+        // Best-effort warmup; this invocation still ran inline.
+    }
+};
+
 const main = async () => {
     const [command = "", exitCode = "0", durationS = "0", logPath = "", pipeline = "", agentId = ""] = process.argv.slice(2);
     const chunks = [];
     for await (const chunk of process.stdin) {
         chunks.push(chunk);
     }
-    const raw = Buffer.concat(chunks).toString("utf8");
+    const rawBuf = Buffer.concat(chunks);
+    const useWorker = process.env["INTENTIC_FILTER_WORKER"] !== "0";
+    const socketPath = useWorker ? workerSocketFor(process.env) : "";
+    if (useWorker && existsSync(socketPath)) {
+        const header = { command, exitCode, durationS, logPath, pipeline, agentId, cwd: process.cwd(), env: forwardEnvOf(process.env) };
+        const answer = await tryWorker(socketPath, header, rawBuf);
+        if (answer !== undefined) {
+            process.stdout.write(answer);
+            return;
+        }
+    }
+    const raw = rawBuf.toString("utf8");
     // Loaded before the pass so its redaction can mask a held-out or thrown result too. Own try: an unreadable vault
     // falls back to name patterns, never fails the command.
     let values = [];
@@ -549,9 +654,12 @@ const main = async () => {
         exitCode,
         durationS,
         pipeline,
-        enabled: parseCleaners(process.env["INTENTIC_OUTPUT_CLEANERS"]),
+        enabled: parseCleaners(process.env["INTENTIC_OUTPUT_CLEANERS"] ?? process.env["INTENTIC_CLEANERS"]),
         holdout: Number(process.env["INTENTIC_OUTPUT_HOLDOUT"] ?? "0"),
         logsDir: terminalsDir !== undefined && terminalsDir !== "" ? join(terminalsDir, "..") : undefined,
+        rawOutputDir: process.env["INTENTIC_RAW_OUTPUT_DIR"] || undefined,
+        outputCacheDir: process.env["INTENTIC_OUTPUT_CACHE_DIR"] || undefined,
+        filterStatsPath: process.env["INTENTIC_FILTER_STATS"] || undefined,
         // Named after the pane log, which is unique per command: one window, one pane id.
         runName: logPath === "" ? undefined : basename(logPath),
         // Every command of a session runs in a new pane, so the session is the pane log's name minus the pane; an
@@ -563,6 +671,9 @@ const main = async () => {
         outcomes: testOutcomesOf(terminalsDir),
     });
     process.stdout.write(out);
+    if (useWorker) {
+        spawnWorkerDetached(socketPath);
+    }
 };
 
 // Importable for tests; executable as the bin.

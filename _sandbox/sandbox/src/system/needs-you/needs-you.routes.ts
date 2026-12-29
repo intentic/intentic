@@ -11,7 +11,7 @@ import type { OrpcContext } from "../../app-env.js";
 import { movedExtensionRecommendations } from "../../capabilities/offers/moved-extensions.js";
 import type { Services } from "../../composition.js";
 import { ownSlug } from "../../hosts/self-host.js";
-import { publishRuntimeChange } from "../../seams/runtime-feed.js";
+import { onRuntimeChange, publishRuntimeChange } from "../../seams/runtime-feed.js";
 import { platformSelfDoor } from "../updates/hosted-self-change.js";
 
 // GET /system/needs-you: the contract's own rule (models/needs-you/needs-rule.ts) over this daemon's own procedures, each asked as
@@ -30,18 +30,36 @@ const hostedBuild = async (services: Services): Promise<HostedBuildStanding> => 
     return answer.data;
 };
 
+// Short memo TTL so back-to-back reads (tabs waking, sequential reconnects) skip re-running all 14 internal oRPC
+// procedures; any `needs-you` runtime domain push clears it immediately.
+const NEEDS_YOU_TTL_MS = 2_000;
+
 export const createNeedsYouRoutes = (services: Services, router: () => Router<typeof sandboxContract, OrpcContext>) => {
     const i = implement(systemContract).$context<OrpcContext>();
     const hosted = services.config.sandbox.vm;
-    // Coalesces concurrent GET /system/needs-you reads per caller (multiple tabs reacting to one /events frame) so 14
-    // internal RPC procedures run once instead of N times in parallel; zero stale TTL so sequential reads stay fresh.
+    // Coalesces concurrent GET /system/needs-you reads per caller (multiple tabs reacting to one /events frame) and
+    // memoizes the result briefly until invalidated by a `needs-you` domain change.
     const flights = new SingleFlight<string, { readonly rows: Awaited<ReturnType<typeof readNeedsYou>> }>();
+    const memo = new Map<string, { readonly at: number; readonly value: { readonly rows: Awaited<ReturnType<typeof readNeedsYou>> } }>();
+    onRuntimeChange((domains) => {
+        if (domains.includes("needs-you")) {
+            memo.clear();
+        }
+    });
     let again: ReturnType<typeof setTimeout> | undefined;
     return {
         needsYou: i.needsYou.handler(async ({ context }) => {
             const caller = context.actor.reach;
             const key = JSON.stringify([caller.email, caller.tier, caller.areas]);
+            const cached = memo.get(key);
+            if (cached !== undefined && Date.now() - cached.at < NEEDS_YOU_TTL_MS) {
+                return cached.value;
+            }
             return flights.run(key, async () => {
+                const fresh = memo.get(key);
+                if (fresh !== undefined && Date.now() - fresh.at < NEEDS_YOU_TTL_MS) {
+                    return fresh.value;
+                }
                 const client = createRouterClient(router(), {
                     context,
                     interceptors: [
@@ -81,7 +99,9 @@ export const createNeedsYouRoutes = (services: Services, router: () => Router<ty
                     }, BUILDING_AGAIN_MS);
                     again.unref();
                 }
-                return { rows };
+                const result = { rows };
+                memo.set(key, { at: Date.now(), value: result });
+                return result;
             });
         }),
     };
