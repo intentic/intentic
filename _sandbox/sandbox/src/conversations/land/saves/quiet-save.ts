@@ -23,7 +23,8 @@ import { commitOwnRemainder, pendingClaims, projectFolders, versionRuleOf, versi
 // Nothing is committed while a main-tree turn runs (its files move under it; its own end commits its work,
 // main-turn-version.ts), in a repo halted in a merge, rebase or pick (a whole-index commit would conclude it), or in a
 // repo a land's version commit is still owed in (it waits, so the land keeps its drafted subject). Each of those is
-// tried again: after the turn settles, at the next quiet moment, once the land's commit is made.
+// tried again: after the turn settles, at the next quiet moment, once the land's commit is made. A land refused on such
+// edits saves them at once (savedForLand).
 
 export const QUIET_SAVE_MS = 90_000;
 export const LONGEST_WAIT_MS = 5 * 60_000;
@@ -289,9 +290,11 @@ const mainTreeTurnRunning = (services: Pick<Services, "conversations" | "agents"
         return entry === undefined || !isIsolated(entry);
     });
 
+type SaveDeps = Pick<Services, "agents" | "agentWorktrees" | "agentOrigins" | "logger">;
+
 // One repo's save in the main tree, under its lock so a land or a turn's opening queues behind it. A project folder
 // keeps its own subject; the paths a land still owes its version commit stay out, as they do at a turn's start.
-export const saveOwnEdits = async (services: Services, repo: string): Promise<RepoSaved> => {
+export const saveOwnEdits = async (services: SaveDeps, repo: string): Promise<RepoSaved> => {
     const settled = versionSettling(services, [repo]);
     if (settled !== undefined) {
         return { kind: "land-pending", settled };
@@ -311,6 +314,24 @@ export const saveOwnEdits = async (services: Services, repo: string): Promise<Re
         services.logger.warn({ err: error, repo }, "quiet save: committing the owner's edits failed");
         return { kind: "failed" };
     }
+};
+
+export type SaveForLandDeps = SaveDeps & Pick<Services, "conversations" | "sandboxSettings" | "runnerParent">;
+
+/**
+ * The edits a land was refused on in these repos, saved now rather than at the quiet moment they waited for, as a turn's
+ * start saves them: once committed they are history the land can merge with, or clash with as its conversation's to
+ * settle. Until 2026-12-29 the refusal went to the card instead, asking a person who never commits to clear edits the
+ * sandbox was about to save. Answers whether every one is out of the land's way; false where this sandbox leaves its
+ * owner's edits to them, or could not save them now.
+ */
+export const savedForLand = async (services: SaveForLandDeps, repos: readonly string[]): Promise<boolean> => {
+    // A runner's main tree is a copy of its parent's, which saves its own.
+    if (services.runnerParent.current !== undefined || quietSaveRefusal(await services.sandboxSettings.get()) !== undefined || mainTreeTurnRunning(services)) {
+        return false;
+    }
+    const saves = await Promise.all(repos.map((repo) => saveOwnEdits(services, repo)));
+    return saves.every(({ kind }) => kind === "saved" || kind === "clean" || kind === "land-pending");
 };
 
 // The saver over the daemon's own services: every write the watcher hears that git could see, and every settled turn.

@@ -1,9 +1,7 @@
-import { decideLanding, performLandingWrites, resolvesAtOnce } from "./turn-landing.js";
 import { isIsolated } from "../registry/agents-store.js";
 import { landByHandLeased, type LandByHandDeps } from "./land-by-hand.js";
 import { landsLater, unlandable } from "./rest/land-rest.js";
-import { landTargetOf } from "./land-target.js";
-import { resolveConflictNow } from "./settle/resolve-conflict.js";
+import { landUnpressed } from "./rest/land-unpressed.js";
 import { takeLandHeldForWake } from "./wake-held.js";
 
 // THE LAND A WAKE HELD, run once the wake goes away without firing. A turn that ends while the conversation will run
@@ -39,19 +37,13 @@ export const landHeldForWake = async (services: WakeHeldLandDeps, conversationId
         return;
     }
     try {
-        const span = entry.placement.repos.map(({ repo, base, landedTip }) => ({ repo, from: landedTip ?? base, dir: services.agentWorktrees.worktreeDir(conversationId, repo) }));
-        const target = await landTargetOf(services, entry);
-        const decision = await decideLanding(services, target, entry, held.autoLand, span);
-        performLandingWrites(services, conversationId, decision.writes);
-        if (decision.mode !== "check") {
-            services.logger.info({ conversationId }, "agents: the wake its land waited on went away, and the rules hold the work on its branch");
-            return;
-        }
-        const landed = await land(services, entry, "check", "outstanding");
-        services.logger.info({ conversationId, landed: landed.landed, changed: landed.changed }, "agents: the wake its land waited on went away, and the land it held ran");
-        if (!landed.landed && resolvesAtOnce(target.kind === "main", entry)) {
-            await resolveConflictNow(services, conversationId, landed.conflicts);
-        }
+        const landed = await landUnpressed(services, entry, { autoLand: held.autoLand, land });
+        services.logger.info(
+            { conversationId, ...(landed === undefined ? {} : { landed: landed.landed, changed: landed.changed }) },
+            landed === undefined
+                ? "agents: the wake its land waited on went away, and the rules hold the work on its branch"
+                : "agents: the wake its land waited on went away, and the land it held ran",
+        );
     } catch (error) {
         services.logger.warn({ err: error, conversationId }, "agents: the land a wake held could not run, the work waits on its branch");
     }

@@ -13,11 +13,12 @@ import { holdsChildren, intoOf, type LandTarget, landTargetOf, type Upstream, up
 import { landingPaths } from "./landing-paths.js";
 import { keptSeparate } from "./kept-separate.js";
 import { noteLandHeldForWake } from "./wake-held.js";
-import { versionCommitsSettled, versionProjectFolders } from "./version-landed.js";
+import { landBehindLands } from "./behind-lands.js";
+import { versionOwed, type VersionOwed } from "./version-landed.js";
 import { branchLinesOf } from "./branch/branch-land.js";
 import { mainTreeRepos } from "./branch/branch-repos.js";
 import { widenedSpan } from "./patch/whole-branch.js";
-import { type IsolatedAgent, isIsolated } from "../registry/agents-store.js";
+import { type IsolatedAgent, isIsolated, reposOf } from "../registry/agents-store.js";
 import type { Services } from "../../composition.js";
 import { landingVerdict, type RuleFacts, standing } from "../../rules/rules.js";
 import type { DependencyLandOrigin } from "../../workspace/deps/dependency-origin.js";
@@ -106,6 +107,8 @@ export type LandingDeps = Pick<
     | "members"
     | "ownerEmail"
     | "runBuilds"
+    | "agentOrigins"
+    | "runnerParent"
 >;
 
 // What settling a conversation's land books reads: its record, its checkouts, and the branch checkouts it lands onto.
@@ -160,27 +163,15 @@ export const performLandingWrites = (deps: Pick<Services, "activity" | "ruleFiri
 
 // Best-effort: a failed rebase lands on the old base. Re-read after it, since the frozen composition would hand the
 // checkpoint an orphaned base.
-const landUnderLease = async (
+const landOnce = async (
     deps: LandingDeps,
     turn: LandingTurn,
     finished: IsolatedAgent,
     mode: LandingDecision["mode"],
     target: LandTarget,
+    owed: VersionOwed | undefined,
 ): Promise<LandOutcome> => {
     const id = turn.conversationId;
-    // Another agent's land still waiting on its version commit reads as the owner's uncommitted edits; rebased and
-    // judged after that commit instead, it is history this branch can merge with. A parent's checkout has no such commit,
-    // nor a branch's, which takes its land committed (branch-land.ts).
-    if (target.kind === "main") {
-        const repos = mainTreeRepos(finished.placement).map(({ repo }) => repo);
-        // A run's build compiling one of these repositories first (hosts/runs/run-builds.ts): it reads one version.
-        if (mode !== "measure") {
-            await waitForRunBuilds(deps, id, repos);
-        }
-        await versionCommitsSettled(deps, repos);
-        // What file sync delivered since the turn opened, committed so the rebase below reaches it (version-landed.ts).
-        await versionProjectFolders(deps, repos);
-    }
     try {
         await turn.sync(upstreamOf(finished, target));
     } catch (error) {
@@ -188,9 +179,32 @@ const landUnderLease = async (
     }
     const resynced = deps.agents.entry(id);
     const landing = resynced !== undefined && isIsolated(resynced) ? resynced : finished;
-    const outcome = await deps.perf.track("agent.land", { id, mode, span: "outstanding" }, async () =>
-        landAgent(deps.agentWorktrees, landing, mode, "outstanding", intoOf(target), await branchLinesOf(deps, landing.placement), undefined, deps.perf),
+    return deps.perf.track("agent.land", { id, mode, span: "outstanding" }, async () =>
+        landAgent(deps.agentWorktrees, landing, mode, "outstanding", intoOf(target), await branchLinesOf(deps, landing.placement), undefined, deps.perf, owed?.wrote),
     );
+};
+
+const landUnderLease = async (
+    deps: LandingDeps,
+    turn: LandingTurn,
+    finished: IsolatedAgent,
+    mode: LandingDecision["mode"],
+    target: LandTarget,
+    owed: VersionOwed | undefined,
+): Promise<LandOutcome> => {
+    const id = turn.conversationId;
+    const land = (): Promise<LandOutcome> => landOnce(deps, turn, finished, mode, target, owed);
+    // Behind the lands of others, which only the main tree takes uncommitted: a parent's checkout has no version commit to
+    // wait for, nor a branch's, which takes its land committed (branch-land.ts).
+    const behind = async (): Promise<LandOutcome> => {
+        const repos = mainTreeRepos(finished.placement).map(({ repo }) => repo);
+        // A run's build compiling one of these repositories first (hosts/runs/run-builds.ts): it reads one version.
+        if (mode !== "measure") {
+            await waitForRunBuilds(deps, id, repos);
+        }
+        return (await landBehindLands(deps, id, repos, async () => ({ outcome: await land() }))).outcome;
+    };
+    const outcome = await (target.kind === "main" ? behind() : land());
     afterLand(deps, id, outcome);
     if (outcome.into === undefined && outcome.landed && outcome.changed) {
         deps.events.publish("tree.written", { conversationId: id });
@@ -309,7 +323,7 @@ const HELD_FOR_PARENT: LandingDecision = { mode: "measure", writes: [] };
  * Whether a finished turn's work lands by itself, going where `target` says: what the sandbox's landing rules say of work
  * reaching the owner's tree, `autoLand` being the turn's own answer (the conversation's posture where it gave none, then
  * a hold on the conversation that started it, kept-separate.ts); a child's work into its parent's checkout asks no rule.
- * The one decision a turn's close and a land its wake held (wake-held-land.ts) both make.
+ * The one decision a turn's close makes, and so does a land run later with nobody pressing (rest/land-unpressed.ts).
  */
 export const decideLanding = async (
     deps: Pick<Services, "sandboxSettings" | "agentWorktrees" | "logger" | "auth" | "members" | "ownerEmail"> & {
@@ -366,28 +380,33 @@ export async function* landTurn(deps: LandingDeps, hooks: LandingHooks, turn: La
     }
     const target = await landTargetOf(deps, finished);
     const decision = await decideLanding(deps, target, finished, turn.autoLand, books.span);
-    // Under the land lease, so a manual land pressed meanwhile queues rather than rebasing under this one; and under the
-    // parent's too where the work goes into its checkout. A land that breaks still fails the turn, and stays on the card
-    // after the next turn clears that failure, until a land goes through.
-    const landed = await underLeases(deps.conversations, id, intoOf(target), () => landUnderLease(deps, turn, finished, decision.mode, target)).catch(
-        async (cause: unknown) => {
-            await keepLandFailure(deps, id, cause);
-            throw cause;
-        },
-    );
-    books.reconciled = true;
-    performLandingWrites(deps, id, decision.writes);
-    if (landed.changed) {
-        yield* recordLand(deps, hooks, turn, finished, books, landed, target.kind === "main" && decision.mode === "check");
-        return;
+    const owed = target.kind === "main" ? versionOwed(deps, id, reposOf(finished).map(({ repo }) => repo)) : undefined;
+    try {
+        // Under the land lease, so a manual land pressed meanwhile queues rather than rebasing under this one; and under the
+        // parent's too where the work goes into its checkout. A land that breaks still fails the turn, and stays on the card
+        // after the next turn clears that failure, until a land goes through.
+        const landed = await underLeases(deps.conversations, id, intoOf(target), () => landUnderLease(deps, turn, finished, decision.mode, target, owed)).catch(
+            async (cause: unknown) => {
+                await keepLandFailure(deps, id, cause);
+                throw cause;
+            },
+        );
+        books.reconciled = true;
+        performLandingWrites(deps, id, decision.writes);
+        if (landed.changed) {
+            yield* recordLand(deps, hooks, turn, finished, books, landed, target.kind === "main" && decision.mode === "check");
+            return;
+        }
+        // A tip that moved with nothing written (a net-zero delta: an edit and its revert) is kept on the books but never
+        // announced: "Changes landed" over an empty tree is a land the owner then cannot find.
+        if (landed.advanced === true) {
+            await deps.agents.recordLanded(id, landed);
+        }
+        // Nothing new to land, but earlier output already counts: it stays landed rather than dropping to idle.
+        books.outcome = landed.diff.files > 0 ? "landed" : books.outcome;
+    } finally {
+        owed?.release();
     }
-    // A tip that moved with nothing written (a net-zero delta: an edit and its revert) is kept on the books but never
-    // announced: "Changes landed" over an empty tree is a land the owner then cannot find.
-    if (landed.advanced === true) {
-        await deps.agents.recordLanded(id, landed);
-    }
-    // Nothing new to land, but earlier output already counts: it stays landed rather than dropping to idle.
-    books.outcome = landed.diff.files > 0 ? "landed" : books.outcome;
 }
 
 // Everything the end-of-turn pass does except land on the main tree, for a turn that skipped that pass: in `measure`

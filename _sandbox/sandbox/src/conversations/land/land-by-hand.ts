@@ -7,7 +7,7 @@ import { reportChildConflict } from "./child-lands.js";
 import { opt } from "../../opt.js";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { agentBranchTips } from "../../git/agent-refs.js";
-import { type IsolatedAgent, isIsolated, type RepoRecord } from "../registry/agents-store.js";
+import { type IsolatedAgent, isIsolated, type RepoRecord, reposOf } from "../registry/agents-store.js";
 import { landAgent, type LandOutcome } from "./land.js";
 import { landTimings } from "./run/land-run.js";
 import { afterLand } from "./rederive.js";
@@ -15,7 +15,8 @@ import { intoOf, type LandTarget, landTargetOf, recordedTargetOf, upstreamOf, un
 import { carryOn, type CarryOnDeps, type RestingLand } from "./rest/carry-on.js";
 import { keepLandFailure, settleParentBooks } from "./turn-landing.js";
 import { syncBeforeLand } from "./sync.js";
-import { settleLandingInBackground, versionCommitsSettled, versionProjectFolders } from "./version-landed.js";
+import { landBehindLands } from "./behind-lands.js";
+import { settleLandingInBackground, versionOwed, type VersionOwed } from "./version-landed.js";
 import { type BranchLines, branchLinesOf } from "./branch/branch-land.js";
 import { mainTreeRepos } from "./branch/branch-repos.js";
 import { inWorkspace } from "./branch/unlanded-paths.js";
@@ -82,38 +83,45 @@ const landByHand = async (
     rung: AgentSpan,
     target: LandTarget,
     press: LandPress,
+    owed: VersionOwed | undefined,
 ): Promise<LandResult> => {
     const time = landTimings(services.perf, entry.id);
     const into = intoOf(target);
-    // As an automatic land does (turn-landing.ts): another land's version commit first, so its work is history here.
-    if (into === undefined) {
+    // The branch as the last round's rebase left it, which is where the next one's starts.
+    let { repos: composed } = entry.placement;
+    const land = async (): Promise<{ outcome: LandOutcome; span: { repo: string; from: string; dir: string }[] }> => {
+        const landing = { ...entry, placement: { ...entry.placement, repos: composed } };
+        // A repo started from a branch syncs onto and lands into that branch's checkout instead (branch-land.ts).
+        const lines = await time("prepare", "branchLines", () => branchLinesOf(services, entry.placement));
+        const composition = await time("prepare", "sync", () => syncedComposition(services, landing, target, lines));
+        composed = composition;
+        // Snapshotted after the sync: a rebase orphans the sha a stale span would name.
+        const span = composition.map(({ repo, base, landedTip }) => ({
+            repo,
+            from: rung === "cumulative" ? base : (landedTip ?? base),
+            dir: services.agentWorktrees.worktreeDir(entry.id, repo),
+        }));
+        // A land that breaks stays on the card until one goes through (recordLandFailure); the press still hears the error.
+        const outcome = await services.perf
+            .track("agent.land", { id: entry.id, mode, span: rung }, () =>
+                landAgent(services.agentWorktrees, { ...entry, placement: { ...entry.placement, repos: composition } }, mode, rung, into, lines, undefined, services.perf, owed?.wrote),
+            )
+            .catch(async (cause: unknown) => {
+                await keepLandFailure(services, entry.id, cause);
+                throw cause;
+            });
+        return { outcome, span };
+    };
+    // As an automatic land does (turn-landing.ts): behind other lands' version commits, so their work is history here.
+    const behind = async (): ReturnType<typeof land> => {
         const repos = mainTreeRepos(entry.placement).map(({ repo }) => repo);
         // A run's build compiling one of these repositories first (hosts/runs/run-builds.ts): it reads one version.
         if (mode !== "measure") {
             await time("prepare", "builds", () => waitForRunBuilds(services, entry.id, repos));
         }
-        await time("prepare", "versionWait", () => versionCommitsSettled(services, repos));
-        // What file sync delivered since the turn ended, committed so the rebase below reaches it (version-landed.ts).
-        await time("prepare", "projectFolders", () => versionProjectFolders(services, repos));
-    }
-    // A repo started from a branch syncs onto and lands into that branch's checkout instead (branch-land.ts).
-    const lines = await time("prepare", "branchLines", () => branchLinesOf(services, entry.placement));
-    const composition = await time("prepare", "sync", () => syncedComposition(services, entry, target, lines));
-    // Snapshotted after the sync: a rebase orphans the sha a stale span would name.
-    const span = composition.map(({ repo, base, landedTip }) => ({
-        repo,
-        from: rung === "cumulative" ? base : (landedTip ?? base),
-        dir: services.agentWorktrees.worktreeDir(entry.id, repo),
-    }));
-    // A land that breaks stays on the card until one goes through (recordLandFailure); the press still hears the error.
-    const result = await services.perf
-        .track("agent.land", { id: entry.id, mode, span: rung }, () =>
-            landAgent(services.agentWorktrees, { ...entry, placement: { ...entry.placement, repos: composition } }, mode, rung, into, lines, undefined, services.perf),
-        )
-        .catch(async (cause: unknown) => {
-            await keepLandFailure(services, entry.id, cause);
-            throw cause;
-        });
+        return landBehindLands(services, entry.id, repos, land);
+    };
+    const { outcome: result, span } = await (into === undefined ? behind() : land());
     await time("finish", "afterLand", async () => afterLand(services, entry.id, result));
     const reached = into === undefined && result.landed && result.changed;
     if (reached) {
@@ -181,7 +189,12 @@ export const landByHandLeased = async (
         if (includeDocuments && mode !== "measure") {
             await includeProducedFiles(services, entry);
         }
-        return landByHand(services, entry, mode, rung, target, press);
+        const owed = into === undefined ? versionOwed(services, entry.id, reposOf(entry).map(({ repo }) => repo)) : undefined;
+        try {
+            return await landByHand(services, entry, mode, rung, target, press, owed);
+        } finally {
+            owed?.release();
+        }
     });
     await settleParentBooks(services, { into, landed: result.landed });
     // Not what a `merge` left with markers to finish: that is the parent's to resolve before it goes anywhere.

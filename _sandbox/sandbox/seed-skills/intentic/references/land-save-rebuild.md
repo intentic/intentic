@@ -64,7 +64,8 @@ taken out, which puts the whole branch back.
 
 A land that fails puts the card in **Attention** with **Couldn't land** and the reason until a land goes through. If
 the owner's uncommitted edits sit on the files a land needs, the card says so: committing them unblocks it, or **Have
-the agent resolve it** (**Have the assistant resolve it**) merges in the agent's worktree first.
+the agent resolve it** (**Have the assistant resolve it**) merges in the agent's worktree first. Work that lands by
+itself goes in once those edits are committed, with no second press.
 
 ## Hands-off: the sandbox ships by itself
 
@@ -81,7 +82,8 @@ and Back up stand on whatever a setting says. Switching back changes no rule.
 2. **A conversation working in the shared workspace** has its turn's changes saved as the turn ends, under its title.
 3. **The owner's own edits** (editor, upload, desktop sync, terminal) are saved once their repository has had no change
    for about 90 seconds, or 5 minutes after the first of them where it never goes quiet (a build writing into it), and
-   before an agent's turn starts. The subject names what changed ("Edit index.html", "Your edits: 7 files"), and
+   before an agent's turn starts. Finished work that needs the files they are in saves them first and goes in on top; where
+   both changed the same lines, the agent settles it. The subject names what changed ("Edit index.html", "Your edits: 7 files"), and
    **History** always shows them, however busy the day. Never while a conversation works in the shared workspace, in a
    repository halted mid-merge, or over a land still being saved.
 4. **Every saved version is backed up**: a repository ahead of its remote branch is pushed after about 20 seconds with

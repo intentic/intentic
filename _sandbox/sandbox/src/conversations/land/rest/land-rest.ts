@@ -4,7 +4,8 @@ import { parentOfActor } from "../../../auth/principal.js";
 import { landWaits, resting, wakeOf } from "../../actor/conversation-state.js";
 
 // Whether a conversation at rest may have its work landed for it, with no turn of its own closing: asked by a land its
-// wake held (wake-held-land.ts) and by work a parent took in while it rested (carry-on.ts).
+// wake held (wake-held-land.ts), by one whose refusal cleared (cleared-land.ts), and by work a parent took in while it
+// rested (carry-on.ts).
 
 export type LandRestDeps = Pick<Services, "agents" | "conversations">;
 

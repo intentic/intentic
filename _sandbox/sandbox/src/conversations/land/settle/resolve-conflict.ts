@@ -12,8 +12,8 @@ import { conversationProfile } from "../../registry/agents-store.js";
 // (2026-11) Only a home was sent back. Every other auto-landing conversation's clash waited on its card for a Resolve
 // press, up to ten hours later on one sandbox, by which time the agent had to re-read everything it had just written.
 //
-// Never for a clash only the person's own uncommitted edits make, which no rebase reaches: the card stays in conflict
-// and its next turn reads it. Nor for a resolve turn's own land that clashed on what it was asked to resolve (the caller
+// Never for a clash only the person's own uncommitted edits make, which no rebase reaches: the card stays in conflict, its
+// next turn reads it, and it lands again once those edits are gone (../rest/cleared-land.ts). Nor for a resolve turn's own land that clashed on what it was asked to resolve (the caller
 // checks, ../clashes-anew.ts): the next land is pressed or the next turn lands the branch again.
 
 export const resolveConflictNow = async (

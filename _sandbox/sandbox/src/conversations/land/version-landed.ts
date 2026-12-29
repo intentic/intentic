@@ -76,7 +76,7 @@ interface RepoClaim {
 }
 
 // The claim is read off git (origins.ts), which is exactly the set a commit should carry.
-const claimsOf = async (services: Services, id: string, repos: readonly string[]): Promise<RepoClaim[]> => {
+const claimsOf = async (services: Pick<Services, "agentWorktrees" | "agentOrigins">, id: string, repos: readonly string[]): Promise<RepoClaim[]> => {
     const claims: RepoClaim[] = [];
     for (const repo of repos) {
         const dir = services.agentWorktrees.mainDir(repo);
@@ -237,7 +237,7 @@ export const settleLanding = async (
     }
 };
 
-// Lands whose version commit is still to come, per main checkout, from the moment the land reached the tree. Until that
+// Lands whose version commit is still to come, per main checkout, from the moment the land wrote the tree. Until that
 // commit, the landed paths are uncommitted edits in the main tree like any of the owner's, so a second land judged in
 // that window would read another agent's work as the owner's and be refused on it: a card asking the owner to commit
 // edits the version commit takes a moment later, and a rebase that never saw the work it has to merge with.
@@ -247,6 +247,15 @@ interface Versioning {
     readonly hurry: () => void;
 }
 const versioning = new Map<string, Set<Versioning>>();
+
+// One land's own end of its hold: what tells its settle to hurry, and what lets the checkouts go.
+interface Owed {
+    readonly hurried: Promise<void>;
+    readonly unhold: () => void;
+}
+
+// A land that wrote the main tree and whose settle has not begun, by conversation (versionOwed).
+const written = new Map<string, Owed>();
 
 // Longest a land waits on another's version commit. A waiter hurries the commit past its draft, so this is only the
 // fallback for a commit that itself hangs (a repo lock held long, a git that stalls): past it the land judges the tree as
@@ -301,18 +310,54 @@ export const versionSettling = (services: Pick<Services, "agentWorktrees">, repo
     return pending.length === 0 ? undefined : Promise.allSettled(pending.map((held) => held.settled)).then(() => undefined);
 };
 
-// Never throws and never awaited on a land's own response: a land that already succeeded must not fail on its
-// bookkeeping. Holds the repos it landed in synchronously, before anything else can land into them.
-export const settleLandingInBackground = (services: Services, id: string, land?: string): void => {
-    const entry = services.agents.entry(id);
+const holdOwed = (services: Pick<Services, "agentWorktrees">, repos: readonly string[]): Owed => {
     const { promise: settled, resolve: unhold } = Promise.withResolvers<void>();
     const { promise: hurried, resolve: hurry } = Promise.withResolvers<void>();
-    if (entry !== undefined) {
-        holdVersioning(
-            reposOf(entry).map((composed) => services.agentWorktrees.mainDir(composed.repo)),
-            { settled, hurry: () => hurry() },
-        );
-    }
+    holdVersioning(
+        repos.map((repo) => services.agentWorktrees.mainDir(repo)),
+        { settled, hurry: () => hurry() },
+    );
+    return { hurried, unhold };
+};
+
+export interface VersionOwed {
+    // The land wrote the main tree: its version commit is owed from here on. Called under the locks it wrote under.
+    readonly wrote: () => void;
+    // The land's door is done with it: a hold no settle took over (the land's record failed) lets go.
+    readonly release: () => void;
+}
+
+/**
+ * The version commit a land into the main tree owes, held from the write itself rather than from the settle that makes
+ * it (settleLandingInBackground, which takes the hold over). The settle starts once the land is recorded and its card
+ * read again: on 2026-12-29 that was 1.3 s after the write, in which a second conversation's land took the lock, found
+ * the file, was told no commit was coming, and was refused on it as the owner's own edits.
+ */
+export const versionOwed = (services: Pick<Services, "agentWorktrees">, id: string, repos: readonly string[]): VersionOwed => {
+    let held: Owed | undefined;
+    return {
+        wrote: () => {
+            if (!written.has(id)) {
+                held = holdOwed(services, repos);
+                written.set(id, held);
+            }
+        },
+        release: () => {
+            if (held !== undefined && written.get(id) === held) {
+                written.delete(id);
+                held.unhold();
+            }
+        },
+    };
+};
+
+// Never throws and never awaited on a land's own response: a land that already succeeded must not fail on its
+// bookkeeping. Holds the repos it landed in synchronously, before anything else can land into them, or takes over the
+// hold its write began (versionOwed).
+export const settleLandingInBackground = (services: Services, id: string, land?: string): void => {
+    const entry = services.agents.entry(id);
+    const { hurried, unhold } = written.get(id) ?? holdOwed(services, entry === undefined ? [] : reposOf(entry).map((composed) => composed.repo));
+    written.delete(id);
     // Before anything is awaited, so a commit queued on this land never reads the moment before the asking as "none".
     services.events.publish("landing.describing", { conversationId: id });
     void settleQuietly(services, id, unhold, hurried, land);
@@ -349,7 +394,7 @@ export const settlePendingVersions = (services: Services): string[] => {
 
 // Each repo's paths that lands still owing their version commit claim: left out of the remainder, or it would take
 // another conversation's work under the owner's subject and lose the trailer that names it.
-export const pendingClaims = async (services: Services, repos: readonly string[]): Promise<ReadonlyMap<string, readonly string[]>> => {
+export const pendingClaims = async (services: Pick<Services, "agents" | "agentWorktrees" | "agentOrigins">, repos: readonly string[]): Promise<ReadonlyMap<string, readonly string[]>> => {
     const left = new Map<string, string[]>();
     for (const id of services.agents.ids()) {
         const entry = services.agents.entry(id);

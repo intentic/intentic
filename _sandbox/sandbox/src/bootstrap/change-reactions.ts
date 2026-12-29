@@ -26,6 +26,7 @@ import { syncChangeFeed } from "../hosts/sync/sync-changes.js";
 import { inBackground } from "../system/background-git.js";
 import { startNeedsYouPush } from "../system/needs-you/needs-you-push.js";
 import { startWorkOverlap } from "../conversations/overlap/overlap-watch.js";
+import { landOnceCleared } from "../conversations/land/rest/cleared-land.js";
 import { startQuietSave } from "../conversations/land/saves/quiet-save.js";
 
 // Three watchers, none of which sees what the others see: files (ignores .git), repos (clones and deletions), refs.
@@ -131,6 +132,10 @@ export const startChangeReactions = ({ logger, role, services, shutdown, traits 
             };
         }),
     );
+    if (role.container && traits.ownsMainLines) {
+        // A land refused over uncommitted edits runs again once a standing says they are gone (conversations/land/rest/cleared-land.ts).
+        shutdown.push(inBackground("cleared-lands", () => landOnceCleared(services)));
+    }
     shutdown.push(inBackground("vanished-repos", () => startVanishedRepoSweep(services, subscribeRepoChanges)));
     // Which files each conversation has in flight, and held work that stopped merging into its line (conversations/overlap/).
     // A runner's conversations are held and landed at its parent, which watches them there.

@@ -473,6 +473,9 @@ export const landAgent = async (
     lines: BranchLines = NO_BRANCH_LINES,
     git: GitRunner = defaultGit,
     perf?: Pick<PerfTracker, "track">,
+    // Told, under the locks, that every write went through: what the land owes from then on is known before another land
+    // reads the tree.
+    wrote?: () => void,
 ): Promise<LandOutcome> => {
     // Before anything is read: a checkout that cannot be landed from or into stops here with a plain reason.
     const time = landTimings(perf, entry.id);
@@ -517,6 +520,9 @@ export const landAgent = async (
                 if (written.conflicts.length > 0) {
                     const clashed = await clashedWith(run, written.conflicts);
                     return { landed: false, changed, repos: written.repos, diff, conflicts: refusalInto(written.conflicts, into), clashed, ...resolving, ...unhidden, ...target };
+                }
+                if (plannings.some(({ plan }) => plan.write !== undefined)) {
+                    wrote?.();
                 }
                 // Every write went through: the main tree derives its own files from them, after this land (rederive.ts).
                 const rederive = opt("rederive", into === undefined ? rederiveWrites(plannings.map(({ plan }) => (plan.write?.onto === undefined ? plan.write : undefined))) : undefined);
