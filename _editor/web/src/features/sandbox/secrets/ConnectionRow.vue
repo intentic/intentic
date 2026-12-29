@@ -67,10 +67,9 @@ const DOT_TONE: Record<string, string> = {
 </script>
 
 <template>
-    <!-- Every connection row stands at one height, two lines or one, so a list of them reads as a column rather than a staircase:
-         that height is the tier's (row.ts `height`), never the row's own.
+    <!-- Keep each row at `min-h-12` (growing only for its own content) instead of inheriting the group's `min-h-16` described floor whenever one sibling shows a status line.
          A warning row takes the tint's fill only: the hairline under it is the group's, so it keeps the group's colour. -->
-    <Row :class="tone === `warning` ? toneFill(`warning`) : ``">
+    <Row :class="[tone === `warning` ? toneFill(`warning`) : ``, `!min-h-12`]">
         <!-- One column as wide as the tier's mark, so a dot, a meter and a plus all centre on the same line and every name starts at the same x. -->
         <template #lead="{ mark }">
             <span
