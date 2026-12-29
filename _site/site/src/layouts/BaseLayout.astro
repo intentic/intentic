@@ -29,8 +29,6 @@ interface Props {
     noindex?: boolean;
     /** Whether the page receives the look's picture behind its first screen. */
     backdrop?: boolean;
-    /** A page handling local documents keeps optional third-party scripts out of the document. */
-    localFiles?: boolean;
 }
 
 const path = Astro.url.pathname.endsWith("/") ? Astro.url.pathname : `${Astro.url.pathname}/`;
@@ -157,7 +155,7 @@ const cfBeaconToken = import.meta.env.CF_BEACON_TOKEN;
 
         <script is:inline type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
         {
-            !Astro.props.localFiles && cfBeaconToken && (
+            cfBeaconToken && (
                 <script
                     is:inline
                     defer
@@ -205,6 +203,6 @@ const cfBeaconToken = import.meta.env.CF_BEACON_TOKEN;
         </script>
 
         {/* Last in the body: a chat bubble a visitor may never use must not delay anything they came for. */}
-        {!Astro.props.localFiles && <VisitorChat />}
+        <VisitorChat />
     </body>
 </html>

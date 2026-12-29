@@ -7,8 +7,6 @@ export const APP_URL = PLATFORM_WEB_ORIGIN;
 export const API_URL = "https://api.intentic.dev";
 // Relative, same-origin: the demo seeds localStorage before the app boots; cross-origin storage is partitioned.
 export const DEMO_PATH = "/demo/";
-export const PLAYGROUND_PATH = "/playground/";
-export const PLAYGROUND_LABEL = "Try without signing in";
 // The two ways in, worded once: the app is the primary path, the hosted workspace is its labelled alternative.
 export const HOSTED_START_LABEL = "Start in your browser";
 // Where both browser buttons go: the app's cloud entry, which signs a visitor in, then opens the cloud sandbox they have
