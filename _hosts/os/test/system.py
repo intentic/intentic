@@ -2430,7 +2430,21 @@ def test_new_engine():
         engine(vm)
         container(vm)
         vm.run("docker volume create --label sandbox=box work; docker run --rm -v work:/w tiny /bin/busybox sh -c 'echo mine > /w/file'; docker create --name box tiny; sync", 60)
-        for lost in ("/var/lib/containerd/io.containerd.metadata.v1.bolt/meta.db", "/var/lib/docker/network/files/local-kv.db"):
+        # Docker takes connections in both and never answers one: it ends again and again itself, or waits for containerd, which does.
+        known, images_of_it = "/var/lib/containerd/io.containerd.metadata.v1.bolt/meta.db", "/var/lib/containerd"
+        for there, instead, away in (known, "mkdir", "rmdir"), (images_of_it, "touch", "rm"):
+            vm.run(f"mv {there} {there}.kept; {instead} {there}; sync")
+            vm.os("restart")
+            vm.restarted()
+            vm.until("test -e /var/lib/os/engine-failed", 60, 1)
+            assert not vm.run("ls /run/os/works 2> /dev/null || true"), "a start without an engine counts as a good one"
+            note(f"no engine, without {there}, found out after", float(vm.run("cut -d' ' -f1 /proc/uptime")))
+            vm.run(f"{away} {there}; mv {there}.kept {there}; sync")
+            vm.os("restart")
+            vm.restarted()
+            engine(vm)
+            vm.until("! test -e /var/lib/os/engine-failed", 30)
+        for lost in (known, "/var/lib/docker/network/files/local-kv.db"):
             vm.run(f"dd if=/dev/zero of={lost} bs=4096 count=8 conv=notrunc,fsync")
         vm.qmp("system_reset")
         vm.restarted()

@@ -5,8 +5,10 @@ namespace base
 
 /// How long the engine may take to answer on a slow disk after a crash, before a new system counts as bad.
 const PATIENCE_MS: u64 = 120_000
-/// How long the engine has to stay once it answers. One that cannot read what it wrote answers for a moment before it ends.
-const STAYS_MS: u64 = 2_000
+/// How long it may take when it has not ended once: before it answers, it starts every container that ran before.
+const LOADS_MS: u64 = 600_000
+/// How long one question to the engine waits for its answer, before it is asked again.
+const ANSWERS_MS: u64 = 5_000
 /// How long a start has to go on working before the ones that failed before it are forgotten.
 const STEADY_MS: u64 = 60_000
 /// There once the engine runs and the screen shows something.
@@ -19,11 +21,14 @@ pub fn verdict_service() needs { Kernel } {
     count_start()
     trust_again()
     let trial = exists("/run/os/trial")
-    let until = now_ms() + PATIENCE_MS
-    // An engine that keeps ending will not come right by waiting for it.
-    let stays = engine_stays()
-    while !stays && now_ms() < until && crashes_of("engine") < 6 { sleep_ms(if trial { 50 } else { 500 }); stays = engine_stays() }
-    let problem: Option<str> = if !stays {
+    let since = now_ms()
+    // An engine that keeps ending will not come right by waiting for it, nor one whose containerd does.
+    let works = engine_answers()
+    while !works && may_come(now_ms() - since, crashes_of("engine"), crashes_of("containerd")) {
+        sleep_ms(if trial { 50 } else { 500 })
+        works = engine_answers()
+    }
+    let problem: Option<str> = if !works {
         let _ = try save_file(NO_ENGINE, "", 0o644)
         .Some("the container engine did not start")
     } else {
@@ -81,12 +86,33 @@ pub fn service_up(name: str) -> bool needs { Kernel } {
     false
 }
 
-priv fn engine_stays() -> bool needs { Kernel } {
+/// Whether the engine works. Its socket takes connections from the moment its program begins, long before it has reached
+/// containerd and read what it keeps, and one that cannot do that ends without a word, after a second or a minute. So it is
+/// asked something, and only an answer counts.
+priv fn engine_answers() -> bool needs { Kernel } {
     if !service_up("engine") { return false }
-    let crashes = crashes_of("engine")
-    sleep_ms(STAYS_MS)
-    service_up("engine") && crashes_of("engine") == crashes
+    let fd = socket(AF_UNIX, SOCK_STREAM, 0) catch { std.os.Errno { .. } => return false }
+    defer close(fd)
+    let got: [u8; 64] = [0; 64]
+    let asked: Result<u64, std.os.Errno> = try {
+        read_timeout(fd, ANSWERS_MS)?
+        connect(fd, unix_address(ENGINE_SOCKET))?
+        write_all(fd, "GET /_ping HTTP/1.0\r\nHost: docker\r\n\r\n")?
+        read(fd, mut got)?
+    }
+    match asked {
+        .Ok(n) => says_yes(std.text.from_utf8_slice(got[0..n]) ?? "")
+        .Err(_) => false
+    }
 }
+
+/// Whether an engine that does not answer yet is worth waiting for.
+pub fn may_come(waited: u64, engine_ended: u64, containerd_ended: u64) -> bool {
+    engine_ended < 6 && containerd_ended < 6 && waited < (if engine_ended == 0 { LOADS_MS } else { PATIENCE_MS })
+}
+
+/// `HTTP/1.0 200 OK`, as the engine begins an answer when all is well.
+pub fn says_yes(answer: str) -> bool { answer.starts_with("HTTP/1.") && answer.len() > 12 && answer[8..13] == " 200 " }
 
 priv fn crashes_of(name: str) -> u64 needs { Kernel } {
     for s in move service_states() { if s.name == name { return s.crashes } }

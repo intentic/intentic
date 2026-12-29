@@ -1,0 +1,13 @@
+namespace base
+
+test "only a good answer of the engine counts" {
+    assert says_yes("HTTP/1.0 200 OK\r\nApi-Version: 1.54\r\n")
+    assert says_yes("HTTP/1.1 200 OK\r\n")
+    for other in ["", "HTTP/1.0", "HTTP/1.0 200", "HTTP/1.0 500 Internal Server Error\r\n", "HTTP/1.0 503 200 \r\n", "OK 200 "] { assert !says_yes(other) }
+}
+
+test "an engine that is still starting its containers gets longer than one that ended" {
+    assert may_come(130_000, 0, 0) && !may_come(600_000, 0, 0)
+    assert may_come(110_000, 1, 0) && !may_come(130_000, 1, 0)
+    assert !may_come(5_000, 6, 0) && !may_come(5_000, 0, 6)
+}
