@@ -180,6 +180,8 @@ minimumReleaseAgeExclude:
   - "@cursor/sdk@1.7.0"
   - "@openai/codex-sdk@0.180.0"
   - "@openai/codex@0.180.0-darwin-arm64 || 0.180.0-darwin-x64 || 0.180.0-linux-arm64 || 0.180.0-linux-x64 || 0.180.0-win32-arm64 || 0.180.0-win32-x64 || 0.180.0"
+  - "@posthog/core@1.74.7"
+  - posthog-js@1.467.16
 
 allowBuilds:
   # The workspace watcher's native backend. Its `install` script only builds from source; the platform binding
@@ -372,7 +374,7 @@ catalog:
     pino: 10.4.0
     pino-pretty: 13.2.0
     playwright: 1.66.1
-    posthog-js: 1.467.13
+    posthog-js: 1.467.16
     prettier: 3.10.3
     primevue: 4.5.5
     prisma: 7.10.1
