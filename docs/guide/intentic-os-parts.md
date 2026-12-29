@@ -8,7 +8,7 @@ Intentic OS is a Linux kernel, one program of ours and Docker Engine, with a bro
 
 | Part | Why it is there |
 | --- | --- |
-| **Intentic Browser** | [Your screen](intentic-browser.md): our Chromium, in a container away from your files. No other program can read your sign-ins |
+| **Intentic Browser** | [Your screen](intentic-browser.md): our Chromium, in a container away from your files |
 | **Sway** | Puts windows on the screen |
 | **Kata** | Keeps a sandbox with the **Docker** connection on a kernel of its own, away from the PC. One you [trust](intentic-os.md#good-to-know) shares the PC's and has no Docker |
 | **Docker Engine** | The standard one, with containerd. Ordinary Docker commands work; one that would take over the PC is refused |

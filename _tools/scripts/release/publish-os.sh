@@ -42,7 +42,9 @@ if [ "$draft" != false ]; then
   done
   sha256sum "${files[@]}" > SHA256SUMS
   note="Intentic OS as a USB stick's image, **$stick**, and the files installed machines update themselves with."
-  [ "$channel" = stable ] || note="A test release. $note"
+  [ "$channel" = stable ] || note="**For testing only.** No independent expert has reviewed its security. A flaw could let a sandbox take over the PC or read your sign-ins, so use no important accounts on it.
+
+$note"
   # A draft until all of it is up. One that is there already broke off.
   [ "$draft" != true ] || gh release delete "os-$version" --yes
   gh release create "os-$version" --draft --prerelease --latest=false ${GITHUB_SHA:+--target "$GITHUB_SHA"} --title "Intentic OS $version" \
