@@ -437,7 +437,7 @@ it(`names the switch a connected device is missing before anything is clicked`, 
     expect(labels(mount([managed()]))).toContain(`Open its permissions`);
 });
 
-it(`offers each version the machine kept as its own Roll back, and sends the image of the one chosen`, async () => {
+it(`offers each version the machine kept behind Roll back, and sends the image of the one chosen`, async () => {
     granted();
     const kept = [
         { image: `intentic-sandbox:kept-1`, version: `1.315.0` },
@@ -449,7 +449,10 @@ it(`offers each version the machine kept as its own Roll back, and sends the ima
             sandboxes: [{ ...container(`work`), version: `1.316.0`, rollbackTargets: kept }],
         }),
     ]);
-    await pressRow(el, CARD, `Roll back to 1.314.0`);
+    await pressRow(el, CARD, `Roll back`);
+    expect(menuRows().map(({ label }) => label)).toEqual(expect.arrayContaining([`1.315.0`, `1.314.0`]));
+    menuRows().find(({ label }) => label === `1.314.0`)?.row.click();
+    await nextTick();
     expect(everything()).toContain(`Roll work back to 1.314.0?`);
     dialogButton(`Roll back`)?.click();
     await nextTick();

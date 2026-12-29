@@ -2,6 +2,7 @@ import "@intentic/testing/dom";
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { computed, defineComponent, h, nextTick, ref, shallowRef, watchEffect } from "vue";
 import type { MenuItem } from "primevue/menuitem";
+import * as actualUi from "@intentic/ui";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 import { errands } from "../../../../models/conversations/run/errands";
 import { mounting } from "../../../../testing/mounting";
@@ -23,7 +24,9 @@ let state = { ...START };
 // What the ContextMenu was last handed: PrimeVue's overlay needs a layout jsdom does not have.
 let model: MenuItem[] = [];
 
+const realUi = { ...actualUi };
 jest.doMock("@intentic/ui", () => ({
+    ...realUi,
     useDevice: () => ({ mobile: ref(false) }),
     ContextMenu: defineComponent({
         props: { model: { type: Array, default: () => [] } },
@@ -57,7 +60,7 @@ const openAt = async (cut: number): Promise<HTMLElement> => {
     return element;
 };
 const press = async (label: string): Promise<void> => {
-    model.find((item) => String(item.label).startsWith(label))!.command!({ originalEvent: new Event(`click`), item: {} });
+    realUi.menuPresses(model).find((item) => String(item.label).startsWith(label))!.command!({ originalEvent: new Event(`click`), item: {} });
     await nextTick();
 };
 // The rows by name, one that cannot be pressed in brackets.
@@ -139,7 +142,8 @@ it(`goes back only on a second press within four seconds, naming what it would d
 it(`names the forks taken from exactly this point, and opens them`, async () => {
     const fork = (id: string, conversationId: string, index: number) => ({ id, title: `Fork ${id}`, forkedFrom: { conversationId, index } });
     state.fleet = [fork(`a`, `c1`, 2), fork(`b`, `c1`, 4), fork(`c`, `other`, 2), fork(`d`, `c1`, 2)];
-    expect((await rows(2)).slice(4)).toEqual([`Fork a`, `Fork d`]);
+    expect((await rows(2)).slice(4)).toEqual([`Forks`]);
+    expect(model.at(-1)?.items?.map((item) => item.label)).toEqual([`Fork a`, `Fork d`]);
     await press(`Fork d`);
     expect(openAgentConversation.mock.calls).toEqual([[state.fleet[3]]]);
     expect(await rows(0)).toHaveLength(3);
