@@ -144,6 +144,19 @@ describe("ranking", () => {
         expect(rows(`code`, {})[0]).toBe(`search https://search.brave.com/search?q=code`);
     });
 
+    test("one of very many is listed by its name and never gone to by itself, however exactly it is named", () => {
+        const places = [
+            { id: `notes`, name: `notes`, note: `work`, aside: true as const },
+            { id: `pinned`, name: `Notes 2026` },
+        ];
+        const rows = (text: string, more: Partial<OmniboxQuery> = {}): string[] =>
+            kinds(rankOmnibox(query(text, { places, opening: true, ...more })).rows);
+        expect(rows(`notes`)[0]).toBe(`place Notes 2026`);
+        expect(rows(`notes`)).toContain(`place notes`);
+        const alone = rows(`notes`, { places: places.slice(0, 1) });
+        expect(alone.slice(0, 2)).toEqual([`search https://search.brave.com/search?q=notes`, `place notes`]);
+    });
+
     test("an open tab is offered to switch to, in place of its page in history", () => {
         const tabs = [{ session: `browser-own`, pageId: `p2`, url: `https://vuejs.org/guide/introduction.html`, title: `Introduction | Vue.js` }];
         const result = rankOmnibox(query(`vue`, { tabs, complete: false }));

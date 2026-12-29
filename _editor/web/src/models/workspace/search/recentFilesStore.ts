@@ -10,12 +10,15 @@ import { KEEP, remembered } from "./recentFiles";
 // A list of paths; an entry that is not text is skipped rather than costing the rest.
 const StoredRecentSchema = z.array(z.unknown()).transform((entries) => entries.filter((entry): entry is string => typeof entry === `string`));
 
+/** The files last opened in `sandbox`, whichever one is open here, most recent first. As they were when asked. */
+export const filesOpenedIn = (sandbox: string): readonly string[] => (storedJson(recentFilesKey(sandbox), StoredRecentSchema) ?? []).slice(0, KEEP);
+
 // Read once per sandbox scope; the sandbox is recorded at restore, not read live, so a write mid-switch cannot land in
 // the incoming sandbox's key.
 const scopedSandboxId = sandboxValue<string | undefined>(() => activeSandboxId.value);
 const recent = sandboxRef<readonly string[]>(() => {
     const id = scopedSandboxId.value;
-    return id === undefined ? [] : (storedJson(recentFilesKey(id), StoredRecentSchema) ?? []).slice(0, KEEP);
+    return id === undefined ? [] : filesOpenedIn(id);
 });
 
 /** This sandbox's remembered files, most recent first. */

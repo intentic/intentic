@@ -1,6 +1,6 @@
 import { insidePath, page, topPath } from "@intentic/sandbox-contract/app-routes";
-import type { LocalBrowserSandboxApp } from "../../app/environments/localHost";
-import { appWindowPath } from "../../lib/routes/windowPaths";
+import type { LocalBrowserListed, LocalBrowserSandboxApp } from "../../app/environments/localHost";
+import { appWindowPath, filesTabPath } from "../../lib/routes/windowPaths";
 import { type CopyAsk, copyPage } from "../../models/copies/copyFrom";
 import { RUN_VIEW_ID } from "../../workbench/views/registry";
 
@@ -10,8 +10,13 @@ import { RUN_VIEW_ID } from "../../workbench/views/registry";
 /** A sandbox, on the view the one before it was on; the app builds the same one (its browser/editor.rs `path_of`). */
 export const sandboxPath = (id: string): string => `/?${new URLSearchParams({ sandbox: id }).toString()}`;
 
-/** Its files. */
-export const filesPath = (id: string): string => insidePath(id, page.workspace());
+/** Its files, or a folder of them, in the tab they have to themselves; in the sandbox's own where no page of it knows that one. */
+export const filesPath = ({ id, folders }: Pick<LocalBrowserListed, `id` | `folders`>, folder?: string): string =>
+    folders === undefined ? insidePath(id, page.workspace(folder)) : filesTabPath(id, folder);
+
+/** Whether the page at `url` is that tab's (the app's browser/editor.rs `is_files`). */
+export const isFilesAddress = (url: string): boolean =>
+    /\/s\/[^/]+\/floating\/files(?:\/|$)/u.test(URL.parse(url, `http://editor.invalid`)?.pathname ?? ``);
 
 /** A conversation with its agents, the whole of the view. */
 export const chatPath = (id: string): string => insidePath(id, page.chat());

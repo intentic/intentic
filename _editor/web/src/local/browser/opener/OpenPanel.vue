@@ -12,6 +12,7 @@ import { composingKey, primaryHeld } from "@intentic/ui/keys";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, nextTick, ref, shallowRef, useId, useTemplateRef, watch } from "vue";
 import type { LocalBrowserBeside, LocalBrowserHost, LocalBrowserRoster, LocalBrowserState } from "../../../app/environments/localHost";
+import { hasSystemSettings, openSystemSettings } from "../../../app/environments/osScreen";
 import SandboxPresenceDot from "../../../components/rail/SandboxPresenceDot.vue";
 import type { PageMarks } from "../../../features/browsers/bookmarks/bookmarkTree";
 import OmniboxRowFace from "../../../features/browsers/omnibox/OmniboxRowFace.vue";
@@ -26,13 +27,13 @@ import type { BrowserCommand } from "../browserCommands";
 import { frequentSites } from "../localTabs";
 import { appBands, likeOf, ownOf } from "../newTab/tabApps";
 import ThisPc from "../newTab/ThisPc.vue";
-import { appPath, copyPath, SIGN_IN_PATH } from "../sandboxPaths";
+import { appPath, copyPath, getAppsPath, SIGN_IN_PATH } from "../sandboxPaths";
 import { joinBar } from "../strip/barPanels";
 import { useSwitchable } from "../useSwitchable";
 import OpenLegend from "./OpenLegend.vue";
 import OpenMark from "./OpenMark.vue";
 import OpenRow from "./OpenRow.vue";
-import { namedThings, openSections, type OpenThing, siteThing, stepOver, thingOfRow } from "./openThings";
+import { folderThings, namedThings, type OpenSection, openSections, type OpenThing, placeThings, siteThing, stepOver, thingOfRow } from "./openThings";
 import { useOpener } from "./useOpener";
 import { useThingCarry } from "./useThingCarry";
 
@@ -79,6 +80,11 @@ const go = (path: string): void => {
     emit(`go`, path);
 };
 
+const toSettings = (): void => {
+    isOpen.value = false;
+    openSystemSettings();
+};
+
 const toPasswords = (): void => {
     isOpen.value = false;
     void host.openPasswords(`kept`);
@@ -92,12 +98,19 @@ const bands = computed(() => appBands(boxes.value));
 const own = computed(() => ownOf(boxes.value));
 const ownThere = computed(() => (own.value?.making === undefined ? own.value : undefined));
 const ownHasApps = computed(() => bands.value.some((band) => band.box === own.value));
-const sections = computed(() => openSections(bands.value, boxes.value, frequentSites(history.value.entries), iconOf));
+// Until it has an app its places are what is drawn of this PC, as large as on a new tab (ThisPc.vue); from then on they are
+// rows over the apps. They were gone from here with the first app until 2026-12-29, and the way to a folder with them.
+const places = computed(() =>
+    ownThere.value !== undefined && ownHasApps.value
+        ? placeThings(ownThere.value, roster?.downloads, { files: t(`shared.files`), downloads: t(`browsers.tools.downloads`) })
+        : [],
+);
+const sections = computed(() => openSections(bands.value, boxes.value, frequentSites(history.value.entries), iconOf, places.value));
 const things = computed(() => sections.value.flatMap((section) => section.things));
 const firstOf = computed(() => sections.value.map((_, nth) => sections.value.slice(0, nth).reduce((sum, section) => sum + section.things.length, 0)));
 
 /* WHAT IS FOUND, as the address bar finds it, by name first. */
-const named = computed(() => namedThings(sections.value));
+const named = computed(() => namedThings(sections.value, ownThere.value === undefined ? [] : folderThings(ownThere.value, t(`shared.files`))));
 const byName = computed(() => new Map(named.value.map(({ id, thing }) => [id, thing])));
 const { switchable, look } = useSwitchable(host, () => state);
 const choice = useSearchEngineChoice();
@@ -256,6 +269,26 @@ const openMenu = (event: MouseEvent, thing: OpenThing): void => {
     menu.value?.show(event);
 };
 
+const hint = computed(() => {
+    if (roster === undefined) {
+        return t(`browsers.browsers.addressPlaceholder`);
+    }
+    return ownThere.value === undefined ? t(`local.browser.opener.find`) : t(`local.browser.opener.findOnPc`);
+});
+
+const nameOf = ({ kind, box }: OpenSection): string | undefined => {
+    switch (kind) {
+        case `places`:
+            return t(`local.browser.opener.places`);
+        case `sandboxes`:
+            return t(`shared.sandboxes`);
+        case `sites`:
+            return t(`local.browser.newTab.sites`);
+        case `apps`:
+            return box?.own === true ? t(`local.browser.newTab.onThisPc`) : box?.name;
+    }
+};
+
 const waits = ({ box, app }: OpenThing): number => (app === undefined ? (box?.needsYou ?? 0) : 0);
 
 defineExpose({
@@ -293,8 +326,8 @@ defineExpose({
                     aria-expanded="true"
                     :aria-controls="listId"
                     :aria-activedescendant="pickedId"
-                    :aria-label="roster ? t(`local.browser.opener.find`) : t(`browsers.browsers.addressPlaceholder`)"
-                    :placeholder="roster ? t(`local.browser.opener.find`) : t(`browsers.browsers.addressPlaceholder`)"
+                    :aria-label="hint"
+                    :placeholder="hint"
                     class="field-bare min-w-0 flex-1 truncate text-sm"
                     @focus="field.onFocus"
                     @blur="field.onBlur"
@@ -386,15 +419,7 @@ defineExpose({
                                     :size="14"
                                     class="shrink-0"
                                 />
-                                <span class="truncate">{{
-                                    section.kind === `sandboxes`
-                                        ? t(`shared.sandboxes`)
-                                        : section.kind === `sites`
-                                          ? t(`local.browser.newTab.sites`)
-                                          : section.box?.own
-                                            ? t(`local.browser.newTab.onThisPc`)
-                                            : section.box?.name
-                                }}</span>
+                                <span class="truncate">{{ nameOf(section) }}</span>
                             </span>
                             <Button
                                 v-if="section.kind === `sandboxes`"
@@ -405,6 +430,14 @@ defineExpose({
                             >
                                 <template #icon><Icon name="plus" /></template>
                             </Button>
+                            <template v-else-if="section.box?.own">
+                                <Button v-if="hasSystemSettings()" size="small" tier="boring" :label="t(`shared.settings`)" @click="toSettings">
+                                    <template #icon><Icon name="cog" /></template>
+                                </Button>
+                                <Button size="small" tier="boring" :label="t(`run.apps.getApps`)" @click="go(getAppsPath(section.box.id))">
+                                    <template #icon><Icon name="plus" /></template>
+                                </Button>
+                            </template>
                         </header>
                         <div class="grid grid-cols-1 gap-x-1 gap-y-px @md:grid-cols-2" data-things>
                             <OpenRow
@@ -423,6 +456,7 @@ defineExpose({
                             >
                                 <OpenMark :face="thing.face" />
                                 <span class="min-w-0 truncate">{{ thing.face.label }}</span>
+                                <span v-if="thing.within" class="min-w-0 truncate text-muted">{{ thing.within }}</span>
                                 <span v-if="thing.running" class="size-1.5 shrink-0 rounded-full bg-success" data-running></span>
                                 <ViewBadgeChip v-else-if="waits(thing) > 0" :badge="{ count: waits(thing) }" class="shrink-0" />
                                 <SandboxPresenceDot v-else-if="thing.box && !thing.app" :presence="thing.box.presence" class="opener-dot shrink-0" />

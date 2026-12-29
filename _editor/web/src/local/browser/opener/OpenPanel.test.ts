@@ -187,3 +187,49 @@ it(`is the way to sign in for nobody`, async () => {
     [...document.querySelectorAll(`button`)].find((one) => one.textContent?.includes(`Sign in`))?.click();
     expect(went).toEqual([`/login`]);
 });
+
+/* ---- On Intentic OS, whose desktop it is ------------------------------------------------------------------------- */
+
+const OWN = {
+    id: `own1`,
+    name: `Office PC`,
+    own: true,
+    here: true,
+    apps: [GIMP],
+    folders: [{ path: `notes/2026`, pinned: true as const }, { path: `trips/holiday` }],
+};
+const ON_PC: LocalBrowserRoster = { signedIn: true, downloads: `file:///home/me/Downloads/`, sandboxes: [OWN, ...ROSTER.sandboxes] };
+const headings = (): (string | undefined)[] =>
+    [...document.querySelectorAll(`[data-opener] [role="group"]`)].map((one) =>
+        document.getElementById(one.getAttribute(`aria-labelledby`) ?? ``)?.lastElementChild?.textContent?.trim(),
+    );
+const button = (words: string): HTMLElement | undefined =>
+    [...document.querySelectorAll<HTMLElement>(`[data-opener] button`)].find((one) => one.ariaLabel === words || one.textContent?.trim() === words);
+
+it(`keeps this PC's files, folders, settings and apps to get a press away once it has an app`, async () => {
+    window.__INTENTIC_DESKTOP__ = { version: `1.0.0`, installId: `i-1`, update: null, osScreen: true, osSettings: true };
+    const { opens, went, row } = await opened({ roster: ON_PC });
+    expect(headings().slice(0, 2)).toEqual([`Places`, `On this PC`]);
+    expect([`Files`, `Downloads`, `2026`, `GIMP`].map((name) => row(name) !== undefined)).toEqual([true, true, true, true]);
+    // One nobody goes to is found by typing.
+    expect(row(`holiday`)).toBeUndefined();
+    expect(button(`Settings`)?.closest(`header`)?.textContent).toContain(`On this PC`);
+    row(`2026`)?.click();
+    expect(opens).toEqual([[`2026`, undefined]]);
+    delete window.__INTENTIC_DESKTOP__;
+    mount.unmount();
+    const again = await opened({ roster: ON_PC });
+    button(`Get apps`)?.click();
+    expect([went, again.went]).toEqual([[], [`/s/own1/ext/run?get=apps`]]);
+});
+
+it(`finds any folder of this PC's by name, and goes by itself only to one the person goes to`, async () => {
+    const { opens, key, type, row } = await opened({ roster: ON_PC });
+    // Enter there is a search for the word, with the folder of that name under it.
+    await type(`holiday`);
+    expect([row(`holiday`), row(`trips`)].map((one) => one?.getAttribute(`aria-selected`))).toEqual([`true`, `false`]);
+    await type(`2026`);
+    expect(row(`2026`)?.textContent).toContain(`notes`);
+    await key(`Enter`);
+    expect(opens).toEqual([[`2026`, undefined]]);
+});

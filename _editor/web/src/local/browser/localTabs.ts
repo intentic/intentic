@@ -4,6 +4,7 @@ import type { StripTab } from "../../features/browsers/stripTab";
 import { type IconName, iconForEntry } from "@intentic/ui";
 import { sectionIcon } from "@intentic/ui/icons";
 import { primaryHeld } from "@intentic/ui/keys";
+import { isFilesAddress } from "./sandboxPaths";
 
 // This computer's tabs, as the app keeps them, said in the words the sandbox browser's own parts draw (its strip, its address
 // bar, its tab menu), and the keys a browser answers to while the app's page has the keyboard.
@@ -59,6 +60,10 @@ const madeOf = (tab: LocalBrowserTab, words: TabWords, box: LocalBrowserListed |
         const icon = tab.loading ? `spinner` : `box`;
         if (tab.drawn === `editor`) {
             return { label: box?.name ?? tab.title ?? words.intentic, note: box === undefined ? undefined : tab.title, icon, place: placeOf(box) };
+        }
+        if (isFilesAddress(tab.url)) {
+            // A folder among the tabs, not a second one of the sandbox's: its logo is that one's.
+            return { label: tab.title ?? box?.name ?? ``, note: box?.name, icon: tab.loading ? `spinner` : `folder` };
         }
         const where = box?.here === true ? words.runsHere : words.streamed;
         return { label: tab.title ?? box?.name ?? ``, note: box === undefined ? undefined : `${box.name} · ${where}`, icon, place: placeOf(box) };

@@ -1,5 +1,6 @@
 pub mod apps;
 pub mod bar;
+pub mod folders;
 pub mod pairing;
 pub mod passes;
 
@@ -1002,6 +1003,12 @@ pub enum Link {
         sandbox: String,
         list: Vec<apps::Installed>,
     },
+    /// `intentic://folders?sandbox=<id>&list=<JSON>`: the folders of the sandbox this computer came with, sent whenever they
+    /// change, for the same new tab (browser/own_folders.rs). The same pages' to say.
+    Folders {
+        sandbox: String,
+        list: Vec<folders::Folder>,
+    },
     /// `intentic://send-pass[?for=<upload>&code=…|&status=…&said=…]`: a pass the app asked such a page for, to send one
     /// download with (browser/downloads/pass.rs), or why there is none; bare, the page can be asked. The same pages' to say.
     SendPass(passes::Passed),
@@ -1245,6 +1252,11 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
             list: apps::list_of(&get("list")?)?,
         }),
         "apps" => None,
+        "folders" if reads_sandboxes(source) => Some(Link::Folders {
+            sandbox: get("sandbox").filter(|id| is_sandbox_id(id))?,
+            list: folders::list_of(&get("list")?)?,
+        }),
+        "folders" => None,
         "send-pass" if reads_sandboxes(source) => passes::passed(get).map(Link::SendPass),
         "send-pass" => None,
         "badge" if source.is_app() || source.is_home() => badge_of(get).map(Link::Badge),
@@ -2314,6 +2326,33 @@ mod tests {
         assert_eq!(parse_link(&link("cm9x_01", "not json"), APP), None);
         assert_eq!(parse_link(&link("..%2Fshop", json), APP), None);
         assert_eq!(parse_link("intentic://apps?list=%5B%5D", APP), None);
+    }
+
+    /// The folders of this computer's own sandbox (browser/own_folders.rs), by the same rule as the apps.
+    #[test]
+    fn a_computers_own_folders_are_said_by_the_pages_that_can_list_them() {
+        let link = |sandbox: &str, json: &str| {
+            format!(
+                "intentic://folders?sandbox={sandbox}&list={}",
+                url::form_urlencoded::byte_serialize(json.as_bytes()).collect::<String>()
+            )
+        };
+        let one = link("cm9x_01", r#"[{"path":"Invoices/2026","pinned":true}]"#);
+        let Some(Link::Folders { sandbox, list }) = parse_link(&one, APP) else {
+            panic!("the workspace's own word was not taken");
+        };
+        assert_eq!((sandbox.as_str(), list.len()), ("cm9x_01", 1));
+        assert!(list[0].pinned);
+        let tab = Source::App { window: "editor-7" };
+        assert_eq!(parse_link(&one, tab), parse_link(&one, APP));
+        let popup = Source::App {
+            window: "someones-popup",
+        };
+        for from in [Source::External, Source::Files { window: "home" }, popup] {
+            assert_eq!(parse_link(&one, from), None);
+        }
+        assert_eq!(parse_link(&link("cm9x_01", "not json"), APP), None);
+        assert_eq!(parse_link(&link("..%2Fshop", "[]"), APP), None);
     }
 
     /// A pass says where a file of the person's goes: from anyone else's page it would be to anyone's address.

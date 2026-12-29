@@ -1,7 +1,7 @@
 import type { LocalBrowserAct, LocalBrowserBeside, LocalBrowserListed, LocalBrowserTab } from "../../../app/environments/localHost";
 import { appBands } from "../newTab/tabApps";
 import { sandboxPath } from "../sandboxPaths";
-import { actOf, isInFront, isKept, namedThings, type Opens, openSections, stepOver, thingOfRow } from "./openThings";
+import { actOf, folderThings, isInFront, isKept, namedThings, type Opens, openSections, placeThings, stepOver, thingOfRow } from "./openThings";
 
 const tab = (id: number, more: Partial<LocalBrowserTab> = {}): LocalBrowserTab => ({
     id,
@@ -38,6 +38,57 @@ it(`says of an app whose it is where it is found by name, and opens what the row
     const byName = new Map(named.map(({ id, thing }) => [id, thing]));
     const [gimp] = named;
     expect(gimp && thingOfRow({ kind: `place`, id: `p`, fill: `GIMP`, place: gimp, name: [] }, byName)).toBe(gimp?.thing);
+});
+
+/* ---- The folders of the sandbox an Intentic OS PC came with ------------------------------------------------------- */
+
+const FOLDERS = [{ path: `notes/2026`, pinned: true }, { path: `shop`, often: true }, { path: `shop/src` }] as const;
+const OWN: LocalBrowserListed = { id: `own1`, name: `Office PC`, own: true, folders: FOLDERS, apps: [GIMP] };
+const DOWNLOADS = `file:///home/me/Downloads/`;
+const placesOf = (own: LocalBrowserListed) => placeThings(own, DOWNLOADS, { files: `Files`, downloads: `Downloads` });
+
+it(`has this PC's files over everything, then what was downloaded, then the folders the person goes to`, () => {
+    const sections = openSections(appBands([OWN]), [OWN], [], () => undefined, placesOf(OWN));
+    expect(sections.map(({ kind }) => kind)).toEqual([`places`, `apps`, `sandboxes`]);
+    expect(sections[0]?.things.map(({ face, opens }) => [face.label, opens])).toEqual([
+        [`Files`, { kind: `page`, path: `/s/own1/floating/files` }],
+        [`Downloads`, { kind: `site`, url: DOWNLOADS }],
+        [`2026`, { kind: `page`, path: `/s/own1/floating/files/notes/2026` }],
+        [`shop`, { kind: `page`, path: `/s/own1/floating/files/shop` }],
+    ]);
+    // More would push the apps off the panel; the rest are typed.
+    const many = Array.from({ length: 9 }, (_, nth) => ({ path: `f${nth}`, pinned: true as const }));
+    expect(placesOf({ ...OWN, folders: many })).toHaveLength(6);
+});
+
+it(`opens the files in the sandbox's own tab where the page there is from before they had one`, () => {
+    const { folders: _none, ...before } = OWN;
+    expect(placesOf(before).map(({ opens }) => opens)).toEqual([
+        { kind: `page`, path: `/s/own1/workspace` },
+        { kind: `site`, url: DOWNLOADS },
+    ]);
+});
+
+it(`finds every folder by name, says which one it is in, and holds back those nobody goes to`, () => {
+    const named = namedThings([], folderThings(OWN, `Files`));
+    expect(named.map(({ name, note, aside }) => [name, note, aside])).toEqual([
+        [`Files`, undefined, undefined],
+        [`2026`, `notes`, undefined],
+        [`shop`, undefined, undefined],
+        [`src`, `shop`, true],
+    ]);
+});
+
+it(`knows the tab a sandbox's files have from its own, whichever folder it is on`, () => {
+    const files = tab(4, { drawn: `app`, sandbox: `own1`, url: `https://app.test/s/own1/floating/files/shop` });
+    const [all, , notes] = placesOf(OWN).map(({ opens }) => opens);
+    const own: Opens = { kind: `page`, path: sandboxPath(`own1`) };
+    const shown = (...tabs: LocalBrowserTab[]) => [all, notes, own].map((opens) => opens !== undefined && isInFront(opens, tabs));
+    expect([shown(files), shown(tab(5, { drawn: `editor`, sandbox: `own1` }))]).toEqual([
+        [true, true, false],
+        [false, false, true],
+    ]);
+    expect(shown({ ...files, sandbox: `own`, url: `https://app.test/s/own/floating/files` })).toEqual([false, false, false]);
 });
 
 const BESIDE = { by: 3, side: `right` } as const;

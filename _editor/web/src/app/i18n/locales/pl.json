@@ -17448,6 +17448,10 @@
             "bannerTitle": "Automatyczny push zatrzymany w {repo}",
             "setUp": "Skonfiguruj kopię zapasową",
             "notBackedUp": "Bez kopii"
+        },
+        "places": {
+            "pin": "Przypnij do nowej karty",
+            "unpin": "Odepnij od nowej karty"
         }
     },
     "needs": {
@@ -18330,6 +18334,8 @@
             },
             "opener": {
                 "find": "Znajdź aplikację, sandbox lub stronę",
+                "findOnPc": "Znajdź folder, aplikację, sandbox lub stronę",
+                "places": "Miejsca",
                 "here": "Ta karta",
                 "beside": "Obok",
                 "noRoom": "Brak miejsca obok",

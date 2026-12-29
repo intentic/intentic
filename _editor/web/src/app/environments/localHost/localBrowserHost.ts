@@ -619,6 +619,17 @@ export interface LocalBrowserListed {
     /** It is being made on this computer now, and cannot be opened yet. */
     readonly making?: LocalBrowserSandboxMaking;
     readonly apps?: readonly LocalBrowserSandboxApp[];
+    /** Of the one this PC came with: the folders in it, those to be offered first in front. None until a page of it has said
+     *  them, and in an app from before 2026-12-29, which has no tab for its files either. */
+    readonly folders?: readonly LocalBrowserFolder[];
+}
+
+export interface LocalBrowserFolder {
+    /** From the root of its files down. */
+    readonly path: string;
+    readonly pinned?: boolean;
+    /** The person opens files out of it again and again. */
+    readonly often?: boolean;
 }
 
 /** How far a sandbox being made on this computer is. */

@@ -127,7 +127,7 @@ pub fn is_word(word: &str) -> bool {
 
 /// Whether nothing in `text` changes how what stands beside it is read: no line of its own, and no turning of the text's
 /// direction, which would write the browser's words backwards.
-fn is_plain(text: &str) -> bool {
+pub fn is_plain(text: &str) -> bool {
     !text.chars().any(|letter| {
         letter.is_control()
             || matches!(letter, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{2028}' | '\u{2029}')

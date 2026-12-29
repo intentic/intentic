@@ -105,8 +105,11 @@ export interface PlaceCandidate {
     readonly id: string;
     readonly name: string;
     readonly image?: string | undefined;
-    /** Whose app it is; a sandbox says that it is one. */
+    /** Whose app it is, or what folder a folder is in; a sandbox says that it is one. */
     readonly note?: string | undefined;
+    /** One of very many (a folder nobody goes to much): a word typed to be searched for may well be its name, so it is listed
+     *  and Enter does not go to it by itself. */
+    readonly aside?: true;
 }
 
 /** Something the browser itself does, by the name its menu has for it. */
@@ -466,12 +469,13 @@ export const rankOmnibox = (query: OmniboxQuery): OmniboxResult => {
         (typed.kind === `history` || typed.kind === `address`) && trimSlash(tab.url) === trimSlash(typed.url);
     const open = query.returning === true ? query.tabs.find(isAt) : undefined;
     const usual = plainly(typed, open === undefined ? openUrls : new Set([...openUrls, trimSlash(open.url)]));
+    const likely = places.filter((place) => place.aside !== true);
     // Named in full it is what is meant, unless the text is on its way to a page's address.
     const begun =
         query.opening === true && usual.kind === `search`
-            ? (places.find((place) => place.name.toLowerCase().startsWith(lower)) ?? places[0])
+            ? (likely.find((place) => place.name.toLowerCase().startsWith(lower)) ?? likely[0])
             : undefined;
-    const named = inline === undefined ? (places.find((place) => place.name.toLowerCase() === lower) ?? begun) : undefined;
+    const named = inline === undefined ? (likely.find((place) => place.name.toLowerCase() === lower) ?? begun) : undefined;
     const sum = sumOf(text, query.locale ?? `en`);
     const sumRow: OmniboxRow | undefined = sum === undefined ? undefined : { kind: `sum`, id: `sum`, fill: sum.plain, sum: sum.shown };
     const isMeant = sum?.sure === true && usual.kind === `search`;

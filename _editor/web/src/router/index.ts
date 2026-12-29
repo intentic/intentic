@@ -46,6 +46,7 @@ import { installNavigation } from "../workbench/navigation/navigation";
 import { HOME_PATH, rootLanding, sandboxLanding } from "../lib/routes/firstScreens";
 import { embedded } from "../app/environments/nativeApp";
 import { activeSandboxId } from "../app/storage/activeSandbox";
+import { isFilesTab, keepsFilesTab } from "../lib/routes/filesTab";
 import { here, linkOf, page, routeSandbox } from "../lib/routes/links";
 import { screenWindowPath } from "../lib/routes/windowPaths";
 import { activeConversation, pageRoutes } from "./pageRoutes";
@@ -324,6 +325,9 @@ router.beforeEach((_to, from) => {
 router.beforeEach((to, from) => (to.path === from.path ? true : mayLeave()));
 leaveBackWith(() => router.back());
 
+// The tab Intentic Browser has for a sandbox's files stays on them.
+router.beforeEach(keepsFilesTab((path) => window.open(router.resolve(path).href, `_blank`)));
+
 // The installed app's or the desktop app's cold start at "/" goes back to the page it was on (recentRoute.ts). Only the
 // first navigation, and once: "/" chosen inside a running app means home, and the redirect it makes is that same first
 // navigation, which asked again would loop (`resumeLastPageOnce`).
@@ -343,7 +347,7 @@ installRouteSandbox(router);
 // the browser moves to another, a page outside the shell follows it (lib/accounts/accountBoundary.ts).
 router.afterEach((to) => noteShellRoute(to.matched[0]?.path === topPath(`root`)));
 router.afterEach((to, _from, failure) => {
-    if (failure === undefined && to.path !== topPath(`root`) && to.matched.some((match) => match.path === topPath(`root`)) && resumesLastPage()) {
+    if (failure === undefined && to.path !== topPath(`root`) && to.matched.some((match) => match.path === topPath(`root`)) && !isFilesTab(to) && resumesLastPage()) {
         rememberRoute(to.fullPath, Date.now());
     }
 });

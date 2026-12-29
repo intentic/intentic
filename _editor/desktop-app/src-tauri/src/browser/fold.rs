@@ -145,6 +145,8 @@ fn key_of(tab: &Tab) -> Option<String> {
             let app = editor::app_at(&tab.url).unwrap_or_default();
             Some(of_sandbox("app", &programs::own_name(&app)))
         }
+        // Whichever folder it is on.
+        (None, Some(_)) if editor::is_files(&tab.url) => Some(of_sandbox("files", "")),
         (None, Some(_)) => {
             let url = Url::parse(&tab.url).ok()?;
             Some(of_sandbox("page", url.path()))
@@ -289,6 +291,16 @@ mod tests {
         ] {
             assert_eq!(of(&tab), None, "{}", tab.url);
         }
+    }
+
+    #[test]
+    fn a_sandboxes_files_keep_it_until_it_is_folded_there_in_whichever_folder() {
+        let mut folds = Folds::default();
+        let files = |folder: &str| page(1, &format!("/floating/files{folder}"), Drawn::App);
+        assert_eq!(folds.of(&files("/notes"), false, false), Some(false));
+        say(&mut folds, &files("/notes"), true);
+        assert_eq!(folds.of(&files("/Invoices/2026"), false, false), Some(true));
+        assert_eq!(folds.of(&files(""), false, false), Some(true));
     }
 
     #[test]

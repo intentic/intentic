@@ -39,6 +39,7 @@ mod logins;
 pub mod looks;
 mod menu;
 mod moving;
+pub mod own_folders;
 mod pages;
 mod passwords;
 mod permissions;

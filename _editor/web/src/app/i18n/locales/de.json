@@ -7455,6 +7455,8 @@
             },
             "opener": {
                 "find": "App, Sandbox oder Website suchen",
+                "findOnPc": "Ordner, App, Sandbox oder Website suchen",
+                "places": "Orte",
                 "here": "Dieser Tab",
                 "beside": "Daneben",
                 "noRoom": "Daneben ist kein Platz",
@@ -18584,6 +18586,10 @@
             "bannerTitle": "Automatischer Push in {repo} gestoppt",
             "setUp": "Sicherung einrichten",
             "notBackedUp": "Nicht gesichert"
+        },
+        "places": {
+            "pin": "An neuen Tab anheften",
+            "unpin": "Vom neuen Tab lösen"
         }
     },
     "gettingStarted": {

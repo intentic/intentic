@@ -6,6 +6,12 @@ import { SANDBOX_SEGMENT } from "@intentic/sandbox-contract/app-routes";
 /** A computer's screen in a window of its own, of one sandbox (ScreenWindow.vue), its sandbox as an address writes it. */
 export const screenWindowPath = (segment: string): string => `/${SANDBOX_SEGMENT}/${encodeURIComponent(segment)}/floating/screen`;
 
+/** A sandbox's files in the one tab Intentic Browser has for them, on `folder` of them (lib/routes/filesTab.ts). */
+export const filesTabPath = (segment: string, folder = ``): string => {
+    const inside = folder === `` ? `` : `/${folder.split(`/`).map(encodeURIComponent).join(`/`)}`;
+    return `/${SANDBOX_SEGMENT}/${encodeURIComponent(segment)}/floating/files${inside}`;
+};
+
 /** An app's window on a sandbox's desktop, or that desktop, with nothing around it (AppWindow.vue). */
 export const appWindowPath = (segment: string, query: Readonly<Record<string, string>> = {}): string => {
     const asked = new URLSearchParams(query).toString();

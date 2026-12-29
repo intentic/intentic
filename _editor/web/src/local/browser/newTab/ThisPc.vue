@@ -1,7 +1,8 @@
 <!-- THIS PC, on a new tab of Intentic OS: the apps in the sandbox it came with, and beside them what a desktop always has, its
-     files, what was downloaded, the way to more apps, its passwords and its settings. So there is something to do from the first minute,
-     while that sandbox is still being made and for a person who has none here. Under them how far the making is, or why it
-     stopped, and until there is an app, the way to have those of the sandbox the person uses. -->
+     files, what was downloaded, the folders the person goes to, the way to more apps, its passwords and its settings. So there
+     is something to do from the first minute, while that sandbox is still being made and for a person who has none here. Under
+     them how far the making is, or why it stopped, and until there is an app, the way to have those of the sandbox the person
+     uses. -->
 <script setup lang="ts">
 import { Button, Meter, SandboxLogo } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
@@ -13,6 +14,7 @@ import { appPath, copyPath, filesPath, getAppsPath, sandboxPath } from "../sandb
 import AppOnTab from "./AppOnTab.vue";
 import PlaceOnTab from "./PlaceOnTab.vue";
 import { type AppBand, isRunning } from "./tabApps";
+import { folderName, foldersOnTab } from "./tabFolders";
 
 const { box, band, like, others, downloads } = defineProps<{
     /** The sandbox it came with; none for a person it is not of. */
@@ -30,9 +32,10 @@ const emit = defineEmits<{ go: [path: string]; open: [url: string, newTab: boole
 
 const t = useT();
 const there = computed(() => (box?.making === undefined ? box : undefined));
+const folders = computed(() => foldersOnTab(there.value));
 const width = computed(() => {
     const places = [there.value, there.value, downloads, hasSystemSettings(), true].filter(Boolean);
-    return plateRowsWidth((there.value === undefined ? 0 : (band?.apps.length ?? 0)) + places.length);
+    return plateRowsWidth((there.value === undefined ? 0 : (band?.apps.length ?? 0)) + folders.value.length + places.length);
 });
 </script>
 
@@ -50,13 +53,23 @@ const width = computed(() => {
                     @elsewhere="(other) => emit(`go`, appPath(other.box.id, other.app))"
                 />
             </template>
-            <PlaceOnTab v-if="there" icon="folder" :name="t(`shared.files`)" @open="emit(`go`, filesPath(there.id))" />
+            <PlaceOnTab v-if="there" icon="folder-open" :name="t(`shared.files`)" @open="emit(`go`, filesPath(there))" />
             <PlaceOnTab
                 v-if="downloads"
                 icon="download"
                 :name="t(`browsers.tools.downloads`)"
                 @open="(newTab) => emit(`open`, downloads ?? ``, newTab)"
             />
+            <template v-if="there">
+                <PlaceOnTab
+                    v-for="folder in folders"
+                    :key="folder.path"
+                    icon="folder"
+                    :name="folderName(folder)"
+                    :whole="folder.path"
+                    @open="emit(`go`, filesPath(there, folder.path))"
+                />
+            </template>
             <PlaceOnTab v-if="there" icon="box-plus" :name="t(`run.apps.getApps`)" @open="emit(`go`, getAppsPath(there.id))" />
             <PlaceOnTab icon="key" :name="t(`local.browser.passwords`)" @open="emit(`passwords`)" />
             <PlaceOnTab v-if="hasSystemSettings()" icon="cog" :name="t(`shared.settings`)" @open="openSystemSettings()" />

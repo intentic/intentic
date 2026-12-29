@@ -9,6 +9,7 @@ import type {
     LocalBrowserBeside,
     LocalBrowserCut,
     LocalBrowserExtension,
+    LocalBrowserFolder,
     LocalBrowserListed,
     LocalBrowserLogin,
     LocalBrowserSharing,
@@ -220,7 +221,14 @@ const BOXES = [`Bright Harbor`, `Quiet Meadow`, `Tall Cedar`, `Warm Ember`, `Swi
 const PRESENCES = [`working`, `awake`, `asleep`, `fault`, `asleep`] as const;
 const logoOf = (at: number): string =>
     `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="hsl(${at * 67} 55% 52%)"/><circle cx="16" cy="16" r="8" fill="white" fill-opacity=".85"/></svg>`)}`;
-// `?own=there|making|failed` has the sandbox an Intentic OS PC came with after them, with `?ownApps=<n>` of the apps in it.
+// `?own=there|making|failed` has the sandbox an Intentic OS PC came with after them, with `?ownApps=<n>` of the apps in it and
+// these folders (`?ownFolders=none` before a page of it said any).
+const FOLDERS: readonly LocalBrowserFolder[] = [
+    { path: `Invoices/2026`, pinned: true },
+    { path: `Holiday photos`, pinned: true },
+    { path: `projects/website/content`, often: true },
+    ...[`Invoices`, `Invoices/2025`, `projects`, `projects/website`, `projects/garden`, `Recipes`, `Notes`].map((path) => ({ path })),
+];
 const OWN_AS: Readonly<Record<string, Pick<LocalBrowserListed, `making`>>> = {
     there: {},
     making: { making: { share: 0.4 } },
@@ -229,7 +237,8 @@ const OWN_AS: Readonly<Record<string, Pick<LocalBrowserListed, `making`>>> = {
 const ownSandbox = (): readonly LocalBrowserListed[] => {
     const as = OWN_AS[query.get(`own`) ?? ``];
     const apps = APPS.slice(0, Number(query.get(`ownApps`) ?? 0));
-    return as === undefined ? [] : [{ id: `own1`, name: `ThinkPad T14s`, own: true, here: true, presence: `awake`, apps, ...as }];
+    const folders = query.get(`ownFolders`) === `none` ? {} : { folders: FOLDERS };
+    return as === undefined ? [] : [{ id: `own1`, name: `ThinkPad T14s`, own: true, here: true, presence: `awake`, apps, ...folders, ...as }];
 };
 const listed = (): readonly LocalBrowserListed[] => [
     ...Array.from({ length: Number(query.get(`boxes`) ?? 5) }, (_, at) => ({
@@ -515,11 +524,16 @@ const comesUp = (page: number, title: string): void => {
         }, after);
     }
 };
+const FILES_TAB = /\/floating\/files(?:\/|$)/u;
 const goInto = (path: string, beside?: LocalBrowserBeside): void => {
     const url = new URL(path, EDITOR);
     const sandbox = url.searchParams.get(`sandbox`) ?? /^\/s\/([^/]+)/u.exec(url.pathname)?.[1];
     const app = url.searchParams.get(`app`);
-    const there = state.tabs.find((tab) => tab.sandbox === sandbox && (app === null ? tab.drawn === `editor` : tab.url === url.href));
+    // A sandbox's files have the one tab, whichever folder it is on.
+    const isFiles = FILES_TAB.test(url.pathname);
+    const isThere = (tab: LocalBrowserTab): boolean =>
+        isFiles ? FILES_TAB.test(tab.url) : app === null ? tab.drawn === `editor` : tab.url === url.href;
+    const there = state.tabs.find((tab) => tab.sandbox === sandbox && isThere(tab));
     const isNew = state.tabs.some((tab) => tab.id === state.active && tab.url === ``);
     if (there === undefined && !isNew) {
         open(undefined, beside);
@@ -532,6 +546,11 @@ const goInto = (path: string, beside?: LocalBrowserBeside): void => {
         setTabs(broughtBeside(state.tabs, id, beside.by, beside.side, () => next++));
     }
     state = { ...state, active: id };
+    if (isFiles) {
+        const folder = decodeURIComponent(url.pathname.split(`/floating/files/`)[1] ?? ``);
+        put(id, { drawn: `app`, sandbox, url: url.href, title: folder.split(`/`).at(-1) || `Files` });
+        return;
+    }
     if (app !== null) {
         const title = url.searchParams.get(`name`) ?? app;
         put(id, { drawn: `app`, sandbox, url: url.href, title });

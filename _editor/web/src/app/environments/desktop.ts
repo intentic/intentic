@@ -65,6 +65,9 @@ interface DesktopWebview {
     /* THIS BUILD OFFERS THE APPS OF THE PERSON'S PINNED SANDBOXES ON A NEW TAB (presence/desktopApps.ts; its
      * browser/pinned_apps.rs). An older one drops the link. */
     pinnedApps?: boolean;
+    /* THIS BUILD OFFERS THE FOLDERS OF THE SANDBOX THIS PC CAME WITH ON A NEW TAB, and has a tab for its files (2026-12-29,
+     * presence/desktopFolders.ts; its browser/own_folders.rs). An older one drops the link. */
+    ownFolders?: boolean;
     /* THIS PAGE STANDS IN A TAB OF INTENTIC BROWSER (2026-12-23, the app's browser/editor.rs), where a new tab lists the
      * sandboxes and each is a tab: the rail then lists none, and the page says which one it is on
      * (presence/intenticBrowser.ts). */

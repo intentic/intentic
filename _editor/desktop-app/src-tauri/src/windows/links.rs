@@ -170,6 +170,7 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
             if roster.account.is_none() {
                 crate::presence::heard(app, Vec::new());
                 crate::browser::pinned_apps::keep_only(app, &[]);
+                crate::browser::own_folders::forget(app);
             }
             // Whose each folder's sandbox is follows who is signed in (local.rs).
             crate::local::holders_changed(app);
@@ -191,6 +192,10 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
         // The apps in one the person pinned, for a new tab of Intentic Browser's (browser/pinned_apps.rs).
         Some(Link::Apps { sandbox, list }) => {
             crate::browser::pinned_apps::heard(app, &sandbox, list);
+        }
+        // The folders of the one this computer came with, for the same (browser/own_folders.rs).
+        Some(Link::Folders { sandbox, list }) => {
+            crate::browser::own_folders::heard(app, &sandbox, list);
         }
         // What a download goes to a sandbox on (browser/downloads/pass.rs).
         Some(Link::SendPass(passed)) => {

@@ -4,9 +4,9 @@ Use the browser built into the desktop app and Intentic OS to keep websites, wor
 
 ![One address bar opens websites, sandboxes and apps into one strip of tabs.](intentic-browser/tabs.svg)
 
-On Intentic OS it is the whole screen, and you can [back it up](browser-backup.md).
+On Intentic OS it is the whole screen; you can [back it up](browser-backup.md).
 
-Press **+** to open anything. Drag a tab out for a window, or onto another for up to three side by side. See [two accounts on one site](browser-accounts.md).
+Press **+** to open anything. On Intentic OS, pin folders to it from Files. Drag a tab out for a window, or onto another for up to three side by side. See [two accounts on one site](browser-accounts.md).
 
 The address bar also finds open tabs, does sums (`18% of 240`) and runs commands.
 
@@ -14,7 +14,7 @@ Tabs and history (**Ctrl+H**) stay on this computer. **Ctrl+D** pins a tab. Priv
 
 Over games, apps and pinned sites the bar folds into the tab; press the tab to open or fold it.
 
-An unseen tab sleeps after an hour, or sooner when memory runs short. Pinned, private, agent, unsaved and playing tabs stay awake.
+An unseen tab sleeps after an hour, sooner when memory runs short. Pinned, private, agent, unsaved and playing tabs stay awake.
 
 On Linux and Intentic OS, the browser names a hidden tab that slows the computer, and a video you leave goes on in a small window.
 
@@ -22,11 +22,11 @@ On Linux and Intentic OS, the browser names a hidden tab that slows the computer
 
 **Reading view** draws an article without the site's code. Its links send no cookies.
 
-The **translate** sign puts a page into your language on this computer. Mozilla's files, about 25 MB a language, are fetched once.
+The **translate** sign puts a page into your language on this computer. Mozilla's files are fetched once, 25 MB a language.
 
-A download's **Send to…** button copies it into a connected sandbox.
+A download's **Send to…** copies it into a connected sandbox.
 
-Ads, trackers and cookie notices are blocked, and copied links lose their trackers. The shield changes this for one site or everywhere. The padlock holds the site's camera, microphone, location, notification and clipboard permissions.
+Ads, trackers and cookie notices are blocked, and copied links lose their trackers. The shield changes this per site or everywhere. The padlock holds its camera, microphone, location, notification and clipboard permissions.
 
 Right-click ▸ **Hide this on this site** removes what you click next; the shield restores it.
 
@@ -34,7 +34,7 @@ Right-click ▸ **Hide this on this site** removes what you click next; the shie
 
 ![A sandbox agent reaches a website only through your site permission.](intentic-browser/agents.svg)
 
-Connect a sandbox with the address bar's robot. Choose **Off**, **Read**, or **Read and act** for each site. Agents work in their own tabs, never in private windows or Intentic's pages.
+Connect a sandbox with the address bar's robot. Choose **Off**, **Read**, or **Read and act** per site. Agents work in their own tabs, never private windows or Intentic's pages.
 
 Payments, passwords, deletion and moving a sign-in still ask you. **Pause** stops every agent; **Activity** lists what they did.
 

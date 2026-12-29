@@ -85,6 +85,8 @@ export const SANDBOX_ORDER_KEY = settingKey(`ui-sandbox-order`);
 // The tiles a reader pinned to the rail, per sandbox (shell/rail/railPins.ts), and the names, colors and icons they gave its
 // terminals (models/terminal/terminalMeta.ts): settings, so a sign-out keeps them and another account has its own.
 export const railPinsKey = settingKeys(`intentic.railPins.`);
+// The folders they put on a new tab, of the sandbox their PC came with (models/workspace/tree/pinnedFolders.ts).
+export const pinnedFoldersKey = settingKeys(`intentic.pinnedFolders.`);
 export const terminalMetaKey = settingKeys(`ui-terminal-meta-`);
 // The page the installed app last showed (router/recentRoute.ts), which names the account's sandbox: the next account in
 // is not reopened on it.

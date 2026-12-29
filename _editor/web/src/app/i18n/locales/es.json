@@ -7455,6 +7455,8 @@
             },
             "opener": {
                 "find": "Busca una app, un sandbox o un sitio",
+                "findOnPc": "Busca una carpeta, una app, un sandbox o un sitio",
+                "places": "Lugares",
                 "here": "Esta pestaña",
                 "beside": "Al lado",
                 "noRoom": "No hay sitio al lado",
@@ -18584,6 +18586,10 @@
             "bannerTitle": "El push automático se detuvo en {repo}",
             "setUp": "Configurar la copia de seguridad",
             "notBackedUp": "Sin copia"
+        },
+        "places": {
+            "pin": "Fijar en la pestaña nueva",
+            "unpin": "Desfijar de la pestaña nueva"
         }
     },
     "gettingStarted": {

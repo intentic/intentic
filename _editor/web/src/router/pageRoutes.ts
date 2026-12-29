@@ -18,6 +18,7 @@ import { z } from "zod";
 import type { NavigationGuardWithThis, RouteLocationNormalized, RouteLocationRaw, RouteRecordRaw } from "vue-router";
 import { asyncView } from "../components/asyncView";
 import { heldView } from "../components/heldPlace";
+import { FILES_TAB } from "../lib/routes/filesTab";
 import { here, routeName } from "../lib/routes/links";
 import { mobileChatPath } from "../lib/routes/phoneScreens";
 import { useVocabulary } from "../workbench/views/vocabulary";
@@ -202,6 +203,14 @@ const record = (frame: FrameKind, base: string, name: PageName, pattern: string,
     return view.beforeEnter === undefined ? routed : { ...routed, beforeEnter: [...view.beforeEnter] };
 };
 
+// Its files again, in the tab Intentic Browser has for them (lib/routes/filesTab.ts): the same page, inside its sandbox.
+const filesTabRecord = (): RouteRecordRaw => ({
+    path: `${SANDBOX_SEGMENT}/:sandbox/floating/files/:path(.*)*`,
+    name: FILES_TAB,
+    meta: { frame: `inside`, page: `workspace`, title: () => t(`shared.files`) },
+    component: SANDBOX_VIEWS.workspace.component,
+});
+
 const FRAME_BASES = { inside: `${SANDBOX_SEGMENT}/:sandbox`, home: `${HOME_SEGMENT}/:sandbox` } as const satisfies Record<FrameKind, string>;
 
 // SAFETY: both tables are const literals whose own keys are exactly their page names; Object.entries only widens them.
@@ -218,6 +227,7 @@ export const pageRoutes = (): RouteRecordRaw[] => {
     const frames: FrameKind[] = [`inside`, `home`];
     return [
         ...frames.flatMap((frame) => sandboxPages.map(([name, pattern]) => record(frame, FRAME_BASES[frame], name, pattern, SANDBOX_VIEWS[name]))),
+        filesTabRecord(),
         ...frames.flatMap((frame) => FORMER_IN_FRAME.map((former) => formerRecord(frame, FRAME_BASES[frame], former))),
         ...settingsPartRoutes(`${FRAME_BASES.inside}/${ACCOUNT_PAGES.account.split(`/`)[0]}`, routeName(`inside`, `account`)),
         ...settingsPartRoutes(`${HOME_SEGMENT}/${ACCOUNT_PAGES.account.split(`/`)[0]}`, routeName(`home`, `account`)),

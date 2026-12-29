@@ -65,6 +65,8 @@ impl PageIn {
 /// and says when that rail is on screen (shown.rs `mirrored`): a build from before drops the link, so none is sent.
 /// pinnedApps says this build offers the apps of the person's pinned sandboxes on a new tab (`intentic://apps`,
 /// browser/pinned_apps.rs): a build from before drops the link.
+/// ownFolders says this build offers the folders of the sandbox this computer came with there too, and has a tab for them
+/// (`intentic://folders`, browser/own_folders.rs): a build from before drops the link.
 /// ownSandboxAgain says this build goes on with this computer's own sandbox when a page asks it to
 /// (`intentic://window?do=own-again`, own_sandbox.rs `pressed`): a build from before drops the link.
 /// sendPasses says this build asks a page for what it sends a download to one of the person's sandboxes on
@@ -90,7 +92,7 @@ pub(super) fn workspace_init_script(install_id: &str, update: Option<&str>, at: 
         None => "null".to_string(),
     };
     format!(
-        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: {}, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: {}, devicePair: true, browserPair: true, machineFace: {machine_face}, osScreen: {}, osShell: {}, osSettings: true, presence: true, pinnedApps: true, ownSandboxAgain: true, sendPasses: true, quietUpdates: true, updatedQuietly: {}, signInEnds: {in_browser}, inBrowser: {in_browser}, pageBar: {in_browser}, pageControls: {in_browser}, internal: {} }}); }} }})();",
+        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: {}, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: {}, devicePair: true, browserPair: true, machineFace: {machine_face}, osScreen: {}, osShell: {}, osSettings: true, presence: true, pinnedApps: true, ownFolders: true, ownSandboxAgain: true, sendPasses: true, quietUpdates: true, updatedQuietly: {}, signInEnds: {in_browser}, inBrowser: {in_browser}, pageBar: {in_browser}, pageControls: {in_browser}, internal: {} }}); }} }})();",
         launch_id_script(),
         crate::commands::VERSION,
         !in_browser,

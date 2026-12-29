@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useHomeCommand } from "./commands/useHomeCommand";
 import { masterRail, sandboxBeside } from "../models/home/masterRail";
+import { isFilesTab } from "../lib/routes/filesTab";
 import { here, isPage, page, sameScreen } from "../lib/routes/links";
 import { tileShows } from "./rail/tileShows";
 import { useGettingStarted } from "../features/gettingStarted/useGettingStarted";
@@ -245,8 +246,10 @@ const onTileContextMenu = (tile: RailTile, event: MouseEvent): void => {
     showBesideRail(tileMenu.value, event);
 };
 
-// The rail's own measures, shared with a desktop window on a local folder (railFrame.ts, iconRail.css).
-const railStyle = railFrame();
+// The rail's own measures, shared with a desktop window on a local folder (railFrame.ts, iconRail.css). The tab Intentic Browser
+// has for the sandbox's files draws none: its sections are the sandbox's own tab's (lib/routes/filesTab.ts).
+const hasRail = computed(() => !isFilesTab(route));
+const railStyle = computed(() => (hasRail.value ? railFrame() : { ...railFrame(), "--icon-rail-width": `0px`, "--icon-rail-round": `0px` }));
 
 // THE SIDE COLUMN'S WIDTH IS WRITTEN ONTO THE GRID, NOT DRAWN BY THIS TEMPLATE. It moves on every frame of a drag of the
 // chat's edge, and as a template binding each move redrew this whole component, the rail's every tile with it. While
@@ -341,6 +344,7 @@ useGettingStarted();
         <!-- `data-area` and a tile's `data-tile` say where a click was, in the product's own words
              (app/analyticsEvents/productWords.ts). -->
         <nav
+            v-if="hasRail"
             ref="railNav"
             class="icon-rail icon-rail-frame flex flex-col items-center bg-card"
             :data-rail="masterRail && !listedAbove ? `unrolled` : `folded`"
@@ -495,8 +499,8 @@ useGettingStarted();
         <main
             :id="pageHidden ? undefined : `main-content`"
             tabindex="-1"
-            class="icon-rail-page relative flex min-w-0 flex-col overflow-hidden bg-canvas"
-            :class="{ invisible: pageHidden }"
+            class="relative flex min-w-0 flex-col overflow-hidden bg-canvas"
+            :class="{ 'icon-rail-page': hasRail, invisible: pageHidden }"
             :inert="pageHidden ? true : undefined"
             data-area="main"
             style="grid-area: workspace"

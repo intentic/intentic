@@ -545,6 +545,7 @@ export type {
     LocalBrowserHost,
     LocalBrowserLogin,
     LocalBrowserSharing,
+    LocalBrowserFolder,
     LocalBrowserListed,
     LocalBrowserSandboxApp,
     LocalBrowserLook,

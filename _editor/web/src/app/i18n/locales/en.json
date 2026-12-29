@@ -7455,6 +7455,8 @@
             },
             "opener": {
                 "find": "Find an app, a sandbox or a site",
+                "findOnPc": "Find a folder, an app, a sandbox or a site",
+                "places": "Places",
                 "here": "This tab",
                 "beside": "Beside",
                 "noRoom": "No room beside",
@@ -18584,6 +18586,10 @@
             "bannerTitle": "Automatic push stopped in {repo}",
             "setUp": "Set up a backup",
             "notBackedUp": "Not backed up"
+        },
+        "places": {
+            "pin": "Pin to new tab",
+            "unpin": "Unpin from new tab"
         }
     },
     "gettingStarted": {

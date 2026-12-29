@@ -7455,6 +7455,8 @@
             },
             "opener": {
                 "find": "Rechercher une app, un sandbox ou un site",
+                "findOnPc": "Rechercher un dossier, une app, un sandbox ou un site",
+                "places": "Emplacements",
                 "here": "Cet onglet",
                 "beside": "À côté",
                 "noRoom": "Pas de place à côté",
@@ -18584,6 +18586,10 @@
             "bannerTitle": "Push automatique arrêté dans {repo}",
             "setUp": "Configurer la sauvegarde",
             "notBackedUp": "Non sauvegardées"
+        },
+        "places": {
+            "pin": "Épingler au nouvel onglet",
+            "unpin": "Désépingler du nouvel onglet"
         }
     },
     "gettingStarted": {

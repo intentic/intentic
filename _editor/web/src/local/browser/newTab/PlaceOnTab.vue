@@ -3,7 +3,12 @@
 import { Icon, type IconName } from "@intentic/ui";
 import { wantsNewTab } from "../../../features/browsers/bookmarks/bookmarkTree";
 
-const { icon, name } = defineProps<{ icon: IconName; name: string }>();
+const { icon, name, whole } = defineProps<{
+    icon: IconName;
+    name: string;
+    /** Where it is, for a name that does not say. */
+    whole?: string;
+}>();
 const emit = defineEmits<{ open: [newTab: boolean] }>();
 </script>
 
@@ -16,7 +21,7 @@ const emit = defineEmits<{ open: [newTab: boolean] }>();
         <span class="tab-place-mark flex size-12 items-center justify-center rounded-2xl bg-card text-lg text-content" aria-hidden="true">
             <Icon :name="icon" />
         </span>
-        <span class="max-w-full truncate text-xs text-content">{{ name }}</span>
+        <span v-tooltip.bottom="whole === name ? undefined : whole" class="max-w-full truncate text-xs text-content">{{ name }}</span>
     </button>
 </template>
 

@@ -89,6 +89,8 @@ const SHOP = { id: `shop`, name: `Shop` };
 const EDITOR = tab(4, { drawn: `editor`, sandbox: `shop`, title: `Agents` });
 const BLENDER = tab(6, { drawn: `app`, sandbox: `shop`, title: `Blender` });
 
+const FILES = tab(7, { drawn: `app`, sandbox: `shop`, title: `notes`, url: `https://app.example/s/shop/floating/files/notes` });
+
 const named = (one: LocalBrowserTab, box?: Parameters<typeof stripTabOf>[2]) => stripTabOf(one, WORDS, box, false);
 const PROGRAM = tab(8, { url: `intentic-window:41`, program: `app`, sandbox: `shop`, title: `Doom` });
 it(`is one tab on the strip from an app's page to its window, which has another id`, () => {
@@ -107,6 +109,7 @@ it.each([
     [`a sandbox's app by where its picture comes from`, named(BLENDER, SHOP), `Blender`, `Shop · Streamed`],
     [`one that runs here`, named(BLENDER, { ...SHOP, here: true }), `Blender`, `Shop · Here`],
     [`one of a sandbox no longer listed`, named(BLENDER), `Blender`, undefined],
+    [`a sandbox's files by the folder they are at, and whose they are`, named(FILES, SHOP), `notes`, `Shop`],
     [`a program's window, never by its address`, named(PROGRAM, SHOP), `Doom`, `Shop · Here`],
     [`a page of the app's own`, named(tab(9, { url: `intentic-window:7`, program: `own`, page: `passwords`, title: `Hasła` })), `Hasła`, undefined],
     [
@@ -117,6 +120,12 @@ it.each([
     ],
 ])(`names %s`, (_what, strip, label, note) => {
     expect([strip.label, strip.note]).toEqual([label, note]);
+});
+
+it(`draws a sandbox's files as a folder, where its other tabs wear its logo`, () => {
+    const files = named(FILES, SHOP);
+    expect([files.icon, files.place, named({ ...FILES, loading: true }, SHOP).icon]).toEqual([`folder`, undefined, `spinner`]);
+    expect(named(BLENDER, SHOP).place).toEqual({ name: `Shop`, image: null });
 });
 
 it(`tells a folder of this computer from a file, and either from a site`, () => {

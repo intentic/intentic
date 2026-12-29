@@ -3,11 +3,13 @@ import { DESKTOP_APP, desktopPages } from "../../../testing/desktopPages";
 import type { DesktopSandboxApp } from "./desktopApps";
 import type { DesktopPresence } from "./desktopPresence";
 
-// What the workspace tells the app about the account's sandboxes: how each stands, and the apps of the pinned ones.
+// What the workspace tells the app about the account's sandboxes: how each stands, the apps of the pinned ones, and the
+// folders of the one its PC came with.
 const page = desktopPages();
 const load = async () => ({
     ...(await freshImport<typeof import("./desktopPresence")>("./desktopPresence", import.meta.url)),
     ...(await freshImport<typeof import("./desktopApps")>("./desktopApps", import.meta.url)),
+    ...(await freshImport<typeof import("./desktopFolders")>("./desktopFolders", import.meta.url)),
 });
 const list = (link: string): unknown => JSON.parse(new URL(link).searchParams.get(`list`) ?? ``);
 
@@ -41,14 +43,28 @@ test("the app is told what each pinned sandbox has, and again only once that cha
     ]);
 });
 
+test("the app is told the folders of the sandbox its PC came with, and again only once those changed", async () => {
+    const { announceDesktopFolders } = await load();
+    const links = page({ __INTENTIC_DESKTOP__: { ...DESKTOP_APP, ownFolders: true } });
+    const notes = { path: `notes & plans`, pinned: true } as const;
+    announceDesktopFolders(`own1`, [notes, { path: `shop` }]);
+    announceDesktopFolders(`own1`, [{ ...notes }, { path: `shop` }]);
+    announceDesktopFolders(`own1`, []);
+    expect(links().map((link) => [new URL(link).host, new URL(link).searchParams.get(`sandbox`), list(link)])).toEqual([
+        [`folders`, `own1`, [notes, { path: `shop` }]],
+        [`folders`, `own1`, []],
+    ]);
+});
+
 test("nothing is told where nobody would take it", async () => {
-    const { announceDesktopApps, announceDesktopPresence } = await load();
+    const { announceDesktopApps, announceDesktopFolders, announceDesktopPresence } = await load();
     // A browser, an app from before it took either, and the app's face on this computer's own sandboxes.
-    const taking = { ...DESKTOP_APP, pinnedApps: true, presence: true };
+    const taking = { ...DESKTOP_APP, pinnedApps: true, presence: true, ownFolders: true };
     for (const window of [{}, { __INTENTIC_DESKTOP__: DESKTOP_APP }, { __INTENTIC_DESKTOP__: taking, __INTENTIC_SANDBOX_FACE__: true }]) {
         const links = page(window);
         announceDesktopPresence(ROWS);
         announceDesktopApps(`a`, [GIMP]);
+        announceDesktopFolders(`a`, [{ path: `shop` }]);
         expect(links()).toEqual([]);
     }
 });

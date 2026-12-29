@@ -14,6 +14,7 @@ import type { useTreeRules } from "./useTreeRules";
 import type { MultiSelect } from "../../../../lib/multiSelect";
 import { inBrowserTab } from "../../../../app/environments/local";
 import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
+import { newTabRows } from "../newTabRows";
 
 // The right-click menu (entryMenu.ts) of a file surface: on a selected entry it acts on the whole selection.
 
@@ -167,7 +168,7 @@ export const useTreeMenu = (host: TreeMenuHost) => {
             clipboardFull: host.store.clipboard.value !== undefined,
             clipboardCopied: host.store.clipboard.value?.mode === `copy`,
             keys: coarse.value ? undefined : entryKeys(isMac),
-            lead: [...lead, ...dirActionItems(target, multi)],
+            lead: [...lead, ...dirActionItems(target, multi), ...(target?.type === `dir` && !multi ? newTabRows(target.path) : [])],
             ...around,
             verbs: verbsFor(target, dir, multi, editable && !archived),
             // Read inside the computed, so a hello that arrives later redraws the menu.
