@@ -55,23 +55,36 @@ const isShell = ({ type, body }) => {
     return body.includes(SHELL_MARKER) ? undefined : "body is HTML but not the demo shell (the 404 page?)";
 };
 
-const shell = await probe(DEMO_URL, "shell", isShell);
+// One look at the whole demo: the shell, then what that very shell names.
+async function look() {
+    const shell = await probe(DEMO_URL, "shell", isShell);
+    // Read out of the shell rather than pinned: the entry's hash changes every build, and this bundle is exactly what a
+    // deploy that skipped the demo build leaves out.
+    const entry = /<script type="module"[^>]*src="(?<src>\/demo\/[^"]+)"/u.exec(shell.body)?.groups?.src;
+    // The import map's targets are the app's own public/ files, outside Vite's asset graph, so they can go missing alone.
+    const shims = [...shell.body.matchAll(/"(?<url>\/demo\/ext-shims\/[^"]+\.js)"/gu)].map((match) => match.groups.url);
+    const named = [...(entry === undefined ? [] : [[entry, "entry bundle"]]), ...shims.map((url) => [url, "import-map shim"])];
+    const assets = shell.ok ? await Promise.all(named.map(([url, what]) => probe(new URL(url, PLATFORM_SITE_ORIGIN).href, what, isScript))) : [];
+    return { shell, entry, results: [shell, ...assets] };
+}
 
-// Read out of the shell rather than pinned: the entry's hash changes every build, and this bundle is exactly what a
-// deploy that skipped the demo build leaves out.
-const entry = /<script type="module"[^>]*src="(?<src>\/demo\/[^"]+)"/u.exec(shell.body)?.groups?.src;
-// The import map's targets are the app's own public/ files, outside Vite's asset graph, so they can go missing alone.
-const shims = [...shell.body.matchAll(/"(?<url>\/demo\/ext-shims\/[^"]+\.js)"/gu)].map((match) => match.groups.url);
+// A deploy reaches Cloudflare's edge unevenly: for a while one request gets the old build's shell and the next the new
+// build's assets, which no longer hold the bundle that shell names (publish run 52605303043, 33s after its deploy). So a
+// failed look is taken again from the shell down; asking for the old bundle again would only ever answer 404.
+const SETTLE_DELAYS_MS = [15_000, 30_000, 60_000];
 
-const assets = shell.ok
-    ? await Promise.all(
-          [...(entry === undefined ? [] : [[entry, "entry bundle"]]), ...shims.map((url) => [url, "import-map shim"])].map(([url, what]) =>
-              probe(new URL(url, PLATFORM_SITE_ORIGIN).href, what, isScript),
-          ),
-      )
-    : [];
+let seen = await look();
+for (const delay of SETTLE_DELAYS_MS) {
+    const missing = seen.results.filter((result) => !result.ok);
+    if (missing.length === 0) {
+        break;
+    }
+    console.log(`again in ${delay / 1000}s, in case a deploy is still rolling out: ${missing.map(({ url, why }) => `${url} (${why})`).join(", ")}`);
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    seen = await look();
+}
 
-const results = [shell, ...assets];
+const { shell, entry, results } = seen;
 for (const result of results) {
     console.log(`${result.ok ? "ok  " : "FAIL"}  ${result.url}  (${result.what})  ${result.why}`);
 }
