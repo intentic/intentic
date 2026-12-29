@@ -268,7 +268,7 @@ const argument = (flag: string): string | undefined => process.argv.find((arg) =
 /* A demo of its own, answering before it is handed over; `stop` ends it and everything it started. */
 const ownDemo = async (): Promise<{ origin: string; stop: () => void }> => {
     const origin = `http://127.0.0.1:${OWN_PORT}`;
-    const server = spawn(`corepack`, [`pnpm`, `-C`, `_site/demo`, `dev`, `--port`, String(OWN_PORT), `--strictPort`], {
+    const server = spawn(`pnpm`, [`-C`, `_site/demo`, `dev`, `--port`, String(OWN_PORT), `--strictPort`], {
         cwd: repoRoot(import.meta.url),
         // Module by module: `landWork` asks for one of the page's own modules, and a bundle has none to give.
         env: { ...process.env, INTENTIC_PREVIEW_DIRECT: `1`, INTENTIC_DEV_UNBUNDLED: `1` },

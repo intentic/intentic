@@ -75,15 +75,19 @@ export const until = async <T>(read: () => Promise<T | undefined>, what: string,
 };
 
 // `docker build` from stdin, the same command recreate.sh runs. BuildKit is pinned on since the overlay fragments use
-// `RUN --mount=type=cache`, which the legacy builder fails on rather than ignores.
-export const dockerBuild = (dockerfile: string, tag: string): Promise<void> =>
+// `RUN --mount=type=cache`, which the legacy builder fails on rather than ignores. It is ended at `timeoutMs`, short of the
+// caller's own limit, so a build that hangs fails with the step it hung on.
+export const dockerBuild = (dockerfile: string, tag: string, timeoutMs: number): Promise<void> =>
     new Promise((resolve, reject) => {
-        const build = spawn("docker", ["build", "-t", tag, "-"], { env: { ...process.env, DOCKER_BUILDKIT: "1" } });
+        const build = spawn("docker", ["build", "-t", tag, "-"], { env: { ...process.env, DOCKER_BUILDKIT: "1" }, timeout: timeoutMs });
         let output = "";
         build.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
         build.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
         build.on("error", reject);
-        build.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`docker build exited ${code}:\n${output.slice(-4000)}`))));
+        build.on("close", (code) => {
+            const ending = build.killed ? `was still going after ${timeoutMs / 1000} s` : `exited ${code}`;
+            return code === 0 ? resolve() : reject(new Error(`docker build ${ending}:\n${output.slice(-4000)}`));
+        });
         build.stdin.end(dockerfile);
     });
 

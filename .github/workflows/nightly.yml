@@ -118,6 +118,14 @@ jobs:
       # Build in a workflow step because cold browser layers can exceed beforeAll's budget; the harness then replays the same cached layers.
       # ci.yml's smoke-image.sh separately proves the published architecture images boot before moving tags.
       - run: pnpm build:sandbox
+      # The published image one test builds an overlay on: gigabytes where a fleet machine has not kept its layers, and on a
+      # slow line the pull alone outran that test's fifteen minutes (run 52499378690).
+      - name: Pull the published sandbox image
+        shell: bash
+        run: |
+          set -euo pipefail
+          . _tools/scripts/lib/image-pull.sh
+          image_pull ghcr.io/intentic/sandbox:stable
       - run: pnpm e2e
 
   # TODAY'S EDITOR AGAINST THE SANDBOX OWNERS RUN (_tools/e2e/compat), the same check checks.yml's `e2e-platform` runs before
@@ -712,7 +720,7 @@ jobs:
         env:
           GITHUB_E2E_TOKEN: ${{ secrets.GITHUB_E2E_TOKEN }}
           GITHUB_E2E_REPO: ${{ secrets.GITHUB_E2E_REPO }}
-          CLOUDFLARE_E2E_TOKEN: ${{ secrets.CLOUDFLARE_E2E_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_E2E_TOKEN: ${{ secrets.CLOUDFLARE_E2E_TOKEN }}
           CLOUDFLARE_E2E_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_E2E_ACCOUNT_ID }}
           CLOUDFLARE_E2E_ZONE: ${{ secrets.CLOUDFLARE_E2E_ZONE }}
 

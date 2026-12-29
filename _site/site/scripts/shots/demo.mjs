@@ -19,7 +19,7 @@ export const openDemo = async () => {
         return { url: given, stop: () => {} };
     }
     const url = `http://127.0.0.1:${PORT}/demo`;
-    const server = spawn("corepack", ["pnpm", "-C", "_site/demo", "dev", "--port", String(PORT), "--strictPort"], {
+    const server = spawn("pnpm", ["-C", "_site/demo", "dev", "--port", String(PORT), "--strictPort"], {
         cwd: repoRoot(import.meta.url),
         env: { ...process.env, INTENTIC_PREVIEW_DIRECT: "1" },
         stdio: ["ignore", "ignore", "inherit"],

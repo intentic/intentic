@@ -29,7 +29,7 @@ const config = defineConfig({
 
 if (existing === undefined) {
     config.webServer = {
-        command: `corepack pnpm -C _site/demo dev --port 47238 --force`,
+        command: `pnpm -C _site/demo dev --port 47238 --force`,
         cwd: root,
         url: demo,
         reuseExistingServer: false,

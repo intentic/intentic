@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process";
 import * as fsOriginal from "node:fs";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { sleep } from "@intentic/base/async";
+import { parseProcStat } from "@intentic/base/proc-stat";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { unstubbed } from "@intentic/testing";
@@ -52,14 +53,21 @@ afterEach(() => {
     }
 });
 
-const alive = (pid: number): boolean => {
-    try {
-        process.kill(-pid, 0);
-        return true;
-    } catch {
-        return false;
-    }
-};
+// Whether anything of the group `pid` leads still runs. Read from /proc, since signal 0 also reaches the dead: what the
+// pane ran is left to PID 1, and a CI job container's (`tail -f /dev/null`) never reaps it.
+const alive = (pid: number): boolean =>
+    readdirSync("/proc").some((entry) => {
+        if (!/^\d+$/u.test(entry)) {
+            return false;
+        }
+        try {
+            const stat = parseProcStat(readFileSync(`/proc/${entry}/stat`, "utf8"));
+            return stat?.pgrp === pid && stat.zombie !== true;
+        } catch {
+            // it ended between the listing and the read.
+            return false;
+        }
+    });
 // Whether the pane and everything it ran is over within a stop's grace.
 const gone = async (pid: number): Promise<boolean> => {
     await waitFor(() => expect(alive(pid)).toBe(false), { timeout: 4_000, interval: 20 }).catch(() => undefined);

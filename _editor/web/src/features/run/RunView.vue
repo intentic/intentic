@@ -70,7 +70,7 @@ const visible = ref(true);
 // The programs with a window installed in each place: every place with one is a lane, for them.
 const nativeApps = useNativeApps(visible);
 const docked = computed(() => new Set([...placesWithApps(nativeApps.state.value)].map((place) => deviceOfPlace(place) ?? SANDBOX)));
-const { declared, readError, readAgain, repos, live, lanes: allLanes } = useRunLanes(visible, undefined, docked);
+const { declared, readError, readAgain, repos, live, lanes: allLanes, settled: lanesSettled } = useRunLanes(visible, undefined, docked);
 const { openFile } = useWorkspaceTabs();
 
 // The open project's repositories; the rest are counted on its chip.
@@ -90,12 +90,13 @@ const hidden = computed(() => hiddenActive(allLanes.value, lanes.value));
 // Read: the files have answered (or failed to). Before that an empty view is only not known yet.
 const read = computed(() => declared.value !== undefined || readError.value !== undefined);
 // THE PAGE IS DRAWN ONCE, WHOLE. Its parts come with different answers (what the files declare, what is installed, the
-// apps on the ports), and a second place brings the index over them all: each drawn as it came, what stood under it moved
-// down three times under the finger reaching for it (2026-12-26). A phone's: a wide window has each as it comes, as ever.
+// apps on the ports, what runs on each computer), and a second place brings the index over them all: each drawn as it
+// came, what stood under it moved down three times under the finger reaching for it (2026-12-26). A phone's: a wide
+// window has each as it comes, as ever.
 const { mobile } = useDevice();
 const standing = useStanding(
     read,
-    computed(() => !mobile.value || (live.settled.value && nativeApps.settled.value)),
+    computed(() => !mobile.value || (lanesSettled.value && nativeApps.settled.value)),
 );
 
 // What the page shows of all that, and the column beside it that says so (useRunIndex.ts).

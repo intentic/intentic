@@ -10,8 +10,8 @@ const ratio = (numerator: string, denominator: string): Budget["value"] => (meas
 export const INSTR_BUDGETS: readonly Budget[] = [
     {
         name: "ignore-rewalk / ignore-walk",
-        // Recorded at 7.2%: a repeat walk answers from the compiled matchers and the per-path cache. Ten percent fails
-        // when a repeat walk starts recompiling or re-matching, which costs the walk again.
+        // Under 6% on Node 24 and 26: a repeat walk answers from the compiled matchers and the per-path cache. Ten percent
+        // fails when a repeat walk starts recompiling or re-matching, which reads near 50% even with the code warm.
         claim: "a repeat workspace walk answers its ignore checks from the cache, at a tenth of the first walk or less",
         reads: ["ignore-rewalk", "ignore-walk"],
         value: ratio("ignore-rewalk", "ignore-walk"),

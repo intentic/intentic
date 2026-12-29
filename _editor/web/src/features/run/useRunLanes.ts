@@ -36,7 +36,7 @@ export function useRunLanes(active: Ref<boolean>, pollMs?: number, docked?: Ref<
         const worked = (declared.value ?? []).flatMap(({ targets }) => targets.flatMap((target) => (isRunJob(target) && target.device !== undefined ? [target.device] : [])));
         return [...new Set([...answering, ...worked])];
     });
-    const { runsOn } = useEveryDeviceRuns(listed, active, pollMs);
+    const { runsOn, settled: runsSettled } = useEveryDeviceRuns(listed, active, pollMs);
 
     // Every lane of the open project; the view narrows them to its picked repository after.
     const lanes = computed(() =>
@@ -51,5 +51,8 @@ export function useRunLanes(active: Ref<boolean>, pollMs?: number, docked?: Ref<
         }),
     );
 
-    return { declared, readError, readAgain, repos, live, lanes };
+    // Every read the lanes are made of beside the files has answered or given up.
+    const settled = computed(() => live.settled.value && runsSettled.value);
+
+    return { declared, readError, readAgain, repos, live, lanes, settled };
 }

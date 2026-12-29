@@ -247,7 +247,7 @@ describe.skipIf(!tier.runs)(tier.title, () => {
 
         // Outside-executor role: the overlay must actually build against the published :stable base.
         overlayBuilt = true;
-        await dockerBuild(approved.content, overlayTag);
+        await dockerBuild(approved.content, overlayTag, 840_000);
 
         // Removing the last fragment-bearing capability recomposes the overlay away, back to stock.
         await client.capabilities.remove({ id: "office" });

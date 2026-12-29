@@ -139,6 +139,8 @@ export function useEveryDeviceRuns(devices: Ref<readonly string[]>, active: Ref<
     return {
         // Undefined until the computer has answered once.
         runsOn: (device: string): DeviceRunsAnswer | undefined => query.data.value?.[device],
+        // Every computer has answered or said why not, or there is none to ask.
+        settled: computed(() => devices.value.length === 0 || query.data.value !== undefined),
     };
 }
 
