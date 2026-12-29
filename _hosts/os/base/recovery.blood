@@ -59,32 +59,33 @@ const SCREEN_SETTINGS: str = "/var/lib/intentic-os/etc/sway.d"
 /// Talks to whoever is there until the start goes on or ends.
 pub fn recovery_talk() needs { Kernel } {
     let why = read_text(ASKING) ?? ""
-    let tty = open("/dev/tty1", O_RDWR, 0) catch { std.os.Errno { .. } => { if why != "unreadable" { go_on() } else { sleep_ms(60_000) }; return () } }
-    defer close(tty)
-    let _ = ioctl(tty, 0x540e, 0) catch { std.os.Errno { .. } => 0i64 }
-    show(tty, "\x1b[2J\x1b[H\n  Intentic OS recovery\n\n  ${reason_text(why)}\n  Nothing here deletes your files or your sandboxes.\n")
+    let c = console_at("/dev/tty1")
+    if c.tty < 0 { if why != "unreadable" { go_on() } else { sleep_ms(60_000) }; return () }
+    defer close(c.tty)
+    c.clear()
+    c.say("console.recovery.title")
+    c.put("\n")
+    c.say_filled(match why {
+        "failing" => "console.recovery.failing",
+        "unreadable" => "console.recovery.unreadable",
+        _ => "console.recovery.asked",
+    }, [("count", "$TOO_MANY")])
+    c.say("console.recovery.safe")
     // Somebody who turns to the machine finds the menu. One nobody sits at starts in the end.
     let patience: u64 = match why { "failing" => 60, "asked" => 300, _ => 0 }
     while true {
         let ways = ways_out(read_text(ASKING) ?? "")
-        show(tty, "\n")
-        for i in 0..ways.len() { show(tty, "    ${i + 1}  ${way_text(ways[i])}\n") }
-        if patience > 0 { show(tty, "\n  It starts as usual after $patience seconds.") }
-        show(tty, "\n  Number: ")
-        if patience > 0 && !ready_within(tty, patience * 1000) { show(tty, "\n\n  Starting.\n"); go_on(); return () }
+        c.put("\n")
+        for i in 0..ways.len() { c.offer(i + 1, way_text(c.words, ways[i])) }
+        c.put("\n")
+        if patience > 0 { c.say_filled("console.recovery.patience", [("seconds", "$patience")]) }
+        c.ask(c.words.text("console.number"))
+        if patience > 0 && !c.is_typed_at(patience * 1000) { c.put("\n\n"); c.say("console.starting"); go_on(); return () }
         patience = 0
-        let pick = std.num.parse_u64(hear_line(tty)) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
-        if pick == 0 || pick > ways.len() { continue }
-        show(tty, "\n")
-        if go_that_way(tty, ways[pick - 1]) { return () }
-    }
-}
-
-fn reason_text(why: str) -> str {
-    match why {
-        "failing" => "The last $TOO_MANY starts did not get as far as working."
-        "unreadable" => "The disk opened, but what is on it cannot be read."
-        _ => "This PC was asked to stop here before it starts."
+        let pick = c.number(ways.len())
+        if pick == 0 { continue }
+        c.put("\n")
+        if go_that_way(mut c, ways[pick - 1]) { return () }
     }
 }
 
@@ -100,43 +101,45 @@ priv fn ways_out(why: str) -> Vec<Way> needs { Kernel } {
     out
 }
 
-priv fn way_text(w: Way) -> str needs { Kernel } {
+priv fn way_text(words: Phrases, w: Way) -> str needs { Kernel } {
     match w {
-        .Go => "Start as usual"
-        .Other => "Start version ${other_version()} instead of ${release().version}, from now on"
-        .Screen => "Start with the screen, keyboard and mouse settings this PC came with"
-        .Engine => "Start with a new container engine, and keep the files of every sandbox"
-        .Disk => "Check the disk and repair it"
-        .Off => "Turn the PC off"
+        .Go => words.text("console.recovery.go")
+        .Other => words.filled("console.recovery.other", [("other", other_version()), ("this", release().version)])
+        .Screen => words.text("console.recovery.screen")
+        .Engine => words.text("console.recovery.engine")
+        .Disk => words.text("console.recovery.disk")
+        .Off => words.text("console.recovery.off")
     }
 }
 
 /// Does it. True when this start is over or goes on, and nobody is to be asked again.
-priv fn go_that_way(tty: i32, w: Way) -> bool needs { Kernel } {
+priv fn go_that_way(mut c: Console, w: Way) -> bool needs { Kernel } {
     match w {
-        .Go => { show(tty, "  Starting.\n"); go_on(); true }
-        .Off => { show(tty, "  Turning off.\n"); starts_well(); kill(1, SIGUSR2); true }
+        .Go => { c.say("console.starting"); go_on(); true }
+        .Off => { c.say("console.recovery.turningOff"); starts_well(); kill(1, SIGUSR2); true }
         .Other => {
-            if go_back() is .Some(why) { show(tty, "  That did not work: $why.\n"); return false }
-            show(tty, "  Restarting.\n")
+            if go_back() is .Some(why) { c.say_filled("console.failed", [("why", why)]); return false }
+            c.say("console.recovery.restarting")
             starts_well()
             kill(1, SIGUSR1)
             true
         }
         .Screen => {
-            let to = set_aside(SCREEN_SETTINGS) catch { std.os.Errno { code } => { show(tty, "  That did not work: ${errno_text(code)}.\n"); return false } }
+            let to = set_aside(SCREEN_SETTINGS) catch { std.os.Errno { code } => { c.say_filled("console.failed", [("why", errno_text(code))]); return false } }
             say("recovery", "the screen's settings are in $to")
-            show(tty, "  Your settings are kept in $to.\n  Starting.\n")
+            c.say_filled("console.recovery.screenKept", [("path", to)])
+            c.say("console.starting")
             go_on()
             true
         }
         .Engine => {
-            new_engine() catch { std.os.Errno { code } => { show(tty, "  That did not work: ${errno_text(code)}.\n"); return false } }
-            show(tty, "  Connect each sandbox again from its page. Its files are waiting for it.\n  Starting.\n")
+            new_engine() catch { std.os.Errno { code } => { c.say_filled("console.failed", [("why", errno_text(code))]); return false } }
+            c.say("console.recovery.engineNew")
+            c.say("console.starting")
             go_on()
             true
         }
-        .Disk => mend_disk(tty)
+        .Disk => mend_disk(mut c)
     }
 }
 
@@ -199,20 +202,21 @@ pub fn clear_old_engine() needs { Kernel } {
 // ---- the disk
 
 /// Puts the file system in order, which only works while nobody uses it. False when it is as it was.
-priv fn mend_disk(tty: i32) -> bool needs { Kernel } {
+priv fn mend_disk(mut c: Console) -> bool needs { Kernel } {
     let device = read_text(DATA_DEVICE) ?? ""
-    if !let_data_go() { show(tty, "  Something still uses the disk. Restart the PC and try again.\n"); return false }
-    show(tty, "  Checking. This takes some minutes on a large disk.\n")
+    if !let_data_go() { c.say("console.recovery.busy"); return false }
+    c.say("console.recovery.checking")
     let code = xfs_repair(device, false)
     if code == 2 {
         // Its log could not be written out, which mounting it does.
-        show(tty, "\n  The last changes before the PC went down cannot be read. The disk can be repaired without them.\n  Files you saved in the last seconds may be missing. Type REPAIR to go on: ")
-        if hear_line(tty) != "REPAIR" { show(tty, "\n  Nothing was changed.\n"); return back_in_place() }
-        show(tty, "\n")
+        c.put("\n")
+        c.ask(c.words.filled("console.recovery.withoutLog", [("word", "REPAIR")]))
+        if !is_the_word(c.hear(), "REPAIR") { c.put("\n"); c.say("console.nothingChanged"); return back_in_place() }
+        c.put("\n")
         code = xfs_repair(device, true)
     }
     say("recovery", "xfs_repair ended with $code")
-    show(tty, if code == 0 { "  The disk is in order.\n" } else { "  The disk could not be repaired. It may be failing.\n" })
+    c.say(if code == 0 { "console.recovery.inOrder" } else { "console.recovery.notRepaired" })
     back_in_place()
 }
 

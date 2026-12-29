@@ -221,6 +221,14 @@ impl crate::seams::Screen for Answers {
         status::ask_pin(app);
     }
 
+    fn language(&self) -> Option<String> {
+        crate::os_settings::language::given()
+    }
+
+    fn reads_in(&self, language: &str) {
+        crate::os_settings::language::follow(language);
+    }
+
     fn drives(&self) -> Vec<(String, std::path::PathBuf)> {
         crate::os_settings::mounted_drives()
     }

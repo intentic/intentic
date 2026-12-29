@@ -27,8 +27,9 @@ test "no container is made where nothing guards the machine from it, and everyth
 }
 
 test "a disk's size reads as its box says it" {
-    assert size_text(1_000_204_886_016) == "1.0 TB"
-    assert size_text(512_110_190_592) == "512 GB"
+    let words = phrases_of("fr", "{\"console\":{\"size\":{\"point\":\",\",\"gb\":\"{size} Go\",\"tb\":\"{size} To\"}}}", "")
+    assert size_text(words, 1_000_204_886_016) == "1,0 To"
+    assert size_text(words, 512_110_190_592) == "512 Go"
 }
 
 test "a swap header names its last page" {

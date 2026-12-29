@@ -10,7 +10,7 @@
 
 use super::bounds::{card_gutter, center_over};
 use super::close::{card_background, card_edge_script, own_shadow, owned_by};
-use super::mode::face_init_script;
+use super::mode::card_init_script;
 use super::scripts::{launch_id_script, BROWSER_ARGS};
 use super::shown_face;
 use crate::picker::{self, Ask, Card, Chosen, Want};
@@ -92,7 +92,7 @@ fn build(app: &AppHandle, parent: Option<&Window>, card: &Card) -> Result<(), St
         .background_color(card_background(worn))
         .transparent(own_shadow())
         .initialization_script(launch_id_script())
-        .initialization_script(face_init_script(worn))
+        .initialization_script(card_init_script(app, worn))
         .initialization_script(card_edge_script())
         .initialization_script(format!("window.__INTENTIC_PICK__ = {handed};"))
         .additional_browser_args(BROWSER_ARGS)

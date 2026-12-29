@@ -1,0 +1,61 @@
+namespace ic.os.language
+
+const LOCALES: str = "_hosts/os/locales"
+
+/// The files of an image with these languages, as this repository has them.
+fn shipped(codes: [str]) -> Vec<(str, str)> needs { std.sys.Fs } {
+    [(code.clone(), ic.files.text("$LOCALES/$code.json") ?? "") for code in codes]
+}
+
+/// What an image says in this language.
+fn spoken(code: str) -> base.Phrases needs { std.sys.Fs } {
+    base.phrases_of(code, ic.files.text("$LOCALES/$code.json") ?? "", ic.files.text("$LOCALES/en.json") ?? "")
+}
+
+/// Puts such files on a machine, with the first language set.
+fn speaks(files: [(str, str)]) needs { std.sys.Fs } {
+    let names = ""
+    for (code, text) in files {
+        ic.fake.file("/usr/lib/os/locales/$code.json", text)
+        names.push("$code ${ic.json.text(ic.fake.json(text), "/name") ?? "?"}\n")
+    }
+    ic.fake.file("/usr/lib/os/locales/names", names)
+    ic.fake.file("/run/os/language", files[0].0)
+}
+
+test "the words are those of the language that is set and English without one" {
+    let files = provide { std.sys.Host } { shipped(["pl", "en"]) }
+    provide { ic.fake.Device } {
+        speaks(files)
+        assert words().code == "pl" && words().text("bar.updateReady") == "Aktualizacja gotowa"
+        ic.fake.file("/run/os/language", "\n")
+        assert words().code == "en" && words().text("bar.updateReady") == "Update ready"
+        // One this image has no file for speaks English.
+        ic.fake.file("/run/os/language", "xx")
+        assert words().text("bar.updateReady") == "Update ready"
+    }
+}
+
+test "a language this system speaks is set and any other is refused" {
+    let files = provide { std.sys.Host } { shipped(["en", "fr"]) }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        speaks(files)
+        ic.os.base.scripted([(.Language { code: "fr" }, .Done)])
+        set("fr")?
+        for code in ["xx", "", "../en", "FR"] {
+            assert (try set(code)) is .Err(e) && e.said.starts_with("This system does not speak ")
+        }
+        assert ic.os.base.Replies.heard() == [("owner", r#"{"Language":{"code":"fr"}}"#)]
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("The language is Français now.")
+    }
+}
+
+test "the status names every language in its own words" {
+    let files = provide { std.sys.Host } { shipped(["fr", "en"]) }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        speaks(files)
+        status(true)
+        assert ic.fake.json(std.sys.Stdio.Capture.stdout_text()?)
+            == ic.fake.quoted("{'language':'fr','languages':[{'code':'fr','name':'Français'},{'code':'en','name':'English'}]}")
+    }
+}

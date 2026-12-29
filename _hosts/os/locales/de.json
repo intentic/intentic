@@ -1,0 +1,153 @@
+{
+    "name": "Deutsch",
+    "console": {
+        "language": "Sprache:",
+        "number": "Nummer:",
+        "starting": "Startet.",
+        "nothingChanged": "Es wurde nichts geändert.",
+        "failed": "Das hat nicht funktioniert: {why}.",
+        "size": {
+            "point": ",",
+            "gb": "{size} GB",
+            "tb": "{size} TB"
+        },
+        "install": {
+            "noDisk": "Es wurde kein Laufwerk für die Installation gefunden. Schließen Sie eines an und drücken Sie die Eingabetaste.",
+            "which": "Dieses System läuft vom Stick. Auf welchem Laufwerk soll es installiert werden?",
+            "holdsSystem": "Intentic OS und was Sie darauf haben",
+            "holdsNothing": "leer",
+            "holds": "enthält {what}",
+            "already": "Intentic OS ist bereits auf diesem Laufwerk.",
+            "again": "Das System neu aufspielen und alle Dateien, Sandboxes und Einstellungen behalten",
+            "over": "Alles löschen und neu anfangen",
+            "confirm": "Alles auf {disk} wird gelöscht. Geben Sie {word} ein, um fortzufahren:",
+            "copying": "Das System wird kopiert. Das dauert einige Minuten; lassen Sie den Stick stecken.",
+            "putBack": "Fertig. Alles andere auf dem Laufwerk ist, wie es war.",
+            "restart": "Ziehen Sie den Stick ab und drücken Sie die Eingabetaste, um neu zu starten. Falls der PC danach nach dem Wiederherstellungsschlüssel fragt, geben Sie den ein, den Sie bei der Installation notiert haben.",
+            "notClear": "Der Stick verlangt eine Installation ohne Rückfragen. Dafür braucht es genau ein Laufwerk, auf dem dieses System noch nicht ist.",
+            "alone": "Installiert wird auf {disk}.",
+            "soon": "Alles darauf wird in {seconds} Sekunden gelöscht. Drücken Sie die Eingabetaste, um das zu verhindern.",
+            "key": "Das Laufwerk ist verschlüsselt, und dieser Computer öffnet es von selbst. Kann er das einmal nicht mehr, hilft nur dieser Schlüssel. Notieren Sie ihn jetzt:",
+            "keyLater": "Das Laufwerk ist verschlüsselt, und dieser Computer öffnet es von selbst. {command} zeigt den Schlüssel für den Fall, dass er es nicht mehr kann.",
+            "wait": "Lassen Sie den Stick stecken, während das System kopiert wird.",
+            "usable": "Der Computer kann jetzt benutzt werden. Lassen Sie den Stick stecken, während das System kopiert wird.",
+            "copyFailed": "Das Kopieren ist fehlgeschlagen: {why}. Lassen Sie den Stick stecken.",
+            "done": "Fertig. Ziehen Sie den Stick ab.",
+            "keyWritten": "Drücken Sie die Eingabetaste, sobald der Schlüssel notiert ist.",
+            "goOn": "Drücken Sie die Eingabetaste, um fortzufahren."
+        },
+        "server": {
+            "joining": "Tritt seiner Organisation bei. Beim ersten Mal werden dafür einige Gigabyte heruntergeladen.",
+            "badKey": "Der Schlüssel auf dem Stick gilt nicht mehr.",
+            "joined": "Beigetreten.",
+            "address": "Dieser Computer ist unter {address} erreichbar."
+        },
+        "recovery": {
+            "title": "Wiederherstellung von Intentic OS",
+            "failing": "Bei den letzten {count} Starts wurde das System nicht betriebsbereit.",
+            "unreadable": "Das Laufwerk ließ sich öffnen, aber sein Inhalt ist nicht lesbar.",
+            "asked": "Dieser PC sollte vor dem Start hier anhalten.",
+            "safe": "Nichts hier löscht Ihre Dateien oder Ihre Sandboxes.",
+            "patience": "Nach {seconds} Sekunden startet er wie gewohnt.",
+            "go": "Wie gewohnt starten",
+            "other": "Ab jetzt Version {other} statt {this} starten",
+            "screen": "Mit den ursprünglichen Einstellungen für Bildschirm, Tastatur und Maus starten",
+            "engine": "Mit einer neuen Container-Engine starten und die Dateien aller Sandboxes behalten",
+            "disk": "Das Laufwerk prüfen und reparieren",
+            "off": "Den PC ausschalten",
+            "turningOff": "Schaltet aus.",
+            "restarting": "Startet neu.",
+            "screenKept": "Ihre Einstellungen liegen jetzt in {path}.",
+            "engineNew": "Verbinden Sie jede Sandbox über ihre Seite neu. Ihre Dateien sind noch da.",
+            "busy": "Das Laufwerk wird noch benutzt. Starten Sie den PC neu und versuchen Sie es noch einmal.",
+            "checking": "Wird geprüft. Bei einem großen Laufwerk dauert das einige Minuten.",
+            "withoutLog": "Die letzten Änderungen vor dem Ausfall des PCs sind nicht lesbar. Das Laufwerk kann ohne sie repariert werden. Dateien, die Sie in den letzten Sekunden gespeichert haben, können dann fehlen. Geben Sie {word} ein, um fortzufahren:",
+            "inOrder": "Das Laufwerk ist in Ordnung.",
+            "notRepaired": "Das Laufwerk konnte nicht repariert werden. Vielleicht ist es defekt."
+        },
+        "locked": {
+            "passphraseHelp": "Dieses Laufwerk ist gesperrt. Auch der Wiederherstellungsschlüssel öffnet es.",
+            "keyHelp": "Dieses Laufwerk ist gesperrt: Der Computer ist anders gestartet als sonst, oder sein Sicherheitschip wurde zurückgesetzt. Geben Sie den Wiederherstellungsschlüssel ein, den Sie bei der Installation notiert haben.",
+            "passphrase": "Passphrase:",
+            "recoveryKey": "Wiederherstellungsschlüssel:",
+            "wrong": "Damit lässt es sich nicht öffnen.",
+            "open": "Geöffnet."
+        },
+        "paper": {
+            "disk": "Der Wiederherstellungsschlüssel dieses Laufwerks. Kann dieser PC das Laufwerk nicht mehr öffnen, hilft nur dieser Schlüssel. Er öffnet auch die Sicherungen des Browsers. Notieren Sie ihn und bewahren Sie ihn nicht beim PC auf:",
+            "backups": "Der Wiederherstellungsschlüssel für die Sicherungen des Browsers. Auf einem anderen PC öffnet sie nur dieser Schlüssel. Notieren Sie ihn und bewahren Sie ihn nicht beim PC auf:",
+            "written": "Drücken Sie die Eingabetaste, sobald er notiert ist."
+        },
+        "backup": {
+            "from": "Diese Sicherung stammt von {pc}. Geben Sie den Wiederherstellungsschlüssel jenes PCs ein.",
+            "fromAnother": "Diese Sicherung stammt von einem anderen PC. Geben Sie dessen Wiederherstellungsschlüssel ein.",
+            "stop": "Zum Abbrechen drücken Sie nur die Eingabetaste.",
+            "wrong": "Dieser Schlüssel öffnet sie nicht.",
+            "notWhole": "Das ist kein vollständiger Wiederherstellungsschlüssel."
+        },
+        "saving": "Es wird noch auf das Laufwerk geschrieben. Lassen Sie den PC an; er schaltet sich von selbst aus."
+    },
+    "lock": {
+        "enter": "PIN eingeben",
+        "checking": "Wird geprüft",
+        "wrong": "Falsche PIN",
+        "minutes": "Neuer Versuch in {count} min",
+        "seconds": "Neuer Versuch in {count} s"
+    },
+    "bar": {
+        "window": "Fenster von {name}",
+        "needYou": "Warten auf Sie: {count}",
+        "working": "Arbeiten: {count}",
+        "offline": "Offline",
+        "wired": "Kabel",
+        "wifi": "WLAN",
+        "muted": "Stumm",
+        "sound": "Ton {percent} %",
+        "charging": "Lädt {percent} %",
+        "battery": "Akku {percent} %",
+        "updateReady": "Update bereit",
+        "days": {
+            "sun": "So",
+            "mon": "Mo",
+            "tue": "Di",
+            "wed": "Mi",
+            "thu": "Do",
+            "fri": "Fr",
+            "sat": "Sa"
+        }
+    },
+    "pair": {
+        "waitingForDocker": "Wartet, bis Docker gestartet ist…",
+        "noDocker": "Docker hat {minutes} Minuten lang nicht geantwortet, daher kann dieser Computer noch nicht verbunden werden.",
+        "already": "Dieser Computer hat bereits eine Sandbox ({names}); es gibt nichts zu verbinden.",
+        "title": "Intentic OS: diesen Computer mit Ihrem Intentic-Konto verbinden",
+        "newSandbox": "Neue Sandbox",
+        "yourServer": "Auf Ihrem Server",
+        "getCode": "Öffnen Sie auf einem beliebigen Gerät {site}, wählen Sie „{newSandbox}“ und dann „{yourServer}“. Kopieren Sie den angezeigten Einrichtungscode (oder den ganzen Einrichtungsbefehl).",
+        "type": "Geben Sie den Code hier ein und drücken Sie die Eingabetaste.",
+        "typeOrPaste": "Geben Sie den Code hier ein und drücken Sie die Eingabetaste, oder fügen Sie ihn auf der Seite dieses Computers ein:",
+        "paste": "Fügen Sie ihn auf der Seite dieses Computers ein, von einem Gerät im selben Netzwerk:",
+        "notACode": "Das ist kein Einrichtungscode. Geben Sie den Code am Ende des Einrichtungsbefehls ein oder fügen Sie den ganzen Befehl ein.",
+        "busy": "Es wird schon ein Code ausprobiert; warten Sie, bis das fertig ist.",
+        "waiting": "Wartet auf einen Einrichtungscode.",
+        "fromConsole": "Ein Einrichtungscode kam von der Konsole; die Sandbox wird eingerichtet. Das dauert einige Minuten.",
+        "fromPage": "Ein Einrichtungscode kam von dieser Seite; die Sandbox wird eingerichtet. Das dauert einige Minuten.",
+        "failed": "Die Verbindung kam nicht zustande: {why} Fügen Sie einen anderen Code ein, um es noch einmal zu versuchen.",
+        "couldNotStart": "ic sandbox connect konnte nicht gestartet werden ({why}).",
+        "tookTooLong": "Das Einrichten der Sandbox dauerte länger als {minutes} Minuten und wurde abgebrochen.",
+        "paired": "Verbunden. Ihre Sandbox läuft jetzt auf diesem Computer; öffnen Sie sie über {site}.",
+        "page": {
+            "title": "Diesen Intentic-OS-Computer verbinden",
+            "help": "Holen Sie sich einen Einrichtungscode auf {site}: Wählen Sie {newSandbox} und dann {yourServer}. Fügen Sie den Code hier ein, oder den ganzen Einrichtungsbefehl; der Code wird daraus gelesen.",
+            "label": "Einrichtungscode oder Einrichtungsbefehl",
+            "button": "Diesen Computer verbinden",
+            "noCode": "Darin wurde kein Einrichtungscode gefunden. Fügen Sie den Code (Buchstaben und Ziffern) oder den ganzen Einrichtungsbefehl ein.",
+            "phase": {
+                "waiting": "Wartet auf einen Code",
+                "pairing": "Wird verbunden…",
+                "done": "Verbunden",
+                "failed": "Dieser Code hat nicht funktioniert"
+            }
+        }
+    }
+}

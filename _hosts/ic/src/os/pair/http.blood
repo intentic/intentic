@@ -160,42 +160,38 @@ const TEXT: str = "text/plain; charset=utf-8"
 pub fn not_understood() -> Vec<u8> { response("400 Bad Request", TEXT, "", "That was not a request this page understands.\n") }
 
 /// The answer to one request. Only a `POST /pair` with a code changes anything: it claims the one attempt.
-pub fn answer(request: Request, hostname: str, mut state: ic.os.pair.page.State) -> Vec<u8> {
-    let reply = routed(request, hostname, mut state)
+pub fn answer(request: Request, hostname: str, words: base.Phrases, mut state: ic.os.pair.page.State) -> Vec<u8> {
+    let reply = routed(request, hostname, words, mut state)
     if request.method == "HEAD" {
         reply.truncate(ic.sandbox.lan_door.request.end_of_head(reply, 0) ?? reply.len())
     }
     reply
 }
 
-priv fn routed(request: Request, hostname: str, mut state: ic.os.pair.page.State) -> Vec<u8> {
+priv fn routed(request: Request, hostname: str, words: base.Phrases, mut state: ic.os.pair.page.State) -> Vec<u8> {
     if !is_ours(request.host, hostname) {
         return response("421 Misdirected Request", TEXT, "", "Open this page by the machine's address.\n")
     }
     let reads = request.method == "GET" || request.method == "HEAD"
     let posts = request.method == "POST"
     match request.path {
-        "/" if reads => response("200 OK", HTML, "", ic.os.pair.page.drawn(state, .None)),
+        "/" if reads => response("200 OK", HTML, "", ic.os.pair.page.drawn(words, state, .None)),
         "/status" if reads => response("200 OK", "application/json", "", jsonx.encode(ic.os.pair.page.status(state))),
         "/pair" if posts && !is_from_here(request) => {
             response("403 Forbidden", TEXT, "", "A setup code is taken only from this machine's own page.\n")
         },
-        "/pair" if posts => paired(request, mut state),
+        "/pair" if posts => paired(request, words, mut state),
         "/" | "/status" | "/pair" => response("405 Method Not Allowed", TEXT, "", "Not here.\n"),
         _ => response("404 Not Found", TEXT, "", "Not here.\n"),
     }
 }
 
-priv fn paired(request: Request, mut state: ic.os.pair.page.State) -> Vec<u8> {
+priv fn paired(request: Request, words: base.Phrases, mut state: ic.os.pair.page.State) -> Vec<u8> {
     let .Some(code) = ic.os.pair.code.setup_code(form_value(request.body, "code") ?? "") else {
-        let notice = "No setup code was found in that. Paste the code (letters and digits) or the whole setup command."
-        return response("400 Bad Request", HTML, "", ic.os.pair.page.drawn(state, .Some(notice)))
+        return response("400 Bad Request", HTML, "", ic.os.pair.page.drawn(words, state, .Some(words.text("pair.page.noCode"))))
     }
-    match state.claim(code, "this page") {
+    match state.claim(code, words.text("pair.fromPage")) {
         .Accepted | .Done => response("303 See Other", TEXT, "Location: /\r\n", "Pairing.\n"),
-        .Busy => {
-            let notice = "A code is being tried already; wait for it to finish."
-            response("409 Conflict", HTML, "", ic.os.pair.page.drawn(state, .Some(notice)))
-        },
+        .Busy => response("409 Conflict", HTML, "", ic.os.pair.page.drawn(words, state, .Some(words.text("pair.busy")))),
     }
 }

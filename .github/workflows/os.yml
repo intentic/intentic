@@ -63,7 +63,7 @@ jobs:
       - name: The system, in virtual machines
         run: |
           . "$OS_WORK/inputs"
-          python3 _hosts/os/test/system.py "$OS_WORK/vm" "$OS_WORK/images" stick closed cut keys disk slow_disk nvidia signed attest programs drives settings wifi controllers microvm update fetched early bad dead open passphrase welcome repair recovery new_engine full_disk
+          python3 _hosts/os/test/system.py "$OS_WORK/vm" "$OS_WORK/images" stick closed cut keys disk slow_disk nvidia signed attest programs drives settings wifi controllers microvm update fetched early bad dead open passphrase welcome language repair recovery new_engine full_disk
 
       - name: What the machines said
         if: failure()

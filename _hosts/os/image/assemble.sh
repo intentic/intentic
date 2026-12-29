@@ -6,6 +6,7 @@
 # KERNEL_SRC, KERNEL_OUT   the kernel tree and its build (../kernel/build-kernel.sh ran `config` and `modules`)
 # BASE                     the `base` program
 # PARTS                    a folder laid over the root: Docker, nft, mkfs.xfs, certificates (../nix)
+# CONSOLE_FONTS            the console's letters, as ./languages.py takes them (../nix)
 # OS_FIRMWARE              every firmware file there is; those this kernel's drivers name are taken (left out: none)
 # NVIDIA, NVIDIA_MODULES   NVIDIA's driver: what is laid over the root, and its modules for this kernel (../nix/nvidia.nix,
 #                          ../kernel/build-nvidia.sh; left out: nouveau drives what it can of every NVIDIA card)
@@ -45,6 +46,11 @@ if [ "${OS_EDITION:-server}" = desktop ]; then
   # What only building against a library needs, its manual, and its messages in other languages: a quarter of it all.
   find "$root/nix/store" -type f \( -name '*.a' -o -name '*.la' -o -name '*.h' -o -name '*.hpp' -o -name '*.gir' -o -name '*.mo' -o -name '*.pc' \) -delete
   rm -rf "$root"/nix/store/*/share/{man,doc,info,gtk-doc,devhelp}
+  # The same of the browser's own words, which are 50 MB: those of the languages this system has stay.
+  for words in "$root"/nix/store/*-intentic-browser-engine-*/locales/*.pak; do
+    language=${words##*/}; language=${language%%[-_.]*}
+    [ -e "$here/../locales/$language.json" ] || rm "$words"
+  done
   cp -a "$here/desktop/." "$root/"
   ln -s "$DESKTOP" "$root/usr/lib/os/programs"
   # Where `ic os keyboard` reads the layouts.
@@ -57,6 +63,8 @@ if [ -n "${OS_RELEASE_CERT:-}" ]; then
   install -m 0644 "$OS_RELEASE_SLH_KEY" "$root/usr/lib/os/release.slh.pub"
 fi
 install -m 0755 "$BASE" "$root/usr/bin/os"
+python3 "$here/languages.py" "$here/../locales" "$CONSOLE_FONTS" "$root/usr/lib/os"
+install -D -m 0644 "$CONSOLE_FONTS/OFL.txt" "$root/usr/share/licenses/terminus/OFL.txt"
 ln -s os "$root/usr/bin/modprobe"
 ln -s os "$root/usr/bin/init"
 [ -z "${IC:-}" ] || install -m 0755 "$IC" "$root/usr/bin/ic"

@@ -1,0 +1,153 @@
+{
+    "name": "Français",
+    "console": {
+        "language": "Langue :",
+        "number": "Numéro :",
+        "starting": "Démarrage.",
+        "nothingChanged": "Rien n’a été modifié.",
+        "failed": "Cela n’a pas fonctionné : {why}.",
+        "size": {
+            "point": ",",
+            "gb": "{size} Go",
+            "tb": "{size} To"
+        },
+        "install": {
+            "noDisk": "Aucun disque où installer le système n’a été trouvé. Branchez-en un et appuyez sur Entrée.",
+            "which": "Ce système tourne depuis la clé USB. Sur quel disque faut-il l’installer ?",
+            "holdsSystem": "Intentic OS et ce que vous y gardez",
+            "holdsNothing": "vide",
+            "holds": "contient {what}",
+            "already": "Intentic OS est déjà sur ce disque.",
+            "again": "Remettre le système et garder tous les fichiers, sandboxes et réglages",
+            "over": "Tout effacer et repartir de zéro",
+            "confirm": "Tout le contenu de {disk} sera effacé. Tapez {word} pour continuer :",
+            "copying": "Copie du système. Cela prend quelques minutes ; laissez la clé USB branchée.",
+            "putBack": "Terminé. Tout le reste du disque est comme avant.",
+            "restart": "Retirez la clé USB et appuyez sur Entrée pour redémarrer. Si le PC demande ensuite la clé de récupération, tapez celle que vous avez notée lors de l’installation.",
+            "notClear": "La clé USB demande une installation sans question. Il faut pour cela exactement un disque, sans ce système dessus.",
+            "alone": "L’installation se fera sur {disk}.",
+            "soon": "Tout son contenu sera effacé dans {seconds} secondes. Appuyez sur Entrée pour l’empêcher.",
+            "key": "Le disque est chiffré, et cette machine l’ouvre toute seule. Si un jour elle n’y arrive plus, seule cette clé l’ouvrira. Notez-la maintenant :",
+            "keyLater": "Le disque est chiffré, et cette machine l’ouvre toute seule. {command} affiche la clé pour le jour où elle n’y arriverait plus.",
+            "wait": "Laissez la clé USB branchée pendant la copie du système.",
+            "usable": "La machine est utilisable dès maintenant. Laissez la clé USB branchée pendant la copie du système.",
+            "copyFailed": "La copie a échoué : {why}. Laissez la clé USB branchée.",
+            "done": "Terminé. Retirez la clé USB.",
+            "keyWritten": "Appuyez sur Entrée une fois la clé notée.",
+            "goOn": "Appuyez sur Entrée pour continuer."
+        },
+        "server": {
+            "joining": "Connexion à son organisation. La première fois, quelques gigaoctets sont téléchargés.",
+            "badKey": "La clé d’accès sur la clé USB n’est plus valable.",
+            "joined": "Connexion établie.",
+            "address": "Cette machine est à l’adresse {address}."
+        },
+        "recovery": {
+            "title": "Récupération d’Intentic OS",
+            "failing": "Lors des {count} derniers démarrages, le système n’est pas arrivé à fonctionner.",
+            "unreadable": "Le disque s’est ouvert, mais son contenu est illisible.",
+            "asked": "Il a été demandé à ce PC de s’arrêter ici avant de démarrer.",
+            "safe": "Rien ici n’efface vos fichiers ni vos sandboxes.",
+            "patience": "Démarrage habituel dans {seconds} secondes.",
+            "go": "Démarrer comme d’habitude",
+            "other": "Démarrer désormais la version {other} au lieu de {this}",
+            "screen": "Démarrer avec les réglages d’origine de l’écran, du clavier et de la souris",
+            "engine": "Démarrer avec un nouveau moteur de conteneurs et garder les fichiers de chaque sandbox",
+            "disk": "Vérifier le disque et le réparer",
+            "off": "Éteindre le PC",
+            "turningOff": "Extinction.",
+            "restarting": "Redémarrage.",
+            "screenKept": "Vos réglages sont conservés dans {path}.",
+            "engineNew": "Reconnectez chaque sandbox depuis sa page. Ses fichiers sont toujours là.",
+            "busy": "Le disque est encore utilisé. Redémarrez le PC et réessayez.",
+            "checking": "Vérification. Sur un grand disque, cela prend quelques minutes.",
+            "withoutLog": "Les dernières modifications avant l’arrêt du PC sont illisibles. Le disque peut être réparé sans elles. Des fichiers enregistrés dans les dernières secondes peuvent manquer. Tapez {word} pour continuer :",
+            "inOrder": "Le disque est en ordre.",
+            "notRepaired": "Le disque n’a pas pu être réparé. Il est peut-être en train de lâcher."
+        },
+        "locked": {
+            "passphraseHelp": "Ce disque est verrouillé. La clé de récupération l’ouvre aussi.",
+            "keyHelp": "Ce disque est verrouillé : la machine a démarré autrement que d’habitude, ou sa puce de sécurité a été effacée. Tapez la clé de récupération que vous avez notée lors de l’installation.",
+            "passphrase": "Phrase secrète :",
+            "recoveryKey": "Clé de récupération :",
+            "wrong": "Cela ne l’ouvre pas.",
+            "open": "Ouvert."
+        },
+        "paper": {
+            "disk": "La clé de récupération de ce disque. Si ce PC ne peut plus ouvrir le disque, seule cette clé le pourra. Elle ouvre aussi les sauvegardes du navigateur. Notez-la et gardez-la loin du PC :",
+            "backups": "La clé de récupération des sauvegardes du navigateur. Sur un autre PC, seule cette clé les ouvre. Notez-la et gardez-la loin du PC :",
+            "written": "Appuyez sur Entrée une fois qu’elle est notée."
+        },
+        "backup": {
+            "from": "Cette sauvegarde vient de {pc}. Tapez la clé de récupération de ce PC-là.",
+            "fromAnother": "Cette sauvegarde vient d’un autre PC. Tapez la clé de récupération de ce PC-là.",
+            "stop": "Pour arrêter, appuyez seulement sur Entrée.",
+            "wrong": "Cette clé ne l’ouvre pas.",
+            "notWhole": "Ce n’est pas une clé de récupération complète."
+        },
+        "saving": "Enregistrement sur le disque en cours. Laissez le PC allumé ; il s’éteindra tout seul."
+    },
+    "lock": {
+        "enter": "Saisissez votre code",
+        "checking": "Vérification",
+        "wrong": "Code incorrect",
+        "minutes": "Réessayez dans {count} min",
+        "seconds": "Réessayez dans {count} s"
+    },
+    "bar": {
+        "window": "Fenêtre de {name}",
+        "needYou": "Vous attendent : {count}",
+        "working": "Au travail : {count}",
+        "offline": "Hors ligne",
+        "wired": "Câble",
+        "wifi": "Wi-Fi",
+        "muted": "Son coupé",
+        "sound": "Son {percent} %",
+        "charging": "En charge {percent} %",
+        "battery": "Batterie {percent} %",
+        "updateReady": "Mise à jour prête",
+        "days": {
+            "sun": "dim.",
+            "mon": "lun.",
+            "tue": "mar.",
+            "wed": "mer.",
+            "thu": "jeu.",
+            "fri": "ven.",
+            "sat": "sam."
+        }
+    },
+    "pair": {
+        "waitingForDocker": "En attente du démarrage de Docker…",
+        "noDocker": "Docker n’a pas répondu en {minutes} minutes ; cette machine ne peut pas encore être connectée.",
+        "already": "Cette machine a déjà un sandbox ({names}) ; il n’y a rien à connecter.",
+        "title": "Intentic OS : connectez cette machine à votre compte Intentic",
+        "newSandbox": "Nouveau sandbox",
+        "yourServer": "Sur votre serveur",
+        "getCode": "Sur n’importe quel appareil, ouvrez {site}, choisissez « {newSandbox} », puis « {yourServer} ». Copiez le code d’installation affiché (ou toute la commande d’installation).",
+        "type": "Tapez le code ici et appuyez sur Entrée.",
+        "typeOrPaste": "Tapez le code ici et appuyez sur Entrée, ou collez-le sur la page de cette machine :",
+        "paste": "Collez-le sur la page de cette machine, depuis un appareil du même réseau :",
+        "notACode": "Ce n’est pas un code d’installation. Tapez le code qui se trouve à la fin de la commande d’installation, ou collez toute la commande.",
+        "busy": "Un code est déjà à l’essai ; attendez qu’il ait fini.",
+        "waiting": "En attente d’un code d’installation.",
+        "fromConsole": "Un code d’installation est arrivé de la console ; installation du sandbox. Cela prend quelques minutes.",
+        "fromPage": "Un code d’installation est arrivé de cette page ; installation du sandbox. Cela prend quelques minutes.",
+        "failed": "La connexion n’a pas abouti : {why} Collez un autre code pour réessayer.",
+        "couldNotStart": "impossible de lancer ic sandbox connect ({why}).",
+        "tookTooLong": "l’installation du sandbox a dépassé {minutes} minutes et a été arrêtée.",
+        "paired": "Connectée. Cette machine fait maintenant tourner votre sandbox ; ouvrez-le depuis {site}.",
+        "page": {
+            "title": "Connecter cette machine Intentic OS",
+            "help": "Obtenez un code d’installation sur {site} : choisissez {newSandbox}, puis {yourServer}. Collez ici le code, ou toute la commande d’installation ; le code en sera extrait.",
+            "label": "Code ou commande d’installation",
+            "button": "Connecter cette machine",
+            "noCode": "Aucun code d’installation n’a été trouvé là-dedans. Collez le code (lettres et chiffres) ou toute la commande d’installation.",
+            "phase": {
+                "waiting": "En attente d’un code",
+                "pairing": "Connexion…",
+                "done": "Connectée",
+                "failed": "Ce code n’a pas fonctionné"
+            }
+        }
+    }
+}

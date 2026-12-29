@@ -131,6 +131,10 @@ fn settings(verb: ic.commands.Os) needs { ic.Device } fails { ic.Fail } {
             .Zones { json } => ic.os.clock.list(json)?,
             .SetTimezone { zone } => ic.os.clock.set_timezone(zone)?,
         },
+        .Language(language) => match language {
+            .Status { json } => ic.os.language.status(json),
+            .Set { code } => ic.os.language.set(code)?,
+        },
         .Telemetry(telemetry) => match telemetry {
             .Show { since, until, steps, names, json } => ic.os.telemetry.show(since, until, steps, names, json)?,
             .Set { to } => ic.os.telemetry.set(to)?,

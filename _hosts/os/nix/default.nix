@@ -195,6 +195,13 @@ rec {
     rm -rf $out/usr/share/zoneinfo/{right,posix}
   '';
 
+  # The console's letters: the one font for it that has those of every language with a Latin, Greek or Cyrillic alphabet.
+  consoleFonts = pkgs.runCommand "intentic-console-fonts" { } ''
+    mkdir $out
+    for size in 16 32; do gunzip -c ${pkgs.terminus_font}/share/consolefonts/ter-v''${size}n.psf.gz > $out/ter-v''${size}n.psf; done
+    tar -xOf ${pkgs.terminus_font.src} --wildcards '*/OFL.TXT' > $out/OFL.txt
+  '';
+
   cursors = pkgs.runCommand "intentic-cursors" {
     nativeBuildInputs = with pkgs; [ python3 resvg xcursorgen ];
   } ''
@@ -311,7 +318,7 @@ rec {
     export OS_HOSTLDFLAGS="${lib.concatMapStringsSep " " (p: "-L${lib.getLib p}/lib -Wl,-rpath,${lib.getLib p}/lib") headers}"
     export PKG_CONFIG_PATH=${lib.concatMapStringsSep ":" (p: "${lib.getDev p}/lib/pkgconfig") headers}
     export BLOOD_CC=${bloodCC} BLOOD_CPU=generic BLOOD_MUSL_SYSROOT=${muslSysroot}
-    export OS_FIRMWARE=${firmware} OS_MICROCODE_FROM=${microcode} PARTS=${parts}
+    export OS_FIRMWARE=${firmware} OS_MICROCODE_FROM=${microcode} PARTS=${parts} CONSOLE_FONTS=${consoleFonts}
     # For the tests: an access point is made with the first one's help, a firmware that trusts one key with the second's.
     export WPA_CLI=${static.wpa_supplicant}/bin/wpa_cli STUCK_ROUTER=${stuckRouter} TEST_PAD=${testPad} VIRT_FW_VARS=${pkgs.python3Packages.virt-firmware}/bin/virt-fw-vars
     # How an image made for testing is reached over a network (../test/on-a-pc.sh).

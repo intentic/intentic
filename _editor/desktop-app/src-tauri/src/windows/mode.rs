@@ -5,9 +5,18 @@ use tauri::{AppHandle, Manager};
 
 /* THE APP'S OWN WINDOWS WEAR THE READER'S LOOK. */
 
-/// What a card of the app's reads before it paints (index.html, whose script is the web's appearance.ts): the look, and
-/// the light that look is in now.
-pub(super) fn face_init_script(worn: Worn) -> String {
+/// What a card of the app's is handed before it paints: what it wears, and the language it speaks.
+pub(super) fn card_init_script(app: &AppHandle, worn: Worn) -> String {
+    format!(
+        "{} {}",
+        face_init_script(worn),
+        super::prefs::language_script(app)
+    )
+}
+
+/// What a card reads of the reader's look (index.html, whose script is the web's appearance.ts): the look, and the light that
+/// look is in now.
+fn face_init_script(worn: Worn) -> String {
     format!(
         "window.__INTENTIC_MODE__ = \"{}\"; window.__INTENTIC_LOOK__ = \"{}\";",
         worn.mode.id(),

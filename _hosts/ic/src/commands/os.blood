@@ -27,6 +27,7 @@ pub enum Os {
     Pointer(OsPointer),
     Games(OsGames),
     Clock(OsClock),
+    Language(OsLanguage),
     Telemetry(OsTelemetry),
     Bluetooth(OsBluetooth),
     Drives(OsDrives),
@@ -70,6 +71,7 @@ pub fn Os.read(m: ic.cli.Matches, at: u64) -> Os fails { Unread } {
         "pointer" => .Pointer(OsPointer.read(m, at + 1)?),
         "games" => .Games(OsGames.read(m, at + 1)?),
         "clock" => .Clock(OsClock.read(m, at + 1)?),
+        "language" => .Language(OsLanguage.read(m, at + 1)?),
         "telemetry" => .Telemetry(OsTelemetry.read(m, at + 1)?),
         "bluetooth" => .Bluetooth(OsBluetooth.read(m, at + 1)?),
         "drives" => .Drives(OsDrives.read(m, at + 1)?),
@@ -330,6 +332,20 @@ pub fn OsClock.read(m: ic.cli.Matches, at: u64) -> OsClock fails { Unread } {
         "status" => .Status { json: m.on("json") },
         "zones" => .Zones { json: m.on("json") },
         "set-timezone" => .SetTimezone { zone: m.must("zone") },
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+@derive(Eq, Show)
+pub enum OsLanguage {
+    Status { json: bool },
+    Set { code: str },
+}
+
+pub fn OsLanguage.read(m: ic.cli.Matches, at: u64) -> OsLanguage fails { Unread } {
+    match m.word(at) {
+        "status" => .Status { json: m.on("json") },
+        "set" => .Set { code: m.must("code") },
         word => fail Unread { word: word.clone() }
     }
 }

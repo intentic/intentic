@@ -1,0 +1,153 @@
+{
+    "name": "English",
+    "console": {
+        "language": "Language:",
+        "number": "Number:",
+        "starting": "Starting.",
+        "nothingChanged": "Nothing was changed.",
+        "failed": "That did not work: {why}.",
+        "size": {
+            "point": ".",
+            "gb": "{size} GB",
+            "tb": "{size} TB"
+        },
+        "install": {
+            "noDisk": "No disk to install on was found. Connect one and press Enter.",
+            "which": "This system runs from the stick. Which disk should it be installed on?",
+            "holdsSystem": "Intentic OS and what you keep on it",
+            "holdsNothing": "empty",
+            "holds": "holds {what}",
+            "already": "Intentic OS is on this disk already.",
+            "again": "Put the system on it again, and keep every file, sandbox and setting",
+            "over": "Erase all of it and start over",
+            "confirm": "Everything on {disk} will be erased. Type {word} to go on:",
+            "copying": "Copying the system. This takes a few minutes; leave the stick in.",
+            "putBack": "Done. Everything else on the disk is as it was.",
+            "restart": "Take the stick out and press Enter to restart. If the PC then asks for the recovery key, type the one you wrote down when you installed it.",
+            "notClear": "The stick says to install without asking. That takes exactly one disk, without this system on it yet.",
+            "alone": "This installs on {disk}.",
+            "soon": "Everything on it will be erased in {seconds} seconds. Press Enter to stop.",
+            "key": "The disk is encrypted, and this machine opens it by itself. If it ever cannot, only this key will. Write it down now:",
+            "keyLater": "The disk is encrypted, and this machine opens it by itself. {command} shows the key for when it cannot.",
+            "wait": "Leave the stick in while the system is copied.",
+            "usable": "The machine can be used now. Leave the stick in while the system is copied.",
+            "copyFailed": "Copying failed: {why}. Leave the stick in.",
+            "done": "Done. Take the stick out.",
+            "keyWritten": "Press Enter once the key is written down.",
+            "goOn": "Press Enter to go on."
+        },
+        "server": {
+            "joining": "Joining its organisation. The first time, this downloads a few gigabytes.",
+            "badKey": "The key on the stick is not good any more.",
+            "joined": "Joined.",
+            "address": "This machine is at {address}."
+        },
+        "recovery": {
+            "title": "Intentic OS recovery",
+            "failing": "The last {count} starts did not get as far as working.",
+            "unreadable": "The disk opened, but what is on it cannot be read.",
+            "asked": "This PC was asked to stop here before it starts.",
+            "safe": "Nothing here deletes your files or your sandboxes.",
+            "patience": "It starts as usual after {seconds} seconds.",
+            "go": "Start as usual",
+            "other": "Start version {other} instead of {this}, from now on",
+            "screen": "Start with the screen, keyboard and mouse settings this PC came with",
+            "engine": "Start with a new container engine, and keep the files of every sandbox",
+            "disk": "Check the disk and repair it",
+            "off": "Turn the PC off",
+            "turningOff": "Turning off.",
+            "restarting": "Restarting.",
+            "screenKept": "Your settings are kept in {path}.",
+            "engineNew": "Connect each sandbox again from its page. Its files are waiting for it.",
+            "busy": "Something still uses the disk. Restart the PC and try again.",
+            "checking": "Checking. This takes some minutes on a large disk.",
+            "withoutLog": "The last changes before the PC went down cannot be read. The disk can be repaired without them. Files you saved in the last seconds may be missing. Type {word} to go on:",
+            "inOrder": "The disk is in order.",
+            "notRepaired": "The disk could not be repaired. It may be failing."
+        },
+        "locked": {
+            "passphraseHelp": "This disk is locked. The recovery key opens it too.",
+            "keyHelp": "This disk is locked: the machine started in another way than it used to, or its security chip was cleared. Type the recovery key you wrote down when you installed it.",
+            "passphrase": "Passphrase:",
+            "recoveryKey": "Recovery key:",
+            "wrong": "That does not open it.",
+            "open": "Open."
+        },
+        "paper": {
+            "disk": "This disk's recovery key. If this PC can no longer open the disk, only this key will. It opens the browser's backups too. Write it down and keep it away from the PC:",
+            "backups": "The recovery key of the browser's backups. On another PC, only this key opens them. Write it down and keep it away from the PC:",
+            "written": "Press Enter once it is written down."
+        },
+        "backup": {
+            "from": "This backup is from {pc}. Type that PC's recovery key.",
+            "fromAnother": "This backup is from another PC. Type that PC's recovery key.",
+            "stop": "To stop, press Enter alone.",
+            "wrong": "That key does not open it.",
+            "notWhole": "That is not a whole recovery key."
+        },
+        "saving": "Still saving to the disk. Leave the PC on; it turns off by itself."
+    },
+    "lock": {
+        "enter": "Enter your PIN",
+        "checking": "Checking",
+        "wrong": "Wrong PIN",
+        "minutes": "Try again in {count} min",
+        "seconds": "Try again in {count} s"
+    },
+    "bar": {
+        "window": "{name}'s window",
+        "needYou": "{count} need you",
+        "working": "{count} working",
+        "offline": "Offline",
+        "wired": "Wired",
+        "wifi": "Wi-Fi",
+        "muted": "Muted",
+        "sound": "Sound {percent}%",
+        "charging": "Charging {percent}%",
+        "battery": "Battery {percent}%",
+        "updateReady": "Update ready",
+        "days": {
+            "sun": "Sun",
+            "mon": "Mon",
+            "tue": "Tue",
+            "wed": "Wed",
+            "thu": "Thu",
+            "fri": "Fri",
+            "sat": "Sat"
+        }
+    },
+    "pair": {
+        "waitingForDocker": "Waiting for Docker to start…",
+        "noDocker": "Docker did not answer within {minutes} minutes, so this machine cannot be paired yet.",
+        "already": "This machine already has a sandbox ({names}); there is nothing to pair.",
+        "title": "Intentic OS: pair this machine with your Intentic account",
+        "newSandbox": "New sandbox",
+        "yourServer": "On your server",
+        "getCode": "On any device, open {site}, choose “{newSandbox}”, then “{yourServer}”. Copy the setup code it shows (or the whole setup command).",
+        "type": "Type the code here and press Enter.",
+        "typeOrPaste": "Type the code here and press Enter, or paste it on this machine's page:",
+        "paste": "Paste it on this machine's page, from a device on the same network:",
+        "notACode": "That is not a setup code. Type the code at the end of the setup command, or paste the whole command.",
+        "busy": "A code is being tried already; wait for it to finish.",
+        "waiting": "Waiting for a setup code.",
+        "fromConsole": "A setup code arrived from the console; setting up the sandbox. This takes a few minutes.",
+        "fromPage": "A setup code arrived from this page; setting up the sandbox. This takes a few minutes.",
+        "failed": "Pairing did not finish: {why} Paste another code to try again.",
+        "couldNotStart": "could not start ic sandbox connect ({why}).",
+        "tookTooLong": "setting the sandbox up took longer than {minutes} minutes and was stopped.",
+        "paired": "Paired. This machine runs your sandbox now; open it from {site}.",
+        "page": {
+            "title": "Pair this Intentic OS machine",
+            "help": "Get a setup code on {site}: choose {newSandbox}, then {yourServer}. Paste the code here, or the whole setup command; the code is read out of it.",
+            "label": "Setup code or setup command",
+            "button": "Pair this machine",
+            "noCode": "No setup code was found in that. Paste the code (letters and digits) or the whole setup command.",
+            "phase": {
+                "waiting": "Waiting for a code",
+                "pairing": "Pairing…",
+                "done": "Paired",
+                "failed": "That code did not pair"
+            }
+        }
+    }
+}

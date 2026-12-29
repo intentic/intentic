@@ -7,6 +7,11 @@ room=$XDG_RUNTIME_DIR/rest
 mkdir -p -m 700 "$room"
 exec 9> "$room/locking"
 flock -n 9 || exit 0
+# What its field says, in the language of the PC (nix/swaylock-pin-field.patch).
+{ read -r LOCK_ENTER; read -r LOCK_CHECKING; read -r LOCK_WRONG; read -r LOCK_MINUTES; read -r LOCK_SECONDS; } <<T
+$(os say lock.enter lock.checking lock.wrong lock.minutes lock.seconds)
+T
+export LOCK_ENTER LOCK_CHECKING LOCK_WRONG LOCK_MINUTES LOCK_SECONDS
 while [ -S "$SWAYSOCK" ]; do
     # It writes a line once it covers every monitor, so an empty file is a screen that is not locked yet.
     swaylock --config /usr/lib/os/desktop/lock.conf --ready-fd 3 3> "$room/locked" 9>&- && break

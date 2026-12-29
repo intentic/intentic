@@ -1,0 +1,26 @@
+namespace base
+
+test "a text is broken between words, by its letters and not its bytes" {
+    let seventy = std.text.join(["ąęćłńó" for _ in 0..10], " ")
+    assert letters(seventy) == 69
+    assert wrapped(seventy, "  ", "  ") == "  $seventy"
+    assert wrapped("$seventy żółw", "  ", "  ") == "  $seventy żółw"
+    assert wrapped("$seventy żółwiem", "  ", "  ") == "  $seventy\n  żółwiem"
+}
+
+test "a word longer than a line has one of its own" {
+    let long = std.text.join(["abcdefghij" for _ in 0..9], "")
+    assert wrapped("a $long b", "  1  ", "     ") == "  1  a\n     $long\n     b"
+}
+
+test "sixteen languages stand under each other, and more beside them" {
+    let list = ["${i + 1}" for i in 0..18]
+    let lines = in_columns(list).lines()
+    assert lines[0] == "  1    17" && lines[1] == "  2    18" && lines[2] == "  3" && lines[15] == "  16"
+    assert in_columns(["a", "ż"]) == "  a\n  ż\n"
+}
+
+test "the word to erase by can be typed on a French keyboard" {
+    assert is_the_word("ERASE", "ERASE") && is_the_word("ERQSE", "ERASE") && is_the_word("REPQIR", "REPAIR")
+    for no in ["", "erase", "ERASE ", "ER"] { assert !is_the_word(no, "ERASE") }
+}

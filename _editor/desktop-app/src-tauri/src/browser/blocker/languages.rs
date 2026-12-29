@@ -1,6 +1,6 @@
 //! WHICH LANGUAGES A PERSON READS (lists.rs): the ones they told the system, the ones spoken where they live, and the ones of
 //! the countries whose sites they go to. The language of the system's own windows says too little: many a Pole's Windows is
-//! in English, and the pages they read are not. Intentic OS says nothing at all: its own is `C`, and it asks nobody.
+//! in English, and the pages they read are not. Intentic OS says one only where that is not English.
 
 use std::collections::{BTreeMap, BTreeSet};
 

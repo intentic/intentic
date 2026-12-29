@@ -126,7 +126,7 @@ pub fn show_key(key: str) -> Reply needs { Kernel } {
         setsid()
         dup_to(tell, 3) catch { std.os.Errno { .. } => exit(1) }
         close_from(4)
-        let .Some(a) = step_aside("  ${what_it_opens()}\n\n    $key\n\n  Press Enter once it is written down.") else { exit(1); return no }
+        let .Some(a) = step_aside(on_paper(phrases(), key)) else { exit(1); return no }
         let _ = try write_all(3, "y")
         close(3)
         if ready_within(a.tty, KEY_FOR_MS) && typed_line(a.tty).is_some() { note_key_on_paper() }
@@ -139,10 +139,9 @@ pub fn show_key(key: str) -> Reply needs { Kernel } {
     if (read(told, mut word) ?? 0) == 1 { Reply.Done } else { no }
 }
 
-priv fn what_it_opens() -> str needs { Kernel } {
-    if recovery_key().is_some() { "This disk's recovery key. If this PC can no longer open the disk, only this\n  key will. It opens the browser's backups too. Write it down and keep it away\n  from the PC:" } else {
-        "The recovery key of the browser's backups. On another PC, only this key opens\n  them. Write it down and keep it away from the PC:"
-    }
+priv fn on_paper(words: Phrases, key: str) -> str needs { Kernel } {
+    let about = words.text(if recovery_key().is_some() { "console.paper.disk" } else { "console.paper.backups" })
+    "${paragraph(about)}\n    $key\n\n${wrapped(words.text("console.paper.written"), "  ", "  ")}"
 }
 
 /// How long the key stays when nobody presses Enter.
@@ -180,6 +179,9 @@ pub fn step_aside(text: str) -> Option<Aside> needs { Kernel } {
     a.is_shown = true
     // VT_WAITACTIVE: over once the terminal's own picture is on the screen, which it would not get from a card that is taken.
     let _ = ioctl(tty, 0x5607, 2) catch { std.os.Errno { .. } => 0i64 }
+    // Only one that is on the screen takes another font.
+    dress(tty)
+    show(tty, "\x1b[2J\x1b[H\n$text")
     // A graphics card that nobody has goes to the first program that opens it, whoever that is, and the session's screen would
     // stay dark for as long as that one runs. So this has them meanwhile.
     for name in list_dir("/dev/dri") { if name.starts_with("card") { a.cards.push(open("/dev/dri/$name", O_RDWR, 0) catch { std.os.Errno { .. } => continue }) } }
@@ -231,7 +233,7 @@ priv fn forget_typed(tty: i32) needs { Kernel } { let _ = ioctl(tty, 0x540b, 0) 
 priv fn send(c: i32, r: Reply) needs { Kernel } { let _ = try write_all(c, "${reply_text(r)}\n") }
 
 priv fn answer(r: Request, peer: u64) -> Reply needs { Kernel, std.sys.Env } {
-    let waits = match r { .Status | .Install { .. } | .Repair { .. } | .Recovery | .Stage { .. } | .GoBack | .Keep | .TimeZone { .. } => true, _ => false }
+    let waits = match r { .Status | .Install { .. } | .Repair { .. } | .Recovery | .Stage { .. } | .GoBack | .Keep | .TimeZone { .. } | .Language { .. } => true, _ => false }
     if waits { wait_for_data() }
     match r {
         .Status => Reply.Status(status())
@@ -270,6 +272,7 @@ priv fn answer(r: Request, peer: u64) -> Reply needs { Kernel, std.sys.Env } {
         .GoBack => done(go_back())
         .Keep => done(keep())
         .TimeZone { name } => done(set_time_zone(name))
+        .Language { code } => done(set_language(code))
         .Drives => Reply.Drives(DrivesReply { drives: drives() })
         .OpenDrive { device } => {
             let folder = open_drive(device) catch { No { why } => return Reply.Refused { why } }

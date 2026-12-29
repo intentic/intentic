@@ -1,0 +1,153 @@
+{
+    "name": "Español",
+    "console": {
+        "language": "Idioma:",
+        "number": "Número:",
+        "starting": "Iniciando.",
+        "nothingChanged": "No se ha cambiado nada.",
+        "failed": "No ha funcionado: {why}.",
+        "size": {
+            "point": ",",
+            "gb": "{size} GB",
+            "tb": "{size} TB"
+        },
+        "install": {
+            "noDisk": "No se ha encontrado ningún disco donde instalar. Conecta uno y pulsa Intro.",
+            "which": "Este sistema se ejecuta desde la memoria USB. ¿En qué disco quieres instalarlo?",
+            "holdsSystem": "Intentic OS y lo que guardas en él",
+            "holdsNothing": "vacío",
+            "holds": "contiene {what}",
+            "already": "Intentic OS ya está en este disco.",
+            "again": "Volver a poner el sistema y conservar todos los archivos, sandboxes y ajustes",
+            "over": "Borrarlo todo y empezar de cero",
+            "confirm": "Se borrará todo lo que hay en {disk}. Escribe {word} para continuar:",
+            "copying": "Copiando el sistema. Tarda unos minutos; deja la memoria USB conectada.",
+            "putBack": "Listo. Todo lo demás del disco está como estaba.",
+            "restart": "Retira la memoria USB y pulsa Intro para reiniciar. Si después el PC pide la clave de recuperación, escribe la que anotaste al instalarlo.",
+            "notClear": "La memoria USB indica que se instale sin preguntar. Para eso hace falta exactamente un disco que aún no tenga este sistema.",
+            "alone": "Se instalará en {disk}.",
+            "soon": "Todo lo que contiene se borrará en {seconds} segundos. Pulsa Intro para impedirlo.",
+            "key": "El disco está cifrado y este equipo lo abre por sí solo. Si algún día no puede, solo lo abrirá esta clave. Anótala ahora:",
+            "keyLater": "El disco está cifrado y este equipo lo abre por sí solo. {command} muestra la clave por si algún día no puede.",
+            "wait": "Deja la memoria USB conectada mientras se copia el sistema.",
+            "usable": "El equipo ya se puede usar. Deja la memoria USB conectada mientras se copia el sistema.",
+            "copyFailed": "La copia ha fallado: {why}. Deja la memoria USB conectada.",
+            "done": "Listo. Retira la memoria USB.",
+            "keyWritten": "Pulsa Intro cuando hayas anotado la clave.",
+            "goOn": "Pulsa Intro para continuar."
+        },
+        "server": {
+            "joining": "Uniéndose a su organización. La primera vez se descargan unos cuantos gigabytes.",
+            "badKey": "La clave de la memoria USB ya no es válida.",
+            "joined": "Se ha unido.",
+            "address": "Este equipo está en {address}."
+        },
+        "recovery": {
+            "title": "Recuperación de Intentic OS",
+            "failing": "En los últimos {count} arranques el sistema no llegó a funcionar.",
+            "unreadable": "El disco se ha abierto, pero no se puede leer lo que contiene.",
+            "asked": "Se pidió que este PC se detuviera aquí antes de arrancar.",
+            "safe": "Nada de lo que hay aquí borra tus archivos ni tus sandboxes.",
+            "patience": "Arrancará como siempre dentro de {seconds} segundos.",
+            "go": "Arrancar como siempre",
+            "other": "Arrancar la versión {other} en lugar de la {this} a partir de ahora",
+            "screen": "Arrancar con los ajustes de pantalla, teclado y ratón con los que vino este PC",
+            "engine": "Arrancar con un motor de contenedores nuevo y conservar los archivos de todos los sandboxes",
+            "disk": "Comprobar el disco y repararlo",
+            "off": "Apagar el PC",
+            "turningOff": "Apagando.",
+            "restarting": "Reiniciando.",
+            "screenKept": "Tus ajustes se guardan en {path}.",
+            "engineNew": "Vuelve a conectar cada sandbox desde su página. Sus archivos siguen ahí.",
+            "busy": "Algo sigue usando el disco. Reinicia el PC e inténtalo de nuevo.",
+            "checking": "Comprobando. En un disco grande tarda unos minutos.",
+            "withoutLog": "No se pueden leer los últimos cambios antes de que el PC se apagara. El disco se puede reparar sin ellos. Pueden faltar archivos que guardaste en los últimos segundos. Escribe {word} para continuar:",
+            "inOrder": "El disco está en orden.",
+            "notRepaired": "No se ha podido reparar el disco. Puede que esté fallando."
+        },
+        "locked": {
+            "passphraseHelp": "Este disco está bloqueado. La clave de recuperación también lo abre.",
+            "keyHelp": "Este disco está bloqueado: el equipo ha arrancado de otra forma que antes o se ha borrado su chip de seguridad. Escribe la clave de recuperación que anotaste al instalarlo.",
+            "passphrase": "Frase de contraseña:",
+            "recoveryKey": "Clave de recuperación:",
+            "wrong": "Con eso no se abre.",
+            "open": "Abierto."
+        },
+        "paper": {
+            "disk": "La clave de recuperación de este disco. Si este PC ya no puede abrir el disco, solo lo hará esta clave. También abre las copias de seguridad del navegador. Anótala y guárdala lejos del PC:",
+            "backups": "La clave de recuperación de las copias de seguridad del navegador. En otro PC, solo esta clave las abre. Anótala y guárdala lejos del PC:",
+            "written": "Pulsa Intro cuando la hayas anotado."
+        },
+        "backup": {
+            "from": "Esta copia de seguridad es de {pc}. Escribe la clave de recuperación de ese PC.",
+            "fromAnother": "Esta copia de seguridad es de otro PC. Escribe la clave de recuperación de ese PC.",
+            "stop": "Para cancelar, pulsa solo Intro.",
+            "wrong": "Esa clave no la abre.",
+            "notWhole": "Esa no es una clave de recuperación completa."
+        },
+        "saving": "Aún se está guardando en el disco. Deja el PC encendido; se apagará solo."
+    },
+    "lock": {
+        "enter": "Introduce tu PIN",
+        "checking": "Comprobando",
+        "wrong": "PIN incorrecto",
+        "minutes": "Reintenta en {count} min",
+        "seconds": "Reintenta en {count} s"
+    },
+    "bar": {
+        "window": "Ventana de {name}",
+        "needYou": "Te esperan: {count}",
+        "working": "Trabajando: {count}",
+        "offline": "Sin conexión",
+        "wired": "Por cable",
+        "wifi": "Wi-Fi",
+        "muted": "Silenciado",
+        "sound": "Sonido {percent} %",
+        "charging": "Cargando {percent} %",
+        "battery": "Batería {percent} %",
+        "updateReady": "Actualización lista",
+        "days": {
+            "sun": "dom",
+            "mon": "lun",
+            "tue": "mar",
+            "wed": "mié",
+            "thu": "jue",
+            "fri": "vie",
+            "sat": "sáb"
+        }
+    },
+    "pair": {
+        "waitingForDocker": "Esperando a que arranque Docker…",
+        "noDocker": "Docker no ha respondido en {minutes} minutos, así que este equipo aún no se puede conectar.",
+        "already": "Este equipo ya tiene un sandbox ({names}); no hay nada que conectar.",
+        "title": "Intentic OS: conecta este equipo a tu cuenta de Intentic",
+        "newSandbox": "Nuevo sandbox",
+        "yourServer": "En tu servidor",
+        "getCode": "En cualquier dispositivo, abre {site}, elige «{newSandbox}» y después «{yourServer}». Copia el código de instalación que aparece (o el comando completo).",
+        "type": "Escribe el código aquí y pulsa Intro.",
+        "typeOrPaste": "Escribe el código aquí y pulsa Intro, o pégalo en la página de este equipo:",
+        "paste": "Pégalo en la página de este equipo, desde un dispositivo de la misma red:",
+        "notACode": "Eso no es un código de instalación. Escribe el código que está al final del comando de instalación, o pega el comando completo.",
+        "busy": "Ya se está probando un código; espera a que termine.",
+        "waiting": "Esperando un código de instalación.",
+        "fromConsole": "Ha llegado un código de instalación desde la consola; se está preparando el sandbox. Tarda unos minutos.",
+        "fromPage": "Ha llegado un código de instalación desde esta página; se está preparando el sandbox. Tarda unos minutos.",
+        "failed": "No se ha completado la conexión: {why} Pega otro código para volver a intentarlo.",
+        "couldNotStart": "no se ha podido iniciar ic sandbox connect ({why}).",
+        "tookTooLong": "preparar el sandbox ha tardado más de {minutes} minutos y se ha detenido.",
+        "paired": "Conectado. Este equipo ya ejecuta tu sandbox; ábrelo desde {site}.",
+        "page": {
+            "title": "Conecta este equipo con Intentic OS",
+            "help": "Consigue un código de instalación en {site}: elige {newSandbox} y después {yourServer}. Pega aquí el código, o el comando de instalación completo; el código se lee de él.",
+            "label": "Código o comando de instalación",
+            "button": "Conectar este equipo",
+            "noCode": "Ahí no hay ningún código de instalación. Pega el código (letras y cifras) o el comando de instalación completo.",
+            "phase": {
+                "waiting": "Esperando un código",
+                "pairing": "Conectando…",
+                "done": "Conectado",
+                "failed": "Ese código no ha funcionado"
+            }
+        }
+    }
+}

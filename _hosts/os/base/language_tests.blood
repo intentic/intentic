@@ -1,0 +1,30 @@
+namespace base
+
+test "a phrase is found by its name, and in English where the language lacks it" {
+    let p = phrases_of("pl", "{\"name\":\"Polski\",\"a\":{\"b\":\"Dysk\"}}", "{\"a\":{\"b\":\"Disk\",\"c\":\"Key\"}}")
+    assert p.text("a.b") == "Dysk" && p.text("name") == "Polski"
+    assert p.text("a.c") == "Key"
+    assert p.text("a.d") == "a.d"
+}
+
+test "a file that cannot be read leaves the English one" {
+    for damaged in ["", "{\"a\":", "[]"] { assert phrases_of("de", damaged, "{\"a\":\"Disk\"}").text("a") == "Disk" }
+}
+
+test "what is put into a phrase is not read again" {
+    let p = phrases_of("de", "{\"a\":\"{disk}: {why}.\",\"b\":\"100 {\",\"c\":\"{nobody}!\"}", "")
+    assert p.filled("a", [("disk", "Zażółć {why}"), ("why", "voll")]) == "Zażółć {why}: voll."
+    assert p.filled("b", []) == "100 {"
+    assert p.filled("c", []) == "!"
+}
+
+test "the languages come in the order of the list, with names of several words" {
+    let list = tongues_of("en English\nzh-Hant 繁體中文\nlb Lëtzebuergesch (test)\n")
+    assert list.len() == 3 && list[0] == Tongue { code: "en", name: "English" }
+    assert list[1].code == "zh-Hant" && list[2].name == "Lëtzebuergesch (test)"
+}
+
+test "a stick says the language of the PC" {
+    assert stick_file("{\"language\":\"pl\",\"unattended\":true}").language == "pl"
+    assert stick_file("{\"unattended\":true}").language == ""
+}

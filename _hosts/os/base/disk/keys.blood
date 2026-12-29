@@ -86,29 +86,33 @@ priv fn by_hand(node: str, l: Luks) needs { Kernel } {
     let secret_words = false
     for t in l.tokens.values() { if t.kind == BY_PASSPHRASE { secret_words = true } }
     let _ = try save_file(LOCKED, if secret_words { "passphrase" } else { "recovery" }, 0o644)
-    let tty = open("/dev/tty1", O_RDWR, 0) catch { std.os.Errno { .. } => -1 }
-    if tty >= 0 {
-        let _ = ioctl(tty, 0x540e, 0) catch { std.os.Errno { .. } => 0i64 }
-        if secret_words { hide_typing(tty, true) }
-        show(tty, "\x1b[2J\x1b[H\n  Intentic OS\n\n")
-        show(tty, if secret_words { "  This disk is locked. The recovery key opens it too.\n\n" } else {
-            "  This disk is locked: the machine started in another way than it used to, or its security chip was cleared.\n  Type the recovery key you wrote down when you installed it.\n\n"
-        })
-    }
-    let prompt = if secret_words { "  Passphrase: " } else { "  Recovery key: " }
-    show(tty, prompt)
+    let c = console_at("/dev/tty1")
+    if secret_words { hide_typing(c.tty, true) }
+    c.clear()
+    c.put("  Intentic OS\n\n")
+    c.say(if secret_words { "console.locked.passphraseHelp" } else { "console.locked.keyHelp" })
+    c.put("\n")
+    let prompt = c.words.text(if secret_words { "console.locked.passphrase" } else { "console.locked.recoveryKey" })
+    c.ask(prompt)
     let ep = epoll() catch { std.os.Errno { .. } => -1 }
-    let _ = try epoll_add(ep, tty, 1)
+    let _ = try epoll_add(ep, c.tty, 1)
     while exists(LOCKED) {
-        if epoll_wait(ep, 200).len() == 0 { continue }
-        let words = hear_line(tty)
+        if epoll_wait(ep, 200).len() == 0 { c.stay_dressed(); continue }
+        let words = typed_line(c.tty) ?? ""
         if words == "" { continue }
-        show(tty, "\n")
-        if open_by_words(words) is .Some(why) { show(tty, "  $why\n\n$prompt") }
+        c.put("\n")
+        if open_by_words(words) is .Some(why) {
+            if why == NOT_THAT { c.say("console.locked.wrong") } else { c.say_filled("console.failed", [("why", why)]) }
+            c.put("\n")
+            c.ask(prompt)
+        }
     }
-    if secret_words { hide_typing(tty, false) }
-    show(tty, "  Open.\n")
+    if secret_words { hide_typing(c.tty, false) }
+    c.say("console.locked.open")
 }
+
+/// What is said to words that are not the right ones.
+const NOT_THAT: str = "that does not open it"
 
 /// Opens a locked disk with a passphrase or the recovery key. Answers what is wrong, if anything is.
 pub fn open_by_words(words: str) -> Option<str> needs { Kernel } {
@@ -120,8 +124,8 @@ pub fn open_by_words(words: str) -> Option<str> needs { Kernel } {
         .Some(r) => Lock { kind: BY_RECOVERY, words: copied(r) }
         .None => Lock { kind: BY_PASSPHRASE, words: copied(words) }
     }
-    let opened = luks_open(s.node, l, lock) catch { std.os.Errno { code } => return .Some("that did not work: ${errno_text(code)}") }
-    let .Some(device) = opened else { return .Some("that does not open it") }
+    let opened = luks_open(s.node, l, lock) catch { std.os.Errno { code } => return .Some(errno_text(code)) }
+    let .Some(device) = opened else { return .Some(NOT_THAT.clone()) }
     let _ = try save_file(BY_HAND, "", 0o600)
     let _ = try unlink(LOCKED)
     hand_over(device)

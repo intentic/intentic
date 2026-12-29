@@ -304,6 +304,12 @@ pub trait Screen: Sync {
     fn peeked(&self, _app: &AppHandle) {}
     /// Who is signed in changed.
     fn account_changed(&self, _app: &AppHandle) {}
+    /// The language this computer was set up in, where a page does not learn it from its engine.
+    fn language(&self) -> Option<String> {
+        None
+    }
+    /// The reader chose the language the app is read in.
+    fn reads_in(&self, _language: &str) {}
     /// The drives plugged in to this computer and open: what each is called, and where it is.
     fn drives(&self) -> Vec<(String, PathBuf)> {
         Vec::new()

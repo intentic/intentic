@@ -1,5 +1,5 @@
 use super::bounds::{card_gutter, center_over, confirm_window, window_on_screen};
-use super::mode::{face_background, face_init_script};
+use super::mode::{card_init_script, face_background};
 use super::scripts::{launch_id_script, BROWSER_ARGS};
 use super::unsaved::forget_unsaved;
 use super::{folder_window_on_screen, shown_face};
@@ -143,7 +143,7 @@ pub(super) fn show_card(app: &AppHandle, card: Option<String>) -> Result<(), Str
             .background_color(card_background(worn))
             .transparent(own_shadow())
             .initialization_script(launch_id_script())
-            .initialization_script(face_init_script(worn))
+            .initialization_script(card_init_script(app, worn))
             .initialization_script(card_edge_script())
             .initialization_script(card)
             // Nothing here reaches loopback. It carries the arguments so every window in this process agrees

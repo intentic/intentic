@@ -40,6 +40,8 @@ pub const STATUS_SOCKET: str = "/run/os/status.sock"
     /// Which computer this is, whatever is installed on it (computer.blood). It names this machine too.
     Computer
     TimeZone { name: str }
+    /// What this machine speaks where no app does (language.blood).
+    Language { code: str }
     /// The USB sticks and memory cards that are plugged in.
     Drives
     /// Opens one to read and answers where its files are.

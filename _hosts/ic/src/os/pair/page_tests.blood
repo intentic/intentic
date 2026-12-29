@@ -1,9 +1,10 @@
 namespace ic.os.pair.page
 
 test "the page is one self contained form that escapes what it shows" {
+    let english = provide { std.sys.Host } { ic.os.language.spoken("en") }
     let state = State { phase: .Failed, message: "the platform said <no>" }
     state.push_log("error: \"code\" & co")
-    let html = drawn(state, .Some("That is not a <setup> code."))
+    let html = drawn(english, state, .Some("That is not a <setup> code."))
     for there in [
         "<form method=\"post\" action=\"/pair\">", "<label for=\"code\">", "name=\"code\"", "the platform said &lt;no&gt;",
         "error: &quot;code&quot; &amp; co", "That is not a &lt;setup&gt; code.",
@@ -14,15 +15,26 @@ test "the page is one self contained form that escapes what it shows" {
     for absent in ["http-equiv=\"refresh\"", " disabled", "<script", "src=", "<link"] { assert !html.contains(absent) }
 }
 
+test "the page says its language and names the app's own buttons in it" {
+    let english = provide { std.sys.Host } { ic.os.language.spoken("en") }
+    let french = provide { std.sys.Host } { ic.os.language.spoken("fr") }
+    let html = drawn(french, State {}, .None)
+    assert html.contains("<html lang=\"fr\">")
+    assert html.contains("<strong>app.intentic.dev</strong>") && html.contains("<strong>Nouveau sandbox</strong>, puis <strong>Sur votre serveur</strong>")
+    assert html.contains("En attente d’un code") && !html.contains("{site}")
+    assert drawn(english, State {}, .None).contains("<strong>New sandbox</strong>, then <strong>On your server</strong>")
+}
+
 test "while a code is tried the form rests and the page reloads" {
-    let html = drawn(State { phase: .Pairing }, .None)
+    let english = provide { std.sys.Host } { ic.os.language.spoken("en") }
+    let html = drawn(english, State { phase: .Pairing }, .None)
     assert html.contains("http-equiv=\"refresh\"") && html.contains("required disabled")
-    let done = drawn(State { phase: .Done }, .None)
+    let done = drawn(english, State { phase: .Done }, .None)
     assert !done.contains("http-equiv=\"refresh\"") && done.contains("Paired")
 }
 
 test "status answers the same state and keeps only the last lines" {
-    let state = State {}
+    let state = State { message: "Waiting for a setup code." }
     for line in 0..20 { state.push_log("line $line") }
     assert state.log.len() == LOG_LINES && state.log[0] == "line 8"
     let said = status(state)
@@ -33,17 +45,17 @@ test "status answers the same state and keeps only the last lines" {
 
 test "the first code wins and a failed one frees the attempt" {
     let state = State {}
-    assert state.claim("FirstCode1", "the console") is .Accepted
-    assert state.claim("SecondCode", "this page") is .Busy
+    assert state.claim("FirstCode1", "From the console.") is .Accepted
+    assert state.claim("SecondCode", "From this page.") is .Busy
     assert state.next == .Some("FirstCode1")
-    assert state.message.contains("the console")
+    assert state.message == "From the console."
     state.next = .None
     state.phase = .Failed
     state.push_log("error: no")
-    assert state.claim("SecondCode", "this page") is .Accepted
+    assert state.claim("SecondCode", "From this page.") is .Accepted
     assert state.next == .Some("SecondCode") && state.log.is_empty()
     state.next = .None
     state.phase = .Done
-    assert state.claim("ThirdCode1", "this page") is .Done
+    assert state.claim("ThirdCode1", "From this page.") is .Done
     assert state.next is .None
 }

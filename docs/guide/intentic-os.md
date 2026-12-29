@@ -13,10 +13,10 @@ Use Intentic OS to turn a spare 64-bit Intel or AMD PC with UEFI into a host for
 1. **Get the image** from [intentic.dev/os](https://intentic.dev/os/).
 2. **Write it to the stick** with Rufus or balenaEtcher.
 3. **Switch Secure Boot off** in the PC's setup, usually F2 or Del.
-4. **Start from the stick**, pick the disk and type `ERASE`.
+4. **Start from the stick**, pick a language and the disk, and type `ERASE`.
 5. **Keep the recovery key**, take the stick out and sign in.
 
-For several PCs, a stick can carry a [key file](../../_hosts/os/README.md#a-stick-that-says-where-the-pc-belongs) that connects each one.
+A stick can carry a [key file](../../_hosts/os/README.md#a-stick-that-says-where-the-pc-belongs) that connects several PCs.
 
 ## Work on the PC
 

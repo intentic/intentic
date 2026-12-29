@@ -5,8 +5,8 @@ const IC: str = "/proc/self/exe"
 const CONNECT: str = "/proc/self/exe sandbox connect -y -- vphf3wkQ7xK"
 
 /// Pairing with the page on its port and somebody at the console.
-priv fn begun() -> Pairing needs { ic.Device } {
-    let pairing = Pairing { hostname: "box" }
+priv fn begun(words: base.Phrases) -> Pairing needs { ic.Device } {
+    let pairing = Pairing { words: words.clone(), hostname: "box" }
     let _ = pairing.hear(.Open { page: .Some(80), refused: [] })
     move pairing
 }
@@ -23,13 +23,14 @@ priv fn ticks(mut p: Pairing) -> u64 needs { ic.Device } {
 priv fn out() -> str needs { std.sys.Stdio.CaptureControl } { std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes()) }
 
 test "a code from the console is tried and success leaves the marker" {
+    let english = provide { std.sys.Host } { ic.os.language.spoken("en") }
     if std.os.target() is .Windows { return }
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         bounded.Script.on_events(CONNECT, [
             .Out { bytes: b"intentic: claiming".to_vec() }, .Quiet, .Out { bytes: b" the code\r\nintentic: pulling\n".to_vec() },
             .Err { bytes: b"docker says \x1b[2Jhello".to_vec() }, .Exited { code: .Some(0) },
         ])
-        let p = begun()
+        let p = begun(english)
         defer p.shut()
         for line in ["", "hello", "curl -fsSL https://intentic.dev/setup/vphf3wkQ7xK | sh"] { let _ = p.hear(.Typed { line: line.clone() }) }
         assert p.state.phase is .Pairing
@@ -61,9 +62,10 @@ test "a code from the console is tried and success leaves the marker" {
 }
 
 test "a connect that fails is told by what it stopped on and another code is taken" {
+    let english = provide { std.sys.Host } { ic.os.language.spoken("en") }
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         bounded.Script.on(CONNECT, bounded.refused(1, "error: that setup code has expired.\nmore\n"))
-        let p = begun()
+        let p = begun(english)
         defer p.shut()
         let page = ic.os.pair.http.Request { method: "POST", path: "/pair", host: .Some("box"), body: "code=vphf3wkQ7xK" }
         assert p.hear(.Asked { request: page.clone() }) is .Answer { bytes } && std.bytes.starts_with(bytes, b"HTTP/1.1 303")
@@ -79,9 +81,10 @@ test "a connect that fails is told by what it stopped on and another code is tak
 }
 
 test "a connect that never ends is stopped and one that cannot start says so" {
+    let english = provide { std.sys.Host } { ic.os.language.spoken("en") }
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         bounded.Script.on_events(CONNECT, [.Out { bytes: b"half a line".to_vec() }])
-        let p = begun()
+        let p = begun(english)
         defer p.shut()
         let _ = p.hear(.Typed { line: "vphf3wkQ7xK" })
         for _ in 0..3 { assert p.hear(.Tick) is .Go }
@@ -96,9 +99,10 @@ test "a connect that never ends is stopped and one that cannot start says so" {
 }
 
 test "with the console closed and no page there is nothing to wait for" {
+    let english = provide { std.sys.Host } { ic.os.language.spoken("en") }
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         bounded.Script.on(CONNECT, bounded.refused(1, "error: no\n"))
-        let p = Pairing {}
+        let p = Pairing { words: english.clone() }
         defer p.shut()
         assert p.hear(.Open { page: .None, refused: [(80, "Permission denied (os error 13)"), (8080, "Address in use")] }) is .Go
         let _ = p.hear(.Typed { line: "vphf3wkQ7xK" })
@@ -115,12 +119,13 @@ test "with the console closed and no page there is nothing to wait for" {
 }
 
 test "a machine with a sandbox or nowhere to take a code from is not paired" {
+    let english = provide { std.sys.Host } { ic.os.language.spoken("en") }
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
-        let p = Pairing { console: false }
+        let p = Pairing { words: english.clone(), console: false }
         defer p.shut()
         assert p.hear(.Open { page: .None, refused: [(9000, "Address in use")] }) is .Over
         assert p.why().contains("the pairing page could not be served, and --no-console")
-        let off = Pairing { console: false, lan: false }
+        let off = Pairing { words: english.clone(), console: false, lan: false }
         defer off.shut()
         assert off.hear(.Open { page: .None, refused: [] }) is .Over
         assert off.why().contains("the pairing page is off (--no-lan, or pairOnLan: false")
@@ -128,10 +133,11 @@ test "a machine with a sandbox or nowhere to take a code from is not paired" {
 }
 
 test "docker is waited for within a bound" {
+    let english = provide { std.sys.Host } { ic.os.language.spoken("en") }
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         bounded.Script.on("docker", bounded.refused(1, "Cannot connect to the Docker daemon"))
         let from = std.sys.Clock.now()
-        assert (try wait_for_docker()).err().get()?.said == "Docker did not answer within 5 minutes, so this machine cannot be paired yet."
+        assert (try wait_for_docker(english)).err().get()?.said == "Docker did not answer within 5 minutes, so this machine cannot be paired yet."
         assert std.sys.Clock.now() - from < 2 * DOCKER_WAIT.ns.to_u64()
         assert out() == "Waiting for Docker to start…\n"
     }
@@ -157,12 +163,31 @@ test "a failed connect is told by the line it stopped on" {
 }
 
 test "the port is spelled only when it is not 80" {
+    let english = provide { std.sys.Host } { ic.os.language.spoken("en") }
     assert page_urls(["192.168.1.20"], 80) == ["http://intentic.local", "http://192.168.1.20"]
     assert page_urls(["192.168.1.20"], 8080) == ["http://intentic.local:8080", "http://192.168.1.20:8080"]
-    let said = instructions(page_urls(["192.168.1.20"], 80), false)
+    let said = instructions(english, page_urls(["192.168.1.20"], 80), false)
     assert said.contains("  2. Paste it on this machine's page, from a device on the same network:")
     assert said.contains("       http://192.168.1.20")
-    assert instructions([], true).contains("  2. Type the code here and press Enter.")
+    assert instructions(english, [], true).contains("  2. Type the code here and press Enter.")
+}
+
+test "pairing speaks the machine's language and fits a terminal" {
+    let german = provide { std.sys.Host } { ic.os.language.spoken("de") }
+    for line in instructions(german, page_urls(["192.168.1.20"], 80), true) {
+        for row in line.lines() { assert row.len() <= 84 }
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let p = Pairing { words: german.clone() }
+        defer p.shut()
+        assert p.hear(.Open { page: .None, refused: [] }) is .Go
+        let _ = p.hear(.Typed { line: "hallo" })
+        let said = out()
+        assert said.contains("Intentic OS: diesen Computer mit Ihrem Intentic-Konto verbinden\n")
+        assert said.contains("  2. Geben Sie den Code hier ein und drücken Sie die Eingabetaste.\n")
+        assert said.contains("Das ist kein Einrichtungscode.")
+        assert p.state.message == "Wartet auf einen Einrichtungscode."
+    }
 }
 
 test "lines are kept whole and only so long" {

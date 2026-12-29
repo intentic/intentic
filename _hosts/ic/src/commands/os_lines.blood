@@ -125,6 +125,7 @@ priv fn os_spec() -> ic.cli.Spec {
         os_pointer_spec(),
         os_games_spec(),
         os_clock_spec(),
+        os_language_spec(),
         os_telemetry_spec(),
         os_bluetooth_spec(),
         os_drives_spec(),
@@ -450,6 +451,18 @@ priv fn os_clock_spec() -> ic.cli.Spec {
         ]),
         ic.cli.command("set-timezone", "Show the time in this zone from now on", [
             ic.cli.operand("zone", "The zone, by its tz database name (Europe/Warsaw)").must(),
+        ]),
+    ])
+}
+
+/// `ic os language`: its commands and arguments, and what the help says of them.
+priv fn os_language_spec() -> ic.cli.Spec {
+    ic.cli.family("language", "The language this machine speaks where there is no app: the lock screen, the recovery menu, pairing", [
+        ic.cli.command("status", "The language, and every one there is", [
+            ic.cli.flag("json", "One line of JSON: {\"language\",\"languages\":[{\"code\",\"name\"}]}"),
+        ]),
+        ic.cli.command("set", "Speak this language from now on (the desktop app sets it to its own)", [
+            ic.cli.operand("code", "The language, by its code (de)").must(),
         ]),
     ])
 }

@@ -19,7 +19,7 @@
  * One card at a time: a second link while one is up opens in that card, which comes to the front. */
 
 use super::bounds::center_window_over;
-use super::mode::{face_background, face_edge, face_init_script};
+use super::mode::{card_init_script, face_background, face_edge};
 use super::scripts::launch_id_script;
 use super::shown_face;
 use crate::setup_link::Source;
@@ -306,7 +306,7 @@ fn build(app: &AppHandle, page: Url) -> Result<(), String> {
     });
     let strip = window
         .add_child(
-            strip_webview(&page, worn),
+            strip_webview(app, &page, worn),
             LogicalPosition::new(0.0, 0.0),
             LogicalSize::new(size.width, STRIP_HEIGHT),
         )
@@ -328,12 +328,12 @@ fn build(app: &AppHandle, page: Url) -> Result<(), String> {
 }
 
 /// The strip: the app's own bundle, told what the card shows before it paints, and again once it has loaded.
-fn strip_webview(page: &Url, worn: Worn) -> WebviewBuilder<Wry> {
+fn strip_webview(app: &AppHandle, page: &Url, worn: Worn) -> WebviewBuilder<Wry> {
     WebviewBuilder::new(LINK_STRIP, WebviewUrl::App("index.html".into()))
         .background_color(face_background(worn))
         .focused(false)
         .initialization_script(launch_id_script())
-        .initialization_script(face_init_script(worn))
+        .initialization_script(card_init_script(app, worn))
         .initialization_script(format!(
             "window.__INTENTIC_LINK__ = {};",
             serde_json::to_string(&Shown::opening(page)).unwrap_or_else(|_| "null".into())

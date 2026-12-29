@@ -74,7 +74,7 @@ priv fn take_data(mut me: Init) needs { Kernel } {
         return ()
     }
     me.data = there
-    if me.data { say("init", "data after ${now_ms()} ms"); note_running(); look_at_trial(); if has_desktop() { keep_screens() }
+    if me.data { take_up_language(); say("init", "data after ${now_ms()} ms"); note_running(); look_at_trial(); if has_desktop() { keep_screens() }
         me.room = make_engine_room() catch { std.os.Errno { code } => { warn("init", "no view of the files for the engine: ${errno_text(code)}"); -1i32 } } }
     name_machine(me.data)
     let _ = try save_file(DATA_KNOWN, if me.data { "yes" } else { "no" }, 0o644)
@@ -297,10 +297,20 @@ priv fn close_disk() needs { Kernel } {
         let left = 0u64
         for l in (read_text("/proc/meminfo") ?? "").lines() { if l.starts_with("Dirty:") || l.starts_with("Writeback:") { left += std.num.parse_u64(words(l.clone())[1]) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 } } }
         warn("init", "the disk is slow: ${left / 1024} MB are still to be written")
-        let tty = open("/dev/tty1", O_WRONLY | O_NOCTTY, 0) catch { std.os.Errno { .. } => -1 }
-        show(tty, "\x1b[2J\x1b[H\n  Still saving to the disk. Leave the PC on; it turns off by itself.\n")
+        say_it_is_slow()
     }
     if !wound_until(f.pidfd) { warn("init", "the disk writes nothing any more: stopping without it") }
+}
+
+/// In a process of its own as well: the words are read from the very disk that is slow.
+priv fn say_it_is_slow() needs { Kernel } {
+    let f = fork_into(-1, 0) catch { std.os.Errno { .. } => return () }
+    if f.pid != 0 { return () }
+    let tty = open("/dev/tty1", O_WRONLY | O_NOCTTY, 0) catch { std.os.Errno { .. } => -1 }
+    let text = paragraph(phrases().text("console.saving"))
+    dress(tty)
+    show(tty, "\x1b[2J\x1b[H\n$text")
+    exit(0)
 }
 
 /// A stop that takes longer than this is told of.

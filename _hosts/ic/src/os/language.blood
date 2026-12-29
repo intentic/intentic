@@ -1,0 +1,50 @@
+/// `ic os language`: THE LANGUAGE OF THE MACHINE, for what speaks before the app or without it. The base keeps it
+/// ([[ic.os.base]]) and its image has the words, a file for each language; the app hands on the language its person reads.
+/// What of ic such a machine shows by itself, the pairing and the bar, reads its words here. The commands speak English.
+namespace ic.os.language
+
+/// Setting it writes two small files, one of them on the boot partition.
+const SET_LIMIT: std.time.Duration = std.time.seconds(20)
+
+/// The language that is set.
+pub fn code() -> str needs { std.sys.Env, std.sys.Fs } {
+    let code = ic.util.trimmed(ic.files.text(ic.os.Paths.here().at("/run/os/language")) ?? "")
+    if code.is_empty() { "en" } else { code }
+}
+
+/// What there is to say in it.
+pub fn words() -> base.Phrases needs { std.sys.Env, std.sys.Fs } {
+    let code = code()
+    base.phrases_of(code, catalog(code), if code == "en" { "" } else { catalog("en") })
+}
+
+priv fn catalog(code: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    ic.files.text(ic.os.Paths.here().at("/usr/lib/os/locales/$code.json")) ?? ""
+}
+
+priv fn there_are() -> Vec<base.Tongue> needs { std.sys.Env, std.sys.Fs } {
+    base.tongues_of(ic.files.text(ic.os.Paths.here().at("/usr/lib/os/locales/names")) ?? "")
+}
+
+/// `ic os language status [--json]`.
+pub fn status(json: bool) needs { ic.Device } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    let (code, all) = (code(), there_are())
+    if json {
+        let languages = [ic.json.object([("code", ic.json.str(one.code)), ("name", ic.json.str(one.name))]) for one in all]
+        return ic.os.emit_json(ic.json.object([("language", ic.json.str(code)), ("languages", ic.json.items(languages))]))
+    }
+    ic.ui.Screen.done("The language is $code.")
+    ic.ui.Screen.fields([(one.code.clone(), one.name.clone()) for one in all])
+}
+
+/// `ic os language set <code>`.
+pub fn set(code: str) needs { ic.Device } fails { ic.Fail } {
+    let known = there_are().filter({ one => one.code == code })
+    if known.is_empty() {
+        let headline = "This system does not speak ${ic.sandbox.backup_repo.quoted(code)}."
+        fail ic.Fail { said: ic.ui.explain(headline, .None, .Some("ic os language status")) }
+    }
+    ic.os.base.tell(.Language { code: code.clone() }, SET_LIMIT)?
+    ic.ui.Screen.done("The language is ${known[0].name} now.")
+}

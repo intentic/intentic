@@ -1,0 +1,189 @@
+/// Talking to whoever sits at the machine, on a bare terminal and in the PC's language.
+///
+/// A terminal has 80 columns or more and as many lines as fit, and shows the letters of one font. The kernel's has those of
+/// English and little else, so the build brings one that has every letter the languages need (../image/languages.py), and it is
+/// put in place by whoever speaks first. Nobody does on a start where nothing is wrong.
+namespace base
+
+const LINE: u64 = 78
+/// How many signs that font has. The kernel's has half as many, which tells the two apart.
+const SIGNS: u64 = 512
+
+pub struct Console {
+    tty: i32
+    words: Phrases
+    /// What stands on it, to put there again.
+    shown: str = ""
+}
+
+/// A terminal to talk at. Its `tty` is -1 where there is none, and nothing said then goes anywhere.
+pub fn console_at(path: str) -> Console needs { Kernel } {
+    let tty = open(path, O_RDWR, 0) catch { std.os.Errno { .. } => -1 }
+    if tty >= 0 {
+        let _ = ioctl(tty, 0x540e, 0) catch { std.os.Errno { .. } => 0i64 }
+        dress(tty)
+    }
+    Console { tty, words: phrases() }
+}
+
+pub fn show(tty: i32, text: str) needs { Kernel } { let _ = try write_all(tty, text) }
+
+/// Starts over on an empty screen.
+pub fn Console.clear(mut c: Console) needs { Kernel } {
+    c.shown = "\n"
+    show(c.tty, "\x1b[2J\x1b[H\n")
+}
+
+/// Shows a text just as it is.
+pub fn Console.put(mut c: Console, text: str) needs { Kernel } {
+    c.shown.push(text)
+    show(c.tty, text)
+}
+
+/// Says a phrase, in lines of its own.
+pub fn Console.say(mut c: Console, name: str) needs { Kernel } { c.tell(c.words.text(name)) }
+pub fn Console.say_filled(mut c: Console, name: str, with: [(str, str)]) needs { Kernel } { c.tell(c.words.filled(name, with)) }
+pub fn Console.tell(mut c: Console, text: str) needs { Kernel } { c.put(paragraph(text)) }
+
+/// One of several to pick from, by its number.
+pub fn Console.offer(mut c: Console, number: u64, text: str) needs { Kernel } { c.put("${wrapped(text, "    $number  ", "       ")}\n") }
+
+/// Asks for something, and leaves the line open for the answer.
+pub fn Console.ask(mut c: Console, text: str) needs { Kernel } { c.put("${wrapped(text, "  ", "  ")} ") }
+
+/// The number of one of so many, or 0 for anything else.
+pub fn Console.number(mut c: Console, most: u64) -> u64 needs { Kernel } {
+    let n = std.num.parse_u64(c.hear()) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+    if n > most { 0 } else { n }
+}
+
+/// One line typed at the console, without its end.
+pub fn Console.hear(mut c: Console) -> str needs { Kernel } {
+    while !c.is_typed_at(250) {}
+    typed_line(c.tty) ?? ""
+}
+
+/// Whether somebody types within so many milliseconds. A graphics driver that loads meanwhile takes the screen over with the
+/// kernel's own font, and what was there then stands in the wrong letters.
+pub fn Console.is_typed_at(mut c: Console, ms: u64) -> bool needs { Kernel } {
+    let until = now_ms() + ms
+    while !ready_within(c.tty, std.num.min(ms, 250)) {
+        c.stay_dressed()
+        if now_ms() >= until { return false }
+    }
+    true
+}
+
+pub fn Console.stay_dressed(mut c: Console) needs { Kernel } {
+    let .Some((_, signs)) = font_of(c.tty) else { return () }
+    if signs != SIGNS && give_letters(c.tty) { show(c.tty, "\x1b[2J\x1b[H${c.shown}") }
+}
+
+/// A line typed at a terminal, and `None` where nobody typed one: Enter alone is an answer, and a terminal that is gone is not.
+pub fn typed_line(tty: i32) -> Option<str> needs { Kernel } {
+    let b = zeros(512)
+    let n = read(tty, mut b) catch { std.os.Errno { .. } => 0 }
+    if n == 0 { sleep_ms(1000); return .None }
+    .Some((std.text.from_utf8_slice(b[0..n]) ?? "").trim())
+}
+
+/// Whether a word was typed that is asked for before something is erased. The keys of a bare terminal are those of an American
+/// keyboard, and a French one has Q where that has A.
+pub fn is_the_word(typed: str, word: str) -> bool { typed == word || typed == word.replace("A", "Q") }
+
+/// Whether something happens on a descriptor within so many milliseconds: a terminal is typed at, a process ends.
+pub fn ready_within(fd: i32, ms: u64) -> bool needs { Kernel } {
+    let ep = epoll() catch { std.os.Errno { .. } => { sleep_ms(ms); return false } }
+    defer close(ep)
+    epoll_add(ep, fd, 0) catch { std.os.Errno { .. } => { sleep_ms(ms); return false } }
+    epoll_wait(ep, ms.to_i64()).len() > 0
+}
+
+// ---- lines
+
+pub fn paragraph(text: str) -> str { "${wrapped(text, "  ", "  ")}\n" }
+
+/// A text in lines that fit a terminal, broken between words. `first` begins the first of them and `next` the others.
+pub fn wrapped(text: str, first: str, next: str) -> str {
+    let out = first.clone()
+    let at = letters(first)
+    let begins = true
+    for word in text.split(" ") {
+        let long = letters(word)
+        if !begins && at + 1 + long > LINE { out.push("\n$next"); at = letters(next); begins = true }
+        if !begins { out.push(" "); at += 1 }
+        out.push(word)
+        at += long
+        begins = false
+    }
+    out
+}
+
+/// How many letters a text has, whatever each takes in bytes.
+fn letters(text: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..text.len() { if text.byte(i) & 0xc0 != 0x80 { n += 1 } }
+    n
+}
+
+/// A long list beside itself, so that it stays on a terminal of 25 lines.
+pub fn in_columns(list: Vec<str>) -> str {
+    let rows = std.num.min(list.len(), 16)
+    let wide: u64 = 0
+    for one in list { wide = std.num.max(wide, letters(one) + 3) }
+    let out = ""
+    for row in 0..rows {
+        out.push("  ")
+        let i = row
+        while i < list.len() {
+            out.push(list[i])
+            i += rows
+            if i < list.len() { for _ in letters(list[i - rows])..wide { out.push(" ") } }
+        }
+        out.push("\n")
+    }
+    out
+}
+
+// ---- letters
+
+/// Gives a terminal the font with every letter. Its screen comes up with the first thing written there, a moment later, and has
+/// no font before. Whatever stands on it is to be put there again.
+pub fn dress(tty: i32) needs { Kernel } {
+    let until = now_ms() + 1000
+    while !give_letters(tty) && now_ms() < until { show(tty, "."); sleep_ms(10) }
+}
+
+/// The height of a terminal's font and how many signs it has (KDFONTOP, KD_FONT_OP_GET).
+priv fn font_of(tty: i32) -> Option<(u64, u64)> needs { Kernel } {
+    let op = zeros(32)
+    put32(mut op, 0, 1)
+    // The largest one it may be.
+    put32(mut op, 8, 64)
+    put32(mut op, 12, 128)
+    let _ = ioctl_buf(tty, 0x4b72, mut op) catch { std.os.Errno { .. } => return .None }
+    .Some((le32(op, 12).to_u64(), le32(op, 16).to_u64()))
+}
+
+/// Puts the font in place, in the size of the one that is there: the kernel picked that to be read on this screen. The file
+/// has its width, height, signs and letters in two bytes each, then for each letter what it is and which sign, then the signs.
+priv fn give_letters(tty: i32) -> bool needs { Kernel } {
+    let .Some((height, signs)) = font_of(tty) else { return false }
+    if signs == SIGNS { return true }
+    let font = read_file("/usr/lib/os/console-${if height > 24 { "32" } else { "16" }}.font") catch { std.os.Errno { .. } => return false }
+    let b = font.view_of()
+    let known = le16(b, 6).to_u64()
+    let pictures = b[8 + known * 4..b.len]
+    let op = zeros(32)
+    for (at, from) in [(8u64, 0u64), (12, 2), (16, 4)] { put32(mut op, at, le16(b, from).to_u64()) }
+    put64(mut op, 24, address(pictures))
+    let _ = ioctl_buf(tty, 0x4b72, mut op) catch { std.os.Errno { .. } => return false }
+    // Which letter is which sign (PIO_UNIMAPCLR, PIO_UNIMAP).
+    let map = zeros(16)
+    let pairs = b[8..8 + known * 4]
+    put16(mut map, 0, known)
+    put64(mut map, 8, address(pairs))
+    let _ = try { ioctl(tty, 0x4b68, 0)?; ioctl_buf(tty, 0x4b67, mut map)? }
+    hold_on(font)
+    true
+}

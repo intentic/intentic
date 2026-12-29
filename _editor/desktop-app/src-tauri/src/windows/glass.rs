@@ -4,7 +4,7 @@
 
 use super::bounds::card_gutter;
 use super::close::{card_background, card_edge_script, own_shadow};
-use super::mode::{face_init_script, wear_script};
+use super::mode::{card_init_script, wear_script};
 use super::scripts::{launch_id_script, BROWSER_ARGS};
 use crate::state::AppState;
 use gtk::glib::thread_guard::ThreadGuard;
@@ -30,7 +30,7 @@ pub(crate) fn build(
         .background_color(card_background(worn))
         .transparent(own_shadow())
         .initialization_script(launch_id_script())
-        .initialization_script(face_init_script(worn))
+        .initialization_script(card_init_script(app, worn))
         .initialization_script(card_edge_script())
         .initialization_script(drawn)
         .additional_browser_args(BROWSER_ARGS)

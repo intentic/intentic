@@ -1,0 +1,140 @@
+/// The language of this PC, for what speaks before the app does or beside it: the installer, the recovery menu, a locked disk,
+/// the lock screen, the bar of a session without the app.
+///
+/// Its words are files, one for each language (../locales), and none of them is part of a program. Whoever has something to say
+/// reads the file of the language that is set, and the English one for what a translation lacks. So another language is one more
+/// small file on the disk, and costs neither time nor memory.
+///
+/// What is set is kept with the data. The boot partition has a copy, because a locked disk and the recovery menu speak before
+/// there is any.
+namespace base
+
+const LOCALES: str = "/usr/lib/os/locales"
+const LANGUAGE: str = "/var/lib/os/language"
+/// The one of this start, which the owner's programs may read too.
+const LANGUAGE_NOW: str = "/run/os/language"
+/// On the boot partition.
+const LANGUAGE_AT_BOOT: str = "/EFI/intentic/language"
+
+/// A language, and its name in itself.
+@derive(std.Eq) pub struct Tongue { pub code: str, pub name: str }
+
+/// Every language there is, English first.
+pub fn languages() -> Vec<Tongue> needs { Kernel } { tongues_of(read_text("$LOCALES/names") ?? "") }
+
+/// The list as the build writes it (../image/languages.py): on each line a code, a space and a name.
+pub fn tongues_of(text: str) -> Vec<Tongue> {
+    let out: Vec<Tongue> = []
+    for line in text.lines() {
+        let at = line.find(" ") catch { std.NotFound { .. } => continue }
+        out.push(Tongue { code: line[0..at].clone(), name: line[at + 1..line.len()].clone() })
+    }
+    out
+}
+
+/// The file is named after it, so nothing else may get this far.
+priv fn is_a_language(code: str) -> bool needs { Kernel } {
+    for t in languages() { if t.code == code { return true } }
+    false
+}
+
+pub fn language_code() -> str needs { Kernel } {
+    for path in [LANGUAGE_NOW, LANGUAGE] { if read_text(path) is .Some(code) { if is_a_language(code) { return code } } }
+    let code = language_at_boot()
+    if !is_a_language(code) { return "en" }
+    let _ = try save_file(LANGUAGE_NOW, code, 0o644)
+    code
+}
+
+priv fn language_at_boot() -> str needs { Kernel } {
+    let .Some(node) = boot_node() else { return "" }
+    // A place of its own to open it at: whoever puts a kernel there closes theirs when they are done.
+    let at = "/run/os/boot-${getpid()}"
+    open_boot_at(node, at) catch { std.os.Errno { .. } => return "" }
+    defer close_boot_at(at)
+    read_text("$at$LANGUAGE_AT_BOOT") ?? ""
+}
+
+priv fn boot_node() -> Option<str> needs { Kernel } {
+    let root = root_slice()?
+    .Some(slice_on(root.disk, PART_BOOT)?.node.clone())
+}
+
+/// Sets it for good. A stick has nowhere to keep it, and hands it to the install.
+pub fn set_language(code: str) -> Option<str> needs { Kernel } {
+    if !is_a_language(code) { return .Some("this system does not speak $code") }
+    try {
+        save_file(LANGUAGE_NOW, code, 0o644)?
+        if !exists("/var/lib/os") || (read_text(LANGUAGE) ?? "") == code { return .None }
+        save_file(LANGUAGE, code, 0o644)?
+        if !on_its_disk() { return .None }
+        let .Some(node) = boot_node() else { return .None }
+        let at = "/run/os/boot-${getpid()}"
+        open_boot_at(node, at)?
+        defer close_boot_at(at)
+        put_language(at)?
+    } catch { std.os.Errno { code: e } => return .Some("could not keep it: ${errno_text(e)}") }
+    .None
+}
+
+/// Puts the copy on a boot partition that is open at `at`.
+pub fn put_language(at: str) needs { Kernel } fails { std.os.Errno } {
+    if read_text(LANGUAGE_NOW) is .Some(code) { save_file("$at$LANGUAGE_AT_BOOT", code, 0o600)? }
+}
+
+/// Once there is data: what is kept there holds, and where nothing is, what the installer was told. From here on nobody has to
+/// open the boot partition to know.
+pub fn take_up_language() needs { Kernel } {
+    let _ = match (read_text(LANGUAGE), read_text(LANGUAGE_NOW)) {
+        (.Some(kept), _) => try save_file(LANGUAGE_NOW, kept, 0o644)
+        (.None, .Some(told)) => try save_file(LANGUAGE, told, 0o644)
+        (.None, .None) => try save_file(LANGUAGE_NOW, "en", 0o644)
+    }
+}
+
+// ---- its words
+
+/// What there is to say, by name, in one language.
+pub struct Phrases { pub code: str, said: std.Map<str, str>, english: std.Map<str, str> }
+
+pub fn phrases() -> Phrases needs { Kernel } {
+    let code = language_code()
+    phrases_of(code, read_text("$LOCALES/$code.json") ?? "", if code == "en" { "" } else { read_text("$LOCALES/en.json") ?? "" })
+}
+
+pub fn phrases_of(code: str, text: str, english: str) -> Phrases {
+    let p = Phrases { code: code.clone(), said: std.Map.new(), english: std.Map.new() }
+    if strict_json(text) is .Some(v) { gather_phrases(v, "", mut p.said) }
+    if strict_json(english) is .Some(v) { gather_phrases(v, "", mut p.english) }
+    p
+}
+
+priv fn gather_phrases(v: Js, name: str, mut out: std.Map<str, str>) {
+    match v {
+        .Text { is } => out.insert(name.clone(), is.clone())
+        .Object { of } => { for m in of { gather_phrases(m.value, if name == "" { m.name.clone() } else { "$name.${m.name}" }, mut out) } }
+        _ => {}
+    }
+}
+
+/// A phrase that nobody wrote is its own name: somebody sees that something should be there.
+pub fn Phrases.text(p: Phrases, name: str) -> str { p.said.lookup(name) ?? p.english.lookup(name) ?? name.clone() }
+
+/// The same with what stands in braces put in.
+pub fn Phrases.filled(p: Phrases, name: str, with: [(str, str)]) -> str { fill(p.text(name), with) }
+
+/// Puts into a text what stands in braces. What is put in is not looked at again.
+pub fn fill(text: str, with: [(str, str)]) -> str {
+    let out = ""
+    let from: u64 = 0
+    while from < text.len() {
+        let open = text.find_from("{", from) catch { std.NotFound { .. } => text.len() }
+        let close = text.find_from("}", open) catch { std.NotFound { .. } => text.len() }
+        if close == text.len() { break }
+        out.push(text[from..open])
+        for w in with { if w.0 == text[open + 1..close] { out.push(w.1) } }
+        from = close + 1
+    }
+    out.push(text[from..text.len()])
+    out
+}

@@ -685,6 +685,82 @@ def shows(vm, pattern, timeout=30, terminal=1):
         time.sleep(0.1)
 
 
+def english(vm):
+    """Past the installer's first question, the language, as whoever reads English passes it."""
+    shows(vm, "Language:")
+    vm.type("\n")
+    shows(vm, "Number:")
+
+
+def written_out(vm, terminal=1):
+    """What a terminal shows, with the letters that English does without."""
+    rows, columns = vm.run(f"od -An -tu1 -N2 /dev/vcsa{terminal}").split()
+    said = base64.b64decode(vm.run(f"base64 -w0 /dev/vcsu{terminal}")).decode("utf-32-le")
+    return "\n".join(said[row * int(columns) :][: int(columns)].rstrip() for row in range(int(rows)))
+
+
+def reads(vm, *texts, timeout=30, terminal=1):
+    """Until each of these is on a terminal, whichever way its lines are broken."""
+    until = time.time() + timeout
+    while missing := [text for text in texts if text not in " ".join(written_out(vm, terminal).split())]:
+        if time.time() > until:
+            raise TimeoutError(f"no {missing} on the screen:\n{written_out(vm, terminal)}")
+        time.sleep(0.1)
+
+
+def test_language():
+    """The installer asks for the language first, and all that has no app behind it speaks it: the installer, a disk that wants
+    its key, the recovery menu, the pairing. Another one set later holds from the next word on."""
+    folder = work / "language"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    disk = blank(folder / "disk.img", 24)
+    main = ("main", disk, "nvme")
+    with VM(folder, [("~stick", images / "one" / "disk.img", "usb"), main]) as vm:
+        vm.ready()
+        reads(vm, "1 English", "2 Deutsch", "3 Español", "4 Français", "5 Polski", "Language:")
+        picture(vm, "asked")
+        vm.type("5\n")
+        reads(vm, "Na którym dysku go zainstalować?", "Numer:")
+        picture(vm, "polish")
+        assert vm.run("cat /run/os/language; echo; os language").split() == ["pl"] * 2
+        vm.type("1\n")
+        reads(vm, "zostanie wymazane. Wpisz ERASE")
+        vm.type("ERASE\n")
+        reads(vm, "Zapisz go teraz:", timeout=90)
+        reads(vm, "Gotowe. Wyjmij pendrive.", timeout=300)
+        print("    " + written_out(vm).strip().replace("\n", "\n    "))
+        picture(vm, "installed")
+        recovery = vm.os("recovery-key")["RecoveryKey"]["key"]
+        reads(vm, "połącz ten komputer ze swoim kontem Intentic", "wybierz „Nowy sandbox”", timeout=60)
+        picture(vm, "pairing")
+        off(vm)
+    # Without the chip it is locked, and there is only what the boot partition says.
+    with VM(folder, [main], chip=False) as vm:
+        vm.ready()
+        vm.until("test -e /run/os/locked", 30)
+        reads(vm, "Ten dysk jest zablokowany", "Klucz odzyskiwania:")
+        picture(vm, "locked")
+        vm.type(recovery + "\n")
+        vm.until("test -d /var/lib/os", 30)
+        # Somebody picks another in the app, or at a shell.
+        assert "does not speak" in vm.os("language", "xx", check=False)["Refused"]["why"]
+        vm.run(owner("ic os language set de"))
+        assert json.loads(vm.run(owner("ic os language status --json")))["language"] == "de"
+        assert vm.os("recovery") == "Done"
+        vm.os("restart")
+        vm.restarted()
+        vm.until("test -e /run/os/locked", 30)
+        reads(vm, "Dieses Laufwerk ist gesperrt", "Wiederherstellungsschlüssel:")
+        vm.type(recovery + "\n")
+        reads(vm, "Wiederherstellung von Intentic OS", "1 Wie gewohnt starten", "Nummer:")
+        picture(vm, "recovery")
+        vm.type("1\n")
+        vm.until("test -d /var/lib/os && test -e /run/os/data", 60)
+        off(vm)
+    disk.unlink()
+
+
 def test_welcome():
     """At the console, with a keyboard: picks the disk, spells out that it is erased, is given the key, and goes on to pairing."""
     folder = work / "welcome"
@@ -693,7 +769,7 @@ def test_welcome():
     disk = blank(folder / "disk.img", 24)
     with VM(folder, [("~stick", images / "one" / "disk.img", "usb"), ("main", disk, "nvme")]) as vm:
         vm.ready()
-        shows(vm, "Number:")
+        english(vm)
         vm.type("7\n")
         shows(vm, "Number:.*Number:|Number: *7")
         vm.type("1\n")
@@ -977,7 +1053,7 @@ def test_enroll():
         vm.ready()
         vm.until("grep -q '\"online\":true' /run/os/network.json", 15)
         # Without a word about it on the stick, an install is asked for.
-        shows(vm, "Number:")
+        shows(vm, "Language:")
         began = time.time()
         install(vm, "/dev/nvme0n1")
         vm.until("test -d /var/lib/os/stick", 90)
@@ -994,6 +1070,7 @@ def test_enroll():
         assert vm.os("computer")["Computer"]["id"] == taken[2]["machineId"]
         # The agent belongs to the owner's programs from here on, not to the service that brought it.
         vm.until("ps -o user,args | grep -q '^intentic .*[i]ntentic-machine run'", 40)
+        vm.qmp("device_del", id="dev-stick")
         vm.os("restart")
         vm.restarted()
         started(vm)
@@ -1058,18 +1135,22 @@ def test_organisation():
 
 
 def test_choices():
-    """A desktop's stick with choices and no key: installed with nobody there, and nobody who signs in is given a sandbox."""
+    """A desktop's stick with choices and no key: installed with nobody there, in the language it says, and nobody who signs in is
+    given a sandbox."""
     folder = work / "choices"
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir()
     choices = folder / "intentic-install.json"
-    choices.write_text(json.dumps({"unattended": True, "ownSandbox": False}))
+    choices.write_text(json.dumps({"unattended": True, "ownSandbox": False, "language": "fr"}))
     stick = stick_with(folder, choices, image="desktop")
     disk = blank(folder / "disk.img", 24)
     with VM(folder, [("~stick", stick, "usb"), ("main", disk, "nvme")]) as vm:
         vm.ready()
-        shows(vm, "Take the stick out", 300)
+        reads(vm, "Terminé. Retirez la clé USB.", timeout=300)
         vm.until("test -e /var/lib/intentic-os/own-sandbox.json", 30)
+        # The session is told it, and with it the app and its browser.
+        vm.until("tr '\\0' '\\n' < /proc/$(pgrep -x sway)/environ | grep -qx LANGUAGE=fr:en", 60)
+        assert vm.run("cat /var/lib/os/language") == "fr"
         assert json.loads(vm.run(owner("ic os own-sandbox status --json"))) == {"wanted": False, "computer": None, "of": None}
         assert not vm.run("ls -d /var/lib/os/stick* 2> /dev/null || true"), "the choices are kept"
         vm.os("off")
@@ -1232,7 +1313,7 @@ def test_desktop():
     disk = blank(folder / "disk.img", 24)
     with VM(folder, [("~stick", images / "desktop" / "disk.img", "usb"), ("main", disk, "nvme")]) as vm:
         note("desktop, stick to a shell", vm.ready())
-        shows(vm, "Number:")
+        english(vm)
         vm.until("test -e /run/os/devices", 60)
         picture(vm, "install")
         # Whoever is asked for a disk takes a moment to answer, and the session's programs are read meanwhile.
@@ -1413,12 +1494,20 @@ def test_release():
 
     with VM(folder, [("~stick", images / "release" / "disk.img", "usb"), ("main", disk, "nvme")]) as vm:
         began = time.time()
-        # Its name, the question, the one disk there is, and where the answer goes. What is typed before that is lost.
-        wait(vm, "the question which disk", lambda: written(vm) >= 4, 150)
+        # Its name, a line for each language, and where the answer goes. What is typed before that is lost, and the question can be
+        # there before the keyboard's driver is.
+        wait(vm, "the question which language", lambda: written(vm) >= 7, 150)
+
+        def disks():
+            vm.type("\n")
+            return 4 <= written(vm) < 7
+
+        # Its name, the question, the one disk there is, and where the answer goes.
+        wait(vm, "the question which disk", disks, 90)
         picture(vm, "install")
         asked = written(vm)
         for _ in range(6):
-            # The question can be there before the keyboard's driver is, and whoever sees nothing happen presses again.
+            # Whoever sees nothing happen presses again.
             vm.type("1\n")
             until = time.time() + 15
             while written(vm) == asked and time.time() < until:
@@ -2567,8 +2656,8 @@ def test_repair():
             f.write(os.urandom(bytes))
     with VM(folder, [("~stick", images / "two" / "disk.img", "usb"), ("main", disk, "nvme")]) as vm:
         vm.ready()
-        shows(vm, "Number:")
-        assert "Intentic OS and what you keep on it" in screen(vm), screen(vm)
+        english(vm)
+        reads(vm, "Intentic OS and what you keep on it")
         vm.type("1\n")
         shows(vm, "keep every file")
         began = time.time()
@@ -2604,7 +2693,7 @@ def test_repair():
         f.write(os.urandom(64 << 20))
     with VM(folder, [("~stick", images / "two" / "disk.img", "usb"), ("main", disk, "nvme")]) as vm:
         vm.ready()
-        shows(vm, "Number:")
+        shows(vm, "Language:")
         assert vm.os("repair", "/dev/nvme0n1", timeout=200) == "Done"
         print(say(vm, ".*back on"))
         vm.os("off")

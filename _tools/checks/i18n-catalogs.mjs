@@ -9,6 +9,8 @@ import { root, trackedFiles, untrackedFiles } from "./lib/repo.mjs";
 
 const LOCALES_FILE = "_editor/ui/src/i18n/locales.ts";
 const BASE = "en";
+// Intentic OS asks for a language by its name in itself, before there is an app to ask in: `name` in each of these.
+const OS_CATALOGS = "_hosts/os/locales";
 const fix = process.argv.includes("--fix");
 
 const localesSource = readFileSync(join(root, LOCALES_FILE), "utf8");
@@ -16,7 +18,8 @@ const block = /export const LOCALES = \{([\s\S]*?)\n\} as const/.exec(localesSou
 if (block === null) {
     cannotMeasure(`${LOCALES_FILE}: no \`export const LOCALES = { … } as const\` block to read the languages from`);
 }
-const locales = [...block[1].matchAll(/^\s+(\w+): \{ endonym:/gm)].map((match) => match[1]);
+const endonyms = new Map([...block[1].matchAll(/^\s+(\w+): \{ endonym: `([^`]+)`/gm)].map((match) => [match[1], match[2]]));
+const locales = [...endonyms.keys()];
 if (!locales.includes(BASE)) {
     cannotMeasure(`${LOCALES_FILE}: declares ${locales.join(", ") || "nothing"}, which does not include the source language \`${BASE}\``);
 }
@@ -70,6 +73,7 @@ const missingFiles = [];
 const orphanKeys = [];
 const wrongPlaceholders = [];
 const wrongPlurals = [];
+const wrongNames = [];
 const incomplete = [];
 const vouched = [];
 const written = [];
@@ -83,6 +87,14 @@ for (const catalog of catalogs) {
     }
     const english = new Map(leaves(base));
     const untranslated = [];
+    if (dir === OS_CATALOGS) {
+        for (const [locale, endonym] of endonyms) {
+            const { tree } = parseCatalog(`${dir}/${locale}.json`, readText(join(root, dir, `${locale}.json`)) ?? "{}");
+            if (tree !== undefined && tree.name !== endonym) {
+                wrongNames.push(`${dir}/${locale}.json: "${tree.name}", the app has "${endonym}"`);
+            }
+        }
+    }
 
     for (const locale of translations) {
         const where = `${dir}/${locale}.json`;
@@ -140,6 +152,7 @@ finish(
         [`Language files missing: every language's loader imports one (run with --fix to create it empty)`, missingFiles],
         [`Keys a translation has and ${BASE}.json does not (run with --fix to drop them)`, orphanKeys],
         [`Placeholders that differ from ${BASE}'s: a call passes ${BASE}'s names, so any other renders empty`, wrongPlaceholders],
+        [`A language Intentic OS calls by another name than the app (${LOCALES_FILE})`, wrongNames],
         [`Plural in one language and not the other: \`|\` separates the forms a count picks between`, wrongPlurals],
         [`Keys ${BASE}.json has and a language that must be complete (${[...COMPLETE].join(", ")}) lacks: its readers see these in English (write the translation; --fix cannot)`, incomplete],
     ],

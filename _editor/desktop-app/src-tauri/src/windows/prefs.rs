@@ -165,6 +165,29 @@ pub(crate) fn workspace_init_script(app: &AppHandle) -> String {
     with_held(app, |carried| init_script(carried.version, &carried.chosen))
 }
 
+/// The language the reader chose, as the pages keep it (@intentic/ui `LOCALE_KEY`).
+const LANGUAGE: &str = "ui-locale";
+
+/// The language the app is read in, once the reader chose one.
+pub(crate) fn language(app: &AppHandle) -> Option<String> {
+    value(app, LANGUAGE)
+}
+
+/// What a card of the app's own is told before it runs: the language to come up in, where a page asks for it. It is no page of
+/// the workspace's and keeps nothing, and on Intentic OS its engine has no language of its own.
+pub(super) fn language_script(app: &AppHandle) -> String {
+    let language = language(app).or_else(|| crate::seams::screen().language());
+    language.map_or_else(String::new, |language| languages_are(&language))
+}
+
+/// Pure.
+fn languages_are(language: &str) -> String {
+    format!(
+        "Object.defineProperty(navigator, 'languages', {{ value: [{}] }});",
+        serde_json::Value::from(language)
+    )
+}
+
 /// What is held for `key`; none for one nobody chose.
 pub(crate) fn value(app: &AppHandle, key: &str) -> Option<String> {
     with_held(app, |carried| carried.values.get(key).cloned().flatten())
@@ -223,6 +246,9 @@ fn take(app: &AppHandle, from: Option<&str>, told: Values, is_accounts: bool) {
         for page in crate::seams::browser().editors(app) {
             page.eval(&script);
         }
+    }
+    if let Some(Some(language)) = changed.get(LANGUAGE) {
+        crate::seams::screen().reads_in(language);
     }
     // The reader chose when updates are taken: an offer already made is taken back, or a waiting one is made.
     if changed.contains_key(crate::update::PACE) {
@@ -366,6 +392,14 @@ mod tests {
         assert_eq!(
             tell_script(8, &values(&[("ui-text-size", Some("large"))])),
             r#"window.__INTENTIC_PREFS_IN__ && window.__INTENTIC_PREFS_IN__({"values":{"ui-text-size":"large"},"version":8});"#
+        );
+    }
+
+    #[test]
+    fn a_card_comes_up_in_the_readers_language() {
+        assert_eq!(
+            languages_are("pl"),
+            r#"Object.defineProperty(navigator, 'languages', { value: ["pl"] });"#
         );
     }
 

@@ -3,6 +3,7 @@ says nothing until the first key: a person in front of it can tell neither that
 the PC is locked nor what the ring means. This draws the field every other lock
 screen has: what to type, a dot for each digit, and in words what became of it.
 After too many wrong PINs it counts down to when one is taken again.
+Its words come from the environment (LOCK_*), in the language of the PC.
 
 --- a/include/swaylock.h
 +++ b/include/swaylock.h
@@ -33,15 +34,16 @@ After too many wrong PINs it counts down to when one is taken again.
  
 --- a/render.c
 +++ b/render.c
-@@ -1,6 +1,7 @@
+@@ -1,6 +1,8 @@
  #include <math.h>
  #include <stdlib.h>
  #include <stdio.h>
++#include <string.h>
 +#include <time.h>
  #include <wayland-client.h>
  #include "cairo.h"
  #include "background-image.h"
-@@ -8,31 +9,6 @@
+@@ -8,31 +10,6 @@
  #include "log.h"
  
  #define M_PI 3.14159265358979323846
@@ -73,16 +75,39 @@ After too many wrong PINs it counts down to when one is taken again.
  static void surface_frame_handle_done(void *data, struct wl_callback *callback,
  		uint32_t time) {
  	struct swaylock_surface *surface = data;
-@@ -131,116 +107,75 @@
+@@ -131,116 +108,94 @@
  	cairo_font_options_destroy(fo);
  }
  
 -static bool render_frame(struct swaylock_surface *surface) {
 -	struct swaylock_state *state = surface->state;
--
++// How many seconds ic takes no PIN after too many wrong ones. It is what `ic os lock check` wrote (ic's os/lock.blood),
++// since PAM's answer is only yes or no, and a right PIN refused by the wait would be called wrong here.
++unsigned int pin_wait(void) {
++	const long long longest = 3600;
++	long long until = 0;
++	FILE *kept = fopen("/var/lib/intentic-os/screen-lock/attempts.json", "re");
++	if (kept == NULL) {
++		return 0;
++	}
++	int read = fscanf(kept, "{\"misses\":%*u,\"waitUntil\":%lld", &until);
++	fclose(kept);
++	const long long left = until - (long long)time(NULL);
++	return read == 1 && left > 0 && left <= longest ? left : 0;
++}
+ 
 -	// First, compute the text that will be drawn, if any, since this
 -	// determines the size/positioning of the surface
--
++// A box with round corners, `inset` from the edges of w by h.
++static void field_path(cairo_t *cairo, double w, double h, double inset, double r) {
++	cairo_new_sub_path(cairo);
++	cairo_arc(cairo, w - inset - r, inset + r, r, -M_PI / 2, 0);
++	cairo_arc(cairo, w - inset - r, h - inset - r, r, 0, M_PI / 2);
++	cairo_arc(cairo, inset + r, h - inset - r, r, M_PI / 2, M_PI);
++	cairo_arc(cairo, inset + r, inset + r, r, M_PI, 3 * M_PI / 2);
++	cairo_close_path(cairo);
++}
+ 
 -	char attempts[4]; // like i3lock: count no more than 999
 -	char *text = NULL;
 -	const char *layout_text = NULL;
@@ -132,19 +157,10 @@ After too many wrong PINs it counts down to when one is taken again.
 -			}
 -		}
 -	}
-+// How many seconds ic takes no PIN after too many wrong ones. It is what `ic os lock check` wrote (ic's os/lock.blood),
-+// since PAM's answer is only yes or no, and a right PIN refused by the wait would be called wrong here.
-+unsigned int pin_wait(void) {
-+	const long long longest = 3600;
-+	long long until = 0;
-+	FILE *kept = fopen("/var/lib/intentic-os/screen-lock/attempts.json", "re");
-+	if (kept == NULL) {
-+		return 0;
-+	}
-+	int read = fscanf(kept, "{\"misses\":%*u,\"waitUntil\":%lld", &until);
-+	fclose(kept);
-+	const long long left = until - (long long)time(NULL);
-+	return read == 1 && left > 0 && left <= longest ? left : 0;
++// What the field says: the phrase that the lock screen's script hands over in the language of the PC, or the English one.
++static const char *phrase(const char *name, const char *english) {
++	const char *said = getenv(name);
++	return said != NULL && *said != '\0' ? said : english;
 +}
  
 -	// Compute the size of the buffer needed
@@ -188,18 +204,17 @@ After too many wrong PINs it counts down to when one is taken again.
 -	if (state->args.override_indicator_x_position) {
 -		subsurf_xpos = state->args.indicator_x_position -
 -			buffer_width / (2 * surface->scale) + 2 / surface->scale;
--	} else {
++// The same with a number where it has {count}.
++static void phrase_with(char *to, size_t size, const char *said, unsigned int count) {
++	const char *mark = "{count}";
++	const char *at = strstr(said, mark);
++	if (at == NULL) {
++		snprintf(to, size, "%s", said);
+ 	} else {
 -		subsurf_xpos = surface->width / 2 -
 -			buffer_width / (2 * surface->scale) + 2 / surface->scale;
--	}
-+// A box with round corners, `inset` from the edges of w by h.
-+static void field_path(cairo_t *cairo, double w, double h, double inset, double r) {
-+	cairo_new_sub_path(cairo);
-+	cairo_arc(cairo, w - inset - r, inset + r, r, -M_PI / 2, 0);
-+	cairo_arc(cairo, w - inset - r, h - inset - r, r, 0, M_PI / 2);
-+	cairo_arc(cairo, inset + r, h - inset - r, r, M_PI / 2, M_PI);
-+	cairo_arc(cairo, inset + r, inset + r, r, M_PI, 3 * M_PI / 2);
-+	cairo_close_path(cairo);
++		snprintf(to, size, "%.*s%u%s", (int)(at - said), said, count, at + strlen(mark));
+ 	}
 +}
  
 -	if (state->args.override_indicator_y_position) {
@@ -222,14 +237,14 @@ After too many wrong PINs it counts down to when one is taken again.
 +		typed += (state->password.buffer[i] & 0xc0) != 0x80;
 +	}
 +
-+	char wait_text[32];
-+	const char *text = "Enter your PIN";
++	char wait_text[128];
++	const char *text = phrase("LOCK_ENTER", "Enter your PIN");
 +	uint32_t inside = colors->inside.input;
 +	uint32_t border = colors->ring.input;
 +	uint32_t ink = colors->text.input;
 +	double strength = 0.6;
 +	if (state->auth_state == AUTH_STATE_VALIDATING) {
-+		text = "Checking";
++		text = phrase("LOCK_CHECKING", "Checking");
 +		inside = colors->inside.verifying;
 +		border = colors->ring.verifying;
 +		ink = colors->text.verifying;
@@ -239,11 +254,13 @@ After too many wrong PINs it counts down to when one is taken again.
 +	} else if (state->auth_state == AUTH_STATE_INVALID) {
 +		const unsigned int wait = pin_wait();
 +		if (wait > 60) {
-+			snprintf(wait_text, sizeof(wait_text), "Try again in %u min", (wait + 59) / 60);
++			phrase_with(wait_text, sizeof(wait_text),
++				phrase("LOCK_MINUTES", "Try again in {count} min"), (wait + 59) / 60);
 +		} else if (wait > 0) {
-+			snprintf(wait_text, sizeof(wait_text), "Try again in %u s", wait);
++			phrase_with(wait_text, sizeof(wait_text),
++				phrase("LOCK_SECONDS", "Try again in {count} s"), wait);
 +		}
-+		text = wait > 0 ? wait_text : "Wrong PIN";
++		text = wait > 0 ? wait_text : phrase("LOCK_WRONG", "Wrong PIN");
 +		inside = colors->inside.wrong;
 +		border = colors->ring.wrong;
 +		ink = colors->text.wrong;
@@ -255,7 +272,7 @@ After too many wrong PINs it counts down to when one is taken again.
  	struct pool_buffer *buffer = get_next_buffer(state->shm,
  			surface->indicator_buffers, buffer_width, buffer_height);
  	if (buffer == NULL) {
-@@ -248,154 +183,65 @@
+@@ -248,154 +203,73 @@
  		return false;
  	}
  
@@ -296,7 +313,27 @@ After too many wrong PINs it counts down to when one is taken again.
 -			cairo_text_extents_t extents;
 -			cairo_font_extents_t fe;
 -			double x, y;
--			cairo_text_extents(cairo, text, &extents);
++	cairo_scale(cairo, scale, scale);
++	field_path(cairo, field_width, field_height, 1, 12);
++	cairo_set_source_u32(cairo, inside);
++	cairo_fill_preserve(cairo);
++	cairo_set_source_u32(cairo, border);
++	cairo_set_line_width(cairo, 2);
++	cairo_stroke(cairo);
++
++	const double middle = field_height / 2.0;
++	if (text) {
++		configure_font_drawing(cairo, state, surface->subpixel, field_height);
++		cairo_text_extents_t extents;
++		cairo_font_extents_t fe;
++		cairo_text_extents(cairo, text, &extents);
++		// Up to the Enter key's sign. A language that needs more is written smaller.
++		const double room = field_width - 20 - 18 - 20 - 12;
++		if (extents.width > room) {
++			cairo_matrix_t size;
++			cairo_get_font_matrix(cairo, &size);
++			cairo_set_font_size(cairo, size.yy * room / extents.width);
+ 			cairo_text_extents(cairo, text, &extents);
 -			cairo_font_extents(cairo, &fe);
 -			x = (buffer_width / 2) -
 -				(extents.width / 2 + extents.x_bearing);
@@ -397,25 +434,11 @@ After too many wrong PINs it counts down to when one is taken again.
 -			cairo_set_source_u32(cairo, state->args.colors.layout_text);
 -			cairo_show_text(cairo, layout_text);
 -			cairo_new_sub_path(cairo);
--		}
+ 		}
 -	}
 -
 -	// Send Wayland requests
 -	wl_subsurface_set_position(surface->subsurface, subsurf_xpos, subsurf_ypos);
-+	cairo_scale(cairo, scale, scale);
-+	field_path(cairo, field_width, field_height, 1, 12);
-+	cairo_set_source_u32(cairo, inside);
-+	cairo_fill_preserve(cairo);
-+	cairo_set_source_u32(cairo, border);
-+	cairo_set_line_width(cairo, 2);
-+	cairo_stroke(cairo);
-+
-+	const double middle = field_height / 2.0;
-+	if (text) {
-+		configure_font_drawing(cairo, state, surface->subpixel, field_height);
-+		cairo_text_extents_t extents;
-+		cairo_font_extents_t fe;
-+		cairo_text_extents(cairo, text, &extents);
 +		cairo_font_extents(cairo, &fe);
 +		cairo_move_to(cairo, 20 - extents.x_bearing, middle + (fe.ascent - fe.descent) / 2);
 +		cairo_push_group(cairo);

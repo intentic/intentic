@@ -129,11 +129,14 @@ pub fn as_owner() needs { Kernel } fails { std.os.Errno } {
 }
 
 pub fn owner_environment() -> Vec<str> needs { Kernel } {
-    let out = [
+    let out: Vec<str> = [
         "HOME=$OWNER_HOME", "USER=intentic", "LOGNAME=intentic", "SHELL=/bin/sh", "LANG=C.UTF-8", "TERM=linux"
         "PATH=$OWNER_HOME/.local/bin:/usr/bin${if has_desktop() { ":$PROGRAMS/bin" } else { "" }}", "XDG_RUNTIME_DIR=/run/user/$OWNER", "TMPDIR=/var/tmp"
         "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"
     ]
+    // There is one locale, and it has no words. What a program says it picks by this. English is what they all say without it.
+    let code = language_code()
+    if code != "en" { out.push("LANGUAGE=$code:en") }
     if has_desktop() { for v in move desktop_environment() { out.push(v) } }
     out
 }

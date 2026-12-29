@@ -4,7 +4,7 @@ fn post(move body: str) -> Request {
     Request { method: "POST", path: "/pair", host: .Some("intentic.local"), origin: .Some("http://intentic.local"), body }
 }
 
-fn told(request: Request, mut state: ic.os.pair.page.State) -> str { std.text.from_utf8_lossy(answer(request, "box", mut state)) }
+fn told(words: base.Phrases, request: Request, mut state: ic.os.pair.page.State) -> str { std.text.from_utf8_lossy(answer(request, "box", words, mut state)) }
 
 test "a browsers request head is read for what the routes need" {
     let (request, length) = parsed_head(b"POST /pair?x=1 HTTP/1.1\r\nHost: 192.168.1.20\r\nOrigin: http://192.168.1.20\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 16")?
@@ -45,48 +45,52 @@ test "only the machines own names are answered" {
 }
 
 test "a post from another sites page is refused" {
+    let english = provide { std.sys.Host } { ic.os.language.spoken("en") }
     let state = ic.os.pair.page.State {}
     let forged = post("code=vphf3wkQ7xK")
     forged.origin = .Some("https://evil.example")
-    assert told(forged, mut state).starts_with("HTTP/1.1 403")
+    assert told(english, forged, mut state).starts_with("HTTP/1.1 403")
     forged.origin = .Some("null")
-    assert told(forged, mut state).starts_with("HTTP/1.1 403")
+    assert told(english, forged, mut state).starts_with("HTTP/1.1 403")
     assert state == ic.os.pair.page.State {}
     // A client with no Origin (curl on the network) is no other site's page.
     let plain = post("code=vphf3wkQ7xK")
     plain.origin = .None
-    assert told(plain, mut state).starts_with("HTTP/1.1 303")
+    assert told(english, plain, mut state).starts_with("HTTP/1.1 303")
 }
 
 test "a code is claimed once and the rest wait" {
+    let english = provide { std.sys.Host } { ic.os.language.spoken("en") }
     let state = ic.os.pair.page.State {}
-    let reply = told(post("code=ic+sandbox+connect+vphf3wkQ7xK"), mut state)
+    let reply = told(english, post("code=ic+sandbox+connect+vphf3wkQ7xK"), mut state)
     assert reply.starts_with("HTTP/1.1 303") && reply.contains("Location: /\r\n")
     assert state.next == .Some("vphf3wkQ7xK") && state.phase is .Pairing
-    assert told(post("code=OtherCode123"), mut state).starts_with("HTTP/1.1 409")
+    assert told(english, post("code=OtherCode123"), mut state).starts_with("HTTP/1.1 409")
     assert state.next == .Some("vphf3wkQ7xK")
 }
 
 test "a paste with no code is told so and claims nothing" {
+    let english = provide { std.sys.Host } { ic.os.language.spoken("en") }
     let state = ic.os.pair.page.State {}
-    let reply = told(post("code=hello"), mut state)
+    let reply = told(english, post("code=hello"), mut state)
     assert reply.starts_with("HTTP/1.1 400") && reply.contains("No setup code was found")
     assert state == ic.os.pair.page.State {}
 }
 
 test "the page and status answer and nothing else does" {
+    let english = provide { std.sys.Host } { ic.os.language.spoken("en") }
     let state = ic.os.pair.page.State {}
     let get = Request { method: "GET", path: "/", host: .Some("intentic.local") }
-    let page = told(get, mut state)
+    let page = told(english, get, mut state)
     assert page.starts_with("HTTP/1.1 200") && page.contains("<form")
-    let status = told(Request { path: "/status", host: .Some("10.0.0.5"), ..get.clone() }, mut state)
+    let status = told(english, Request { path: "/status", host: .Some("10.0.0.5"), ..get.clone() }, mut state)
     assert status.contains("application/json")
-    assert status.ends_with("\r\n\r\n{\"log\":[],\"message\":\"Waiting for a setup code.\",\"phase\":\"waiting\"}")
-    assert told(Request { path: "/pair", ..get.clone() }, mut state).starts_with("HTTP/1.1 405")
-    assert told(Request { method: "PUT", ..get.clone() }, mut state).starts_with("HTTP/1.1 405")
-    assert told(Request { path: "/admin", ..get.clone() }, mut state).starts_with("HTTP/1.1 404")
-    assert told(Request { host: .Some("rebound.example"), ..get.clone() }, mut state).starts_with("HTTP/1.1 421")
-    let head = told(Request { method: "HEAD", ..get.clone() }, mut state)
+    assert status.ends_with("\r\n\r\n{\"log\":[],\"message\":\"\",\"phase\":\"waiting\"}")
+    assert told(english, Request { path: "/pair", ..get.clone() }, mut state).starts_with("HTTP/1.1 405")
+    assert told(english, Request { method: "PUT", ..get.clone() }, mut state).starts_with("HTTP/1.1 405")
+    assert told(english, Request { path: "/admin", ..get.clone() }, mut state).starts_with("HTTP/1.1 404")
+    assert told(english, Request { host: .Some("rebound.example"), ..get.clone() }, mut state).starts_with("HTTP/1.1 421")
+    let head = told(english, Request { method: "HEAD", ..get.clone() }, mut state)
     assert head.ends_with("\r\n\r\n") && page.starts_with(head)
 }
 

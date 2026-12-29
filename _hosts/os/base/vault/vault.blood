@@ -242,7 +242,10 @@ priv fn key_for(from: i32, label: Label, start: [u8]) -> Sealer needs { Kernel }
     if paper_key() is .Some(own) { if opened_by(own, from, label, start) is .Some(s) { return s } }
     // What it says of itself is a stranger's word until it opens.
     let pc = model_name("", label.from, "")
-    let .Some(a) = step_aside("  This backup is from ${if pc == "" { "another PC" } else { pc }}. Type that PC's recovery key.\n  To stop, press Enter alone.\n\n  Recovery key: ") else { fail No { why: "failed" } }
+    let words = phrases()
+    let whose = if pc == "" { words.text("console.backup.fromAnother") } else { words.filled("console.backup.from", [("pc", pc)]) }
+    let prompt = "\n${wrapped(words.text("console.locked.recoveryKey"), "  ", "  ")} "
+    let .Some(a) = step_aside("${paragraph(whose)}${paragraph(words.text("console.backup.stop"))}$prompt") else { fail No { why: "failed" } }
     defer step_back(a)
     let tty = a.tty
     for _ in 0..TRIES {
@@ -251,8 +254,8 @@ priv fn key_for(from: i32, label: Label, start: [u8]) -> Sealer needs { Kernel }
         if typed == "" { break }
         if recovery_typed(typed) is .Some(paper) {
             if opened_by(paper, from, label, start) is .Some(s) { return s }
-            show(tty, "\n  That key does not open it.\n\n  Recovery key: ")
-        } else { show(tty, "\n  That is not a whole recovery key.\n\n  Recovery key: ") }
+            show(tty, "\n${paragraph(words.text("console.backup.wrong"))}$prompt")
+        } else { show(tty, "\n${paragraph(words.text("console.backup.notWhole"))}$prompt") }
     }
     fail No { why: "key" }
 }

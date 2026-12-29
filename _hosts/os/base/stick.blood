@@ -1,5 +1,5 @@
 /// What an install stick may say about the computer it installs, in files beside `EFI`: which sandbox it belongs to, which
-/// organisation, the Wi-Fi to use, that nobody has to be asked, that it is to have no sandbox of its own or no lock on its
+/// organisation, the Wi-Fi to use, the language, that nobody has to be asked, that it is to have no sandbox of its own or no lock on its
 /// screen, and where its telemetry goes.
 /// /usr/lib/os/enroll does what they say once there is data.
 namespace base
@@ -17,6 +17,8 @@ pub const OWNERS_CHOICES: str = "/var/lib/intentic-os/etc/os.json"
 @derive(std.Json) pub struct StickFile {
     pub unattended: bool = false
     pub wifi: Option<StickWifi> = .None
+    /// What the PC speaks. Whoever installs is asked where this is empty.
+    pub language: str = ""
     pub ownSandbox: bool = true
     /// Whether whoever sits at its screen is asked for a PIN.
     pub screenLock: bool = true
@@ -59,11 +61,21 @@ pub fn gives_own_sandbox(kept_by: str, text: str) -> bool { kept_by != ORGANISAT
 
 /// Whether the stick this system runs from says that nobody has to be asked.
 pub fn stick_is_unattended() -> bool needs { Kernel } {
-    let .Some(root) = root_slice() else { return false }
-    let .Some(boot) = slice_on(root.disk, PART_BOOT) else { return false }
-    let files = stick_files(boot.node) catch { std.os.Errno { .. } => return false }
-    for f in files { if stick_file(f.1.to_str() ?? "").unattended { return true } }
+    for f in what_the_stick_says() { if f.unattended { return true } }
     false
+}
+
+/// The language the stick asks for, or none.
+pub fn stick_language() -> str needs { Kernel } {
+    for f in what_the_stick_says() { if f.language != "" { return f.language.clone() } }
+    ""
+}
+
+/// The files on the stick this system runs from.
+priv fn what_the_stick_says() -> Vec<StickFile> needs { Kernel } {
+    let .Some(root) = root_slice() else { return [] }
+    let .Some(boot) = slice_on(root.disk, PART_BOOT) else { return [] }
+    [stick_file(f.1.to_str() ?? "") for f in stick_files(boot.node) catch { std.os.Errno { .. } => return [] }]
 }
 
 /// What `ic os own-sandbox` keeps: whose this computer's own sandbox is, and whether it was made.

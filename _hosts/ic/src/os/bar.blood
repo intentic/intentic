@@ -8,6 +8,8 @@
 ///
 /// Its first block names the sandbox whose window has the keyboard, as sway attests it (security-context-v1): a trusted
 /// sandbox's windows wear no title, so the bar says whose they are. Nothing for the system's own windows.
+///
+/// It speaks the machine's language ([[ic.os.language]]), and another one from the next minute on.
 namespace ic.os.bar
 
 /// The sandboxes' attention counts live in each sandbox's daemon, which pushes nothing to the host. This runs only while
@@ -61,40 +63,41 @@ priv fn block(name: str, text: str, color: str) -> std.json.Value {
 }
 
 /// The bar's blocks. Only JSON values enter; it never reads the machine or writes a protocol delimiter.
-fn blocks(s: Snapshot) -> std.json.Value {
+fn blocks(s: Snapshot, words: base.Phrases) -> std.json.Value {
     let blocks: Vec<std.json.Value> = []
     if s.focus is .Some(focus) {
         // An ordinary sandbox's in its frames' amber; a trusted one's plain, as its windows are.
         let color = if focus.tier is .Trusted { PLAIN } else { FRAME }
-        blocks.push(block("focus", "${focus.slug}'s window", color))
+        blocks.push(block("focus", words.filled("bar.window", [("name", focus.slug.clone())]), color))
     }
     let needs_you = ic.json.count(s.attention, "/needsYou") ?? 0
-    if needs_you > 0 { blocks.push(block("attention", "$needs_you need you", AMBER)) }
+    if needs_you > 0 { blocks.push(block("attention", words.filled("bar.needYou", [("count", "$needs_you")]), AMBER)) }
     let working = ic.json.count(s.attention, "/working") ?? 0
-    if working > 0 { blocks.push(block("working", "$working working", "#b7a68d")) }
+    if working > 0 { blocks.push(block("working", words.filled("bar.working", [("count", "$working")]), "#b7a68d")) }
     if ic.json.flag(s.network, "/connected") is .Some(connected) {
-        blocks.push(block("network", network_said(s.network, connected), PLAIN))
+        blocks.push(block("network", network_said(s.network, connected, words), PLAIN))
     }
     if ic.json.number(s.sound, "/volume") is .Some(volume) && ic.json.flag(s.sound, "/muted") is .Some(muted) {
-        blocks.push(block("sound", if muted { "Muted" } else { "Sound ${percent(volume)}%" }, PLAIN))
+        let text = if muted { words.text("bar.muted") } else { words.filled("bar.sound", [("percent", "${percent(volume)}")]) }
+        blocks.push(block("sound", text, PLAIN))
     }
     if ic.json.flag(s.power, "/battery") == .Some(true) && ic.json.number(s.power, "/percent") is .Some(level) {
         let charging = ic.json.flag(s.power, "/charging") == .Some(true)
         let left = percent(level)
         let low = !charging && left <= 15
-        let source = if charging { "Charging" } else { "Battery" }
-        blocks.push(block("power", "$source $left%", if low { AMBER } else { PLAIN }))
+        let text = words.filled(if charging { "bar.charging" } else { "bar.battery" }, [("percent", "$left")])
+        blocks.push(block("power", text, if low { AMBER } else { PLAIN }))
     }
-    if s.update_staged { blocks.push(block("update", "Update ready", "#e5c489")) }
+    if s.update_staged { blocks.push(block("update", words.text("bar.updateReady"), "#e5c489")) }
     blocks.push(block("clock", s.clock, PLAIN))
     ic.json.items(blocks)
 }
 
-priv fn network_said(network: std.json.Value, connected: bool) -> str {
-    if !connected { return "Offline" }
-    if ic.json.text(network, "/kind") == .Some("ethernet") { return "Wired" }
+priv fn network_said(network: std.json.Value, connected: bool, words: base.Phrases) -> str {
+    if !connected { return words.text("bar.offline") }
+    if ic.json.text(network, "/kind") == .Some("ethernet") { return words.text("bar.wired") }
     let name = ic.json.text(network, "/name") ?? ""
-    if name.is_empty() { "Wi-Fi" } else { name }
+    if name.is_empty() { words.text("bar.wifi") } else { name }
 }
 
 /// A level as the bar shows it: whole, 0 to 100.
@@ -137,12 +140,12 @@ fn moves_focus(frame: sway_ipc.Frame) -> bool {
     frame.kind == sway_ipc.EVENT_WINDOW && ["focus", "new", "close", "move"].any({ c => c == change })
 }
 
-const DAYS: [str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+const DAYS: [str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
 
 /// The clock's text for a moment, `Fri 12:34`, and the seconds to the next minute. A leap second or a weekday out of
 /// range is held to the edge.
-fn clock_text(t: ic.os.kernel.LocalTime) -> (str, u64) {
-    let day = DAYS[within(t.weekday, 6)]
+fn clock_text(t: ic.os.kernel.LocalTime, words: base.Phrases) -> (str, u64) {
+    let day = words.text("bar.days.${DAYS[within(t.weekday, 6)]}")
     let left = 60 - within(t.second, 59)
     ("$day ${ic.util.zeros(within(t.hour, 99), 2)}:${ic.util.zeros(within(t.minute, 99), 2)}", left)
 }
@@ -152,6 +155,7 @@ priv fn within(n: i32, most: u64) -> u64 { if n < 0 { 0 } else { std.num.min(n.t
 /// The bar as it runs: what it shows, and when each thing it does by the clock is due.
 struct Bar {
     now: Snapshot = Snapshot {}
+    words: base.Phrases
     attention_due: u64 = 0
     clock_due: u64 = 0
     sway_due: u64 = 0
@@ -172,7 +176,7 @@ pub fn run() needs { ic.Device } fails { ic.Fail } {
     ic.ui.Screen.human_to_stderr()
     let hub = ic.os.events.Events.open()?
     defer ic.os.events.Events.close(move hub)
-    let bar = Bar { ic: own_program() }
+    let bar = Bar { ic: own_program(), words: ic.os.language.words() }
     let watch = bounded.cmd(bar.ic, ["os", "watch", "--json"])
     ic.os.events.Events.follow(mut hub, WATCH, "ic os watch", watch, true)
     ic.os.events.Events.input(mut hub, CLICKS)
@@ -194,12 +198,12 @@ fn turn_after_turn(mut bar: Bar, mut hub: ic.os.events.Hub, mut sway: Vec<ic.os.
     needs { ic.Device } fails { ic.Fail }
 {
     while true {
-        if bar.by_the_clock(mut hub, mut sway) { say(",${jsonx.encode(blocks(bar.now))}")? }
+        if bar.by_the_clock(mut hub, mut sway) { say(",${jsonx.encode(blocks(bar.now, bar.words))}")? }
         let due = std.num.min(bar.attention_due, std.num.min(bar.clock_due, bar.sway_due))
         let now = std.sys.Clock.now()
         let news = ic.os.events.next(mut hub, .Some(std.time.nanos(if due > now { due - now } else { 0 })))
         if news is .Over { return }
-        if bar.heard(mut hub, mut sway, news) { say(",${jsonx.encode(blocks(bar.now))}")? }
+        if bar.heard(mut hub, mut sway, news) { say(",${jsonx.encode(blocks(bar.now, bar.words))}")? }
     }
 }
 
@@ -210,12 +214,14 @@ fn Bar.by_the_clock(mut bar: Bar, mut hub: ic.os.events.Hub, mut sway: Vec<ic.os
     let now = std.sys.Clock.now()
     let changed = false
     if now >= bar.clock_due {
-        // The minute turns within this many seconds; the zone is read again each time, so one changed by hand shows.
+        // The minute turns within this many seconds; the zone and the language are read again each time, so one changed by
+        // hand shows.
+        if ic.os.language.code() != bar.words.code { bar.words = ic.os.language.words() }
         let time = ic.os.kernel.Kernel.local_time(ic.util.now_ms() / 1000)
         let left: u64 = 60
         bar.now.clock = ""
         if time is .Some(moment) {
-            let (text, seconds) = clock_text(moment)
+            let (text, seconds) = clock_text(moment, bar.words)
             bar.now.clock = text
             left = seconds
         }

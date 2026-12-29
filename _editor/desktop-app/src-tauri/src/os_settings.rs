@@ -28,6 +28,7 @@ use tauri::{AppHandle, Emitter};
 pub mod bluetooth;
 pub mod brightness;
 pub mod games;
+pub mod language;
 pub mod usage;
 
 use crate::os::{self, Image};

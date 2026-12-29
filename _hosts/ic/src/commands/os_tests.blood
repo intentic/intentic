@@ -210,6 +210,8 @@ test "os settings verbs parse as their callers spell them" {
             ("clock status --json", .Clock(.Status { json: true })),
             ("clock zones --json", .Clock(.Zones { json: true })),
             ("clock set-timezone Europe/Warsaw", .Clock(.SetTimezone { zone: "Europe/Warsaw" })),
+            ("language status --json", .Language(.Status { json: true })),
+            ("language set pl", .Language(.Set { code: "pl" })),
             (
                 "telemetry show --json",
                 .Telemetry(.Show { since: .None, until: .None, steps: 1, names: false, json: true }),
@@ -243,6 +245,7 @@ test "os settings verbs parse as their callers spell them" {
             "os games set --first always",
             "os games set --full-power maybe",
             "os clock set-timezone",
+            "os language set",
             "os telemetry",
             "os telemetry set",
             "os telemetry set everything",

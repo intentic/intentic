@@ -17,6 +17,8 @@ An update goes into the spare of two slots and starts once. It becomes permanent
 - A stop may take minutes on a slow disk. PID 1 winds the hardware clock meanwhile, as long as something still gets written ([base/watchdog.blood](base/watchdog.blood)). The `slow_disk` test cuts a disk to 1.5 MB/s.
 - The owner's programs reach Docker through the base ([base/engine](base/engine)), which refuses what would make a container root on the PC. Whatever a newer Docker adds is refused until it is written there. The `closed` test tries both sides.
 - A sandbox may mount (`SYS_ADMIN`), and so could write the kernel's settings if [base/kernel/guard.blood](base/kernel/guard.blood) did not refuse it. `BINFMT_MISC` and a lockdown below `confidentiality` would each be a way around it, so both stay off.
+- What it says without the app is in [locales](locales), one file for each language of the web app (`_editor/ui/src/i18n/locales.ts`). Only the file of the language that is set is read, and English for what it lacks, so another language costs its 10 KB on the disk and nothing else. Never put a sentence for a person into a program. A letter the console's font lacks stops the build ([image/languages.py](image/languages.py)).
+- There is one language, asked for by the installer and set again by whatever language is picked in the app (`ic os language set`). The boot partition has a copy, for a locked disk and the recovery menu ([base/language.blood](base/language.blood)). Command lines, logs and reasons from the kernel stay English.
 - Names in `base/` are global: two functions with the same name in different files do not compile.
 - It is proven on one real PC, a laptop with a security chip and two graphics chips.
 - Losing a release key ends updates: machines take new keys only from a release signed with the old ones ([Releases](#releases)).
@@ -91,7 +93,7 @@ A key file beside `EFI` on the install stick connects the PC by itself after eve
 | An organisation's page, **Intentic OS install sticks** | `intentic-organisation.json` | runs a sandbox of its own in that organisation |
 | By hand, for choices without a key | `intentic-install.json` | does what the choices say |
 
-Any of them may hold `"wifi": {"ssid", "password"}`, `"unattended": true`, `"ownSandbox": false`, `"screenLock": false` for a screen that asks nobody for a PIN, and `"telemetry": "send"` or `"off"` (below).
+Any of them may hold `"wifi": {"ssid", "password"}`, `"unattended": true`, `"ownSandbox": false`, `"screenLock": false` for a screen that asks nobody for a PIN, `"language": "pl"`, which the installer then does not ask for, and `"telemetry": "send"` or `"off"` (below).
 
 - `image/stick.sh <stick or disk.img> <file>...` puts them there. Windows does not show that partition.
 - A PC is known by its serial numbers and network chips (`os computer`), so installing it again gives it the same card or sandbox.

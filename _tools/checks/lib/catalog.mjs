@@ -27,6 +27,8 @@ const CATALOGS = [
     { dir: "_editor/desktop-app/src/i18n/locales", prefix: "desktop.", owns: ["_editor/desktop-app/src/", "_editor/desktop-app/local/"] },
     { dir: "_editor/share-viewer/src/i18n/locales", prefix: "viewer.", owns: ["_editor/share-viewer/src/"] },
     { dir: "_editor/web/src/app/i18n/locales", prefix: "", owns: ["_editor/web/src/"] },
+    // What Intentic OS says where there is no app. No `t()` reads it: i18n-keys.mjs knows how its programs ask.
+    { dir: "_hosts/os/locales", prefix: "os.", owns: [] },
 ];
 
 const EXTENSION_CATALOG = /^_extensions\/[^/]+\/src\/locales\/en\.json$/;

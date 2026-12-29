@@ -1,0 +1,153 @@
+{
+    "name": "Polski",
+    "console": {
+        "language": "Język:",
+        "number": "Numer:",
+        "starting": "Uruchamianie.",
+        "nothingChanged": "Niczego nie zmieniono.",
+        "failed": "Nie udało się: {why}.",
+        "size": {
+            "point": ",",
+            "gb": "{size} GB",
+            "tb": "{size} TB"
+        },
+        "install": {
+            "noDisk": "Nie znaleziono dysku, na którym można zainstalować system. Podłącz dysk i naciśnij Enter.",
+            "which": "Ten system działa z pendrive’a. Na którym dysku go zainstalować?",
+            "holdsSystem": "Intentic OS i to, co na nim trzymasz",
+            "holdsNothing": "pusty",
+            "holds": "zawiera: {what}",
+            "already": "Na tym dysku jest już Intentic OS.",
+            "again": "Wgraj system ponownie i zachowaj wszystkie pliki, sandboxy i ustawienia",
+            "over": "Wymaż wszystko i zacznij od nowa",
+            "confirm": "Wszystko na dysku {disk} zostanie wymazane. Wpisz {word}, aby kontynuować:",
+            "copying": "Kopiowanie systemu. Potrwa to kilka minut; nie wyjmuj pendrive’a.",
+            "putBack": "Gotowe. Wszystko inne na dysku jest takie, jak było.",
+            "restart": "Wyjmij pendrive i naciśnij Enter, aby uruchomić komputer ponownie. Jeśli potem komputer zapyta o klucz odzyskiwania, wpisz ten, który został zapisany podczas instalacji.",
+            "notClear": "Pendrive każe instalować bez pytania. Do tego potrzebny jest dokładnie jeden dysk, na którym nie ma jeszcze tego systemu.",
+            "alone": "System zostanie zainstalowany na dysku {disk}.",
+            "soon": "Za {seconds} sekund wszystko na nim zostanie wymazane. Naciśnij Enter, aby to zatrzymać.",
+            "key": "Dysk jest zaszyfrowany, a ten komputer otwiera go sam. Jeśli kiedyś nie będzie mógł, otworzy go tylko ten klucz. Zapisz go teraz:",
+            "keyLater": "Dysk jest zaszyfrowany, a ten komputer otwiera go sam. {command} pokazuje klucz na wypadek, gdyby kiedyś nie mógł.",
+            "wait": "Nie wyjmuj pendrive’a, dopóki system się kopiuje.",
+            "usable": "Z komputera można już korzystać. Nie wyjmuj pendrive’a, dopóki system się kopiuje.",
+            "copyFailed": "Kopiowanie nie powiodło się: {why}. Nie wyjmuj pendrive’a.",
+            "done": "Gotowe. Wyjmij pendrive.",
+            "keyWritten": "Naciśnij Enter, gdy zapiszesz klucz.",
+            "goOn": "Naciśnij Enter, aby kontynuować."
+        },
+        "server": {
+            "joining": "Dołączanie do organizacji. Za pierwszym razem pobiera się przy tym kilka gigabajtów.",
+            "badKey": "Klucz na pendrivie stracił ważność.",
+            "joined": "Dołączono.",
+            "address": "Ten komputer ma adres {address}."
+        },
+        "recovery": {
+            "title": "Odzyskiwanie Intentic OS",
+            "failing": "Podczas ostatnich {count} uruchomień system nie zaczął działać.",
+            "unreadable": "Dysk się otworzył, ale nie da się odczytać tego, co na nim jest.",
+            "asked": "Ten komputer miał się tu zatrzymać przed uruchomieniem.",
+            "safe": "Nic tutaj nie usuwa Twoich plików ani sandboxów.",
+            "patience": "Za {seconds} sekund uruchomi się jak zwykle.",
+            "go": "Uruchom jak zwykle",
+            "other": "Od teraz uruchamiaj wersję {other} zamiast {this}",
+            "screen": "Uruchom z początkowymi ustawieniami ekranu, klawiatury i myszy",
+            "engine": "Uruchom z nowym silnikiem kontenerów i zachowaj pliki wszystkich sandboxów",
+            "disk": "Sprawdź i napraw dysk",
+            "off": "Wyłącz komputer",
+            "turningOff": "Wyłączanie.",
+            "restarting": "Ponowne uruchamianie.",
+            "screenKept": "Twoje ustawienia są zachowane w {path}.",
+            "engineNew": "Połącz ponownie każdy sandbox z jego strony. Jego pliki wciąż tam są.",
+            "busy": "Coś jeszcze używa dysku. Uruchom komputer ponownie i spróbuj jeszcze raz.",
+            "checking": "Sprawdzanie. Na dużym dysku potrwa to kilka minut.",
+            "withoutLog": "Nie da się odczytać ostatnich zmian sprzed wyłączenia komputera. Dysk można naprawić bez nich. Może brakować plików zapisanych w ostatnich sekundach. Wpisz {word}, aby kontynuować:",
+            "inOrder": "Dysk jest w porządku.",
+            "notRepaired": "Nie udało się naprawić dysku. Możliwe, że się psuje."
+        },
+        "locked": {
+            "passphraseHelp": "Ten dysk jest zablokowany. Otwiera go też klucz odzyskiwania.",
+            "keyHelp": "Ten dysk jest zablokowany: komputer uruchomił się inaczej niż dotąd albo wyczyszczono jego układ zabezpieczeń. Wpisz klucz odzyskiwania zapisany podczas instalacji.",
+            "passphrase": "Hasło:",
+            "recoveryKey": "Klucz odzyskiwania:",
+            "wrong": "To go nie otwiera.",
+            "open": "Otwarty."
+        },
+        "paper": {
+            "disk": "Klucz odzyskiwania tego dysku. Jeśli ten komputer nie będzie już mógł otworzyć dysku, zrobi to tylko ten klucz. Otwiera też kopie zapasowe przeglądarki. Zapisz go i trzymaj z dala od komputera:",
+            "backups": "Klucz odzyskiwania kopii zapasowych przeglądarki. Na innym komputerze otwiera je tylko ten klucz. Zapisz go i trzymaj z dala od komputera:",
+            "written": "Naciśnij Enter, gdy go zapiszesz."
+        },
+        "backup": {
+            "from": "Ta kopia zapasowa pochodzi z komputera {pc}. Wpisz klucz odzyskiwania tamtego komputera.",
+            "fromAnother": "Ta kopia zapasowa pochodzi z innego komputera. Wpisz klucz odzyskiwania tamtego komputera.",
+            "stop": "Aby przerwać, naciśnij sam Enter.",
+            "wrong": "Ten klucz jej nie otwiera.",
+            "notWhole": "To nie jest cały klucz odzyskiwania."
+        },
+        "saving": "Trwa zapisywanie na dysku. Zostaw komputer włączony; wyłączy się sam."
+    },
+    "lock": {
+        "enter": "Wpisz PIN",
+        "checking": "Sprawdzanie",
+        "wrong": "Zły PIN",
+        "minutes": "Spróbuj za {count} min",
+        "seconds": "Spróbuj za {count} s"
+    },
+    "bar": {
+        "window": "Okno sandboxa {name}",
+        "needYou": "Czeka na Ciebie: {count}",
+        "working": "Pracuje: {count}",
+        "offline": "Offline",
+        "wired": "Kabel",
+        "wifi": "Wi-Fi",
+        "muted": "Wyciszony",
+        "sound": "Dźwięk {percent}%",
+        "charging": "Ładowanie {percent}%",
+        "battery": "Bateria {percent}%",
+        "updateReady": "Aktualizacja gotowa",
+        "days": {
+            "sun": "niedz.",
+            "mon": "pon.",
+            "tue": "wt.",
+            "wed": "śr.",
+            "thu": "czw.",
+            "fri": "pt.",
+            "sat": "sob."
+        }
+    },
+    "pair": {
+        "waitingForDocker": "Czekamy, aż uruchomi się Docker…",
+        "noDocker": "Docker nie odpowiedział w ciągu {minutes} minut, więc tego komputera nie można jeszcze połączyć.",
+        "already": "Ten komputer ma już sandbox ({names}); nie ma czego łączyć.",
+        "title": "Intentic OS: połącz ten komputer ze swoim kontem Intentic",
+        "newSandbox": "Nowy sandbox",
+        "yourServer": "Na Twoim serwerze",
+        "getCode": "Na dowolnym urządzeniu otwórz {site}, wybierz „{newSandbox}”, a potem „{yourServer}”. Skopiuj pokazany kod instalacyjny (albo całe polecenie instalacyjne).",
+        "type": "Wpisz kod tutaj i naciśnij Enter.",
+        "typeOrPaste": "Wpisz kod tutaj i naciśnij Enter albo wklej go na stronie tego komputera:",
+        "paste": "Wklej go na stronie tego komputera, z urządzenia w tej samej sieci:",
+        "notACode": "To nie jest kod instalacyjny. Wpisz kod z końca polecenia instalacyjnego albo wklej całe polecenie.",
+        "busy": "Trwa już próba z jednym kodem; poczekaj, aż się skończy.",
+        "waiting": "Czekamy na kod instalacyjny.",
+        "fromConsole": "Kod instalacyjny nadszedł z konsoli; trwa przygotowywanie sandboxa. Potrwa to kilka minut.",
+        "fromPage": "Kod instalacyjny nadszedł z tej strony; trwa przygotowywanie sandboxa. Potrwa to kilka minut.",
+        "failed": "Nie udało się połączyć: {why} Wklej inny kod, aby spróbować ponownie.",
+        "couldNotStart": "nie udało się uruchomić ic sandbox connect ({why}).",
+        "tookTooLong": "przygotowywanie sandboxa trwało dłużej niż {minutes} minut i zostało przerwane.",
+        "paired": "Połączono. Twój sandbox działa teraz na tym komputerze; otwórz go na stronie {site}.",
+        "page": {
+            "title": "Połącz ten komputer z Intentic OS",
+            "help": "Weź kod instalacyjny ze strony {site}: wybierz {newSandbox}, a potem {yourServer}. Wklej tutaj kod albo całe polecenie instalacyjne; kod zostanie z niego odczytany.",
+            "label": "Kod lub polecenie instalacyjne",
+            "button": "Połącz ten komputer",
+            "noCode": "Nie ma w tym kodu instalacyjnego. Wklej kod (litery i cyfry) albo całe polecenie instalacyjne.",
+            "phase": {
+                "waiting": "Czekamy na kod",
+                "pairing": "Łączenie…",
+                "done": "Połączono",
+                "failed": "Ten kod nie zadziałał"
+            }
+        }
+    }
+}

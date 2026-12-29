@@ -1,9 +1,9 @@
 namespace ic.os.bar
 
 /// The bar's blocks as `(name, text, color)`.
-fn shown(s: Snapshot) -> Vec<(str, str, str)> {
+fn shown(words: base.Phrases, s: Snapshot) -> Vec<(str, str, str)> {
     let all: Vec<(str, str, str)> = []
-    for b in ic.json.list(blocks(s), "") {
+    for b in ic.json.list(blocks(s, words), "") {
         assert ic.json.flag(b, "/separator") == .Some(false)
         assert ic.json.count(b, "/separator_block_width") == .Some(20)
         assert ic.json.members(b, "").len() == 5
@@ -19,6 +19,7 @@ fn at_noon() -> Snapshot { Snapshot { clock: "12:34" } }
 const NOON: [(str, str, str); 1] = [("clock", "12:34", "#efe3cd")]
 
 test "json answers become ordered plain blocks" {
+    let english = provide { std.sys.Host } { ic.os.language.spoken("en") }
     let s = Snapshot {
         attention: ic.fake.json(r#"{"needsYou":2,"working":3}"#),
         network: ic.fake.json(r#"{"connected":true,"kind":"wifi","name":"<Home>","signal":80}"#),
@@ -27,36 +28,52 @@ test "json answers become ordered plain blocks" {
         update_staged: true,
         clock: "Fri 12:34",
     }
-    assert shown(s) == [
+    assert shown(english, s) == [
         ("attention", "2 need you", "#d8b27a"), ("working", "3 working", "#b7a68d"), ("network", "<Home>", "#efe3cd"),
         ("sound", "Sound 42%", "#efe3cd"), ("power", "Battery 80%", "#efe3cd"), ("update", "Update ready", "#e5c489"),
         ("clock", "Fri 12:34", "#efe3cd"),
     ]
-    assert jsonx.encode(blocks(at_noon()))
+    assert jsonx.encode(blocks(at_noon(), english))
         == "[{\"color\":\"#efe3cd\",\"full_text\":\"12:34\",\"name\":\"clock\",\"separator\":false,\"separator_block_width\":20}]"
 }
 
+test "the bar speaks the machine's language and keeps the names it is told" {
+    let polish = provide { std.sys.Host } { ic.os.language.spoken("pl") }
+    let s = Snapshot {
+        focus: .Some(Focus { slug: "work", tier: .Ordinary }),
+        attention: ic.fake.json(r#"{"needsYou":2,"working":0}"#),
+        network: ic.fake.json(r#"{"connected":true,"kind":"wifi","name":"{Home}"}"#),
+        sound: ic.fake.json(r#"{"volume":42,"muted":false}"#),
+        update_staged: true,
+        clock: "pt. 12:34",
+    }
+    assert [b.1.clone() for b in shown(polish, s)]
+        == ["Okno sandboxa work", "Czeka na Ciebie: 2", "{Home}", "Dźwięk 42%", "Aktualizacja gotowa", "pt. 12:34"]
+}
+
 test "zero counts and missing verbs are quiet" {
+    let english = provide { std.sys.Host } { ic.os.language.spoken("en") }
     let s = at_noon()
     s.attention = ic.fake.json(r#"{"needsYou":0,"working":0}"#)
-    assert shown(s) == NOON
+    assert shown(english, s) == NOON
     s.network = ic.fake.json(r#"{"connected":false,"kind":"none","name":null}"#)
     s.sound = ic.fake.json(r#"{"volume":0,"muted":true}"#)
     s.power = ic.fake.json(r#"{"battery":false,"percent":null,"charging":null}"#)
-    assert [b.1.clone() for b in shown(s)] == ["Offline", "Muted", "12:34"]
+    assert [b.1.clone() for b in shown(english, s)] == ["Offline", "Muted", "12:34"]
     s.network = ic.fake.json(r#"{"connected":true,"kind":"wifi","name":""}"#)
     s.sound = .Null
-    assert [b.1.clone() for b in shown(s)] == ["Wi-Fi", "12:34"]
+    assert [b.1.clone() for b in shown(english, s)] == ["Wi-Fi", "12:34"]
     s.network = ic.fake.json(r#"{"connected":true,"kind":"ethernet","name":"Wired connection 1"}"#)
-    assert [b.1.clone() for b in shown(s)] == ["Wired", "12:34"]
+    assert [b.1.clone() for b in shown(english, s)] == ["Wired", "12:34"]
 }
 
 test "numeric volume is rounded and malformed answers are absent" {
+    let english = provide { std.sys.Host } { ic.os.language.spoken("en") }
     let s = at_noon()
     s.sound = ic.fake.json(r#"{"volume":41.6,"muted":false}"#)
-    assert [b.1.clone() for b in shown(s)] == ["Sound 42%", "12:34"]
+    assert [b.1.clone() for b in shown(english, s)] == ["Sound 42%", "12:34"]
     s.sound = ic.fake.json(r#"{"volume":1e300,"muted":false}"#)
-    assert [b.1.clone() for b in shown(s)] == ["Sound 100%", "12:34"]
+    assert [b.1.clone() for b in shown(english, s)] == ["Sound 100%", "12:34"]
     let malformed = Snapshot {
         attention: ic.fake.json(r#"{"needsYou":"2","working":-1}"#),
         network: ic.fake.json(r#"{"connected":"yes"}"#),
@@ -64,10 +81,11 @@ test "numeric volume is rounded and malformed answers are absent" {
         power: ic.fake.json(r#"{"battery":true,"percent":null,"charging":true}"#),
         clock: "12:34",
     }
-    assert shown(malformed) == NOON
+    assert shown(english, malformed) == NOON
 }
 
 test "a battery shows only when there is one and says whether it charges" {
+    let english = provide { std.sys.Host } { ic.os.language.spoken("en") }
     let cases = [
         (r#"{"battery":true,"percent":80,"charging":true}"#, "Charging 80%", "#efe3cd"),
         (r#"{"battery":true,"percent":9,"charging":false}"#, "Battery 9%", "#d8b27a"),
@@ -82,18 +100,19 @@ test "a battery shows only when there is one and says whether it charges" {
     for (power, text, color) in cases {
         let s = at_noon()
         s.power = ic.fake.json(power)
-        let found = shown(s).filter({ b => b.0 == "power" })
+        let found = shown(english, s).filter({ b => b.0 == "power" })
         assert found.len() == (if text.is_empty() { 0 } else { 1 })
         for b in found { assert b.1 == text && b.2 == color }
     }
 }
 
 test "the first block names the sandbox whose window has the keyboard" {
+    let english = provide { std.sys.Host } { ic.os.language.spoken("en") }
     let s = at_noon()
     s.focus = .Some(Focus { slug: "work", tier: .Ordinary })
-    assert shown(s)[0] == ("focus", "work's window", "#ffca68")
+    assert shown(english, s)[0] == ("focus", "work's window", "#ffca68")
     s.focus = .Some(Focus { slug: "home", tier: .Trusted })
-    assert shown(s)[0].2 == "#efe3cd"
+    assert shown(english, s)[0].2 == "#efe3cd"
 }
 
 fn tree(window: str) -> str {
@@ -133,11 +152,14 @@ fn moment(weekday: i32, hour: i32, minute: i32, second: i32) -> ic.os.kernel.Loc
 }
 
 test "the clock reads like date and wakes as the minute turns" {
-    assert clock_text(moment(5, 9, 4, 0)) == ("Fri 09:04", 60)
-    assert clock_text(moment(0, 23, 59, 59)) == ("Sun 23:59", 1)
+    let english = provide { std.sys.Host } { ic.os.language.spoken("en") }
+    let german = provide { std.sys.Host } { ic.os.language.spoken("de") }
+    assert clock_text(moment(5, 9, 4, 0), english) == ("Fri 09:04", 60)
+    assert clock_text(moment(0, 23, 59, 59), english) == ("Sun 23:59", 1)
+    assert clock_text(moment(3, 9, 4, 0), german) == ("Mi 09:04", 60)
     // A leap second (60) or a weekday out of range is held to the edge, never a trap or a zero wait.
-    assert clock_text(moment(9, 0, 0, 60)) == ("Sat 00:00", 1)
-    assert clock_text(moment(-1, -1, -1, -1)) == ("Sun 00:00", 60)
+    assert clock_text(moment(9, 0, 0, 60), english) == ("Sat 00:00", 1)
+    assert clock_text(moment(-1, -1, -1, -1), english) == ("Sun 00:00", 60)
 }
 
 test "clicks only navigate to a known surface" {
@@ -165,16 +187,18 @@ fn last() -> (Vec<str>, u64) needs { std.sys.Stdio.CaptureControl } {
 }
 
 /// A machine with its screen's session running and this window focused.
-fn desk(window: str) needs { ic.os.kernel.Script, std.sys.Env.TestControl, std.sys.Fs, sway_ipc.Session } {
+fn desk(files: [(str, str)], window: str) needs { ic.os.kernel.Script, std.sys.Env.TestControl, std.sys.Fs, sway_ipc.Session } {
     std.sys.Env.Test.set("SWAYSOCK", "/run/sway.sock")
+    ic.os.language.speaks(files)
     ic.fake.file("/run/sway.sock", "")
     ic.os.kernel.Script.show(.Some(moment(5, 12, 34, 20)))
     sway_ipc.Session.on(sway_ipc.GET_TREE, tree(window))
 }
 
 test "the bar draws what each source says" {
+    let files = provide { std.sys.Host } { ic.os.language.shipped(["en"]) }
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
-        desk(WORK)
+        desk(files, WORK)
         let state = r#"{"network":{"connected":true,"kind":"wifi","name":"Home"},"sound":null,"power":null,"updateStaged":true,"lock":null}"#
         let counts = r#"{"needsYou":1,"working":0,"sandboxes":[{"needsYou":1,"platformId":"p1"}]}"#
         for news in [
@@ -197,8 +221,9 @@ test "the bar draws what each source says" {
 }
 
 test "the keyboard is followed while sway runs and its window forgotten when it goes" {
+    let files = provide { std.sys.Host } { ic.os.language.shipped(["en"]) }
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
-        desk(WORK)
+        desk(files, WORK)
         sway_ipc.Session.happens(sway_ipc.EVENT_WINDOW, "{\"change\":\"title\"}")
         sway_ipc.Session.rests()
         ic.os.events.Happenings.happens(.Ready { tag: SWAY })
@@ -212,7 +237,9 @@ test "the keyboard is followed while sway runs and its window forgotten when it 
 }
 
 test "the clock turns with the minute and the counts are asked again once they were answered" {
+    let files = provide { std.sys.Host } { ic.os.language.shipped(["en"]) }
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.os.language.speaks(files)
         ic.os.kernel.Script.show(.Some(moment(5, 12, 34, 50)))
         ic.os.events.Happenings.happens(.Done { tag: ATTENTION, ran: bounded.hung() })
         // Two waits of five seconds for a sway, by when the minute has turned and the counts are due.

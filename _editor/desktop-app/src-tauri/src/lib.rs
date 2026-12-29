@@ -647,6 +647,8 @@ pub fn run() {
             engine_keeper::start(app.handle());
             // On Intentic OS, the drives a person plugs in, watched and told to every window (os_settings.rs).
             os_settings::start(app.handle());
+            // And the language the reader reads the app in, which is the PC's (os_settings/language.rs).
+            os_settings::language::start(windows::prefs::language(app.handle()));
             // What earlier runs left on disk (2026-10-05): run transcripts past the newest few (scripts.rs), and the paths
             // files of bring-backs (project.rs) and the archives of drops (drop_copy.rs) a crash cut short. Off the
             // launch's thread: it is a folder or two read.
