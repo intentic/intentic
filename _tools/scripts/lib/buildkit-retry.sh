@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Retry BuildKit's own transient faults: a dropped connection while it lists workers, a registry it could not connect
-# to while resolving image metadata, and a lower snapshot that disappeared while applying a cached diff; and one of a
-# step's own, npm losing its connection inside a RUN. Compile errors, registry refusals and timeouts mid-build retain
-# their original status without a retry.
+# to while resolving image metadata, and a lower snapshot that disappeared while applying a cached diff; and steps'
+# own, npm losing its connection or apt failing to fetch on a connection or DNS error inside a RUN. Compile errors,
+# registry refusals and timeouts mid-build retain their original status without a retry.
 # npm retries a request that fails, but not a package whose body is cut off halfway (ECONNRESET, network aborted: the pi
 # pack on omen, run 50940252332). The steps before it are cached, so the retry starts at the install that lost it.
 # The gap grows per attempt (5s, 10s, 15s): a runner losing its route out does so for seconds, not for one try
@@ -22,6 +22,7 @@ buildkit_retry_transient() {
         -e 'failed to resolve source metadata for .*dial tcp .*connect: (no route to host|network is unreachable|connection refused)' \
         -e 'failed to apply diffs: failed to stat lower snapshot [^ ]+: snapshot [^ ]+ does not exist: not found' \
         -e 'npm error code (ECONNRESET|ETIMEDOUT|ERR_SOCKET_TIMEOUT|EAI_AGAIN)' \
+        -e 'E: Failed to fetch .*(Unable to connect to|Could not connect to|Temporary failure resolving)' \
         -- "$1"
 }
 

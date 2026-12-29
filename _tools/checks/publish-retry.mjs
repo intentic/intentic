@@ -33,12 +33,17 @@ const SUBJECTS = [
                 "ERROR: failed to build: failed to solve: failed to compute cache key: failed to apply diffs: failed to stat lower snapshot hyj6mo6bqv67q9ewajxcr88x0: snapshot hyj6mo6bqv67q9ewajxcr88x0 does not exist: not found",
             ],
             ["npm's download was cut off inside a pack's install (killed images in run 50940252332)", "#44 18.43 npm error code ECONNRESET"],
+            [
+                "apt could not connect to deb.debian.org inside the browser pack (killed dev sandbox rebuild on rog)",
+                "#26 209.0 E: Failed to fetch http://deb.debian.org/debian/pool/main/x/xsettingsd/xsettingsd_1.0.2-1_amd64.deb  Unable to connect to deb.debian.org:http:",
+            ],
         ],
         failAtOnce: [
             ["an image that does not exist", "ERROR: failed to solve: failed to resolve source metadata for docker.io/library/nope:1: docker.io/library/nope:1: not found"],
             ["a broken Dockerfile", "ERROR: failed to solve: dockerfile parse error on line 3: unknown instruction: RUNN"],
             ["a compile failure", 'ERROR: process "/bin/sh -c cargo build --release" did not complete successfully: exit code: 101'],
             ["an npm version that does not exist", "#44 1.20 npm error code ETARGET"],
+            ["an apt package that does not exist", "#26 1.20 E: Unable to locate package nope"],
             ["a registry refusal", "ERROR: failed to solve: unauthorized: authentication required"],
             ["an unreachable Docker daemon", "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"],
             ["an expired build deadline", "ERROR: failed to solve: DeadlineExceeded: context deadline exceeded"],

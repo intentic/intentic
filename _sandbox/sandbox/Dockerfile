@@ -22,7 +22,8 @@ LABEL org.opencontainers.image.source=https://github.com/intentic/intentic
 # docker-clean safe: Debian's drop-in deletes the archives after each install, which would empty the very cache
 # mount it is meant to fill, but with it gone an UNMOUNTED apt block would commit its .debs into the image.
 RUN rm -f /etc/apt/apt.conf.d/docker-clean \
-    && printf 'Binary::apt::APT::Keep-Downloaded-Packages "true";\n' > /etc/apt/apt.conf.d/99intentic-keep-downloads
+    && printf 'Binary::apt::APT::Keep-Downloaded-Packages "true";\n' > /etc/apt/apt.conf.d/99intentic-keep-downloads \
+    && printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' > /etc/apt/apt.conf.d/80-intentic-downloads
 # EVERY DOWNLOAD RETRIES, the same files' other rule: `curl -fsSL --retry 5 --retry-all-errors … -o <file>`, never curl
 # piped into tar or sh. Plain --retry skips a refused connect, and a retry can't rewind a pipe, only a file. Measured
 # 2026-12-15 on rog: one refused connect to github.com mid-`tools` failed a rebuild while the engine's network was
