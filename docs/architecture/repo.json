@@ -986,6 +986,7 @@
                 "The first sandbox is asked to look after the PC. Others can if allowed."
             ],
             "tasks": [
+                "intentic-os-parts",
                 "intentic-os",
                 "intentic-browser",
                 "intentic-os-games",

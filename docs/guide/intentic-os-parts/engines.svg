@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 330" width="600" height="450" role="img" aria-labelledby="t">
+<title id="t">The container engine under the sandboxes on each kind of machine</title>
+<style>svg{--bg:#fff;--card:#f6f6f7;--line:#d5d7dc;--edge:#8b919c;--ink:#191919;--soft:#555b67;--blue:#1f6fcb;--bluewash:#eaf3fd}
+@media (prefers-color-scheme:dark){svg{--bg:#191919;--card:#242528;--line:#3d4046;--edge:#858b96;--ink:#f0f0f0;--soft:#adb1ba;--blue:#6cacf3;--bluewash:#1b2c41}}
+text{font-family:"Public Sans",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;fill:var(--ink)}
+.b{font-weight:600;font-size:15px}.s{fill:var(--soft)}.m{text-anchor:middle}
+.bg{fill:var(--bg)}.card{fill:var(--card);stroke:var(--line)}.blue{fill:var(--bluewash);stroke:var(--blue)}
+.lit{stroke:var(--ink);stroke-width:1.5}.chip{fill:var(--bg);stroke:var(--edge)}.ghost{fill:none;stroke:var(--edge);stroke-dasharray:4 4}</style>
+<rect width="440" height="330" rx="8" class="bg"/>
+<text x="78" y="30" class="b m">Intentic OS</text>
+<text x="220" y="30" class="b m">Windows PC</text>
+<text x="362" y="30" class="b m">Linux or Mac</text>
+<rect x="12" y="44" width="416" height="44" rx="8" class="blue"/>
+<text x="220" y="71" class="b m">The same sandboxes</text>
+<rect x="12" y="98" width="132" height="142" rx="8" class="card"/>
+<rect x="21" y="142" width="114" height="26" rx="6" class="chip"/><text x="78" y="160" class="m">Docker Engine</text>
+<text x="78" y="190" class="s m">built in</text>
+<rect x="154" y="98" width="132" height="142" rx="8" class="card lit"/>
+<text x="220" y="122" class="b m">intentic-engine</text>
+<rect x="163" y="142" width="114" height="26" rx="6" class="chip"/><text x="220" y="160" class="m">Docker Engine</text>
+<text x="220" y="186" class="s m">or, if you choose</text>
+<rect x="163" y="196" width="114" height="26" rx="6" class="ghost"/><text x="220" y="214" class="m">engined (Kiri)</text>
+<rect x="296" y="98" width="132" height="142" rx="8" class="card"/>
+<rect x="305" y="142" width="114" height="26" rx="6" class="chip"/><text x="362" y="160" class="m">Docker Engine</text>
+<text x="362" y="186" class="s m">or, on a Mac</text>
+<rect x="301" y="196" width="122" height="26" rx="6" class="chip"/><text x="362" y="214" class="m">Docker Desktop</text>
+<rect x="12" y="250" width="132" height="68" rx="8" class="card"/><text x="78" y="289" class="m">Its own Linux</text>
+<rect x="154" y="250" width="132" height="29" rx="8" class="card"/><text x="220" y="269" class="m">WSL 2</text>
+<rect x="154" y="289" width="132" height="29" rx="8" class="card"/><text x="220" y="308" class="m">Windows</text>
+<rect x="296" y="250" width="132" height="68" rx="8" class="card"/><text x="362" y="289" class="m">Your system</text>
+</svg>

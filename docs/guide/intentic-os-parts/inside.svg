@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 612" width="600" height="835" role="img" aria-labelledby="t">
+<title id="t">A PC with Intentic OS, cut open from the screen to the disk</title>
+<style>svg{--bg:#fff;--card:#f6f6f7;--line:#d5d7dc;--edge:#8b919c;--ink:#191919;--soft:#555b67;--data:#b8500c;--datawash:#fdf0e6;--blue:#1f6fcb;--bluewash:#eaf3fd}
+@media (prefers-color-scheme:dark){svg{--bg:#191919;--card:#242528;--line:#3d4046;--edge:#858b96;--ink:#f0f0f0;--soft:#adb1ba;--data:#f0914d;--datawash:#38251a;--blue:#6cacf3;--bluewash:#1b2c41}}
+text{font-family:"Public Sans",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;fill:var(--ink)}
+.b{font-weight:600;font-size:15px}.s{fill:var(--soft)}.m{text-anchor:middle}.d{fill:var(--data)}
+.bg{fill:var(--bg)}.card{fill:var(--card);stroke:var(--line)}.blue{fill:var(--bluewash);stroke:var(--blue)}.data{fill:var(--datawash);stroke:var(--data)}
+.chip{fill:var(--bg);stroke:var(--edge)}.tile{fill:var(--bg);stroke:var(--line)}.ghost{fill:none;stroke:var(--edge);stroke-dasharray:4 4}
+.w{fill:none;stroke:var(--edge);stroke-width:1.5}.r{stroke:var(--line)}</style>
+<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" style="fill:var(--edge)"/></marker></defs>
+<rect width="440" height="612" rx="8" class="bg"/>
+<rect x="12" y="12" width="416" height="94" rx="8" class="blue"/>
+<path d="M12 42H428" stroke="var(--blue)"/>
+<text x="62" y="35" class="s m">Website</text>
+<path d="M104 42V26Q104 20 110 20H186Q192 20 192 26V42" fill="var(--bg)" stroke="var(--blue)"/>
+<text x="148" y="35" class="m">Sandbox</text>
+<text x="220" y="35" class="s m">App</text>
+<text x="28" y="79" class="b">What you see</text>
+<rect x="222" y="61" width="126" height="26" rx="6" class="chip"/><text x="285" y="79" class="m">Intentic Browser</text>
+<rect x="356" y="61" width="56" height="26" rx="6" class="chip"/><text x="384" y="79" class="m">Sway</text>
+<path d="M192 106V124M248 106V124" class="w"/>
+<rect x="12" y="124" width="416" height="382" rx="8" class="card"/>
+<path d="M12 232V132Q12 124 20 124H420Q428 124 428 132V232Z" class="blue"/>
+<text x="28" y="154" class="b">Your sandboxes</text>
+<rect x="28" y="172" width="116" height="44" rx="6" class="tile"/><text x="86" y="199" class="m">Sandbox</text>
+<rect x="156" y="172" width="116" height="44" rx="6" class="tile"/><text x="214" y="199" class="m">Sandbox</text>
+<rect x="288" y="149" width="124" height="73" rx="8" class="ghost"/>
+<rect x="298" y="136" width="104" height="26" rx="6" class="chip"/><text x="350" y="154" class="m">Kata microVM</text>
+<rect x="296" y="172" width="108" height="44" rx="6" class="tile"/><text x="350" y="199" class="m">Sandbox</text>
+<text x="28" y="264" class="b">Runs the sandboxes</text>
+<rect x="298" y="246" width="114" height="26" rx="6" class="chip"/><text x="355" y="264" class="m">Docker Engine</text>
+<path d="M12 286H428" class="r"/>
+<text x="28" y="314" class="b">Starts and updates it all</text>
+<text x="28" y="335" class="s">One program of ours, no systemd</text>
+<rect x="348" y="307" width="64" height="26" rx="6" class="chip"/><text x="380" y="325" class="m">Blood</text>
+<path d="M12 352H428" class="r"/>
+<text x="28" y="384" class="b">Drives the hardware</text>
+<rect x="312" y="366" width="100" height="26" rx="6" class="chip"/><text x="362" y="384" class="m">Linux kernel</text>
+<path d="M12 406H428" class="r"/>
+<text x="28" y="432" class="b">The disk</text>
+<rect x="28" y="444" width="120" height="50" rx="6" class="tile"/><text x="88" y="465" class="m">System A</text><text x="88" y="484" class="s m">read-only</text>
+<rect x="160" y="444" width="120" height="50" rx="6" class="tile"/><text x="220" y="465" class="m">System B</text><text x="220" y="484" class="s m">next update</text>
+<rect x="292" y="444" width="120" height="50" rx="6" class="data"/><text x="352" y="465" class="m d">Your data</text><text x="352" y="484" class="s m">never replaced</text>
+<path d="M220 542V497" class="w" marker-end="url(#a)"/>
+<text x="232" y="530" class="s">one image per release</text>
+<rect x="12" y="542" width="416" height="58" rx="8" class="ghost"/>
+<text x="28" y="566" class="b">Builds the system</text>
+<text x="28" y="587" class="s">Used before release, not on the PC</text>
+<rect x="364" y="558" width="48" height="26" rx="6" class="chip"/><text x="388" y="576" class="m">Nix</text>
+</svg>

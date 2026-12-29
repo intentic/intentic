@@ -1,4 +1,5 @@
 ---
+import { docsHref } from "@intentic/site-content/docs";
 import { WHERE_IT_RUNS_PATH } from "@intentic/site-content/product";
 import { githubUrl } from "@intentic/site-content/site";
 import BaseLayout from "../layouts/BaseLayout.astro";
@@ -106,6 +107,11 @@ const notYet = [...(release === undefined ? ["Signed releases"] : []), "Secure B
                     ))
                 }
             </dl>
+            <p class="mt-6 text-sm">
+                <a href={docsHref("intentic-os-parts")} class="text-link hover:underline">
+                    See inside: every part, and what each does
+                </a>
+            </p>
         </Band>
 
         <Band ground="wall" labelledby="differs-heading">

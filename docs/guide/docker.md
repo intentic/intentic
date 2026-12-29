@@ -6,7 +6,7 @@ A sandbox on your own machine runs as one Docker container, so your files stay o
 
 | Machine | What to do |
 | --- | --- |
-| Windows | Nothing. intentic sets up its own engine in WSL2. Docker Desktop is not needed. |
+| Windows | Nothing. intentic sets up [its own engine](intentic-os-parts.md#which-engine-runs-your-sandboxes) in WSL2. Docker Desktop is not needed. |
 | Linux | The setup command offers to install Docker Engine. Or [install it yourself](https://docs.docker.com/engine/install/). |
 | macOS | The setup command offers to install Docker Desktop. Or [install it yourself](https://docs.docker.com/desktop/setup/install/mac-install/). |
 

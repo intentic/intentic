@@ -2,9 +2,7 @@
 
 Use Intentic OS to turn a spare 64-bit Intel or AMD PC with UEFI into a host for your sandboxes.
 
-![Browser tabs sit over sandboxes, OS services, and two read-only system slots beside your data, all on PC hardware.](intentic-os/layers.svg)
-
-[Intentic Browser](intentic-browser.md) puts websites, sandboxes and apps in the same tabs. On Intentic OS it runs in a container, away from your files and the container engine.
+[See what it is made of](intentic-os-parts.md), from the screen down to the disk. The screen is [Intentic Browser](intentic-browser.md), with websites, sandboxes and apps in the same tabs.
 
 ## Install it
 
