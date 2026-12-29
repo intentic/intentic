@@ -249,6 +249,10 @@ impl Session {
         self.closed.drain(..over);
     }
 
+    pub fn forget_closed(&mut self) {
+        self.closed.clear();
+    }
+
     pub fn reopen_window(&mut self) -> Option<Kept> {
         self.closed.pop()
     }

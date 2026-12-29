@@ -210,8 +210,6 @@ pub fn run() {
             browser::browser_dark_site,
             browser::browser_blocker,
             browser::browser_blocker_site,
-            browser::browser_bookmarks,
-            browser::browser_keep_bookmarks,
             browser::browser_suggest,
             browser::browser_window,
             browser::browser_permissions,

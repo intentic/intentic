@@ -1,9 +1,8 @@
 import "@intentic/testing/dom";
 import { unstubbed } from "@intentic/testing";
 import PrimeVue from "primevue/config";
-import { nextTick, ref, shallowReactive } from "vue";
+import { nextTick, shallowReactive } from "vue";
 import type { LocalBrowserHost, LocalBrowserState, LocalBrowserTab } from "../../../app/environments/localHost";
-import type { HistoryOverlay } from "../../../features/browsers/history/historyOverlay";
 import { mounting } from "../../../testing/mounting";
 import type { OpenFace } from "../opener/openThings";
 import BrowserStage from "./BrowserStage.vue";
@@ -22,8 +21,6 @@ const held = async (face: OpenFace, { seesThrough = false } = {}) => {
     const props = shallowReactive<Record<string, unknown> & { joining: Joining | undefined }>({
         host: unstubbed<LocalBrowserHost>(`host`, { seesThrough, place: async () => undefined, picture: async () => undefined }),
         state,
-        // SAFETY: closed, and nothing of it is asked for but that.
-        library: { shown: ref(false) } as unknown as HistoryOverlay,
         roster: undefined,
         act: async () => undefined,
         carried: undefined,

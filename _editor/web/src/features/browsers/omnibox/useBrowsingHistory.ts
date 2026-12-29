@@ -30,17 +30,25 @@ const byWorth = (left: BrowsingEntry, right: BrowsingEntry): number => right.fre
 
 /** What an answer makes of what was held: the whole of it replaced, or only what changed merged in. */
 export const mergeHistory = (before: HeldHistory, answer: BrowsingHistory): HeldHistory => {
-    const entries = answer.full ? answer.entries : mergeEntries(before.entries, answer.entries, answer.removed);
     const terms = answer.full ? answer.terms : mergeTerms(before.terms, answer.terms);
     const changed = answer.full || answer.entries.length > 0 || answer.removed.length > 0;
+    const entries = changed
+        ? (answer.full ? answer.entries : mergeEntries(before.entries, answer.entries, answer.removed)).toSorted(byWorth)
+        : before.entries;
     return {
-        entries: changed ? entries.toSorted(byWorth) : before.entries,
-        prepared: changed ? prepareHistory(entries.toSorted(byWorth)) : before.prepared,
+        entries,
+        prepared: changed ? prepareAgain(before.prepared, entries) : before.prepared,
         terms,
         profiles: answer.profiles,
         cursor: answer.cursor,
         loaded: true,
     };
+};
+
+// Only what changed is prepared: a page gone to is one of thousands, and is told of at the next press.
+const prepareAgain = (before: readonly PreparedEntry[], entries: readonly BrowsingEntry[]): PreparedEntry[] => {
+    const known = new Map(before.map((page) => [page.entry, page]));
+    return entries.flatMap((entry) => known.get(entry) ?? prepareHistory([entry]));
 };
 
 const mergeEntries = (before: readonly BrowsingEntry[], changed: readonly BrowsingEntry[], removed: readonly string[]): BrowsingEntry[] => {

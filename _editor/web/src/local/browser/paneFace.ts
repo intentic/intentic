@@ -1,16 +1,10 @@
 import type { LocalBrowserTab } from "../../app/environments/localHost";
 
 /** What the browser's own page draws where a tab's page would be. `arriving` is on its way, and gives way to that page. */
-export type PaneFace = `library` | `private` | `newTab` | `reading` | `arriving` | `crashed` | `trouble`;
+export type PaneFace = `private` | `newTab` | `reading` | `arriving` | `crashed` | `trouble`;
 
 /** Which of them is in the place of `tab`; none where its own page is, or its program's window. Pure. */
-export const faceOf = (
-    tab: LocalBrowserTab,
-    { library, isPrivate }: { readonly library: boolean; readonly isPrivate: boolean },
-): Exclude<PaneFace, `arriving`> | undefined => {
-    if (library) {
-        return `library`;
-    }
+export const faceOf = (tab: LocalBrowserTab, isPrivate: boolean): Exclude<PaneFace, `arriving`> | undefined => {
     if (tab.url === ``) {
         return isPrivate ? `private` : `newTab`;
     }

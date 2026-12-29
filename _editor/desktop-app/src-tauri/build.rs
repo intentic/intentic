@@ -44,8 +44,6 @@ const COMMANDS: &[&str] = &[
     "browser_dark_site",
     "browser_blocker",
     "browser_blocker_site",
-    "browser_bookmarks",
-    "browser_keep_bookmarks",
     "browser_suggest",
     "browser_window",
     "browser_permissions",

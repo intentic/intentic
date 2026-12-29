@@ -1,4 +1,3 @@
-import type { BookmarkNode } from "@intentic/sandbox-contract/schemas/bookmarks";
 import type { BrowserPermission, PermissionSetting } from "@intentic/sandbox-contract/schemas/browser-tools";
 import type { BrowsingForget, BrowsingHistory } from "@intentic/sandbox-contract/schemas/browsing";
 import type { AppMark } from "@intentic/sandbox-contract/schemas/native-apps";
@@ -579,7 +578,7 @@ export interface LocalBrowserDownload {
 }
 
 /** Something this page draws, asked for by a key pressed while a web page had the keyboard. */
-export type LocalBrowserWanted = `newTab` | `address` | `history` | `star` | `bookmarksBar` | `find` | `downloads` | `field`;
+export type LocalBrowserWanted = `newTab` | `address` | `history` | `find` | `downloads` | `field`;
 
 export interface LocalBrowserMenuWords {
     readonly openTab: string;
@@ -636,17 +635,13 @@ export interface LocalBrowserHost {
     readingSource(id: number): Promise<LocalBrowserSource | undefined>;
     /** A picture of that document as an address to draw, had from its site with no cookie; none where there is none. */
     readingPicture(id: number, url: string): Promise<string | undefined>;
+    /** Each page with the `times` it was gone to besides, where they are more than its last (local/browser/history/). */
     history(since: string | undefined): Promise<BrowsingHistory>;
     forget(what: BrowsingForget): Promise<number>;
     /** What a page's right-click menu says of what it can do with a link, a picture or a selection. */
     menuWords(words: LocalBrowserMenuWords): Promise<void>;
     /** Each site's icon as an address to draw, by its host without `www.`, for the sites in the history. */
     icons(): Promise<ReadonlyMap<string, string>>;
-    /** The bookmarks as kept, depth first; empty before any were. */
-    bookmarks(): Promise<readonly BookmarkNode[]>;
-    /** Keeps them whole, and every window of the browser hears of it. */
-    keepBookmarks(nodes: readonly BookmarkNode[]): Promise<void>;
-    onBookmarks(listener: () => void): () => void;
     agents(): Promise<LocalBrowserAgents>;
     onAgents(listener: (agents: LocalBrowserAgents) => void): () => void;
     /** What agents may do on a site from now on; nothing, with no mode. */

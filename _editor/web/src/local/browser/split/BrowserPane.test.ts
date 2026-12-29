@@ -2,7 +2,6 @@ import "@intentic/testing/dom";
 import PrimeVue from "primevue/config";
 import { nextTick } from "vue";
 import type { LocalBrowserHost, LocalBrowserTab } from "../../../app/environments/localHost";
-import type { HistoryOverlay } from "../../../features/browsers/history/historyOverlay";
 import { mounting } from "../../../testing/mounting";
 import BrowserPane from "./BrowserPane.vue";
 
@@ -14,15 +13,13 @@ const placeOf = (tab: Partial<LocalBrowserTab>, laid = true): HTMLElement => {
     const drawn = mount(
         BrowserPane,
         {
-            // SAFETY: a page or a window laid over the place asks nothing of the app, and no library is open over it.
+            // SAFETY: a page or a window laid over the place asks nothing of the app.
             host: {} as LocalBrowserHost,
-            library: {} as HistoryOverlay,
             tab: { id: 1, url: `https://a.example/`, title: `A`, loading: false, back: false, forward: false, ...tab },
             active: true,
             laid,
             seen: false,
             ground: `rgb(1, 2, 3)`,
-            hasLibrary: false,
             isPrivate: false,
             roster: undefined,
         },

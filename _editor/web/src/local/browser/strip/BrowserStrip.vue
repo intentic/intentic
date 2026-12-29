@@ -54,7 +54,7 @@ const { host, state, roster, sandboxes, carrier, marks, thingCarrier } = defineP
     carrier: StripCarrier<StripTab>;
     /** And what is dragged out of the +. */
     thingCarrier: StripCarrier<OpenThing>;
-    /** The bookmarks and the sites' icons, for what the + finds. */
+    /** The sites' icons, for what the + finds. */
     marks: PageMarks;
 }>();
 const emit = defineEmits<{
@@ -121,11 +121,10 @@ const openNew = (): void => {
         opener.value?.toggle();
     }
 };
-defineExpose({ openNew });
-
 // A tab on its way to a sandbox, while the reader is asked what goes with it.
 const sending = shallowRef<{ readonly sandbox: LocalBrowserSandbox; readonly tab: { readonly id: number; readonly url: string } }>();
 const bar = useTemplateRef<HTMLElement>(`bar`);
+defineExpose({ openNew, bar });
 // Whether one more can stand with tab `id` and what it is side by side with, which have the strip's width to be so in.
 const hasRoomBy = (id: number): boolean => hasRoomFor(inFront(tabs.value, id).length + 1, bar.value?.clientWidth ?? 0);
 const canJoin = (tab: StripTab, by: StripTab): boolean => hasRoomBy(idOf(by));

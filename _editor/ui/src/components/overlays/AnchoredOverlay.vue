@@ -122,6 +122,14 @@ const reposition = (): void => {
     });
 };
 
+// The page scrolled under its anchor. A list scrolled in the panel itself moves nothing, and is not to be measured at every line.
+const onScroll = (event: Event): void => {
+    const view = anchor?.ownerDocument.defaultView ?? window;
+    if (!(event.target instanceof view.Node && box.value?.contains(event.target) === true)) {
+        reposition();
+    }
+};
+
 // Tracks which document/window are armed, so disarming still works if the anchor later moves elsewhere.
 let armed: { readonly doc: Document; readonly view: Window; readonly observer: ResizeObserver } | undefined;
 
@@ -183,7 +191,7 @@ const disarm = (): void => {
     }
     armed.doc.removeEventListener(`pointerdown`, onPointerDown, true);
     armed.doc.removeEventListener(`keydown`, onKeydown, true);
-    armed.doc.removeEventListener(`scroll`, reposition, true);
+    armed.doc.removeEventListener(`scroll`, onScroll, true);
     armed.view.removeEventListener(`resize`, reposition);
     armed.view.removeEventListener(`blur`, onBlur);
     armed.observer.disconnect();
@@ -200,7 +208,7 @@ const arm = (): void => {
     // Capture phase: a panel that stops its own clicks can't also block this from dismissing or repositioning.
     doc.addEventListener(`pointerdown`, onPointerDown, true);
     doc.addEventListener(`keydown`, onKeydown, true);
-    doc.addEventListener(`scroll`, reposition, true);
+    doc.addEventListener(`scroll`, onScroll, true);
     view.addEventListener(`resize`, reposition);
     view.addEventListener(`blur`, onBlur);
     // Repositions on the panel's own resize (content growing, a group expanding) to keep it off the window edge.

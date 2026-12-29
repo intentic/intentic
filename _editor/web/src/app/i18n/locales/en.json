@@ -7425,6 +7425,10 @@
                 "open": "Open",
                 "openBeside": "Open {name} beside"
             },
+            "history": {
+                "moreFrom": "More from {site}",
+                "removeSite": "Remove all from {site}"
+            },
             "sandboxShortcut": "Alt+{number}",
             "allowOnce": "This time",
             "seeScreen": "See your screen",
@@ -7565,7 +7569,6 @@
                 "ours": "Light by itself, shown in the dark",
                 "asMade": "Shown as it was made",
                 "others": "Other light sites",
-                "all": "Light sites",
                 "never": "As made",
                 "app": "With Intentic",
                 "always": "Dark"
@@ -7579,7 +7582,6 @@
                 "out": "Ads and trackers are kept out",
                 "let": "Ads and trackers are let in",
                 "everywhere": "On every other site",
-                "all": "On every site",
                 "notices": "Hide cookie notices",
                 "refuse": "Reject cookies",
                 "refused": "Cookies rejected",

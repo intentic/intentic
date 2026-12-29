@@ -97,8 +97,6 @@ commands! {
     own::browser_dark_site(on)
     own::browser_blocker(on, notices, strict)
     own::browser_blocker_site(on)
-    own::browser_bookmarks()
-    own::browser_keep_bookmarks(nodes)
     own::browser_suggest(url)
     own::browser_window(url, private)
     own::browser_permissions()

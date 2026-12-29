@@ -7425,6 +7425,10 @@
                 "open": "Abrir",
                 "openBeside": "Abrir {name} al lado"
             },
+            "history": {
+                "moreFrom": "Más de {site}",
+                "removeSite": "Quitar todo de {site}"
+            },
             "sandboxShortcut": "Alt+{number}",
             "allowOnce": "Esta vez",
             "seeScreen": "Ver tu pantalla",
@@ -7565,7 +7569,6 @@
                 "ours": "Claro de por sí, mostrado en oscuro",
                 "asMade": "Mostrado como es",
                 "others": "Otros sitios claros",
-                "all": "Sitios claros",
                 "never": "Como son",
                 "app": "Como Intentic",
                 "always": "Oscuros"
@@ -7579,7 +7582,6 @@
                 "out": "Los anuncios y rastreadores se bloquean",
                 "let": "Los anuncios y rastreadores se permiten",
                 "everywhere": "En todos los demás sitios",
-                "all": "En todos los sitios",
                 "notices": "Ocultar los avisos de cookies",
                 "refuse": "Rechazar las cookies",
                 "refused": "Cookies rechazadas",

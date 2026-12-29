@@ -80,6 +80,18 @@ it(`opens on what a sandbox's agent asks, and goes once it is answered`, async (
     expect(card.answers.at(-1)).toEqual([1, `read`]);
 });
 
+it(`is a mark on every site, lit where agents may work on it, and none on Intentic's own`, async () => {
+    const mark = (): Element | null => document.querySelector(`button[aria-label="Agents"]`);
+    await mount();
+    expect(mark()?.querySelector(`.text-link`)).toBeNull();
+    mountCard.unmount();
+    await mount({ sites: { [HERE]: `read` } });
+    await waitFor(() => expect(mark()?.querySelector(`.text-link`)).not.toBeNull());
+    mountCard.unmount();
+    await mount({ sandboxes: [{ ...from, url: HERE, state: `open` }] });
+    await waitFor(() => expect(mark()).toBeNull());
+});
+
 it(`opens on a question that was waiting before the browser came up`, async () => {
     await mount({ asks: [site] });
     await waitFor(() => expect(questions()).toHaveLength(1));

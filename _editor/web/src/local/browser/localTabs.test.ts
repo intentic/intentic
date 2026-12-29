@@ -35,6 +35,8 @@ it.each<[string, LocalBrowserState, ReturnType<typeof pressedOf>]>([
     [`Ctrl+8`, THREE, undefined],
     [`Alt+ArrowLeft`, THREE, { act: { do: `back`, id: 2 } }],
     [`Ctrl+Shift+N`, THREE, { show: `privateWindow` }],
+    [`Ctrl+d`, THREE, { act: { do: `pin`, id: 2, pinned: true } }],
+    [`Ctrl+d`, state(1, tab(1, { pinned: true })), { act: { do: `pin`, id: 1, pinned: false } }],
     // Tabs side by side are each a stop on the way along the strip.
     [`Ctrl+Tab`, state(1, tab(1, { split: 7 }), tab(2, { split: 7 }), tab(3)), { act: { do: `select`, id: 2 } }],
     // Only a page worth reading turns into a document, and back.

@@ -694,6 +694,11 @@ impl Tabs {
             .collect()
     }
 
+    /// There is no way back to the closed tabs on what `is_gone`.
+    pub fn forget_closed(&mut self, is_gone: impl Fn(&str) -> bool) {
+        self.closed.retain(|(_, tab)| !is_gone(&tab.url));
+    }
+
     /// Whether tab `id` is on the strip, or closed and to be brought back.
     pub fn has(&self, id: u32) -> bool {
         self.at(id).is_some() || self.closed.iter().any(|(_, tab)| tab.id == id)
@@ -940,6 +945,16 @@ mod tests {
         assert_eq!(tabs.reopen(Some(1), 6), Some(1));
         assert_eq!((ids(&tabs), tabs.active()), (vec![6, 2, 5], Some(6)));
         assert_eq!(tabs.reopen(None, 7), None);
+    }
+
+    #[test]
+    fn a_closed_tab_on_a_forgotten_page_does_not_come_back() {
+        let mut tabs = three();
+        tabs.close(1);
+        tabs.close(3);
+        tabs.forget_closed(|url| url == "https://3.test/");
+        assert_eq!(ids_of(&tabs.closed()), vec![1]);
+        assert_eq!(tabs.get(2).map(|tab| tab.id), Some(2), "an open one stays");
     }
 
     #[test]

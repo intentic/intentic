@@ -148,7 +148,8 @@ const onRowClick = (event: MouseEvent, item: MenuItem): void => {
                 style: { minWidth: `min(${minWidth}rem, calc(100vw - ${2 * edgeGap}px))`, maxWidth: `calc(100vw - ${2 * edgeGap}px)` },
                 'data-area': `menu`,
             },
-            rootList: { class: [`!p-1`, !hasSubmenu && `overflow-y-auto overscroll-contain`], style: { maxHeight } },
+            // Its lit row is where the keys are: opened from a field, the list would wear the field's ring round all of it.
+            rootList: { 'data-quiet-focus': ``, class: [`!p-1`, !hasSubmenu && `overflow-y-auto overscroll-contain`], style: { maxHeight } },
             itemLink: `!flex !items-center !gap-2 !rounded !px-2 !py-1 !text-xs`,
             separator: `!my-1 !border-line-subtle`,
         }"
@@ -167,7 +168,9 @@ const onRowClick = (event: MouseEvent, item: MenuItem): void => {
                 </span>
                 <!-- The label, and under it the row's own consequence when it has one to state. -->
                 <span class="flex min-w-0 flex-1 flex-col">
-                    <span class="truncate" :class="item['danger'] === true ? `text-danger` : item.disabled === true ? `text-muted` : undefined">{{ item.label }}</span>
+                    <span class="truncate" :class="item['danger'] === true ? `text-danger` : item.disabled === true ? `text-muted` : undefined">{{
+                        item.label
+                    }}</span>
                     <span v-if="item['hint']" class="truncate text-2xs text-subtle">{{ item["hint"] }}</span>
                 </span>
                 <Icon v-if="item.items?.length" name="chevron-right" class="text-sm text-muted" />

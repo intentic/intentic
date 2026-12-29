@@ -1,6 +1,6 @@
 <!-- THE PLACE OF ONE TAB IN FRONT, by itself or beside another (splitLayout.ts): its page is laid over it by the app, and what
-     has no page is drawn here (paneFace.ts). That stays until the page is on screen over it: taken away as History closes, or
-     as a new tab sets out for a site, there is a blank to see until that has something to show. So a place is the same one as
+     has no page is drawn here (paneFace.ts). That stays until the page is on screen over it: taken away as a new
+     tab sets out for a site, there is a blank to see until that has something to show. So a place is the same one as
      another tab comes to the front in it.
      A program's window does not always fill its place (a dialog, an updater, a game of one size), and then stands in the
      middle of it: what it leaves free is the wallpaper, as round a window on any desktop (2026-12-27). Between two windows of a
@@ -10,15 +10,13 @@ import { Button, EmptyState, Icon } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, shallowRef, useTemplateRef, watch } from "vue";
 import type { LocalBrowserAct, LocalBrowserHost, LocalBrowserRoster, LocalBrowserTab } from "../../../app/environments/localHost";
-import BrowserLibrary from "../../../features/browsers/history/BrowserLibrary.vue";
-import type { HistoryOverlay } from "../../../features/browsers/history/historyOverlay";
 import { fileIconOf } from "../localTabs";
 import NewTab from "../newTab/NewTab.vue";
 import { faceOf, type PaneFace } from "../paneFace";
 import ReadingView from "../reading/ReadingView.vue";
 import PaneFind from "./PaneFind.vue";
 
-const { host, tab, active, laid, seen, ground, library, hasLibrary, isPrivate, roster } = defineProps<{
+const { host, tab, active, laid, seen, ground, isPrivate, roster } = defineProps<{
     host: LocalBrowserHost;
     tab: LocalBrowserTab;
     /** Of those side by side, the one the address bar is about: a press on what is drawn here makes it that. */
@@ -29,9 +27,6 @@ const { host, tab, active, laid, seen, ground, library, hasLibrary, isPrivate, r
     seen: boolean;
     /** What its page comes on. */
     ground: string | undefined;
-    /** The history and the bookmarks, and whether they are open over this one. */
-    library: HistoryOverlay;
-    hasLibrary: boolean;
     isPrivate: boolean;
     roster: LocalBrowserRoster | undefined;
 }>();
@@ -58,7 +53,7 @@ watch(
     },
     { immediate: true },
 );
-const own = computed<PaneFace | undefined>(() => faceOf(tab, { library: hasLibrary, isPrivate }) ?? (arriving.value ? `arriving` : undefined));
+const own = computed<PaneFace | undefined>(() => faceOf(tab, isPrivate) ?? (arriving.value ? `arriving` : undefined));
 const drawn = shallowRef(own.value);
 watch([own, () => laid, () => tab.program], ([here, there, program]) => {
     if (here !== undefined || there || program !== undefined) {
@@ -81,7 +76,7 @@ const troubles = computed(() => {
 const trouble = computed(() => (tab.trouble === undefined ? undefined : troubles.value[tab.trouble]));
 
 const still = useTemplateRef<HTMLCanvasElement>(`still`);
-const isFinding = computed(() => tab.find?.open === true && drawn.value !== `library`);
+const isFinding = computed(() => tab.find?.open === true);
 const find = useTemplateRef<InstanceType<typeof PaneFind>>(`find`);
 defineExpose({
     still,
@@ -99,9 +94,8 @@ defineExpose({
     >
         <PaneFind v-if="isFinding" ref="find" :key="tab.id" :tab="tab" :active="active" @act="act" />
         <div class="relative min-h-0 flex-1" @pointerdown.capture="!active && act({ do: `select`, id: tab.id })">
-            <BrowserLibrary v-if="drawn === `library`" v-model:mode="library.mode.value" @open="library.pick" @close="library.close" />
             <EmptyState
-                v-else-if="drawn === `private`"
+                v-if="drawn === `private`"
                 class="absolute inset-0"
                 icon="eye-slash"
                 :title="t(`local.browser.privateTitle`)"

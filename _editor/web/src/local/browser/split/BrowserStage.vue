@@ -3,7 +3,7 @@
      what they are drawn wider and narrower by, and let go by (SplitDivider.vue). A line over the one the address bar is about says which that is; it is drawn on
      the foot of the bar above, so nothing here has another size for being one of a few.
      A tab dragged here from the strip is shown the half of a place it would stand in, and so is one held over another's there,
-     and what the + (opener/) is about to open beside the one in front. -->
+     and what the + (opener/) or the history is about to open beside the one in front. -->
 <script setup lang="ts">
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
@@ -16,7 +16,6 @@ import type {
     LocalBrowserState,
     LocalBrowserTab,
 } from "../../../app/environments/localHost";
-import type { HistoryOverlay } from "../../../features/browsers/history/historyOverlay";
 import CardAhead from "../CardAhead.vue";
 import { isKept, type OpenFace } from "../opener/openThings";
 import { faceOf } from "../paneFace";
@@ -28,14 +27,13 @@ import { besideOf, comingOf, inFront, type Landing, landingOf, paneBoxes, paneSt
 import { useShares } from "./useShares";
 import type { Carried, Joining } from "./useTabCarry";
 
-const { host, state, library, roster, act, carried, joining, aimed } = defineProps<{
+const { host, state, roster, act, carried, joining, aimed } = defineProps<{
     host: LocalBrowserHost;
     state: LocalBrowserState | undefined;
-    library: HistoryOverlay;
     roster: LocalBrowserRoster | undefined;
     /** Answers once the app has done it, or would not. */
     act: (asked: LocalBrowserAct) => Promise<void>;
-    /** A tab off the strip under the pointer, or something out of the +, which is at this place of the page. */
+    /** A tab off the strip under the pointer, or something out of the + or the history, which is at this place of the page. */
     carried: Carried | undefined;
     /** One held over another on the strip, to come side by side with it. */
     joining: Joining | undefined;
@@ -53,14 +51,13 @@ const stage = useTemplateRef<HTMLElement>(`stage`);
 
 const tabs = computed(() => inFront(state?.tabs ?? [], state?.active));
 const isPrivate = computed(() => state?.private === true);
-const hasLibrary = (tab: LocalBrowserTab): boolean => library.shown.value && tab.id === state?.active;
 const isLaid = (id: number): boolean => state?.laid.includes(id) === true;
 
 // The same ones as long as nothing about where they are laid is another: the app says how its tabs are at every turn.
 const stagePanes = computed<readonly StagePane[]>((was) => {
     const now = tabs.value.map((tab) => ({
         id: tab.id,
-        drawn: faceOf(tab, { library: hasLibrary(tab), isPrivate: isPrivate.value }) !== undefined,
+        drawn: faceOf(tab, isPrivate.value) !== undefined,
         program: tab.program !== undefined,
         row: tab.find?.open === true,
     }));
@@ -179,8 +176,6 @@ defineExpose({ landing, focusFind });
             :laid="isLaid(tab.id)"
             :seen="isSeenThrough(stagePanes[at])"
             :ground="tab.id === state?.active ? (state?.ground ?? undefined) : undefined"
-            :library="library"
-            :has-library="hasLibrary(tab)"
             :is-private="isPrivate"
             :roster="roster"
             @act="act"

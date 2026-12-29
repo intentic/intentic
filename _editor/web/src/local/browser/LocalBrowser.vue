@@ -7,13 +7,12 @@
      back, forward and reload, the address, then the page's own part (bar/PageBar.vue), then the browser's. A sandbox has all of it,
      as a website does: it has pages to go back through, one that hangs is loaded again, and where it is can be read and
      copied. Nothing in the window moves as one tab gives way to another. What is only of the web's (its adverts, its
-     colours, a bookmark, the extensions) is drawn for a website alone. Until then a sandbox had the whole stage, up to the
+     colours, the extensions) is drawn for a website alone. Until then a sandbox had the whole stage, up to the
      strip. Of tabs side by side it is about the one the keyboard is in.
      THE MIDDLE IS A SANDBOX'S WHERE IT HAS SOMETHING FOR IT (2026-12-28, bar/PageCentre.vue): its address is its name, which
      needs little of a bar that has nothing else in it, and its search was a row of its own over every page. Written in, the
      address has the room back. -->
 <script setup lang="ts">
-import { errorMessage } from "@intentic/base/errors";
 import { AnchoredOverlay, Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
@@ -27,14 +26,9 @@ import type {
     LocalBrowserState,
     LocalBrowserTab,
 } from "../../app/environments/localHost";
-import BookmarksBar from "../../features/browsers/bookmarks/BookmarksBar.vue";
-import { bookmarksBarShown, toggleBookmarksBar } from "../../features/browsers/bookmarks/bookmarksBar";
 import { useHeldAddress } from "../../features/browsers/heldAddress";
-import BookmarkStar from "../../features/browsers/bookmarks/BookmarkStar.vue";
 import { pageMarks } from "../../features/browsers/bookmarks/bookmarkTree";
 import { provideSiteIcons } from "../../features/browsers/siteInfo/siteIcons";
-import LibraryMenuItems from "../../features/browsers/bookmarks/LibraryMenuItems.vue";
-import { useHistoryOverlay } from "../../features/browsers/history/historyOverlay";
 import { engineName, searchUrl } from "../../features/browsers/omnibox/engines";
 import Omnibox from "../../features/browsers/Omnibox.vue";
 import SiteInfo from "../../features/browsers/siteInfo/SiteInfo.vue";
@@ -50,6 +44,7 @@ import { sendPlaces } from "./downloads/localDownloads";
 import { sandboxPath } from "./sandboxPaths";
 import ExtensionOffer from "./ExtensionOffer.vue";
 import { extensionAt, type StoreExtension } from "./extensionStores";
+import HistoryPanel from "./history/HistoryPanel.vue";
 import { provideLocalBrowsing } from "./localBrowsing";
 import { addressShown, fileIconOf, hasWords, pageOf, pressedOf, programIconOf, sandboxPressed } from "./localTabs";
 import PageAsking from "./PageAsking.vue";
@@ -66,6 +61,7 @@ import { useTabCarry } from "./split/useTabCarry";
 import { useOpening } from "./opener/useOpening";
 import BrowserStrip from "./strip/BrowserStrip.vue";
 import { usePageSite } from "./usePageSite";
+import SearchEngineRow from "./SearchEngineRow.vue";
 import { useSwitchable } from "./useSwitchable";
 
 const { host, sandboxes } = defineProps<{
@@ -78,7 +74,7 @@ const { host, sandboxes } = defineProps<{
 const t = useT();
 const state = shallowRef<LocalBrowserState>();
 const isPrivate = computed(() => state.value?.private === true);
-const { engine, bookmarks, icons } = provideLocalBrowsing(host, () => isPrivate.value);
+const { engine, icons } = provideLocalBrowsing(host, () => isPrivate.value);
 
 const tabs = computed(() => state.value?.tabs ?? []);
 const active = computed(() => tabs.value.find((tab) => tab.id === state.value?.active));
@@ -111,7 +107,7 @@ const webPage = computed(() => (isDrawn.value ? undefined : page.value));
 const ownIcon = computed(() =>
     active.value === undefined || box.value !== undefined ? undefined : (fileIconOf(active.value) ?? programIconOf(active.value)),
 );
-const marks = computed(() => pageMarks(bookmarks.nodes.value, pages.value, icons.value));
+const marks = computed(() => pageMarks([], pages.value, icons.value));
 provideSiteIcons(computed(() => marks.value.icons));
 const pageSite = usePageSite(
     host,
@@ -148,12 +144,10 @@ const agents = useTemplateRef<{
     isOn: boolean;
     sandboxes: readonly LocalBrowserSandbox[];
 }>(`agents`);
-const dark = useTemplateRef<{ open: () => void }>(`dark`);
 const video = useTemplateRef<{ open: () => void }>(`video`);
-const blocker = useTemplateRef<{ open: () => void }>(`blocker`);
 const extensionList = useTemplateRef<{ open: () => void }>(`extensionList`);
 const downloads = useTemplateRef<{ open: () => void; isListed: boolean }>(`downloads`);
-const star = useTemplateRef<{ toggle: () => Promise<void> }>(`star`);
+const history = useTemplateRef<{ toggle: () => void }>(`history`);
 const stage = useTemplateRef<InstanceType<typeof BrowserStage>>(`stage`);
 
 // What was typed stays in the bar until its page answers.
@@ -170,9 +164,6 @@ const go = (url: string, newTab: boolean): void => {
         act({ do: `navigate`, id: tab.id, url });
     }
 };
-const library = useHistoryOverlay(go);
-// Another tab picked, or an address gone to, is the page wanted back.
-watch([front, () => active.value?.url], () => library.close());
 
 const stands = computed(() => page.value !== undefined && active.value?.crashed !== true && active.value?.trouble === undefined);
 // Read as a document, which this page draws: there is no page of the site's.
@@ -227,8 +218,8 @@ const onLaid = (id: number): void => {
 
 /* A TAB DRAGGED OFF THE STRIP. */
 const { carried, joining, carrier } = useTabCarry(() => stage.value?.landing, act);
-/* WHAT THE + OPENS, by itself or beside what is in front. */
-const strip = useTemplateRef<{ openNew: () => void }>(`strip`);
+/* WHAT THE + AND THE HISTORY OPEN, by itself or beside what is in front. */
+const strip = useTemplateRef<InstanceType<typeof BrowserStrip>>(`strip`);
 const opening = useOpening({ act: done, front: active, carried, landing: () => stage.value?.landing });
 const { aimed } = opening;
 
@@ -295,9 +286,7 @@ const step = (verb: `back` | `forward` | `reload` | `stop`): void => {
 const SHOWS = {
     newTab: () => strip.value?.openNew(),
     address: () => omnibox.value?.focus(),
-    history: () => library.open(),
-    star: () => void star.value?.toggle(),
-    bookmarksBar: toggleBookmarksBar,
+    history: () => history.value?.toggle(),
     // Once what the app said with it is drawn, the field among it.
     find: () => void nextTick(() => front.value !== undefined && stage.value?.focusFind(front.value)),
     dark: () => void host.darkSite().catch((error: unknown) => console.warn(`browser: this page has nothing to turn dark`, error)),
@@ -484,23 +473,13 @@ onBeforeUnmount(() => {
                         <BrowserAgents v-if="!isPrivate" ref="agents" :host="host" :url="webPage?.url" :menu="menuTrigger ?? undefined" />
                         <BrowserBlocker
                             v-if="state?.blocker"
-                            ref="blocker"
                             :host="host"
                             :url="site"
                             :state="state.blocker"
                             :stopped="active?.blocked ?? 0"
                             :refused="active?.refused === true"
-                            :menu="menuTrigger ?? undefined"
                         />
-                        <BrowserDark
-                            ref="dark"
-                            :host="host"
-                            :url="site"
-                            :look="active?.look"
-                            :when="state?.dark ?? `never`"
-                            :menu="menuTrigger ?? undefined"
-                        />
-                        <BookmarkStar ref="star" :page="webPage" />
+                        <BrowserDark :host="host" :url="site" :look="active?.look" :when="state?.dark ?? `never`" />
                     </template>
                 </Omnibox>
                 <SiteInfo
@@ -591,7 +570,10 @@ onBeforeUnmount(() => {
                                 state?.screen === true ? t(`local.browser.newPrivateTab`) : t(`local.browser.newPrivateWindow`)
                             }}</span>
                         </button>
-                        <LibraryMenuItems :library="library" @done="menuOpen = false" />
+                        <button type="button" :class="MENU_ROW" @click="fromMenu(SHOWS.history)">
+                            <Icon name="history" class="shrink-0 text-2xs text-muted" />
+                            <span class="min-w-0 flex-1 truncate">{{ t(`browsers.history.title`) }}</span>
+                        </button>
                         <button
                             v-if="active && hasWords(active)"
                             type="button"
@@ -613,32 +595,30 @@ onBeforeUnmount(() => {
                             <Icon name="arrow-down-left" class="shrink-0 text-2xs text-muted" />
                             <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.importPasswords`) }}</span>
                         </button>
-                        <button type="button" :class="MENU_ROW" @click="fromMenu(() => blocker?.open())">
-                            <Icon name="shield" class="shrink-0 text-2xs text-muted" />
-                            <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.blocker.title`) }}</span>
-                        </button>
-                        <button type="button" :class="MENU_ROW" @click="fromMenu(() => dark?.open())">
-                            <Icon name="moon" class="shrink-0 text-2xs text-muted" />
-                            <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.dark.title`) }}</span>
-                        </button>
                         <button v-if="state?.h264" type="button" :class="MENU_ROW" @click="fromMenu(() => video?.open())">
                             <Icon name="video" class="shrink-0 text-2xs text-muted" />
                             <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.h264.title`) }}</span>
-                        </button>
-                        <button v-if="!isPrivate" type="button" :class="MENU_ROW" @click="fromMenu(() => agents?.open())">
-                            <Icon name="robot" class="shrink-0 text-2xs text-muted" />
-                            <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.agents`) }}</span>
                         </button>
                         <button v-if="!isPrivate" type="button" :class="MENU_ROW" @click="fromMenu(() => extensionList?.open())">
                             <Icon name="extensions" class="shrink-0 text-2xs text-muted" />
                             <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.extensions`) }}</span>
                         </button>
+                        <SearchEngineRow :row="MENU_ROW" />
                     </div>
                 </AnchoredOverlay>
+                <HistoryPanel
+                    ref="history"
+                    :host="host"
+                    :state="state"
+                    :anchor="menuTrigger"
+                    :bar="strip?.bar"
+                    :carrier="opening.carrier"
+                    @open="opening.open"
+                    @aim="opening.aim"
+                />
                 <BrowserVideo v-if="state?.h264" ref="video" :host="host" :video="state.h264" :menu="menuTrigger ?? undefined" />
             </div>
         </div>
-        <BookmarksBar v-if="bookmarksBarShown" @open="go" />
         <PageAsking v-if="state?.asking" :host="host" :asking="state.asking" />
         <PageLogin v-if="state?.login" :key="state.login.id" :host="host" :login="state.login" />
         <PageRestart v-if="state?.restartPlays" :host="host" />
@@ -649,7 +629,6 @@ onBeforeUnmount(() => {
             ref="stage"
             :host="host"
             :state="state"
-            :library="library"
             :roster="roster"
             :act="done"
             :carried="carried"

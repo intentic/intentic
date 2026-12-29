@@ -7,6 +7,9 @@ import { afterPaint } from "../../lib/afterPaint";
 // shorter stands the list as it was.
 
 const LEAVING = `data-leaving`;
+/** What is as large whatever is in it, which it says of itself: the list of a panel, and with that the panel. */
+export const KEEPS_SIZE = `[data-keeps-size]`;
+
 /** Whether `element` is there for itself, and not only kept to be seen. */
 export const stays = (element: Element): boolean => element.closest(`[${LEAVING}]`) === null;
 
@@ -31,7 +34,8 @@ const LONGEST_MS = 400;
 interface Seen {
     readonly surface: Element;
     readonly box: DOMRect;
-    /** As it looked; none of one that takes part in the layout around it, where a second would push the first. */
+    /** As it looked; none of one that takes part in the layout around it, where a second would push the first, nor of one that
+     *  keeps its size. */
     readonly copy: Element | undefined;
 }
 
@@ -41,7 +45,8 @@ const seenOf = (surface: Element): Seen | undefined => {
     if (Number(opacity || 1) < 1) {
         return undefined;
     }
-    const isLaidFree = position === `absolute` || position === `fixed`;
+    // One that keeps its size gets no shorter, and all of a long list is much to copy at each change.
+    const isLaidFree = (position === `absolute` || position === `fixed`) && surface.querySelector(KEEPS_SIZE) === null;
     return { surface, box: surface.getBoundingClientRect(), copy: isLaidFree ? (surface.cloneNode(true) as Element) : undefined };
 };
 

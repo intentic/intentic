@@ -54,8 +54,8 @@ pub enum Chord {
     Address,
     History,
     Downloads,
-    Star,
-    BookmarksBar,
+    /// Hold the tab in front at the strip's start, or let it go.
+    Pin,
     Along(isize),
     Nth(u8),
     /// One of the person's sandboxes, by its place in their list.
@@ -116,8 +116,7 @@ pub fn chord(key: Key, held: Held) -> Option<Chord> {
         | (Key::F6, false, false, false) => Chord::Address,
         (Key::Char('h'), true, false, false) => Chord::History,
         (Key::Char('j'), true, false, false) => Chord::Downloads,
-        (Key::Char('d'), true, false, false) => Chord::Star,
-        (Key::Char('b'), true, true, false) => Chord::BookmarksBar,
+        (Key::Char('d'), true, false, false) => Chord::Pin,
         (Key::Char('d'), false, true, true) => Chord::Dark,
         (Key::F9, false, false, false) => Chord::Read,
         (Key::Char('f'), true, false, false) => Chord::Find,
@@ -165,10 +164,9 @@ mod tests {
         assert_eq!(chord(Key::Tab, CTRL_SHIFT), Some(Chord::Along(-1)));
         assert_eq!(chord(Key::Char('9'), CTRL), Some(Chord::Nth(9)));
         assert_eq!(chord(Key::Char('d'), ALT), Some(Chord::Address));
-        assert_eq!(chord(Key::Char('d'), CTRL), Some(Chord::Star));
+        assert_eq!(chord(Key::Char('d'), CTRL), Some(Chord::Pin));
         assert_eq!(chord(Key::Char('h'), CTRL), Some(Chord::History));
         assert_eq!(chord(Key::Char('j'), CTRL), Some(Chord::Downloads));
-        assert_eq!(chord(Key::Char('b'), CTRL_SHIFT), Some(Chord::BookmarksBar));
         assert_eq!(chord(Key::F5, Held::default()), Some(Chord::Reload));
         let f9 = Key::of_code(0x78).and_then(|key| chord(key, Held::default()));
         assert_eq!(f9, Some(Chord::Read));

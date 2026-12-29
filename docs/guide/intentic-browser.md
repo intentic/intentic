@@ -8,7 +8,7 @@ It is part of the app, not a separate browser to install. On Intentic OS it is t
 
 Press **+** to open a website, sandbox or app. Drag a tab out to make a window, or onto another tab to put two or three pages side by side.
 
-Tabs, history and bookmarks stay on this computer. Private windows keep no history or sign-ins and allow no agents.
+Tabs and history (**Ctrl+H**) stay on this computer. **Ctrl+D** pins a tab. Private windows keep no history or sign-ins and allow no agents.
 
 An unseen website tab sleeps after an hour, or sooner when memory runs short, only if it can return as it was. Pinned, private and agent tabs stay awake, as does anything unsaved or playing.
 
@@ -24,7 +24,7 @@ Ads, trackers and cookie notices are blocked by default. The shield changes this
 
 ![A sandbox agent reaches a website only through your site permission. Pause stops all agents and Activity records their actions.](intentic-browser/agents.svg)
 
-Open **Agents** in the browser menu and connect a sandbox. Choose **Off**, **Read**, or **Read and act** for each site. Agents work in tabs of their own without taking your keyboard or changing the page in front of you. Private windows and Intentic's own pages are closed to them.
+Connect a sandbox with the address bar's robot. Choose **Off**, **Read**, or **Read and act** for each site. Agents work in tabs of their own without taking your keyboard or changing the page in front of you. Private windows and Intentic's own pages are closed to them.
 
 Payments, passwords, deletion and moving a sign-in still ask for your yes. **Pause** stops every agent; **Activity** lists what they did. Disconnecting the sandbox closes this route.
 

@@ -18281,6 +18281,10 @@
                 "open": "Otwórz",
                 "openBeside": "Otwórz obok: {name}"
             },
+            "history": {
+                "moreFrom": "Więcej z {site}",
+                "removeSite": "Usuń wszystko z {site}"
+            },
             "sandboxShortcut": "Alt+{number}",
             "allowOnce": "Tym razem",
             "seeScreen": "Widzieć twój ekran",
@@ -18421,7 +18425,6 @@
                 "ours": "Jasna, pokazana w ciemnych kolorach",
                 "asMade": "Pokazana w swoich kolorach",
                 "others": "Inne jasne strony",
-                "all": "Jasne strony",
                 "never": "Bez zmian",
                 "app": "Jak Intentic",
                 "always": "Ciemne"
@@ -18435,7 +18438,6 @@
                 "out": "Reklamy i śledzenie są blokowane",
                 "let": "Reklamy i śledzenie są dozwolone",
                 "everywhere": "Na wszystkich innych stronach",
-                "all": "Na wszystkich stronach",
                 "notices": "Ukrywaj pytania o pliki cookie",
                 "refuse": "Odrzucaj pliki cookie",
                 "refused": "Odrzucono pliki cookie",

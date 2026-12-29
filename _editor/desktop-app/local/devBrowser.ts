@@ -27,6 +27,7 @@ import { answerBar, barOf } from "./devBar";
 import { articleHtml, articlePicture } from "./devArticle";
 import { downloadVerbs } from "./devDownloads";
 import { looked } from "./devFind";
+import { historyIcons, historyVerbs, wentTo } from "./devHistory";
 import { installDevOs, osVerb } from "./devOs";
 import { beginPlaying, playingVerbs } from "./devPlaying";
 import { broughtBeside, gone, led, moved, parted, separated, splitOf } from "./devSplit";
@@ -46,7 +47,6 @@ let next = 1;
 let state: { tabs: LocalBrowserTab[]; active: number | null; closed: LocalBrowserTab[] } = { tabs: [], active: null, closed: [] };
 // Intentic OS's private tabs, while the others are in front, or the others while those are.
 let apart: typeof state = { tabs: [], active: null, closed: [] };
-let bookmarks: unknown = [];
 let isPrivate = false;
 let asking: LocalBrowserAsking | null = null;
 let login: LocalBrowserLogin | null = null;
@@ -366,6 +366,9 @@ const arrive = (id: number, url: string, step = false): void => {
         // One at `screen.` wants to see it, one at `expired.` cannot prove what it is, and one at `danger.` does harm.
         if (new URL(url).host.startsWith(`screen.`)) {
             asking = { id: next++, site: new URL(url).origin, permissions: [`screen`] };
+        }
+        if (!isPrivate) {
+            wentTo(url, name ?? `${new URL(url).host}: a page`);
         }
         put(id, { unproven: new URL(url).host.startsWith(`expired.`), dangerous: new URL(url).host.startsWith(`danger.`) });
         // One at `films.` has a protected video that misses its decoder.
@@ -792,34 +795,6 @@ const picture = async (id: number): Promise<ArrayBuffer> => {
 
 const ICON = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#5b5bd6"/></svg>`)}`;
 
-const DAY = 86_400_000;
-// `?fresh` has been nowhere yet.
-const history = () => ({
-    profile: `_own`,
-    cursor: `1`,
-    full: true,
-    entries: (query.has(`fresh`)
-        ? []
-        : [
-              `https://news.ycombinator.com/`,
-              `https://github.com/`,
-              `https://www.wikipedia.org/`,
-              `https://developer.mozilla.org/en-US/`,
-              `https://www.youtube.com/`,
-          ]
-    ).map((url, at) => ({
-        url,
-        title: new URL(url).host,
-        visits: 9 - at,
-        typed: 3,
-        last: Date.now() - at * DAY,
-        frecency: 100 - at,
-    })),
-    removed: [],
-    terms: [],
-    profiles: [`_own`],
-});
-
 /** What a command may be given. A type and no interface: only that is held to be one of Tauri's own arguments. */
 type Given = {
     readonly act: LocalBrowserAct;
@@ -827,7 +802,6 @@ type Given = {
     readonly cuts: readonly LocalBrowserCut[];
     readonly own: readonly number[];
     readonly rows: readonly LocalBrowserRow[];
-    readonly nodes: unknown;
     readonly url: string;
     readonly site: string;
     readonly mode: `read` | `act` | null;
@@ -1047,7 +1021,6 @@ const pageVerbs = (given: Given, args: InvokeArgs | undefined): Verbs => ({
     browser_place: () => place(given),
     browser_picture: () => picture(Number(given.id)),
     browser_focus_page: () => undefined,
-    browser_history: history,
     browser_elsewhere: () => (isPrivate ? [] : ELSEWHERE),
     browser_reading: () => {
         const tab = state.tabs.find((candidate) => candidate.id === Number(given.id));
@@ -1055,14 +1028,8 @@ const pageVerbs = (given: Given, args: InvokeArgs | undefined): Verbs => ({
         return tab === undefined ? null : { url: tab.url, kind: `html`, text };
     },
     browser_reading_picture: () => articlePicture,
-    browser_forget: () => 0,
     browser_menu_words: () => undefined,
-    browser_icons: () => ({ "github.com": ICON }),
-    browser_bookmarks: () => bookmarks,
-    browser_keep_bookmarks: () => {
-        bookmarks = given.nodes;
-        void emit(`browser://bookmarks`);
-    },
+    browser_icons: () => historyIcons,
     browser_suggest: () => JSON.stringify([``, [`weather today`, `weather tomorrow`]]),
     browser_window: () => void window.open(`${import.meta.env.BASE_URL}browser${given.private ? `?private` : ``}`),
     browser_passwords: () => (query.has(`os`) ? openOwnPage(`passwords`, `Passwords`) : undefined),
@@ -1075,6 +1042,7 @@ export const browserVerb = (command: string, args: InvokeArgs | undefined): (() 
     const given = (args ?? {}) as Given;
     const verbs: Verbs = {
         ...pageVerbs(given, args),
+        ...historyVerbs(args),
         ...lookVerbs(given),
         ...playingVerbs(args),
         ...downloadVerbs(

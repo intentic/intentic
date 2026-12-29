@@ -1,6 +1,6 @@
 import { onBeforeUnmount, onMounted, type Ref, shallowRef, type ShallowRef } from "vue";
 import type { LocalBrowserCut } from "../../app/environments/localHost";
-import { isRushed, type Leaving, stays } from "./leaving";
+import { isRushed, KEEPS_SIZE, type Leaving, stays } from "./leaving";
 
 // WHAT OF THIS PAGE'S LIES OVER THE WEB PAGE, and where. A tab's page is a webview of its own laid over this one, so a menu,
 // a card or the address bar's list drawn there would be under it: the app cuts the web page out along each of them, and
@@ -130,8 +130,13 @@ export const useCovers = (stage: Readonly<ShallowRef<HTMLElement | null>>, leavi
             see();
         }
     };
+    // What is in a surface that says it keeps its size moves nothing but itself: a long list is scrolled, not measured at every line.
+    const isSteady = ({ target }: MutationRecord): boolean => target instanceof Element && target.closest(KEEPS_SIZE) !== null;
     // One that came or went is looked at before the frame that shows it; anything else with the next one.
     const changes = new MutationObserver((records) => {
+        if (records.every(isSteady)) {
+            return;
+        }
         until = performance.now() + MOVES_MS;
         if (records.some(({ type, target }) => type === `childList` || target.parentNode === document.body)) {
             const before = covers.value;

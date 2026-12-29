@@ -9,7 +9,7 @@ const mount = mounting();
 
 const moonOver = (look: LocalBrowserLook, url: string) => {
     const darkSite = jest.fn(async (_on: boolean) => undefined);
-    const props = { host: unstubbed<LocalBrowserHost>(`host`, { darkSite }), url, look, when: `never`, menu: undefined };
+    const props = { host: unstubbed<LocalBrowserHost>(`host`, { darkSite }), url, look, when: `never` };
     const place = mount(BrowserDark, props, { plugins: [(app) => app.use(PrimeVue, { unstyled: true })] });
     return { darkSite, moon: place.querySelector(`button`) };
 };

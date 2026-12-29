@@ -1,6 +1,6 @@
 <!-- WHAT AGENTS MAY DO IN THIS BROWSER, site by site, and the pause that stops them all (the app's browser/agent_access.rs). At
-     the end of the address bar while the page in front is on a site they may work on, and in the browser's menu always. A
-     yes given on a card in a chat, for good, is kept here too, and this is where it is taken back.
+     the end of the address bar on every site, lit where they may work on it. A yes given on a card in a chat, for good, is
+     kept here too, and this is where it is taken back.
 
      The agents of a sandbox are in a chat that is not on this computer, so what they ask is asked here: the card opens by
      itself on it, and goes once it is answered. -->
@@ -121,14 +121,16 @@ defineExpose({ open, sandboxes, isOn, turn });
 
 <template>
     <button
-        v-if="allowed || asks.length > 0"
+        v-if="here !== undefined || asks.length > 0"
         ref="button"
         type="button"
         :class="ui.iconButton({ round: true, on: shown }, `relative shrink-0`)"
         :aria-label="t(`local.browser.agents`)"
-        @click="open"
+        :aria-expanded="shown"
+        v-tooltip.bottom="shown ? undefined : t(`local.browser.agents`)"
+        @click="shown ? (shown = false) : open()"
     >
-        <Icon name="robot" class="text-2xs" :class="agents.paused ? `text-subtle` : `text-accent`" />
+        <Icon name="robot" class="text-2xs" :class="agents.paused ? `text-subtle` : allowed ? `text-link` : ``" />
         <span v-if="asks.length > 0" class="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-warning" />
     </button>
     <AnchoredOverlay v-model="shown" :anchor="button ?? menu" side="bottom" cross="end">
@@ -137,11 +139,7 @@ defineExpose({ open, sandboxes, isOn, turn });
                 {{ t(`local.browser.agents`) }}
                 <span class="flex items-center gap-2 text-2xs font-normal text-muted">
                     {{ agents.paused ? t(`local.browser.agentsPaused`) : t(`local.browser.agentsOn`) }}
-                    <ToggleSwitch
-                        :model-value="isOn"
-                        :aria-label="t(`local.browser.agents`)"
-                        @update:model-value="turn"
-                    />
+                    <ToggleSwitch :model-value="isOn" :aria-label="t(`local.browser.agents`)" @update:model-value="turn" />
                 </span>
             </label>
             <div v-if="asks.length > 0" class="flex max-h-96 flex-col gap-3 overflow-y-auto border-t border-line pt-2">

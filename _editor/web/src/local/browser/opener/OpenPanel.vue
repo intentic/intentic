@@ -8,9 +8,9 @@
 import { OWN_BROWSING_PROFILE } from "@intentic/sandbox-contract/schemas/browsing";
 import { AnchoredOverlay, Button, ContextMenu, Icon, SandboxLogo } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { composingKey, isApplePlatform, primaryHeld } from "@intentic/ui/keys";
+import { composingKey, primaryHeld } from "@intentic/ui/keys";
 import type { MenuItem } from "primevue/menuitem";
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId, useTemplateRef, watch } from "vue";
+import { computed, nextTick, ref, shallowRef, useId, useTemplateRef, watch } from "vue";
 import type { LocalBrowserBeside, LocalBrowserHost, LocalBrowserRoster, LocalBrowserState } from "../../../app/environments/localHost";
 import SandboxPresenceDot from "../../../components/rail/SandboxPresenceDot.vue";
 import type { PageMarks } from "../../../features/browsers/bookmarks/bookmarkTree";
@@ -21,19 +21,18 @@ import { useOmniboxField } from "../../../features/browsers/omnibox/useOmniboxFi
 import { useSiteIcon } from "../../../features/browsers/siteInfo/siteIcons";
 import type { StripCarrier } from "../../../features/browsers/strip/stripCarry";
 import { ADD_SANDBOX_PATH } from "../../../models/sandbox/addSandbox";
-import { formatChord } from "../../../workbench/commands/keybindings";
 import ViewBadgeChip from "../../../workbench/views/ViewBadgeChip.vue";
 import { frequentSites } from "../localTabs";
 import { appBands, likeOf, ownOf } from "../newTab/tabApps";
 import ThisPc from "../newTab/ThisPc.vue";
 import { appPath, copyPath, SIGN_IN_PATH } from "../sandboxPaths";
-import { hasRoomFor, inFront } from "../split/splitLayout";
 import { joinBar } from "../strip/barPanels";
 import { useSwitchable } from "../useSwitchable";
+import OpenLegend from "./OpenLegend.vue";
 import OpenMark from "./OpenMark.vue";
 import OpenRow from "./OpenRow.vue";
-import { isInFront, isKept, namedThings, openSections, type OpenThing, siteThing, stepOver, thingOfRow } from "./openThings";
-import PlaceGlyph from "./PlaceGlyph.vue";
+import { namedThings, openSections, type OpenThing, siteThing, stepOver, thingOfRow } from "./openThings";
+import { useOpener } from "./useOpener";
 import { useThingCarry } from "./useThingCarry";
 
 const { host, state, roster, marks, anchor, bar, carrier } = defineProps<{
@@ -73,30 +72,6 @@ joinBar(`open`, {
     surface: () => panel.value,
 });
 
-/* WHERE IT CAN GO. */
-const width = ref(0);
-const front = computed(() => state?.tabs.find((tab) => tab.id === state.active));
-const shown = computed(() => inFront(state?.tabs ?? [], state?.active));
-const kept = computed(() => isKept(front.value));
-const room = computed(() => front.value !== undefined && !kept.value && hasRoomFor(shown.value.length + 1, width.value));
-const besideFront = computed(() => {
-    const at = shown.value.findIndex((tab) => tab.id === state?.active);
-    return room.value ? { columns: shown.value.length + 1, at: at + 1 } : undefined;
-});
-const besideOf = (thing: OpenThing | undefined): { readonly columns: number; readonly at: number } | undefined => {
-    const { opens } = thing ?? {};
-    // A tab of another window is gone to where it is.
-    const isHere = opens?.kind !== `tab` || state?.tabs.some((tab) => tab.id === opens.id) === true;
-    return opens === undefined || !isHere || isInFront(opens, shown.value) ? undefined : besideFront.value;
-};
-const choose = (thing: OpenThing | undefined, wanted: boolean): void => {
-    if (thing === undefined) {
-        return;
-    }
-    const by = front.value?.id;
-    isOpen.value = false;
-    emit(`open`, thing, wanted && by !== undefined && besideOf(thing) !== undefined ? { by, side: `right` } : undefined);
-};
 const go = (path: string): void => {
     isOpen.value = false;
     emit(`go`, path);
@@ -184,38 +159,16 @@ const onKey = (event: KeyboardEvent): void => {
         void reveal();
     }
 };
-// Shift says so before the press does. Asked of the window: the key may go down while nothing here is pressed.
-const isShift = ref(false);
-const onShift = (event: KeyboardEvent): void => {
-    if (event.key === `Shift`) {
-        isShift.value = event.type === `keydown`;
-    }
-};
-let quiet = (): void => {};
-const listen = (): void => {
-    const heard = new AbortController();
-    quiet = () => heard.abort();
-    window.addEventListener(`keydown`, onShift, { capture: true, signal: heard.signal });
-    window.addEventListener(`keyup`, onShift, { capture: true, signal: heard.signal });
-};
 
-/* WHERE IT WOULD STAND, shown on the page itself: asked for by resting on a row's end, or holding Shift. A pointer on its way
-   past asks nothing, and one going down the ends of the rows has it stay. */
-const COMES_MS = 140;
-const GOES_MS = 90;
-const isOnEnd = ref(false);
-const meant = computed(() => (isOpen.value && (isOnEnd.value || isShift.value) && besideOf(picked.value) !== undefined ? picked.value : undefined));
-const aimed = shallowRef<OpenThing>();
-let resting: ReturnType<typeof setTimeout> | undefined;
-watch(meant, (now) => {
-    clearTimeout(resting);
-    if (now !== undefined && aimed.value !== undefined) {
-        aimed.value = now;
-    } else {
-        resting = setTimeout(() => (aimed.value = now), now === undefined ? GOES_MS : COMES_MS);
-    }
+/* WHERE IT CAN GO. */
+const { kept, besideFront, besideOf, choose, isShift, isOnEnd, aimed } = useOpener({
+    state: () => state,
+    bar: () => bar,
+    isOpen,
+    picked: () => picked.value,
+    open: (thing, beside) => emit(`open`, thing, beside),
+    aim: (thing) => emit(`aim`, thing),
 });
-watch(aimed, (thing) => emit(`aim`, thing));
 
 const press = useThingCarry({
     bar: () => bar,
@@ -225,38 +178,25 @@ const press = useThingCarry({
 });
 
 watch(isOpen, async (now) => {
-    quiet();
     if (!now) {
-        [isShift.value, isOnEnd.value] = [false, false];
-        clearTimeout(resting);
-        aimed.value = undefined;
         field.onBlur();
         if (isLeft) {
             void host.focusPage();
         }
         return;
     }
-    [at.value, isLeft, width.value] = [-1, false, bar?.clientWidth ?? 0];
-    listen();
+    [at.value, isLeft] = [-1, false];
     void refresh();
     void look();
     await nextTick();
     input.value?.focus();
 });
-// What it hangs over is another now, or the keyboard went elsewhere: it was asked for there.
-watch(
-    () => state?.active,
-    () => (isOpen.value = false),
-);
+// The keyboard went elsewhere: it was asked for there.
 const onFocusOut = ({ relatedTarget }: FocusEvent): void => {
     if (relatedTarget instanceof Element && panel.value?.contains(relatedTarget) !== true && relatedTarget.closest(MENU) === null) {
         isOpen.value = false;
     }
 };
-onBeforeUnmount(() => {
-    quiet();
-    clearTimeout(resting);
-});
 
 /* WHAT ELSE CAN BE DONE WITH ONE. */
 const menu = useTemplateRef<{ show: (event: Event) => void }>(`menu`);
@@ -297,7 +237,6 @@ const openMenu = (event: MouseEvent, thing: OpenThing): void => {
 };
 
 const waits = ({ box, app }: OpenThing): number => (app === undefined ? (box?.needsYou ?? 0) : 0);
-const isMac = isApplePlatform();
 
 defineExpose({
     isOpen,
@@ -461,24 +400,8 @@ defineExpose({
                 </template>
             </div>
 
-            <!-- The two places, each by the picture the rows have at their end. -->
             <footer class="flex h-9 shrink-0 items-center gap-5 border-t border-line px-4 text-2xs text-muted" @mousedown.prevent>
-                <span class="flex items-center gap-1.5">
-                    <PlaceGlyph class="text-xs" />
-                    {{ kept ? t(`local.browser.opener.here`) : t(`browsers.browsers.newTab`) }}
-                    <kbd class="ui-keycap pointer-coarse:hidden">{{ formatChord(`enter`, isMac) }}</kbd>
-                </span>
-                <span
-                    v-if="besideFront"
-                    class="flex items-center gap-1.5 transition-colors"
-                    :class="aimed || (isShift && picked) ? `text-link` : ``"
-                    data-beside
-                >
-                    <PlaceGlyph class="text-xs" :columns="besideFront.columns" :at="besideFront.at" />
-                    {{ t(`local.browser.opener.beside`) }}
-                    <kbd class="ui-keycap pointer-coarse:hidden">{{ formatChord(`shift+enter`, isMac) }}</kbd>
-                </span>
-                <span v-else-if="!kept" class="text-subtle">{{ t(`local.browser.opener.noRoom`) }}</span>
+                <OpenLegend :kept="kept" :beside="besideFront" :lit="aimed !== undefined || (isShift && picked !== undefined)" />
             </footer>
         </div>
     </AnchoredOverlay>

@@ -285,7 +285,15 @@ export { default as Page } from "./components/layout/Page.vue";
 export { default as PageAction } from "./components/layout/PageAction.vue";
 export { default as PageHeader } from "./components/layout/PageHeader.vue";
 // Escape hatch for a full-screen view; <PageHeader> consumes it, the mobile shell (in the web app) provides it.
-export { type PageBack, type PageBar, providePageBack, providePageBar, useOwnPageBar, usePageBack, usePageBar } from "./components/layout/pageBack.js";
+export {
+    type PageBack,
+    type PageBar,
+    providePageBack,
+    providePageBar,
+    useOwnPageBar,
+    usePageBack,
+    usePageBar,
+} from "./components/layout/pageBack.js";
 export { default as RoleFace } from "./components/brand/RoleFace.vue";
 // RoleFace under its name before personas were renamed roles, for extensions built against it.
 export { default as PersonaFace } from "./components/brand/RoleFace.vue";
@@ -451,7 +459,7 @@ export { afterResize, beginResizeGesture, layoutResizing, noteResizeMove, RESIZE
 export { useScrollPlaces, useScrollReset } from "./composables/useScrollReset.js";
 // A list that can reach the thousands (a folder's entries): only the rows on screen are drawn. A shorter one is a <ListFill>.
 export { useRowWindow, useUniformRows } from "./windowing/useRowWindow.js";
-export { scrollToShow, uniformRows, variableRows, windowOf } from "./windowing/rowWindow.js";
+export { type RowMetrics, scrollToShow, uniformRows, variableRows, windowOf } from "./windowing/rowWindow.js";
 // What a second sticky element must clear below the first; measured, since a filter bar's height depends on its
 // width.
 export { type StickyTop, useStickyTop } from "./composables/useStickyTop.js";

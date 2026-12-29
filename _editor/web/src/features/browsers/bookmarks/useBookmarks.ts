@@ -1,6 +1,6 @@
 import type { BookmarkAdd, BookmarkChanged, BookmarkNode, Bookmarks } from "@intentic/sandbox-contract/schemas/bookmarks";
 import { OWN_BROWSING_PROFILE } from "@intentic/sandbox-contract/schemas/browsing";
-import { computed, type ComputedRef, inject, type InjectionKey, type MaybeRefOrGetter, toValue } from "vue";
+import { computed, type ComputedRef, type MaybeRefOrGetter, toValue } from "vue";
 import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
@@ -32,22 +32,18 @@ export interface BookmarksHandle {
     readonly remove: (id: string) => Promise<void>;
 }
 
-/** Bookmarks kept somewhere other than the sandbox: this computer's browser provides its own (local/browser/). */
-// `Symbol.for`: survives a hot reload of this module, as BROWSING_SOURCE's does.
-export const BOOKMARKS: InjectionKey<BookmarksHandle> = Symbol.for(`intentic.bookmarks`);
-
 export const useBookmarks = (profile: MaybeRefOrGetter<string> = OWN_BROWSING_PROFILE): BookmarksHandle => {
-    const provided = inject(BOOKMARKS, undefined);
-    if (provided !== undefined) {
-        return provided;
-    }
     const input = computed(() => ({ profile: toValue(profile) }));
     const { query } = useSandboxQuery(rpcQuery(`bookmarks.list`, input));
     const nodes = computed<readonly BookmarkNode[]>(() => query.data.value?.nodes ?? []);
     const key = (): unknown[] => rpcKey(`bookmarks.list`, input.value);
 
     // A change shown at once and written, the list read again after either way.
-    const changed = async (change: (held: readonly BookmarkNode[]) => BookmarkNode[], write: () => Promise<BookmarkChanged>, what: string): Promise<void> => {
+    const changed = async (
+        change: (held: readonly BookmarkNode[]) => BookmarkNode[],
+        write: () => Promise<BookmarkChanged>,
+        what: string,
+    ): Promise<void> => {
         try {
             await optimisticUpdate<Bookmarks, BookmarkChanged>(key(), (held) => ({ ...held, nodes: change(held.nodes) }), write, { settle: true });
         } catch (error) {

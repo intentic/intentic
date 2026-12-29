@@ -57,7 +57,7 @@ pub mod view;
 
 use activity::Activity;
 use find::Way;
-use history::{Answer, Forget, History};
+use history::{Forget, History};
 use keys::{chord, leaves_a_sandbox, Chord, Held, Key};
 use moving::Pointer;
 use pages::Step;
@@ -91,7 +91,6 @@ pub const ARG: &str = "--browser";
 
 const STATE_EVENT: &str = "browser://state";
 const ASK_EVENT: &str = "browser://ask";
-const BOOKMARKS_EVENT: &str = "browser://bookmarks";
 
 #[derive(Default)]
 struct Host {
@@ -100,6 +99,8 @@ struct Host {
     stage: Stage,
     /// Tabs whose next visit was typed into the address bar.
     typed: HashSet<u32>,
+    /// When the page a tab is on came, until that is in the history.
+    came: HashMap<u32, u64>,
     /// The keyboard was in the page when the window lost it, and goes back there with the window.
     #[cfg_attr(not(windows), allow(dead_code))]
     keys_in_page: bool,
@@ -149,6 +150,29 @@ impl Host {
         self.tabs.get(id).is_some()
     }
 
+    /// The visit the page of tab `id` is, once it is one: as it is there in whole, or was stayed on for as long as it takes
+    /// to be one. A page on the way to another, and an address a page rewrites as it is moved about in, is none.
+    fn visit(&mut self, id: u32, now: u64, is_whole: bool) -> Option<Visit> {
+        let at = *self.came.get(&id)?;
+        if !is_whole && now.saturating_sub(at) < VISIT_MS {
+            return None;
+        }
+        self.came.remove(&id);
+        let tab = self.tabs.get(id)?;
+        // Of no site's, it is nowhere the person has been on the web, and one known to do harm is not kept, to be offered
+        // again as they type.
+        let is_kept = self.private.is_none() && tab.drawn.is_none() && !tab.dangerous;
+        if !is_kept || address::web(&tab.url).is_none() {
+            return None;
+        }
+        Some(Visit {
+            typed: self.typed.remove(&id),
+            url: tab.url.clone(),
+            title: tab.title.clone(),
+            at,
+        })
+    }
+
     /// What is kept of it past its window.
     fn kept(&self, stands: &Stands) -> Option<Kept> {
         self.tabs.kept(stands)
@@ -161,6 +185,19 @@ impl Host {
             ..Host::default()
         }
     }
+}
+
+/// How long a page is stayed on to have been gone to, where it never came in whole: one with a picture still on its way, or
+/// a feed that always has something to load, was looked at all the same.
+const VISIT_MS: u64 = 1000;
+
+/// A page the person went to, for the history.
+#[derive(Debug, Clone, PartialEq)]
+struct Visit {
+    url: String,
+    title: Option<String>,
+    typed: bool,
+    at: u64,
 }
 
 /// What a page said of itself.
@@ -264,7 +301,7 @@ impl Browser {
         let base = app.state::<crate::state::AppState>().app_url();
         Ok(Browser {
             hosts: Mutex::default(),
-            history: Mutex::new(History::load(folder.join("history.json"))),
+            history: Mutex::new(History::load(folder.join("history.json"), now())),
             icons: Mutex::new(icons::Icons::load(folder.join("icons.json"))),
             looks: Mutex::new(looks::Looks::load(folder.join("looks.json"))),
             blocker: Mutex::new(blocker::Blocker::load(folder.join("blocker.json"))),
@@ -431,9 +468,6 @@ enum Ask {
     /// List what a new tab can be, over what is there; in private, where there is nothing to list, a tab at once.
     NewTab,
     History,
-    /// Bookmark the page, or change how it is.
-    Star,
-    BookmarksBar,
     /// Put the keyboard in the field over the page that looks for words in it (find.rs).
     Find,
     Downloads,
@@ -795,7 +829,7 @@ pub fn faces_changed(app: &AppHandle) {
 
 fn hear(app: &AppHandle, id: u32, word: Word) {
     let browser = app.state::<Browser>();
-    // The visit this word completes: a page that finished loading, or one that moved without loading.
+    // The visit this word tells of: of the page that is there in whole with it, or was there until it.
     let mut visit = None;
     let mut titled = None;
     let mut iconed = None;
@@ -803,6 +837,7 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
     let mut waited = None;
     let mut moved_on = false;
     let mut found_all = false;
+    let mut is_whole = false;
     let arrived = match word {
         Word::Loading(loading) => Some(loading),
         _ => None,
@@ -811,7 +846,7 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
         crate::onboarding::page_loads(id, loading);
     }
     let told = browser.with_host_of(id, |label, host| {
-        let typed = host.typed.contains(&id);
+        visit = host.visit(id, now(), false);
         let private = host.private.is_some();
         // One that has no page is as it was let go of, whatever that says on its way out.
         let tab = host.tabs.get_mut(id).filter(|tab| !tab.asleep)?;
@@ -841,13 +876,14 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
                         tab.refused = false;
                     }
                     if !tab.loading {
-                        visit = Some((tab.url.clone(), typed));
+                        host.came.insert(id, now());
                     }
                 }
             }
             Word::Title(title) => {
                 let title = title.trim().to_string();
                 tab.title = (!title.is_empty()).then_some(title);
+                titled = tab.title.clone().map(|title| (tab.url.clone(), title));
             }
             Word::Icon(icon) => tab.favicon = (!icon.is_empty()).then_some(icon),
             Word::Going(url) => {
@@ -858,10 +894,11 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
                 }
             }
             Word::Loading(loading) => {
-                // Still going when it ends, it came to no page: a download, or an address that was refused.
-                if tab.loading && !loading && tab.going.is_none() {
-                    visit = Some((tab.url.clone(), typed));
+                if loading {
+                    host.came.insert(id, now());
                 }
+                // Still going when it ends, it came to no page: a download, or an address that was refused.
+                is_whole = tab.loading && !loading && tab.going.is_none();
                 tab.going = None;
                 tab.loading = loading;
                 tab.crashed &= !loading;
@@ -886,7 +923,6 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
             Word::Unproven(is) => tab.unproven = is,
             Word::Dangerous(is) => tab.dangerous = is,
         }
-        titled = tab.title.clone().map(|title| (tab.url.clone(), title));
         iconed = (tab.favicon != before.favicon)
             .then(|| Some((tab.url.clone(), tab.favicon.clone()?)))
             .flatten();
@@ -902,26 +938,16 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
         stands = (tab.url != before.url && !is_own).then(|| tab.url.clone());
         // Nor is one known to do harm kept, to be offered again as they type.
         if private || is_own || tab.dangerous {
-            (visit, titled, iconed) = (None, None, None);
+            (titled, iconed) = (None, None);
         }
-        if visit.is_some() {
-            host.typed.remove(&id);
+        if is_whole {
+            visit = host.visit(id, now(), true).or(visit.take());
         }
         moved.then(|| label.to_string())
     });
-    let mut went = None;
-    {
-        let mut history = browser.history();
-        if let Some((url, typed)) = visit.filter(|(url, _)| address::web(url).is_some()) {
-            history.visited(&url, typed, now());
-            went = Some(url);
-        }
-        if let Some((url, title)) = titled {
-            history.titled(&url, &title);
-        }
-    }
-    if let Some(url) = went {
-        blocker::visited(app, &url);
+    remember(app, visit);
+    if let Some((url, title)) = titled {
+        browser.history().titled(&url, &title);
     }
     if let Some((url, icon)) = iconed {
         browser.icons().seen(&url, &icon);
@@ -954,6 +980,43 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
     browser.heard.send_replace(());
 }
 
+/// Puts `visits` in the history.
+fn remember(app: &AppHandle, visits: impl IntoIterator<Item = Visit>) {
+    let browser = app.state::<Browser>();
+    for Visit {
+        url,
+        title,
+        typed,
+        at,
+    } in visits
+    {
+        {
+            let mut history = browser.history();
+            history.visited(&url, typed, at);
+            if let Some(title) = title {
+                history.titled(&url, &title);
+            }
+        }
+        blocker::visited(app, &url);
+    }
+}
+
+/// Every page stayed on for as long as it takes is in the history by now, also one that has said nothing since it came.
+fn settle(app: &AppHandle) {
+    let visits: Vec<Visit> = app
+        .state::<Browser>()
+        .hosts()
+        .values_mut()
+        .flat_map(|host| {
+            let ids: Vec<u32> = host.came.keys().copied().collect();
+            ids.into_iter()
+                .filter_map(|id| host.visit(id, now(), false))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    remember(app, visits);
+}
+
 /// The history and the tabs to their files a moment from now, once for everything said until then: a page may rewrite its
 /// title many times a second, on the thread that draws every window.
 fn save_soon(app: &AppHandle) {
@@ -964,7 +1027,7 @@ fn save_soon(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_secs(2)).await;
         app.state::<Browser>().saving.store(false, Ordering::SeqCst);
-        save(&app);
+        save(&app, false);
     });
 }
 
@@ -983,7 +1046,9 @@ fn save_later(app: &AppHandle) {
     });
 }
 
-fn save(app: &AppHandle) {
+/// All of it, or at the app's `end` also what is written no more often than now and then.
+fn save(app: &AppHandle, end: bool) {
+    settle(app);
     let browser = app.state::<Browser>();
     let _writing = browser
         .writing
@@ -1021,7 +1086,13 @@ fn save(app: &AppHandle) {
         (session.unsaved(windows), read)
     };
     browser.readings().sweep(&read);
-    let history = browser.history().unsaved();
+    let (history, waits) = {
+        let mut history = browser.history();
+        (history.unsaved(now(), end), history.waits(now()))
+    };
+    if waits {
+        save_later(app);
+    }
     let activity = browser.activity().unsaved();
     let downloads = browser.downloads().unsaved();
     let icons = browser.icons().unsaved();
@@ -1049,7 +1120,7 @@ fn save(app: &AppHandle) {
 /// The app is ending: what was said since the last save, with every window as it stands.
 pub fn before_exit(app: &AppHandle) {
     if app.try_state::<Browser>().is_some() {
-        save(app);
+        save(app, true);
         screen::ends();
         #[cfg(target_os = "linux")]
         engine::end(app);
@@ -1060,7 +1131,7 @@ pub fn before_exit(app: &AppHandle) {
 /// back at once where it starts itself `again`. Said a second time, with no, where the ending did not come.
 pub fn before_update(app: &AppHandle, again: bool) {
     app.state::<Browser>().session().restarting = again;
-    save(app);
+    save(app, true);
 }
 
 /// A launch after such a restart: the browser's windows, back as they were.
@@ -1210,11 +1281,10 @@ fn carry_out(app: &AppHandle, label: &str, chord: Chord) {
         (Chord::Address, _) => return ask(app, label, Ask::Address),
         (Chord::History, _) => return ask(app, label, Ask::History),
         (Chord::Downloads, _) => return ask(app, label, Ask::Downloads),
-        (Chord::Star, _) => return ask(app, label, Ask::Star),
-        (Chord::BookmarksBar, _) => {
-            // The page keeps the keyboard: nothing there is typed into.
-            view::say(app, label, ASK_EVENT, Ask::BookmarksBar);
-            return;
+        (Chord::Pin, Some(id)) => {
+            let is_pinned = |host: &Host| host.tabs.get(id).is_some_and(|tab| tab.pinned);
+            let pinned = !browser.hosts().get(label).is_some_and(is_pinned);
+            Act::Pin { id, pinned }
         }
         (Chord::Along(step), _) => match browser
             .hosts()
@@ -1421,6 +1491,8 @@ pub enum Act {
 
 /// Does `act`, asked for in window `label`: the window it was done in, where that is one with a strip or its own.
 fn act_on(app: &AppHandle, label: &str, act: Act) -> Option<String> {
+    // What it does may take a page away before it has said more.
+    settle(app);
     let label = moving::done_in(app, label, &act)?;
     let label = label.as_str();
     match act {
@@ -1654,6 +1726,7 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
                 if let Some(gone) = host.tabs.close(id) {
                     ended = gone.window;
                     host.typed.remove(&id);
+                    host.came.remove(&id);
                     closed = Some(id);
                     host.stage.closed(id);
                     emptied = host.tab().is_none();
@@ -1682,6 +1755,7 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
                     id
                 };
                 host.typed.insert(id);
+                host.came.remove(&id);
                 let mut looked = false;
                 if let Some(tab) = host.tabs.get_mut(id) {
                     if tab.reading.take().is_some() && tab.asleep {
@@ -2203,13 +2277,19 @@ pub async fn browser_elsewhere(webview: View) -> Result<Vec<Tab>, String> {
 }
 
 #[tauri::command]
-pub async fn browser_history(webview: View, since: Option<String>) -> Result<Answer, String> {
+pub async fn browser_history(
+    webview: View,
+    since: Option<String>,
+) -> Result<tauri::ipc::Response, String> {
     refused(&webview)?;
-    Ok(webview
-        .app_handle()
-        .state::<Browser>()
-        .history()
-        .answer(since.as_deref(), now()))
+    let app = webview.app_handle();
+    settle(app);
+    let browser = app.state::<Browser>();
+    let history = browser.history();
+    // Written out here, of what it holds: all of it is asked for as a window opens, and is not copied first.
+    serde_json::to_string(&history.answer(since.as_deref(), now()))
+        .map(tauri::ipc::Response::new)
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -2233,6 +2313,7 @@ pub async fn browser_forget(webview: View, what: Forget) -> Result<usize, String
         let mut stands = browser.stands();
         stands.forget(is_gone);
         for host in hosts.values_mut() {
+            host.tabs.forget_closed(is_gone);
             host.tabs.each(|tab| {
                 if let Some(ways) = stands.ways(tab.id) {
                     (tab.back, tab.forward) = ways;
@@ -2242,6 +2323,9 @@ pub async fn browser_forget(webview: View, what: Forget) -> Result<usize, String
     }
     let mut session = browser.session();
     session.each_tab(|tab| tab.stands.forget(&is_gone));
+    if all {
+        session.forget_closed();
+    }
     drop(session);
     let labels: Vec<String> = browser.hosts().keys().cloned().collect();
     for label in labels {
@@ -2268,42 +2352,6 @@ pub async fn browser_menu_words(webview: View, words: menu::Words) -> Result<(),
 pub async fn browser_icons(webview: View) -> Result<HashMap<String, String>, String> {
     refused(&webview)?;
     Ok(webview.app_handle().state::<Browser>().icons().all())
-}
-
-/// The bookmarks as the editor keeps them (the contract's schemas/bookmark-tree.ts), which this file only holds: their shape
-/// and their rules are the editor's, the same as for a sandbox's browser.
-#[tauri::command]
-pub async fn browser_bookmarks(webview: View) -> Result<serde_json::Value, String> {
-    refused(&webview)?;
-    match std::fs::read(bookmarks_file(webview.app_handle())) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map_err(|error| format!("The bookmarks could not be read: {error}")),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(serde_json::json!([])),
-        Err(error) => Err(format!("The bookmarks could not be read: {error}")),
-    }
-}
-
-#[tauri::command]
-pub async fn browser_keep_bookmarks(
-    webview: View,
-    nodes: Vec<serde_json::Value>,
-) -> Result<(), String> {
-    refused(&webview)?;
-    let app = webview.app_handle();
-    let bytes = serde_json::to_vec(&nodes).map_err(|error| error.to_string())?;
-    history::save(&bookmarks_file(app), &bytes)
-        .map_err(|error| format!("The bookmarks could not be saved: {error}"))?;
-    let labels: Vec<String> = app.state::<Browser>().hosts().keys().cloned().collect();
-    for label in labels {
-        view::say(app, &label, BOOKMARKS_EVENT, ());
-    }
-    Ok(())
-}
-
-fn bookmarks_file(app: &AppHandle) -> PathBuf {
-    app.state::<Browser>()
-        .profile
-        .with_file_name("bookmarks.json")
 }
 
 /// A search engine's suggestions for `q`, fetched here because the app's page may ask no site anything. The answer as it
@@ -2965,6 +3013,55 @@ mod tests {
         for label in ["workspace", "page-7", "link-page", "floating-chat"] {
             assert!(!may_host(label), "{label}");
         }
+    }
+
+    /// A window whose one tab came to `url` at 5000, there in whole or not yet.
+    fn came_to(url: &str) -> Host {
+        let mut host = Host::default();
+        host.tabs.open(Tab::new(7, url));
+        host.came.insert(7, 5000);
+        host
+    }
+
+    #[test]
+    fn a_page_is_visited_once_it_is_there_or_was_stayed_on() {
+        let page = "https://a.test/";
+        let visit = Visit {
+            url: page.into(),
+            title: None,
+            typed: false,
+            at: 5000,
+        };
+        assert_eq!(came_to(page).visit(7, 5001, true), Some(visit.clone()));
+
+        let mut host = came_to(page);
+        assert_eq!(host.visit(7, 5000 + VISIT_MS - 1, false), None);
+        assert_eq!(host.visit(7, 5000 + VISIT_MS, false), Some(visit));
+        // Once for each time it came.
+        assert_eq!(host.visit(7, 9000, true), None);
+    }
+
+    #[test]
+    fn a_visit_was_typed_only_where_its_address_was() {
+        let mut host = came_to("https://a.test/");
+        host.typed.insert(7);
+        assert!(host.visit(7, 9000, true).is_some_and(|visit| visit.typed));
+        host.came.insert(7, 9000);
+        assert!(host.visit(7, 9900, true).is_some_and(|visit| !visit.typed));
+    }
+
+    #[test]
+    fn nothing_is_visited_in_a_private_window_or_off_the_web() {
+        let mut private = came_to("https://a.test/");
+        private.private = Some(Permissions::default());
+        assert_eq!(private.visit(7, 9000, true), None);
+
+        let mut harmful = came_to("https://a.test/");
+        harmful.tabs.get_mut(7).unwrap().dangerous = true;
+        assert_eq!(harmful.visit(7, 9000, true), None);
+
+        assert_eq!(came_to("").visit(7, 9000, true), None);
+        assert_eq!(came_to("about:blank").visit(7, 9000, true), None);
     }
 
     #[test]

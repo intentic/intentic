@@ -30,7 +30,6 @@ const shieldOver = (state: Partial<LocalBrowserBlocker> = {}, refused = false) =
             state: { on: true, notices: false, strict: true, here: true, counts: true, ...state },
             stopped: 0,
             refused,
-            menu: undefined,
         },
         { plugins: [(app) => app.use(PrimeVue, { unstyled: true })] },
     );
@@ -84,6 +83,8 @@ it(`promises no more of an app that only hides the notices`, async () => {
     expect(said).not.toContain(`Reject`);
 });
 
-it(`is not there where nothing is kept out`, () => {
-    expect(shieldOver({ on: false, here: false }).shield).toBeNull();
+it(`stays where nothing is kept out anywhere, being the way to have it so again`, async () => {
+    const { asked, switches } = shieldOver({ on: false, here: false });
+    (await switches())[1]?.click();
+    await waitFor(() => expect(asked).toEqual([[`all`, true, false, true]]));
 });

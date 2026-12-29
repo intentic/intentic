@@ -1,7 +1,8 @@
 <!-- WHETHER THIS SITE'S ADS AND TRACKERS ARE KEPT OUT, in the address bar beside the other things said of a site: a shield,
      and a card that says what was kept out of the page, whether the site was told no to its cookies, and lets the site have
-     it all when it needs it. Letting it loads the page again, so the shield itself changes nothing when pressed. Where
-     nothing is kept out anywhere it is not there, and the browser's menu opens the card (the app's browser/blocker.rs). -->
+     it all when it needs it. Letting it loads the page again, so the shield itself changes nothing when pressed. It is on
+     every site and the one way to all of this, so it stays, struck through, where nothing is kept out anywhere (the app's
+     browser/blocker.rs). -->
 <script setup lang="ts">
 import { errorMessage } from "@intentic/base/errors";
 import { AnchoredOverlay, Icon, ToggleSwitch, ui } from "@intentic/ui";
@@ -10,7 +11,7 @@ import { computed, ref, useTemplateRef } from "vue";
 import type { LocalBrowserBlocker, LocalBrowserHost } from "../../app/environments/localHost";
 import { siteName } from "../../features/browsers/siteInfo/permissionWords";
 
-const { host, url, state, stopped, refused, menu } = defineProps<{
+const { host, url, state, stopped, refused } = defineProps<{
     host: Pick<LocalBrowserHost, `blocker` | `blockerSite`>;
     // The page in front, when it is a web page.
     url: string | undefined;
@@ -19,8 +20,6 @@ const { host, url, state, stopped, refused, menu } = defineProps<{
     stopped: number;
     // The site in front asked about cookies and was told no.
     refused: boolean;
-    // What the card opens from where the shield is not.
-    menu: HTMLElement | undefined;
 }>();
 
 const t = useT();
@@ -50,12 +49,11 @@ const open = (): void => {
     failed.value = undefined;
     shown.value = true;
 };
-defineExpose({ open });
 </script>
 
 <template>
     <button
-        v-if="site && (state.on || state.here)"
+        v-if="site"
         ref="button"
         type="button"
         :class="ui.iconButton({ round: true, on: shown }, `shrink-0`)"
@@ -66,9 +64,9 @@ defineExpose({ open });
     >
         <Icon :name="state.here ? `shield` : `shield-off`" class="text-2xs" />
     </button>
-    <AnchoredOverlay v-model="shown" :anchor="button ?? menu" side="bottom" cross="end">
+    <AnchoredOverlay v-model="shown" :anchor="button" side="bottom" cross="end">
         <div class="flex w-72 flex-col gap-3 p-3" role="dialog" :aria-label="t(`local.browser.blocker.title`)">
-            <label v-if="site" class="flex cursor-pointer items-center gap-3">
+            <label class="flex cursor-pointer items-center gap-3">
                 <span class="min-w-0 flex-1">
                     <span class="block truncate text-xs font-medium text-content">{{ site }}</span>
                     <span class="block text-2xs text-muted">{{ note }}</span>
@@ -80,12 +78,9 @@ defineExpose({ open });
                     @update:model-value="(on: boolean) => change(host.blockerSite(on))"
                 />
             </label>
-            <div class="flex flex-col gap-2.5" :class="site ? 'border-t border-line pt-3' : ''">
-                <span v-if="!site" class="text-xs font-medium text-content">{{ t(`local.browser.blocker.title`) }}</span>
+            <div class="flex flex-col gap-2.5 border-t border-line pt-3">
                 <label class="flex cursor-pointer items-center gap-3">
-                    <span class="min-w-0 flex-1 text-xs text-content">{{
-                        site ? t(`local.browser.blocker.everywhere`) : t(`local.browser.blocker.all`)
-                    }}</span>
+                    <span class="min-w-0 flex-1 text-xs text-content">{{ t(`local.browser.blocker.everywhere`) }}</span>
                     <ToggleSwitch
                         :model-value="state.on"
                         @update:model-value="(on: boolean) => change(host.blocker(on, state.notices, state.strict))"

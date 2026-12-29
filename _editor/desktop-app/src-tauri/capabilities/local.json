@@ -25,8 +25,6 @@
         "allow-browser-dark-site",
         "allow-browser-blocker",
         "allow-browser-blocker-site",
-        "allow-browser-bookmarks",
-        "allow-browser-keep-bookmarks",
         "allow-browser-suggest",
         "allow-browser-permissions",
         "allow-browser-permit",

@@ -22,7 +22,7 @@ const BACK_MS = 250;
 /** One of the tabs in front. */
 export interface StagePane {
     readonly id: number;
-    /** This page draws what is seen there: a new tab, the history, a document. */
+    /** This page draws what is seen there: a new tab, a document. */
     readonly drawn: boolean;
     readonly program: boolean;
     /** This page keeps a row over it. */

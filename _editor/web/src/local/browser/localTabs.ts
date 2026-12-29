@@ -112,8 +112,7 @@ export const hasWords = (tab: LocalBrowserTab): boolean =>
 
 /** What a key asks: something of the app's tabs, or something this page draws itself. */
 export type Pressed =
-    | { readonly act: LocalBrowserAct }
-    | { readonly show: `newTab` | `address` | `history` | `star` | `bookmarksBar` | `dark` | `downloads` | `window` | `privateWindow` };
+    { readonly act: LocalBrowserAct } | { readonly show: `newTab` | `address` | `history` | `dark` | `downloads` | `window` | `privateWindow` };
 
 type KeyPress = Pick<KeyboardEvent, `key` | `ctrlKey` | `metaKey` | `shiftKey` | `altKey`>;
 
@@ -136,6 +135,11 @@ const show =
 const reads: Answers = ({ tabs, active }) => {
     const tab = tabs.find(({ id }) => id === active);
     return tab?.readable === true || tab?.reading !== undefined ? { act: { do: `read`, id: tab.id, on: tab.reading === undefined } } : undefined;
+};
+
+const pins: Answers = ({ tabs, active }) => {
+    const tab = tabs.find(({ id }) => id === active);
+    return tab === undefined ? undefined : { act: { do: `pin`, id: tab.id, pinned: tab.pinned !== true } };
 };
 
 // Words are looked for in a page: a sandbox's tab has a search of its own, and a new tab and a program have none.
@@ -163,7 +167,7 @@ const CHORDS: ReadonlyMap<string, Answers> = new Map([
     [`mod+r`, own(`reload`)],
     [`mod+l`, show(`address`)],
     [`mod+h`, show(`history`)],
-    [`mod+d`, show(`star`)],
+    [`mod+d`, pins],
     [`mod+f`, finds({ do: `find` })],
     [`mod+g`, finds({ do: `findStep`, back: false })],
     [`mod+shift+g`, finds({ do: `findStep`, back: true })],
@@ -174,7 +178,6 @@ const CHORDS: ReadonlyMap<string, Answers> = new Map([
     [`mod+shift+t`, () => ({ act: { do: `reopen` } })],
     [`mod+shift+n`, show(`privateWindow`)],
     [`mod+shift+tab`, along(-1)],
-    [`mod+shift+b`, show(`bookmarksBar`)],
     [`mod+9`, ({ tabs }) => front(tabs.at(-1))],
     ...[0, 1, 2, 3, 4, 5, 6, 7].map((at): [string, Answers] => [`mod+${at + 1}`, ({ tabs }) => front(tabs[at])]),
 ]);
