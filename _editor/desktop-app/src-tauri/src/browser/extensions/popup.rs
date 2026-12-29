@@ -3,7 +3,7 @@
 //! never seen: whoever pressed is told, in place of the engine's own words for it.
 
 use super::super::{
-    act_on, address, downloads, focus_page, pages, view::View, Act, Browser, Place,
+    accounts, act_on, address, downloads, focus_page, pages, view::View, Act, Browser, Place,
 };
 use super::fitted::Fitted;
 use std::cell::Cell;
@@ -161,6 +161,7 @@ fn build(
                             Act::Open {
                                 url: Some(url.to_string()),
                                 beside: None,
+                                account: Some(accounts::USUAL),
                             },
                         );
                     });
