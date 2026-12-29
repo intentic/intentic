@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ContextMenu, Icon, ui, usePageBack } from "@intentic/ui";
+import { ContextMenu, Icon, menuGroups, quickRow, ui, usePageBack } from "@intentic/ui";
 import { focusInput } from "@intentic/ui/inline-rename";
 import { useT } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
@@ -63,13 +63,20 @@ const openPillMenu = (event: Event, name: string): void => {
     openMenu(event);
 };
 
+// What is reached for while a terminal is on screen, side by side under the thumb.
+const reached = (name: string | undefined): MenuItem[] => [
+    ...(newTab === undefined ? [] : [{ label: t(`terminal.terminalPanel.newTerminal`), icon: `plus`, command: () => newTab() }]),
+    ...(name === undefined
+        ? []
+        : [
+              { label: t(`terminal.terminalPanel.find`), icon: `search`, command: find },
+              { label: t(`chat.messageMenu.selectText`), icon: `copy`, command: () => selectText(name) },
+              { label: t(`ui.action.rename`), icon: `pencil`, command: () => beginRename(name) },
+          ]),
+];
 const onActive = (name: string): MenuItem[] => {
     const kind = tabByName.value.get(name)?.kind ?? `shell`;
     return [
-        { label: t(`terminal.terminalPanel.find`), icon: `search`, command: find },
-        { label: t(`chat.messageMenu.selectText`), icon: `copy`, command: () => selectText(name) },
-        { separator: true },
-        { label: t(`ui.action.rename`), icon: `pencil`, command: () => beginRename(name) },
         ...(restart !== undefined && kind === `shell` ? [{ label: t(`terminal.terminalPanel.restartShell`), icon: `refresh`, command: restart }] : []),
         ...(forceQuitBusy !== undefined && stopOf(name)?.kind === `stopping`
             ? [{ label: t(`terminal.terminalStops.forceQuit`), icon: `stop`, command: () => forceQuitBusy(name) }]
@@ -85,20 +92,18 @@ const onActive = (name: string): MenuItem[] => {
               ]),
     ];
 };
-const menuItems = computed<MenuItem[]>(() => {
-    const items: MenuItem[] = newTab === undefined ? [] : [{ label: t(`terminal.terminalPanel.newTerminal`), icon: `plus`, command: () => newTab() }];
-    if (activeName.value !== undefined) {
-        items.push(...onActive(activeName.value));
-    }
-    const wide: MenuItem[] = [];
-    if (closeTabs !== undefined && inactive.value.length > 0) {
-        wide.push({ label: t(`terminal.terminalStrip.killInactive`, { count: inactive.value.length }, inactive.value.length), icon: `clock`, command: sweepInactive });
-    }
+const onAll = (): MenuItem[] => [
+    ...(closeTabs !== undefined && inactive.value.length > 0
+        ? [{ label: t(`terminal.terminalStrip.killInactive`, { count: inactive.value.length }, inactive.value.length), icon: `clock`, command: sweepInactive }]
+        : []),
     // One terminal is closed by its own row.
-    if (closeTabs !== undefined && killable.value.length > 1) {
-        wide.push({ label: t(`terminal.terminalPanel.killAllTerminals`), icon: `trash`, danger: true, command: () => close(killable.value) });
-    }
-    return wide.length === 0 ? items : [...items, { separator: true }, ...wide];
+    ...(closeTabs !== undefined && killable.value.length > 1
+        ? [{ label: t(`terminal.terminalPanel.killAllTerminals`), icon: `trash`, danger: true, command: () => close(killable.value) }]
+        : []),
+];
+const menuItems = computed<MenuItem[]>(() => {
+    const { value: name } = activeName;
+    return menuGroups(quickRow(reached(name)), name === undefined ? [] : onActive(name), onAll());
 });
 </script>
 

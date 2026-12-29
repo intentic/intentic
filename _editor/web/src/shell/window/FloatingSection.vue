@@ -23,6 +23,7 @@ import { sideDocked } from "../../workbench/side/sideTabs";
 import { shownSideTabs } from "../../workbench/side/sideViews";
 import SidePanel from "../side/SidePanel.vue";
 import FloatingBoard from "./FloatingBoard.vue";
+import { conversationSettingsAsk } from "../../models/fleet/presses/conversationSettings";
 import { shareLinkAsk } from "../../models/share-links/shareLinkAsk";
 import { sendToAsk } from "../../models/send-to/sendToAsk";
 
@@ -30,6 +31,7 @@ import { sendToAsk } from "../../models/send-to/sendToAsk";
 // ask it too, and this window has no shell around it.
 const ShareLinkHost = defineAsyncComponent(() => loadChunk(() => import(`../../features/share-links/ShareLinkHost.vue`)));
 const SendToHost = defineAsyncComponent(() => loadChunk(() => import(`../../features/send-to/SendToHost.vue`)));
+const ConversationSettingsHost = defineAsyncComponent(() => loadChunk(() => import(`../../features/agents/settings/ConversationSettingsHost.vue`)));
 
 const route = useRoute();
 const layout = useLayout();
@@ -159,4 +161,5 @@ onUnmounted(() => {
     </div>
     <ShareLinkHost v-if="shareLinkAsk" />
     <SendToHost v-if="sendToAsk" />
+    <ConversationSettingsHost v-if="conversationSettingsAsk" />
 </template>

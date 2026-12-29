@@ -16,25 +16,25 @@ export interface ProjectFocus {
 }
 
 export interface ProjectFocusRows {
-    // Opens the menu, beside the surface's other opening rows: narrowing is a way into the folder.
-    readonly head: readonly MenuItem[];
+    // Beside the folder's own ways in (its checks, its apps): narrowing to it is one more.
+    readonly lead: readonly MenuItem[];
     // Closes it, beside Collapse Folders: what the whole tree shows, not what one row is.
     readonly tail: readonly MenuItem[];
 }
 
-const NONE: ProjectFocusRows = { head: [], tail: [] };
+const NONE: ProjectFocusRows = { lead: [], tail: [] };
 
 export const projectFocusRows = (target: WorkspaceTreeEntry | undefined, multi: boolean, focus: ProjectFocus): ProjectFocusRows => {
     if (target === undefined) {
         return focus.current === undefined
             ? NONE
-            : { head: [], tail: [{ label: t(`workspace.workspaceScopeNote.showEverything`), icon: `th-large`, command: () => focus.focus(undefined) }] };
+            : { lead: [], tail: [{ label: t(`workspace.workspaceScopeNote.showEverything`), icon: `th-large`, command: () => focus.focus(undefined) }] };
     }
     // One repository's row, and not the one already open: a selection of several has no one project to narrow to.
     if (multi || target.type !== `dir` || !focus.projects.has(target.path) || target.path === focus.current) {
         return NONE;
     }
-    return { head: [{ label: t(`workspace.projectFocus.showOnly`), icon: `filter`, command: () => focus.focus(target.path) }], tail: [] };
+    return { lead: [{ label: t(`workspace.projectFocus.showOnly`), icon: `filter`, command: () => focus.focus(target.path) }], tail: [] };
 };
 
 // The repository ids that are projects: every one the daemon found but the workspace's own.

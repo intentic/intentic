@@ -6,7 +6,7 @@
      like it, and be of no use half the time: in a narrow window, and with three side by side. -->
 <script setup lang="ts">
 import { OWN_BROWSING_PROFILE } from "@intentic/sandbox-contract/schemas/browsing";
-import { AnchoredOverlay, Button, ContextMenu, Icon, SandboxLogo } from "@intentic/ui";
+import { AnchoredOverlay, Button, ContextMenu, foldRows, Icon, menuGroups, SandboxLogo } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { composingKey, primaryHeld } from "@intentic/ui/keys";
 import type { MenuItem } from "primevue/menuitem";
@@ -224,26 +224,32 @@ const items = computed((): MenuItem[] => {
     const more: MenuItem[] = [];
     if (box !== undefined && app === undefined && box.own !== true) {
         const label = box.pinned === true ? t(`local.browser.newTab.unpin`, { name: box.name }) : t(`local.browser.newTab.pin`, { name: box.name });
-        more.push({ label, command: () => emit(`pin`, box.id, box.pinned !== true) });
+        more.push({ label, icon: `pin`, command: () => emit(`pin`, box.id, box.pinned !== true) });
     }
     if (box !== undefined && app !== undefined) {
         const to = ownThere.value;
         if (to !== undefined && box !== to) {
             const path = copyPath(to.id, { from: box.id, pick: [`app:${app.app.name}`] });
-            more.push({ label: t(`local.browser.newTab.copyHere`, { app: app.app.name }), command: () => go(path) });
+            more.push({ label: t(`local.browser.newTab.copyHere`, { app: app.app.name }), icon: `copy`, command: () => go(path) });
         }
         more.push(
-            ...app.elsewhere.map((other) => ({
-                label: t(`local.browser.newTab.openThere`, { app: app.app.name, name: other.box.name }),
-                command: () => go(appPath(other.box.id, other.app)),
-            })),
+            ...foldRows(
+                { label: t(`browsers.browsers.openIn`), icon: `box` },
+                app.elsewhere.map((other) => ({
+                    label: app.elsewhere.length > 1 ? other.box.name : t(`local.browser.newTab.openThere`, { app: app.app.name, name: other.box.name }),
+                    icon: `box`,
+                    command: () => go(appPath(other.box.id, other.app)),
+                })),
+            ),
         );
     }
-    return [
-        { label: t(`local.browser.opener.open`), command: () => choose(thing, false) },
-        ...(besideOf(thing) === undefined ? [] : [{ label: t(`local.browser.tabPlace.beside`), command: () => choose(thing, true) }]),
-        ...(more.length === 0 ? [] : [{ separator: true }, ...more]),
-    ];
+    return menuGroups(
+        [
+            { label: t(`local.browser.opener.open`), icon: `arrow-up-right`, command: () => choose(thing, false) },
+            ...(besideOf(thing) === undefined ? [] : [{ label: t(`local.browser.tabPlace.beside`), icon: `split-columns`, command: () => choose(thing, true) }]),
+        ],
+        more,
+    );
 });
 const openMenu = (event: MouseEvent, thing: OpenThing): void => {
     asked.value = thing;

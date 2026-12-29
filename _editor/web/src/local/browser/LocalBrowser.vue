@@ -154,6 +154,7 @@ const menuWords = computed(() => {
         openAs: t(`local.browser.pageMenu.openAs`, { account: `{account}` }),
         openUsual: t(`local.browser.pageMenu.openUsual`),
         openOther: t(`local.browser.pageMenu.openOther`),
+        usual: t(`local.browser.accounts.usual`),
         hide: t(`local.browser.pageMenu.hide`),
     };
 });

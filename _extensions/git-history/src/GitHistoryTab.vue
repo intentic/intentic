@@ -347,20 +347,31 @@ const menuItems = computed<MenuItem[]>(() => {
     if (commit === undefined) {
         return [];
     }
+    // What is taken from a commit side by side on top, then what copies it elsewhere, then what moves the branch the
+    // reader is on, three presses that rewrite it and so one press further in; dropping it stands alone at the foot.
     return [
-        { label: t(`gitHistoryTab.createBranch`), command: () => start(`branch`) },
-        { label: t(`gitHistoryTab.addTag`), command: () => start(`tag`) },
+        {
+            quick: [
+                { label: t(`gitHistoryTab.branch`), icon: `fork`, command: () => start(`branch`) },
+                { label: t(`gitHistoryTab.tag`), icon: `pin`, command: () => start(`tag`) },
+                { label: t(`gitHistoryTab.copyHash`), icon: `copy`, command: () => copy(commit.sha) },
+                { label: t(`gitHistoryTab.copySubject`), icon: `comments`, command: () => copy(commit.subject) },
+            ],
+        },
         { separator: true },
-        { label: t(`gitHistoryTab.cherryPick`), command: () => start(`cherry-pick`) },
-        { label: t(`gitHistoryTab.revert`), command: () => start(`revert`) },
-        { label: t(`gitHistoryTab.drop`), command: () => start(`drop`) },
+        { label: t(`gitHistoryTab.cherryPick`), icon: `plus-circle`, command: () => start(`cherry-pick`) },
+        { label: t(`gitHistoryTab.revert`), icon: `undo`, command: () => start(`revert`) },
+        {
+            label: t(`gitHistoryTab.currentBranch`),
+            icon: `git-branch`,
+            items: [
+                { label: t(`gitHistoryTab.mergeIntoCurrentBranch`), icon: `pull-request`, command: () => start(`merge`) },
+                { label: t(`gitHistoryTab.rebaseCurrentBranchOn`), icon: `arrow-up`, command: () => start(`rebase`) },
+                { label: t(`gitHistoryTab.resetCurrentBranchTo`), icon: `history`, command: () => start(`reset`) },
+            ],
+        },
         { separator: true },
-        { label: t(`gitHistoryTab.mergeIntoCurrentBranch`), command: () => start(`merge`) },
-        { label: t(`gitHistoryTab.rebaseCurrentBranchOn`), command: () => start(`rebase`) },
-        { label: t(`gitHistoryTab.resetCurrentBranchTo`), command: () => start(`reset`) },
-        { separator: true },
-        { label: t(`gitHistoryTab.copyCommitHash`), command: () => copy(commit.sha) },
-        { label: t(`gitHistoryTab.copyCommitSubject`), command: () => copy(commit.subject) },
+        { label: t(`gitHistoryTab.drop`), icon: `trash`, danger: true, command: () => start(`drop`) },
     ];
 });
 
@@ -388,6 +399,17 @@ const refKind = (decoration: string): "tag" | "remote" | "local" => {
     return remoteNames.value.some((remote) => decoration.startsWith(`${remote}/`)) ? `remote` : `local`;
 };
 
+// A verb for each remote: one remote is a row that names it, several are a choice behind one row.
+const onEachRemote = (verb: { readonly one: (remote: string) => string; readonly under: MenuItem; readonly run: (remote: string) => void }): MenuItem[] => {
+    const { value: remotes } = remoteNames;
+    const rows = remotes.map((remote) => ({
+        ...verb.under,
+        label: remotes.length > 1 ? remote : verb.one(remote),
+        command: () => verb.run(remote),
+    }));
+    return rows.length > 1 ? [{ ...verb.under, items: rows }] : rows;
+};
+
 const refMenuItems = computed<MenuItem[]>(() => {
     const target = refTarget.value;
     if (target === undefined) {
@@ -396,15 +418,20 @@ const refMenuItems = computed<MenuItem[]>(() => {
     const { label } = refBadge(target.decoration);
     const kind = refKind(target.decoration);
     if (kind === `tag`) {
+        const pushes = onEachRemote({
+            one: (remote) => t(`gitHistoryTab.pushTo`, { remote }),
+            under: { label: t(`gitHistoryTab.pushToRemote`), icon: `upload` },
+            run: (remote) => void log.pushTag(label, remote),
+        });
         return [
-            // One remote is a verb, several are a choice; a submenu names the choice rather than picking one silently.
-            ...remoteNames.value.map((remote) => ({ label: t(`gitHistoryTab.pushTo`, { remote }), command: () => void log.pushTag(label, remote) })),
-            { separator: true },
-            { label: t(`gitHistoryTab.deleteTag`), command: () => void log.deleteTag(label) },
-            ...remoteNames.value.map((remote) => ({
-                label: t(`gitHistoryTab.deleteTagOn`, { remote }),
-                command: () => void log.deleteTag(label, remote),
-            })),
+            ...pushes,
+            ...(pushes.length > 0 ? [{ separator: true }] : []),
+            { label: t(`gitHistoryTab.deleteTag`), icon: `trash`, danger: true, command: () => void log.deleteTag(label) },
+            ...onEachRemote({
+                one: (remote) => t(`gitHistoryTab.deleteTagOn`, { remote }),
+                under: { label: t(`gitHistoryTab.deleteTagOnRemote`), icon: `trash`, danger: true },
+                run: (remote) => void log.deleteTag(label, remote),
+            }),
         ];
     }
     // Viewed or started from by its short name, never switched to; the branch the workspace stands on offers neither.
@@ -415,11 +442,11 @@ const refMenuItems = computed<MenuItem[]>(() => {
     }
     return [
         ...offered(label),
-        { label: t(`gitHistoryTab.newBranchHere`), command: () => start(`branch`, target.commit) },
+        { label: t(`gitHistoryTab.newBranchHere`), icon: `fork`, command: () => start(`branch`, target.commit) },
         { separator: true },
         // Held while this repository's push runs, whichever branch: the daemon would join a second start to it.
-        { label: t(`gitHistoryTab.push`), disabled: pushRun.running.value, command: () => void pushRun.push(label) },
-        { label: t(`gitHistoryTab.deleteBranch`), command: () => void branchState.remove(label) },
+        { label: t(`gitHistoryTab.push`), icon: `upload`, disabled: pushRun.running.value, command: () => void pushRun.push(label) },
+        { label: t(`gitHistoryTab.deleteBranch`), icon: `trash`, danger: true, command: () => void branchState.remove(label) },
     ];
 });
 

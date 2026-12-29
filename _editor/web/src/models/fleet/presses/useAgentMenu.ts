@@ -8,12 +8,11 @@ import { startOperation } from "../../../workbench/operations/operations";
 import { askConversationShare } from "../../share-links/shareLinkAsk";
 import { useGuardrails } from "../../sandbox/guardrails/useGuardrails";
 import { useSandboxSharedAccess } from "../../sandbox/useSandboxSharedAccess";
-import { agentWork, assignAgent, notifyFromAgent, tellWhenDone } from "../agentActions";
-import { downloadBundle } from "./agentBundle";
-import { isRemote } from "../fleetScope";
+import { agentWork, assignAgent, tellWhenDone } from "../agentActions";
 import { draftFreshSession } from "../freshSession";
 import { useAgents } from "../useAgents";
-import { type AgentMenuActions, type AgentMenuFacts, copySessionName, type MenuRoute, pressAutoApprove } from "./agentMenu";
+import { type AgentMenuActions, type AgentMenuFacts, copySessionName, type MenuRoute } from "./agentMenu";
+import { askConversationSettings } from "./conversationSettings";
 import { pressStopFamily } from "./familyStop";
 import { pressSendBooked } from "./sendBooked";
 import { menuAccounts } from "./menuAccounts";
@@ -31,7 +30,7 @@ export const useAgentMenu = (anchor: () => Element | undefined) => {
     const { user } = useAuth();
     const { sharedAccess } = useSandboxSharedAccess();
     const guardrails = useGuardrails();
-    const { stopWatching, restore, archive, setAutoApprove, setAvoidAccount, setProceed } = useAgents();
+    const { stopWatching, restore, archive } = useAgents();
 
     // An action stays out until the reader's access is known (useAccess), as every other offer of one does.
     const may = (route: MenuRoute): boolean => supportsRoute(route) && can(route);
@@ -51,16 +50,7 @@ export const useAgentMenu = (anchor: () => Element | undefined) => {
         startFresh: (agent, kind) => void draftFreshSession(agent, kind),
         share: (agent) => void askConversationShare(agent.id, agent.title),
         copySessionName: (branch) => void copySessionName(branch, anchor()),
-        // One file holding the conversation's record and the sandbox's log lines about it (agentBundle.ts).
-        exportBundle: (agent) => {
-            const at = isRemote(agent) ? agent.sandboxId : undefined;
-            void startOperation(`${agentWork(agent.id, at)}/bundle`, {
-                what: t(`agents.agentSessionMenu.bundleGathering`),
-                done: (name) => t(`agents.agentSessionMenu.bundleSaved`, { name }),
-                failed: t(`agents.agentSessionMenu.bundleFailed`),
-                task: () => downloadBundle(agent.id, at),
-            });
-        },
+        settings: (agent, selected) => askConversationSettings(agent, selected),
         claim: (agent) => {
             const to = user.value?.email;
             if (to !== undefined) {
@@ -73,14 +63,6 @@ export const useAgentMenu = (anchor: () => Element | undefined) => {
                 });
             }
         },
-        notify: (agent, level) =>
-            void startOperation(`${agentWork(agent.id)}/notify`, {
-                what: t(`agents.agentSessionMenu.notifyLabel`),
-                // The check moving to the row is the answer; only a refusal says anything.
-                quiet: true,
-                failed: t(`agents.agentSessionMenu.notifyFailed`),
-                task: () => notifyFromAgent(agent.id, level, agent.sandboxId),
-            }),
         tellWhenDone: (agent, on) =>
             void startOperation(`${agentWork(agent.id)}/tell-when-done`, {
                 what: t(`agents.agentSessionMenu.tellWhenDone`),
@@ -93,23 +75,6 @@ export const useAgentMenu = (anchor: () => Element | undefined) => {
         sendBooked: (agent) => pressSendBooked(agent),
         stopAll: (agent) => pressStopFamily(agent),
         stopWatching: (id) => void stopWatching(id),
-        setProceed: (agent, answer) =>
-            void startOperation(`${agentWork(agent.id)}/proceed`, {
-                what: t(`agents.agentSessionMenu.proceedLabel`),
-                // The row's words flipping are the answer; only a refusal says anything.
-                quiet: true,
-                failed: t(`agents.agentSessionMenu.proceedFailed`),
-                task: () => setProceed(agent.id, answer),
-            }),
-        avoidAccount: (agent, account, avoid) =>
-            void startOperation(`${agentWork(agent.id)}/accounts`, {
-                what: t(`agents.agentSessionMenu.accountsLabel`),
-                // The check moving is the answer; only a refusal says anything.
-                quiet: true,
-                failed: t(`agents.agentSessionMenu.accountsFailed`),
-                task: () => setAvoidAccount(agent.id, account, avoid),
-            }),
-        setAutoApprove: (ids, on) => pressAutoApprove(setAutoApprove, ids, on),
         restore: (ids) => void restore(ids),
         archive: (ids) => void archive(ids),
     };

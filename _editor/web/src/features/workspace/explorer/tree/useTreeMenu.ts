@@ -26,8 +26,9 @@ export interface TreeMenuHost {
     readonly rules: Pick<ReturnType<typeof useTreeRules>, "archiveDir" | "unlockedOnly" | "writable">;
     readonly selecting: Pick<MultiSelect, "selection" | "selectSingle">;
     readonly store: Pick<ReturnType<typeof useWorkspaceTree>, "clipboard">;
-    // The surface's own rows around the verbs: the home's Open first, the tree's Collapse Folders last.
-    readonly frame: (target: WorkspaceTreeEntry | undefined, multi: boolean) => Pick<EntryMenuInput, "head" | "tail">;
+    // The surface's own rows around the verbs: the home's Open first, the tree's narrowing to a project beside a
+    // folder's own actions, its Collapse Folders last.
+    readonly frame: (target: WorkspaceTreeEntry | undefined, multi: boolean) => Pick<EntryMenuInput, "head" | "lead" | "tail">;
     readonly beginCreate: (dir: string, type: "file" | "dir") => void;
     readonly beginRename: (path: string) => void;
     readonly keepFolder: (path: string) => Promise<void>;
@@ -151,6 +152,7 @@ export const useTreeMenu = (host: TreeMenuHost) => {
         const dir = dirOf(target, host.rootDir);
         const editable = editsHere(host.rules, dir, multi ? [...selection.value] : target === undefined ? [] : [target.path]);
         const archived = host.rules.archiveDir(dir);
+        const { lead = [], ...around } = host.frame(target, multi);
         return entryMenuItems({
             target,
             locked: target !== undefined && isLockedWorkspacePath(target.path),
@@ -165,8 +167,8 @@ export const useTreeMenu = (host: TreeMenuHost) => {
             clipboardFull: host.store.clipboard.value !== undefined,
             clipboardCopied: host.store.clipboard.value?.mode === `copy`,
             keys: coarse.value ? undefined : entryKeys(isMac),
-            lead: dirActionItems(target, multi),
-            ...host.frame(target, multi),
+            lead: [...lead, ...dirActionItems(target, multi)],
+            ...around,
             verbs: verbsFor(target, dir, multi, editable && !archived),
             // Read inside the computed, so a hello that arrives later redraws the menu.
             serves: supportsRoute,

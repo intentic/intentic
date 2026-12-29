@@ -7,7 +7,7 @@
      drawn, and what changed since comes a moment later. -->
 <script setup lang="ts">
 import { OWN_BROWSING_PROFILE } from "@intentic/sandbox-contract/schemas/browsing";
-import { AnchoredOverlay, Button, ContextMenu, EmptyState, Icon, useDevice, useRowWindow } from "@intentic/ui";
+import { AnchoredOverlay, Button, ContextMenu, EmptyState, Icon, menuGroups, useDevice, useRowWindow } from "@intentic/ui";
 import { formatClock, formatDayHeading } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { composingKey, primaryHeld } from "@intentic/ui/keys";
@@ -250,15 +250,17 @@ const items = computed((): MenuItem[] => {
     const thing = thingOf(row);
     const site = siteOf(row.latest.url);
     const ofSite = (): string[] => history.value.entries.filter(({ url }) => siteOf(url) === site).map(({ url }) => url);
-    return [
-        { label: t(`local.browser.opener.open`), command: () => choose(thing, false) },
-        ...(besideOf(thing) === undefined ? [] : [{ label: t(`local.browser.tabPlace.beside`), command: () => choose(thing, true) }]),
-        { separator: true },
-        { label: t(`local.browser.history.moreFrom`, { site }), command: () => (search.value = site) },
-        { separator: true },
-        { label: t(`browsers.omnibox.remove`), command: () => remove(row) },
-        { label: t(`local.browser.history.removeSite`, { site }), command: () => void forget({ kind: `urls`, urls: ofSite() }) },
-    ];
+    return menuGroups(
+        [
+            { label: t(`local.browser.opener.open`), icon: `arrow-up-right`, command: () => choose(thing, false) },
+            ...(besideOf(thing) === undefined ? [] : [{ label: t(`local.browser.tabPlace.beside`), icon: `split-columns`, command: () => choose(thing, true) }]),
+            { label: t(`local.browser.history.moreFrom`, { site }), icon: `search`, command: () => (search.value = site) },
+        ],
+        [
+            { label: t(`browsers.omnibox.remove`), icon: `times`, command: () => remove(row) },
+            { label: t(`local.browser.history.removeSite`, { site }), icon: `trash`, danger: true, command: () => void forget({ kind: `urls`, urls: ofSite() }) },
+        ],
+    );
 });
 const openMenu = (event: MouseEvent, row: HistoryRow): void => {
     asked.value = row;

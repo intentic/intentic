@@ -192,14 +192,12 @@
     <string name="agents_words_land_now">Land now</string>
     <string name="ui_action_rename">Rename</string>
     <string name="agents_agent_reactions_add_reaction">Add reaction</string>
-    <string name="agents_agents_view_copy_session_name">Copy session name</string>
+    <string name="agents_agent_session_menu_copy_name">Copy name</string>
     <string name="agents_card_menu_stop_all">Stop everything</string>
     <string name="agents_card_menu_stop_all_hint">Its turn, its fan-outs and every agent below it</string>
     <string name="agents_words_stop_watching">Stop watching</string>
     <string name="agents_auto_approve_mark">Auto-approve everything</string>
-    <string name="agents_auto_approve_unmark">Stop auto-approving</string>
     <string name="agents_auto_approve_mark_hint">Never ask you for permission here or in its subagents, your hard rules included</string>
-    <string name="agents_auto_approve_unmark_hint">Its permission cards wait for you again</string>
     <string name="agents_auto_approve_inherited_hint">Already auto-approved through the conversation that started it</string>
     <string name="agents_auto_approve_failed">Couldn\'t change auto-approve</string>
     <string name="agents_agents_view_archive">Archive</string>

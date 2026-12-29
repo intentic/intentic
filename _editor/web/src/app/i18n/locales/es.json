@@ -474,7 +474,6 @@
             "tryLandAgain": "Volver a integrar",
             "landsIfConflictsGone": "Integra si ya no hay conflictos",
             "proceedWithoutAsking": "Seguir sin preguntar",
-            "askBeforeGoingAhead": "Preguntar antes de seguir",
             "proceedLabel": "Si pregunta antes",
             "proceedFailed": "No se pudo cambiar si pregunta antes",
             "accountsLabel": "Cuentas que puede usar",
@@ -491,7 +490,8 @@
             "bundleSaved": "Paquete de depuración guardado como {name}",
             "bundleFailed": "No se pudo reunir el paquete de depuración",
             "proceedFollows": "Sigue a Salvaguardas hasta que lo cambies aquí",
-            "proceedApart": "Fijado solo para esta conversación"
+            "proceedApart": "Fijado solo para esta conversación",
+            "copyName": "Copiar nombre"
         },
         "agentStatus": {
             "keptSeparate": "Se mantiene aparte",
@@ -640,7 +640,6 @@
             "archivedOthers": "{count} de ellos es de otra persona: {names}. | {count} de ellos son de otras personas: {names}.",
             "askAgent": "Preguntar al agente",
             "backToFinishedAgents": "Volver a los agentes terminados",
-            "copySessionName": "Copiar el nombre de la sesión",
             "deleteAgents": "Eliminar {count} agente | Eliminar {count} agentes",
             "deleteAll": "Eliminar todos",
             "deleteAllArchivedAgents": "Eliminar permanentemente los {count} agentes archivados",
@@ -1293,12 +1292,9 @@
             "markSelected": "Aprobar automáticamente las conversaciones seleccionadas ({count})",
             "markHint": "No volver a pedirte permiso aquí ni en sus subagentes, incluidas tus reglas estrictas",
             "markHintComputer": "Ejecuta comandos y edita archivos sin preguntarte",
-            "unmark": "Dejar de aprobar automáticamente",
-            "unmarkSelected": "Dejar de aprobar automáticamente las conversaciones seleccionadas ({count})",
-            "unmarkHint": "Sus solicitudes de permiso vuelven a esperarte",
             "inheritedHint": "Ya se aprueba automáticamente por la conversación que la inició",
-            "ownTip": "Aprueba automáticamente cada permiso, incluidas tus reglas estrictas. Quítalo desde el menú de esta conversación.",
-            "ownTipComputer": "Funciona sin preguntarte. Desactívalo en el modo del chat o en este menú.",
+            "ownTip": "Aprueba automáticamente cada permiso, incluidas tus reglas estrictas. Quítalo en los ajustes de esta conversación.",
+            "ownTipComputer": "Funciona sin preguntarte. Desactívalo en el modo del chat o en los ajustes de esta conversación.",
             "inheritedTip": "Aprueba automáticamente cada permiso, porque la conversación que la inició lo hace.",
             "label": "Aprobación automática",
             "failed": "No se pudo cambiar la aprobación automática"
@@ -1326,6 +1322,10 @@
         },
         "selectionDock": {
             "show": "Mostrar {title} en el tablero"
+        },
+        "conversationSettings": {
+            "open": "Ajustes de la conversación…",
+            "title": "Ajustes de la conversación"
         }
     },
     "app": {
@@ -1579,7 +1579,8 @@
             "startCaption": "Tu navegador se ejecuta en este sandbox: las páginas cargan por su red y donde inicies sesión seguirás conectado.",
             "replyFailed": "No se pudo hacer llegar tu respuesta al agente. Vuelve a intentarlo.",
             "agentTab": "Abierta por un agente",
-            "signInLeft": "Actualiza este sandbox para llevar tu sesión de {site}."
+            "signInLeft": "Actualiza este sandbox para llevar tu sesión de {site}.",
+            "openIn": "Abrir en"
         },
         "area": {
             "inOwnWindow": "Navegadores está en su propia ventana",
@@ -1682,6 +1683,7 @@
             "clearSite": "Borrar cookies y datos del sitio",
             "clearSiteNote": "Cierra tu sesión en este sitio en este navegador.",
             "devtools": "Herramientas para desarrolladores",
+            "more": "Más herramientas",
             "closeDevtools": "Cerrar las herramientas para desarrolladores",
             "print": "Imprimir en PDF",
             "viewSource": "Ver código fuente",
@@ -4725,8 +4727,8 @@
             "otherSandbox": "Otro sandbox",
             "runsIn": "Se ejecuta en {sandbox}",
             "sandbox": "Sandbox",
-            "share": "Compartir…",
-            "stepsDone": "{done}/{total} pasos"
+            "stepsDone": "{done}/{total} pasos",
+            "closeMore": "Cerrar más"
         },
         "chatTabs": {
             "archiveChat": "Archivar el chat",
@@ -7410,7 +7412,10 @@
                 "separateAll": "Separar todas las pestañas",
                 "newWindow": "Mover a una ventana nueva",
                 "toWindow": "Mover a {name}",
-                "toOtherMonitor": "Mover al otro monitor"
+                "toOtherMonitor": "Mover al otro monitor",
+                "moveTo": "Mover a",
+                "newWindowName": "Ventana nueva",
+                "otherMonitor": "El otro monitor"
             },
             "split": {
                 "divider": "Cambiar el ancho",
@@ -9654,7 +9659,8 @@
             "unpairHeader": "¿Desemparejar {sandbox}?",
             "useItsMenu": "Usa su menú ⋯",
             "select": "Seleccionar",
-            "syncFiles": "Sincronizar archivos aquí…"
+            "syncFiles": "Sincronizar archivos aquí…",
+            "revokeAccessOf": "Revocar el acceso de"
         },
         "machineMap": {
             "wantsAHand": "Necesita tu ayuda",
@@ -13836,7 +13842,7 @@
                 },
                 "agentsQuestions": {
                     "title": "Un agente que se detiene a esperar tu visto bueno",
-                    "hint": "Una conversación puede decir otra cosa desde su menú",
+                    "hint": "Una conversación puede decir otra cosa en sus propios ajustes",
                     "allow": "Una pregunta → El agente sigue su propia elección"
                 },
                 "agentsSpawnAfterOutside": {
@@ -16875,7 +16881,8 @@
         "workspace": "Espacio de trabajo",
         "worthKnowing": "Conviene saber",
         "needsALook": "Necesita revisión",
-        "harness": "Motor"
+        "harness": "Motor",
+        "share": "Compartir"
     },
     "shell": {
         "skipToContent": "Saltar al contenido principal",
@@ -17209,9 +17216,7 @@
             "stopping": "Deteniendo {name}"
         },
         "terminalPanel": {
-            "changeColor": "Cambiar el color…",
             "changeColor2": "Cambiar el color…",
-            "changeIcon": "Cambiar el icono…",
             "changeIcon2": "Cambiar el icono…",
             "clear": "Limpiar",
             "closeFind": "Cerrar la búsqueda",
@@ -17262,7 +17267,9 @@
             "terminalsKeepRunning": "Los terminales siguen",
             "typeBelowHandBack": "Escríbelo abajo y luego devuelve el control.",
             "unsplit": "Unir",
-            "unsplitTerminal": "Unir el terminal"
+            "unsplitTerminal": "Unir el terminal",
+            "changeLook": "Color e icono…",
+            "look": "Color e icono"
         },
         "workTerminals": {
             "finished": "Terminado",
@@ -17284,7 +17291,8 @@
             "killInactive": "Terminar {count} terminal inactivo | Terminar {count} terminales inactivos",
             "movePanelToWindow": "Pasar el panel a una ventana nueva",
             "terminalColor": "Color del terminal",
-            "terminalIcon": "Icono del terminal"
+            "terminalIcon": "Icono del terminal",
+            "allTerminals": "Todos los terminales"
         },
         "words": {
             "workTerminals": "Terminales de trabajo"
@@ -17714,15 +17722,12 @@
             "tabsRejoin": "Las pestañas vuelven a un panel"
         },
         "entryMenu": {
-            "copyItems": "Copiar {count} elemento | Copiar {count} elementos",
             "cut": "Cortar",
-            "cutItems": "Cortar {count} elemento | Cortar {count} elementos",
             "deleteItems": "Eliminar {count} elemento | Eliminar {count} elementos",
             "download": "Descargar",
             "downloadItems": "Descargar {count} elementos como ZIP",
             "downloadZip": "Descargar como ZIP",
             "duplicate": "Duplicar",
-            "duplicateItems": "Duplicar {count} elemento | Duplicar {count} elementos",
             "extract": "Extraer",
             "keepFolder": "Conservar la carpeta",
             "moveHere": "Mover aquí",
@@ -18007,7 +18012,7 @@
             "checksPaused": "Checks en pausa",
             "manage": "Gestionar",
             "roles": "{count} rol | {count} roles",
-            "runTargets": "Su app, en el sandbox o en un ordenador | Sus {count} apps, en el sandbox o en un ordenador"
+            "runTargets": "Su app | Sus {count} apps"
         },
         "scratchFolder": {
             "hidden": "A new hidden folder",
@@ -18847,7 +18852,8 @@
             "waiting": "Te esperan",
             "quiet": "Nada pendiente",
             "ready": "Listo"
-        }
+        },
+        "arrange": "Ordenar"
     },
     "hostedStart": {
         "loginTitle": "Empezar en la nube",

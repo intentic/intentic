@@ -10,7 +10,9 @@ import {
     EmptyState,
     Icon,
     type IconName,
+    menuGroups,
     Picker,
+    quickRow,
     ui,
     useDevice,
     usePageBack,
@@ -57,14 +59,12 @@ import LiveSound from "./LiveSound.vue";
 import SentPage from "./SentPage.vue";
 import StageNotice from "./StageNotice.vue";
 import StreamStats from "./StreamStats.vue";
-import StreamStatsItem from "./StreamStatsItem.vue";
 import { streamStatsShown } from "../../models/browsers/media/streamStats";
 import { hasDownloads } from "../../models/downloads/useDownloads";
 import Omnibox from "../../features/browsers/Omnibox.vue";
 import BrowserLibrary from "../../features/browsers/history/BrowserLibrary.vue";
 import BookmarkStar from "../../features/browsers/bookmarks/BookmarkStar.vue";
 import BookmarksBar from "../../features/browsers/bookmarks/BookmarksBar.vue";
-import LibraryMenuItems from "../../features/browsers/bookmarks/LibraryMenuItems.vue";
 import { bookmarksBarShown, toggleBookmarksBar, usePageMarks } from "../../features/browsers/bookmarks/bookmarksBar";
 import { useHistoryOverlay } from "../../features/browsers/history/historyOverlay";
 import { otherTabs, type TabCandidate, useSearchEngine } from "../../features/browsers/omnibox/liveOmnibox";
@@ -90,11 +90,12 @@ import { useTier } from "../../client/sandbox/useTier";
 import { runViewLink, useRunReachable } from "../../models/runs/runView";
 import { navigation } from "../../workbench/navigation/navigation";
 import { useT } from "@intentic/ui/i18n";
+import { isApplePlatform } from "@intentic/ui/keys";
 import { useWindowTools } from "../../features/browsers/windowTools";
 import DownloadsButton from "../../features/workspace/downloads/DownloadsButton.vue";
 import DownloadsList from "../../features/workspace/downloads/DownloadsList.vue";
 import PageAsks from "../../features/browsers/siteInfo/PageAsks.vue";
-import PageToolsMenu from "../../features/browsers/devtools/PageToolsMenu.vue";
+import { pageToolRows } from "../../features/browsers/devtools/pageToolRows";
 import DevToolsPanel from "../../features/browsers/devtools/DevToolsPanel.vue";
 import { usePointing } from "../../features/browsers/pointing/usePointing";
 import { handBackWindow, pointStoreOf, takeOverWindow, windowTakenOver } from "../../features/browsers/windowSteps";
@@ -1131,8 +1132,7 @@ const queuedHelp = computed(() => windows.value.filter((session) => session.help
 // Any window asking while a pin is in front: the window list's chip says so, since no card is on screen to.
 const helpBehind = computed(() => queuedHelp.value.length > 0 || (!webInFront.value && current.value?.help !== undefined));
 
-const menuOpen = ref(false);
-const menuTrigger = ref<HTMLElement | undefined>();
+const menu = ref<{ show: (event: Event) => void; hide: () => void } | undefined>();
 const queueOpen = ref(false);
 
 // Everything tied to the window being left behind (picked page, a tab on its way, draft note, open menus) resets with
@@ -1144,7 +1144,7 @@ watch(selected, () => {
     helpNote.value = ``;
     helpOpen.value = true;
     watchHint.value = false;
-    menuOpen.value = false;
+    menu.value?.hide();
     queueOpen.value = false;
 });
 
@@ -1278,14 +1278,76 @@ const frontName = computed(() =>
 const { named, up: barred } = usePageBar(() => frontName.value);
 const webInHand = computed(() => webInFront.value && current.value !== undefined);
 const typingInPage = computed(() => webInFront.value && interactive.value && stageInput.field.softKeyboard.value);
+// Closing says whose the window is where it is an agent's.
+const closeRow = computed<MenuItem[]>(() => {
+    const window = webInFront.value ? current.value : undefined;
+    return window === undefined
+        ? []
+        : [
+              {
+                  label: t(`browsers.browsers.closeBrowser`),
+                  icon: `times`,
+                  danger: true,
+                  ...(window.own === true ? {} : { hint: t(`browsers.browsers.closeBrowserAgent`) }),
+                  command: () => close(window.name),
+              },
+          ];
+});
+// What the browser keeps, side by side over its menu, after a new tab.
+const keptPresses = computed<MenuItem[]>(() => [
+    { label: t(`browsers.browsers.newTab`), icon: `plus`, command: () => openTab() },
+    { label: t(`browsers.history.open`), icon: `history`, command: () => historyPage.open(`history`) },
+    { label: t(`browsers.bookmarks.open`), icon: `star`, command: () => historyPage.open(`bookmarks`) },
+]);
+const addressRow = computed<MenuItem[]>(() =>
+    addressEditable.value && address.value !== ``
+        ? [{ label: t(`browsers.browsers.openAddressYourself`), icon: `arrow-up-right`, url: address.value, target: `_blank` }]
+        : [],
+);
+const printPress = computed<MenuItem[]>(() =>
+    webInHand.value && interactive.value
+        ? [{ label: t(`browsers.tools.print`), icon: `print`, shortcut: isApplePlatform() ? `⌘P` : `Ctrl+P`, command: () => void tools.page.print() }]
+        : [],
+);
+// The toolbar's: nothing the toolbar shows already (the downloads, the phone frame) and nothing that is only set (the
+// bookmarks bar, whose switch is on the bookmarks' own page).
+const menuItems = computed<MenuItem[]>(() => {
+    const { value: own } = ownWindow;
+    // From an agent's window to your own: a switch when it is open, a start when it isn't.
+    const mine: MenuItem[] =
+        webInHand.value && current.value?.own !== true
+            ? [{ label: t(`browsers.browsers.yourBrowser`), icon: `browsers`, command: () => (own === undefined ? void openOwn() : showWindow(own.name)) }]
+            : [];
+    // The handset, here when the toolbar is too narrow to carry its picker.
+    const handsets: MenuItem[] =
+        phoneOn.value && compact.value
+            ? [
+                  {
+                      label: phone.value.label,
+                      icon: `mobile`,
+                      items: phoneOptions.flatMap(({ options }) =>
+                          options.map(({ value, label }) => ({ label, checked: value === phoneId.value, command: () => (phoneChoice.value = value) })),
+                      ),
+                  },
+              ]
+            : [];
+    const float: MenuItem = {
+        label: floats.value ? t(`browsers.window.dock`) : t(`browsers.window.popOut`),
+        icon: floats.value ? `sign-in` : `external-link`,
+        command: toggleBrowsersFloating,
+    };
+    return menuGroups(
+        quickRow([...keptPresses.value, ...printPress.value]),
+        [...addressRow.value, ...mine, ...handsets, float, ...(webInHand.value && interactive.value ? pageToolRows(tools.page, view.kind.value === `media`) : [])],
+        closeRow.value,
+    );
+});
 const phoneMenu = ref<{ show: (event: Event) => void } | undefined>();
 const phoneMenuItems = computed<MenuItem[]>(() => {
     const page = webInHand.value && interactive.value;
     const sound = webInFront.value ? view.media?.sound : undefined;
     const rows: MenuItem[] = [
-        { label: t(`browsers.browsers.newTab`), icon: `plus`, command: () => openTab() },
-        { label: t(`browsers.history.open`), icon: `history`, command: () => historyPage.open(`history`) },
-        { label: t(`browsers.bookmarks.open`), icon: `star`, command: () => historyPage.open(`bookmarks`) },
+        ...keptPresses.value,
         ...(hasDownloads.value ? [{ label: t(`browsers.tools.downloads`), icon: `download`, command: () => (tools.downloads.value = true) }] : []),
     ];
     const here: MenuItem[] = [
@@ -1311,25 +1373,10 @@ const phoneMenuItems = computed<MenuItem[]>(() => {
                   },
               ]
             : []),
-        ...(addressEditable.value && address.value !== ``
-            ? [{ label: t(`browsers.browsers.openAddressYourself`), icon: `arrow-up-right`, url: address.value, target: `_blank` }]
-            : []),
-        ...(page ? [{ label: t(`browsers.tools.print`), icon: `print`, command: () => void tools.page.print() }] : []),
+        ...addressRow.value,
+        ...printPress.value,
     ];
-    const window = webInFront.value ? current.value : undefined;
-    const last: MenuItem[] =
-        window === undefined
-            ? []
-            : [
-                  {
-                      label: t(`browsers.browsers.closeBrowser`),
-                      icon: `times`,
-                      danger: true,
-                      ...(window.own === true ? {} : { hint: t(`browsers.browsers.closeBrowserAgent`) }),
-                      command: () => close(window.name),
-                  },
-              ];
-    return [rows, here, last].filter((group) => group.length > 0).flatMap((group, index) => (index === 0 ? group : [{ separator: true }, ...group]));
+    return menuGroups(quickRow(rows), here, closeRow.value);
 });
 
 // ===== The start page =====
@@ -1531,100 +1578,16 @@ const { floats } = useBrowsersFloating();
             <DownloadsButton v-if="webInFront" v-model:open="tools.downloads.value" round />
             <!-- The view's own menu: the rare verbs, kept off the toolbar. -->
             <button
-                ref="menuTrigger"
                 type="button"
-                :class="ui.iconButton({ on: menuOpen, size: `md`, round: true })"
+                :class="ui.iconButton({ size: `md`, round: true })"
                 aria-haspopup="menu"
-                :aria-expanded="menuOpen"
                 :aria-label="t(`browsers.browsers.more`)"
                 v-tooltip.bottom="t(`browsers.browsers.more`)"
-                @click="menuOpen = !menuOpen"
+                @click="menu?.show($event)"
             >
                 <Icon name="ellipsis" class="rotate-90 text-xs" />
             </button>
-            <AnchoredOverlay v-model="menuOpen" :anchor="menuTrigger" side="bottom" cross="end">
-                <div class="flex w-60 flex-col gap-0.5 p-1">
-                    <button
-                        type="button"
-                        class="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-content transition-colors hover:bg-content/5"
-                        @click="
-                            menuOpen = false;
-                            openTab();
-                        "
-                    >
-                        <Icon name="plus" class="shrink-0 text-2xs text-muted" />
-                        <span class="min-w-0 flex-1 truncate">{{ t(`browsers.browsers.newTab`) }}</span>
-                    </button>
-                    <LibraryMenuItems :library="historyPage" @done="menuOpen = false" />
-                    <!-- From an agent's window to your own: a switch when it is open, a start when it isn't. -->
-                    <button
-                        v-if="webInFront && current !== undefined && current.own !== true"
-                        type="button"
-                        class="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-content transition-colors hover:bg-content/5"
-                        @click="
-                            menuOpen = false;
-                            ownWindow ? showWindow(ownWindow.name) : openOwn();
-                        "
-                    >
-                        <Icon name="browsers" class="shrink-0 text-2xs text-muted" />
-                        <span class="min-w-0 flex-1 truncate">{{ t(`browsers.browsers.yourBrowser`) }}</span>
-                    </button>
-                    <a
-                        v-if="addressEditable && address !== ``"
-                        :href="address"
-                        target="_blank"
-                        rel="noreferrer"
-                        class="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-content transition-colors hover:bg-content/5"
-                        @click="menuOpen = false"
-                    >
-                        <Icon name="arrow-up-right" class="shrink-0 text-2xs text-muted" />
-                        <span class="min-w-0 flex-1 truncate">{{ t(`browsers.browsers.openAddressYourself`) }}</span>
-                    </a>
-                    <!-- The handset, in the menu when the toolbar is too narrow to carry its picker. -->
-                    <div v-if="phoneOn && compact" class="px-1 py-0.5">
-                        <Picker
-                            v-model="phoneChoice"
-                            :options="phoneOptions"
-                            variant="ghost"
-                            :search-threshold="12"
-                            :aria-label="t(`preview.previewPanel.phoneToFramePreview`)"
-                            :header="t(`preview.previewPanel.phone`)"
-                        />
-                    </div>
-                    <StreamStatsItem v-if="view.kind.value === 'media'" @picked="menuOpen = false" />
-                    <button
-                        type="button"
-                        class="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-content transition-colors hover:bg-content/5"
-                        @click="
-                            menuOpen = false;
-                            toggleBrowsersFloating();
-                        "
-                    >
-                        <Icon :name="floats ? `sign-in` : `external-link`" class="shrink-0 text-2xs text-muted" />
-                        <span class="min-w-0 flex-1 truncate">{{ floats ? t(`browsers.window.dock`) : t(`browsers.window.popOut`) }}</span>
-                    </button>
-                    <PageToolsMenu v-if="webInFront && current !== undefined && interactive" :tools="tools" @done="menuOpen = false" />
-                    <template v-if="webInFront && current !== undefined">
-                        <div class="mx-2 my-0.5 h-px bg-line" />
-                        <button
-                            type="button"
-                            class="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-content transition-colors hover:bg-danger-600/10 hover:text-danger"
-                            @click="
-                                menuOpen = false;
-                                close(current.name);
-                            "
-                        >
-                            <Icon name="times" class="shrink-0 text-2xs text-muted" />
-                            <span class="min-w-0 flex-1">
-                                <span class="block">{{ t(`browsers.browsers.closeBrowser`) }}</span>
-                                <span v-if="current.own !== true" class="block text-3xs text-muted">{{
-                                    t(`browsers.browsers.closeBrowserAgent`)
-                                }}</span>
-                            </span>
-                        </button>
-                    </template>
-                </div>
-            </AnchoredOverlay>
+            <ContextMenu ref="menu" :model="menuItems" />
         </div>
 
         <!-- On a phone: the way back and the address, which has the width to be read, and on its side the controls too. -->
@@ -1748,6 +1711,11 @@ const { floats } = useBrowsersFloating();
                         <span class="text-content">{{ t(`browsers.browsers.starting`) }}</span>
                     </template>
                     <span v-else class="text-danger">{{ openError }}</span>
+                </StageNotice>
+
+                <!-- What a press of the menu's came to where it came to nothing: a print, a recording. -->
+                <StageNotice v-if="tools.page.error.value !== undefined" @dismiss="tools.page.error.value = undefined">
+                    <span class="text-danger">{{ tools.page.error.value }}</span>
                 </StageNotice>
 
                 <SentPage :ready="windowsRead && !opening" @open="openOwn" />

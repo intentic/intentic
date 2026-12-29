@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use intentic_ic_client::engine::{hold_kind, mode, HoldKind, Mode};
 use serde::Serialize;
-use tauri::menu::{CheckMenuItem, MenuItem};
+use tauri::menu::MenuItem;
 use tauri::{AppHandle, Emitter, Manager, Wry};
 
 use crate::scripts;
@@ -139,7 +139,7 @@ fn run(app: AppHandle) {
         show_at_sign_in();
     }
     tell_background(&app);
-    let mut last_tray = tray_reading();
+    let mut last_read = reading();
     // allow(product-polling): the watchdog for our WSL engine: a `wsl --shutdown` or a crash inside the distro sends nothing to this app, so its socket is looked at every 20 s (Windows only, and only while the engine is ours)
     loop {
         std::thread::sleep(EVERY);
@@ -162,9 +162,9 @@ fn run(app: AppHandle) {
         if listening {
             seen_up = true;
         }
-        let tray = tray_reading();
-        if tray != last_tray {
-            last_tray = tray;
+        let read = reading();
+        if read != last_read {
+            last_read = read;
             tell_background(&app);
         }
         if keeper.look(sight, Instant::now()) == Act::Nothing {
@@ -312,91 +312,57 @@ fn tell_starting(app: &AppHandle, starting: bool) {
     }
 }
 
-/* THE TRAY'S ROWS FOR IT (lib.rs `create_tray`, on a PC whose sandboxes run on our engine): what runs now, Stop or
- * Start, and the setting as three choices, in place of "Start Intentic at login", which the setting now decides. */
+/* THE TRAY'S ROW FOR IT (tray.rs, on a PC whose sandboxes run on our engine): Stop or Start. When the engine runs is
+ * set on This computer (Runs in the background), and it decides what starts at sign-in, so there is no row for that. */
 
-pub const ROW_TOGGLE: &str = "engine-toggle";
-pub const ROW_ALWAYS: &str = "engine-mode-always";
-pub const ROW_WHEN_OPEN: &str = "engine-mode-when-open";
-pub const ROW_OFF: &str = "engine-mode-off";
+/// Its menu id.
+pub const ROW: &str = "engine";
+pub const STOP: &str = "Stop sandboxes";
+const START: &str = "Start sandboxes";
 
-pub struct TrayEngine {
-    pub status: MenuItem<Wry>,
-    pub toggle: MenuItem<Wry>,
-    pub always: CheckMenuItem<Wry>,
-    pub when_open: CheckMenuItem<Wry>,
-    pub off: CheckMenuItem<Wry>,
-}
+pub struct TrayEngine(pub MenuItem<Wry>);
 
-/// What the tray shows, read without spawning anything but a socket's connect: the setting, the hold, and whether
+/// What the pages show of it, read without spawning anything but a socket's connect: the setting, the hold, and whether
 /// the engine answers.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct TrayReading {
+struct Reading {
     mode: &'static str,
     hold: Option<&'static str>,
     listening: bool,
 }
 
-fn tray_reading() -> TrayReading {
+fn reading() -> Reading {
     let hold = hold_kind().map(HoldKind::id);
-    TrayReading {
+    Reading {
         mode: mode().map(Mode::id).unwrap_or("always"),
         hold,
         listening: hold.is_none() && scripts::our_engine_listening(),
     }
 }
 
-/// Pure: the status row's words and the toggle row's.
-fn tray_words(reading: &TrayReading) -> (&'static str, &'static str) {
-    let status = match (reading.listening, reading.hold, reading.mode) {
-        (true, _, _) => "Sandboxes running",
-        (false, Some("off"), _) | (false, None, "off") => "Intentic is off on this computer",
-        (false, Some(_), _) => "Sandboxes stopped",
-        (false, None, _) => "Sandboxes starting…",
-    };
-    let toggle = if reading.listening {
-        "Stop sandboxes and engine"
-    } else {
-        "Start sandboxes"
-    };
-    (status, toggle)
-}
-
-/// The tray's rows made to say what is true now, off the calling thread.
+/// The row made to offer the other way, off the calling thread.
 pub fn refresh_tray(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
-        let Some(rows) = app.try_state::<TrayEngine>() else {
-            return;
-        };
-        let reading = tray_reading();
-        let (status, toggle) = tray_words(&reading);
-        let _ = rows.status.set_text(status);
-        let _ = rows.toggle.set_text(toggle);
-        let _ = rows.always.set_checked(reading.mode == "always");
-        let _ = rows.when_open.set_checked(reading.mode == "whenOpen");
-        let _ = rows.off.set_checked(reading.mode == "off");
+        if let Some(row) = app.try_state::<TrayEngine>() {
+            let _ = row
+                .0
+                .set_text(if reading().listening { STOP } else { START });
+        }
     });
 }
 
-/// A press on one of the tray's rows for it: Stop or Start, or a setting. Off the menu's thread; the rows are told the
-/// outcome either way, so a choice that failed shows the setting as it still is.
-pub fn tray_pressed(app: &AppHandle, row: &str) {
+/// The row was pressed. Off the menu's thread; it is told the outcome either way.
+pub fn tray_pressed(app: &AppHandle) {
     let app = app.clone();
-    let row = row.to_string();
     std::thread::spawn(move || {
-        let done = match row.as_str() {
-            ROW_TOGGLE if tray_reading().listening => crate::engine::stop_now_blocking(),
-            ROW_TOGGLE => {
-                scripts::start_our_engine(false, START_LIMIT).map_err(|failure| failure.said)
-            }
-            ROW_ALWAYS => crate::engine::set_mode_blocking("always"),
-            ROW_WHEN_OPEN => crate::engine::set_mode_blocking("whenOpen"),
-            ROW_OFF => crate::engine::set_mode_blocking("off"),
-            _ => Ok(()),
+        let done = if reading().listening {
+            crate::engine::stop_now_blocking()
+        } else {
+            scripts::start_our_engine(false, START_LIMIT).map_err(|failure| failure.said)
         };
         if let Err(problem) = done {
-            eprintln!("intentic: the tray's {row} did not go through: {problem}");
+            eprintln!("intentic: the tray's row for the sandboxes did not go through: {problem}");
         }
         tell_background(&app);
     });
@@ -538,32 +504,6 @@ mod tests {
         assert!(!stops_at_exit(None, false, false));
         // An update's restart is back in a moment: nothing stops.
         assert!(!stops_at_exit(Some("whenOpen"), true, true));
-    }
-
-    #[test]
-    fn the_tray_says_what_runs_and_offers_the_other_way() {
-        let reading =
-            |mode: &'static str, hold: Option<&'static str>, listening: bool| TrayReading {
-                mode,
-                hold,
-                listening,
-            };
-        assert_eq!(
-            tray_words(&reading("always", None, true)),
-            ("Sandboxes running", "Stop sandboxes and engine")
-        );
-        assert_eq!(
-            tray_words(&reading("off", Some("off"), false)).0,
-            "Intentic is off on this computer"
-        );
-        assert_eq!(
-            tray_words(&reading("whenOpen", Some("closed"), false)),
-            ("Sandboxes stopped", "Start sandboxes")
-        );
-        assert_eq!(
-            tray_words(&reading("always", None, false)).0,
-            "Sandboxes starting…"
-        );
     }
 
     #[test]

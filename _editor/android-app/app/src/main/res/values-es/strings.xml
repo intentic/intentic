@@ -196,14 +196,12 @@
     <string name="agents_words_land_now">Integrar ahora</string>
     <string name="ui_action_rename">Renombrar</string>
     <string name="agents_agent_reactions_add_reaction">Añadir reacción</string>
-    <string name="agents_agents_view_copy_session_name">Copiar el nombre de la sesión</string>
+    <string name="agents_agent_session_menu_copy_name">Copiar nombre</string>
     <string name="agents_card_menu_stop_all">Detener todo</string>
     <string name="agents_card_menu_stop_all_hint">Su turno, sus fan-outs y cada agente por debajo</string>
     <string name="agents_words_stop_watching">Dejar de mirar</string>
     <string name="agents_auto_approve_mark">Aprobar todo automáticamente</string>
-    <string name="agents_auto_approve_unmark">Dejar de aprobar automáticamente</string>
     <string name="agents_auto_approve_mark_hint">No volver a pedirte permiso aquí ni en sus subagentes, incluidas tus reglas estrictas</string>
-    <string name="agents_auto_approve_unmark_hint">Sus solicitudes de permiso vuelven a esperarte</string>
     <string name="agents_auto_approve_inherited_hint">Ya se aprueba automáticamente por la conversación que la inició</string>
     <string name="agents_auto_approve_failed">No se pudo cambiar la aprobación automática</string>
     <string name="agents_agents_view_archive">Archivo</string>

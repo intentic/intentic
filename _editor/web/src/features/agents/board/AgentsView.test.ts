@@ -96,9 +96,9 @@ it(`draws again only the card that moved, over a board of several lanes`, async 
 });
 
 describe(`the card's menu`, () => {
-    // Drawn wherever PrimeVue put its overlay; a row's press sits on its link.
+    // Drawn wherever PrimeVue put its overlay; a row's press sits on its link, a strip's on the glyph itself.
     const pressRow = async (label: string): Promise<void> => {
-        const row = document.querySelector<HTMLElement>(`[role="menuitem"][aria-label="${label}"] a`)!;
+        const row = [...document.querySelectorAll<HTMLElement>(`[role="menubar"] a, [data-menu-quick] button`)].find((each) => each.textContent.trim() === label)!;
         // Rows mount before PrimeVue's enter transition focuses the menu. Let that handoff finish before Rename focuses its field.
         await waitFor(() => expect(document.activeElement).toBe(row.closest(`[role="menubar"]`)));
         row.click();

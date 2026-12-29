@@ -49,6 +49,15 @@ it(`draws nothing for the mouse events a tap fires, and still answers a mouse`, 
     done();
 });
 
+// A right click is no click: its menu opened with the label still over its first rows (2026-12-29).
+it(`goes as its anchor's menu is asked for`, () => {
+    const { anchor, done } = anchored(`README.md`);
+    hover(anchor);
+    anchor.dispatchEvent(new MouseEvent(`contextmenu`, { bubbles: true }));
+    expect(box()).toBeNull();
+    done();
+});
+
 // A panel the reader pressed open outranks a hint the pointer raised in passing: the trigger whose menu is up says
 // nothing over it, and a disclosure toggle, which opens no popup, keeps its label.
 it(`raises nothing on a popup trigger while its popup is up`, () => {

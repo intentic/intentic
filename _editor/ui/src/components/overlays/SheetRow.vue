@@ -49,7 +49,7 @@ const marked = computed(() => mark || icon !== undefined || checked !== undefine
     >
         <span v-if="marked" class="flex w-5 shrink-0 justify-center text-base" :class="danger ? `` : `text-muted`">
             <Icon v-if="checked === true" name="check" class="text-accent" />
-            <Icon v-else-if="icon !== undefined && checked === undefined" :name="icon" />
+            <Icon v-else-if="icon !== undefined" :name="icon" />
         </span>
         <span class="min-w-0 flex-1 break-words">
             {{ label }}

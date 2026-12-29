@@ -425,7 +425,7 @@
             "sandbox": "Sandbox",
             "engine": "Moteur d’Intentic",
             "outranks": "« Arrêter maintenant » tient jusqu’à ce que vous redémarriez",
-            "tray": "Le même réglage se trouve dans le menu de la zone de notification."
+            "tray": "Le menu de la zone de notification les arrête et les démarre aussi."
         }
     },
     "os": {

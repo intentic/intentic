@@ -12,12 +12,10 @@ import dev.intentic.app.R
 import dev.intentic.app.state.AppState
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.askTitle
-import dev.intentic.app.core.AutoApproveMark
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.Request
-import dev.intentic.app.core.RequestAutoApproveInner
 import dev.intentic.app.core.RequestLandInner
 import dev.intentic.app.core.RequestReactInner
 import dev.intentic.app.core.RequestRenameInner
@@ -27,9 +25,6 @@ import dev.intentic.app.ui.showOverSandbox
 
 /** What a card's menu reaches beyond the card's own presses: the board files cards away and says receipts. */
 interface MenuHost : CardActs {
-    /** The reader may mark auto-approve here (maintainer and up). */
-    val canAutoApprove: Boolean
-
     fun archive(ids: List<String>)
 
     /**
@@ -46,9 +41,10 @@ interface MenuHost : CardActs {
 
 /**
  * A card's long press, by the web's phone menu's conditions (`cardMenu.ts`, `agentMenu.ts`) and in three groups: what is
- * done with the card (Land now, or a hands-off sandbox's Accept; Rename, Add reaction, Copy session name), with the work under it (Stop everything, Stop
- * watching, Auto-approve everything), and Archive or Restore. No Open chat, which is the card's own press. Each acts
- * through the core by the agent's id, so the conversation's own menu sends the same requests.
+ * done with the card (Land now, or a hands-off sandbox's Accept; Rename, Add reaction, Copy name), with the work under it
+ * (Stop everything, Stop watching), and Archive or Restore. No Open chat, which is the card's own press, and nothing that
+ * is set: auto-approve is in the conversation's own sheet (`SessionSheet`). Each acts through the core by the agent's id,
+ * so that sheet sends the same requests.
  */
 class CardMenu(private val activity: Activity, private val host: MenuHost) {
     fun show(card: BoardCard) {
@@ -64,11 +60,10 @@ class CardMenu(private val activity: Activity, private val host: MenuHost) {
             sheet.row(activity.getString(R.string.agents_agent_reactions_add_reaction), R.drawable.ic_board_smile) { react(card) }
         }
         card.branch?.let { branch ->
-            sheet.row(activity.getString(R.string.agents_agents_view_copy_session_name), R.drawable.ic_board_code) { copy(CardWords.sessionName(branch)) }
+            sheet.row(activity.getString(R.string.agents_agent_session_menu_copy_name), R.drawable.ic_board_code) { copy(CardWords.sessionName(branch)) }
         }
         val stopAll = card.familyGoing && !card.archived
-        val marks = host.canAutoApprove && !card.archived
-        if (stopAll || card.watching || marks) sheet.divider()
+        if (stopAll || card.watching) sheet.divider()
         if (stopAll) {
             sheet.row(activity.getString(R.string.agents_card_menu_stop_all), R.drawable.ic_board_stop, activity.getString(R.string.agents_card_menu_stop_all_hint)) {
                 stopFamily(card)
@@ -77,23 +72,6 @@ class CardMenu(private val activity: Activity, private val host: MenuHost) {
         if (card.watching) {
             sheet.row(activity.getString(R.string.agents_words_stop_watching), R.drawable.ic_board_unwatch) {
                 Calls.send(Request.StopWatching(RequestStopWatchingInner(agent = card.id))) { outcome -> failed(outcome)?.let { host.say(it) } }
-            }
-        }
-        if (marks) {
-            val on = card.autoApprove != AutoApproveMark.Own
-            val hint = when {
-                !on -> R.string.agents_auto_approve_unmark_hint
-                card.autoApprove == AutoApproveMark.Inherited -> R.string.agents_auto_approve_inherited_hint
-                else -> R.string.agents_auto_approve_mark_hint
-            }
-            sheet.row(
-                activity.getString(if (on) R.string.agents_auto_approve_mark else R.string.agents_auto_approve_unmark),
-                R.drawable.ic_board_bolt,
-                activity.getString(hint),
-            ) {
-                Calls.send(Request.AutoApprove(RequestAutoApproveInner(agents = listOf(card.id), on = on))) { outcome ->
-                    if (outcome is Outcome.Failed) host.say(activity.getString(R.string.agents_auto_approve_failed))
-                }
             }
         }
         if (card.archived || card.canArchive) sheet.divider()
@@ -166,7 +144,7 @@ class CardMenu(private val activity: Activity, private val host: MenuHost) {
 
     private fun copy(name: String) {
         val clipboard = activity.getSystemService(ClipboardManager::class.java) ?: return
-        clipboard.setPrimaryClip(ClipData.newPlainText(activity.getString(R.string.agents_agents_view_copy_session_name), name))
+        clipboard.setPrimaryClip(ClipData.newPlainText(activity.getString(R.string.agents_agent_session_menu_copy_name), name))
         // Android 13 and later confirm a copy themselves; before that the app says it.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             Toast.makeText(activity, R.string.ui_action_copied, Toast.LENGTH_SHORT).show()

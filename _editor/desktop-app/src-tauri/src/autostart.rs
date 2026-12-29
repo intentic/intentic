@@ -16,7 +16,7 @@ pub const ARG: &str = "--background";
 /// The tray's row, ticked as the system has it.
 pub struct TrayLogin(pub CheckMenuItem<Wry>);
 
-/// The menu id lib.rs `create_tray` routes here.
+/// The menu id tray.rs `pressed` routes here.
 pub const ROW: &str = "login";
 
 /// The Run value's name.

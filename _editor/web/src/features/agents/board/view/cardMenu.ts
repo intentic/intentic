@@ -94,8 +94,8 @@ export interface MenuHost {
     };
     // The fleet store's writes.
     readonly agents: Pick<MenuActions, `stopWatching` | `restore` | `archive`>;
-    // The cards selected together with this one (the panes a Ctrl or Shift click opened), which the auto-approve row
-    // marks with it.
+    // The cards selected together with this one (the panes a Ctrl or Shift click opened), whose settings
+    // open together with its own.
     readonly selected: (agent: FleetAgent) => readonly FleetAgent[];
 }
 

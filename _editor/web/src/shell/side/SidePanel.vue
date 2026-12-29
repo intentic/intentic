@@ -335,8 +335,10 @@ const menuItems = computed<MenuItem[]>(() => {
     const home = homeOf(tab);
     const path = tab.view === FILE_SIDE_VIEW ? FileSideInputSchema.safeParse(tab.input).data?.path : undefined;
     const toRight = toRightOf(tab.id);
+    const others = shownSideTabs.value.length > 1;
     return fileTabMenu(`side`, {
-        ...stripActions.value,
+        reopen: stripActions.value.reopen,
+        closeAll: others ? closeAllTabs : undefined,
         keep: tab.id === panel.peek.value ? () => keepTab(tab.id) : undefined,
         place:
             home === undefined
@@ -348,7 +350,7 @@ const menuItems = computed<MenuItem[]>(() => {
                       run: () => openHome(tab),
                   },
         close: () => closeTab(tab.id),
-        closeOthers: shownSideTabs.value.length < 2 ? undefined : () => closeOtherTabs(tab.id),
+        closeOthers: others ? () => closeOtherTabs(tab.id) : undefined,
         closeToRight: toRight.size === 0 ? undefined : () => closeTabsByReader(toRight),
         copyPath: path === undefined ? undefined : { path, root: () => rootEl.value },
     });

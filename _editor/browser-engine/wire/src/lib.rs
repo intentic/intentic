@@ -14,7 +14,7 @@ use std::io::{self, Read, Write};
 
 /// Counted up with every change to what is said here: an app and a program that differ in it do not go together, and the
 /// app then uses the system's engine.
-pub const SPEAKS: u32 = 14;
+pub const SPEAKS: u32 = 15;
 
 /// Longest frame taken: a file of the app's, or a picture of a large screen.
 const LONGEST: usize = 256 * 1024 * 1024;
@@ -110,6 +110,8 @@ pub enum Row {
     Theirs(usize),
     /// One of the app's, by the number it knows it by.
     Own(String, i32),
+    /// Several of the app's behind one, each by its number.
+    Under(String, Vec<(String, i32)>),
     Line,
 }
 
@@ -629,7 +631,7 @@ mod tests {
             });
         assert_eq!(
             (SPEAKS, format!("{mark:x}").as_str()),
-            (14, "356799c9354de753")
+            (15, "574c3ab5ae19e8f8")
         );
     }
 
@@ -668,13 +670,18 @@ mod tests {
             panic!("{order:?}");
         };
         assert!(reply.yes && reply.rows.is_none());
-        let menu = r#"{"do":"answer","ask":8,"rows":[{"own":["Open",3]},"line",{"theirs":0}]}"#;
+        let menu = r#"{"do":"answer","ask":8,"rows":[{"own":["Open",3]},{"under":["With",[["Work",4]]]},"line",{"theirs":0}]}"#;
         let Order::Answer { reply, .. } = serde_json::from_str(menu).unwrap() else {
             panic!("no answer");
         };
         assert_eq!(
             reply.rows,
-            Some(vec![Row::Own("Open".into(), 3), Row::Line, Row::Theirs(0)])
+            Some(vec![
+                Row::Own("Open".into(), 3),
+                Row::Under("With".into(), vec![("Work".into(), 4)]),
+                Row::Line,
+                Row::Theirs(0)
+            ])
         );
     }
 }

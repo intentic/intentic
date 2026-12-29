@@ -28,6 +28,6 @@ export const startAgentFrom = (repo: string, branch: string): void => host().cha
 
 /** The same two actions as a context menu's entries, each naming the branch it acts on. */
 export const branchMenuItems = (repo: string, branch: string): MenuItem[] => [
-    { label: t(`branchActions.viewNamed`, { branch }), command: () => viewInWorkspace(repo, branch) },
-    { label: t(`branchActions.startNamed`, { branch }), command: () => startAgentFrom(repo, branch) },
+    { label: t(`branchActions.viewNamed`, { branch }), icon: `folder-open`, command: () => viewInWorkspace(repo, branch) },
+    { label: t(`branchActions.startNamed`, { branch }), icon: `robot`, command: () => startAgentFrom(repo, branch) },
 ];

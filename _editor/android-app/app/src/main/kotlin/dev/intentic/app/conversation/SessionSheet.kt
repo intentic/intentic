@@ -76,7 +76,7 @@ class SessionSheet(
         if (!facts.archived) onward(sheet, facts, defaults, ::press)
         sheet.divider()
         facts.branch?.let(CardWords::sessionName)?.let { name ->
-            sheet.row(R.drawable.ic_session_code, activity.getString(R.string.agents_agents_view_copy_session_name), name, mono = true, onClick = press { copy(name) })
+            sheet.row(R.drawable.ic_session_code, activity.getString(R.string.agents_agent_session_menu_copy_name), name, mono = true, onClick = press { copy(name) })
         }
         if (drives && facts.archived) {
             sheet.row(R.drawable.ic_msg_rewind, activity.getString(R.string.ui_action_restore),
@@ -270,7 +270,7 @@ class SessionSheet(
 
     private fun copy(text: String) {
         val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText(activity.getString(R.string.agents_agents_view_copy_session_name), text))
+        clipboard.setPrimaryClip(ClipData.newPlainText(activity.getString(R.string.agents_agent_session_menu_copy_name), text))
         // From Android 13 the system says what was copied itself.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) toast(activity.getString(R.string.ui_action_copied))
     }

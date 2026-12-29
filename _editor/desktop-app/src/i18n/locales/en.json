@@ -425,7 +425,7 @@
             "sandbox": "Sandbox",
             "engine": "Intentic’s engine",
             "outranks": "“Stop now” holds until you start it again",
-            "tray": "The same setting is in the tray menu."
+            "tray": "The tray menu stops and starts them too."
         }
     },
     "os": {

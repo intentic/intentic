@@ -340,7 +340,7 @@ const MODE_LIMIT: Duration = Duration::from_secs(180);
 /// `ic engine mode <mode>`, and the app's own start at sign-in made to match it: on for `always` (so the tray, the
 /// handle on what runs, is there whenever the engine is; ic then drops the engine's own sign-in entry, since this app
 /// starts it), off otherwise. For `always` the app's entry goes in first, so ic sees it when it decides about its own.
-/// `whenOpen` starts the engine now, since this app is open. Then the tray says the new setting.
+/// `whenOpen` starts the engine now, since this app is open. Then the pages and the tray are told.
 #[tauri::command]
 pub async fn engine_mode_set(app: AppHandle, mode: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || set_mode_blocking(&mode))
@@ -350,7 +350,7 @@ pub async fn engine_mode_set(app: AppHandle, mode: String) -> Result<(), String>
     Ok(())
 }
 
-/// [`engine_mode_set`]'s work, which the tray's rows share. BLOCKING, up to minutes for `always`'s start.
+/// [`engine_mode_set`]'s work, which the quit card shares. BLOCKING, up to minutes for `always`'s start.
 pub(crate) fn set_mode_blocking(mode: &str) -> Result<(), String> {
     let word = match mode {
         "always" => "always",

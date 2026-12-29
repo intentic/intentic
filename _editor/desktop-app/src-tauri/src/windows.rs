@@ -229,7 +229,7 @@ fn show_workspace_over(
     }
     let state = app.state::<AppState>();
     state.remember_workspace_seen();
-    crate::offer_workspace(app);
+    crate::tray::offer_workspace(app);
     let base = state.app_url();
     let origin = url::Url::parse(&base)
         .map(|url| url.origin().ascii_serialization())

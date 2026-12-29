@@ -32,8 +32,10 @@ pub struct Words {
     open_as: String,
     /// The same with the usual one, which has none.
     open_usual: String,
-    /// And with one that is still to be named.
+    /// And with one that is still to be named, or chosen among more than one.
     open_other: String,
+    /// The usual one among those.
+    usual: String,
     /// What was pressed on is to go from this site's pages (hidden.rs).
     #[serde(default)]
     hide: String,
@@ -55,20 +57,30 @@ impl Words {
         self
     }
 
-    /// The rows for opening `link` signed in otherwise.
-    fn otherwise<'a>(&'a self, link: &'a str) -> impl Iterator<Item = Row> + 'a {
-        let accounts = self.accounts.iter().flatten().map(|(account, name)| {
-            let label = match name {
-                Some(name) => self.open_as.replace("{account}", name),
-                None => self.open_usual.clone(),
-            };
-            let (url, account) = (link.to_string(), *account);
-            Row::Own(label, Does::As { url, account })
-        });
-        // To name one is asked only where there is none yet: with one there, more of them are the tab's menu's to make.
-        let is_first = self.accounts.as_ref().is_some_and(Vec::is_empty);
-        let first = || Row::Own(self.open_other.clone(), Does::Name(link.to_string()));
-        accounts.chain(is_first.then(first))
+    /// The row for opening `link` signed in otherwise: one, however many accounts there are. To name one is asked only
+    /// where there is none yet: with one there, more of them are the tab's menu's to make.
+    fn otherwise(&self, link: &str) -> Option<Row> {
+        let as_one = |account: u32| Does::As {
+            url: link.to_string(),
+            account,
+        };
+        Some(match self.accounts.as_deref()? {
+            [] => Row::Own(self.open_other.clone(), Does::Name(link.to_string())),
+            [(account, None)] => Row::Own(self.open_usual.clone(), as_one(*account)),
+            [(account, Some(name))] => {
+                Row::Own(self.open_as.replace("{account}", name), as_one(*account))
+            }
+            several => Row::Under(
+                self.open_other.clone(),
+                several
+                    .iter()
+                    .map(|(account, name)| {
+                        let label = name.as_ref().unwrap_or(&self.usual).clone();
+                        (label, as_one(*account))
+                    })
+                    .collect(),
+            ),
+        })
     }
 }
 
@@ -105,6 +117,8 @@ pub enum Row {
     /// The engine's, by its place in its menu.
     Theirs(usize),
     Own(String, Does),
+    /// Several of this browser's own behind one.
+    Under(String, Vec<(String, Does)>),
     Line,
 }
 
@@ -261,6 +275,31 @@ pub fn watch(app: &tauri::AppHandle, webview: &tauri::Webview, page: Option<u32>
         })
     }
 
+    unsafe fn own(
+        app: &tauri::AppHandle,
+        page: Option<u32>,
+        maker: &ICoreWebView2Environment9,
+        label: String,
+        does: Does,
+    ) -> windows::core::Result<ICoreWebView2ContextMenuItem> {
+        let item = maker.CreateContextMenuItem(
+            &HSTRING::from(label),
+            None,
+            COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND,
+        )?;
+        let (app, mut token) = (app.clone(), 0i64);
+        item.add_CustomItemSelected(
+            &CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
+                if let Some(id) = page {
+                    super::chosen(&app, id, does.clone());
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        Ok(item)
+    }
+
     unsafe fn fill(
         app: &tauri::AppHandle,
         page: Option<u32>,
@@ -304,22 +343,18 @@ pub fn watch(app: &tauri::AppHandle, webview: &tauri::Webview, page: Option<u32>
                     None,
                     COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR,
                 )?,
-                Row::Own(label, does) => {
+                Row::Own(label, does) => own(app, page, maker, label, does)?,
+                Row::Under(label, rows) => {
                     let item = maker.CreateContextMenuItem(
                         &HSTRING::from(label),
                         None,
-                        COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND,
+                        COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SUBMENU,
                     )?;
-                    let (app, mut token) = (app.clone(), 0i64);
-                    item.add_CustomItemSelected(
-                        &CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
-                            if let Some(id) = page {
-                                super::chosen(&app, id, does.clone());
-                            }
-                            Ok(())
-                        })),
-                        &mut token,
-                    )?;
+                    let within = item.Children()?;
+                    for (at, (label, does)) in rows.into_iter().enumerate() {
+                        let row = own(app, page, maker, label, does)?;
+                        within.InsertValueAtIndex(at as u32, &row)?;
+                    }
                     item
                 }
             };
@@ -359,8 +394,8 @@ pub fn watch(app: &tauri::AppHandle, webview: &tauri::Webview, page: Option<u32>
 pub fn watch(app: &tauri::AppHandle, webview: &tauri::Webview, page: Option<u32>) {
     use gtk::gio;
     use webkit2gtk::{
-        ContextMenuAction, ContextMenuExt, ContextMenuItem, ContextMenuItemExt, HitTestResultExt,
-        WebViewExt,
+        ContextMenu, ContextMenuAction, ContextMenuExt, ContextMenuItem, ContextMenuItemExt,
+        HitTestResultExt, WebViewExt,
     };
 
     /// What WebKit offers that this browser does itself, or never.
@@ -411,19 +446,27 @@ pub fn watch(app: &tauri::AppHandle, webview: &tauri::Webview, page: Option<u32>
             };
             let (words, private) = page.map_or((None, false), |id| super::menu_words(&app, id));
             menu.remove_all();
+            let own = |label: &str, does: Does| {
+                let action = gio::SimpleAction::new("intentic", None);
+                let app = app.clone();
+                action.connect_activate(move |_, _| {
+                    if let Some(id) = page {
+                        super::chosen(&app, id, does.clone());
+                    }
+                });
+                ContextMenuItem::from_gaction(&action, label, None)
+            };
             for row in rows(&theirs, &under, words.as_ref(), private) {
                 menu.append(&match row {
                     Row::Theirs(own) => items[own].clone(),
                     Row::Line => ContextMenuItem::new_separator(),
-                    Row::Own(label, does) => {
-                        let action = gio::SimpleAction::new("intentic", None);
-                        let app = app.clone();
-                        action.connect_activate(move |_, _| {
-                            if let Some(id) = page {
-                                super::chosen(&app, id, does.clone());
-                            }
-                        });
-                        ContextMenuItem::from_gaction(&action, &label, None)
+                    Row::Own(label, does) => own(&label, does),
+                    Row::Under(label, rows) => {
+                        let within = ContextMenu::new();
+                        for (label, does) in rows {
+                            within.append(&own(&label, does));
+                        }
+                        ContextMenuItem::with_submenu(&label, &within)
                     }
                 });
             }
@@ -451,6 +494,7 @@ mod tests {
             open_as: "as {account}".into(),
             open_usual: "as usual".into(),
             open_other: "as another".into(),
+            usual: "usual".into(),
             hide: String::new(),
             accounts: None,
         }
@@ -472,34 +516,35 @@ mod tests {
             .map(|row| match row {
                 Row::Theirs(at) => theirs[*at].name.clone(),
                 Row::Own(label, _) => format!("*{label}"),
+                Row::Under(label, _) => format!("*{label} >"),
                 Row::Line => "-".to_string(),
             })
             .collect()
     }
 
     #[test]
-    fn a_link_opens_with_each_other_account_and_one_is_named_where_there_is_none() {
+    fn a_link_opens_with_the_other_account_one_of_them_or_one_that_is_named_first() {
         let menu = theirs(&["copyLinkLocation"]);
         let under = Under {
             link: Some("https://a.test/".into()),
             ..Under::default()
         };
-        let own = |words: &Words, private: bool| {
-            let rows = rows(&menu, &under, Some(words), private);
-            let rows = rows.into_iter().filter_map(|row| match row {
-                Row::Own(label, does @ (Does::As { .. } | Does::Name(_))) => Some((label, does)),
-                _ => None,
+        let own = |words: &Words| {
+            let rows = rows(&menu, &under, Some(words), false);
+            let rows = rows.into_iter().filter(|row| {
+                matches!(
+                    row,
+                    Row::Own(_, Does::As { .. } | Does::Name(_)) | Row::Under(..)
+                )
             });
             rows.collect::<Vec<_>>()
         };
         let url = || "https://a.test/".to_string();
-        assert_eq!(own(&words(), false), [], "where none is offered");
-        let none = words().with(vec![]);
+        assert_eq!(own(&words()), [], "where none is offered");
         assert_eq!(
-            own(&none, false),
-            [("as another".into(), Does::Name(url()))]
+            own(&words().with(vec![])),
+            [Row::Own("as another".into(), Does::Name(url()))]
         );
-        let two = words().with(vec![(0, None), (3, Some("Work".into()))]);
         let with = |label: &str, account| {
             (
                 label.to_string(),
@@ -509,7 +554,20 @@ mod tests {
                 },
             )
         };
-        assert_eq!(own(&two, false), [with("as usual", 0), with("as Work", 3)]);
+        let one = |label: &str, account| {
+            let (label, does) = with(label, account);
+            [Row::Own(label, does)]
+        };
+        let work = || (3, Some("Work".to_string()));
+        assert_eq!(own(&words().with(vec![work()])), one("as Work", 3));
+        assert_eq!(own(&words().with(vec![(0, None)])), one("as usual", 0));
+        assert_eq!(
+            own(&words().with(vec![(0, None), work()])),
+            [Row::Under(
+                "as another".into(),
+                vec![with("usual", 0), with("Work", 3)]
+            )]
+        );
     }
 
     #[test]

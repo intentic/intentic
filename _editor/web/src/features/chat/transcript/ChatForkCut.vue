@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ContextMenu, type TooltipValue, useDevice } from "@intentic/ui";
+import { ContextMenu, foldRows, menuGroups, type TooltipValue, useDevice } from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, nextTick, ref } from "vue";
 import { useQueryClient } from "@tanstack/vue-query";
@@ -178,28 +178,21 @@ const wholeRow = computed<MenuItem[]>(() => [
 
 // Branches already taken from this point, named individually rather than left as a count to go find.
 const openRows = computed<MenuItem[]>(() =>
-    forks.value.map((fork) => ({
-        label: fork.title ?? t(`chat.chatForkCut.untitledFork`),
-        icon: `arrow-up-right`,
-        hint: t(`chat.chatForkCut.openFork`),
-        command: () => void openAgentConversation(fork),
-    })),
+    foldRows(
+        { label: t(`chat.chatForkCut.forks`), icon: `arrow-up-right` },
+        forks.value.map((fork) => ({
+            label: fork.title ?? t(`chat.chatForkCut.untitledFork`),
+            icon: `arrow-up-right`,
+            ...(forks.value.length > 1 ? {} : { hint: t(`chat.chatForkCut.openFork`) }),
+            command: () => void openAgentConversation(fork),
+        })),
+    ),
 );
 
 // This cut's own rows, or the last mark's one, followed by taken branches, separated by a rule between groups.
-const items = computed<MenuItem[]>(() => {
-    const groups = [...(whole.value ? [wholeRow.value] : [editRow.value, forkRows.value, rewindRow.value]), openRows.value].filter(
-        (group) => group.length > 0,
-    );
-    const rows: MenuItem[] = [];
-    for (const group of groups) {
-        if (rows.length > 0) {
-            rows.push({ separator: true });
-        }
-        rows.push(...group);
-    }
-    return rows;
-});
+const items = computed<MenuItem[]>(() =>
+    menuGroups(...(whole.value ? [wholeRow.value] : [editRow.value, forkRows.value, rewindRow.value]), openRows.value),
+);
 
 // The forks already taken from here as a figure on the card; the menu the press opens names them.
 const tip = computed((): TooltipValue =>

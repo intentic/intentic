@@ -474,7 +474,6 @@
             "tryLandAgain": "Try landing again",
             "landsIfConflictsGone": "Lands if the conflicts are gone",
             "proceedWithoutAsking": "Proceed without asking",
-            "askBeforeGoingAhead": "Ask before going ahead",
             "proceedLabel": "Whether it asks first",
             "proceedFailed": "Couldn't change whether it asks first",
             "accountsLabel": "Accounts it may use",
@@ -491,7 +490,8 @@
             "bundleSaved": "Debug bundle saved as {name}",
             "bundleFailed": "Couldn't put the debug bundle together",
             "proceedFollows": "Follows Guardrails until set here",
-            "proceedApart": "Set for this conversation alone"
+            "proceedApart": "Set for this conversation alone",
+            "copyName": "Copy name"
         },
         "agentStatus": {
             "keptSeparate": "Kept separate",
@@ -640,7 +640,6 @@
             "archivedOthers": "{count} of them is somebody else's: {names}. | {count} of them are other people's: {names}.",
             "askAgent": "Ask the agent",
             "backToFinishedAgents": "Back to finished agents",
-            "copySessionName": "Copy session name",
             "deleteAgents": "Delete {count} agent | Delete {count} agents",
             "deleteAll": "Delete all",
             "deleteAllArchivedAgents": "Delete all {count} archived agents permanently",
@@ -1293,12 +1292,9 @@
             "markSelected": "Auto-approve selected conversations ({count})",
             "markHint": "Never ask you for permission here or in its subagents, your hard rules included",
             "markHintComputer": "It runs commands and edits files without asking you",
-            "unmark": "Stop auto-approving",
-            "unmarkSelected": "Stop auto-approving selected conversations ({count})",
-            "unmarkHint": "Its permission cards wait for you again",
             "inheritedHint": "Already auto-approved through the conversation that started it",
-            "ownTip": "Auto-approves every permission, your hard rules included. Take it off from this conversation's menu.",
-            "ownTipComputer": "Runs without asking you. Turn it off in the chat's mode or in this menu.",
+            "ownTip": "Auto-approves every permission, your hard rules included. Take it off in this conversation's settings.",
+            "ownTipComputer": "Runs without asking you. Turn it off in the chat's mode or in this conversation's settings.",
             "inheritedTip": "Auto-approves every permission, because the conversation that started it does.",
             "label": "Auto-approve",
             "failed": "Couldn't change auto-approve"
@@ -1326,6 +1322,10 @@
         },
         "selectionDock": {
             "show": "Show {title} on the board"
+        },
+        "conversationSettings": {
+            "open": "Conversation settings…",
+            "title": "Conversation settings"
         }
     },
     "app": {
@@ -1579,7 +1579,8 @@
             "startCaption": "Your browser runs in this sandbox: pages load over its network, and what you sign into stays signed in.",
             "replyFailed": "Couldn't reach the agent with your answer. Try again.",
             "agentTab": "Opened by an agent",
-            "signInLeft": "Update this sandbox to bring your {site} sign-in along."
+            "signInLeft": "Update this sandbox to bring your {site} sign-in along.",
+            "openIn": "Open in"
         },
         "area": {
             "inOwnWindow": "Browsers is in its own window",
@@ -1682,6 +1683,7 @@
             "clearSite": "Clear cookies and site data",
             "clearSiteNote": "Signs you out of this site in this browser.",
             "devtools": "Developer tools",
+            "more": "More tools",
             "closeDevtools": "Close developer tools",
             "print": "Print to PDF",
             "viewSource": "View page source",
@@ -4725,8 +4727,8 @@
             "otherSandbox": "Other sandbox",
             "runsIn": "Runs in {sandbox}",
             "sandbox": "Sandbox",
-            "share": "Share…",
-            "stepsDone": "{done}/{total} steps"
+            "stepsDone": "{done}/{total} steps",
+            "closeMore": "Close more"
         },
         "chatTabs": {
             "archiveChat": "Archive Chat",
@@ -7410,7 +7412,10 @@
                 "separateAll": "Separate all tabs",
                 "newWindow": "Move to a new window",
                 "toWindow": "Move to {name}",
-                "toOtherMonitor": "Move to the other monitor"
+                "toOtherMonitor": "Move to the other monitor",
+                "moveTo": "Move to",
+                "newWindowName": "New window",
+                "otherMonitor": "The other monitor"
             },
             "split": {
                 "divider": "Resize",
@@ -9654,7 +9659,8 @@
             "unpairHeader": "Unpair {sandbox}?",
             "useItsMenu": "Use its ⋯ menu",
             "select": "Select",
-            "syncFiles": "Sync files here…"
+            "syncFiles": "Sync files here…",
+            "revokeAccessOf": "Revoke access of"
         },
         "machineMap": {
             "wantsAHand": "Wants a hand",
@@ -13836,7 +13842,7 @@
                 },
                 "agentsQuestions": {
                     "title": "An agent stopping for your go-ahead",
-                    "hint": "One conversation can say otherwise from its menu",
+                    "hint": "One conversation can say otherwise in its own settings",
                     "allow": "A question → The agent goes with its own pick"
                 },
                 "agentsSpawnAfterOutside": {
@@ -16875,7 +16881,8 @@
         "workspace": "Workspace",
         "worthKnowing": "Worth knowing",
         "needsALook": "Needs a look",
-        "harness": "Engine"
+        "harness": "Engine",
+        "share": "Share"
     },
     "shell": {
         "skipToContent": "Skip to main content",
@@ -17209,9 +17216,7 @@
             "stopping": "Stopping {name}"
         },
         "terminalPanel": {
-            "changeColor": "Change color…",
             "changeColor2": "Change Color…",
-            "changeIcon": "Change icon…",
             "changeIcon2": "Change Icon…",
             "clear": "Clear",
             "closeFind": "Close find",
@@ -17262,7 +17267,9 @@
             "terminalsKeepRunning": "Terminals keep running",
             "typeBelowHandBack": "Type it below, then hand back.",
             "unsplit": "Unsplit",
-            "unsplitTerminal": "Unsplit terminal"
+            "unsplitTerminal": "Unsplit terminal",
+            "changeLook": "Color & icon…",
+            "look": "Color & icon"
         },
         "workTerminals": {
             "finished": "Finished",
@@ -17284,7 +17291,8 @@
             "killInactive": "Kill {count} inactive terminal | Kill {count} inactive terminals",
             "movePanelToWindow": "Move panel into new window",
             "terminalColor": "Terminal color",
-            "terminalIcon": "Terminal icon"
+            "terminalIcon": "Terminal icon",
+            "allTerminals": "All terminals"
         },
         "words": {
             "workTerminals": "Work terminals"
@@ -17714,15 +17722,12 @@
             "tabsRejoin": "Tabs rejoin one pane"
         },
         "entryMenu": {
-            "copyItems": "Copy {count} item | Copy {count} items",
             "cut": "Cut",
-            "cutItems": "Cut {count} item | Cut {count} items",
             "deleteItems": "Delete {count} item | Delete {count} items",
             "download": "Download",
             "downloadItems": "Download {count} items as ZIP",
             "downloadZip": "Download as ZIP",
             "duplicate": "Duplicate",
-            "duplicateItems": "Duplicate {count} item | Duplicate {count} items",
             "extract": "Extract",
             "keepFolder": "Keep folder",
             "moveHere": "Move Here",
@@ -18007,7 +18012,7 @@
             "checksPaused": "Checks paused",
             "manage": "Manage",
             "roles": "{count} role | {count} roles",
-            "runTargets": "Its app, in the sandbox or on a computer | Its {count} apps, in the sandbox or on a computer"
+            "runTargets": "Its app | Its {count} apps"
         },
         "scratchFolder": {
             "hidden": "A new hidden folder",
@@ -18847,7 +18852,8 @@
             "waiting": "Waiting for you",
             "quiet": "Nothing waiting",
             "ready": "Ready"
-        }
+        },
+        "arrange": "Arrange"
     },
     "hostedStart": {
         "loginTitle": "Start in the cloud",

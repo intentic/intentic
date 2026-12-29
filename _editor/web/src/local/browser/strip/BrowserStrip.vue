@@ -39,7 +39,6 @@ import type { BrowserCommand } from "../browserCommands";
 import { closedOf, isAmongPinned, pageOf, placeOnStrip, stripTabOf } from "../localTabs";
 import OpenPanel from "../opener/OpenPanel.vue";
 import type { OpenThing } from "../opener/openThings";
-import { sandboxSettingsPath } from "../sandboxPaths";
 import { hasRoomFor, inFront } from "../split/splitLayout";
 import AllTabs from "./AllTabs.vue";
 import { provideBarPanels } from "./barPanels";
@@ -218,7 +217,8 @@ const placesOf = (id: number): Pick<TabMenuActions, `join` | `separate` | `newWi
     toWindow: (state?.windows ?? []).map((other) => ({
         // A computer's own panel has no name anybody knows it by.
         label: other.name === `` ? t(`local.browser.tabPlace.toOtherMonitor`) : t(`local.browser.tabPlace.toWindow`, { name: other.name }),
-        monitor: other.monitor === true,
+        name: other.name === `` ? t(`local.browser.tabPlace.otherMonitor`) : other.name,
+        icon: other.monitor === true ? (`desktop` as const) : (`browsers` as const),
         run: () => act({ do: `toWindow`, id, window: other.id }),
     })),
 });
@@ -230,7 +230,7 @@ const menuOf = (tab: StripTab): MenuItem[] => {
     if (listed === undefined || own === undefined) {
         return [];
     }
-    const { sandbox: box, home } = own;
+    const { home } = own;
     const sound = soundOf(playing.value, id);
     const closeAll = (gone: readonly LocalBrowserTab[]): void =>
         gone.filter((other) => other.id !== id && other.pinned !== true).forEach((other) => act({ do: `close`, id: other.id }));
@@ -247,12 +247,15 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             unpin: t(`local.browser.unpinTab`),
             pinnedPage: t(`local.browser.pinnedPage`),
             newWindow: t(`local.browser.tabPlace.newWindow`),
+            newWindowName: t(`local.browser.tabPlace.newWindowName`),
+            moveTo: t(`local.browser.tabPlace.moveTo`),
             mute: t(`browsers.browsers.muteTab`),
             unmute: t(`browsers.browsers.unmuteTab`),
             copyAddress: t(`browsers.browsers.copyTabAddress`),
             openInYours: t(`browsers.browsers.openInYourBrowser`),
+            yoursName: t(`browsers.browsers.yourBrowser`),
+            openIn: t(`browsers.browsers.openIn`),
             close: t(`browsers.browsers.closeTab`),
-            settings: t(`shared.settings`),
             closeOthers: t(`browsers.browsers.closeOtherTabs`),
             closeRight: t(`browsers.browsers.closeTabsRight`),
             reopen: t(`browsers.browsers.reopenClosedTab`),
@@ -268,10 +271,11 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             mute: (on) => does(id, { do: `mute`, on }),
             ...placesOf(id),
             copyAddress: () => void writeClipboard(state?.blocker?.on === true ? passedOn(listed.url) : listed.url),
-            settings: own.drawn === `editor` && box !== undefined ? () => act({ do: `sandbox`, path: sandboxSettingsPath(box) }) : undefined,
             // A sandbox has none of this computer's files, and is itself no page of another's browser.
             openInSandbox: (own.drawn !== undefined || listed.url.startsWith(`file:`) ? [] : sandboxes).map((sandbox) => ({
                 label: t(`local.browser.send.openIn`, { name: sandbox.name }),
+                name: sandbox.name,
+                icon: `box` as const,
                 run: () =>
                     (sending.value = { sandbox, tab: { id, url: listed.url, account: accounts.value.find((held) => held.id === own.account) } }),
             })),

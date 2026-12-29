@@ -35,7 +35,6 @@
         "abortOperation": "Abort {operation}",
         "action": "Action",
         "actions": "Actions",
-        "addTag": "Add Tag…",
         "author": "Author",
         "branch": "Branch",
         "cancel": "Cancel",
@@ -44,10 +43,7 @@
         "cherryPick": "Cherry Pick…",
         "commit": "Commit",
         "conflicted": "{conflicted} conflicted",
-        "copyCommitHash": "Copy Commit Hash",
-        "copyCommitSubject": "Copy Commit Subject",
         "copySha": "Copy SHA",
-        "createBranch": "Create Branch…",
         "date": "Date",
         "deleteBranch": "Delete branch",
         "deleteTag": "Delete tag",
@@ -123,7 +119,13 @@
         "conflict": "Couldn't {action} cleanly: a conflict or uncommitted changes. Resolve it in a terminal.",
         "resetSoft": "Soft",
         "resetMixed": "Mixed",
-        "resetHard": "Hard"
+        "resetHard": "Hard",
+        "tag": "Tag",
+        "copyHash": "Copy hash",
+        "copySubject": "Copy subject",
+        "currentBranch": "Current branch",
+        "pushToRemote": "Push to",
+        "deleteTagOnRemote": "Delete tag on"
     },
     "useAsyncAction": {
         "actionFailed": "Action failed."

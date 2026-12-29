@@ -83,7 +83,7 @@ const press = async (el: Element, type: string, init: MouseEventInit = {}): Prom
 // The open menu's rows in order, a separator as `—`, wherever PrimeVue drew its overlay.
 const menuRows = (): string[] =>
     [...document.querySelectorAll(`[role="menuitem"], [role="separator"]`)].map((row) =>
-        row.getAttribute(`role`) === `separator` ? `—` : (row.getAttribute(`aria-label`) ?? ``),
+        row.getAttribute(`role`) === `separator` ? `—` : (row.getAttribute(`aria-label`) ?? row.textContent?.trim() ?? ``),
     );
 const runCommand = (id: string): void => void commands.value.find((entry) => entry.command === id)?.handler();
 
@@ -155,7 +155,7 @@ describe(`the context menus`, () => {
         const { host } = await stage();
         await press(pill(host, `b`), `click`, { shiftKey: true });
         await press(pill(host, `d`), `contextmenu`);
-        expect(menuRows().slice(0, 3)).toEqual([`Split terminal`, `—`, `Rename`]);
+        expect(menuRows().slice(0, 3)).toEqual([`Split`, `Rename`, `Color & icon…`]);
         const marked = [...host.querySelectorAll<HTMLElement>(`[data-term-tab]`)].map((tab) => tab.dataset[`marked`] !== undefined);
         expect(marked).toEqual([false, false, true]);
     });
@@ -165,7 +165,7 @@ describe(`the context menus`, () => {
         await press(pill(host, `a`), `auxclick`, { button: 1 });
         runCommand(`terminal.killInactive`);
         await press(pill(host, `a`), `contextmenu`);
-        expect(menuRows()).toEqual([`Rename`, `Change color…`, `Change icon…`, `Move panel into new window`]);
+        expect(menuRows()).toEqual([`Rename`, `Color & icon…`]);
         expect(document.querySelector(`[role="alertdialog"], [role="dialog"]`)).toBeNull();
     });
 });

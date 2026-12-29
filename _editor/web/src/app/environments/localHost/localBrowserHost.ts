@@ -709,10 +709,12 @@ export interface LocalBrowserMenuWords {
     readonly searchSelection: string;
     /** The search engine's address, up to what is searched for. */
     readonly searchAt: string;
-    /** With `{account}` where the name of the one stands that a link is opened with; with the usual one; with one to be named. */
+    /** With `{account}` where the name of the one stands that a link is opened with; with the usual one; with one to be named,
+     *  or chosen among several, where the usual one is `usual`. */
     readonly openAs: string;
     readonly openUsual: string;
     readonly openOther: string;
+    readonly usual: string;
     /** What was pressed on is to go from this site's pages. */
     readonly hide: string;
 }

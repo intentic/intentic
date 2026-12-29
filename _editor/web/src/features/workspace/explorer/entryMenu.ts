@@ -1,5 +1,6 @@
 import { archiveFormat } from "@intentic/sandbox-contract/formats/archives";
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
+import { menuGroups, quickRow } from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
 import { t } from "@intentic/ui/i18n";
 import { formatChord } from "../../../workbench/commands/keybindings";
@@ -8,8 +9,10 @@ import { terminalRefused } from "../../../components/heldPlace";
 import type { WorkspaceSend } from "../../../models/send-to/workspaceFiles";
 
 // The right-click menu both file surfaces (the tree, the home) build: one list, so a verb never exists in one and not
-// the other, and the wording of a bulk verb ("Delete 3 items") is decided once. Each surface supplies its own rows in
-// the slots (`head`, `lead`, `tail`) and the closures behind the verbs. Pure, no framework code.
+// the other, and the wording of a bulk verb ("Delete 3 items") is decided once. The clipboard's verbs, Rename and Delete
+// stand side by side on top, as in a file manager; then the surface's own way in; then what is made in a folder, on a
+// folder and on empty space only; then what makes another of it or carries it elsewhere. Each surface supplies its own rows in the slots
+// (`head`, `lead`, `tail`) and the closures behind the verbs. Pure, no framework code.
 
 export interface EntryVerbs {
     readonly newFile: () => void;
@@ -95,7 +98,7 @@ export interface EntryMenuInput {
     readonly clipboardCopied?: boolean;
     // The keys drawn beside the verbs; none drawn without them.
     readonly keys?: EntryKeys;
-    // The surface's own rows: first of all (the home's Open), after New Folder (a folder's documents, roles,
+    // The surface's own rows: first of all (the home's Open), after what is made in a folder (its documents, roles,
     // checks, management), and last (the tree's Collapse Folders). The read-only menu keeps the readable ones.
     readonly head?: readonly MenuItem[];
     readonly lead?: readonly MenuItem[];
@@ -133,8 +136,6 @@ const lockedNote = (): MenuItem => ({ label: t(`workspace.words.keptPrivateBySan
 const readOnlyNote = (): MenuItem => ({ label: accessWords({ kind: `tier`, floor: `writer` }).note, icon: `lock`, disabled: true });
 const archiveNote = (): MenuItem => ({ label: t(`workspace.words.insideArchiveExtractTo`), icon: `archive`, disabled: true });
 const keptNote = (): MenuItem => ({ label: t(`workspace.words.keptInPlaceBySandbox`), icon: `lock`, disabled: true });
-
-const withSeparator = (items: readonly MenuItem[]): MenuItem[] => (items.length === 0 ? [] : [{ separator: true }, ...items]);
 
 // Says up front that a folder or a selection arrives zipped, so the file that lands is the one the row promised.
 const downloadRow = (input: EntryMenuInput): MenuItem[] => {
@@ -175,112 +176,77 @@ const askRow = ({ target, multi, verbs }: EntryMenuInput): MenuItem[] =>
 // A download changes nothing, so a reader keeps it.
 const readOnlyMenu = (input: EntryMenuInput): MenuItem[] => {
     const { head = [], lead = [], tail = [] } = input;
-    return joinGroups(head, askRow(input), lead, [...copyPathRow(input), ...downloadRow(input), ...sendRow(input)], tail, input.plain === true ? [] : [readOnlyNote()]);
+    return menuGroups(head, askRow(input), lead, [...copyPathRow(input), ...downloadRow(input), ...sendRow(input)], tail, input.plain === true ? [] : [readOnlyNote()]);
 };
-
-// Joins the groups that have rows, a rule between them, so a menu never opens or closes on a separator.
-const joinGroups = (...groups: readonly (readonly MenuItem[])[]): MenuItem[] =>
-    groups.filter((group) => group.length > 0).flatMap((group, index) => (index === 0 ? [...group] : [{ separator: true }, ...group]));
 
 // An archive's contents: what can be read, plus the one verb that gets something out of it. A folder's own rows
 // (`lead`) are dropped with the rest, since none of them mean anything about a copy the daemon keeps out of sight.
 const archiveMenu = (input: EntryMenuInput): MenuItem[] => {
-    const { target, multi, count, head = [], tail = [], verbs } = input;
+    const { target, head = [], tail = [], verbs } = input;
     const copyRow: MenuItem[] = offers(input, VERB_ROUTES.copy)
-        ? [{ label: multi ? t(`workspace.entryMenu.copyItems`, { count }, count) : t(`ui.action.copy`), icon: `copy`, command: verbs.copy }]
+        ? [{ label: t(`ui.action.copy`), icon: `copy`, command: verbs.copy }]
         : [];
     const reads: MenuItem[] = target === undefined ? [] : [...copyRow, ...copyPathRow(input), ...downloadRow(input), ...sendRow(input)];
-    return joinGroups(head, reads, tail, input.plain === true ? [] : [archiveNote()]);
+    return menuGroups(head, reads, tail, input.plain === true ? [] : [archiveNote()]);
 };
 
-// The rows that can only ever name one entry, which is why a bulk selection has none of them.
-const soleVerbs = (target: WorkspaceTreeEntry, input: EntryMenuInput): MenuItem[] => {
-    const { barren, verbs } = input;
-    const items: MenuItem[] = [];
-    // Offered by the same rule the daemon unpacks by, so the row can't promise what it would then refuse.
-    if (target.type === `file` && archiveFormat(target.name) !== undefined && verbs.extract !== undefined && offers(input, VERB_ROUTES.extract)) {
-        items.push({ label: t(`workspace.entryMenu.extract`), icon: `archive`, command: verbs.extract });
-    }
-    if (offers(input, VERB_ROUTES.rename) && !input.kept) {
-        items.push(keyed({ label: t(`ui.action.rename`), icon: `pencil`, command: verbs.rename }, input.keys?.rename));
-    }
-    // Marks a barren folder intentional via a placeholder: durable, visible to git, not a private exclusion flag.
-    if (target.type === `dir` && barren) {
-        items.push({ label: t(`workspace.entryMenu.keepFolder`), icon: `check-circle`, command: verbs.keepFolder });
-    }
-    return items;
-};
-
-// Two groups, each after a rule: what changes the entry itself, then what carries it elsewhere.
-const entryVerbs = (input: EntryMenuInput): MenuItem[] => {
-    const { target, multi, count, verbs, keys, kept } = input;
-    if (target === undefined) {
-        return [];
-    }
-    const changes: MenuItem[] = [
-        ...(multi ? [] : soleVerbs(target, input)),
-        ...(offers(input, VERB_ROUTES.remove) && !kept
+// The verbs every file manager keeps at hand, in Explorer's order. Only Delete says how many it takes: that one is asked
+// back for, and the selection is in sight for the rest.
+const handVerbs = (input: EntryMenuInput): MenuItem[] => {
+    const { target, multi, count, verbs, keys, kept, clipboardFull } = input;
+    const moves = target !== undefined && !kept;
+    return [
+        ...(moves && offers(input, VERB_ROUTES.cut) ? [keyed({ label: t(`workspace.entryMenu.cut`), icon: `cut`, command: verbs.cut }, keys?.cut)] : []),
+        ...(target !== undefined && offers(input, VERB_ROUTES.copy) ? [keyed({ label: t(`ui.action.copy`), icon: `copy`, command: verbs.copy }, keys?.copy)] : []),
+        ...(clipboardFull ? [keyed({ label: t(`ui.action.paste`), icon: `paste`, command: verbs.paste }, keys?.paste)] : []),
+        ...(moves && !multi && offers(input, VERB_ROUTES.rename)
+            ? [keyed({ label: t(`ui.action.rename`), icon: `pencil`, command: verbs.rename }, keys?.rename)]
+            : []),
+        ...(moves && offers(input, VERB_ROUTES.remove)
             ? [
                   keyed(
-                      {
-                          label: multi ? t(`workspace.entryMenu.deleteItems`, { count }, count) : t(`ui.action.delete`),
-                          icon: `trash`,
-                          command: verbs.remove,
-                      },
+                      { label: multi ? t(`workspace.entryMenu.deleteItems`, { count }, count) : t(`ui.action.delete`), icon: `trash`, command: verbs.remove },
                       keys?.remove,
                   ),
               ]
             : []),
     ];
-    const carries: MenuItem[] = [
-        ...(offers(input, VERB_ROUTES.cut) && !kept
-            ? [
-                  keyed(
-                      {
-                          label: multi ? t(`workspace.entryMenu.cutItems`, { count }, count) : t(`workspace.entryMenu.cut`),
-                          icon: `cut`,
-                          command: verbs.cut,
-                      },
-                      keys?.cut,
-                  ),
-              ]
-            : []),
-        ...(offers(input, VERB_ROUTES.copy)
-            ? [
-                  keyed(
-                      { label: multi ? t(`workspace.entryMenu.copyItems`, { count }, count) : t(`ui.action.copy`), icon: `copy`, command: verbs.copy },
-                      keys?.copy,
-                  ),
-              ]
-            : []),
-        ...(verbs.duplicate !== undefined && offers(input, VERB_ROUTES.copy)
-            ? [
-                  keyed(
-                      {
-                          label: multi ? t(`workspace.entryMenu.duplicateItems`, { count }, count) : t(`workspace.entryMenu.duplicate`),
-                          icon: `clone`,
-                          command: verbs.duplicate,
-                      },
-                      keys?.duplicate,
-                  ),
-              ]
+};
+
+// What is made in a folder or done with one: on a folder, and on empty space for the one on screen. A file's own menu has
+// none of it, being about that file.
+const folderRows = (input: EntryMenuInput): MenuItem[] => {
+    const { target, multi, barren, verbs } = input;
+    if (multi || target?.type === `file`) {
+        return [];
+    }
+    // A terminal is a maintainer's (components/heldPlace.ts): below one, no row opening a socket that would be refused.
+    const terminal = target !== undefined && verbs.openTerminal !== undefined && !terminalRefused() && offers(input, VERB_ROUTES.openTerminal);
+    return [
+        { label: t(`workspace.entryMenu.newFile`), icon: `file`, command: verbs.newFile },
+        ...(offers(input, VERB_ROUTES.newFolder) ? [{ label: t(`workspace.entryMenu.newFolder`), icon: `folder`, command: verbs.newFolder }] : []),
+        ...(terminal ? [{ label: t(`workspace.entryMenu.openTerminal`), icon: `terminal`, command: verbs.openTerminal }] : []),
+        // Marks a barren folder intentional via a placeholder: durable, visible to git, not a private exclusion flag.
+        ...(target !== undefined && barren ? [{ label: t(`workspace.entryMenu.keepFolder`), icon: `check-circle`, command: verbs.keepFolder }] : []),
+    ];
+};
+
+// What makes another of the entry, or carries it elsewhere.
+const carryRows = (input: EntryMenuInput): MenuItem[] => {
+    const { target, multi, verbs, keys } = input;
+    // Offered by the same rule the daemon unpacks by, so the row can't promise what it would then refuse.
+    const unpacks = target?.type === `file` && !multi && archiveFormat(target.name) !== undefined && verbs.extract !== undefined && offers(input, VERB_ROUTES.extract);
+    const moves = input.clipboardFull && input.clipboardCopied === true && verbs.moveHere !== undefined && offers(input, VERB_ROUTES.cut);
+    return [
+        ...(moves ? [keyed({ label: t(`workspace.entryMenu.moveHere`), icon: `arrows-h`, command: verbs.moveHere }, keys?.moveHere)] : []),
+        ...(unpacks ? [{ label: t(`workspace.entryMenu.extract`), icon: `archive`, command: verbs.extract }] : []),
+        ...(target !== undefined && verbs.duplicate !== undefined && offers(input, VERB_ROUTES.copy)
+            ? [keyed({ label: t(`workspace.entryMenu.duplicate`), icon: `clone`, command: verbs.duplicate }, keys?.duplicate)]
             : []),
         ...copyPathRow(input),
         ...downloadRow(input),
         ...sendRow(input),
     ];
-    return [...withSeparator(changes), ...withSeparator(carries)];
-};
-
-// What the clipboard holds, put here: Paste, and on a Mac with a copy held, Move Here.
-const pasteRows = (input: EntryMenuInput): MenuItem[] => {
-    const { clipboardFull, verbs, keys } = input;
-    if (!clipboardFull) {
-        return [];
-    }
-    const paste = keyed({ label: t(`ui.action.paste`), icon: `paste`, command: verbs.paste }, keys?.paste);
-    const moves = input.clipboardCopied === true && verbs.moveHere !== undefined && offers(input, VERB_ROUTES.cut);
-    return moves ? [paste, keyed({ label: t(`workspace.entryMenu.moveHere`), icon: `arrows-h`, command: verbs.moveHere }, keys?.moveHere)] : [paste];
 };
 
 export const entryMenuItems = (input: EntryMenuInput): MenuItem[] => {
@@ -293,22 +259,7 @@ export const entryMenuItems = (input: EntryMenuInput): MenuItem[] => {
     if (input.archived) {
         return archiveMenu(input);
     }
-    const { head = [], lead = [], tail = [], verbs } = input;
-    const opening = [...head, ...askRow(input)];
-    // A terminal is a maintainer's (components/heldPlace.ts): below one, no row opening a socket that would be refused.
-    const terminal = input.target?.type === `dir` && !input.multi && verbs.openTerminal !== undefined && !terminalRefused();
-    return [
-        ...opening,
-        ...(opening.length > 0 ? [{ separator: true }] : []),
-        { label: t(`workspace.entryMenu.newFile`), icon: `file`, command: verbs.newFile },
-        ...(offers(input, VERB_ROUTES.newFolder) ? [{ label: t(`workspace.entryMenu.newFolder`), icon: `folder`, command: verbs.newFolder }] : []),
-        ...lead,
-        ...(terminal && offers(input, VERB_ROUTES.openTerminal)
-            ? [{ label: t(`workspace.entryMenu.openTerminal`), icon: `terminal`, command: verbs.openTerminal }]
-            : []),
-        ...entryVerbs(input),
-        ...pasteRows(input),
-        ...withSeparator(tail),
-        ...withSeparator(input.kept ? [keptNote()] : []),
-    ];
+    const { target, multi, head = [], lead = [], tail = [] } = input;
+    const own = multi || target?.type === `file` ? [] : lead;
+    return menuGroups(quickRow(handVerbs(input)), [...head, ...askRow(input)], folderRows(input), own, carryRows(input), tail, input.kept ? [keptNote()] : []);
 };

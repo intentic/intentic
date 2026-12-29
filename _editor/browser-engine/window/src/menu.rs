@@ -19,6 +19,8 @@ unsafe extern "C" {
 /// Where the app's own rows begin among the numbers a menu may use, and the engine's that it has no command for.
 const OWN: i32 = ids::MENU_ID_USER_FIRST as i32;
 const EXTRA: i32 = OWN + 1000;
+/// Those that only open others.
+const UNDER: i32 = OWN + 1500;
 
 type Fits = fn(&Under) -> bool;
 
@@ -156,13 +158,25 @@ fn fill(page: u32, params: &ContextMenuParams, menu: &MenuModel) {
         .and_then(|(_, reply)| reply.rows)
         .unwrap_or_else(|| (0..rows.len()).map(Row::Theirs).collect());
     menu.clear();
-    for row in chosen {
+    let own = |menu: &MenuModel, label: &str, number: i32| {
+        menu.add_item(OWN + number, Some(&CefString::from(label)));
+    };
+    for (row, under) in chosen.into_iter().zip(UNDER..) {
         match row {
             Row::Line => {
                 menu.add_separator();
             }
             Row::Own(label, number) => {
-                menu.add_item(OWN + number, Some(&CefString::from(label.as_str())));
+                own(menu, &label, number);
+            }
+            Row::Under(label, rows) => {
+                if let Some(within) =
+                    menu.add_sub_menu(under, Some(&CefString::from(label.as_str())))
+                {
+                    for (label, number) in rows {
+                        own(&within, &label, number);
+                    }
+                }
             }
             Row::Theirs(at) => match rows.get(at) {
                 Some(Some(row)) => {

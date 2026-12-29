@@ -35,7 +35,6 @@
         "abortOperation": "{operation} abbrechen",
         "action": "Aktion",
         "actions": "Aktionen",
-        "addTag": "Tag hinzufügen…",
         "author": "Autor",
         "branch": "Branch",
         "cancel": "Abbrechen",
@@ -44,10 +43,7 @@
         "cherryPick": "Cherry-Pick…",
         "commit": "Commit",
         "conflicted": "{conflicted} in Konflikt",
-        "copyCommitHash": "Commit-Hash kopieren",
-        "copyCommitSubject": "Commit-Betreff kopieren",
         "copySha": "SHA kopieren",
-        "createBranch": "Branch erstellen…",
         "date": "Datum",
         "deleteBranch": "Branch löschen",
         "deleteTag": "Tag löschen",
@@ -123,7 +119,13 @@
         "conflict": "{action} konnte nicht sauber ausgeführt werden: Konflikt oder nicht committete Änderungen. Lösen Sie das im Terminal.",
         "resetSoft": "Soft",
         "resetMixed": "Gemischt",
-        "resetHard": "Hard"
+        "resetHard": "Hard",
+        "tag": "Tag",
+        "copyHash": "Hash kopieren",
+        "copySubject": "Betreff kopieren",
+        "currentBranch": "Aktueller Branch",
+        "pushToRemote": "Pushen zu",
+        "deleteTagOnRemote": "Tag löschen auf"
     },
     "useAsyncAction": {
         "actionFailed": "Aktion fehlgeschlagen."

@@ -84,23 +84,17 @@ pub enum Stage {
 }
 
 impl Stage {
-    /// What the tray entry says, and whether it can be clicked. The tray is the backstop surface, so it states
-    /// the same fact the banner does rather than only appearing when there is something to press. While nothing is
-    /// on offer it also names the build running, the first thing asked when helping with a problem, and readable here
-    /// when no window will draw (This device's foot says it too, `AppBuild.vue`).
-    fn tray(&self) -> (String, bool) {
+    /// The tray's row for it (tray.rs), which is there only while there is something to press: a check or a download
+    /// under way is the app's own business, and is said on This device.
+    fn tray(&self) -> Option<String> {
         match self {
-            Stage::Idle | Stage::Checking => (checking_row(), false),
-            Stage::Current => (format!("Intentic {VERSION} is up to date"), false),
-            Stage::Downloading { version, percent } => {
-                (format!("Downloading {version}… {percent}%"), false)
-            }
-            Stage::Ready { version, .. } => (format!("Restart to update to {version}"), true),
-            Stage::Manual { version, .. } => match version {
-                Some(version) => (format!("Download Intentic {version}"), true),
-                None => ("Download the latest Intentic".into(), true),
-            },
-            Stage::Installed { .. } => ("Restart to use the new Intentic".into(), true),
+            Stage::Idle | Stage::Checking | Stage::Current | Stage::Downloading { .. } => None,
+            Stage::Ready { version, .. } => Some(format!("Restart to update to {version}")),
+            Stage::Manual { version, .. } => Some(match version {
+                Some(version) => format!("Download Intentic {version}"),
+                None => "Download the latest Intentic".into(),
+            }),
+            Stage::Installed { .. } => Some("Restart to use the new Intentic".into()),
         }
     }
 
@@ -151,12 +145,7 @@ struct Staged {
     urgent: bool,
 }
 
-/// The update row before anything is known, which lib.rs builds the tray with.
-pub fn checking_row() -> String {
-    format!("Intentic {VERSION} · checking for updates…")
-}
-
-/// The tray's own row, held so its text can follow the state without rebuilding the menu (lib.rs builds it).
+/// The tray's own row, held so its text can follow the state without rebuilding the menu (tray.rs builds it).
 pub struct TrayUpdate(pub MenuItem<Wry>);
 
 pub fn stage(app: &AppHandle) -> Stage {
@@ -174,11 +163,11 @@ fn set(app: &AppHandle, next: Stage) {
         *held = next.clone();
     }
     let _ = app.emit("desktop://update", next.clone());
-    if let Some(tray) = app.try_state::<TrayUpdate>() {
-        let (text, enabled) = next.tray();
+    let offered = next.tray();
+    if let (Some(tray), Some(text)) = (app.try_state::<TrayUpdate>(), &offered) {
         let _ = tray.0.set_text(text);
-        let _ = tray.0.set_enabled(enabled);
     }
+    crate::tray::offer(app, crate::tray::Row::Update, offered.is_some());
     announce_to_workspace(app, &next);
 }
 
@@ -979,14 +968,6 @@ mod tests {
 
     /* WHAT EACH STATE OFFERS. */
     #[test]
-    fn the_row_names_the_running_build_while_nothing_is_on_offer() {
-        for stage in [Stage::Idle, Stage::Checking, Stage::Current] {
-            let (text, _) = stage.tray();
-            assert!(text.starts_with(&format!("Intentic {VERSION} ")), "{text}");
-        }
-    }
-
-    #[test]
     fn only_a_finished_download_is_offered_as_an_action() {
         for stage in [
             Stage::Idle,
@@ -997,15 +978,16 @@ mod tests {
                 percent: 40,
             },
         ] {
-            assert!(!stage.tray().1, "{stage:?} must not be clickable");
+            assert_eq!(stage.tray(), None, "{stage:?} has nothing to press");
         }
-        assert!(
+        assert_eq!(
             Stage::Ready {
                 version: "1.2.3".into(),
                 quietly: true,
             }
             .tray()
-            .1
+            .as_deref(),
+            Some("Restart to update to 1.2.3")
         );
     }
 
@@ -1019,9 +1001,7 @@ mod tests {
             reason: "…".into(),
             url: DOWNLOADS_URL.into(),
         };
-        let (text, enabled) = manual.tray();
-        assert!(enabled);
-        assert!(text.contains("1.2.3"));
+        assert!(manual.tray().is_some_and(|text| text.contains("1.2.3")));
 
         // A failure this app could not even name a version for still has to lead somewhere.
         let unknown = Stage::Manual {
@@ -1029,16 +1009,17 @@ mod tests {
             reason: "…".into(),
             url: DOWNLOADS_URL.into(),
         };
-        assert!(unknown.tray().1);
+        assert!(unknown.tray().is_some());
     }
 
     /// A deb or rpm upgraded under the running app: the offer is the restart, and it is one.
     #[test]
     fn an_upgrade_already_installed_is_offered_as_a_restart() {
-        let (text, enabled) = Stage::Installed { quietly: false }.tray();
-        assert!(enabled);
-        assert!(text.starts_with("Restart"), "{text}");
-        assert_eq!(Stage::Installed { quietly: false }.ready_version(), None);
+        let installed = Stage::Installed { quietly: false };
+        assert!(installed
+            .tray()
+            .is_some_and(|text| text.starts_with("Restart")));
+        assert_eq!(installed.ready_version(), None);
         assert_eq!(
             serde_json::to_value(Stage::Installed { quietly: true }).unwrap(),
             serde_json::json!({ "kind": "installed", "quietly": true })
@@ -1106,17 +1087,6 @@ mod tests {
             refusal_title("there is no downloaded update to install"),
             None
         );
-    }
-
-    #[test]
-    fn a_downloading_row_says_how_far_it_has_got() {
-        let (text, _) = Stage::Downloading {
-            version: "1.2.3".into(),
-            percent: 42,
-        }
-        .tray();
-        assert!(text.contains("42%"), "{text}");
-        assert!(text.contains("1.2.3"), "{text}");
     }
 
     /// Only `Ready` names a version to the workspace page: the banner exists to offer a swap that is already

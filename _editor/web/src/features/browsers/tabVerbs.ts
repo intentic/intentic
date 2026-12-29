@@ -165,6 +165,8 @@ const menuWords = () => ({
     unmute: t(`browsers.browsers.unmuteTab`),
     copyAddress: t(`browsers.browsers.copyTabAddress`),
     openInYours: t(`browsers.browsers.openInYourBrowser`),
+    yoursName: t(`browsers.browsers.yourBrowser`),
+    openIn: t(`browsers.browsers.openIn`),
     close: t(`browsers.browsers.closeTab`),
     closeOthers: t(`browsers.browsers.closeOtherTabs`),
     closeRight: t(`browsers.browsers.closeTabsRight`),

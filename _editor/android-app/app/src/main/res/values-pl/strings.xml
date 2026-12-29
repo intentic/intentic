@@ -200,14 +200,12 @@
     <string name="agents_words_land_now">Scal teraz</string>
     <string name="ui_action_rename">Zmień nazwę</string>
     <string name="agents_agent_reactions_add_reaction">Dodaj reakcję</string>
-    <string name="agents_agents_view_copy_session_name">Kopiuj nazwę sesji</string>
+    <string name="agents_agent_session_menu_copy_name">Kopiuj nazwę</string>
     <string name="agents_card_menu_stop_all">Zatrzymaj wszystko</string>
     <string name="agents_card_menu_stop_all_hint">Jego turę, jego fan-outy i każdego agenta pod nim</string>
     <string name="agents_words_stop_watching">Przestań obserwować</string>
     <string name="agents_auto_approve_mark">Zatwierdzaj wszystko automatycznie</string>
-    <string name="agents_auto_approve_unmark">Przestań zatwierdzać automatycznie</string>
     <string name="agents_auto_approve_mark_hint">Nigdy więcej nie pytaj cię o zgodę tutaj ani w jej subagentach, także przy twoich twardych regułach</string>
-    <string name="agents_auto_approve_unmark_hint">Jej prośby o zgodę znów czekają na ciebie</string>
     <string name="agents_auto_approve_inherited_hint">Już zatwierdzana automatycznie przez rozmowę, która ją uruchomiła</string>
     <string name="agents_auto_approve_failed">Nie udało się zmienić automatycznego zatwierdzania</string>
     <string name="agents_agents_view_archive">Archiwum</string>

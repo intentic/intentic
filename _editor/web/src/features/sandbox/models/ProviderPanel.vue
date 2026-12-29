@@ -8,7 +8,7 @@ import { loopDoors, loopLabel, loopOf, providerLabel, termsOf } from "@intentic/
 import { mintedVariants, providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { HubTarget } from "@intentic/sandbox-contract/schemas/connection-hub";
-import { Button, ContextMenu, Icon, Notice, type NoticeModel, RowGroup, RowNote, ui } from "@intentic/ui";
+import { Button, ContextMenu, foldRows, Icon, menuGroups, Notice, type NoticeModel, RowGroup, RowNote, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, onUnmounted, ref, useTemplateRef, watch } from "vue";
@@ -310,18 +310,22 @@ const nativeView = ({ account, headroom, exhausted, state }: AccountRow<OauthAcc
     };
 };
 // What a row offers beside the one thing it needs: kept on the owner's computer for their other sandboxes, a press for
-// each computer that can take it, and taken off here.
+// each computer that can take it (behind one row once there are several), and taken off here.
 const moreOf = (row: AccountView): MenuItem[] => {
     const { save, disconnect: takeOff } = row;
-    return [
-        ...(save?.machines ?? []).map((machine) => ({
-            label: saveLabel([machine]),
-            icon: `desktop`,
-            disabled: row.noteBusy === true,
-            command: () => void hub.save(save!.target, machine),
-        })),
-        ...(takeOff === undefined ? [] : [{ label: t(`ui.action.disconnect`), icon: `sign-out`, danger: true, command: takeOff }]),
-    ];
+    const machines = save?.machines ?? [];
+    return menuGroups(
+        foldRows(
+            { label: saveLabel(machines), icon: `desktop` },
+            machines.map((machine) => ({
+                label: machines.length > 1 ? machine : saveLabel([machine]),
+                icon: `desktop`,
+                disabled: row.noteBusy === true,
+                command: () => void hub.save(save!.target, machine),
+            })),
+        ),
+        takeOff === undefined ? [] : [{ label: t(`ui.action.disconnect`), icon: `sign-out`, danger: true, command: takeOff }],
+    );
 };
 const nativeViews = computed<readonly AccountView[]>(() => rowsOf(nativeAccounts.value, accountFacts).map(nativeView));
 

@@ -360,7 +360,7 @@ fn finish(
     // An account now exists for this install to go back to: Home says so, and the tray offers the workspace.
     app.state::<crate::state::AppState>()
         .remember_account_seen();
-    crate::offer_workspace(app);
+    crate::tray::offer_workspace(app);
     // A session the platform turned away before is a new one now: a folder waiting on the sign-in reads signed in at
     // once, and its sandbox is made once the workspace says who signed in (folder_setup.rs).
     crate::folder_setup::signed_in(app);

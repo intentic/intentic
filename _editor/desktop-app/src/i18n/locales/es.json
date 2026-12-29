@@ -425,7 +425,7 @@
             "sandbox": "Sandbox",
             "engine": "Motor de Intentic",
             "outranks": "«Detener ahora» vale hasta que lo vuelvas a iniciar",
-            "tray": "El mismo ajuste está en el menú del área de notificación."
+            "tray": "El menú del área de notificación también los detiene y los inicia."
         }
     },
     "os": {

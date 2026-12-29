@@ -3,7 +3,7 @@ import { conversationView } from "../../conversations/panel/useChat-view";
 import type { Conversation } from "../../conversations/session/conversation";
 import { stopAgent } from "../agentActions";
 import { useAgents } from "../useAgents";
-import { pressAutoApprove } from "./agentMenu";
+import { pressAutoApprove } from "./conversationSettings";
 
 /**
  * A chat pane's view of its conversation, joined to the board's card for it: the live turn is drawn from that card

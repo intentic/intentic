@@ -18,7 +18,7 @@ use crate::windows::WORKSPACE;
  * of its own). Each face's button is kept as its page last said and put back when the face is drawn again; the tray and
  * a dock's count are the app's, whichever face is drawn. */
 
-/// The tray's id (lib.rs `create_tray`).
+/// The tray's id (tray.rs `create`).
 pub const TRAY: &str = "main";
 
 /// Every tooltip opens with the app's name, which is all the tray says while nothing is marked.

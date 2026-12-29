@@ -107,6 +107,8 @@ export { default as ChoiceRows } from "./components/forms/ChoiceRows.vue";
 export { CHOICE_MARK, type ChoiceRow } from "./components/forms/choiceRows.js";
 export { default as ConfirmDialog } from "./components/overlays/ConfirmDialog.vue";
 export { default as ContextMenu } from "./components/overlays/ContextMenu.vue";
+// What belongs in a menu, and the three shapes that keep one short: verbs side by side, a list behind one row, groups.
+export { foldRows, menuGroups, menuPresses, QUICK_MOST, quickOf, quickRow } from "./components/overlays/menuModel.js";
 // A row's or card's own presses: icon buttons with a pointer, one ⋯ and a sheet of them on a phone. <ActionSheet> is
 // that sheet on its own, the touch twin of <ContextMenu>.
 export { default as OverflowActions } from "./components/overlays/OverflowActions.vue";

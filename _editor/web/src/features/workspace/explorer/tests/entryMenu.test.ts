@@ -1,6 +1,7 @@
 import { STATE_DIR } from "@intentic/constants";
 import { SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
+import { quickOf } from "@intentic/ui";
 import { type EntryMenuInput, type EntryVerbs, entryMenuItems } from "../entryMenu";
 
 const file: WorkspaceTreeEntry = { name: `a.ts`, path: `src/a.ts`, type: `file` };
@@ -33,26 +34,19 @@ const input = (over: Partial<EntryMenuInput> = {}): EntryMenuInput => ({
     verbs: verbs(),
     ...over,
 });
-// The menu as a reader scans it: labels, with a separator drawn as a rule.
+// The menu as a reader scans it: labels, the strip's first, with a separator drawn as a rule.
 const menu = (over: Partial<EntryMenuInput> = {}): string[] =>
-    entryMenuItems(input(over)).map((item) => (item.separator === true ? `—` : String(item.label)));
+    entryMenuItems(input(over)).flatMap((item) => (item.separator === true ? [`—`] : (quickOf(item) ?? [item]).map((press) => String(press.label))));
 const READER = `You can read here. Changing files needs edit access.`;
 const ARCHIVE = `Inside an archive: extract it to change anything`;
 
-it(`offers a file its verbs, counts a bulk one and drops Rename from it, and only creates on the background`, () => {
-    expect(menu()).toEqual([`New File`, `New Folder`, `—`, `Rename`, `Delete`, `—`, `Cut`, `Copy`, `Download`]);
-    expect(menu({ multi: true, count: 3 })).toEqual([
-        `New File`,
-        `New Folder`,
-        `—`,
-        `Delete 3 items`,
-        `—`,
-        `Cut 3 items`,
-        `Copy 3 items`,
-        `Download 3 items as ZIP`,
-    ]);
+it(`offers a file its verbs, counts a bulk one and drops Rename from it, and creates in a folder and on the background`, () => {
+    expect(menu()).toEqual([`Cut`, `Copy`, `Rename`, `Delete`, `—`, `Download`]);
+    expect(menu({ clipboardFull: true })).toEqual([`Cut`, `Copy`, `Paste`, `Rename`, `Delete`, `—`, `Download`]);
+    expect(menu({ target: dir })).toEqual([`Cut`, `Copy`, `Rename`, `Delete`, `—`, `New File`, `New Folder`, `Open Terminal`, `—`, `Download as ZIP`]);
+    expect(menu({ multi: true, count: 3 })).toEqual([`Cut`, `Copy`, `Delete 3 items`, `—`, `Download 3 items as ZIP`]);
     expect(menu({ target: undefined })).toEqual([`New File`, `New Folder`]);
-    expect(menu({ target: undefined, clipboardFull: true })).toEqual([`New File`, `New Folder`, `Paste`]);
+    expect(menu({ target: undefined, clipboardFull: true })).toEqual([`Paste`, `—`, `New File`, `New Folder`]);
 });
 
 // Each row that can only name one kind of entry: where it is offered, and every place it must not be.
@@ -79,24 +73,17 @@ it.each<[label: string, on: Partial<EntryMenuInput>, never: readonly Partial<Ent
 it(`never offers to delete, rename or cut a folder the sandbox keeps in place, alone or in a selection, and says why`, () => {
     const state: WorkspaceTreeEntry = { name: STATE_DIR, path: STATE_DIR, type: `dir`, children: [] };
     expect(menu({ target: state, kept: true })).toEqual([
+        `Copy`,
+        `—`,
         `New File`,
         `New Folder`,
         `Open Terminal`,
         `—`,
-        `Copy`,
         `Download as ZIP`,
         `—`,
         `Kept in place by the sandbox`,
     ]);
-    expect(menu({ kept: true, multi: true, count: 2 })).toEqual([
-        `New File`,
-        `New Folder`,
-        `—`,
-        `Copy 2 items`,
-        `Download 2 items as ZIP`,
-        `—`,
-        `Kept in place by the sandbox`,
-    ]);
+    expect(menu({ kept: true, multi: true, count: 2 })).toEqual([`Copy`, `—`, `Download 2 items as ZIP`, `—`, `Kept in place by the sandbox`]);
 });
 
 it(`keeps a reader, an archive's contents and a private entry to what each may do, and says why`, () => {
@@ -116,9 +103,9 @@ it(`keeps a reader, an archive's contents and a private entry to what each may d
 it(`leaves out every verb whose route the backend does not serve, and none for a daemon that serves the whole contract`, () => {
     const FOLDER: ReadonlySet<string> = new Set([`workspace.tree`, `workspace.children`, `workspace.file`, `system.events`, `POST /workspace/upload`]);
     const serves = (route: string): boolean => FOLDER.has(route);
-    expect(menu({ target: zip, serves })).toEqual([`New File`, `—`, `Download`]);
-    expect(menu({ target: dir, barren: true, serves })).toEqual([`New File`, `—`, `Keep folder`]);
-    expect(menu({ multi: true, count: 2, serves })).toEqual([`New File`]);
+    expect(menu({ target: zip, serves })).toEqual([`Download`]);
+    expect(menu({ target: dir, barren: true, serves })).toEqual([`New File`, `Keep folder`]);
+    expect(menu({ multi: true, count: 2, serves })).toEqual([]);
     expect(menu({ canEdit: false, target: dir, serves })).toEqual([READER]);
     expect(menu({ archived: true, serves })).toEqual([`Download`, `—`, ARCHIVE]);
 
@@ -132,6 +119,6 @@ it(`leaves out every verb whose route the backend does not serve, and none for a
 // A folder on this computer (the desktop app's local window) is handed no terminal, no unpacking and no download.
 it(`leaves out every verb whose seam the surface was not handed, whatever the backend serves`, () => {
     const local: EntryVerbs = { ...verbs(), extract: undefined, openTerminal: undefined, download: undefined };
-    expect(menu({ target: zip, verbs: local })).toEqual([`New File`, `New Folder`, `—`, `Rename`, `Delete`, `—`, `Cut`, `Copy`]);
-    expect(menu({ target: dir, verbs: local })).toEqual([`New File`, `New Folder`, `—`, `Rename`, `Delete`, `—`, `Cut`, `Copy`]);
+    expect(menu({ target: zip, verbs: local })).toEqual([`Cut`, `Copy`, `Rename`, `Delete`]);
+    expect(menu({ target: dir, verbs: local })).toEqual([`Cut`, `Copy`, `Rename`, `Delete`, `—`, `New File`, `New Folder`]);
 });

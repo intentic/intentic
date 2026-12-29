@@ -54,6 +54,14 @@ it(`opens a menu as a named sheet, and a submenu in the sheet's own place with t
     expect(rows()).toEqual([`Rename`, `Viewing`]);
 });
 
+it(`keeps an unticked row its own glyph, and gives it a tick once it is on`, async () => {
+    const glyphs = (): number => document.querySelectorAll(`.p-drawer [role="menuitemcheckbox"] svg`).length;
+    await openMenu([{ label: `Tell me`, icon: `bell`, checked: false }, { label: `Bare`, checked: false }]);
+    expect(glyphs()).toBe(1);
+    await openMenu([{ label: `Tell me`, icon: `bell`, checked: true }]);
+    expect(document.querySelectorAll(`.p-drawer [aria-checked="true"] svg`)).toHaveLength(1);
+});
+
 it(`leaves a pull to the list under the finger until that list is at its top`, () => {
     document.body.innerHTML = `<div class="p-drawer"><div id="list"><button id="row"></button></div><div id="map" style="touch-action: none"></div></div>`;
     const sheet = document.querySelector(`.p-drawer`)!;

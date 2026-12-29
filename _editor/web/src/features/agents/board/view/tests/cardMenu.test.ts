@@ -1,4 +1,5 @@
 import "@intentic/testing/dom";
+import { menuPresses } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
 import { type EffectScope, effectScope, nextTick, ref } from "vue";
@@ -8,16 +9,16 @@ import { useCardMenu } from "../cardMenu";
 
 // The board's own part of the card menu; which rows an agent is offered is models/fleet/presses/agentMenu.test.ts's.
 
-const rows = (items: readonly MenuItem[]): string[] => items.map((item) => (item.separator === true ? `—` : String(item.label)));
+const rows = (items: readonly MenuItem[]): string[] => menuPresses(items).map((item) => String(item.label));
 const press = (items: readonly MenuItem[], label: string): void => {
-    const item = items.find((candidate) => candidate.label === label);
+    const item = menuPresses(items).find((candidate) => candidate.label === label);
     item?.command?.({ originalEvent: new Event(`click`), item });
 };
 
 const landed = fleetAgent(`a1`, { branch: `agent/sleek-arrow-uzgj` });
 const OPEN_CHAT = t(`agents.agentStatus.openChat`);
-const COPY = t(`agents.agentsView.copySessionName`);
-const REACT = t(`agents.agentReactions.addReaction`);
+const COPY = t(`agents.agentSessionMenu.copyName`);
+const REACT = t(`agents.agentReactions.react`);
 
 let effects: EffectScope | undefined;
 let pressed: HTMLElement;
@@ -48,7 +49,7 @@ it(`acts on the card it was opened for, and offers another box's only its page a
 
     const watch = { id: `w`, note: `CI on main passes`, intervalSeconds: 60, deadlineAt: 9_999 };
     menu.openCardMenu(fleetAgent(`far`, { sandboxId: `laptop`, archivedAt: 3, watches: [watch], awaitingWake: true }), new MouseEvent(`contextmenu`));
-    expect(rows(menu.cardMenuItems.value)).toEqual([t(`ui.action.open`), `—`, t(`agents.cardMenu.openInItsSandbox`)]);
+    expect(rows(menu.cardMenuItems.value)).toEqual([t(`ui.action.open`), t(`agents.cardMenu.openInItsSandbox`)]);
 });
 
 // A press from the keyboard (Enter on the card's ⋯) says 0,0, which PrimeVue would open the menu at: the screen's corner.

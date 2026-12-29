@@ -192,14 +192,12 @@
     <string name="agents_words_land_now">Jetzt landen</string>
     <string name="ui_action_rename">Umbenennen</string>
     <string name="agents_agent_reactions_add_reaction">Reaktion hinzufügen</string>
-    <string name="agents_agents_view_copy_session_name">Session-Namen kopieren</string>
+    <string name="agents_agent_session_menu_copy_name">Name kopieren</string>
     <string name="agents_card_menu_stop_all">Alles stoppen</string>
     <string name="agents_card_menu_stop_all_hint">Seinen Zug, seine Fan-outs und jeden Agenten darunter</string>
     <string name="agents_words_stop_watching">Nicht mehr beobachten</string>
     <string name="agents_auto_approve_mark">Alles automatisch erlauben</string>
-    <string name="agents_auto_approve_unmark">Nicht mehr automatisch erlauben</string>
     <string name="agents_auto_approve_mark_hint">Nie mehr um Erlaubnis fragen, hier und in seinen Subagenten, auch bei Ihren harten Regeln</string>
-    <string name="agents_auto_approve_unmark_hint">Seine Berechtigungsanfragen warten wieder auf Sie</string>
     <string name="agents_auto_approve_inherited_hint">Bereits automatisch erlaubt durch die Unterhaltung, die sie gestartet hat</string>
     <string name="agents_auto_approve_failed">Automatisches Erlauben konnte nicht geändert werden</string>
     <string name="agents_agents_view_archive">Archiv</string>

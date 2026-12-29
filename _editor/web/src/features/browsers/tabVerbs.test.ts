@@ -1,4 +1,5 @@
 import type { BrowserPage, BrowserPageAction, BrowserSession, OpenBrowserResult } from "@intentic/sandbox-contract/schemas/terminal";
+import { menuPresses } from "@intentic/ui";
 import { computed, nextTick, ref } from "vue";
 import type { StripTab } from "./stripTab";
 import { type TabRpc, useHeldOrder, useTabVerbs } from "./tabVerbs";
@@ -85,7 +86,7 @@ const stage = (sessions: readonly BrowserSession[], options: { readonly front?: 
 
 // A row of a tab's menu, run as a press on it.
 const press = (verbs: ReturnType<typeof stage>[`verbs`], tab: StripTab, label: string): void => {
-    const rows = verbs.menuOf(tab).flatMap((row) => [row, ...(row.items ?? [])]);
+    const rows = menuPresses(verbs.menuOf(tab));
     const row = rows.find((candidate) => candidate.label === label);
     row?.command?.({ originalEvent: new Event(`click`), item: row });
 };

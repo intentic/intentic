@@ -9,8 +9,7 @@
 //!
 //! What is read is only whether files are there: an agent's binary (`~/.intentic/machine/bin/intentic-machine`), its
 //! pidfile (`machine.pid`, which a running agent holds and a stopped one removes), and `ic` (`~/.intentic/ic/bin/ic`,
-//! or a root install). Nothing is started, asked or changed. This device draws it beside the sandboxes, and the tray's
-//! agent row names the other environments' agents (agent_status.rs).
+//! or a root install). Nothing is started, asked or changed. This device draws it beside the sandboxes.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -35,18 +34,6 @@ pub struct Environment {
     pub running: bool,
     /// An `ic` is installed there.
     pub ic: bool,
-}
-
-impl Environment {
-    /// How a person names it: `Windows`, `Linux`, `WSL (archlinux)`.
-    pub fn label(&self) -> String {
-        match (self.kind, &self.distro) {
-            ("wsl", Some(distro)) => format!("WSL ({distro})"),
-            ("wsl", None) => "WSL".to_string(),
-            ("windows", _) => "Windows".to_string(),
-            _ => "Linux".to_string(),
-        }
-    }
 }
 
 /// What the homes of one environment hold, given which paths exist there. `windows` spells the binaries as Windows
@@ -87,15 +74,6 @@ pub fn environment_of(
             )
         }) || system_ic.iter().any(|path| exists(path)),
     }
-}
-
-/// The other environments whose agent runs, by name: what the tray's agent row adds after this one's. Pure.
-pub fn others_running(environments: &[Environment]) -> Vec<String> {
-    environments
-        .iter()
-        .filter(|env| !env.here && env.agent && env.running)
-        .map(Environment::label)
-        .collect()
 }
 
 /// The people's homes in a distro whose `/` is `root`: root's own (the default user of some distros, Arch's among
@@ -211,7 +189,6 @@ mod tests {
             ]),
         );
         assert!(env.agent && env.running && env.ic);
-        assert_eq!(env.label(), "WSL (archlinux)");
 
         let bare = environment_of(
             "wsl",
@@ -239,36 +216,5 @@ mod tests {
             ]),
         );
         assert!(env.agent && env.ic && !env.running);
-        assert_eq!(env.label(), "Windows");
-    }
-
-    fn env(
-        kind: &'static str,
-        distro: Option<&str>,
-        here: bool,
-        agent: bool,
-        running: bool,
-    ) -> Environment {
-        Environment {
-            kind,
-            distro: distro.map(str::to_string),
-            here,
-            agent,
-            running,
-            ic: agent,
-        }
-    }
-
-    /// The tray's agent row names the other environments whose agent runs, never one only installed.
-    #[test]
-    fn the_other_environments_running_an_agent_are_named() {
-        let windows_agent = env("windows", None, true, true, true);
-        let arch = env("wsl", Some("archlinux"), false, true, true);
-        let ubuntu_installed_only = env("wsl", Some("ubuntu"), false, true, false);
-        assert!(others_running(&[windows_agent.clone(), ubuntu_installed_only]).is_empty());
-        assert_eq!(
-            others_running(&[windows_agent, arch]),
-            vec!["WSL (archlinux)".to_string()]
-        );
     }
 }

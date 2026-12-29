@@ -93,8 +93,8 @@ back at the editor, or with **I'm still here**.
 **Proceeding without asking**: the guardrails' `agents.questions` (Comfort proceeds, Secure asks) tells every turn to
 carry on with its own recommendation instead of stopping for a go-ahead, to stop only before something destructive or
 outward-facing, and to end with what it decided. It is words, not a gate: permission cards, held commands and
-connection requests still wait as the guardrails say. One conversation can say otherwise from its menu (**Proceed
-without asking** / **Ask before going ahead**, `POST /agents/{id}/proceed`, `null` to follow again). A subagent follows
+connection requests still wait as the guardrails say. One conversation can say otherwise in its settings (its
+menu ▸ **Conversation settings…** ▸ **Proceed without asking**, `POST /agents/{id}/proceed`, `null` to follow again). A subagent follows
 the conversation that started it. Such an answer is listed among Guardrails' **Exceptions**, where Remove undoes it.
 
 **The guardrails** (Privacy & safety ▸ Guardrails, kept outside the workspace): what the sandbox does wherever it would
@@ -111,7 +111,7 @@ agent of someone without Full access gets a card for these whatever it says. Und
 propose` and `instructions propose` apply without a card, recorded as the guardrails' yes. A workspace extension's
 powers and a Claude Code hook set are allowed the same way, listed under Access ▸ Allowed. A proposal from a turn that
 took in outside content still waits, and an extension still waits for **Approve** when it declares daemon routes. The
-Overview, Agent page, moon and a conversation's menu show the answers and link here.
+Overview, Agent page, moon and a conversation's settings show the answers and link here.
 
 **When a turn breaks** (Agent ▸ Finishing, Advanced): a turn cut short by a spent usage limit, a provider outage or a
 stop follows the mode. Hands-off sends it on by itself (once at the limit's reset, a few tries at most after an outage

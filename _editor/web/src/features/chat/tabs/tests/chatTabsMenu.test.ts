@@ -1,4 +1,5 @@
 import { installUi } from "@intentic/ui";
+import { t } from "@intentic/ui/i18n";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import { effectScope, nextTick } from "vue";
 import type { ProcedureInput } from "../../../../client/sandbox/sandboxRpc";
@@ -64,11 +65,19 @@ const openIds = (): string[] => useChat().conversations.value.map((chat) => chat
 const rows = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>(`.p-contextmenu-item`)];
 const labelOf = (item: HTMLElement): string => item.querySelector(`a > span.flex-1`)?.textContent?.trim() ?? ``;
 const row = (label: string): HTMLElement => rows().find((item) => labelOf(item) === label)!;
-const off = (label: string): boolean => row(label).classList.contains(`p-disabled`);
+// The strip's presses, each a button over the rows.
+const quick = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>(`[data-menu-quick] button`)];
+const offered = (): string[] => [...quick().map((press) => press.textContent?.trim() ?? ``), ...rows().map(labelOf).filter((label) => label !== ``)];
 const choose = async (label: string): Promise<void> => {
+    (quick().find((press) => press.textContent?.trim() === label) ?? row(label).querySelector(`a`)!).click();
+    await flush();
+};
+// The rows behind another, which PrimeVue draws once it is opened.
+const unfold = async (label: string): Promise<void> => {
     row(label).querySelector(`a`)!.click();
     await flush();
 };
+const MORE = t(`chat.chatTabList.closeMore`);
 const mouse = async (target: Element, type: string, more: MouseEventInit = {}): Promise<Event> => {
     const event = new MouseEvent(type, { bubbles: true, cancelable: true, ...more });
     target.dispatchEvent(event);
@@ -96,24 +105,29 @@ it(`leaves the last open chat alone on a middle-click`, async () => {
     expect(openIds()).toEqual(ids);
 });
 
-it(`closes the set the right-clicked card names, not the active one's, with nothing left to take turned off`, async () => {
+it(`closes the set the right-clicked card names, not the active one's, and offers no close with nothing to take`, async () => {
     const [a, b, c, d] = openDrafts(4) as [string, string, string, string];
     await flush();
     await menuOn(d);
-    expect([off(`Close to the Right`), off(`Close Others`)]).toEqual([true, false]);
+    await unfold(MORE);
+    expect(offered()).not.toContain(`Close to the Right`);
+    expect(offered()).toContain(`Close Others`);
     // A draft nobody sent has nothing to share.
-    expect(rows().map(labelOf)).not.toContain(`Share…`);
+    expect(offered()).not.toContain(`Share`);
     await menuOn(b);
-    // The rows teach their chords: the app-wide rename, and the shell-wide tab family.
-    expect([`Rename`, `Close All`].map((label) => row(label).querySelector(`kbd`)?.textContent)).toEqual([`F2`, `Ctrl+Shift+Backspace`]);
+    await unfold(MORE);
+    // The rows teach their chords, the shell-wide tab family's.
+    expect(row(`Close All`).querySelector(`kbd`)?.textContent).toBe(`Ctrl+Shift+Backspace`);
     await choose(`Close to the Right`);
     expect([openIds(), useChat().activeId.value]).toEqual([[a, b], b]);
     expect(openIds()).not.toContain(c);
     await menuOn(a);
+    await unfold(MORE);
     await choose(`Close Others`);
     expect([openIds(), useChat().activeId.value]).toEqual([[a], a]);
     await menuOn(a);
-    expect([off(`Close to the Right`), off(`Close Others`)]).toEqual([true, true]);
+    expect(offered()).toContain(`Close`);
+    expect(offered()).not.toContain(MORE);
 });
 
 // Closing detaches from the turn, it does not stop it, so there is nothing to confirm.
@@ -122,11 +136,12 @@ it(`closes past a running agent with no confirm`, async () => {
     runningTurn(useChat().active.value.turn);
     await flush();
     await menuOn(a);
+    await unfold(MORE);
     await choose(`Close Others`);
     expect([document.querySelector(`.p-dialog`), openIds()]).toEqual([null, [a]]);
 });
 
-it(`closes every finished chat and leaves the working ones, off when nothing has finished`, async () => {
+it(`closes every finished chat and leaves the working ones, and is no row when nothing has finished`, async () => {
     const [a, b, c, d] = openDrafts(4) as [string, string, string, string];
     const chats = useChat().conversations.value;
     // Two are done (a plain chat with a transcript and no live turn); of the others one is a draft and one is mid-turn.
@@ -142,7 +157,7 @@ it(`closes every finished chat and leaves the working ones, off when nothing has
     await choose(`Close Finished`);
     expect(openIds()).toEqual([b, d]);
     await barMenu();
-    expect(off(`Close Finished`)).toBe(true);
+    expect(offered()).not.toContain(`Close Finished`);
 });
 
 it(`reopens the chat closed last, words included, until nothing is left to reopen`, async () => {
@@ -155,18 +170,17 @@ it(`reopens the chat closed last, words included, until nothing is left to reope
     await choose(`Reopen closed chat`);
     expect([useChat().activeId.value, useChat().active.value.draft.value]).toEqual([a, `words 0`]);
     await barMenu();
-    expect(off(`Reopen closed chat`)).toBe(true);
+    expect(offered()).not.toContain(`Reopen closed chat`);
 });
 
 // The right-click used to pop the chat out on the spot, and over the header's own buttons the browser's menu opened.
-it(`opens the bar's menu from anywhere on the header, and pops the chat out only from its row or its button`, async () => {
+it(`opens the bar's menu from anywhere on the header, and pops the chat out only from its button`, async () => {
     const ids = openDrafts(2);
     await flush();
     const pressed = await mouse(strip.querySelector(`[aria-label="New agent"]`)!, `contextmenu`);
     expect([pressed.defaultPrevented, popOut.mock.calls.length]).toEqual([true, 0]);
-    await choose(`Move chat into new window`);
     await mouse(strip.querySelector(`[aria-label="Move chat into new window"]`)!, `click`);
-    expect(popOut).toHaveBeenCalledTimes(2);
+    expect(popOut).toHaveBeenCalledTimes(1);
     await barMenu();
     await choose(`Close All`);
     // One fresh chat, never an empty bar.
@@ -180,11 +194,10 @@ it(`offers a ready agent's land from its chat, and shares the chat being read fr
     open(`ready-1`);
     await flush();
     await menuOn(`ready-1`);
-    const shown = rows().map(labelOf);
-    const order = [`Land now`, `Rename`, `Share…`, `Copy session name`, `Close`];
-    expect(shown.filter((label) => order.includes(label))).toEqual(order);
+    const order = [`Rename`, `Share`, `Copy name`, `Close`, `Land now`];
+    expect(offered().filter((label) => order.includes(label))).toEqual(order);
     await barMenu();
-    await choose(`Share chat…`);
+    await choose(`Share`);
     expect(shareLinkAsk.value?.target).toEqual({ source: { kind: `conversation`, conversationId: `ready-1`, detail: `messages` }, title: `ship the parser` });
     settleShareLink();
 });

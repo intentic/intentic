@@ -6,6 +6,7 @@ import {
     ContextMenu,
     DeviceAgentNotes,
     type DeviceSandboxGroup,
+    foldRows,
     groupSummary,
     Icon,
     isUntitled,
@@ -194,15 +195,24 @@ const menuItems = computed<MenuItem[]>(() => [
         icon: `folder`,
         command: () => emit(`sync`, device.hostId!),
     })),
-    ...revocable.value.map((environment) => ({
-        label: many.value ? t(`sandbox.devicePage.revokeSAccess`, { environment: environmentTitle(environment) }) : t(`sandbox.devicePage.revokeDevicesAccess`),
-        icon: `times`,
-        danger: true,
-        hint: t(`sandbox.devicePage.revokingStopsDeviceReaching`),
-        command: () => {
-            ops.confirmingRevoke.value = environment;
-        },
-    })),
+    // A computer's environments (Windows, each WSL distribution) are cut off one by one, behind the one row.
+    ...foldRows(
+        { label: t(`sandbox.devicePage.revokeAccessOf`), icon: `times` },
+        revocable.value.map((environment) => ({
+            label:
+                revocable.value.length > 1
+                    ? environmentTitle(environment)
+                    : many.value
+                      ? t(`sandbox.devicePage.revokeSAccess`, { environment: environmentTitle(environment) })
+                      : t(`sandbox.devicePage.revokeDevicesAccess`),
+            icon: `times`,
+            danger: true,
+            hint: t(`sandbox.devicePage.revokingStopsDeviceReaching`),
+            command: () => {
+                ops.confirmingRevoke.value = environment;
+            },
+        })),
+    ),
 ]);
 
 // The machine's lists, merged across environments, and the machine-wide switches over them.

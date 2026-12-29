@@ -2,6 +2,7 @@ import { STATE_DIR } from "@intentic/constants";
 import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
+import { menuPresses } from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
 import { setDaemonRoutes } from "../../../../client/sandbox/useDaemonRoutes";
 import { dir, file, type SurfaceOptions, treeSurface } from "../../../../testing/treeSurface";
@@ -30,13 +31,13 @@ const menuOver = (options: SurfaceOptions = {}) => {
     const press = (target: WorkspaceTreeEntry | undefined, ...labels: string[]): void => {
         surface.menu.openMenu(new MouseEvent(`contextmenu`), target);
         for (const label of labels) {
-            const item = surface.menu.menuItems.value.find((row) => row.label === label);
+            const item = menuPresses(surface.menu.menuItems.value).find((row) => row.label === label);
             item?.command?.({ originalEvent: new Event(`click`), item });
         }
     };
     return { ...surface, done, show, press };
 };
-const labels = (items: readonly MenuItem[]): string[] => items.map((item) => (item.separator === true ? `—` : String(item.label)));
+const labels = (items: readonly MenuItem[]): string[] => menuPresses(items).map((item) => String(item.label));
 const drain = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
@@ -44,7 +45,7 @@ beforeEach(() => {
 });
 
 describe(`where the verbs act`, () => {
-    it(`creates and pastes in a folder itself, beside a file, and in the surface's own root from the background`, async () => {
+    it(`creates and pastes in a folder itself, beside a file pasted on, and in the surface's own root from the background`, async () => {
         const { inline, store, press } = menuOver();
         store.clipboard.value = { mode: `copy`, paths: [`README.md`] };
         const opened = (target: WorkspaceTreeEntry | undefined, label: string) => {
@@ -52,7 +53,7 @@ describe(`where the verbs act`, () => {
             return inline.edit.value;
         };
 
-        expect([opened(SRC, `New File`), opened(MAIN, `New Folder`), opened(undefined, `New File`)]).toEqual([
+        expect([opened(SRC, `New File`), opened(SRC, `New Folder`), opened(undefined, `New File`)]).toEqual([
             { kind: `creating`, dir: `app/src`, type: `file` },
             { kind: `creating`, dir: `app/src`, type: `dir` },
             { kind: `creating`, dir: `app`, type: `file` },
@@ -127,18 +128,7 @@ describe(`what the menu offers`, () => {
 
         press(MAIN);
         expect([[...selecting.selection.value], show.mock.calls.length]).toEqual([[`app/src/main.ts`, SECRET.path, `app/web`], 1]);
-        expect(labels(menu.menuItems.value)).toEqual([
-            `New File`,
-            `New Folder`,
-            `—`,
-            `Delete 2 items`,
-            `—`,
-            `Cut 2 items`,
-            `Copy 2 items`,
-            `Duplicate 2 items`,
-            `Copy 2 Paths`,
-            `Download 2 items as ZIP`,
-        ]);
+        expect(labels(menu.menuItems.value)).toEqual([`Cut`, `Copy`, `Delete 2 items`, `Duplicate`, `Copy 2 Paths`, `Download 2 items as ZIP`]);
 
         press(SRC);
         expect([...selecting.selection.value]).toEqual([`app/src`]);
@@ -147,11 +137,11 @@ describe(`what the menu offers`, () => {
     it(`lists a folder's own actions as text rows that select it first, between the surface's own first and last rows`, () => {
         const top: MenuItem = { label: `Open` };
         const bottom: MenuItem = { label: `Collapse Folders` };
-        const { menu, selecting, done, press } = menuOver({ frame: () => ({ head: [top], tail: [bottom] }) });
+        const { menu, selecting, done, press } = menuOver({ frame: () => ({ head: [top], lead: [{ label: `Show only this project` }], tail: [bottom] }) });
 
         press(SRC, `What src is`);
-        expect([labels(menu.menuItems.value).slice(0, 5), labels(menu.menuItems.value).at(-1), done, [...selecting.selection.value]]).toEqual([
-            [`Open`, `—`, `New File`, `New Folder`, `What src is`],
+        expect([labels(menu.menuItems.value).slice(4, 10), labels(menu.menuItems.value).at(-1), done, [...selecting.selection.value]]).toEqual([
+            [`Open`, `New File`, `New Folder`, `Open Terminal`, `Show only this project`, `What src is`],
             `Collapse Folders`,
             [`docs`],
             [`app/src`],
@@ -208,7 +198,7 @@ describe(`what the backend serves`, () => {
         setDaemonRoutes(FOLDER, undefined, `folder`);
         const { menu, inline, edits, deleting, transfer, store, press, select } = menuOver();
         press(ZIP);
-        expect(labels(menu.menuItems.value)).toEqual([`New File`, `—`, `Copy Path`, `Download`]);
+        expect(labels(menu.menuItems.value)).toEqual([`Copy Path`, `Download`]);
         select(`app/src/main.ts`, `app/web`);
         // The same verbs reached without the menu (F2, Delete, Ctrl+X and Ctrl+C on the selection) open, stage and send nothing.
         edits.beginRename(`app/src/main.ts`);

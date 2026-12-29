@@ -1,13 +1,15 @@
-<!-- The app's right-click menu: PrimeVue's ContextMenu at house density, with a reserved icon/check gutter that's all-or-nothing per menu. A phone gets the same rows as a sheet (ContextMenuSheet.vue). -->
+<!-- The app's right-click menu: PrimeVue's ContextMenu at house density, with a strip of labelled glyphs for the verbs everything has (menuModel.ts, which says what belongs in a menu at all) and a reserved icon/check gutter that's all-or-nothing per menu. A phone gets the same rows as a sheet (ContextMenuSheet.vue). -->
 <script setup lang="ts">
 import PrimeContextMenu from "primevue/contextmenu";
 import type { MenuItem } from "primevue/menuitem";
-import { computed, onBeforeUnmount, ref } from "vue";
+import { computed, onBeforeUnmount, ref, useId } from "vue";
 import type { IconName } from "../../icons/iconSets.js";
 import { useDevice } from "../../composables/useDevice.js";
 import { browserOwnsClick } from "../../lib/link.js";
 import Icon from "../primitives/Icon.vue";
 import ContextMenuSheet from "./ContextMenuSheet.vue";
+import { quickOf } from "./menuModel.js";
+import { aimIntoSubmenus } from "./submenuAim.js";
 
 const {
     model,
@@ -32,6 +34,7 @@ const watchForClosing = (): void => {
     closing = new AbortController();
     const { signal } = closing;
     const hide = (): void => menu.value?.hide();
+    aimIntoSubmenus(window, signal);
     window.addEventListener(`blur`, hide, { signal });
     window.addEventListener(
         `keydown`,
@@ -64,9 +67,44 @@ onBeforeUnmount(() => closing?.abort());
 // on every unrelated change, and a rebuilt model redraws the closed menu.
 const emit = defineEmits<{ hide: [] }>();
 
+// What stands over a phone's rows (a session's marks); a menu at the pointer has no room for it.
+defineSlots<{ head?: () => unknown }>();
+
 const menu = ref<{ show: (event: Event) => void; hide: () => void } | undefined>();
 const { mobile } = useDevice();
 const sheetOpen = ref(false);
+
+// THE STRIP is one line to the arrows up and down, and left and right go along it: the glyph they stand on is the one
+// Enter presses, since PrimeVue presses whatever wears its `itemlink` in the line the keys are on.
+const quickAt = ref(0);
+const quickId = useId();
+const STRIP = `[data-menu-quick]`;
+const onListKeydown = (event: KeyboardEvent): void => {
+    const step = event.key === `ArrowRight` ? 1 : event.key === `ArrowLeft` ? -1 : 0;
+    const list = event.currentTarget;
+    if (step === 0 || !(list instanceof HTMLElement)) {
+        return;
+    }
+    const strip = list.querySelector(`li[data-p-focused="true"] ${STRIP}`);
+    if (strip === null) {
+        return;
+    }
+    const count = strip.childElementCount;
+    quickAt.value = (quickAt.value + step + count) % count;
+    // The keyboard stays on the list, which names the line it is on: along a strip, that is the glyph.
+    list.setAttribute(`aria-activedescendant`, `${quickId}-${quickAt.value}`);
+    event.preventDefault();
+    event.stopImmediatePropagation();
+};
+const onQuick = (event: MouseEvent, press: MenuItem): void => {
+    onRowClick(event, press);
+    if (press.disabled !== true && !event.cancelBubble) {
+        press.command?.({ originalEvent: event, item: press });
+    }
+};
+// A strip's glyph shows what there is no room to write: its chord, and what the press comes to.
+const quickTip = (press: MenuItem) =>
+    press[`shortcut`] === undefined && press[`hint`] === undefined ? undefined : { title: String(press.label), keys: press[`shortcut`], note: press[`hint`] };
 
 // One column for both marks: an item is never both checked and icon-bearing, and reserving two gutters for
 // the union would indent every label past a space nothing can occupy. Walks submenus too since one slot renders every level.
@@ -85,6 +123,21 @@ const edgeGap = 8;
 // it (and grows scrollbars both ways). Menus with submenus therefore stay uncapped; the long ones are flat lists.
 const hasSubmenu = computed(() => model.some((item) => (item.items?.length ?? 0) > 0));
 const maxHeight = ref<string>();
+// A submenu scrolls by itself, no taller than half the screen: PrimeVue stands one that would leave the screen on its
+// row's bottom edge instead, and half is what then still fits. Where the screen's end turns one to the other side,
+// PrimeVue measures by its row, which leaves a wider or narrower list over the menu or away from it: it is hung by its
+// far edge here, once PrimeVue has placed it.
+const besideRow = ({ el }: { readonly el: unknown }): void => {
+    if (!(el instanceof HTMLElement) || !el.matches(`.p-contextmenu-submenu`)) {
+        return;
+    }
+    queueMicrotask(() => {
+        if (el.style.insetInlineStart.startsWith(`-`)) {
+            el.style.insetInlineStart = `auto`;
+            el.style.insetInlineEnd = `100%`;
+        }
+    });
+};
 const capToViewport = (event: Event): void => {
     if (hasSubmenu.value) {
         maxHeight.value = undefined;
@@ -97,6 +150,23 @@ const capToViewport = (event: Event): void => {
     maxHeight.value = `${Math.max(below, y) - edgeGap}px`;
 };
 
+// What PrimeVue says of a line as it asks how to dress it.
+interface Lit {
+    readonly context: { readonly item: MenuItem; readonly focused: boolean };
+}
+
+// What a line is to a screen reader, on the element the keyboard's place is told by: a strip says the glyph the keys came
+// to, and a row that is on or off says which.
+const saidOf = ({ item, focused }: Lit[`context`]): object | undefined => {
+    const strip = quickOf(item);
+    if (strip !== undefined) {
+        return focused ? { 'aria-label': strip[quickAt.value]?.label } : { role: `none`, 'aria-label': undefined };
+    }
+    return `checked` in item ? { role: `menuitemcheckbox`, 'aria-checked': item[`checked`] === true } : undefined;
+};
+// Whether the keys stand on a line: `itemLink` below writes it, and the row is handed it back as its own attributes.
+const isLit = (action: object | undefined): boolean => action !== undefined && Reflect.get(action, `data-lit`) === true;
+
 defineExpose({
     show: (event: Event): void => {
         if (mobile.value) {
@@ -107,6 +177,7 @@ defineExpose({
             return;
         }
         capToViewport(event);
+        quickAt.value = 0;
         menu.value?.show(event);
     },
     hide: (): void => {
@@ -134,7 +205,7 @@ const onRowClick = (event: MouseEvent, item: MenuItem): void => {
 </script>
 
 <template>
-    <ContextMenuSheet v-if="mobile" v-model="sheetOpen" :model="model" :header="header" @hide="emit(`hide`)" />
+    <ContextMenuSheet v-if="mobile" v-model="sheetOpen" :model="model" :header="header" @hide="emit(`hide`)"><slot name="head" /></ContextMenuSheet>
     <PrimeContextMenu
         v-else
         ref="menu"
@@ -145,33 +216,71 @@ const onRowClick = (event: MouseEvent, item: MenuItem): void => {
         :pt="{
             root: {
                 class: `!text-xs !border-line-subtle`,
-                style: { minWidth: `min(${minWidth}rem, calc(100vw - ${2 * edgeGap}px))`, maxWidth: `calc(100vw - ${2 * edgeGap}px)` },
+                style: { minWidth: `min(${minWidth}rem, calc(100vw - ${2 * edgeGap}px))`, maxWidth: `min(${Math.max(minWidth, 20)}rem, calc(100vw - ${2 * edgeGap}px))` },
                 'data-area': `menu`,
             },
             // Its lit row is where the keys are: opened from a field, the list would wear the field's ring round all of it.
-            rootList: { 'data-quiet-focus': ``, class: [`!p-1`, !hasSubmenu && `overflow-y-auto overscroll-contain`], style: { maxHeight } },
-            itemLink: `!flex !items-center !gap-2 !rounded !px-2 !py-1 !text-xs`,
+            rootList: {
+                'data-quiet-focus': ``,
+                class: [`!p-1`, !hasSubmenu && `overflow-y-auto overscroll-contain`],
+                style: { maxHeight },
+                onKeydownCapture: onListKeydown,
+                onVnodeMounted: besideRow,
+            },
+            submenu: { class: `w-max overflow-y-auto overscroll-contain`, style: { maxHeight: `min(22rem, 50dvh)`, maxWidth: `min(20rem, 90vw)` } },
+            // The strip's own glyphs light, not the line they stand on.
+            item: ({ context }: Lit) => saidOf(context),
+            itemContent: ({ context }: Lit) => (quickOf(context.item) === undefined ? undefined : { class: `!bg-transparent` }),
+            itemLink: ({ context }: Lit) => ({ class: `!flex !items-center !gap-2 !rounded !px-2 !py-1 !text-xs`, 'data-lit': context.focused }),
             separator: `!my-1 !border-line-subtle`,
         }"
     >
         <template #item="{ item, props }">
+            <div v-if="quickOf(item)" data-menu-quick role="group" class="flex gap-0.5" @click.self.stop>
+                <component
+                    :is="press.url === undefined ? `button` : `a`"
+                    v-for="(press, at) in quickOf(item)"
+                    :key="String(press.label)"
+                    :type="press.url === undefined ? `button` : undefined"
+                    :href="press.url"
+                    :target="press.target"
+                    :role="`checked` in press ? `menuitemcheckbox` : `menuitem`"
+                    :aria-checked="`checked` in press ? Boolean(press[`checked`]) : undefined"
+                    :disabled="press.url === undefined ? press.disabled === true : undefined"
+                    :id="`${quickId}-${at}`"
+                    :data-pc-section="at === quickAt ? `itemlink` : undefined"
+                    tabindex="-1"
+                    class="ui-off flex min-w-12 flex-auto cursor-pointer flex-col items-center gap-1 rounded px-1 pt-1.5 pb-1 transition-colors hover:bg-(--ui-menu-lit)"
+                    :class="[
+                        press[`danger`] === true ? `text-danger` : press[`checked`] === true ? `text-link` : `text-content`,
+                        at === quickAt && isLit(props.action) ? `bg-(--ui-menu-lit)` : ``,
+                    ]"
+                    v-tooltip.top="quickTip(press)"
+                    @mouseenter="quickAt = at"
+                    @click="onQuick($event, press)"
+                >
+                    <Icon v-if="press.icon" :name="press.icon as IconName" class="text-base" />
+                    <span class="max-w-full truncate text-2xs" :class="press[`danger`] === true ? `` : `text-muted`">{{ press.label }}</span>
+                </component>
+            </div>
             <a
-                v-bind="`checked` in item ? { ...props.action, role: `menuitemcheckbox`, 'aria-checked': Boolean(item['checked']) } : props.action"
+                v-else
+                v-bind="props.action"
                 :href="item.url"
                 :target="item.target"
                 @click="onRowClick($event, item as MenuItem)"
             >
                 <span v-if="hasGutter" class="flex w-3.5 shrink-0 justify-center">
                     <!-- Checkable rows reserve the gutter even when unchecked so labels do not shift. -->
-                    <Icon v-if="`checked` in item" v-show="item['checked'] === true" name="check" class="text-sm text-muted" />
-                    <Icon v-else-if="item.icon" :name="item.icon as IconName" class="text-sm" />
+                    <Icon v-if="item['checked'] === true" name="check" class="text-sm text-muted" />
+                    <Icon v-else-if="item.icon" :name="item.icon as IconName" class="text-sm" :class="item['danger'] === true && item.disabled !== true ? `text-danger` : undefined" />
                 </span>
                 <!-- The label, and under it the row's own consequence when it has one to state. -->
                 <span class="flex min-w-0 flex-1 flex-col">
-                    <span class="truncate" :class="item['danger'] === true ? `text-danger` : item.disabled === true ? `text-muted` : undefined">{{
+                    <span class="truncate" :class="item.disabled === true ? `text-muted` : item['danger'] === true ? `text-danger` : undefined">{{
                         item.label
                     }}</span>
-                    <span v-if="item['hint']" class="truncate text-2xs text-subtle">{{ item["hint"] }}</span>
+                    <span v-if="item['hint']" class="line-clamp-2 text-2xs text-subtle">{{ item["hint"] }}</span>
                 </span>
                 <Icon v-if="item.items?.length" name="chevron-right" class="text-sm text-muted" />
                 <kbd

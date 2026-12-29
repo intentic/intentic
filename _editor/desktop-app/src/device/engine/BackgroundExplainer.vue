@@ -6,7 +6,7 @@ import { useT } from "@intentic/ui/i18n";
 // than told. The engine as a layer in a stack, Windows at the bottom, WSL on it (tagged with the name Task Manager gives
 // its memory, VmmemWSL), the engine on WSL, this computer's sandboxes on top: stop the engine and what is above it stops
 // too. Then the one rule worth a picture: Stop now holds the engine stopped until Start, whatever Keep running is set to.
-// The tray menu, which holds the same setting, as a footnote.
+// The tray menu, which stops and starts them too, as a footnote.
 // The editor's explainer cards draw with _editor/web's explainerAtoms; this window cannot import from there, so the two
 // it needs are restated here in the same classes.
 

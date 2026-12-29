@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, ContextMenu, isOverlayTarget, SearchBar, type Tip } from "@intentic/ui";
+import { Button, ContextMenu, isOverlayTarget, menuGroups, quickRow, SearchBar, type Tip } from "@intentic/ui";
 import { useVocabulary } from "../../../workbench/views/vocabulary";
 import { useSettled } from "@intentic/ui/async";
 import { formatDate, formatDayMonth } from "@intentic/ui/format";
@@ -214,8 +214,7 @@ const pastSessions = computed(() => {
     return sessions.value.filter((session) => !open.has(session.id));
 });
 
-// Right-click on the bar's chrome opens window-wide sweeps (Close Finished/All, pop-out), not a pop-out on the
-// spot. A card's own menu acts on that card; this one and the keyboard commands act on the active chat, whose Rename and
+// Right-click on the bar's chrome opens window-wide sweeps (Close Finished/All), not a pop-out on the spot. A card's own menu acts on that card; this one and the keyboard commands act on the active chat, whose Rename and
 // Share lead, since the bar is where a reader looks for them while reading that chat.
 const barMenu = ref<{ show: (event: Event) => void } | undefined>();
 // A chat this reader may drive, of this sandbox (the Share panel speaks to the sandbox it is opened in), that the sandbox
@@ -228,43 +227,33 @@ const shareActive = (): void => {
         void askConversationShare(active.value.conversationId, tabLabel(active.value));
     }
 };
-const barVerbs = (): MenuItem[] => [
-    { label: t(`ui.action.rename`), icon: `pencil`, shortcut: commandShortcut(`chat.rename`), command: beginRename },
-    ...(shareable.value
-        ? [{ label: t(`chat.chatTabs.shareChat`), icon: `share`, shortcut: commandShortcut(`chat.share`), command: shareActive }]
-        : []),
-    { separator: true },
-    {
-        label: t(`chat.words.closeFinished`),
-        disabled: tabsInLane(`finished`).size === 0,
-        shortcut: commandShortcut(`chat.closeFinishedTabs`),
-        command: () => emit(`close`, tabsInLane(`finished`)),
-    },
-    { label: t(`chat.words.closeAll`), shortcut: commandShortcut(`chat.closeAllTabs`), command: () => emit(`close`, allTabs()) },
-    {
-        label: t(`chat.words.reopenClosedChat`),
-        disabled: !hasClosed.value,
-        shortcut: commandShortcut(`chat.reopenClosed`),
-        command: () => reopenClosed(),
-    },
-    { separator: true },
-    ...waysOut(),
-];
-// The two ways out of the way, in the header buttons' own order: fold it within this window, then leave it. A folder
-// window has the fold alone (local/agents/LocalChat.vue): the chat stands in its column as in a sandbox's, and the window
-// has no second one to move it to.
-const waysOut = (): MenuItem[] => [
-    ...(floats.value ? [] : [{ label: t(`chat.words.tuckChatAway`), shortcut: commandShortcut(`chat.toggleTucked`), command: toggleChatTucked }]),
-    ...(computerAgents.value
-        ? []
-        : [
-              {
-                  label: floats.value ? t(`chat.words.dockChatBack`) : t(`chat.words.moveChatIntoNewWindow`),
-                  shortcut: commandShortcut(`chat.toggleFloating`),
-                  command: (): void => toggleChatFloating(),
-              },
-          ]),
-];
+const barVerbs = (): MenuItem[] => {
+    const finished = tabsInLane(`finished`);
+    return menuGroups(
+        quickRow([
+            { label: t(`ui.action.rename`), icon: `pencil`, shortcut: commandShortcut(`chat.rename`), command: beginRename },
+            ...(shareable.value ? [{ label: t(`shared.share`), icon: `share`, shortcut: commandShortcut(`chat.share`), command: shareActive }] : []),
+        ]),
+        [
+            ...(finished.size === 0
+                ? []
+                : [
+                      {
+                          label: t(`chat.words.closeFinished`),
+                          icon: `check-circle`,
+                          shortcut: commandShortcut(`chat.closeFinishedTabs`),
+                          command: () => emit(`close`, finished),
+                      },
+                  ]),
+            { label: t(`chat.words.closeAll`), icon: `times`, shortcut: commandShortcut(`chat.closeAllTabs`), command: () => emit(`close`, allTabs()) },
+            ...(hasClosed.value
+                ? [{ label: t(`chat.words.reopenClosedChat`), icon: `undo`, shortcut: commandShortcut(`chat.reopenClosed`), command: () => reopenClosed() }]
+                : []),
+        ],
+        // Folding it away has no press on the bar, so it is here; its own window has one, right beside (the corner).
+        floats.value ? [] : [{ label: t(`chat.words.tuckChatAway`), icon: `chevron-right`, shortcut: commandShortcut(`chat.toggleTucked`), command: toggleChatTucked }],
+    );
+};
 
 // One array for every closed menu, and the verbs above are read only while it is up: built unconditionally they
 // rebuild on every conversation change — a keystroke's worth — and a rebuilt model redraws the menu and its portal.

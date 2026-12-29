@@ -195,14 +195,12 @@ agents.agentStatus.openChat
 agents.words.landNow
 ui.action.rename
 agents.agentReactions.addReaction
-agents.agentsView.copySessionName
+agents.agentSessionMenu.copyName
 agents.cardMenu.stopAll
 agents.cardMenu.stopAllHint
 agents.words.stopWatching
 agents.autoApprove.mark
-agents.autoApprove.unmark
 agents.autoApprove.markHint
-agents.autoApprove.unmarkHint
 agents.autoApprove.inheritedHint
 agents.autoApprove.failed
 agents.agentsView.archive

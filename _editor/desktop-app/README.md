@@ -43,7 +43,7 @@ The main window holds two webviews: the local editor, built into the app, and th
 
 ## Key files
 
-- [src-tauri/src/lib.rs](src-tauri/src/lib.rs): startup, the command list, the tray, and who answers the seams.
+- [src-tauri/src/lib.rs](src-tauri/src/lib.rs): startup, the command list, and who answers the seams.
 - [src-tauri/src/setup_link.rs](src-tauri/src/setup_link.rs): every `intentic://` link and who it is believed from.
 - [src-tauri/src/windows.rs](src-tauri/src/windows.rs): the two views, floating panels and navigation.
 - [src-tauri/capabilities/local.json](src-tauri/capabilities/local.json): what a local window may call.

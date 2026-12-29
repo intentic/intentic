@@ -39,9 +39,10 @@ answers only while that computer and its container run.
 ## The desktop app
 
 **Intentic** for Windows and Linux (no macOS build yet), from intentic.dev, sets up and runs a sandbox on that computer
-and opens app.intentic.dev in its window. Its tray starts, stops, updates, rebuilds and removes the sandbox and shows
-its logs. Any browser reaches the same sandbox without it. It shows the system's notifications itself (an agent needs
-the owner, a turn they started finished) and badges its tray and taskbar icon (Settings ▸ Notifications).
+and opens app.intentic.dev in its window. Its tray opens the sandbox, stops and starts it, and offers what waits: an
+update, a repair. Everything else is under **This computer**. Any browser reaches the same sandbox without it. It shows
+the system's notifications itself (an agent needs the owner, a turn they started finished) and badges its tray and
+taskbar icon (Settings ▸ Notifications).
 
 ## Other people
 

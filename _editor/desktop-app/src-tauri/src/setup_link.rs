@@ -474,27 +474,18 @@ impl WakeState {
 
 /// `intentic://wake?state=…&word=…[&until=…]`: the workspace page's listening, whenever it changes (the page dedupes
 /// it). `until`, the end of a pause in epoch milliseconds, rides only with `paused`; it is held to its shape and not
-/// kept, since the page's own clock ends the pause and the tray says only how to end it sooner. App-window only, and
-/// only the workspace's: a link from anywhere else could switch the tray's word, or what the next launch loads.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// kept, since the page's own clock ends the pause and the tray says only how to end it sooner. `word` is for the apps
+/// whose tray named it (before 2026-12-29), and read past. App-window only, and only the workspace's: a link from
+/// anywhere else could switch what the next launch loads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WakeArgs {
     pub state: WakeState,
-    /// The word the page listens for, as the reader set it: what the tray's row is titled with.
-    pub word: String,
 }
 
-/// A wake word as the tray can show it: one line of one to forty characters.
-pub fn is_wake_word(word: &str) -> bool {
-    is_shown_text(word, 40)
-}
-
-/// `wake`'s values held to their shape. A word out of shape, an `until` that is not a positive whole number or that
-/// rides with anything but `paused`, is no report at all, rather than one the tray would half believe.
-fn wake_of(state: &str, word: String, until: Option<String>) -> Option<WakeArgs> {
+/// `wake`'s values held to their shape. An `until` that is not a positive whole number, or that rides with anything but
+/// `paused`, is no report at all, rather than one the tray would half believe.
+fn wake_of(state: &str, until: Option<String>) -> Option<WakeArgs> {
     let state = WakeState::parse(state)?;
-    if !is_wake_word(&word) {
-        return None;
-    }
     if let Some(until) = until {
         let positive = !until.is_empty()
             && until.bytes().all(|byte| byte.is_ascii_digit())
@@ -503,7 +494,7 @@ fn wake_of(state: &str, word: String, until: Option<String>) -> Option<WakeArgs>
             return None;
         }
     }
-    Some(WakeArgs { state, word })
+    Some(WakeArgs { state })
 }
 
 /// `intentic://setup?code=…` — run the sandbox this setup code was minted for on this device.
@@ -1267,7 +1258,7 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
                 }
             ) =>
         {
-            wake_of(&get("state")?, get("word")?, get("until")).map(Link::Wake)
+            wake_of(&get("state")?, get("until")).map(Link::Wake)
         }
         "wake" => None,
         // A press on a notification is heard from anywhere, by a token only this run issued (see [`NoticeVerb`]);
@@ -3256,10 +3247,7 @@ L"}"#,
         ] {
             assert_eq!(
                 wake_of_link(&format!("intentic://wake?state={word}&word=Leon"), APP),
-                Some(WakeArgs {
-                    state,
-                    word: "Leon".into()
-                }),
+                Some(WakeArgs { state }),
                 "{word}"
             );
         }
@@ -3270,41 +3258,13 @@ L"}"#,
                 APP
             ),
             Some(WakeArgs {
-                state: WakeState::Paused,
-                word: "Hey Leon".into()
+                state: WakeState::Paused
             })
         );
         for state in ["", "on", "Listening", "asleep"] {
             let link = format!("intentic://wake?state={state}&word=Leon");
             assert_eq!(parse_link(&link, APP), None, "{link}");
         }
-    }
-
-    /// The word titles a tray row: one line, one to forty characters, counted as characters and not as bytes.
-    #[test]
-    fn a_wake_word_is_one_short_line() {
-        let forty = "é".repeat(40);
-        assert_eq!(
-            wake_of_link(
-                &format!("intentic://wake?state=listening&word={forty}"),
-                APP
-            )
-            .map(|args| args.word),
-            Some(forty.clone())
-        );
-        for word in [
-            String::new(),
-            "%20%20".to_string(),
-            "x".repeat(41),
-            "é".repeat(41),
-            "two%0Alines".to_string(),
-            "tab%09bed".to_string(),
-            "nul%00".to_string(),
-        ] {
-            let link = format!("intentic://wake?state=listening&word={word}");
-            assert_eq!(parse_link(&link, APP), None, "{link}");
-        }
-        assert_eq!(parse_link("intentic://wake?state=listening", APP), None);
     }
 
     /// `until` is a positive whole number of milliseconds, and only a pause has one.

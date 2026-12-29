@@ -50,13 +50,13 @@ it(`renders submenu check gutters, aria-checked, and clamps minWidth to the view
     const rootRow = [...document.querySelectorAll<HTMLAnchorElement>(`a`)].find((a) => a.textContent?.includes(`Plain root`))!;
     expect(rootRow.querySelector(`.w-3\\.5`)).not.toBeNull();
 
-    // A checkable item exposes menuitemcheckbox role and aria-checked state.
+    // A checkable row says it is one, and its state, on the element the list names as the keyboard's place.
     const checkedMenu = ref<{ show: (event: Event) => void } | undefined>();
     draw(() => h(ContextMenu, { ref: checkedMenu, model: [{ label: `Show hidden`, checked: true }] }), {}, { plugins: [(app) => app.use(PrimeVue)] });
     checkedMenu.value?.show(new MouseEvent(`click`, { bubbles: true, clientY: 40 }));
     await nextTick();
     await nextTick();
-    const checkedRow = [...document.querySelectorAll<HTMLAnchorElement>(`a`)].find((a) => a.textContent?.includes(`Show hidden`))!;
+    const checkedRow = document.querySelector(`li[aria-label="Show hidden"]`)!;
     expect(checkedRow.getAttribute(`role`)).toBe(`menuitemcheckbox`);
     expect(checkedRow.getAttribute(`aria-checked`)).toBe(`true`);
 });

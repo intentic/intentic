@@ -425,7 +425,7 @@
             "sandbox": "Sandbox",
             "engine": "Silnik Intentic",
             "outranks": "„Zatrzymaj teraz” obowiązuje, dopóki go nie uruchomisz",
-            "tray": "To samo ustawienie jest w menu ikony w zasobniku systemowym."
+            "tray": "Menu ikony w zasobniku systemowym też je zatrzymuje i uruchamia."
         }
     },
     "os": {

@@ -2,10 +2,10 @@ import { aiAccountKey } from "@intentic/sandbox-contract/schemas/members";
 import { mayRunOn } from "../../providers/aiReach";
 import { providerAccounts } from "../../providers/providerAccounts";
 import type { FleetAgent } from "../useAgents-fleet";
-import type { MenuAccount } from "./agentMenu";
+import type { MenuAccount } from "./conversationSettings";
 
 /**
- * The AI accounts an agent's menu lists: its provider's, those the reader may run on, then any of another provider it
+ * The AI accounts a conversation's settings list: its provider's, those the reader may run on, then any of another provider it
  * already keeps off (a parent named it at the spawn), so an account on the list can always be let back on from here.
  */
 export const menuAccounts = ({ provider, avoidAccounts = [] }: Pick<FleetAgent, "provider" | "avoidAccounts">): readonly MenuAccount[] => {

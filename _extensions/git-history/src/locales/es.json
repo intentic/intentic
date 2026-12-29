@@ -35,7 +35,6 @@
         "abortOperation": "Abortar {operation}",
         "action": "Acción",
         "actions": "Acciones",
-        "addTag": "Añadir etiqueta…",
         "author": "Autor",
         "branch": "Rama",
         "cancel": "Cancelar",
@@ -44,10 +43,7 @@
         "cherryPick": "Cherry pick…",
         "commit": "Commit",
         "conflicted": "{conflicted} en conflicto",
-        "copyCommitHash": "Copiar el hash del commit",
-        "copyCommitSubject": "Copiar el asunto del commit",
         "copySha": "Copiar SHA",
-        "createBranch": "Crear rama…",
         "date": "Fecha",
         "deleteBranch": "Eliminar la rama",
         "deleteTag": "Eliminar la etiqueta",
@@ -123,7 +119,13 @@
         "conflict": "No se ha podido realizar {action} sin problemas: hay un conflicto o cambios sin commit. Resuélvelo en un terminal.",
         "resetSoft": "Soft",
         "resetMixed": "Mixto",
-        "resetHard": "Hard"
+        "resetHard": "Hard",
+        "tag": "Etiqueta",
+        "copyHash": "Copiar hash",
+        "copySubject": "Copiar asunto",
+        "currentBranch": "Rama actual",
+        "pushToRemote": "Push a",
+        "deleteTagOnRemote": "Eliminar la etiqueta en"
     },
     "useAsyncAction": {
         "actionFailed": "La acción ha fallado."

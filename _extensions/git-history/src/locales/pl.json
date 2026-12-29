@@ -35,7 +35,6 @@
         "abortOperation": "Przerwij {operation}",
         "action": "Akcja",
         "actions": "Akcje",
-        "addTag": "Dodaj tag…",
         "author": "Autor",
         "branch": "Gałąź",
         "cancel": "Anuluj",
@@ -44,10 +43,7 @@
         "cherryPick": "Cherry-pick…",
         "commit": "Commit",
         "conflicted": "{conflicted} w konflikcie",
-        "copyCommitHash": "Kopiuj hash commita",
-        "copyCommitSubject": "Kopiuj temat commita",
         "copySha": "Kopiuj SHA",
-        "createBranch": "Utwórz gałąź…",
         "date": "Data",
         "deleteBranch": "Usuń gałąź",
         "deleteTag": "Usuń tag",
@@ -123,7 +119,13 @@
         "conflict": "Akcja „{action}” nie przeszła czysto: konflikt albo niezacommitowane zmiany. Rozwiąż to w terminalu.",
         "resetSoft": "Miękki",
         "resetMixed": "Mieszany",
-        "resetHard": "Twardy"
+        "resetHard": "Twardy",
+        "tag": "Tag",
+        "copyHash": "Kopiuj hash",
+        "copySubject": "Kopiuj temat",
+        "currentBranch": "Bieżąca gałąź",
+        "pushToRemote": "Push do",
+        "deleteTagOnRemote": "Usuń tag na"
     },
     "useAsyncAction": {
         "actionFailed": "Akcja się nie powiodła."

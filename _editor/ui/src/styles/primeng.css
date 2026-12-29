@@ -642,6 +642,17 @@
         box-shadow: var(--ui-lip), var(--ui-drop-lg);
     }
 
+    /* A menu is lighter than the card the look's wash is mixed for, and on a dark one the row under the pointer was not to
+       be told from the rest; nor was a rule, Sanctum's gold one included. Both are mixed onto the menu here. */
+    .p-contextmenu {
+        --ui-menu-lit: color-mix(in srgb, var(--color-content) 9%, transparent);
+        --p-contextmenu-item-focus-background: var(--ui-menu-lit);
+        --p-contextmenu-item-active-background: var(--ui-menu-lit);
+    }
+    :root[data-mode="dark"] .p-contextmenu {
+        --color-line-subtle: color-mix(in srgb, var(--color-content) 10%, transparent);
+    }
+
 /* Centered, width-constrained page shell. The cap is the content's (tokens.css, --container-page): the gutters are added to it. */
     .ui-page {
         width: 100%;

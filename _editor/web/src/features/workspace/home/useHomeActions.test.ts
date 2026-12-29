@@ -2,6 +2,7 @@ import "@intentic/testing/dom";
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { resetSandboxScope } from "@intentic/extension-api";
 import { unstubbed } from "@intentic/testing";
+import { quickOf } from "@intentic/ui";
 import { effectScope, nextTick, ref } from "vue";
 import { dir, fakeTreeStore, file } from "../../../testing/treeSurface";
 
@@ -84,11 +85,11 @@ describe(`the tiles' selection`, () => {
 });
 
 describe(`the verbs`, () => {
-    it(`create in the open folder from a folder tile's menu, which leads with Open`, () => {
+    it(`create in the open folder from a folder tile's menu, whose rows lead with Open`, () => {
         const { home, open } = homeOver();
         home.menu.value = { show: jest.fn() };
         home.openMenu(new MouseEvent(`contextmenu`), SUB);
-        const [first] = home.menuItems.value;
+        const first = home.menuItems.value.find((item) => item.separator !== true && quickOf(item) === undefined);
         first?.command?.({ originalEvent: new Event(`click`), item: first });
         home.menuItems.value.find((item) => item.label === `New File`)?.command?.({ originalEvent: new Event(`click`), item: {} });
 

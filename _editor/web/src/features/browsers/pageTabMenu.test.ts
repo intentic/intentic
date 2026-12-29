@@ -1,4 +1,5 @@
 import type { BrowserPage } from "@intentic/sandbox-contract/schemas/terminal";
+import { menuPresses, quickOf } from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
 import { type TabMenuActions, tabMenu } from "./pageTabMenu";
 
@@ -14,7 +15,11 @@ const words = {
     closeRight: `Close tabs to the right`,
     reopen: `Reopen closed tab`,
     recentlyClosed: `Recently closed`,
-    newWindow: `New window`,
+    newWindow: `Move to a new window`,
+    newWindowName: `New window`,
+    moveTo: `Move to`,
+    yoursName: `Your browser`,
+    openIn: `Open in`,
 };
 
 const page = (id: string, extra: Partial<BrowserPage> = {}): BrowserPage => ({ id, url: `https://${id}.test/`, active: false, ...extra });
@@ -34,18 +39,27 @@ const actions = (): TabMenuActions & { readonly calls: string[] } => {
     };
 };
 
-// The menu as a line of its rows, a separator as `—` and a submenu's rows in brackets after its label.
-const rows = (items: readonly MenuItem[]): string =>
-    items
-        .map((item) =>
-            item.separator === true ? `—` : item.items === undefined ? String(item.label) : `${String(item.label)} [${rows(item.items)}]`,
-        )
-        .join(` | `);
+// The menu as a line of its rows, a separator as `—`, the strip's presses in angle brackets and a submenu's rows in square
+// ones after its label.
+const rows = (items: readonly MenuItem[]): string => items.map(row).join(` | `);
+const row = (item: MenuItem): string => {
+    const quick = quickOf(item);
+    return item.separator === true
+        ? `—`
+        : quick !== undefined
+          ? `<${rows(quick)}>`
+          : item.items === undefined
+            ? String(item.label)
+            : `${String(item.label)} [${rows(item.items)}]`;
+};
 
 const run = (items: readonly MenuItem[], label: string): void => {
-    const row = items.flatMap((item) => [item, ...(item.items ?? [])]).find((item) => item.label === label);
-    row?.command?.({ originalEvent: new Event(`click`), item: row });
+    const item = menuPresses(items).find((candidate) => candidate.label === label);
+    item?.command?.({ originalEvent: new Event(`click`), item });
 };
+
+// What is done to any page, side by side on top.
+const ANY = `<Reload | Duplicate | Copy address>`;
 
 describe(`a web page tab's own menu`, () => {
     test(`has where else it can stand, and of a program's window that alone`, () => {
@@ -58,17 +72,45 @@ describe(`a web page tab's own menu`, () => {
                 { label: `Separate all tabs`, run: said(`all`) },
             ],
             newWindow: said(`window`),
-            toWindow: [{ label: `Move to Dell`, monitor: true, run: said(`dell`) }],
+            toWindow: [{ label: `Move to Dell`, name: `Dell`, icon: `desktop` as const, run: said(`dell`) }],
         };
         const menu = (more: { program?: boolean } = {}): readonly MenuItem[] =>
             tabMenu({ page: page(`a`), pages: [page(`a`)], closed: [], words, act: { ...act, ...places }, ...more });
-        const [all, close] = [`Join with GitHub | Separate this tab | Separate all tabs | New window | Move to Dell`, `— | Close tab`];
-        expect(rows(menu())).toBe(`Reload | Duplicate | ${all} | Copy address | ${close}`);
+        const [all, close] = [`Join with GitHub | Separate this tab | Separate all tabs | Move to [New window | Dell]`, `— | Close tab`];
+        expect(rows(menu())).toBe(`${ANY} | — | ${all} | ${close}`);
         expect(rows(menu({ program: true }))).toBe(`${all} | ${close}`);
         expect(rows(tabMenu({ page: page(`a`), program: true, pages: [page(`a`)], closed: [], words, act }))).toBe(`Close tab`);
         run(menu(), `Join with GitHub`);
-        run(menu(), `Move to Dell`);
+        run(menu(), `Dell`);
         expect(act.calls).toEqual([`join`, `dell`]);
+        const alone = tabMenu({ page: page(`a`), pages: [page(`a`)], closed: [], words, act: { ...act, toWindow: places.toWindow } });
+        expect(rows(alone)).toBe(`${ANY} | — | Move to Dell | ${close}`);
+    });
+
+    test(`opens its page in the reader's own browser or a sandbox, by name behind one row once there are more`, () => {
+        const act = actions();
+        const sandbox = (name: string) => ({ label: `Open in ${name}`, name, icon: `box` as const, run: () => void act.calls.push(name) });
+        const menu = (more: Partial<TabMenuActions>, at = page(`a`)): readonly MenuItem[] =>
+            tabMenu({ page: at, pages: [at], closed: [], words, act: { ...act, ...more } });
+        expect(rows(menu({ openInSandbox: [sandbox(`web`)] }))).toBe(`${ANY} | — | Open in web | — | Close tab`);
+        const several = menu({ openInYours: () => act.calls.push(`yours`), openInSandbox: [sandbox(`web`), sandbox(`api`)] });
+        expect(rows(several)).toBe(`${ANY} | — | Open in [Your browser | web | api] | — | Close tab`);
+        run(several, `api`);
+        expect(act.calls).toEqual([`api`]);
+        expect(rows(menu({ openInSandbox: [sandbox(`web`)] }, page(`a`, { url: `` })))).toBe(`Reload | — | Close tab`);
+    });
+
+    test(`brings back the one closed tab by its own row, and lists more newest first behind one`, () => {
+        const act = actions();
+        const gone = (id: string) => ({ id, url: `https://${id}.gone.test/`, closedAt: 1 });
+        const menu = (closed: readonly ReturnType<typeof gone>[]): readonly MenuItem[] => tabMenu({ page: page(`a`), pages: [page(`a`)], closed, words, act });
+        const one = menu([gone(`x`)]);
+        expect(rows(one)).toBe(`${ANY} | — | Close tab | — | Reopen closed tab`);
+        run(one, `Reopen closed tab`);
+        const two = menu([gone(`x`), gone(`y`)]);
+        expect(rows(two)).toBe(`${ANY} | — | Close tab | — | Recently closed [x.gone.test | y.gone.test]`);
+        run(two, `y.gone.test`);
+        expect(act.calls).toEqual([`reopen:last`, `reopen:y`]);
     });
 
     test(`opens its page with another account, of those there are or one to be named, and a new tab too`, () => {
@@ -77,11 +119,11 @@ describe(`a web page tab's own menu`, () => {
         const menu = (openWith: TabMenuActions[`openWith`], at = page(`a`)): readonly MenuItem[] =>
             tabMenu({ page: at, pages: [at], closed: [], words, act: { ...act, openWith } });
         const first = menu({ label: `Open as`, run: said(`name one`) });
-        expect(rows(first)).toBe(`Reload | Duplicate | Open as | Copy address | — | Close tab`);
+        expect(rows(first)).toBe(`${ANY} | — | Open as | — | Close tab`);
         run(first, `Open as`);
         const among = [`Usual`, `Work`].map((label) => ({ label, icon: `user` as const, run: said(label) }));
         const some = menu({ label: `Open as`, among }, page(`a`, { url: `` }));
-        expect(rows(some)).toBe(`Reload | Open as [Usual | Work] | — | Close tab`);
+        expect(rows(some)).toBe(`Reload | — | Open as [Usual | Work] | — | Close tab`);
         run(some, `Work`);
         expect(act.calls).toEqual([`name one`, `Work`]);
     });
@@ -107,7 +149,7 @@ describe(`a web page tab's own menu`, () => {
         expect(rows(tabMenu({ page: lone, pages: [lone], closed: [], words, act: actions() }))).toBe(`Reload | — | Close tab`);
         const pages = [page(`a`), page(`b`)];
         expect(rows(tabMenu({ page: pages[1] ?? page(`b`), pages, closed: [], words, act: actions() }))).toBe(
-            `Reload | Duplicate | Copy address | — | Close tab | Close other tabs`,
+            `${ANY} | — | Close tab | Close other tabs`,
         );
     });
 
@@ -117,9 +159,9 @@ describe(`a web page tab's own menu`, () => {
         const pages = [page(`a`), page(`b`), page(`c`)];
         const said = { ...words, pin: `Pin tab`, unpin: `Unpin tab` };
         const other = tabMenu({ page: page(`c`), pages, pinned: new Set([`a`, `b`]), closed: [], words: said, act: pinning });
-        expect(rows(other)).toBe(`Reload | Duplicate | Pin tab | Copy address | — | Close tab`);
+        expect(rows(other)).toBe(`<Reload | Duplicate | Pin tab | Copy address> | — | Close tab`);
         const held = tabMenu({ page: page(`a`), pages, pinned: new Set([`a`, `b`]), closed: [], words: said, act: pinning });
-        expect(rows(held)).toBe(`Reload | Duplicate | Unpin tab | Copy address | — | Close tab | Close other tabs | Close tabs to the right`);
+        expect(rows(held)).toBe(`<Reload | Duplicate | Unpin tab | Copy address> | — | Close tab | Close other tabs | Close tabs to the right`);
         run(other, `Pin tab`);
         run(held, `Unpin tab`);
         expect(act.calls).toEqual([`pin`, `unpin`]);
@@ -133,7 +175,7 @@ describe(`a web page tab's own menu`, () => {
             words: { ...said, pinnedPage: `Back to pinned page` },
             act: away,
         });
-        expect(rows(strayed)).toStartWith(`Reload | Duplicate | Back to pinned page | Unpin tab | `);
+        expect(rows(strayed)).toStartWith(`<Reload | Duplicate | Unpin tab | Copy address> | — | Back to pinned page | — | `);
         run(strayed, `Back to pinned page`);
         expect(act.calls.at(-1)).toBe(`home`);
     });

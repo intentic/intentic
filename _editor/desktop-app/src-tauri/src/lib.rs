@@ -67,18 +67,13 @@ mod state;
 mod sway;
 mod terminals;
 mod tls;
+mod tray;
 mod update;
 mod wake;
 mod webview_sync;
 mod windows;
 
-use std::sync::atomic::{AtomicBool, Ordering};
-
-use tauri::menu::{
-    CheckMenuItemBuilder, Menu, MenuBuilder, MenuItem, MenuItemBuilder, PredefinedMenuItem,
-};
-use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager, RunEvent, Wry};
+use tauri::{AppHandle, Manager, RunEvent};
 
 /// Every `intentic://` link — intercepted webview navigation, OS deep link, or second-instance argv — funnels
 /// through here, carrying which of those it was: only the first is a link this app watched its own window ask
@@ -112,9 +107,6 @@ fn sign_in(
 const fn work_for_main_window(parked: bool, hosts_sandboxes: bool, engine_listening: bool) -> bool {
     parked || (hosts_sandboxes && !engine_listening)
 }
-
-/// A row of the tray's menu: the reader's press, naming where it goes (windows/present.rs).
-const TRAY: windows::present::Press = windows::present::Press::by(windows::present::Asked::Tray);
 
 pub fn run() {
     // First of all, while this is the process's only thread: WebKit told to draw without compositing where OpenGL
@@ -507,12 +499,18 @@ pub fn run() {
             app.manage(handed_setup::app::load(app.handle())?);
             // Before the tray, whose rows it titles (wake.rs).
             app.manage(wake::Wake::load(app.handle())?);
-            create_tray(app.handle())?;
+            let browser = tray::Way {
+                name: browser::NAME,
+                open: |app| {
+                    browser::open_args(app, [browser::ARG.to_string()]);
+                },
+            };
+            tray::create(app.handle(), browser)?;
             // Before the first window, which sway is told the place of there.
             shell::start(app.handle());
             // `intentic .` onto PATH, where the installer's own attempt ran out of time (cli_path.rs).
             cli_path::finish_pending(app.handle());
-            // After the tray exists: the refresh loop retitles the agent row this row-handle now points at.
+            // After the tray exists: the refresh loop offers the agent's row there.
             agent_status::start(app.handle());
 
             #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -708,214 +706,6 @@ pub fn run() {
         }
         _ => {}
     });
-}
-
-/// The tray's "Open workspace" row, and whether it is in the menu yet: it is offered only once an account has
-/// been seen (state.rs `account_seen`), which can happen while the app runs, so it is inserted then rather than
-/// the menu rebuilt — a rebuilt tray menu flickers on Windows and loses whatever the user has open.
-///
-/// The wake word's two rows and the rule under them come with it (wake.rs): listening is the workspace page's, and an
-/// install with no account has no workspace to listen in.
-struct TrayWorkspace {
-    menu: Menu<Wry>,
-    row: MenuItem<Wry>,
-    wake_gap: PredefinedMenuItem<Wry>,
-    offered: AtomicBool,
-}
-
-/// Where the row goes: after "Open Intentic" and "This computer".
-const WORKSPACE_ROW_AT: usize = 2;
-
-/// The row the wake word's rows go above: the machine agent's, at the head of the group about this computer.
-const AGENT_ROW: &str = "agent";
-
-/// Put "Open workspace" in the tray, once, when an account has been seen (a sign-in, or the workspace shown), and the
-/// wake word's rows with it.
-pub(crate) fn offer_workspace(app: &AppHandle) {
-    let Some(tray) = app.try_state::<TrayWorkspace>() else {
-        return;
-    };
-    if !app.state::<state::AppState>().account_seen() || tray.offered.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    if let Err(error) = tray.menu.insert(&tray.row, WORKSPACE_ROW_AT) {
-        tray.offered.store(false, Ordering::SeqCst);
-        eprintln!("intentic: the tray could not offer the workspace: {error}");
-        return;
-    }
-    let Some(wake) = app.try_state::<wake::TrayWake>() else {
-        return;
-    };
-    let at = tray.menu.items().ok().and_then(|items| {
-        items
-            .iter()
-            .position(|item| item.id().as_ref() == AGENT_ROW)
-    });
-    let inserted = match at {
-        Some(at) => tray
-            .menu
-            .insert_items(&[&wake.listen, &wake.pause, &tray.wake_gap], at),
-        None => Ok(()),
-    };
-    if let Err(error) = inserted {
-        eprintln!("intentic: the tray could not offer the wake word: {error}");
-    }
-}
-
-/// The tray's rows for the engine (engine_keeper.rs `TrayEngine`): what runs, Stop or Start, and "Keep running" with the
-/// setting's three choices. Their words are put right by `refresh_tray` as soon as the menu is up.
-fn engine_tray_rows(
-    app: &AppHandle,
-) -> tauri::Result<(engine_keeper::TrayEngine, tauri::menu::Submenu<Wry>)> {
-    let status = MenuItemBuilder::with_id("engine-status", "Sandboxes…")
-        .enabled(false)
-        .build(app)?;
-    let toggle = MenuItemBuilder::with_id(engine_keeper::ROW_TOGGLE, "Stop sandboxes and engine")
-        .build(app)?;
-    let always = CheckMenuItemBuilder::with_id(engine_keeper::ROW_ALWAYS, "Always")
-        .checked(false)
-        .build(app)?;
-    let when_open =
-        CheckMenuItemBuilder::with_id(engine_keeper::ROW_WHEN_OPEN, "When Intentic is open")
-            .checked(false)
-            .build(app)?;
-    let off = CheckMenuItemBuilder::with_id(engine_keeper::ROW_OFF, "Off")
-        .checked(false)
-        .build(app)?;
-    let keep_running = tauri::menu::SubmenuBuilder::with_id(app, "engine-mode", "Keep running")
-        .item(&always)
-        .item(&when_open)
-        .item(&off)
-        .build()?;
-    Ok((
-        engine_keeper::TrayEngine {
-            status,
-            toggle,
-            always,
-            when_open,
-            off,
-        },
-        keep_running,
-    ))
-}
-
-/// Where the app lives once its window is closed: the × hides a face (the workspace or the main window) rather than
-/// ending the app, so `Open Intentic` here is the way back to whichever face was last in use. That is a lot of weight
-/// on an icon the user may never have seen, which is why the × asks the first time and names this tray in the asking
-/// (windows.rs) — and why `Quit` is offered there too, rather than only here.
-fn create_tray(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItemBuilder::with_id("open", "Open Intentic").build(app)?;
-    // "This computer", as the workspace's sandbox switcher names the same place: the main window, on this computer's
-    // folder, with This device beside it. The id is the one the row has always had.
-    let manager = MenuItemBuilder::with_id("manager", "This computer").build(app)?;
-    let workspace = MenuItemBuilder::with_id("workspace", "Open workspace").build(app)?;
-    /* This app spends most of its life as a tray icon with nothing on screen. */
-    let update = MenuItemBuilder::with_id("update", update::checking_row())
-        .enabled(false)
-        .build(app)?;
-    /* The machine agent has no window because it runs headlessly at logon. */
-    let agent = MenuItemBuilder::with_id("agent", "Machine agent: checking…").build(app)?;
-    let quit = MenuItemBuilder::with_id("quit", "Quit").build(app)?;
-    // A folder or a document of this computer, in a window of its own (local.rs): no sandbox, no sign-in.
-    // The browser in a window of its own (browser.rs).
-    let browser = MenuItemBuilder::with_id("browser", browser::NAME).build(app)?;
-    let open_folder = MenuItemBuilder::with_id("open-folder", "Open a folder…").build(app)?;
-    let open_file = MenuItemBuilder::with_id("open-file", "Open a file…").build(app)?;
-    let repair = MenuItemBuilder::with_id("repair", "Repair Intentic…").build(app)?;
-    // Ticked as the system has it, read off this thread just below (autostart.rs).
-    let login = CheckMenuItemBuilder::with_id(autostart::ROW, "Start Intentic at login")
-        .checked(false)
-        .build(app)?;
-    // The wake word's rows, and the rule between them and the agent's; in the menu once there is a workspace.
-    let wake_rows = wake::tray_rows(app)?;
-    let wake_gap = PredefinedMenuItem::separator(app)?;
-    // On a PC whose sandboxes run on Intentic's engine, what runs and the setting for it take the login row's place:
-    // the setting decides what starts at sign-in, this app included (engine_keeper.rs). Read once, as the menu is built.
-    let engine_rows = if cfg!(windows) && engine_keeper::ours() {
-        Some(engine_tray_rows(app)?)
-    } else {
-        None
-    };
-    let mut builder = MenuBuilder::new(app)
-        .item(&open)
-        .item(&manager)
-        .item(&browser)
-        .separator()
-        .item(&open_folder)
-        .item(&open_file)
-        .item(&repair)
-        .separator();
-    builder = match &engine_rows {
-        Some((rows, keep_running)) => builder
-            .item(&rows.status)
-            .item(&rows.toggle)
-            .item(keep_running)
-            .separator()
-            .item(&agent)
-            .item(&update),
-        None => builder.item(&agent).item(&update).item(&login),
-    };
-    let menu = builder.separator().item(&quit).build()?;
-    let mut tray = TrayIconBuilder::with_id(badge::TRAY)
-        .menu(&menu)
-        .show_menu_on_left_click(true)
-        .tooltip("Intentic")
-        // The pointer on the icon, or a press on it: its menu may open next, so the agent's row is read again.
-        .on_tray_icon_event(|tray, event| {
-            if matches!(
-                event,
-                tauri::tray::TrayIconEvent::Enter { .. } | tauri::tray::TrayIconEvent::Click { .. }
-            ) {
-                agent_status::about_to_look(tray.app_handle());
-            }
-        })
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "open" => windows::show_last_face(app, TRAY),
-            "manager" => windows::show_home(app, TRAY),
-            "workspace" => windows::show_workspace(app, TRAY),
-            "browser" => {
-                browser::open_args(app, [browser::ARG.to_string()]);
-            }
-            "agent" => windows::show_device(app, TRAY),
-            "open-folder" => local::pick(app, true),
-            "open-file" => local::pick(app, false),
-            "repair" => windows::show_home_route(app, TRAY, "/repair?from=tray"),
-            "update" => update::act(app),
-            wake::LISTEN_ROW => wake::listen_pressed(app),
-            wake::PAUSE_ROW => wake::pause_pressed(app),
-            autostart::ROW => autostart::pressed(app),
-            row @ (engine_keeper::ROW_TOGGLE
-            | engine_keeper::ROW_ALWAYS
-            | engine_keeper::ROW_WHEN_OPEN
-            | engine_keeper::ROW_OFF) => engine_keeper::tray_pressed(app, row),
-            "quit" => app.exit(0),
-            _ => {}
-        });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
-    tray.build(app)?;
-    // A press on a row brings a minimised window back on Wayland only with the desktop's token for it (activation.rs).
-    activation::hear_tray_tokens();
-    // Held so the state can retitle them without rebuilding the menu — a rebuilt tray menu flickers on Windows
-    // and loses whatever the user has open.
-    app.manage(update::TrayUpdate(update));
-    app.manage(agent_status::TrayAgent(agent));
-    app.manage(autostart::TrayLogin(login));
-    autostart::refresh(app);
-    if let Some((rows, _)) = engine_rows {
-        app.manage(rows);
-        engine_keeper::refresh_tray(app);
-    }
-    app.manage(wake_rows);
-    app.manage(TrayWorkspace {
-        menu,
-        row: workspace,
-        wake_gap,
-        offered: AtomicBool::new(false),
-    });
-    offer_workspace(app);
-    Ok(())
 }
 
 #[cfg(test)]

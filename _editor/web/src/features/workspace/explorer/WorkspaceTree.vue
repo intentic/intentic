@@ -173,10 +173,10 @@ const {
     frame: (target, multi) => {
         const scope = projectFocus === undefined ? undefined : projectFocusRows(target, multi, projectFocus);
         return {
+            lead: scope?.lead ?? [],
             // A file is the example of the name to read in every folder, as on the home's tiles.
-            head: [
-                ...(scope?.head ?? []),
-                ...(onCover !== undefined && target?.type === `file` && !multi && !opensAsFolder(target)
+            head:
+                onCover !== undefined && target?.type === `file` && !multi && !opensAsFolder(target)
                     ? [
                           {
                               label: t(`workspace.homeCover.showInEveryFolder`, { name: target.name }),
@@ -184,8 +184,7 @@ const {
                               command: () => onCover(target.name),
                           },
                       ]
-                    : []),
-            ],
+                    : [],
             tail: [
                 ...(store.expanded.value.size > 0
                     ? [{ label: t(`workspace.workspaceTree.collapseFolders`), icon: `collapse-all`, command: store.collapseAll }]

@@ -1,5 +1,5 @@
 import type { TerminalScrollback } from "@intentic/sandbox-contract/schemas/terminal";
-import { clipboardOf } from "@intentic/ui";
+import { clipboardOf, menuGroups, quickRow } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, nextTick, ref } from "vue";
@@ -96,29 +96,41 @@ export const useScrollbackView = ({ sessionOf, read, splitTab, touch }: Scrollba
         }
         // No shortcut hints for Copy and Paste: Ctrl+Shift+C/V are the browser's own, and plain Ctrl+V already pastes.
         // Both hand the keyboard back to the terminal so the next keystroke does not land nowhere.
-        const items: MenuItem[] = [
+        const clip: MenuItem[] = [
+            // Nothing selected, nothing to copy.
+            ...(gridHasSelection.value
+                ? [
+                      {
+                          label: t(`ui.action.copy`),
+                          icon: `copy`,
+                          command: () => {
+                              copySelection(session);
+                              if (!touch()) {
+                                  session.term.focus();
+                              }
+                          },
+                      },
+                  ]
+                : []),
+            { label: t(`ui.action.paste`), icon: `paste`, command: () => void paste(session) },
+        ];
+        return menuGroups(quickRow(clip), [
             {
-                label: t(`ui.action.copy`),
-                disabled: !gridHasSelection.value,
-                command: () => {
-                    copySelection(session);
-                    if (!touch()) {
-                        session.term.focus();
-                    }
-                },
+                label: touch() ? t(`chat.messageMenu.selectText`) : t(`terminal.terminalPanel.fullScrollback`),
+                icon: `history`,
+                command: () => void openScrollback(name),
             },
-            { label: t(`ui.action.paste`), command: () => void paste(session) },
-            { separator: true },
-            { label: touch() ? t(`chat.messageMenu.selectText`) : t(`terminal.terminalPanel.fullScrollback`), command: () => void openScrollback(name) },
-        ];
-        if (splitTab === undefined || touch()) {
-            return items;
-        }
-        return [
-            ...items,
-            { separator: true },
-            { label: t(`terminal.terminalPanel.splitTerminal`), shortcut: commandShortcut(`terminal.split`), command: () => splitTab(name) },
-        ];
+            ...(splitTab === undefined || touch()
+                ? []
+                : [
+                      {
+                          label: t(`terminal.terminalPanel.splitTerminal`),
+                          icon: `split-columns`,
+                          shortcut: commandShortcut(`terminal.split`),
+                          command: () => splitTab(name),
+                      },
+                  ]),
+        ]);
     });
 
     return {

@@ -315,6 +315,8 @@ const attach = (el: HTMLElement, binding: Binding): void => {
     el.addEventListener(`mouseleave`, state.hide);
     el.addEventListener(`pointerdown`, state.onPointerDown);
     el.addEventListener(`click`, state.hide);
+    // A right click is no click, and the menu it opens stands where the label does.
+    el.addEventListener(`contextmenu`, state.hide);
     el.addEventListener(`focus`, state.onFocus);
     el.addEventListener(`blur`, state.hide);
     el.addEventListener(`keydown`, state.onKeydown);
@@ -351,6 +353,7 @@ export const vTooltip: Directive<HTMLElement, TooltipValue, Modifier> = {
         el.removeEventListener(`mouseleave`, state.hide);
         el.removeEventListener(`pointerdown`, state.onPointerDown);
         el.removeEventListener(`click`, state.hide);
+        el.removeEventListener(`contextmenu`, state.hide);
         el.removeEventListener(`focus`, state.onFocus);
         el.removeEventListener(`blur`, state.hide);
         el.removeEventListener(`keydown`, state.onKeydown);

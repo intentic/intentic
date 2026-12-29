@@ -11,7 +11,8 @@ The Rust crate behind the desktop app, owning its windows, tray, `intentic://` l
 
 ## Key files
 
-- [src/lib.rs](src/lib.rs): plugins, commands, the tray and what a launch opens.
+- [src/lib.rs](src/lib.rs): plugins, commands and what a launch opens.
+- [src/tray.rs](src/tray.rs): the tray's menu, which holds what is done from it and no settings.
 - [src/setup_link.rs](src/setup_link.rs): reads every link.
 - [src/scripts.rs](src/scripts.rs): runs scripts and probes the Docker engine.
 - [src/update.rs](src/update.rs): update checks, download and install on quit.

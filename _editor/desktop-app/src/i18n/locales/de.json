@@ -425,7 +425,7 @@
             "sandbox": "Sandbox",
             "engine": "Intentic-Engine",
             "outranks": "„Jetzt stoppen“ gilt, bis Sie wieder starten",
-            "tray": "Dieselbe Einstellung finden Sie im Menü im Infobereich."
+            "tray": "Das Menü im Infobereich stoppt und startet sie ebenfalls."
         }
     },
     "os": {

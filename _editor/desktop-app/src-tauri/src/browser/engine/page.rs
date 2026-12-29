@@ -1188,15 +1188,22 @@ pub fn menu(app: &AppHandle, ask: u64, id: u32, under: wire::Under, theirs: Vec<
     let is_site = with_page(app, id, |page| page.kind) != Some(Kind::Editor);
     let (words, private) = super::super::menu_words(app, id);
     let mut does = Vec::new();
+    let mut numbered = |what: Does| {
+        does.push(what);
+        i32::try_from(does.len() - 1).unwrap_or_default()
+    };
     let rows = menu::rows(&theirs, &under, words.as_ref().filter(|_| is_site), private)
         .into_iter()
         .map(|row| match row {
             menu::Row::Theirs(at) => wire::Row::Theirs(at),
             menu::Row::Line => wire::Row::Line,
-            menu::Row::Own(label, what) => {
-                does.push(what);
-                wire::Row::Own(label, i32::try_from(does.len() - 1).unwrap_or_default())
-            }
+            menu::Row::Own(label, what) => wire::Row::Own(label, numbered(what)),
+            menu::Row::Under(label, rows) => wire::Row::Under(
+                label,
+                rows.into_iter()
+                    .map(|(label, what)| (label, numbered(what)))
+                    .collect(),
+            ),
         })
         .collect();
     with_page(app, id, |page| page.menu = Some((ask, does)));

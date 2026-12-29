@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ContextMenu, Icon, type IconName, Modal, ui, vMiddleclick } from "@intentic/ui";
+import { ContextMenu, foldRows, Icon, type IconName, menuGroups, Modal, quickRow, ui, vMiddleclick } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
@@ -91,15 +91,24 @@ const middleKill = (name: string): void => {
 };
 
 // Colour and icon overrides live in a dialog: a swatch grid is a picker, with nowhere to sit in a pill.
-const customize = ref<{ name: string; mode: `color` | `icon` } | undefined>(undefined);
-const openCustomize = (name: string, mode: `color` | `icon`): void => {
+// The menu opens both under each other, a command the one it names; with both, a pick is worn at once and the dialog stays.
+const customize = ref<{ name: string; mode: `color` | `icon` | undefined } | undefined>(undefined);
+const openCustomize = (name: string, mode?: `color` | `icon`): void => {
     customize.value = { name, mode };
 };
+const customizeTitle = computed(() => {
+    const mode = customize.value?.mode;
+    return mode === undefined ? t(`terminal.terminalPanel.look`) : mode === `color` ? t(`terminal.terminalStrip.terminalColor`) : t(`terminal.terminalStrip.terminalIcon`);
+});
 const applyCustomize = (meta: { color?: TerminalColor; icon?: IconName }): void => {
-    if (customize.value !== undefined) {
-        setTerminalMeta(customize.value.name, meta);
+    const { value: open } = customize;
+    if (open === undefined) {
+        return;
     }
-    customize.value = undefined;
+    setTerminalMeta(open.name, meta);
+    if (open.mode !== undefined) {
+        customize.value = undefined;
+    }
 };
 const colorOptions = Object.entries(TERMINAL_COLORS) as [TerminalColor, string][];
 // A swatch's name, said by its tooltip and to a screen reader; built when read so it follows the language.
@@ -139,33 +148,44 @@ const onBarContextMenu = (event: MouseEvent): void => {
     openMenu(event, undefined);
 };
 
-// Rows naming no particular pill: the sweep, kill-all, work terminals and pop-out; each absent where it would do nothing.
-const stripItems = computed<MenuItem[]>(() => {
-    const items: MenuItem[] = [];
+// Rows naming no particular pill: the sweep and kill-all, each absent where it would do nothing.
+const sweeps = computed<MenuItem[]>(() => [
     // Above kill-all, as the narrower option.
-    if (closeTabs !== undefined && inactive.value.length > 0) {
-        items.push({
-            label: t(`terminal.terminalStrip.killInactive`, { count: inactive.value.length }, inactive.value.length),
-            shortcut: commandShortcut(`terminal.killInactive`),
-            command: sweepInactive,
-        });
-    }
-    if (closeTabs !== undefined && killable.value.length > 0) {
-        items.push({
-            label: t(`terminal.terminalPanel.killAllTerminals`),
-            shortcut: commandShortcut(`terminal.killAll`),
-            command: () => close(killable.value),
-        });
-    }
-    if (offersWindow) {
-        items.push(...(items.length > 0 ? [{ separator: true }] : []), {
-            label: floating.floats.value ? t(`terminal.terminalStrip.dockPanelBack`) : t(`terminal.terminalStrip.movePanelToWindow`),
-            shortcut: commandShortcut(`terminal.toggleFloating`),
-            command: floating.toggle,
-        });
-    }
-    return items;
-});
+    ...(closeTabs !== undefined && inactive.value.length > 0
+        ? [
+              {
+                  label: t(`terminal.terminalStrip.killInactive`, { count: inactive.value.length }, inactive.value.length),
+                  icon: `clock`,
+                  shortcut: commandShortcut(`terminal.killInactive`),
+                  command: sweepInactive,
+              },
+          ]
+        : []),
+    // One terminal is closed by its own row.
+    ...(closeTabs !== undefined && killable.value.length > 1
+        ? [
+              {
+                  label: t(`terminal.terminalPanel.killAllTerminals`),
+                  icon: `trash`,
+                  shortcut: commandShortcut(`terminal.killAll`),
+                  command: () => close(killable.value),
+              },
+          ]
+        : []),
+]);
+// The bar's own, beside its button: a pill's menu is about terminals and has no row for where the panel stands.
+const windowRow = computed<MenuItem[]>(() =>
+    offersWindow
+        ? [
+              {
+                  label: floating.floats.value ? t(`terminal.terminalStrip.dockPanelBack`) : t(`terminal.terminalStrip.movePanelToWindow`),
+                  icon: floating.floats.value ? `sign-in` : `external-link`,
+                  shortcut: commandShortcut(`terminal.toggleFloating`),
+                  command: floating.toggle,
+              },
+          ]
+        : [],
+);
 
 // Joins the selection when it spans more than one group; a mass action leaves nothing selected.
 const joinSelected = (): void => {
@@ -178,78 +198,75 @@ const joinSelected = (): void => {
 // Mass actions for a selection of several groups.
 const selectionItems = (): MenuItem[] => {
     const names = selectedNames.value;
-    const join: MenuItem = {
-        label: t(`terminal.terminalPanel.joinTabs`, { count: selectedGroups.value.length }),
-        shortcut: commandShortcut(`terminal.join`),
-        command: joinSelected,
-    };
-    if (closeTabs === undefined) {
-        return [join];
-    }
     return [
-        join,
-        { separator: true },
         {
-            label: t(`terminal.terminalPanel.killTerminals`, { count: names.length }),
-            shortcut: commandShortcut(`terminal.kill`),
-            command: () => close(names),
+            label: t(`terminal.terminalPanel.joinTabs`, { count: selectedGroups.value.length }),
+            icon: `join-tabs`,
+            shortcut: commandShortcut(`terminal.join`),
+            command: joinSelected,
         },
-    ];
-};
-
-// A single pill's own rows, each with its shortcut.
-const pillItems = (name: string, group: readonly string[]): MenuItem[] => {
-    const layout: MenuItem[] = [
-        ...(splitTab === undefined
+        ...(closeTabs === undefined
             ? []
-            : [{ label: t(`terminal.terminalPanel.splitTerminal`), shortcut: commandShortcut(`terminal.split`), command: () => splitTab(name) }]),
-        ...(group.length > 1
-            ? [{ label: t(`terminal.terminalPanel.unsplitTerminal`), shortcut: commandShortcut(`terminal.unsplit`), command: () => unsplit(name) }]
-            : []),
-    ];
-    const items: MenuItem[] = [
-        ...layout,
-        ...(layout.length > 0 ? [{ separator: true }] : []),
-        { label: t(`ui.action.rename`), shortcut: commandShortcut(`terminal.rename`), command: () => beginRename(name) },
-        {
-            label: t(`terminal.terminalPanel.changeColor`),
-            shortcut: commandShortcut(`terminal.changeColor`),
-            command: () => openCustomize(name, `color`),
-        },
-        {
-            label: t(`terminal.terminalPanel.changeIcon`),
-            shortcut: commandShortcut(`terminal.changeIcon`),
-            command: () => openCustomize(name, `icon`),
-        },
-    ];
-    if (closeTabs === undefined) {
-        return items;
-    }
-    return [
-        ...items,
-        // Offered while a Ctrl+C is under way, as on the pill: the program is slow to let go.
-        ...(forceQuitBusy !== undefined && stopOf(name)?.kind === `stopping`
-            ? [{ label: t(`terminal.terminalStops.forceQuit`), shortcut: commandShortcut(`terminal.forceQuit`), command: () => forceQuitBusy(name) }]
-            : []),
-        { separator: true },
-        {
-            label: KINDS[tabByName.value.get(name)?.kind ?? `shell`].logs
-                ? t(`terminal.terminalStrip.closeLogView`)
-                : t(`terminal.terminalPanel.killTerminal`),
-            shortcut: commandShortcut(`terminal.kill`),
-            // Through `close` like any kill, so it says the same receipt as the ×.
-            command: () => close([name]),
-        },
+            : [
+                  {
+                      label: t(`terminal.terminalPanel.killTerminals`, { count: names.length }),
+                      icon: `times`,
+                      shortcut: commandShortcut(`terminal.kill`),
+                      command: () => close(names),
+                  },
+              ]),
     ];
 };
 
+// What any pill has done to it, side by side: a split, its name, how it looks.
+const pillStrip = (name: string): MenuItem[] => [
+    ...(splitTab === undefined
+        ? []
+        : [{ label: t(`terminal.terminalPanel.split`), icon: `split-columns`, shortcut: commandShortcut(`terminal.split`), command: () => splitTab(name) }]),
+    { label: t(`ui.action.rename`), icon: `pencil`, shortcut: commandShortcut(`terminal.rename`), command: () => beginRename(name) },
+    { label: t(`terminal.terminalPanel.changeLook`), icon: `palette`, command: () => openCustomize(name) },
+];
+// A single pill's own ends: out of its split, and stopped.
+const pillItems = (name: string, group: readonly string[]): MenuItem[] => [
+    ...(group.length > 1
+        ? [
+              {
+                  label: t(`terminal.terminalPanel.unsplitTerminal`),
+                  icon: `separate-tabs`,
+                  shortcut: commandShortcut(`terminal.unsplit`),
+                  command: () => unsplit(name),
+              },
+          ]
+        : []),
+    // Offered while a Ctrl+C is under way, as on the pill: the program is slow to let go.
+    ...(closeTabs !== undefined && forceQuitBusy !== undefined && stopOf(name)?.kind === `stopping`
+        ? [{ label: t(`terminal.terminalStops.forceQuit`), icon: `stop`, shortcut: commandShortcut(`terminal.forceQuit`), command: () => forceQuitBusy(name) }]
+        : []),
+    ...(closeTabs === undefined
+        ? []
+        : [
+              {
+                  label: KINDS[tabByName.value.get(name)?.kind ?? `shell`].logs
+                      ? t(`terminal.terminalStrip.closeLogView`)
+                      : t(`terminal.terminalPanel.killTerminal`),
+                  icon: `times`,
+                  shortcut: commandShortcut(`terminal.kill`),
+                  // Through `close` like any kill, so it says the same receipt as the ×.
+                  command: () => close([name]),
+              },
+          ]),
+];
+
+// A pill's menu is that pill's: what is done to all of them is behind one row there, and the whole of the bar's own menu.
 const menuItems = computed<MenuItem[]>(() => {
     const target = menuTarget.value;
     if (target === undefined) {
-        return stripItems.value;
+        return [...sweeps.value, ...windowRow.value];
     }
-    const own = selectedGroups.value.length > 1 ? selectionItems() : pillItems(target.name, groups.value[target.groupIndex] ?? [target.name]);
-    return [...own, ...stripItems.value];
+    const wide = foldRows({ label: t(`terminal.terminalStrip.allTerminals`), icon: `terminal` }, sweeps.value);
+    return selectedGroups.value.length > 1
+        ? menuGroups(selectionItems(), wide)
+        : menuGroups(quickRow(pillStrip(target.name)), pillItems(target.name, groups.value[target.groupIndex] ?? [target.name]), wide);
 });
 
 const cycleTab = (delta: number): void => {
@@ -427,21 +444,15 @@ onBeforeUnmount(() => {
 
         <ContextMenu ref="menu" :model="menuItems" :min-width="14" />
 
-        <!-- One dialog for both pickers; a leading default swatch clears the override. Rename stays inline in the strip. -->
+        <!-- One dialog for both pickers, together or the one a command asked for; a leading default swatch clears the override. Rename stays inline in the strip. -->
         <Modal
             :open="customize !== undefined"
             size="sm"
-            :header="
-                customize === undefined
-                    ? ''
-                    : customize.mode === 'color'
-                      ? t(`terminal.terminalStrip.terminalColor`)
-                      : t(`terminal.terminalStrip.terminalIcon`)
-            "
+            :header="customizeTitle"
             @update:open="customize = undefined"
         >
-            <template v-if="customize">
-                <div v-if="customize.mode === 'color'" class="flex flex-wrap items-center gap-2">
+            <div v-if="customize" class="flex flex-col gap-4">
+                <div v-if="customize.mode !== `icon`" class="flex flex-wrap items-center gap-2">
                     <button
                         type="button"
                         :class="ui.addTile(`h-7 w-7 rounded-full text-subtle`)"
@@ -463,7 +474,7 @@ onBeforeUnmount(() => {
                         @click="applyCustomize({ color: key })"
                     ></button>
                 </div>
-                <div v-else class="grid grid-cols-8 gap-1.5">
+                <div v-if="customize.mode !== `color`" class="grid grid-cols-8 gap-1.5">
                     <button
                         type="button"
                         :class="ui.addTile(`h-8 w-8 text-subtle`)"
@@ -484,7 +495,7 @@ onBeforeUnmount(() => {
                         <Icon :name="icon" class="text-sm" />
                     </button>
                 </div>
-            </template>
+            </div>
         </Modal>
     </div>
 </template>

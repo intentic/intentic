@@ -58,7 +58,7 @@ describe(`the full history`, () => {
         const slow = Promise.withResolvers<TerminalScrollback>();
         read.mockReturnValueOnce(slow.promise);
         view.onGridContextMenu(rightClickOn(`web-1`));
-        view.gridItems.value[3]?.command?.({ originalEvent: new Event(`click`), item: {} });
+        view.gridItems.value.find((item) => item.icon === `history`)?.command?.({ originalEvent: new Event(`click`), item: {} });
         view.closeScrollback();
         slow.resolve(history(`web-1`));
         await slow.promise;
@@ -69,7 +69,7 @@ describe(`the full history`, () => {
         const { read, view } = stage();
         read.mockRejectedValueOnce(new Error(`session ended`));
         view.onGridContextMenu(rightClickOn(`web-1`));
-        view.gridItems.value[3]?.command?.({ originalEvent: new Event(`click`), item: {} });
+        view.gridItems.value.find((item) => item.icon === `history`)?.command?.({ originalEvent: new Event(`click`), item: {} });
         await Promise.resolve();
         await Promise.resolve();
         expect({ failed: view.scrollbackFailed.value, pending: view.scrollbackPending.value }).toEqual({ failed: true, pending: false });

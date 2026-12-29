@@ -477,16 +477,16 @@ const tabMenuItems = computed<MenuItem[]>(() => {
     }
     const { others, toRight } = tabsBeside(paneTabs, id);
     return fileTabMenu(`workspace`, {
-        ...stripActions.value,
+        reopen: stripActions.value.reopen,
+        closeAll: allTabs.value.length < 2 ? undefined : stripActions.value.closeAll,
         keep: id === strip.value[home].preview ? () => keepTab(id) : undefined,
         // The way into a split for pairings nothing can guess: a README beside its code, a test beside its subject. A move,
         // so a tab alone in the main pane has nothing to stand beside: the empty pane would fold it straight back.
-        place: canSplit.value
+        place: canSplit.value && (home === `side` || others.size > 0)
             ? {
                   label: home === `side` ? t(`workspace.workspaceDesktop.moveBack`) : t(`workspace.workspaceDesktop.openToSide`),
                   icon: `split-columns`,
                   command: `workspace.splitEditor`,
-                  disabled: home === `main` && others.size === 0,
                   run: () => openToSide(id),
               }
             : undefined,

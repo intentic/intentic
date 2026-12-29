@@ -5,7 +5,7 @@ import { provideSiteIcons } from "../siteInfo/siteIcons";
 import { type PageMarks, pageMarks } from "./bookmarkTree";
 import { useBookmarks } from "./useBookmarks";
 
-// Whether the bookmarks bar shows under the toolbar: off until asked for (the menu, Ctrl+Shift+B), and remembered on
+// Whether the bookmarks bar shows under the toolbar: off until asked for (the bookmarks' page, Ctrl+Shift+B), and remembered on
 // this device rather than for the account, since a narrow laptop and a wide desk screen want different answers. One
 // switch for every browsers view of the page.
 

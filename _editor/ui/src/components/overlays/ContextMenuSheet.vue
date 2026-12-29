@@ -5,6 +5,8 @@ import { computed, ref, watch } from "vue";
 import type { IconName } from "../../icons/iconSets.js";
 import { browserOwnsClick } from "../../lib/link.js";
 import BottomSheet from "../layout/BottomSheet.vue";
+import Icon from "../primitives/Icon.vue";
+import { quickOf } from "./menuModel.js";
 import SheetRow from "./SheetRow.vue";
 
 const { model } = defineProps<{ model: MenuItem[]; header?: string | undefined }>();
@@ -56,6 +58,7 @@ const afterHide = (): void => {
 <template>
     <BottomSheet v-model="open" :header="inside === undefined ? header : undefined" @after-hide="afterHide">
         <div class="flex flex-col gap-0.5" role="menu" @click.stop>
+            <slot v-if="inside === undefined" />
             <SheetRow
                 v-if="inside !== undefined"
                 icon="chevron-left"
@@ -65,6 +68,26 @@ const afterHide = (): void => {
             />
             <template v-for="(item, index) in rows" :key="index">
                 <div v-if="item.separator" role="separator" class="mx-3 my-1 border-t border-line-subtle" />
+                <!-- The verbs everything has, side by side under the thumb, as in the menu. -->
+                <div v-else-if="quickOf(item)" role="group" class="flex gap-1.5 px-1 pb-1">
+                    <component
+                        :is="press.url === undefined ? `button` : `a`"
+                        v-for="press in quickOf(item)"
+                        :key="String(press.label)"
+                        :type="press.url === undefined ? `button` : undefined"
+                        :href="press.url"
+                        :target="press.target"
+                        :role="`checked` in press ? `menuitemcheckbox` : `menuitem`"
+                        :aria-checked="`checked` in press ? press[`checked`] === true : undefined"
+                        :disabled="press.url === undefined ? read(press.disabled) === true : undefined"
+                        class="ui-off flex min-h-14 min-w-0 flex-1 basis-0 flex-col items-center justify-center gap-1 rounded-lg bg-content/5 px-1 py-2 transition-colors active:bg-overlay"
+                        :class="press[`danger`] === true ? `text-danger` : press[`checked`] === true ? `text-link` : `text-content`"
+                        @click="choose($event, press)"
+                    >
+                        <Icon v-if="press.icon" :name="press.icon as IconName" class="text-lg" />
+                        <span class="max-w-full truncate text-xs">{{ read(press.label) }}</span>
+                    </component>
+                </div>
                 <SheetRow
                     v-else
                     :label="read(item.label) ?? ``"

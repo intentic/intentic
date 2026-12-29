@@ -73,6 +73,7 @@
                 "sidecar",
                 "state",
                 "terminals",
+                "tray",
                 "update",
                 "wake",
                 "webview_sync",

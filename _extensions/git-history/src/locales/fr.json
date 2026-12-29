@@ -35,7 +35,6 @@
         "abortOperation": "Annuler {operation}",
         "action": "Action",
         "actions": "Actions",
-        "addTag": "Ajouter une étiquette…",
         "author": "Auteur",
         "branch": "Branche",
         "cancel": "Annuler",
@@ -44,10 +43,7 @@
         "cherryPick": "Cherry-pick…",
         "commit": "Commit",
         "conflicted": "{conflicted} en conflit",
-        "copyCommitHash": "Copier le hash du commit",
-        "copyCommitSubject": "Copier le sujet du commit",
         "copySha": "Copier le SHA",
-        "createBranch": "Créer une branche…",
         "date": "Date",
         "deleteBranch": "Supprimer la branche",
         "deleteTag": "Supprimer l'étiquette",
@@ -123,7 +119,13 @@
         "conflict": "Impossible de faire {action} proprement : un conflit ou des changements non committés. Résolvez-le dans un terminal.",
         "resetSoft": "Soft",
         "resetMixed": "Mixed",
-        "resetHard": "Hard"
+        "resetHard": "Hard",
+        "tag": "Étiquette",
+        "copyHash": "Copier le hash",
+        "copySubject": "Copier le sujet",
+        "currentBranch": "Branche actuelle",
+        "pushToRemote": "Push vers",
+        "deleteTagOnRemote": "Supprimer l'étiquette sur"
     },
     "useAsyncAction": {
         "actionFailed": "L'action a échoué."

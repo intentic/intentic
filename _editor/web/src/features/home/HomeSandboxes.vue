@@ -3,7 +3,7 @@ import type { SandboxSummary } from "@intentic/api-contract";
 import { computed, ref, TransitionGroup } from "vue";
 import type { MenuItem } from "primevue/menuitem";
 import { RouterLink, useRoute, useRouter } from "vue-router";
-import { Beacon, ContextMenu, SandboxLogo, ui } from "@intentic/ui";
+import { Beacon, ContextMenu, foldRows, menuGroups, SandboxLogo, ui } from "@intentic/ui";
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
 import { useSandbox } from "../../client/sandbox/useSandbox";
@@ -113,23 +113,29 @@ const disconnect = (id: string): void => {
         askRemoveSandbox(box);
     }
 };
-const tileMenuItems = computed<MenuItem[]>(() => [
-    // A home-only guest has no sandbox to enter, so neither a way in nor settings to open in one.
-    ...(homeOnly.value
-        ? []
-        : [
-              { label: t(`ui.action.open`), command: () => withMenuId(enter) },
-              { label: t(`shared.settings`), command: () => withMenuId(openSettings) },
-              { separator: true },
-          ]),
-    { label: t(`home.moveTileUp`), disabled: menuIndex.value <= 0, command: () => moveBy(-1) },
-    { label: t(`home.moveTileDown`), disabled: menuIndex.value >= boxes.value.length - 1, command: () => moveBy(1) },
-    { separator: true },
-    { label: t(`home.sortByName`), disabled: sandboxOrder.value.length === 0, command: () => (sandboxOrder.value = []) },
-    ...(menuBox.value !== undefined && connectedByAddress(menuBox.value)
-        ? [{ separator: true }, { label: t(`home.disconnectTile`), command: () => withMenuId(disconnect) }]
-        : []),
-]);
+// Where it stands on the page is one row that opens onto the ways to move it, each only where it would move.
+const arrangeRows = (): MenuItem[] => [
+    ...(menuIndex.value > 0 ? [{ label: t(`home.moveTileUp`), icon: `arrow-up`, command: () => moveBy(-1) }] : []),
+    ...(menuIndex.value < boxes.value.length - 1 ? [{ label: t(`home.moveTileDown`), icon: `arrow-down`, command: () => moveBy(1) }] : []),
+    ...(sandboxOrder.value.length === 0 ? [] : [{ label: t(`home.sortByName`), icon: `sort-desc`, command: () => (sandboxOrder.value = []) }]),
+];
+const tileMenuItems = computed<MenuItem[]>(() =>
+    menuGroups(
+        [
+            // A home-only guest has no sandbox to enter, so neither a way in nor settings to open in one.
+            ...(homeOnly.value
+                ? []
+                : [
+                      { label: t(`ui.action.open`), icon: `sign-in`, command: () => withMenuId(enter) },
+                      { label: t(`shared.settings`), icon: `sliders-h`, command: () => withMenuId(openSettings) },
+                  ]),
+            ...foldRows({ label: t(`home.arrange`), icon: `sort-desc` }, arrangeRows()),
+        ],
+        menuBox.value !== undefined && connectedByAddress(menuBox.value)
+            ? [{ label: t(`home.disconnectTile`), icon: `sign-out`, command: () => withMenuId(disconnect) }]
+            : [],
+    ),
+);
 // Beside the rail at the tile's height, as the shell's own tile menu opens (ShellDesktop.vue `showBesideRail`).
 const openTileMenu = (event: MouseEvent, id: string): void => {
     event.preventDefault();

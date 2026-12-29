@@ -13,15 +13,15 @@ const focusOn = (current?: string): ProjectFocus & { readonly chosen: (string | 
 describe(`projectFocusRows`, () => {
     it(`offers a repository's row the narrowing, and runs it with that repository`, () => {
         const focus = focusOn();
-        const { head, tail } = projectFocusRows(repo, false, focus);
+        const { lead, tail } = projectFocusRows(repo, false, focus);
         expect(tail).toEqual([]);
-        expect(head).toHaveLength(1);
-        head[0]?.command?.({} as never);
+        expect(lead).toHaveLength(1);
+        lead[0]?.command?.({} as never);
         expect(focus.chosen).toEqual([`shop`]);
     });
 
     it(`widens back from the background while a project is open, and says nothing there otherwise`, () => {
-        expect(projectFocusRows(undefined, false, focusOn())).toEqual({ head: [], tail: [] });
+        expect(projectFocusRows(undefined, false, focusOn())).toEqual({ lead: [], tail: [] });
         const focus = focusOn(`shop`);
         const { tail } = projectFocusRows(undefined, false, focus);
         expect(tail).toHaveLength(1);

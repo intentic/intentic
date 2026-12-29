@@ -4,10 +4,11 @@
      side to file it there. -->
 <script setup lang="ts">
 import type { BookmarkNode } from "@intentic/sandbox-contract/schemas/bookmarks";
-import { AnchoredOverlay, Button, EmptyState, Icon, SearchBar, ui } from "@intentic/ui";
+import { AnchoredOverlay, Button, EmptyState, Icon, SearchBar, ToggleSwitch, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, ref } from "vue";
 import { childrenOf, dropIndex, folderChoices, isWithin, type OpenGesture, searchBookmarks, wantsNewTab } from "./bookmarkTree";
+import { bookmarksBarShown, toggleBookmarksBar } from "./bookmarksBar";
 import { useBookmarks } from "./useBookmarks";
 
 const emit = defineEmits<{ open: [url: string, newTab: boolean]; close: [] }>();
@@ -118,6 +119,11 @@ const dropOnFolder = (target: string): void => {
                     :placeholder="t(`browsers.bookmarks.search`)"
                     :aria-label="t(`browsers.bookmarks.search`)"
                 />
+                <!-- A phone has no room for the bar, and so none of its switch. -->
+                <label class="flex shrink-0 cursor-pointer items-center gap-2 text-xs text-muted max-md:hidden">
+                    {{ t(`browsers.bookmarks.showBar`) }}
+                    <ToggleSwitch :model-value="bookmarksBarShown" @update:model-value="toggleBookmarksBar" />
+                </label>
                 <Button
                     :label="t(`browsers.bookmarks.newFolder`)"
                     size="small"

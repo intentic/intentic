@@ -1,18 +1,27 @@
 import type { BrowserClosedTab, BrowserPage } from "@intentic/sandbox-contract/schemas/terminal";
-import type { IconName } from "@intentic/ui";
+import { foldRows, type IconName, menuGroups, quickRow } from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
 
-// A web page tab's own menu, as a browser's right-click on a tab offers it: reload, a copy beside it, mute, copy its
-// address, open it in the reader's own browser, then the closes (it, the others, the ones after it), then bringing a
-// closed one back (the last, or one of the recently closed by name). What each row does is the caller's; this decides
-// only which rows a tab has and what they say. A row that would do nothing (close the others of a lone tab, reopen with
-// nothing closed) is left out rather than greyed, so the menu stays short.
+// A web page tab's own menu, as a browser's right-click on a tab offers it. What is done to any tab stands side by side on
+// top (reload, a copy, pin, mute, its address); then what opens its page as somebody else or stands it elsewhere, each
+// list of accounts, windows and sandboxes behind one row; then the closes; then what was closed. What each row does is the
+// caller's; this decides only which rows a tab has and what they say. A row that would do nothing (close the others of a
+// lone tab, reopen with nothing closed) is left out rather than greyed. With three accounts, two monitors and four
+// sandboxes it was twenty-odd rows until 2026-12-29.
 
 export interface TabMenuJoin {
     readonly label: string;
     // What the row does, or the rows it opens: a new tab, then the ones that are open.
     readonly run?: (() => void) | undefined;
     readonly among?: readonly { readonly label: string; readonly icon: IconName; readonly run: () => void }[] | undefined;
+}
+
+/** Somewhere else a tab can go or its page be opened: the row on its own, and its name where the row over it says the rest. */
+export interface TabMenuPlace {
+    readonly label: string;
+    readonly name: string;
+    readonly icon: IconName;
+    readonly run: () => void;
 }
 
 export interface TabMenuActions {
@@ -32,14 +41,12 @@ export interface TabMenuActions {
     readonly join?: TabMenuJoin | undefined;
     readonly separate?: readonly { readonly label: string; readonly run: () => void }[] | undefined;
     readonly newWindow?: (() => void) | undefined;
-    readonly toWindow?: readonly { readonly label: string; readonly monitor: boolean; readonly run: () => void }[] | undefined;
+    readonly toWindow?: readonly TabMenuPlace[] | undefined;
     readonly copyAddress: () => void;
     // Present on a tab of another computer's browser: its address, never its sign-ins, in the reader's own.
     readonly openInYours?: (() => void) | undefined;
-    // Present on a sandbox's own tab.
-    readonly settings?: (() => void) | undefined;
     // Present on a tab of this computer's browser: the sandboxes its page can be opened in, by name.
-    readonly openInSandbox?: readonly { readonly label: string; readonly run: () => void }[] | undefined;
+    readonly openInSandbox?: readonly TabMenuPlace[] | undefined;
     readonly close: () => void;
     readonly closeOthers: () => void;
     readonly closeRight: () => void;
@@ -50,15 +57,20 @@ export interface TabMenuActions {
 export interface TabMenuWords {
     readonly reload: string;
     readonly duplicate: string;
-    readonly settings?: string | undefined;
     readonly pin?: string | undefined;
     readonly unpin?: string | undefined;
     readonly pinnedPage?: string | undefined;
+    // Alone, and under `moveTo` beside the windows there are.
     readonly newWindow?: string | undefined;
+    readonly newWindowName?: string | undefined;
+    readonly moveTo?: string | undefined;
     readonly mute: string;
     readonly unmute: string;
     readonly copyAddress: string;
+    // Alone, and under `openIn` beside the sandboxes there are.
     readonly openInYours: string;
+    readonly yoursName: string;
+    readonly openIn: string;
     readonly close: string;
     readonly closeOthers: string;
     readonly closeRight: string;
@@ -68,6 +80,7 @@ export interface TabMenuWords {
 
 const BLANK = `about:blank`;
 const NONE_PINNED: ReadonlySet<string> = new Set();
+const isBlank = ({ url }: BrowserPage): boolean => url === `` || url === BLANK;
 
 // A closed tab's row: its title, else its site.
 const closedLabel = (tab: BrowserClosedTab): string => {
@@ -90,7 +103,7 @@ export interface TabMenuInput {
     readonly act: TabMenuActions;
 }
 
-const muteRows = ({ page, words, act }: TabMenuInput): MenuItem[] => {
+const mutePress = ({ page, words, act }: TabMenuInput): MenuItem[] => {
     const { mute } = act;
     if (mute === undefined || (page.audible === undefined && page.muted === undefined)) {
         return [];
@@ -100,13 +113,10 @@ const muteRows = ({ page, words, act }: TabMenuInput): MenuItem[] => {
         : [{ label: words.mute, icon: `volume-off`, command: () => mute(true) }];
 };
 
-const pinRows = ({ page, pinned = NONE_PINNED, words, act }: TabMenuInput): MenuItem[] => {
-    const { pin, pinnedPage } = act;
+const pinPress = ({ page, pinned = NONE_PINNED, words, act }: TabMenuInput): MenuItem[] => {
+    const { pin } = act;
     const held = pinned.has(page.id);
-    return [
-        ...(pinnedPage === undefined ? [] : [{ label: words.pinnedPage, icon: `home`, command: pinnedPage }]),
-        ...(pin === undefined ? [] : [{ label: held ? words.unpin : words.pin, icon: `pin`, command: () => pin(!held) }]),
-    ];
+    return pin === undefined ? [] : [{ label: held ? words.unpin : words.pin, icon: `pin`, command: () => pin(!held) }];
 };
 
 const amongRows = (join: TabMenuJoin | undefined, icon: IconName): MenuItem[] => {
@@ -121,40 +131,61 @@ const amongRows = (join: TabMenuJoin | undefined, icon: IconName): MenuItem[] =>
     ];
 };
 
-const placeRows = ({ words, act }: TabMenuInput): MenuItem[] => [
-    ...amongRows(act.join, `join-tabs`),
-    // The first names the kind of row it is for the one after it too, as closing does.
-    ...(act.separate ?? []).map(({ label, run }, at) => ({ label, icon: at === 0 ? `separate-tabs` : undefined, command: run })),
-    ...(act.newWindow === undefined ? [] : [{ label: words.newWindow, icon: `browsers`, command: act.newWindow }]),
-    ...(act.toWindow ?? []).map(({ label, monitor, run }) => ({ label, icon: monitor ? `desktop` : `browsers`, command: run })),
-];
+// The places a page can go to, one as its own row and more by name behind the row that says what becomes of it there.
+const placesRows = (under: { readonly label: string | undefined; readonly icon: IconName }, places: readonly TabMenuPlace[]): MenuItem[] =>
+    foldRows(
+        { label: under.label ?? ``, icon: under.icon },
+        places.map(({ label, name, icon, run }) => ({ label: places.length > 1 ? name : label, icon, command: run })),
+    );
 
-// Where else its page can be opened: the reader's own browser, or a sandbox's.
-const elsewhereRows = ({ words, act }: TabMenuInput): MenuItem[] => [
-    ...(act.openInYours === undefined ? [] : [{ label: words.openInYours, icon: `external-link`, command: act.openInYours }]),
-    ...(act.openInSandbox ?? []).map(({ label, run }) => ({ label, icon: `box`, command: run })),
-];
+// Where the tab can stand: by another, by itself again, in another window.
+const standRows = ({ words, act }: TabMenuInput): MenuItem[] => {
+    const { newWindow } = act;
+    return [
+        ...amongRows(act.join, `join-tabs`),
+        ...(act.separate ?? []).map(({ label, run }) => ({ label, icon: `separate-tabs`, command: run })),
+        ...placesRows({ label: words.moveTo, icon: `browsers` }, [
+            ...(newWindow === undefined ? [] : [{ label: words.newWindow ?? ``, name: words.newWindowName ?? ``, icon: `plus` as const, run: newWindow }]),
+            ...(act.toWindow ?? []),
+        ]),
+    ];
+};
 
-// What the page in the tab can have done to it; a new tab has no address to copy, pin or open again.
-const pageRows = (input: TabMenuInput): MenuItem[] => {
-    const { page, words, act } = input;
+// What is done to any page: a new tab has no address to copy, pin or open again, and a program's window is no page.
+const pagePresses = (input: TabMenuInput): MenuItem[] => {
+    const { words, act } = input;
     const reload: MenuItem = { label: words.reload, icon: `refresh`, command: act.reload };
     if (input.program === true) {
-        return placeRows(input);
+        return [];
     }
-    if (page.url === `` || page.url === BLANK) {
-        return [reload, ...amongRows(act.openWith, `users`), ...placeRows(input), ...muteRows(input)];
+    if (isBlank(input.page)) {
+        return [reload, ...mutePress(input)];
     }
     return [
         reload,
         ...(act.duplicate === undefined ? [] : [{ label: words.duplicate, icon: `clone`, command: act.duplicate }]),
-        ...amongRows(act.openWith, `users`),
-        ...pinRows(input),
-        ...placeRows(input),
-        ...muteRows(input),
+        ...pinPress(input),
+        ...mutePress(input),
         { label: words.copyAddress, icon: `copy`, command: act.copyAddress },
-        ...elsewhereRows(input),
-        ...(act.settings === undefined ? [] : [{ label: words.settings, icon: `sliders-h`, command: act.settings }]),
+    ];
+};
+
+// Who and where else its page can be opened as: another account of this browser's, the reader's own browser, a sandbox's.
+const openRows = (input: TabMenuInput): MenuItem[] => {
+    const { words, act } = input;
+    const { openInYours, pinnedPage } = act;
+    if (input.program === true) {
+        return [];
+    }
+    return [
+        ...(pinnedPage === undefined ? [] : [{ label: words.pinnedPage, icon: `home`, command: pinnedPage }]),
+        ...amongRows(act.openWith, `users`),
+        ...(isBlank(input.page)
+            ? []
+            : placesRows({ label: words.openIn, icon: `external-link` }, [
+                  ...(openInYours === undefined ? [] : [{ label: words.openInYours, name: words.yoursName, icon: `external-link` as const, run: openInYours }]),
+                  ...(act.openInSandbox ?? []),
+              ])),
     ];
 };
 
@@ -168,20 +199,14 @@ const closeRows = ({ page, pages, pinned = NONE_PINNED, words, act }: TabMenuInp
     ];
 };
 
+// One closed is a row that brings it back; more are listed newest first behind one, the last closed being Ctrl+Shift+T's.
 const reopenRows = ({ closed, words, act }: TabMenuInput): MenuItem[] =>
-    closed.length === 0
-        ? []
-        : [
-              { separator: true },
-              { label: words.reopen, icon: `undo`, command: () => act.reopen() },
-              {
-                  label: words.recentlyClosed,
-                  icon: `history`,
-                  items: closed.map((tab) => ({ label: closedLabel(tab), hint: tab.url, command: () => act.reopen(tab.id) })),
-              },
-          ];
+    closed.length === 1
+        ? [{ label: words.reopen, icon: `undo`, command: () => act.reopen() }]
+        : foldRows(
+              { label: words.recentlyClosed, icon: `history` },
+              closed.map((tab) => ({ label: closedLabel(tab), hint: tab.url, command: () => act.reopen(tab.id) })),
+          );
 
-export const tabMenu = (input: TabMenuInput): MenuItem[] => {
-    const own = pageRows(input);
-    return [...own, ...(own.length === 0 ? [] : [{ separator: true }]), ...closeRows(input), ...reopenRows(input)];
-};
+export const tabMenu = (input: TabMenuInput): MenuItem[] =>
+    menuGroups(quickRow(pagePresses(input)), [...openRows(input), ...standRows(input)], closeRows(input), reopenRows(input));

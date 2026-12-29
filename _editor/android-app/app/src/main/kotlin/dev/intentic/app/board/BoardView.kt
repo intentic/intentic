@@ -461,8 +461,6 @@ class BoardView(
 
     override val canShip: Boolean get() = SandboxSheet.atLeast(snapshot.openSandbox?.role, "maintainer")
 
-    override val canAutoApprove: Boolean get() = canShip
-
     override fun open(card: BoardCard) {
         // The conversation reads the card's asks itself: an answer still held goes first.
         hold.release()?.let(::send)

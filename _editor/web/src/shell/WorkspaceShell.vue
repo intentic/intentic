@@ -36,6 +36,7 @@ import {
     useAddsOnHome,
 } from "../models/sandbox/addSandbox";
 import { removeSandboxNeeded } from "../models/sandbox/removal/removeSandbox";
+import { conversationSettingsAsk } from "../models/fleet/presses/conversationSettings";
 import { shareLinkAsk } from "../models/share-links/shareLinkAsk";
 import { sendToAsk } from "../models/send-to/sendToAsk";
 import { followedSetups, newSandboxBusy, newSandboxGeneration, newSandboxShownBy, setupToTakeUp } from "../features/home/newSandbox/newSandbox";
@@ -66,6 +67,8 @@ const NewSandboxHost = defineAsyncComponent(() => loadChunk(loadNewSandboxHost))
 const ShareLinkHost = defineAsyncComponent(() => loadChunk(() => import(`../features/share-links/ShareLinkHost.vue`)));
 // Its one "Send to…" (models/send-to/sendToAsk.ts), likewise.
 const SendToHost = defineAsyncComponent(() => loadChunk(() => import(`../features/send-to/SendToHost.vue`)));
+// Its one dialog of a conversation's settings (models/fleet/presses/conversationSettings.ts), likewise.
+const ConversationSettingsHost = defineAsyncComponent(() => loadChunk(() => import(`../features/agents/settings/ConversationSettingsHost.vue`)));
 
 const { mobile } = useDevice();
 // The chrome is the screen the desktop app's workspace face is first seen with: its rail and its columns, drawn by a
@@ -184,4 +187,5 @@ tellHomeRuns();
     <NewSandboxHost v-if="newSandboxHosted" :key="newSandboxGeneration" />
     <ShareLinkHost v-if="shareLinkAsk" />
     <SendToHost v-if="sendToAsk" />
+    <ConversationSettingsHost v-if="conversationSettingsAsk" />
 </template>
