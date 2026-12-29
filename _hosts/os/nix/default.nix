@@ -224,6 +224,24 @@ rec {
           sha256 = "6952c39eb5f8b0ee712cc50ab3bcff03be17c410dd97ca640f4849d9a1653ba3";
         };
       });
+      # The browser's container may send notifications, and their markup could overflow the stack of what draws them, with the
+      # person's rights: Pango 1.58.2 (https://gitlab.gnome.org/GNOME/pango/-/issues/902). Nothing else here reads markup of a
+      # stranger's, so the rest keeps Nixpkgs' own. Take this away once that is as new: https://github.com/NixOS/nixpkgs/pull/600561
+      mako = pkgs.mako.override {
+        pango = pkgs.pango.overrideAttrs (old: {
+          version = "1.58.3";
+          # The second of its patches is in this version already.
+          patches = lib.take 1 old.patches;
+          src = pkgs.fetchurl {
+            url = "mirror://gnome/sources/pango/1.58/pango-1.58.3.tar.xz";
+            hash = "sha256-urJBHii/qSaZe+mEZ2HKZ/brMz9X071u8n/Fdvmjiqw=";
+          };
+          doInstallCheck = true;
+          installCheckPhase = ''
+            $bin/bin/pango-view --markup -q -o drawn.png --text "$(cat ${../test/notice.txt})"
+          '';
+        });
+      };
     };
   };
 
