@@ -191,6 +191,7 @@ const POLICY_FIELDS = [
     "fromBranch",
     "forkOf",
     "startFresh",
+    "carryWhole",
     "unattended",
     "safeguardFallback",
     "outsideWake",

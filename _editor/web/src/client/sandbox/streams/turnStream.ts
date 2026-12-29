@@ -1,6 +1,7 @@
 import { anySignal, createBackoff, sleep } from "@intentic/base/async";
 import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { AttachFrame } from "@intentic/sandbox-contract/events/agent-events";
+import type { HandoffMode } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import { watchdogRecoveryDelay } from "../connection";
 import { SandboxHttpError } from "../sandboxHttpError";
 import { type ProcedureInput, sandboxRpc } from "../sandboxRpc";
@@ -18,12 +19,15 @@ import type { ChatAttachment } from "../../../models/conversations/transcript/tr
 // connection's patient watchdog (useSandboxLiveness.ts): six keep-alives missed, not one late.
 export const ATTACH_SILENCE_MS = 30_000;
 
+/** What a message can ask to start from beside what the sandbox does by itself: a fresh session, or the session whole. */
+export type NextWay = Exclude<HandoffMode, "trim">;
+
 // What this window handed to a turn, kept so a refusal can put it back in the composer.
 export interface SentMessage {
     readonly text: string;
     readonly attachments: readonly ChatAttachment[];
-    // They asked for a fresh session (Conversation.startFresh), which handed back they ask for again.
-    readonly startFresh?: true | undefined;
+    // What they asked to start from (Conversation.nextWay), which handed back they ask for again.
+    readonly way?: NextWay | undefined;
 }
 
 // One in-flight turn's streaming context: which run's rows render under which attribution, captured onto the

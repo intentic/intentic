@@ -2,6 +2,7 @@ import type { EditorContext } from "@intentic/sandbox-contract/schemas/agent";
 import { mentionPaths } from "@intentic/sandbox-contract/text/mentions";
 import type { TurnErrand } from "@intentic/sandbox-contract/schemas/speaker";
 import type { ProcedureInput } from "../../../client/sandbox/sandboxRpc";
+import type { NextWay } from "../../../client/sandbox/streams/turnStream";
 import { sentFrom } from "../drafts/composerDrafts";
 import type { TurnBooking } from "../drafts/sendLater";
 import { type ForkLink, openingAnswers, type SessionRef, type TurnSettings, turnRequestBody } from "./turnRequest";
@@ -14,8 +15,8 @@ export interface OutgoingMessage {
     readonly attachments: readonly ChatAttachment[];
     readonly messageId: string;
     readonly editorContext: EditorContext | undefined;
-    // Whether they start the conversation fresh (Conversation.startFresh), taken off it as they leave.
-    readonly startFresh?: true | undefined;
+    // What they asked to start from (Conversation.nextWay), taken off it as they leave.
+    readonly way?: NextWay | undefined;
 }
 
 // What the message goes out for, beyond its words.
@@ -47,7 +48,7 @@ export const messageRequestBody = (host: TurnHost, message: OutgoingMessage, occ
         attachmentPaths,
         mentionedPaths: mentionPaths(message.text).filter((path) => !attachmentPaths.includes(path)),
         editorContext: message.editorContext,
-        startFresh: message.startFresh,
+        way: message.way,
         errand: occasion.errand,
         booking: occasion.booking,
         ...openingAnswers(host),

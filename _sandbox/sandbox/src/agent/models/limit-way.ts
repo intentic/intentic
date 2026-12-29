@@ -6,7 +6,7 @@ import type { Services } from "../../composition.js";
 import { handoffHistory } from "../../sessions/turn-transcript.js";
 import { handoffStateNote } from "../prompt/handoff-state.js";
 import { withRuntimeHistory } from "../../sessions/vocabulary/runtime-history.js";
-import { handoffOfferOf } from "../providers/limit-handoff.js";
+import { handoffOfferOf, sessionContextOf } from "../providers/limit-handoff.js";
 import { opt } from "../../opt.js";
 import type { VerificationStanding } from "../verification/agent-verification.js";
 import type { BookedMove } from "../run/turn/holds/held-turn.js";
@@ -44,11 +44,12 @@ export const limitWayOf = async (
         readonly kept?: HandoffOffer | undefined;
     },
 ): Promise<LimitWay | undefined> => {
-    const { standing, checklist, contextTokens } = params;
+    const { standing, checklist } = params;
     if (params.turn.conversationId === undefined) {
         return undefined;
     }
     const turn = { ...params.turn, conversationId: params.turn.conversationId };
+    const contextTokens = params.contextTokens ?? (params.ran ? await sessionContextOf(services, { turn, sessionId: params.sessionId }) : undefined);
     const [note, rows] = await Promise.all([
         handoffStateNote(services, { conversationId: turn.conversationId, standing, checklist, retiredSessionId: params.sessionId }),
         handoffHistory(services, turn),

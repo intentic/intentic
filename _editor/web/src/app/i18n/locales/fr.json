@@ -5747,15 +5747,15 @@
         "handoffChoice": {
             "label": "Passation",
             "question": "Comment la conversation continue une fois le cache expiré",
-            "carry": "Tout conserver",
+            "carry": "Tout",
             "carryBrief": "Reprend cette session telle quelle",
             "carryWhat": "Conserve tout et relit environ {tokens} jetons à chaque appel du prochain tour.",
             "carryWhatUnmeasured": "Conserve tout et relit l'ensemble à chaque appel du prochain tour.",
-            "trim": "Retirer les anciennes sorties",
+            "trim": "Allégé",
             "trimBrief": "Reprend une copie sans les anciennes sorties d'outils",
             "trimWhat": "Conserve tous les messages et appels d'outils et efface {cleared} anciennes sorties d'outils : environ {tokens} jetons au lieu de {from}.",
             "trimWhatUnmeasured": "Conserve tous les messages et appels d'outils et efface {cleared} anciennes sorties d'outils : environ {tokens} jetons.",
-            "summary": "Résumé",
+            "summary": "Nouveau départ",
             "summaryBrief": "Ouvre une nouvelle session à partir d'un résumé",
             "summaryWhat": "Une nouvelle session s'ouvre avec un résumé de la conversation, les derniers échanges et l'état du travail : environ {tokens} jetons, après une lecture unique d'environ {reads} par le modèle de résumé. Les détails omis du résumé sont perdus.",
             "summaryWhatUnread": "Une nouvelle session s'ouvre avec un résumé de la conversation, les derniers échanges et l'état du travail : environ {tokens} jetons. Les détails omis du résumé sont perdus.",
@@ -5984,10 +5984,12 @@
             "spentOf": "{spent} $ sur {cap} $",
             "savedAs": "Enregistré sous"
         },
-        "composerFreshPill": {
-            "label": "Repartir de zéro",
-            "leaves": "Laisse derrière",
-            "note": "Le chat reste ; l'agent repart des derniers messages"
+        "nextMessage": {
+            "title": "Le prochain message part de",
+            "carryNote": "Anciennes sorties d'outils comprises",
+            "trimNote": "Sans {cleared} anciennes sorties d'outils",
+            "summaryNote": "Un résumé et les derniers messages",
+            "recentNote": "Seulement les derniers messages"
         },
         "composerLandPill": {
             "landsCommits": "Intègre et committe",

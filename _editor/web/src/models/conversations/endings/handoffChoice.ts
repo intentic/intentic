@@ -9,6 +9,8 @@ import { t } from "@intentic/ui/i18n";
 
 const ICONS: Readonly<Record<HandoffMode, IconName>> = { carry: `history`, trim: `eraser`, summary: `align-left` };
 
+export const handoffIcon = (mode: HandoffMode): IconName => ICONS[mode];
+
 export const handoffLabel = (mode: HandoffMode): string => t(`chat.handoffChoice.${mode}`);
 
 const brief = (mode: HandoffMode): string => t(`chat.handoffChoice.${mode}Brief`);
@@ -56,6 +58,8 @@ export interface HandoffOption {
     readonly value: HandoffMode;
     readonly label: string;
     readonly icon: IconName;
+    // What it starts from, so the sizes are compared without a hover.
+    readonly detail?: string;
     readonly title: Tip;
     readonly mark?: IconName;
     readonly markTitle?: string;
@@ -68,6 +72,7 @@ export const handoffOptions = (offer: HandoffOffer): readonly HandoffOption[] =>
         value: mode,
         label: handoffLabel(mode),
         icon: ICONS[mode],
+        ...(offer[mode]?.tokens === undefined ? {} : { detail: formatTokens(offer[mode].tokens) }),
         title: { title: handoffLabel(mode), note: `${brief(mode)}. ${handoffWhat(offer, mode)}` },
         ...(mode === offer.suggested ? { mark: `sparkles` as IconName, markTitle: offer.basis === `setting` ? t(`chat.handoffChoice.yourDefault`) : t(`chat.handoffChoice.suggested`) } : {}),
     }));

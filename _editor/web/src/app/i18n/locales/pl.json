@@ -5747,15 +5747,15 @@
         "handoffChoice": {
             "label": "Przekazanie",
             "question": "Jak rozmowa toczy się dalej, gdy pamięć podręczna wystygła",
-            "carry": "Przenieś wszystko",
+            "carry": "Wszystko",
             "carryBrief": "Wznawia tę sesję bez zmian",
             "carryWhat": "Zachowuje wszystko i odczytuje ~{tokens} tokenów przy każdym wywołaniu następnej tury.",
             "carryWhatUnmeasured": "Zachowuje wszystko i odczytuje całość przy każdym wywołaniu następnej tury.",
-            "trim": "Przytnij stare wyniki",
+            "trim": "Przycięte",
             "trimBrief": "Wznawia kopię z wyczyszczonymi starszymi wynikami narzędzi",
             "trimWhat": "Zachowuje każdą wiadomość i każde wywołanie narzędzia, czyści starsze wyniki narzędzi ({cleared}): ~{tokens} tokenów zamiast ~{from}.",
             "trimWhatUnmeasured": "Zachowuje każdą wiadomość i każde wywołanie narzędzia, czyści starsze wyniki narzędzi ({cleared}): ~{tokens} tokenów.",
-            "summary": "Streszczenie",
+            "summary": "Nowy start",
             "summaryBrief": "Otwiera nową sesję streszczeniem",
             "summaryWhat": "Nowa sesja otwarta streszczeniem rozmowy, ostatnimi wymianami i stanem pracy: ~{tokens} tokenów, gdy model streszczający raz odczyta ~{reads}. Szczegóły pominięte w streszczeniu przepadają.",
             "summaryWhatUnread": "Nowa sesja otwarta streszczeniem rozmowy, ostatnimi wymianami i stanem pracy: ~{tokens} tokenów. Szczegóły pominięte w streszczeniu przepadają.",
@@ -5984,10 +5984,12 @@
             "spentOf": "{spent} $ z {cap} $",
             "savedAs": "Zapisane jako"
         },
-        "composerFreshPill": {
-            "label": "Zacznij od nowa",
-            "leaves": "Zostawia",
-            "note": "Czat zostaje; agent zaczyna od ostatnich wiadomości"
+        "nextMessage": {
+            "title": "Następna wiadomość zaczyna od",
+            "carryNote": "Razem ze starymi wynikami narzędzi",
+            "trimNote": "Bez starych wyników narzędzi ({cleared})",
+            "summaryNote": "Streszczenie i ostatnie wiadomości",
+            "recentNote": "Tylko ostatnie wiadomości"
         },
         "composerLandPill": {
             "landsCommits": "Scala i commituje",

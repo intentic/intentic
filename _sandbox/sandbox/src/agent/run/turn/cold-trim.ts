@@ -1,21 +1,17 @@
 import { providerHas } from "@intentic/sandbox-contract/models/providers/provider-traits";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
-import type { HandedOff, HandoffMode } from "@intentic/sandbox-contract/schemas/providers/handoff";
+import { COLD_GRACE_MS, HANDOFF_CARRY_UNDER, type HandedOff, type HandoffMode } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import type { TurnExperimentStamps } from "./turn-plan.js";
 import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { opt } from "../../../opt.js";
 import type { Services } from "../../../composition.js";
 import type { ConversationTurn, TurnInput } from "../../../seams/turn-starter.js";
 import { utcDayOf } from "@intentic/sandbox-contract/time/zone";
-import { chainContext, contextOf, estimateCopy, readSessionChain, type SessionLine } from "../../providers/claude/claude-session-copy.js";
+import { chainContext, contextOf, type CopyEstimate, estimateCopy, readSessionChain, type SessionLine } from "../../providers/claude/claude-session-copy.js";
 import { trimmedTurn } from "../../providers/limit-handoff.js";
 import { armOf, EXPERIMENTS } from "../decide/experiments.js";
 import { PROMPT_CACHE_1H_MS, ttlFromCacheCreation } from "./prompt-cache.js";
-
-// How many measured context tokens a session must exceed before a cold follow-up can clear older tool output: a smaller
-// one saves little from trimming. (Until 2026-12-19 the setting `coldTrimMinTokens`; nobody chose it differently.)
-const COLD_TRIM_MIN_TOKENS = 100_000;
 
 export interface ColdTrimBasis {
     readonly promptCache: { readonly at: number; readonly ttlMs: number } | undefined;
@@ -28,7 +24,8 @@ interface TrimOutcome<T> {
     readonly stamps: TurnExperimentStamps;
 }
 
-// The turns a trim can reach, whatever the clock says: an ordinary follow-up of a native Claude session on its own loop.
+// The turns a trim can reach, whatever the clock says: an ordinary follow-up of a native Claude session on its own loop,
+// or a press on Continue, which goes on in that session just the same. Not one whose sender asked for the session whole.
 const coldTrimReaches = (turn: TurnInput, held: boolean): boolean => {
     const { agent, harness } = withRuntimeDefaults(turn);
     return (
@@ -37,12 +34,13 @@ const coldTrimReaches = (turn: TurnInput, held: boolean): boolean => {
         turn.sessionId !== undefined &&
         turn.forkOf === undefined &&
         turn.resumeAt === undefined &&
-        turn.resume === undefined &&
+        (turn.resume === undefined || turn.resume === "continued") &&
+        turn.carryWhole !== true &&
         !held
     );
 };
 
-// Keep-warm refreshes this same clock. Unknown timing never means cold; the extra 30s keeps an expiry edge whole.
+// Keep-warm refreshes this same clock. Unknown timing never means cold.
 export const coldTrimEligible = (
     turn: TurnInput,
     cache: { readonly at: number; readonly ttlMs: number } | undefined,
@@ -58,7 +56,7 @@ export const coldTrimEligible = (
     Number.isFinite(cache.at) &&
     Number.isFinite(cache.ttlMs) &&
     cache.ttlMs > 0 &&
-    now > cache.at + cache.ttlMs + 30_000;
+    now > cache.at + cache.ttlMs + COLD_GRACE_MS;
 
 // A basis this process measured itself, off the live turn's context frames. A boot starts every conversation's turn
 // readings fresh (conversation-state.ts idleConversation), so the first follow-up after a restart has none: without the
@@ -106,20 +104,19 @@ const refreshedSince = async (services: Services, conversationId: string, basis:
     return { ...basis, promptCache: { ...cache, at: latest } };
 };
 
-// Both arms inspect the same session before assignment is stamped. Compacted transcripts stay whole until their
-// boundary/summary ancestry is supported here; a missing file or a copy that would clear nothing is no experiment.
-export const coldTrimTurn = async <T extends ConversationTurn>(
+// The session this turn resumes, where it is large, cold and holds something a trim would clear: what it holds and what a
+// copy would. The composer says the same of a message not sent yet (next-message.ts).
+export const coldSessionOf = async (
     services: Services,
-    turn: T,
-    settings: SandboxSettings,
+    turn: ConversationTurn,
     held: boolean,
     state: ColdTrimBasis | undefined,
-): Promise<TrimOutcome<T> | undefined> => {
+): Promise<{ readonly basis: ColdTrimBasis; readonly estimate: CopyEstimate } | undefined> => {
     const live = measuredLive(state);
     // The whole check before any file is read when this process measured the clock; the rest of it once the session
     // file has given it back.
     const cold = (basis: ColdTrimBasis | undefined): boolean =>
-        coldTrimEligible(turn, basis?.promptCache, basis?.contextTokens, COLD_TRIM_MIN_TOKENS, held, Date.now());
+        coldTrimEligible(turn, basis?.promptCache, basis?.contextTokens, HANDOFF_CARRY_UNDER, held, Date.now());
     if (!(live ? cold(state) : coldTrimReaches(turn, held))) {
         return undefined;
     }
@@ -130,28 +127,41 @@ export const coldTrimTurn = async <T extends ConversationTurn>(
         }
         const store = services.agentWorktrees.sessionStore(entry);
         const read = await readSessionChain(store, turn.sessionId!, false);
-        if (read === undefined || read.compacted) {
+        if (read === undefined) {
             return undefined;
         }
         // A refresh can only make a cold clock warm, so the ledger is read only for a session that reads cold on its own.
         const fromFile = live ? state : sessionBasis(read.chain);
         const basis = live || fromFile === undefined || !cold(fromFile) ? fromFile : await refreshedSince(services, turn.conversationId, fromFile);
-        if (!cold(basis) || (estimateCopy(read.chain, basis?.contextTokens)?.cleared ?? 0) === 0) {
-            return undefined;
-        }
-        const arm = armOf("coldTrim", settings, turn.conversationId);
-        if (arm === false) {
-            return { turn, event: undefined, stamps: EXPERIMENTS.coldTrim.stamps({ arm }) };
-        }
-        const trimmed = await trimmedTurn(services, turn, basis, { dropUnanswered: false });
-        return {
-            ...trimmed,
-            stamps: EXPERIMENTS.coldTrim.stamps({ arm, ...opt("cleared", trimmed.event.fellBack ? undefined : trimmed.event.cleared) }),
-        };
+        const estimate = basis !== undefined && cold(basis) ? estimateCopy(read.chain, basis.contextTokens) : undefined;
+        return basis === undefined || estimate === undefined || estimate.cleared === 0 ? undefined : { basis, estimate };
     } catch (error) {
         services.logger.warn({ err: error, conversationId: turn.conversationId }, "cold trim: could not inspect the session, carrying it whole");
         return undefined;
     }
+};
+
+// Both arms inspect the same session before assignment is stamped; one with nothing to trim is no experiment.
+export const coldTrimTurn = async <T extends ConversationTurn>(
+    services: Services,
+    turn: T,
+    settings: SandboxSettings,
+    held: boolean,
+    state: ColdTrimBasis | undefined,
+): Promise<TrimOutcome<T> | undefined> => {
+    const session = await coldSessionOf(services, turn, held, state);
+    if (session === undefined) {
+        return undefined;
+    }
+    const arm = armOf("coldTrim", settings, turn.conversationId);
+    if (arm === false) {
+        return { turn, event: undefined, stamps: EXPERIMENTS.coldTrim.stamps({ arm }) };
+    }
+    const trimmed = await trimmedTurn(services, turn, session.basis, { dropUnanswered: false });
+    return {
+        ...trimmed,
+        stamps: EXPERIMENTS.coldTrim.stamps({ arm, ...opt("cleared", trimmed.event.fellBack ? undefined : trimmed.event.cleared) }),
+    };
 };
 
 // One copy path before the runtime probe: a held hand-off owns its choice, ordinary follow-ups may enter the experiment.

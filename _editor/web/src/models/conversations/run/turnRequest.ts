@@ -3,6 +3,7 @@ import { clipTitle } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { TurnErrand } from "@intentic/sandbox-contract/schemas/speaker";
 import type { ProcedureInput } from "../../../client/sandbox/sandboxRpc";
+import type { NextWay } from "../../../client/sandbox/streams/turnStream";
 import type { TurnBooking } from "../drafts/sendLater";
 import type { TurnHost } from "../session/turnHost";
 import { offeredHarness, offeredLoops } from "../../providers/offeredLoops";
@@ -206,8 +207,8 @@ export const turnRequestBody = (input: {
     readonly conversationAutoLand?: boolean | undefined;
     // Whether the conversation starts private (schemas/seal.ts), for the message that opens it; read there only.
     readonly conversationPrivate?: boolean | undefined;
-    // The conversation goes on in a fresh session from this message on (composer/fresh/composerFresh.ts).
-    readonly startFresh?: true | undefined;
+    // What the conversation goes on from with this message, where its reader chose (composer/next/composerNext.ts).
+    readonly way?: NextWay | undefined;
     // A Continue: the daemon carries the conversation on without the words, which only a daemon from before reads.
     readonly continues?: boolean | undefined;
     // The revision of this conversation's draft the words were sent from (composerDrafts.sentFrom), which the daemon
@@ -267,7 +268,11 @@ export const turnRequestBody = (input: {
     return body;
 };
 
-// What only some sends say beside the words: when they go, if not now (a booking), that they start the conversation fresh,
+/** What a request asked to start from, read back off it. */
+export const wayOf = (body: Pick<ProcedureInput<`agent.run`>, "startFresh" | "carryWhole">): NextWay | undefined =>
+    body.startFresh === true ? `summary` : body.carryWhole === true ? `carry` : undefined;
+
+// What only some sends say beside the words: when they go, if not now (a booking), what they start from,
 // and, on the message that opens a conversation here, its own answer to whether its finished work lands by itself. Written
 // onto the body in place.
 const stateOccasions = (
@@ -276,13 +281,15 @@ const stateOccasions = (
         readonly booking?: TurnBooking | undefined;
         readonly conversationAutoLand?: boolean | undefined;
         readonly conversationPrivate?: boolean | undefined;
-        readonly startFresh?: true | undefined;
+        readonly way?: NextWay | undefined;
         readonly registered: boolean;
     },
     here: boolean,
 ): void => {
-    if (input.startFresh === true) {
+    if (input.way === `summary`) {
         body.startFresh = true;
+    } else if (input.way === `carry`) {
+        body.carryWhole = true;
     }
     const { sendAt, sendAfter, sendAtReopen, sendAfterTurn } = input.booking ?? {};
     if (sendAt !== undefined) {

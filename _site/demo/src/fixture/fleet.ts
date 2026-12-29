@@ -1095,6 +1095,7 @@ export const busyFinished = (now: number): AgentSummary[] => [
         ...busyDone(now, `retries`, `Retry webhook deliveries with backoff`, 76, 190, 12),
         contextTokens: 184_000,
         contextWindow: 200_000,
+        freshPays: `now`,
         promptCache: { at: now - minutes(76), ttlMs: minutes(60) },
         keepWarm: { since: now - minutes(76), until: now + minutes(164), refreshes: 0, ended: { at: now - minutes(26), reason: `allowance`, detail: `99%` } },
     },

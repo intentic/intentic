@@ -31,7 +31,7 @@ import {
     StopResultSchema,
     StopTurnSchema,
 } from "../schemas/providers/plan-limits.js";
-import { ChooseHandoffSchema } from "../schemas/providers/handoff.js";
+import { ChooseHandoffSchema, NextMessageQuerySchema, NextMessageStartSchema } from "../schemas/providers/handoff.js";
 import { QuestionDraftReadSchema, QuestionDraftStateSchema, QuestionDraftWriteSchema } from "../schemas/composer-drafts.js";
 import { OkSchema } from "../schemas/shared.js";
 
@@ -249,6 +249,17 @@ export const agentContract = {
         .meta({ floor: "collaborator", guest: true })
         .input(ChooseHandoffSchema)
         .output(OkSchema),
+    nextMessage: procedure
+        .route({
+            method: "GET",
+            path: "/agent/next-message",
+            summary: "What a conversation's next message starts from",
+            description:
+                "How much of a large conversation its next message re-reads: a trimmed copy of the session, all of it, or a fresh session, each with its estimated size, and which one happens unless the message asks otherwise. Starts and changes nothing.",
+        })
+        .meta({ guest: true })
+        .input(NextMessageQuerySchema)
+        .output(NextMessageStartSchema),
     // CONFLICT while a turn is running; NOT_FOUND when the message has no checkpoint; PRECONDITION_FAILED when the
     // position no longer holds the message named.
     rewind: procedure

@@ -16,6 +16,7 @@ import {
     parseSession,
     type SessionBlock,
     type SessionLine,
+    withPreserved,
 } from "../src/agent/providers/claude/claude-session-copy.js";
 import { isInstructionFile, TRIM_REFERENCE_WINDOW, type TrimPlan, trimPlan } from "../src/agent/providers/claude/claude-session-trim.js";
 import { FROZEN } from "../src/sessions/session-freeze.js";
@@ -27,8 +28,7 @@ import { statePath } from "../src/state-paths.js";
    pnpm bench:trim [--sessions 300] [--cuts 3] [--min-tokens 100000] [--json out.json]
 
    A cut is the session as a cold trim would find it: the chain before a person's message, once its measured context is
-   over `--min-tokens` (cold-trim.ts COLD_TRIM_MIN_TOKENS), uncompacted, as cold-trim.ts refuses a compacted one. Up to `--cuts`
-   per session, spread over its eligible messages and always including the last. Sessions are the newest by file time,
+   over `--min-tokens` (handoff.ts HANDOFF_CARRY_UNDER), with what its last compaction kept. Up to `--cuts` per session, spread over its eligible messages and always including the last. Sessions are the newest by file time,
    frozen ones included, so the corpus follows how agents work now.
 
    It reports, old against new: results cleared, characters and estimated tokens the copy keeps, guidance results the
@@ -157,9 +157,6 @@ const newestSessions = (minBytes: number, most: number): string[] => {
 
 const readSession = (file: string): string => (file.endsWith(FROZEN) ? zstdDecompressSync(readFileSync(file)) : readFileSync(file)).toString("utf8");
 
-const compactedBefore = (lines: readonly SessionLine[], cut: number): boolean =>
-    lines.slice(0, cut).some(({ entry }) => entry?.isCompactSummary === true || entry?.["subtype"] === "compact_boundary");
-
 interface Cut {
     readonly chain: SessionLine[];
     readonly context: number;
@@ -169,10 +166,10 @@ const cutsOf = (file: string, minTokens: number, most: number): Cut[] => {
     const lines = parseSession(readSession(file));
     const eligible: Cut[] = [];
     for (const [index, line] of lines.entries()) {
-        if (humanText(line.entry) === undefined || compactedBefore(lines, index)) {
+        if (humanText(line.entry) === undefined) {
             continue;
         }
-        const chain = answeredChain(chainBefore(lines, index), false);
+        const chain = withPreserved(lines.slice(0, index), answeredChain(chainBefore(lines, index), false));
         const context = chainContext(chain) ?? 0;
         if (context > minTokens) {
             eligible.push({ chain, context });

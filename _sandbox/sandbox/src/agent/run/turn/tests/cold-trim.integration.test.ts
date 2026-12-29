@@ -2,7 +2,6 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { unstubbed } from "@intentic/testing";
-import { experimentArm } from "@intentic/agent-context/experiments";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { TRIM_KEEPS_RESULTS } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import type { UsageTurn } from "@intentic/sandbox-contract/schemas/providers/usage";
@@ -54,63 +53,69 @@ const services = (ledger: readonly UsageTurn[] = []) =>
 const trim = (turn: Parameters<typeof coldTrimTurn>[1], held: boolean, basis: Parameters<typeof coldTrimTurn>[4], ledger?: readonly UsageTurn[]) =>
     coldTrimTurn(services(ledger), turn, SandboxSettingsSchema.parse({}), held, basis);
 const basis = { contextTokens: 150_000, promptCache: { at: 1, ttlMs: 300_000 } };
-const input = (arm: boolean) => ({
-    prompt: "continue",
-    agent: "claude" as const,
-    sessionId: "session",
-    conversationId: Array.from({ length: 100 }, (_, i) => `cold-${i}`).find((id) => experimentArm("cold-trim", id, 0.5) === arm)!,
-});
+const input = () => ({ prompt: "continue", agent: "claude" as const, sessionId: "session", conversationId: "cold" });
 
-test.each([true, false])("cold eligible arm %s stamps assignment and resumes the appropriate session", async (arm) => {
+test("a large cold session resumes as a trimmed copy, every conversation's, and the original stays", async () => {
     const original = transcript();
     await writeFile(path(), original);
-    const result = await trim(input(arm), false, basis);
-    expect(result?.stamps).toEqual(arm ? { coldTrimArm: true, coldTrimmed: 2 } : { coldTrimArm: false });
-    if (arm) {
-        expect(result?.turn.sessionId).not.toBe("session");
-        const copy = await readFile(join(store, "projects", "project", `${result?.turn.sessionId}.jsonl`), "utf8");
-        expect(copy).toContain("Preserve this unanswered instruction");
-        expect(result && "event" in result ? result.event : undefined).toMatchObject({ mode: "trim", cleared: 2, from: 150_000 });
-    } else {
-        expect(result?.turn.sessionId).toBe("session");
-    }
+    const result = await trim(input(), false, basis);
+    expect(result?.stamps).toEqual({ coldTrimmed: 2 });
+    expect(result?.turn.sessionId).not.toBe("session");
+    expect(await readFile(join(store, "projects", "project", `${result?.turn.sessionId}.jsonl`), "utf8")).toContain("Preserve this unanswered instruction");
+    expect(result?.event).toMatchObject({ mode: "trim", cleared: 2, from: 150_000 });
     expect(await readFile(path(), "utf8")).toBe(original);
 });
 
-test("compacted sessions and held turns do not enter either arm", async () => {
-    await writeFile(path(), `${transcript() + JSON.stringify({ type: "system", subtype: "compact_boundary" })}\n`);
-    expect(await trim(input(true), false, basis)).toBeUndefined();
+test("a press on Continue is trimmed as a message is; a re-run, a held turn and one asked for whole are not", async () => {
     await writeFile(path(), transcript());
-    expect(await trim(input(true), true, basis)).toBeUndefined();
-    expect(await trim(input(true), false, undefined)).toBeUndefined();
+    expect((await trim({ ...input(), resume: "continued" }, false, basis))?.stamps).toEqual({ coldTrimmed: 2 });
+    expect(await trim({ ...input(), resume: "restart" }, false, basis)).toBeUndefined();
+    expect(await trim({ ...input(), carryWhole: true }, false, basis)).toBeUndefined();
+    expect(await trim(input(), true, basis)).toBeUndefined();
+    expect(await trim(input(), false, undefined)).toBeUndefined();
+});
+
+test("a compacted session is trimmed too, on what it holds since", async () => {
+    const boundary = [
+        { uuid: "b", parentUuid: null, type: "system", subtype: "compact_boundary" },
+        { uuid: "s", parentUuid: "b", type: "user", isCompactSummary: true, message: { content: "What came before, summarised" } },
+    ];
+    const before = JSON.stringify({ uuid: "old", parentUuid: null, type: "user", message: { content: "Said before the compaction" } });
+    const since = transcript().replace('"parentUuid":null', '"parentUuid":"s"');
+    await writeFile(path(), `${[before, ...boundary.map((entry) => JSON.stringify(entry))].join("\n")}\n${since}`);
+    const result = await trim(input(), false, basis);
+    expect(result?.stamps).toEqual({ coldTrimmed: 2 });
+    const copy = await readFile(join(store, "projects", "project", `${result?.turn.sessionId}.jsonl`), "utf8");
+    expect(copy).toContain("What came before, summarised");
+    expect(copy).not.toContain("Said before the compaction");
 });
 
 test("after a restart the session file says when the cache went cold, and a cold one trims", async () => {
     await writeFile(path(), transcript(Date.now() - 10 * 60_000));
-    const result = await trim(input(true), false, undefined);
-    expect(result?.stamps).toEqual({ coldTrimArm: true, coldTrimmed: 2 });
+    const result = await trim(input(), false, undefined);
+    expect(result?.stamps).toEqual({ coldTrimmed: 2 });
     expect(result?.turn.sessionId).not.toBe("session");
-    expect(result && "event" in result ? result.event : undefined).toMatchObject({ mode: "trim", cleared: 2, from: 150_102 });
+    expect(result?.event).toMatchObject({ mode: "trim", cleared: 2, from: 150_102 });
 });
 
 test("after a restart a cache still inside its lifetime stays whole, and so does one a keep-warm refresh renewed", async () => {
     await writeFile(path(), transcript(Date.now() - 60_000));
-    expect(await trim(input(true), false, undefined)).toBeUndefined();
+    expect(await trim(input(), false, undefined)).toBeUndefined();
     const lastAt = Date.now() - 10 * 60_000;
     await writeFile(path(), transcript(lastAt));
-    const turn = input(true);
+    const turn = input();
     const at = Date.now() - 60_000;
     const spent = { turns: 1, inputTokens: 0, outputTokens: 0, cacheReadTokens: 150_000, cacheCreationTokens: 0, costUsd: 0.07, durationMs: 900 };
     const refresh = (conversationId: string): UsageTurn =>
         ({ at, day: new Date(at).toISOString().slice(0, 10), provider: "claude", harness: "native", outcome: "ok", conversationId, purpose: "keep-warm", ...spent });
     expect(await trim(turn, false, undefined, [refresh(turn.conversationId)])).toBeUndefined();
     // Another conversation's refresh renews nothing here.
-    expect((await trim(turn, false, undefined, [refresh("other")]))?.stamps).toEqual({ coldTrimArm: true, coldTrimmed: 2 });
+    expect((await trim(turn, false, undefined, [refresh("other")]))?.stamps).toEqual({ coldTrimmed: 2 });
 });
 
 test("the streamed follow-up retains the pre-begin cache clock, discloses the trim and files its stamps", async () => {
     await writeFile(path(), transcript());
-    const turn = input(true);
+    const turn = input();
     const recorded = recordingTurnStores();
     let resumed: string | undefined;
     const deps = routeServices({
@@ -143,5 +148,5 @@ test("the streamed follow-up retains the pre-begin cache clock, discloses the tr
     expect(frames.find((frame) => frame.kind === "handoff")).toMatchObject({ kind: "handoff", mode: "trim", cleared: 2, from: 150_000 });
     expect(resumed).toEqual(expect.any(String));
     expect(resumed).not.toBe("session");
-    expect(recorded.writes.usage.at(-1)).toMatchObject({ coldTrimArm: true, coldTrimmed: 2 });
+    expect(recorded.writes.usage.at(-1)).toMatchObject({ coldTrimmed: 2 });
 });

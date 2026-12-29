@@ -13,7 +13,7 @@ import type { TranscriptRow, TurnNote } from "@intentic/sandbox-contract/events/
 import type { Services } from "../../composition.js";
 import { worktreeOf } from "../../conversations/registry/agents-store.js";
 import { opt } from "../../opt.js";
-import { estimateCopy, readSessionChain, writeSessionCopy } from "./claude/claude-session-copy.js";
+import { chainContext, estimateCopy, readSessionChain, writeSessionCopy } from "./claude/claude-session-copy.js";
 import type { AgentExecutionContext } from "../../workload/agent-execution.js";
 import { askRoleModel, roleModelIsSet } from "../models/role-model.js";
 
@@ -29,9 +29,9 @@ import { askRoleModel, roleModelIsSet } from "../models/role-model.js";
    trim 91% at a half to a third of the cost above ~200k, a Haiku summary 85%, and the short record hand-off alone 50%. */
 
 // What a summary adds to a fresh session's opening, in tokens: measured summaries ran 3-6k.
-const SUMMARY_TOKENS = 6_000;
+export const SUMMARY_TOKENS = 6_000;
 // The part of a fresh session that is not the conversation (system prompt, tool definitions), where nothing measured it.
-const FRESH_OVERHEAD_TOKENS = 20_000;
+export const FRESH_OVERHEAD_TOKENS = 20_000;
 
 export interface OfferParams {
     readonly turn: AgentTurn & { readonly conversationId: string };
@@ -53,6 +53,32 @@ const runsClaudeCode = (turn: AgentTurn): boolean => {
 
 const sessionStoreOf = (services: Pick<Services, "agents" | "agentWorktrees">, conversationId: string): string =>
     services.agentWorktrees.sessionStore(services.agents.entry(conversationId));
+
+// What a session holds where its turn ended before the runtime said: Claude Code reports its context as a turn ends, and a
+// spent allowance ends it first. Read off the session's own last call; else, for one this sandbox has no file of, what its
+// last settled turn measured. Without a size the suggestion was to carry everything, on 123 of 131 carried hand-offs
+// (2026-12-17 to 29).
+export const sessionContextOf = async (
+    services: Pick<Services, "agents" | "agentWorktrees" | "logger">,
+    params: { readonly turn: AgentTurn & { readonly conversationId: string }; readonly sessionId: string | undefined },
+): Promise<number | undefined> => {
+    const { turn, sessionId } = params;
+    if (sessionId === undefined) {
+        return undefined;
+    }
+    const entry = services.agents.entry(turn.conversationId);
+    const settled = entry?.context?.session === sessionId ? entry.context.tokens : undefined;
+    if (!runsClaudeCode(turn) || worktreeOf(entry)?.runner !== undefined) {
+        return settled;
+    }
+    try {
+        const read = await readSessionChain(sessionStoreOf(services, turn.conversationId), sessionId, true);
+        return (read === undefined ? undefined : chainContext(read.chain)) ?? settled;
+    } catch (error) {
+        services.logger.warn({ err: error, conversationId: turn.conversationId }, "hand-off: could not read the size of a session");
+        return settled;
+    }
+};
 
 // The ways a held turn can continue on its own runtime, the sizes each starts from, and the one the sandbox would use:
 // the owner's standing setting where it names an available one, else the size-based suggestion. Undefined when there is

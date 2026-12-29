@@ -170,7 +170,7 @@ const clientOf = (settings: TurnSettings = SETTINGS, selection: Partial<Composer
         attachments,
         queue: new HeardQueue(),
         sendLater: shallowRef<SendLater | undefined>(),
-        startFresh: ref(false),
+        nextWay: ref(),
         autoLandDraft: ref<boolean | undefined>(),
         privateDraft: ref<boolean | undefined>(),
     };
@@ -286,13 +286,13 @@ describe(`a run's lifecycle`, () => {
     it(`settles a send the door refused as never taken, with its words back in the composer`, async () => {
         const { client, host, phases } = clientOf();
         host.draft.value = `typed since`;
-        host.startFresh.value = true;
+        host.nextWay.value = `summary`;
 
         await client.send(`tidy the docs`, SETTINGS, [FILE]);
 
         expect(phases).toEqual([`sending`, `idle`]);
-        // The Start fresh the words went out with comes back with them.
-        expect([run.mock.calls[0]?.[0].startFresh, host.startFresh.value]).toEqual([true, true]);
+        // The fresh start the words asked for comes back with them.
+        expect([run.mock.calls[0]?.[0].startFresh, host.nextWay.value]).toEqual([true, `summary`]);
         expect(client.phase.value).toEqual(IDLE);
         expect(host.draft.value).toBe(`tidy the docs\n\ntyped since`);
         expect(host.attachments.value).toEqual([{ id: expect.any(String), name: FILE.name, path: FILE.path, status: `done`, progress: 100 }]);
@@ -302,22 +302,22 @@ describe(`a run's lifecycle`, () => {
         expect(host.selection.neverTaken).toHaveBeenCalledTimes(1);
     });
 
-    // The composer's Start fresh belongs to one message: it leaves with the words and comes back with them, so the next
-    // message does not leave the session this one opened.
-    it(`carries the composer's Start fresh on the one message it was pressed for`, async () => {
+    // What a message was asked to start from belongs to that message: it leaves with the words and comes back with them, so
+    // the next one does not leave the session this one opened.
+    it.each([[`summary`, { startFresh: true }], [`carry`, { carryWhole: true }]] as const)(`asks to start from %s on the one message it was picked for`, async (way, asked) => {
         const { client, host } = parked();
         answers({ delivered: `queued` }, { delivered: `queued` });
-        host.startFresh.value = true;
+        host.nextWay.value = way;
 
         const first = client.say(`carry on with the lexer`);
         const second = client.say(`and its tests`);
         await Promise.all([first, second]);
 
-        expect(run.mock.calls.map(([sent]) => [sent.prompt, sent.startFresh])).toEqual([
-            [`carry on with the lexer`, true],
-            [`and its tests`, undefined],
+        expect(run.mock.calls.map(([{ prompt, startFresh, carryWhole }]) => ({ prompt, startFresh, carryWhole }))).toEqual([
+            { prompt: `carry on with the lexer`, startFresh: undefined, carryWhole: undefined, ...asked },
+            { prompt: `and its tests`, startFresh: undefined, carryWhole: undefined },
         ]);
-        expect(host.startFresh.value).toBe(false);
+        expect(host.nextWay.value).toBeUndefined();
     });
 
     // The row it opens names the errand, so it reads as the app's words and not the owner's, whatever the text says later.

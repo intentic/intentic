@@ -198,12 +198,12 @@ describe(`offers alone`, () => {
         expect(sent()).toEqual([`Do this too:\n- ${EXCEL.text} → only the big ones`]);
     });
 
-    it.each([[`now`, true], [undefined, false]] as const)(`open a fresh session where one pays (%s)`, async (freshPays, fresh) => {
+    it.each([[`now`, `summary`], [undefined, undefined]] as const)(`open a fresh session where one pays (%s)`, async (freshPays, way) => {
         const attention = { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false } as FleetAgent["attention"];
         const { chat, press } = draw([EXCEL], { card: { status: `ready`, attention, updatedAt: 0, ...(freshPays === undefined ? {} : { freshPays }) } });
         chat.draft.value = `half a thought`;
         await press(`Do it`);
-        expect([chat.startFresh.value, chat.draft.value]).toEqual([fresh, `half a thought`]);
+        expect([chat.nextWay.value, chat.draft.value]).toEqual([way, `half a thought`]);
     });
 });
 

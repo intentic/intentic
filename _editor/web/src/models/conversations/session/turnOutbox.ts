@@ -4,6 +4,7 @@ import { shallowRef } from "vue";
 import type { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import type { ProcedureInput } from "../../../client/sandbox/sandboxRpc";
 import type { SentMessage } from "../../../client/sandbox/streams/turnStream";
+import { wayOf } from "../run/turnRequest";
 import { uuid } from "../../../lib/uuid";
 import type { OutboxEntry } from "./sendOutbox";
 
@@ -106,7 +107,7 @@ export class TurnOutbox {
         }
         this.entries.value = this.entries.value.filter((waiting) => waiting !== entry);
         // Under the id they waited with: sent again unchanged, a sandbox that took them after all answers the resend.
-        this.host.giveBack({ text: entry.text, attachments: entry.attachments, startFresh: entry.body.startFresh }, messageId);
+        this.host.giveBack({ text: entry.text, attachments: entry.attachments, way: wayOf(entry.body) }, messageId);
         if (this.entries.value.length === 0) {
             clearTimeout(this.timer);
         }

@@ -97,7 +97,10 @@ export const EXPERIMENTS: { readonly [K in keyof ExperimentReadings]: Experiment
     coldTrim: {
         salt: "cold-trim",
         on: ALWAYS,
-        holdout: 0.5,
+        // Every eligible turn is trimmed since 2026-12-29. Held out by halves until then: 71 trimmed turns against 50 whole
+        // ones, a trimmed turn opened on 47% fewer tokens (95% interval 36 to 57, drawn by conversation) with tool calls
+        // (+5%) and failed calls (-24%) not told apart from chance. The turn's cost, 28% lower, was not yet either.
+        holdout: 0,
         stamps: (reading) => ({ ...opt("coldTrimArm", reading?.arm), ...opt("coldTrimmed", reading?.cleared) }),
     },
     // Only the daemon's hot tools loaded and the rest of their servers behind ToolSearch (the arm), against every one of

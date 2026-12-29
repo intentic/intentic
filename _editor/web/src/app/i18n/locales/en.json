@@ -5747,15 +5747,15 @@
         "handoffChoice": {
             "label": "Hand-off",
             "question": "How the conversation continues once the cache is cold",
-            "carry": "Carry everything",
+            "carry": "Everything",
             "carryBrief": "Resumes this session as it is",
             "carryWhat": "Keeps everything, and re-reads ~{tokens} tokens on every call of the next turn.",
             "carryWhatUnmeasured": "Keeps everything, and re-reads all of it on every call of the next turn.",
-            "trim": "Trim old output",
+            "trim": "Trimmed",
             "trimBrief": "Resumes a copy with older tool output cleared",
             "trimWhat": "Keeps every message and tool call, clears {cleared} older tool outputs: ~{tokens} tokens instead of ~{from}.",
             "trimWhatUnmeasured": "Keeps every message and tool call, clears {cleared} older tool outputs: ~{tokens} tokens.",
-            "summary": "Summary",
+            "summary": "Fresh start",
             "summaryBrief": "Opens a fresh session from a summary",
             "summaryWhat": "A fresh session opened with a summary of the conversation, the latest exchanges and where the work stands: ~{tokens} tokens, after the summary model reads ~{reads} once. Detail the summary leaves out is gone.",
             "summaryWhatUnread": "A fresh session opened with a summary of the conversation, the latest exchanges and where the work stands: ~{tokens} tokens. Detail the summary leaves out is gone.",
@@ -5984,10 +5984,12 @@
             "spentOf": "${spent} of ${cap}",
             "savedAs": "Saved as"
         },
-        "composerFreshPill": {
-            "label": "Start fresh",
-            "leaves": "Leaves behind",
-            "note": "The chat stays; the agent starts from its latest messages"
+        "nextMessage": {
+            "title": "Next message starts from",
+            "carryNote": "Old tool output included",
+            "trimNote": "Without {cleared} old tool outputs",
+            "summaryNote": "A summary and the latest messages",
+            "recentNote": "Only the latest messages"
         },
         "composerLandPill": {
             "landsCommits": "Lands & commits",

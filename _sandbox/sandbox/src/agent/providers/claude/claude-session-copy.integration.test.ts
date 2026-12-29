@@ -10,6 +10,7 @@ import {
     parseSession,
     readSessionChain,
     type SessionLine,
+    withPreserved,
     writeBesideSession,
     writeSessionCopy,
 } from "./claude-session-copy.js";
@@ -132,6 +133,75 @@ describe("chainBefore and answeredChain", () => {
         expect(kept.map((l) => l.entry?.type)).toEqual(["user", "assistant", "user"]);
         expect(JSON.stringify(kept.at(-1)?.entry)).toContain("tool_result");
         expect(answeredChain(chainBefore(lines, lines.length), false).map((l) => l.entry?.type)).toEqual(["user", "assistant", "user", "user"]);
+    });
+});
+
+describe("calls a reply made side by side", () => {
+    // One reply, two calls: each result hangs off its own call, and only the second leads on to the next message.
+    const sideBySide = (): SessionLine[] => {
+        const asked = line({ parentUuid: null, ...user("read both") });
+        const reply = (id: string, parent: SessionLine): SessionLine =>
+            line({ parentUuid: parent.entry?.uuid, type: "assistant", message: { id: "m-both", role: "assistant", content: [{ type: "tool_use", id, name: "Bash", input: { command: id } }], usage: usage(40_000) } });
+        const first = reply("a", asked);
+        const second = reply("b", first);
+        const answers = [line({ parentUuid: first.entry?.uuid, ...result("a", "one") }), line({ parentUuid: second.entry?.uuid, ...result("b", "two") })];
+        return [asked, first, second, ...answers, line({ parentUuid: answers[1]?.entry?.uuid, ...call("c", "next") })];
+    };
+
+    it("keeps the result that leads nowhere, which the next message's ancestry alone would lose", () => {
+        const lines = sideBySide();
+        const kept = chainBefore(lines, lines.length);
+        expect(kept.map((l) => l.entry?.uuid)).toEqual(lines.map((l) => l.entry?.uuid));
+        expect(resultsOf(parse(copySession(kept, 10, "new").text).filter((entry) => entry["type"] === "user"))).toEqual(["one", "two"]);
+    });
+
+    it("takes one result for a call that was answered twice", () => {
+        const lines = sideBySide();
+        const again = line({ parentUuid: "gone", ...result("b", "two, again") });
+        expect(chainBefore([...lines.slice(0, 5), again, ...lines.slice(5)], lines.length + 1)).toHaveLength(lines.length);
+    });
+});
+
+describe("a compacted session's copy", () => {
+    // Kept word for word by the compaction: the last call, its result and a thought between them. All stand before the
+    // boundary, where no parent link reaches them.
+    const compacted = () => {
+        const old = chain([user("first ask"), call("t1", "ls"), result("t1", "a"), thinking(), call("t2", "pwd"), result("t2", "b")]);
+        const kept = old.slice(3).map((l) => l.entry?.uuid ?? "");
+        const boundary = line({
+            parentUuid: null,
+            type: "system",
+            subtype: "compact_boundary",
+            compactMetadata: {
+                trigger: "auto",
+                preservedMessages: { anchorUuid: "summary", uuids: kept, allUuids: kept },
+                preservedSegment: { headUuid: kept[0], anchorUuid: "summary", tailUuid: kept.at(-1) },
+            },
+        });
+        const summary = line({ uuid: "summary", parentUuid: boundary.entry?.uuid, isCompactSummary: true, ...user("What came before") });
+        return { old, kept, boundary, since: [boundary, summary, line({ parentUuid: "summary", ...call("t3", "make") })] };
+    };
+    const metaOf = (text: string) => (parse(text).find((entry) => entry["subtype"] === "compact_boundary")?.["compactMetadata"] ?? {}) as Record<string, unknown>;
+
+    it("takes the messages the compaction kept, and names on the boundary only the ones it still holds", () => {
+        const { old, kept, since } = compacted();
+        const lines = [...old, ...since];
+        const held = withPreserved(lines, chainBefore(lines, lines.length));
+        expect(held.map((l) => l.entry?.uuid)).toEqual([...kept, ...since.map((l) => l.entry?.uuid)]);
+        const { text } = copySession(held, 10, "new");
+        const [thought, ...left] = kept;
+        expect(parse(text).some((entry) => entry["uuid"] === thought)).toBe(false);
+        expect(metaOf(text)).toEqual({
+            trigger: "auto",
+            preservedMessages: { anchorUuid: "summary", uuids: left, allUuids: left },
+            preservedSegment: { headUuid: left[0], anchorUuid: "summary", tailUuid: left.at(-1) },
+        });
+    });
+
+    it("takes none of them where the file lost one, as the CLI does", () => {
+        const { old, since } = compacted();
+        const lines = [...old.slice(0, -1), ...since];
+        expect(withPreserved(lines, chainBefore(lines, lines.length)).map((l) => l.entry?.uuid)).toEqual(since.map((l) => l.entry?.uuid));
     });
 });
 

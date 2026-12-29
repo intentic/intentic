@@ -9,7 +9,7 @@ import { MENTION_LIMIT } from "../text/mentions.js";
 import { type AgentHarness, AgentHarnessSchema } from "./agent-run-pick.js";
 import { entryId } from "./internal.js";
 import { freshOfIssues, fromBranchIssues, workStartFields } from "./conversation-links.js";
-import { continueFields, StartFreshSchema } from "./providers/handoff.js";
+import { CarryWholeSchema, continueFields, StartFreshSchema } from "./providers/handoff.js";
 import { scheduledSendFields } from "./scheduled-send.js";
 // Agent runtimes the daemon can serve: native providers have dedicated adapters, `endpoint/<id>` names an installed
 // endpoint capability, anything else is an ACP agent capability id. A bare string, not an enum, so an unknown id is a
@@ -211,6 +211,7 @@ const AgentTurnFieldsSchema = z.object({
     forkOf: ForkOfSchema.optional().describe("Where this conversation was cut from, on its first turn only. Only the client knows this, so only the client can say it."),
     ...workStartFields,
     startFresh: StartFreshSchema.optional(),
+    carryWhole: CarryWholeSchema.optional(),
     // The browser sends the chosen model per turn; the provider token is the sandbox's own stored credential.
     model: z.string().optional().describe("Which model to use. Leave it out for the provider's default."),
     // Audience only, never model routing: `runRole` is what fills a model in. A run somebody pressed and is

@@ -1,6 +1,6 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
-import { type FreshStartWhy, HOME_FRESH_OVER } from "@intentic/sandbox-contract/schemas/providers/handoff";
+import { COLD_GRACE_MS, type FreshStartWhy, HOME_FRESH_OVER } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import { parentOfActor } from "../../auth/principal.js";
 import type { Services } from "../../composition.js";
 import type { RoutedTurn } from "../../seams/turn-starter.js";
@@ -22,9 +22,6 @@ import type { RoutedTurn } from "../../seams/turn-starter.js";
 // transcript keeps every row; a `fresh_start` row says where the model's memory starts over. Any other conversation goes on
 // the same way, only never by itself: where its person's message asks (`startFresh`, turn-continuation.ts).
 
-// The cache clock's own margin, as the cold trim reads it (cold-trim.ts): an expiry edge kept whole.
-const COLD_MARGIN_MS = 30_000;
-
 export interface RolloverBasis {
     readonly home: boolean;
     // What Start fresh or Clear history left for this turn (PersistedAgent.freshPending).
@@ -41,7 +38,7 @@ export interface RolloverBasis {
 }
 
 const cold = (cache: RolloverBasis["promptCache"], now: number): boolean =>
-    cache !== undefined && Number.isFinite(cache.at) && Number.isFinite(cache.ttlMs) && cache.ttlMs > 0 && now > cache.at + cache.ttlMs + COLD_MARGIN_MS;
+    cache !== undefined && Number.isFinite(cache.at) && Number.isFinite(cache.ttlMs) && cache.ttlMs > 0 && now > cache.at + cache.ttlMs + COLD_GRACE_MS;
 
 /** Why this home turn opens a fresh session, or undefined when it resumes the one it has (or is not a home's). */
 export const homeRolloverOf = (basis: RolloverBasis): FreshStartWhy | undefined => {

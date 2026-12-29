@@ -9,6 +9,7 @@ import type { SendLater } from "../drafts/sendLater";
 import type { PickUp } from "../endings/pickUp";
 import { TurnFailures } from "../endings/turnFailures";
 import type { BranchLink, ForkLink, FreshLink, SessionRef } from "../run/turnRequest";
+import type { NextWay } from "../../../client/sandbox/streams/turnStream";
 import { startsIsolated } from "../run/turnDefaults";
 import { CardReplies } from "./cardReplies";
 import { ComposerSelection } from "./composerSelection";
@@ -93,9 +94,9 @@ export class Conversation {
     // sticky: the booking it turns Send into spends it, and the message then waits in the daemon's queue.
     readonly sendLater = shallowRef<SendLater | undefined>();
 
-    // Whether the next message starts this conversation in a fresh session, the model opening on its latest messages rather
-    // than re-reading all of it (composer/fresh/composerFresh.ts). Not sticky: the message that carries it spends it.
-    readonly startFresh = ref(false);
+    // What the next message was asked to start from, where that is not what the sandbox does by itself: a fresh session, or
+    // this one with nothing cleared (composer/next/composerNext.ts). Not sticky: the message that carries it spends it.
+    readonly nextWay = ref<NextWay>();
 
     // This conversation's own answer to whether its finished work lands by itself, while the daemon has no record of it
     // to hold one: the message that opens it carries it (`conversationAutoLand`). Once registered, the card's is the answer.

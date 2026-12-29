@@ -6,7 +6,7 @@ import { GuardrailsSchema } from "../../schemas/guardrails.js";
 import { PrivacyShieldPolicySchema } from "../../schemas/privacy.js";
 import { ModelRoleSchema, RunRoleSchema } from "../../models/model-roles.js";
 import { OpeningExtensionSchema } from "../../schemas/opening-extension.js";
-import { StartFreshSchema } from "../../schemas/providers/handoff.js";
+import { CarryWholeSchema, StartFreshSchema } from "../../schemas/providers/handoff.js";
 import { CredentialReachSchema } from "../../schemas/members.js";
 import { ToolCeilingSchema } from "../../schemas/tool-ceiling.js";
 import { LimitPolicySchema, RetryPolicySchema } from "../../schemas/turn-break.js";
@@ -682,6 +682,7 @@ export const RunnerTurnSchema = z.object({
     fromBranch: RepoBranchSchema.optional(),
     forkOf: z.object({ conversationId: z.string(), keep: z.number().int().nonnegative(), files: z.enum(["then", "now"]) }).optional(),
     startFresh: StartFreshSchema.optional(),
+    carryWhole: CarryWholeSchema.optional(),
     unattended: z.boolean().optional(),
     safeguardFallback: z.boolean().optional(),
     outsideWake: z.string().min(1).optional(),

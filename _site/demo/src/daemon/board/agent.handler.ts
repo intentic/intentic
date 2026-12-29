@@ -5,7 +5,7 @@ import { pick, queueDoors, rerouteTurn, sayOrBook, stopOrCallBack, switchAccount
 import { readQuestionDraft, writeQuestionDraft } from "./questionDrafts";
 import { routeChat } from "./chatRoute";
 import { rewindRecord } from "./transcriptEdits";
-import { attach, chooseHandoff, reply, resumeTurn } from "./turns";
+import { attach, chooseHandoff, nextMessage, reply, resumeTurn } from "./turns";
 import type { Doors } from "../doors";
 
 const DEMO_COMMANDS = [
@@ -29,6 +29,7 @@ export const agentDoors = {
     rerouteTurn: (input, call) => rerouteTurn(input, homeSandboxOf(call.url)),
     resume: (input, call) => resumeTurn(input, homeSandboxOf(call.url)),
     chooseHandoff,
+    nextMessage,
     rewind: (input, call) => rewindRecord(input, homeSandboxOf(call.url)),
     routeChat,
     commands: () => ({ commands: DEMO_COMMANDS }),

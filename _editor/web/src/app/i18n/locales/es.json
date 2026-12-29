@@ -5747,15 +5747,15 @@
         "handoffChoice": {
             "label": "Traspaso",
             "question": "Cómo continúa la conversación cuando la caché se enfría",
-            "carry": "Llevarlo todo",
+            "carry": "Todo",
             "carryBrief": "Reanuda esta sesión tal como está",
             "carryWhat": "Lo conserva todo y vuelve a leer ~{tokens} tokens en cada llamada del siguiente turno.",
             "carryWhatUnmeasured": "Lo conserva todo y lo vuelve a leer entero en cada llamada del siguiente turno.",
-            "trim": "Recortar la salida antigua",
+            "trim": "Recortado",
             "trimBrief": "Reanuda una copia sin la salida antigua de las herramientas",
             "trimWhat": "Conserva cada mensaje y llamada a herramienta, y borra {cleared} salidas de herramientas antiguas: ~{tokens} tokens en lugar de ~{from}.",
             "trimWhatUnmeasured": "Conserva cada mensaje y llamada a herramienta, y borra {cleared} salidas de herramientas antiguas: ~{tokens} tokens.",
-            "summary": "Resumen",
+            "summary": "Empezar de cero",
             "summaryBrief": "Abre una sesión nueva a partir de un resumen",
             "summaryWhat": "Una sesión nueva que empieza con un resumen de la conversación, los últimos intercambios y el estado del trabajo: ~{tokens} tokens, después de que el modelo de resumen lea ~{reads} una vez. Los detalles que el resumen omita se pierden.",
             "summaryWhatUnread": "Una sesión nueva que empieza con un resumen de la conversación, los últimos intercambios y el estado del trabajo: ~{tokens} tokens. Los detalles que el resumen omita se pierden.",
@@ -5984,10 +5984,12 @@
             "spentOf": "{spent} $ de {cap} $",
             "savedAs": "Guardado como"
         },
-        "composerFreshPill": {
-            "label": "Empezar de nuevo",
-            "leaves": "Deja atrás",
-            "note": "El chat se queda; el agente parte de los últimos mensajes"
+        "nextMessage": {
+            "title": "El próximo mensaje parte de",
+            "carryNote": "Con la salida antigua de las herramientas",
+            "trimNote": "Sin {cleared} salidas antiguas de herramientas",
+            "summaryNote": "Un resumen y los últimos mensajes",
+            "recentNote": "Solo los últimos mensajes"
         },
         "composerLandPill": {
             "landsCommits": "Integra y hace commit",

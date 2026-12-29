@@ -87,6 +87,10 @@ export const cacheAlive = (agent: CacheStanding, now: number): boolean =>
 // last turn): older than this it is cold whatever it was.
 const LONGEST_CACHE_MS = 60 * 60_000;
 
+/** Whether the cache a chat's next message would read has expired, as far as this window can tell. */
+export const cacheGone = (agent: CacheStanding & { readonly updatedAt: number }, now: number): boolean =>
+    agent.promptCache === undefined ? now - agent.updatedAt > LONGEST_CACHE_MS : !cacheAlive(agent, now);
+
 /**
  * Whether a conversation's next message is cheaper in a fresh session of it than in the one it has (`freshPays`,
  * contract handoff.ts): a large one at once, a middling one only with its cache gone, since a warm one is re-read
@@ -99,8 +103,7 @@ export const freshPaysNow = (
     if (agent?.freshPays === undefined || turnInFlight(agent)) {
         return false;
     }
-    const cold = agent.promptCache === undefined ? now - agent.updatedAt > LONGEST_CACHE_MS : !cacheAlive(agent, now);
-    return agent.freshPays === `now` || cold;
+    return agent.freshPays === `now` || cacheGone(agent, now);
 };
 
 /** Whether a hold can be offered: a cache the daemon can keep, still alive, between turns, with somewhere left to reach. */

@@ -72,11 +72,13 @@ page by name.
   its edits go back into that agent's work. Its findings reach the agent only through **Fix in the original**, which
   fills the agent's composer. A card's corner carries one stamp per check run on its work (**Self-check**, **Code
   review**, **Test**), marked "work changed since" with **Again** once the work moved. None of them is a gate.
-- **Start fresh** (a switch in the composer, shown once a chat's context is large enough for it to pay: 150k tokens, or
-  100k with the prompt cache cold): the next message is answered in a new session of the same chat, which starts from a
-  summary (where a model is set for hand-off summaries), the latest messages and where the work stands. The chat, its card
-  and its branch stay. The context icon on the chat's **Fresh session** divider opens all of what the new session was told,
-  the summary first. It is off until pressed; taking up only what a turn offered (**Do it**, **Do all**) turns it on.
+- **What the next message starts from** (a pill in the composer with its size, on a chat of 100k tokens or more whose
+  prompt cache is cold, or of 150k once words are typed): **Trimmed** is what a cold Claude chat does by itself, resuming a
+  copy without its older tool output; every message stays. A press offers **Everything** (the session as it is) and
+  **Fresh start**: a new session of the same chat, which starts from a summary (where a model is set for hand-off
+  summaries), the latest messages and where the work stands. Either holds for one message. The chat, its card and its
+  branch stay. The context icon on the chat's **Fresh session** divider opens all of what the new session was told, the
+  summary first. Taking up only what a turn offered (**Do it**, **Do all**) picks Fresh start by itself.
 - Notices over the composer (a queue, a blocked account, an armed edit) share that one place too, each an icon while
   another stands. A board card shows one notice at a time.
 

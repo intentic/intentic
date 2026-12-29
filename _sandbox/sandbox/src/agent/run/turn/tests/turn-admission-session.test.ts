@@ -82,7 +82,7 @@ test("a wake into a conversation not on record keeps the session it names", asyn
 
 // The composer's Start fresh (`startFresh`): said by the person on one message, and the only thing that leaves a session
 // the conversation could still resume.
-const words = (id: string, over: { readonly startFresh?: true } = {}): QueuedItem => ({
+const words = (id: string, over: { readonly startFresh?: true; readonly carryWhole?: true } = {}): QueuedItem => ({
     id,
     voice: "person",
     queuedAt: 0,
@@ -106,6 +106,16 @@ test("messages that wait and go as one turn start fresh where any of them asked"
     await turns.drain("c1");
     await sent("c1");
     expect(seen.map((ran) => [ran.prompt, ran.sessionId, ran.startFresh])).toEqual([["m1\n\nm2", undefined, true]]);
+});
+
+test("messages that wait and go as one turn keep the session whole where any of them asked", async () => {
+    const fleet = await onCodex();
+    const { turns, seen, sent } = doorsOver(fleet);
+    await fleet.conversations.send("c1", { kind: "queue-joined", item: words("m1", { carryWhole: true }) }).settled;
+    await fleet.conversations.send("c1", { kind: "queue-joined", item: words("m2") }).settled;
+    await turns.drain("c1");
+    await sent("c1");
+    expect(seen.map((ran) => [ran.prompt, ran.sessionId, ran.carryWhole])).toEqual([["m1\n\nm2", "sess-codex", true]]);
 });
 
 // Grok signs in per loop (signed-in-loop.ts): with Grok Build alone signed in, its turns run there though every window and

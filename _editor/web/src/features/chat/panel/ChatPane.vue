@@ -86,8 +86,8 @@ import { agentTabOf } from "../../../models/conversations/panel/useChat-reveal";
 import { parentCardOf, writesTo, writeTo } from "../../../models/conversations/panel/subagentView";
 import ChatRunThroughMenu from "../models/run-settings/ChatRunThroughMenu.vue";
 import ComposerEffort from "../composer/ComposerEffort.vue";
-import ComposerFreshPill from "../composer/fresh/ComposerFreshPill.vue";
-import { useComposerFresh } from "../composer/fresh/composerFresh";
+import ComposerNextPill from "../composer/next/ComposerNextPill.vue";
+import { useComposerNext } from "../composer/next/composerNext";
 import ComposerLandPill from "../composer/ComposerLandPill.vue";
 import ComposerSettingsButton from "../composer/set/ComposerSettingsButton.vue";
 import ComposerStartMenu from "../composer/ComposerStartMenu.vue";
@@ -244,8 +244,8 @@ const {
 } = runThrough;
 const steered = computed(() => pickedWorkflow.value !== undefined);
 const startFrom = useStartFrom(() => props.conversation);
-// Whether the next message starts this chat fresh: offered where that pays, and never on the scratch pad or to a guest.
-const fresh = useComposerFresh(paneView, card, () => props.strip === true || isGuest.value || runThroughState.value !== `idle`);
+// What the next message starts from: said where the chat is large, and never on the scratch pad or to a guest.
+const nextStart = useComposerNext(paneView, card, () => props.strip === true || isGuest.value || runThroughState.value !== `idle`);
 
 const controls = useComposerControls({
     conversation: () => props.conversation,
@@ -429,10 +429,10 @@ const scheduledWays = useScheduledWays({
     open: laterOpen,
 });
 
-// The row's density cutoffs assume the round send press. A labelled schedule press, a Reply, Start fresh or a home's landing adds width
+// The row's density cutoffs assume the round send press. A labelled schedule press, a Reply, what the message starts from or a home's landing adds width
 // to the right group, so the model's name drops at a wider container before the row breaks in two.
 const wideActions = computed(
-    () => landing.home.value !== undefined || fresh.shown.value || (sendShown.value && ((scheduledLabel.value ?? ``) !== `` || (replies.value && staged.value))),
+    () => landing.home.value !== undefined || nextStart.shown.value || (sendShown.value && ((scheduledLabel.value ?? ``) !== `` || (replies.value && staged.value))),
 );
 // The model pill whose words are its meaning, kept at every width: the press to choose one (see the pill's own note in the
 // template).
@@ -820,7 +820,7 @@ defineExpose({ listen: toggleVoice });
                                                 <Icon name="chevron-down" class="text-2xs text-subtle @max-md:hidden" />
                                             </button>
 
-                                            <ComposerFreshPill :fresh="fresh" :steered="steered" :plain="plainWords" />
+                                            <ComposerNextPill :next="nextStart" :steered="steered" :plain="plainWords" />
 
                                             <!-- A home's landing, which is nobody's to answer: said on the row, never pressed. -->
                                             <ComposerLandPill v-if="landing.home.value !== undefined && !inRoom" :home="landing.home.value" :plain="plainWords" />

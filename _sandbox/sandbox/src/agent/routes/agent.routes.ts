@@ -34,6 +34,7 @@ import { provenanceOf, refuseUnlessVisible } from "../../auth/fleet-scope.js";
 import { assistantsOf, refuseUnlessReachable } from "../../roles/role-reach.js";
 import { opt } from "../../opt.js";
 import { remoteRequestOf, replyOnRunner } from "../../runners/runner-requests.js";
+import { nextMessageOffer } from "../run/turn/next-message.js";
 import { applyReply, askOf, withSecretsKept } from "../run/turn/turn-interactions.js";
 import { carryOnTurn } from "../run/turn/turn-resume.js";
 import { freshRefusal } from "../context/fresh-session.js";
@@ -301,6 +302,10 @@ export const createAgentRoutes = (services: Services) => {
                 throw new ORPCError("NOT_FOUND", { message: "no turn a spent allowance holds there can continue that way" });
             }
             return { ok: true };
+        }),
+        nextMessage: i.nextMessage.handler(async ({ input, context }) => {
+            own(context, input.conversationId);
+            return opt("offer", await nextMessageOffer(services, input.conversationId));
         }),
         // Renders the run: its head, then every change as it lands, `end` when it settles.
         attach: i.attach.handler(async function* ({ input, context, signal }) {

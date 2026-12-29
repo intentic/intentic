@@ -59,7 +59,7 @@ export class TakeBack {
 
     constructor(
         private readonly host: TurnHost,
-        private readonly words: Pick<LeavingWords, "freshAgain" | "giveBack">,
+        private readonly words: Pick<LeavingWords, "wayAgain" | "giveBack">,
         private readonly inFlight: Pick<WordsInFlight, "arrived" | "holds">,
     ) {}
 
@@ -118,7 +118,7 @@ export class TakeBack {
         this.takingBack.value = words.at(-1)?.id;
         this.undo = this.place(words, undefined);
         if (fresh) {
-            this.words.freshAgain();
+            this.words.wayAgain();
         }
     }
 

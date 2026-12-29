@@ -268,7 +268,7 @@ export class TurnClient {
         if (behindStop || this.outbox.entries.value.length > 0) {
             this.inFlight.end(sending.key);
             this.nameAfter(trimmed, attachments);
-            const sent = { text: trimmed, attachments, startFresh: this.words.takeFresh() };
+            const sent = { text: trimmed, attachments, way: this.words.takeWay() };
             // The copy a fork's first message asks for is made once, so every one waiting may name it.
             const forkOf = this.host.pendingForkOf.value;
             this.outbox.keep(unsentOf(messageRequestBody(this.host, { ...sent, messageId: this.words.idFor(trimmed), editorContext }, { forkOf }), sent, sending.sentAt));
@@ -478,10 +478,10 @@ export class TurnClient {
         const forkOf = host.pendingForkOf.value;
         this.nameAfter(text, attachments);
         const sentAt = Date.now();
-        // This window's own copy of the words, for a refusal to hand back. The reader's Start fresh is for words of their own,
+        // This window's own copy of the words, for a refusal to hand back. What the reader chose to start from is for words of their own,
         // so an errand this window composed leaves it for the next one.
-        const startFresh = errand === undefined ? this.words.takeFresh() : undefined;
-        const sent: SentMessage = { text, attachments, startFresh };
+        const way = errand === undefined ? this.words.takeWay() : undefined;
+        const sent: SentMessage = { text, attachments, way };
         // Everything but the run, which the daemon only names in the ack below.
         const turn: Omit<TurnContext, "run"> = { sent, provider: settings.agent, account: settings.account, harness: settings.harness };
         const messageId = host.transcript.nameSent(userMessageId, this.words.idFor(text));
@@ -611,7 +611,7 @@ export class TurnClient {
         const settings = host.selection.turnSettings();
         const messageId = this.words.idFor(text);
         this.inFlight.named(sending.key, messageId);
-        const sent: SentMessage = { text, attachments, startFresh: this.words.takeFresh() };
+        const sent: SentMessage = { text, attachments, way: this.words.takeWay() };
         // A booked fork names its origin, copied when it runs (turn-transcript.ts, once); kept, so a send meanwhile carries it.
         const forkOf = booking === undefined ? undefined : host.pendingForkOf.value;
         const body = messageRequestBody(this.host, { ...sent, messageId, editorContext }, { booking, forkOf });

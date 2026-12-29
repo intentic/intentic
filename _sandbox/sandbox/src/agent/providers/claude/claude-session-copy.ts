@@ -19,7 +19,13 @@ import { trimPlan } from "./claude-session-trim.js";
    strips thinking too, since an edited history invalidates the thinking after it and no other session can read it.
 
    The copy is written beside the original under a new id, so the CLI resumes it exactly as it resumes the original, and
-   the original stays untouched: the conversation's history, a rewind and a fork all still read it. */
+   the original stays untouched: the conversation's history, a rewind and a fork all still read it.
+
+   A compaction starts a new chain at its boundary, and names the messages before it that it kept word for word. Those
+   stand before the boundary in the file, off the chain, and the CLI links them back in as it loads: only where the file
+   holds every one of them, else it drops them all. So a copy takes them too (withPreserved), and names on the boundary
+   only those it still holds (keptOnBoundary). Calls a reply made side by side branch off the chain the same way: only one
+   of them leads on to the next message, and the CLI finds the others by the reply's id (withSideBySide). */
 
 export interface SessionLine {
     readonly raw: string;
@@ -40,6 +46,12 @@ export interface SessionEntry {
     readonly isMeta?: boolean;
     readonly isApiErrorMessage?: boolean;
     readonly isCompactSummary?: boolean;
+    // On a compaction's boundary: the messages before it that it kept, which the CLI links back in after the summary.
+    readonly compactMetadata?: {
+        readonly preservedMessages?: { readonly uuids?: readonly string[]; readonly allUuids?: readonly string[]; readonly [key: string]: unknown };
+        readonly preservedSegment?: { readonly headUuid?: string; readonly tailUuid?: string; readonly [key: string]: unknown };
+        readonly [key: string]: unknown;
+    };
     readonly sessionId?: string;
     readonly message?: {
         readonly id?: string;
@@ -129,7 +141,53 @@ export const chainBefore = (lines: readonly SessionLine[], cut: number): Session
         kept.push(index);
         uuid = lines[index]?.entry?.parentUuid ?? undefined;
     }
-    return kept.toSorted((a, b) => a - b).map((index) => lines[index]!);
+    return withSideBySide(lines, cut, new Set(kept)).map((index) => lines[index]!);
+};
+
+const idsOf = (entry: SessionEntry | undefined, type: "tool_use" | "tool_result", key: "id" | "tool_use_id"): string[] =>
+    isMainEntry(entry) ? blocksOf(entry).flatMap((block) => (block.type === type ? [String(block[key])] : [])) : [];
+
+// The chain's lines and, for each reply on it, the calls that reply made side by side with their results: a copy without
+// them would tell the model its own calls came back with nothing.
+const withSideBySide = (lines: readonly SessionLine[], cut: number, chain: ReadonlySet<number>): number[] => {
+    const before = lines.slice(0, cut);
+    const replies = new Set([...chain].flatMap((index) => (lines[index]?.entry?.type === "assistant" ? (lines[index].entry.message?.id ?? []) : [])));
+    const kept = new Set(chain);
+    for (const [index, { entry }] of before.entries()) {
+        if (isMainEntry(entry) && entry.type === "assistant" && entry.message?.id !== undefined && replies.has(entry.message.id)) {
+            kept.add(index);
+        }
+    }
+    const calls = new Set([...kept].flatMap((index) => idsOf(lines[index]?.entry, "tool_use", "id")));
+    const answered = new Set([...kept].flatMap((index) => idsOf(lines[index]?.entry, "tool_result", "tool_use_id")));
+    for (const [index, { entry }] of before.entries()) {
+        const ids = kept.has(index) ? [] : idsOf(entry, "tool_result", "tool_use_id");
+        if (ids.some((id) => calls.has(id) && !answered.has(id))) {
+            kept.add(index);
+            ids.forEach((id) => answered.add(id));
+        }
+    }
+    return [...kept].toSorted((a, b) => a - b);
+};
+
+// The chain with the messages its compaction kept from before the boundary, in file order. Left as it is where the file
+// no longer holds one of them, since the CLI then loads none.
+export const withPreserved = (lines: readonly SessionLine[], chain: readonly SessionLine[]): SessionLine[] => {
+    const named = chain.findLast(({ entry }) => entry?.compactMetadata?.preservedMessages !== undefined)?.entry?.compactMetadata?.preservedMessages?.uuids ?? [];
+    if (named.length === 0) {
+        return [...chain];
+    }
+    const wanted = new Set(named);
+    const kept = new Set(chain);
+    const found = new Set<string>();
+    for (const line of lines) {
+        const uuid = line.entry?.uuid;
+        if (uuid !== undefined && wanted.has(uuid) && !found.has(uuid)) {
+            found.add(uuid);
+            kept.add(line);
+        }
+    }
+    return found.size === wanted.size ? lines.filter((line) => kept.has(line)) : [...chain];
 };
 
 // The chain without what the refused request left at its end: the provider's error reply, and (when `unanswered` is
@@ -177,6 +235,27 @@ const withSession = (entry: SessionEntry, sessionId: string, parentUuid?: string
     ...(entry.sessionId === undefined ? {} : { sessionId }),
     ...(parentUuid === undefined ? {} : { parentUuid }),
 });
+
+// A compaction's boundary naming only the kept messages the copy still holds: one line left with nothing to send (it was all
+// thinking) is gone from the copy, and a boundary still naming it would lose the CLI every other one.
+const keptOnBoundary = (entry: SessionEntry, removed: ReadonlyMap<string, unknown>): SessionEntry => {
+    const { compactMetadata: meta } = entry;
+    const uuids = meta?.preservedMessages?.uuids;
+    if (meta === undefined || uuids === undefined || !uuids.some((uuid) => removed.has(uuid))) {
+        return entry;
+    }
+    const left = (named: readonly string[]): string[] => named.filter((uuid) => !removed.has(uuid));
+    const kept = left(uuids);
+    const { preservedMessages, preservedSegment, ...rest } = meta;
+    return {
+        ...entry,
+        compactMetadata: {
+            ...rest,
+            preservedMessages: { ...preservedMessages, uuids: kept, ...(preservedMessages?.allUuids === undefined ? {} : { allUuids: left(preservedMessages.allUuids) }) },
+            ...(preservedSegment === undefined || kept.length === 0 ? {} : { preservedSegment: { ...preservedSegment, headUuid: kept[0]!, tailUuid: kept.at(-1)! } }),
+        },
+    };
+};
 
 // The results a copy keeps whole and the ones it replaces with a stub, by tool_use id (claude-session-trim.ts TrimPlan).
 export interface CopyPlan {
@@ -246,7 +325,7 @@ export const copySession = (
         }
         return current;
     };
-    const text = [...raw, ...out.map((entry) => JSON.stringify(withSession(entry, sessionId, entry.parentUuid === undefined ? undefined : reparent(entry.parentUuid))))]
+    const text = [...raw, ...out.map((entry) => JSON.stringify(withSession(keptOnBoundary(entry, removed), sessionId, entry.parentUuid === undefined ? undefined : reparent(entry.parentUuid))))]
         .join("\n")
         .concat("\n");
     return { text, stats: { cleared, kept: kept.size, droppedLines: removed.size } };
@@ -320,7 +399,7 @@ export const readSessionChain = async (
     store: string,
     sessionId: string,
     dropUnanswered: boolean,
-): Promise<{ path: string; chain: SessionLine[]; compacted: boolean } | undefined> => {
+): Promise<{ path: string; chain: SessionLine[] } | undefined> => {
     const path = await sessionFileOf(store, sessionId);
     if (path === undefined) {
         return undefined;
@@ -331,9 +410,8 @@ export const readSessionChain = async (
     }
     const lines = parseSession(text);
     const chain = answeredChain(chainBefore(lines, lines.length), dropUnanswered);
-    return chain.some((line) => isMainEntry(line.entry) && line.entry.type === "assistant")
-        ? { path, chain, compacted: lines.some(({ entry }) => entry?.isCompactSummary === true || entry?.["subtype"] === "compact_boundary") }
-        : undefined;
+    // Asked of the chain alone: a compaction nothing has answered since holds only what came before it.
+    return chain.some((line) => isMainEntry(line.entry) && line.entry.type === "assistant") ? { path, chain: withPreserved(lines, chain) } : undefined;
 };
 
 // The newest context a call in the chain measured: what resuming it re-reads, give or take the request on top.

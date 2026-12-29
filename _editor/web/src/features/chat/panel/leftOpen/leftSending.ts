@@ -4,7 +4,7 @@ import { computed } from "vue";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { type SecretToKeep, secretGiven, useSecretAnswer } from "../../composer/answer/secretAnswer";
-import { freshOffered } from "../../composer/fresh/composerFresh";
+import { freshOffered } from "../../composer/next/composerNext";
 import { type PendingAttachment, uploading } from "../../drafts/useChatAttachments";
 import {
     answersMessage,
@@ -110,14 +110,14 @@ export const useLeftSending = (reads: () => boolean, answeredHere: () => void) =
             return false;
         }
         // Offers alone need little of what the last turn read, so where the chat has grown large the next one starts fresh,
-        // as the composer's own switch would have it. An answer is to a question that session asked.
+        // as picked on the composer's own pill. An answer is to a question that session asked.
         const fresh = !asks.value && freshOffered(agent.value, Date.now());
         const { text, files } = spend(stored, way.value === `draft`);
         if (text === ``) {
             return true;
         }
         if (fresh) {
-            chat.startFresh.value = true;
+            chat.nextWay.value = `summary`;
         }
         say(text, files);
         answeredHere();

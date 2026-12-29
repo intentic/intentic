@@ -64,8 +64,13 @@ export const handoffAvailable = (offer: HandoffOffer, mode: HandoffMode): boolea
 
 // The two lines the suggestion draws, in tokens of context. Measured on real sessions: under the first a
 // trim saves little, and past the second a trimmed copy still holds every message and tool call, which is itself large.
-export const HANDOFF_CARRY_UNDER = 150_000;
+// The first is also where an ordinary message to a cold chat is trimmed by itself (the daemon's cold-trim.ts). It was 150k
+// for a held turn alone until 2026-12-29, so a 120k chat was trimmed after a pause and carried whole after a limit.
+export const HANDOFF_CARRY_UNDER = 100_000;
 export const HANDOFF_SUMMARY_OVER = 700_000;
+// How long past its clock a cache is taken to be cold: an expiry edge stays whole. The trim and the composer that says it is
+// coming both wait it out.
+export const COLD_GRACE_MS = 30_000;
 // How large a home conversation's context may grow before its next message starts a fresh session (home-rollover.ts). 150k
 // sits under where a typical conversation here peaked (the spend ledger, 2026-10-13..27: median peak 172k), and a turn
 // ending at 100-150k cost about $1 on average there against about $9 for one ending at 300-500k.
@@ -107,6 +112,24 @@ export const StartFreshSchema = z
     .describe(
         "Answer this message in a fresh session of the same conversation: every message stays in the chat, but the model starts from a summary or the latest messages and where the work stands instead of re-reading all of it. Worth it on a conversation whose `freshPays` says so. Ignored by a conversation with no session to leave, and by a message said into a turn already running.",
     );
+
+// The composer's "Everything", on one message (agent.ts `carryWhole`): the opposite ask to `startFresh`.
+export const CarryWholeSchema = z
+    .literal(true)
+    .describe(
+        "Answer this message in the session as it is, older tool output and all. Without it, a large session whose prompt cache has expired resumes as a copy with older tool output cleared, since going on means reading all of it again. Ignored where `startFresh` is given, and wherever nothing would have been trimmed.",
+    );
+
+// What a conversation's next message starts from, as its composer says before anything is sent (agent.nextMessage).
+export const NextMessageQuerySchema = z.object({
+    conversationId: z.string().min(1).describe("Which conversation's next message."),
+});
+export const NextMessageStartSchema = z.object({
+    offer: HandoffOfferSchema.optional().describe(
+        "The ways that message can go on, with the context each starts from; `suggested` is what happens unless it asks otherwise (`startFresh` for `summary`, `carryWhole` for `carry`). Absent where there is no choice: a small conversation, a running or held turn, a home, one on another machine.",
+    ),
+});
+export type NextMessageStart = z.infer<typeof NextMessageStartSchema>;
 
 // The sandbox's suggestion for a session of `tokens` context: carry a small one (trimming saves little), trim the
 // middle band (keeps almost everything at a fraction of the read), summarise a very large one (a trimmed copy still
