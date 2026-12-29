@@ -164,9 +164,7 @@ test("the screen and devices answers of an ic from before trust, graphics memory
 
 test("a question about usage reaches ic as moments and a count of steps, and nothing else does", () => {
     expect(icOsTelemetryArgs({ since: 1000 })).toEqual(["os", "telemetry", "show", "--since", "1000", "--json"]);
-    expect(icOsTelemetryArgs({ since: 1000, until: 61_000, steps: 60, names: true })).toEqual([
-        ...["os", "telemetry", "show", "--since", "1000", "--until", "61000", "--steps", "60", "--names", "--json"],
-    ]);
+    expect(icOsTelemetryArgs({ since: 1000, until: 61_000, steps: 60, names: true })).toEqual(["os", "telemetry", "show", "--since", "1000", "--until", "61000", "--steps", "60", "--names", "--json"]);
     for (const ask of [{ since: -1 }, { since: 0.5 }, { since: 0, steps: 0 }, { since: 0, steps: 121 }]) {
         expect(() => icOsTelemetryArgs(ask), JSON.stringify(ask)).toThrow();
     }
