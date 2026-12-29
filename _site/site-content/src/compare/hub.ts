@@ -1,7 +1,7 @@
 import type { FaqEntry } from "../structured-data";
 
 // The /compare/ hub's own words: its head, the two decisions, its questions and the correction note. The comparisons
-// themselves live in ../compare.ts, which re-exports this, so a reader of the hub imports it from there.
+// themselves live in ./pages, assembled by ../compare.ts, which re-exports this.
 
 /** The day the first comparisons went up; compare.ts dates its original pages with it. */
 export const PUBLISHED = "2026-08-09";
@@ -9,7 +9,7 @@ export const PUBLISHED = "2026-08-09";
 /** One decision on the hub: a row per situation, and what it points to (a family's section when `family` is set). */
 export interface CompareChoice {
     title: string;
-    rows: { when: string; then: string; family?: string }[];
+    rows: { when: string; pick: string; family?: string }[];
 }
 
 // Two decisions drawn as rows a reader scans: what the work is, and what a price or "local" leaves out. Each title is a
@@ -18,17 +18,20 @@ const compareChoices: CompareChoice[] = [
     {
         title: "Choose the workflow first",
         rows: [
-            { when: "Suggestions while you type", then: "An AI editor or completion tool", family: "editors" },
-            { when: "Tasks that produce code changes", then: "A coding agent", family: "harnesses" },
-            { when: "Several agents, shared reviews, recurring work", then: "A coding workspace", family: "orchestrators" },
+            { when: "You type the code", pick: "An editor", family: "editors" },
+            { when: "An agent edits the repo", pick: "A coding agent", family: "harnesses" },
+            { when: "Several agents, one review", pick: "A workspace", family: "orchestrators" },
+            { when: "Chat and messaging", pick: "An assistant", family: "assistants" },
+            { when: "The vendor holds the repo", pick: "A cloud agent", family: "cloud" },
+            { when: "An isolated machine for the run", pick: "A sandbox", family: "sandboxes" },
         ],
     },
     {
         title: "Separate software, models and machines",
         rows: [
-            { when: "Free software", then: "Check the model bill and hosting cost separately" },
-            { when: "Local execution", then: "Not local inference: code may still reach a hosted model" },
-            { when: "Before choosing", then: "Read the deployment and data policies" },
+            { when: "Free software", pick: "The model bill and the machine are separate" },
+            { when: "Local execution", pick: "The model can still be hosted" },
+            { when: "Before choosing", pick: "Read where the code runs and what is stored" },
         ],
     },
 ];
@@ -36,7 +39,7 @@ const compareChoices: CompareChoice[] = [
 export const compareIndex = {
     eyebrow: "AI coding tool comparisons",
     heading: "Compare AI coding tools and self-hosted alternatives",
-    sub: "Compare pricing, open-source licences and remote work, including when another tool is the better choice.",
+    sub: "Sort the tools into six kinds, then compare where the agent runs, what the licence covers, and when the other product fits better.",
     axes: {
         heading: "How to choose an AI coding tool",
         items: compareChoices,
@@ -44,32 +47,32 @@ export const compareIndex = {
     faq: [
         {
             question: "Which AI coding tool is best for developers?",
-            answer: "There is no universal winner. Cursor and Copilot suit editor-first work. Claude Code, Codex and OpenCode suit agent-led tasks. Conductor, Superset, Claude Squad, Sculptor, T3 Code and intentic help manage multiple sessions. Compare the tools on a real task in your own repository.",
+            answer: "No tool wins every job. Keep Grok Build, the editor Cursor became, or GitHub Copilot when you type the code. Use Claude Code, Codex, or OpenCode when an agent should make the change. Use Conductor, Paradev, T3 Code, or intentic when several agents share one review. Run the same task in your own repository.",
         },
         {
             question: "Are there free, open-source AI coding tools?",
-            answer: "Yes. OpenCode, T3 Code, Synara and intentic use MIT licences; Codex CLI uses Apache 2.0. Nimbalyst's desktop and iOS code is MIT-licensed. Models, hosted services and collaboration backends can have different licences and charges. Check those separately.",
+            answer: "Yes. OpenCode, T3 Code, Synara's local app, and intentic are MIT. The Codex CLI is Apache 2.0. Nimbalyst's desktop and iOS apps are MIT. The model bill is separate. intentic sells no feature tiers. A hosted machine is $0 for 40 awake hours a month, or from $20 a month.",
         },
         {
             question: "What is a self-hosted AI coding workspace?",
-            answer: "It runs the workspace and agent tools on a machine you control, such as a laptop or server. intentic is free to self-host and gives you browser access to that machine. Hosted model requests can still leave it; self-hosting alone is not an offline guarantee.",
+            answer: "The workspace and the agents run on a computer you operate. intentic is MIT and free to self-host, and you open it in a browser. Each agent runs in a Docker sandbox on its own git worktree, and you review the diff before merge. The model you pick can still be hosted. A sandbox on a laptop stops when the laptop sleeps.",
         },
         {
             question: "Can I run multiple coding agents in parallel?",
-            answer: "Yes. Several agents and workspaces support parallel sessions. Separate Git worktrees give each task its own branch and working directory. They reduce accidental interference, but do not eliminate merge conflicts or replace operating-system sandboxing and review.",
+            answer: "Yes. intentic gives each agent its own git worktree inside a Docker sandbox, and you review the diff before merge. Other workspaces run parallel sessions too. Separate worktrees keep agents off the same checkout. They do not remove merge conflicts, and a worktree is not a sandbox.",
         },
         {
             question: "What are the best free alternatives to Cursor and Copilot?",
-            answer: "That depends on what you want to replace. Tabby provides self-hosted editor completion and is a closer match for inline suggestions. OpenCode or Codex CLI can handle agent-led tasks. intentic is a free workspace around supported agents, not a drop-in autocomplete extension.",
+            answer: "For completions while you type, Copilot's free plan and Grok Build's free login stay in the editor. Grok Build is the editor Cursor became. For an agent that edits the repository, OpenCode is MIT and the Codex CLI is Apache 2.0. intentic is a free MIT workspace around agents you already run. It does not complete lines in the editor.",
         },
         {
             question: "Should I use local or cloud coding agents?",
-            answer: "Local tools work with your existing environment. Cloud agents offer managed, asynchronous jobs. An always-on self-hosted workspace is a third option. Compare setup effort, provider choice, execution location and data handling—not just the words local and cloud.",
+            answer: "Run the agent on a computer you operate when the repository should stay there. A managed cloud agent keeps working after that computer sleeps, and the vendor holds the checkout. intentic uses a Docker sandbox on your computer, or on a hosted machine the platform operates. A sandbox on a laptop stops when the laptop sleeps. The model you choose still receives the prompt.",
         },
     ] satisfies FaqEntry[],
     correction: {
         title: "Found an outdated comparison?",
-        body: "Each comparison lists its official sources and the date they were checked.",
+        body: "Each page lists the official sources it used and the date those pages were opened. Open an issue if a name, price, or licence is wrong.",
         cta: "Report a correction",
     },
     meta: {

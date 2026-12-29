@@ -49,10 +49,10 @@ const faqItems = compareIndex.faq.map((entry, i) => ({ id: `faq-${i + 1}`, quest
                                         <dt class="text-sm text-muted">{row.when}</dt>
                                         <dd class="text-base text-content">
                                             {row.family === undefined ? (
-                                                row.then
+                                                row.pick
                                             ) : (
                                                 <a href={`#family-${row.family}`} class="transition-colors hover:text-link">
-                                                    {row.then} <span aria-hidden="true" class="text-subtle">↓</span>
+                                                    {row.pick} <span aria-hidden="true" class="text-subtle">↓</span>
                                                 </a>
                                             )}
                                         </dd>

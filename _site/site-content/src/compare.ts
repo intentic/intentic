@@ -1,12 +1,40 @@
-import { docsHref } from "./docs";
-import type { FaqEntry } from "./structured-data";
-import { PUBLISHED } from "./compare/hub";
-import { recentComparePages } from "./compare/recent";
+import type { ComparePage } from "./compare/types";
+import conductor from "./compare/pages/conductor";
+import superset from "./compare/pages/superset";
+import t3Code from "./compare/pages/t3-code";
+import synara from "./compare/pages/synara";
+import nimbalyst from "./compare/pages/nimbalyst";
+import cursor from "./compare/pages/cursor";
+import claudeCode from "./compare/pages/claude-code";
+import opencode from "./compare/pages/opencode";
+import openclaw from "./compare/pages/openclaw";
+import hermes from "./compare/pages/hermes";
+import cloudAgents from "./compare/pages/cloud-agents";
+import devin from "./compare/pages/devin";
+import githubCopilot from "./compare/pages/github-copilot";
+import codex from "./compare/pages/codex";
+import claudeSquad from "./compare/pages/claude-squad";
+import vibeKanban from "./compare/pages/vibe-kanban";
+import sculptor from "./compare/pages/sculptor";
+import openhands from "./compare/pages/openhands";
+import dockerSandboxes from "./compare/pages/docker-sandboxes";
+import agentor from "./compare/pages/agentor";
+import emdash from "./compare/pages/emdash";
+import orca from "./compare/pages/orca";
+import paseo from "./compare/pages/paseo";
+import pane from "./compare/pages/pane";
+import warp from "./compare/pages/warp";
+import factory from "./compare/pages/factory";
+import intent from "./compare/pages/intent";
 
-// Plain-language comparisons. Keep competitor strengths, qualify deployment/model claims,
-// and update each verifiedOn date only after opening every retained official source.
-// Search priorities and their visible answers are recorded in docs/marketing/comparison-search-research.md.
-export const compareHref = (slug: string): string => (slug ? `/compare/${slug}/` : `/compare/`);
+// Plain-language comparisons. Each page lives in compare/pages so one rewrite
+// does not touch the others. Keep competitor strengths, qualify deployment and
+// model claims, and update verifiedOn only after opening every retained official
+// source. Search priorities and their visible answers are recorded in
+// docs/marketing/comparison-search-research.md.
+export type { ComparePage, CompareRow, CompareSection } from "./compare/types";
+
+export const compareHref = (slug: string): string => (slug ? `/compare/${slug}/` : "/compare/");
 
 export interface CompareFamily {
     id: string;
@@ -18,1017 +46,85 @@ export interface CompareFamily {
     examples: string[];
 }
 
-export interface CompareRow {
-    label: string;
-    intentic: string;
-    them: string;
-    /** A genuine reason to prefer the other product, not a numerical score. */
-    theirs?: boolean;
-}
-
-export interface CompareSection {
-    title: string;
-    body: string;
-    /** Where to set it up, shown beside the section's first sentence. */
-    link?: { label: string; href: string };
-}
-
-export interface ComparePage {
-    slug: string;
-    name: string;
-    url: string;
-    navLabel: string;
-    /** The card's one line on the hub and under "Next comparison": what the other tool is, in 12 words or fewer. */
-    menuBlurb: string;
-    family: string;
-    heading: string;
-    /** The verdict in one sentence, shown under the heading; `verdict`, `sub` and `theirPitch` fold under it. */
-    shortAnswer: string;
-    sub: string;
-    /** A factual summary, not a quotation attributed to the vendor. */
-    theirPitch: string;
-    verdict: string[];
-    overlap: CompareSection;
-    differences: CompareSection[];
-    table: CompareRow[];
-    together?: CompareSection;
-    pickThem: string;
-    faq: FaqEntry[];
-    /** Official pages actually opened for this revision. */
-    sources: { label: string; url: string }[];
-    /** Source-review date; distinct from publication and git modification dates. */
-    verifiedOn: string;
-    meta: { title: string; description: string; datePublished: string };
-}
-
 export const compareFamilies: CompareFamily[] = [
     {
         id: "harnesses",
         label: "Coding agents and CLI tools",
         verdict: "run them in intentic",
-        line: "Keep the agent: intentic adds a browser workspace, separate worktrees and review around it.",
-        body: "Claude Code, Codex and OpenCode can read a repository, edit files and run tests. intentic gives supported agents a shared browser workspace, separate Git worktrees and a review step before their changes reach your main checkout. You keep the agent rather than replace it.",
-        examples: ["Claude Code", "Codex", "OpenCode", "Gemini CLI", "Kimi Code"],
+        line: "intentic runs the agent in a Docker sandbox, on its own git worktree, and you review the diff before merge.",
+        body: "Claude Code, Codex, and OpenCode edit the repository and run commands. You keep those CLIs. intentic adds the browser workspace, on your computer or a hosted machine, on your Claude, Codex, Gemini, or Grok plan.",
+        examples: ["Claude Code", "Codex", "OpenCode", "Kimi Code"],
     },
     {
         id: "editors",
         label: "AI code editors and Copilot",
         verdict: "keep your editor",
-        line: "Editors help you type; intentic manages agent tasks across machines, not inline autocomplete.",
-        body: "Cursor and GitHub Copilot help you write code inside an editor and also offer agent workflows. intentic is useful when you want to manage tasks across agents and machines. It is not a replacement for inline autocomplete or every feature of your IDE.",
-        examples: ["Cursor", "GitHub Copilot", "Zed", "JetBrains AI"],
+        line: "Keep the editor for the code you type. intentic runs agents beside it.",
+        body: "Grok Build, the editor Cursor became, and GitHub Copilot complete lines and also run agents. Use intentic when each agent should run in a Docker sandbox on your computer or a hosted machine.",
+        examples: ["Grok Build", "GitHub Copilot", "Zed", "JetBrains AI"],
     },
     {
         id: "assistants",
         label: "Self-hosted AI assistants",
-        verdict: "compare the workflow",
-        line: "These assistants code too; intentic focuses on repository tasks, separate branches and review.",
-        body: "OpenClaw and Hermes Agent combine memory, messaging and tools. They can code too. intentic focuses on repository tasks, separate working branches and reviewing changes. Choose by the job you need done, not by whether a product calls itself an assistant or an agent.",
+        verdict: "a different job",
+        line: "The unit of work is a reply in chat. intentic's is a repository diff you review before merge.",
+        body: "OpenClaw and Hermes Agent keep memory and talk through chat apps, and they can edit code. Khoj is a self-hosted assistant you run yourself. Pick them when the job is that conversation.",
         examples: ["OpenClaw", "Hermes Agent", "Khoj"],
     },
     {
         id: "orchestrators",
         label: "Multi-agent coding workspaces",
         verdict: "the closest alternatives",
-        line: "Several already offer remote access, mobile clients or automations; compare platforms, licences and review.",
-        body: "Conductor, Superset, Claude Squad, Sculptor and others put multiple coding agents in one interface. Several already offer remote access, mobile clients or automations. Compare operating systems, licences, running costs and how each tool manages machines and reviews.",
-        examples: ["Conductor", "Superset", "T3 Code", "Synara", "Nimbalyst", "Claude Squad", "Vibe Kanban", "Sculptor", "Agentor", "Emdash", "Orca", "Paseo", "Pane", "Intent"],
+        line: "These run several coding agents in one app. Compare the desktop, the licence, and whether the process is sandboxed.",
+        body: "Paradev, Conductor, T3 Code, and the others usually give each task a git worktree on your machine. intentic runs each agent in a Docker sandbox, on your computer or a hosted machine. intentic is MIT, with no feature tiers, and a desktop app runs the sandbox on Windows and Linux.",
+        examples: ["Conductor", "Paradev", "T3 Code", "Synara", "Nimbalyst", "Claude Squad", "Vibe Kanban", "Sculptor", "Agentor", "Emdash", "Orca", "Paseo", "Pane", "Intent"],
     },
     {
         id: "cloud",
         label: "Cloud coding agents",
-        verdict: "managed or self-hosted",
-        line: "Managed agents work while your laptop is off; intentic can too, on a machine you run.",
-        body: "Devin, Jules and other cloud agents can work while your laptop is off. intentic can do the same on an always-on machine you run or rent. Managed services handle more setup; self-hosting gives you more infrastructure choice. Some cloud products also support customer-hosted workers.",
-        examples: ["Devin", "OpenHands", "Google Jules", "Codex cloud", "Claude Code on the web", "Cursor cloud agents", "Replit Agent", "Warp", "Factory"],
+        verdict: "whose computer",
+        line: "A managed agent keeps the repository on the vendor's computers and works after your laptop sleeps.",
+        body: "Devin, OpenHands Cloud, Warp, and Factory do that. intentic can keep working on a hosted machine from $20 a month, or on a computer you leave on. intentic is MIT and free to self-host, and your model plan stays separate.",
+        examples: ["Devin", "OpenHands", "Warp", "Factory", "Codex cloud", "Claude Code on the web", "Grok Build cloud agents", "Replit Agent"],
     },
     {
         id: "sandboxes",
         label: "Agent sandboxes",
         verdict: "isolation, then workflow",
-        line: "Each isolates an agent's machine; intentic sandboxes agents too, then adds the workspace and review.",
-        body: "Docker Sandboxes, E2B and Daytona give an agent an isolated machine to run code in. intentic also runs agents in a sandbox, then adds the browser workspace, worktrees and review around them. Compare how strong the isolation is, where it runs and how the work gets back to you.",
+        line: "These give the agent an isolated machine. intentic does that, then you review a git worktree before merge.",
+        body: "Docker Sandboxes, E2B, and Daytona isolate the run. Docker Sandboxes is a microVM with its own kernel. intentic is a Docker container on your computer or a hosted machine.",
         examples: ["Docker Sandboxes", "E2B", "Daytona"],
     },
 ];
 
 export const comparePages: ComparePage[] = [
-    {
-        slug: "conductor",
-        name: "Conductor",
-        url: "https://www.conductor.build/",
-        navLabel: "intentic vs Conductor",
-        menuBlurb: "A Mac app for parallel agents, with optional managed cloud workspaces.",
-        family: "orchestrators",
-        heading: "Conductor vs intentic: a free, open-source alternative",
-        shortAnswer: "Choose Conductor for a focused Mac workflow and managed cloud, intentic for a self-hosted MIT workspace.",
-        sub: "Compare Conductor pricing, Windows and Linux support, cloud workspaces and remote access. Conductor here means the coding app at conductor.build.",
-        theirPitch: "Conductor is a Mac app for running coding agents in parallel, with separate worktrees, code review and optional managed cloud workspaces.",
-        verdict: [
-            "Choose Conductor for a focused Mac workflow and managed cloud execution. Choose intentic for an MIT-licensed workspace you can run on your own hardware and access in a browser.",
-            "Conductor's local app is free too. The difference is not free versus paid AI: both use your agent accounts, and model usage can cost money.",
-        ],
-        overlap: { title: "Both manage parallel coding agents", body: "Both separate tasks with Git worktrees and let you inspect changes. A worktree is a separate branch and directory, not a security sandbox or a promise of conflict-free merging." },
-        differences: [
-            { title: "Mac app or browser workspace", body: "Conductor's desktop app requires macOS. intentic's browser interface works from Windows, macOS and Linux; its sandbox runs on a supported Docker host. You can use a server instead of keeping a development laptop open." },
-            { title: "Pricing: local work and cloud work", body: "Conductor is free locally. Pro is $50/month; Teams is $60/user/month and currently invite-only. intentic is free to self-host, including sharing and automations. AI usage and optional hosted machines are separate costs." },
-            { title: "Managed cloud or your own machine", body: "Conductor Cloud keeps working after the Mac app closes. intentic runs work on the machine you choose. Both offer automation; Conductor documents webhook routines and other trigger types. Neither makes an offline laptop run jobs." },
-        ],
-        table: [
-            { label: "Licence", intentic: "MIT; free to self-host and modify", them: "Proprietary app with a free local tier" },
-            { label: "Operating systems", intentic: "Browser on Windows, macOS and Linux; Docker host", them: "macOS desktop; Windows and Linux not yet supported" },
-            { label: "Local pricing", intentic: "Free software; AI usage separate", them: "$0 desktop tier; AI usage separate" },
-            { label: "Cloud execution", intentic: "Your always-on machine or optional hosted sandbox", them: "Managed Conductor Cloud on paid plans", theirs: true },
-            { label: "Review workflow", intentic: "Review and land changes in a shared browser workspace", them: "Focused Mac interface for reviewing and merging parallel work", theirs: true },
-            { label: "Remote access", intentic: "Browser access to your workspace", them: "Phone app and collaboration on paid plans" },
-        ],
-        pickThem: "Pick Conductor if you work on a Mac and want a polished, purpose-built interface for parallel agents. Its managed cloud, phone access and collaboration are good reasons to pay if you would rather not maintain an always-on host.",
-        faq: [
-            { question: "Is Conductor free, and what does Pro cost?", answer: "The local desktop tier is free. Pro costs $50/month and adds cloud workspaces, phone access and collaboration. Teams is $60/user/month, currently invite-only. Agent subscriptions or API usage are separate. intentic's self-hosted software is free; optional hosting is not always free." },
-            { question: "Does Conductor work on Windows or Linux?", answer: "Not yet, according to its installation docs. For a browser-based alternative, use intentic from either operating system with a supported sandbox host. T3 Code and Synara are also worth comparing if you specifically want a cross-platform desktop app." },
-            { question: "Is Conductor open source?", answer: "No. Its client uses a proprietary licence. intentic is MIT-licensed, so you can inspect, modify and self-host it. Free desktop access and an open-source licence are different things." },
-            { question: "Conductor vs Superset: what is the main difference?", answer: "Both organise parallel coding agents. Conductor focuses on its Mac app and managed cloud. Superset offers a desktop/CLI workspace, experimental Linux support and paid remote features. Superset is source-available under Elastic License 2.0, not MIT-licensed like intentic." },
-            { question: "Conductor vs T3 Code: which should I choose?", answer: "Choose Conductor for its Mac experience and managed cloud. T3 Code is a free MIT-licensed option with Windows and Linux desktop apps and remote clients. intentic is a third choice when the priority is a shared browser workspace around machines you control." },
-            { question: "Can Conductor run remotely, and is cloud compute extra?", answer: "Yes. Paid plans include Conductor Cloud and phone access. Its pricing page currently says cloud compute has no extra charge, with usage-based pricing planned. Self-hosting Conductor Cloud on your own machines is not currently supported. Check the latest pricing before budgeting." },
-        ],
-        sources: [
-            { label: "Pricing", url: "https://www.conductor.build/pricing" },
-            { label: "Installation", url: "https://www.conductor.build/docs/installation" },
-            { label: "API and routines", url: "https://www.conductor.build/docs/api" },
-            { label: "Worktrees", url: "https://www.conductor.build/docs/guides/git-worktrees/run-claude-code-with-git-worktrees" },
-            { label: "Terms", url: "https://www.conductor.build/terms" },
-        ],
-        verifiedOn: "2026-10-04",
-        meta: { title: "Conductor Alternative: Free & Open Source | intentic", description: "Compare Conductor vs intentic: pricing, Windows and Linux support, open-source licensing, remote access and cloud workspaces. See which fits your workflow.", datePublished: PUBLISHED },
-    },
-    {
-        slug: "superset",
-        name: "Superset",
-        url: "https://superset.sh/",
-        navLabel: "intentic vs Superset",
-        menuBlurb: "A desktop and CLI workspace for agents, with paid remote features.",
-        family: "orchestrators",
-        heading: "Superset vs intentic: compare coding workspaces",
-        shortAnswer: "Choose Superset for its desktop/CLI workflow, intentic for MIT licensing, browser access and self-hosted sharing.",
-        sub: "Looking for a Superset alternative? Compare free plans, open-source licensing, Windows and Linux support, and mobile access. This is superset.sh, not Apache Superset.",
-        theirPitch: "Superset brings coding agents, terminals and diffs into a desktop and CLI workspace, with optional remote, mobile and cloud features.",
-        verdict: [
-            "Superset is a close alternative for managing several coding agents. Choose it for its desktop/CLI workflow and iPhone companion. Choose intentic for an MIT-licensed workspace with browser access and self-hosted sharing.",
-            "Superset's local tier is free. Remote access and automations are paid features, and its source-available licence is not the same as an open-source MIT licence.",
-        ],
-        overlap: { title: "Similar day-to-day work", body: "Both support parallel agent tasks, terminals and reviewing code changes. Superset's Git workspaces use ordinary worktrees; isolation does not remove the need to review and merge changes carefully." },
-        differences: [
-            { title: "Superset pricing and licensing", body: "Free covers one member's local work. Pro is $20/active seat/month, or $15/month billed annually. Remote access and automations are paid. intentic has no software feature or seat charge when self-hosted; AI and optional hosting costs remain." },
-            { title: "Windows, Linux and browser access", body: "Superset supports macOS. Its Linux desktop AppImage is experimental and untested; Windows is planned. There is no supported web dashboard. intentic uses a browser interface and a sandbox on a supported Docker host." },
-            { title: "Mobile work and connected machines", body: "Superset has an iPhone app and a relay for remote work. intentic offers browser access to its shared workspace. Superset schedules need an online, connected target; intentic jobs likewise need a running host. Remote access is not a privacy guarantee." },
-        ],
-        table: [
-            { label: "Licence", intentic: "MIT open source", them: "Source-available Elastic License 2.0; not OSI open source" },
-            { label: "Free plan", intentic: "Self-hosted features and sharing included", them: "One-member local desktop and CLI use" },
-            { label: "Desktop workflow", intentic: "Shared browser interface around sandboxed work", them: "Agent terminals, diffs, CLI, SDK and MCP integration", theirs: true },
-            { label: "Linux and Windows", intentic: "Browser access from either; supported Docker host needed", them: "Experimental Linux desktop; Linux CLI; Windows planned" },
-            { label: "Mobile access", intentic: "Browser access", them: "Native iPhone app; Android not yet", theirs: true },
-            { label: "Automation", intentic: "Scheduled and event-driven turns on a running host", them: "Paid automations; target must be online and relay-connected" },
-        ],
-        pickThem: "Pick Superset if you prefer agent terminals in a desktop app, want its CLI/SDK integrations, or value a native iPhone companion. Its free local tier makes it easy to try. Check the paid remote features and Linux limitations before moving a team onto it.",
-        faq: [
-            { question: "Is superset.sh free, and what does Pro cost?", answer: "Superset's local single-member tier is $0. Pro is $20 per active seat per month, or $180 per seat per year. Model subscriptions and API costs are separate. intentic is free to self-host, with model usage and optional hosted machines paid separately." },
-            { question: "Is Superset an open-source coding workspace?", answer: "Superset uses Elastic License 2.0. Its source is available, but its homepage FAQ explicitly says it is not OSI open source. intentic uses MIT. This comparison is about superset.sh; Apache Superset is a different, unrelated analytics project." },
-            { question: "Does Superset support Windows or Linux?", answer: "Windows support is planned, with no date stated. The Linux x64 desktop AppImage is experimental and untested; the CLI supports Linux x64 and arm64. For browser access from Windows or Linux, compare intentic. For a native desktop app, also examine T3 Code or Synara." },
-            { question: "Does Superset have remote access or a mobile app?", answer: "Yes. Superset offers paid relay-based remote access and an iPhone app. Android is not yet available, and there is no supported web dashboard. The target machine must be online for remote jobs and schedules to run." },
-            { question: "Superset vs Conductor: which is better?", answer: "Conductor is a Mac-focused app with managed cloud workspaces. Superset provides a desktop/CLI workflow, experimental Linux support and paid remote tools. intentic is worth considering if you want an MIT-licensed browser workspace rather than either desktop app." },
-            { question: "Superset vs T3 Code: what should I compare?", answer: "Compare the licence, supported operating systems and remote workflow. T3 Code is MIT-licensed and has cross-platform desktop and mobile clients. Superset is source-available and gates remote features behind paid plans. Both need separate agent accounts or model access." },
-        ],
-        sources: [
-            { label: "Pricing", url: "https://superset.sh/pricing" },
-            { label: "Homepage FAQ and licence", url: "https://superset.sh/" },
-            { label: "FAQ and platform support", url: "https://docs.superset.sh/faq" },
-        ],
-        verifiedOn: "2026-10-04",
-        meta: { title: "Superset Alternative: Pricing & Open Source | intentic", description: "Compare superset.sh vs intentic for parallel coding agents. Check free plans, MIT vs Elastic licensing, Windows and Linux support, remote access and mobile apps.", datePublished: PUBLISHED },
-    },
-    {
-        slug: "t3-code",
-        name: "T3 Code",
-        url: "https://t3.codes/",
-        navLabel: "intentic vs T3 Code",
-        menuBlurb: "A free MIT interface for agents on desktop, browser and mobile.",
-        family: "orchestrators",
-        heading: "T3 Code vs intentic: free coding workspaces compared",
-        shortAnswer: "Choose T3 Code for focused desktop and mobile apps, intentic for sandboxes, shared review and schedules.",
-        sub: "Compare T3 Code pricing, open-source licensing, Windows and Linux support, remote hosts and mobile apps. Both products are free to self-host.",
-        theirPitch: "T3 Code is an open-source interface for multiple coding agents, with desktop, browser and mobile clients and connections to remote machines.",
-        verdict: [
-            "Choose T3 Code for a focused agent interface across desktop and mobile. Choose intentic when you want one browser workspace for agent tasks, sandbox setup, shared reviews and recurring work.",
-            "T3 Code already supports multiple agents and remote hosts. Free software, browser access and self-hosting are shared benefits—not reasons to claim it is behind.",
-        ],
-        overlap: { title: "Free software around existing agents", body: "Both use your agent credentials and can work on your own machines. Both support parallel tasks and Git review. Hosted model usage remains subject to your provider's pricing and limits." },
-        differences: [
-            { title: "Desktop and mobile, or a shared browser", body: "T3 Code has macOS, Windows and Linux desktop apps, plus iOS and Android clients. intentic centres the workflow on a browser workspace, including machine setup, agent permissions and accepting changes." },
-            { title: "Remote hosts are supported by both", body: "T3 Code supports pairing, private networks and desktop-managed SSH. Its hosted web client connects to your own server; it is not managed agent compute. intentic also needs a running host, whether it is your desktop, server or optional hosted sandbox." },
-            { title: "What happens around the coding session", body: "T3 Code offers integrated diffs, commits and pull requests, and can balance new threads across connected machines. intentic also manages sandbox environments, scheduled/event-driven work and the step that lands reviewed changes in the owner's checkout." },
-        ],
-        table: [
-            { label: "Software price", intentic: "Free to self-host; model and optional hosting costs separate", them: "Free software; model costs separate" },
-            { label: "Licence", intentic: "MIT", them: "MIT" },
-            { label: "Clients", intentic: "Shared browser workspace", them: "Desktop, browser, iOS and Android", theirs: true },
-            { label: "Remote machines", intentic: "Connect to your chosen sandbox hosts", them: "Pairing, Tailscale/private networks and SSH" },
-            { label: "Multiple machines", intentic: "Choose the machine for agent work", them: "Load-balancing preferences for new threads", theirs: true },
-            { label: "Code review", intentic: "Inspect changes and land them in the owner's checkout", them: "Diffs, worktrees, commits, push and PR creation" },
-        ],
-        pickThem: "Pick T3 Code if you want a free cross-platform agent app with native mobile clients and straightforward Git actions. Its remote pairing and multi-machine workflow may cover everything you need without adopting a broader sandbox-management workspace.",
-        faq: [
-            { question: "Is T3 Code free and open source?", answer: "Yes. T3 Code is MIT-licensed and free software. Agent subscriptions and API usage can still cost money. intentic has the same free MIT software model, with optional paid hosted machines. Free software is not unlimited free inference." },
-            { question: "Does T3 Code work on Windows and Linux?", answer: "Yes. Desktop builds support macOS, Windows and Linux. SSH-managed remote hosts have narrower documented requirements: Linux or Apple Silicon Macs. Do not assume Windows desktop support also means Windows SSH-host parity." },
-            { question: "Can I access T3 Code remotely or from my phone?", answer: "Yes. T3 Code provides iOS and Android clients, a browser client and connections to your running server. Pairing, T3 Connect, private networks and SSH are supported paths. The machine doing the agent work must remain running and reachable." },
-            { question: "T3 Code vs Codex or OpenCode: are they alternatives?", answer: "They are different parts of the workflow. Codex and OpenCode are coding agents; T3 Code is an interface that can run them alongside other supported agents. intentic can run Codex directly and OpenCode through ACP, with its own workspace and review workflow." },
-            { question: "T3 Code vs Conductor: what is the main difference?", answer: "T3 Code is free MIT software with Windows and Linux desktop support and mobile clients. Conductor focuses on macOS and offers managed cloud workspaces on paid plans. Choose based on client experience and who should operate the compute, not just the number of agents." },
-            { question: "T3 Code vs Superset: which is open source?", answer: "T3 Code uses MIT. Superset uses the source-available Elastic License 2.0, not an OSI open-source licence. Both offer local agent workflows and remote options. intentic also uses MIT and adds a shared browser workspace around sandboxed work." },
-        ],
-        sources: [
-            { label: "Source and licence", url: "https://github.com/pingdotgg/t3code" },
-            { label: "Remote access", url: "https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md" },
-            { label: "Threads and worktrees", url: "https://github.com/pingdotgg/t3code/blob/main/docs/user/thread-sidebar.md" },
-        ],
-        verifiedOn: "2026-10-04",
-        meta: { title: "T3 Code vs intentic: Free Coding Workspaces Compared", description: "Looking for a T3 Code alternative? Compare pricing, MIT licensing, Windows and Linux apps, remote access, mobile clients and shared agent workflows.", datePublished: PUBLISHED },
-    },
-    {
-        slug: "synara",
-        name: "Synara",
-        url: "https://www.trysynara.com/",
-        navLabel: "intentic vs Synara",
-        menuBlurb: "A free MIT workspace with agent handoffs and recurring automations.",
-        family: "orchestrators",
-        heading: "Synara vs intentic: open-source agent workspaces",
-        shortAnswer: "Choose Synara for task-focused desktop work and handoffs, intentic for a shared browser workspace with sandboxes.",
-        sub: "Compare Synara pricing, Windows and Linux apps, headless remote access and automations. This guide covers the coding workspace at trysynara.com.",
-        theirPitch: "Synara is a free, open-source coding workspace with multiple agent providers, task handoffs, review tools and recurring automations.",
-        verdict: [
-            "Synara is a genuine free, self-hosted alternative—not just a Mac chat app. Choose it for its task-focused desktop interface, broad agent support and handoffs. Choose intentic for a shared browser workspace that also manages sandbox environments and connections.",
-            "Both are MIT-licensed and support automations. Compare how each handles your actual tasks and review process; do not choose on an outdated claim that one lacks remote access or scheduling.",
-        ],
-        overlap: { title: "Multiple agents, local work and automations", body: "Both can run coding tasks on your hardware and keep work on separate branches. Synara offers optional worktrees; intentic uses per-conversation worktrees. Hosted providers can still receive prompts and code." },
-        differences: [
-            { title: "Task handoffs and workspace management", body: "Synara lets supported agents hand off tasks while retaining the task environment. intentic combines agent work with machine setup, connected services, permissions and owner-reviewed landing. Agent choice matters, but so does what the workspace manages around it." },
-            { title: "Desktop or self-hosted browser access", body: "Synara ships macOS, Windows and Linux apps plus a headless server. Remote access uses your own network and authentication token. intentic is browser-first. Neither self-hosted option makes an offline host reachable by itself." },
-            { title: "Scheduled work is not unique to intentic", body: "Synara has recurring and heartbeat automations, with pause/resume and failure policies. intentic also starts turns from schedules and events. Test trigger behavior, review settings and recovery on the machine you intend to leave running." },
-        ],
-        table: [
-            { label: "Price and licence", intentic: "Free MIT software; AI/optional hosting separate", them: "Free MIT software; no paid feature tier; AI separate" },
-            { label: "Desktop platforms", intentic: "Browser workspace on a supported sandbox host", them: "macOS, Windows and Linux desktop apps", theirs: true },
-            { label: "Agent portability", intentic: "Supported native runtimes plus ACP agents", them: "Broad provider support and task handoffs", theirs: true },
-            { label: "Remote access", intentic: "Browser access to your shared workspace", them: "Headless server; self-managed LAN or Tailscale access" },
-            { label: "Automation", intentic: "Scheduled and event-driven agent turns", them: "Recurring and heartbeat work with lifecycle controls" },
-            { label: "Review boundary", intentic: "Review before landing in the owner's checkout", them: "Task diffs, terminal/browser context and PR workflow" },
-        ],
-        pickThem: "Pick Synara if you want a no-paywall desktop workspace, switch between several coding agents and value handoffs within a task. Its headless server and recurring automations are substantial features. Try the browser and review flow on a real project before assuming you need another workspace.",
-        faq: [
-            { question: "Is Synara free and open source?", answer: "Yes. Synara uses MIT and has no paid feature tier. Sponsorships fund the project rather than unlock features. You still authenticate with your agent providers and pay any subscription or API charges. intentic is also free MIT software to self-host." },
-            { question: "Does Synara run on Windows and Linux?", answer: "Yes. Synara provides Windows x64 and Linux x86_64 desktop builds, as well as Apple Silicon and Intel Mac builds. It also ships a headless server package with Node and dependency requirements. Check the installation page for your architecture." },
-            { question: "Can Synara be used remotely?", answer: "Yes. Its headless server can be reached through your own LAN or private network such as Tailscale, using your authentication token. That is self-hosted access, not a Synara-managed cloud service. A native mobile app was not established by the sources checked here." },
-            { question: "Does Synara support scheduled automations?", answer: "Yes. Current releases include recurring and heartbeat automations, pause/resume controls and failure policies. They are shipped features, not merely a roadmap item. Running work still requires a usable host and provider access." },
-            { question: "Synara vs T3 Code: what should I compare?", answer: "Synara emphasises task handoffs and recurring automations. T3 Code offers desktop, browser and native mobile clients with remote-machine workflows. Both are free MIT software. Compare their review experience and the agents you actually use." },
-            { question: "Synara vs Superset: which has a free open-source licence?", answer: "Synara is MIT-licensed with no paid feature tier. Superset has a free local tier but uses Elastic License 2.0, and remote features are paid. intentic is another MIT option if you prefer a browser workspace with self-hosted sharing." },
-        ],
-        sources: [
-            { label: "Installation", url: "https://www.trysynara.com/docs/getting-started/installation" },
-            { label: "Changelog and automations", url: "https://www.trysynara.com/changelog" },
-            { label: "Privacy and remote access", url: "https://www.trysynara.com/privacy" },
-            { label: "Sponsorships", url: "https://www.trysynara.com/donors" },
-        ],
-        verifiedOn: "2026-10-04",
-        meta: { title: "Synara vs intentic: Free Open-Source Agent Workspaces", description: "Compare Synara and intentic: free MIT licensing, Windows and Linux support, agent handoffs, remote access and scheduled automations. Find the right workspace.", datePublished: PUBLISHED },
-    },
-    {
-        slug: "nimbalyst",
-        name: "Nimbalyst",
-        url: "https://nimbalyst.com/",
-        navLabel: "intentic vs Nimbalyst",
-        menuBlurb: "Coding agents plus visual editing for documents, diagrams and mockups.",
-        family: "orchestrators",
-        heading: "Nimbalyst vs intentic: compare open-source workspaces",
-        shortAnswer: "Choose Nimbalyst for documents, diagrams and mockups beside code, intentic for sandboxed coding agents and review.",
-        sub: "Compare Nimbalyst pricing, open-source licensing, Windows and Linux support, iOS review and automations. Choose a workflow, not a feature checklist.",
-        theirPitch: "Nimbalyst combines coding agents with visual editing for Markdown, diagrams, data and mockups, plus task boards and an iOS companion.",
-        verdict: [
-            "Choose Nimbalyst when the work includes documents, diagrams or visual mockups alongside code. Choose intentic when you mainly need a shared browser workspace for coding agents, sandbox environments and reviewed changes.",
-            "Both have free self-hosted software. Nimbalyst already supports Windows, Linux, mobile review and scheduled tasks; those are not missing features that intentic alone supplies.",
-        ],
-        overlap: { title: "Agent work with visible review", body: "Both organise tasks and let you inspect edits. Nimbalyst can create a worktree for a session; intentic separates conversations into worktrees and lands accepted work into the owner's checkout." },
-        differences: [
-            { title: "Visual editing or sandbox management", body: "Nimbalyst has editors for Markdown, CSV, Mermaid, Excalidraw and mockups. intentic centres code changes, machine environments and connected tools. If visual documents are the main output, Nimbalyst may be the closer fit." },
-            { title: "Nimbalyst pricing and collaboration", body: "Individuals are free. Teams lists $20/seat/month or $200/seat/year, but is currently free during beta. Its collaboration service is separate from the MIT desktop/iOS code. intentic includes shared-workspace features in its free self-hosted software." },
-            { title: "Mobile review and scheduled tasks", body: "Nimbalyst's iOS app can monitor sessions, send replies and approve changes. Its automations run while Nimbalyst is open. intentic uses browser access and runs schedules on a chosen host, which can be an always-on server." },
-        ],
-        table: [
-            { label: "Software licence", intentic: "MIT", them: "MIT desktop and iOS; collaboration service is separate" },
-            { label: "Personal price", intentic: "Free to self-host; model/hosting costs separate", them: "Free personal workspace; model costs separate" },
-            { label: "Visual documents", intentic: "Files and viewers within the coding workspace", them: "Rich document, diagram, data and mockup editing", theirs: true },
-            { label: "Operating systems", intentic: "Browser interface; supported sandbox host needed", them: "macOS, Windows and Linux desktop apps" },
-            { label: "Mobile workflow", intentic: "Browser access", them: "iOS companion with replies and change approval", theirs: true },
-            { label: "Scheduled work", intentic: "Schedules/events on a running sandbox", them: "Automations while the app is open" },
-        ],
-        pickThem: "Pick Nimbalyst if you want one place for agent-edited documents, diagrams, mockups and code. Its visual editors, task boards and iOS review are useful advantages. An always-on coding server is a different need, not proof that a document-oriented workspace is inferior.",
-        faq: [
-            { question: "Is Nimbalyst free, and what does Teams cost?", answer: "The individual workspace is free. Teams lists $20 per seat per month or $200 per seat per year, but is currently free during beta. No beta end date was stated in the checked pricing page. AI provider costs remain separate." },
-            { question: "Is Nimbalyst open source?", answer: "Its desktop and iOS code is MIT-licensed. Do not assume that licence also covers the separately maintained collaboration service. intentic's self-hosted workspace uses MIT and includes sharing without a software seat fee." },
-            { question: "Does Nimbalyst support Windows, Linux and mobile?", answer: "Yes: macOS, Windows and Linux desktop builds and an iOS companion are documented. The iOS app supports session monitoring, replies and change review. Android availability was not verified in the official sources checked here." },
-            { question: "Nimbalyst vs Cursor or VS Code: is it a full IDE replacement?", answer: "Nimbalyst is an agent workspace with visual document editors, not simply another VS Code distribution. Cursor and VS Code suit editor-first coding. Nimbalyst is attractive when code, notes, diagrams and mockups belong in the same agent workflow." },
-            { question: "Nimbalyst vs Conductor or Superset: what is different?", answer: "All organise agent sessions. Nimbalyst puts more emphasis on visual files and task boards. Conductor focuses on Mac parallel coding and managed cloud; Superset centres agent terminals and desktop/CLI work. intentic focuses on shared browser access and sandbox management." },
-            { question: "Can Nimbalyst schedule agent tasks?", answer: "Yes. It supports daily, weekly and interval automations, with a disabled draft for review before enabling. The app must be open for scheduled work. If you need an always-on server workflow, compare that operational requirement with intentic's host-based schedules." },
-        ],
-        sources: [
-            { label: "Pricing", url: "https://www.nimbalyst.com/pricing/" },
-            { label: "Source and platforms", url: "https://github.com/nimbalyst/nimbalyst" },
-            { label: "Automations", url: "https://nimbalyst.com/docs/session-management/automations/" },
-        ],
-        verifiedOn: "2026-10-04",
-        meta: { title: "Nimbalyst Alternative: Pricing & Workflows | intentic", description: "Compare Nimbalyst vs intentic for coding agents. Check free and team pricing, open-source licences, Windows and Linux support, visual editing and mobile review.", datePublished: PUBLISHED },
-    },
-    {
-        slug: "cursor",
-        name: "Cursor",
-        url: "https://cursor.com/",
-        navLabel: "intentic vs Cursor",
-        menuBlurb: "Keep Cursor for editing, or run its agent in intentic.",
-        family: "editors",
-        heading: "Cursor alternatives: where intentic fits",
-        shortAnswer: "Keep Cursor for AI help while editing; choose intentic to assign, run and review agent tasks.",
-        sub: "Compare Cursor pricing, free and open-source alternatives, local models and cloud agents. intentic is an agent workspace—not a drop-in code editor.",
-        theirPitch: "Cursor combines an AI code editor, a terminal agent and cloud agents that can work in parallel and open pull requests.",
-        verdict: [
-            "Keep Cursor if you want AI help while editing code. Choose intentic when you want to assign tasks to agents, run them on chosen machines and review their work in a shared browser workspace.",
-            "You can also run Cursor's agent inside intentic. That keeps Cursor's account requirements; free workspace software does not turn a paid Cursor plan into free model usage.",
-        ],
-        overlap: { title: "Both support agent-led coding", body: "Both can run parallel work and provide code review. Cursor already has cloud execution, scheduling and customer-hosted workers. The useful distinction is editor-first work versus broader workspace and machine management." },
-        differences: [
-            { title: "Editor replacement or agent workspace?", body: "Cursor provides inline suggestions, chat and agent tools in an IDE. intentic does not replace those typing-time features. It manages supported agents, task environments, permissions and reviewed changes. Keep an editor alongside it when that suits your workflow." },
-            { title: "Free software and Cursor pricing", body: "Cursor has a limited free Hobby plan; Pro is $20/month and Teams is $40/user/month. AI allowances and overages depend on the plan and model. intentic is MIT-licensed and free to self-host; provider accounts and optional hosted machines are separate." },
-            { title: "Self-hosting and local models", body: "Cursor's self-hosted workers run tools on your hardware, but Cursor still runs the agent loop and inference. intentic lets you choose supported runtimes and their model backends. For local inference, use an agent that supports local models; it is not automatic for every agent." },
-        ],
-        table: [
-            { label: "Main workflow", intentic: "Assign tasks and review results in a browser", them: "Edit code with inline AI and IDE tools", theirs: true },
-            { label: "Licence", intentic: "MIT open-source workspace", them: "Proprietary editor and service" },
-            { label: "Starting price", intentic: "Free to self-host; AI/hosting separate", them: "Limited free Hobby; Pro $20/month" },
-            { label: "Cloud work", intentic: "Your always-on host or optional hosted machine", them: "Managed asynchronous cloud agents", theirs: true },
-            { label: "Customer-hosted execution", intentic: "Workspace and agent tools on your sandbox host", them: "Self-hosted workers; agent loop and inference stay hosted" },
-            { label: "Automation", intentic: "Schedules and connected-service events", them: "Cursor Automate schedules and events" },
-        ],
-        together: { title: "Run Cursor's agent in intentic", body: "Use your eligible Cursor account for agent turns in intentic, while keeping Cursor's editor for hands-on work. intentic adds its workspace, machine and review controls; it does not replace Cursor's licence or billing. Other supported agents can work alongside it.", link: { label: "See models and accounts", href: docsHref("models") } },
-        pickThem: "Pick Cursor if most of your day happens inside a code editor and inline suggestions matter. Its integrated IDE and managed cloud agents are real advantages. Adopting intentic makes more sense when coordinating tasks, providers and machines is the problem you need to solve.",
-        faq: [
-            { question: "Is intentic a free, open-source Cursor alternative?", answer: "It is free MIT-licensed workspace software, but not a like-for-like editor replacement. Use it for agent-led coding and shared review. Running Cursor inside it still requires appropriate Cursor access; models and optional hosted compute can cost money." },
-            { question: "What does Cursor cost?", answer: "Cursor offers a limited free Hobby tier, Pro at $20/month and Teams at $40/user/month. Other plans and metered usage are listed on its pricing page. Compare the included allowance, overages and cloud usage, not just the subscription price." },
-            { question: "Can I use local models instead of Cursor's hosted models?", answer: "For a local-model agent workflow, compare OpenCode or Codex CLI configured with a supported local backend. intentic can manage supported agents around that workflow. Cursor's self-hosted worker feature is about tool execution, not running Cursor's inference locally." },
-            { question: "Is Cursor fully self-hosted or offline?", answer: "No. Its customer-hosted workers send task data back to Cursor, which handles planning and inference. Privacy Mode is not an offline mode. With intentic, locally running tools can also send code to hosted providers; check the selected agent and model configuration." },
-            { question: "Cursor vs Claude Code or Codex: what is different?", answer: "Cursor includes a full editor. Claude Code and Codex are coding agents with terminal and other interfaces. All have overlapping agent features, so compare the editing experience, account costs and workflow. intentic can run these supported agents rather than forcing you to pick one for every task." },
-            { question: "Does Cursor already offer cloud agents and scheduling?", answer: "Yes. Cursor offers managed cloud agents, scheduled/event-driven automation and self-hosted workers. intentic is an alternative way to operate a workspace, not the only way to run agents remotely or in parallel. Managed cloud may be preferable if you want less infrastructure work." },
-        ],
-        sources: [
-            { label: "Pricing", url: "https://cursor.com/pricing" },
-            { label: "Cloud agents", url: "https://cursor.com/docs/cloud-agent" },
-            { label: "Self-hosted machines", url: "https://cursor.com/docs/cloud-agent/self-hosted" },
-            { label: "Automate", url: "https://cursor.com/automate" },
-            { label: "Data use", url: "https://cursor.com/en-US/data-use" },
-            { label: "Terms", url: "https://cursor.com/en-US/terms-of-service" },
-        ],
-        verifiedOn: "2026-10-04",
-        meta: { title: "Cursor Alternative: Free, Open-Source Workspace | intentic", description: "Looking for a Cursor alternative? Compare free and open-source options, pricing, local models and cloud agents. Learn when to use intentic alongside Cursor.", datePublished: PUBLISHED },
-    },
-    {
-        slug: "claude-code",
-        name: "Claude Code",
-        url: "https://code.claude.com/docs/en/overview",
-        navLabel: "intentic vs Claude Code",
-        menuBlurb: "Run Claude Code in intentic, or compare free agents and local models.",
-        family: "harnesses",
-        heading: "Claude Code alternatives—and when to keep Claude Code",
-        shortAnswer: "Keep Claude Code; intentic runs it in a shared browser workspace beside other agents, with review.",
-        sub: "Compare free and open-source alternatives, Claude Code pricing, local models and self-hosting. intentic can run Claude Code; it is not a replacement model.",
-        theirPitch: "Claude Code is Anthropic's coding agent, available through terminal, IDE, desktop and hosted workflows, with tools for editing and testing repositories.",
-        verdict: [
-            "Keep Claude Code if you like how it handles coding tasks. intentic runs it inside a shared browser workspace and adds machine management, other agent runtimes and owner-reviewed landing.",
-            "If you want to replace Claude Code itself, compare agents such as OpenCode or Codex. Installing intentic does not remove Claude Code's account costs or automatically move Claude inference onto your machine.",
-        ],
-        overlap: { title: "Claude Code already has more than a CLI", body: "It supports parallel sessions, subagents, remote control and scheduled workflows. intentic builds a workspace around supported agents; it does not claim those capabilities are exclusive." },
-        differences: [
-            { title: "Agent behavior or workspace controls", body: "Claude Code supplies the coding agent and tools. intentic supplies the workspace around the run: sandbox setup, connected services, sharing and the step that lands accepted work. The two solve related but different problems." },
-            { title: "Claude Code pricing and free alternatives", body: "Claude Pro is $20/month; Max starts at $100/month. API access is metered separately, and subscription usage has limits. intentic is free software, not free Claude access. OpenCode and Codex CLI offer open-source agent code, with their own model costs." },
-            { title: "Local execution is not local Claude inference", body: "Claude Code normally calls networked model services. Anthropic also offers customer-hosted runner options that retain hosted control services. Ollama documents an alternative-model integration; that does not mean Claude's model weights run locally or every feature works offline." },
-        ],
-        table: [
-            { label: "What it provides", intentic: "Shared workspace, environments and review around agents", them: "The coding agent, tools and Claude-specific workflows" },
-            { label: "Licence", intentic: "MIT workspace software", them: "Commercial/consumer terms, not an MIT runtime" },
-            { label: "AI cost", intentic: "Your selected provider's account or usage charges", them: "Eligible subscription or separately metered API/provider access" },
-            { label: "Terminal and IDE use", intentic: "Browser-centred agent management", them: "Direct coding workflow in terminal and IDE", theirs: true },
-            { label: "Cloud and remote", intentic: "Workspace on your chosen running host", them: "Hosted routines, web sessions and Remote Control", theirs: true },
-            { label: "Other agent runtimes", intentic: "Run supported agents alongside Claude Code", them: "Claude Code's own agent runtime" },
-        ],
-        together: { title: "Use Claude Code inside intentic", body: "Bring your eligible Claude account or configured provider access and keep the native agent. Review its changes in intentic, or delegate other tasks to another supported runtime. Your provider terms and limits still apply; intentic does not resell or bypass Claude access.", link: { label: "See models and accounts", href: docsHref("models") } },
-        pickThem: "Use Claude Code directly if its terminal, IDE or hosted workflows already cover your needs. It is a good choice when you want Claude's agent behavior without adopting another workspace. Add intentic when shared environments, cross-runtime tasks or a separate acceptance step would help.",
-        faq: [
-            { question: "What are free, open-source alternatives to Claude Code?", answer: "OpenCode is MIT-licensed and Codex CLI is Apache 2.0. Their software is free, but hosted models can cost money. intentic is also MIT-licensed, but is a workspace around agents rather than a substitute agent or a way to get free Claude usage." },
-            { question: "How much does Claude Code cost?", answer: "Claude Code is included in eligible paid Claude plans; Pro is $20/month and Max starts at $100/month. API/provider access can be billed separately. The free Claude plan does not include Claude Code. Check current usage limits and extra-credit rules before choosing." },
-            { question: "Can Claude Code use local models?", answer: "Ollama documents connecting Claude Code to alternative local models through an Anthropic-compatible API. This is an Ollama integration, not local Claude weights or a promise of full feature parity. OpenCode and Codex CLI also document local model backends." },
-            { question: "Can Claude Code be self-hosted?", answer: "You can run its tools locally. Anthropic also offers self-hosted cloud runners on eligible plans, but hosted control and model services remain involved. intentic can host Claude Code's workspace on your hardware; it does not make the agent or inference automatically offline." },
-            { question: "Claude Code vs Cursor or Codex: which should I choose?", answer: "Cursor adds an editor-first experience; Claude Code and Codex offer agent-led coding across several interfaces. Test the agents on your own code and compare costs and review flows. intentic can run supported runtimes side by side, including Claude Code, Cursor and Codex." },
-            { question: "Claude Code vs OpenCode: what is the main difference?", answer: "Claude Code is governed by Anthropic's service and software terms. OpenCode is an MIT-licensed agent with documented cloud and local model choices. Both can work on repositories. intentic adds workspace management to either supported workflow rather than replacing their agent behavior." },
-            { question: "Can I use a Claude Code alternative in VS Code?", answer: "OpenCode and Codex offer editor workflows as well as terminal interfaces. Compare their model costs and integration with your editor. intentic is a separate browser workspace for supported agents, not a drop-in VS Code extension or inline completion replacement." },
-        ],
-        sources: [
-            { label: "Overview and workflows", url: "https://code.claude.com/docs/en/overview" },
-            { label: "Pricing", url: "https://claude.com/pricing" },
-            { label: "Legal and compliance", url: "https://code.claude.com/docs/en/legal-and-compliance" },
-            { label: "Self-hosted environments", url: "https://code.claude.com/docs/en/self-hosted-environments" },
-            { label: "Ollama integration", url: "https://github.com/ollama/ollama/blob/main/docs/integrations/claude-code.mdx" },
-        ],
-        verifiedOn: "2026-10-04",
-        meta: { title: "Claude Code Alternatives: Free & Open Source | intentic", description: "Compare Claude Code alternatives, pricing, local models and self-hosting. Learn when to use OpenCode or Codex, and how intentic can run Claude Code itself.", datePublished: PUBLISHED },
-    },
-    {
-        slug: "opencode",
-        name: "OpenCode",
-        url: "https://opencode.ai/",
-        navLabel: "intentic vs OpenCode",
-        menuBlurb: "OpenCode is already free; add intentic for a broader agent workspace.",
-        family: "harnesses",
-        heading: "OpenCode vs intentic: agent or shared workspace?",
-        shortAnswer: "Use OpenCode as a free, configurable agent; add intentic for other runtimes, sandboxes and shared review.",
-        sub: "Compare OpenCode pricing, local models, self-hosting and alternatives. Both are open source, and intentic can run OpenCode through ACP.",
-        theirPitch: "OpenCode is an MIT-licensed coding agent with terminal, desktop, editor and browser workflows and a choice of cloud or local model backends.",
-        verdict: [
-            "Use OpenCode directly if you want a free, configurable coding agent. Add intentic if you need to manage that agent alongside other runtimes, sandbox environments and shared review.",
-            "OpenCode already supports local models and multiple sessions. intentic is not a cheaper replacement for an agent that is already free; it is an optional workspace around it.",
-        ],
-        overlap: { title: "Both are open-source and self-hostable", body: "Both can work with your own machines and model access. OpenCode supplies the agent; intentic manages supported agents and their workspace. The selected model and service still determine inference costs and data handling." },
-        differences: [
-            { title: "OpenCode pricing: agent vs model service", body: "The agent code is free under MIT. Optional Go plans start at $10/month; Zen offers metered model access and some free offers. Your own providers have their own charges. intentic's self-hosted software is free too, with optional hosting and provider costs separate." },
-            { title: "Local models and provider choice", body: "OpenCode documents Ollama, LM Studio, vLLM and compatible endpoints. Model capability and hardware affect results. intentic does not turn every agent into OpenCode or make all providers interchangeable; it manages supported runtimes and their configurations." },
-            { title: "Permissions are not a merge review", body: "OpenCode can allow, ask about or deny tools. intentic also controls agent access and keeps review before landing changes into the owner's checkout. Approving a command and approving the resulting code are different decisions." },
-        ],
-        table: [
-            { label: "Main role", intentic: "Workspace and operations around agents", them: "Configurable coding agent" },
-            { label: "Software licence", intentic: "MIT", them: "MIT agent code; model/service terms separate" },
-            { label: "Local models", intentic: "Use a supported agent with a local-model backend", them: "Documented Ollama, LM Studio and vLLM support", theirs: true },
-            { label: "Direct interfaces", intentic: "Shared browser workspace", them: "Terminal, desktop, editor and browser workflows", theirs: true },
-            { label: "Tool permissions", intentic: "Workspace permissions plus each runtime's controls", them: "Configurable allow/ask/deny rules" },
-            { label: "Code acceptance", intentic: "Review and land work in the owner's checkout", them: "Review and merge through your chosen Git workflow" },
-        ],
-        together: { title: "Run OpenCode in intentic through ACP", body: "Connect a supported OpenCode ACP setup to intentic and keep OpenCode's model configuration. intentic supplies the workspace and review flow. This does not guarantee every OpenCode interface or version-specific feature appears identically in the browser.", link: { label: "See models and accounts", href: docsHref("models") } },
-        pickThem: "Use OpenCode directly when provider flexibility, local inference or terminal-driven coding is your main goal. Its open-source agent and model configuration may be all you need. Add a workspace only when coordinating tasks, machines and reviews becomes a separate problem.",
-        faq: [
-            { question: "Is OpenCode free and open source?", answer: "Yes. The agent code is MIT-licensed and free to run. That licence does not make every model or hosted service free. Cloud model usage, optional Go/Zen services and infrastructure can cost money. intentic is also MIT-licensed workspace software." },
-            { question: "What does OpenCode cost?", answer: "The agent itself is free. Optional Go starts at $10/month and Go Plus is $40/month, with usage limits. Zen is an optional metered model service. You can also use your own provider or supported local model, with its separate costs and terms." },
-            { question: "Can OpenCode run local models or be self-hosted?", answer: "Yes. OpenCode documents local backends including Ollama, LM Studio and vLLM. Running an agent locally does not make cloud providers or external tools offline. Configure the actual model endpoint and tool access for your intended privacy boundary." },
-            { question: "OpenCode vs Claude Code: which is better?", answer: "OpenCode offers MIT agent code and flexible model backends. Claude Code has Anthropic's agent workflow and commercial terms. Test the agent and model combination on your repository rather than assuming the licence predicts coding quality. intentic can manage either supported setup." },
-            { question: "OpenCode vs Cursor or Codex: what changes?", answer: "Cursor includes an editor; OpenCode is a configurable agent. Codex CLI is also open source and supports local backends. Their models, tools and interfaces differ. intentic lets supported agents work in one workspace, but does not replace their individual behavior." },
-            { question: "Is intentic an OpenCode alternative or an integration?", answer: "Primarily an optional workspace integration. You can run OpenCode through ACP and add shared task, environment and review management. If OpenCode alone covers your needs, there is no requirement to add intentic. If you want a different agent, compare other runtimes directly." },
-        ],
-        sources: [
-            { label: "Current v2 documentation", url: "https://opencode.ai/v2/docs" },
-            { label: "Models", url: "https://opencode.ai/v2/docs/models" },
-            { label: "Permissions", url: "https://opencode.ai/v2/docs/permissions" },
-            { label: "MIT licence", url: "https://github.com/anomalyco/opencode/blob/v2/LICENSE" },
-            { label: "Go pricing", url: "https://opencode.ai/docs/go/" },
-            { label: "Zen", url: "https://opencode.ai/docs/zen/" },
-        ],
-        verifiedOn: "2026-10-04",
-        meta: { title: "OpenCode vs intentic: Pricing, Local Models & Alternatives", description: "Is OpenCode free? Compare pricing, MIT licensing, local models and self-hosting. See OpenCode vs Claude Code, Cursor and Codex, and how intentic runs OpenCode.", datePublished: PUBLISHED },
-    },
-    {
-        slug: "openclaw",
-        name: "OpenClaw",
-        url: "https://openclaw.ai/",
-        navLabel: "intentic vs OpenClaw",
-        menuBlurb: "A self-hosted assistant with messaging, memory and scheduled work.",
-        family: "assistants",
-        heading: "OpenClaw alternatives for coding: compare intentic",
-        shortAnswer: "Choose OpenClaw for an assistant across chat channels, intentic for repository work with branches and review.",
-        sub: "Compare OpenClaw pricing, self-hosting, privacy and coding workflows. Both are free and open source; they organise work differently.",
-        theirPitch: "OpenClaw is a self-hosted AI assistant with messaging integrations, memory, scheduled work and tools for browser, terminal and file tasks.",
-        verdict: [
-            "Choose OpenClaw for a continuing assistant across chat channels and personal workflows. Choose intentic when the main job is repository work with separate branches and a review step before changes land.",
-            "OpenClaw can write code and use sandboxes. The distinction is a purpose-built coding workspace, not whether one product has tools and the other does not.",
-        ],
-        overlap: { title: "Free, self-hosted agents with real tools", body: "Both can automate tasks and interact with files and services. Model calls can still go to hosted providers. Neither an open-source licence nor local conversation storage is an automatic privacy or safety guarantee." },
-        differences: [
-            { title: "Personal continuity or repository review", body: "OpenClaw combines memory and messaging with actions across your services. intentic organises repository tasks, per-conversation worktrees and owner-reviewed landing. Choose based on whether the result is ongoing assistance or changes you need to inspect and merge." },
-            { title: "OpenClaw security needs configuration", body: "OpenClaw sandboxing is disabled initially. When enabled, tool execution uses the configured backend; elevated execution can bypass it. intentic runs tasks in a sandbox, but permissions, secrets and model routing still need deliberate setup. A worktree alone is not a security boundary." },
-            { title: "Pricing and self-hosted privacy", body: "OpenClaw has no project subscription charge. intentic is also free to self-host. Model access, hardware and third-party services are separate. For privacy, trace both tool execution and model requests instead of assuming locally stored memory means code never leaves." },
-        ],
-        table: [
-            { label: "Software price and licence", intentic: "Free MIT workspace", them: "Free MIT assistant" },
-            { label: "Main workflow", intentic: "Repository tasks and accepting code changes", them: "Continuing assistance across messaging and services", theirs: true },
-            { label: "Memory and channels", intentic: "Workspace/task context and connected channels", them: "Personal-assistant memory and broad messaging integrations", theirs: true },
-            { label: "Coding tools", intentic: "Supported coding runtimes, terminals and review", them: "Shell, files, browser and extensible tools" },
-            { label: "Work isolation", intentic: "Sandbox environment plus per-conversation Git worktrees", them: "Optional tool sandbox; session separation is not file isolation" },
-            { label: "Model privacy", intentic: "Depends on runtime, model endpoint and tool configuration", them: "Depends on model provider, channels and tool configuration" },
-        ],
-        together: { title: "Let an assistant request coding work", body: "An OpenClaw workflow that can call a webhook can start a configured intentic automation. The coding task can then produce changes for review. This requires setup and access controls; it is not a claim that every OpenClaw skill has a built-in intentic integration.", link: { label: "Set up an automation", href: docsHref("automations") } },
-        pickThem: "Pick OpenClaw if messaging, memory and personal workflows matter more than a dedicated code-review workspace. Its coding and sandbox tools can be useful too. You may not need intentic unless managing branches, task environments and accepted changes becomes a distinct requirement.",
-        faq: [
-            { question: "Is OpenClaw free and open source?", answer: "Yes. OpenClaw is MIT-licensed and has no project subscription fee. Model providers, hardware and third-party hosting can charge separately. intentic is also free MIT software to self-host; optional hosted machines and AI usage are separate costs." },
-            { question: "Is intentic a self-hosted OpenClaw alternative?", answer: "For coding work, yes: it provides a self-hosted workspace around agents and repository review. For a continuing personal assistant across chat apps, OpenClaw is a closer fit. The products overlap in tools and automation, but are not interchangeable in every workflow." },
-            { question: "OpenClaw vs Hermes Agent: what should I compare?", answer: "Both are free, self-hosted assistants with memory, tools and messaging workflows. Compare channel support, reusable skills, execution backends and the model configuration you want. intentic is the more specialised option when repository tasks and reviewed landing are the main goal." },
-            { question: "Can OpenClaw write code and run in a sandbox?", answer: "Yes. It can use shell, file and browser tools, and supports configured sandbox backends. Sandboxing is initially disabled, and elevated tools can bypass it. Session separation is not the same as a separate filesystem or Git branch for every task." },
-            { question: "Is OpenClaw private and secure because it is self-hosted?", answer: "Not automatically. Conversation state may live on your hardware, while prompts reach model providers and messages reach chat services. Review permissions, sandbox settings and external connections. Local execution, local inference and local storage are separate questions." },
-            { question: "What is a free OpenClaw alternative for coding?", answer: "For an agent, compare OpenCode or Codex CLI. For a workspace around coding agents, compare intentic, T3 Code or Synara. For a continuing assistant, compare Hermes Agent. Free software does not eliminate model or hosting costs." },
-        ],
-        sources: [
-            { label: "Repository and licence", url: "https://github.com/openclaw/openclaw" },
-            { label: "Sandboxing", url: "https://docs.openclaw.ai/gateway/sandboxing" },
-        ],
-        verifiedOn: "2026-10-04",
-        meta: { title: "OpenClaw Alternatives for Coding & Self-Hosting | intentic", description: "Compare OpenClaw vs intentic: free MIT software, pricing, self-hosting, privacy, sandboxing and code review. Learn when OpenClaw or Hermes is the better fit.", datePublished: PUBLISHED },
-    },
-    {
-        slug: "hermes",
-        name: "Hermes Agent",
-        url: "https://hermes-agent.nousresearch.com/",
-        navLabel: "intentic vs Hermes Agent",
-        menuBlurb: "An assistant with persistent memory, reusable skills and scheduled jobs.",
-        family: "assistants",
-        heading: "Hermes Agent alternatives for coding and self-hosting",
-        shortAnswer: "Choose Hermes Agent for memory and reusable skills, intentic for repository work on branches with review.",
-        sub: "Compare Hermes Agent pricing, local models, privacy and OpenClaw. This guide covers the MIT-licensed agent from Nous Research, not unrelated Hermes hosting services.",
-        theirPitch: "Hermes Agent combines persistent memory, reusable skills, scheduled jobs and coding tools across terminal, desktop and messaging interfaces.",
-        verdict: [
-            "Choose Hermes Agent for an assistant that remembers work and reuses skills across conversations. Choose intentic for a repository workspace with separate working branches and explicit review before changes reach the main checkout.",
-            "Hermes is already free, open source and capable of coding on local or remote backends. intentic's advantage is the workflow around repository tasks, not exclusive access to tools or self-hosting.",
-        ],
-        overlap: { title: "Both can code and automate work", body: "Hermes supports files, terminals, browsers, delegation and cron jobs. intentic supplies coding-agent workflows and scheduled/event-driven tasks. Compare the work organisation and review boundary, not just a list of tools." },
-        differences: [
-            { title: "Memory and skills, or branches and review", body: "Hermes keeps persistent memory and adapts reusable skills. That is not the same as retraining model weights. intentic centres task conversations, Git worktrees and acceptance of changes. An assistant's continuity and a coding workspace's review process serve different needs." },
-            { title: "Execution backends and isolation", body: "Hermes supports local, Docker, SSH and managed sandbox backends. Its documented Docker mode shares one container across the process, including delegated agents. intentic separates conversations with worktrees inside a sandbox. Filesystem isolation and Git isolation are not interchangeable." },
-            { title: "Hermes pricing and local models", body: "The MIT agent is free. Optional Nous Portal plans and hosting are separate services. Hermes can use configurable providers and local-model setups. intentic is also free to self-host; the chosen runtime and backend determine model charges and where prompts go." },
-        ],
-        table: [
-            { label: "Software licence", intentic: "MIT", them: "MIT" },
-            { label: "Continuity", intentic: "Repository task and workspace history", them: "Persistent memory and reusable, evolving skills", theirs: true },
-            { label: "Execution backends", intentic: "Sandbox on chosen hardware or optional hosting", them: "Local, Docker, SSH and multiple managed backends", theirs: true },
-            { label: "Parallel code changes", intentic: "Per-conversation worktree with review before landing", them: "Delegation and coding tools; Git workflow is up to your setup" },
-            { label: "Recurring work", intentic: "Schedules and service events", them: "Cron jobs with messaging delivery" },
-            { label: "Running costs", intentic: "Model usage and optional hosted compute", them: "Model access and optional Portal/hosting" },
-        ],
-        together: { title: "Keep the assistant and delegate repository work", body: "If your Hermes setup can make an authenticated webhook request, it can start a configured intentic automation. Keep assistant continuity in Hermes and review repository changes in intentic. Build and permission that integration explicitly rather than assuming it ships ready to use.", link: { label: "Set up an automation", href: docsHref("automations") } },
-        pickThem: "Pick Hermes Agent if long-term memory, reusable skills and cross-channel assistance are central to your work. Its configurable models and execution backends are real strengths. A separate coding workspace is useful only if you need stronger task organisation and review around repository changes.",
-        faq: [
-            { question: "Is Hermes Agent free and open source?", answer: "Yes. Nous Research's Hermes Agent is free MIT-licensed software. Optional Nous Portal plans, model usage and hosting are separate. Do not confuse a third-party Hermes hosting price with a mandatory subscription for the agent." },
-            { question: "How much does Hermes Agent cost?", answer: "The agent has no software subscription fee. The homepage lists optional Nous Portal tiers at $0, $20, $100 and $200 per month. These are service plans, not a licence requirement. Your model backend and hosting choice determine the full running cost." },
-            { question: "Can Hermes Agent use local models and be self-hosted?", answer: "Yes. Hermes supports configurable providers and local-model setups, and several execution backends including local, Docker and SSH. Self-hosting tools does not make a configured cloud model or external service local. Check each connection separately." },
-            { question: "Hermes Agent vs OpenClaw: which is better?", answer: "Both are self-hosted assistants with memory, tools and messaging. Compare the channels, skill system, execution backends and controls you need. Neither is automatically a purpose-built multi-agent code-review workspace. intentic is worth comparing when accepted repository changes are the main output." },
-            { question: "Is Hermes Agent private because it runs locally?", answer: "Local state can stay on your host, but model calls and third-party tools can still send data elsewhere. Check the selected backend, provider policy and credentials. A Docker container protects execution differently from a separate Git worktree; neither alone guarantees privacy." },
-            { question: "What is a Hermes Agent alternative for coding?", answer: "OpenCode or Codex CLI are options for a coding agent. intentic is an option for a workspace around supported agents, with separate branches and reviewed landing. Hermes itself can code, so switch only if the repository workflow—not simply tool access—is what you need to improve." },
-            { question: "Hermes Agent vs Claude Code: which is for coding?", answer: "Both can code. Claude Code focuses on coding-agent workflows; Hermes combines coding tools with assistant memory, reusable skills and messaging. intentic can run Claude Code in a repository workspace. Choose based on the work organisation and review process you need." },
-        ],
-        sources: [
-            { label: "Source, models and licence", url: "https://github.com/NousResearch/hermes-agent" },
-            { label: "Tools and execution backends", url: "https://hermes-agent.nousresearch.com/docs/user-guide/features/tools" },
-        ],
-        verifiedOn: "2026-10-04",
-        meta: { title: "Hermes Agent Alternatives: Pricing & Self-Hosting | intentic", description: "Compare Hermes Agent vs intentic and OpenClaw. Check free MIT licensing, pricing, local models, privacy, execution backends and repository review workflows.", datePublished: PUBLISHED },
-    },
-    {
-        slug: "cloud-agents",
-        name: "Cloud coding agents",
-        url: "https://jules.google/",
-        navLabel: "intentic vs cloud coding agents",
-        menuBlurb: "Compare managed cloud agents with an always-on, self-hosted coding workspace.",
-        family: "cloud",
-        heading: "Cloud coding agent alternatives: managed vs self-hosted",
-        shortAnswer: "Choose managed cloud agents to skip maintenance, intentic for a shared workspace on hardware you choose.",
-        sub: "Compare Devin, Jules, Codex cloud, Claude Code and Cursor cloud agents with a workspace on your own machine. Check pricing, privacy and maintenance separately.",
-        theirPitch: "Cloud coding agents run repository tasks remotely and return changes or pull requests. Products differ in hosting, models, review controls and data policies.",
-        verdict: [
-            "Choose managed cloud agents when you want asynchronous coding without maintaining the execution environment. Choose intentic when you want a shared browser workspace on hardware you choose, with supported agent and provider options.",
-            "Self-hosting is not automatically cheaper or more private. Include compute, model usage and maintenance in the decision. Some cloud products also offer customer-hosted workers, so this is not a simple cloud-versus-local divide.",
-        ],
-        overlap: { title: "Both can work while your laptop is off", body: "A managed cloud agent can keep running remotely. intentic can too if its sandbox is on an always-on server or hosted machine. Both can produce changes for human review; neither makes code correct merely by opening a pull request." },
-        differences: [
-            { title: "Local vs cloud execution", body: "Jules uses a cloud VM; Codex cloud uses task workspaces. intentic runs agent tools on the chosen sandbox host. Devin Outposts and Cursor self-hosted machines are important exceptions: execution can be customer-hosted while parts of the service remain in the vendor cloud." },
-            { title: "Compare the complete running cost", body: "Managed products use different subscriptions, allowances and usage charges. intentic's self-hosted software is free, but models, hardware or rented compute may cost money. A free tier is useful for trials; it does not establish the cheapest option for your workload." },
-            { title: "Privacy: trace the actual data flow", body: "Check execution location, model endpoints, transcripts and secret handling separately. Hosted models may receive code even when tools run locally. Cursor documents runtime-redacted secrets, so it is wrong to say every cloud agent necessarily sends raw credentials to the model." },
-        ],
-        table: [
-            { label: "Setup and maintenance", intentic: "You manage a host, or choose optional hosting", them: "Managed environments reduce infrastructure work", theirs: true },
-            { label: "Execution", intentic: "Your sandbox host", them: "Vendor cloud; customer-hosted options on some products" },
-            { label: "Always-on jobs", intentic: "Use an always-on sandbox", them: "Remote jobs continue independently of a laptop", theirs: true },
-            { label: "Agent choice", intentic: "Supported runtimes and their provider configurations", them: "Product-specific agents, models and integrations" },
-            { label: "Review", intentic: "Review before landing in the owner's checkout", them: "Product-specific diffs, revisions and pull requests" },
-            { label: "Privacy", intentic: "Depends on model/tool routing as well as hosting", them: "Depends on service policy, deployment and secret controls" },
-        ],
-        pickThem: "Pick managed cloud agents if avoiding environment maintenance is worth the price and their model, access and data controls meet your requirements. Test the review process and reliability on your own repository. Owning infrastructure is useful, but it is also work.",
-        faq: [
-            { question: "Which cloud coding agent is best?", answer: "There is no universal best. Compare Devin, Jules, Codex cloud, Claude Code and Cursor on the same repository task. Look at setup, test results, revisions, pricing and data policies. intentic is an alternative when owning the workspace and choosing supported runtimes matters more than turnkey hosting." },
-            { question: "Are there free, open-source cloud coding agent alternatives?", answer: "OpenHands is an open-source agent option; intentic, T3 Code and Synara offer open-source workspaces around agents. You still need model access and compute. Some managed services have free tiers, but their limits and licences differ. Free software is not free hosting." },
-            { question: "Can I self-host coding agents that work while my laptop is off?", answer: "Yes. Run a supported agent workspace on an always-on server or hosted machine. intentic gives browser access to that workspace. If the sandbox lives on the laptop you turn off, the jobs stop too; self-hosting does not remove the need for running hardware." },
-            { question: "Do self-hosted agents keep all code and credentials local?", answer: "Not necessarily. Hosted inference may receive code or tool results. External tools and messaging services create other data paths. Inspect the runtime, model configuration, logs and secret handling. Execution on your hardware is only one part of the privacy boundary." },
-            { question: "Codex vs Jules vs Claude Code: what should I compare?", answer: "Compare repository setup, supported models, triggers, human review and current usage limits. Jules documents a cloud-VM workflow; Codex and Claude Code also have local interfaces. Do not assume features, quotas or data policies are the same across local and hosted versions." },
-            { question: "Can a cloud coding agent run on my own infrastructure?", answer: "Sometimes. Devin Outposts and Cursor self-hosted machines support customer-hosted execution, while planning or inference can remain hosted. intentic runs its workspace on your chosen host. Ask where tools, model requests and stored task records go—not just whether a product says self-hosted." },
-        ],
-        sources: [
-            { label: "Codex cloud overview", url: "https://learn.chatgpt.com/docs/cloud" },
-            { label: "Cursor cloud security", url: "https://prod.cursor.com/docs/cloud-agent/security" },
-            { label: "Cursor self-hosted machines", url: "https://cursor.com/docs/cloud-agent/self-hosted" },
-            { label: "Devin Outposts", url: "https://docs.devin.ai/cloud/outposts/overview" },
-            { label: "OpenHands project", url: "https://github.com/OpenHands/OpenHands" },
-        ],
-        verifiedOn: "2026-10-04",
-        meta: { title: "Cloud Coding Agent Alternatives: Self-Hosted | intentic", description: "Compare cloud coding agents with self-hosted alternatives. Explore Devin, Jules, Codex and Claude Code workflows, pricing, privacy, review and always-on jobs.", datePublished: PUBLISHED },
-    },
-    {
-        slug: "devin",
-        name: "Devin",
-        url: "https://devin.ai/",
-        navLabel: "intentic vs Devin",
-        menuBlurb: "An engineering agent with cloud sessions and customer-hosted Outposts.",
-        family: "cloud",
-        heading: "Devin alternatives: free and self-hosted workspaces",
-        shortAnswer: "Choose Devin for a managed engineering service, intentic to operate your own workspace and pick agents.",
-        sub: "Compare Devin pricing, Outposts, privacy and open-source alternatives. intentic is a workspace for supported coding agents, not a clone of Devin's agent.",
-        theirPitch: "Devin is an engineering agent with cloud, desktop and CLI workflows, code review, integrations and customer-hosted execution through Outposts.",
-        verdict: [
-            "Choose Devin for an integrated engineering service with managed cloud sessions and team integrations. Choose intentic if you want to operate the workspace yourself and choose among supported agent runtimes.",
-            "Devin can run tools on customer infrastructure through Outposts. The distinction is who controls the workspace, agent and inference—not an outdated claim that Devin can only execute on vendor machines.",
-        ],
-        overlap: { title: "Both produce changes for review", body: "Both support repository work, tests and automation. Devin provides code review and pull-request workflows. intentic uses per-conversation worktrees and owner-reviewed landing. Human review is necessary in either setup." },
-        differences: [
-            { title: "Devin pricing: read the current plan", body: "Devin's Desktop page lists Free, Pro at $20/month and Max at $200/month. Teams is $80/month plus $40/month per full seat. These displayed subscriptions do not imply unlimited cloud jobs. intentic is free to self-host; model and optional compute costs remain." },
-            { title: "What Devin Outposts self-hosts", body: "Outposts moves repository access, commands and file edits onto customer machines. Devin still hosts inference, planning and the session queue. With intentic, you run the workspace on your chosen host and configure supported runtimes; hosted models may still receive code." },
-            { title: "Turnkey service or runtime choice", body: "Devin combines its own agent, cloud sessions, review and Slack/Teams entry points. intentic lets different supported agents work in one browser workspace. More choice is useful when you need it, but a managed service can reduce setup and maintenance." },
-        ],
-        table: [
-            { label: "Main offering", intentic: "Workspace around supported coding runtimes", them: "Integrated engineering agent and service" },
-            { label: "Software costs", intentic: "Free MIT workspace; provider/hosting costs separate", them: "Free and paid plans; usage and quotas depend on tier" },
-            { label: "Managed cloud", intentic: "Self-host or use optional hosted machines", them: "Turnkey cloud sessions with a VM per session", theirs: true },
-            { label: "Customer infrastructure", intentic: "Run the workspace and agent tools on your host", them: "Outposts executes tools locally; inference/planning stay hosted" },
-            { label: "Team workflow", intentic: "Shared workspace, connected services and reviewed landing", them: "Integrated engineering, code review and Slack/Teams workflows", theirs: true },
-            { label: "Agent choice", intentic: "Choose supported runtimes per conversation", them: "Devin's own agent workflow" },
-        ],
-        pickThem: "Pick Devin if you want one managed engineering product and its cloud sessions, code review and integrations fit your team. Outposts may suit customer-hosted execution requirements without abandoning the service. Choose intentic when runtime choice and operating your own workspace are worth the extra setup.",
-        faq: [
-            { question: "What is a free, open-source Devin alternative?", answer: "OpenHands is an open-source coding-agent option. intentic is a free MIT-licensed workspace around supported agents, not a reimplementation of Devin's agent. Model usage and compute can cost money in either open-source setup. Compare the workflow as well as the licence." },
-            { question: "How much does Devin cost?", answer: "The current Desktop page lists Free at $0, Pro at $20/month, Max at $200/month, and Teams at $80/month plus $40 per full seat. Enterprise pricing is quoted separately. Check cloud allowances and usage terms; those subscription prices are not a promise of unlimited work." },
-            { question: "Can Devin be self-hosted with Outposts?", answer: "Outposts runs commands, file edits and repository access on customer infrastructure. Inference, planning and the session queue remain in Devin's cloud. It is not a fully offline self-hosted copy of the service. Current access and setup requirements are documented per plan and deployment." },
-            { question: "Devin vs OpenHands: what is the main trade-off?", answer: "Devin offers an integrated commercial service; OpenHands is an open-source agent option. The relevant questions are deployment effort, model choice, actual task performance and review. intentic is another option at the workspace level, managing supported agents rather than replacing their behavior." },
-            { question: "Is Devin private when it runs on my infrastructure?", answer: "Outposts controls where tools execute, but task context still reaches Devin for planning and inference. Read the service's data and deployment terms separately. intentic also needs a deliberate model/tool configuration; self-hosting alone does not mean prompts never leave the machine." },
-            { question: "Devin vs intentic: which should I choose?", answer: "Choose Devin for its managed agent service and integrated engineering workflow. Choose intentic for an MIT workspace you operate, with supported runtime choice and reviewed landing. Test both on a representative task and count model usage, compute and maintenance in the cost." },
-            { question: "Devin vs Cursor or Claude Code: what is different?", answer: "Devin provides an integrated engineering service, including managed cloud work. Cursor includes an editor, while Claude Code centres its coding-agent workflow. These products have overlapping agent features. Compare interfaces, actual task results and deployment needs rather than assuming one is universally more autonomous." },
-        ],
-        sources: [
-            { label: "Desktop and current pricing", url: "https://devin.ai/desktop" },
-            { label: "Outposts overview", url: "https://docs.devin.ai/cloud/outposts/overview" },
-            { label: "OpenHands alternative", url: "https://github.com/OpenHands/OpenHands" },
-        ],
-        verifiedOn: "2026-10-04",
-        meta: { title: "Devin Alternatives: Free & Self-Hosted Options | intentic", description: "Compare Devin vs intentic: current pricing, open-source alternatives, Outposts, privacy and code review. Choose a managed service or a workspace you run yourself.", datePublished: "2026-09-22" },
-    },
-    {
-        slug: "github-copilot",
-        name: "GitHub Copilot",
-        url: "https://github.com/features/copilot",
-        navLabel: "intentic vs GitHub Copilot",
-        menuBlurb: "Compare editor completions and GitHub cloud agents with a shared agent workspace.",
-        family: "editors",
-        heading: "GitHub Copilot alternatives: where intentic fits",
-        shortAnswer: "Choose Copilot for editor help and GitHub workflows, intentic for one workspace across agents and machines.",
-        sub: "Compare Copilot pricing, free and open-source alternatives, local models and self-hosting. intentic does not replace an inline completion extension.",
-        theirPitch: "GitHub Copilot provides editor suggestions, chat, local agent tools, a terminal CLI and cloud workflows built around GitHub repositories and pull requests.",
-        verdict: [
-            "Choose Copilot for AI help inside your editor and GitHub-centred agent workflows. Choose intentic when you want a shared browser workspace across supported coding runtimes and machines.",
-            "Copilot now supports bring-your-own models, including local endpoints on supported surfaces. intentic is not the only path to local inference, scheduling or parallel work.",
-        ],
-        overlap: { title: "Both support tasks and human review", body: "Copilot's cloud agent works through branches and pull requests, with review controls and scheduled/event-driven automations. intentic uses worktrees and owner-reviewed landing. Neither removes the need to check generated code." },
-        differences: [
-            { title: "Inline completions or a shared workspace", body: "Copilot is a closer fit if you want suggestions while typing in VS Code or another supported IDE. intentic focuses on assigning tasks, managing environments and accepting agent changes. Keep Copilot in your editor if those features still help." },
-            { title: "Copilot pricing and free options", body: "Copilot Free has limits. Pro is $10/month and Pro+ is $39/month; usage credits and cloud-related charges depend on the plan. Supported BYOK workflows can work without a Copilot subscription. intentic is free MIT software, with model and optional hosting costs separate." },
-            { title: "Local models do not self-host all of GitHub", body: "Copilot CLI documents local providers such as Ollama and compatible endpoints. That is not a self-hosted copy of the GitHub cloud agent. intentic hosts its workspace on your chosen machine; local inference still depends on the agent and endpoint you configure." },
-        ],
-        table: [
-            { label: "Typing-time assistance", intentic: "Not an inline completion extension", them: "Completions and chat inside supported IDEs", theirs: true },
-            { label: "Workspace licence", intentic: "MIT", them: "Commercial service; CLI has a separate custom licence" },
-            { label: "Starting costs", intentic: "Free self-hosted workspace; models/hosting separate", them: "Limited Free tier; Pro $10/month; BYOK has separate terms" },
-            { label: "GitHub workflow", intentic: "Connect GitHub alongside other workspace services", them: "Integrated issue, branch, review and PR workflows", theirs: true },
-            { label: "Local inference", intentic: "Use a supported agent with a local backend", them: "Supported BYOK surfaces can use local endpoints" },
-            { label: "Cloud execution", intentic: "Your running sandbox or optional hosted machine", them: "Cloud agent in a temporary GitHub Actions environment" },
-        ],
-        together: { title: "Keep Copilot in your editor", body: "Use Copilot for completions and editor tasks, then use intentic for longer work with its supported runtimes. The shared repository is the connection. This is not a claim that intentic runs the Copilot runtime as a built-in agent or replaces Copilot's GitHub-specific features." },
-        pickThem: "Pick Copilot if your team lives in GitHub and you want integrated editor, issue and pull-request workflows. Its low entry price, free tier and supported local BYOK options are worth evaluating. Add intentic when a broader workspace across agents and machines is genuinely useful.",
-        faq: [
-            { question: "Is intentic a free, open-source GitHub Copilot alternative?", answer: "It is a free MIT workspace for agent-led coding, not a drop-in autocomplete extension. If you want to replace inline suggestions, compare editor-focused tools such as the self-hosted Tabby server and VS Code extension. If you want to manage coding tasks across supported agents, intentic is a relevant alternative. Model and hosting costs remain separate." },
-            { question: "What does GitHub Copilot cost?", answer: "Copilot offers a limited Free tier. Individual Pro is $10/month and Pro+ is $39/month; other individual and team plans have different credits and limits. Cloud work can also involve Actions usage. Check current allowances rather than relying on old premium-request counts." },
-            { question: "Can GitHub Copilot use local models?", answer: "Yes, on supported BYOK surfaces. The CLI documents Ollama, vLLM, Foundry Local and compatible endpoints. A supported local endpoint can avoid hosted model calls. GitHub's offline flag does not stop traffic to a remote provider you configure, so inspect the actual setup." },
-            { question: "Can I self-host GitHub Copilot?", answer: "Local CLI execution and local BYOK do not mean you can self-host the entire GitHub cloud-agent service. If you need an owner-operated workspace, compare intentic. If you only need local model inference, Copilot's supported BYOK workflow may already solve that problem." },
-            { question: "Copilot vs Cursor, Claude Code or Codex: what changes?", answer: "Copilot centres supported editors and GitHub. Cursor includes its own editor; Claude Code and Codex provide agent-led coding workflows across several interfaces. Test the task and review experience, not just a feature count. intentic manages supported runtimes without replacing all these editor features." },
-            { question: "Can I use Copilot alongside intentic?", answer: "Yes. Keep Copilot in your editor and use intentic's supported agents for other repository tasks. Review and coordinate changes through Git. This does not imply Copilot is a built-in intentic runtime or that its subscription and service terms stop applying." },
-        ],
-        sources: [
-            { label: "Plans and pricing", url: "https://github.com/features/copilot/plans" },
-            { label: "Cloud coding agent", url: "https://docs.github.com/en/copilot/concepts/agents/coding-agent/about-coding-agent" },
-            { label: "Bring your own models", url: "https://docs.github.com/en/copilot/concepts/models/bring-your-own-key" },
-            { label: "CLI local providers", url: "https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/use-byok-models" },
-            { label: "CLI licence", url: "https://github.com/github/copilot-cli/blob/main/LICENSE.md" },
-            { label: "Tabby completion alternative", url: "https://github.com/TabbyML/tabby" },
-        ],
-        verifiedOn: "2026-10-04",
-        meta: { title: "GitHub Copilot Alternatives: Free & Open Source | intentic", description: "Compare GitHub Copilot vs intentic: free alternatives, pricing, local models, self-hosting and GitHub workflows. Learn when to keep Copilot in your editor.", datePublished: "2026-09-22" },
-    },
-    {
-        slug: "codex",
-        name: "Codex",
-        url: "https://learn.chatgpt.com/docs",
-        navLabel: "intentic vs Codex",
-        menuBlurb: "Codex CLI is already open source; run it alone or inside intentic.",
-        family: "harnesses",
-        heading: "Codex alternatives—and how intentic runs Codex",
-        shortAnswer: "Keep Codex; run it directly, or in intentic for shared environments, other agents and review.",
-        sub: "Compare OpenAI Codex pricing, free access, local models and cloud tasks. Codex CLI is open source; intentic adds a shared workspace around the agent.",
-        theirPitch: "Codex is OpenAI's coding agent, with CLI, app, IDE and cloud workflows for repository tasks. Its CLI is open source and supports local model backends.",
-        verdict: [
-            "Keep Codex if you like its coding agent. Use it directly for terminal, app or cloud work, or run the native agent in intentic for shared environments, other runtimes and owner-reviewed landing.",
-            "If you need a different agent, compare Claude Code or OpenCode. intentic is not a replacement model, and Codex CLI already offers open-source code and local-model support.",
-        ],
-        overlap: { title: "Parallel tasks and review are shared capabilities", body: "Codex supports concurrent tasks and subagents. Cloud jobs can return changes and test results for review or pull requests. intentic also supports parallel work; its added value is the broader workspace and acceptance process." },
-        differences: [
-            { title: "Codex CLI, cloud service and workspace", body: "Codex CLI uses Apache 2.0. The hosted cloud service and IDE extension are not open-source copies of that CLI. intentic's workspace uses MIT. Compare the specific surface you need rather than treating every Codex product as one licence or deployment." },
-            { title: "Codex pricing and free access", body: "Free-plan access is rollout-dependent; paid plans have different allowances. Plus is $20/month, while API access is metered separately and does not include cloud integrations. Local and cloud subscription usage can share limits. intentic does not change those provider rules." },
-            { title: "Local models or cloud execution", body: "Codex CLI supports Ollama and LM Studio through its local-provider options. Codex cloud runs tasks remotely. intentic can host native Codex on a chosen machine. Running tools locally does not mean OpenAI requests or every external tool stay offline." },
-        ],
-        table: [
-            { label: "Main role", intentic: "Workspace around supported coding agents", them: "Codex agent across terminal, app and hosted interfaces" },
-            { label: "Open-source licence", intentic: "MIT workspace", them: "Apache 2.0 CLI; hosted service/IDE terms separate" },
-            { label: "Local models", intentic: "Use a supported runtime with a local backend", them: "CLI supports Ollama and LM Studio" },
-            { label: "Direct agent interface", intentic: "Browser workspace and task controls", them: "Native CLI and app workflows", theirs: true },
-            { label: "Managed cloud", intentic: "Choose an always-on host or optional hosting", them: "Remote task workspaces and PR workflow", theirs: true },
-            { label: "Runtime choice", intentic: "Codex alongside other supported agents", them: "Codex's agent behavior and supported providers" },
-        ],
-        together: { title: "Run native Codex inside intentic", body: "Bring eligible ChatGPT or configured provider access and keep the Codex runtime. intentic adds its sandbox environment, shared browser interface and review-before-landing step. Your Codex allowances, model capabilities and provider terms remain in force.", link: { label: "See models and accounts", href: docsHref("models") } },
-        pickThem: "Use Codex directly if its terminal, app or managed cloud workflow already fits. It is especially useful when you want OpenAI's agent without maintaining another workspace. Add intentic when sharing, environment management or coordinating several runtimes becomes the harder problem.",
-        faq: [
-            { question: "Is Codex free and open source?", answer: "Codex CLI is free Apache 2.0 software. That does not make hosted models or every Codex product free or open source. Free-plan service access can depend on rollout and limits. Cloud and IDE offerings have separate terms; local models have their own licences and hardware costs." },
-            { question: "How much does OpenAI Codex cost?", answer: "Codex has access through eligible ChatGPT plans, with plan-specific limits; Plus is $20/month. API-key access is separately metered and does not include cloud integrations. Free access and app availability can vary during rollout. Check the current pricing page for your exact surface and allowance." },
-            { question: "Can Codex run local models?", answer: "Yes. Codex CLI supports local-provider setups such as Ollama and LM Studio, including its OSS mode. This is not the same as running OpenAI's hosted Codex model weights locally. Results and supported tools depend on the chosen model and configuration." },
-            { question: "Can I self-host Codex, and how does local differ from cloud?", answer: "You can run the open-source CLI on your own host, including in intentic. Codex cloud is a managed service with remote task workspaces. A local CLI using a hosted model still sends inference requests out. The software licence, execution host and model endpoint are separate choices." },
-            { question: "Codex vs Claude Code or Cursor: which should I use?", answer: "Cursor includes an editor; Codex and Claude Code provide agent-led coding across several surfaces. Compare actual task results, costs, interfaces and review controls. intentic can run these supported runtimes side by side, so different tasks need not use the same agent." },
-            { question: "Is intentic a Codex alternative or a way to run it?", answer: "It is a workspace that can run native Codex, not a clone of the agent. It also supports other runtimes, so you can switch agents when useful. If Codex alone handles your workflow, you do not need to add another workspace." },
-        ],
-        sources: [
-            { label: "Pricing", url: "https://learn.chatgpt.com/docs/pricing" },
-            { label: "Cloud tasks", url: "https://learn.chatgpt.com/docs/cloud" },
-            { label: "Local providers and configuration", url: "https://learn.chatgpt.com/docs/config-file/config-advanced" },
-            { label: "Open-source scope", url: "https://learn.chatgpt.com/docs/open-source" },
-            { label: "CLI licence", url: "https://github.com/openai/codex/blob/main/LICENSE" },
-        ],
-        verifiedOn: "2026-10-04",
-        meta: { title: "Codex Alternatives: Free, Local & Open Source | intentic", description: "Compare OpenAI Codex alternatives, pricing, free access and local models. Learn how CLI and cloud differ, and when to run native Codex inside intentic.", datePublished: "2026-09-22" },
-    },
-    {
-        slug: "claude-squad",
-        name: "Claude Squad",
-        url: "https://github.com/smtg-ai/claude-squad",
-        navLabel: "intentic vs Claude Squad",
-        menuBlurb: "A free terminal app running CLI agents side by side in tmux.",
-        family: "orchestrators",
-        heading: "Claude Squad vs intentic: terminal app or browser workspace",
-        shortAnswer: "Choose Claude Squad for one machine's terminal, intentic for a sandbox you reach from any browser.",
-        sub: "Compare Claude Squad on Windows, licensing, remote access and review. Both are free and open source; they put parallel coding agents in different places.",
-        theirPitch: "Claude Squad is a terminal app that runs Claude Code, Codex, Gemini, Aider and other CLI agents side by side, each in a tmux session and its own git worktree.",
-        verdict: [
-            "Choose Claude Squad if you live in the terminal and want a light way to run several CLI agents on one machine. Choose intentic when you want those agents in a sandbox you reach from any browser, with plan approval and file-by-file review.",
-            "Both are free open-source software and both use git worktrees. The difference is where the work runs and how you reach it, not whether either can run agents in parallel.",
-        ],
-        overlap: { title: "Parallel agents on separate branches", body: "Both give each task its own git worktree and run the agent CLIs you already pay for. A worktree separates branches; it does not stop an agent from touching the rest of the machine." },
-        differences: [
-            { title: "A TUI on one machine or a browser workspace", body: "Claude Squad is a terminal UI over tmux sessions on the machine you start it on. intentic runs agents in a Docker sandbox and shows them on a board in the browser, so a phone or a second laptop opens the same runs." },
-            { title: "Windows support and requirements", body: "Claude Squad publishes Windows builds, but it needs tmux, and its install script points Windows users to WSL for that. It also expects the GitHub CLI. intentic needs a supported Docker host for the sandbox; the workspace opens in any browser." },
-            { title: "Review, permissions and recurring work", body: "Claude Squad has a diff tab and can commit, push or pause a session. Its auto-accept mode is marked experimental. intentic starts agents in plan mode, groups changes by file before they land, and can start runs from schedules or events." },
-        ],
-        table: [
-            { label: "Licence", intentic: "MIT; free to self-host", them: "AGPL-3.0; free" },
-            { label: "Interface", intentic: "Browser workspace with a board, editor, terminal and diffs", them: "Keyboard-driven terminal UI with no service or container to run", theirs: true },
-            { label: "Agents", intentic: "Claude Code, Codex, Grok, Kimi Code, Gemini and ACP agents", them: "Any terminal agent, passed as a program or saved as a profile", theirs: true },
-            { label: "Isolation", intentic: "Docker sandbox plus a git worktree per conversation", them: "tmux session plus a git worktree per task; no container" },
-            { label: "Windows", intentic: "Browser on any OS; sandbox on a supported Docker host", them: "Windows builds published; tmux through WSL recommended" },
-            { label: "Remote access", intentic: "Private tunnel to the sandbox from any browser or phone", them: "Not documented; the TUI runs where you start it" },
-        ],
-        pickThem: "Pick Claude Squad if you want a fast terminal tool for several agents on the machine in front of you, with no container or web service to maintain. It works with almost any CLI agent. Consider intentic when you need the runs on another device, or sandboxed and reviewed work.",
-        faq: [
-            { question: "What is a good Claude Squad alternative?", answer: "It depends on what you want to change. For a browser interface, compare intentic or Vibe Kanban; intentic also runs agents in a Docker sandbox. For a desktop app, compare Conductor or Sculptor. If you only want another terminal tool, Claude Squad may already be the lighter choice." },
-            { question: "Claude Squad vs Conductor: what is the difference?", answer: "Claude Squad is a free AGPL terminal app with builds for macOS, Linux and Windows. Conductor is a proprietary Mac desktop app with a free local tier and paid cloud workspaces. Both use git worktrees. intentic is a third option if you want a browser workspace on your own machine." },
-            { question: "Does Claude Squad work on Windows?", answer: "Its releases include Windows builds, but it depends on tmux, and the official install script tells Windows users to install tmux through WSL or another method. Plan for WSL. intentic opens in a browser on Windows; its sandbox needs a supported Docker host." },
-            { question: "Is Claude Squad free and open source?", answer: "Yes. It is free under AGPL-3.0, a copyleft licence: modified versions you distribute or run as a network service must stay under the same terms. MIT has no such condition. intentic is MIT and free to self-host." },
-            { question: "Can I use Claude Squad remotely or from my phone?", answer: "Remote access is not documented. Claude Squad runs in tmux on one machine, so you can reach that machine over SSH yourself, but there is no web or mobile client. intentic connects your browser to the sandbox over a private tunnel, including from a phone." },
-            { question: "Which agents does Claude Squad support?", answer: "Claude Code by default, plus Codex, Gemini, Aider and other terminal agents passed as a program or saved as profiles. The repository also names OpenCode and Amp." },
-        ],
-        sources: [
-            { label: "README and usage", url: "https://github.com/smtg-ai/claude-squad" },
-            { label: "Licence", url: "https://github.com/smtg-ai/claude-squad/blob/main/LICENSE.md" },
-            { label: "Install script", url: "https://github.com/smtg-ai/claude-squad/blob/main/install.sh" },
-            { label: "Releases", url: "https://github.com/smtg-ai/claude-squad/releases" },
-        ],
-        verifiedOn: "2026-10-06",
-        meta: { title: "Claude Squad Alternative: Browser, Windows & Remote | intentic", description: "Compare Claude Squad vs intentic for parallel coding agents: terminal or browser, Windows and WSL, AGPL vs MIT, remote access, sandboxes and code review.", datePublished: "2026-10-06" },
-    },
-    {
-        slug: "vibe-kanban",
-        name: "Vibe Kanban",
-        url: "https://www.vibekanban.com/",
-        navLabel: "intentic vs Vibe Kanban",
-        menuBlurb: "A local kanban board for coding agents, now community maintained.",
-        family: "orchestrators",
-        heading: "Vibe Kanban alternatives after the bloop shutdown",
-        shortAnswer: "Keep Vibe Kanban if its board fits; choose intentic for active development and a Docker sandbox.",
-        sub: "Vibe Kanban continues as community-maintained open source after its company closed. Compare remote access, Docker, pricing, agents and code review.",
-        theirPitch: "Vibe Kanban is a local web app for planning work as kanban issues and running coding agents in git worktrees, with diff comments, a live preview and pull requests.",
-        verdict: [
-            "Vibe Kanban still runs locally and is Apache-2.0 open source. Keep it if its board, preview and inline diff comments fit your work. Choose intentic for an actively developed workspace where agents run in a Docker sandbox you reach from any browser.",
-            "bloop, the company behind it, shut down in April 2026. Its hosted team features were removed and local workspaces continue. That changes support and roadmap, not the code already on your machine.",
-        ],
-        overlap: { title: "Browser interfaces over git worktrees", body: "Both run in a browser, start agents in separate git worktrees and let you review diffs before merging. Both work with Claude Code, Codex and Gemini. A worktree separates branches, not processes." },
-        differences: [
-            { title: "What the shutdown changes", body: "The shutdown post moves Vibe Kanban to a fully local architecture and removes hosted issues, comments, projects and organisations. Subscriptions were ended and refunded. The latest release dates from April; newer commits exist on the main branch." },
-            { title: "Remote access and where agents run", body: "Vibe Kanban runs agents directly on your machine and documents remote access through device pairing, tunnels or Remote-SSH. intentic runs agents in a Docker sandbox and connects every browser to it through a private tunnel, so a server keeps working while your laptop is off." },
-            { title: "Board planning or review controls", body: "Vibe Kanban plans work as kanban issues, lets you comment inline on diffs and previews the app with devtools. intentic starts agents in plan mode, sorts the fleet board by who needs you, and adds schedules, events and connected services." },
-        ],
-        table: [
-            { label: "Project status", intentic: "Actively developed; MIT", them: "Company closed; community maintained under Apache-2.0" },
-            { label: "Planning", intentic: "A plan per conversation, approved before edits", them: "Kanban issues that open agent workspaces", theirs: true },
-            { label: "Supported agents", intentic: "Claude Code, Codex, Grok, Kimi Code, Gemini and ACP agents", them: "Claude Code, Codex, Gemini CLI, Copilot, Amp, Cursor, OpenCode and more", theirs: true },
-            { label: "Isolation", intentic: "Docker sandbox plus a git worktree per conversation", them: "Git worktrees on the host; agents are not containerised" },
-            { label: "Review", intentic: "Plan approval, file-by-file diffs, accept or discard", them: "Inline diff comments, live preview with devtools and PRs", theirs: true },
-            { label: "Pricing", intentic: "Free to self-host; optional hosted sandbox", them: "Free; the paid team plans still listed were ended" },
-        ],
-        pickThem: "Keep Vibe Kanban if it already runs your day: the board, inline diff comments and built-in preview are good tools, and the local app keeps working. Watch the community roadmap for fixes. Move when you need sandboxed agents, a server that works without your laptop, or shared workspaces for a team.",
-        faq: [
-            { question: "Is Vibe Kanban shutting down?", answer: "The company behind it, bloop, shut down on 10 April 2026. The project continues as community-maintained open source. Hosted services such as cloud issues, projects and organisations were scheduled for removal after 30 days; local workspaces continue to work." },
-            { question: "What is the best Vibe Kanban alternative?", answer: "There is no single replacement. For a browser workspace with sandboxed agents, compare intentic. For a desktop app, compare Conductor on macOS or Sculptor on macOS and Linux. Community forks of Vibe Kanban also exist; check their maintenance before relying on one." },
-            { question: "Is Vibe Kanban free and open source?", answer: "Yes. It is Apache-2.0 and runs locally with npx vibe-kanban. Its pricing page still lists paid team plans, but the shutdown post says subscriptions were ended and refunded. Agent subscriptions are separate. intentic is MIT and free to self-host." },
-            { question: "Can Vibe Kanban run remotely or in Docker?", answer: "Its docs describe pairing another device, including a phone, and running behind a tunnel or Remote-SSH. A Docker Compose guide covers self-hosting its cloud server, but agents run on the host, not in containers. intentic runs agents in a Docker sandbox reached through a private tunnel." },
-            { question: "Vibe Kanban vs Conductor: what is different?", answer: "Vibe Kanban is an Apache-2.0 web app for macOS, Linux and Windows, organised around a kanban board. Conductor is a proprietary Mac app with paid cloud workspaces. Both use git worktrees. Conductor has a company behind it; Vibe Kanban is now community maintained." },
-            { question: "Which agents does Vibe Kanban support?", answer: "Claude Code, Codex, Gemini CLI, GitHub Copilot, Amp, Cursor, OpenCode, Droid, CCR and Qwen Code. intentic runs Claude Code, Codex, Grok, Kimi Code and Gemini on your own accounts, plus ACP agents such as OpenCode." },
-        ],
-        sources: [
-            { label: "Shutdown announcement", url: "https://www.vibekanban.com/blog/shutdown" },
-            { label: "Source and licence", url: "https://github.com/BloopAI/vibe-kanban" },
-            { label: "Supported agents", url: "https://www.vibekanban.com/docs/supported-coding-agents" },
-            { label: "Worktrees", url: "https://www.vibekanban.com/docs/getting-started" },
-            { label: "Remote access", url: "https://www.vibekanban.com/docs/remote-access" },
-            { label: "Pricing", url: "https://www.vibekanban.com/pricing" },
-        ],
-        verifiedOn: "2026-10-06",
-        meta: { title: "Vibe Kanban Alternative After the Shutdown | intentic", description: "Vibe Kanban is now community maintained. Compare it with intentic: remote access, Docker sandboxes, Apache vs MIT licensing, supported agents and diff review.", datePublished: "2026-10-06" },
-    },
-    {
-        slug: "sculptor",
-        name: "Sculptor",
-        url: "https://imbue.com/product/sculptor",
-        navLabel: "intentic vs Sculptor",
-        menuBlurb: "Imbue's free desktop app for running coding agents in parallel.",
-        family: "orchestrators",
-        heading: "Imbue Sculptor vs intentic: parallel Claude Code workspaces",
-        shortAnswer: "Choose Sculptor for a Claude Code desktop app, intentic for sandboxes in any browser, Windows included.",
-        sub: "Compare Sculptor by Imbue on platforms, agents, isolation and review. Both are free and MIT-licensed; one is a desktop app, the other a browser workspace.",
-        theirPitch: "Sculptor is Imbue's open-source desktop app for running coding agents in parallel. It integrates Claude Code and the Pi harness, and each workspace is a git worktree by default.",
-        verdict: [
-            "Choose Sculptor for a free desktop app built around Claude Code, with pull requests and CI in view, on a Mac or Linux. Choose intentic when you want agents in a Docker sandbox you can reach from any browser, including on Windows, and work that keeps running on a server.",
-            "Sculptor's current docs describe git worktrees by default and Docker only as an experimental backend. Older articles that describe a container per agent are out of date.",
-        ],
-        overlap: { title: "Free, MIT and built on your Claude plan", body: "Both are MIT-licensed, run several agents at once and use your existing Claude subscription instead of reselling tokens. Both separate tasks with git worktrees and show diffs before you commit." },
-        differences: [
-            { title: "Desktop app or browser workspace", body: "Sculptor ships desktop builds for Apple Silicon Macs and Linux; its FAQ lists no Windows or mobile support. intentic opens in any browser, including a phone, and runs agents in a sandbox on your laptop, desktop or server." },
-            { title: "How agents are isolated", body: "A Sculptor workspace is a git worktree by default, with clone and in-place modes as experiments. Its Docker, SSH or VM backend is marked unstable. intentic always runs agents in a Docker sandbox, with a git worktree for each conversation inside it." },
-            { title: "Pull requests and CI", body: "Sculptor shows PR status, approvals and CI inline, and its CI Babysitter asks an agent to fix failing checks and merge conflicts. intentic lands accepted work in your checkout and can start agents from pipeline failures, issues or schedules." },
-        ],
-        table: [
-            { label: "Licence and price", intentic: "MIT; free to self-host", them: "MIT; free, with no paid tier" },
-            { label: "Platforms", intentic: "Any browser; sandbox on a supported Docker host", them: "Desktop app for Apple Silicon Macs and Linux" },
-            { label: "Setup", intentic: "One command starts a Docker sandbox", them: "Desktop install; Docker not needed by default", theirs: true },
-            { label: "Isolation", intentic: "Docker sandbox plus a git worktree per conversation", them: "Git worktree by default; container backend experimental" },
-            { label: "Remote access", intentic: "Private tunnel from any browser or phone", them: "Experimental remote backend over SSH; no mobile support" },
-            { label: "Pull requests and CI", intentic: "Accept work into your checkout; GitHub as a capability", them: "PR status, approvals and CI inline, plus a CI fixer", theirs: true },
-        ],
-        pickThem: "Pick Sculptor if you run Claude Code on a Mac or Linux desktop and want a free, focused app for parallel sessions with pull requests and CI in view. It needs no Docker by default. Choose intentic when you need Windows or phone access, sandboxed agents, or agents that keep working on a server.",
-        faq: [
-            { question: "What is Imbue Sculptor?", answer: "Sculptor is a free, MIT-licensed desktop app from Imbue for running coding agents in parallel. It integrates Claude Code and the Pi harness, gives each workspace a git worktree and adds diffs, commits and pull requests. Its README calls it a research preview; the product page shows a beta badge." },
-            { question: "Is Sculptor a GUI for Claude Code?", answer: "Largely, yes. Claude Code is its main integrated agent and uses your existing Claude or Claude Max plan. Pi is available in experimental settings for other providers, and other terminal agents can run inside Sculptor. intentic also runs Claude Code, alongside Codex, Grok, Kimi Code and Gemini." },
-            { question: "Is Sculptor free and open source?", answer: "Yes. It is MIT-licensed with no paid tier, and Imbue says it does not resell tokens. You need a model provider such as a Claude plan. Outside pull requests need a maintainer's approval before they are opened. intentic is also MIT and free to self-host." },
-            { question: "Does Sculptor work on Windows?", answer: "Not currently. Its FAQ lists Apple Silicon Macs and Linux, with no Windows or mobile support. intentic works in a browser on Windows, and its sandbox runs on a supported Docker host, which can be the same PC or a server." },
-            { question: "Does Sculptor run agents in Docker containers?", answer: "Not by default. Current docs make each workspace a git worktree. An experimental backend can run Sculptor's backend in Docker, on a server over SSH or in a VM. intentic runs every agent in a Docker sandbox and gives each conversation a git worktree inside it." },
-            { question: "Sculptor vs Conductor: which should I choose?", answer: "Both are desktop apps for parallel agents with git worktrees. Sculptor is free MIT software for Apple Silicon Macs and Linux. Conductor is a proprietary Mac app with a free local tier and paid cloud workspaces. intentic is the browser-based option for any operating system." },
-        ],
-        sources: [
-            { label: "Source, README and licence", url: "https://github.com/imbue-ai/sculptor" },
-            { label: "Workspaces", url: "https://github.com/imbue-ai/sculptor/blob/main/docs/help/workspaces.md" },
-            { label: "Pull requests", url: "https://github.com/imbue-ai/sculptor/blob/main/docs/help/pull_requests.md" },
-            { label: "Experimental container backend", url: "https://github.com/imbue-ai/sculptor/blob/main/docs/help/experimental/container_backend.md" },
-        ],
-        verifiedOn: "2026-10-06",
-        meta: { title: "Imbue Sculptor Alternative: Free & Open Source | intentic", description: "Compare Imbue Sculptor vs intentic for parallel Claude Code agents: MIT licensing, Mac, Linux and Windows support, git worktrees, Docker isolation and PRs.", datePublished: "2026-10-06" },
-    },
-    {
-        slug: "openhands",
-        name: "OpenHands",
-        url: "https://www.openhands.dev/",
-        navLabel: "intentic vs OpenHands",
-        menuBlurb: "An open-source coding agent with Agent Canvas and OpenHands Cloud.",
-        family: "cloud",
-        heading: "OpenHands alternatives: self-hosted agent workspaces compared",
-        shortAnswer: "Choose OpenHands for its open agent on any model, intentic for review and free team sharing.",
-        sub: "Compare OpenHands pricing, local models, Docker sandboxes and self-hosting. OpenHands ships its own agent and Agent Canvas, which also runs Claude Code and Codex.",
-        theirPitch: "OpenHands is an open-source coding agent with Agent Canvas, a self-hosted control centre for local, remote and cloud backends, plus OpenHands Cloud and an enterprise edition.",
-        verdict: [
-            "Choose OpenHands for its own open agent on any LiteLLM model, including local ones, and for its ready-made automations and free cloud tier. Choose intentic for a sandbox with a git worktree per conversation, a review step before work lands, and team sharing in the free product.",
-            "OpenHands already runs Claude Code, Codex and Gemini, supports schedules and can keep working on a server. Compare isolation defaults, review and team access rather than a feature list.",
-        ],
-        overlap: { title: "Self-hosted control of several agents", body: "Both run in the browser, can host Claude Code and Codex, start work from schedules or events and keep running on a server while your laptop is off. The code you self-host is MIT in both cases." },
-        differences: [
-            { title: "Isolation is a setting in OpenHands", body: "OpenHands recommends a Docker sandbox but also offers a process mode with no container, and its npm install gives the agent full filesystem access. Conversations that share a host folder share files. intentic runs agents in a Docker sandbox with a worktree per conversation." },
-            { title: "Pricing, cloud and enterprise", body: "The open-source edition and the Individual cloud tier are free; Individual allows 10 conversations a day. Enterprise is custom-priced and adds SSO and a self-hosted cloud under a PolyForm licence that is not open source. intentic includes sharing in its free software." },
-            { title: "Remote access and team use", body: "OpenHands documents phone access through Tailscale or ngrok, and its Kubernetes chart is unauthenticated and single-tenant. intentic connects browsers through a private tunnel, and the owner invites teammates by email, each signed in as themselves." },
-        ],
-        table: [
-            { label: "Own agent", intentic: "Runs third-party agents; no agent of its own", them: "Open OpenHands agent plus ACP agents", theirs: true },
-            { label: "Models", intentic: "Each agent's provider, on your own accounts", them: "Any LiteLLM model, including Ollama, LM Studio and vLLM", theirs: true },
-            { label: "Isolation default", intentic: "Docker sandbox plus a git worktree per conversation", them: "Docker sandbox recommended; process mode has no container" },
-            { label: "Automations", intentic: "Schedules, webhooks and service events", them: "Schedules, webhooks and prebuilt GitHub, Jira, Linear and Slack flows", theirs: true },
-            { label: "Managed cloud", intentic: "Optional hosted sandbox", them: "OpenHands Cloud with a free Individual tier" },
-            { label: "Teams", intentic: "Free shared workspaces with per-person access", them: "SSO and role-based access in custom-priced Enterprise" },
-        ],
-        pickThem: "Pick OpenHands if you want an open agent you can point at any model, including a local one, with ready-made automations for GitHub, Jira, Linear and Slack. Choose intentic when sandboxed defaults, review before landing and free team sharing matter more.",
-        faq: [
-            { question: "What are the best OpenHands alternatives?", answer: "For a managed agent service, compare Devin or Codex cloud. For an open agent in your terminal, compare OpenCode or Codex CLI. For a self-hosted workspace around the agents you already use, compare intentic." },
-            { question: "Is OpenHands free and open source?", answer: "The main repository is MIT and free to run locally with no conversation cap. The enterprise backend and self-hosted cloud charts use the PolyForm Free Trial licence, which is not open source. intentic is MIT throughout." },
-            { question: "How much does OpenHands cost?", answer: "The open-source edition and the Individual cloud tier are free; Individual allows 10 conversations a day. Enterprise, as SaaS or self-hosted, has custom pricing. You bring your own model key or use OpenHands' providers at cost." },
-            { question: "Can OpenHands run local models?", answer: "Yes. It connects to any model LiteLLM supports, and its docs cover Ollama, LM Studio, vLLM and SGLang. Results depend on the model and your hardware. In intentic, local inference depends on whether the agent you choose supports a local backend." },
-            { question: "OpenHands vs Claude Code: what is the difference?", answer: "Claude Code is Anthropic's coding agent. OpenHands is an open agent that works with many models, and Agent Canvas can also run Claude Code through ACP. intentic runs Claude Code in a sandbox with plan approval and review, alongside Codex, Grok, Kimi Code and Gemini." },
-            { question: "How do I self-host OpenHands with Docker?", answer: "Run Agent Canvas with npm, as a single Docker container, or with a Docker runtime that gives each conversation its own container. Its Kubernetes chart has no built-in authentication, so add your own access controls. intentic sets up its Docker sandbox and private tunnel with one command." },
-            { question: "OpenHands vs OpenCode: which should I use?", answer: "Both are open agents with broad model choice and local-model support. OpenCode centres on terminal, desktop and editor use; OpenHands adds Agent Canvas, automations and a cloud service. intentic can run OpenCode through ACP inside its workspace." },
-        ],
-        sources: [
-            { label: "Agent Canvas README", url: "https://github.com/OpenHands/OpenHands" },
-            { label: "Pricing", url: "https://www.openhands.dev/pricing" },
-            { label: "Sandboxes", url: "https://docs.openhands.dev/openhands/usage/sandboxes/overview" },
-            { label: "Local models", url: "https://docs.openhands.dev/openhands/usage/llms/local-llms" },
-            { label: "Mobile access", url: "https://docs.openhands.dev/openhands/usage/agent-canvas/mobile-access" },
-            { label: "Kubernetes", url: "https://docs.openhands.dev/openhands/usage/agent-canvas/backend-setup/kubernetes" },
-            { label: "Self-hosted cloud licence", url: "https://github.com/OpenHands/OpenHands-Cloud" },
-        ],
-        verifiedOn: "2026-10-06",
-        meta: { title: "OpenHands Alternative: Self-Hosted Agent Workspace | intentic", description: "Compare OpenHands vs intentic: pricing, local models, Docker sandboxes, self-hosting and team access. See OpenHands vs Claude Code and OpenCode in plain terms.", datePublished: "2026-10-06" },
-    },
-    {
-        slug: "docker-sandboxes",
-        name: "Docker Sandboxes",
-        url: "https://www.docker.com/products/docker-sandboxes/",
-        navLabel: "intentic vs Docker Sandboxes",
-        menuBlurb: "Coding agents in microVMs, on your machine or in Docker's cloud.",
-        family: "sandboxes",
-        heading: "Docker Sandboxes vs intentic: isolation or a full workspace?",
-        shortAnswer: "Choose Docker Sandboxes for microVM containment, intentic for a browser workspace to review and land work.",
-        sub: "Compare Docker Sandboxes pricing, microVM isolation, Linux and Windows support, Claude Code setup and review. Both run coding agents in a sandbox you control.",
-        theirPitch: "Docker Sandboxes runs coding agents such as Claude Code, Codex, Copilot and Gemini in microVMs on your machine or in Docker's cloud, managed with the standalone sbx CLI.",
-        verdict: [
-            "Choose Docker Sandboxes when the main job is containing an agent: a microVM per sandbox, outbound traffic blocked by default and credentials kept outside the VM. Choose intentic when you also want a browser workspace to plan, watch, review and land the work.",
-            "Both run agents in a sandbox on your hardware. Docker's isolation goes further; intentic adds the workflow around the run.",
-        ],
-        overlap: { title: "Both put agents in a sandbox", body: "Both run Claude Code, Codex and other agents in an isolated environment instead of directly on your host. Local use is free in both; model charges are separate." },
-        differences: [
-            { title: "MicroVM or container", body: "Each Docker sandbox is a microVM with its own kernel and its own Docker engine, and outbound traffic is blocked unless a rule allows it. intentic's sandbox is a Docker container on your host." },
-            { title: "Terminal dashboard or browser workspace", body: "sbx opens a terminal dashboard, editors connect over SSH, and you review with git on the host. intentic gives you a board of every agent, plan approval, file-by-file diffs and a terminal in the browser, reachable from another device." },
-            { title: "Local, cloud and pricing", body: "The sbx CLI and local sandboxes are free, including for commercial work. Cloud sandboxes are experimental, pay-as-you-go from $0.07 an hour, and expire after an hour by default. intentic is free on your hardware; an optional hosted sandbox is billed monthly." },
-        ],
-        table: [
-            { label: "Isolation", intentic: "Docker container sandbox; a git worktree per conversation", them: "MicroVM per sandbox with its own kernel and Docker engine", theirs: true },
-            { label: "Network and secrets", intentic: "Keys stay in your sandbox; you choose the connected services", them: "Outbound traffic denied by default; a host proxy injects credentials", theirs: true },
-            { label: "Interface", intentic: "Browser workspace with a board, editor, terminal and diffs", them: "sbx CLI, terminal dashboard and SSH for editors" },
-            { label: "Review", intentic: "Plan approval and file-by-file review before landing", them: "git diff or fetch from the host" },
-            { label: "Licence and price", intentic: "MIT; free to self-host", them: "Proprietary; free CLI and local use, paid cloud" },
-            { label: "Platforms", intentic: "Any browser; sandbox on a supported Docker host", them: "Apple Silicon macOS 14+, Windows 11, Ubuntu 24.04+ with KVM" },
-        ],
-        pickThem: "Pick Docker Sandboxes if containment comes first: a microVM per agent, deny-by-default networking and credentials that never enter the VM. Its free local tier makes it easy to try, and reviewing in git and your editor may be all you need.",
-        faq: [
-            { question: "What are Docker Sandboxes?", answer: "Docker's tool for running coding agents in isolated microVMs, on your machine or in Docker's cloud. You manage them with the standalone sbx CLI, which does not need Docker Desktop. An earlier experimental release used a docker sandbox command inside Docker Desktop." },
-            { question: "Are Docker Sandboxes free?", answer: "The sbx CLI and local sandboxes are free, including for commercial use. Cloud sandboxes are pay-as-you-go, and organisation-wide governance needs a separate paid subscription. intentic is free to self-host, with an optional paid hosted sandbox." },
-            { question: "How do I run Claude Code in a Docker sandbox?", answer: "Install sbx, sign in to Docker, start a sandbox with the Claude Code agent, then log in with an API key or your Claude subscription. Docker skips Claude Code's permission prompts by default. In intentic, Claude Code starts in plan mode." },
-            { question: "Do Docker Sandboxes work on Linux and Windows?", answer: "Linux support targets Ubuntu 24.04 or later with KVM, and Docker does not support Ubuntu derivatives. Windows needs Windows 11 with the Windows Hypervisor Platform; macOS needs Apple Silicon on Sonoma or later. intentic needs a supported Docker host." },
-            { question: "Is there a Docker Sandboxes alternative with a web UI?", answer: "Local Docker sandboxes have a terminal dashboard and SSH access for editors; Docker's cloud console offers a web terminal. For a browser workspace on your own machine, compare intentic or the self-hosted Agentor. Both use ordinary Docker containers rather than microVMs." },
-            { question: "Docker sandbox vs devcontainer: what is the difference?", answer: "A dev container describes a development environment, usually a container sharing the host kernel. A Docker sandbox is a microVM built to contain an agent, with its own kernel, network rules and credential proxy. intentic's sandbox is a container whose Dockerfile changes need your approval." },
-            { question: "Can Docker Sandboxes run agents in parallel?", answer: "Yes. Run several named sandboxes, or one clone-mode sandbox where Claude Code runs several agents. A host git worktree per sandbox also works, but the agent then has no Git access. intentic gives each conversation its own worktree inside one sandbox." },
-        ],
-        sources: [
-            { label: "Overview", url: "https://docs.docker.com/ai/sandboxes/" },
-            { label: "Install and requirements", url: "https://docs.docker.com/ai/sandboxes/install/" },
-            { label: "Isolation", url: "https://docs.docker.com/ai/sandboxes/security/isolation/" },
-            { label: "Git workflows", url: "https://docs.docker.com/ai/sandboxes/workflows/git/" },
-            { label: "Cloud sandboxes", url: "https://docs.docker.com/ai/sandboxes/cloud/" },
-            { label: "FAQ and pricing", url: "https://docs.docker.com/ai/sandboxes/faq/" },
-            { label: "Licence", url: "https://github.com/docker/sbx-releases" },
-        ],
-        verifiedOn: "2026-10-06",
-        meta: { title: "Docker Sandboxes Alternative for Coding Agents | intentic", description: "Compare Docker Sandboxes vs intentic: microVM isolation, pricing, Linux and Windows support, Claude Code setup, parallel agents and a browser review workspace.", datePublished: "2026-10-06" },
-    },
-    ...recentComparePages,
+    conductor,
+    superset,
+    t3Code,
+    synara,
+    nimbalyst,
+    cursor,
+    claudeCode,
+    opencode,
+    openclaw,
+    hermes,
+    cloudAgents,
+    devin,
+    githubCopilot,
+    codex,
+    claudeSquad,
+    vibeKanban,
+    sculptor,
+    openhands,
+    dockerSandboxes,
+    agentor,
+    emdash,
+    orca,
+    paseo,
+    pane,
+    warp,
+    factory,
+    intent,
 ];
 
 export const familyPages = (id: string): ComparePage[] => comparePages.filter((page) => page.family === id);

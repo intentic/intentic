@@ -49,7 +49,7 @@ function isShallow() {
  * @type {{ prefix: string; content: (slug: string) => string[] }[]}
  */
 const generatedRoutes = [
-    { prefix: "/compare", content: () => ["../site-content/src/compare.ts"] },
+    { prefix: "/compare", content: (slug) => ["../site-content/src/compare.ts", `../site-content/src/compare/pages/${slug}.ts`] },
     { prefix: "/guides", content: () => ["../site-content/src/guides.ts"] },
     { prefix: "/features", content: () => ["../site-content/src/product.ts"] },
     { prefix: "/blog", content: (slug) => [`content/posts/${slug}.md`] },
@@ -64,7 +64,7 @@ const pageContent = {
     "": ["src/components/Landing.astro", "../site-content/src/landing.ts", "../site-content/src/faq.ts"],
     "/about": ["../site-content/src/about.ts"],
     "/pricing": ["../site-content/src/pricing.ts"],
-    "/compare": ["../site-content/src/compare.ts"],
+    "/compare": ["../site-content/src/compare.ts", "../site-content/src/compare/hub.ts"],
     "/facts": ["../site-content/src/facts.ts"],
 };
 

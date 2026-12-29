@@ -1,0 +1,66 @@
+import type { ComparePage } from "../types";
+
+/** /compare/pane/. One page, edited on its own so a rewrite does not touch the others. */
+const page = {
+        slug: "pane",
+        name: "Pane",
+        url: "https://runpane.com/",
+        navLabel: "intentic vs Pane",
+        menuBlurb: "Any CLI agent in a real terminal, with your user's permissions.",
+        family: "orchestrators",
+        heading: "Pane vs intentic: terminal-first agent manager or sandboxed workspace",
+        shortAnswer: "Choose Pane when the agent should run as you in a real terminal, and intentic when it should run in a Docker sandbox you review before merge.",
+        sub: "Pane, also called RunPane, is the open-source agent manager at runpane.com.",
+        theirPitch: "Pane is Dcouple's free desktop app that runs Claude Code, Codex, Cursor, Aider, Goose, or any other CLI agent in a real terminal, one git worktree per pane.",
+        verdict: [
+            "On your computer, the agent runs as your user in its own terminal. The worktree is a separate folder, and the agent can still open another path. You review the diff in Changes and commit from there.",
+            "intentic runs each agent in a Docker container, on your computer or on a hosted machine the platform operates, in its own git worktree. You review the change before it is merged. A sandbox on a laptop stops when the laptop sleeps.",
+        ],
+        overlap: { title: "Several agents, one branch each", body: "Both run more than one coding agent at a time, each on its own git worktree, on a model account you already pay for. Both show a diff before you commit." },
+        differences: [
+            { title: "No sandbox or a Docker sandbox", body: "Built-in launches skip permission prompts. Claude Code uses --dangerously-skip-permissions, Codex uses --yolo, Cursor uses --force and --trust, and OpenCode uses --auto. The worktree is the folder the agent starts in, and it can still open another path. A custom command can keep the prompts. intentic runs the process in a Docker container. A conversation on its own branch starts without a prompt on each tool. A conversation on the shared tree starts in plan mode." },
+            { title: "Windows, WSL and per-pane tooling", body: "Pane is a native app for Windows x64 and ARM64, macOS, Linux, and WSL. Each pane gets a block of ports and a copied .env. The usage screen estimates Claude Code and Codex cost per pane. intentic opens in a browser, and its desktop app covers Windows and Linux. The sandbox is a Docker container. On Windows that container runs through WSL2." },
+            { title: "Remote Pane or a sandbox in the browser", body: "Quitting Pane stops the agent processes. To keep them going with the laptop closed, leave Remote Pane running on a machine you own, or use the Pane Cloud alpha. The alpha is free and runs Claude Code and Codex on a cloud machine, with your accounts and your GitHub repos. intentic's hosted machine is $0 for 40 awake hours a month, or $20 a month for Standard. The platform operates it, and it keeps working after you close the browser." },
+        ],
+        table: [
+            { label: "Licence", intentic: "MIT and free to self-host. No feature tiers. A hosted machine is the only thing sold.", them: "AGPL-3.0, with a required Dcouple credit in the interface. The desktop app is free." },
+            { label: "Platforms", intentic: "Browser, plus a desktop app on Windows and Linux. Docker sandbox. On Windows the container runs through WSL2.", them: "Windows x64 and ARM64, macOS, Linux, and WSL. No Docker required.", theirs: true },
+            { label: "Agents", intentic: "Claude Code, Codex, Gemini, and Grok on your plan. Cursor, Kimi Code, and Devin are in the catalog, and an ACP agent can be added.", them: "Any CLI in its own terminal. Claude Code, Codex, Cursor, OpenCode, and Pi are built in.", theirs: true },
+            { label: "Isolation", intentic: "A Docker container and a git worktree per agent.", them: "A git worktree per pane. The agent has your user's permissions." },
+            { label: "Permission default", intentic: "Its own branch starts without a prompt on each tool, inside the container. The shared tree starts in plan mode.", them: "Built-in agents start with prompts skipped, on the host." },
+            { label: "Per-task tooling", intentic: "The tools in the sandbox image.", them: "A port block and a copied .env per pane, plus a Claude Code or Codex cost estimate.", theirs: true },
+            { label: "Remote access", intentic: "A browser, including on a phone. A hosted machine, which the platform operates, stays up after the laptop sleeps.", them: "A phone paired to a computer that stays awake. Remote Pane or Cloud alpha when the laptop is closed." },
+        ],
+        pickThem: "Pick Pane when you want any CLI in its own terminal on Windows or in WSL, a port block and a copied .env for each task, and the agent running as your user. The desktop app is free.",
+        faq: [
+            { question: "What is Pane (RunPane)?", answer: "Pane, also called RunPane, is Dcouple's free desktop app for running coding agents side by side. Each pane is a real terminal on its own git worktree, on Windows, macOS, Linux, or WSL. The source is at github.com/greenfield-inc/Pane." },
+            { question: "Is Pane free and open source?", answer: "Yes. The licence is AGPL-3.0, with an added term requiring a visible Dcouple credit in the interface, and the desktop app has no subscription. Pane Cloud is a free alpha. The pricing page still describes managed cloud and team features as later paid services. intentic is MIT and free to self-host. A hosted machine is the only thing sold." },
+            { question: "Does Pane sandbox coding agents?", answer: "No. The security docs say the agent runs with your user's permissions, and a worktree only sets the folder it starts in. The built-in Claude Code, Codex, Cursor, and OpenCode buttons skip permission prompts. A custom command can keep them. intentic runs the agent in a Docker container." },
+            { question: "Does Pane work on Windows and WSL?", answer: "Yes. Pane ships Windows x64 and ARM64 installers, which are not code-signed yet, and a repo opened by its WSL path runs the agent in that distro. Claude Code, Codex, and OpenCode run on a native Windows repo. Cursor needs WSL. intentic's sandbox on Windows runs in Docker through WSL2." },
+            { question: "Can I use Pane remotely or from my phone?", answer: "Yes, while the computer running the agents is awake and Pane is open. The iPhone app is free on the App Store, the Android app is an APK you install yourself, and a phone browser works too. Quitting Pane stops the agent processes. A Remote Pane host, or the free Pane Cloud alpha, keeps them going with the laptop closed." },
+            { question: "Pane vs Conductor or Claude Squad: what is different?", answer: "Pane runs any CLI agent on Windows, macOS, Linux, and WSL, and it reads a conductor.json file in the same format as pane.json. Conductor is Melty Labs' proprietary Mac app for parallel agents. Claude Squad is an AGPL terminal UI that runs each agent in tmux. intentic runs each agent in a Docker sandbox and reviews the diff before merge." },
+        ],
+        sources: [
+            { label: "Homepage", url: "https://runpane.com/" },
+            { label: "About", url: "https://runpane.com/about" },
+            { label: "Security and permissions", url: "https://runpane.com/docs/security" },
+            { label: "Panes and worktrees", url: "https://runpane.com/docs/panes-and-worktrees" },
+            { label: "Review and commit", url: "https://runpane.com/docs/review-and-commit" },
+            { label: "Phone", url: "https://runpane.com/docs/phone" },
+            { label: "Windows and WSL", url: "https://runpane.com/docs/windows-and-wsl" },
+            { label: "Configuration", url: "https://runpane.com/docs/configuration" },
+            { label: "Usage", url: "https://runpane.com/docs/usage" },
+            { label: "Pricing", url: "https://runpane.com/pricing" },
+            { label: "Pane Cloud", url: "https://runpane.com/cloud" },
+            { label: "Source", url: "https://github.com/greenfield-inc/Pane" },
+            { label: "Licence", url: "https://raw.githubusercontent.com/greenfield-inc/Pane/main/LICENSE" },
+            { label: "Conductor", url: "https://www.conductor.build/" },
+            { label: "Conductor terms", url: "https://www.conductor.build/terms" },
+            { label: "Claude Squad", url: "https://smtg-ai.github.io/claude-squad/" },
+            { label: "Claude Squad README", url: "https://raw.githubusercontent.com/smtg-ai/claude-squad/main/README.md" },
+        ],
+        verifiedOn: "2026-12-29",
+        meta: { title: "Pane (RunPane) Alternative: Sandboxed Agents | intentic", description: "Pane runs any CLI agent as you in a real terminal, one worktree per task. intentic runs each agent in a Docker sandbox and reviews the diff before merge.", datePublished: "2026-10-19" },
+    } satisfies ComparePage;
+
+export default page;

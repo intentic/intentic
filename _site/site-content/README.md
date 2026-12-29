@@ -18,7 +18,7 @@ Only [site](../site) reads it, at build. Modules are imported as source (`@inten
 - [src/nav.ts](src/nav.ts): the top bar, phone menu and footer.
 - [src/site.ts](src/site.ts): addresses and the one wording of what intentic is.
 - [src/landing.ts](src/landing.ts): the home page's words.
-- [src/compare.ts](src/compare.ts): the comparison pages.
+- [src/compare.ts](src/compare.ts): the comparison shelf. One page per file in [src/compare/pages](src/compare/pages).
 
 ## Commands
 

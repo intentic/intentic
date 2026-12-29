@@ -210,7 +210,7 @@ The primary intent is an alternative workspace, not a fake drop-in IDE replaceme
 
 ## /compare/claude-code/
 
-**Primary intent:** Claude Code alternatives—and when to keep Claude Code
+**Primary intent:** Claude Code alternatives, and when to keep Claude Code
 
 Do not confuse a free workspace with free Claude usage. Claude Code already offers parallelism, remote access and scheduling. Local alternative-model integrations are not local Claude weights or blanket offline guarantees.
 
@@ -222,7 +222,7 @@ Do not confuse a free workspace with free Claude usage. Claude Code already offe
 
 | Priority | Search target | Evidence / confidence / source | Visible answer location | Search intent |
 | --- | --- | --- | --- | --- |
-| 1 | claude code alternatives | A · High · alternatives seed | Claude Code alternatives—and when to keep Claude Code | Find alternatives |
+| 1 | claude code alternatives | A · High · alternatives seed | Claude Code alternatives, and when to keep Claude Code | Find alternatives |
 | 2 | free claude code alternative | A · High · alternatives seed | What are free, open-source alternatives to Claude Code? | Cost/alternatives |
 | 3 | open source claude code alternative | A · High · alternatives seed | What are free, open-source alternatives to Claude Code? | Licensing |
 | 4 | claude code alternative with local models | A · High · local-LLM theme | Can Claude Code use local models? | Local inference |
@@ -399,7 +399,7 @@ Separate inline completion from long-running task orchestration. Copilot has cur
 
 ## /compare/codex/
 
-**Primary intent:** Codex alternatives—and how intentic runs Codex
+**Primary intent:** Codex alternatives, and how intentic runs Codex
 
 Disambiguate current OpenAI Codex from historical models and unrelated Codex products. The CLI is already Apache 2.0 and local-model capable. Official developer URLs redirected to learn.chatgpt.com/docs; blocked product/privacy pages were not treated as read.
 
@@ -411,7 +411,7 @@ Disambiguate current OpenAI Codex from historical models and unrelated Codex pro
 
 | Priority | Search target | Evidence / confidence / source | Visible answer location | Search intent |
 | --- | --- | --- | --- | --- |
-| 1 | codex alternatives | A · High · alternatives seed | Codex alternatives—and how intentic runs Codex | Find alternatives |
+| 1 | codex alternatives | A · High · alternatives seed | Codex alternatives, and how intentic runs Codex | Find alternatives |
 | 2 | free codex alternative | A · High · alternatives seed | Is Codex free and open source? | Cost/alternatives |
 | 3 | open source codex alternative | A · High · alternatives seed | Is Codex free and open source? | Licensing |
 | 4 | codex local models | A · High · local seed | Can Codex run local models? | Local inference |
