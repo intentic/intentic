@@ -23,6 +23,7 @@ import type {
     LocalBrowserTab,
     LocalBrowserTrouble,
 } from "@intentic/web/local-host";
+import { accountOf, accountsSaid, accountVerbs } from "./devAccounts";
 import { answerBar, barOf } from "./devBar";
 import { articleHtml, articlePicture } from "./devArticle";
 import { downloadVerbs } from "./devDownloads";
@@ -39,6 +40,7 @@ import { broughtBeside, gone, led, moved, parted, separated, splitOf } from "./d
    `?tabs` starts with a few open, a sandbox and an app of one among them; `?sandbox=<id>` on one, `?slow=<s>` to load;
    `?split=2|3` starts with that many side by side, and `?windows` has other strips to send a tab to. `?os` is Intentic OS's
    screen (devOs.ts), with a program's window of one size in a tab, which nothing can be cut out of, and `?privateTabs=<n>` there;
+   `?accounts` has others to open a page with (devAccounts.ts), and with `?tabs` a site open as one of them beside the usual one;
    `?playing` has something play in the first site's tab (devPlaying.ts);
    an app opened there has an updater's window in its tab first, then its own. Any page but the front of its site is an article,
    and `?read` starts on one read as a document; one at `thin.` has nothing in it to read. */
@@ -269,6 +271,7 @@ const said = (): LocalBrowserState => ({
     restartPlays,
     h264,
     sharing,
+    ...accountsSaid(isPrivate),
 });
 
 const TROUBLES: readonly LocalBrowserTrouble[] = [`gone`, `denied`, `locked`, `tooLarge`, `failed`];
@@ -381,9 +384,12 @@ const arrive = (id: number, url: string, step = false): void => {
     }, 600);
 };
 
-const open = (url: string | undefined, beside?: LocalBrowserBeside): void => {
+const inFrontAs = (): number | undefined => state.tabs.find((tab) => tab.id === state.active)?.account;
+const open = (url: string | undefined, beside?: LocalBrowserBeside, as: number | undefined = inFrontAs()): void => {
     const id = next++;
-    const tabs = [...state.tabs, { id, url: ``, loading: false, back: false, forward: false }];
+    const account = accountOf(as);
+    const own = { id, url: ``, loading: false, back: false, forward: false, ...(account === undefined ? {} : { account }) };
+    const tabs = [...state.tabs, own];
     state = { ...state, tabs: [...(beside === undefined ? tabs : broughtBeside(tabs, id, beside.by, beside.side, () => next++))], active: id };
     if (url !== undefined) {
         arrive(id, url);
@@ -415,7 +421,7 @@ const close = (id: number): void => {
 const reopen = (id: number | undefined): void => {
     const back = state.closed.find((tab) => id === undefined || tab.id === id);
     state = { ...state, closed: state.closed.filter((tab) => tab !== back) };
-    open(back?.url);
+    open(back?.url, undefined, back?.account ?? 0);
 };
 
 const setTabs = (tabs: readonly LocalBrowserTab[]): void => {
@@ -593,8 +599,18 @@ const act = (asked: LocalBrowserAct): void => {
             pressBar(asked);
             break;
         case `open`:
-            open(asked.url, asked.beside);
+            open(asked.url, asked.beside, asked.account);
             break;
+        case `as`: {
+            const { url } = state.tabs.find((tab) => tab.id === asked.id) ?? {};
+            if ((asked.url ?? url) === ``) {
+                put(asked.id, { account: accountOf(asked.account) });
+            } else {
+                open(asked.url ?? url, undefined, asked.account);
+                setTabs(moved(state.tabs, state.active ?? 0, state.tabs.findIndex((tab) => tab.id === asked.id) + 1));
+            }
+            break;
+        }
         case `navigate`: {
             const to = URL.parse(asked.url);
             // An address of the sandboxes' is one, and a website is opened beside one, never in its place.
@@ -962,6 +978,11 @@ const startWith = (): void => {
         goInto(`/?sandbox=box2`);
         openApp(`Blender`, `box2`);
         open(`https://social.example/`);
+        if (accountOf(1) !== undefined) {
+            open(`https://github.com/`, undefined, 1);
+            open(`https://social.example/inbox`, undefined, 2);
+            act({ do: `select`, id: state.tabs.find((tab) => tab.account === 1)?.id ?? 0 });
+        }
     }
     const asked = query.get(`sandbox`);
     if (asked !== null) {
@@ -1049,6 +1070,14 @@ export const browserVerb = (command: string, args: InvokeArgs | undefined): (() 
             given,
             (url) => act({ do: `open`, url }),
             (at) => nameOf(at) ?? agents.sandboxes.find((one) => one.url === at)?.name,
+        ),
+        ...accountVerbs(
+            given,
+            (account) => {
+                state.tabs.filter((tab) => tab.account === account).forEach((tab) => close(tab.id));
+                state = { ...state, closed: state.closed.filter((tab) => tab.account !== account) };
+            },
+            tell,
         ),
         ...siteVerbs(given),
         ...extensionVerbs(given),

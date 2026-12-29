@@ -6,6 +6,7 @@ use crate::assets::{Answers, Given, is_own};
 use crate::fetches::{self, Downloads};
 use crate::menu;
 use crate::prints;
+use crate::profiles;
 use crate::strays::Tools;
 use crate::ui::{lent, on_ui, some, text};
 use crate::windows::{self, Who, born, died, who};
@@ -344,7 +345,10 @@ wrap_life_span_handler! {
             {
                 say(Word::PageGone { page });
             }
-            on_ui(windows::ended);
+            on_ui(|| {
+                profiles::page_went();
+                windows::ended();
+            });
         }
     }
 }

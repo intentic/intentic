@@ -7573,10 +7573,28 @@
                 "signIn": "Emporter ma connexion à {site}",
                 "means": "{name} sera connecté à {site} en votre nom."
             },
+            "accounts": {
+                "title": "Comptes",
+                "each": "Chacun a ses propres connexions.",
+                "usual": "Compte habituel",
+                "openWith": "Ouvrir avec un autre compte",
+                "new": "Nouveau compte",
+                "name": "Nom",
+                "example": "Travail",
+                "taken": "Vous avez déjà un compte de ce nom.",
+                "newTab": "Nouvel onglet avec {name}",
+                "removeNamed": "Supprimer {name}",
+                "removeAsked": "Supprimer {name} ?",
+                "removeMeans": "Ferme ses onglets et supprime de cet ordinateur ses connexions, ses cookies et ses données de sites. L’historique et les mots de passe restent.",
+                "clears": "Déconnecte {name} de ce site."
+            },
             "pageMenu": {
                 "openTab": "Ouvrir le lien dans un nouvel onglet",
                 "openWindow": "Ouvrir le lien dans une nouvelle fenêtre",
                 "openPrivate": "Ouvrir le lien dans une fenêtre privée",
+                "openAs": "Ouvrir le lien avec le compte {account}",
+                "openUsual": "Ouvrir le lien avec le compte habituel",
+                "openOther": "Ouvrir le lien avec un autre compte",
                 "openImage": "Ouvrir l’image dans un nouvel onglet",
                 "search": "Rechercher « {text} » avec {engine}",
                 "searchSelection": "Rechercher ceci avec {engine}"

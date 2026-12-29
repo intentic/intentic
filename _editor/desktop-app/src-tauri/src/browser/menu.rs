@@ -28,6 +28,39 @@ pub struct Words {
     search_selection: String,
     /// The search engine's address, up to what is searched for.
     search_at: String,
+    /// With `{account}` where the name stands of the one a link is opened with.
+    open_as: String,
+    /// The same with the usual one, which has none.
+    open_usual: String,
+    /// And with one that is still to be named.
+    open_other: String,
+    /// What there is of these for the page pressed on, as it is filled in for each menu ([`Words::with`]).
+    #[serde(skip)]
+    accounts: Option<Vec<(u32, Option<String>)>>,
+}
+
+impl Words {
+    /// The same for a page whose links may open with `accounts` beside its own, each by its name, the usual one without.
+    pub fn with(mut self, accounts: Vec<(u32, Option<String>)>) -> Self {
+        self.accounts = Some(accounts);
+        self
+    }
+
+    /// The rows for opening `link` signed in otherwise.
+    fn otherwise<'a>(&'a self, link: &'a str) -> impl Iterator<Item = Row> + 'a {
+        let accounts = self.accounts.iter().flatten().map(|(account, name)| {
+            let label = match name {
+                Some(name) => self.open_as.replace("{account}", name),
+                None => self.open_usual.clone(),
+            };
+            let (url, account) = (link.to_string(), *account);
+            Row::Own(label, Does::As { url, account })
+        });
+        // To name one is asked only where there is none yet: with one there, more of them are the tab's menu's to make.
+        let is_first = self.accounts.as_ref().is_some_and(Vec::is_empty);
+        let first = || Row::Own(self.open_other.clone(), Does::Name(link.to_string()));
+        accounts.chain(is_first.then(first))
+    }
 }
 
 /// What choosing a row of this browser's own does.
@@ -39,6 +72,13 @@ pub enum Does {
         url: String,
         private: bool,
     },
+    /// In a tab like that, signed in with this account.
+    As {
+        url: String,
+        account: u32,
+    },
+    /// With an account the person is asked to name.
+    Name(String),
     /// In a tab that comes to the front; empty, for whatever is selected in the page.
     Search(String),
 }
@@ -99,6 +139,7 @@ pub fn rows(theirs: &[Theirs], under: &Under, words: Option<&Words>, private: bo
     if let Some(words) = words {
         if let Some(link) = &under.link {
             rows.push(Row::Own(words.open_tab.clone(), Does::Tab(link.clone())));
+            rows.extend(words.otherwise(link));
             // A private window's links stay private.
             if !private {
                 rows.push(Row::Own(
@@ -392,6 +433,10 @@ mod tests {
             search: "Search for “{text}”".into(),
             search_selection: "Search".into(),
             search_at: "https://find.test/?q=".into(),
+            open_as: "as {account}".into(),
+            open_usual: "as usual".into(),
+            open_other: "as another".into(),
+            accounts: None,
         }
     }
 
@@ -414,6 +459,41 @@ mod tests {
                 Row::Line => "-".to_string(),
             })
             .collect()
+    }
+
+    #[test]
+    fn a_link_opens_with_each_other_account_and_one_is_named_where_there_is_none() {
+        let menu = theirs(&["copyLinkLocation"]);
+        let under = Under {
+            link: Some("https://a.test/".into()),
+            ..Under::default()
+        };
+        let own = |words: &Words, private: bool| {
+            let rows = rows(&menu, &under, Some(words), private);
+            let rows = rows.into_iter().filter_map(|row| match row {
+                Row::Own(label, does @ (Does::As { .. } | Does::Name(_))) => Some((label, does)),
+                _ => None,
+            });
+            rows.collect::<Vec<_>>()
+        };
+        let url = || "https://a.test/".to_string();
+        assert_eq!(own(&words(), false), [], "where none is offered");
+        let none = words().with(vec![]);
+        assert_eq!(
+            own(&none, false),
+            [("as another".into(), Does::Name(url()))]
+        );
+        let two = words().with(vec![(0, None), (3, Some("Work".into()))]);
+        let with = |label: &str, account| {
+            (
+                label.to_string(),
+                Does::As {
+                    url: url(),
+                    account,
+                },
+            )
+        };
+        assert_eq!(own(&two, false), [with("as usual", 0), with("as Work", 3)]);
     }
 
     #[test]

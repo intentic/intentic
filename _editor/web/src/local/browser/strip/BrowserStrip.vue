@@ -24,12 +24,15 @@ import type {
     LocalBrowserSandbox,
     LocalBrowserState,
     LocalBrowserTab,
+    LocalBrowserUnnamed,
 } from "../../../app/environments/localHost";
+import { USUAL_ACCOUNT } from "../../../app/environments/localHost/localBrowserHost";
 import type { PageMarks } from "../../../features/browsers/bookmarks/bookmarkTree";
 import LiveTabStrip from "../../../features/browsers/LiveTabStrip.vue";
 import { type TabMenuActions, tabMenu } from "../../../features/browsers/pageTabMenu";
 import type { StripCarrier } from "../../../features/browsers/strip/stripCarry";
 import type { StripTab } from "../../../features/browsers/stripTab";
+import { accountFaces, withAccount } from "../accounts/accountMark";
 import SendToSandbox from "../agents/SendToSandbox.vue";
 import { closedOf, isAmongPinned, pageOf, placeOnStrip, stripTabOf } from "../localTabs";
 import OpenPanel from "../opener/OpenPanel.vue";
@@ -60,6 +63,8 @@ const { host, state, roster, sandboxes, carrier, marks, thingCarrier } = defineP
 const emit = defineEmits<{
     open: [thing: OpenThing, beside: LocalBrowserBeside | undefined];
     aim: [thing: OpenThing | undefined];
+    /** A page is to open with an account that is still to be named. */
+    nameAccount: [wanted: LocalBrowserUnnamed];
 }>();
 
 const t = useT();
@@ -90,7 +95,11 @@ const waitingIn = (tab: LocalBrowserTab): StripTab[`waiting`] => {
     const count = tab.drawn === `editor` && !shown.value.has(tab.id) ? (boxOf(tab.sandbox)?.needsYou ?? 0) : 0;
     return count === 0 ? undefined : { count, note: needing(count) };
 };
-const stripTab = (tab: LocalBrowserTab): StripTab => stripTabOf(tab, tabWords.value, boxOf(tab.sandbox), isAmongPinned(tabs.value, tab));
+const accounts = computed(() => state?.accounts ?? []);
+const faces = computed(() => accountFaces(accounts.value));
+const accountOf = ({ account }: LocalBrowserTab) => (account === undefined ? undefined : faces.value.get(account));
+const stripTab = (tab: LocalBrowserTab): StripTab =>
+    withAccount(stripTabOf(tab, tabWords.value, boxOf(tab.sandbox), isAmongPinned(tabs.value, tab)), accountOf(tab));
 const strip = computed(() => tabs.value.map((tab): StripTab => ({ ...stripTab(tab), waiting: waitingIn(tab), sound: soundOf(playing.value, tab.id) })));
 const elsewhere = async (): Promise<readonly StripTab[]> => (await host.elsewhere()).map(stripTab);
 // And in the ones that are not open, on the way to them, but for while a new tab says it of each. The clock of Intentic OS's
@@ -122,7 +131,7 @@ const openNew = (): void => {
     }
 };
 // A tab on its way to a sandbox, while the reader is asked what goes with it.
-const sending = shallowRef<{ readonly sandbox: LocalBrowserSandbox; readonly tab: { readonly id: number; readonly url: string } }>();
+const sending = shallowRef<{ readonly sandbox: LocalBrowserSandbox; readonly tab: InstanceType<typeof SendToSandbox>[`$props`][`tab`] }>();
 const bar = useTemplateRef<HTMLElement>(`bar`);
 defineExpose({ openNew, bar });
 // Whether one more can stand with tab `id` and what it is side by side with, which have the strip's width to be so in.
@@ -174,6 +183,28 @@ const separateOf = (id: number): TabMenuActions[`separate`] => {
               { label: t(`local.browser.tabPlace.separateAll`), run: all },
           ];
 };
+// Tab `id`'s page once more, signed in with another account than it is.
+const openWithOf = ({ id, account: own, drawn, program }: LocalBrowserTab): TabMenuActions[`openWith`] => {
+    if (state?.takesAccounts !== true || drawn !== undefined || program !== undefined) {
+        return undefined;
+    }
+    const nameOne = (): void => emit(`nameAccount`, { tab: id });
+    const label = t(`local.browser.accounts.openWith`);
+    if (accounts.value.length === 0) {
+        return { label, run: nameOne };
+    }
+    const others = [
+        { id: USUAL_ACCOUNT, name: t(`local.browser.accounts.usual`) },
+        ...accounts.value,
+    ].filter((other) => other.id !== (own ?? USUAL_ACCOUNT));
+    return {
+        label,
+        among: [
+            ...others.map((other) => ({ label: other.name, icon: `user` as const, run: () => act({ do: `as`, id, account: other.id }) })),
+            { label: t(`local.browser.accounts.new`), icon: `plus`, run: nameOne },
+        ],
+    };
+};
 // Where else tab `id` can stand.
 const placesOf = (id: number): Pick<TabMenuActions, `join` | `separate` | `newWindow` | `toWindow`> => ({
     join: joinOf(id),
@@ -203,7 +234,7 @@ const menuOf = (tab: StripTab): MenuItem[] => {
         program: own.program !== undefined,
         pages: pages.value,
         pinned: pinned.value,
-        closed: (state?.closed ?? []).map(closedOf),
+        closed: (state?.closed ?? []).map((gone) => closedOf(gone, accountOf(gone)?.name)),
         words: {
             reload: t(`browsers.browsers.reloadTab`),
             duplicate: t(`browsers.browsers.duplicateTab`),
@@ -224,7 +255,8 @@ const menuOf = (tab: StripTab): MenuItem[] => {
         act: {
             reload: () => act({ do: `reload`, id }),
             // A sandbox has one tab, and an app in one is the same app in another.
-            duplicate: own.drawn === undefined ? () => act({ do: `open`, url: listed.url }) : undefined,
+            duplicate: own.drawn === undefined ? () => act({ do: `open`, url: listed.url, account: own.account ?? USUAL_ACCOUNT }) : undefined,
+            openWith: openWithOf(own),
             pin: (on) => act({ do: `pin`, id, pinned: on }),
             mute: (on) => does(id, { do: `mute`, on }),
             ...placesOf(id),
@@ -233,7 +265,7 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             // A sandbox has none of this computer's files, and is itself no page of another's browser.
             openInSandbox: (own.drawn !== undefined || listed.url.startsWith(`file:`) ? [] : sandboxes).map((sandbox) => ({
                 label: t(`local.browser.send.openIn`, { name: sandbox.name }),
-                run: () => (sending.value = { sandbox, tab: { id, url: listed.url } }),
+                run: () => (sending.value = { sandbox, tab: { id, url: listed.url, account: accounts.value.find((held) => held.id === own.account) } }),
             })),
             close: () => act({ do: `close`, id }),
             closeOthers: () => closeAll(tabs.value),

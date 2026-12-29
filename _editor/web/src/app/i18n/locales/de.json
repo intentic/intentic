@@ -7573,10 +7573,28 @@
                 "signIn": "Meine Anmeldung bei {site} mitnehmen",
                 "means": "{name} ist dann bei {site} in Ihrem Namen angemeldet."
             },
+            "accounts": {
+                "title": "Konten",
+                "each": "Jedes hat eigene Anmeldungen.",
+                "usual": "Übliches Konto",
+                "openWith": "Mit anderem Konto öffnen",
+                "new": "Neues Konto",
+                "name": "Name",
+                "example": "Arbeit",
+                "taken": "Ein Konto mit diesem Namen gibt es schon.",
+                "newTab": "Neuer Tab mit {name}",
+                "removeNamed": "{name} löschen",
+                "removeAsked": "{name} löschen?",
+                "removeMeans": "Schließt seine Tabs und löscht seine Anmeldungen, Cookies und Websitedaten von diesem Computer. Verlauf und Passwörter bleiben.",
+                "clears": "Meldet {name} von dieser Website ab."
+            },
             "pageMenu": {
                 "openTab": "Link in neuem Tab öffnen",
                 "openWindow": "Link in neuem Fenster öffnen",
                 "openPrivate": "Link in privatem Fenster öffnen",
+                "openAs": "Link mit Konto {account} öffnen",
+                "openUsual": "Link mit üblichem Konto öffnen",
+                "openOther": "Link mit anderem Konto öffnen",
                 "openImage": "Bild in neuem Tab öffnen",
                 "search": "Mit {engine} nach „{text}“ suchen",
                 "searchSelection": "Mit {engine} danach suchen"

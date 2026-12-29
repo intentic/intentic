@@ -367,6 +367,7 @@ fn main() -> std::process::ExitCode {
     });
     run_message_loop();
     shutdown();
+    profiles::ended();
     exit(0)
 }
 
@@ -487,6 +488,7 @@ fn carry_out(order: Order, bytes: &[u8]) {
         Order::Wear { shades } => shades::wear(shades),
         Order::Judge { on } => client::judge(on),
         Order::Others { profile, open } => profiles::others(profile, open),
+        Order::Forget { profile } => profiles::forget(profile),
         Order::Keys {
             web,
             workspace,

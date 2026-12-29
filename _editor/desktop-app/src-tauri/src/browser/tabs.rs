@@ -113,6 +113,9 @@ pub struct Tab {
     /// An agent opened it (agent_access.rs).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub agent: bool,
+    /// Which other account of the person's its sites are signed in with (accounts.rs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account: Option<u32>,
     /// Held at the strip's start, drawn as its icon alone, and spared by "Close other tabs".
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
@@ -243,6 +246,7 @@ impl Tabs {
                 pinned: tab.pinned,
                 drawn: tab.drawn,
                 sandbox: tab.sandbox,
+                account: tab.account,
                 readable: tab.reading.is_some(),
                 reading: tab.reading.map(|at| Reading { at, here: false }),
                 split: tab
@@ -429,6 +433,8 @@ impl Tabs {
             pinned: was.pinned,
             split: was.split,
             share: was.share,
+            // What the editor draws is signed in as nobody but the person.
+            account: tab.account.or(was.account).filter(|_| tab.drawn.is_none()),
             ..tab
         };
         true
@@ -685,6 +691,19 @@ impl Tabs {
         }
     }
 
+    /// The tabs signed in with `account`, closed ones as well.
+    pub fn with(&self, account: Option<u32>) -> impl Iterator<Item = u32> + '_ {
+        let closed = self.closed.iter().map(|(_, tab)| tab);
+        let all = self.list.iter().chain(closed);
+        all.filter(move |tab| tab.account == account)
+            .map(|tab| tab.id)
+    }
+
+    /// Has the closed tabs of `account` never come back.
+    pub fn without_closed(&mut self, account: u32) {
+        self.closed.retain(|(_, tab)| tab.account != Some(account));
+    }
+
     /// The closed tabs, newest first: what Reopen offers by name.
     pub fn closed(&self) -> Vec<Tab> {
         self.closed
@@ -718,6 +737,7 @@ impl Tabs {
             pinned: was.pinned,
             drawn: was.drawn,
             sandbox: was.sandbox,
+            account: was.account,
             loading: was.drawn.is_none(),
             ..Tab::new(id, &was.url)
         };

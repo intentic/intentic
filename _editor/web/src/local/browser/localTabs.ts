@@ -98,11 +98,12 @@ export const pageOf = (tab: LocalBrowserTab, active: number | null): BrowserPage
     ...(tab.favicon === undefined ? {} : { favicon: tab.favicon }),
 });
 
-export const closedOf = (tab: LocalBrowserTab): BrowserClosedTab => ({
+/** A closed tab as it is named to be opened again: with its `account`, which it comes back in. */
+export const closedOf = (tab: LocalBrowserTab, account?: string): BrowserClosedTab => ({
     id: String(tab.id),
     url: tab.url,
     closedAt: 0,
-    ...(tab.title === undefined ? {} : { title: tab.title }),
+    ...(account === undefined ? (tab.title === undefined ? {} : { title: tab.title }) : { title: `${tab.title ?? hostOf(tab.url)} (${account})` }),
     ...(tab.favicon === undefined ? {} : { favicon: tab.favicon }),
 });
 

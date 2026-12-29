@@ -7777,6 +7777,11 @@
       "title": "Stop spam and attacks from starting agents"
     },
     {
+      "id": "browser-accounts",
+      "oneLiner": "Stay signed in to a site with two accounts at once, for example your work mail and your own, in the browser of the desktop app or Intentic OS.",
+      "title": "Use two accounts on one site"
+    },
+    {
       "id": "browser-direction",
       "oneLiner": "Four goals for the desktop app's browser, and where each stands.",
       "title": "Where Intentic's built-in browser is going"

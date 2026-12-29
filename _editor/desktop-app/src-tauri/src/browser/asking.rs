@@ -14,7 +14,7 @@
 use super::sandboxes::{self, Paired};
 use super::scripts::{self, About, Written};
 use super::view::{self, View};
-use super::{agent_access, refused, Browser, WINDOW};
+use super::{accounts, agent_access, refused, Browser, WINDOW};
 use agent_access::{Mode, PAUSED};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -87,6 +87,18 @@ pub enum Question {
 }
 
 impl Question {
+    /// The same for whoever reads it: a site with another account by that one's name.
+    fn said(mut self, app: &AppHandle) -> Self {
+        if let Question::Site { site, .. }
+        | Question::Deed { site, .. }
+        | Question::SignIn { site, .. }
+        | Question::Lend { site, .. } = &mut self
+        {
+            *site = accounts::said(app, site);
+        }
+        self
+    }
+
     /// Whether a sandbox's agent asks it, and Pause ends it.
     fn by_agent(&self) -> bool {
         *self != Question::Pair
@@ -140,6 +152,15 @@ pub struct Ask {
     host: String,
     #[serde(flatten)]
     question: Question,
+}
+
+impl Ask {
+    fn said(self, app: &AppHandle) -> Self {
+        Ask {
+            question: self.question.said(app),
+            ..self
+        }
+    }
 }
 
 struct Open {
@@ -242,7 +263,8 @@ impl Held {
 pub fn shown(app: &AppHandle) -> Vec<Ask> {
     let asking = app.state::<Asking>();
     let held = asking.held();
-    held.open.iter().map(|open| open.ask.clone()).collect()
+    let asks = held.open.iter().map(|open| open.ask.clone());
+    asks.map(|ask| ask.said(app)).collect()
 }
 
 /* A CALL'S ASKING. */
@@ -276,7 +298,7 @@ fn ask(app: &AppHandle, sandbox: &Paired, question: Question) -> Result<(u32, Sa
     let (ask, said, new) = asking.held().ask(id, sandbox, question)?;
     if new {
         agent_access::tell(app);
-        attend(app, &ask);
+        attend(app, &ask.clone().said(app));
     }
     Ok((ask.id, said, new))
 }
@@ -533,8 +555,9 @@ fn notice_key(id: u32) -> String {
 /// The notification's words, in English as every notification of the app's own is. Pure.
 fn notice_words(ask: &Ask) -> (String, Option<String>) {
     let on = |site: &str| {
+        let site = accounts::words(site);
         site.split_once("://")
-            .map_or(site, |(_, host)| host)
+            .map_or(site.as_str(), |(_, host)| host)
             .to_string()
     };
     let who = &ask.name;

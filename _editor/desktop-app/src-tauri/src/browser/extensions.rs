@@ -23,7 +23,7 @@ pub mod popup;
 pub mod store;
 
 use super::view::View;
-use super::{act_on, address, history, now, pages, Act, Browser, Place};
+use super::{accounts, act_on, address, history, now, pages, Act, Browser, Place};
 use loader::Turn;
 use package::Reach;
 use serde::{Deserialize, Serialize};
@@ -401,7 +401,15 @@ pub async fn open(
         given(app, &page, id).await?;
     }
     let url = Some(url.to_string());
-    act_on(app, host.label(), Act::Open { url, beside: None });
+    act_on(
+        app,
+        host.label(),
+        Act::Open {
+            url,
+            beside: None,
+            account: Some(accounts::USUAL),
+        },
+    );
     Ok(())
 }
 

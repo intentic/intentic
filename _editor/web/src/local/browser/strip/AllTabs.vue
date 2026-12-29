@@ -7,6 +7,7 @@ import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, ref, shallowRef, useId, useTemplateRef, watch } from "vue";
 import type { StripTab } from "../../../features/browsers/stripTab";
+import AccountMark from "../../../features/browsers/strip/AccountMark.vue";
 import TabMark from "../../../features/browsers/strip/TabMark.vue";
 import { joinBar } from "./barPanels";
 import { foundTabs } from "./foundTabs";
@@ -127,9 +128,11 @@ const onKey = (event: KeyboardEvent): void => {
                         @click="pick(tab)"
                     >
                         <TabMark :tab="tab" />
+                        <AccountMark v-if="tab.account" :account="tab.account" class="-ml-1" />
                         <span class="min-w-0 flex-1 truncate" :class="tab.id === activeId ? `font-medium text-content` : `text-content`">{{
                             tab.label
                         }}</span>
+                        <span v-if="tab.account" class="sr-only">, {{ tab.account.name }}</span>
                         <button
                             v-if="index < here.length && tab.closable"
                             type="button"

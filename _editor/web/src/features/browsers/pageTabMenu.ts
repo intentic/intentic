@@ -19,6 +19,8 @@ export interface TabMenuActions {
     readonly reload: () => void;
     // Absent where a second one of it would be the same one.
     readonly duplicate?: (() => void) | undefined;
+    // Present where its page can be opened signed in with another account: the ones there are, or, with none, one to be named.
+    readonly openWith?: TabMenuJoin | undefined;
     // Present where a tab can be pinned (this computer's own browser).
     readonly pin?: ((pinned: boolean) => void) | undefined;
     // Present where the window can mute a tab (the person's own window); absent, the row is not offered.
@@ -101,20 +103,20 @@ const pinRows = ({ page, pinned = NONE_PINNED, words, act }: TabMenuInput): Menu
     return pin === undefined ? [] : [{ label: held ? words.unpin : words.pin, icon: `pin`, command: () => pin(!held) }];
 };
 
-const joinRows = ({ join }: TabMenuActions): MenuItem[] => {
+const amongRows = (join: TabMenuJoin | undefined, icon: IconName): MenuItem[] => {
     if (join === undefined) {
         return [];
     }
     const { label, run, among } = join;
     return [
         among === undefined
-            ? { label, icon: `join-tabs`, command: () => run?.() }
-            : { label, icon: `join-tabs`, items: among.map((row) => ({ label: row.label, icon: row.icon, command: row.run })) },
+            ? { label, icon, command: () => run?.() }
+            : { label, icon, items: among.map((row) => ({ label: row.label, icon: row.icon, command: row.run })) },
     ];
 };
 
 const placeRows = ({ words, act }: TabMenuInput): MenuItem[] => [
-    ...joinRows(act),
+    ...amongRows(act.join, `join-tabs`),
     // The first names the kind of row it is for the one after it too, as closing does.
     ...(act.separate ?? []).map(({ label, run }, at) => ({ label, icon: at === 0 ? `separate-tabs` : undefined, command: run })),
     ...(act.newWindow === undefined ? [] : [{ label: words.newWindow, icon: `browsers`, command: act.newWindow }]),
@@ -135,11 +137,12 @@ const pageRows = (input: TabMenuInput): MenuItem[] => {
         return placeRows(input);
     }
     if (page.url === `` || page.url === BLANK) {
-        return [reload, ...placeRows(input), ...muteRows(input)];
+        return [reload, ...amongRows(act.openWith, `users`), ...placeRows(input), ...muteRows(input)];
     }
     return [
         reload,
         ...(act.duplicate === undefined ? [] : [{ label: words.duplicate, icon: `clone`, command: act.duplicate }]),
+        ...amongRows(act.openWith, `users`),
         ...pinRows(input),
         ...placeRows(input),
         ...muteRows(input),

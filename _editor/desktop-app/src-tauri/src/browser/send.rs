@@ -9,7 +9,7 @@ use super::agent_access::{page_on, tab_of};
 use super::asking::{self, Question};
 use super::sandboxes::{self, Paired};
 use super::view::View;
-use super::{address, cookies, do_act, refused, Act, Browser};
+use super::{accounts, address, cookies, do_act, refused, Act, Browser};
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, Url};
@@ -88,10 +88,12 @@ pub async fn hand_over(
         site: on.clone(),
         account: account.clone(),
     };
-    match asking::once(app, sandbox, question).await? {
+    let answer = asking::once(app, sandbox, question).await?;
+    let at = accounts::words(&accounts::said(app, &on));
+    match answer {
         "yes" => {}
-        "no" => return Err(format!("They did not agree to hand over their sign-in for {on}. Leave it: the work can be done here, in their browser.")),
-        _ => return Err(format!("Nobody answered in the Intentic app's browser about the sign-in for {on}, so nothing was handed over. Tell them what you are waiting for, and make the call again once they are there.")),
+        "no" => return Err(format!("They did not agree to hand over their sign-in for {at}. Leave it: the work can be done here, in their browser.")),
+        _ => return Err(format!("Nobody answered in the Intentic app's browser about the sign-in for {at}, so nothing was handed over. Tell them what you are waiting for, and make the call again once they are there.")),
     }
     // The tab may have gone elsewhere while they thought.
     let page = page_on(app, tab, &on).await?;
@@ -136,10 +138,12 @@ pub async fn borrow(
         site: on.clone(),
         account: account.clone(),
     };
-    match asking::once(app, sandbox, question).await? {
+    let answer = asking::once(app, sandbox, question).await?;
+    let at = accounts::words(&accounts::said(app, &on));
+    match answer {
         "yes" => {}
-        "no" => return Err(format!("They did not agree to borrow the {on} session. Leave it: work the site from the sandbox's own browser instead.")),
-        _ => return Err(format!("Nobody answered in the Intentic app's browser about borrowing the {on} session, so nothing changed there. Tell them what you are waiting for, and make the call again once they are there.")),
+        "no" => return Err(format!("They did not agree to borrow the {at} session. Leave it: work the site from the sandbox's own browser instead.")),
+        _ => return Err(format!("Nobody answered in the Intentic app's browser about borrowing the {at} session, so nothing changed there. Tell them what you are waiting for, and make the call again once they are there.")),
     }
     // The tab may have gone elsewhere while they thought.
     let page = page_on(app, tab, &on).await?;
@@ -251,13 +255,15 @@ pub async fn browser_send(
         .and_then(|host| host.tabs.get(id).cloned())
         // A sandbox's own page is one already.
         .filter(|tab| tab.drawn.is_none());
+    let account = held.as_ref().and_then(|tab| tab.account);
     let url = held
         .and_then(|tab| address::web(&tab.url))
         .ok_or("That tab has no page to open.")?;
     let sandbox = sandboxes::find(app, &sandbox)?;
     let mut body = json!({ "url": url.as_str() });
     if sign_in {
-        let page = page_on(app, id, &url.origin().ascii_serialization()).await?;
+        let on = accounts::site(&url.origin().ascii_serialization(), account);
+        let page = page_on(app, id, &on).await?;
         let cookies = cookies::of(&page, &url).await?;
         if cookies.is_empty() {
             return Err(no_sign_in(&host_of(&url)));

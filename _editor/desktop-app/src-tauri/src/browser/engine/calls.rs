@@ -1,7 +1,7 @@
 //! THE APP'S COMMANDS, AS THE PAGE OF A WINDOW OF THE ENGINE'S CALLS THEM. Tauri answers only pages it draws itself, so each
 //! is named here a second time, with what it takes; a test holds this list to the app's own (lib.rs).
 
-use super::super::{asking, downloads, editor, playing, sandboxes, send, view::View};
+use super::super::{accounts, asking, downloads, editor, playing, sandboxes, send, view::View};
 use crate::browser as own;
 use crate::seams::{self, Said};
 use serde::de::DeserializeOwned;
@@ -108,6 +108,9 @@ commands! {
     own::browser_h264_licence()
     own::browser_stop_sharing(id)
     own::browser_clear_site()
+    accounts::browser_account_add(name)
+    accounts::browser_account_rename(id, name)
+    accounts::browser_account_remove(id)
     own::browser_extensions()
     own::browser_extension_offer(store, id)
     own::browser_extension_add(store, id, version)

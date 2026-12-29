@@ -16,8 +16,8 @@
 use super::tabs::{Drawn, Side, Tab, Tabs};
 use super::view::{self, View};
 use super::{
-    act_on, bar, changed, focus_front, pages, pinned, pinned_apps, programs, screen, tell, Act,
-    Beside, Browser, Host, Word, WINDOW,
+    accounts, act_on, bar, changed, focus_front, pages, pinned, pinned_apps, programs, screen,
+    tell, Act, Beside, Browser, Host, Word, WINDOW,
 };
 use crate::own_sandbox::{self, Own};
 use crate::presence::Presence;
@@ -391,7 +391,15 @@ pub fn leaves(app: &AppHandle, label: &str, url: &Url) -> bool {
             open_page(&app, id, &url, false);
         } else {
             let url = Some(url.to_string());
-            act_on(&app, &host, Act::Open { url, beside: None });
+            act_on(
+                &app,
+                &host,
+                Act::Open {
+                    url,
+                    beside: None,
+                    account: Some(accounts::USUAL),
+                },
+            );
         }
     });
     true

@@ -7573,10 +7573,28 @@
                 "signIn": "Take my {site} sign-in along",
                 "means": "{name} will be signed in to {site} as you."
             },
+            "accounts": {
+                "title": "Accounts",
+                "each": "Each has sign-ins of its own.",
+                "usual": "Usual account",
+                "openWith": "Open with another account",
+                "new": "New account",
+                "name": "Name",
+                "example": "Work",
+                "taken": "You have an account with that name.",
+                "newTab": "New tab with {name}",
+                "removeNamed": "Delete {name}",
+                "removeAsked": "Delete {name}?",
+                "removeMeans": "Closes its tabs and deletes its sign-ins, cookies and site data from this computer. History and passwords stay.",
+                "clears": "Signs {name} out of this site."
+            },
             "pageMenu": {
                 "openTab": "Open link in new tab",
                 "openWindow": "Open link in new window",
                 "openPrivate": "Open link in private window",
+                "openAs": "Open link with account {account}",
+                "openUsual": "Open link with usual account",
+                "openOther": "Open link with another account",
                 "openImage": "Open image in new tab",
                 "search": "Search {engine} for “{text}”",
                 "searchSelection": "Search {engine} for this"

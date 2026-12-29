@@ -16,10 +16,11 @@ import {
 import { z } from "zod";
 import { listed } from "./activity.js";
 import type { AppForSandboxes } from "./app.js";
-import { PAUSED, Refused, shownSite } from "./consent.js";
+import { PAUSED, Refused } from "./consent.js";
 import { switchedOn } from "./sandbox-consent.js";
 import { FILE_TOOLS } from "./sandbox-files.js";
 import { SCRIPT_TOOLS } from "./sandbox-scripts.js";
+import { accountOf, originOf, shownSite } from "./site.js";
 import { addressOf, BROWSER_TOOLS, type Desk, looking, tabNamed } from "./tools.js";
 
 // WHAT A SANDBOX'S AGENT CAN DO IN INTENTIC BROWSER: everything an agent of this computer can (tools.ts), under the switches
@@ -55,19 +56,20 @@ export const factsOf = async (desk: SandboxDesk): Promise<WebExtFacts> => {
     return {
         browser: desk.called,
         tabs: tabs.length,
-        grants: Object.entries(sites).map(([site, mode]) => ({ origin: `${site}/*`, mode })),
+        // By their addresses, which is all a sandbox can read: one allowed with another account is none of these.
+        grants: Object.entries(sites)
+            .filter(([site]) => accountOf(site) === undefined)
+            .map(([site, mode]) => ({ origin: `${site}/*`, mode })),
         paused,
         features: [WEBEXT_USER_SCRIPTS_FEATURE],
     };
 };
 
 const described = async (desk: SandboxDesk): Promise<string> => {
-    const { browser, tabs, grants, paused } = await factsOf(desk);
-    const sites = grants.map(
-        ({ origin, mode }) => `  ${shownSite(origin.replace(/\/\*$/, ``))}: ${mode === `act` ? `read, click and type` : `read only`}`,
-    );
+    const { paused, sites: allowed, tabs } = await desk.browser.look();
+    const sites = Object.entries(allowed).map(([site, mode]) => `  ${shownSite(site)}: ${mode === `act` ? `read, click and type` : `read only`}`);
     return [
-        `${browser}, ${tabs} ${tabs === 1 ? `tab` : `tabs`} open. It is the desktop app's own browser on the person's computer, with their sign-ins.`,
+        `${desk.called}, ${tabs.length} ${tabs.length === 1 ? `tab` : `tabs`} open. It is the desktop app's own browser on the person's computer, with their sign-ins.`,
         ...(paused ? [PAUSED] : []),
         `Your pages open in tabs of your own, behind whatever they have in front. When you need their yes they are asked there, in the browser.`,
         ``,
@@ -79,14 +81,14 @@ const described = async (desk: SandboxDesk): Promise<string> => {
     ].join(`\n`);
 };
 
-const askAccess = async (desk: SandboxDesk, origin: string, reason: string): Promise<string> => {
+const askAccess = async (desk: SandboxDesk, origin: string, reason: string, account: string | undefined): Promise<string> => {
     const { origin: site } = addressOf(desk, origin);
-    const shown = shownSite(site);
+    const shown = account === undefined ? shownSite(site) : `${shownSite(site)} (${account})`;
     const look = await looking(desk);
-    if (look.sites[site] === `act`) {
+    if (Object.entries(look.sites).some(([held, mode]) => mode === `act` && originOf(held) === site && accountOf(held) === account)) {
         return `You are already allowed on ${shown}.`;
     }
-    switch (await desk.app.askSite({ sandbox: desk.sandbox, site, why: reason })) {
+    switch (await desk.app.askSite({ sandbox: desk.sandbox, site, why: reason, ...(account === undefined ? {} : { account }) })) {
         case `act`:
             return `The person said yes: you may read ${shown} and click and type there.`;
         case `read`:
@@ -148,14 +150,14 @@ const typeTicket = async (desk: SandboxDesk, ticket: string): Promise<{ readonly
         throw new Refused(`The page is no longer one you may type on, so nothing was typed.`);
     }
     // Whatever the app says of a script that failed is not passed on: nothing that could quote the value may reach an answer.
-    const typed = await desk.browser.run(tab.id, site, inPage(typeSecretInto, pin, value, site)).then(
+    const typed = await desk.browser.run(tab.id, site, inPage(typeSecretInto, pin, value, originOf(site))).then(
         (answer) => TypedSchema.safeParse(answer).data,
         () => undefined,
     );
     if (typed?.ok !== true) {
         throw new Refused(typed?.message ?? `The page did not take the secret (it may have moved on meanwhile), so nothing was typed.`);
     }
-    return { host: new URL(site).host, field };
+    return { host: new URL(originOf(site)).host, field };
 };
 
 const required = z.string().min(1);
@@ -177,8 +179,11 @@ const OWN_TOOLS: readonly McpTool<SandboxDesk>[] = [
         input: z.object({
             origin: required.describe(`The site, as a host or an origin: "github.com" or "https://github.com".`),
             reason: required.max(300).describe("Why you need it, in one plain sentence. They read this."),
+            account: required
+                .optional()
+                .describe("Only for a tab `tabs` lists as signed in with another account of the person's: that account's name. A yes to a site covers no other account."),
         }),
-        run: async ({ origin, reason }, desk: SandboxDesk) => textResult(await askAccess(desk, origin, reason)),
+        run: async ({ origin, reason, account }, desk: SandboxDesk) => textResult(await askAccess(desk, origin, reason, account)),
     }),
     tool({
         name: `connect_site`,
@@ -253,7 +258,7 @@ const NEEDS: Readonly<Record<string, readonly WebExtSwitch[]>> = {
 
 // What tools.ts says of its tools where that is about a conversation on this computer, said for one that is elsewhere.
 const SAID: Readonly<Record<string, string>> = {
-    tabs: "The tabs open in the Intentic app's browser on the person's computer: yours, and theirs. A page on a site you have not been let read is listed without its address, which is the person's privacy rather than a fault.",
+    tabs: "The tabs open in the Intentic app's browser on the person's computer: yours, and theirs. A page on a site you have not been let read is listed without its address, which is the person's privacy rather than a fault. One signed in with another account of theirs says so, and is asked about by itself.",
     open: "Open a page in the Intentic app's browser and answer with it once it has loaded. It opens in a tab of yours, behind whatever the person has in front, with their own sign-ins. The site has to be allowed first: ask_access asks for it.",
     screenshot:
         "A picture of the page, for a tab in front on the person's screen. Needs its own switch on this browser's card, which is off unless the owner turned it on.",

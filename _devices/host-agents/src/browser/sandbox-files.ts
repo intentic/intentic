@@ -10,10 +10,11 @@ import {
 } from "@intentic/sandbox-contract/webext";
 import { z } from "zod";
 import { about } from "./activity.js";
-import { Refused, shownSite } from "./consent.js";
+import { Refused } from "./consent.js";
 import { filesPage } from "./page-files.js";
 import { notAllowed, readOnly, switchedOn } from "./sandbox-consent.js";
 import type { SandboxDesk } from "./sandbox-tools.js";
+import { originOf, shownSite } from "./site.js";
 import { addressed, afterwards, idsIn, looking, tabNamed } from "./tools.js";
 
 // A SANDBOX'S FILES: `save_media` brings one an agent sees on a page into its sandbox, and `upload_file` puts one of the
@@ -29,7 +30,7 @@ export const saveFrom = async (
     file: { readonly address: string; readonly name: string; readonly pointedAt: boolean },
 ): Promise<SavedMedia> => {
     const fetched = await fetchFrom(filesPage(desk, at.tab, at.site), file.address, WEBEXT_MEDIA_MAX_BYTES);
-    return saveBytes(desk, { data: fetched.data, mimeType: keptAs(fetched, file.pointedAt), name: file.name, source: shownSite(at.site) });
+    return saveBytes(desk, { data: fetched.data, mimeType: keptAs(fetched, file.pointedAt), name: file.name, source: shownSite(originOf(at.site)) });
 };
 
 /** Bytes this process holds, into the sandbox. */

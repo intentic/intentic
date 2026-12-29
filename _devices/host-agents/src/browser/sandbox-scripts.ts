@@ -4,9 +4,10 @@ import { type McpTool, textResult, tool } from "@intentic/sandbox-contract/peer-
 import { z } from "zod";
 import { about } from "./activity.js";
 import type { HeldScript, Look, ScriptLine, YesAnswer } from "./app.js";
-import { Refused, shownSite } from "./consent.js";
+import { Refused } from "./consent.js";
 import { notAllowed, readOnly, switchedOn } from "./sandbox-consent.js";
 import type { SandboxDesk } from "./sandbox-tools.js";
+import { shownSite } from "./site.js";
 import { addressed, looking, tabNamed } from "./tools.js";
 
 // THE SCRIPTS A SANDBOX'S AGENT WRITES for the person's own browser, as it does through the extension (_devices/webext,
@@ -27,10 +28,10 @@ const TRY_SETTLE_LIMIT_S = 10;
 const TRY_HOLD_MINUTES = 15;
 
 const short = (hash: string): string => hash.slice(0, 12);
-const sitesOf = (sites: readonly string[]): string => sites.map((site) => shownSite(originOf(site))).join(`, `);
+const sitesOf = (sites: readonly string[]): string => sites.map((site) => shownSite(matched(site))).join(`, `);
 
 // The header's sites are match patterns, `https://github.com/*`; a site here is an origin.
-const originOf = (pattern: string): string => pattern.replace(/\/\*$/, ``);
+const matched = (pattern: string): string => pattern.replace(/\/\*$/, ``);
 
 const parsedOrRefused = (source: string): ParsedScript => {
     const parsed = parseUserScript(source);
@@ -43,7 +44,7 @@ const parsedOrRefused = (source: string): ParsedScript => {
 
 // A script may run only where its agent may click and type: every site it names allowed, to read and act.
 const assertSitesAllowed = (look: Look, script: ParsedScript): void => {
-    const lost = script.sites.map(originOf).find((site) => look.sites[site] !== `act`);
+    const lost = script.sites.map(matched).find((site) => look.sites[site] !== `act`);
     if (lost !== undefined) {
         throw new Refused(
             `A script runs only on sites you may click and type on. ${look.sites[lost] === `read` ? readOnly(lost) : notAllowed(lost)}`,
@@ -132,7 +133,7 @@ const askFor = async (desk: SandboxDesk, source: string, from: string | undefine
             description: script.description,
             matches: script.matches,
             excludes: script.excludeMatches,
-            sites: script.sites.map(originOf),
+            sites: script.sites.map(matched),
             connects: script.connects,
             runAt: script.runAt,
             source,
@@ -174,6 +175,10 @@ const OutcomeSchema = z.object({
 const tryScript = async (desk: SandboxDesk, source: string, settleSeconds: number, id: number | undefined): Promise<string> => {
     const look = await looking(desk);
     const { tab, site } = addressed(tabNamed(desk, look, id));
+    // The installed ones run where the person is signed in as they usually are, and nowhere else.
+    if (tab.account != null) {
+        throw new Refused(`That tab is signed in as “${tab.account}”, another account of the person's, where no script runs. Try it in a tab of your own.`);
+    }
     if (look.sites[site] !== `act`) {
         throw new Refused(look.sites[site] === `read` ? readOnly(site) : notAllowed(site));
     }

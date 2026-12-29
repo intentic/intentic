@@ -7,6 +7,10 @@
 //! conversation is the file server's to remember, which is why every script names the site it was allowed on: a page that
 //! has moved to another one since runs nothing.
 //!
+//! A site is that with one account: where the person is signed in to it with another as well (accounts.rs), that is another
+//! site here, asked about by the account's name. An agent sees which one a tab is of, opens its own as the person usually
+//! is, and has no script of its own run anywhere else.
+//!
 //! The agents of a sandbox this browser is paired with (sandboxes.rs) come in by the same door, for the file server holds
 //! their connection. Their conversation is not on this computer, so they are asked about here, in the browser (asking.rs),
 //! and every yes of theirs is one of these, kept for good.
@@ -23,7 +27,9 @@ use super::sandboxes::{self, Paired};
 use super::scripts::{self, Written};
 use super::tabs::Tab;
 use super::view::{self, View};
-use super::{address, changed, do_act, draw, history, pages, save_soon, send, Act, Browser};
+use super::{
+    accounts, address, changed, do_act, draw, history, pages, save_soon, send, Act, Browser,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -63,7 +69,7 @@ pub enum Mode {
 #[serde(default)]
 pub struct Allowed {
     paused: bool,
-    /// By origin, `https://github.com`.
+    /// By origin, `https://github.com`, or by that and an account (accounts.rs `site`).
     sites: BTreeMap<String, Mode>,
 }
 
@@ -85,14 +91,32 @@ impl Allowed {
     }
 
     fn set(&mut self, site: &str, mode: Option<Mode>) -> Result<(), String> {
+        let (site, account) = accounts::parts(site);
         let site = origin(site).ok_or("That is not a web page.")?;
+        if mode.is_some() && own(&site) {
+            return Err(OWN.to_string());
+        }
+        let site = accounts::site(&site, account);
         match mode {
-            Some(_) if own(&site) => return Err(OWN.to_string()),
             Some(mode) => self.sites.insert(site, mode),
             None => self.sites.remove(&site),
         };
         Ok(())
     }
+}
+
+/// Everything allowed in account `id`, which was taken away, is allowed no longer.
+pub fn forget(app: &AppHandle, id: u32) -> Result<(), String> {
+    change(app, |allowed| {
+        let is_its = |site: &str| accounts::parts(site).1 == Some(id);
+        allowed.sites.retain(|site, _| !is_its(site));
+        Ok(())
+    })
+}
+
+/// The site tab `tab` is on, as it is allowed.
+fn site_of(tab: &Tab) -> Option<String> {
+    origin(&tab.url).map(|site| accounts::site(&site, tab.account))
 }
 
 /// Whether a site is Intentic's own: a workspace is worked in by its own agents, and a page signed in to one could
@@ -131,12 +155,23 @@ pub struct Shown {
 
 pub fn shown(app: &AppHandle) -> Shown {
     Shown {
-        allowed: allowed(app),
+        allowed: Allowed {
+            sites: sites_said(app),
+            ..allowed(app)
+        },
         sandboxes: sandboxes::shown(app),
         asks: asking::shown(app),
         scripts: scripts::shown(app),
         activity: app.state::<Browser>().activity().shown(),
     }
+}
+
+/// What is allowed, by what each site is called to whoever reads it.
+fn sites_said(app: &AppHandle) -> BTreeMap<String, Mode> {
+    let sites = allowed(app).sites.into_iter();
+    sites
+        .map(|(site, mode)| (accounts::said(app, &site), mode))
+        .collect()
 }
 
 /// The card as it stands now, to every page that draws the browser.
@@ -225,11 +260,13 @@ enum Asked {
         site: String,
         mode: Mode,
     },
-    /// May the agents of `sandbox` work on `site`? Asked of the person, here.
+    /// May the agents of `sandbox` work on `site`, signed in with the person's `account` of that name? Asked of them, here.
     AskSite {
         sandbox: String,
         site: String,
         why: String,
+        #[serde(default)]
+        account: Option<String>,
     },
     /// One action of theirs on a site already allowed, asked for this once. `about` is the page's address.
     AskDeed {
@@ -365,6 +402,10 @@ async fn carry_out(app: &AppHandle, asked: Asked) -> Result<Value, String> {
             if !held.agent {
                 return Err("That tab is the person's own, and stays on its page: open the address in a tab of your own.".into());
             }
+            // One a page opened: what may be opened as the person usually is was not asked about with another account.
+            if held.account.is_some() {
+                return Err("That tab is signed in with another account of theirs, and stays on its page: open the address in a new tab.".into());
+            }
             do_act(
                 app,
                 &label,
@@ -393,9 +434,19 @@ async fn carry_out(app: &AppHandle, asked: Asked) -> Result<Value, String> {
             Ok(Value::Null)
         }
         Asked::Allow { site, mode } => set(app, &site, Some(mode)).map(|()| Value::Null),
-        Asked::AskSite { sandbox, site, why } => {
+        Asked::AskSite {
+            sandbox,
+            site,
+            why,
+            account,
+        } => {
             let sandbox = sandboxes::find(app, &sandbox)?;
             let site = page_at(app, &site)?.origin().ascii_serialization();
+            let account = match account {
+                Some(name) => Some(account_named(app, &name)?),
+                None => None,
+            };
+            let site = accounts::site(&site, account);
             let answer = asking::site(app, &sandbox, site, why).await?;
             Ok(json!({ "answer": answer }))
         }
@@ -406,6 +457,7 @@ async fn carry_out(app: &AppHandle, asked: Asked) -> Result<Value, String> {
             deed,
         } => {
             let sandbox = sandboxes::find(app, &sandbox)?;
+            let site = accounts::plain(&site);
             let answer = asking::once(app, &sandbox, Question::Deed { site, about, deed }).await?;
             Ok(json!({ "answer": answer }))
         }
@@ -416,6 +468,7 @@ async fn carry_out(app: &AppHandle, asked: Asked) -> Result<Value, String> {
             account,
         } => {
             let sandbox = sandboxes::find(app, &sandbox)?;
+            let on = accounts::plain(&on);
             let message = send::hand_over(app, &sandbox, tab, on, account).await?;
             Ok(json!({ "message": message }))
         }
@@ -426,6 +479,7 @@ async fn carry_out(app: &AppHandle, asked: Asked) -> Result<Value, String> {
             account,
         } => {
             let sandbox = sandboxes::find(app, &sandbox)?;
+            let on = accounts::plain(&on);
             let message = send::borrow(app, &sandbox, tab, on, account).await?;
             Ok(json!({ "message": message }))
         }
@@ -510,12 +564,24 @@ fn page_at(app: &AppHandle, address: &str) -> Result<Url, String> {
     Ok(url)
 }
 
+/// The account the person calls `name`.
+fn account_named(app: &AppHandle, name: &str) -> Result<u32, String> {
+    let id = app.state::<Browser>().accounts().named(name);
+    id.ok_or_else(|| format!("The person has no account called “{name}” in this browser."))
+}
+
 fn said(app: &AppHandle, tab: &Tab) -> Value {
+    let account = tab
+        .account
+        .and_then(|id| Some(app.state::<Browser>().accounts().get(id)?.name.clone()));
     json!({
         "id": tab.id,
         "url": tab.url,
         // None for a page no agent may work on.
-        "site": origin(&tab.url).filter(|site| !never(app, site)),
+        "site": origin(&tab.url)
+            .filter(|site| !never(app, site))
+            .map(|site| accounts::said(app, &accounts::site(&site, tab.account))),
+        "account": account,
         "title": tab.title,
         "loading": tab.loading,
         "crashed": tab.crashed,
@@ -548,8 +614,7 @@ fn look(app: &AppHandle) -> Value {
             })
             .collect()
     };
-    let allowed = allowed(app);
-    json!({ "paused": allowed.paused, "sites": allowed.sites, "tabs": tabs })
+    json!({ "paused": allowed(app).paused, "sites": sites_said(app), "tabs": tabs })
 }
 
 pub(super) fn tab_of(app: &AppHandle, tab: u32) -> Result<(String, Tab), String> {
@@ -636,7 +701,7 @@ async fn started(app: &AppHandle, tab: u32) -> Result<(), String> {
     Ok(())
 }
 
-/// The page of a tab standing on the site `on`, made where the tab was brought back and never looked at.
+/// The page of a tab standing on the site `on`, as it is allowed, made where the tab was brought back and never looked at.
 pub(super) async fn page_on(app: &AppHandle, tab: u32, on: &str) -> Result<View, String> {
     let (label, held) = tab_of(app, tab)?;
     if held.crashed {
@@ -653,12 +718,14 @@ pub(super) async fn page_on(app: &AppHandle, tab: u32, on: &str) -> Result<View,
     }
     app.state::<Browser>().stands().used(tab);
     let (_, held) = tab_of(app, tab)?;
-    match origin(&held.url) {
-        Some(site) if never(app, &site) => Err(OWN.to_string()),
-        Some(site) if site == on => view::of(app, &pages::label(tab))
-            .ok_or_else(|| "That page is not open yet. Try again in a moment.".to_string()),
-        _ => Err(MOVED.to_string()),
+    if origin(&held.url).is_some_and(|site| never(app, &site)) {
+        return Err(OWN.to_string());
     }
+    if site_of(&held).as_deref() != Some(on) {
+        return Err(MOVED.to_string());
+    }
+    view::of(app, &pages::label(tab))
+        .ok_or_else(|| "That page is not open yet. Try again in a moment.".to_string())
 }
 
 /// Said by the file server's own name for it too, which asks about the site it is on now (`browser-door.ts`).
@@ -697,9 +764,9 @@ fn ran(answer: &str) -> Result<Value, String> {
 }
 
 async fn run(app: &AppHandle, tab: u32, on: &str, script: &str) -> Result<Value, String> {
-    let page = page_on(app, tab, on).await?;
+    let page = page_on(app, tab, &accounts::plain(on)).await?;
     let (say, heard) = tokio::sync::oneshot::channel();
-    pages::run(&page, guarded(on, script), say);
+    pages::run(&page, guarded(accounts::parts(on).0, script), say);
     value_of(heard).await
 }
 
@@ -711,6 +778,9 @@ async fn try_script(
     on: &str,
     mut sources: Vec<String>,
 ) -> Result<Value, String> {
+    if accounts::parts(on).1.is_some() {
+        return Err("That tab is signed in with another account of the person's, where no script runs. Try it in a tab of your own.".into());
+    }
     if allowed(app).mode(on) != Some(Mode::Act) {
         return Err("A script runs only on a site you may click and type on.".into());
     }
@@ -740,7 +810,7 @@ async fn picture(app: &AppHandle, tab: u32, on: &str) -> Result<Value, String> {
     if !shown {
         return Err("Only the page in front on the person's screen has a picture, and that tab is behind another. Take a snapshot or read it instead.".into());
     }
-    let page = page_on(app, tab, on).await?;
+    let page = page_on(app, tab, &accounts::plain(on)).await?;
     let bytes = tokio::time::timeout(LOADS, pages::picture(&page))
         .await
         .ok()
@@ -769,6 +839,30 @@ mod tests {
         assert_eq!(allowed.sites.get("http://localhost:5173"), Some(&Mode::Act));
         allowed.set("https://github.com/", None).unwrap();
         assert_eq!(allowed.sites.len(), 1);
+    }
+
+    #[test]
+    fn a_site_allowed_in_one_account_is_allowed_in_no_other() {
+        let mut allowed = Allowed::default();
+        allowed.set("https://a.test", Some(Mode::Act)).unwrap();
+        let mut tab = Tab::new(1, "https://a.test/inbox");
+        let of = |allowed: &Allowed, tab: &Tab| allowed.mode(&site_of(tab).unwrap());
+        assert_eq!(of(&allowed, &tab), Some(Mode::Act));
+        tab.account = Some(3);
+        assert_eq!(of(&allowed, &tab), None);
+        // As whoever read it says it again, with the account's name behind it.
+        allowed
+            .set("https://a.test #3 Work", Some(Mode::Read))
+            .unwrap();
+        assert_eq!(of(&allowed, &tab), Some(Mode::Read));
+        tab.account = Some(4);
+        assert_eq!(of(&allowed, &tab), None);
+        assert_eq!(allowed.mode("https://a.test"), Some(Mode::Act));
+        allowed.set("https://a.test #3 Work", None).unwrap();
+        assert_eq!(allowed.sites.len(), 1);
+        assert!(allowed
+            .set("https://intentic.dev #3 Work", Some(Mode::Read))
+            .is_err());
     }
 
     #[test]

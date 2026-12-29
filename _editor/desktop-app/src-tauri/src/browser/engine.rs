@@ -39,6 +39,7 @@ pub mod window;
 
 pub use page::{stop_fetch, Kind, FILES};
 pub use playing::act as act_on_playing;
+pub use process::beside;
 pub use supply::renew;
 
 use super::drops::{self, Onto};
@@ -383,16 +384,27 @@ pub use page::{begins, begins_anew, disguise, handed, hear as hear_script, retel
 /// Whether the engine asks about each thing a page asks for, and which sites' pages have other sites' cookies.
 pub fn tell_blocker(app: &AppHandle) {
     let browser = app.state::<Browser>();
-    let (on, open) = {
+    let (on, kept, private) = {
         let blocker = browser.blocker();
-        let open = [(Profile::Web, false), (Profile::Private, true)]
-            .map(|(profile, private)| (profile, blocker.open_to_others(private)));
-        (blocker.is_needed(), open)
+        let [kept, private] = [false, true].map(|private| blocker.open_to_others(private));
+        (blocker.is_needed(), kept, private)
     };
+    let accounts = browser.accounts().list().to_vec().into_iter();
+    let accounts = accounts.map(|account| Profile::Account(account.id));
     send(app, Order::Judge { on });
-    for (profile, open) in open {
+    for profile in accounts.chain([Profile::Web]) {
+        let open = kept.clone();
         send(app, Order::Others { profile, open });
     }
+    let (profile, open) = (Profile::Private, private);
+    send(app, Order::Others { profile, open });
+}
+
+/// Whether an engine runs that takes from the disk what account `id` kept, which was taken away.
+pub fn forgets(app: &AppHandle, id: u32) -> bool {
+    let profile = Profile::Account(id);
+    send(app, Order::Forget { profile });
+    is_running(app)
 }
 
 /// What the engine draws itself, told again where the reader's look changed.

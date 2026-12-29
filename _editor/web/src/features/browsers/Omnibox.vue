@@ -168,6 +168,8 @@ defineExpose({ focus });
         :class="variant === 'hero' ? 'h-11 gap-3 px-4' : 'h-8 gap-2 pl-3 pr-1'"
         @mousedown.self.prevent="focus"
     >
+        <!-- What the caller has to say of the page before its address: who it is signed in as. -->
+        <slot name="start" />
         <component
             :is="siteButton ? 'button' : 'span'"
             :type="siteButton ? 'button' : undefined"

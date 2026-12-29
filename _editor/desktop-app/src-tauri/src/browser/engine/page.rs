@@ -6,10 +6,11 @@
 use super::super::drops::{self, Onto};
 use super::super::menu::{self, Does};
 use super::super::permissions::{self, Permission};
-use super::super::{act_on, Act, Browser, Word as Said};
 use super::super::{
-    address, blocker, documents, downloads, editor, find, keys, looks, pages, passwords, scripts,
+    accounts, address, blocker, documents, downloads, editor, find, keys, looks, pages, passwords,
+    scripts,
 };
+use super::super::{act_on, Act, Browser, Word as Said};
 use super::protocol::{bind, call, document, say, world, PAGE};
 use super::{
     answer, answer_with, dangers, fetches, moved, notified, playing, protected, protocol, send,
@@ -155,10 +156,10 @@ pub fn open(app: &AppHandle, window: &str, id: u32, kind: Kind, url: &str) {
     let state = app.state::<AppState>();
     let (profile, ground, keeps) = match kind {
         Kind::Web { private } => (
-            if private {
-                Profile::Private
-            } else {
-                Profile::Web
+            match accounts::of(app, id) {
+                _ if private => Profile::Private,
+                Some(account) => Profile::Account(account),
+                None => Profile::Web,
             },
             looks::ground(app, url, private)
                 .and_then(argb)
@@ -305,6 +306,7 @@ pub fn leave(app: &AppHandle, id: u32) {
         let new = Act::Open {
             url: None,
             beside: None,
+            account: None,
         };
         act_on(app, &label, new);
     }

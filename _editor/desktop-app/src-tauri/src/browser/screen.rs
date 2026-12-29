@@ -10,8 +10,8 @@
 
 use super::tabs::Tab;
 use super::{
-    act_on, apart, ask, changed, editor, moving, pinned, put_up, view, Act, Ask, Browser, Host,
-    Kept, Permissions, WINDOW,
+    accounts, act_on, apart, ask, changed, editor, moving, pinned, put_up, view, Act, Ask, Browser,
+    Host, Kept, Permissions, WINDOW,
 };
 use crate::state::AppState;
 use std::collections::HashMap;
@@ -433,7 +433,15 @@ pub(super) fn open_in(app: &AppHandle, label: &str, url: Option<Url>, is_private
     };
     let new_tab = url.is_none();
     let url = url.map(|url| url.to_string());
-    act_on(app, &there, Act::Open { url, beside: None });
+    act_on(
+        app,
+        &there,
+        Act::Open {
+            url,
+            beside: None,
+            account: Some(accounts::USUAL),
+        },
+    );
     moving::raise(app, &there);
     if new_tab {
         ask(app, &there, Ask::Address);
@@ -540,7 +548,14 @@ pub fn show_nth(app: &AppHandle, digit: u8) {
 /// A web page, in a tab of its own.
 pub fn open_page(app: &AppHandle, url: &Url) {
     let url = Some(url.to_string());
-    act(app, Act::Open { url, beside: None });
+    act(
+        app,
+        Act::Open {
+            url,
+            beside: None,
+            account: Some(accounts::USUAL),
+        },
+    );
 }
 
 /// What a new tab can be, listed over what is in front there; a new tab that stands there has all of it itself, and the

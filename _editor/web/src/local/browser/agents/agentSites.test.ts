@@ -1,4 +1,4 @@
-import { agentSites, siteOf } from "./agentSites";
+import { agentSites, shownSite, siteOf } from "./agentSites";
 
 // No agent is let work on Intentic's own pages, nor on a paired sandbox's, nor on what is no site's.
 it.each([
@@ -13,6 +13,19 @@ it.each([
     [undefined, undefined],
 ])(`takes %s by its origin where agents may be let on it`, (url, site) => {
     expect(siteOf(url, [{ url: `https://a.sbx.example` }])).toBe(site);
+});
+
+it(`takes a site signed in to with another account for another site, and says which`, () => {
+    const site = siteOf(`https://github.com/a`, [], { id: 3, name: `Work` });
+    // As the app calls it (its browser/accounts.rs `said`).
+    expect(site).toBe(`https://github.com #3 Work`);
+    expect(siteOf(`https://app.intentic.dev/`, [], { id: 3, name: `Work` })).toBeUndefined();
+    expect([`https://github.com`, site ?? ``, `http://a.test #12 Mia #2 (old)`].map(shownSite)).toEqual([
+        `github.com`,
+        `github.com (Work)`,
+        `http://a.test (Mia #2 (old))`,
+    ]);
+    expect(agentSites({ sites: { "https://github.com": `act` } }, site)[0]).toEqual({ site: `https://github.com #3 Work`, mode: `off` });
 });
 
 it(`lists the page in front first, allowed or not, and the rest by name`, () => {

@@ -12,8 +12,11 @@ export type Need = `read` | `act`;
 const TabSchema = z.object({
     id: z.number().int(),
     url: z.string(),
-    // The page's own origin, `https://github.com`; nothing where the tab holds no web page.
+    // The page's own origin, `https://github.com`; nothing where the tab holds no web page. Signed in with another account of
+    // the person's, it is another site (site.ts): `https://github.com #3 Work`.
     site: z.string().nullable(),
+    // What they call that account.
+    account: z.string().nullish(),
     title: z.string().nullish(),
     loading: z.boolean(),
     // An agent opened it: only such a tab is ever sent elsewhere or closed.
@@ -134,8 +137,14 @@ const LogSchema = z.object({
 export type ScriptLine = z.infer<typeof LogSchema>[`log`][number];
 
 export interface AppForSandboxes {
-    // Whether agents may work on `site`, asked with the agent's own reason.
-    readonly askSite: (ask: { readonly sandbox: string; readonly site: string; readonly why: string }) => Promise<SiteAnswer>;
+    // Whether agents may work on `site`, by its origin, asked with the agent's own reason: as the person usually is there, or
+    // signed in with the `account` they call that.
+    readonly askSite: (ask: {
+        readonly sandbox: string;
+        readonly site: string;
+        readonly why: string;
+        readonly account?: string;
+    }) => Promise<SiteAnswer>;
     // One action on a site already allowed, asked for this once.
     readonly askDeed: (ask: { readonly sandbox: string; readonly site: string; readonly about: string; readonly deed: Deed }) => Promise<YesAnswer>;
     // Hands the site's sign-in to an account of the sandbox, on a yes of its own. The cookies go from the app to the sandbox

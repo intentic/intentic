@@ -21,6 +21,7 @@ The app starts it with one end of a [socket](../wire). A window is the app's own
 
 - [src/main.rs](src/main.rs): the socket and what each order does.
 - [src/windows.rs](src/windows.rs): windows, pages, where they lie and who has the keyboard.
+- [src/profiles.rs](src/profiles.rs): whose cookies and storage a page has, and deleting an account's.
 - [src/client.rs](src/client.rs): what the engine says of a page.
 - [src/fetches.rs](src/fetches.rs): downloads, `.part` until they are whole.
 - [src/strays.rs](src/strays.rs): the windows the engine would open by itself.

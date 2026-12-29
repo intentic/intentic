@@ -35,6 +35,9 @@ pub struct KeptTab {
     pub drawn: Option<Drawn>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<String>,
+    /// The other account of the person's it is signed in with (accounts.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<u32>,
     /// The ones with the same number stood side by side, each with its part of the width.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub split: Option<u32>,
@@ -97,6 +100,7 @@ impl Kept {
                     pinned: tab.pinned,
                     drawn: tab.drawn,
                     sandbox: tab.sandbox.clone(),
+                    account: tab.account,
                     split: tab.split,
                     share: tab.share,
                     monitor: tab.monitor.clone(),
@@ -122,6 +126,15 @@ impl Kept {
         }
     }
 
+    /// The same without the tabs that are `gone`, and the one in front, or the one before it, in front still. None when
+    /// nothing is left.
+    pub fn without(mut self, gone: impl Fn(&KeptTab) -> bool) -> Option<Self> {
+        let front = self.tabs.iter().take(self.active + 1);
+        self.active = front.filter(|tab| !gone(tab)).count().saturating_sub(1);
+        self.tabs.retain(|tab| !gone(tab));
+        (!self.tabs.is_empty()).then_some(self)
+    }
+
     /// As a file from before a sandbox was a tab has it, with the one in front of its tabs among them, `at` its address.
     fn brought_up(mut self, at: &impl Fn(&str) -> String) -> Self {
         for tab in &mut self.tabs {
@@ -139,6 +152,7 @@ impl Kept {
                     pinned: false,
                     drawn: Some(Drawn::Editor),
                     sandbox: Some(sandbox),
+                    account: None,
                     split: None,
                     share: None,
                     monitor: None,
@@ -266,6 +280,22 @@ impl Session {
         }
     }
 
+    /// Lets go of those that are `gone`, and of every window that had no other.
+    pub fn without(&mut self, gone: impl Fn(&KeptTab) -> bool) {
+        for windows in [&mut self.left, &mut self.closed] {
+            let kept = std::mem::take(windows).into_iter();
+            *windows = kept.filter_map(|kept| kept.without(&gone)).collect();
+        }
+        let places = std::mem::take(&mut self.places).into_iter();
+        let places = places.filter_map(|Folder { key, kept }| {
+            Some(Folder {
+                key,
+                kept: kept.without(&gone)?,
+            })
+        });
+        self.places = places.collect();
+    }
+
     /// The file and its next bytes with `open` the browser's own windows now, when they differ from what is on disk.
     pub fn unsaved(&mut self, open: Vec<Kept>) -> Option<(PathBuf, Vec<u8>)> {
         let written = Written {
@@ -303,6 +333,7 @@ mod tests {
                     pinned: false,
                     drawn: None,
                     sandbox: None,
+                    account: None,
                     split: None,
                     share: None,
                     monitor: None,
@@ -327,6 +358,34 @@ mod tests {
 
     fn tabs(urls: &[&str]) -> Vec<Tab> {
         (1..).zip(urls).map(|(id, url)| Tab::new(id, url)).collect()
+    }
+
+    #[test]
+    fn an_accounts_tabs_come_back_as_that_accounts_and_not_at_all_once_it_is_gone() {
+        let mut open = tabs(&["https://a.test/", "https://b.test/", "https://c.test/"]);
+        (open[0].account, open[2].account) = (Some(7), Some(7));
+        let mixed = of(&open, Some(3)).unwrap();
+        let written = serde_json::to_string(&mixed).unwrap();
+        assert_eq!(serde_json::from_str::<Kept>(&written).unwrap(), mixed);
+        let mut next = 10..;
+        let back = crate::browser::tabs::Tabs::restored(mixed.clone(), || next.next().unwrap());
+        let accounts: Vec<_> = back.list().iter().map(|tab| tab.account).collect();
+        assert_eq!(accounts, [Some(7), None, Some(7)]);
+
+        let alone = of(&open[2..], None).unwrap();
+        let mut session = Session {
+            closed: vec![alone.clone(), mixed.clone()],
+            ..Session::default()
+        };
+        session.keep("/home/me", Some(alone));
+        session.without(|tab| tab.account == Some(7));
+        let left = session.reopen_window().unwrap();
+        assert_eq!(
+            (left.tabs[0].url.as_str(), left.active),
+            ("https://b.test/", 0)
+        );
+        assert_eq!(left.tabs.len(), 1);
+        assert!(session.reopen_window().is_none() && session.place("/home/me").is_none());
     }
 
     #[test]

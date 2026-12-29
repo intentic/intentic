@@ -102,6 +102,18 @@ export interface LocalBrowserBarUnder {
     readonly to: number;
 }
 
+/** Another account of the person's (its browser/accounts.rs): their sites are signed in to again there, beside the account they
+ *  usually have. */
+export interface LocalBrowserOtherAccount {
+    readonly id: number;
+    readonly name: string;
+    /** Which of this page's colours is its (local/browser/accounts/accountMark.ts), counted from 0. */
+    readonly colour: number;
+}
+
+/** The number of the one they usually have, which is in no list. */
+export const USUAL_ACCOUNT = 0;
+
 /** Why a tab on a file, a folder or an archive of this computer shows nothing (its browser/documents.rs). */
 export type LocalBrowserTrouble = `gone` | `denied` | `locked` | `tooLarge` | `failed`;
 
@@ -154,6 +166,8 @@ export interface LocalBrowserTab {
     readonly trouble?: LocalBrowserTrouble;
     /** An agent opened it. */
     readonly agent?: boolean;
+    /** The account it is signed in with, by its number; none for the usual one. */
+    readonly account?: number;
     /** Held at the strip's start, as its icon alone. */
     readonly pinned?: boolean;
     /** The editor draws its page, and no site (its browser/tabs.rs `Drawn`): the `editor` itself, on a sandbox or a page of
@@ -329,7 +343,7 @@ export interface LocalBrowserDone {
     readonly by: string;
     readonly tool: string;
     readonly what?: string;
-    /** By its origin. */
+    /** As those that are allowed are called. */
     readonly site?: string;
     /** False for one that was refused or failed. */
     readonly ok: boolean;
@@ -339,7 +353,8 @@ export interface LocalBrowserDone {
 export interface LocalBrowserAgents {
     /** Everything they do here is refused until they are let go on. */
     readonly paused: boolean;
-    /** Each allowed site, by its origin. */
+    /** Each allowed site, by its origin, and by an account where it is signed in to with another one: `https://github.com #3
+     *  Work`, which is no address (local/browser/agents/agentSites.ts). */
     readonly sites: Readonly<Record<string, `read` | `act`>>;
     readonly sandboxes: readonly LocalBrowserSandbox[];
     readonly asks: readonly LocalBrowserAsk[];
@@ -413,11 +428,18 @@ export interface LocalBrowserState {
     readonly windows?: readonly LocalBrowserStripElsewhere[];
     /** On Intentic OS, how many private tabs there are; with none, nothing private is open. */
     readonly privateTabs?: number;
+    /** The person's other accounts, and whether a page can be opened with one here: not in a private window, nor in an engine
+     *  that keeps no two apart. */
+    readonly accounts?: readonly LocalBrowserOtherAccount[];
+    readonly takesAccounts?: boolean;
 }
 
 export type LocalBrowserAct =
-    /** By itself, or at a side of another tab, in its split. */
-    | { readonly do: `open`; readonly url?: string; readonly beside?: LocalBrowserBeside }
+    /** By itself, or at a side of another tab, in its split. Signed in as the tab in front is, where no `account` is said. */
+    | { readonly do: `open`; readonly url?: string; readonly beside?: LocalBrowserBeside; readonly account?: number }
+    /** Tab `id`'s page, or the `url` of a link on it, in a tab beside it that is signed in with `account`; a new tab is itself
+     *  that account's from then on. */
+    | { readonly do: `as`; readonly id: number; readonly account: number; readonly url?: string }
     | { readonly do: `close` | `select` | `back` | `forward` | `reload` | `stop`; readonly id: number }
     | { readonly do: `navigate`; readonly id: number; readonly url: string }
     | { readonly do: `move`; readonly id: number; readonly to: number }
@@ -590,6 +612,17 @@ export interface LocalBrowserMenuWords {
     readonly searchSelection: string;
     /** The search engine's address, up to what is searched for. */
     readonly searchAt: string;
+    /** With `{account}` where the name of the one stands that a link is opened with; with the usual one; with one to be named. */
+    readonly openAs: string;
+    readonly openUsual: string;
+    readonly openOther: string;
+}
+
+/** A page that is to open with an account the person has yet to name. */
+export interface LocalBrowserUnnamed {
+    readonly tab: number;
+    /** That of a link on its page, or the page's own. */
+    readonly url?: string;
 }
 
 export interface LocalBrowserHost {
@@ -640,11 +673,18 @@ export interface LocalBrowserHost {
     forget(what: BrowsingForget): Promise<number>;
     /** What a page's right-click menu says of what it can do with a link, a picture or a selection. */
     menuWords(words: LocalBrowserMenuWords): Promise<void>;
+    /** Another account by the name the person gives it: its number. Refused, in words for them, where one has that name. */
+    addAccount(name: string): Promise<number>;
+    renameAccount(id: number, name: string): Promise<void>;
+    /** With its tabs, open and closed, all its sites kept on this computer, and what they were allowed. */
+    removeAccount(id: number): Promise<void>;
+    /** Chosen in a page's own menu: a name is wanted for the account a link opens with. */
+    onNameAccount(listener: (wanted: LocalBrowserUnnamed) => void): () => void;
     /** Each site's icon as an address to draw, by its host without `www.`, for the sites in the history. */
     icons(): Promise<ReadonlyMap<string, string>>;
     agents(): Promise<LocalBrowserAgents>;
     onAgents(listener: (agents: LocalBrowserAgents) => void): () => void;
-    /** What agents may do on a site from now on; nothing, with no mode. */
+    /** What agents may do on a site, called as `LocalBrowserAgents` has it, from now on; nothing, with no mode. */
     allowAgents(site: string, mode: `read` | `act` | undefined): Promise<void>;
     pauseAgents(paused: boolean): Promise<void>;
     /** Whether this page draws the browser now, and can show what an agent asks. */

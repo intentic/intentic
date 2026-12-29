@@ -24,7 +24,7 @@ pub struct Done {
     /// The one thing about it worth reading back: a button's name, a file, an account.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     what: Option<String>,
-    /// The site's origin.
+    /// The site's origin, and the account it was signed in with there, as that was called then (accounts.rs `said`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     site: Option<String>,
     ok: bool,
@@ -51,7 +51,13 @@ impl Done {
             by: short(by),
             tool: short(tool),
             what: what.map(short).filter(|what| !what.is_empty()),
-            site: site.and_then(|site| super::address::origin(&site)),
+            site: site.and_then(|site| {
+                let (address, account) = site.split_once(" #").unzip();
+                let origin = super::address::origin(address.unwrap_or(&site))?;
+                Some(account.map_or(origin.clone(), |account| {
+                    format!("{origin} #{}", short(account.into()))
+                }))
+            }),
             ok,
         }
     }
@@ -157,5 +163,8 @@ mod tests {
             true,
         );
         assert_eq!((long.by.len(), long.what), (LONGEST, None));
+        let site = Some("https://github.com/x #3 Work".into());
+        let work = Done::new(1, "x".into(), "open".into(), None, site, true);
+        assert_eq!(work.site.as_deref(), Some("https://github.com #3 Work"));
     }
 }

@@ -34,6 +34,9 @@ import Omnibox from "../../features/browsers/Omnibox.vue";
 import SiteInfo from "../../features/browsers/siteInfo/SiteInfo.vue";
 import { filesOffered } from "../../features/workspace/explorer/transfer/dragSource";
 import { useFilesDropped } from "../../features/workspace/explorer/transfer/useFilesDropped";
+import AccountPill from "./accounts/AccountPill.vue";
+import { accountFaces } from "./accounts/accountMark";
+import BrowserAccounts from "./accounts/BrowserAccounts.vue";
 import BrowserAgents from "./agents/BrowserAgents.vue";
 import BrowserBlocker from "./BrowserBlocker.vue";
 import BrowserDark from "./BrowserDark.vue";
@@ -81,6 +84,10 @@ const active = computed(() => tabs.value.find((tab) => tab.id === state.value?.a
 // What is in front is Intentic's own page, a sandbox or an app of one, or a window that is no page at all, and no website:
 // nothing of the web's is about it.
 const isDrawn = computed(() => active.value?.drawn !== undefined || active.value?.program !== undefined);
+// Who it is signed in as, where that is another account than the person's usual one.
+const account = computed(() => state.value?.accounts?.find((held) => held.id === active.value?.account));
+const accountFace = computed(() => accountFaces(state.value?.accounts).get(account.value?.id ?? 0));
+const accounts = useTemplateRef<InstanceType<typeof BrowserAccounts>>(`accounts`);
 const roster = shallowRef<LocalBrowserRoster>();
 const box = computed(() => roster.value?.sandboxes.find((listed) => listed.id === active.value?.sandbox));
 // Whose it is, as the address bar has it.
@@ -126,6 +133,9 @@ const menuWords = computed(() => {
         search: t(`local.browser.pageMenu.search`, { ...names, text: `{text}` }),
         searchSelection: t(`local.browser.pageMenu.searchSelection`, names),
         searchAt: searchUrl(engine.engine.value, ``),
+        openAs: t(`local.browser.pageMenu.openAs`, { account: `{account}` }),
+        openUsual: t(`local.browser.pageMenu.openUsual`),
+        openOther: t(`local.browser.pageMenu.openOther`),
     };
 });
 watch(
@@ -381,6 +391,7 @@ onBeforeUnmount(() => {
             :thing-carrier="opening.carrier"
             @open="opening.open"
             @aim="opening.aim"
+            @name-account="(wanted) => accounts?.ask(wanted)"
         />
 
         <!-- With a middle, the address and what stands after it have half of the rest each, and either gives way to the other's
@@ -457,6 +468,9 @@ onBeforeUnmount(() => {
                     @cancel="host.focusPage()"
                     @site="pageSite.show"
                 >
+                    <template v-if="accountFace" #start>
+                        <AccountPill :account="accountFace" />
+                    </template>
                     <template #end>
                         <button
                             v-if="active?.readable || isRead"
@@ -469,7 +483,14 @@ onBeforeUnmount(() => {
                         >
                             <Icon name="book" class="text-2xs" :class="isRead ? 'text-link' : ''" />
                         </button>
-                        <BrowserAgents v-if="!isPrivate" ref="agents" :host="host" :url="webPage?.url" :menu="menuTrigger ?? undefined" />
+                        <BrowserAgents
+                            v-if="!isPrivate"
+                            ref="agents"
+                            :host="host"
+                            :url="webPage?.url"
+                            :account="account"
+                            :menu="menuTrigger ?? undefined"
+                        />
                         <BrowserBlocker
                             v-if="state?.blocker"
                             :host="host"
@@ -486,6 +507,7 @@ onBeforeUnmount(() => {
                     :secure="webPage?.url.startsWith(`https:`) === true && active?.unproven !== true"
                     :dangerous="active?.dangerous"
                     :decided="sitePermissions"
+                    :clears="account === undefined ? undefined : t(`local.browser.accounts.clears`, { name: account.name })"
                 />
             </div>
             <!-- Kept while the address is written, with what is in it. -->
@@ -584,6 +606,10 @@ onBeforeUnmount(() => {
                             <Icon name="download" class="shrink-0 text-2xs text-muted" />
                             <span class="min-w-0 flex-1 truncate">{{ t(`browsers.tools.downloads`) }}</span>
                         </button>
+                        <button v-if="state?.takesAccounts" type="button" :class="MENU_ROW" @click="fromMenu(() => accounts?.open())">
+                            <Icon name="users" class="shrink-0 text-2xs text-muted" />
+                            <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.accounts.title`) }}</span>
+                        </button>
                         <button type="button" :class="MENU_ROW" @click="fromMenu(() => host.openPasswords(`kept`))">
                             <Icon name="key" class="shrink-0 text-2xs text-muted" />
                             <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.passwords`) }}</span>
@@ -610,6 +636,13 @@ onBeforeUnmount(() => {
                     @aim="opening.aim"
                 />
                 <BrowserVideo v-if="state?.h264" ref="video" :host="host" :video="state.h264" :menu="menuTrigger ?? undefined" />
+                <BrowserAccounts
+                    v-if="state?.takesAccounts"
+                    ref="accounts"
+                    :host="host"
+                    :accounts="state.accounts ?? []"
+                    :menu="menuTrigger ?? undefined"
+                />
             </div>
         </div>
         <PageAsking v-if="state?.asking" :host="host" :asking="state.asking" />

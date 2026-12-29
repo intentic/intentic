@@ -67,8 +67,12 @@ impl Process {
 
 /// Where the engine keeps what its pages keep.
 pub fn home(app: &AppHandle) -> PathBuf {
-    let browser = app.state::<Browser>();
-    browser.profile.with_file_name("engine-profile")
+    beside(&app.state::<Browser>().profile)
+}
+
+/// The same, by where the system's engine keeps it. Pure.
+pub fn beside(profile: &Path) -> PathBuf {
+    profile.with_file_name("engine-profile")
 }
 
 fn supplied(app: &AppHandle) -> Option<Supply> {

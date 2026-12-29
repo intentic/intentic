@@ -14,6 +14,7 @@ const {
     secure,
     dangerous = false,
     decided = DECIDED,
+    clears,
 } = defineProps<{
     tools: SiteInfoTools;
     secure: boolean;
@@ -21,6 +22,8 @@ const {
     dangerous?: boolean;
     // What a site can be given here, where it is not a sandbox's browser: this computer has a camera and a microphone.
     decided?: readonly BrowserPermission[];
+    // What clearing it comes to, where that is not all of this browser.
+    clears?: string | undefined;
 }>();
 const t = useT();
 
@@ -75,7 +78,7 @@ const choices = computed(() => [
                     <Button size="small" tier="quiet" tone="danger" :label="t(`browsers.tools.clearSite`)" @click="tools.clear()">
                         <template #icon><Icon name="eraser" /></template>
                     </Button>
-                    <p class="mt-1 text-3xs text-muted">{{ t(`browsers.tools.clearSiteNote`) }}</p>
+                    <p class="mt-1 text-3xs text-muted">{{ clears ?? t(`browsers.tools.clearSiteNote`) }}</p>
                 </div>
             </template>
         </div>

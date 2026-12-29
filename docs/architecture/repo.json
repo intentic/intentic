@@ -462,6 +462,7 @@
             "oneLiner": "intentic as an app on Windows and Linux.",
             "tasks": [
                 "intentic-browser",
+                "browser-accounts",
                 "browser-direction"
             ],
             "packages": [

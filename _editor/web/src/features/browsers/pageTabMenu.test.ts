@@ -71,6 +71,21 @@ describe(`a web page tab's own menu`, () => {
         expect(act.calls).toEqual([`join`, `dell`]);
     });
 
+    test(`opens its page with another account, of those there are or one to be named, and a new tab too`, () => {
+        const act = actions();
+        const said = (what: string) => (): void => void act.calls.push(what);
+        const menu = (openWith: TabMenuActions[`openWith`], at = page(`a`)): readonly MenuItem[] =>
+            tabMenu({ page: at, pages: [at], closed: [], words, act: { ...act, openWith } });
+        const first = menu({ label: `Open as`, run: said(`name one`) });
+        expect(rows(first)).toBe(`Reload | Duplicate | Open as | Copy address | — | Close tab`);
+        run(first, `Open as`);
+        const among = [`Usual`, `Work`].map((label) => ({ label, icon: `user` as const, run: said(label) }));
+        const some = menu({ label: `Open as`, among }, page(`a`, { url: `` }));
+        expect(rows(some)).toBe(`Reload | Open as [Usual | Work] | — | Close tab`);
+        run(some, `Work`);
+        expect(act.calls).toEqual([`name one`, `Work`]);
+    });
+
     test(`lists the tabs one can be joined with where it names none`, () => {
         const act = actions();
         const among = [`New tab`, `GitHub`].map((label) => ({ label, icon: `globe` as const, run: () => void act.calls.push(label) }));

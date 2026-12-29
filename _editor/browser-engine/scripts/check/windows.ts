@@ -63,6 +63,9 @@ const openScreen = async (): Promise<Record<string, string>> => {
     return { DISPLAY: `:${display}` };
 };
 
+/** Whose cookies and storage a page has: one the program knows by name, or one of the person's other accounts. */
+type Profile = string | { readonly account: number };
+
 interface Word {
     readonly say: string;
     readonly page?: number;
@@ -87,7 +90,7 @@ interface Word {
     readonly host?: string;
     readonly proxy?: boolean;
     readonly popup?: boolean;
-    readonly profile?: string;
+    readonly profile?: Profile;
     readonly wants?: readonly string[];
     readonly on?: boolean;
     readonly bytes: Buffer;
@@ -263,7 +266,7 @@ class App {
         });
     }
 
-    async open(page: number, url: string, profile = "web", keeps?: string): Promise<void> {
+    async open(page: number, url: string, profile: Profile = "web", keeps?: string): Promise<void> {
         // A page before it may have had its number, and have said the same.
         const before = this.words.length;
         this.send({ do: "page", window: WINDOW, page, profile, ground: 0xffffffff, keeps });
@@ -1225,6 +1228,95 @@ const notified = async (app: App, at: string, notices: Notices): Promise<void> =
     });
 };
 
+/** The person signed in to one site three times over: as they are everywhere, and with two other accounts. */
+const accounts = async (begins: () => App, at: string): Promise<void> => {
+    const [one, two] = [{ account: 1 }, { account: 2 }];
+    const kept = (account: { readonly account: number }): string => join(home, `profile/account-${account.account}`);
+    const SIGNED = "[document.cookie, localStorage.getItem('who')].join()";
+    const signIn = async (app: App, page: number, who: string): Promise<unknown> =>
+        await app.run(page, `document.cookie = "who=${who}; max-age=9999"; localStorage.setItem("who", "${who}")`);
+    const goes = async (what: string, is: () => boolean): Promise<void> => {
+        for (const until = Date.now() + ANSWER_MS; !is(); await pause(100)) {
+            if (Date.now() > until) {
+                throw new Error(`waited for ${what}`);
+            }
+        }
+    };
+
+    const before = begins();
+    await comesUp(before);
+    before.send({ do: "others", profile: one, open: [] });
+    await before.open(1, `${at}/one`);
+    await check("an account nobody has open is not read", async () => !existsSync(kept(one)));
+    await before.open(2, `${at}/one`, one);
+    await before.open(3, `${at}/one`, two);
+    await check("one site has cookies and storage of its own in each account", async () => {
+        await signIn(before, 1, "main");
+        await signIn(before, 2, "one");
+        await signIn(before, 3, "two");
+        const said = [await before.run(1, SIGNED), await before.run(2, SIGNED), await before.run(3, SIGNED)].join(" ");
+        if (said !== "who=main,main who=one,one who=two,two") {
+            throw new Error(said);
+        }
+        return true;
+    });
+    await check("other sites' cookies are kept out of an account as was said before it was open", async () => {
+        const other = `${at.replace("127.0.0.1", "localhost")}/other`;
+        const has = async (page: number): Promise<boolean | undefined> => {
+            for (let times = 0; times < 2; times += 1) {
+                await before.run(page, `new Promise((done) => { const picture = new Image(); picture.onerror = done; picture.src = "${other}"; })`);
+            }
+            return sent.at(-1)?.cookie;
+        };
+        return (await has(2)) === false && (await has(3)) === true;
+    });
+    await check("a window a page opens is signed in as that page is", async () => {
+        const who = `new Promise((done) => { const opened = open("/one", "", "popup,width=400,height=300"); opened.onload = () => { done(opened.document.cookie); opened.close(); }; })`;
+        return (await before.run(2, who)) === "who=one";
+    });
+    await check("a page brought back finds its sign-in, one that was to last until the browser ends as well", async () => {
+        await before.run(2, `document.cookie = "brief=1"`);
+        before.send({ do: "closePage", page: 2 });
+        await pause(2000);
+        await before.open(4, `${at}/one`, one);
+        return (await before.run(4, "document.cookie")) === "who=one; brief=1";
+    });
+    before.send({ do: "quit" });
+    await before.ended;
+
+    const after = begins();
+    await comesUp(after);
+    await after.open(1, `${at}/one`);
+    await after.open(2, `${at}/one`, one);
+    await after.open(3, `${at}/one`, two);
+    await check("each is signed in still once the browser was started again", async () => {
+        const said = [await after.run(1, SIGNED), await after.run(2, SIGNED), await after.run(3, SIGNED)].join(" ");
+        return said === "who=main,main who=one; brief=1,one who=two,two";
+    });
+    await check("one the person has done with is gone from the disk, and no other", async () => {
+        after.send({ do: "closePage", page: 2 });
+        after.send({ do: "forget", profile: one });
+        await goes("its folder to go", () => !existsSync(kept(one)));
+        return existsSync(kept(two)) && (await after.run(3, SIGNED)) === "who=two,two" && (await after.run(1, SIGNED)) === "who=main,main";
+    });
+    await check("so is one a download still comes with, which goes on", async () => {
+        const { promise, resolve: goOn } = Promise.withResolvers<void>();
+        held.set("last.bin", promise);
+        const file = join(home, "saved/last.bin");
+        const isSaid = (as: string) => (word: Word): boolean => word.say === "fetched" && word.path === file && word.state === as;
+        await after.run(3, "void (location.href = '/slow/last.bin')");
+        await after.until("it to be on its way", (word) => isSaid("going")(word) && (word.received ?? 0) > 0);
+        after.send({ do: "closePage", page: 3 });
+        after.send({ do: "forget", profile: two });
+        await goes("its folder to go", () => !existsSync(kept(two)));
+        goOn();
+        await after.until("the rest of it", isSaid("done"));
+        after.send({ do: "quit" });
+        await after.ended;
+        return readFileSync(file, "utf8").length === 200_000 && !existsSync(kept(two)) && !existsSync(kept(one));
+    });
+};
+
 /** The program as it is on Intentic OS, where it sees none of the person's files and no printer. */
 const apart = async (app: App, at: string, env: Record<string, string>): Promise<void> => {
     writeFileSync(join(home, "Downloads", GIVEN), "of the person's");
@@ -1286,6 +1378,7 @@ try {
     const [plain, secure] = [site, boundSite].map((server) => (server.address() as AddressInfo).port);
     const old = `--host-resolver-rules=MAP ${HTTP_ALONE}:80 127.0.0.1:${plain},MAP ${HTTP_ALONE}:443 127.0.0.1:${mute}`;
     await checks(new App(env, [old]), `http://127.0.0.1:${plain}`, `https://localhost:${secure}`, env);
+    await accounts(() => new App(env), `http://127.0.0.1:${plain}`);
     await apart(new App(env, ["--picks"]), `http://127.0.0.1:${plain}`, env);
     const bus = join(home, "run/bus");
     writeFileSync(join(home, "bus.conf"), BUS_CONFIG);

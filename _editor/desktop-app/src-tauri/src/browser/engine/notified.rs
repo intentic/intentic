@@ -7,7 +7,7 @@
 //! - the page is gone, or the worker opens another (`Word::Stray`), for which the engine had a window of Chrome's own.
 
 use super::super::tabs::{Tab, Tabs};
-use super::super::{act_on, address, asking, moving, open_link, screen, Act, Browser};
+use super::super::{accounts, act_on, address, asking, moving, open_link, screen, Act, Browser};
 use super::protocol::{bind, call, world};
 use intentic_browser_wire::Profile;
 use serde_json::{json, Value};
@@ -87,6 +87,10 @@ pub fn stray(app: &AppHandle, profile: Option<Profile>, url: &str) {
         return;
     };
     let is_private = profile == Some(Profile::Private);
+    let account = match profile {
+        Some(Profile::Account(id)) => Some(id),
+        _ => None,
+    };
     let (there, window) = {
         let browser = app.state::<Browser>();
         let hosts = browser.hosts();
@@ -95,31 +99,36 @@ pub fn stray(app: &AppHandle, profile: Option<Profile>, url: &str) {
             .filter(|(_, host)| host.private.is_some() == is_private);
         let there = its
             .clone()
-            .find_map(|(_, host)| tab_of(&host.tabs, &url).map(|tab| tab.id));
+            .find_map(|(_, host)| tab_of(&host.tabs, &url, account).map(|tab| tab.id));
         (there, its.map(|(label, _)| label.clone()).next())
     };
     match (there, window) {
         (Some(id), _) => come(app, id),
         // Nowhere else, for the page would be told who is signed in outside.
-        (None, Some(label)) if is_private => {
-            let url = Some(url.to_string());
-            act_on(app, &label, Act::Open { url, beside: None });
+        (None, Some(label)) if is_private || account.is_some() => {
+            let act = Act::Open {
+                url: Some(url.to_string()),
+                beside: None,
+                account: Some(account.unwrap_or(accounts::USUAL)),
+            };
+            act_on(app, &label, act);
             moving::raise(app, &label);
         }
-        (None, None) if is_private => {}
+        (None, None) if is_private || account.is_some() => {}
         _ if crate::machine::kiosk() => screen::open_page(app, &url),
         _ => open_link(app, url),
     }
 }
 
 /// The tab of `tabs` that is on the site `url` names, where it names no more than the site: the one in front, or else the
-/// last. Pure.
-fn tab_of<'a>(tabs: &'a Tabs, url: &Url) -> Option<&'a Tab> {
+/// last; signed in with `account` as whoever put the notification up. Pure.
+fn tab_of<'a>(tabs: &'a Tabs, url: &Url, account: Option<u32>) -> Option<&'a Tab> {
     if url.path() != "/" || url.query().is_some() || url.fragment().is_some() {
         return None;
     }
     let is_on = |tab: &&Tab| {
-        tab.is_site() && Url::parse(&tab.url).is_ok_and(|at| at.origin() == url.origin())
+        let is_there = Url::parse(&tab.url).is_ok_and(|at| at.origin() == url.origin());
+        tab.is_site() && tab.account == account && is_there
     };
     let front = tabs.active().and_then(|id| tabs.get(id)).filter(is_on);
     front.or_else(|| tabs.list().iter().rfind(is_on))
@@ -150,12 +159,23 @@ mod tests {
         ] {
             tabs.open(Tab::new(id, url));
         }
-        let on = |tabs: &Tabs, url: &str| tab_of(tabs, &Url::parse(url).unwrap()).map(|tab| tab.id);
+        let at = |tabs: &Tabs, url: &str, account: Option<u32>| {
+            tab_of(tabs, &Url::parse(url).unwrap(), account).map(|tab| tab.id)
+        };
+        let on = |tabs: &Tabs, url: &str| at(tabs, url, None);
         assert_eq!(on(&tabs, "https://mail.test"), Some(2), "the last");
         tabs.select(1);
         assert_eq!(on(&tabs, "https://mail.test/"), Some(1), "the one in front");
         assert_eq!(on(&tabs, "https://mail.test:8443/"), None);
         assert_eq!(on(&tabs, "https://mail.test/letter/7"), None);
         assert_eq!(on(&tabs, "https://mail.test/?letter=7"), None);
+        let work = Tab {
+            account: Some(3),
+            ..Tab::new(5, "https://mail.test/")
+        };
+        tabs.open(work);
+        assert_eq!(at(&tabs, "https://mail.test", Some(3)), Some(5));
+        assert_ne!(on(&tabs, "https://mail.test"), Some(5), "another account's");
+        assert_eq!(at(&tabs, "https://mail.test", Some(4)), None);
     }
 }

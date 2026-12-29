@@ -4,7 +4,7 @@
 //! where it is: one that has its sign-in there asks for it again.
 
 use super::super::view::View;
-use super::super::{cookies, Browser};
+use super::super::{accounts, cookies, Browser};
 use super::page::Kind;
 use super::Sheet;
 use crate::state::AppState;
@@ -24,9 +24,13 @@ pub struct Moved {
 const JAR: &str = "cookies";
 
 /// Has the cookies of before in the profile of page `id` before it goes anywhere, and holds every other page of it as long.
+/// They are the person's as they usually are, and no other account's.
 pub async fn with(app: &AppHandle, id: u32, kind: Kind) {
     let browser = app.state::<Browser>();
     let moved = &browser.engine.moved;
+    if accounts::of(app, id).is_some() {
+        return;
+    }
     let (once, name) = match kind {
         Kind::Web { private: false } => (&moved.web, "web"),
         Kind::Editor => (&moved.workspace, "workspace"),

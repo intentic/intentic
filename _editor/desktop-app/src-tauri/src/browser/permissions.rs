@@ -5,9 +5,10 @@
 //!
 //! A yes or a no is kept for the site, by its origin, and shown behind the padlock. "This time" lasts until the tab
 //! leaves the site. The screen is asked for each time, and what sees it says so for as long (engine/sharing.rs). A private window keeps its answers until it closes, and hears none of the others'.
+//! So is a site in another account of the person's another site (accounts.rs `site`): it asks there for itself.
 
 use super::address::origin;
-use super::Browser;
+use super::{accounts, Browser, Host};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -81,11 +82,13 @@ impl Permissions {
         self.sites.get(site)?.get(&permission).copied()
     }
 
-    /// The sites that may show notifications and those that may not, as an engine is told them when it starts.
+    /// The sites that may show notifications and those that may not, as an engine is told them when it starts: as the person
+    /// usually has them, which is all it tells apart.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn with(&self, permission: Permission, setting: Setting) -> Vec<String> {
         self.sites
             .iter()
+            .filter(|(site, _)| accounts::parts(site).1.is_none())
             .filter(|(_, site)| site.get(&permission) == Some(&setting))
             .map(|(site, _)| site.clone())
             .collect()
@@ -112,6 +115,13 @@ impl Permissions {
     pub fn clear(&mut self, site: &str) -> Result<(), String> {
         let mut next = self.sites.clone();
         next.remove(site);
+        self.keep(next)
+    }
+
+    /// Forgets everything decided in account `id`, which was taken away.
+    pub fn forget(&mut self, id: u32) -> Result<(), String> {
+        let mut next = self.sites.clone();
+        next.retain(|site, _| accounts::parts(site).1 != Some(id));
         self.keep(next)
     }
 
@@ -169,16 +179,20 @@ impl Asks {
 
 /// What stands for `site` in the window `tab` is in: a private one has decisions of its own, gone with it.
 fn standing(browser: &Browser, tab: u32, site: &str, wanted: &[Permission]) -> Option<bool> {
-    let kept = |permissions: &Permissions| -> Vec<Option<Setting>> {
+    let kept = |permissions: &Permissions, site: &str| -> Vec<Option<Setting>> {
         wanted
             .iter()
             .map(|one| permissions.setting(site, *one))
             .collect()
     };
-    let own = browser
-        .with_host_of(tab, |_, host| host.private.as_ref().map(kept))
-        .flatten();
-    let settings = own.unwrap_or_else(|| kept(&browser.permissions()));
+    let (own, account) = browser
+        .with_host_of(tab, |_, host| {
+            let own = host.private.as_ref().map(|own| kept(own, site));
+            (own, account_of(host, tab))
+        })
+        .unwrap_or_default();
+    let settings =
+        own.unwrap_or_else(|| kept(&browser.permissions(), &accounts::site(site, account)));
     let asks = browser.asks();
     let once = |one: &Permission| {
         asks.once
@@ -272,8 +286,8 @@ pub fn reply(app: &AppHandle, label: &str, id: u32, reply: Reply) -> Result<(), 
                     .once
                     .push((ask.tab, ask.site.clone(), *permission));
             }
-            Reply::Allow => decide(app, label, &ask.site, *permission, Some(Setting::Allow))?,
-            Reply::Block => decide(app, label, &ask.site, *permission, Some(Setting::Block))?,
+            Reply::Allow => decide(app, ask.tab, &ask.site, *permission, Some(Setting::Allow))?,
+            Reply::Block => decide(app, ask.tab, &ask.site, *permission, Some(Setting::Block))?,
         }
     }
     settle(app);
@@ -298,28 +312,46 @@ fn settle(app: &AppHandle) {
     answer_all(app, answers);
 }
 
+/// The account `tab` is signed in with.
+fn account_of(host: &Host, tab: u32) -> Option<u32> {
+    host.tabs.get(tab)?.account
+}
+
+/// Changes what was decided where `tab` is: its private window's own, or what is kept, by what a site is called there.
+fn change(
+    app: &AppHandle,
+    tab: u32,
+    site: &str,
+    make: impl Fn(&mut Permissions, &str) -> Result<(), String>,
+) -> Result<(), String> {
+    let browser = app.state::<Browser>();
+    let own = browser.with_host_of(tab, |_, host| match host.private.as_mut() {
+        Some(own) => Ok(make(own, site)),
+        None => Err(account_of(host, tab)),
+    });
+    match own.unwrap_or(Err(None)) {
+        Ok(made) => made,
+        Err(account) => make(&mut browser.permissions(), &accounts::site(site, account)),
+    }
+}
+
 fn decide(
     app: &AppHandle,
-    label: &str,
+    tab: u32,
     site: &str,
     permission: Permission,
     setting: Option<Setting>,
 ) -> Result<(), String> {
-    let browser = app.state::<Browser>();
-    if let Some(host) = browser.hosts().get_mut(label) {
-        if let Some(own) = host.private.as_mut() {
-            return own.set(site, permission, setting);
-        }
-    }
-    let kept = browser.permissions().set(site, permission, setting);
-    kept
+    change(app, tab, site, |held, site| {
+        held.set(site, permission, setting)
+    })
 }
 
-/// Decided behind the padlock of a page in `label`; none asks again next time.
+/// Decided behind the padlock of `tab`, in `label` at `page`; none asks again next time.
 pub fn set(
     app: &AppHandle,
     label: &str,
-    page: &str,
+    (tab, page): (u32, &str),
     permission: Permission,
     setting: Option<Setting>,
 ) -> Result<(), String> {
@@ -331,7 +363,7 @@ pub fn set(
             .once
             .retain(|(_, on, what)| !(*on == site && *what == permission));
     }
-    decide(app, label, &site, permission, setting)?;
+    decide(app, tab, &site, permission, setting)?;
     settle(app);
     super::tell(app, label);
     Ok(())
@@ -354,37 +386,34 @@ const KINDS: &[Permission] = &[
     Permission::ClipboardRead,
 ];
 
-/// What is decided for the site of `page`, as the window `label` has it.
-pub fn of(app: &AppHandle, label: &str, page: &str) -> Vec<Decided> {
+/// What is decided for the site of `page`, where `tab` has it.
+pub fn of(app: &AppHandle, tab: u32, page: &str) -> Vec<Decided> {
     let browser = app.state::<Browser>();
     let site = origin(page).unwrap_or_default();
-    let read = |permissions: &Permissions| -> Vec<Decided> {
-        KINDS
-            .iter()
-            .map(|permission| Decided {
+    KINDS
+        .iter()
+        .map(|permission| {
+            let read = |held: &Permissions, site: &str| held.setting(site, *permission);
+            let (own, account) = browser
+                .with_host_of(tab, |_, host| {
+                    let own = host.private.as_ref().map(|own| read(own, &site));
+                    (own, account_of(host, tab))
+                })
+                .unwrap_or_default();
+            let site = accounts::site(&site, account);
+            Decided {
                 permission: *permission,
-                setting: permissions.setting(&site, *permission),
-            })
-            .collect()
-    };
-    let own = browser
-        .hosts()
-        .get(label)
-        .and_then(|host| host.private.as_ref().map(read));
-    own.unwrap_or_else(|| read(&browser.permissions()))
+                setting: own.unwrap_or_else(|| read(&browser.permissions(), &site)),
+            }
+        })
+        .collect()
 }
 
-/// Forgets everything decided for `site`.
-pub fn clear(app: &AppHandle, label: &str, site: &str) -> Result<(), String> {
+/// Forgets everything decided for `site`, where `tab` has it.
+pub fn clear(app: &AppHandle, tab: u32, site: &str) -> Result<(), String> {
     let browser = app.state::<Browser>();
     browser.asks().once.retain(|(_, on, _)| on != site);
-    if let Some(host) = browser.hosts().get_mut(label) {
-        if let Some(own) = host.private.as_mut() {
-            return own.clear(site);
-        }
-    }
-    let kept = browser.permissions().clear(site);
-    kept
+    change(app, tab, site, Permissions::clear)
 }
 
 /// `tab` stands at `page` now, or is gone: what it was asking elsewhere is refused.
@@ -457,6 +486,27 @@ mod tests {
         again.clear("https://news.test").unwrap();
         assert!(again.sites.is_empty());
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_yes_in_one_account_is_none_in_another_and_goes_with_it() {
+        let mut kept = Permissions::default();
+        let github = "https://github.com";
+        let [work, shop] = [1, 2].map(|id| accounts::site(github, Some(id)));
+        let mut allow = |site: &str| {
+            kept.set(site, Permission::Notifications, Some(Setting::Allow))
+                .unwrap();
+        };
+        allow(&work);
+        allow(&shop);
+        assert_eq!(kept.setting(github, Permission::Notifications), None);
+        assert_eq!(
+            kept.with(Permission::Notifications, Setting::Allow),
+            Vec::<String>::new()
+        );
+        kept.forget(1).unwrap();
+        assert_eq!(kept.setting(&work, Permission::Notifications), None);
+        assert!(kept.setting(&shop, Permission::Notifications).is_some());
     }
 
     #[test]

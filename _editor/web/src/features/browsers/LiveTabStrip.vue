@@ -20,6 +20,7 @@ import { wheelSideways } from "../../lib/wheelSideways";
 import { type Point, type StripCarrier, useStripCarry } from "./strip/stripCarry";
 import type { StripSide } from "./strip/stripPlace";
 import ViewBadgeChip from "../../workbench/views/ViewBadgeChip.vue";
+import AccountMark from "./strip/AccountMark.vue";
 import StripLift from "./strip/StripLift.vue";
 import { placeInUnit, runOf, stripItems, type StripGroup, type StripTab, unitOf } from "./stripTab";
 
@@ -289,7 +290,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
         return undefined;
     }
     if (tab.compact === true) {
-        return tab.label;
+        return tab.account === undefined ? tab.label : { title: tab.label, note: tab.account.name };
     }
     return tab.note === undefined || tab.note === `` ? undefined : { title: tab.label, note: tab.note };
 };
@@ -388,7 +389,9 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                             role="tab"
                             :aria-selected="item.tab.id === activeId"
                             class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch rounded-t-lg pl-3 pr-1 text-left text-xs focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500 @max-[4.5rem]:justify-center @max-[4.5rem]:px-0"
-                            :aria-label="item.tab.compact === true ? item.tab.label : undefined"
+                            :aria-label="
+                                item.tab.compact === true ? [item.tab.label, item.tab.account?.name].filter(Boolean).join(`, `) : undefined
+                            "
                             v-tooltip.bottom="hoverOf(item.tab)"
                             @click="emit('pick', item.tab)"
                         >
@@ -429,7 +432,10 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                                 class="shrink-0 text-2xs"
                                 :class="[item.tab.tint, item.tab.id === activeId && item.tab.closable ? '@max-[5.5rem]:hidden' : '']"
                             />
+                            <!-- Never given up: it says which of two tabs of one site this is. -->
+                            <AccountMark v-if="item.tab.account" :account="item.tab.account" class="-ml-1" />
                             <span class="min-w-0 flex-1 truncate @max-[4.5rem]:hidden">{{ item.tab.label }}</span>
+                            <span v-if="item.tab.account" class="sr-only">, {{ item.tab.account.name }}</span>
                             <span v-if="item.tab.kind" class="sr-only">, {{ item.tab.kind }}</span>
                         </button>
                         <!-- The window's picture is being recorded, and this tab is what it shows. -->

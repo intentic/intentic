@@ -9,6 +9,7 @@ It runs inside the app's file server ([local-files](../local-files)). It also se
 - Nothing contains these agents. A conversation starts by asking before each call. "Allow all" covers that conversation until taken back.
 - No worktree, no landing, no subagents, no schedules, and no call to the platform: agents edit the real files, and it works when Intentic's servers are down.
 - Browser tools ask on their own cards. "Allow all" does not cover them, and money, passwords and deletion are asked every time.
+- A site the person has open with a second account is a site of its own (`src/browser/site.ts`): a yes for one is none for the other.
 - Sign-in belongs to the harness. Nothing here holds a credential.
 - A harness that is not installed is fetched at a pinned version under the user's home, never globally.
 - An agent inside a WSL distro gets no browser tools.

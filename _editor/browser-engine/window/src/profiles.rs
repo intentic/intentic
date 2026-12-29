@@ -1,7 +1,7 @@
 //! Whose cookies and storage a page has: one folder each, and none for a private window's.
 
 use crate::assets;
-use crate::ui::on_ui;
+use crate::ui::{later, on_ui, text};
 use crate::wire::Profile;
 use cef::*;
 use serde_json::json;
@@ -23,6 +23,8 @@ thread_local! {
     static FOLDER: RefCell<PathBuf> = RefCell::default();
     /// Which sites' pages have other sites' cookies, in each profile something was said of.
     static OTHERS: RefCell<HashMap<Profile, Option<Vec<String>>>> = RefCell::default();
+    /// The folders of those the person has done with, whose numbers never come again.
+    static FORGOTTEN: RefCell<Vec<PathBuf>> = RefCell::default();
 }
 
 wrap_request_context_handler! {
@@ -55,9 +57,24 @@ fn folder(profile: Profile) -> Option<PathBuf> {
         Profile::Web => "web",
         Profile::Workspace => "workspace",
         Profile::Files => "files",
+        Profile::Account(number) => &format!("account-{number}"),
         Profile::Private | Profile::FilesPrivate => return None,
     };
     Some(FOLDER.with_borrow(|folder| folder.join(name)))
+}
+
+/// Whether what the pages of `profile` keep outlives them. Pure but for where the profiles are.
+pub fn is_kept(profile: Profile) -> bool {
+    folder(profile).is_some()
+}
+
+/// Whether `profile` is held with no page of it open, so that the next has not to wait. An account's is not: a person may
+/// have many, and one that is not open costs no memory. Pure.
+pub fn stays(profile: Profile) -> bool {
+    !matches!(
+        profile,
+        Profile::Private | Profile::FilesPrivate | Profile::Account(_)
+    )
 }
 
 /// Whether the app's own pages are at their address in `profile`. Pure.
@@ -77,11 +94,17 @@ fn ready(profile: Profile, mut context: RequestContext) {
     if let Some(open) = OTHERS.with_borrow(|others| others.get(&profile).cloned()) {
         keep_out(&context, open.as_deref());
     }
-    let held = HELD.with_borrow_mut(|held| held.insert(profile, Held::Ready(context.clone())));
-    if let Some(Held::Loading(waiting)) = held {
-        for then in waiting {
-            then(&mut context);
+    let waiting = HELD.with_borrow_mut(|held| match held.get_mut(&profile) {
+        Some(Held::Loading(waiting)) => {
+            let waiting = std::mem::take(waiting);
+            held.insert(profile, Held::Ready(context.clone()));
+            waiting
         }
+        // Let go of while it was read.
+        _ => Vec::new(),
+    });
+    for then in waiting {
+        then(&mut context);
     }
 }
 
@@ -177,6 +200,9 @@ pub fn with(profile: Profile, then: impl FnOnce(&mut RequestContext) + 'static) 
             cache_path: folder(profile).map_or_else(CefString::default, |folder| {
                 CefString::from(folder.to_string_lossy().as_ref())
             }),
+            // Of one that is let go of with its last page, a tab that slept would be signed out where a site means its
+            // cookie to last until the browser ends.
+            persist_session_cookies: i32::from(is_kept(profile) && !stays(profile)),
             ..Default::default()
         };
         // Held by `ready` from then on; the engine holds it until it says it is.
@@ -186,24 +212,104 @@ pub fn with(profile: Profile, then: impl FnOnce(&mut RequestContext) + 'static) 
 
 /// Whose `context` is.
 pub fn of(context: &RequestContext) -> Option<Profile> {
-    HELD.with_borrow(|held| {
+    let held = HELD.with_borrow(|held| {
         held.iter().find_map(|(profile, held)| match held {
             Held::Ready(theirs) => {
                 (context.is_same(Some(&mut theirs.clone())) == 1).then_some(*profile)
             }
             Held::Loading(_) => None,
         })
-    })
+    });
+    // The engine reads an account's by itself for a notification of its that is pressed with no page of it open.
+    held.or_else(|| account_in(&text(&context.cache_path())))
 }
 
-/// The last page of `profile` closed, a private window's: nothing of what they had is left for the next.
-pub fn forget(profile: Profile) {
+/// The account whose cookies and storage are in `folder`. Pure.
+fn account_in(folder: &str) -> Option<Profile> {
+    let (_, name) = folder.rsplit_once('/')?;
+    let number = name.strip_prefix("account-")?.parse().ok()?;
+    Some(Profile::Account(number))
+}
+
+/// Lets go of `profile`, whose last page closed. Of one in memory nothing is left then; one on the disk is read again for
+/// the next page.
+pub fn let_go(profile: Profile) {
     HELD.with_borrow_mut(|held| held.remove(&profile));
+}
+
+/// The person has done with `profile`: what its pages kept goes from the disk. The app has closed them.
+pub fn forget(profile: Profile) {
+    let_go(profile);
+    OTHERS.with_borrow_mut(|others| others.remove(&profile));
+    FORGOTTEN.with_borrow_mut(|forgotten| forgotten.extend(folder(profile)));
+    page_went();
+}
+
+/// How long after a page went the engine is through with writing down what it kept, most often and on a slow disk.
+const WRITTEN: [i64; 2] = [1000, 6000];
+
+/// A page went, maybe the last one that held on to a profile the person has done with: one that was still fetching holds
+/// on for as long, and the engine puts the folder back as it lets go.
+pub fn page_went() {
+    if FORGOTTEN.with_borrow(Vec::is_empty) {
+        return;
+    }
+    for after in WRITTEN {
+        later(after, || {
+            let forgotten = FORGOTTEN.with_borrow(Vec::clone);
+            // Off the thread that draws: a site may have kept a great many files.
+            std::thread::spawn(move || sweep(&forgotten));
+        });
+    }
+}
+
+/// The engine has ended, and writes nothing any more.
+pub fn ended() {
+    sweep(&FORGOTTEN.take());
+}
+
+fn sweep(forgotten: &[PathBuf]) {
+    for folder in forgotten.iter().filter(|folder| folder.exists()) {
+        if let Err(error) = std::fs::remove_dir_all(folder) {
+            eprintln!(
+                "intentic-browser: {} stays for now: {error}",
+                folder.display()
+            );
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_account_has_a_folder_of_its_own_and_is_let_go_of_with_its_last_page() {
+        at(PathBuf::from("/home"));
+        assert_eq!(
+            folder(Profile::Account(3)),
+            Some(PathBuf::from("/home/account-3"))
+        );
+        assert_eq!(account_in("/home/account-3"), Some(Profile::Account(3)));
+        assert_eq!(account_in("/home/web"), None);
+        assert!(is_kept(Profile::Account(3)) && !stays(Profile::Account(3)));
+        assert!(is_kept(Profile::Web) && stays(Profile::Web));
+        assert!(!is_kept(Profile::Private) && !stays(Profile::Private));
+    }
+
+    #[test]
+    fn what_was_forgotten_is_gone_from_the_disk_and_nothing_else() {
+        let home = std::env::temp_dir().join(format!("engine-forgets-{}", std::process::id()));
+        let [gone, stays] = ["account-1", "account-2"].map(|name| home.join(name));
+        for folder in [&gone, &stays] {
+            std::fs::create_dir_all(folder.join("Network")).unwrap();
+            std::fs::write(folder.join("Network/Cookies"), "kept").unwrap();
+        }
+        FORGOTTEN.set(vec![gone.clone()]);
+        ended();
+        assert!(!gone.exists() && stays.join("Network/Cookies").exists());
+        std::fs::remove_dir_all(&home).unwrap();
+    }
 
     #[test]
     fn a_site_let_have_them_is_so_with_all_under_it() {

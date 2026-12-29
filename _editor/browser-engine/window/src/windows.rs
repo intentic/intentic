@@ -620,7 +620,7 @@ fn opened(made: &Made, window: &mut Window) {
 }
 
 fn closed(label: &str) {
-    let (gone, private_gone) = shell(|shell| {
+    let (gone, emptied) = shell(|shell| {
         let held = shell.windows.remove(label);
         shell.told.remove(label);
         let pages: Vec<u32> = shell
@@ -633,25 +633,26 @@ fn closed(label: &str) {
             .iter()
             .filter_map(|id| shell.pages.remove(id))
             .collect();
-        let private_gone = no_private(shell, &sheets);
-        ((held, sheets), private_gone)
+        let emptied = emptied(shell, &sheets);
+        ((held, sheets), emptied)
     });
     drop(gone);
-    private_gone.into_iter().for_each(profiles::forget);
+    emptied.into_iter().for_each(profiles::let_go);
     say(Word::WindowGone {
         window: label.to_string(),
     });
 }
 
-/// The profiles in memory whose last page is among `gone`.
-fn no_private(shell: &Shell, gone: &[Sheet]) -> Vec<Profile> {
-    [Profile::Private, Profile::FilesPrivate]
-        .into_iter()
-        .filter(|profile| {
-            let is_its = |sheet: &Sheet| sheet.profile == *profile;
-            gone.iter().any(is_its) && !shell.pages.values().any(is_its)
-        })
-        .collect()
+/// The profiles whose last page is among `gone`, of those nobody holds then.
+fn emptied(shell: &Shell, gone: &[Sheet]) -> Vec<Profile> {
+    let mut emptied: Vec<Profile> = Vec::new();
+    for Sheet { profile, .. } in gone {
+        let is_open = shell.pages.values().any(|sheet| sheet.profile == *profile);
+        if !is_open && !profiles::stays(*profile) && !emptied.contains(profile) {
+            emptied.push(*profile);
+        }
+    }
+    emptied
 }
 
 /// How `label` stands on the screen, told to the app.
@@ -987,7 +988,7 @@ pub fn step(id: u32, step: Step) {
 }
 
 pub fn close_page(id: u32) {
-    let (gone, all, private_gone) = shell(|shell| {
+    let (gone, all, emptied) = shell(|shell| {
         let gone = shell.pages.remove(&id);
         let held = gone
             .as_ref()
@@ -998,8 +999,8 @@ pub fn close_page(id: u32) {
             }
             held.all.clone()
         });
-        let private_gone = no_private(shell, gone.as_slice());
-        (gone, all, private_gone)
+        let emptied = emptied(shell, gone.as_slice());
+        (gone, all, emptied)
     });
     let was = gone.as_ref().and_then(|gone| gone.view.as_ref()?.browser());
     if let Some(was) = &was {
@@ -1010,8 +1011,10 @@ pub fn close_page(id: u32) {
     if let (Some(holds), Some(all)) = (gone.and_then(|gone| gone.holds), all) {
         // What it fetches would end with it: it stays, out of sight and with nothing on it, until that is done. In private
         // everything goes.
-        let stays =
-            was.filter(|was| private_gone.is_empty() && fetches::are_from(was.identifier()));
+        let stays = was.filter(|was| {
+            emptied.iter().all(|gone| profiles::is_kept(*gone))
+                && fetches::are_from(was.identifier())
+        });
         if let Some(was) = &stays {
             if let Some(host) = was.host() {
                 host.set_audio_muted(1);
@@ -1030,7 +1033,7 @@ pub fn close_page(id: u32) {
         let holds = Shut(holds);
         on_ui(move || holds.let_go());
     }
-    private_gone.into_iter().for_each(profiles::forget);
+    emptied.into_iter().for_each(profiles::let_go);
 }
 
 /// Something browser `from` had on its way ended: closed meanwhile, it goes with the last of them.

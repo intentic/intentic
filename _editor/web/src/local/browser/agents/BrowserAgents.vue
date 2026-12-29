@@ -9,7 +9,7 @@ import { errorMessage } from "@intentic/base/errors";
 import { AnchoredOverlay, Icon, SegmentedControl, ToggleSwitch, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
-import type { LocalBrowserAgents, LocalBrowserHost } from "../../../app/environments/localHost";
+import type { LocalBrowserAgents, LocalBrowserHost, LocalBrowserOtherAccount } from "../../../app/environments/localHost";
 import type { AskAnswer } from "./agentAsks";
 import { agentSites, type AgentMode, shownSite, siteOf } from "./agentSites";
 import BrowserActivity from "./BrowserActivity.vue";
@@ -18,10 +18,11 @@ import BrowserSandboxes from "./BrowserSandboxes.vue";
 import BrowserScripts from "./BrowserScripts.vue";
 import ScriptCode, { type ReadScript } from "./ScriptCode.vue";
 
-const { host, url, menu } = defineProps<{
+const { host, url, account, menu } = defineProps<{
     host: LocalBrowserHost;
-    // The page in front, when it is a web page.
+    // The page in front, when it is a web page, and the account it is signed in with where that is not the usual one.
     url: string | undefined;
+    account?: LocalBrowserOtherAccount | undefined;
     // What the card opens from where the page in front has no mark of its own.
     menu: HTMLElement | undefined;
 }>();
@@ -29,7 +30,7 @@ const { host, url, menu } = defineProps<{
 const t = useT();
 const agents = shallowRef<LocalBrowserAgents>({ paused: false, sites: {}, sandboxes: [], asks: [], scripts: [], activity: [] });
 const asks = computed(() => agents.value.asks);
-const here = computed(() => siteOf(url, agents.value.sandboxes));
+const here = computed(() => siteOf(url, agents.value.sandboxes, account));
 const allowed = computed(() => here.value !== undefined && agents.value.sites[here.value] !== undefined);
 // The page in front is listed off until it is allowed, unless it is what is being asked about just above.
 const asked = computed(() => new Set(asks.value.flatMap((ask) => (ask.kind === `site` ? [ask.site] : []))));
@@ -157,7 +158,7 @@ defineExpose({ open, sandboxes, isOn, turn });
                 :class="[agents.paused && `opacity-60`, asks.length > 0 && `border-t border-line pt-2`]"
             >
                 <div v-for="row in rows" :key="row.site" class="flex items-center justify-between gap-3" data-agent-site>
-                    <span class="min-w-0 truncate text-xs text-content" :title="row.site">{{ shownSite(row.site) }}</span>
+                    <span class="min-w-0 truncate text-xs text-content" :title="shownSite(row.site)">{{ shownSite(row.site) }}</span>
                     <SegmentedControl
                         :model-value="row.mode"
                         size="xs"

@@ -1,7 +1,8 @@
 import { inPage } from "@intentic/browser/actions";
 import { type Fetched, fetchFrom, type PageForFiles } from "@intentic/browser/files";
 import { WEBEXT_MEDIA_MAX_BYTES } from "@intentic/sandbox-contract/webext";
-import { Refused, shownSite } from "./consent.js";
+import { Refused } from "./consent.js";
+import { shownSite } from "./site.js";
 import { addressOf, type Desk, looking } from "./tools.js";
 
 // A TAB AS THE PAGE FILES COME OUT OF AND GO INTO (@intentic/browser/files), over the app's one way into a page.

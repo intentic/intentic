@@ -5,6 +5,7 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { Run } from "../run.js";
 import type { AppBrowser, Look, Need, Tab } from "./app.js";
+import { shownSite } from "./site.js";
 
 // THE PERSON'S YES, SITE BY SITE. Nothing on a page is read or touched before they said so, on a card in the conversation
 // whose agent asks. Three sizes of yes, narrowest first:
@@ -23,9 +24,6 @@ export { Refused };
 export const PAUSED = `The person paused agents in the Intentic app's browser. Nothing works there until they resume them.`;
 export const NOT_A_PAGE = `That tab holds no page you can work on.`;
 const STILL_ASKING = `The person has not answered yet: the question is on a card in this conversation. Make the same call again to go on waiting.`;
-
-// A site as a person says it: `github.com`, and with its scheme only where that is not the usual one.
-export const shownSite = (site: string): string => site.replace(/^https:\/\//, ``);
 
 // Whether two addresses are the same page: what follows # moves about within one.
 const samePage = (a: string, b: string): boolean => a.split(`#`)[0] === b.split(`#`)[0];

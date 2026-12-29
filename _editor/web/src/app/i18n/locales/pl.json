@@ -18429,10 +18429,28 @@
                 "signIn": "Zabierz moje logowanie w {site}",
                 "means": "{name} będzie tam zalogowany w {site} jako Ty."
             },
+            "accounts": {
+                "title": "Konta",
+                "each": "Na każdym logujesz się osobno.",
+                "usual": "Zwykłe konto",
+                "openWith": "Otwórz na innym koncie",
+                "new": "Nowe konto",
+                "name": "Nazwa",
+                "example": "Praca",
+                "taken": "Masz już konto o tej nazwie.",
+                "newTab": "Nowa karta na koncie {name}",
+                "removeNamed": "Usuń {name}",
+                "removeAsked": "Usunąć {name}?",
+                "removeMeans": "Zamyka jego karty i usuwa z tego komputera jego logowania, pliki cookie i dane witryn. Historia i hasła zostają.",
+                "clears": "Wylogowuje konto {name} z tej witryny."
+            },
             "pageMenu": {
                 "openTab": "Otwórz link w nowej karcie",
                 "openWindow": "Otwórz link w nowym oknie",
                 "openPrivate": "Otwórz link w oknie prywatnym",
+                "openAs": "Otwórz link na koncie {account}",
+                "openUsual": "Otwórz link na zwykłym koncie",
+                "openOther": "Otwórz link na innym koncie",
                 "openImage": "Otwórz obraz w nowej karcie",
                 "search": "Szukaj „{text}” w {engine}",
                 "searchSelection": "Szukaj tego w {engine}"

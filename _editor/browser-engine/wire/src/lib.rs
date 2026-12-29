@@ -14,7 +14,7 @@ use std::io::{self, Read, Write};
 
 /// Counted up with every change to what is said here: an app and a program that differ in it do not go together, and the
 /// app then uses the system's engine.
-pub const SPEAKS: u32 = 11;
+pub const SPEAKS: u32 = 12;
 
 /// Longest frame taken: a file of the app's, or a picture of a large screen.
 const LONGEST: usize = 256 * 1024 * 1024;
@@ -45,6 +45,8 @@ pub enum Profile {
     Files,
     /// The same in a private window, as in memory as the rest of it.
     FilesPrivate,
+    /// The web once more, as the person is signed in to it with another account: the one the app calls by this number.
+    Account(u32),
 }
 
 /// A rectangle of a window, in the pixels its own page has.
@@ -251,6 +253,10 @@ pub enum Order {
     Others {
         profile: Profile,
         open: Option<Vec<String>>,
+    },
+    /// The person has done with this profile: once its pages are gone, so is all they kept, from the disk too.
+    Forget {
+        profile: Profile,
     },
     /// The presses that are the browser's while a web page has the keyboard, and while a sandbox does; and `after`, those
     /// a web page may have a use of its own for, which are the browser's once it had none.
@@ -596,7 +602,7 @@ mod tests {
             });
         assert_eq!(
             (SPEAKS, format!("{mark:x}").as_str()),
-            (11, "df1f8d37564e36c9")
+            (12, "94dafa7d1fbc4baf")
         );
     }
 

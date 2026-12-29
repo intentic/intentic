@@ -8,6 +8,7 @@
 //! page in front. The app keeps the tabs, lays each one's webview over that rectangle (browser/pages.rs), and tells the
 //! host what its tabs are at every change.
 
+pub mod accounts;
 mod activity;
 mod address;
 pub mod agent_access;
@@ -130,6 +131,11 @@ impl Host {
         self.tabs.active()
     }
 
+    /// The account the tab in front is signed in with, which what opens from there is as well.
+    fn account(&self) -> Option<u32> {
+        self.tabs.get(self.tab()?)?.account
+    }
+
     /// The tab in front, where a site is what it shows (tabs.rs `is_site`).
     fn site(&self) -> Option<&Tab> {
         self.tabs.get(self.tab()?).filter(|tab| tab.is_site())
@@ -180,8 +186,12 @@ impl Host {
 
     /// A window as it was kept, its pages under ids of their own.
     fn restored(browser: &Browser, kept: Kept) -> Self {
+        let tabs = tabs_of(browser, kept);
+        if tabs.list().is_empty() {
+            return Host::on_new_tab(browser, None);
+        }
         Host {
-            tabs: tabs_of(browser, kept),
+            tabs,
             ..Host::default()
         }
     }
@@ -244,6 +254,8 @@ pub struct Browser {
     /// Which sites' adverts are kept out, and what knows one (blocker.rs).
     blocker: Mutex<blocker::Blocker>,
     session: Mutex<Session>,
+    /// The person's other accounts (accounts.rs). Taken after the hosts, never before.
+    accounts: Mutex<accounts::Accounts>,
     /// What each tab is without its page (stands.rs). Taken after the hosts where both are, never before.
     stands: Mutex<Stands>,
     /// What its tabs read as documents (reading.rs). Taken after the hosts and what the tabs are, never before.
@@ -299,6 +311,8 @@ impl Browser {
             std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700))?;
         }
         let base = app.state::<crate::state::AppState>().app_url();
+        let profile = folder.join("profile");
+        let accounts = accounts::Accounts::load(folder.join("accounts.json"), &profile);
         Ok(Browser {
             hosts: Mutex::default(),
             history: Mutex::new(History::load(folder.join("history.json"), now())),
@@ -308,6 +322,7 @@ impl Browser {
             session: Mutex::new(Session::load(folder.join("session.json"), |sandbox| {
                 editor::address_of(&base, sandbox)
             })),
+            accounts: Mutex::new(accounts),
             stands: Mutex::default(),
             readings: Mutex::new(Readings::load(folder.join("reading"))),
             agents: Mutex::new(agent_access::Allowed::load(&folder.join("agents.json"))),
@@ -332,7 +347,7 @@ impl Browser {
             saving: AtomicBool::new(false),
             saving_later: AtomicBool::new(false),
             writing: Mutex::default(),
-            profile: folder.join("profile"),
+            profile,
         })
     }
 
@@ -362,6 +377,10 @@ impl Browser {
 
     fn session(&self) -> MutexGuard<'_, Session> {
         self.session.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn accounts(&self) -> MutexGuard<'_, accounts::Accounts> {
+        self.accounts.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn stands(&self) -> MutexGuard<'_, Stands> {
@@ -431,6 +450,11 @@ pub struct State {
     ground: Option<&'static str>,
     closed: Vec<Tab>,
     private: bool,
+    /// The person's other accounts (accounts.rs), and whether a page can be opened with one here.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    accounts: Vec<accounts::Account>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    takes_accounts: bool,
     /// When a light site is shown in the dark.
     dark: looks::When,
     blocker: blocker::Shown,
@@ -522,7 +546,13 @@ fn state_of(app: &AppHandle, label: &str) -> State {
         blocker::tells(app, label),
     );
     let ground = site.and_then(|tab| looks::ground(app, &tab.url, state.private));
+    let accounts = match state.private {
+        true => Vec::new(),
+        false => browser.accounts().list().to_vec(),
+    };
     State {
+        accounts,
+        takes_accounts: !state.private && accounts::offered(app, label),
         asking,
         login,
         restart_plays,
@@ -593,6 +623,13 @@ fn draw(app: &AppHandle, label: &str) {
         // What stands in a tab is laid by the size the window has.
         let across = view::stood(&handle, &label)
             .map_or(0.0, |stood| f64::from(stood.size.0) / stood.scale.max(0.1));
+        // Where a page with another account keeps things, which is never where the others do.
+        let session_of = |tab: &Tab, session: &pages::Session| match (tab.account, session) {
+            (Some(account), pages::Session::Kept(own)) => {
+                Some(pages::Session::Kept(accounts::folder(own, account)))
+            }
+            _ => None,
+        };
         let (tabs, fronts, plan, place, cuts, session, windows) = {
             let mut hosts = browser.hosts();
             let session = if hosts.get(&label).is_some_and(|held| held.private.is_some()) {
@@ -666,10 +703,13 @@ fn draw(app: &AppHandle, label: &str) {
                         .map_err(|error| eprintln!("intentic: a page could not be opened: {error}"))
                         .ok();
                 }
-                let page = pages::build(&handle, &host, tab.id, url, &session, place)
+                let own = session_of(tab, &session);
+                let own = own.as_ref().unwrap_or(&session);
+                let page = pages::build(&handle, &host, tab.id, url, own, place)
                     .map_err(|error| eprintln!("intentic: a page could not be opened: {error}"))
                     .ok()?;
-                if matches!(session, pages::Session::Kept(_)) {
+                // What an agent's script may do on a site it may do as the person usually is there.
+                if matches!(session, pages::Session::Kept(_)) && tab.account.is_none() {
                     scripts::page_up(&handle, &page, tab.id);
                 }
                 Some(page)
@@ -1156,10 +1196,17 @@ fn menu_words(app: &AppHandle, id: u32) -> (Option<menu::Words>, bool) {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
-    let private = browser
-        .with_host_of(id, |_, host| host.private.is_some())
+    let (label, private, account) = browser
+        .with_host_of(id, |label, host| {
+            let account = host.tabs.get(id).and_then(|tab| tab.account);
+            (label.to_string(), host.private.is_some(), account)
+        })
         .unwrap_or_default();
-    (words, private)
+    if private || !accounts::offered(app, &label) {
+        return (words, private);
+    }
+    let others = browser.accounts().beside(account);
+    (words.map(|words| words.with(others)), private)
 }
 
 /// A row of this browser's own was chosen in tab `id`'s menu.
@@ -1173,7 +1220,11 @@ fn chosen(app: &AppHandle, id: u32, does: menu::Does) {
             menu::Does::Window { url, private: true } => {
                 open_window(&app, address::web(&url), true);
             }
-            menu::Does::Window { url, .. } => open_new_window(&app, address::web(&url)),
+            menu::Does::Window { url, .. } => {
+                open_new_window(&app, address::web(&url), accounts::of(&app, id));
+            }
+            menu::Does::As { url, account } => opened_as(&app, id, &url, false, account),
+            menu::Does::Name(url) => accounts::name_one(&app, id, &url),
             menu::Does::Search(text) => {
                 let text = if text.trim().is_empty() {
                     selected_in(&app, id).await
@@ -1212,13 +1263,25 @@ fn opened_by_page(app: &AppHandle, opener: u32, url: &str) {
     opened_from(app, opener, url, true);
 }
 
-/// Another tab from tab `opener`'s page, in front if `seen` and that page is.
+/// Another tab from tab `opener`'s page, in front if `seen` and that page is; signed in as that one is.
 fn opened_from(app: &AppHandle, opener: u32, url: &str, seen: bool) {
+    let account = accounts::of(app, opener).unwrap_or(accounts::USUAL);
+    opened_as(app, opener, url, seen, account);
+}
+
+/// The same, signed in with `account`.
+fn opened_as(app: &AppHandle, opener: u32, url: &str, seen: bool, account: u32) {
     let Some(url) = address::web(url) else {
         return;
     };
     let browser = app.state::<Browser>();
-    let tab = Tab::new(browser.id(), url.as_str());
+    let Ok(account) = browser.accounts().chosen(account) else {
+        return;
+    };
+    let tab = Tab {
+        account,
+        ..Tab::new(browser.id(), url.as_str())
+    };
     let opened = browser.with_host_of(opener, |label, host| {
         let front = seen && host.tab() == Some(opener);
         let agent = host.tabs.get(opener).is_some_and(|opener| opener.agent);
@@ -1274,7 +1337,7 @@ fn carry_out(app: &AppHandle, label: &str, chord: Chord) {
     let act = match (chord, active) {
         // The one strip a monitor of Intentic OS has is that window.
         (Chord::NewWindow, _) if screen::is(label) => return ask(app, label, Ask::NewTab),
-        (Chord::NewWindow, _) => return open_new_window(app, None),
+        (Chord::NewWindow, _) => return open_new_window(app, None, None),
         (Chord::PrivateWindow, _) => return open_window(app, None, true),
         (Chord::NewTab, _) => return ask(app, label, Ask::NewTab),
         (Chord::ReopenTab, _) => Act::Reopen { id: None },
@@ -1347,11 +1410,22 @@ pub struct Beside {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "do", rename_all = "camelCase")]
 pub enum Act {
-    /// A tab at the strip's end, in front: on `url`, or a new one; or `beside` another.
+    /// A tab at the strip's end, in front: on `url`, or a new one; or `beside` another. Signed in with `account`
+    /// (accounts.rs), or as the tab in front is, with none said.
     Open {
         url: Option<String>,
         #[serde(default)]
         beside: Option<Beside>,
+        #[serde(default)]
+        account: Option<u32>,
+    },
+    /// Tab `id`'s page once more beside it, or the `url` of a link on it, signed in with `account`; a new tab is that
+    /// account's from then on.
+    As {
+        id: u32,
+        account: u32,
+        #[serde(default)]
+        url: Option<String>,
     },
     /// The same beside tab `id`.
     #[serde(skip)]
@@ -1551,7 +1625,8 @@ fn turn_tabs(app: &AppHandle, label: &str, act: Act) -> Option<String> {
     // The keyboard goes to the page these bring to the front, as in every browser; a new tab's is the address bar's.
     let to_front = match &act {
         Act::Open { url, .. } => url.is_some(),
-        Act::Navigate { .. }
+        Act::As { .. }
+        | Act::Navigate { .. }
         | Act::Select { .. }
         | Act::Beside { .. }
         | Act::Part { .. }
@@ -1628,13 +1703,41 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
         // A host acts on its own tabs alone.
         let own = |host: &Host, id: u32| host.has(id);
         match act {
-            Act::Open { url, beside } => {
+            Act::Open {
+                url,
+                beside,
+                account,
+            } => {
+                let account = account.or(host.account()).unwrap_or(accounts::USUAL);
+                let Ok(account) = browser.accounts().chosen(account) else {
+                    return;
+                };
                 let url = url.as_deref().and_then(address::asked);
                 let id = browser.id();
                 let url = url.as_ref().map_or("", |url| url.as_str());
-                host.tabs.open(Tab::new(id, url));
+                host.tabs.open(Tab {
+                    account: account.filter(|_| host.private.is_none()),
+                    ..Tab::new(id, url)
+                });
                 if let Some(Beside { by, side }) = beside {
                     host.tabs.join(id, by, side, browser.id());
+                }
+            }
+            Act::As { id, account, url } => {
+                let account = browser.accounts().chosen(account);
+                let tab = host.tabs.get_mut(id).filter(|_| host.private.is_none());
+                let (Ok(account), Some(tab)) = (account, tab) else {
+                    return;
+                };
+                match address::asked(url.as_deref().unwrap_or(&tab.url)) {
+                    None => tab.account = account,
+                    Some(url) => {
+                        let next = Tab {
+                            account,
+                            ..Tab::new(browser.id(), url.as_str())
+                        };
+                        host.tabs.open_from(id, next, true);
+                    }
                 }
             }
             Act::Beside { id, by, side } => {
@@ -2097,7 +2200,10 @@ fn key_of(app: &AppHandle, label: &str) -> Option<String> {
 }
 
 /// Tabs as they were kept, each with where it has been and how its page stood.
-fn tabs_of(browser: &Browser, mut kept: Kept) -> Tabs {
+fn tabs_of(browser: &Browser, kept: Kept) -> Tabs {
+    let mut kept = kept
+        .without(|tab| !accounts::stays(browser, tab))
+        .unwrap_or_default();
     let stood: Vec<stands::Kept> = kept
         .tabs
         .iter_mut()
@@ -2409,7 +2515,7 @@ pub async fn browser_window(
         // Alone: the windows the last run left are not what somebody opening a private one asked to see.
         open_window(app, url, true);
     } else {
-        open_new_window(app, url);
+        open_new_window(app, url, None);
     }
     Ok(())
 }
@@ -2453,8 +2559,8 @@ pub async fn browser_blocker_site(webview: View, on: bool) -> Result<(), String>
 pub async fn browser_permissions(webview: View) -> Result<Vec<permissions::Decided>, String> {
     refused(&webview)?;
     let app = webview.app_handle();
-    let page = address_in_front(app, webview.label()).unwrap_or_default();
-    Ok(permissions::of(app, webview.label(), &page))
+    let (tab, page) = site_in_front(app, webview.label()).unwrap_or_default();
+    Ok(permissions::of(app, tab, &page))
 }
 
 /// Decides one of them; with no setting, the site asks again.
@@ -2466,8 +2572,8 @@ pub async fn browser_permit(
 ) -> Result<(), String> {
     refused(&webview)?;
     let app = webview.app_handle();
-    let page = address_in_front(app, webview.label()).ok_or("There is no page in front.")?;
-    permissions::set(app, webview.label(), &page, permission, setting)
+    let (tab, page) = site_in_front(app, webview.label()).ok_or("There is no page in front.")?;
+    permissions::set(app, webview.label(), (tab, &page), permission, setting)
 }
 
 /// The person's answer to what a page asked (`State::asking`).
@@ -2536,7 +2642,8 @@ pub async fn browser_stop_sharing(webview: View, id: u32) -> Result<(), String> 
     Ok(())
 }
 
-/// Everything the site in front keeps here, its sign-in with it, and what it was allowed; then its page again.
+/// Everything the site in front keeps here, its sign-in with it, and what it was allowed; then its page again. Of the
+/// account it is signed in with there, and of no other.
 #[tauri::command]
 pub async fn browser_clear_site(webview: View) -> Result<(), String> {
     refused(&webview)?;
@@ -2545,17 +2652,27 @@ pub async fn browser_clear_site(webview: View) -> Result<(), String> {
     let page = page_in_front(&webview)
         .filter(|page| crate::labels::is_site(page.label()))
         .ok_or_else(gone)?;
-    let site = address_in_front(app, webview.label())
-        .and_then(|page| address::origin(&page))
+    let (tab, site) = site_in_front(app, webview.label())
+        .and_then(|(tab, page)| Some((tab, address::origin(&page)?)))
         .ok_or_else(gone)?;
-    permissions::clear(app, webview.label(), &site)?;
+    permissions::clear(app, tab, &site)?;
     {
         let browser = app.state::<Browser>();
+        let account = accounts::of(app, tab);
+        let its: HashSet<u32> = {
+            let hosts = browser.hosts();
+            let tabs = hosts.values().flat_map(|host| host.tabs.with(account));
+            tabs.collect()
+        };
         let is_of_site = |page: &str| address::origin(page).as_deref() == Some(site.as_str());
-        browser.stands().cleared(is_of_site);
         browser
-            .session()
-            .each_tab(|tab| tab.stands.cleared(&tab.url, &is_of_site));
+            .stands()
+            .cleared(|tab, page| its.contains(&tab) && is_of_site(page));
+        browser.session().each_tab(|tab| {
+            if tab.account == account {
+                tab.stands.cleared(&tab.url, &is_of_site);
+            }
+        });
     }
     pages::clear(&page, &site).await?;
     let _ = app.run_on_main_thread(move || pages::step(&page, Step::Reload));
@@ -2625,11 +2742,12 @@ pub async fn browser_passwords(webview: View, bring_in: bool) -> Result<(), Stri
     Ok(())
 }
 
-/// The address of the site in front.
-fn address_in_front(app: &AppHandle, label: &str) -> Option<String> {
+/// The tab in front that has a site in it, and its address.
+fn site_in_front(app: &AppHandle, label: &str) -> Option<(u32, String)> {
     let browser = app.state::<Browser>();
     let hosts = browser.hosts();
-    hosts.get(label)?.site().map(|tab| tab.url.clone())
+    let site = hosts.get(label)?.site();
+    site.map(|tab| (tab.id, tab.url.clone()))
 }
 
 /// Which sites agents may work on, whether they are paused, the sandboxes theirs come from, and what they ask now.
@@ -2735,6 +2853,7 @@ fn open_link(app: &AppHandle, url: tauri::Url) {
         Act::Open {
             url: Some(url.to_string()),
             beside: None,
+            account: Some(accounts::USUAL),
         },
     );
     moving::raise(app, &label);
@@ -2751,10 +2870,13 @@ fn open_window(app: &AppHandle, url: Option<tauri::Url>, private: bool) {
     );
 }
 
-/// A window asked for in the app: the first of a run comes with the windows the last one left.
-fn open_new_window(app: &AppHandle, url: Option<tauri::Url>) {
+/// A window asked for in the app, its page signed in with `account`: the first of a run comes with the windows the last
+/// one left.
+fn open_new_window(app: &AppHandle, url: Option<tauri::Url>, account: Option<u32>) {
     bring_back(app);
-    open_window(app, url, false);
+    let mut host = Host::on_new_tab(&app.state::<Browser>(), url.as_ref());
+    host.tabs.each(|tab| tab.account = account);
+    open_host(app, host);
 }
 
 /// Whether the windows the last run left were brought back, each as it was.
@@ -2965,7 +3087,8 @@ mod tests {
             said(serde_json::json!({ "do": "open", "url": "https://a.test/", "beside": at })),
             Act::Open {
                 url: Some("https://a.test/".into()),
-                beside
+                beside,
+                account: None
             }
         );
         let path = "/?sandbox=a".to_string();

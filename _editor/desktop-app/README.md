@@ -20,6 +20,7 @@ The main window holds two webviews: the local editor, built into the app, and th
 - The Print Screen key is Intentic OS's alone: sway names the press (`sway.conf`), `shell/capture.rs` takes the screen, `src/capture` draws. Its windows lie on a layer of the compositor's, so nothing under them moves or loses the keyboard.
 - What a page has on the browser's bar (`browser/bar.rs`) it says in words; the browser draws it. A page never draws there.
 - A tab sleeps (`browser/rest.rs`) only if it can come back as it was.
+- A tab may be signed in with another of the person's accounts (`browser/accounts.rs`): cookies, storage and permissions of its own, and what opens from it stays in it. Only our own engine has them. Whatever is allowed on a site is kept under `accounts::site`, or a yes for one account becomes a yes for another.
 - A page read as a document (`browser/reading.rs`) runs no code of its site's and sends no cookie.
 - The sandboxes pinned to the strip are the account's (`browser/pinned.rs`, kept by `windows/prefs.rs`), not this computer's.
 - What the browser's page calls must be in `capabilities/browser.json` and `browser/engine/calls.rs` too.

@@ -541,6 +541,7 @@ export type {
     LocalBrowserListed,
     LocalBrowserSandboxApp,
     LocalBrowserLook,
+    LocalBrowserOtherAccount,
     LocalBrowserPlace,
     LocalBrowserPlay,
     LocalBrowserPlaying,
@@ -555,6 +556,7 @@ export type {
     LocalBrowserState,
     LocalBrowserTab,
     LocalBrowserTrouble,
+    LocalBrowserUnnamed,
     LocalBrowserWanted,
 } from "./localHost/localBrowserHost";
 // Repair, the agent that runs on this computer outside every sandbox (localHost/localRepairHost.ts).

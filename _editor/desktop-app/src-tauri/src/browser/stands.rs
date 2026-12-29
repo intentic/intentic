@@ -414,14 +414,15 @@ impl Stands {
         }
     }
 
-    /// The person had what a site keeps here cleared: what was typed in its pages, and what it kept for a tab, with it.
-    pub fn cleared(&mut self, is_of_site: impl Fn(&str) -> bool) {
-        for held in self.tabs.values_mut() {
-            held.past.retain(|(page, _)| !is_of_site(page));
+    /// The person had what a site keeps here cleared: what was typed in its pages, and what it kept for a tab, with it. Of
+    /// a tab, by its number, and a page.
+    pub fn cleared(&mut self, is_of_site: impl Fn(u32, &str) -> bool) {
+        for (tab, held) in &mut self.tabs {
+            held.past.retain(|(page, _)| !is_of_site(*tab, page));
             if held
                 .stood
                 .as_ref()
-                .is_some_and(|(page, _)| is_of_site(page))
+                .is_some_and(|(page, _)| is_of_site(*tab, page))
             {
                 held.stood = None;
                 held.storage.clear();
@@ -513,7 +514,7 @@ mod tests {
         let comes = next.comes(1, &page("b")).unwrap();
         assert_eq!(comes["stood"]["scroll"], json!([0.0, 90.0]));
         // A site cleared is one that never was read.
-        next.cleared(|url| url.contains("a.test"));
+        next.cleared(|_, url| url.contains("a.test"));
         step(&mut next, false);
         assert_eq!(next.comes(1, &page("a")).unwrap()["stood"], Value::Null);
     }

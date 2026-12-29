@@ -38,6 +38,9 @@ export interface StripTab {
     readonly compact?: boolean | undefined;
     // The logo of the sandbox whose own page it is, drawn in place of the glyph: where the thing in it runs.
     readonly place?: { readonly name: string; readonly image: string | null } | undefined;
+    // The account its page is signed in with, where that is another than the reader's usual one: its letter on its colour after
+    // the icon, and in the note.
+    readonly account?: StripAccount | undefined;
     // How much in it waits for the reader, on a tab that is not in front: a small count after the title.
     readonly waiting?: { readonly count: number; readonly note: string } | undefined;
     // Tabs of the same one, next to each other, are shown side by side, and stand on the strip as one.
@@ -48,6 +51,13 @@ export interface StripTab {
     // while it was on its way takes that one's, so it is the same tab filled in rather than one folding away as another
     // grows in beside it.
     readonly key?: string | undefined;
+}
+
+export interface StripAccount {
+    readonly name: string;
+    // A letter or two, which no other account's is.
+    readonly mark: string;
+    readonly hue: number;
 }
 
 // One window's run of tabs on the strip: the mark before its first tab, which says whose window it is and puts it in

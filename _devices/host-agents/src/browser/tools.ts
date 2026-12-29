@@ -179,6 +179,7 @@ const listed = (desk: Desk, look: Look): string => {
         const shown = desk.consent.readable(look, tab) ? `${quoted(tab.title ?? ``)} ${tab.url}` : `(a page you have not been let read)`;
         const marks = [
             desk.mine.has(tab.id) ? `yours` : tab.agent ? `another agent's` : `the person's`,
+            ...(tab.account == null ? [] : [`signed in as their account ${quoted(tab.account)}`]),
             ...(tab.front === true ? [`in front`] : []),
             ...(tab.id === desk.tab ? [`where you work now`] : []),
         ];
@@ -198,7 +199,7 @@ export const BROWSER_TOOLS: readonly McpTool<Desk>[] = [
     tool({
         name: "tabs",
         description:
-            "The tabs open in the Intentic app's browser, the person's own signed-in one on this computer: yours, and theirs. A page on a site you have not been let read is listed without its address.",
+            "The tabs open in the Intentic app's browser, the person's own signed-in one on this computer: yours, and theirs. A page on a site you have not been let read is listed without its address. One signed in with another account of theirs says so, and is asked about by itself.",
         effect: "read",
         input: z.object({}),
         run: async (_, desk: Desk) => textResult(listed(desk, await looking(desk))),
@@ -219,7 +220,9 @@ export const BROWSER_TOOLS: readonly McpTool<Desk>[] = [
             if (!desk.consent.covers(look, target.origin, `read`)) {
                 await desk.consent.ask(look, { site: target.origin, need: `read`, deed: { kind: `open` }, about: target.href });
             }
-            const mine = where === "current" ? look.tabs.find((held) => held.id === desk.tab && desk.mine.has(held.id)) : undefined;
+            // One its page opened with another account of the person's stays that account's: this is a page as they usually have it.
+            const mine =
+                where === "current" ? look.tabs.find((held) => held.id === desk.tab && desk.mine.has(held.id) && held.account == null) : undefined;
             const opened = mine === undefined ? await desk.browser.open(desk.folder, target.href) : await desk.browser.go(mine.id, target.href);
             desk.tab = opened.id;
             desk.mine.add(opened.id);

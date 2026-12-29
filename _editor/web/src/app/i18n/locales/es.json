@@ -7573,10 +7573,28 @@
                 "signIn": "Llevar mi sesión de {site}",
                 "means": "{name} tendrá iniciada tu sesión de {site}."
             },
+            "accounts": {
+                "title": "Cuentas",
+                "each": "Cada una tiene sus propias sesiones.",
+                "usual": "Cuenta habitual",
+                "openWith": "Abrir con otra cuenta",
+                "new": "Cuenta nueva",
+                "name": "Nombre",
+                "example": "Trabajo",
+                "taken": "Ya tienes una cuenta con ese nombre.",
+                "newTab": "Pestaña nueva con {name}",
+                "removeNamed": "Eliminar {name}",
+                "removeAsked": "¿Eliminar {name}?",
+                "removeMeans": "Cierra sus pestañas y borra de este ordenador sus sesiones, cookies y datos de sitios. El historial y las contraseñas se quedan.",
+                "clears": "Cierra la sesión de {name} en este sitio."
+            },
             "pageMenu": {
                 "openTab": "Abrir enlace en una pestaña nueva",
                 "openWindow": "Abrir enlace en una ventana nueva",
                 "openPrivate": "Abrir enlace en una ventana privada",
+                "openAs": "Abrir enlace con la cuenta {account}",
+                "openUsual": "Abrir enlace con la cuenta habitual",
+                "openOther": "Abrir enlace con otra cuenta",
                 "openImage": "Abrir imagen en una pestaña nueva",
                 "search": "Buscar «{text}» en {engine}",
                 "searchSelection": "Buscar esto en {engine}"
