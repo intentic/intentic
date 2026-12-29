@@ -786,7 +786,7 @@ test("environment: lower roles read state, maintainers approve/reject, and failu
     );
     const seen = await memberApp.request("/environment");
     expect(seen.status).toBe(200);
-    expect(await seen.json()).toEqual({ proposal: { content: proposal, hash }, waitsForAgents: true });
+    expect(await seen.json()).toEqual({ proposal: { content: proposal, hash }, waitsForAgents: true, hardware: { needs: {}, lacks: [] } });
     const approveDenied = await postJson(memberApp, "/environment/approve", { hash });
     expect(approveDenied.status).toBe(403);
     expect(await approveDenied.json()).toEqual({ error: "maintainer access required", floor: "maintainer", reason: "floor" });

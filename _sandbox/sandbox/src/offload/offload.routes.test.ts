@@ -84,7 +84,8 @@ const world = (runners: Record<string, FakeRunner | "offline">, facts: Record<st
         hostReclaim: unstubbed<OffloadDeps["hostReclaim"]>("hostReclaim", {}),
         privacyShield: unstubbed<OffloadDeps["privacyShield"]>("privacyShield", {}),
         sandboxSettings: unstubbed<OffloadDeps["sandboxSettings"]>("sandboxSettings", {}),
-        workspace: unstubbed<OffloadDeps["workspace"]>("workspace", {}),
+        // Where what the environment asks of a computer is kept: nothing is, in a workspace that is not there.
+        workspace: unstubbed<OffloadDeps["workspace"]>("workspace", { root: "/nowhere" }),
         commandPeaks: peaks,
     };
     return createOffloadRoutes(deps);
