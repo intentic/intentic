@@ -43,16 +43,16 @@ interface Stack {
     readonly ownedBy?: string;
 }
 
-const service = (name: string, image: string, over: Partial<Service> = {}): Service => ({
-    name,
-    image,
-    updateAvailable: false,
-    state: `up`,
-    status: `Up 3 days`,
-    container: `${name}-1`,
-    since: ago(3 * 24 * HOUR),
-    ...over,
-});
+// Docker's own words for a container that has run since then.
+const upSince = (since: number): string => {
+    const hours = Math.round((Date.now() - since) / HOUR);
+    return hours < 48 ? `Up ${hours} hours` : `Up ${Math.round(hours / 24)} days`;
+};
+
+const service = (name: string, image: string, over: Partial<Service> = {}): Service => {
+    const since = over.since ?? ago(3 * 24 * HOUR);
+    return { name, image, updateAvailable: false, state: `up`, status: upSince(since), container: `${name}-1`, since, ...over };
+};
 
 const stack = (name: string, state: string, services: readonly Service[], over: Partial<Stack> = {}): Stack => ({
     kind: `stack`,
@@ -76,6 +76,20 @@ const SHOP_SERVICES = (tag: string) => [
     service(`redis`, `redis:7-alpine`),
 ];
 
+// A platform as one is really run: images pinned by digest beside a rolling `latest`, a helper named by its digest alone, a
+// migration that ran once and finished. What a digest looks like to a reader is the view's to solve.
+const PG_DIGEST = `sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873`;
+const TUNNEL_DIGEST = `sha256:072c067d25ccbe61d46e18f0d0723255f2bb5304f7317caa95b27031520ff92c`;
+const SOCAT_DIGEST = `sha256:74a779f66fde2edfc94d0a310bf6d5605ebe24e2ef49997a8a78b69494be764d`;
+const PLATFORM_SERVICES = [
+    service(`api`, `ghcr.io/acme/api:latest`, { ports: [`3000/tcp`], since: ago(8 * HOUR) }),
+    service(`cloudflared`, `cloudflare/cloudflared:2026.9.3@${TUNNEL_DIGEST}`, { since: ago(21 * 24 * HOUR) }),
+    service(`ingress`, `ghcr.io/acme/ingress:latest`, { ports: [`8080/tcp`], since: ago(8 * HOUR) }),
+    service(`migrate`, `ghcr.io/acme/api:latest`, { state: `done`, status: `Exited (0) 8 hours ago`, restart: `no`, exitCode: 0, since: ago(8 * HOUR) }),
+    service(`postgres`, `postgres:18.6-alpine3.24@${PG_DIGEST}`, { ports: [`5432/tcp`], since: ago(21 * 24 * HOUR) }),
+    service(`web`, `ghcr.io/acme/web:latest`, { ports: [`80/tcp`], since: ago(8 * HOUR) }),
+];
+
 const BOARDS = {
     "build-box": {
         source: `device`,
@@ -84,6 +98,8 @@ const BOARDS = {
         reachable: true,
         repos: [{ repo: `acme-docs`, projectName: `acme-docs`, composePath: `acme-docs/compose.yaml`, suggestions: [`docs`] }],
         resources: [
+            stack(`acme-platform`, `running`, PLATFORM_SERVICES),
+            stack(`acme-platform-ha`, `running`, [service(`pg-relay`, `alpine/socat@${SOCAT_DIGEST}`, { since: ago(11 * 24 * HOUR) }), service(`guard`, `acme-platform-ha-tools:local`, { since: ago(11 * 24 * HOUR) })]),
             stack(`shop-prod`, `running`, SHOP_SERVICES(`4f1c2ab`)),
             stack(`shop-staging`, `unhealthy`, [
                 ...SHOP_SERVICES(`9e07d31`).slice(0, 3),
@@ -102,9 +118,9 @@ const BOARDS = {
             // From two of the owner's cloud sandboxes (world/account.ts), one with a logo and one without, and from one that is
             // not on their account.
             stack(`docs`, `running`, [service(`web`, `ghcr.io/acme/docs:2f61c0e`)], from(`https://docs-site.demo.invalid`)),
-            stack(`api-preview`, `stopped`, [service(`api`, `ghcr.io/acme/api:77ab012`, { state: `stopped`, status: `Exited (0) 2 days ago`, restart: `no`, exitCode: 0 })], from(`https://api-staging.demo.invalid`)),
+            stack(`api-preview`, `stopped`, [service(`api`, `ghcr.io/acme/api:77ab012`, { state: `stopped`, status: `Exited (0) 2 days ago`, restart: `no`, exitCode: 0, since: ago(2 * 24 * HOUR) })], from(`https://api-staging.demo.invalid`)),
             stack(`partner-feed`, `unhealthy`, [service(`sync`, `ghcr.io/partner/feed:1.8`, { state: `failing`, status: `Restarting (1) 40 seconds ago`, restart: `always`, exitCode: 1 })], from(`https://sandbox-5d1e90b7c3aa.sbx.intentic.dev`)),
-            stack(`load-test`, `stopped`, [service(`k6`, `grafana/k6:latest`, { state: `stopped`, status: `Exited (0) 12 days ago`, restart: `no`, exitCode: 0 })], {
+            stack(`load-test`, `stopped`, [service(`k6`, `grafana/k6:latest`, { state: `stopped`, status: `Exited (0) 12 days ago`, restart: `no`, exitCode: 0, since: ago(12 * 24 * HOUR) })], {
                 managed: false,
                 folder: `/home/ops/load-test`,
             }),
@@ -153,7 +169,10 @@ const BOARDS = {
         deviceRoot: `C:\\Users\\ada\\intentic\\stacks`,
         reachable: true,
         repos: [],
-        resources: [stack(`acme-dev-db`, `running`, [service(`postgres`, `postgres:17`, { ports: [`5432->5432/tcp`], since: ago(26 * HOUR) })], { managed: false, folder: `C:\\Users\\ada\\repositories\\acme-shop` })],
+        resources: [
+            stack(`wp-valkey`, `running`, [service(`valkey`, SOCAT_DIGEST, { since: ago(6 * HOUR) })], { managed: false, folder: `C:\\Users\\ada\\repositories\\blog` }),
+            stack(`acme-dev-db`, `running`, [service(`postgres`, `postgres:17`, { ports: [`5432->5432/tcp`], since: ago(26 * HOUR) })], { managed: false, folder: `C:\\Users\\ada\\repositories\\acme-shop` }),
+        ],
         servers: [{ id: `ada-pc`, name: `ada-pc`, state: `ok`, memUsedBytes: 21e9, memTotalBytes: 64e9, diskUsedBytes: 410e9, diskTotalBytes: 2000e9, url: `` }],
         alerts: [],
         operations: [],
@@ -202,8 +221,31 @@ const PROD_RECORDS = [
     record(`dep-21`, `shop-prod`, `c0de4a1f22b9`, `succeeded`, 6 * 24 * HOUR, { kind: `manual`, by: `person` }),
 ];
 
+const PLATFORM_COMMIT = `a8d3e41f90c7`;
+const PLATFORM_RECORDS = [
+    { ...record(`dep-30`, `acme-platform`, PLATFORM_COMMIT, `succeeded`, 8 * HOUR, { kind: `registry`, detail: `ghcr.io/acme/api:latest` }), repo: `infra` },
+];
+
 const ENVIRONMENTS = {
     environments: [
+        {
+            repo: `infra`,
+            stack: `acme-platform`,
+            device: `build-box`,
+            deviceId: `build-box`,
+            mode: `images`,
+            description: `app.acme.dev and api.acme.dev: web, api, ingress and Postgres behind a Cloudflare tunnel.`,
+            triggers: [{ registry: { every: `5m` } }],
+            secrets: [`POSTGRES_PASSWORD`, `PLATFORM_TUNNEL_TOKEN`],
+            ungranted: [],
+            secretsChanged: [],
+            current: PLATFORM_RECORDS[0],
+            latest: PLATFORM_RECORDS[0],
+            state: `running`,
+            stateSince: iso(8 * HOUR),
+            ownedElsewhere: false,
+            problems: [],
+        },
         {
             repo: `acme-shop`,
             stack: `shop-staging`,
@@ -244,8 +286,18 @@ const ENVIRONMENTS = {
     manifestErrors: [],
 };
 
+const HISTORY = new Map<string, readonly unknown[]>([
+    [`shop-prod`, PROD_RECORDS],
+    [`acme-platform`, PLATFORM_RECORDS],
+]);
+
 const PIPELINES = {
     pipelines: [
+        {
+            repo: `infra`,
+            head: { commit: PLATFORM_COMMIT, subject: `platform: wait for the migration before the api starts`, at: ago(8 * HOUR) },
+            stages: [{ stack: `acme-platform`, device: `build-box`, deviceId: `build-box`, commit: PLATFORM_COMMIT, via: `registry`, behind: 0 }],
+        },
         {
             repo: `acme-shop`,
             head: { commit: `b3d9f60c11e2`, subject: `Checkout: retry declined cards once`, at: ago(50 * MINUTE) },
@@ -392,10 +444,10 @@ export const deploymentsBackend = {
     ...deviceRoutes(`build-box`),
     ...deviceRoutes(`ada-pc`),
     [`GET ${DEPLOY}/environments`]: (): Response => json(ENVIRONMENTS),
-    [`GET ${DEPLOY}/environments/records`]: (): Response => json({ records: [...STAGING_RECORDS, ...PROD_RECORDS] }),
+    [`GET ${DEPLOY}/environments/records`]: (): Response => json({ records: [...PLATFORM_RECORDS, ...STAGING_RECORDS, ...PROD_RECORDS] }),
     [`GET ${DEPLOY}/environments/pipelines`]: (): Response => json(PIPELINES),
     [`GET ${DEPLOY}/environments/history`]: (context: RawContext): Response =>
-        json({ records: context.url.searchParams.get(`stack`) === `shop-prod` ? PROD_RECORDS : STAGING_RECORDS }),
+        json({ records: HISTORY.get(context.url.searchParams.get(`stack`) ?? ``) ?? STAGING_RECORDS }),
     [`POST ${DEPLOY}/environments/deploy`]: (): Response => json({ record: { ...STAGING_RECORDS[0], id: `dep-32`, outcome: `queued` } }),
     [`POST ${DEPLOY}/environments/rollback`]: (): Response => json({ record: { ...STAGING_RECORDS[2], id: `dep-33`, outcome: `queued` } }),
     [`POST ${DEPLOY}/environments/promote`]: (): Response => json({ record: { ...PROD_RECORDS[0], id: `dep-34`, outcome: `queued` } }),
