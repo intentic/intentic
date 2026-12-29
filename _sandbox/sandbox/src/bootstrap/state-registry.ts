@@ -73,6 +73,7 @@ import { extensionUpdatesDocument } from "../extensions/extension-updates.js";
 import { extensionUsageDocument } from "../extensions/extension-usage.js";
 import { listenerOutboxDocument } from "../extensions/listener/listener-outbox.js";
 import { extensionConversationsDocument } from "../extensions/runtime/extension-conversations.js";
+import { filingDocument } from "../filing/filing-store.js";
 import { memberCommitIdentityDocument } from "../git/attribution/commit-attribution.js";
 import { foldOlderStoresStep } from "../grants/fold-older-stores.js";
 import { grantsDocument } from "../grants/grants.js";
@@ -271,6 +272,7 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     extensionUsageDocument,
     listenerOutboxDocument,
     extensionConversationsDocument,
+    filingDocument,
     memberCommitIdentityDocument,
     grantsDocument,
     hookRequestsDocument,
@@ -329,10 +331,10 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     s2sListingDocument,
     s2sMirrorsDocument,
     identityAttestationsDocument,
-    identityDomainsDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
+    identityDomainsDocument,
     sandboxIdentityDocument,
     s2sOutboxDocument,
     s2sThreadsDocument,

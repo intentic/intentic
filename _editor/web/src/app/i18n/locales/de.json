@@ -7702,7 +7702,8 @@
                 "folder": "Ordner öffnen",
                 "sending": "Wird an {name} gesendet: {sent} von {total}",
                 "sent": "In {name}: {path}",
-                "gone": "Verschoben oder gelöscht"
+                "gone": "Verschoben oder gelöscht",
+                "putBack": "Zurücklegen"
             },
             "hiding": {
                 "hide": "Etwas auf dieser Seite ausblenden",
@@ -13049,6 +13050,14 @@
             "workflowFix": {
                 "label": "Korrekturen",
                 "blurb": "Der Agent, den „Mit Agent beheben“ bei fehlgeschlagenem Sync, Push, Commit, Lauf oder Build oder bei einer defekten App startet. Die Sandbox startet ihn auch automatisch, wenn sie ein Backup nicht übertragen kann."
+            },
+            "fileDownloads": {
+                "label": "Downloads einsortieren",
+                "blurb": "In welchen Ordner eine heruntergeladene Datei gehört, oder in keinen. Das macht nur ein Entscheidungsmodell auf dieser Sandbox, daher verlässt sie nichts über Ihre Dateien."
+            },
+            "folderLines": {
+                "label": "Ordnervorschläge",
+                "blurb": "Schreibt, wofür jeder Ordner da ist, und schlägt neue vor, wenn Sie in Downloads darauf drücken."
             }
         },
         "roleBounds": {
@@ -19835,6 +19844,51 @@
     },
     "downloads": {
         "none": "Noch nichts hier",
-        "folder": "Ordner öffnen"
+        "folder": "Ordner öffnen",
+        "filing": {
+            "kindFrom": "{kind} von {host}",
+            "anyRule": "Jede Datei von {host}",
+            "nextGoes": "{kind} von dieser Website künftig auch dorthin",
+            "nextStays": "{kind} von dieser Website bleibt künftig hier",
+            "otherFolder": "Anderer Ordner…",
+            "moveTo": "Verschieben nach…",
+            "moveInto": "Nach {folder} verschieben",
+            "top": "Oberster Ordner",
+            "forget": "Vergessen",
+            "suggested": "{count} vorgeschlagen",
+            "stay": "{count} bleibt hier | {count} bleiben hier",
+            "modelToGet": "{label}, läuft auf dieser Sandbox · {size} herunterzuladen",
+            "modelHere": "{label}, läuft auf dieser Sandbox",
+            "looking": "Ihre Dateien werden angesehen",
+            "lookedAt": "{looked} von {of}",
+            "getting": "{label} wird geladen",
+            "foundNone": "Keine davon gehört klar in einen Ordner",
+            "found": "{count} von {of} gehört in einen Ordner | {count} von {of} gehören in einen Ordner",
+            "turnOn": "Einschalten",
+            "sayFolders": "Ordner beschreiben",
+            "notNow": "Nicht jetzt",
+            "offer": "Diese dort einsortieren, wo sie hingehören",
+            "tryIt": "Ausprobieren",
+            "moveSure": "{count} in den passenden Ordner verschieben | {count} in ihre Ordner verschieben",
+            "newFolders": "Ordner vorschlagen",
+            "newNone": "Kein neuer Ordner passt dazu",
+            "files": "{count} Datei | {count} Dateien",
+            "make": "Anlegen",
+            "settings": "Einsortieren",
+            "title": "Downloads einsortieren",
+            "switch": "Ankommendes einsortieren",
+            "folders": "Wofür jeder Ordner da ist",
+            "noFolders": "Noch keine Ordner",
+            "writeLines": "Fehlende schreiben",
+            "lineHere": "Was gehört hierher?",
+            "published": "Öffentlich, daher nur Vorschlag",
+            "suggests": "Nur Vorschlag",
+            "backedUp": "Seine Dateien gehen an sein Git-Remote",
+            "goesIn": "Dateien kommen hinein",
+            "learned": "Gelernt",
+            "stays": "Bleibt in Downloads",
+            "file": "Datei",
+            "onPc": "Auf dem PC"
+        }
     }
 }

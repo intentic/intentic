@@ -62,7 +62,7 @@ export const createSendsRoutes = (services: SendsRoutesDeps, way: SandboxWay = s
     const deliver = async (context: OrpcContext, to: SendTarget, sources: readonly OpenedSource[], progress: SendProgress): Promise<SendEnd> => {
         switch (to.kind) {
             case "here":
-                return sendHere(services.workspace.root, sources, progress);
+                return sendHere(services.workspace.root, sources, progress, callerEditFence(context.actor.reach) !== undefined);
             case "sandbox":
                 return sendToSandbox(way, to, sources, progress);
             case "contact":

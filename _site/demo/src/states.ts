@@ -143,9 +143,9 @@ export const DEMO_STATES = {
     },
     downloads: {
         key: `intentic.demo.downloads`,
-        values: [`none`],
-        what: `the files that arrived in the sandbox (Files and the browser, the button with the tray): nothing yet`,
-        at: `daemon/sends/sends.handler.ts`,
+        values: [`none`, `offer`, `trying`, `tried`, `filing`, `pc`],
+        what: `the files that arrived in the sandbox (Files and the browser, the button with the tray): nothing yet; or (mode desk, whose folders they go to) enough of them for filing to be offered, being looked at, looked at, and filed as they come; pc is the offer in the sandbox an Intentic OS came with, over what that PC downloaded`,
+        at: `daemon/sends/filing.ts`,
     },
     copies: {
         key: `intentic.demo.copies`,

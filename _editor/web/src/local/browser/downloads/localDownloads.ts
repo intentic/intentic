@@ -29,9 +29,15 @@ const stands = ({ state, gone, received, total, at }: LocalBrowserDownload, now:
     }
 };
 
-/** The line under its name: how far it is or how it ended, and the site it is from. */
+/** The folder it was filed in, of the workspace of the sandbox this computer came with; its own top is "". */
+export const folderOf = ({ filed }: LocalBrowserDownload): string | undefined =>
+    filed === undefined ? undefined : filed.includes(`/`) ? filed.slice(0, filed.lastIndexOf(`/`)) : ``;
+
+/** The line under its name: how far it is or how it ended, and the site it is from. Beside a folder, its size gives way. */
 export const lineOf = (download: LocalBrowserDownload, now = Date.now()): string =>
-    [stands(download, now), download.from].filter((part) => part !== undefined).join(` · `);
+    [download.filed === undefined && download.suggested === undefined ? stands(download, now) : timeAgo(download.at, { now }), download.from]
+        .filter((part) => part !== undefined)
+        .join(` · `);
 
 /** Where a download can be sent. */
 export interface SendPlace {

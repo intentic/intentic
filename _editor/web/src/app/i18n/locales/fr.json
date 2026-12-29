@@ -7702,7 +7702,8 @@
                 "folder": "Ouvrir le dossier",
                 "sending": "Envoi vers {name} : {sent} sur {total}",
                 "sent": "Dans {name} : {path}",
-                "gone": "Déplacé ou supprimé"
+                "gone": "Déplacé ou supprimé",
+                "putBack": "Remettre"
             },
             "hiding": {
                 "hide": "Masquer un élément de cette page",
@@ -13049,6 +13050,14 @@
             "workflowFix": {
                 "label": "Corrections",
                 "blurb": "L'agent lancé par « Corriger avec un agent » après une synchronisation, un push, un commit, une exécution, une compilation ou une application en échec. Le bac à sable le lance aussi automatiquement s'il ne peut pas envoyer une sauvegarde."
+            },
+            "fileDownloads": {
+                "label": "Classer les téléchargements",
+                "blurb": "Dans quel dossier va un fichier téléchargé, ou aucun. Seul un modèle de décision sur ce sandbox s'en charge, donc rien sur vos fichiers n'en sort."
+            },
+            "folderLines": {
+                "label": "Suggestions de dossiers",
+                "blurb": "Écrit à quoi sert chaque dossier et en suggère de nouveaux, quand vous le demandez dans Téléchargements."
             }
         },
         "roleBounds": {
@@ -19835,6 +19844,51 @@
     },
     "downloads": {
         "none": "Rien pour l’instant",
-        "folder": "Ouvrir le dossier"
+        "folder": "Ouvrir le dossier",
+        "filing": {
+            "kindFrom": "{kind} de {host}",
+            "anyRule": "Tout fichier de {host}",
+            "nextGoes": "Le prochain {kind} de ce site ira aussi là",
+            "nextStays": "Le prochain {kind} de ce site restera ici",
+            "otherFolder": "Autre dossier…",
+            "moveTo": "Déplacer vers…",
+            "moveInto": "Déplacer vers {folder}",
+            "top": "Dossier racine",
+            "forget": "Oublier",
+            "suggested": "{count} avec suggestion",
+            "stay": "{count} reste ici | {count} restent ici",
+            "modelToGet": "{label}, s’exécute sur ce sandbox · {size} à télécharger",
+            "modelHere": "{label}, s’exécute sur ce sandbox",
+            "looking": "Examen de vos fichiers",
+            "lookedAt": "{looked} sur {of}",
+            "getting": "Téléchargement de {label}",
+            "foundNone": "Aucun ne va clairement dans un dossier",
+            "found": "{count} sur {of} va dans un dossier | {count} sur {of} vont dans un dossier",
+            "turnOn": "Activer",
+            "sayFolders": "Décrire les dossiers",
+            "notNow": "Pas maintenant",
+            "offer": "Ranger ces fichiers à leur place",
+            "tryIt": "Essayer",
+            "moveSure": "Déplacer {count} dans son dossier | Déplacer {count} dans leurs dossiers",
+            "newFolders": "Suggérer des dossiers",
+            "newNone": "Aucun nouveau dossier ne convient",
+            "files": "{count} fichier | {count} fichiers",
+            "make": "Créer",
+            "settings": "Classement",
+            "title": "Classer les téléchargements",
+            "switch": "Classer ce qui arrive",
+            "folders": "À quoi sert chaque dossier",
+            "noFolders": "Aucun dossier pour l’instant",
+            "writeLines": "Écrire celles qui manquent",
+            "lineHere": "Que range-t-on ici ?",
+            "published": "Public, donc seulement suggéré",
+            "suggests": "Seulement suggéré",
+            "backedUp": "Ses fichiers vont sur son dépôt Git distant",
+            "goesIn": "Les fichiers y vont",
+            "learned": "Appris",
+            "stays": "Reste dans Téléchargements",
+            "file": "fichier",
+            "onPc": "Sur le PC"
+        }
     }
 }

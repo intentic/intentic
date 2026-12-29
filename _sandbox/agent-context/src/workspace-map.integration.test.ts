@@ -350,3 +350,31 @@ test("named pipes where the files it reads belong hold nothing, and are not wait
         release.kill();
     }
 });
+
+// A workspace says what its folders are for in its own settings (the sandbox daemon's filing/): that line wins over what the
+// folder's files say, is the last to be left out, and shows a folder deep in a closed area that nothing else would.
+test("a line written about a folder is its purpose, and shows the folder wherever it is", async () => {
+    const root = await scaffold({
+        ".intentic/config/filing.json": JSON.stringify({ on: true, folders: { health: { line: "Medical results and prescriptions" }, "clients/acme": { line: "Website of Acme Bakery" }, gone: { line: "Nothing" } } }),
+        "health/README.md": "# Health\n\nSomething older.",
+        "health/blood.pdf": "",
+        "clients/acme/brief.docx": "",
+        "clients/other/brief.docx": "",
+        "code/a.ts": "",
+        "code/b.ts": "",
+        "code/c.ts": "",
+    });
+    const map = workspaceMapOf({ root, cwd: root });
+    expect(map?.areas.find((area) => area.name === "health")?.purpose).toBe("Medical results and prescriptions");
+    expect(map?.areas.find((area) => area.name === "clients")?.children.map(({ name, purpose }) => [name, purpose])).toEqual([["clients/acme", "Website of Acme Bakery"]]);
+    expect(workspaceMapNote({ root, cwd: root })).toContain("Website of Acme Bakery");
+});
+
+test("written lines outlast the ones read off a folder's files, where the note is short of room", async () => {
+    const readmes = Object.fromEntries(Array.from({ length: 20 }, (_, at) => [`area-${String(at)}/README.md`, `The part of it that has to do with number ${String(at)}, and with everything around it.`]));
+    const root = await scaffold({ ...readmes, ".intentic/config/filing.json": JSON.stringify({ folders: { "area-0": { line: "Bills and invoices" } } }) });
+    const note = workspaceMapNote({ root, cwd: root }) ?? "";
+    expect(note.length).toBeLessThanOrEqual(1_400);
+    expect(note).toContain("Bills and invoices");
+    expect(note).not.toContain("number 1,");
+});

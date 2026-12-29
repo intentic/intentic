@@ -120,6 +120,8 @@ describe.skipIf(!chromium.runs)(chromium.title("a window's downloads, uploads, p
         await page.click("#dl");
         const done = await settle(() => allDownloads().find((one) => one.name === "report.txt" && one.state === "done"));
         expect(done).toMatchObject({ url: `${origin}/report.txt`, receivedBytes: 17, totalBytes: 17 });
+        // what it was started from, for whatever weighs where it belongs.
+        expect(findDownload(done.id)?.page).toBe("Tools");
         const file = findDownload(done.id)?.file ?? "";
         expect(file).toBe(join(root, "downloads/report.txt"));
         expect(readFileSync(file, "utf8")).toBe("quarterly numbers");

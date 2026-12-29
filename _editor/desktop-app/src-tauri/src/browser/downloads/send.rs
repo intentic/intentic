@@ -34,7 +34,7 @@ struct Answered {
 }
 
 /// As `decodeURIComponent` reads it. Pure.
-fn encoded(name: &str) -> String {
+pub(super) fn encoded(name: &str) -> String {
     name.bytes().fold(String::new(), |mut out, byte| {
         if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
             out.push(char::from(byte));

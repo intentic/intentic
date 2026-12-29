@@ -9,7 +9,9 @@ import { gzipSync } from "node:zlib";
 import sharp from "sharp";
 import { pack } from "tar-stream";
 import { STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
+import { unstubbed } from "@intentic/testing";
 import { createApp } from "../app.js";
+import type { Services } from "../composition.js";
 import { testConfig } from "../env.config.testing.js";
 import { clientFor, errorCode, proven } from "../harness/route-client.testing.js";
 import { fakeHistory, tempWorkspace } from "../harness/route-fakes.testing.js";
@@ -325,7 +327,9 @@ test("workspace.delete sends an entry to the trash, and restore brings it back, 
 
 test("a move never lands on an entry already there, nor outside the workspace: the file it would have replaced is untouched", async () => {
     const workspace = await workspaceWith({ "a/notes.md": "moving", "b/notes.md": "precious" });
-    const client = clientFor(appOver(workspace));
+    const moves: string[][] = [];
+    const filing = unstubbed<Services["filing"]>("filing", { moved: async (...move) => void moves.push(move) });
+    const client = clientFor(appOver(workspace, {}, { filing }));
     const read = (path: string): Promise<string> => readFile(join(workspace.root, path), "utf8");
     expect(await errorCode(client.workspace.move({ from: "a/notes.md", to: "b/notes.md" }))).toBe("CONFLICT");
     expect(await errorCode(client.workspace.move({ from: "a/notes.md", to: "../escape" }))).toBe("BAD_REQUEST");
@@ -334,6 +338,8 @@ test("a move never lands on an entry already there, nor outside the workspace: t
     expect(await client.workspace.move({ from: "a/notes.md", to: "b/notes 2.md" })).toEqual({ ok: true });
     expect(await client.workspace.move({ from: "b/notes 2.md", to: "b/notes 2.md" })).toEqual({ ok: true });
     expect(await read("b/notes 2.md")).toBe("moving");
+    // What moved is what filing hears of, and nothing that was refused.
+    expect(moves).toEqual([["a/notes.md", "b/notes 2.md"]]);
     expect(await errorCode(client.workspace.mkdir({ path: "../evil" }))).toBe("BAD_REQUEST");
 });
 

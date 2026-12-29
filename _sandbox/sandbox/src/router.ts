@@ -84,6 +84,7 @@ import { createNetdiskRoutes } from "./netdisk/netdisk.routes.js";
 import { createAppStateRoutes } from "./app-state/app-state.routes.js";
 import { createPushRoutes } from "./push/push.routes.js";
 import { createDownloadsListRoutes } from "./sends/downloads.routes.js";
+import { createFilingRoutes } from "./filing/filing.routes.js";
 import { createSendsRoutes } from "./sends/sends.routes.js";
 import { createSecretsRoutes } from "./secrets/secrets.routes.js";
 import { createStackGrantsRoutes } from "./secrets/stack-grants/stack-grants.routes.js";
@@ -399,7 +400,7 @@ const proceduresOf = (services: Services, router: () => SandboxRouter): SandboxR
     secrets: createSecretsRoutes(services, () => providerSecretEntries(services)),
     nativeApps: createNativeAppsRoutes(services),
     // Files that arrived here, and files the person sends elsewhere (sends/).
-    downloads: createDownloadsListRoutes(services),
+    downloads: { ...createDownloadsListRoutes(services), ...createFilingRoutes(services) },
     sends: createSendsRoutes(services),
     needs: needsRoutes(services),
     // Device, browsing and storage procedures live beside what they act on; merged here so no subsystem imports another.

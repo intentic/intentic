@@ -305,6 +305,8 @@ export { FACE_SIZES, type RoleLike } from "./components/brand/roleFace.js";
 // contract). Named for the contract, not the shape; avoids the ambiguous `Panel` name used elsewhere in the app.
 export { default as ScrollFrame } from "./components/layout/ScrollFrame.vue";
 export { default as Picker } from "./components/forms/Picker.vue";
+// Picker's list alone, for one that hangs off something other than a field: a press on a value in a row, a menu's line.
+export { default as PickerPanel } from "./components/forms/PickerPanel.vue";
 export { type PickerGroup, type PickerOption, type PickerOptions } from "./components/forms/picker.js";
 export { default as Popover } from "./components/overlays/Popover.vue";
 export { default as ProgressRing } from "./components/charts/ProgressRing.vue";

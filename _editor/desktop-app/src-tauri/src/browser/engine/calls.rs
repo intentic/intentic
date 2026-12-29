@@ -2,7 +2,10 @@
 //! is named here a second time, with what it takes; a test holds this list to the app's own (lib.rs).
 
 use super::super::{
-    accounts, asking, downloads, editor, playing, sandboxes, send, translate, view::View,
+    accounts, asking,
+    downloads::{self, filed},
+    editor, playing, sandboxes, send, translate,
+    view::View,
 };
 use crate::browser as own;
 use crate::seams::{self, Said};
@@ -136,6 +139,9 @@ commands! {
     downloads::browser_downloads()
     downloads::browser_download_act(id, does)
     downloads::browser_downloads_clear()
+    filed::browser_filing()
+    filed::browser_filing_open()
+    filed::browser_download_file(id, folder)
     downloads::browser_download_send(id, sandbox)
     editor::browser_roster()
     playing::browser_playing()

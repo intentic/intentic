@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { BrowserContext, CDPSession } from "playwright";
+import { opt } from "../../opt.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 import { leavesRoom } from "../../store/disk-room.js";
-import { landDownload, NAME_TAKEN, safeFileName } from "../../workspace/downloads/landing.js";
+import { arrivalComing, arrivalPath, landDownload, NAME_TAKEN, onArrivalsMoved, safeFileName } from "../../workspace/downloads/landing.js";
 import { deletePartial, downloadsDir, incomingDir, landedDownloads, landKept } from "./download-files.js";
 import { createDownloadTracker, type DownloadRecord, LISTED_DOWNLOADS, wireDownload } from "./download-tracker.js";
 import type { BrowserDownload } from "@intentic/sandbox-contract/schemas/browser-tools";
@@ -86,7 +87,22 @@ interface ProgressEvent {
 
 const hostOf = (url: string): string | undefined => (URL.canParse(url) ? new URL(url).host || undefined : undefined);
 
-const land = async (held: ProfileDownloads, record: Pick<DownloadRecord, "id" | "profile" | "name" | "url">, file: string): Promise<{ readonly file: string; readonly name: string; readonly size: number }> => {
+// A file filed or moved since is still the download it was, wherever it is now.
+onArrivalsMoved((moved) => {
+    for (const { after } of moved) {
+        const root = profiles.get(after.download?.profile ?? "")?.root;
+        if (root !== undefined && after.download !== undefined) {
+            tracker.update(after.download.id, (entry) => {
+                entry.file = join(root, arrivalPath(after));
+                entry.name = after.name;
+            });
+        }
+    }
+});
+
+// `made` is a file this daemon made for the person (a printed page, a recording), which is no download to file.
+type Landed = Pick<DownloadRecord, "id" | "profile" | "name" | "url" | "page"> & { readonly made?: true };
+const land = async (held: ProfileDownloads, record: Landed, file: string): Promise<{ readonly file: string; readonly name: string; readonly size: number }> => {
     const { size } = await stat(file);
     const host = hostOf(record.url);
     const path = await landDownload(held.root, {
@@ -94,7 +110,8 @@ const land = async (held: ProfileDownloads, record: Pick<DownloadRecord, "id" | 
         name: record.name,
         size,
         from: { kind: "web", ...(host === undefined ? {} : { host }) },
-        download: { id: record.id, profile: record.profile, url: record.url },
+        download: { id: record.id, profile: record.profile, url: record.url, ...opt("page", record.page) },
+        stays: record.made === true,
     });
     if (path === undefined) {
         throw new Error(NAME_TAKEN);
@@ -182,6 +199,18 @@ const onProgress = (held: ProfileDownloads, event: ProgressEvent): void => {
     void keepRoom(held, record);
 };
 
+// The title of the page a download was started from: the tab whose main frame asked for it (a tab's target and its main frame
+// share an id), or the one that opened a tab for the file alone. A frame inside a page is not told apart, and says none.
+const titleOfPage = async (session: CDPSession, frameId: string): Promise<string | undefined> => {
+    // a browser closing under the ask fails the download by itself.
+    const targets = (await session.send("Target.getTargets").catch(() => undefined))?.targetInfos ?? [];
+    const tab = targets.find(({ targetId }) => targetId === frameId);
+    const isNamed = (title: string, url: string): boolean => title !== "" && title !== url && !url.endsWith(title);
+    const from = [tab, targets.find(({ targetId }) => targetId === tab?.openerId)].find((one) => one !== undefined && isNamed(one.title, one.url));
+    return from?.title.slice(0, PAGE_TITLE_CHARS);
+};
+const PAGE_TITLE_CHARS = 200;
+
 /**
  * Downloads `context`'s browser (one this daemon started, on `profile`) into the workspace's downloads and lists them; answers
  * once Chromium has been told. Ends with the browser: a download still arriving then is one that failed.
@@ -194,7 +223,8 @@ export const armDownloads = async (input: { readonly context: BrowserContext; re
     const held = await openProfile(input.root, input.profile);
     const session = await browser.newBrowserCDPSession();
     held.sessions.add(session);
-    session.on("Browser.downloadWillBegin", (event: { guid: string; url: string; suggestedFilename: string }) => {
+    session.on("Browser.downloadWillBegin", (event: { guid: string; url: string; suggestedFilename: string; frameId: string }) => {
+        arrivalComing();
         tracker.add({
             id: event.guid,
             profile: input.profile,
@@ -207,6 +237,12 @@ export const armDownloads = async (input: { readonly context: BrowserContext; re
             finishedAt: undefined,
             file: undefined,
             failure: undefined,
+        });
+        void titleOfPage(session, event.frameId).then((title) => {
+            const record = tracker.get(event.guid);
+            if (record !== undefined) {
+                record.page = title;
+            }
         });
     });
     session.on("Browser.downloadProgress", (event: ProgressEvent) => onProgress(held, event));
@@ -269,7 +305,7 @@ const listFinished = async (input: FinishedDownload, place: (file: string) => Pr
     const id = randomUUID();
     const making = join(incomingDir(held.dir), id);
     await place(making);
-    const { file, name, size } = await land(held, { ...input, id, name: safeFileName(input.name) }, making);
+    const { file, name, size } = await land(held, { ...input, id, name: safeFileName(input.name), made: true }, making);
     const now = Date.now();
     const record: DownloadRecord = {
         id,

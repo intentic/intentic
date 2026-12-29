@@ -6,18 +6,19 @@ import { callerFence } from "../auth/caller-fence.js";
 import { landEveryKept, removeDownload, unlandedDownloads } from "../browser/downloads/browser-downloads.js";
 import { wireDownload } from "../browser/downloads/download-tracker.js";
 import type { Services } from "../composition.js";
+import { opt } from "../opt.js";
 import { refusedWith } from "../http/refusal.js";
 import { askerOf } from "../s2s/askers.js";
 import { partyOf, readable } from "../s2s/messages/message-readers.js";
 import { askerDepsOf } from "../s2s/s2s-wiring.js";
 import { arriving, DOWNLOADS_FOLDER } from "../workspace/downloads/landing.js";
 import { fenceOpens } from "../workspace/layout/workspace-fence.js";
-import { arrivingFiles, fetchedFiles, landedFiles, listed, messageFiles } from "./downloads-list.js";
+import { arrivingFiles, fetchedFiles, landedFiles, listed, messageFiles, pcFile } from "./downloads-list.js";
 
 // `downloads.*`: what arrived here, cut to what the caller may read: the folder behind their fence, the browser's own to
 // whoever may work it (a maintainer), and each contact's files to whoever reads that contact's messages.
 
-export type DownloadsListDeps = Pick<Services, "workspace" | "s2s" | "agents" | "ownerEmail" | "members" | "logger">;
+export type DownloadsListDeps = Pick<Services, "workspace" | "s2s" | "agents" | "ownerEmail" | "members" | "logger" | "filing">;
 
 const worksTheBrowser = (context: OrpcContext): boolean => tierAtLeast(context.actor.reach.tier, "maintainer");
 
@@ -40,14 +41,22 @@ export const createDownloadsListRoutes = (services: DownloadsListDeps) => {
                 services.logger.warn({ err: error }, "downloads: what the browser kept apart could not be moved into downloads/"),
             );
             await kept;
-            const seesFolder = fenceOpens(callerFence(context.actor.reach), DOWNLOADS_FOLDER);
+            const fence = callerFence(context.actor.reach);
+            const seesFolder = fenceOpens(fence, DOWNLOADS_FOLDER);
             const here = seesFolder ? await landedFiles(root) : { files: [], copied: new Set<string>() };
+            // what was filed is where the caller may look, or is not theirs to hear of; nor is a folder's name.
+            const seen = here.files
+                .filter(({ path = "" }) => fenceOpens(fence, path))
+                .map(({ suggested, sure, ...file }) => (suggested !== undefined && fenceOpens(fence, suggested) ? { ...file, suggested, ...opt("sure", sure) } : file));
+            // On the PC this sandbox came with, which has it only while its owner is alone in here.
+            const onPc = seesFolder ? (await services.filing.pcFiles()).map(pcFile) : [];
             const unlanded = worksTheBrowser(context) ? unlandedDownloads() : [];
             const failures = new Map(unlanded.flatMap(({ id, failure }) => (failure === undefined ? [] : [[id, failure] as const])));
             const { byId, threads } = await fromContacts(context);
             return {
                 files: listed([
-                    ...here.files,
+                    ...seen,
+                    ...onPc,
                     ...fetchedFiles(unlanded.map(wireDownload), failures),
                     ...(seesFolder ? arrivingFiles(arriving.list()) : []),
                     ...messageFiles(threads, byId, here.copied),

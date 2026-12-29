@@ -10,6 +10,7 @@ import { approvalsSlice, type ApprovalsSlice } from "../../approvals/approvals-s
 import { blocksSlice, type BlocksSlice } from "../../blocks/blocks-slice.js";
 import { speechSlice, type SpeechSlice } from "../../bootstrap/speech/speech-slice.js";
 import { copiesSlice, type CopiesSlice } from "../../copies/copies-slice.js";
+import { filingSlice, type FilingSlice } from "../../filing/filing-slice.js";
 import { gitSlice, type GitSlice } from "../../git/git-slice.js";
 import { guardrailsSlice, type GuardrailsSlice } from "../../guardrails/guardrails-slice.js";
 import { historySlice, type HistorySlice } from "../../history/history-slice.js";
@@ -39,6 +40,7 @@ export type LeafMembers = TranslatorGatewaySlice &
     BlocksSlice &
     SpeechSlice &
     CopiesSlice &
+    FilingSlice &
     GitSlice &
     GuardrailsSlice &
     HistorySlice &
@@ -71,6 +73,7 @@ export const buildLeafSlices = (core: CompositionCore): LeafMembers => {
         blocksSlice: blocksSlice.build(core),
         speechSlice: speechSlice.build(core),
         copiesSlice: copiesSlice.build(core),
+        filingSlice: filingSlice.build(core),
         gitSlice: gitSlice.build(core),
         guardrailsSlice: guardrailsSlice.build(core),
         historySlice: historySlice.build(core),
@@ -105,6 +108,7 @@ export const buildLeafSlices = (core: CompositionCore): LeafMembers => {
         ...built.blocksSlice,
         ...built.speechSlice,
         ...built.copiesSlice,
+        ...built.filingSlice,
         ...built.gitSlice,
         ...built.guardrailsSlice,
         ...built.historySlice,
@@ -138,6 +142,7 @@ export const leafTeardown = (services: Services): readonly (() => SliceStopped)[
     ...stopsOf(blocksSlice, services),
     ...stopsOf(speechSlice, services),
     ...stopsOf(copiesSlice, services),
+    ...stopsOf(filingSlice, services),
     ...stopsOf(gitSlice, services),
     ...stopsOf(guardrailsSlice, services),
     ...stopsOf(historySlice, services),

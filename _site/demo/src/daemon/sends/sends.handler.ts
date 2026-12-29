@@ -10,46 +10,26 @@ import { pushRuntime } from "../runtimePush";
 import { computerFile } from "../machine/files/computerFiles.handler";
 import { INVOICE_PDF } from "../s2s/s2sFiles";
 import { fileBytes, receivedFiles, sendFiles } from "../s2s/s2sThreads";
-import { bytesOf, holdBytes } from "../workspace/bytes";
+import { bytesOf } from "../workspace/bytes";
 import { pushPaths } from "../workspace/workspaceBroadcast";
+import { arrivedIn, land } from "./arrivals";
+import { filingDoors } from "./filing";
 
 // SENDING FILES ELSEWHERE AND WHAT ARRIVED (contracts/{sends,downloads}.contract.ts), for "Send to…" and the Downloads
 // list. A send takes a few seconds whatever its size, then the files are where it said: in `downloads/`, or in the
-// contact's thread. The list is `downloads/` itself, what is still arriving, and the files contacts sent.
+// contact's thread. The list is what arrived, wherever it is now (arrivals.ts), what is still arriving, and the files
+// contacts sent.
 
-const FOLDER = `downloads`;
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const STARTED = Date.now();
 const MB = 1024 * 1024;
 
-// Where a file of the folder came from and when. The demo's sandboxes share one tree, so each file also says whose it is.
-interface Landed {
-    readonly at: number;
-    readonly origin: string;
-    readonly from?: DownloadOrigin;
-}
-const landed = new Map<string, Landed>();
-const land = (name: string, bytes: Uint8Array<ArrayBuffer> | number, how: Landed): string => {
-    const dot = name.lastIndexOf(`.`);
-    const [stem, end] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ``];
-    let path = `${FOLDER}/${name}`;
-    for (let taken = 1; workspaceEntries().has(path); taken += 1) {
-        path = `${FOLDER}/${stem} (${String(taken)})${end}`;
-    }
-    if (typeof bytes === `number`) {
-        workspaceEntries().set(path, bytes);
-    } else {
-        holdBytes(path, bytes);
-    }
-    landed.set(path, how);
-    return path;
-};
-
 // The browser's own, still on its way for a minute after the page loads.
 const ARRIVING_MS = 60_000;
 const ARRIVING = { id: `dl-orders`, name: `orders-2026-q3.parquet`, size: 48 * MB, host: `data.acme-shop.test` };
-const seeded = !deskEdition && !freshEdition && demoState(`downloads`) !== `none`;
+// The files of a filing state (filing.ts) stand alone.
+const seeded = !deskEdition && !freshEdition && demoState(`downloads`) === undefined;
 const cleared = new Set<string>();
 if (seeded) {
     const origin = DEMO_DAEMON_ORIGIN;
@@ -89,24 +69,6 @@ const arriving = (): DownloadedFile[] => {
     return seeded ? [...(gone < ARRIVING_MS ? [coming] : []), stopped].filter(({ id }) => !cleared.has(id)) : [];
 };
 
-const here = (origin: string): DownloadedFile[] =>
-    [...workspaceEntries()].flatMap(([path, entry]) => {
-        const how = landed.get(path);
-        return how === undefined || how.origin !== origin
-            ? []
-            : [
-                  {
-                      id: path,
-                      name: path.slice(FOLDER.length + 1),
-                      path,
-                      at: how.at,
-                      state: `here` as const,
-                      size: typeof entry === `number` ? entry : entry.length,
-                      ...(how.from === undefined ? {} : { from: how.from }),
-                  },
-              ];
-    });
-
 const fromContacts = (): DownloadedFile[] =>
     seeded
         ? receivedFiles().map(({ message, name, size, at, contact }) => ({
@@ -122,7 +84,7 @@ const fromContacts = (): DownloadedFile[] =>
 
 export const downloadsDoors = {
     list: (_input, { url }) => ({
-        files: [...(url.origin === DEMO_DAEMON_ORIGIN ? [...arriving(), ...fromContacts()] : []), ...here(url.origin)].toSorted(
+        files: [...(url.origin === DEMO_DAEMON_ORIGIN ? [...arriving(), ...fromContacts()] : []), ...arrivedIn(url.origin)].toSorted(
             (a, b) => b.at - a.at,
         ),
     }),
@@ -131,6 +93,7 @@ export const downloadsDoors = {
         pushRuntime(`downloads`);
         return { ok: true };
     },
+    ...filingDoors,
 } satisfies Doors<`downloads`>;
 
 /* THE SENDS */

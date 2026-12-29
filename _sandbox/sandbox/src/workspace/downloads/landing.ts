@@ -1,5 +1,5 @@
-import { copyFile, mkdir, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, extname, join } from "node:path";
+import { constants, copyFile, lstat, mkdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, extname, join, sep } from "node:path";
 import { keyedLock } from "@intentic/base/async";
 import { pathExists } from "@intentic/base/fs";
 import { type DownloadOrigin, DownloadOriginSchema } from "@intentic/sandbox-contract/schemas/sends";
@@ -12,6 +12,9 @@ import { openDocument } from "../../store/open-document.js";
 /* WHERE WHAT ARRIVES IN THIS SANDBOX GOES (2026-12-28): the workspace's `downloads/`, whichever way it came (its own browser,
  * the person's browser or computer, another sandbox of theirs), under a name nothing there has. Every one of them lands
  * through here, and where each came from is written down, since a file itself does not say.
+ *
+ * Or in the folder of the workspace it belongs in, where the sandbox files what arrives (filing/, which says so through
+ * `placeArrivalsBy`): moved there once, as it lands, and still one of what arrived.
  *
  * A file is never deleted from there but by a person: what a browser fetched was once kept apart for a week and then
  * dropped, unsaid. */
@@ -49,17 +52,29 @@ export const freeFileName = async (folder: string, name: string): Promise<string
 };
 
 const ArrivalSchema = z.object({
-    // What it is called in `downloads/`, and how long it was when it landed: another file put there under its name is not it.
+    // What it is called where it is, and how long it was when it landed or was last moved (isArrivalNow).
     name: z.string(),
     size: z.number(),
     at: z.number(),
-    from: DownloadOriginSchema,
-    // The browser's own record of it (browser/downloads/): its id there, its profile and the address it came from.
-    download: z.object({ id: z.string(), profile: z.string(), url: z.string() }).optional(),
+    // Absent for one put in `downloads/` by hand, which is written down only once it is filed or a folder is suggested.
+    from: DownloadOriginSchema.optional(),
+    // The folder it is in where that is not `downloads/`: filed as it landed, or moved there since. "" is the workspace's top.
+    folder: z.string().optional(),
+    // While it is in `downloads/`: the folder it seems to belong in, and whether it would go there by itself as it landed.
+    suggested: z.string().optional(),
+    sure: z.literal(true).optional(),
+    // Nobody moved it since it was filed, so one who does says the filing was wrong.
+    filed: z.literal(true).optional(),
+    // The browser's own record of it (browser/downloads/): its id there, its profile, the address it came from and the title
+    // of the page it was started on.
+    download: z.object({ id: z.string(), profile: z.string(), url: z.string(), page: z.string().optional() }).optional(),
     // The message whose file it is a copy of.
     message: z.object({ id: z.string(), name: z.string() }).optional(),
 });
 export type Arrival = z.infer<typeof ArrivalSchema>;
+/** Whether the file of `size` where `held` says it is, is the one that arrived. In `downloads/` one of another length was put
+ *  there since; in the folder it went to it is worked on, and stays the one that arrived. */
+export const isArrivalNow = (held: Arrival, size: number): boolean => held.folder !== undefined || held.size === size;
 
 // Newest first. Beside the browser's own files under `.intentic/local/`, which no agent and no route reads.
 export const arrivalsDocument = defineDocument({ path: stateRelPath(".intentic/local/browser/", "_arrivals.json"), schema: z.object({ arrivals: z.array(ArrivalSchema) }) });
@@ -68,7 +83,14 @@ const ARRIVALS_KEPT = 1000;
 const arrivalsFile = (root: string) =>
     openDocument(arrivalsDocument, statePath(root, ".intentic/local/browser/", "_arrivals.json"), { fallback: () => ({ arrivals: [] }) });
 
-/** Where each file in `downloads/` came from, newest first; one put there by hand is not among them. */
+/** An arrival's file, from the workspace's root. */
+export const arrivalPath = ({ folder = DOWNLOADS_FOLDER, name }: Pick<Arrival, "folder" | "name">): string => (folder === "" ? name : `${folder}/${name}`);
+
+/** The folder a workspace path is in; "" for the workspace's own top. */
+export const folderOfPath = (path: string): string => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
+const placeOf = (folder: string): Pick<Arrival, "folder"> => (folder === DOWNLOADS_FOLDER ? {} : { folder });
+
+/** Where each file that arrived came from, newest first; one put in `downloads/` by hand may not be among them. */
 export const arrivalsIn = async (root: string): Promise<readonly Arrival[]> => (await arrivalsFile(root).read()).arrivals;
 
 // Said in the folder itself, for whoever opens it.
@@ -100,35 +122,227 @@ const move = async (from: string, to: string): Promise<void> => {
         if ((error as NodeJS.ErrnoException).code !== "EXDEV") {
             throw error;
         }
-        await copyFile(from, to);
+        await copyFile(from, to, constants.COPYFILE_EXCL);
         await rm(from, { force: true });
     }
 };
 
-export interface Landing extends Omit<Arrival, "name" | "at"> {
+/* WHERE EACH ONE GOES (filing/): asked before it lands, since it is moved once and never after somebody has seen it. */
+
+export interface Placing {
+    /** The folder it goes to instead of `downloads/`. */
+    readonly folder?: string | undefined;
+    /** The folder suggested for it while it stays there, and whether the sandbox was sure. */
+    readonly suggested?: string | undefined;
+    readonly sure?: true | undefined;
+}
+export interface PlacedNow extends Placing {
+    /** An answer that was not in time: the file lands in `downloads/`, and this is written beside it once it comes. */
+    readonly late?: Promise<Placing>;
+}
+/** A finished file about to land, still wherever it was put together. */
+export interface LandingFile {
+    readonly file: string;
+    readonly name: string;
+    readonly size: number;
+    readonly from: DownloadOrigin;
+    /** The title of the page it was started on, where one is known. */
+    readonly page?: string | undefined;
+}
+export interface Placer {
+    /** A file is on its way, so the answer is wanted soon. */
+    readonly coming: () => void;
+    readonly place: (landing: LandingFile) => Promise<PlacedNow>;
+}
+
+let placer: Placer | undefined;
+/** Says who decides where a file goes; `undefined` lands every one in `downloads/`. */
+export const placeArrivalsBy = (next: Placer | undefined): void => {
+    placer = next;
+};
+/** Says a file has begun to arrive. */
+export const arrivalComing = (): void => placer?.coming();
+
+/** Whether `folder` is a real folder of the workspace, reached through no link: nothing that arrives is put outside it. */
+export const isWorkspaceFolder = async (root: string, folder: string): Promise<boolean> => {
+    const [base, real] = await Promise.all([realpath(root), realpath(join(root, folder)).catch(() => undefined)]);
+    return real !== undefined && real.startsWith(`${base}${sep}`) && real === join(base, folder) && (await stat(real)).isDirectory();
+};
+
+export interface Landing extends Omit<Arrival, "name" | "at" | "folder" | "suggested" | "sure" | "filed"> {
     /** The finished file, wherever it was put together. */
     readonly file: string;
     readonly name: string;
     readonly at?: number;
+    readonly from: DownloadOrigin;
+    /** It goes to `downloads/` whatever it is: it is somebody's who sees no other folder, or it arrived long ago. */
+    readonly stays?: boolean;
+    /** Where it goes, settled already, so nothing is asked: by the filing itself, or by somebody. */
+    readonly into?: { readonly folder: string; readonly by: "filing" | "person" };
 }
 
 // One at a time: a name free to one is not to be taken by another before it is there.
 const serialize = keyedLock<string>();
 
-/** Moves a finished file into `downloads/` and writes down where it came from; answers its path in the workspace, or undefined where a thousand of its name are there. */
-export const landDownload = async (root: string, { file, name, at = Date.now(), ...arrival }: Landing): Promise<string | undefined> =>
-    serialize(root, async () => {
-        const document = arrivalsFile(root);
-        const folder = await downloadsFolder(root, (await document.read()).arrivals.length === 0);
+const recorded = async (root: string, change: (arrivals: readonly Arrival[]) => readonly Arrival[]): Promise<void> => {
+    await mkdir(dirname(statePath(root, ".intentic/local/browser/", "_arrivals.json")), { recursive: true });
+    await arrivalsFile(root).update(({ arrivals }) => ({ arrivals: change(arrivals).slice(0, ARRIVALS_KEPT) }));
+    publishRuntimeChange("downloads");
+};
+
+const others = (arrivals: readonly Arrival[], ...paths: readonly string[]): readonly Arrival[] => arrivals.filter((held) => !paths.includes(arrivalPath(held)));
+
+/** Moves a finished file into `downloads/`, or the folder it belongs in, and writes down where it came from; answers its path in the workspace, or undefined where a thousand of its name are there. */
+export const landDownload = async (root: string, { file, name, at = Date.now(), stays = false, into, ...arrival }: Landing): Promise<string | undefined> => {
+    // no answer is a file in `downloads/`, as before anything was filed.
+    const asked = async (): Promise<PlacedNow> =>
+        (await placer?.place({ file, name: safeFileName(name), size: arrival.size, from: arrival.from, page: arrival.download?.page }).catch(() => undefined)) ?? {};
+    const placed: PlacedNow = into === undefined ? (stays ? {} : await asked()) : into.folder === DOWNLOADS_FOLDER ? {} : { folder: into.folder };
+    const path = await serialize(root, async () => {
+        const filed = placed.folder !== undefined && (await isWorkspaceFolder(root, placed.folder)) ? placed.folder : undefined;
+        const isFirst = !(await arrivalsIn(root)).some((held) => held.folder === undefined);
+        const folder = filed === undefined ? await downloadsFolder(root, isFirst) : join(root, filed);
         const saved = await freeFileName(folder, safeFileName(name));
         if (saved === undefined) {
             return undefined;
         }
         await move(file, join(folder, saved));
-        await mkdir(dirname(statePath(root, ".intentic/local/browser/", "_arrivals.json")), { recursive: true });
-        await document.update(({ arrivals }) => ({ arrivals: [{ ...arrival, name: saved, at }, ...arrivals.filter((held) => held.name !== saved)].slice(0, ARRIVALS_KEPT) }));
-        publishRuntimeChange("downloads");
-        return `${DOWNLOADS_FOLDER}/${saved}`;
+        const landed: Arrival = {
+            ...arrival,
+            name: saved,
+            at,
+            ...(filed === undefined ? suggestionOf(placed) : { ...placeOf(filed), ...(into?.by === "person" ? {} : { filed: true as const }) }),
+        };
+        await recorded(root, (arrivals) => [landed, ...others(arrivals, arrivalPath(landed))]);
+        return arrivalPath(landed);
+    });
+    if (path !== undefined && placed.late !== undefined) {
+        void placed.late.then((late) => suggestFor(root, path, late)).catch(() => undefined);
+    }
+    return path;
+};
+
+const suggestionOf = ({ suggested, sure }: Placing): Pick<Arrival, "suggested" | "sure"> =>
+    suggested === undefined ? {} : { suggested, ...(sure === true ? { sure } : {}) };
+
+const withoutPlacing = ({ folder: _folder, suggested: _suggested, sure: _sure, filed: _filed, ...held }: Arrival): Arrival => held;
+
+// The record of a file that is where `path` says now: its own, or a new one for a file somebody put in `downloads/` by hand.
+const recordOf = async (root: string, path: string, arrivals: readonly Arrival[]): Promise<Arrival | undefined> => {
+    const info = await lstat(join(root, path)).catch(() => undefined);
+    if (info?.isFile() !== true) {
+        return undefined;
+    }
+    const known = arrivals.find((held) => arrivalPath(held) === path && isArrivalNow(held, info.size));
+    if (known === undefined && (folderOfPath(path) !== DOWNLOADS_FOLDER || basename(path).startsWith("."))) {
+        return undefined;
+    }
+    if (known === undefined) {
+        return { name: basename(path), size: info.size, at: Math.floor(info.mtimeMs) };
+    }
+    return known.size === info.size ? known : { ...known, size: info.size };
+};
+
+/** Writes down the folder suggested for a file in `downloads/`, or takes back what was; a file that left meanwhile keeps its own record. */
+export const suggestFor = async (root: string, path: string, placing: Placing): Promise<void> =>
+    serialize(root, async () => {
+        const arrivals = await arrivalsIn(root);
+        const held = folderOfPath(path) === DOWNLOADS_FOLDER ? await recordOf(root, path, arrivals) : undefined;
+        if (held === undefined || (placing.suggested === undefined && held.suggested === undefined)) {
+            return;
+        }
+        const next = { ...withoutPlacing(held), ...suggestionOf(placing) };
+        await recorded(root, (all) => (arrivals.includes(held) ? all.map((one) => (arrivalPath(one) === path ? next : one)) : [next, ...others(all, path)]));
+    });
+
+/** An arrival that went from one folder to another, as it was and as it is. */
+export interface MovedArrival {
+    readonly before: Arrival;
+    readonly after: Arrival;
+}
+
+const movedListeners = new Set<(moved: readonly MovedArrival[]) => void>();
+/** Hears of every arrival that went to another place or another name, for whoever holds its path. */
+export const onArrivalsMoved = (listener: (moved: readonly MovedArrival[]) => void): (() => void) => {
+    movedListeners.add(listener);
+    return () => movedListeners.delete(listener);
+};
+const tellMoved = (moved: readonly MovedArrival[]): void => {
+    for (const listener of movedListeners) {
+        listener(moved);
+    }
+};
+
+/** Moves a file that arrived into `folder`, under a name free there; undefined where there is no such file or folder, or a thousand of its name. */
+export const moveArrival = async (root: string, path: string, folder: string): Promise<MovedArrival | undefined> =>
+    serialize(root, async () => {
+        const before = await recordOf(root, path, await arrivalsIn(root));
+        if (before === undefined) {
+            return undefined;
+        }
+        if (folder === folderOfPath(path)) {
+            return { before, after: before };
+        }
+        const into = folder === DOWNLOADS_FOLDER ? await downloadsFolder(root, false) : (await isWorkspaceFolder(root, folder)) ? join(root, folder) : undefined;
+        const name = into === undefined ? undefined : await freeFileName(into, before.name);
+        if (into === undefined || name === undefined) {
+            return undefined;
+        }
+        await move(join(root, path), join(into, name));
+        const after: Arrival = { ...withoutPlacing(before), name, ...placeOf(folder) };
+        // in its own place in the list: it arrived when it did.
+        await recorded(root, (arrivals) => [after, ...others(arrivals, path, arrivalPath(after))].toSorted((a, b) => b.at - a.at));
+        tellMoved([{ before, after }]);
+        return { before, after };
+    });
+
+/** Takes a file that arrived out of the workspace, to `file`, where nothing may be yet; answers what it was, or undefined where it is not there or something is in its place. */
+export const releaseArrival = async (root: string, path: string, file: string): Promise<Arrival | undefined> =>
+    serialize(root, async () => {
+        const held = await recordOf(root, path, await arrivalsIn(root));
+        if (held === undefined || (await pathExists(file))) {
+            return undefined;
+        }
+        await move(join(root, path), file);
+        await recorded(root, (arrivals) => others(arrivals, path));
+        return held;
+    });
+
+// One arrival after `from` became `to`. A file that rode along inside a folder, or was renamed where it is, is as filed
+// as it was; one moved to another folder is where somebody put it.
+const followed = (before: Arrival, from: string, to: string): Arrival => {
+    const path = `${to}${arrivalPath(before).slice(from.length)}`;
+    const { folder: _folder, ...held } = before;
+    const chosen = arrivalPath(before) === from && folderOfPath(from) !== folderOfPath(to);
+    return { ...(chosen ? withoutPlacing(before) : held), name: basename(path), ...placeOf(folderOfPath(path)) };
+};
+
+/** Follows a file or a folder somebody moved or renamed in the workspace, so what arrived in it is still found; answers each arrival that went with it. */
+export const arrivalsMoved = async (root: string, from: string, to: string): Promise<readonly MovedArrival[]> =>
+    serialize(root, async () => {
+        const went = (path: string): boolean => path === from || path.startsWith(`${from}/`);
+        const along = await Promise.all(
+            (await arrivalsIn(root))
+                .filter((held) => went(arrivalPath(held)))
+                .map(async (before) => {
+                    const after = followed(before, from, to);
+                    const size = (await lstat(join(root, arrivalPath(after))).catch(() => undefined))?.size;
+                    return size !== undefined && isArrivalNow(before, size) ? [{ before, after: { ...after, size } }] : [];
+                }),
+        );
+        const moved = along.flat();
+        if (moved.length > 0) {
+            const after = new Map(moved.map((one) => [arrivalPath(one.before), one.after]));
+            const taken = new Set(moved.map((one) => arrivalPath(one.after)));
+            await recorded(root, (all) =>
+                all.flatMap((held) => {
+                    const path = arrivalPath(held);
+                    return after.get(path) ?? (taken.has(path) ? [] : [held]);
+                }),
+            );
+            tellMoved(moved);
+        }
+        return moved;
     });
 
 export const NAME_TAKEN = `${DOWNLOADS_FOLDER} already holds a thousand files of that name.`;
@@ -151,6 +365,9 @@ const QUIET_MS = 10 * 60_000;
 export const arriving = {
     /** Says a file is coming, or that more of it has. */
     heard: (file: Arriving, now = Date.now()): void => {
+        if (!under.has(file.id)) {
+            arrivalComing();
+        }
         under.set(file.id, { ...file, at: under.get(file.id)?.at ?? file.at, heardAt: now });
         publishRuntimeChange("downloads");
     },

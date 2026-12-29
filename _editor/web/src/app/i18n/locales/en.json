@@ -7702,7 +7702,8 @@
                 "folder": "Open folder",
                 "sending": "Sending to {name}: {sent} of {total}",
                 "sent": "In {name}: {path}",
-                "gone": "Moved or deleted"
+                "gone": "Moved or deleted",
+                "putBack": "Put back"
             },
             "hiding": {
                 "hide": "Hide something on this page",
@@ -13049,6 +13050,14 @@
             "workflowFix": {
                 "label": "Fixes",
                 "blurb": "The agent started by Fix with agent on a failed sync, push, commit, run, build or app, and the one the sandbox starts by itself on a backup it could not send."
+            },
+            "fileDownloads": {
+                "label": "Filing downloads",
+                "blurb": "Which folder a downloaded file belongs in, or none. Only a decision model on this sandbox does it, so nothing about your files leaves it."
+            },
+            "folderLines": {
+                "label": "Folder suggestions",
+                "blurb": "Writes what each folder is for and suggests new ones, when you press for it in Downloads."
             }
         },
         "roleBounds": {
@@ -19835,6 +19844,51 @@
     },
     "downloads": {
         "none": "Nothing here yet",
-        "folder": "Open folder"
+        "folder": "Open folder",
+        "filing": {
+            "kindFrom": "{kind} from {host}",
+            "anyRule": "Any file from {host}",
+            "nextGoes": "The next {kind} from this site goes there too",
+            "nextStays": "The next {kind} from this site stays here",
+            "otherFolder": "Other folder…",
+            "moveTo": "Move to…",
+            "moveInto": "Move to {folder}",
+            "top": "Top folder",
+            "forget": "Forget",
+            "suggested": "{count} suggested",
+            "stay": "{count} stays here | {count} stay here",
+            "modelToGet": "{label}, running on this sandbox · {size} to download",
+            "modelHere": "{label}, running on this sandbox",
+            "looking": "Looking at your files",
+            "lookedAt": "{looked} of {of}",
+            "getting": "Getting {label}",
+            "foundNone": "None of these is clearly for one folder",
+            "found": "{count} of {of} goes to a folder | {count} of {of} go to a folder",
+            "turnOn": "Turn on",
+            "sayFolders": "Say what folders are for",
+            "notNow": "Not now",
+            "offer": "File these where they belong",
+            "tryIt": "Try it",
+            "moveSure": "Move {count} to its folder | Move {count} to their folders",
+            "newFolders": "Suggest folders",
+            "newNone": "No new folder fits these",
+            "files": "{count} file | {count} files",
+            "make": "Make it",
+            "settings": "Filing",
+            "title": "Filing downloads",
+            "switch": "File what arrives",
+            "folders": "What each folder is for",
+            "noFolders": "No folders yet",
+            "writeLines": "Write the missing ones",
+            "lineHere": "What belongs here?",
+            "published": "Public, so only suggested",
+            "suggests": "Only suggested",
+            "backedUp": "Its files go to its Git remote",
+            "goesIn": "Files go in",
+            "learned": "Learned",
+            "stays": "Stays in Downloads",
+            "file": "file",
+            "onPc": "On the PC"
+        }
     }
 }

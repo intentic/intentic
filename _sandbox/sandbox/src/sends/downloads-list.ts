@@ -1,19 +1,21 @@
 import { readdir, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { DOWNLOADS_LISTED, type DownloadedFile } from "@intentic/sandbox-contract/schemas/sends";
 import type { BrowserDownload } from "@intentic/sandbox-contract/schemas/browser-tools";
 import { opt } from "../opt.js";
 import type { ContactRow } from "../s2s/contacts/contacts-store.js";
 import type { ThreadRecord } from "../s2s/messages/threads-store.js";
-import { type Arriving, type Arrival, arrivalsIn, DOWNLOADS_FOLDER } from "../workspace/downloads/landing.js";
+import { type Arriving, type Arrival, arrivalPath, arrivalsIn, DOWNLOADS_FOLDER, isArrivalNow } from "../workspace/downloads/landing.js";
 
 // EVERYTHING THAT ARRIVED HERE, as one list: the files at the top of `downloads/`, with where each came from where that was
-// written down; what is on its way; and what contacts sent, which stays in its message until somebody wants it, since a
+// written down; those filed or moved from there into another folder, while they are in it; what is on its way; and what contacts sent, which stays in its message until somebody wants it, since a
 // contact chose the bytes and the workspace is what agents read.
 
 const startOf = (state: DownloadedFile["state"]): number => (state === "arriving" ? 1 : 0);
 const newestFirst = (a: DownloadedFile, b: DownloadedFile): number => startOf(b.state) - startOf(a.state) || b.at - a.at;
+
+type PcListed = Pick<DownloadedFile, "id" | "name" | "at" | "size" | "from" | "suggested" | "sure">;
 
 interface LandedFiles {
     readonly files: readonly DownloadedFile[];
@@ -21,40 +23,57 @@ interface LandedFiles {
     readonly copied: ReadonlySet<string>;
 }
 
-/** The files in `downloads/`, one level, its own hidden files left out. */
-export const landedFiles = async (root: string): Promise<LandedFiles> => {
-    const copied = new Set<string>();
-    const folder = join(root, DOWNLOADS_FOLDER);
-    const entries = (await readdir(folder, { withFileTypes: true }).catch(undefinedIfMissing)) ?? [];
-    const arrivals = new Map((await arrivalsIn(root)).map((arrival) => [arrival.name, arrival]));
-    const files = await Promise.all(
-        entries
-            .filter((entry) => entry.isFile() && !entry.name.startsWith("."))
-            .map(async ({ name }): Promise<DownloadedFile | undefined> => {
-                const info = await stat(join(folder, name)).catch(undefinedIfMissing);
-                if (info === undefined) {
-                    return undefined;
-                }
-                const known = arrivals.get(name);
-                // another file put there under that name since is not the one that arrived.
-                const arrival: Arrival | undefined = known?.size === info.size ? known : undefined;
-                if (arrival?.message !== undefined) {
-                    copied.add(`${arrival.message.id}/${arrival.message.name}`);
-                }
-                const path = `${DOWNLOADS_FOLDER}/${name}`;
-                return {
-                    id: path,
-                    name,
-                    at: Math.floor(arrival?.at ?? info.mtimeMs),
-                    state: "here",
-                    size: info.size,
-                    path,
-                    ...opt("from", arrival?.from),
-                };
-            }),
-    );
-    return { files: files.filter((file) => file !== undefined), copied };
+// One file where it is now, with what is known of its arrival.
+const landedAt = async (root: string, path: string, known: Arrival | undefined): Promise<{ readonly file: DownloadedFile; readonly arrival?: Arrival | undefined } | undefined> => {
+    const info = await stat(join(root, path)).catch(undefinedIfMissing);
+    if (info?.isFile() !== true) {
+        return undefined;
+    }
+    const arrival = known !== undefined && isArrivalNow(known, info.size) ? known : undefined;
+    return {
+        arrival,
+        file: {
+            id: path,
+            name: basename(path),
+            at: Math.floor(arrival?.at ?? info.mtimeMs),
+            state: "here",
+            size: info.size,
+            path,
+            ...opt("from", arrival?.from),
+            ...opt("folder", arrival?.folder),
+            ...opt("suggested", arrival?.suggested),
+            ...opt("sure", arrival?.sure),
+        },
+    };
 };
+
+/** The files in `downloads/`, one level, its own hidden files left out, and those that went from there into another folder. */
+export const landedFiles = async (root: string): Promise<LandedFiles> => {
+    const entries = (await readdir(join(root, DOWNLOADS_FOLDER), { withFileTypes: true }).catch(undefinedIfMissing)) ?? [];
+    const arrivals = new Map((await arrivalsIn(root)).map((arrival) => [arrivalPath(arrival), arrival]));
+    const paths = new Set([
+        ...entries.filter((entry) => entry.isFile() && !entry.name.startsWith(".")).map(({ name }) => `${DOWNLOADS_FOLDER}/${name}`),
+        ...[...arrivals].flatMap(([path, { folder }]) => (folder === undefined ? [] : [path])),
+    ]);
+    const landed = (await Promise.all([...paths].map((path) => landedAt(root, path, arrivals.get(path))))).filter((one) => one !== undefined);
+    return {
+        files: landed.map(({ file }) => file),
+        copied: new Set(landed.flatMap(({ arrival }) => (arrival?.message === undefined ? [] : [`${arrival.message.id}/${arrival.message.name}`]))),
+    };
+};
+
+/** One in the Downloads of the PC this sandbox came with: named, and in no folder of the workspace. */
+export const pcFile = ({ id, name, at, size, from, suggested, sure }: PcListed): DownloadedFile => ({
+    id,
+    name,
+    at,
+    state: "here",
+    size,
+    from,
+    onPc: true,
+    ...opt("suggested", suggested),
+    ...opt("sure", sure),
+});
 
 /** What the sandbox's browser is still fetching, and what it could not. */
 export const fetchedFiles = (downloads: readonly BrowserDownload[], failures: ReadonlyMap<string, string>): DownloadedFile[] =>

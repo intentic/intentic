@@ -12,6 +12,7 @@ import { seedPages } from "./seed";
 import { install, runTests } from "./tests";
 import { mintDownloadTicket, mintMediaTicket, mintPreviewTicket } from "./tickets";
 import { okAfter, type Doors } from "../doors";
+import { followMove } from "../sends/arrivals";
 
 // Serves the recording's filesystem like the real daemon: a tree, lazy per-directory listing, and real writes (new
 // folders, moves, copies, unpacked archives, cloned repositories) that hold until the tab reloads. The stores behind
@@ -44,7 +45,11 @@ export const workspaceDoors = {
         noteWritten([landed.path]);
         return landed;
     },
-    move: ({ from, to }) => okAfter(() => moveEntry(from, to)),
+    move: ({ from, to }) =>
+        okAfter(() => {
+            moveEntry(from, to);
+            followMove(from, to);
+        }),
     copy: ({ from, to }) => okAfter(() => copyEntry(from, to)),
     extract: ({ path }) => extractArchive(path),
     install: ({ dirs }) => install(dirs),

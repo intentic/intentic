@@ -27,7 +27,7 @@ const mount = mounting();
 beforeEach(() => jest.spyOn(HTMLElement.prototype, `getBoundingClientRect`).mockReturnValue(new DOMRect(0, 0, 24, 24)));
 afterEach(() => jest.restoreAllMocks());
 
-const placed = async (list: readonly LocalBrowserDownload[] | undefined, closed = false, places = PLACES) => {
+const placed = async (list: readonly LocalBrowserDownload[] | undefined, closed = false, places = PLACES, filing?: `on` | `offer`) => {
     const did: unknown[] = [];
     let hear = (_: readonly LocalBrowserDownload[]): void => {};
     const doing = async (...what: readonly unknown[]): Promise<void> => void did.push(what);
@@ -41,13 +41,16 @@ const placed = async (list: readonly LocalBrowserDownload[] | undefined, closed 
         sendDownload: (id, sandbox) => doing(`send`, id, sandbox),
         clearDownloads: () => doing(`clear`),
         connectSandbox: () => doing(`connect`),
+        filing: async () => filing,
+        openFiling: () => doing(`filing`),
+        fileDownload: (id, folder) => doing(`file`, id, folder),
     });
     const place = mount(BrowserDownloads, { host, closed, places, menu: undefined }, { plugins: [(app) => app.use(PrimeVue, { unstyled: true })] });
     await new Promise((resolve) => setTimeout(resolve));
     return { did, place, hear: (now: readonly LocalBrowserDownload[]) => hear(now) };
 };
-const opened = async (list: readonly LocalBrowserDownload[], closed = false, places = PLACES) => {
-    const made = await placed(list, closed, places);
+const opened = async (list: readonly LocalBrowserDownload[], closed = false, places = PLACES, filing?: `on` | `offer`) => {
+    const made = await placed(list, closed, places, filing);
     made.place.querySelector(`button`)?.click();
     await waitFor(() => expect(document.querySelector(`[data-download]`)).not.toBeNull());
     const press = (label: string): void => document.querySelector<HTMLElement>(`[aria-label^="${label}"]`)?.click();
@@ -112,6 +115,25 @@ it(`sends nothing to a sandbox from a private window`, async () => {
     const { row } = await opened([PLAN], true);
     expect(row()?.querySelector(`[aria-label^="Send to…"]`)).toBeNull();
     expect(row()?.querySelector(`[aria-label^="Open folder"]`)).not.toBeNull();
+});
+
+it(`opens one that was filed where it went, and puts it back`, async () => {
+    const { did, press, row } = await opened([{ ...PLAN, filed: `money/invoices/plan.pdf` }], false, PLACES, `on`);
+    expect(row()?.querySelector(`[data-folder]`)?.textContent).toBe(`money/invoices`);
+    // Its file is not in this computer's folder, and the sandbox has it already.
+    expect(row()?.querySelector(`[aria-label^="Open folder"], [aria-label^="Send to…"]`)).toBeNull();
+    press(`Put back`);
+    await waitFor(() => expect(did).toEqual([[`file`, 5, `downloads`]]));
+    row()?.querySelector(`button`)?.click();
+    await waitFor(() => expect(did.at(-1)).toEqual([`open`, 5]));
+});
+
+it(`moves one to the folder suggested for it, and leads to where filing is tried`, async () => {
+    const { did, row } = await opened([{ ...PLAN, suggested: `health` }], false, PLACES, `offer`);
+    row()?.querySelector<HTMLElement>(`[data-suggested]`)?.click();
+    await waitFor(() => expect(did).toEqual([[`file`, 5, `health`]]));
+    document.querySelector<HTMLElement>(`[data-filing-offer] button`)?.click();
+    await waitFor(() => expect(did.at(-1)).toEqual([`filing`]));
 });
 
 it(`says how far one is, how it ended and where a copy went`, () => {

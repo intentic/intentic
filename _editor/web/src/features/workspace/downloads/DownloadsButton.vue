@@ -3,9 +3,12 @@
 <script setup lang="ts">
 import { Icon, ProgressRing, ResponsiveOverlay, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, useTemplateRef } from "vue";
+import { computed, ref, useTemplateRef, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { hasDownloads, useDownloads } from "../../../models/downloads/useDownloads";
+import { isPage } from "../../../lib/routes/links";
 import DownloadsList from "./DownloadsList.vue";
+import FilingDialog from "./FilingDialog.vue";
 
 const { size = `md`, round = false, cross = `end` } = defineProps<{ size?: `md` | `xl`; round?: boolean; cross?: `start` | `end` }>();
 const open = defineModel<boolean>("open", { default: false });
@@ -17,6 +20,27 @@ const label = computed(() =>
         ? t(`browsers.tools.downloads`)
         : t(`browsers.tools.downloading`, { count: arriving.value.length }, arriving.value.length),
 );
+
+// Asked for by the page's address, which the PC's own browser opens here (the desktop app's browser/downloads/filed.rs).
+const route = useRoute();
+const router = useRouter();
+watch(
+    () => isPage(route, `workspace`) && route.query[`show`] === `downloads`,
+    (asked) => {
+        if (asked) {
+            open.value = true;
+            void router.replace({ query: { ...route.query, show: undefined } });
+        }
+    },
+    { immediate: true },
+);
+
+// Over the page rather than in the list, which closes under it.
+const filing = ref(false);
+const openFiling = (): void => {
+    open.value = false;
+    filing.value = true;
+};
 
 const trigger = useTemplateRef<HTMLElement>(`trigger`);
 // The list gives way to the panel, which hangs off the button that is still there.
@@ -51,7 +75,8 @@ const send = (sendTo: (from?: HTMLElement) => void): void => {
             panel-class="w-96 max-w-[90vw] p-2"
             titled
         >
-            <DownloadsList @done="open = false" @send="send" />
+            <DownloadsList @done="open = false" @send="send" @filing="openFiling" />
         </ResponsiveOverlay>
+        <FilingDialog v-model:open="filing" />
     </template>
 </template>

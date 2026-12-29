@@ -152,6 +152,10 @@ const STATE_FILES = [
     // The versions themselves are machine state on the daemon's volume (architecture-specific binaries); the policy here
     // travels. `versioned`: a human decision worth reviewing. Own key, not `environment`'s: the engines card reads its own.
     { path: ".intentic/config/engines.json", invalidates: ["engines"], portability: "carry", versioned: true },
+    // What each folder is for, whether downloads are filed into them, and what was learned from files a person moved
+    // (schemas/filing.ts). `carry`+`versioned`: the lines are the person's words about their folders, and the project outline
+    // agents get says them (agent-context workspace-map.ts).
+    { path: ".intentic/config/filing.json", invalidates: ["downloads"], portability: "carry", versioned: true },
     // Written by the agent's approvals skill, read by the owner's inbox. `authored`: text meant to be found by search.
     // `versioned`: an approval can spend, send, or delete under the owner's name, and is kept (not consumed) as a
     // durable record of what was proposed, changed, and done.

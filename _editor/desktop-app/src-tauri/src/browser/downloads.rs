@@ -7,6 +7,7 @@
 //! (`_hosts/ic/src/os/policy/downloads.blood`), so what a private window keeps goes to one beside it that no sandbox has. Its
 //! downloads are in no list but that window's own, which ends with it.
 
+pub mod filed;
 pub mod pass;
 pub mod send;
 #[cfg(any(windows, test))]
@@ -61,6 +62,12 @@ struct Download {
     file: PathBuf,
     /// The site it is from, by its host.
     from: Option<String>,
+    /// What the page it was begun on is called.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    page: Option<String>,
+    /// Where the person put it in the sandbox this computer came with (filed.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    to: Option<String>,
     /// Epoch milliseconds.
     at: u64,
     received: u64,
@@ -91,13 +98,21 @@ pub struct Shown {
     state: State,
     /// Its file was whole, and is not there any more.
     gone: bool,
+    /// Where it went instead: its path in the workspace of the sandbox this computer came with (filed.rs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    filed: Option<String>,
+    /// The folder there that it seems to belong in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    suggested: Option<String>,
     is_new: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     sent: Option<Sent>,
 }
 
 impl Download {
-    fn shown(&self) -> Shown {
+    fn shown(&self, said: &filed::Filed) -> Shown {
+        let is_away = self.state == State::Done && !self.file.exists();
+        let filed = said.path(self).filter(|_| is_away);
         Shown {
             id: self.id,
             name: name_of(&self.file),
@@ -106,7 +121,9 @@ impl Download {
             received: self.received,
             total: self.total,
             state: self.state,
-            gone: self.state == State::Done && !self.file.exists(),
+            gone: is_away && filed.is_none(),
+            filed,
+            suggested: said.suggested(self).filter(|_| !is_away),
             is_new: self.is_new,
             sent: self.sent.clone(),
         }
@@ -166,6 +183,8 @@ impl Downloads {
                 id,
                 file,
                 from,
+                page: None,
+                to: None,
                 at,
                 received: 0,
                 total: None,
@@ -212,11 +231,19 @@ impl Downloads {
     }
 
     fn shown(&self, of: Option<&str>) -> Vec<Shown> {
+        let said = filed::said();
         self.list
             .iter()
             .filter(|one| one.private.as_deref() == of)
-            .map(Download::shown)
+            .map(|one| one.shown(&said))
             .collect()
+    }
+
+    /// The page the one to `file` was begun on is called so.
+    fn called(&mut self, file: &Path, page: Option<String>) {
+        if let Some(one) = self.list.iter_mut().find(|one| one.file == file) {
+            one.page = page;
+        }
     }
 
     /// Those of the window `of` are listed no more, or only `id`; one on its way stays.
@@ -325,11 +352,14 @@ fn begins(
     picked: Option<&Path>,
 ) -> Option<PathBuf> {
     let browser = app.state::<Browser>();
-    let (at, private) = page
+    let (at, called, private) = page
         .and_then(|page| {
             browser.with_host_of(page, |label, host| {
-                let at = host.tabs.get(page).map(|tab| tab.url.clone());
-                (at, host.private.is_some().then(|| label.to_string()))
+                let tab = host.tabs.get(page);
+                let at = tab.map(|tab| tab.url.clone());
+                let called = tab.and_then(|tab| tab.title.clone());
+                let private = host.private.is_some().then(|| label.to_string());
+                (at, called, private)
             })
         })
         .unwrap_or_default();
@@ -349,6 +379,7 @@ fn begins(
             is_there(path) || downloads.takes(path)
         });
         downloads.begin(file.clone(), from, private, super::now());
+        downloads.called(&file, called);
         file
     };
     save_soon(app);
@@ -432,6 +463,8 @@ fn tell(app: &AppHandle) {
     let lists: Vec<(String, Vec<Shown>)> = {
         let mut downloads = browser.downloads();
         downloads.keep(|private| hosts.iter().any(|(label, _)| label == private));
+        #[cfg(target_os = "linux")]
+        filed::note(&downloads.list);
         hosts
             .into_iter()
             .map(|(label, is_private)| {
@@ -451,6 +484,11 @@ pub async fn browser_downloads(webview: View) -> Result<Option<Vec<Shown>>, Stri
     refused(&webview)?;
     let browser = webview.app_handle().state::<Browser>();
     let of = list_of(&browser, webview.label());
+    #[cfg(target_os = "linux")]
+    {
+        filed::follow(webview.app_handle());
+        filed::note(&browser.downloads().list);
+    }
     let list = browser.downloads().shown(of.as_deref());
     Ok(cfg!(any(windows, target_os = "linux")).then_some(list))
 }
@@ -472,10 +510,10 @@ pub async fn browser_download_act(webview: View, id: u32, does: Does) -> Result<
     let app = webview.app_handle();
     let browser = app.state::<Browser>();
     let of = list_of(&browser, webview.label());
-    let (file, state) = browser
+    let (file, state, filed) = browser
         .downloads()
         .get(id, of.as_deref())
-        .map(|one| (one.file.clone(), one.state))
+        .map(|one| (one.file.clone(), one.state, filed::said().path(one)))
         .ok_or("That download is not in the list any more.")?;
     let shows = match does {
         Does::Stop => {
@@ -492,6 +530,10 @@ pub async fn browser_download_act(webview: View, id: u32, does: Does) -> Result<
             save_soon(app);
             tell(app);
             return Ok(());
+        }
+        // It is one of the sandbox's own files by now.
+        Does::Open if !file.exists() && filed.is_some() => {
+            return filed::show(app, webview.label(), filed.as_deref());
         }
         Does::Open => (state == State::Done).then_some(file),
         Does::Folder => file.parent().map(Path::to_path_buf),

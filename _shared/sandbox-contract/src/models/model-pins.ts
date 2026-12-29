@@ -3,7 +3,7 @@ import { EFFORT_TIER_VALUES } from "../schemas/endpoint-reasoning.js";
 import { drawsNatively, isEndpointProvider } from "./agent-catalog.js";
 import { kindsOf, takesKind } from "./endpoints/model-kinds.js";
 import { latestInLine } from "./model-order.js";
-import { jobAccepts, type ModelRole } from "./model-roles.js";
+import { jobAccepts, jobStaysHere, type ModelRole } from "./model-roles.js";
 import type { FleetCapacity, ModelRef } from "./plan-pools.js";
 
 // The order to try models in for a job's setup (model-setups.ts), shared by daemon and browser so both agree what a job
@@ -142,10 +142,16 @@ const installedDeciders = (sources: readonly ModelSource[]): readonly ModelPin[]
  * What one job makes of its setup, which other jobs share: the models of a kind it takes, in the setup's order. A job
  * that takes decisions asks this sandbox's own decision model first, unless the setup already says where one goes:
  * downloading one is asking for these jobs to run on it, and a setup worked out from what is connected could not name it.
- * A list written empty is a job switched off, which is read before this (model-setups.ts `ladderIsEmpty`).
+ * A list written empty is a job switched off, which is read before this (model-setups.ts `ladderIsEmpty`). A job that
+ * stays on this machine takes nothing of its setup but the sandbox's own decision models.
  */
 export const jobPins = (role: ModelRole, pins: readonly ModelPin[], sources: readonly ModelSource[]): readonly ModelPin[] => {
     const accepts = jobAccepts(role);
+    if (jobStaysHere(role)) {
+        const own = installedDeciders(sources);
+        const named = pins.filter((pin) => own.some((held) => held.provider === pin.provider && held.model === pin.model));
+        return named.length > 0 ? named : own;
+    }
     const taken = pins.filter((pin) => takesKind(accepts, pinKinds(sources, pin)));
     const named = taken.some((pin) => pinKinds(sources, pin).includes("decisions"));
     return !accepts.includes("decisions") || named ? taken : [...installedDeciders(sources), ...taken];

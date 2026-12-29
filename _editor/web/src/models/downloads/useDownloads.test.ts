@@ -25,4 +25,6 @@ it(`says the size, when it came and from whom of one that is here, and leaves ou
         `2.0 KB · 2m ago · research-desk`,
     );
     expect(downloadLine(file({ from: { kind: `sandbox` } }), NOW)).toBe(`2m ago`);
+    expect(downloadLine(file({ size: 2048, folder: `money/invoices` }), NOW)).toBe(`2m ago`);
+    expect(downloadLine(file({ size: 2048, onPc: true, from: { kind: `web`, host: `bank.example` } }), NOW)).toBe(`On the PC · 2m ago · bank.example`);
 });

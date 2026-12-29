@@ -101,6 +101,10 @@ export const DownloadedFileSchema = z.object({
     from: DownloadOriginSchema.optional(),
     error: z.string().optional().describe("Why it failed, where there is more to say than that it did."),
     path: z.string().optional().describe("The file, workspace-relative; absent while it arrives and for a message's file."),
+    folder: z.string().optional().describe("The folder it was filed in, where that is not `downloads`."),
+    suggested: z.string().optional().describe("The folder it seems to belong in, while it is still in `downloads`."),
+    sure: z.literal(true).optional().describe("The sandbox is sure of that folder: the file would have gone there by itself as it landed."),
+    onPc: z.literal(true).optional().describe("It is in the Downloads folder of the PC this sandbox came with, and in no folder of the workspace, so it has no `path`."),
     message: S2sEnvelopeIdSchema.optional().describe("The message that carries it, for a contact's file nobody saved into the workspace."),
 });
 export type DownloadedFile = z.infer<typeof DownloadedFileSchema>;

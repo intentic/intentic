@@ -38,7 +38,7 @@ export const useDownloads = (enabled: MaybeRefOrGetter<boolean> = true) => {
 
 const originOf = ({ from }: DownloadedFile): string | undefined => (from?.kind === `web` ? from.host : from?.name);
 
-/** The line under a file's name: how far it has got, why it failed, or its size, when it came and from where. */
+/** The line under a file's name: how far it has got, why it failed, or its size, when it came and from where. Beside a folder it is in or could go to, the size gives way. */
 export const downloadLine = (file: DownloadedFile, now = Date.now()): string => {
     const from = originOf(file);
     const facts = (...said: (string | undefined)[]): string => said.filter((fact) => fact !== undefined && fact !== ``).join(` · `);
@@ -55,6 +55,11 @@ export const downloadLine = (file: DownloadedFile, now = Date.now()): string => 
         case `failed`:
             return facts(t(`browsers.tools.failed`), file.error ?? from);
         default:
-            return facts(file.size === undefined ? undefined : formatBytes(file.size), timeAgo(file.at, { now }), from);
+            return facts(
+                file.onPc === true ? t(`downloads.filing.onPc`) : undefined,
+                file.size === undefined || file.onPc === true || file.folder !== undefined || file.suggested !== undefined ? undefined : formatBytes(file.size),
+                timeAgo(file.at, { now }),
+                from,
+            );
     }
 };

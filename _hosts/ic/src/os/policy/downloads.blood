@@ -1,6 +1,7 @@
 /// THE OWNER'S DOWNLOADS, IN THE SANDBOX THE MACHINE CAME WITH. The owner, 2026-12-27: it sees them. So what they download
-/// is at hand for the agents there without being sent anywhere, and there is one copy of it, on the machine: a sandbox
-/// that is removed takes nothing along. No other sandbox gets the folder.
+/// is at hand for the agents there without being sent anywhere, and there is one copy of it. It is on the machine until the
+/// owner has that sandbox file it: what belongs in a folder of its workspace moves there, and goes with the sandbox when
+/// that is removed. No other sandbox gets the folder.
 ///
 /// The mount is only the way in. The sandbox itself puts the folder in place of its own Downloads, for as long as nobody
 /// but its owner is a member of it (its `pc-downloads.ts`). A microVM gets none: its owner's files are not to be shared

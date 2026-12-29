@@ -113,6 +113,10 @@ export const DEFINITION_WORKSPACE: readonly { readonly path: string; readonly no
         path: stateRelPath(".intentic/config/autostart.json"),
         note: "Which apps the daemon starts at boot, by repo and app folder; an entry whose folder the target lacks is one skipped log line per boot, nothing more.",
     },
+    {
+        path: ".intentic/config/filing.json",
+        note: "What each folder is for, and which downloads go into it: folders of this same repository, and all it does is put a file that arrives into one of them.",
+    },
     { path: ".intentic/config/skills/", note: "Locally-authored skills; each is on while its copy under .agents/skills/ exists. Which baked tools are ON is a setting; the files are these." },
     {
         path: ".intentic/config/capability-dismissals.json",

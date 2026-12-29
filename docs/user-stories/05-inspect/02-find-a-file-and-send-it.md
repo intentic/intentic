@@ -2,7 +2,7 @@
 
 As someone with a few sandboxes, a PC and people I work with, I want to find a file wherever it is and send it on in one step, so that I never save it, change windows and upload it again.
 
-Everything that arrives in my sandbox is behind one **Downloads** button, in Files and in the browser's toolbar: what the browser downloaded, what I sent from elsewhere, and what a contact sent me. A press opens it. The files themselves are in the `downloads/` folder and stay there until I delete them.
+Everything that arrives in my sandbox is behind one **Downloads** button, in Files and in the browser's toolbar: what the browser downloaded, what I sent from elsewhere, and what a contact sent me. A press opens it. The files themselves are in the `downloads/` folder and stay there until I delete them, or [go to the folder they belong in](03-have-downloads-file-themselves.md).
 
 **Send to…** is on every file: in the file tree, an open file, a file chip under an agent's answer, Downloads, a message, and the files of a connected computer. It lists my sandboxes, then my contacts, then "Make a link". It says how far along a file is, then links to where it went.
 

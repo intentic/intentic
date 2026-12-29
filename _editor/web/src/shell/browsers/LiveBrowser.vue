@@ -94,6 +94,7 @@ import { isApplePlatform } from "@intentic/ui/keys";
 import { useWindowTools } from "../../features/browsers/windowTools";
 import DownloadsButton from "../../features/workspace/downloads/DownloadsButton.vue";
 import DownloadsList from "../../features/workspace/downloads/DownloadsList.vue";
+import FilingDialog from "../../features/workspace/downloads/FilingDialog.vue";
 import PageAsks from "../../features/browsers/siteInfo/PageAsks.vue";
 import { pageToolRows } from "../../features/browsers/devtools/pageToolRows";
 import DevToolsPanel from "../../features/browsers/devtools/DevToolsPanel.vue";
@@ -1020,6 +1021,11 @@ const tools = useWindowTools({
 const sendDownload = (sendTo: () => void): void => {
     tools.downloads.value = false;
     sendTo();
+};
+const filing = ref(false);
+const openFiling = (): void => {
+    tools.downloads.value = false;
+    filing.value = true;
 };
 
 // Stepping in while an agent drives, and handing the window back to it. Escape is not an exit, keyIntent forwards it
@@ -1970,8 +1976,9 @@ const { floats } = useBrowsersFloating();
             />
             <ContextMenu ref="phoneMenu" :model="phoneMenuItems" />
             <BottomSheet v-model="tools.downloads.value" :header="t(`browsers.tools.downloads`)">
-                <DownloadsList @done="tools.downloads.value = false" @send="sendDownload" />
+                <DownloadsList @done="tools.downloads.value = false" @send="sendDownload" @filing="openFiling" />
             </BottomSheet>
+            <FilingDialog v-model:open="filing" />
         </template>
     </div>
 </template>

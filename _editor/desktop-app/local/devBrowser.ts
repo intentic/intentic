@@ -877,6 +877,7 @@ type Given = {
     readonly paused: boolean;
     readonly private: boolean;
     readonly id: string;
+    readonly folder: string;
     readonly reply: `allow` | `once` | `block`;
     readonly given: { readonly password: string } | null;
     readonly permission: string;

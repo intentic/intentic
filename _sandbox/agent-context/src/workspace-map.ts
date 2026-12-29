@@ -50,8 +50,11 @@ export interface MapArea {
     readonly partial?: boolean;
     // The two commonest file extensions, without dots, a language hint that needs no language table.
     readonly kinds: readonly string[];
-    // What the directory's own files say it is for. Empty when they say nothing; never invented.
+    // What the directory is for: the line written about it here, else what its own files say. Empty when neither says
+    // anything; never invented.
     readonly purpose: string;
+    // That line was written about it here (FOLDER_LINES_FILE), so it is the last to be left out.
+    readonly said: boolean;
     // The run starts inside this area.
     readonly here: boolean;
     // Packages this area holds if it's a shelf; always known (falls out of deciding shelf-or-not) and always shown,
@@ -95,8 +98,27 @@ const readIfPresent = (path: string): string | undefined => {
 // above it. Held for one map only, so a .gitignore edited a minute ago is read again.
 interface Tree {
     readonly root: string;
+    // What was written about folders of this workspace, by their path from its root.
+    readonly said: ReadonlyMap<string, string>;
     readonly scopeOf: (dir: string) => IgnoreScope;
 }
+
+// Where a workspace keeps what each of its folders is for (the sandbox daemon's filing/filing-store.ts): written by the
+// person, or by a model they asked and read. Any other checkout has none.
+const FOLDER_LINES_FILE = ".intentic/config/filing.json";
+// Folders inside an area that are shown for their line alone, with the area itself closed.
+const MAX_SAID = 8;
+
+const folderLines = (root: string): ReadonlyMap<string, string> => {
+    const held = parseJsonOr(readIfPresent(join(root, FOLDER_LINES_FILE)) ?? "", undefined);
+    const folders = isRecord(held) && isRecord(held["folders"]) ? held["folders"] : {};
+    return new Map(
+        Object.entries(folders).flatMap(([path, said]) => {
+            const line = isRecord(said) ? said["line"] : undefined;
+            return typeof line === "string" && line.trim() !== "" ? [[path, clip(line, MAX_PURPOSE_CHARS)] as const] : [];
+        }),
+    );
+};
 
 const treeOf = (root: string): Tree => {
     const scopes = new Map<string, IgnoreScope>();
@@ -112,7 +134,7 @@ const treeOf = (root: string): Tree => {
         scopes.set(dir, scope);
         return scope;
     };
-    return { root, scopeOf };
+    return { root, scopeOf, said: folderLines(root) };
 };
 
 // An entry the map counts: not a dot-entry, not grayed out by the workspace's conventions, not ignored by git. The path
@@ -213,6 +235,12 @@ const clip = (text: string, max: number): string => {
     return `${(lastSpace > max / 2 ? head.slice(0, lastSpace) : head).replace(/[.,;:]$/, "")}…`;
 };
 
+/** What a folder's own README says it is for, on one short line; undefined where it has none, or says nothing. */
+export const folderPurpose = (dir: string): string | undefined => {
+    const readme = describeReadme(dir);
+    return readme === undefined ? undefined : clip(readme, MAX_PURPOSE_CHARS);
+};
+
 const purposeOf = (dir: string): string => {
     for (const name of MANIFESTS) {
         const described = describeManifest(dir, name);
@@ -220,8 +248,7 @@ const purposeOf = (dir: string): string => {
             return clip(described, MAX_PURPOSE_CHARS);
         }
     }
-    const readme = describeReadme(dir);
-    return readme === undefined ? "" : clip(readme, MAX_PURPOSE_CHARS);
+    return folderPurpose(dir) ?? "";
 };
 
 // File count and top extensions from one bounded walk. The count is a SIGNAL, not an inventory, good enough to tell a
@@ -367,8 +394,16 @@ export const workspaceMapOf = ({ root, cwd }: WorkspaceMapInput): WorkspaceMap |
     const isHere = (name: string): boolean => cwdRel === name || cwdRel.startsWith(`${name}/`);
     // A package inside a shelf is never itself expanded: one level of zoom is the point.
     const asArea = (name: string, dir: string, packages: number, children: readonly MapArea[]): MapArea => {
-        return { name, ...measure(dir, tree), purpose: purposeOf(dir), here: isHere(name), packages, children, childrenOmitted: 0 };
+        const line = tree.said.get(posix(relative(root, dir)));
+        return { name, ...measure(dir, tree), purpose: line ?? purposeOf(dir), said: line !== undefined, here: isHere(name), packages, children, childrenOmitted: 0 };
     };
+    // The folders of a closed area somebody wrote a line about: a few people's files deep in a tree are found by that line
+    // or not at all.
+    const saidIn = (dir: string): { readonly name: string; readonly dir: string }[] =>
+        [...tree.said.keys()]
+            .map((path) => ({ name: insideRel(dir, join(root, path)) ?? "", dir: join(root, path) }))
+            .filter(({ name, dir: at }) => name !== "" && statSync(at, { throwIfNoEntry: false })?.isDirectory() === true)
+            .slice(0, MAX_SAID);
     // One area's children, measured and ranked like the top level. Lazy on purpose: walking every package of every
     // shelf just to print an unread number is exactly what this note argues against.
     const expand = (parent: string, entries: readonly { readonly name: string; readonly dir: string }[]): Pick<MapArea, "children" | "childrenOmitted"> => {
@@ -396,7 +431,7 @@ export const workspaceMapOf = ({ root, cwd }: WorkspaceMapInput): WorkspaceMap |
         if (isHere(name)) {
             return { ...area, ...expand(name, packages) };
         }
-        return name === dominant ? { ...area, ...expand(name, areaDirsOf(dir, tree)) } : area;
+        return { ...area, ...expand(name, name === dominant ? areaDirsOf(dir, tree) : saidIn(dir)) };
     });
     // Biggest first: with a budget to hold, the areas most of the work is in are the ones worth the characters.
     const ranked = measured.toSorted((left, right) => right.files - left.files || left.name.localeCompare(right.name));
@@ -465,7 +500,7 @@ const render = (map: WorkspaceMap, exactPaths: string): string | undefined => {
         tail = ["", `Also under the workspace root: ${map.siblings.length} other folders`];
         note = formatted();
     }
-    const smallest = all.toSorted((left, right) => left.files - right.files);
+    const smallest = all.toSorted((left, right) => Number(left.said) - Number(right.said) || left.files - right.files);
     for (const area of smallest) {
         if (note.length <= MAX_NOTE_CHARS) {
             return note;

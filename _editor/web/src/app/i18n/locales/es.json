@@ -7702,7 +7702,8 @@
                 "folder": "Abrir carpeta",
                 "sending": "Enviando a {name}: {sent} de {total}",
                 "sent": "En {name}: {path}",
-                "gone": "Movido o eliminado"
+                "gone": "Movido o eliminado",
+                "putBack": "Devolver"
             },
             "hiding": {
                 "hide": "Ocultar algo en esta página",
@@ -13049,6 +13050,14 @@
             "workflowFix": {
                 "label": "Arreglos",
                 "blurb": "El agente que inicia «Arreglar con agente» ante una sincronización, push, commit, ejecución, compilación o aplicación fallidos. El sandbox también lo inicia automáticamente si no puede enviar una copia de seguridad."
+            },
+            "fileDownloads": {
+                "label": "Ordenar descargas",
+                "blurb": "A qué carpeta va un archivo descargado, o a ninguna. Solo lo hace un modelo de decisión en este sandbox, así que nada sobre tus archivos sale de él."
+            },
+            "folderLines": {
+                "label": "Sugerencias de carpetas",
+                "blurb": "Escribe para qué es cada carpeta y sugiere otras nuevas, cuando lo pides en Descargas."
             }
         },
         "roleBounds": {
@@ -19835,6 +19844,51 @@
     },
     "downloads": {
         "none": "Aún no hay nada",
-        "folder": "Abrir carpeta"
+        "folder": "Abrir carpeta",
+        "filing": {
+            "kindFrom": "{kind} de {host}",
+            "anyRule": "Cualquier archivo de {host}",
+            "nextGoes": "El próximo {kind} de este sitio también irá ahí",
+            "nextStays": "El próximo {kind} de este sitio se quedará aquí",
+            "otherFolder": "Otra carpeta…",
+            "moveTo": "Mover a…",
+            "moveInto": "Mover a {folder}",
+            "top": "Carpeta principal",
+            "forget": "Olvidar",
+            "suggested": "{count} con sugerencia",
+            "stay": "{count} se queda aquí | {count} se quedan aquí",
+            "modelToGet": "{label}, se ejecuta en este sandbox · {size} por descargar",
+            "modelHere": "{label}, se ejecuta en este sandbox",
+            "looking": "Mirando tus archivos",
+            "lookedAt": "{looked} de {of}",
+            "getting": "Descargando {label}",
+            "foundNone": "Ninguno va claramente a una carpeta",
+            "found": "{count} de {of} va a una carpeta | {count} de {of} van a una carpeta",
+            "turnOn": "Activar",
+            "sayFolders": "Describir las carpetas",
+            "notNow": "Ahora no",
+            "offer": "Llevar estos a su carpeta",
+            "tryIt": "Probar",
+            "moveSure": "Mover {count} a su carpeta | Mover {count} a sus carpetas",
+            "newFolders": "Sugerir carpetas",
+            "newNone": "Ninguna carpeta nueva encaja",
+            "files": "{count} archivo | {count} archivos",
+            "make": "Crear",
+            "settings": "Orden",
+            "title": "Ordenar descargas",
+            "switch": "Ordenar lo que llega",
+            "folders": "Para qué es cada carpeta",
+            "noFolders": "Aún no hay carpetas",
+            "writeLines": "Escribir las que faltan",
+            "lineHere": "¿Qué va aquí?",
+            "published": "Pública, solo se sugiere",
+            "suggests": "Solo se sugiere",
+            "backedUp": "Sus archivos van a su remoto de Git",
+            "goesIn": "Los archivos entran",
+            "learned": "Aprendido",
+            "stays": "Se queda en Descargas",
+            "file": "archivo",
+            "onPc": "En el PC"
+        }
     }
 }

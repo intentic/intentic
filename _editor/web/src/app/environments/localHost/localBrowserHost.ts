@@ -705,6 +705,10 @@ export interface LocalBrowserDownload {
     readonly state: `going` | `done` | `failed` | `stopped`;
     /** It was whole, and its file is not there any more. */
     readonly gone: boolean;
+    /** Where it went instead, in the workspace of the sandbox this computer came with, which files what arrives. */
+    readonly filed?: string;
+    /** The folder there that it seems to belong in. */
+    readonly suggested?: string;
     /** Begun since the app was. */
     readonly isNew: boolean;
     /** Its way to a sandbox, the last one asked for. */
@@ -855,6 +859,14 @@ export interface LocalBrowserHost {
     /** Puts a copy of it in a sandbox's workspace: one of the reader's by its id, or one connected here by its address. The
      *  list says how far it is. */
     sendDownload(id: number, sandbox: string): Promise<void>;
+    /** Puts it in a folder of the workspace of the sandbox this computer came with, or `downloads`, back here. The list says once
+     *  it is there. */
+    fileDownload(id: number, folder: string): Promise<void>;
+    /** Whether that sandbox files what is downloaded here; `offer` while it does not and there is enough to try it on. None
+     *  where there is no such sandbox, or it is one from before. */
+    filing(): Promise<`on` | `off` | `offer` | undefined>;
+    /** Its page where that is tried, turned on and told what the folders are for. */
+    openFiling(): Promise<void>;
     /** Passwords, which keeps this browser's sign-ins, or its bringing in of another browser's. */
     openPasswords(at: `kept` | `import`): Promise<void>;
     /** What a search engine answered at its suggestion address: the app asks, since this page may ask no site anything. */

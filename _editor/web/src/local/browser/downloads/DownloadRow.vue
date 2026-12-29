@@ -5,17 +5,18 @@ import { Icon, iconForEntry, SandboxLogo, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import type { LocalBrowserDownload } from "../../../app/environments/localHost";
-import { lineOf, percentOf, type SendPlace, sentLine } from "./localDownloads";
+import { folderOf, lineOf, percentOf, type SendPlace, sentLine } from "./localDownloads";
 
 const { download, places } = defineProps<{
     download: LocalBrowserDownload;
     // Where it can be sent; none at all where nothing goes to a sandbox.
     places: readonly SendPlace[] | undefined;
 }>();
-const emit = defineEmits<{ act: [does: `stop` | `open` | `folder` | `forget`]; send: [at: string]; connect: [] }>();
+const emit = defineEmits<{ act: [does: `stop` | `open` | `folder` | `forget`]; send: [at: string]; connect: []; file: [folder: string] }>();
 
 const t = useT();
 const isHere = computed(() => download.state === `done` && !download.gone);
+const folder = computed(() => folderOf(download));
 const line = computed(() => sentLine(download));
 const percent = computed(() => percentOf(download));
 
@@ -24,25 +25,45 @@ const send = (at: string): void => {
     picking.value = false;
     emit(`send`, at);
 };
-const QUIET = `opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100`;
+const QUIET = `relative opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100`;
 const CHOICE = `flex w-full cursor-pointer items-center gap-2 rounded-md py-1 pr-1.5 pl-8 text-left text-xs text-content transition-colors hover:bg-content/5`;
 </script>
 
 <template>
     <li class="flex flex-col" data-download>
-        <div class="group/row flex items-center gap-0.5 rounded-md px-1.5 py-1 hover:bg-content/5">
-            <button
-                type="button"
-                class="flex min-w-0 flex-1 items-center gap-2.5 text-left enabled:cursor-pointer"
-                :disabled="!isHere"
-                @click="emit(`act`, `open`)"
-            >
+        <div class="group/row relative flex items-center gap-0.5 rounded-md px-1.5 py-1 hover:bg-content/5">
+            <div class="flex min-w-0 flex-1 items-center gap-2.5">
                 <Icon :name="iconForEntry(download.name, `file`)" class="shrink-0 text-xs" :class="isHere ? `text-muted` : `text-subtle`" />
                 <span class="flex min-w-0 flex-1 flex-col">
-                    <span class="truncate text-xs" :class="isHere || download.state === `going` ? `text-content` : `text-muted`" :title="download.name">{{
-                        download.name
-                    }}</span>
-                    <span class="truncate text-2xs" :class="download.state === `failed` ? `text-danger` : `text-muted`">{{ lineOf(download) }}</span>
+                    <!-- Its press covers the row, and the presses beside it and under it stand over that. -->
+                    <button
+                        type="button"
+                        class="truncate text-left text-xs before:absolute before:inset-0 enabled:cursor-pointer"
+                        :class="isHere || download.state === `going` ? `text-content` : `text-muted`"
+                        :title="download.name"
+                        :disabled="!isHere"
+                        @click="emit(`act`, `open`)"
+                    >
+                        {{ download.name }}
+                    </button>
+                    <span class="flex min-w-0 items-center gap-1 text-2xs" :class="download.state === `failed` ? `text-danger` : `text-muted`">
+                        <span v-if="folder !== undefined" class="max-w-[60%] truncate text-content" :title="download.filed" data-folder>{{
+                            folder === `` ? t(`downloads.filing.top`) : folder
+                        }}</span>
+                        <button
+                            v-else-if="download.suggested !== undefined"
+                            type="button"
+                            class="relative max-w-[60%] cursor-pointer truncate text-link hover:underline"
+                            :title="t(`downloads.filing.moveInto`, { folder: download.suggested })"
+                            data-suggested
+                            @click="emit(`file`, download.suggested)"
+                        >
+                            {{ t(`downloads.filing.moveInto`, { folder: download.suggested }) }}
+                        </button>
+                        <span class="min-w-0 flex-1 truncate">{{
+                            folder === undefined && download.suggested === undefined ? lineOf(download) : `· ${lineOf(download)}`
+                        }}</span>
+                    </span>
                     <span v-if="line" class="truncate text-2xs" :class="download.sent?.state === `failed` ? `text-danger` : `text-muted`" :title="line">{{
                         line
                     }}</span>
@@ -55,11 +76,11 @@ const CHOICE = `flex w-full cursor-pointer items-center gap-2 rounded-md py-1 pr
                         <span class="block h-full bg-link transition-[width]" :style="{ width: `${percent ?? 0}%` }" />
                     </span>
                 </span>
-            </button>
+            </div>
             <button
                 v-if="download.state === `going`"
                 type="button"
-                :class="ui.iconButton({ size: `sm`, round: true })"
+                :class="ui.iconButton({ size: `sm`, round: true }, `relative`)"
                 :aria-label="`${t(`ui.action.stop`)}: ${download.name}`"
                 v-tooltip.bottom="t(`ui.action.stop`)"
                 @click="emit(`act`, `stop`)"
@@ -76,7 +97,17 @@ const CHOICE = `flex w-full cursor-pointer items-center gap-2 rounded-md py-1 pr
                 >
                     <Icon name="times" class="text-2xs" />
                 </button>
-                <template v-if="isHere">
+                <button
+                    v-if="folder !== undefined"
+                    type="button"
+                    :class="ui.iconButton({ size: `sm`, round: true }, QUIET)"
+                    :aria-label="`${t(`local.browser.downloads.putBack`)}: ${download.name}`"
+                    v-tooltip.bottom="t(`local.browser.downloads.putBack`)"
+                    @click="emit(`file`, `downloads`)"
+                >
+                    <Icon name="undo" class="text-2xs" />
+                </button>
+                <template v-else-if="isHere">
                     <button
                         type="button"
                         :class="ui.iconButton({ size: `sm`, round: true }, QUIET)"
@@ -89,7 +120,7 @@ const CHOICE = `flex w-full cursor-pointer items-center gap-2 rounded-md py-1 pr
                     <button
                         v-if="places !== undefined && download.sent?.state !== `going`"
                         type="button"
-                        :class="ui.iconButton({ size: `sm`, round: true, on: picking })"
+                        :class="ui.iconButton({ size: `sm`, round: true, on: picking }, `relative`)"
                         :aria-expanded="picking"
                         :aria-label="`${t(`local.browser.downloads.send`)}: ${download.name}`"
                         v-tooltip.bottom="picking ? undefined : t(`local.browser.downloads.send`)"

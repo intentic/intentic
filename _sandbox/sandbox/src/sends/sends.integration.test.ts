@@ -15,6 +15,7 @@ import { services } from "../harness/route-services.testing.js";
 import { type S2sDaemon, s2sDaemon, until } from "../s2s/s2s.testing.js";
 import { mintDownloadPass } from "../webext/download-pass.js";
 import { createWebExtDownloadRoute } from "../webext/webext.routes.js";
+import type { PcFile } from "../filing/pc/pc-desk.js";
 import { workspacePaths } from "../workspace/workspace.js";
 import type { Services } from "../composition.js";
 import { createDownloadsListRoutes } from "./downloads.routes.js";
@@ -67,6 +68,8 @@ const laptop = unstubbed<HostClient>("laptop", {
 });
 let quiet = false;
 
+const withPc = (onPc: PcFile[] = []) => unstubbed<Services["filing"]>("filing", { pcFiles: async () => onPc });
+
 const bench = async () => {
     const root = await mkdtemp(join(tmpdir(), "sends-"));
     roots.push(root);
@@ -83,6 +86,7 @@ const bench = async () => {
     const a = await s2sDaemon("a", { roster: { [OWNER_A]: owner(OWNER_A), [VIC]: { email: VIC, tier: "viewer" } } });
     const b = await s2sDaemon("b", { roster: { [OWNER_B]: owner(OWNER_B) }, routes: () => ({ "POST /system/webext/download": door }) });
     made.push(a, b);
+    const onPc: PcFile[] = [];
     const held = services({
         workspace: workspacePaths(root),
         s2s: a.s2s,
@@ -94,6 +98,7 @@ const bench = async () => {
             state: () => unstubbed<ReturnType<Services["hostHub"]["state"]>>("state", { facts: LAPTOP_FACTS }),
         }),
         sends: createSends({ now: Date.now, changed: () => undefined, failed: (error) => failures.push(error) }),
+        filing: withPc(onPc),
     });
     const failures: unknown[] = [];
     const posted: string[] = [];
@@ -128,7 +133,7 @@ const bench = async () => {
             return { upload, pass: mintDownloadPass({ mediaTickets: tickets }, upload, OWNER_REACH).pass };
         }),
     });
-    return { root, theirs, a, b, send, toB, posted, failures, routes, list, meet: (with_: typeof meet) => void (meet = with_) };
+    return { root, theirs, a, b, send, toB, posted, failures, routes, list, onPc, meet: (with_: typeof meet) => void (meet = with_) };
 };
 
 const files = (paths: string[]): SendSource[] => [{ kind: "workspace", paths }];
@@ -154,7 +159,7 @@ describe("into another sandbox of the person's", () => {
         });
         expect((await readFile(join(theirs, "downloads/film.mp4"))).equals(film)).toBe(true);
         expect(posted).toHaveLength(5);
-        const there = createDownloadsListRoutes(services({ workspace: workspacePaths(theirs), s2s: (await bench()).b.s2s }));
+        const there = createDownloadsListRoutes(services({ workspace: workspacePaths(theirs), s2s: (await bench()).b.s2s, filing: withPc() }));
         expect((await call(there.list, undefined, { context: ADA })).files).toEqual([
             expect.objectContaining({
                 name: "film.mp4",
@@ -324,13 +329,18 @@ describe("into this sandbox's Downloads", () => {
         ]);
     });
 
-    test("a member kept to other folders neither sees it nor puts anything there", async () => {
-        const { root, routes, list } = await bench();
+    test("a member kept to other folders neither sees it nor puts anything there, nor what the PC has", async () => {
+        const { root, routes, list, onPc } = await bench();
+        onPc.push({ id: "pc:7/rent.pdf", name: "rent.pdf", at: 7, size: 4, from: { kind: "web", host: "lettings.test" }, file: "/pc/rent.pdf" });
         await mkdir(join(root, "downloads"));
         await writeFile(join(root, "downloads/plan.pdf"), "mine");
         await writeFile(join(root, "a.txt"), "a");
         const fenced = context({ email: VIC, tier: "writer", areas: ["finance"] });
         expect((await call(list.list, undefined, { context: fenced })).files).toEqual([]);
+        expect((await call(list.list, undefined, { context: ADA })).files.map(({ name, path, onPc: its }) => [name, path, its])).toEqual([
+            ["plan.pdf", "downloads/plan.pdf", undefined],
+            ["rent.pdf", undefined, true],
+        ]);
         await expect(call(routes.start, { sources: files(["downloads/plan.pdf"]), to: { kind: "here" } }, { context: fenced })).rejects.toThrow(
             "outside your access",
         );

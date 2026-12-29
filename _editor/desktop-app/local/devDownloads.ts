@@ -2,8 +2,8 @@ import { emit } from "@tauri-apps/api/event";
 import type { LocalBrowserDownload } from "@intentic/web/local-host";
 
 /* THE DOWNLOADS STOOD IN FOR (src-tauri/src/browser/downloads.rs): one of each kind, the newest on its way and getting there,
-   and each that is whole can be sent. `?downloads` has them begun since the app was, so the button shows, and
-   `?downloads=none` has none. */
+   and each that is whole can be sent. `?downloads` has them begun since the app was, so the button shows,
+   `?downloads=none` has none, and `?downloads=offer` or `on` has the sandbox of an Intentic OS file them, or offer to. */
 
 const query = new URLSearchParams(window.location.search);
 const MB = 1024 * 1024;
@@ -19,10 +19,18 @@ const kept = (id: number, name: string, from: string, minutes: number, size: num
     isNew: query.has(`downloads`),
     ...change,
 });
+const filing = [`offer`, `on`, `off`].find((is) => is === query.get(`downloads`));
 let downloads: readonly LocalBrowserDownload[] =
     query.get(`downloads`) === `none`
         ? []
-        : [
+        : filing === `on`
+          ? [
+                kept(4, `FV_2026_10_0231.pdf`, `moj.orange.example`, 1, 0.2, { filed: `money/invoices/FV_2026_10_0231.pdf` }),
+                kept(3, `blood-results.pdf`, `lab.example`, 12, 0.4, { suggested: `health` }),
+                kept(2, `harbour-map.png`, `media.example`, 60, 3.1),
+                kept(1, `Rent statement October.pdf`, `lettings.example`, 200, 0.1, { filed: `money/rent/Rent statement October.pdf` }),
+            ]
+          : [
               kept(6, `harbour-survey-2026-raw-footage-part-1.mp4`, `media.example`, 0, 212, { state: `going`, total: 840 * MB }),
               kept(5, `Quarterly plan.pdf`, `docs.example`, 3, 2.4),
               kept(4, `invoice-0231.xlsx`, `shop.example`, 48, 0.1, { sent: { name: `Bright Harbor`, sent: 0.1 * MB, state: `done`, path: `downloads/invoice-0231.xlsx` } }),
@@ -57,7 +65,7 @@ const forgetDownloads = (is: (one: LocalBrowserDownload) => boolean): void => {
 };
 /** The commands of the list. `open` shows an address in a tab, and `called` says a sandbox's name by its id or its address. */
 export const downloadVerbs = (
-    given: { readonly id: string; readonly does: string; readonly sandbox: string },
+    given: { readonly id: string; readonly does: string; readonly sandbox: string; readonly folder: string },
     open: (url: string) => void,
     called: (sandbox: string) => string | undefined,
 ): Readonly<Record<string, () => unknown>> => ({
@@ -75,6 +83,14 @@ export const downloadVerbs = (
             const name = downloads.find((one) => one.id === id)?.name ?? ``;
             open(`file:///home/me/Downloads/${given.does === `open` ? encodeURIComponent(name) : ``}`);
         }
+    },
+    browser_filing: () => filing ?? null,
+    browser_filing_open: () => open(`https://app.example/s/this-pc/workspace?show=downloads`),
+    browser_download_file: () => {
+        const id = Number(given.id);
+        const name = downloads.find((one) => one.id === id)?.name ?? ``;
+        downloads = downloads.map(({ filed, suggested, ...one }) => ({ ...one, ...(one.id === id ? {} : { filed, suggested }) }));
+        tellDownloads(id, given.folder === `downloads` ? {} : { filed: `${given.folder}/${name}` });
     },
     browser_downloads_clear: () => forgetDownloads(() => true),
     browser_download_send: () => sendDownload(Number(given.id), called(given.sandbox) ?? given.sandbox),

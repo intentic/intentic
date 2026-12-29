@@ -101,6 +101,10 @@ const RAW_JSON_WRITERS = [
     // What stood here before an item of a copy was put in place, sealed: a file of the copy's own folder, read by its undo
     // alone and gone when the copy is put away.
     "copies/kinds/kept.ts",
+    // Where the PC's downloads went (`.intentic-filed.json`, 2026-12-29), in the PC's own Downloads for the desktop app
+    // there to read (browser/downloads/filed.rs): a note to a program that is not this build, written anew at every change,
+    // its shape fixed in the module (FiledSchema) and one that does not read counted as none.
+    "filing/pc/pc-notes.ts",
     // The record of what used a GPU from here (gpu-use.json, 2026-12-21), beside the boot marker in the logs directory
     // and kept with it (logs/log-files.ts KEPT): written synchronously on each sample that finds use, so a computer that
     // powers off mid-span leaves the span's last moment on disk, read synchronously at the next boot, its shape fixed in

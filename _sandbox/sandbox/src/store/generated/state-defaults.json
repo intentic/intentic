@@ -313,6 +313,32 @@
       }
     ]
   },
+  "workspace:.intentic/config/filing.json": {
+    "folders": [
+      {
+        "value": {},
+        "since": "unreleased"
+      }
+    ],
+    "mixed": [
+      {
+        "value": [],
+        "since": "unreleased"
+      }
+    ],
+    "on": [
+      {
+        "value": false,
+        "since": "unreleased"
+      }
+    ],
+    "rules": [
+      {
+        "value": [],
+        "since": "unreleased"
+      }
+    ]
+  },
   "workspace:.intentic/config/settings.json": {
     "actionRules": [
       {

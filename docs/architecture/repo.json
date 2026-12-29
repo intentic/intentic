@@ -650,6 +650,9 @@
             "group": "sandbox",
             "name": "Workspace",
             "oneLiner": "Your repositories and files, with their history.",
+            "tasks": [
+                "downloads"
+            ],
             "packages": [
                 "_shared/workspace-ignore",
                 "_shared/workspace-setup",
@@ -658,6 +661,7 @@
             ],
             "areas": [
                 "_sandbox/sandbox/src/workspace",
+                "_sandbox/sandbox/src/filing",
                 "_sandbox/sandbox/src/git",
                 "_sandbox/sandbox/src/history",
                 "_sandbox/sandbox/src/environment",

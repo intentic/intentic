@@ -1999,6 +1999,12 @@
       "since": "v1.312.0"
     }
   ],
+  "workspace:.intentic/config/filing.json": [
+    {
+      "type": "{ dismissed?: boolean; folders?: Record<string, { auto?: boolean; line?: string }>; mixed?: string[]; on?: boolean; rules?: { ext: string; folder: string; host: string; id: string; of: number }[] }",
+      "since": "unreleased"
+    }
+  ],
   "workspace:.intentic/config/heavy-commands.json": [
     {
       "type": "{ defaultPool?: string; limit?: number; maxHoldSeconds?: number; memoryGateSeconds?: number; onDeadline?: \"run\" | \"skip\"; rules?: ({ exempt?: boolean; id: string; limit?: number; maxHoldSeconds?: number; onDeadline?: \"run\" | \"skip\"; pattern: string; pool?: string })[]; waitSeconds?: number }",
@@ -2393,6 +2399,10 @@
     {
       "type": "{ arrivals: ({ at: number; download?: { id: string; profile: string; url: string }; from: { host?: string; kind: \"web\" } | { kind: \"computer\"; name: string } | { kind: \"sandbox\"; name?: string } | { contact: string; kind: \"contact\"; name: string }; message?: { id: string; name: string }; name: string; size: number })[] }",
       "since": "v1.487.0"
+    },
+    {
+      "type": "{ arrivals: ({ at: number; download?: { id: string; page?: string; profile: string; url: string }; filed?: true; folder?: string; from?: { host?: string; kind: \"web\" } | { kind: \"computer\"; name: string } | { kind: \"sandbox\"; name?: string } | { contact: string; kind: \"contact\"; name: string }; message?: { id: string; name: string }; name: string; size: number; suggested?: string; sure?: true })[] }",
+      "since": "unreleased"
     }
   ],
   "workspace:.intentic/local/browser/_bookmarks": [

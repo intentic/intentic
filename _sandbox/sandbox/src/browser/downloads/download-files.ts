@@ -1,7 +1,7 @@
 import { readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { statePath } from "../../state-paths.js";
-import { arrivalsIn, DOWNLOADS_FOLDER, landDownload } from "../../workspace/downloads/landing.js";
+import { arrivalPath, arrivalsIn, landDownload } from "../../workspace/downloads/landing.js";
 import type { DownloadRecord } from "./download-tracker.js";
 
 // Where a profile's downloads are while they arrive: `<dir>/.incoming/<id>`, written by Chromium (it names one by its guid)
@@ -36,7 +36,7 @@ export const landKept = async (root: string, profile: string): Promise<void> => 
         for (const name of await readdir(folder)) {
             const file = join(folder, name);
             const info = await stat(file);
-            await landDownload(root, { file, name, size: info.size, at: info.mtimeMs, from: { kind: "web" }, download: { id: entry.name, profile, url: "" } });
+            await landDownload(root, { file, name, size: info.size, at: info.mtimeMs, from: { kind: "web" }, download: { id: entry.name, profile, url: "" }, stays: true });
         }
         await rm(folder, { recursive: true, force: true });
     }
@@ -45,9 +45,10 @@ export const landKept = async (root: string, profile: string): Promise<void> => 
 /** What a profile downloaded that is still where it landed, as records: what a fresh daemon starts the list from. */
 export const landedDownloads = async (root: string, profile: string): Promise<DownloadRecord[]> => {
     const records: DownloadRecord[] = [];
-    for (const { name, size, at, download } of await arrivalsIn(root)) {
-        const file = join(root, DOWNLOADS_FOLDER, name);
-        // moved, renamed or deleted since is the workspace's own business, and no longer this list's.
+    for (const arrival of await arrivalsIn(root)) {
+        const { name, size, at, download } = arrival;
+        const file = join(root, arrivalPath(arrival));
+        // deleted or changed since is the workspace's own business, and no longer this list's.
         if (download?.profile !== profile || (await stat(file).catch(() => undefined))?.size !== size) {
             continue;
         }

@@ -11911,6 +11911,14 @@
             "workflowFix": {
                 "label": "Naprawy",
                 "blurb": "Agent uruchamiany przez „Napraw z agentem” po nieudanej synchronizacji, pushu, commicie, uruchomieniu lub budowaniu albo gdy nie działa aplikacja. Sandbox uruchamia go też automatycznie, gdy nie może wysłać kopii zapasowej."
+            },
+            "fileDownloads": {
+                "label": "Porządkowanie pobranych",
+                "blurb": "Do którego folderu pasuje pobrany plik, albo do żadnego. Robi to tylko model decyzyjny w tym sandboksie, więc nic o Twoich plikach go nie opuszcza."
+            },
+            "folderLines": {
+                "label": "Sugestie folderów",
+                "blurb": "Pisze, do czego służy każdy folder, i proponuje nowe, gdy naciśniesz to w Pobranych."
             }
         },
         "roleBounds": {
@@ -18581,7 +18589,8 @@
                 "folder": "Otwórz folder",
                 "sending": "Wysyłanie do {name}: {sent} z {total}",
                 "sent": "W {name}: {path}",
-                "gone": "Przeniesiony lub usunięty"
+                "gone": "Przeniesiony lub usunięty",
+                "putBack": "Przywróć"
             },
             "hiding": {
                 "hide": "Ukryj coś na tej stronie",
@@ -19835,6 +19844,51 @@
     },
     "downloads": {
         "none": "Jeszcze nic tu nie ma",
-        "folder": "Otwórz folder"
+        "folder": "Otwórz folder",
+        "filing": {
+            "kindFrom": "{kind} z {host}",
+            "anyRule": "Każdy plik z {host}",
+            "nextGoes": "Kolejny {kind} z tej strony też tam trafi",
+            "nextStays": "Kolejny {kind} z tej strony zostanie tutaj",
+            "otherFolder": "Inny folder…",
+            "moveTo": "Przenieś do…",
+            "moveInto": "Przenieś do {folder}",
+            "top": "Folder główny",
+            "forget": "Zapomnij",
+            "suggested": "{count} z sugestią",
+            "stay": "{count} zostaje tutaj | {count} zostają tutaj | {count} zostaje tutaj",
+            "modelToGet": "{label}, działa w tym sandboksie · {size} do pobrania",
+            "modelHere": "{label}, działa w tym sandboksie",
+            "looking": "Przeglądanie plików",
+            "lookedAt": "{looked} z {of}",
+            "getting": "Pobieranie: {label}",
+            "foundNone": "Żaden nie pasuje wyraźnie do jednego folderu",
+            "found": "{count} z {of} trafia do folderu | {count} z {of} trafiają do folderów | {count} z {of} trafia do folderów",
+            "turnOn": "Włącz",
+            "sayFolders": "Opisz foldery",
+            "notNow": "Nie teraz",
+            "offer": "Ułóż je tam, gdzie pasują",
+            "tryIt": "Wypróbuj",
+            "moveSure": "Przenieś {count} do właściwego folderu | Przenieś {count} do właściwych folderów | Przenieś {count} do właściwych folderów",
+            "newFolders": "Zaproponuj foldery",
+            "newNone": "Żaden nowy folder tu nie pasuje",
+            "files": "{count} plik | {count} pliki | {count} plików",
+            "make": "Utwórz",
+            "settings": "Porządkowanie",
+            "title": "Porządkowanie pobranych",
+            "switch": "Porządkuj to, co przychodzi",
+            "folders": "Do czego jest każdy folder",
+            "noFolders": "Nie ma jeszcze folderów",
+            "writeLines": "Dopisz brakujące",
+            "lineHere": "Co tu trafia?",
+            "published": "Publiczny, więc tylko sugestia",
+            "suggests": "Tylko sugestia",
+            "backedUp": "Jego pliki trafiają do zdalnego repozytorium Git",
+            "goesIn": "Pliki trafiają",
+            "learned": "Zapamiętane",
+            "stays": "Zostaje w Pobranych",
+            "file": "plik",
+            "onPc": "Na komputerze"
+        }
     }
 }

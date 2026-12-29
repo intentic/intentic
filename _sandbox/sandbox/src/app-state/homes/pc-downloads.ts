@@ -63,9 +63,25 @@ export interface PcDownloadsInput {
 
 // Where it stands now, for what a turn is told; a folder that is not there is not spoken of.
 let standing: string | undefined;
+const followers = new Set<(at: string | undefined) => void>();
+const stands = (at: string | undefined): void => {
+    if (at !== standing) {
+        standing = at;
+        for (const hear of followers) {
+            hear(at);
+        }
+    }
+};
 
 /** Where this sandbox has its PC's Downloads, while it has them. */
 export const pcDownloadsAt = (): string | undefined => standing;
+
+/** The same, told now and whenever it is another; answers how to stop. */
+export const followPcDownloads = (hear: (at: string | undefined) => void): (() => void) => {
+    followers.add(hear);
+    hear(standing);
+    return () => followers.delete(hear);
+};
 
 const isEmpty = async (dir: string): Promise<boolean> => {
     try {
@@ -104,7 +120,7 @@ export const createPcDownloads = ({ home, members, rosters, onPolicy, logger, so
         const mounts = await ports.mounts();
         const way = mountAt(mounts, source);
         if (way === undefined) {
-            standing = undefined;
+            stands(undefined);
             return false;
         }
         const covered = way.source === COVER;
@@ -113,10 +129,10 @@ export const createPcDownloads = ({ home, members, rosters, onPolicy, logger, so
             if (covered) {
                 await ports.unmount(source);
             }
-            standing = placed[0] ?? (await place());
+            stands(placed[0] ?? (await place()));
             return true;
         }
-        standing = undefined;
+        stands(undefined);
         for (const spot of placed) {
             await ports.unmount(spot);
         }

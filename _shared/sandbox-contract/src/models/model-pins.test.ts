@@ -127,3 +127,18 @@ describe(`a job and the kinds of model it takes`, () => {
         expect(pinKinds([], { ...pin(`kimi:kimi-k3`), harness: `codex` })).toEqual([`text`]);
     });
 });
+
+describe(`a job that stays on this machine`, () => {
+    const here = { provider: `endpoint/d1`, ready: true, models: [], installed: true, produces: { "d1-2B": [`decisions`] } } as const;
+    const away = { provider: `endpoint/router`, ready: true, models: [], produces: { "gpt-decide": [`decisions`] } } as const;
+    const text = { provider: `claude`, ready: true, models: [`haiku`] } as const;
+    const elsewhere = { provider: `endpoint/router`, model: `gpt-decide` } as const;
+
+    it(`runs on the sandbox's own decision model, whatever its setup names first`, () => {
+        expect(jobPins(`file-downloads`, [elsewhere, { provider: `claude`, model: `haiku` }], [here, away, text])).toEqual([{ provider: `endpoint/d1`, model: `d1-2B` }]);
+    });
+
+    it(`has nothing to run on where the sandbox serves none`, () => {
+        expect(jobPins(`file-downloads`, [elsewhere, { provider: `claude`, model: `haiku` }], [away, text])).toEqual([]);
+    });
+});

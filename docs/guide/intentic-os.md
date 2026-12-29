@@ -20,7 +20,7 @@ For several PCs, a stick can carry a [key file](../../_hosts/os/README.md#a-stic
 
 ## Work on the PC
 
-The first sign-in creates this PC's sandbox, which **Super+0** opens. It sees Downloads until you invite somebody. [Copy apps and tools](copy-sandbox.md) from another. **System settings ▸ Sandboxes** manages all.
+The first sign-in creates this PC's sandbox, which **Super+0** opens. It sees Downloads until you invite somebody, and can [file them](downloads.md). [Copy apps and tools](copy-sandbox.md) from another. **System settings ▸ Sandboxes** manages all.
 
 **Send to…** copies a download elsewhere.
 
@@ -30,7 +30,7 @@ Five idle minutes, a closed lid or a short power press locks the screen, not the
 
 ![An update fills the spare system slot. After restart, checks keep the new slot or return to the old one; your data stays untouched.](intentic-os/updates.svg)
 
-Updates download daily and start with the next restart. If anything does not come up, the old version returns. Use **System settings ▸ System ▸ Roll back** to go back yourself.
+Updates download daily and start with the next restart. If one fails, the old version returns. Use **System settings ▸ System ▸ Roll back** to go back.
 
 Your files, sandboxes and settings live apart from both slots. [Recovery](intentic-os-recovery.md) leaves them alone.
 

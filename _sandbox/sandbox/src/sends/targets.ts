@@ -48,8 +48,8 @@ const counted = (progress: SendProgress) => {
 const totalOf = (sources: readonly OpenedSource[]): number => sources.reduce((sum, source) => sum + source.size, 0);
 const NO_ROOM = "There is not enough free disk space in this sandbox.";
 
-/** Into this sandbox's own Downloads. */
-export const sendHere = async (root: string, sources: readonly OpenedSource[], progress: SendProgress): Promise<SendEnd> => {
+/** Into this sandbox's own Downloads, or the folder each belongs in; `stays` for a sender who may put files nowhere else. */
+export const sendHere = async (root: string, sources: readonly OpenedSource[], progress: SendProgress, stays = false): Promise<SendEnd> => {
     const reading = counted(progress);
     const paths: string[] = [];
     for (const source of sources) {
@@ -66,6 +66,7 @@ export const sendHere = async (root: string, sources: readonly OpenedSource[], p
                 size: source.size,
                 from: source.from ?? { kind: "sandbox" },
                 ...opt("message", source.message),
+                stays,
             });
             if (path === undefined) {
                 throw new SendFailed(NAME_TAKEN);

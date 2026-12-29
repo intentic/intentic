@@ -258,6 +258,13 @@ export const createWorkspaceRoutes = (services: Services) => {
             }
             await services.files.move(from, to);
             wrote(from, to);
+            // What arrived is followed to where it went, on the shared tree: a branch's files are its own copies.
+            const { root } = services.workspace;
+            if (from !== to && isInside(root, from) && isInside(root, to)) {
+                await services.filing
+                    .moved(relative(root, from), relative(root, to))
+                    .catch((error: unknown) => services.logger.warn({ err: error }, "filing: a move was not followed"));
+            }
             return { ok: true } as const;
         }),
         // The one write whose source may sit inside an archive: copying out is how a member reaches the workspace

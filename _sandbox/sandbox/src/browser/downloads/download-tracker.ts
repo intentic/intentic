@@ -11,6 +11,8 @@ export interface DownloadRecord {
     readonly profile: string;
     name: string;
     readonly url: string;
+    // The title of the page it was started from, which often says what the file's own name does not; undefined where none did.
+    page?: string | undefined;
     state: BrowserDownload["state"];
     receivedBytes: number;
     totalBytes: number | undefined;
