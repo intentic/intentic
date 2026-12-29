@@ -92,7 +92,7 @@ export const pageOf = (tab: LocalBrowserTab, active: number | null): BrowserPage
     active: tab.id === active,
     loading: tab.loading,
     ...(tab.going === undefined ? {} : { navigation: tab.going }),
-    canGoBack: tab.back,
+    canGoBack: tab.back || tab.returns === true,
     canGoForward: tab.forward,
     ...(tab.title === undefined ? {} : { title: tab.title }),
     ...(tab.favicon === undefined ? {} : { favicon: tab.favicon }),

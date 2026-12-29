@@ -14,7 +14,7 @@ use std::io::{self, Read, Write};
 
 /// Counted up with every change to what is said here: an app and a program that differ in it do not go together, and the
 /// app then uses the system's engine.
-pub const SPEAKS: u32 = 12;
+pub const SPEAKS: u32 = 13;
 
 /// Longest frame taken: a file of the app's, or a picture of a large screen.
 const LONGEST: usize = 256 * 1024 * 1024;
@@ -275,6 +275,17 @@ pub enum Order {
     /// No more of it. The one it was at last stays selected.
     FindEnd {
         page: u32,
+    },
+    /// The page as large as it was made, after the keys or the wheel made it larger or smaller.
+    ResetZoom {
+        page: u32,
+    },
+    /// The page stays on `site`, a host and all that is under it: a link pressed in it that goes to another is a
+    /// [`Word::Link`]. Not one that takes the way back along, as a sign-in does, nor where the site itself sends it. None,
+    /// it goes where it likes.
+    Hold {
+        page: u32,
+        site: Option<String>,
     },
     Quit,
 }
@@ -602,7 +613,7 @@ mod tests {
             });
         assert_eq!(
             (SPEAKS, format!("{mark:x}").as_str()),
-            (12, "94dafa7d1fbc4baf")
+            (13, "1469fad9653296d8")
         );
     }
 

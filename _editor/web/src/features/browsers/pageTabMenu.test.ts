@@ -123,5 +123,18 @@ describe(`a web page tab's own menu`, () => {
         run(other, `Pin tab`);
         run(held, `Unpin tab`);
         expect(act.calls).toEqual([`pin`, `unpin`]);
+
+        const away = { ...pinning, pinnedPage: () => void act.calls.push(`home`) };
+        const strayed = tabMenu({
+            page: page(`a`),
+            pages,
+            pinned: new Set([`a`]),
+            closed: [],
+            words: { ...said, pinnedPage: `Back to pinned page` },
+            act: away,
+        });
+        expect(rows(strayed)).toStartWith(`Reload | Duplicate | Back to pinned page | Unpin tab | `);
+        run(strayed, `Back to pinned page`);
+        expect(act.calls.at(-1)).toBe(`home`);
     });
 });

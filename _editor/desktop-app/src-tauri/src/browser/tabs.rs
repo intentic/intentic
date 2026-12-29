@@ -119,6 +119,18 @@ pub struct Tab {
     /// Held at the strip's start, drawn as its icon alone, and spared by "Close other tabs".
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
+    /// The address it was pinned at, which it comes back on (pinned_site.rs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub home: Option<String>,
+    /// The tab whose page opened it.
+    #[serde(skip)]
+    pub opener: Option<u32>,
+    /// Back leaves it for that one ([`Tabs::returns`]), as the strip's page is told.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub returns: bool,
+    /// How large its page is, in hundredths of what it was made; not said where it is as it was made.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zoom: Option<u32>,
     /// The editor draws it, and no site.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drawn: Option<Drawn>,
@@ -244,6 +256,7 @@ impl Tabs {
                 title: tab.title,
                 favicon: tab.favicon,
                 pinned: tab.pinned,
+                home: tab.home,
                 drawn: tab.drawn,
                 sandbox: tab.sandbox,
                 account: tab.account,
@@ -416,6 +429,13 @@ impl Tabs {
         }
     }
 
+    /// The tab Back goes to from tab `id`, closing it: the one it was opened from, where its own page has nothing before it.
+    /// A pinned tab is there to stay.
+    pub fn returns(&self, id: u32) -> Option<u32> {
+        let tab = self.get(id).filter(|tab| !tab.back && !tab.pinned)?;
+        tab.opener.filter(|opener| self.at(*opener).is_some())
+    }
+
     /// Puts `tab` in the place of tab `id`, which is gone and not to be brought back. On the strip it is that one still.
     pub fn swap(&mut self, id: u32, tab: Tab) -> bool {
         let Some(at) = self.at(id) else {
@@ -431,6 +451,7 @@ impl Tabs {
         self.list[at] = Tab {
             key: (key != tab.id).then_some(key),
             pinned: was.pinned,
+            home: was.home.clone(),
             split: was.split,
             share: was.share,
             // What the editor draws is signed in as nobody but the person.
@@ -735,6 +756,7 @@ impl Tabs {
             title: was.title,
             favicon: was.favicon,
             pinned: was.pinned,
+            home: was.home,
             drawn: was.drawn,
             sandbox: was.sandbox,
             account: was.account,
@@ -786,6 +808,7 @@ impl Tabs {
             return;
         };
         tab.pinned = pinned;
+        tab.home = (pinned && tab.is_site()).then(|| tab.url.clone());
         let moved = self.beside(id);
         let (tabs, rest) = std::mem::take(&mut self.list)
             .into_iter()
@@ -843,6 +866,39 @@ mod tests {
         assert_eq!(tabs.active(), Some(1));
         tabs.close(1);
         assert_eq!(tabs.active(), None);
+    }
+
+    #[test]
+    fn back_goes_to_the_tab_it_was_opened_from_while_its_own_page_has_nothing_before_it() {
+        let mut tabs = three();
+        let mut from = Tab::new(4, "https://4.test/");
+        from.opener = Some(2);
+        tabs.open_from(2, from, true);
+        assert_eq!((tabs.returns(4), tabs.returns(3)), (Some(2), None));
+        tabs.get_mut(4).unwrap().back = true;
+        assert_eq!(tabs.returns(4), None);
+        tabs.get_mut(4).unwrap().back = false;
+        tabs.pin(4, true);
+        assert_eq!(tabs.returns(4), None);
+        tabs.pin(4, false);
+        tabs.close(2);
+        assert_eq!(tabs.returns(4), None);
+    }
+
+    #[test]
+    fn a_tab_is_held_to_the_address_it_was_pinned_at_until_it_is_let_go() {
+        let mut tabs = three();
+        tabs.pin(2, true);
+        tabs.get_mut(2).unwrap().url = "https://2.test/far".to_string();
+        let home = |tabs: &Tabs| tabs.get(2).unwrap().home.clone();
+        assert_eq!(home(&tabs).as_deref(), Some("https://2.test/"));
+        tabs.swap(2, Tab::new(4, "https://2.test/other"));
+        assert_eq!(
+            tabs.get(4).unwrap().home.as_deref(),
+            Some("https://2.test/")
+        );
+        tabs.pin(4, false);
+        assert_eq!(tabs.get(4).unwrap().home, None);
     }
 
     #[test]

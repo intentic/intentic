@@ -362,6 +362,8 @@ const arrive = (id: number, url: string, step = false): void => {
             title: name ?? `${new URL(url).host.replace(/^www\./, ``)}: a page`,
             readable: isArticle(url),
             crashed: new URL(url).host.startsWith(`crash.`),
+            // One at `large.` is read larger than it was made.
+            zoom: new URL(url).host.startsWith(`large.`) ? 125 : undefined,
             ...(trouble === undefined ? {} : { trouble }),
         });
         // One at `meet.` asks for what a call does.
@@ -565,7 +567,7 @@ const pressBar = ({ id, item, said: done }: Extract<LocalBrowserAct, { readonly 
 };
 
 const pinTab = (id: number, pinned: boolean): void => {
-    put(id, { pinned });
+    put(id, { pinned, home: pinned ? state.tabs.find((tab) => tab.id === id)?.url : undefined });
     setTabs(state.tabs);
 };
 // A sandbox is pinned with or without a tab, and pinned it has one, behind what is in front.
@@ -707,6 +709,9 @@ const act = (asked: LocalBrowserAct): void => {
             }
             return;
         }
+        case `resetZoom`:
+            put(asked.id, { zoom: undefined });
+            break;
         case `pane`:
             state = { ...state, active: asked.id };
             break;

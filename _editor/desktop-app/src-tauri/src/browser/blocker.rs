@@ -4,7 +4,8 @@
 //!
 //! - ASKED FOR: each request is judged before it leaves (`judged`). One that is an advert's is answered here instead, with
 //!   nothing, or with what the list says keeps the site going (`redirect=`). On Linux WebKit judges them itself, by the
-//!   same lists handed to it as its own rules, and says nothing of what it stopped, so nothing is counted there.
+//!   same lists handed to it as its own rules, and says nothing of what it stopped, so nothing is counted there. Our own
+//!   engine's are judged once more by the name a tracker hides behind (blocker/cloaked.rs).
 //! - SHOWN: the page's own script (looks.rs) asks what to hide at its address, then about the classes and ids it meets.
 //! - RUN: a list may switch a site's advert code off with a small function (`+js(…)`), which must be there before the
 //!   site's first script (`before`). They are `@intentic/page-looks`'s own; one a list would have to be trusted for has no
@@ -38,6 +39,8 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Webview};
 use tokio::sync::watch;
 
+#[cfg(target_os = "linux")]
+pub mod cloaked;
 pub mod consent;
 pub mod disguise;
 mod languages;
@@ -131,6 +134,8 @@ pub struct Blocker {
     engine: watch::Sender<Option<Arc<Judge>>>,
     stopped: HashMap<u32, Stopped>,
     secrets: disguise::Secrets,
+    #[cfg(target_os = "linux")]
+    names: cloaked::Names,
     /// Says the lists wanted are others now; none before the first page is up.
     wake: Option<tokio::sync::mpsc::UnboundedSender<()>>,
     /// When the lists were first asked for.
@@ -151,6 +156,8 @@ impl Blocker {
             engine: watch::Sender::new(None),
             stopped: HashMap::new(),
             secrets: disguise::Secrets::default(),
+            #[cfg(target_os = "linux")]
+            names: cloaked::Names::default(),
             wake: None,
             began: None,
             seen: HashSet::new(),
@@ -225,6 +232,19 @@ impl Blocker {
     pub fn private_gone(&mut self) {
         self.chosen.sites.private_gone();
         self.secrets.private_gone();
+        #[cfg(target_os = "linux")]
+        self.names.private_gone();
+    }
+
+    /// Counts `asked` among what tab `id`'s page was not let have, and answers whether it is the first since it was told.
+    #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+    fn stop(&mut self, id: u32, asked: &Asked) -> bool {
+        let stopped = self.stopped.entry(id).or_default();
+        stopped.count += 1;
+        if matches!(asked.kind, "image" | "subdocument") {
+            stopped.holes.push(asked.url.to_string());
+        }
+        stopped.count == 1
     }
 }
 
@@ -632,25 +652,21 @@ pub fn judged(
 ) -> Option<Instead> {
     let engine = app.state::<Browser>().blocker().engine_for(page, private)?;
     let instead = instead(&engine, asked)?;
-    // Told together: a page of adverts is stopped a hundred times in its first second.
-    let browser = app.state::<Browser>();
-    let is_first = {
-        let mut blocker = browser.blocker();
-        let stopped = blocker.stopped.entry(id).or_default();
-        stopped.count += 1;
-        if matches!(asked.kind, "image" | "subdocument") {
-            stopped.holes.push(asked.url.to_string());
-        }
-        stopped.count == 1
-    };
-    if is_first {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(150)).await;
-            tell_stopped(&app, id);
-        });
-    }
+    count(app, id, asked);
     Some(instead)
+}
+
+/// Tab `id`'s page was not let have `asked`. Told together: a page of adverts is stopped a hundred times in its first second.
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+fn count(app: &AppHandle, id: u32, asked: &Asked) {
+    if !app.state::<Browser>().blocker().stop(id, asked) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        tell_stopped(&app, id);
+    });
 }
 
 /// Pure.
@@ -974,6 +990,17 @@ mod tests {
         assert_eq!((frame.status, frame.kind.as_str()), (200, "text/html"));
         assert!(judged("https://ads.test/ok.js", "script").is_none());
         assert!(judged("https://site.test/a.js", "script").is_none());
+    }
+
+    #[test]
+    fn all_a_page_is_kept_from_is_counted_and_its_holes_are_known_by_the_pages_own_names() {
+        let mut blocker = Blocker::load(PathBuf::from("/nowhere/blocker.json"));
+        let url = "https://metrics.site.test/a.png";
+        assert!(blocker.stop(7, &asked(url, "image")));
+        assert!(!blocker.stop(7, &asked("https://metrics.site.test/a.js", "script")));
+        assert!(blocker.stop(8, &asked(url, "subdocument")));
+        let stopped = &blocker.stopped[&7];
+        assert_eq!((stopped.count, &stopped.holes), (2, &vec![url.to_string()]));
     }
 
     #[test]

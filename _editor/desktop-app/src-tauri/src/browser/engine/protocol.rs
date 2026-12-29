@@ -4,6 +4,8 @@
 use super::{send_with, with_page};
 use intentic_browser_wire::Order;
 use serde_json::{json, Value};
+use std::future::Future;
+use std::time::Duration;
 use tauri::AppHandle;
 use tokio::sync::oneshot;
 
@@ -100,6 +102,22 @@ pub fn bind(app: &AppHandle, id: u32, session: &str, world: &Value, name: &str) 
     call(app, id, session, "Runtime.addBinding", given);
 }
 
+/// How often a page that is asked something is woken: the engine lets one it had resting work for five seconds.
+const WAKES: Duration = Duration::from_secs(4);
+
+/// What comes of `answer`, which page `id` is asked for and works on until it is there. One that is long behind others
+/// rests (`RESTS` in the windows' program), and would get to it only now and then.
+async fn awake<T>(app: &AppHandle, id: u32, answer: impl Future<Output = T>) -> T {
+    let mut answer = std::pin::pin!(answer);
+    loop {
+        let on = json!({ "state": "active" });
+        call(app, id, PAGE, "Page.setWebLifecycleState", on);
+        if let Ok(answer) = tokio::time::timeout(WAKES, answer.as_mut()).await {
+            return answer;
+        }
+    }
+}
+
 /// Runs `body`, that of an async function answering text, in `world`.
 pub async fn run(app: &AppHandle, id: u32, world: &Value, body: &str) -> Result<String, String> {
     let given = json!({
@@ -109,9 +127,8 @@ pub async fn run(app: &AppHandle, id: u32, world: &Value, body: &str) -> Result<
         "returnByValue": true,
         "userGesture": true,
     });
-    let ran = call(app, id, PAGE, "Runtime.evaluate", given)
-        .heard()
-        .await?;
+    let answer = call(app, id, PAGE, "Runtime.evaluate", given).heard();
+    let ran = awake(app, id, answer).await?;
     ran["result"]["value"]
         .as_str()
         .map(str::to_string)

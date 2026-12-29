@@ -109,6 +109,11 @@ type Place = fn(&mut Page) -> &mut HashMap<String, Option<String>>;
 /// How long what it is to begin with may take to be there: past it the page goes without.
 const BEGINS_WITHIN: Duration = Duration::from_secs(2);
 
+/// Keeps a page from being stopped behind others, as the engine does with those that have been there for long: none that
+/// holds a lock is. A sandbox's may be sending a file, or say on the strip that an agent is done.
+const NEVER_RESTS: &str =
+    "navigator.locks?.request('intentic-open', { mode: 'shared' }, () => new Promise(() => {}));";
+
 /// How many sites' scripts a page keeps; with one more it begins again.
 const KEPT: usize = 32;
 
@@ -203,6 +208,11 @@ fn begin(app: &AppHandle, id: u32, kind: Kind, url: &str) {
             protected::begin(app, id, PAGE);
             notified::begin(app, id, PAGE);
             call(app, id, PAGE, "Security.enable", json!({}));
+            if is_agents(app, id) {
+                // An agent works in it out of the person's sight: it takes itself to be in front, and never rests.
+                let on = json!({ "enabled": true });
+                call(app, id, PAGE, "Emulation.setFocusEmulationEnabled", on);
+            }
             // Not in the document it waits on, which would take what the first of its own is to be given back.
             if let Some(script) = looks::first(app, id, private) {
                 begin_with(app, id, PAGE, &script, false);
@@ -212,10 +222,11 @@ fn begin(app: &AppHandle, id: u32, kind: Kind, url: &str) {
         }
         Kind::Editor => {
             let origin = hosted::app_origin(&app.state::<AppState>());
+            let scripts = hosted::init_scripts(app, &editor::label(id), &origin);
             begin_own(
                 app,
                 id,
-                hosted::init_scripts(app, &editor::label(id), &origin),
+                scripts.into_iter().chain([NEVER_RESTS.to_string()]),
             );
         }
         Kind::File { .. } => {
@@ -237,6 +248,13 @@ fn begin(app: &AppHandle, id: u32, kind: Kind, url: &str) {
             send(&app, Order::Go { page: id, url });
         }
     });
+}
+
+/// Whether an agent opened tab `id`.
+fn is_agents(app: &AppHandle, id: u32) -> bool {
+    app.state::<Browser>()
+        .with_host_of(id, |_, host| host.tabs.get(id).is_some_and(|tab| tab.agent))
+        .unwrap_or_default()
 }
 
 /// Every document of page `id`'s own begins with `scripts`: a frame of it is somebody else's.
@@ -703,7 +721,13 @@ pub fn heard(app: &AppHandle, word: Word, bytes: Vec<u8>) {
             }
             hear(page, Said::Going(url));
         }
-        Word::Loading { page, loading } => hear(page, Said::Loading(loading)),
+        Word::Loading { page, loading } => {
+            hear(page, Said::Loading(loading));
+            // A site is as large as it was made last, in whichever tab.
+            if !loading && matches!(kind(page), Some(Kind::Web { .. })) {
+                ask_size(app, page);
+            }
+        }
         Word::Steps {
             page,
             back,
@@ -817,6 +841,22 @@ fn copying(text: &str) -> String {
     )
 }
 
+/// Has it said how large page `id` is, as the engine draws it.
+fn ask_size(app: &AppHandle, id: u32) {
+    let said = call(app, id, PAGE, "Page.getLayoutMetrics", json!({}));
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let Ok(said) = said.heard().await else {
+            return;
+        };
+        if let Some(size) = said["cssVisualViewport"]["zoom"].as_f64() {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let size = (size * 100.0).round() as u32;
+            super::super::hear(&app, id, Said::Zoom(size));
+        }
+    });
+}
+
 fn happened(app: &AppHandle, id: u32, session: &str, method: &str, given: Value) {
     let private = match with_page(app, id, |page| page.kind) {
         Some(Kind::Web { private }) => private,
@@ -843,6 +883,8 @@ fn happened(app: &AppHandle, id: u32, session: &str, method: &str, given: Value)
                 let _ = waits.send(given);
             }
         }
+        // By the keys or the wheel, in this tab or another of its site's.
+        "Page.frameResized" if session == PAGE => ask_size(app, id),
         "Page.frameNavigated" => {
             let frame = &given["frame"];
             if session == PAGE && frame["parentId"].is_null() {
@@ -1058,6 +1100,10 @@ fn link(app: &AppHandle, id: u32, url: &str) {
     let (app, link) = (app.clone(), url.to_string());
     tauri::async_runtime::spawn(async move {
         match (address::goes(&to), kind) {
+            // Out of the site its tab is pinned on.
+            (address::Goes::Here, Kind::Web { .. }) => {
+                super::super::opened_from(&app, id, &link, true);
+            }
             (address::Goes::App, Kind::Web { .. }) => {
                 crate::handle_intentic_link(&app, &link, Source::External);
             }
@@ -1179,6 +1225,18 @@ pub struct Asked {
     pub origin: Option<String>,
 }
 
+impl Asked {
+    /// As the lists are asked about it.
+    fn judged(&self) -> blocker::Asked<'_> {
+        blocker::Asked {
+            url: &self.url,
+            from: &self.from,
+            kind: &self.kind,
+            method: &self.method,
+        }
+    }
+}
+
 pub fn judged(app: &AppHandle, ask: u64, id: u32, mut asked: Asked) {
     let page = with_page(app, id, |page| (page.at.clone(), page.kind));
     let Some((mut at, Kind::Web { private })) = page else {
@@ -1231,18 +1289,39 @@ fn goes(app: &AppHandle, ask: u64, strict: bool) {
 }
 
 fn judge(app: &AppHandle, ask: u64, id: u32, at: &str, private: bool, asked: Asked) {
-    let request = blocker::Asked {
-        url: &asked.url,
-        from: &asked.from,
-        kind: &asked.kind,
-        method: &asked.method,
-    };
-    match blocker::judged(app, id, at, private, &request) {
+    let request = asked.judged();
+    if let Some(instead) = blocker::judged(app, id, at, private, &request) {
+        return ends(app, ask, at, private, asked.origin, Some(instead));
+    }
+    // By the name that is really behind the one asked for, which may have to be looked up first.
+    match blocker::cloaked::judged(app, id, at, private, &request) {
+        Ok(found) => ends(app, ask, at, private, asked.origin, found),
+        Err(name) => {
+            let (app, at) = (app.clone(), at.to_string());
+            tauri::async_runtime::spawn(async move {
+                name.comes().await;
+                let found = blocker::cloaked::judged(&app, id, &at, private, &asked.judged());
+                ends(&app, ask, &at, private, asked.origin, found.unwrap_or(None));
+            });
+        }
+    }
+}
+
+/// Answers for a request with what was found to say `instead` of its site, or lets it go.
+fn ends(
+    app: &AppHandle,
+    ask: u64,
+    at: &str,
+    private: bool,
+    origin: Option<String>,
+    instead: Option<blocker::Instead>,
+) {
+    match instead {
         None => goes(app, ask, blocker::is_strict(app, at, private)),
         Some(instead) => {
             let reply = Reply {
                 status: instead.status,
-                headers: heads(instead.status, asked.origin),
+                headers: heads(instead.status, origin),
                 mime: instead.kind,
                 ..Reply::default()
             };

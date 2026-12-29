@@ -85,6 +85,36 @@ describe(`a page with adverts on it`, () => {
         expect(texts).toEqual([expect.stringMatching(/^@layer [a-z]{8}\{\.late\{display:none!important\}\}$/)]);
     });
 
+    it(`knows what is gone again in a moment by the time it comes back`, async () => {
+        const asked: string[] = [];
+        const hidden = async (classes: readonly string[]) => {
+            asked.push(...classes);
+            return { hide: [], notices: [] };
+        };
+        new Hiding({ ...given, tells: true }, { hidden, stopped: async () => [] }).begin();
+        await settled();
+        document.body.insertAdjacentHTML(`beforeend`, `<div class="tried"><p class="out"></p></div>`);
+        await Promise.resolve();
+        document.querySelector(`.tried`)?.remove();
+        await settled();
+        expect(asked).toEqual([`banner`, `tried`, `out`]);
+    });
+
+    it(`takes out what a story turns out to be that comes later, piece by piece`, async () => {
+        const tile = (id: string, word: string): string =>
+            `<article class="card" id="${id}"><small>${word}</small><a href="/${id}">A story</a></article>`;
+        document.body.innerHTML = `<main>${[`a`, `b`, `c`].map((id) => tile(id, `News`)).join(``)}</main>`;
+        new Hiding({ ...given, tells: true }, { hidden: async () => undefined, stopped: async () => [] }).begin();
+        await settled();
+        document.querySelector(`main`)?.insertAdjacentHTML(`beforeend`, `<article class="card" id="d"></article>`);
+        const story = document.querySelector(`#d`);
+        story?.append(document.createElement(`small`));
+        story?.firstElementChild?.append(`Sponsored`);
+        story?.insertAdjacentHTML(`beforeend`, `<a href="/d">Buy</a>`);
+        await settled();
+        expect([`a`, `b`, `c`, `d`].map(mark)).toEqual([false, false, false, true]);
+    });
+
     it(`closes the place of a frame it was not let have, where the engine does not say`, async () => {
         document.body.innerHTML = `<iframe id="ad" src="https://ads.test/a"></iframe><iframe id="own" src="https://site.test/b"></iframe>`;
         for (const frame of document.querySelectorAll(`iframe`)) {
@@ -113,7 +143,12 @@ describe(`a page with adverts on it`, () => {
         expect(waiting).toMatch(/\[data-[a-z]{8}="n"\]\{opacity:0/);
         expect(waiting).toContain(`.cmp{opacity:0`);
         expect(waiting).toContain(`.consent{opacity:0`);
-        expect(document.querySelector(`#wall`)?.getAttributeNames().some((name) => name.startsWith(`data-`))).toBe(true);
+        expect(
+            document
+                .querySelector(`#wall`)
+                ?.getAttributeNames()
+                .some((name) => name.startsWith(`data-`)),
+        ).toBe(true);
         hiding.lift(false);
         expect(sheets.at(-1)).toContain(`.consent{display:none`);
         expect(texts).toEqual([]);

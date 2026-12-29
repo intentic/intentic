@@ -240,6 +240,12 @@ impl Sheet {
         }
     }
 
+    pub fn reset_zoom(&self) {
+        if let Some(page) = self.id {
+            send(&self.app, Order::ResetZoom { page });
+        }
+    }
+
     pub fn close(&self) {
         match self.id {
             Some(id) => page::close(&self.app, id),
@@ -370,6 +376,13 @@ pub fn editors(app: &AppHandle) -> Vec<Sheet> {
             id: Some(*id),
         })
         .collect()
+}
+
+/// Page `id` stays on `site`, or goes where it likes: said again wherever it goes (pinned_site.rs).
+pub fn hold(app: &AppHandle, id: u32, site: Option<String>) {
+    if with_page(app, id, |_| ()).is_some() {
+        send(app, Order::Hold { page: id, site });
+    }
 }
 
 /// The app ends, and the engine before it.

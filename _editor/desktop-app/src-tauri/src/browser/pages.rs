@@ -436,6 +436,17 @@ pub fn step(page: &View, step: Step) {
     }
 }
 
+/// A page as large as it was made. WebKitGTK does not say how large one is, so nobody is offered it there.
+pub fn reset_zoom(page: &View) {
+    match page {
+        View::Webview(page) => {
+            let _ = page.set_zoom(1.0);
+        }
+        #[cfg(target_os = "linux")]
+        View::Engine(sheet) => sheet.reset_zoom(),
+    }
+}
+
 /// Marks `text` wherever it stands in tab `id`'s page, and goes to one of them: a `step` on from the last, or anew. What it
 /// finds is said to find.rs `found`.
 pub fn find(page: &View, id: u32, text: &str, step: Option<Way>) {
@@ -1204,6 +1215,7 @@ mod native {
 #[cfg(windows)]
 mod native {
     use super::super::permissions::{asked, Permission};
+    use super::super::pinned_site;
     use super::*;
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::{
@@ -1213,7 +1225,7 @@ mod native {
         FindStartCompletedHandler, FocusChangedEventHandler, GetFaviconCompletedHandler,
         HistoryChangedEventHandler, NavigationCompletedEventHandler,
         NavigationStartingEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler,
-        SourceChangedEventHandler,
+        SourceChangedEventHandler, ZoomFactorChangedEventHandler,
     };
     use windows::core::{Interface, BOOL, HSTRING, PWSTR};
     use windows::Win32::Foundation::HWND;
@@ -1706,9 +1718,43 @@ mod native {
             let _ = core.add_NavigationStarting(
                 &NavigationStartingEventHandler::create(Box::new(move |_, args| {
                     if let Some(args) = args {
-                        let mut url = PWSTR::null();
+                        let (mut url, mut pressed, mut sent) = (PWSTR::null(), BOOL(0), BOOL(0));
                         args.Uri(&mut url)?;
-                        hear(&on_start, id, Word::Going(take_pwstr(url)));
+                        args.IsUserInitiated(&mut pressed)?;
+                        args.IsRedirected(&mut sent)?;
+                        let url = take_pwstr(url);
+                        // A form that is sent somewhere brings what was filled in, which another tab would not.
+                        let mut filled_in = BOOL(0);
+                        args.RequestHeaders()?
+                            .Contains(&HSTRING::from("Content-Type"), &mut filled_in)?;
+                        if pressed.as_bool()
+                            && !sent.as_bool()
+                            && !filled_in.as_bool()
+                            && pinned_site::leaves(&on_start, id, &url)
+                        {
+                            args.SetCancel(true)?;
+                            // Off its own event: another page is made for it.
+                            let app = on_start.clone();
+                            tauri::async_runtime::spawn(async move {
+                                super::super::opened_by_page(&app, id, &url);
+                            });
+                            return Ok(());
+                        }
+                        hear(&on_start, id, Word::Going(url));
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            );
+            let on_zoom = app.clone();
+            let _ = view.controller().add_ZoomFactorChanged(
+                &ZoomFactorChangedEventHandler::create(Box::new(move |controller, _| {
+                    if let Some(controller) = controller {
+                        let mut size = 1.0f64;
+                        controller.ZoomFactor(&mut size)?;
+                        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                        let size = (size * 100.0).round() as u32;
+                        hear(&on_zoom, id, Word::Zoom(size));
                     }
                     Ok(())
                 })),

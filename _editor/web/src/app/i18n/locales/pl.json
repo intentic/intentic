@@ -18252,6 +18252,7 @@
             "privateNote": "Bez historii, bez zapamiętanych logowań, bez agentów.",
             "pinTab": "Przypnij kartę",
             "unpinTab": "Odepnij kartę",
+            "pinnedPage": "Wróć do przypiętej strony",
             "tabPlace": {
                 "beside": "Otwórz obok",
                 "join": "Połącz z",
@@ -18487,6 +18488,7 @@
                 "onBrowser": "Zalogowano w Intentic"
             },
             "readingView": "Tryb czytania",
+            "resetZoom": "Przywróć rozmiar",
             "runsHere": "Działa na tym komputerze",
             "streamed": "Strumieniowane z sandboxa",
             "playing": {

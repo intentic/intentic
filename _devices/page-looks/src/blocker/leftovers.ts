@@ -1,4 +1,4 @@
-import { isLabel, isNamed, isPaid, SILENT } from "./slots.js";
+import { isLabel, isNamed, isPaid, mayBePaid, SILENT } from "./slots.js";
 import { isTitleOnly, rowOf, tileOf } from "./tiles.js";
 
 // WHAT AN ADVERT LEAVES BEHIND once it is out: the grey box kept for it, the word "Advertisement" over nothing, the column
@@ -158,6 +158,8 @@ export class Leftovers {
     /** Adverts that are out, each looked out from until its box is decided. */
     private readonly from = new Set<Element>();
     private readonly out = new WeakSet<Element>();
+    /** Whether there ever was one. */
+    hasOut = false;
     /** What was looked at and not decided. */
     private readonly tried = new WeakSet<Element>();
     /** Closed boxes in which the page changed something. */
@@ -183,6 +185,7 @@ export class Leftovers {
     gone(one: Element): void {
         if (!this.out.has(one)) {
             this.out.add(one);
+            this.hasOut = true;
             this.from.add(one);
             this.hasAdverts = true;
         }
@@ -191,13 +194,18 @@ export class Leftovers {
     /** `one` came to the page, or goes by other names now. */
     meet(one: Element): void {
         if (isNamed(one)) {
-            this.named.add(one);
+            this.place(one);
         }
+    }
+
+    /** `one` is named as a place for adverts. */
+    place(one: Element): void {
+        this.named.add(one);
     }
 
     /** The page put `one` where it is, or calls it otherwise now: it is an advert only if it is found to be one again. */
     changed(one: Node): void {
-        if (one instanceof Element) {
+        if (this.hasOut && one instanceof Element) {
             this.out.delete(one);
         }
         let box = this.closed.size === 0 ? null : one.parentElement;
@@ -211,12 +219,25 @@ export class Leftovers {
 
     /** Looks through the words of what came to the page. */
     meetWords(came: Node): void {
+        // All of them at once are had for the price of two or three, and most of what comes to a page has none of these.
+        if (!mayBePaid(came.textContent ?? ``)) {
+            return;
+        }
+        if (came instanceof Text) {
+            return this.meetText(came);
+        }
         const texts = document.createTreeWalker(came, NodeFilter.SHOW_TEXT);
-        for (let text: Node | null = came instanceof Text ? came : texts.nextNode(); text !== null; text = texts.nextNode()) {
-            const { data, parentElement } = text as Text;
-            if (parentElement !== null && isPaid(data) && !SILENT.has(parentElement.localName)) {
-                this.labels.add(parentElement);
-            }
+        for (let text = texts.nextNode(); text !== null; text = texts.nextNode()) {
+            // SAFETY: the walk was asked for these alone.
+            this.meetText(text as Text);
+        }
+    }
+
+    private meetText(text: Text): void {
+        // Few of them are the word, and only what those stand in is taken in hand.
+        const said = isPaid(text.data) ? text.parentElement : null;
+        if (said !== null && !SILENT.has(said.localName)) {
+            this.labels.add(said);
         }
     }
 

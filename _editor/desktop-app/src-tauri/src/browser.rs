@@ -40,6 +40,7 @@ mod passwords;
 mod permissions;
 pub mod pinned;
 pub mod pinned_apps;
+mod pinned_site;
 pub mod playing;
 pub mod programs;
 mod reading;
@@ -82,6 +83,8 @@ pub use crate::labels::BROWSER_WINDOW as WINDOW;
 /// Whose the browser is, to the person: it is part of the app, never a program beside it. In its windows' titles and in
 /// Passwords' list of browsers.
 const APP: &str = "Intentic";
+/// How large a page is that nobody made larger or smaller, in hundredths.
+const AS_MADE: u32 = 100;
 
 /// What the browser is called inside the app: the tray's row, and a window with no page in front.
 pub const NAME: &str = "Browser";
@@ -243,6 +246,9 @@ enum Word {
     /// Whether it is of a site known to do harm (engine/dangers.rs), as its page or as the warning in its place.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Dangerous(bool),
+    /// How large it is, in hundredths of what it was made.
+    #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+    Zoom(u32),
 }
 
 pub struct Browser {
@@ -525,6 +531,11 @@ fn state_of(app: &AppHandle, label: &str) -> State {
         private_tabs: screen::private_tabs(&hosts, label),
         ..State::default()
     });
+    if let Some(host) = hosts.get(label) {
+        for tab in &mut state.tabs {
+            tab.returns = host.tabs.returns(tab.id).is_some();
+        }
+    }
     drop(hosts);
     programs::equip(app, &mut state.tabs);
     let asking = state.active.and_then(|tab| browser.asks().of(tab).cloned());
@@ -868,6 +879,8 @@ pub fn faces_changed(app: &AppHandle) {
 /* WHAT A PAGE SAYS. */
 
 fn hear(app: &AppHandle, id: u32, word: Word) {
+    let came = matches!(word, Word::Address(_));
+    let mut held = false;
     let browser = app.state::<Browser>();
     // The visit this word tells of: of the page that is there in whole with it, or was there until it.
     let mut visit = None;
@@ -962,6 +975,7 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
             Word::BareStore => tab.bare_store = true,
             Word::Unproven(is) => tab.unproven = is,
             Word::Dangerous(is) => tab.dangerous = is,
+            Word::Zoom(size) => tab.zoom = (size != AS_MADE).then_some(size),
         }
         iconed = (tab.favicon != before.favicon)
             .then(|| Some((tab.url.clone(), tab.favicon.clone()?)))
@@ -976,6 +990,7 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
             _ => None,
         };
         stands = (tab.url != before.url && !is_own).then(|| tab.url.clone());
+        held = came && tab.pinned;
         // Nor is one known to do harm kept, to be offered again as they type.
         if private || is_own || tab.dangerous {
             (titled, iconed) = (None, None);
@@ -995,6 +1010,9 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
     if let Some(page) = stands {
         permissions::moved(app, id, Some(&page));
         logins::moved(app, id, Some(&page));
+    }
+    if held {
+        pinned_site::hold(app, id);
     }
     if found_all {
         find::is_over(app, id);
@@ -1285,7 +1303,12 @@ fn opened_as(app: &AppHandle, opener: u32, url: &str, seen: bool, account: u32) 
     let opened = browser.with_host_of(opener, |label, host| {
         let front = seen && host.tab() == Some(opener);
         let agent = host.tabs.get(opener).is_some_and(|opener| opener.agent);
-        host.tabs.open_from(opener, Tab { agent, ..tab }, front);
+        let tab = Tab {
+            agent,
+            opener: Some(opener),
+            ..tab
+        };
+        host.tabs.open_from(opener, tab, front);
         if front {
             host.stage.turned();
         }
@@ -1502,6 +1525,10 @@ pub enum Act {
     FindEnd {
         id: u32,
     },
+    /// Its page as large as it was made.
+    ResetZoom {
+        id: u32,
+    },
     /// What the host found itself, of a document it draws.
     Found {
         id: u32,
@@ -1604,13 +1631,33 @@ fn act_on(app: &AppHandle, label: &str, act: Act) -> Option<String> {
             find::step(app, id, if back { Way::Back } else { Way::Next });
         }
         Act::FindEnd { id } if is_own(app, label, id) => find::end(app, id),
+        Act::ResetZoom { id } if is_own(app, label, id) => {
+            if let Some(page) = view_of(app, id) {
+                pages::reset_zoom(&page);
+            }
+        }
         Act::Found { id, count, at } if is_own(app, label, id) => {
             find::found(app, id, count, at, true);
         }
         Act::Pane { id } if is_own(app, label, id) => keys_in_pane(app, id),
+        Act::Back { id } => match returns(app, label, id) {
+            // First the one it goes to: its neighbour on the strip would be in front for a moment.
+            Some(opener) => {
+                turn_tabs(app, label, Act::Select { id: opener });
+                return turn_tabs(app, label, Act::Close { id });
+            }
+            None => return turn_tabs(app, label, Act::Back { id }),
+        },
         act => return turn_tabs(app, label, act),
     }
     None
+}
+
+/// The tab of window `label` Back goes to from tab `id`, which goes with that.
+fn returns(app: &AppHandle, label: &str, id: u32) -> Option<u32> {
+    let browser = app.state::<Browser>();
+    let hosts = browser.hosts();
+    hosts.get(label)?.tabs.returns(id)
 }
 
 /// Whether tab `id`'s page is in window `label`: a host acts on its own tabs alone.
@@ -1696,6 +1743,7 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
     let mut ended = None;
     // A sandbox whose tab it was that was pinned, or let go: the person's choice wherever they sign in.
     let mut kept = None;
+    let mut pinned = None;
     {
         let mut hosts = browser.hosts();
         let host = hosts.entry(label.to_string()).or_default();
@@ -1804,12 +1852,16 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
                 host.tabs.select(id);
             }
             Act::Move { id, to } => host.tabs.move_to(id, to),
-            Act::Pin { id, pinned } => {
-                host.tabs.pin(id, pinned);
+            Act::Pin {
+                id,
+                pinned: is_pinned,
+            } => {
+                host.tabs.pin(id, is_pinned);
+                pinned = Some(id);
                 let tab = host.tabs.get(id).filter(|_| host.private.is_none());
                 kept = tab
                     .filter(|tab| tab.drawn == Some(Drawn::Editor))
-                    .and_then(|tab| Some((tab.sandbox.clone()?, pinned)));
+                    .and_then(|tab| Some((tab.sandbox.clone()?, is_pinned)));
             }
             // A program's window is asked to go, and its tab goes with it: it may have something to ask first.
             Act::Close { id }
@@ -1943,6 +1995,7 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
             | Act::Find { .. }
             | Act::FindStep { .. }
             | Act::FindEnd { .. }
+            | Act::ResetZoom { .. }
             | Act::Found { .. }
             | Act::Pane { .. }
             | Act::Sandbox { .. } => return,
@@ -1953,6 +2006,9 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
     }
     if let Some(id) = closed {
         forget(app, id);
+    }
+    if let Some(id) = pinned {
+        pinned_site::hold(app, id);
     }
     if let Some(window) = ended {
         crate::seams::screen().ends(app, window, true);
@@ -2203,7 +2259,8 @@ fn key_of(app: &AppHandle, label: &str) -> Option<String> {
 fn tabs_of(browser: &Browser, kept: Kept) -> Tabs {
     let mut kept = kept
         .without(|tab| !accounts::stays(browser, tab))
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .at_home();
     let stood: Vec<stands::Kept> = kept
         .tabs
         .iter_mut()

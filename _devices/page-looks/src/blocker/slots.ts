@@ -21,7 +21,10 @@ const GOES_ON = [
     `scroll (?:down )?to continue(?: reading| with content)?|keep reading|skip (?:ad|advertisement)`,
     `artikel (?:geht|wird) .{0,24}|weiterlesen|lire la suite|sigue leyendo|continua a leggere`,
 ].join(`|`);
-const LABEL = new RegExp(String.raw`^[\s\p{P}\p{S}]*(?:${WORDS})(?:[\s\p{P}\p{S}]+(?:${GOES_ON}))?[\s\p{P}\p{S}]*$`, `iu`);
+const SAYS_ADVERT = String.raw`(?:${WORDS})(?:[\s\p{P}\p{S}]+(?:${GOES_ON}))?`;
+/** A text that is nothing but `says`, whatever signs are round it. */
+const nothingBut = (says: string): RegExp => new RegExp(String.raw`^[\s\p{P}\p{S}]*(?:${says})[\s\p{P}\p{S}]*$`, `iu`);
+const LABEL = nothingBut(SAYS_ADVERT);
 /** The longest a label is: anything longer is not looked at. */
 const LABEL_LENGTH = 64;
 
@@ -34,10 +37,14 @@ const PAID = [
     `(?:sponsored|paid|promoted) (?:content|post|article|story|by .{1,30})|sponsored|paid (?:partnership|for by .{1,30})|partner content|advertorial`,
     `gesponsert(?:er (?:beitrag|artikel|inhalt))?|bezahlter inhalt|contenu (?:sponsorisé|partenaire)|sponsorisé|patrocinado|contenido patrocinado|conteúdo patrocinado|sponsorizzato|contenuto sponsorizzato|gesponsord|sponzorováno|спонсорский материал|на правах рекламы`,
 ].join(`|`);
-const PAID_WORDS = new RegExp(String.raw`^[\s\p{P}\p{S}]*(?:${PAID})[\s\p{P}\p{S}]*$`, `iu`);
+const LABEL_OR_PAID = nothingBut(`${SAYS_ADVERT}|${PAID}`);
 
 /** Whether `text`, all of what an element says, tells that what it is on was paid for. */
-export const isPaid = (text: string): boolean => isLabel(text) || (text.length <= LABEL_LENGTH && PAID_WORDS.test(text));
+export const isPaid = (text: string): boolean => text.length <= LABEL_LENGTH && LABEL_OR_PAID.test(text);
+
+const ANY_WORD = new RegExp(`${WORDS}|${PAID}`, `iu`);
+/** Whether `text`, of any length and whatever it is put together of, has one of those words in it, be it in another word. */
+export const mayBePaid = (text: string): boolean => ANY_WORD.test(text);
 
 const BOX = `slot|unit|place|placeholder|placement|container|wrapper|wrap|box|space|zone|area|holder|banner|block|spot|frame|rail|column|billboard|leaderboard|rectangle|skyscraper|halfpage|half-page|mpu|view|label|reserved|inner|outer|section`;
 const ADVERT = `ads?|adv|advert|advertisement|advertising|reklam[ay]?|werbung|anzeige|publicite|publicidad|pubblicita|dfp`;
@@ -57,20 +64,23 @@ const MAYBE = /ad|rekl|werb|anzeig|publi|pubbl|dfp/i;
 const known = new Map<string, boolean>();
 const KNOWN_MOST = 20_000;
 
-/** Whether `one` is named as a place for adverts: `ad-container`, `AdSlotPlaceholder_x1`, `div-gpt-ad-123`, `<ad-slot>`. */
-export const isNamed = (one: Element): boolean => {
-    const names = `${one.localName.includes(`-`) ? one.localName : ``} ${one.getAttribute(`id`) ?? ``} ${one.getAttribute(`class`) ?? ``}`;
-    if (!MAYBE.test(names)) {
+/** Whether `name`, an id, a whole `class` or the name of an element of the page's own, is a place's for adverts. */
+export const isName = (name: string): boolean => {
+    if (!MAYBE.test(name)) {
         return false;
     }
-    const before = known.get(names);
+    const before = known.get(name);
     if (before !== undefined) {
         return before;
     }
     if (known.size >= KNOWN_MOST) {
         known.clear();
     }
-    const is = NAMES.test(names.replace(/([a-z\d])([A-Z])/g, `$1-$2`).toLowerCase());
-    known.set(names, is);
+    const is = NAMES.test(name.replace(/([a-z\d])([A-Z])/g, `$1-$2`).toLowerCase());
+    known.set(name, is);
     return is;
 };
+
+/** Whether `one` is named as a place for adverts: `ad-container`, `AdSlotPlaceholder_x1`, `div-gpt-ad-123`, `<ad-slot>`. */
+export const isNamed = (one: Element): boolean =>
+    isName(one.getAttribute(`class`) ?? ``) || isName(one.getAttribute(`id`) ?? ``) || (one.localName.includes(`-`) && isName(one.localName));

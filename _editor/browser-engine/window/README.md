@@ -10,9 +10,11 @@ The app starts it with one end of a [socket](../wire). A window is the app's own
 - It decides nothing about tabs, history, blocking or permission: it asks the app.
 - Lay a page out with its panel's insets. A CEF panel fills its window whatever bounds it is given.
 - A page ends when the panel holding it is let go. Asked to close, it takes its whole window along.
+- A page the app says `Hold` of keeps to its site: a pressed link to another is told to the app and not followed. Where the site itself sends it, and a link that says where to come back to, go through, or nobody could sign in.
 - With `--picks` it sees none of the person's files (Intentic OS): the app picks what a page asks for, a page printed is a PDF in Downloads, and pages are told they cannot write to files (`WRITES` in `src/main.rs`).
 - A download ends with the browser it began in. So a page closed meanwhile stays, out of sight, blank and muted, until its last one is done.
 - Chrome opens windows of its own for a site's notification that is pressed once its page is gone, and for what the site's worker opens. `src/strays.rs` closes each before it is drawn and tells the app its address. Whoever shows the developer tools hands them `Tools`, or they are closed too.
+- A page that was never on screen takes itself to be on it, runs at full speed and never rests. So each is shown for a moment, with nothing drawn, and hidden (`unseen` in `src/windows.rs`).
 - A handler's method left out answers 0, which for some is a refusal: without `can_download` no link to a file did anything.
 - DevTools messages get no answer before a page has a document, so every page begins on `about:blank`.
 - Tests that need a screen are in [scripts/check/windows.ts](../scripts/check/windows.ts). `cargo test` covers only the sums.

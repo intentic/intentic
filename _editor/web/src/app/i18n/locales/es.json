@@ -7396,6 +7396,7 @@
             "privateNote": "Sin historial, sin sesiones guardadas, sin agentes.",
             "pinTab": "Fijar pestaña",
             "unpinTab": "Desfijar pestaña",
+            "pinnedPage": "Volver a la página fijada",
             "tabPlace": {
                 "beside": "Abrir al lado",
                 "join": "Unir con",
@@ -7631,6 +7632,7 @@
                 "onBrowser": "Sesión iniciada en Intentic"
             },
             "readingView": "Modo lectura",
+            "resetZoom": "Restablecer zoom",
             "runsHere": "Se ejecuta en este ordenador",
             "streamed": "Transmitido desde el sandbox",
             "playing": {

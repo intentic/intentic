@@ -93,6 +93,9 @@ trash = "5.2.9"
 # What a page asks for judged by filter lists (src/browser/blocker.rs): Brave's engine, which reads the lists uBlock Origin
 # and Adblock Plus do. MPL-2.0, used as published. Without `single-thread`, since requests are judged where they are heard.
 adblock = { version = "0.14.0", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling", "css-validation", "content-blocking"] }
+# Where a site's name ends and a registry's begins (src/browser/pinned_site.rs), by the public suffix list the engine above
+# already brings: this names what is compiled into the graph. MIT or Apache-2.0.
+addr = { version = "0.15.6", default-features = false, features = ["psl"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 tauri-plugin-single-instance = { version = "2.5.4", features = ["deep-link"] }

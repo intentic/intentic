@@ -23,6 +23,8 @@ export interface TabMenuActions {
     readonly openWith?: TabMenuJoin | undefined;
     // Present where a tab can be pinned (this computer's own browser).
     readonly pin?: ((pinned: boolean) => void) | undefined;
+    // Present on a pinned tab that is not on the page it was pinned at.
+    readonly pinnedPage?: (() => void) | undefined;
     // Present where the window can mute a tab (the person's own window); absent, the row is not offered.
     readonly mute?: ((muted: boolean) => void) | undefined;
     // Where else it can stand, each present where that would change something: side by side with another tab, the one it says or
@@ -51,6 +53,7 @@ export interface TabMenuWords {
     readonly settings?: string | undefined;
     readonly pin?: string | undefined;
     readonly unpin?: string | undefined;
+    readonly pinnedPage?: string | undefined;
     readonly newWindow?: string | undefined;
     readonly mute: string;
     readonly unmute: string;
@@ -98,9 +101,12 @@ const muteRows = ({ page, words, act }: TabMenuInput): MenuItem[] => {
 };
 
 const pinRows = ({ page, pinned = NONE_PINNED, words, act }: TabMenuInput): MenuItem[] => {
-    const { pin } = act;
+    const { pin, pinnedPage } = act;
     const held = pinned.has(page.id);
-    return pin === undefined ? [] : [{ label: held ? words.unpin : words.pin, icon: `pin`, command: () => pin(!held) }];
+    return [
+        ...(pinnedPage === undefined ? [] : [{ label: words.pinnedPage, icon: `home`, command: pinnedPage }]),
+        ...(pin === undefined ? [] : [{ label: held ? words.unpin : words.pin, icon: `pin`, command: () => pin(!held) }]),
+    ];
 };
 
 const amongRows = (join: TabMenuJoin | undefined, icon: IconName): MenuItem[] => {

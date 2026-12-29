@@ -29,6 +29,9 @@ pub struct KeptTab {
     pub favicon: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
+    /// The address it was pinned at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home: Option<String>,
     /// The editor draws it (tabs.rs `Tab::drawn`), and the sandbox it is of. In a file from before 2026-12-25 a sandbox alone
     /// says so: until then only its apps were tabs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -58,6 +61,20 @@ impl KeptTab {
     /// The address of the document it reads, where it reads one.
     pub fn read(&self) -> Option<String> {
         self.reading.map(|_| self.url.clone())
+    }
+
+    /// A pinned tab as it comes back: on the address it was pinned at, as if it had been nowhere else since.
+    fn at_home(self) -> Self {
+        match &self.home {
+            Some(home) if *home != self.url => KeptTab {
+                url: home.clone(),
+                title: None,
+                reading: None,
+                stands: stands::Kept::default(),
+                ..self
+            },
+            _ => self,
+        }
     }
 }
 
@@ -98,6 +115,7 @@ impl Kept {
                     title: tab.title.clone(),
                     favicon: tab.favicon.clone().filter(|icon| icon.len() <= ICON_MAX),
                     pinned: tab.pinned,
+                    home: tab.home.clone(),
                     drawn: tab.drawn,
                     sandbox: tab.sandbox.clone(),
                     account: tab.account,
@@ -117,6 +135,13 @@ impl Kept {
 }
 
 impl Kept {
+    /// The same as it comes back.
+    pub fn at_home(mut self) -> Self {
+        let tabs = self.tabs.into_iter();
+        self.tabs = tabs.map(KeptTab::at_home).collect();
+        self
+    }
+
     /// The same, on `monitor` of Intentic OS's screen, with a new tab in front or not.
     pub fn on(self, monitor: Option<String>, on_new: bool) -> Self {
         Kept {
@@ -150,6 +175,7 @@ impl Kept {
                     title: None,
                     favicon: None,
                     pinned: false,
+                    home: None,
                     drawn: Some(Drawn::Editor),
                     sandbox: Some(sandbox),
                     account: None,
@@ -331,6 +357,7 @@ mod tests {
                     title: None,
                     favicon: None,
                     pinned: false,
+                    home: None,
                     drawn: None,
                     sandbox: None,
                     account: None,
@@ -386,6 +413,24 @@ mod tests {
         );
         assert_eq!(left.tabs.len(), 1);
         assert!(session.reopen_window().is_none() && session.place("/home/me").is_none());
+    }
+
+    #[test]
+    fn a_pinned_tab_comes_back_on_the_address_it_was_pinned_at() {
+        let mut open = tabs(&["https://mail.test/", "https://news.test/today"]);
+        open[0].pinned = true;
+        open[0].home = Some("https://mail.test/".to_string());
+        open[0].title = Some("Inbox".to_string());
+        let there = of(&open, Some(1)).unwrap();
+        assert_eq!(there.clone().at_home(), there);
+        open[0].url = "https://mail.test/thread/7".to_string();
+        let back = of(&open, Some(1)).unwrap().at_home();
+        assert_eq!(
+            (back.tabs[0].url.as_str(), back.tabs[0].title.as_deref()),
+            ("https://mail.test/", None)
+        );
+        assert!(back.tabs[0].pinned);
+        assert_eq!(back.tabs[1], there.tabs[1]);
     }
 
     #[test]

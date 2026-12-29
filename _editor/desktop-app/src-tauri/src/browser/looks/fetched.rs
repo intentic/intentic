@@ -193,7 +193,7 @@ fn may_ask(url: &Url, own: Option<&str>) -> bool {
 }
 
 /// An address of the internet's: not this computer's, and none of a network's own. Pure.
-fn is_outside(ip: IpAddr) -> bool {
+pub fn is_outside(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => {
             let [a, b, ..] = ip.octets();

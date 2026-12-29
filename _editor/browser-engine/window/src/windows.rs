@@ -103,6 +103,8 @@ struct Sheet {
     profile: Profile,
     /// The one site it may be on, for a page that is never to be on another.
     keeps: Option<String>,
+    /// The site it stays on until a person sends it to another (`Hold`).
+    held: Option<String>,
     /// It was sent somewhere: until then nothing of it is worth saying.
     went: bool,
     view: Option<BrowserView>,
@@ -422,6 +424,45 @@ fn is_on(site: &str, url: &str) -> bool {
         || url
             .strip_prefix(site)
             .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?', '#']))
+}
+
+/// Page `id` stays on `site` from now on, or goes where it likes.
+pub fn hold(id: u32, site: Option<String>) {
+    shell(|shell| {
+        if let Some(sheet) = shell.pages.get_mut(&id) {
+            sheet.held = site;
+        }
+    });
+}
+
+/// Whether a link pressed in page `id` to `url` leaves the site that stays on.
+pub fn leaves(id: u32, url: &str) -> bool {
+    shell(|shell| {
+        let held = shell.pages.get(&id).and_then(|sheet| sheet.held.as_deref());
+        held.is_some_and(|site| goes_out(site, url))
+    })
+}
+
+/// Whether `url` is of another host than `site` and those under it, and does not name it as where to come back to. Pure.
+fn goes_out(site: &str, url: &str) -> bool {
+    let Some((_, rest)) = url
+        .split_once("://")
+        .filter(|(scheme, _)| matches!(*scheme, "http" | "https"))
+    else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = host.rsplit('@').next().unwrap_or_default();
+    // An address of the sixth version has colons of its own, inside its brackets.
+    let port = host.rfind(':').filter(|at| !host[*at..].contains(']'));
+    let host = &host[..port.unwrap_or(host.len())];
+    let is_there = host
+        .strip_suffix(site)
+        .is_some_and(|under| under.is_empty() || under.ends_with('.'));
+    let comes_back = url
+        .split_once('?')
+        .is_some_and(|(_, asked)| asked.contains(site));
+    !is_there && !comes_back
 }
 
 /// Whether page `id` is a sandbox's, which has keys of its own.
@@ -830,6 +871,7 @@ pub fn page(window: String, id: u32, profile: Profile, ground: u32, keeps: Optio
                 window: window.clone(),
                 profile,
                 keeps,
+                held: None,
                 went: false,
                 view: None,
                 holds: None,
@@ -943,6 +985,9 @@ pub fn with_page(id: u32, then: impl FnOnce(&Browser) + 'static) {
 
 /// The browser of `whose` is there now.
 pub fn is_up(whose: &Who, browser: &Browser) {
+    if let Who::Page(id) = whose {
+        unseen(*id);
+    }
     let (waiting, window) = shell(|shell| match whose {
         Who::Page(id) => match shell.pages.get_mut(id) {
             Some(sheet) => (std::mem::take(&mut sheet.then), Some(sheet.window.clone())),
@@ -969,6 +1014,24 @@ pub fn is_up(whose: &Who, browser: &Browser) {
     }
     if let Some(window) = window {
         lay_soon(&window);
+    }
+}
+
+/// Tells page `id` that it is out of sight, where it is. One that never was in sight takes itself to be there, as wide as
+/// nothing, and never rests: so it is put there and taken away again, with nothing drawn in between.
+fn unseen(id: u32) {
+    let made = shell(|shell| {
+        let sheet = shell.pages.get(&id)?;
+        let all = shell.windows.get(&sheet.window)?.all.clone();
+        Some((sheet.holds.clone()?, all))
+    });
+    if let Some((holds, all)) = made.filter(|(holds, _)| holds.is_visible() == 0) {
+        // Under the others it would be hidden by them.
+        all.reorder_child_view(Some(&mut View::from(&holds)), -1);
+        holds.set_visible(1);
+        all.layout();
+        holds.set_visible(0);
+        all.reorder_child_view(Some(&mut View::from(&holds)), 0);
     }
 }
 
@@ -1144,6 +1207,28 @@ mod tests {
         assert_eq!(under, margins(80, 0, 0, 0));
         let beside = placed(&place(200.0, 80.0, 590.0, 510.0));
         assert_eq!(beside, margins(80, 200, 10, 10));
+    }
+
+    #[test]
+    fn a_link_out_of_a_held_page_goes_to_another_site_and_not_only_past_it() {
+        let out = |url: &str| goes_out("mail.test", url);
+        assert!(out("https://news.test/a"));
+        assert!(out("https://notmail.test/"));
+        assert!(out("https://mail.test.evil.test/"));
+        assert!(out("https://mail.test@evil.test/"));
+        for stays in [
+            "https://mail.test/inbox",
+            "http://mail.test:8080/",
+            "https://accounts.mail.test/?a",
+            // Signing in somewhere else, which comes back.
+            "https://id.test/sign-in?to=https%3A%2F%2Fmail.test%2Fdone",
+            "about:blank",
+            "mailto:me@news.test",
+        ] {
+            assert!(!out(stays), "{stays}");
+        }
+        assert!(!goes_out("[::1]", "http://[::1]:80/a"));
+        assert!(goes_out("[::1]", "http://[::2]/a"));
     }
 
     #[test]

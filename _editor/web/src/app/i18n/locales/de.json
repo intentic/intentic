@@ -7396,6 +7396,7 @@
             "privateNote": "Kein Verlauf, keine gespeicherten Anmeldungen, keine Agenten.",
             "pinTab": "Tab anheften",
             "unpinTab": "Tab lösen",
+            "pinnedPage": "Zur angehefteten Seite",
             "tabPlace": {
                 "beside": "Daneben öffnen",
                 "join": "Zusammenlegen mit",
@@ -7631,6 +7632,7 @@
                 "onBrowser": "Bei Intentic angemeldet"
             },
             "readingView": "Leseansicht",
+            "resetZoom": "Zoom zurücksetzen",
             "runsHere": "Läuft auf diesem Computer",
             "streamed": "Aus der Sandbox gestreamt",
             "playing": {

@@ -12,6 +12,7 @@ The Desktop app puts the built files into each page before the site's own script
 - The `trusted-` scriptlets are left out: they would let whoever writes a filter list run code on a page.
 - A frame can take over the window of the empty page before it, and `document.open` drops listeners. `page.ts` handles both.
 - A box is closed only when it is empty and an advert's, and it opens again when something comes into it. A gap costs less than a missing piece of the page.
+- What watches a page's changes (`src/blocker/hiding.ts`) runs at every one of them, and each element touched from this world costs far more than from the page's own. Ask the document for many at once, and leave alone what was built and taken out again.
 - How a page stands is scroll, what was typed, and what its site kept for the tab. Passwords, card numbers and one-time codes are never among it.
 - A site that asks about cookies is told no, never yes. Its notice is only covered until then: a notice kept from loading is never answered.
 - The disguise runs in the page's own world. A site is told the same each time and another site something else, never more than the computer has, and a flat colour or silence reads as it is.
@@ -23,6 +24,8 @@ The Desktop app puts the built files into each page before the site's own script
 - [src/dark/engine.ts](src/dark/engine.ts): the dark page from start to stop.
 - [src/dark/curves.ts](src/dark/curves.ts): what a colour becomes.
 - [src/blocker/scriptlets.ts](src/blocker/scriptlets.ts): what a filter list may run.
+- [src/blocker/came.ts](src/blocker/came.ts): what came into a page by its changes, each piece once.
+- [src/blocker/names.ts](src/blocker/names.ts): the classes and ids the lists are asked about, each once.
 - [src/blocker/leftovers.ts](src/blocker/leftovers.ts): the empty boxes adverts leave, and when they may be closed.
 - [src/consent/refusing.ts](src/consent/refusing.ts): how a site is told no, by the rules of DuckDuckGo's `autoconsent`.
 - [src/bar/shortcuts.ts](src/bar/shortcuts.ts): the shortcuts a site's manifest names.

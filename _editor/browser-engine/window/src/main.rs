@@ -98,15 +98,19 @@ fn switches() -> Vec<(&'static str, Option<String>)> {
         ("disable_accelerated_h264_decode", None),
         // Its folder is the person's alone to read, as WebKit's is; the system's keyring would ask for a password first.
         ("password-store", Some("basic".to_string())),
-        ("enable-features", Some(BOUND_SESSIONS.to_string())),
+        ("enable-features", Some(format!("{BOUND_SESSIONS},{RESTS}"))),
         (
             "disable-features",
-            Some(format!("{OWN_TILL},{OWN_SIGN_IN},{NO_WAY_BACK}")),
+            Some(format!(
+                "{OWN_TILL},{OWN_SIGN_IN},{NO_WAY_BACK},{ASKS_GOOGLE}"
+            )),
         ),
     ];
+    let mut unoffered = format!("{OWN_MODELS},{AD_AUCTIONS},{OWN_EARS}");
     if picks::are_by_the_app() {
-        switches.push(("disable-blink-features", Some(WRITES.to_string())));
+        unoffered = format!("{unoffered},{WRITES}");
     }
+    switches.push(("disable-blink-features", Some(unoffered)));
     switches
 }
 
@@ -114,6 +118,24 @@ fn switches() -> Vec<(&'static str, Option<String>)> {
 /// one else sees, where the files are picked in the app. Without it a site does as in Firefox: it takes a copy, and
 /// downloads one.
 const WRITES: &str = "FileSystemAccessLocal";
+
+/// What a page asks Google's own language models with, on this computer (`LanguageModel`, `Summarizer`, `Translator`,
+/// `LanguageDetector`): one press anywhere in a page let it fetch 2.4 GB of them, with nobody asked (2026-12-28). Without it
+/// a page does as in Firefox.
+const OWN_MODELS: &str = "AIPromptAPI,AISummarizationAPI,LanguageDetectionAPI,TranslationAPI";
+
+/// What an advertiser remembers a person by in the browser itself, whatever cookies are kept out, and bids for them with
+/// (Protected Audience, Topics, Attribution Reporting), and the frames such an ad is shown in. Google gave it up in 2025.
+const AD_AUCTIONS: &str = "Fledge,AdInterestGroupAPI,TopicsAPI,AttributionReporting,FencedFrames";
+
+/// Speech is written down by Google's servers, which take it from Chrome alone: a page was told it could listen, and then
+/// refused, so its microphone did nothing. A page could have a model of Google's fetched for it instead, with nobody asked.
+/// Without either a page does as in Firefox, and shows none. It goes by two names.
+const OWN_EARS: &str = "ScriptedSpeechRecognition,UnprefixedSpeechRecognition";
+
+/// What asks Google something at every start, for parts of Chrome no window here has: whether its address bar may offer AI
+/// Mode, what time it is, and what its translation bar orders languages by.
+const ASKS_GOOGLE: &str = "AimEnabled,AimServerEligibilityEnabled,NetworkTimeServiceQuerying,TranslateRankerQuery,TranslateRankerEnforcement";
 
 /// The window Chromium pays in by itself (the Payment Request API) comes up only over a tab of Chrome's own, which no page
 /// here is: a page was told it could pay that way, and then refused, so Google Pay's button did nothing (2026-12-27).
@@ -136,6 +158,12 @@ const NO_WAY_BACK: &str = "HttpsUpgradesTypedSchemelessNavigationNoTimeoutFallba
 /// Here the key is in the profile's folder, beside the cookies: whoever copies the whole folder has it too.
 const BOUND_SESSIONS: &str =
     "DeviceBoundSessions,EnableBoundSessionCredentialsSoftwareKeysForManualTesting";
+
+/// A page behind others stops altogether, but for five seconds of every minute, where eight were in front since (the strip
+/// of each window is one of them): it woke once a second for as long as it was there. Never one that is heard, holds a call,
+/// a camera or a lock, or may notify, which Chromium knows by itself. Whoever asks such a page something wakes it first
+/// (`engine/protocol.rs` in the app), and a page of the app's own holds a lock.
+const RESTS: &str = "InfiniteTabsFreezing:num_protected_tabs/8";
 
 wrap_browser_process_handler! {
     struct Starts;
@@ -506,6 +534,12 @@ fn carry_out(order: Order, bytes: &[u8]) {
                 host.stop_finding(0);
             }
         }),
+        Order::ResetZoom { page } => windows::with_page(page, |browser| {
+            if let Some(host) = browser.host() {
+                host.zoom(ZoomCommand::RESET);
+            }
+        }),
+        Order::Hold { page, site } => windows::hold(page, site),
         // Both are taken before they come here.
         Order::Answer { .. } | Order::Quit => {}
     }

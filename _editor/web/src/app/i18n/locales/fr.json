@@ -7396,6 +7396,7 @@
             "privateNote": "Aucun historique, aucune connexion conservée, aucun agent.",
             "pinTab": "Épingler l’onglet",
             "unpinTab": "Détacher l’onglet",
+            "pinnedPage": "Revenir à la page épinglée",
             "tabPlace": {
                 "beside": "Ouvrir à côté",
                 "join": "Joindre à",
@@ -7631,6 +7632,7 @@
                 "onBrowser": "Connecté à Intentic"
             },
             "readingView": "Mode lecture",
+            "resetZoom": "Réinitialiser le zoom",
             "runsHere": "S’exécute sur cet ordinateur",
             "streamed": "Diffusé depuis le sandbox",
             "playing": {

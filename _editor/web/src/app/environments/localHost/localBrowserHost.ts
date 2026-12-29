@@ -170,6 +170,12 @@ export interface LocalBrowserTab {
     readonly account?: number;
     /** Held at the strip's start, as its icon alone. */
     readonly pinned?: boolean;
+    /** The address it was pinned at. */
+    readonly home?: string;
+    /** Its page has nothing before it, and Back closes it for the tab it was opened from. */
+    readonly returns?: boolean;
+    /** How large its page is, in hundredths of what it was made; not said where it is as it was made. */
+    readonly zoom?: number;
     /** The editor draws its page, and no site (its browser/tabs.rs `Drawn`): the `editor` itself, on a sandbox or a page of
      *  the person's own, or one `app` or panel of a sandbox's. */
     readonly drawn?: `editor` | `app`;
@@ -458,6 +464,8 @@ export type LocalBrowserAct =
     | { readonly do: `findStep`; readonly id: number; readonly back: boolean }
     /** The field goes, and the page has the keyboard. */
     | { readonly do: `findEnd`; readonly id: number }
+    /** Its page as large as it was made. */
+    | { readonly do: `resetZoom`; readonly id: number }
     /** Of a document, which this page looks through itself: how many places the words stand at, and which is shown. */
     | { readonly do: `found`; readonly id: number; readonly count: number; readonly at: number }
     /** The keyboard came to what is drawn here round tab `id`'s page, and stays there: the bar is about that tab. */

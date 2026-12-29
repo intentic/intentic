@@ -7396,6 +7396,7 @@
             "privateNote": "No history, no sign-ins kept, no agents.",
             "pinTab": "Pin tab",
             "unpinTab": "Unpin tab",
+            "pinnedPage": "Back to pinned page",
             "tabPlace": {
                 "beside": "Open beside",
                 "join": "Join with",
@@ -7631,6 +7632,7 @@
                 "onBrowser": "Signed in to Intentic"
             },
             "readingView": "Reading view",
+            "resetZoom": "Reset zoom",
             "runsHere": "Runs on this computer",
             "streamed": "Streamed from the sandbox",
             "playing": {

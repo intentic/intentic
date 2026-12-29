@@ -1,5 +1,7 @@
 import { Veil } from "../consent/veil.js";
+import { cameBy, outermost } from "./came.js";
 import { closing, GONE, Leftovers, RETRY_MS } from "./leftovers.js";
+import { Names } from "./names.js";
 import { reader, type Rule } from "./procedural.js";
 
 // TAKES WHAT A FILTER LIST NAMES OUT OF SIGHT on a page: by one sheet of selectors where that says it, by looking again as
@@ -79,9 +81,7 @@ export class Hiding {
     private readonly sheet = new CSSStyleSheet();
     private readonly styles = new CSSStyleSheet();
     private readonly veil = new Veil(inLayer);
-    private readonly classes = new Set<string>();
-    private readonly ids = new Set<string>();
-    private fresh: { classes: string[]; ids: string[] } = { classes: [], ids: [] };
+    private readonly names: Names;
     private empty: { pictures: string[]; frames: string[] } = { pictures: [], frames: [] };
     private readonly rules: Looked[] = [];
     private readonly leftovers = new Leftovers(MARK);
@@ -90,7 +90,7 @@ export class Hiding {
     /** Those of it the page was not looked through for yet. */
     private unlooked: string[] = [];
     /** What came to the page since it was looked through, and what goes by other names. */
-    private readonly came = new Set<Element>();
+    private readonly came = new Set<Node>();
     private readonly renamed = new Set<Element>();
     /** The document this is of: its window may go on to another (page.ts). */
     private readonly page = document;
@@ -105,6 +105,7 @@ export class Hiding {
         private readonly given: Given,
         private readonly ask: Ask,
     ) {
+        this.names = new Names(given.generic);
         for (const [rules, mark] of [[given.rules, ``] as const, [given.notices?.rules ?? [], NOTICE] as const]) {
             for (const rule of rules) {
                 this.take(rule, mark);
@@ -136,24 +137,19 @@ export class Hiding {
     begin(): void {
         this.adopt();
         const watcher = new MutationObserver((changes) => {
-            const added = new Set<Node>();
+            const moves: MutationRecord[] = [];
             for (const change of changes) {
-                if (change.attributeName === `src`) {
+                const { attributeName } = change;
+                if (attributeName === null) {
+                    moves.push(change);
+                } else if (attributeName === `src`) {
                     this.meetFrame(change.target);
-                } else if (change.type === `attributes`) {
-                    this.meet(change.target as Element);
-                    this.renamed.add(change.target as Element);
-                    this.leftovers.changed(change.target);
-                }
-                for (const node of change.addedNodes) {
-                    added.add(node);
+                } else {
+                    this.rename(change.target as Element);
                 }
             }
-            for (const node of added) {
-                // What stands in another that came is looked through with it.
-                if (node.parentNode !== null && !added.has(node.parentNode)) {
-                    this.arrive(node);
-                }
+            for (const node of cameBy(moves, this.leftovers.hasOut)) {
+                this.arrive(node);
             }
             this.soon();
         });
@@ -219,15 +215,19 @@ export class Hiding {
         }
     }
 
-    /** Tells what adverts are out by now: all over the page for what hides anew, and else in what changed. */
-    private lookForOut(): void {
+    /** Looks through what came for words, and tells what adverts are out by now: all over the page for what hides anew, and
+     *  else in what changed. */
+    private lookThrough(): void {
         const { came, renamed, hides, unlooked } = this;
         const found = unlooked.length === 0 ? [] : [...document.querySelectorAll(unlooked.join(`,`))];
-        if (hides !== ``) {
-            for (const one of came) {
-                found.push(...(one.isConnected ? one.querySelectorAll(hides) : []));
+        for (const one of outermost(came)) {
+            this.leftovers.meetWords(one);
+            if (hides !== `` && one instanceof Element) {
+                found.push(...one.querySelectorAll(hides));
                 renamed.add(one);
             }
+        }
+        if (hides !== ``) {
             found.push(...[...renamed].filter((one) => one.isConnected && one.matches(hides)));
         }
         this.unlooked = [];
@@ -238,19 +238,34 @@ export class Hiding {
         }
     }
 
+    /** What `node` and all in it are called is read at once, since it may be gone in a moment and come back; the rest can
+     *  wait until the page is looked at. */
     private arrive(node: Node): void {
         if (node instanceof Element) {
             this.meetAll(node);
-            this.came.add(node);
         }
+        this.came.add(node);
         this.leftovers.changed(node);
-        this.leftovers.meetWords(node);
+    }
+
+    private rename(one: Element): void {
+        this.meet(one);
+        this.leftovers.changed(one);
+        // What hides nothing yet is looked for all over the page once it does.
+        if (this.hides !== ``) {
+            this.renamed.add(one);
+        }
     }
 
     private meetAll(from: Element): void {
         this.meet(from);
-        for (const one of from.querySelectorAll(`[class],[id]`)) {
-            this.meet(one);
+        if (!from.hasChildNodes()) {
+            return this.meetFrame(from);
+        }
+        const inside = this.names.in(from);
+        for (let at = 0; at < inside.length; at += 1) {
+            // SAFETY: a list has one at each place before its length.
+            this.meet(inside[at] as Element);
         }
         if (!this.given.tells) {
             for (const one of [from, ...from.querySelectorAll(`iframe`)]) {
@@ -261,26 +276,14 @@ export class Hiding {
 
     /** A frame says nothing when it is stopped, so each is asked about as it is given an address. */
     private meetFrame(one: Node): void {
-        if (one instanceof HTMLIFrameElement && /^https?:/.test(one.src)) {
+        if (!this.given.tells && one instanceof HTMLIFrameElement && /^https?:/.test(one.src)) {
             this.empty.frames.push(one.src);
         }
     }
 
     private meet(one: Element): void {
-        this.leftovers.meet(one);
-        if (!this.given.generic) {
-            return;
-        }
-        const { id } = one;
-        if (typeof id === `string` && id !== `` && !this.ids.has(id)) {
-            this.ids.add(id);
-            this.fresh.ids.push(id);
-        }
-        for (const name of one.classList) {
-            if (!this.classes.has(name)) {
-                this.classes.add(name);
-                this.fresh.classes.push(name);
-            }
+        if (this.names.read(one)) {
+            this.leftovers.place(one);
         }
     }
 
@@ -302,7 +305,7 @@ export class Hiding {
                 this.look();
                 this.last = performance.now();
                 this.took = this.last - from;
-                if (this.fresh.classes.length + this.fresh.ids.length + this.empty.pictures.length + this.empty.frames.length > 0) {
+                if (this.names.hasFresh || this.empty.pictures.length + this.empty.frames.length > 0) {
                     this.soon();
                 }
             });
@@ -311,9 +314,8 @@ export class Hiding {
 
     /** Asks the app about what the page has got since it was last asked. */
     private askAbout(): void {
-        const { classes, ids } = this.fresh;
-        if (classes.length + ids.length > 0) {
-            this.fresh = { classes: [], ids: [] };
+        if (this.names.hasFresh) {
+            const { classes, ids } = this.names.take();
             void this.ask.hidden(classes, ids).then((found) => {
                 this.veil.add(found?.notices ?? []);
                 for (const selector of found?.hide ?? []) {
@@ -339,7 +341,7 @@ export class Hiding {
         for (const rule of this.rules) {
             this.act(rule);
         }
-        this.lookForOut();
+        this.lookThrough();
         const isLeft = this.leftovers.look(this.isAnew);
         this.isAnew = false;
         if (isLeft && this.retry === undefined) {

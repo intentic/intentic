@@ -21,11 +21,15 @@ The main window holds two webviews: the local editor, built into the app, and th
 - What a page has on the browser's bar (`browser/bar.rs`) it says in words; the browser draws it. A page never draws there.
 - A tab sleeps (`browser/rest.rs`) only if it can come back as it was.
 - A tab may be signed in with another of the person's accounts (`browser/accounts.rs`): cookies, storage and permissions of its own, and what opens from it stays in it. Only our own engine has them. Whatever is allowed on a site is kept under `accounts::site`, or a yes for one account becomes a yes for another.
+- A hidden page in our Chromium rests without its tab going to sleep. Whatever asks one something keeps it awake meanwhile (`awake` in `browser/engine/protocol.rs`). The editor's own and an agent's never rest (`NEVER_RESTS` and `is_agents` in `browser/engine/page.rs`).
+- A pinned tab keeps to its site, and starts where it was pinned (`browser/pinned_site.rs`).
+- Back in a tab a page opened, with nothing before it, closes it for the tab it came from (`Tabs::returns`).
 - A page read as a document (`browser/reading.rs`) runs no code of its site's and sends no cookie.
 - The sandboxes pinned to the strip are the account's (`browser/pinned.rs`, kept by `windows/prefs.rs`), not this computer's.
 - What the browser's page calls must be in `capabilities/browser.json` and `browser/engine/calls.rs` too.
 - A file in a browser tab is a read-only page of the app's (`document-<id>`). Name it in no capability; tell no page or agent of it.
 - On Linux, the browser draws with [our own Chromium](../browser-engine) once `browser/engine/supply.rs` has fetched it, else WebKitGTK. Ask its pages anything through `browser/view.rs`.
+- A tracker under a site's own name (a CNAME) is found on the pages of our own Chromium alone (`browser/blocker/cloaked.rs`). WebKitGTK judges requests by itself, and Windows' WebView2 does not say whom it asks for a name. None is looked up where a proxy is set, or where a name server is one of the internet's, which the engine may be asking over HTTPS.
 - On Intentic OS that Chromium is in a container (`browser/engine/container.rs`) and may have been taken over: what it asks for beyond it (a file, a new sandbox, control of the PC) the person allows on a card the app draws itself (`windows/ask_card.rs`), never on the browser's page.
 - Linux builds need glibc 2.39: Ubuntu 24.04, Debian 13, Fedora 40, RHEL 10, Leap 16.0 or newer. That floor is also in `tauri.conf.json`, the download page and the quickstart.
 - Every cargo command needs the staged scripts and binaries, so use the package scripts, not bare `cargo`.

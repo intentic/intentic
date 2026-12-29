@@ -100,7 +100,11 @@ interface Answer {
     readonly id?: number;
     readonly method?: string;
     readonly params?: unknown;
-    readonly result?: { readonly result?: { readonly value?: unknown }; readonly cookies?: readonly { readonly name: string }[] };
+    readonly result?: {
+        readonly result?: { readonly value?: unknown };
+        readonly cookies?: readonly { readonly name: string }[];
+        readonly cssVisualViewport?: { readonly zoom?: number };
+    };
     readonly error?: { readonly message: string };
 }
 
@@ -314,6 +318,19 @@ const WINDOW = "browser-1";
 const OTHER = "browser-2";
 const AREA = { x: 50, y: 40, width: 1000, height: 700 };
 const PLACE = { x: 0, y: 60, width: 1000, height: 640, viewport: 1000, tall: 700 };
+// What asks Google, or has the engine fetch a model of its (main.rs `OWN_MODELS`, `AD_AUCTIONS`, `OWN_EARS`).
+const GOOGLES = [
+    "LanguageModel",
+    "Summarizer",
+    "Translator",
+    "LanguageDetector",
+    "SpeechRecognition",
+    "webkitSpeechRecognition",
+    "HTMLFencedFrameElement",
+    "joinAdInterestGroup",
+    "runAdAuction",
+    "browsingTopics",
+];
 // Eight between them, where what divides them is the strip's own.
 const LEFT = { ...PLACE, width: 396 };
 const RIGHT = { ...PLACE, x: 404, width: 596 };
@@ -527,6 +544,7 @@ const site = createServer((request, response) => {
     }
     const ground = request.url?.startsWith("/beside") ? "#88aaff" : "#ffcc88";
     response.end(`<!doctype html><title>page</title><body style="margin:0;background:${ground}"><script>
+let ticks = 0; setInterval(() => ticks++, 200);
 let drawn = 0; (function draw() { drawn++; requestAnimationFrame(draw); })();
 let pressed = 0; addEventListener("click", () => pressed++);
 let typed = 0; addEventListener("keydown", () => typed++);</script>`);
@@ -1019,6 +1037,86 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
     await check("a page is offered no sign-in question of the engine's, which it would wait for in vain", async () => {
         return (await app.run(8, "isSecureContext && typeof IdentityCredential")) === "undefined";
     });
+    await check("a page is offered nothing that asks Google, or fetches a model of its", async () => {
+        const has = `isSecureContext && ${JSON.stringify(GOOGLES)}.filter((name) => name in globalThis || name in navigator || name in document).join()`;
+        const left = await app.run(8, has);
+        if (left !== "") {
+            throw new Error(String(left));
+        }
+        return true;
+    });
+    await check("a link out of a page that is held to its site is the app's to open, and one that comes back is followed", async () => {
+        const [from, elsewhere] = [app.words.length, at.replace("127.0.0.1", "localhost")];
+        const follow = (to: string): Promise<unknown> =>
+            app.run(8, `void document.body.appendChild(Object.assign(document.createElement("a"), { href: ${JSON.stringify(to)} })).click()`);
+        app.send({ do: "hold", page: 8, site: "127.0.0.1" });
+        await follow(`${elsewhere}/out`);
+        const { page } = await app.until("the link", ({ say, url }) => say === "link" && url === `${elsewhere}/out`);
+        const stayed = await app.run(8, "location.pathname");
+        await follow(`${elsewhere}/in?back=${encodeURIComponent(at)}`);
+        const isAt = (word: Word, path: string): boolean =>
+            word.say === "address" && word.page === 8 && word.url?.startsWith(`${elsewhere}/${path}`) === true && app.words.indexOf(word) >= from;
+        await app.until("the sign-in", (word) => isAt(word, "in"));
+        app.send({ do: "hold", page: 8 });
+        await follow(`${at}/two`);
+        await app.until("the page it was on", (word) => word.say === "address" && word.url === `${at}/two` && app.words.indexOf(word) > from);
+        return page === 8 && stayed === "/two" && !app.words.some((word) => isAt(word, "out"));
+    });
+    if (screen === "x11") {
+        await check("a page made larger is as it was made at a word", async () => {
+            const comesTo = async (is: (size: number) => boolean): Promise<boolean> => {
+                for (let tries = 0; tries < 50; tries += 1) {
+                    const { cssVisualViewport } = (await app.ask(8, "Page.getLayoutMetrics", {})) ?? {};
+                    if (is(cssVisualViewport?.zoom ?? 0)) {
+                        return true;
+                    }
+                    await pause(100);
+                }
+                return false;
+            };
+            app.lay(8, true);
+            await press(300, 600);
+            spawnSync("xdotool", ["key", "ctrl+plus"], { env: { ...process.env, ...env } });
+            const isLarger = await comesTo((size) => size > 1);
+            app.send({ do: "resetZoom", page: 8 });
+            return isLarger && (await comesTo((size) => size === 1));
+        });
+    }
+    await check("a page opened behind is out of sight, and one an agent works in takes itself to be in front", async () => {
+        await app.open(39, `${at}/ticks`);
+        const [behind, wide] = [await app.run(39, "document.visibilityState"), await app.run(39, "innerWidth")];
+        await app.ask(39, "Emulation.setFocusEmulationEnabled", { enabled: true });
+        const agents = await app.run(39, "document.visibilityState + ' ' + document.hasFocus()");
+        app.send({ do: "closePage", page: 39 });
+        return behind === "hidden" && wide === AREA.width && agents === "visible true";
+    });
+    await check("a page long behind others rests, but one that holds a lock, and does what it is asked once it is woken", async () => {
+        const pages = Array.from({ length: 13 }, (_, one) => 40 + one);
+        const [busy = 0, ...rest] = pages;
+        await Promise.all(pages.map((page) => app.open(page, `${at}/ticks`)));
+        await app.run(busy, "void navigator.locks.request('open', { mode: 'shared' }, () => new Promise(() => {}))");
+        const ticks = (): Promise<number[]> => Promise.all(pages.map(async (page) => Number(await app.run(page, "ticks"))));
+        const isResting = async (): Promise<boolean> => {
+            const before = await ticks();
+            await pause(3000);
+            const [went = 0, ...others] = (await ticks()).map((now, one) => now - (before[one] ?? 0));
+            return went > 0 && others.includes(0);
+        };
+        let rests = false;
+        for (let tries = 0; tries < 10 && !rests; tries += 1) {
+            rests = await isResting();
+        }
+        // Again and again, as the app does: woken once, it soon rests anew.
+        const wake = (): Promise<unknown> => Promise.all(rest.map((page) => app.ask(page, "Page.setWebLifecycleState", { state: "active" })));
+        await wake();
+        const waking = setInterval(() => void wake(), 4000);
+        const woken = await Promise.all(rest.map((page) => app.run(page, "new Promise((done) => setTimeout(() => done(true), 1000))")));
+        clearInterval(waking);
+        for (const page of pages) {
+            app.send({ do: "closePage", page });
+        }
+        return rests && woken.every((is) => is === true);
+    });
     await check("the app may answer in a site's place, in a page and in a window it opened, and the site hears nothing", async () => {
         const [opened, judged] = [app.words.length, new Set<boolean | undefined>()];
         const said = `new Promise((done) => { addEventListener("message", ({ data }) => { warned.close(); done(data); }, { once: true }); const warned = open("${WARNED}", "", "popup,width=400,height=300"); })`;
@@ -1178,6 +1276,9 @@ const comesUp = async (app: App): Promise<void> => {
 const notified = async (app: App, at: string, notices: Notices): Promise<void> => {
     await comesUp(app);
     await app.open(1, `${at}/one`);
+    // Out of sight, a page is asked for nothing until it is seen.
+    app.lay(1, true);
+    await app.run(1, "Notification.requestPermission()");
     await app.open(2, `${at}/two`);
     app.lay(2, true);
     const by = (what: string): string => `Notification.requestPermission().then(async () => { ${what} })`;

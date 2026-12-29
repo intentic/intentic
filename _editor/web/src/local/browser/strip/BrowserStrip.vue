@@ -225,7 +225,7 @@ const menuOf = (tab: StripTab): MenuItem[] => {
     if (listed === undefined || own === undefined) {
         return [];
     }
-    const { sandbox: box } = own;
+    const { sandbox: box, home } = own;
     const sound = soundOf(playing.value, id);
     const closeAll = (gone: readonly LocalBrowserTab[]): void =>
         gone.filter((other) => other.id !== id && other.pinned !== true).forEach((other) => act({ do: `close`, id: other.id }));
@@ -240,6 +240,7 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             duplicate: t(`browsers.browsers.duplicateTab`),
             pin: t(`local.browser.pinTab`),
             unpin: t(`local.browser.unpinTab`),
+            pinnedPage: t(`local.browser.pinnedPage`),
             newWindow: t(`local.browser.tabPlace.newWindow`),
             mute: t(`browsers.browsers.muteTab`),
             unmute: t(`browsers.browsers.unmuteTab`),
@@ -258,6 +259,7 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             duplicate: own.drawn === undefined ? () => act({ do: `open`, url: listed.url, account: own.account ?? USUAL_ACCOUNT }) : undefined,
             openWith: openWithOf(own),
             pin: (on) => act({ do: `pin`, id, pinned: on }),
+            pinnedPage: home === undefined || home === listed.url ? undefined : () => act({ do: `navigate`, id, url: home }),
             mute: (on) => does(id, { do: `mute`, on }),
             ...placesOf(id),
             copyAddress: () => void writeClipboard(listed.url),

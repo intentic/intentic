@@ -574,6 +574,17 @@ fn scheme(url: &str) -> &str {
     url.split_once(':').map_or("", |(scheme, _)| scheme)
 }
 
+/// Whether `request` is where a link leads, or a script of the page's: no form, no address the app sent the page to, and no
+/// step back or forward.
+fn is_link(request: &Request) -> bool {
+    const KIND: u32 = 0xFF;
+    const LINK: u32 = 0;
+    const STEP: u32 = 0x0100_0000;
+    const ADDRESS_BAR: u32 = 0x0200_0000;
+    let how = request.transition_type().get_raw();
+    how & KIND == LINK && how & (STEP | ADDRESS_BAR) == 0
+}
+
 wrap_request_handler! {
     struct Requests;
 
@@ -583,8 +594,8 @@ wrap_request_handler! {
             browser: Option<&mut Browser>,
             frame: Option<&mut Frame>,
             request: Option<&mut Request>,
-            _user_gesture: i32,
-            _is_redirect: i32,
+            user_gesture: i32,
+            is_redirect: i32,
         ) -> i32 {
             let over = browser.as_ref().map(|browser| browser.identifier());
             let (Some(whose), Some(request)) = (whose(browser), request) else {
@@ -592,6 +603,7 @@ wrap_request_handler! {
             };
             let url = text(&request.url());
             let is_main = is_main(frame);
+            let is_pressed = user_gesture == 1 && is_redirect == 0 && is_link(request);
             match whose {
                 Who::Window(window) => {
                     let stays = is_own(&url) || (!is_main && url.starts_with("about:"));
@@ -608,6 +620,10 @@ wrap_request_handler! {
                 }
                 // What leaves the sandboxes' own site is the app's to open, and not in the place of them.
                 Who::Page(page) if is_main && !windows::stays(page, &url) => {
+                    say(Word::Link { page, url });
+                    1
+                }
+                Who::Page(page) if is_main && is_pressed && windows::leaves(page, &url) => {
                     say(Word::Link { page, url });
                     1
                 }

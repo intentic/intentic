@@ -1,5 +1,5 @@
 import "@intentic/testing/dom";
-import { isLabel, isNamed, isPaid } from "./slots.js";
+import { isLabel, isNamed, isPaid, mayBePaid } from "./slots.js";
 
 const made = (html: string): Element => {
     document.body.innerHTML = html;
@@ -25,6 +25,13 @@ describe(`the word over an advert`, () => {
     it(`is no sentence about one, and no other word`, () => {
         const others = [``, `Reklama w internecie`, `Ads Manager`, `Address`, `Oglądaj`, `Advertisement ${`x`.repeat(64)}`];
         expect(others.filter(isLabel)).toEqual([]);
+    });
+
+    it(`is looked for in all the words of a box at once, which run into each other there`, () => {
+        for (const label of [`REKLAMA`, `Ad`, `Publicité`, `[ad]`, `Sponsored`, `Promoted by Ada`, `Artykuł sponsorowany`, `Gesponsert`, `إعلان`]) {
+            expect([label, isPaid(label), mayBePaid(`News${label}Weather`)]).toEqual([label, true, true]);
+        }
+        expect(mayBePaid(`Something to do, and nothing else on this list`)).toBe(false);
     });
 
     it(`tells paid for from an advert`, () => {

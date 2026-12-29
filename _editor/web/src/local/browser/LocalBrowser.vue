@@ -405,7 +405,7 @@ onBeforeUnmount(() => {
                 <button
                     type="button"
                     :class="ui.iconButton({ size: `md`, round: true })"
-                    :disabled="active?.back !== true"
+                    :disabled="active?.back !== true && active?.returns !== true"
                     :aria-label="t(`browsers.browsers.back`)"
                     v-tooltip.bottom="t(`browsers.browsers.back`)"
                     @click="step(`back`)"
@@ -472,6 +472,21 @@ onBeforeUnmount(() => {
                         <AccountPill :account="accountFace" />
                     </template>
                     <template #end>
+                        <button
+                            v-if="active?.zoom !== undefined"
+                            type="button"
+                            :class="
+                                ui.textButton(
+                                    { tone: `quiet`, size: `xs`, flush: true },
+                                    `h-6 shrink-0 rounded-full px-2 tabular-nums hover:bg-content/5`,
+                                )
+                            "
+                            :aria-label="t(`local.browser.resetZoom`)"
+                            v-tooltip.bottom="t(`local.browser.resetZoom`)"
+                            @click="act({ do: `resetZoom`, id: active.id })"
+                        >
+                            {{ active.zoom }}%
+                        </button>
                         <button
                             v-if="active?.readable || isRead"
                             type="button"
