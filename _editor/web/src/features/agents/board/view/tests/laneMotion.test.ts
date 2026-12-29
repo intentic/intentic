@@ -71,14 +71,15 @@ const mountBoard = (initial: Record<FleetLane, FleetAgent[]>, lane: (motion: Mot
     };
     const root = document.createElement(`div`);
     document.body.replaceChildren(root);
+    let registered: Motion | undefined;
     app = createApp(
         defineComponent(() => {
-            const motion = useLaneMotion(host);
+            const motion = (registered = useLaneMotion(host));
             return () => LANE_ORDER.map((key) => h(`section`, { key, "data-lane": key }, lane(motion, host.lanes.value[key], shift.value)));
         }),
     );
     app.mount(root);
-    return { host, shift, cardEl: (id: string) => root.querySelector<HTMLElement>(`[aria-label="${id}"]`)! };
+    return { host, shift, cardEl: (id: string) => root.querySelector<HTMLElement>(`[aria-label="${id}"]`)!, elementOf: (id: string) => registered!.elementOf(id) };
 };
 const cardOf = (motion: Motion, id: string): VNode => h(Card, { key: id, id, ref: (el) => motion.setCardEl(id, el) });
 const unitOf = (motion: Motion, id: string, ...tray: VNode[]): VNode => h(`div`, { key: id, "data-fold-unit": ``, "aria-label": `unit ${id}` }, [cardOf(motion, id), ...tray]);
@@ -86,11 +87,20 @@ const unitOf = (motion: Motion, id: string, ...tray: VNode[]): VNode => h(`div`,
 describe(`cards on their own`, () => {
     const drawn = (initial: Record<FleetLane, FleetAgent[]>) => mountBoard(initial, (motion, agents) => agents.map((agent) => cardOf(motion, agent.id)));
 
+    it(`forgets a card whose render removed it`, async () => {
+        const { host, elementOf } = drawn(lanesOf([`a1`], []));
+        expect(elementOf(`a1`)).toBeInstanceOf(HTMLElement);
+        host.lanes.value = lanesOf([], []);
+        await nextTick();
+        expect(elementOf(`a1`)).toBeUndefined();
+    });
+
     it(`flies a card into its new lane, hiding the copy it leaves, and closes the ranks behind it`, async () => {
-        const { host, cardEl } = drawn(lanesOf([`a1`, `a2`], []));
+        const { host, cardEl, elementOf } = drawn(lanesOf([`a1`, `a2`], []));
         const leaving = cardEl(`a1`);
         host.lanes.value = lanesOf([`a2`], [`a1`]);
         await nextTick();
+        expect(elementOf(`a1`)).toBe(cardEl(`a1`));
         expect(leaving.style.opacity).toBe(`0`);
         expect(moved()).toEqual([
             { id: `a1`, from: `translate3d(-300px, 0px, 0) scale(1.02)`, duration: 260 },

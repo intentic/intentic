@@ -219,8 +219,15 @@ export const useLaneMotion = (host: MotionHost) => {
             heard.set(id, root);
         } else {
             const existing = cardEls.get(id);
-            if (existing && !existing.isConnected) {
-                heard.delete(id);
+            if (existing) {
+                // Vue clears the ref before an unmounted card leaves the document. Wait out the patch: a card merely moved
+                // between lanes is still connected and stays registered; one taken away is forgotten, which also retracts
+                // the selection dock that was pointing at it.
+                queueMicrotask(() => {
+                    if (!existing.isConnected && heard.get(id) === existing) {
+                        heard.delete(id);
+                    }
+                });
             }
         }
     };
