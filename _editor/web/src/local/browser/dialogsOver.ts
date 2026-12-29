@@ -79,7 +79,7 @@ export const useDialogsOver = (host: Pick<LocalBrowserHost, `dialogs` | `onDialo
         clearTimeout(going);
     });
     return {
-        show: (ids, at) => (up !== undefined && up.ids.join() === ids.join() ? up.done : start(ids, at)),
+        show: (ids, at) => (up !== undefined && up.ids.join(",") === ids.join(",") ? up.done : start(ids, at)),
         follow: (at) => {
             if (up !== undefined && up.at !== at) {
                 void start(up.ids, at);
