@@ -2,6 +2,13 @@ namespace base
 
 /// Runs the program as the kernel would, for the instructions it is made of, and answers what it says.
 priv fn judged(p: Vec<u8>, name: str, write: bool) -> u64 {
+    let told = zeros(12)
+    if write { told[0] = 1 }
+    judged_on(p, told, name)
+}
+
+/// The same, `told` being what the kernel tells the program of what is asked.
+priv fn judged_on(p: Vec<u8>, told: Vec<u8>, name: str) -> u64 {
     let r: [u64; 11] = [0; 11]
     let stack = zeros(64)
     let pc: u64 = 0
@@ -14,12 +21,13 @@ priv fn judged(p: Vec<u8>, name: str, write: bool) -> u64 {
         pc += 1
         match p[at] {
             0x61 | 0x69 => {
-                if from == 1 { r[to] = if write { 1 } else { 0 }; continue }
+                if from == 1 { r[to] = if p[at] == 0x61 { le32(told, off).to_u64() } else { le16(told, off).to_u64() }; continue }
                 assert from == 10
                 let i = off + 64 - 0x10000
                 r[to] = if p[at] == 0x61 { le32(stack, i).to_u64() } else { le16(stack, i).to_u64() }
             }
             0x55 => if r[to] != n { pc += off },
+            0x15 => if r[to] == n { pc += off },
             0xb7 => r[to] = n,
             0xbf | 0x07 => {}
             0x85 => { assert n == 101; for i in 0..name.len() { if i < 63 { stack[i] = name.byte(i) } } }
@@ -41,4 +49,29 @@ test "a container changes its own settings and none of the machine's" {
         assert judged(p, name, true) == 0
         assert judged(p, name, false) == 1
     }
+}
+
+/// What a program says to a device: its kind (1 a disk, 2 any other), what is done with it (1 make a file, 2 read, 4 write)
+/// and its numbers.
+priv fn device_judged(p: Vec<u8>, kind: u64, does: u64, major: u64, minor: u64) -> u64 {
+    let told = zeros(12)
+    put32(mut told, 0, does << 16 | kind)
+    put32(mut told, 4, major)
+    put32(mut told, 8, minor)
+    judged_on(p, told, "")
+}
+
+test "nothing in the containers' group opens a disk of this machine" {
+    for (major, minor) in [(259u64, 0u64), (253, 1), (8, 0), (7, 0), (13, 0)] {
+        for does in [2u64, 4, 6, 3, 7] { assert device_judged(disks_program(), 1, does, major, minor) == 0 }
+        assert device_judged(disks_program(), 1, 1, major, minor) == 1
+        for does in [1u64, 2, 4, 6] { assert device_judged(disks_program(), 2, does, major, minor) == 1 }
+    }
+}
+
+test "nor its keyboard, before it is known which devices are game controllers" {
+    let p = inputs_program()
+    for (major, minor) in [(13u64, 0u64), (13, 64), (13, 63), (10, 223), (10, 239)] { for does in [1u64, 2, 4, 6] { assert device_judged(p, 2, does, major, minor) == 0 } }
+    for (major, minor) in [(1u64, 3u64), (10, 200), (10, 229), (10, 232), (226, 128), (195, 0), (136, 1), (5, 2)] { assert device_judged(p, 2, 6, major, minor) == 1 }
+    assert device_judged(p, 1, 2, 13, 0) == 1
 }

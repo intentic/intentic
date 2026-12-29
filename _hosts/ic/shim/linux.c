@@ -294,6 +294,8 @@ int32_t ico_revoke_input(int32_t pin, int32_t fd, uint32_t minor_number) {
 // its number and changed by any sandbox with CAP_SYS_ADMIN, and a link could be let go the same way. Taking this away
 // needs the cgroup's own folder, which is outside what a sandbox's cgroup namespace shows.
 
+// The base puts one of this name there before the first container starts, which refuses every input device
+// (../../os/base/kernel/guard.blood). It is found by the name and replaced.
 #define GUARD_NAME "intentic_input"
 // More controllers than have ever been plugged into one machine.
 #define GUARD_MOST 256

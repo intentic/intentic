@@ -3,7 +3,13 @@
 /// A folder of the owner's may be given to a container (asks.blood), and the engine opens it by its path, as root. Were one
 /// step of that path a link, it could lead anywhere, and a program can put one there after the path was looked at. So in the
 /// engine's view no link that is in the owner's folders is followed. For everybody else they work as always.
+///
+/// Nor does the engine change the groups of the machine's own programs, which it only sees in there. A build says itself which
+/// group its steps are put in, past what the door reads, and who is in the session's group is taken for the session (browser.blood).
 namespace base
+
+/// The groups of everything that is not a container.
+const SYSTEM_GROUPS: str = "/sys/fs/cgroup/os"
 
 /// What the owner's programs write to and containers are given folders of.
 priv fn owned_folders() -> Vec<str> { ["/var/home", "/run/user/$OWNER"] }
@@ -21,6 +27,8 @@ pub fn make_engine_room() -> i32 needs { Kernel } fails { std.os.Errno } {
                 mount(at, at, "", MS_BIND | MS_REC, "")?
                 follow_no_links(at)?
             }
+            mount(SYSTEM_GROUPS, SYSTEM_GROUPS, "", MS_BIND, "")?
+            mount("none", SYSTEM_GROUPS, "", MS_REMOUNT | MS_BIND | MS_RDONLY, "")?
             write_all(tell, "y")?
         }
         if made is .Err(e) { warn("init", "the engine's view of the files: ${errno_text(e.code)}"); exit(1) }

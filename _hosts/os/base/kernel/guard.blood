@@ -6,8 +6,14 @@
 /// written, and it lets through what a container has of its own: its network (`net/`) and its shared memory and message
 /// queues. Everything can still be read.
 ///
-/// Taking the guard away needs the group's own folder, which is outside what a container's view of the groups shows. The
-/// keyboard has another guard on the same group (../../../ic/shim/linux.c).
+/// Two more are asked about each device that is opened. One keeps this machine's disks from everything in the group. The
+/// engine lends no container a disk, but a container can make a file that stands for one, and the runtime of a virtual
+/// machine takes a file like that for a disk to put in there. That the folders it can be in open no such file (`nodev`) is
+/// what stops it first, and this is for where that is ever forgotten. The other keeps the keyboard and its like from every container,
+/// from before the first one starts. Once `ic` knows which of them are game controllers it puts its own in that one's place,
+/// which it finds by the name (../../../ic/shim/linux.c).
+///
+/// Taking a guard away needs the group's own folder, which is outside what a container's view of the groups shows.
 namespace base
 
 /// The settings a container has of its own, by how their names begin. Each is read in steps of 4, 4 and 2 letters.
@@ -15,6 +21,12 @@ const OWN_SETTINGS: str = " net/ fs/mqueue/ kernel/msg kernel/sem kernel/shm "
 
 /// Where a program that is asked about settings is attached (`BPF_CGROUP_SYSCTL`).
 const CGROUP_SETTING: u64 = 18
+
+/// The same for devices (`BPF_CGROUP_DEVICE`).
+const CGROUP_DEVICE: u64 = 6
+
+/// What `ic` calls its guard over the input devices.
+const INPUT_GUARD: str = "intentic_input"
 
 /// The room for a name. A longer one is cut, which these can tell apart long before.
 const NAME_ROOM: i64 = 64
@@ -25,6 +37,48 @@ pub fn guard_settings(group: str) needs { Kernel } fails { std.os.Errno } {
     let program = bpf_program(PROGRAM_CGROUP_SETTING, settings_program(OWN_SETTINGS), CGROUP_SETTING)?
     defer close(program)
     bpf_attach_for_good(program, at, CGROUP_SETTING)?
+}
+
+pub fn guard_devices(group: str) needs { Kernel } fails { std.os.Errno } {
+    let at = open(group, O_RDONLY | O_DIRECTORY, 0)?
+    defer close(at)
+    for (name, code) in [("intentic_disks", disks_program()), (INPUT_GUARD, inputs_program())] {
+        let program = bpf_named_program(PROGRAM_CGROUP_DEVICE, code, CGROUP_DEVICE, name)?
+        defer close(program)
+        bpf_attach_for_good(program, at, CGROUP_DEVICE)?
+    }
+}
+
+/// 0 for a disk that is read or written, 1 for the rest. The first two bytes of what the kernel tells are the kind, a disk's
+/// is 1, and the next two what is done with it: 1 is to make a file for it, which alone opens nothing.
+pub fn disks_program() -> Vec<u8> {
+    let c = code()
+    c.load16(2, 1, 0)
+    c.if_not(2, 1, "fine")
+    c.load16(2, 1, 2)
+    c.if_is(2, 1, "fine")
+    c.end(0)
+    c.label("fine")
+    c.end(1)
+    c.finished()
+}
+
+/// 0 for every input device, and for the two that make new ones (uinput and uhid), 1 for the rest.
+pub fn inputs_program() -> Vec<u8> {
+    let c = code()
+    c.load16(2, 1, 0)
+    c.if_not(2, 2, "fine")
+    c.load32(3, 1, 4)
+    c.load32(4, 1, 8)
+    c.if_is(3, 13, "no")
+    c.if_not(3, 10, "fine")
+    c.if_is(4, 223, "no")
+    c.if_is(4, 239, "no")
+    c.label("fine")
+    c.end(1)
+    c.label("no")
+    c.end(0)
+    c.finished()
 }
 
 /// The program: 1 lets a setting be used, 0 does not.

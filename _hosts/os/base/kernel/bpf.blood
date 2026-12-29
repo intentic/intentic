@@ -10,6 +10,7 @@ pub const MAP_RANGES: u64 = 11
 
 pub const PROGRAM_TRACEPOINT: u64 = 5
 pub const PROGRAM_CGROUP_PACKET: u64 = 8
+pub const PROGRAM_CGROUP_DEVICE: u64 = 15
 pub const PROGRAM_CGROUP_SETTING: u64 = 23
 
 priv fn bpf(command: u64, mut attr: [u8]) -> i64 needs { Kernel } fails { std.os.Errno } {
@@ -68,13 +69,17 @@ pub fn bpf_drop(map: i32, key: [u8]) needs { Kernel } {
 }
 
 /// Hands a program to the kernel. `place` is where it will be attached, for the kinds that have to say so beforehand.
-pub fn bpf_program(kind: u64, code: Vec<u8>, place: u64) -> i32 needs { Kernel } fails { std.os.Errno } {
+pub fn bpf_program(kind: u64, code: Vec<u8>, place: u64) -> i32 needs { Kernel } fails { std.os.Errno } { bpf_named_program(kind, code, place, "")? }
+
+/// The same with a name of up to 15 letters, by which another program of ours finds it.
+pub fn bpf_named_program(kind: u64, code: Vec<u8>, place: u64, name: str) -> i32 needs { Kernel } fails { std.os.Errno } {
     let license = "GPL\0"
     let a: [u8; 128] = [0; 128]
     put32(mut a, 0, kind)
     put32(mut a, 4, code.len() / 8)
     put64(mut a, 8, address(code))
     put64(mut a, 16, address(license))
+    for i in 0..name.len() { if i < 15 { a[48 + i] = name.byte(i) } }
     put32(mut a, 68, place)
     let fd = bpf(5, mut a)?.to_i32()
     hold_on(code)

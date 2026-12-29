@@ -40,7 +40,7 @@ priv fn container(host: str) -> str { container_refused(r#"{"Image":"a","Cmd":["
 test "a container as every program asks for one" {
     for host in [
         "", r#""Binds":["/var/home/intentic/a:/a:ro","data:/b","/home/intentic/b:/c"]"#, r#""Privileged":false,"PidMode":"","IpcMode":"private","CgroupnsMode":"private""#
-        r#""CapAdd":["SYS_ADMIN","CAP_SYS_PTRACE","net_admin"],"CapDrop":["ALL"]"#, r#""NetworkMode":"host","CapDrop":["ALL"],"CapAdd":["NET_ADMIN"]"#
+        r#""CapAdd":["SYS_ADMIN","CAP_SYS_PTRACE","net_admin"],"CapDrop":["ALL"]"#, r#""NetworkMode":"host","CapDrop":["ALL"],"CapAdd":["NET_ADMIN"]"#, r#""NetworkMode":"container:a","CapAdd":["NET_ADMIN"]"#, r#""NetworkMode":"mesh","CapAdd":["SYS_ADMIN"]"#
         r#""Devices":[{"PathOnHost":"/dev/dri/renderD128","PathInContainer":"/dev/dri/renderD128","CgroupPermissions":"rwm"},{"PathOnHost":"/dev/nvidia0","PathInContainer":"/dev/nvidia0","CgroupPermissions":"rw"}]"#
         r#""DeviceRequests":[{"Driver":"","Count":-1,"DeviceIDs":null,"Capabilities":[["gpu"]],"Options":{}}]"#, r#""DeviceCgroupRules":["c 13:* rw"]"#
         r#""Mounts":[{"Type":"volume","Source":"a","Target":"/a","VolumeOptions":{"NoCopy":true}},{"Type":"bind","Source":"/run/intentic/pc-downloads","Target":"/b","BindOptions":{"Propagation":"rprivate"}},{"Type":"tmpfs","Target":"/c"}]"#
@@ -68,6 +68,9 @@ test "a container that would be root on this machine" {
         r#""Mounts":[{"Type":"bind","Source":"/etc","Target":"/a"}]"#, r#""Mounts":[{"Type":"npipe","Source":"/etc","Target":"/a"}]"#, r#""Mounts":[{"Type":"bind","source":"/etc","Target":"/a"}]"#
         r#""Mounts":[{"Type":"volume","Target":"/a","VolumeOptions":{"DriverConfig":{"Name":"local","Options":{"type":"none","o":"bind","device":"/"}}}}]"#
         r#""Mounts":[{"Type":"bind","Source":"/var/home/intentic/a","Target":"/a","BindOptions":{"Propagation":"shared"}}]"#, r#""SomethingNew":{"a":1}"#
+        // The engine reads a name in any capitals, and in some letters that only look like others.
+        r#""maskedpaths":[]"#, r#""ReadOnlyPaths":[]"#, r#""privileged":false"#, r#""capadd":null"#, r#""Ma\u017fkedPaths":[]"#, r#""MASKEDPATHS":[],"MaskedPaths":null"#
+        r#""NetworkMode":"container:a","CapAdd":["SYS_ADMIN"]"#
     ] {
         assert container(host).starts_with("this PC does not let a program do that")
     }
@@ -82,4 +85,9 @@ test "a volume is a folder of the engine's, and a program in a container gets no
     assert volume_refused(r#"{"Name":"a","Driver":"other"}"#) is .Some(_) && volume_refused(r#"{"ClusterVolumeSpec":{"a":1}}"#) is .Some(_)
     assert command_refused(r#"{"User":"0","Privileged":false,"Tty":true,"AttachStdin":true,"Cmd":["sh"],"ConsoleSize":null}"#) is .None
     assert command_refused(r#"{"Privileged":true,"Cmd":["sh"]}"#) is .Some(_) && command_refused(r#"{"PRIVILEGED":true}"#) is .Some(_)
+}
+
+test "a container's root is not the system" {
+    for one in ["0::/os/updates\n", "0::/os/session/app\n", "0::/\n"] { assert is_the_systems(one) }
+    for one in ["", "0::/work/3f2a\n", "0::/work\n", "0::/osx/a\n", "0::/a/os/b\n", "0::/..\n"] { assert !is_the_systems(one) }
 }

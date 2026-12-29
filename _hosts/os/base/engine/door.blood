@@ -26,8 +26,9 @@ pub fn door_service() needs { Kernel } {
 }
 
 priv fn serve_asker(c: i32) needs { Kernel } fails { std.os.Errno } {
-    // Root needs nobody's leave: the system's own services.
-    if peer(c).1 == 0 { relay(c, to_engine()?)?; return () }
+    let (pid, uid) = peer(c)
+    // Root needs nobody's leave: the system's own services. The root of a container has the same number, and is not that.
+    if uid == 0 && is_the_systems(read_text("/proc/$pid/cgroup") ?? "") { relay(c, to_engine()?)?; return () }
     // A head that never comes is not waited for. The programs keep connections they opened too early, and drop them.
     read_timeout(c, 60_000)?
     let got = std.bytes.Bytes.new()
@@ -67,6 +68,10 @@ priv fn serve_asker(c: i32) needs { Kernel } fails { std.os.Errno } {
         }
     }
 }
+
+/// Whether a program with this `/proc/<pid>/cgroup` is one of the machine's own. Every container is below `/work`, and what
+/// cannot be told is none.
+pub fn is_the_systems(cgroup: str) -> bool { cgroup.starts_with("0::/os/") || cgroup == "0::/\n" }
 
 /// Reads until the head is all there, and answers where it ends. `None` when the program left, or says too much.
 priv fn read_until_head(c: i32, mut got: std.bytes.Bytes) -> Option<u64> needs { Kernel } fails { std.os.Errno } {

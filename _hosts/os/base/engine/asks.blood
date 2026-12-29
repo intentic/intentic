@@ -92,18 +92,19 @@ priv fn goes_with(asked: Vec<str>, at: u64, known: Vec<str>, of: u64) -> bool {
 // ---- what a request holds
 
 /// The fields of one object, looked up by name. What is left at the end was not known.
-struct Fields { all: Vec<Member>, known: Vec<bool> }
+struct Fields { all: Vec<Member>, known: Vec<bool>, asked: Vec<str> }
 
 priv fn fields_of(v: Js) -> Option<Fields> {
     match v {
-        .Object { of } => .Some(Fields { all: of.clone(), known: [false for _ in of] }),
-        .Null => .Some(Fields { all: [], known: [] }),
+        .Object { of } => .Some(Fields { all: of.clone(), known: [false for _ in of], asked: [] }),
+        .Null => .Some(Fields { all: [], known: [], asked: [] }),
         _ => .None,
     }
 }
 
 /// The value of a field; `Null` when it is not there.
 priv fn said_of(mut f: Fields, name: str) -> Js {
+    f.asked.push(name.ascii_lower_str())
     for i in 0..f.all.len() { if f.all[i].name == name { f.known[i] = true; return f.all[i].value.clone() } }
     Js.Null
 }
@@ -111,10 +112,21 @@ priv fn said_of(mut f: Fields, name: str) -> Js {
 /// The names of fields that need no look.
 priv fn no_look(mut f: Fields, names: str) { for n in names.split_whitespace() { let _ = said_of(mut f, n) } }
 
-/// A field nobody here knows and that says something.
+/// A field nobody here knows and that says something. One that differs from a known one in its capitals alone is that one to
+/// the engine, and what it holds was not looked at: an empty list is nothing said in most, and in `MaskedPaths` it is a lot.
+/// So such a one is never nothing, and nor is one with letters beyond the plain ones, of which the engine takes some for them.
 priv fn unknown_field(f: Fields) -> Option<str> {
-    for i in 0..f.all.len() { if !f.known[i] && !f.all[i].value.says_nothing() { return .Some(f.all[i].name.clone()) } }
+    for i in 0..f.all.len() {
+        if f.known[i] { continue }
+        let name = f.all[i].name.clone()
+        if !f.all[i].value.says_nothing() || !is_plain(name) || f.asked.contains(name.ascii_lower_str()) { return .Some(name) }
+    }
     .None
+}
+
+priv fn is_plain(s: str) -> bool {
+    for i in 0..s.len() { if s.byte(i) >= 0x80 { return false } }
+    true
 }
 
 /// A text, or empty when it was not given. `None` when it is something else.
@@ -183,8 +195,10 @@ priv fn host_refused(mut h: Fields) -> Option<Option<str>> {
     }
     // It changes nothing here, since containers have no users of their own.
     let _ = as_text(said_of(mut h, "UsernsMode"))?
-    if as_text(said_of(mut h, "NetworkMode"))? == "host" {
-        for r in rights { if !among("NET_ADMIN NET_RAW NET_BIND_SERVICE", right_of(r)) { return .Some(.Some("$PC_STAYS: a container on this PC's own network (--network=host) gets no $r beside it")) } }
+    // The network of another container may be this PC's own, and which it is cannot be seen from here.
+    let network = as_text(said_of(mut h, "NetworkMode"))?
+    if network == "host" || network.starts_with("container:") {
+        for r in rights { if !among("NET_ADMIN NET_RAW NET_BIND_SERVICE", right_of(r)) { return .Some(.Some("$PC_STAYS: a container on this PC's own network, or on another container's (--network=$network), gets no $r beside it")) } }
     }
     // Every container is below one group, which is where they are kept from the keyboard and from this machine's settings.
     for (name, flag) in [("CgroupParent", "--cgroup-parent"), ("Cgroup", "--cgroup")] {
@@ -318,7 +332,7 @@ priv fn driver_refused(mut f: Fields) -> Option<Option<str>> {
 pub fn volume_refused(body: str) -> Option<str> {
     let .Some(all) = strict_json(body) else { return .Some(NOT_READ) }
     let .Some(f) = fields_of(all) else { return .Some(NOT_READ) }
-    let driver = Fields { all: [Member { name: "Name", value: said_of(mut f, "Driver") }, Member { name: "Options", value: said_of(mut f, "DriverOpts") }], known: [false, false] }
+    let driver = Fields { all: [Member { name: "Name", value: said_of(mut f, "Driver") }, Member { name: "Options", value: said_of(mut f, "DriverOpts") }], known: [false, false], asked: [] }
     no_look(mut f, "Name Labels")
     if unknown_field(f) is .Some(name) { return .Some("$PC_STAYS: $name is not known here") }
     driver_refused(mut driver) ?? .Some(NOT_READ)

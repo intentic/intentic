@@ -141,6 +141,52 @@ def test_closed():
             assert said.split()[-1:] != ["1"] and "rror" in said, f"{way}: {said}"
         assert "denied" in vm.run(owner("docker -H unix:///run/os/engine/docker.sock ps") + " 2>&1", check=False)
 
+        # As a program asks that is not Docker's own. The engine reads a name in any capitals, and what a form holds for part of the address.
+        def asks(host, kind="application/json"):
+            body = json.dumps({"Image": "tiny", "Cmd": [box, "true"], "HostConfig": host})
+            vm.run(f"cat > /var/home/intentic/shared/body << 'END'\n{body}\nEND\n")
+            return vm.run(owner(f'curl -sS -m 30 --unix-socket /run/docker.sock -H "Content-Type: {kind}" --data-binary @/var/home/intentic/shared/body http://a/v1.51/containers/create'))
+        assert "Id" in asks({"AutoRemove": True})
+        for host in ({"maskedpaths": [], "readonlypaths": []}, {"READONLYPATHS": []}, {"NetworkMode": "container:busy", "CapAdd": ["SYS_ADMIN"]}):
+            said = asks(host)
+            assert "does not let a program" in said, f"{host}: {said}"
+        said = asks({}, "application/x-www-form-urlencoded")
+        assert "could not be read for certain" in said, said
+        # A container's root has root's number. One that has the door in it, as from before there was a door, is asked like any program.
+        inside = f"docker run --rm -v /run/docker.sock:/door -v /usr/bin/docker:/docker:ro tiny /docker -H unix:///door"
+        assert "tiny" in vm.run(f"{inside} images 2>&1")
+        said = vm.run(f"{inside} run --rm --privileged {ends} 2>&1", check=False)
+        assert "does not let a program" in said, said
+        # A build's step has no right that the engine's own list does not give everybody.
+        vm.run("printf 'FROM tiny\nRUN --security=insecure [\"/bin/busybox\", \"true\"]\n' > /var/home/intentic/shared/Insecure")
+        said = vm.run(owner("cd ~/shared; docker build --allow security.insecure -f Insecure . 2>&1"), 90, check=False)
+        assert "insecure" in said and "not allowed" in said, said
+
+        # Nor is one among the machine's own programs, whichever group it asks for: the browser goes by who is in the session's.
+        vm.run("printf 'FROM tiny\nRUN [\"/bin/busybox\", \"true\"]\n' > /var/home/intentic/shared/Plain")
+        assert "elsewhere" in vm.run(owner("cd ~/shared; docker build --no-cache -q --cgroup-parent /elsewhere -f Plain . > /dev/null 2>&1 && echo elsewhere"), 90)
+        said = vm.run(owner("cd ~/shared; docker build --no-cache --cgroup-parent /os/session -f Plain . 2>&1"), 90, check=False)
+        assert "runc run failed" in said and "/sys/fs/cgroup/os/session" in said and not vm.run("find /sys/fs/cgroup/os -name '*buildkit*'"), said
+
+        # With every right there is, no disk of this PC is opened in the group that containers are in, nor its keyboard before the first of them starts.
+        disk = vm.run("cat /sys/class/block/nvme0n1/dev").replace(":", " ")
+        reads = f"{box} mknod /disk b {disk}; {box} head -c 512 /disk | {box} wc -c"
+        said = vm.run(f"docker run --rm --privileged tiny {box} sh -c '{reads}' 2>&1", check=False)
+        assert "not permitted" in said and said.split()[-1] == "0", said
+        keys = vm.run("cat /sys/class/input/event0/dev").replace(":", " ")
+        opens = f"tiny {box} sh -c '{box} mknod /keys c {keys}; {box} head -c 0 /keys && echo opened' 2>&1"
+        assert "opened" in vm.run(f"docker run --rm --cgroup-parent /unguarded --device-cgroup-rule 'c 13:* rw' {opens}"), "the keyboard cannot be opened at all, so this shows nothing"
+        assert "not permitted" in vm.run(f"docker run --rm --device-cgroup-rule 'c 13:* rw' {opens}", check=False)
+        vm.run(f"docker run -d --name early --restart always --device-cgroup-rule 'c 13:* rw' tiny {box} sh -c '{box} rm -f /keys; {box} mknod /keys c {keys}; while :; do {box} head -c 0 /keys 2> /dev/null && echo opened; {box} sleep 0.01; done'")
+        worked(vm)
+        vm.os("restart")
+        vm.restarted()
+        vm.until("docker inspect -f '{{.State.Running}}' early | grep true && grep -q '\"guarded\":true' /run/intentic-os/input-guard.json", 60)
+        time.sleep(1)
+        assert "opened" not in vm.run("docker logs early 2>&1"), "a container opened the keyboard as the PC started"
+        assert "keyboard" not in say(vm), say(vm)
+        vm.run("docker rm -f early")
+
         # With the right to mount, as every sandbox has it, the kernel's own files are still the machine's.
         before = vm.run("cat /proc/sys/kernel/core_pattern /proc/sys/kernel/modprobe")
         tries = f"""
@@ -158,7 +204,7 @@ echo tried"""
         assert not [line for line in said if line.startswith("wrote") or line in ("binfmt", "release", "traces")], said
         assert vm.run("cat /proc/sys/kernel/core_pattern /proc/sys/kernel/modprobe") == before
         # Where the guard does not reach, the same container has the machine: so it is the guard that said no.
-        said = vm.run(f"docker run --rm --cap-add SYS_ADMIN --cgroup-parent /os -v /var/home/intentic/shared:/s tiny {box} sh /s/tries 2>&1", check=False)
+        said = vm.run(f"docker run --rm --cap-add SYS_ADMIN --cgroup-parent /unguarded -v /var/home/intentic/shared:/s tiny {box} sh /s/tries 2>&1", check=False)
         assert "wrote kernel/core_pattern" in said, said
         note("without the guard a container that may mount", ", ".join(sorted({line for line in said.splitlines() if line.startswith("wrote")})))
         off(vm)
@@ -592,6 +638,13 @@ def test_microvm():
         # Privileged, it is root in its own machine and still has no disk of this one's.
         said = vm.run("docker run --rm --privileged --runtime kata tiny /bin/busybox sh -c '/bin/busybox ls /dev; /bin/busybox mkdir -p /mnt; /bin/busybox mount -t tmpfs none /mnt && echo mounted; /bin/busybox cat /proc/partitions' 2>&1", 240, check=False)
         assert "mounted" in said and not re.search(r"nvme|dm-|loop0|tpm|mapper", said), said
+        # Nor by a file that stands for one, which a container can make in a folder it was given: the disks in there are its own, with or without it.
+        disk = vm.run("cat /sys/class/block/nvme0n1/dev").replace(":", " ")
+        vm.run(f"rm -rf /var/lib/shared/disk; docker run --rm -v /var/lib/shared:/shared tiny /bin/busybox mknod /shared/disk b {disk}")
+        disks = [vm.run(f"docker run --rm --runtime kata {given} tiny /bin/busybox cat /proc/partitions 2>&1", 240, check=False) for given in ("", "-v /var/lib/shared/disk:/dev/given")]
+        note("the disks in a microVM, and with a file for ours", " | ".join(" ".join(d.split()) for d in disks))
+        assert "major" in disks[0] and (disks[1] == disks[0] or "major" not in disks[1]), disks
+        vm.run("rm /var/lib/shared/disk")
         # Its kernel breaks down, and it is started again. It breaks down by running out of memory, so it is given little: a
         # container's limit is its machine's size, and without one that is most of this machine. On GitHub's machines, themselves
         # virtual, filling that much was not done after four minutes.

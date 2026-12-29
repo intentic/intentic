@@ -40,6 +40,8 @@ pub fn head_of(text: str) -> Option<Head> {
     if sizes.len() + codings.len() > 1 { return .None }
     if codings.len() == 1 && codings[0].ascii_lower_str() != "chunked" { return .None }
     if sizes.len() == 1 && as_size(sizes[0]) is .None { return .None }
+    // The engine takes what a form holds for more of the address, which was judged without it. Its programs send none.
+    for kind in head.all("content-type") { if kind.ascii_lower_str().contains("form-") { return .None } }
     .Some(head)
 }
 
