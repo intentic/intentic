@@ -85,9 +85,16 @@ jobs:
           built="$(jq -er .name engine.json | cut -d- -f4)"
           wanted="$(node _editor/browser-engine/scripts/target.ts | sed -n 's/^name=//p' | cut -d- -f4)"
           echo "same=$([ "$built" = "$wanted" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-      # Where a change asks for something only the next engine can do, that build's own check is the one that decides.
+      - if: steps.engine.outputs.same == 'true'
+        uses: ./.github/actions/browser-engine-check
+        with:
+          engine: engine
+      # Where a change asks for something only the next engine can do, that build's own check is the one that decides. Two steps,
+      # because GitHub's runner reads `continue-on-error` once the action has put its own `steps` in place of these: asked
+      # there, `same` is always empty and a failure always counts.
       - id: check
-        continue-on-error: ${{ steps.engine.outputs.same == 'false' }}
+        if: steps.engine.outputs.same == 'false'
+        continue-on-error: true
         uses: ./.github/actions/browser-engine-check
         with:
           engine: engine
