@@ -89,7 +89,7 @@ export const standingOf = (conversation: Conversation): ClientAgentStatus => {
     if (conversation.error.value !== null) {
         return `failed`;
     }
-    return conversation.transcript.messages.value.length > 0 || conversation.session.value !== undefined ? `resumed` : `draft`;
+    return conversation.begun.value || conversation.session.value !== undefined ? `resumed` : `draft`;
 };
 
 // How this window's own live turn is ending, if a person ended it here.

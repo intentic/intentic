@@ -204,7 +204,7 @@ describe(`row ids`, () => {
             { id: 1, role: `user`, text: `fix it`, rowId: `u1`, at: 7 },
             { id: 2, role: `assistant`, text: `on it`, rowId: `a1`, at: 8 },
             { id: 3, role: `user`, text: `and the docs`, rowId: `u2`, run: `r2` },
-            { id: 4, role: `user`, text: `later`, local: true, unsent: true },
+            { id: 4, role: `notice`, text: `Stopped.`, local: true },
         ];
         expect(recordCursor(messages)).toEqual({ after: 9, afterRow: `a1` });
         // A record row with no id (a sandbox from before ids) leaves no cursor: only a whole read catches up then.
@@ -327,13 +327,10 @@ describe(`row ids`, () => {
             [`assistant`, `on it`, `a1`],
         ]);
         expect(attached.attached).toEqual({ run: `r1`, base: 1 });
-        // A prompt the head does not carry, or words still waiting to send, are not its to take.
-        const other = live([
-            { id: 1, role: `user`, text: `earlier`, messageId: `m0` },
-            { id: 2, role: `user`, text: `fix it`, messageId: `m1`, local: true, unsent: true },
-        ]);
+        // A prompt the head does not carry is not its to take.
+        const other = live([{ id: 1, role: `user`, text: `earlier`, messageId: `m0` }]);
         const kept = attachRun(other, { kind: `attached`, run: `r1`, startedAt: 1, seq: 0, rows: [{ role: `user`, text: `fix it`, messageId: `m1`, rowId: `u1`, run: `r1` }] });
-        expect(kept.messages.map((message) => message.text)).toEqual([`earlier`, `fix it`, `fix it`]);
+        expect(kept.messages.map((message) => message.text)).toEqual([`earlier`, `fix it`]);
     });
 
     it(`takes a drawn prompt the record gained as that row, under the id it was drawn with`, () => {

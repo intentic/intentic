@@ -10,7 +10,7 @@ import type { FleetAgent } from "../useAgents-fleet";
 // The shared workspace never leaves its main line for it. The link rides the opening turn only (turnPost.ts), so it is
 // a draft's to set and to drop: once the board has the conversation, where it started is the card's to say.
 
-const unsent = (conversation: Conversation): boolean => !conversation.registered.value && conversation.transcript.messages.value.length === 0;
+const unsent = (conversation: Conversation): boolean => !conversation.registered.value && !conversation.begun.value;
 
 /** Whether a start can still be chosen for this chat: nothing sent yet, a private copy, and here rather than elsewhere. */
 const startChoosable = (conversation: Conversation): boolean =>

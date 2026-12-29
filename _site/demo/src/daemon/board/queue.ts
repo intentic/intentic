@@ -147,8 +147,10 @@ const letGo = (id: string, ids?: readonly string[]): string | undefined => {
             queue.revision + 1,
         ),
     );
-    const words = going.filter((item) => item.continues !== true).map((item) => item.text);
-    return startTurn(words.length === 0 ? { conversationId: id, prompt: ``, continues: true } : { conversationId: id, prompt: words.join(`\n\n`) }).run;
+    const words = going.filter((item) => item.continues !== true);
+    const [first] = words;
+    // The turn's row names the first of them, as the daemon's does, which is how a window knows the words arrived.
+    return startTurn(first === undefined ? { conversationId: id, prompt: ``, continues: true } : { conversationId: id, prompt: words.map((item) => item.text).join(`\n\n`), messageId: first.id }).run;
 };
 
 // The card a booked first message opens, as the daemon's registry writes one before any turn runs: idle, on its own

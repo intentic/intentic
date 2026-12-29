@@ -28,11 +28,11 @@ const CARD: AgentStanding = {
 };
 const barOver = async (card: AgentStanding, inside: HTMLElement = document.body) => {
     const chat = new Conversation(`c1`);
-    chat.queue.value = {
+    chat.queue.hear({
         items: [{ id: `m-1`, text: `make it pass antivirus`, voice: `person`, queuedAt: 1_000, revision: 1 }],
         revision: 1,
         paused: `refused`,
-    };
+    });
     const resume = jest.spyOn(chat.turn, `resume`).mockResolvedValue(undefined);
     const element = document.createElement(`div`);
     inside.append(element);

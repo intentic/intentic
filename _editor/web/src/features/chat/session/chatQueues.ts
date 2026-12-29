@@ -1,4 +1,4 @@
-import { computed, watchEffect, type Ref } from "vue";
+import { computed, type Ref, watch } from "vue";
 import type { Conversation } from "../../../models/conversations/session/conversation";
 import { conversations } from "../../../models/conversations/tabs/useChat-tabs";
 import { archived, registry } from "../../../models/fleet/useAgents-registry";
@@ -23,14 +23,19 @@ const followed = ({ turn }: Conversation, run: string | undefined): boolean =>
 
 // Every window has its own open tabs, including ones no pane draws. A local press can already have a newer answer
 // than the roster. A refresh with the same revision is no change, even if it reconstructed the entire card.
+// Only what the cards say wakes it, never what hearing one writes: woken by that, a chat whose conversation went with its
+// one message (TakeBack.unopened) heard the old conversation's queue again from a card not yet gone.
 export const startChatQueues = (open: Readonly<Ref<readonly Conversation[]>> = conversations): void => {
-    watchEffect(() => {
-        for (const chat of open.value) {
-            const card = rosterCard(chat);
-            const heard = card?.queue;
-            if (heard !== undefined && heard.revision > (chat.queue.value?.revision ?? -1)) {
-                chat.turn.hearQueue(heard, card?.status === `running` && !followed(chat, card.run));
+    watch(
+        () => open.value.map((chat) => ({ chat, card: rosterCard(chat) })),
+        (seen) => {
+            for (const { chat, card } of seen) {
+                const heard = card?.queue;
+                if (heard !== undefined && heard.revision > (chat.queue.value?.revision ?? -1)) {
+                    chat.turn.hearQueue(heard, card?.status === `running` && !followed(chat, card.run));
+                }
             }
-        }
-    });
+        },
+        { immediate: true },
+    );
 };

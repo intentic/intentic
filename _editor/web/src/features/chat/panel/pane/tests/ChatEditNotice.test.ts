@@ -62,9 +62,9 @@ describe(`the queue`, () => {
     // be a second copy of them, with a second press.
     it(`promises when what waits goes, by what the turn is doing, and leaves a held queue to the transcript`, async () => {
         const { chat, said } = over(ChatQueue);
-        chat.queue.value = queue(`refused`);
+        chat.queue.hear(queue(`refused`));
         expect((await said()).trim()).toBe(``);
-        chat.queue.value = queue();
+        chat.queue.hear(queue());
         expect(await said()).toContain(`Goes out as soon as the agent is free`);
         runningTurn(chat.turn);
         expect(await said()).toContain(`Goes when this turn ends`);
@@ -77,7 +77,7 @@ describe(`the queue`, () => {
         const { chat, said } = over(ChatQueue);
         const held = (readyAt: number) => (chat.recordedEnding.value = { reason: `limit`, readyAt, held: { ran: true } });
         held(Date.now() + 20 * 60_000);
-        chat.queue.value = { items: [{ id: `w1`, text: `Watch fired`, voice: `sandbox`, queuedAt: 1, revision: 1 }], revision: 1 };
+        chat.queue.hear({ items: [{ id: `w1`, text: `Watch fired`, voice: `sandbox`, queuedAt: 1, revision: 1 }], revision: 1 });
         expect(await said()).toContain(`Goes with the held turn when the limit resets`);
         expect(await said()).not.toContain(`Send now`);
         held(Date.now() - 1_000);

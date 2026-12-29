@@ -273,45 +273,6 @@ export class TranscriptClock {
         };
     }
 
-    // Words waiting to send (ChatMessage.unsent): the bubble this window drew for them marks them so, under the id they
-    // go out with; one drawn afresh where none stands (a reload that lost the mirror). Returns the bubble's id.
-    holdUnsent(message: Pick<ChatMessage, "text" | "attachments" | "messageId" | "sentAt">, bubble?: number): number {
-        const held = this.messages.value.find((standing) => standing.id === bubble || (standing.unsent === true && standing.messageId === message.messageId));
-        if (held === undefined) {
-            return this.append({ role: `user`, ...message, local: true, unsent: true });
-        }
-        this.write((state) => mapMessage(state, held.id, (standing) => ({ ...standing, messageId: message.messageId, local: true, unsent: true })));
-        return held.id;
-    }
-
-    // The bubble standing for words waiting under `messageId`, if one is drawn.
-    unsentBubble(messageId: string): ChatMessage | undefined {
-        return this.messages.value.find((message) => message.unsent === true && message.messageId === messageId);
-    }
-
-    // Words waiting to send kept through a redraw, which otherwise keeps only the record's rows: at the end, under their
-    // own id, unless still there.
-    keepUnsent(message: ChatMessage): void {
-        const state = this.state.value;
-        if (state.messages.some((held) => held.id === message.id)) {
-            return;
-        }
-        this.state.value = { ...state, messages: [...state.messages, message], nextId: Math.max(state.nextId, message.id + 1) };
-    }
-
-    // The words went out: their bubble is an ordinary sent bubble again, which the run's head (or a drop) takes from here.
-    sentUnsent(id: number): void {
-        this.write((state) =>
-            mapMessage(state, id, (message) => {
-                if (message.unsent !== true) {
-                    return message;
-                }
-                const { unsent: _sent, local: _drawn, ...sent } = message;
-                return sent;
-            }),
-        );
-    }
-
     // Keeps existing ids from the local mirror; the allocator resumes above them so a notice can't collide.
     adopt(messages: readonly ChatMessage[]): void {
         this.state.value = { ...emptyTranscriptState, messages, nextId: Math.max(0, ...messages.map((message) => message.id)) + 1 };

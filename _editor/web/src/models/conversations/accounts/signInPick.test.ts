@@ -2,13 +2,13 @@
 // asks the daemon to move, and when the press waits.
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { ResumeRouting } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import type { ConversationQueue } from "@intentic/sandbox-contract/schemas/agent";
 import type { ContextUsage } from "@intentic/sandbox-contract/events/requests";
 import type { TurnFact } from "@intentic/sandbox-contract/events/agent-events";
 import { loopsOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { unstubbed } from "@intentic/testing";
-import { computed, reactive, ref, shallowRef } from "vue";
+import { computed, reactive, ref } from "vue";
 import type { SessionRef } from "../run/turnRequest";
+import { HeardQueue } from "../session/waiting/heardQueue";
 
 const { ComposerSelection } = await import("../session/composerSelection");
 const { TranscriptView } = await import("../session/transcriptView");
@@ -48,7 +48,7 @@ const chatOf = () => {
         fastMode: ref<Extract<TurnFact, { kind: `fast_mode` }> | undefined>(),
         transcript,
         box,
-        queue: shallowRef<ConversationQueue | undefined>(),
+        queue: new HeardQueue(),
         turn,
         peek: ref(true),
     };

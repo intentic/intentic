@@ -2,10 +2,9 @@ import { resetSandboxScope } from "@intentic/extension-api";
 import type { ContextUsage } from "@intentic/sandbox-contract/events/requests";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { loopsOf, providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
-import type { ConversationQueue } from "@intentic/sandbox-contract/schemas/agent";
 import type { TurnFact } from "@intentic/sandbox-contract/events/agent-events";
 import { unstubbed } from "@intentic/testing";
-import { computed, reactive, ref, shallowRef } from "vue";
+import { computed, reactive, ref } from "vue";
 import { advertisedLoops } from "../../providers/offeredLoops";
 import { providerAccounts } from "../../providers/providerAccounts";
 import { placementKey } from "../../providers/capacity/daemonPlacement";
@@ -16,6 +15,7 @@ import { turnDefaults } from "../run/turnDefaults";
 import { accountIntent, type SessionRef } from "../run/turnRequest";
 import { ComposerSelection, modelSwitchText, segmentSwitchText, type SwitchPoint } from "./composerSelection";
 import { type TranscriptHost, TranscriptView } from "./transcriptView";
+import { HeardQueue } from "./waiting/heardQueue";
 
 // Pins what the next turn runs on and the one divider a change of it owes: which picks wait out a live turn, what a
 // switch retires, what the app moves and gives back, and the words, against a conversation that is only its refs.
@@ -48,7 +48,7 @@ const selectionOf = () => {
         fastMode: ref<Extract<TurnFact, { kind: `fast_mode` }> | undefined>({ kind: `fast_mode`, state: `on` }),
         transcript,
         box: ref<string | undefined>(),
-        queue: shallowRef<ConversationQueue | undefined>(),
+        queue: new HeardQueue(),
         turn: { streaming: computed(() => live.streaming), generating: computed(() => live.generating), unspent: computed(() => false), moveTurn: () => false },
         peek: ref(true),
     };
@@ -394,10 +394,10 @@ describe(`Auto on a chat that already has its model`, () => {
         expect(resumed.selection.auto.value).toBe(false);
 
         const booked = selectionOf();
-        booked.host.queue.value = {
+        booked.host.queue.hear({
             revision: 1,
             items: [{ id: `m1`, text: `document it`, voice: `person`, queuedAt: 0, revision: 1, until: 1_900_000_000_000 }],
-        };
+        });
         expect(booked.selection.autoOpen.value).toBe(false);
         expect(booked.selection.auto.value).toBe(false);
     });

@@ -35,7 +35,7 @@ it.each<[string, WayOut, boolean, ChatMessage[], [number, `then` | `now`]]>([
     const chat = new Conversation(`c1`);
     chat.isolated.value = isolated;
     chat.transcript.adopt(rows);
-    chat.queue.value = { items: [{ id: `m1`, text: `and fix the call sites`, voice: `person`, queuedAt: 1, revision: 1 }], revision: 1, paused: `refused` };
+    chat.queue.hear({ items: [{ id: `m1`, text: `and fix the call sites`, voice: `person`, queuedAt: 1, revision: 1 }], revision: 1, paused: `refused` });
     const fork = new Conversation(`fork`);
     // Built before the strip mounts, so the fork spied on is the one the strip presses.
     const view = conversationView(computed(() => chat));

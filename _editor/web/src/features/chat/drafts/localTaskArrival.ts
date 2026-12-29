@@ -46,6 +46,7 @@ const waitForTurnStarted = (conversationId: string): Promise<boolean> =>
                 () =>
                     conversation.turn.streaming.value ||
                     conversation.status.value === `error` ||
+                    conversation.turn.outbox.entries.value.length > 0 ||
                     conversation.transcript.messages.value.some((message) => message.role === `user`),
                 (started) => {
                     if (started) {

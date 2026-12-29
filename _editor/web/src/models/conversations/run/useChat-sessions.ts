@@ -558,20 +558,19 @@ watch(activeId, () => {
 
 // Paints every restored tab from the local mirror immediately, without waiting on reachability: a reopened
 // chat is readable before any round-trip (see transcriptCache). At load, and each time a sandbox's tabs come back.
-// The words each tab was still waiting to send when the page last closed come back with it, drawn after its mirror
-// (a bubble drawn first would read as a painted transcript, and the mirror would never paint).
+// The words each tab was still waiting to send when the page last closed come back with it.
 const outboxAdopted = new WeakSet<Conversation>();
 watch(
     scopedSandboxId,
     (sandboxId) => {
         inFrontFirst((conversation) => {
+            if (sandboxId !== undefined && !outboxAdopted.has(conversation)) {
+                outboxAdopted.add(conversation);
+                conversation.turn.outbox.keep(...storedOutbox(sandboxId, conversation.conversationId));
+            }
             void conversation.transcript.paintCached().then((didPaint) => {
                 if (didPaint) {
                     painted.add(conversation);
-                }
-                if (sandboxId !== undefined && !outboxAdopted.has(conversation)) {
-                    outboxAdopted.add(conversation);
-                    conversation.turn.outbox.adopt(storedOutbox(sandboxId, conversation.conversationId));
                 }
             });
         });

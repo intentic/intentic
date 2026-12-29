@@ -1,7 +1,7 @@
 import { STATE_DIR } from "@intentic/constants";
 import type { AttachFrame } from "@intentic/sandbox-contract/events/agent-events";
 import { CONTINUE_MOVED_ON } from "@intentic/sandbox-contract/models/board/chat-situation";
-import type { ConversationQueue, MessageReceipt } from "@intentic/sandbox-contract/schemas/agent";
+import type { ConversationQueue, MessageReceipt, QueuedMessage } from "@intentic/sandbox-contract/schemas/agent";
 import { deriveTitle } from "@intentic/sandbox-contract/text/title";
 import { LAND_CONFLICT_OPENING } from "@intentic/sandbox-contract/events/land-conflict";
 import { SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
@@ -15,6 +15,7 @@ import { NO_ATTENTION } from "../../agent-status/agentStatus-lanes";
 import type { AgentStanding } from "../../agent-status/agentStatus-standing";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import type { SandboxRpc } from "../../../client/sandbox/sandboxRpc";
+import { footWords } from "../../../testing/footWords";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 import { runningTurn } from "../../../testing/runningTurn";
 import { sandboxIs } from "../../../testing/sandboxAnswering";
@@ -28,6 +29,7 @@ import type { ComposerSelection } from "./composerSelection";
 import { IDLE } from "./runPhase";
 import type { PickAction } from "./selectionReducer";
 import { setDaemonRoutes } from "../../../client/sandbox/useDaemonRoutes";
+import { HeardQueue } from "./waiting/heardQueue";
 
 // One conversation's runs through their phases (runPhase.ts), and the doors into the daemon's queue they share, against
 // a host that is nothing but the refs a run reads and writes and a daemon that is the procedures a run calls. Whole
@@ -166,7 +168,7 @@ const clientOf = (settings: TurnSettings = SETTINGS, selection: Partial<Composer
         peek: ref(true),
         draft,
         attachments,
-        queue: shallowRef<ConversationQueue | undefined>(),
+        queue: new HeardQueue(),
         sendLater: shallowRef<SendLater | undefined>(),
         startFresh: ref(false),
         autoLandDraft: ref<boolean | undefined>(),
@@ -722,7 +724,7 @@ describe(`saying something`, () => {
         expect(host.error.value).toBeNull();
     });
 
-    /* WORDS ON THEIR WAY (sendingWords.ts). On a loaded sandbox the answer to a send into a running turn took seconds, and
+    /* WORDS ON THEIR WAY (waiting/wordsInFlight.ts). On a loaded sandbox the answer to a send into a running turn took seconds, and
        the words were gone from the composer with nothing on screen until the daemon's row came: they stand as sending
        from the press until the queue or the transcript has them under their id. */
     it(`shows words said into a running turn as sending until the daemon's queue lists them`, async () => {
@@ -731,20 +733,20 @@ describe(`saying something`, () => {
         run.mockImplementationOnce(() => new Promise<MessageReceipt>((settle) => (answer = settle)));
 
         const said = client.say(`and the docs too`, [FILE]);
-        expect(client.sending.shown.value.map(({ text, attachments }) => ({ text, attachments }))).toEqual([{ text: `and the docs too`, attachments: [FILE.path] }]);
+        expect(client.inFlight.sent.value.map(({ text, attachments }) => ({ text, attachments }))).toEqual([{ text: `and the docs too`, attachments: [FILE.path] }]);
 
         await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
         const id = run.mock.calls[0]?.[0].messageId;
         answer({ delivered: `queued` });
         await said;
         // Taken, but nothing here shows it yet: still on its way.
-        expect(client.sending.shown.value).toHaveLength(1);
+        expect(footWords(client.foot.value)).toEqual([[`and the docs too`, `sending`]]);
 
-        host.queue.value = { items: [{ id: id!, text: `and the docs too`, voice: `person`, revision: 1, queuedAt: 1 }], revision: 1 };
-        expect(client.sending.shown.value).toEqual([]);
-        host.queue.value = undefined;
+        host.queue.hear({ items: [{ id: id!, text: `and the docs too`, voice: `person`, revision: 1, queuedAt: 1 }], revision: 1 });
+        expect(client.inFlight.sent.value).toEqual([]);
+        host.queue.forget();
         // Gone for good once seen: the queue letting it go as a turn does not bring it back.
-        expect(client.sending.shown.value).toEqual([]);
+        expect(client.inFlight.sent.value).toEqual([]);
     });
 
     it(`stops showing words as sending once the door refuses them, handing them back`, async () => {
@@ -752,7 +754,7 @@ describe(`saying something`, () => {
 
         await client.say(`and the docs too`);
 
-        expect(client.sending.shown.value).toEqual([]);
+        expect(client.inFlight.sent.value).toEqual([]);
         expect(host.draft.value).toBe(`and the docs too`);
     });
 
@@ -777,7 +779,7 @@ describe(`saying something`, () => {
         answers({ delivered: `steered`, run: `r-other` });
         const shownAtAttach: string[][] = [];
         attach.mockImplementation(async () => {
-            shownAtAttach.push(host.transcript.messages.value.map((message) => message.text));
+            shownAtAttach.push(footWords(client.foot.value).map(([text]) => text));
             const messageId = run.mock.calls[0]?.[0].messageId;
             return headOf(`r-other`, [userRow(`the other window's ask`, 2_000, []), userRow(`and the docs too`, 3_500, [], messageId)]);
         });
@@ -785,7 +787,8 @@ describe(`saying something`, () => {
         await client.say(`and the docs too`);
 
         expect(shownAtAttach).toEqual([[`and the docs too`]]);
-        // Drawn once, as the daemon's own row, never beside the bubble.
+        // Drawn once, as the daemon's own row, never at the foot as well.
+        expect(footWords(client.foot.value)).toEqual([]);
         expect(host.transcript.messages.value.map((message) => ({ text: message.text, run: message.run }))).toEqual([
             { text: `the other window's ask`, run: `r-other` },
             { text: `and the docs too`, run: `r-other` },
@@ -793,27 +796,26 @@ describe(`saying something`, () => {
         expect(hydrateOnce).not.toHaveBeenCalled();
     });
 
-    it(`keeps them when there is nothing to attach to, reads the chat again, and lets the bubble go for the record's row`, async () => {
+    it(`keeps them when there is nothing to attach to, reads the chat again, and lets them go for the record's row`, async () => {
         const { client, host } = clientOf();
         openChats.value = [{ turn: {} }, { turn: client }];
         answers({ delivered: `steered`, run: `r-other` });
 
         await client.say(`and the docs too`);
 
-        expect(host.transcript.messages.value.map((message) => message.text)).toEqual([`and the docs too`]);
+        expect(footWords(client.foot.value)).toEqual([[`and the docs too`, `sending`]]);
         await waitFor(() => expect(hydrateOnce).toHaveBeenCalledTimes(1));
         expect(hydrateOnce.mock.calls[0]?.[0]).toBe(openChats.value[1]);
 
         // The read brings the record's row for the same message: the words are drawn once, as the record has them.
-        const [bubble] = host.transcript.messages.value;
         const messageId = run.mock.calls[0]?.[0].messageId;
-        host.transcript.adopt([bubble!, { ...userRow(`and the docs too`, 3_500, [], messageId), id: 9, run: `r-other`, rowId: `row-9` }]);
-        await waitFor(() => expect(host.transcript.messages.value.map((message) => message.id)).toEqual([9]));
+        host.transcript.rebuild([{ ...userRow(`and the docs too`, 3_500, [], messageId), run: `r-other`, rowId: `row-9` }]);
+        expect(footWords(client.foot.value)).toEqual([]);
     });
 
     // Words that waited for the sandbox to answer go the same way once it does.
     it(`keeps waited words the sandbox then said into a turn on screen, and reads the chat again`, async () => {
-        const { client, host } = clientOf();
+        const { client } = clientOf();
         openChats.value = [{ turn: client }];
         run.mockImplementation(async () => {
             throw new TypeError(`Failed to fetch`);
@@ -827,7 +829,7 @@ describe(`saying something`, () => {
         await client.outbox.flush();
 
         await waitFor(() => expect(hydrateOnce).toHaveBeenCalledTimes(1));
-        expect(host.transcript.messages.value.map(({ text, unsent }) => ({ text, unsent }))).toEqual([{ text: `and the docs too`, unsent: undefined }]);
+        expect(footWords(client.foot.value)).toEqual([[`and the docs too`, `sending`]]);
     });
 
     // A scheduled send opens no turn: no bubble, no working line, nothing followed. The words are the queue's, drawn at
@@ -902,7 +904,7 @@ describe(`saying something`, () => {
     // A queue booked as a whole: what a sandbox older than per-message bookings holds, re-timed whole as it always was.
     it(`re-times what waits through the queue's own door, and follows a turn it let go at once`, async () => {
         const { client, host } = clientOf();
-        host.queue.value = { ...WAITING, paused: `scheduled`, until: Date.now() + 60_000 };
+        host.queue.hear({ ...WAITING, paused: `scheduled`, until: Date.now() + 60_000 });
         queueSchedule.mockImplementationOnce(async () => ({ ...WAITING, revision: 2, paused: `scheduled` as const, after: `brave-otter` }));
 
         expect(await client.reschedule({ sendAfter: `brave-otter` })).toBe(true);
@@ -950,7 +952,7 @@ describe(`saying something`, () => {
             paused: `scheduled`,
             until: at,
         };
-        host.queue.value = perMessage;
+        host.queue.hear(perMessage);
         queueSchedule.mockImplementation(async () => ({ ...perMessage, revision: 3 }));
         queueResume.mockImplementation(async () => ({}));
 
@@ -968,7 +970,8 @@ describe(`saying something`, () => {
         queueSchedule.mockClear();
         queueResume.mockClear();
         const legacy: ConversationQueue = { ...WAITING, paused: `scheduled`, until: at };
-        host.queue.value = legacy;
+        host.queue.forget();
+        host.queue.hear(legacy);
         queueSchedule.mockImplementation(async () => ({ ...legacy, revision: 2, until: at + 5_000 }));
         await client.reschedule({ sendAt: at + 5_000 }, [`m-wait`]);
         await client.resume([`m-wait`]);
@@ -981,14 +984,14 @@ describe(`saying something`, () => {
     it(`lets a stop's hold go without the bookings beside it, naming only the messages it held`, async () => {
         const { client, host } = clientOf();
         const at = Date.now() + 60 * 60 * 1_000;
-        host.queue.value = {
+        host.queue.hear({
             items: [
                 { id: `m-held`, text: `and the docs`, voice: `person`, queuedAt: 1_000, revision: 1 },
                 { id: `m-later`, text: `then tag it`, voice: `person`, queuedAt: 1_000, revision: 2, until: at },
             ],
             revision: 3,
             paused: `stopped`,
-        };
+        });
         queueResume.mockImplementation(async () => ({}));
 
         await client.resume();
@@ -996,10 +999,36 @@ describe(`saying something`, () => {
         expect(queueResume.mock.calls.map(([input]) => input.ids)).toEqual([[`m-held`]]);
     });
 
+    // chalk-kzgm, 2026-12-29: the sandbox answers a press once the turn has begun, and by then its queue has moved twice.
+    it(`stands words a press let go above what is booked, from the press until their turn has them`, async () => {
+        const { client, host } = clientOf();
+        const until = Date.now() + 60 * 60 * 1_000;
+        const held: QueuedMessage = { id: `m-held`, text: `sent first`, voice: `person`, queuedAt: 1_000, revision: 1 };
+        const later: QueuedMessage = { id: `m-later`, text: `for later`, voice: `person`, queuedAt: 2_000, revision: 2, until };
+        host.queue.hear({ items: [held, later], revision: 3, paused: `refused` });
+        const answer = Promise.withResolvers<{ run: string; queue: ConversationQueue }>();
+        queueResume.mockImplementation(() => answer.promise);
+        const foot = () => footWords(client.foot.value);
+        expect(foot()).toEqual([[`sent first`, `held`], [`for later`, `booked`]]);
+
+        const press = client.resume([`m-held`]);
+        const going: ReturnType<typeof foot> = [[`sent first`, `sending`], [`for later`, `booked`]];
+        const emptied: ConversationQueue = { items: [later], revision: 5, paused: `scheduled`, until };
+        for (const queue of [undefined, { ...emptied, items: [held, later], revision: 4 }, emptied]) {
+            client.hearQueue(queue, false);
+            expect(foot()).toEqual(going);
+            // Nor in the composer's line of what waits.
+            expect(client.shownQueue.value?.items.map(({ id }) => id)).toEqual([`m-later`]);
+        }
+        answer.resolve({ run: `r8`, queue: emptied });
+        await press;
+        expect(foot()).toEqual(going);
+    });
+
     // A Send now the sandbox held used to change nothing on screen; the reason it answers with is said.
     it(`says why a press let nothing go, and clears it on the next press`, async () => {
         const { client, host } = clientOf();
-        host.queue.value = WAITING;
+        host.queue.hear(WAITING);
         const reason = `the queue is still paused (stopped)`;
         queueResume.mockImplementation(async () => ({ reason }));
 
@@ -1013,7 +1042,7 @@ describe(`saying something`, () => {
 
     it(`sends a nudge behind a waiting nudge nowhere, and anything else as ever`, async () => {
         const { client, host } = parked();
-        host.queue.value = { items: [{ id: `m-go`, text: `Continue`, voice: `person`, queuedAt: 1_000, revision: 1 }], revision: 1 };
+        host.queue.hear({ items: [{ id: `m-go`, text: `Continue`, voice: `person`, queuedAt: 1_000, revision: 1 }], revision: 1 });
         answers({ delivered: `queued` }, { delivered: `queued` });
 
         await client.say(`continue.`);
@@ -1025,11 +1054,11 @@ describe(`saying something`, () => {
 
     it(`lets a held queue go when the nudge it holds is pressed again, rather than saying it twice`, async () => {
         const { client, host } = clientOf();
-        host.queue.value = {
+        host.queue.hear({
             items: [{ id: `m-go`, text: `Continue`, voice: `person`, queuedAt: 1_000, revision: 1 }],
             revision: 2,
             paused: `refused`,
-        };
+        });
         queueResume.mockImplementation(async () => ({ run: `r8` }));
         attach.mockImplementation(async () => attached(`r8`, 5_000, `Continue`));
 
@@ -1044,11 +1073,11 @@ describe(`saying something`, () => {
     // left, so this window never draws the message it just sent as still held beneath the turn that is running it.
     it(`takes the queue the press left from its answer, not from a roster that has not caught up`, async () => {
         const { client, host } = clientOf();
-        host.queue.value = {
+        host.queue.hear({
             items: [{ id: `m-held`, text: `look at this`, voice: `person`, queuedAt: 1_000, revision: 1 }],
             revision: 2,
             paused: `refused`,
-        };
+        });
         queueResume.mockImplementation(async () => ({ run: `r10`, queue: { items: [], revision: 4 } }));
         attach.mockImplementation(async () => attached(`r10`, 7_000, `look at this`));
 
@@ -1089,7 +1118,8 @@ describe(`saying something`, () => {
         expect(host.draft.value).toBe(``);
         expect(host.error.value).toBeNull();
         expect(client.outbox.entries.value.map(({ text }) => text)).toEqual([`tidy the docs`]);
-        expect(host.transcript.messages.value.map(({ role, text, unsent }) => ({ role, text, unsent }))).toEqual([{ role: `user`, text: `tidy the docs`, unsent: true }]);
+        expect(host.transcript.messages.value).toEqual([]);
+        expect(footWords(client.foot.value)).toEqual([[`tidy the docs`, `unsent`]]);
         const sentAs = run.mock.calls.map(([body]) => body.messageId);
         expect(sentAs).toEqual([sentAs[0], sentAs[0], sentAs[0]]);
 
@@ -1104,8 +1134,11 @@ describe(`saying something`, () => {
         expect(run.mock.calls.map(([body]) => body.prompt)).toEqual([`tidy the docs`, `and the changelog`]);
         expect(run.mock.calls[0]?.[0].messageId).toBe(sentAs[0]);
         expect(client.outbox.entries.value).toEqual([]);
-        // Queued at the daemon: its own queue shows them now, so the waiting bubbles go.
-        expect(host.transcript.messages.value.filter(({ unsent }) => unsent === true)).toEqual([]);
+        // The daemon has them: on their way still, until its queue shows them here.
+        expect(footWords(client.foot.value)).toEqual([
+            [`tidy the docs`, `sending`],
+            [`and the changelog`, `sending`],
+        ]);
     });
 });
 
@@ -1120,9 +1153,10 @@ describe(`while the sandbox is away`, () => {
         expect(run).not.toHaveBeenCalled();
         expect(host.error.value).toBeNull();
         expect(client.streaming.value).toBe(false);
-        expect(host.transcript.messages.value.map(({ text, unsent }) => ({ text, unsent }))).toEqual([
-            { text: `tidy the docs`, unsent: true },
-            { text: `and the changelog`, unsent: true },
+        expect(host.transcript.messages.value).toEqual([]);
+        expect(footWords(client.foot.value)).toEqual([
+            [`tidy the docs`, `unsent`],
+            [`and the changelog`, `unsent`],
         ]);
 
         sandboxIs(`online`);
@@ -1277,7 +1311,7 @@ describe(`the queue's doors`, () => {
     it(`puts a person's words and files back into the composer, ahead of what was typed since`, async () => {
         const { client, host } = clientOf();
         const message = { id: `m-wait`, text: `and the docs`, attachments: [FILE.path], voice: `person` as const, queuedAt: 1_000, revision: 1 };
-        host.queue.value = { items: [message], revision: 1 };
+        host.queue.hear({ items: [message], revision: 1 });
         host.draft.value = `also the readme`;
         host.attachments.value = [{ id: `own`, name: `own.png`, path: `own.png`, status: `done`, progress: 100 }];
         queueRemove.mockImplementation(async () => ({ items: [], revision: 2 }));
@@ -1296,7 +1330,7 @@ describe(`the queue's doors`, () => {
     it(`leaves the box alone for words nobody here wrote`, async () => {
         const { client, host } = clientOf();
         const message = { id: `m-agent`, text: `the build passes`, voice: `agent` as const, queuedAt: 1_000, revision: 1 };
-        host.queue.value = { items: [message], revision: 1 };
+        host.queue.hear({ items: [message], revision: 1 });
         queueRemove.mockImplementation(async () => ({ items: [], revision: 2 }));
 
         expect(await client.back.unqueue(message)).toBe(true);
@@ -1311,13 +1345,13 @@ describe(`the queue's doors`, () => {
         queueRemove.mockImplementation(async () => ({ items: [], revision: 2 }));
 
         const empty = clientOf();
-        empty.host.queue.value = { items: [booked], revision: 1, paused: `scheduled`, until: at };
+        empty.host.queue.hear({ items: [booked], revision: 1, paused: `scheduled`, until: at });
         expect(await empty.client.back.unqueue(booked)).toBe(true);
         expect(empty.host.draft.value).toBe(`write the guide`);
         expect(empty.host.sendLater.value).toEqual({ kind: `at`, at });
 
         const typing = clientOf();
-        typing.host.queue.value = { items: [booked], revision: 1, paused: `scheduled`, until: at };
+        typing.host.queue.hear({ items: [booked], revision: 1, paused: `scheduled`, until: at });
         typing.host.draft.value = `now, please`;
         expect(await typing.client.back.unqueue(booked)).toBe(true);
         expect(typing.host.draft.value).toBe(`write the guide\n\nnow, please`);
@@ -1331,7 +1365,7 @@ describe(`the queue's doors`, () => {
         const waits = { id: `m-wait`, text: `write the guide`, voice: `person` as const, queuedAt: 1_000, revision: 1, until: at, reopenOf: { agent: `claude`, account: `pro` } as const };
         queueRemove.mockImplementation(async () => ({ items: [], revision: 2 }));
         const { client, host } = clientOf();
-        host.queue.value = { items: [waits], revision: 1, paused: `scheduled`, until: at };
+        host.queue.hear({ items: [waits], revision: 1, paused: `scheduled`, until: at });
 
         expect(await client.back.unqueue(waits)).toBe(true);
         expect(host.draft.value).toBe(`write the guide`);
@@ -1344,7 +1378,7 @@ describe(`the queue's doors`, () => {
         const { client, host } = clientOf();
         const at = Date.now() + 60 * 60 * 1000;
         const opening = { id: `m-open`, text: `analyse the transcripts`, voice: `person` as const, queuedAt: 1_000, revision: 1, until: at };
-        host.queue.value = { items: [opening], revision: 1, paused: `scheduled`, until: at };
+        host.queue.hear({ items: [opening], revision: 1, paused: `scheduled`, until: at });
         host.registered.value = true;
         host.title.value = `Analyse the transcripts`;
         host.standing.value = { status: `idle`, attention: NO_ATTENTION };
@@ -1368,7 +1402,7 @@ describe(`the queue's doors`, () => {
         const { client, host } = clientOf();
         const at = Date.now() + 60 * 60 * 1000;
         const opening = { id: `m-open`, text: `analyse the transcripts`, voice: `person` as const, queuedAt: 1_000, revision: 1, until: at };
-        host.queue.value = { items: [opening], revision: 1, paused: `scheduled`, until: at };
+        host.queue.hear({ items: [opening], revision: 1, paused: `scheduled`, until: at });
         host.registered.value = true;
         let answer: (left: { items: never[]; revision: number; unopened?: true }) => void = () => {};
         queueRemove.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
@@ -1390,7 +1424,7 @@ describe(`the queue's doors`, () => {
     it(`puts the box back as it was when the take-back is refused, unless the words were already changed`, async () => {
         const message = { id: `m-wait`, text: `and the docs`, voice: `person` as const, queuedAt: 1_000, revision: 1 };
         const untouched = clientOf();
-        untouched.host.queue.value = { items: [message], revision: 1 };
+        untouched.host.queue.hear({ items: [message], revision: 1 });
         untouched.host.draft.value = `also the readme`;
         queueRemove.mockImplementationOnce(async () => {
             throw new SandboxHttpError(412, `Changed since.`);
@@ -1400,7 +1434,7 @@ describe(`the queue's doors`, () => {
         expect(untouched.client.back.takingBack.value).toBeUndefined();
 
         const edited = clientOf();
-        edited.host.queue.value = { items: [message], revision: 1 };
+        edited.host.queue.hear({ items: [message], revision: 1 });
         let refuse: (error: Error) => void = () => {};
         queueRemove.mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
         const taking = edited.client.back.unqueue(message);

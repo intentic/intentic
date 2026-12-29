@@ -2,7 +2,6 @@ import { STATE_DIR } from "@intentic/constants";
 import { computed, ref } from "vue";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import type { SandboxRpc } from "../../../client/sandbox/sandboxRpc";
-import type { TurnContext } from "../../../client/sandbox/streams/turnStream";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 import type { PendingAttachment } from "../../../features/chat/drafts/useChatAttachments";
 import type { SessionRef } from "../run/turnRequest";
@@ -258,39 +257,6 @@ describe(`the transcript's own lines`, () => {
 });
 
 // A home's Clear history empties the daemon's record under the transcript, which no read would ever redraw as empty.
-// Said while the sandbox was away, under a turn still running there: once it is back that turn goes on writing, or is drawn
-// again whole, before the words have gone.
-describe(`words waiting to send`, () => {
-    const waits = (view: ReturnType<typeof viewOf>["view"]) => view.messages.value.map(({ text, unsent }) => (unsent === true ? `${text} (waiting)` : text));
-    const TURN: TurnContext = { run: `r1`, sent: { text: `go`, attachments: [] }, provider: `claude`, account: undefined, harness: `native` };
-    const live = () => {
-        const { view } = viewOf([]);
-        view.attachRun({ kind: `attached`, run: `r1`, startedAt: 1, seq: 0, rows: [{ role: `user`, text: `go`, run: `r1` }, { role: `assistant`, text: `on it`, run: `r1` }] });
-        view.holdUnsent({ text: `and the docs`, messageId: `m-1` });
-        view.holdUnsent({ text: `then ship`, messageId: `m-2` });
-        return view;
-    };
-
-    it(`stay below what the live turn writes, whose rows are still found by their place`, () => {
-        const view = live();
-        view.push({ kind: `patch`, seq: 1, patch: { op: `append`, row: { role: `notice`, text: `Stopped.`, run: `r1` } } }, TURN);
-        view.push({ kind: `patch`, seq: 2, patch: { op: `replace`, index: 2, row: { role: `notice`, text: `Stopped by you.`, run: `r1` } } }, TURN);
-        view.settle();
-        expect(waits(view)).toEqual([`go`, `on it`, `Stopped by you.`, `and the docs (waiting)`, `then ship (waiting)`]);
-    });
-
-    it(`stay when the turn is drawn again whole, and when the first of them goes as a turn of its own`, () => {
-        const view = live();
-        view.attachRun({ kind: `attached`, run: `r1`, startedAt: 1, seq: 0, rows: [{ role: `user`, text: `go`, run: `r1` }, { role: `assistant`, text: `on it, done`, run: `r1` }] });
-        expect(waits(view)).toEqual([`go`, `on it, done`, `and the docs (waiting)`, `then ship (waiting)`]);
-
-        const first = view.unsentBubble(`m-1`)!.id;
-        view.sentUnsent(first);
-        view.attachRun({ kind: `attached`, run: `r2`, startedAt: 2, seq: 0, rows: [{ role: `user`, text: `and the docs`, run: `r2` }] }, first);
-        expect(waits(view)).toEqual([`go`, `on it, done`, `and the docs`, `then ship (waiting)`]);
-    });
-});
-
 describe(`clearRecord`, () => {
     it(`empties the rows and the paging, retires the session, and disarms an edit`, async () => {
         const { host, view, row } = viewOf();

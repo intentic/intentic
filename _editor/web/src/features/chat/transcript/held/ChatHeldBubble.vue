@@ -7,24 +7,25 @@ import { basename } from "@intentic/ui/path";
 import { computed, ref, useTemplateRef, watch } from "vue";
 import ChatAttachmentStrip from "../../composer/ChatAttachmentStrip.vue";
 import { attachmentPreview } from "../../drafts/attachmentPreviews";
-import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import ChatImageThumb from "../attachments/ChatImageThumb.vue";
 
-/* One message that did not go out, drawn as the prompt it would have been (its words, its pictures) with an edge that says it was not sent, and its one door: a person's words go back into the composer to be edited there (and sent, or booked, again), anyone else's are removed. */
+/* One message no turn shows yet, whatever keeps it (chatFoot.ts), drawn as the prompt it would be (its words, its pictures) with an edge that says it is not one yet, and the one door of a message that waits: a person's words go back into the composer to be edited there (and sent, or booked, again), anyone else's are removed. One look for all of them, so a message that goes from waiting to on its way stays as it was on screen. */
 
 const props = defineProps<{
-    message: QueuedMessage;
+    message: Pick<QueuedMessage, "text" | "attachments" | "queuedAt"> & { readonly voice?: QueuedMessage["voice"] };
     // One line and small pictures: the composer's own row (the quick bar), where no transcript stands above it.
     compact?: boolean;
+    // Takes it back; without it there is no door.
+    takeBack?: () => unknown;
 }>();
 
 const t = useT();
-const { unqueue } = usePaneView();
 const { mobile } = useDevice();
 
 // Who it is from when a person did not type it; a person's own reads as theirs, like any prompt.
+const own = computed(() => (props.message.voice ?? `person`) === `person`);
 const from = computed(() => {
-    if (props.message.voice === `person`) {
+    if (own.value) {
         return undefined;
     }
     return props.message.voice === `agent` ? t(`chat.chatQueue.fromAgent`) : t(`chat.chatQueue.fromSandbox`);
@@ -62,7 +63,6 @@ watch(
 // Editing happens where words are written: the press takes the message out of the queue and into the composer, its
 // files and its booking with it (TurnClient.takenBack), so the box the reader already knows is the editor. A second,
 // smaller one here was the poorer copy of it. The sandbox's or an agent's words were nobody's here to write: removed.
-const own = computed(() => props.message.voice === `person`);
 const doorTip = computed((): TooltipValue =>
     own.value ? { title: t(`chat.chatQueue.edit`), note: t(`chat.chatQueue.editNote`) } : t(`chat.chatQueue.remove`),
 );
@@ -73,7 +73,7 @@ const queuedExact = computed(() => formatDateTime(props.message.queuedAt));
 
 <template>
     <!-- In the quick bar's row everything is in line, the door included, since no gutter stands beside a composer. The
-         column it stands in holds a prompt's 85% (ChatHeldMessages), so the line under it breaks at its edge. -->
+         column it stands in holds a prompt's 85% (ChatFoot), so the line under it breaks at its edge. -->
     <div class="group relative flex gap-1.5" :class="compact ? `w-full items-center` : `max-w-full flex-col items-end`">
         <span v-if="from" class="text-2xs text-subtle">{{ from }}</span>
         <!-- Stacked above the words when they cannot sit beside them. -->
@@ -127,6 +127,7 @@ const queuedExact = computed(() => formatDateTime(props.message.queuedAt));
         >
         <!-- Its door hangs in the gutter where a sent prompt's pencil does: in reach, and out of the words' way. -->
         <div
+            v-if="takeBack"
             class="flex"
             :class="
                 compact
@@ -143,7 +144,7 @@ const queuedExact = computed(() => formatDateTime(props.message.queuedAt));
                 :class="compact ? `w-6 max-md:w-9` : `w-full`"
                 v-tooltip.right="doorTip"
                 :aria-label="own ? t(`chat.chatQueue.editLabel`) : t(`chat.chatQueue.removeLabel`)"
-                @click="unqueue(message)"
+                @click="takeBack()"
             >
                 <Icon :name="own ? `pencil` : `times`" class="text-2xs" />
             </button>

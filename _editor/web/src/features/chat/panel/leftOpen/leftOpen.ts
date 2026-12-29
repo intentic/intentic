@@ -31,16 +31,16 @@ const uncarried = (items: readonly LeftOpenItem[], messages: readonly string[]):
     items.filter(({ text }) => !messages.some((message) => message.includes(text)));
 
 export const useLeftOpen = (): PaneLeftOpen => {
-    const { conversation, streaming, draft, queued, sending } = usePaneView();
+    const { conversation, streaming, draft, queued } = usePaneView();
     const { agentById } = useAgents();
     const agent = computed(() => agentById(conversation.value.conversationId));
     const held = computed(() => (streaming.value ? undefined : agent.value?.leftOpen));
     // One that only asks for a card's answer is that card, among the asks (askDock.ts).
     const own = (items: readonly LeftOpenItem[]): readonly LeftOpenItem[] => items.filter(({ card }) => card === undefined);
-    const onItsWay = computed(() => [
-        draft.value,
-        ...[...queued.value, ...sending.value, ...conversation.value.turn.outbox.entries.value].map(({ text }) => text),
-    ]);
+    const onItsWay = computed(() => {
+        const { inFlight, outbox } = conversation.value.turn;
+        return [draft.value, ...[...queued.value, ...inFlight.sent.value, ...outbox.entries.value].map(({ text }) => text)];
+    });
     // The same list while a key typed leaves it as it was, or the line is drawn again for every one.
     const offered = (of: (left: LeftOpen | undefined) => readonly LeftOpenItem[]) =>
         computed((before?: readonly LeftOpenItem[]) => {

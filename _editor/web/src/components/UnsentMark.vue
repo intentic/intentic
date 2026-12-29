@@ -7,7 +7,7 @@ import { timeAgo } from "@intentic/ui";
 // Mark for words still sitting in the composer: a bare pencil in a card's corner, beside its standing, on the fleet board
 // card (AgentCard) and the chat rail row (ChatTabRow) alike, whether or not the conversation ever sent anything. ONE
 // shape on purpose: the pill and identity-tile badge this used to offer let each host pick its own, and the two surfaces
-// drifted apart. Called a DRAFT, under a pencil: "Unsent" read as a send that failed (which ChatUnsentLine is), and a
+// drifted apart. Called a DRAFT, under a pencil: "Unsent" read as a send that failed (which ChatUnsentWords is), and a
 // paper plane as the Send press or "sent". Age and opening words live in the accessible name and the hover, since a
 // lone glyph states no fact.
 

@@ -177,7 +177,7 @@ describe(`the chat's queue`, () => {
     it(`never goes back to an older copy than the one a change here was answered with`, async () => {
         const chat = new Conversation(`a`);
         follow(chat);
-        chat.queue.value = queue(3, `and the docs, briefly`);
+        chat.queue.hear(queue(3, `and the docs, briefly`));
         await card({ status: `running`, queue: queue(2, `and the docs`) });
         expect(chat.queue.value).toEqual(queue(3, `and the docs, briefly`));
     });
@@ -192,7 +192,7 @@ describe(`the chat's queue`, () => {
         await card({ status: `error`, queue: { ...queue(1, `do the thing`), paused: `refused` } });
         await card(next);
         expect(chat.queue.value?.items).toEqual([]);
-        expect(chat.turn.sending.shown.value.map((words) => words.text)).toEqual(standing);
+        expect(chat.turn.inFlight.sent.value.map((words) => words.text)).toEqual(standing);
     });
 });
 

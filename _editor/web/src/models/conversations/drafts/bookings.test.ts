@@ -41,6 +41,11 @@ describe(`a queue that books each message on its own`, () => {
         expect(bookedGroups(split).map(({ ids }) => ids)).toEqual([[`a`], [`b`]]);
     });
 
+    it(`lists the groups in the order they go, whatever order they were booked in, and a wait on another agent last`, () => {
+        const items = [message(`land`, { after: `brave-otter` }), message(`late`, { until: 9_000 }), message(`soon`, { until: 5_000 }), message(`too`, { until: 9_000 })];
+        expect(bookedGroups({ ...queue, items }).map(({ ids }) => ids)).toEqual([[`soon`], [`late`], [`too`], [`land`]]);
+    });
+
     // A Continue booked for later carries no words: it never goes with words booked for the same moment, so it is a
     // group of its own, which its line draws without a bubble.
     it(`keeps a continuation in a group of its own, even beside words booked for the same moment`, () => {

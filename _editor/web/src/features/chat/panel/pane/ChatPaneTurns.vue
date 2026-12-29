@@ -29,8 +29,7 @@ import ChatShotViewer from "../../transcript/shots/ChatShotViewer.vue";
 import ChatTurnShots from "../../transcript/shots/ChatTurnShots.vue";
 import ChatTurnDeliverables from "../../transcript/deliverables/ChatTurnDeliverables.vue";
 import ChatTurnNotes from "../../transcript/deliverables/ChatTurnNotes.vue";
-import ChatHeldMessages from "../../transcript/held/ChatHeldMessages.vue";
-import ChatSendingMessages from "../../transcript/held/ChatSendingMessages.vue";
+import ChatFoot from "../../transcript/held/ChatFoot.vue";
 import { isQueuedHold } from "../../transcript/held/heldQueue";
 import { useShotViewer } from "../../transcript/shots/useShotViewer";
 import {
@@ -61,11 +60,11 @@ const props = defineProps<{
     // A subagent's own record (ChatSubagentPane), not a conversation: nothing was prompted into it that has a record of
     // its own to disclose, and nothing in it can be forked from.
     subagent?: boolean;
-    // The card over the box says the held turn's own time (ChatHeldMessages).
+    // The card over the box says the held turn's own time (ChatFoot).
     appointed?: boolean;
 }>();
 
-const { conversation, messages, streaming, ending, awaitingDecision, sending } = usePaneView();
+const { conversation, messages, streaming, ending, awaitingDecision, foot } = usePaneView();
 // A reader who follows this chat without driving it reads every card the agent parks on, and is told who answers it
 // instead of being handed answers the daemon would refuse (ChatCard).
 const driveRefusal = useDriveRefusal(() => conversation.value.conversationId);
@@ -80,10 +79,10 @@ const waitOf = useNoticeWait();
 const { agentById } = useAgents();
 // How the last read of this chat went, when it has not answered yet (TranscriptView.refresh).
 const refresh = computed(() => conversation.value.transcript.refresh.value);
-// Something already waits in this chat's queue (a first message booked for later, one held for memory): drawn below by
-// ChatHeldMessages, so the empty invitation to start a conversation would sit right on top of the message that started it.
-// Words on their way count too: a first message booked for later stands as sending until the queue has it.
-const queued = computed(() => (conversation.value.turn.handed.queue.value?.items.length ?? 0) > 0 || sending.value.length > 0);
+// Something already waits in this chat (a first message booked for later, one held for memory, one on its way): drawn at its
+// foot, so the empty invitation to start a conversation would sit right on top of the message that started it. A message
+// being taken back counts until the sandbox has let it go.
+const queued = computed(() => foot.value.length > 0 || (conversation.value.turn.inFlight.queue.value?.items.length ?? 0) > 0);
 const {
     turns,
     turnShots,
@@ -175,7 +174,7 @@ const promptOnDay = (index: number): boolean =>
 const doomed = computed(() => conversation.value.transcript.doomed.value);
 const backgroundJobs = computed(() => agentById(conversation.value.conversationId)?.jobs);
 // A row not drawn where it stands: folded into the incident drawn after it, onto its turn's receipt or a fleet's card, a
-// checklist repeating the one above, or a hold whose message has its own line at the foot (ChatHeldMessages).
+// checklist repeating the one above, or a hold whose message has its own line at the foot (ChatFoot).
 const unseen = (message: ChatMessage): boolean =>
     incidents.value.folded.has(message.id) ||
     notices.value.folded.has(message.id) ||
@@ -399,10 +398,8 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
         <ChatPageDrafts v-if="drafting" />
         <!-- The live turn before it's written anything, or with rows under its bubble (showTurnStatus); outside the turn sections so it is always the last thing the transcript says. A turn called back before it was sent left the transcript whole, and is told over the box (ChatUnsentNote). -->
         <ChatTurnStatus v-if="showTurnStatus && conversation.turn.back.calledBack.value === undefined" />
-        <!-- What the queue holds, where the message the reader just sent would have been: after everything that ran, above the error line a press on it may leave. -->
-        <ChatHeldMessages :appointed="appointed" />
-        <!-- Words just sent that neither the transcript nor the queue above shows yet: after it, since they join its end. -->
-        <ChatSendingMessages />
+        <!-- What waits or is on its way, where the message the reader just sent would have been: after everything that ran, above the error line a press on it may leave. -->
+        <ChatFoot :appointed="appointed" />
         <p v-if="error !== undefined" class="min-w-0 text-xs text-danger">{{ error }}</p>
         <!-- A read of a painted chat that has not answered: what is shown is the saved copy, said quietly, not as the error line. A live stream is fresher than either. -->
         <p v-if="staleness" class="flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-subtle" role="status">

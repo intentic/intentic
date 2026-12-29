@@ -30,7 +30,6 @@ import { CARDS } from "./cards/cardComponents";
 import ChatAskStub from "../panel/asks/ChatAskStub.vue";
 import { useAskDock } from "../panel/asks/askDock";
 import ChatJobRow from "./ChatJobRow.vue";
-import ChatUnsentLine from "./ChatUnsentLine.vue";
 import ChatAsideLane from "./asides/ChatAsideLane.vue";
 import ChatNotes from "./asides/ChatNotes.vue";
 import ChatTodoList from "./ChatTodoList.vue";
@@ -465,8 +464,6 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
                 <!-- Who typed it, once more than one person speaks here. -->
                 <ChatPromptAuthor :message="message" />
             </div>
-            <!-- Words the sandbox has not taken yet (ChatMessage.unsent): said under them, with what a person can do about it. -->
-            <ChatUnsentLine v-if="message.unsent" :message-id="message.messageId" />
             <!-- WHAT THERE IS TO KNOW ABOUT THE MESSAGE, in the margin beside it, to a pointer on it: when it was sent, and what the
                  sandbox sent along (its paperclip, or on a chat's first message the Context glyph). It costs no row height. A
                  docked pane has no margin left beside the tiles, and would cut it off. On a phone, where nothing hovers, the

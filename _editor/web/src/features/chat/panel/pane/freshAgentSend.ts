@@ -28,7 +28,7 @@ export const useFreshAgentSend = (host: FreshAgentHost) => {
     // its new agent in this browser's box, so it sends there too.
     const offered = computed(() => {
         const chat = view.conversation.value;
-        const started = chat.registered.value || chat.session.value !== undefined || view.messages.value.length > 0;
+        const started = chat.registered.value || chat.session.value !== undefined || chat.begun.value;
         return (
             started &&
             chat.box.value === undefined &&

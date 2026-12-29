@@ -33,7 +33,7 @@ it.each<[string, readonly ChatMessage[], Queue, Pick<AgentStanding, `failureCode
 ])(`stands in for %s`, (_name, rows, queue, card, expected) => {
     const chat = new Conversation(`c1`);
     chat.transcript.adopt([{ id: 1, role: `user`, text: `start` }, ...rows]);
-    chat.queue.value = { revision: 1, ...queue };
+    chat.queue.hear({ revision: 1, ...queue });
     const view = conversationView(
         computed(() => chat),
         card === undefined ? undefined : () => ({ status: `error`, attention: NO_ATTENTION, ...card }),

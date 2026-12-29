@@ -31,11 +31,11 @@ const { conversation } = defineProps<{ conversation: Conversation }>();
 
 // Destructured once; every host remounts this component (v-if) rather than swapping the prop in place.
 const { provider, harness, model, thinking, fast, effort, account, auto } = conversation.selection;
-const { fastMode, box, activeModel } = conversation;
+const { fastMode, box, activeModel, begun } = conversation;
 const { streaming, generating, unspent } = conversation.turn;
 // A live turn keeps what it runs on from the moment anything of it is sent; until then a pick here is that turn's own.
 const underway = computed(() => streaming.value && !unspent.value);
-const { messages, pendingPlanMessage } = conversation.transcript;
+const { pendingPlanMessage } = conversation.transcript;
 const { autoOpen } = conversation.selection;
 
 // Gated by no setting: which model a chat runs on is a per-chat question, and a mode that only appears once you have
@@ -48,7 +48,7 @@ const { autoOpen } = conversation.selection;
 // Listed there all the same, refused with the way to it (unpickable below): withdrawn, the row simply vanished, and a
 // member who opened the picker on a chat under way and searched "auto" was told no such model exists, which read as
 // Auto being withheld from them (2026-11-04).
-const autoOpenHere = computed(() => messages.value.length === 0 && autoOpen.value);
+const autoOpenHere = computed(() => !begun.value && autoOpen.value);
 // Auto reads a new chat's first message with a model of the sandbox's: there is none such on this computer.
 const leadRows = computed(() =>
     box.value === undefined && !computerAgents.value ? [autoEntry(t(`chat.words.autoLabel`), t(`chat.chatModelPicker.autoDescription`))] : [],

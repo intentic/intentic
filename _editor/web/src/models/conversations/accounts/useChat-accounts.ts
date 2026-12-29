@@ -128,7 +128,7 @@ watch([providerAccounts, translatorAccounts, accessKnown, endpointProviders, () 
         return;
     }
     for (const conversation of conversations.value) {
-        if (conversation.session.value !== undefined || conversation.transcript.messages.value.length > 0) {
+        if (conversation.session.value !== undefined || conversation.begun.value) {
             continue;
         }
         // Returns from an app-chosen fallback once its provider is ready again, on the loop it comes back to; only chats

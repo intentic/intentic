@@ -272,7 +272,7 @@ describe(`when a held limit turn goes again`, () => {
     const held = async (queue?: ConversationQueue) => {
         spentAccount(resetsAt);
         const { conversation, ...doors } = await stoppedOn({ ...LIMIT, resetsAt }, { limitPolicy: `resend` });
-        conversation.queue.value = queue;
+        conversation.queue.hear(queue);
         await settle();
         const moved = {
             reschedule: jest.spyOn(conversation.turn, `reschedule`).mockResolvedValue(true),

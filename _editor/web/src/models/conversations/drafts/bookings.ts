@@ -66,6 +66,12 @@ export const holdOfQueue = (queue: QueueRead | undefined): QueuePause | undefine
 export const unbookedOf = (queue: QueueRead | undefined): readonly QueuedMessage[] =>
     (queue?.items ?? []).filter((item) => bookingOfMessage(queue, item) === undefined);
 
+/** The waiting messages a Stop or a refusal holds: they go at a press, and until then nothing sends them. */
+export const heldBy = (queue: QueueRead | undefined): readonly QueuedMessage[] => {
+    const hold = holdOfQueue(queue);
+    return hold === `stopped` || hold === `refused` ? unbookedOf(queue) : [];
+};
+
 /**
  * Consecutive booked messages that go together: one booking, the messages it holds, and their ids. A continuation (a
  * Continue booked for later, no words) is a group of its own, `continues`, since it never goes with words.
@@ -97,27 +103,35 @@ export const withoutMessage = (queue: ConversationQueue | undefined, id: string 
     return queueFromMessages(items, queue.revision, queue.paused === `scheduled` ? undefined : queue.paused);
 };
 
+/** When a booking goes, to order it by: one that waits for another agent's work after every time, since nobody knows its moment. */
+export const goesAt = (booking: SendLater): number => (booking.kind === `at` ? booking.at : Number.POSITIVE_INFINITY);
+
+/** Earliest first, and what goes at the same moment in the order it was given. */
+export const soonestFirst = <Entry extends { readonly at: number }>(entries: readonly Entry[]): Entry[] =>
+    entries.toSorted((a, b) => (a.at === b.at ? 0 : a.at < b.at ? -1 : 1));
+
 /**
- * The booked messages, in the queue's order, gathered where neighbours share one booking: what one line and one Change
- * act on. A queue booked as a whole by an older sandbox is one group.
+ * The booked messages, gathered where neighbours in the queue share one booking (what one line and one Change act on), and
+ * the groups in the order they go, whatever order they were booked in. A queue booked whole by an older sandbox is one group.
  */
 export const bookedGroups = (queue: QueueRead | undefined): readonly BookedGroup[] => {
-    const groups: { booking: SendLater; messages: QueuedMessage[]; continues: boolean }[] = [];
-    let joining = false;
+    const groups: { at: number; booking: SendLater; messages: QueuedMessage[]; continues: boolean }[] = [];
+    let open: (typeof groups)[number] | undefined;
     for (const item of queue?.items ?? []) {
         const booking = bookingOfMessage(queue, item);
-        const last = groups.at(-1);
-        const continues = item.continues === true;
         if (booking === undefined) {
-            joining = false;
-        } else if (joining && last !== undefined && !continues && !last.continues && sameLater(last.booking, booking)) {
-            last.messages.push(item);
+            open = undefined;
+            continue;
+        }
+        const continues = item.continues === true;
+        if (open !== undefined && !continues && !open.continues && sameLater(open.booking, booking)) {
+            open.messages.push(item);
         } else {
-            groups.push({ booking, messages: [item], continues });
-            joining = true;
+            open = { at: goesAt(booking), booking, messages: [item], continues };
+            groups.push(open);
         }
     }
-    return groups.map(({ booking, messages, continues }) => ({ booking, messages, ids: messages.map((message) => message.id), continues }));
+    return soonestFirst(groups).map(({ booking, messages, continues }) => ({ booking, messages, ids: messages.map((message) => message.id), continues }));
 };
 
 /**

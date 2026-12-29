@@ -31,7 +31,7 @@ import { loadProviderModels } from "../accounts/useChat-catalog";
 import { accountsOf } from "../accounts/useChat-accounts";
 import { track } from "../../../app/analytics";
 import { waitKindOf } from "./pendingAsks";
-import { bookedGroups, holdOfQueue, unbookedOf, withoutMessage } from "../drafts/bookings";
+import { bookedGroups, holdOfQueue, unbookedOf } from "../drafts/bookings";
 import { type PromptAuthor, severalPeopleIn } from "../transcript/promptAuthor";
 import { useAuth } from "../../../client/auth/useAuth";
 
@@ -196,20 +196,17 @@ const waitingView = (conversation: ComputedRef<Conversation>, cardOf: CardOf | u
     return { waitsOn, waitingOnYou: computed(() => waitsOn.value !== undefined), next: computed(() => card.value?.next) };
 };
 
-// What waits in the conversation's queue for its next turn, the same in every window, with words the door just turned away
-// (handedBack.ts) and less a message this window is taking back (its words are already in the composer), and why it is
+// What waits in the conversation's queue for its next turn, as this window shows it (TurnClient.shownQueue), and why it is
 // held if it is. `queued` is all of it; `waiting` what no booking holds back, which `queuePaused` holds (a Stop, a refusal; `scheduled`
 // only from a sandbox that books the whole queue); `bookedGroups` the messages booked for later, each group on its own
 // time (bookings.ts).
-const shownQueue = ({ turn }: Conversation) =>
-    withoutMessage(withoutMessage(turn.handed.queue.value, turn.back.takingBack.value), turn.moves.carrying.value);
 const queueReadings = (conversation: ComputedRef<Conversation>) => ({
-    queued: computed<readonly QueuedMessage[]>(() => shownQueue(conversation.value)?.items ?? []),
-    waiting: computed(() => unbookedOf(shownQueue(conversation.value))),
-    queuePaused: computed(() => holdOfQueue(shownQueue(conversation.value))),
-    bookedGroups: computed(() => bookedGroups(shownQueue(conversation.value))),
-    // Words this window sent that neither the transcript nor the queue shows yet (sendingWords.ts).
-    sending: computed(() => conversation.value.turn.sending.shown.value),
+    queued: computed<readonly QueuedMessage[]>(() => conversation.value.turn.shownQueue.value?.items ?? []),
+    waiting: computed(() => unbookedOf(conversation.value.turn.shownQueue.value)),
+    queuePaused: computed(() => holdOfQueue(conversation.value.turn.shownQueue.value)),
+    bookedGroups: computed(() => bookedGroups(conversation.value.turn.shownQueue.value)),
+    // All of a person's words that wait below the turns, in the order they go (waiting/chatFoot.ts).
+    foot: computed(() => conversation.value.turn.foot.value),
 });
 
 // Reads the running turn's own posture when one is live (a pick can't override an agent already in plan mode); a pick

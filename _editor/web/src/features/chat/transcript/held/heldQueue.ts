@@ -1,6 +1,7 @@
 import { sandboxNoticeOf } from "@intentic/sandbox-contract/events/sandbox-notice";
 import { basename } from "@intentic/ui/path";
 import { computed } from "vue";
+import { heldBy } from "../../../../models/conversations/drafts/bookings";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 
@@ -51,8 +52,8 @@ const standing = (messages: readonly ChatMessage[], message: ChatMessage): boole
  * (useChat-view's bookedGroups).
  */
 export const useHeldQueue = () => {
-    const { messages, waiting, queuePaused, lastFailure } = usePaneView();
-    const held = computed(() => (queuePaused.value === `stopped` || queuePaused.value === `refused`) && waiting.value.length > 0);
+    const { conversation, messages, queuePaused, lastFailure } = usePaneView();
+    const held = computed(() => heldBy(conversation.value.turn.shownQueue.value).length > 0);
     const notice = computed(() => {
         const last = lastSaid(messages.value);
         return held.value && queuePaused.value === `refused` && last !== undefined && isQueuedHold(last) ? last : undefined;

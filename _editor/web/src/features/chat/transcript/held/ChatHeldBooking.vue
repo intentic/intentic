@@ -96,7 +96,7 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
 <template>
     <!-- A continuation is a Continue booked for later, not words: no bubble, only its line, which says it continues then. -->
     <template v-if="!group.continues">
-        <ChatHeldBubble v-for="message in group.messages" :key="message.id" :message="message" :compact="compact" />
+        <ChatHeldBubble v-for="message in group.messages" :key="message.id" :message="message" :compact="compact" :take-back="() => unqueue(message)" />
     </template>
     <ChatHeldStatus reason="scheduled" :until="until" :after="awaited" :spread="compact" :continues="group.continues">
         <!-- A quiet press's words, not its unseen padding, keep to the line's gap, and the last one's to the prompt's edge. -->

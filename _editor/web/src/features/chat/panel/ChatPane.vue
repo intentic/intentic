@@ -59,7 +59,7 @@ import { provideAskDock } from "./asks/askDock";
 import { useDockAnswer } from "./dock/dockAnswer";
 import ChatDockSeats from "./dock/ChatDockSeats.vue";
 import { provideDock } from "./dock/dockSeats";
-import ChatHeldMessages from "../transcript/held/ChatHeldMessages.vue";
+import ChatFoot from "../transcript/held/ChatFoot.vue";
 import ChatAttachmentStrip from "../composer/ChatAttachmentStrip.vue";
 import ChatMentionPopover from "../composer/ChatMentionPopover.vue";
 import ChatModelPicker from "../models/ChatModelPicker.vue";
@@ -659,7 +659,7 @@ defineExpose({ listen: toggleVoice });
                             <!-- What waits for the next turn: the conversation's queue, the same in every window. What the queue holds is drawn
                                  at the transcript's foot (ChatPaneTurns); with no transcript, here, a line each. -->
                             <template #queue>
-                                <ChatHeldMessages v-if="composing && withheldTurns" compact />
+                                <ChatFoot v-if="composing && withheldTurns" compact />
                                 <ChatQueue v-if="composing" />
                             </template>
                             <!-- A new chat while this machine is busy and another of the owner's has room: the offer, or the move already made (ChatFleetSuggestion). -->

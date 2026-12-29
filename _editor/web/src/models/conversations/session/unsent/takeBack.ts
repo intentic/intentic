@@ -13,7 +13,7 @@ import { errandOf } from "../../run/errands";
 import type { ChatMessage } from "../../transcript/transcript";
 import { heardQueue, takeBackInto } from "../queueCalls";
 import type { TurnHost } from "../turnHost";
-import type { HandedBack } from "./handedBack";
+import type { WordsInFlight } from "../waiting/wordsInFlight";
 
 // Words coming back from the sandbox to this window's composer: a waiting message taken back before it goes out, and the
 // words of a turn a stop called back before anything of it was sent.
@@ -60,7 +60,7 @@ export class TakeBack {
     constructor(
         private readonly host: TurnHost,
         private readonly words: Pick<LeavingWords, "freshAgain" | "giveBack">,
-        private readonly handed: Pick<HandedBack, "arrived" | "holds">,
+        private readonly inFlight: Pick<WordsInFlight, "arrived" | "holds">,
     ) {}
 
     /** Sends once the words are read. A stop pressed before then drops the read and gives them back, with no turn opened. */
@@ -183,7 +183,7 @@ export class TakeBack {
         this.takingBack.value = message.id;
         let wentWithIt = false;
         try {
-            const arrived = this.handed.holds(message.id) ? this.handed.arrived() : undefined;
+            const arrived = this.inFlight.holds(message.id) ? this.inFlight.arrived() : undefined;
             const { id, revision } = arrived === undefined ? message : await arrived.then(() => this.filed(message));
             const left = await orRefusal(
                 sandboxRpc.agent.queueRemove(
@@ -222,8 +222,6 @@ export class TakeBack {
         host.standing.value = undefined;
         host.title.value = null;
         host.selection.unplace();
-        // The conversation it opens next counts its queue from the start, so a revision kept from this one would read
-        // every change to that queue as older than what this window holds (newerQueue).
-        host.queue.value = undefined;
+        host.queue.forget();
     }
 }

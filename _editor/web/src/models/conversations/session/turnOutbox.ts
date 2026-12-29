@@ -5,37 +5,31 @@ import type { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError"
 import type { ProcedureInput } from "../../../client/sandbox/sandboxRpc";
 import type { SentMessage } from "../../../client/sandbox/streams/turnStream";
 import { uuid } from "../../../lib/uuid";
-import type { ChatAttachment } from "../transcript/transcript";
 import type { OutboxEntry } from "./sendOutbox";
-import type { TranscriptView } from "./transcriptView";
 
-// One conversation's words that did not reach the sandbox (sendOutbox.ts says why they wait rather than come back): drawn
-// as waiting bubbles, sent again in the order written under the ids they first went out with, until the sandbox answers.
-// What an answer then means for the turn (followed, handed back, left to the daemon's row) is the turn client's.
+// One conversation's words that did not reach the sandbox (sendOutbox.ts says why they wait rather than come back): sent
+// again in the order written under the ids they first went out with, until the sandbox answers. `entries` is the one copy of
+// them: the chat's foot draws it (waiting/chatFoot.ts), and none of them is a row of the transcript, which holds only what
+// the sandbox has. What an answer then means for the turn (followed, handed back, left to the daemon's row) is the turn client's.
 
 // What the outbox needs from the turn client it sends through.
 export interface OutboxHost {
-    readonly transcript: Pick<TranscriptView, "holdUnsent" | "unsentBubble" | "sentUnsent" | "dropLocal" | "persist" | "messages">;
     // One request to the daemon, tried again briefly under the same id until `signal` ends the tries; throws when no answer came at all.
     readonly post: (body: ProcedureInput<`agent.run`>, signal: AbortSignal) => Promise<MessageReceipt | SandboxHttpError>;
-    // What the sandbox's answer means for these words, their waiting bubble (if still drawn) now an ordinary sent one.
-    readonly answered: (entry: OutboxEntry, receipt: MessageReceipt | SandboxHttpError, bubble: number | undefined) => void;
+    // What the sandbox's answer means for these words, which no longer wait here.
+    readonly answered: (entry: OutboxEntry, receipt: MessageReceipt | SandboxHttpError) => void;
     // Words handed back to the composer, under the id they went out with.
     readonly giveBack: (sent: SentMessage, messageId: string) => void;
 }
 
-// What waits for words the sandbox never answered for: the request as built, and what the person wrote.
-export const unsentOf = (body: ProcedureInput<`agent.run`>, sent: SentMessage): OutboxEntry => ({
+// What waits for words the sandbox never answered for: the request as built, what the person wrote, and when they sent it.
+export const unsentOf = (body: ProcedureInput<`agent.run`>, sent: SentMessage, sentAt: number): OutboxEntry => ({
     messageId: body.messageId ?? uuid(),
     text: sent.text,
     attachments: sent.attachments,
     body,
-    sentAt: Date.now(),
+    sentAt,
 });
-
-// The paths a waiting bubble draws its files from, only where it has any.
-const attachmentRows = (attachments: readonly ChatAttachment[]): { attachments?: string[] } =>
-    attachments.length === 0 ? {} : { attachments: attachments.map((file) => file.path) };
 
 export class TurnOutbox {
     // Oldest first. Saved and restored with the tab's sandbox by useChat-sessions, which also asks for a flush whenever
@@ -52,32 +46,17 @@ export class TurnOutbox {
 
     constructor(private readonly host: OutboxHost) {}
 
-    /** Words that wait to go out: drawn as waiting (over the bubble a send drew, if it drew one), kept in the order written, and tried again soon. */
-    keep(entry: OutboxEntry, bubble: number | undefined): void {
-        const { transcript } = this.host;
-        transcript.holdUnsent({ text: entry.text, messageId: entry.messageId, sentAt: entry.sentAt, ...attachmentRows(entry.attachments) }, bubble);
-        if (!this.entries.value.some((waiting) => waiting.messageId === entry.messageId)) {
-            this.entries.value = [...this.entries.value, entry];
-        }
-        transcript.persist();
-        this.schedule();
-    }
-
     /**
-     * Words saved waiting from before this page loaded: drawn as waiting again, and sent once the sandbox is reachable. A
-     * waiting bubble the mirror kept for words no longer waiting (sent after the mirror was written) goes: nothing holds
-     * them to send.
+     * Words that wait to go out, or that were saved waiting before this page loaded: tried again soon, in the order they were
+     * written, which is not the order they failed in when two were out at once.
      */
-    adopt(entries: readonly OutboxEntry[]): void {
-        const waiting = new Set(entries.map((entry) => entry.messageId));
-        for (const message of this.host.transcript.messages.value) {
-            if (message.unsent === true && (message.messageId === undefined || !waiting.has(message.messageId))) {
-                this.host.transcript.dropLocal(message.id);
-            }
+    keep(...entries: readonly OutboxEntry[]): void {
+        const waiting = new Set(this.entries.value.map((entry) => entry.messageId));
+        const more = entries.filter((entry) => !waiting.has(entry.messageId));
+        if (more.length > 0) {
+            this.entries.value = [...this.entries.value, ...more].toSorted((a, b) => a.sentAt - b.sentAt);
         }
-        for (const entry of entries) {
-            this.keep(entry, undefined);
-        }
+        this.schedule();
     }
 
     /**
@@ -126,13 +105,8 @@ export class TurnOutbox {
             return;
         }
         this.entries.value = this.entries.value.filter((waiting) => waiting !== entry);
-        const bubble = this.host.transcript.unsentBubble(messageId);
-        if (bubble !== undefined) {
-            this.host.transcript.dropLocal(bubble.id);
-        }
         // Under the id they waited with: sent again unchanged, a sandbox that took them after all answers the resend.
         this.host.giveBack({ text: entry.text, attachments: entry.attachments, startFresh: entry.body.startFresh }, messageId);
-        this.host.transcript.persist();
         if (this.entries.value.length === 0) {
             clearTimeout(this.timer);
         }
@@ -159,11 +133,7 @@ export class TurnOutbox {
             return false;
         }
         this.entries.value = this.entries.value.filter((waiting) => waiting.messageId !== entry.messageId);
-        const bubble = this.host.transcript.unsentBubble(entry.messageId)?.id;
-        if (bubble !== undefined) {
-            this.host.transcript.sentUnsent(bubble);
-        }
-        this.host.answered(entry, receipt, bubble);
+        this.host.answered(entry, receipt);
         return true;
     }
 }

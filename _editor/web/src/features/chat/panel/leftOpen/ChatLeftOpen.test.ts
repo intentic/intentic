@@ -537,11 +537,11 @@ describe(`on an account that would refuse it`, () => {
         const both = `Do this too:\n- ${EXCEL.text}\n- ${PROGRESS.text}`;
         expect(schedule.mock.calls).toEqual([[both, { sendAt: spentReopensAt * 1_000, sendAtReopen: true }]]);
         expect(sent()).toEqual([]);
-        chat.queue.value = { revision: 1, items: [{ id: `m1`, text: `Do this too:\n- ${EXCEL.text}`, voice: `person`, queuedAt: 0, revision: 1 }] };
+        chat.queue.hear({ revision: 1, items: [{ id: `m1`, text: `Do this too:\n- ${EXCEL.text}`, voice: `person`, queuedAt: 0, revision: 1 }] });
         await nextTick();
         expect(words()).toContain(PROGRESS.text);
         expect(words()).not.toContain(EXCEL.text);
-        chat.queue.value = { revision: 2, items: [{ id: `m1`, text: both, voice: `person`, queuedAt: 0, revision: 2 }] };
+        chat.queue.hear({ revision: 2, items: [{ id: `m1`, text: both, voice: `person`, queuedAt: 0, revision: 2 }] });
         await nextTick();
         expect(words()).toBe(``);
     });

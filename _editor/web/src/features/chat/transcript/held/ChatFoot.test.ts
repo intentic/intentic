@@ -45,7 +45,7 @@ jest.doMock("../../../../client/sandbox/useSandbox", () => ({
     useSandbox: () => ({ ...realUseSandbox(), reachable: computed(() => true) }),
 }));
 
-const { default: ChatHeldMessages } = await import("./ChatHeldMessages.vue");
+const { default: ChatFoot } = await import("./ChatFoot.vue");
 
 const mount = mounting();
 
@@ -64,7 +64,7 @@ const held = (over: Partial<QueuedMessage> = {}): QueuedMessage => ({ id: `m1`, 
 const chatHolding = (queue: Partial<ConversationQueue>, rows: ChatMessage[] = SENT): Conversation => {
     const chat = new Conversation(`c1`);
     chat.transcript.adopt(rows);
-    chat.queue.value = { revision: 2, items: [held()], ...queue };
+    chat.queue.hear({ revision: 2, items: [held()], ...queue });
     return chat;
 };
 
@@ -78,7 +78,7 @@ const draw = async (chat: Conversation, { failureCode, spentReopensAt }: { failu
         failureCode === undefined ? undefined : () => ({ status: `error`, attention: NO_ATTENTION, failureCode, failure: `Refused.` }),
     );
     const element = mount(
-        ChatHeldMessages,
+        ChatFoot,
         {},
         {
             provides: [provided(PANE_VIEW, spentReopensAt === undefined ? view : { ...view, spentReopensAt: computed(() => spentReopensAt) })],

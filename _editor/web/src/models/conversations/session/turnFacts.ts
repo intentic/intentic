@@ -23,9 +23,9 @@ const warnedUnenforced = new WeakSet<Conversation>();
 // A tool card arriving for the first time: a main-tree turn records its written paths for the Changes panel to warn
 // against, per repo; an isolated turn records nothing, since its writes land in its own worktree diff.
 const applyPatchConsequence = (conversation: Conversation, patch: TranscriptPatch): void => {
-    // The words a refusal takes out of the turn's rows stand as held from here (unsent/handedBack.ts).
+    // The words a refusal takes out of the turn's rows stand as held from here (waiting/wordsInFlight.ts).
     if (patch.op === `append` || patch.op === `replace`) {
-        conversation.turn.handed.heard([patch.row]);
+        conversation.turn.inFlight.heard([patch.row]);
     }
     // A page has landed in the transcript: the drafts standing for it at the column's foot go, rather than draw it twice
     // until its call's result says so (an `ask_page` call's result waits on the reader).

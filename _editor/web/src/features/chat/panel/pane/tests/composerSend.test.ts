@@ -384,12 +384,12 @@ describe(`a spent account with a reopen ahead`, () => {
         const { chat, send, went } = composerOf(secondsAhead(1_770));
         chat.recordedEnding.value = { reason: `limit`, readyAt: Date.now() + 60_000, held: { ran: true } };
         const report = { id: `w1`, text: `Watch fired`, voice: `sandbox`, queuedAt: 1, revision: 1 } as const;
-        chat.queue.value = { items: [report], revision: 1 };
+        chat.queue.hear({ items: [report], revision: 1 });
         expect(send.continueStrip.value).toBe(true);
         send.submit();
         expect(went()).toEqual({ armLimitResend: [[chat]] });
 
-        chat.queue.value = { items: [report, { id: `m1`, text: `and the docs`, voice: `person`, queuedAt: 2, revision: 1 }], revision: 2 };
+        chat.queue.hear({ items: [report, { id: `m1`, text: `and the docs`, voice: `person`, queuedAt: 2, revision: 1 }], revision: 2 });
         expect(send.continueStrip.value).toBe(false);
     });
 
@@ -420,10 +420,10 @@ it.each([
     [`message by message`, { until: Date.now() + 60_000 }, false],
 ])(`never lets messages booked %s go on an empty press, and promises on Send what it takes along`, (_name, own, goesToo) => {
     const { chat, send, went } = composerOf();
-    chat.queue.value = {
+    chat.queue.hear({
         items: [{ id: `m1`, text: `ship it`, voice: `person`, queuedAt: 1, revision: 1, ...own }],
         revision: 1, paused: `scheduled`, until: Date.now() + 60_000,
-    };
+    });
     expect(send.canSend.value).toBe(false);
     send.submit();
     expect(went()).toEqual({});
@@ -624,7 +624,7 @@ describe(`availability through the real selection`, () => {
         expect(went()).toEqual({});
         send.continueTurn();
         expect(Object.keys(went())).toEqual([`continueTurn`]);
-        chat.queue.value = { revision: 1, paused: `refused`, items: [{ id: `m1`, text: `held`, voice: `person`, queuedAt: 1, revision: 1 }] };
+        chat.queue.hear({ revision: 1, paused: `refused`, items: [{ id: `m1`, text: `held`, voice: `person`, queuedAt: 1, revision: 1 }] });
         send.submit();
         expect(went()).toEqual({});
 

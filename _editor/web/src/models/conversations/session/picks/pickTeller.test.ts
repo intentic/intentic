@@ -2,12 +2,13 @@ import { SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
 import type { ConversationQueue } from "@intentic/sandbox-contract/schemas/agent";
 import type { ResumeRouting } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { waitFor } from "@intentic/testing/bun";
-import { ref, shallowRef } from "vue";
+import { ref } from "vue";
 import { SandboxHttpError } from "../../../../client/sandbox/sandboxHttpError";
 import type { SandboxRpc } from "../../../../client/sandbox/sandboxRpc";
 import { setDaemonRoutes } from "../../../../client/sandbox/useDaemonRoutes";
 import { fakeSandboxRpc } from "../../../../testing/sandboxRpcFake";
 import type { SessionRef } from "../../run/turnRequest";
+import { HeardQueue } from "../waiting/heardQueue";
 import { PickTeller } from "./pickTeller";
 
 // How the sandbox hears a pick: whole and at once (agent.pick), a running turn being no reason to wait, and in the three
@@ -28,7 +29,7 @@ const chatOf = (queue?: ConversationQueue) => {
         conversationId: `c-1`,
         error: ref<string | null>(null),
         box: ref<string | undefined>(),
-        queue: shallowRef<ConversationQueue | undefined>(queue),
+        queue: new HeardQueue(queue),
         registered: ref(true),
         session: ref<SessionRef | undefined>({ id: `s-1`, provider: `claude`, account: `home`, harness: `native` }),
     };

@@ -15,7 +15,7 @@ import { type ChatAttachment, type ChatMessage, lastTurns, recordedRows, withCan
 import { type RecordCursor, readRow, recordCursor } from "../transcript/transcriptState";
 import { dropTranscript, mirrorKeyOf, readTranscript, saveTranscript } from "../transcript/transcriptCache";
 import { type NoticeStanding, TranscriptClock } from "../transcript/transcriptClock";
-import { firstWhere, runningTotal } from "../transcript/transcriptScan";
+import { everyOf, firstWhere, runningTotal } from "../transcript/transcriptScan";
 import type { PendingAttachment } from "../../../features/chat/drafts/useChatAttachments";
 import type { TurnFailures } from "../endings/turnFailures";
 import type { Conversation } from "./conversation";
@@ -88,6 +88,7 @@ export class TranscriptView extends TranscriptClock {
     private readonly costTotal = runningTotal<ChatMessage>((message) => message.usage?.costUsd ?? 0);
     private readonly inputTotal = runningTotal<ChatMessage>((message) => message.usage?.inputTokens ?? 0);
     private readonly outputTotal = runningTotal<ChatMessage>((message) => message.usage?.outputTokens ?? 0);
+    private readonly everyPrompt = everyOf<ChatMessage, string>((message) => (message.role === `user` ? message.messageId : undefined));
 
     // True while a turn is parked on a card; the turn still streams, but the composer shows Send, not Stop.
     readonly awaitingDecision = computed(() => this.firstAwaiting(this.messages.value) !== undefined);
@@ -97,6 +98,10 @@ export class TranscriptView extends TranscriptClock {
 
     // Message carrying a question or a page awaiting its answer, if any; the composer's words answer it (composerSend).
     readonly pendingAskMessage = computed(() => this.firstAsk(this.messages.value));
+
+    // The ids of the messages drawn here, oldest first: what says words sent from here have arrived (wordsInFlight.ts). The
+    // same array until one comes or goes, so whoever reads it sleeps through a streamed answer.
+    readonly prompts = computed(() => this.everyPrompt(this.messages.value));
 
     // Lifetime accounting summed off the rows on screen; the daemon's registry is the cross-device authoritative total.
     readonly costUsd = computed(() => this.costTotal(this.messages.value));
@@ -225,13 +230,8 @@ export class TranscriptView extends TranscriptClock {
     restoreMessages(messages: readonly TranscriptRow[], page?: { readonly from: number; readonly more: boolean; readonly prompt?: TranscriptPagePrompt }): void {
         // A replayed record wears the same ids on different messages; an edit armed against the old one fails.
         this.editing.value = undefined;
-        // Words waiting to send are this window's alone, so no record holds them: they stay at the end, as they were.
-        const unsent = this.messages.value.filter((message) => message.unsent === true);
         this.rebuild(messages, page?.from);
         this.historyPrompt.value = contextPrompt(page?.prompt);
-        for (const message of unsent) {
-            this.keepUnsent(message);
-        }
         // The cursor moves with the redraw: a caller with no page to report leaves it at "this is all of it".
         this.historyFrom.value = page?.from ?? 0;
         this.historyMore.value = page?.more ?? false;

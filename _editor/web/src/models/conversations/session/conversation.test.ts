@@ -878,7 +878,7 @@ describe(`Conversation`, () => {
                     return Promise.resolve(body);
                 }
                 // The card, once the queue started its turn: nothing waits any more.
-                conversation.queue.value = { items: [], revision: 2 };
+                conversation.queue.hear({ items: [], revision: 2 });
                 return followUp(procedure, input, options);
             }
             if (procedure === `agent.run`) {
@@ -892,7 +892,7 @@ describe(`Conversation`, () => {
         await waitFor(() => expect(conversation.transcript.messages.value.map(({ text }) => text)).toEqual([`hi`]));
         await conversation.turn.say(`also update the tests`);
         // What the card says waits, in every window.
-        conversation.queue.value = { items: [{ id: `m-2`, text: `also update the tests`, voice: `person`, queuedAt: 1, revision: 1 }], revision: 1 };
+        conversation.queue.hear({ items: [{ id: `m-2`, text: `also update the tests`, voice: `person`, queuedAt: 1, revision: 1 }], revision: 1 });
         expect(turnBodies().map((sent) => sent[`prompt`])).toEqual([`start`, `also update the tests`]);
         expect(conversation.transcript.messages.value.map(({ text }) => text)).toEqual([`hi`]);
 
@@ -940,7 +940,7 @@ describe(`Conversation`, () => {
         const turn = conversation.turn.send(`start`, settings);
         await waitFor(() => expect(conversation.turn.streaming.value).toBe(true));
         // Something waits in the daemon's queue, so the turn's end asks for the run it starts behind the one that ended.
-        conversation.queue.value = { items: [{ id: `m-2`, text: `and the docs`, voice: `person`, queuedAt: 1, revision: 1 }], revision: 1 };
+        conversation.queue.hear({ items: [{ id: `m-2`, text: `and the docs`, voice: `person`, queuedAt: 1, revision: 1 }], revision: 1 });
         controller.enqueue(frameOf({ kind: `end` }));
         controller.close();
         await turn;
@@ -1537,20 +1537,21 @@ describe(`Conversation`, () => {
         // marked as waiting, to go again by themselves (sendOutbox.ts).
         expect(conversation.error.value).toBeNull();
         expect(conversation.draft.value).toBe(``);
-        expect(conversation.transcript.messages.value.map(({ role, text, attachments, unsent }) => ({ role, text, attachments, unsent }))).toEqual([
-            { role: `user`, text: `the setup view is too scary`, attachments: [shot.path], unsent: true },
-        ]);
+        expect(conversation.transcript.messages.value).toEqual([]);
+        expect(conversation.turn.foot.value.map((part) => part.kind === `unsent` && part.entry.text)).toEqual([`the setup view is too scary`]);
+        // No row holds them, and the chat is under way all the same: not a blank one a new chat may take the place of.
+        expect(conversation.begun.value).toBe(true);
         const [waiting] = conversation.turn.outbox.entries.value;
         expect(waiting?.attachments).toEqual([shot]);
         // A tab holding words nobody else has is guarded from closing, like a draft.
         expect(conversation.unsent.value).toBe(true);
 
-        // Taken back: whole, attachment and all, and out of the transcript, since no daemon anywhere has a record of it.
+        // Taken back: whole, attachment and all, and off the chat, since no daemon anywhere has a record of it.
         conversation.turn.outbox.cancel(waiting!.messageId);
         expect(conversation.draft.value).toBe(`the setup view is too scary`);
         expect(conversation.attachments.value.map(({ name, path, status }) => ({ name, path, status }))).toEqual([{ ...shot, status: `done` }]);
-        expect(conversation.transcript.messages.value).toEqual([]);
-        expect(conversation.turn.outbox.entries.value).toEqual([]);
+        expect(conversation.turn.foot.value).toEqual([]);
+        expect(conversation.begun.value).toBe(false);
     });
 
     it(`sends waiting words again under the id they first went out with, and follows the turn they start`, async () => {
@@ -1578,9 +1579,9 @@ describe(`Conversation`, () => {
         const runs = daemon.mock.calls.filter(([procedure]) => procedure === `agent.run`);
         expect(runs.map(([, body]) => body)).toEqual([expect.objectContaining({ messageId: waiting!.messageId })]);
         expect(conversation.turn.outbox.entries.value).toEqual([]);
-        // The run's head drew over the waiting bubble: one prompt, the sandbox's, no longer waiting.
+        // One prompt, the sandbox's own, and nothing left waiting below it.
         await waitFor(() => expect(conversation.transcript.messages.value.filter((message) => message.role === `user`)).toHaveLength(1));
-        expect(conversation.transcript.messages.value.some((message) => message.unsent === true)).toBe(false);
+        expect(conversation.turn.foot.value).toEqual([]);
     });
 
     // A chat outlives a switch: a home kept for the way back, a closed tab whose words are still on the outbox's ladder.

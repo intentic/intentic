@@ -16,14 +16,10 @@ import { type ChatAttachment, isNudgeText } from "../transcript/transcript";
 import type { Conversation } from "./conversation";
 import { movedByPick } from "./picks/waitingRouting";
 
-// A conversation's queue as the calls that change it answer it: which of two copies is newer, what a refusal says, the
+// A conversation's queue as the calls that change it answer it: what a refusal says, the
 // Continue booked for later, the waiting words a pick moves, and what goes in and comes out of it (a booking drawn ahead
 // of the roster, a message taken back into the composer, a held turn's routing). Apart from TurnClient, which reaches
 // them through its own methods.
-
-/** Of two copies of the daemon's queue, the one written last: a card read late must not undo a change made here. */
-export const newerQueue = (held: ConversationQueue | undefined, heard: ConversationQueue | undefined): ConversationQueue | undefined =>
-    heard === undefined || (held !== undefined && held.revision > heard.revision) ? held : heard;
 
 /** What a waiting message's change was refused for, in the words the error line uses. */
 const queueRefusal = (refusal: SandboxHttpError): string => {
@@ -39,7 +35,7 @@ export const heardQueue = (chat: Pick<Conversation, "error" | "queue">, left: Co
         chat.error.value = queueRefusal(left);
         return false;
     }
-    chat.queue.value = newerQueue(chat.queue.value, left);
+    chat.queue.hear(left);
     return true;
 };
 
@@ -99,7 +95,7 @@ export const followPick = async (
         }
         return false;
     }
-    chat.queue.value = newerQueue(chat.queue.value, left);
+    chat.queue.hear(left);
     return true;
 };
 

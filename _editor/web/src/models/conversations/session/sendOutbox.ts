@@ -7,7 +7,7 @@ import type { ChatAttachment } from "../transcript/transcript";
 
 /* WORDS THAT DID NOT REACH THE SANDBOX WAIT HERE, NOT IN AN ERROR LINE. A send the sandbox never answered (a train, a lid
    shut mid-send, a tunnel restarting) used to come back to the composer with an error after three quick tries, for the
-   person to notice and send again. It stays where it was sent instead, drawn as waiting (ChatMessage.unsent), and goes
+   person to notice and send again. It stays where it was sent instead, drawn as waiting (ChatUnsentWords), and goes
    out again by itself, in order, when the sandbox is back: TurnClient.flushOutbox. Sending it again can never deliver it
    twice: it keeps the message id it first went out under, and the sandbox answers a known id with what it did the first
    time (turn-admission.ts `duplicate`), which also covers a first try that did arrive and only lost its answer.

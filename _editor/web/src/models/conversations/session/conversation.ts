@@ -1,5 +1,4 @@
 import type { AgentCommand, ContextUsage } from "@intentic/sandbox-contract/events/requests";
-import type { ConversationQueue } from "@intentic/sandbox-contract/schemas/agent";
 import { newConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { TurnFact } from "@intentic/sandbox-contract/events/agent-events";
 import { computed, effectScope, type Ref, ref, shallowRef, watch } from "vue";
@@ -18,6 +17,7 @@ import { TranscriptView } from "./transcriptView";
 import { TurnClient } from "./turnClient";
 import { endingStanding } from "./runPhase";
 import { applyTurnEntry } from "./turnFacts";
+import { HeardQueue } from "./waiting/heardQueue";
 
 // One chat conversation, self-contained so several run at once: what it is (identity, placement, the tab's own facts)
 // and the units that do its work — `transcript` (rows, pages, fork/rewind/edit), `selection` (the next turn's picks),
@@ -157,7 +157,11 @@ export class Conversation {
 
     // What waits for this conversation's next turn, as the daemon last told this window: the conversation's, the same in
     // every window, fed from its card by the pane showing it and from the answers to this window's own changes.
-    readonly queue = shallowRef<ConversationQueue | undefined>();
+    readonly queue = new HeardQueue();
+
+    // Whether anything was said here: a row drawn, or words still waiting to go out, which no row is (turnOutbox.ts). What
+    // tells a chat under way from a blank one; a boolean, so nobody asking it wakes for a streamed frame.
+    readonly begun = computed(() => this.transcript.messages.value.length > 0 || this.turn.outbox.entries.value.length > 0);
 
     readonly transcript: TranscriptView;
     readonly selection: ComposerSelection;

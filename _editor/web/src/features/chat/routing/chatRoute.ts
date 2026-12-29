@@ -155,7 +155,7 @@ const noticeText = (want: Want): string => {
 // A chat nothing has run in yet: the only state either question can be asked in, and the one the answers are free to
 // decide anything from.
 const fresh = (chat: Conversation, state: RouteState): boolean =>
-    !state.asked && chat.box.value === undefined && chat.transcript.messages.value.length === 0;
+    !state.asked && chat.box.value === undefined && !chat.begun.value;
 
 // Which halves this message is worth asking about. Each is a fact about the chat, not about the sandbox's settings:
 // one already pointed at a model or a role by hand has nothing left to ask about it.

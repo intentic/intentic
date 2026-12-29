@@ -36,7 +36,7 @@ const TITLES = {
 // app's own repoint keeps (useChat-accounts.ts), which a key or a local model, never on its ladder, would not reach.
 const pointChatAt = (landed: LandedModel): void => {
     const chat = homeConversation.value;
-    const fresh = chat !== undefined && chat.session.value === undefined && chat.transcript.messages.value.length === 0;
+    const fresh = chat !== undefined && chat.session.value === undefined && !chat.begun.value;
     if (fresh && !providerReadyOn(chat.selection.provider.value, chat.selection.harness.value)) {
         chat.selection.apply({ kind: `selectModel`, pick: landed });
     }

@@ -131,7 +131,7 @@ afterEach(() => {
 // 2026-12-28, peak-bknq: a sandbox short of memory refused the turn, which took the message out of its rows, and had it in
 // its queue only 20 seconds later. All that time the chat said a message was held and drew none.
 describe(`a turn refused at the door`, () => {
-    // What the pane draws of the queue (ChatHeldMessages): the words, and why they wait.
+    // What the pane draws of the queue (ChatFoot): the words, and why they wait.
     const heldIn = (chat: InstanceType<typeof Conversation>) => {
         const view = conversationView(computed(() => chat));
         return { words: view.waiting.value.map((message) => message.text), paused: view.queuePaused.value };
@@ -156,11 +156,11 @@ describe(`a turn refused at the door`, () => {
         expect(chat.queue.value).toBeUndefined();
         expect(heldIn(chat)).toEqual(HELD);
 
-        chat.queue.value = queueOf(messageId, 1);
-        expect(chat.turn.handed.holds(messageId)).toBe(false);
+        chat.queue.hear(queueOf(messageId, 1));
+        expect(chat.turn.inFlight.holds(messageId)).toBe(false);
         expect(heldIn(chat)).toEqual(HELD);
         // The sandbox speaks for it from here: gone from its queue is gone.
-        chat.queue.value = { items: [], revision: 2 };
+        chat.queue.hear({ items: [], revision: 2 });
         expect(heldIn(chat)).toEqual({ words: [], paused: undefined });
     });
 
@@ -181,11 +181,11 @@ describe(`a turn refused at the door`, () => {
         streams.r1.drop();
         streams.r1.refusal();
         await waitFor(() => expect(heldIn(chat)).toEqual(HELD));
-        chat.queue.value = { items: [], revision: 7 };
+        chat.queue.hear({ items: [], revision: 7 });
         expect(heldIn(chat)).toEqual(HELD);
-        chat.queue.value = queueOf(messageId, 8);
+        chat.queue.hear(queueOf(messageId, 8));
         expect(heldIn(chat)).toEqual(HELD);
-        expect(chat.turn.handed.holds(messageId)).toBe(false);
+        expect(chat.turn.inFlight.holds(messageId)).toBe(false);
     });
 
     it(`makes a press on it once the refused turn has closed, which is when the sandbox has it to act on`, async () => {
@@ -209,15 +209,15 @@ describe(`a turn refused at the door`, () => {
         streams.r1.refusal();
         streams.r1.end();
         await sent;
-        chat.queue.value = queueOf(messageId, 8);
+        chat.queue.hear(queueOf(messageId, 8));
         queueResume.mockImplementation(async () => ({ run: `r2`, queue: { items: [], revision: 9 } }));
         attach.mockImplementation(async () => streams.r2.frames());
         void chat.turn.resume([messageId]);
         await waitFor(() => expect(heldIn(chat).words).toEqual([]));
-        expect(chat.turn.sending.shown.value.map((words) => words.text)).toEqual([WORDS]);
+        expect(chat.turn.inFlight.sent.value.map((words) => words.text)).toEqual([WORDS]);
         streams.r2.head(WORDS, messageId);
         await waitFor(() => expect(texts(chat)).toContain(WORDS));
-        expect(chat.turn.sending.shown.value).toEqual([]);
+        expect(chat.turn.inFlight.sent.value).toEqual([]);
     });
 
     it(`takes it back into the composer at the press, and out of the queue at the revision the sandbox filed it under`, async () => {
@@ -230,7 +230,7 @@ describe(`a turn refused at the door`, () => {
         expect([chat.draft.value, heldIn(chat).words]).toEqual([WORDS, []]);
         streams.r1.end();
         await sent;
-        chat.queue.value = queueOf(messageId, 8);
+        chat.queue.hear(queueOf(messageId, 8));
         expect(await taken).toBe(true);
         expect(queueRemove.mock.calls[0]![0]).toMatchObject({ id: messageId, revision: 8 });
         expect([chat.draft.value, heldIn(chat).words]).toEqual([WORDS, []]);
@@ -244,9 +244,9 @@ it(`shows a message the sandbox queued until its queue is heard here`, async () 
     attach.mockImplementation(async () => streamOf(`r1`).frames());
     void chat.turn.say(WORDS);
     await waitFor(() => expect(texts(chat)).toEqual([]));
-    expect(chat.turn.sending.shown.value.map((words) => words.text)).toEqual([WORDS]);
-    chat.queue.value = returned(run.mock.calls[0]![0].messageId!);
-    expect(chat.turn.sending.shown.value).toEqual([]);
+    expect(chat.turn.inFlight.sent.value.map((words) => words.text)).toEqual([WORDS]);
+    chat.queue.hear(returned(run.mock.calls[0]![0].messageId!));
+    expect(chat.turn.inFlight.sent.value).toEqual([]);
 });
 
 describe(`a stop before anything was sent`, () => {

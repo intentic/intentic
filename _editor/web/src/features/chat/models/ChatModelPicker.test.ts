@@ -50,7 +50,7 @@ const MODEL = `a-model`;
 interface Standing {
     readonly thinking?: boolean;
     readonly auto?: boolean;
-    readonly sent?: number;
+    readonly begun?: boolean;
     readonly open?: boolean;
     readonly live?: boolean;
     // The live turn is still being prepared: nothing of it has been sent.
@@ -60,7 +60,7 @@ interface Standing {
 }
 const conversationOf = (
     pair: { provider: AgentProvider; harness: AgentHarness },
-    { auto = false, sent = 0, open = true, live = false, unspent = false, plan = false, ran, thinking = false }: Standing = {},
+    { auto = false, begun = false, open = true, live = false, unspent = false, plan = false, ran, thinking = false }: Standing = {},
 ): Conversation =>
     ({
         selection: {
@@ -80,7 +80,8 @@ const conversationOf = (
         fastMode: ref(undefined),
         box: ref(undefined),
         activeModel: ref(null),
-        transcript: { messages: ref(Array.from({ length: sent }, () => ({}))), pendingPlanMessage: ref(plan ? {} : undefined) },
+        begun: ref(begun),
+        transcript: { pendingPlanMessage: ref(plan ? {} : undefined) },
         turn: { streaming: ref(live), generating: computed(() => live && !plan), unspent: ref(unspent) },
     }) as unknown as Conversation;
 
@@ -149,7 +150,7 @@ it(`writes each switch's opposite straight through to the conversation`, () => {
 // refused in words: withdrawn, a search for "auto" said no such model exists.
 it.each<[string, Standing, string | false]>([
     [`nothing sent`, {}, false],
-    [`a turn behind it`, { sent: 1 }, `Picks a model from a new chat's first message. Start a new agent to use it`],
+    [`a turn behind it`, { begun: true }, `Picks a model from a new chat's first message. Start a new agent to use it`],
     [`its first message waiting in the queue`, { open: false }, `Picks a model from a new chat's first message. Start a new agent to use it`],
 ])(`lists Auto on a chat with %s, and refuses it with the reason where it cannot act`, (_name, standing, why) => {
     const { refused } = open(CEILING, standing);
@@ -184,7 +185,7 @@ it.each<[string, Standing, string | undefined, string | false]>([
     // Nothing of the turn was sent, so the pick is the turn's own.
     [`the turn is still being prepared`, { live: true, unspent: true, ran: MODEL }, undefined, false],
 ])(`while %s, says what a pick applies to and whether another provider may be picked`, (_name, standing, note, why) => {
-    const { element, refused } = open(CEILING, { sent: 1, ...standing });
+    const { element, refused } = open(CEILING, { begun: true, ...standing });
     const said = element.querySelector(`[role="note"]`)?.getAttribute(`aria-label`);
     expect(said === undefined).toBe(note === undefined);
     expect(said ?? ``).toContain(note ?? ``);

@@ -22,9 +22,6 @@ export interface ChatMessage extends TranscriptRow {
     // read of the record carries on from (recordCursor), and the first is where paging back starts. Absent on a live
     // run's rows until the record holds them, and on rows this window drew.
     readonly at?: number;
-    // Words this window could not hand to the sandbox yet, waiting in its outbox (sendOutbox.ts) under `messageId`: drawn
-    // where they were sent, sent again until the sandbox answers, and never counted as the record's.
-    readonly unsent?: true;
     // Says what THIS window's next send will do, not what happened: the "switched" divider while its pick is unsent
     // (ComposerSelection). Every other window, and this one after a reload, has a next send of its own, so the row is
     // never mirrored (transcriptCache.ts persistable); the send that makes it true takes the mark off, and it is history.
