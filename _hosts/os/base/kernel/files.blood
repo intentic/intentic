@@ -51,6 +51,12 @@ pub fn pwrite_all(fd: i32, buf: [u8], at: u64) needs { Kernel } fails { std.os.E
 }
 
 pub fn fsync(fd: i32) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.w6(74, fd.to_u64(), 0, 0, 0, 0, 0)? }
+/// Everything on the disk that `path` is on, names too. An error is also one of what was written there before.
+pub fn sync_disk_of(path: str) needs { Kernel } fails { std.os.Errno } {
+    let fd = open(path, O_RDONLY, 0)?
+    defer close(fd)
+    let _ = Kernel.w6(306, fd.to_u64(), 0, 0, 0, 0, 0)?
+}
 
 /// Gives an open file so many bytes of the disk without writing them.
 pub fn hold(fd: i32, bytes: u64) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.w6(285, fd.to_u64(), 0, 0, bytes, 0, 0)? }
@@ -109,6 +115,8 @@ pub fn save_file(path: str, bytes: [u8], mode: u64) needs { Kernel } fails { std
 }
 
 pub fn rename(from: str, to: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1p2(82, z(from), z(to), 0)? }
+/// The same, and never over a file that has the name already.
+pub fn rename_to_new(from: str, to: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p2p4(316, AT_FDCWD, z(from), AT_FDCWD, z(to), 1)? }
 pub fn unlink(path: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1(87, z(path), 0, 0, 0)? }
 pub fn rmdir(path: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1(84, z(path), 0, 0, 0)? }
 pub fn symlink(to: str, path: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1p2(88, z(to), z(path), 0)? }
@@ -146,23 +154,37 @@ pub fn mkdir_all(path: str, mode: u64) needs { Kernel } fails { std.os.Errno } {
 /// The names in a directory, in the kernel's order, without `.` and `..`. Empty when it cannot be read.
 pub fn list_dir(path: str) -> Vec<str> needs { Kernel } {
     let names: Vec<str> = []
-    let fd = open(path, O_RDONLY | O_DIRECTORY, 0) catch { std.os.Errno { .. } => return names }
+    for name in all_in(path) ?? [] { if name is .Some(text) { names.push(text.clone()) } }
+    names
+}
+
+/// The same for whoever needs every one of them: an error where it cannot be read whole, or a name is no text.
+pub fn names_in(path: str) -> Vec<str> needs { Kernel } fails { std.os.Errno } {
+    let names: Vec<str> = []
+    for name in all_in(path)? { let .Some(text) = name else { fail std.os.Errno { code: EILSEQ } }; names.push(text.clone()) }
+    names
+}
+
+/// `None` for a name that is no text.
+priv fn all_in(path: str) -> Vec<Option<str>> needs { Kernel } fails { std.os.Errno } {
+    let names: Vec<Option<str>> = []
+    let fd = open(path, O_RDONLY | O_DIRECTORY, 0)?
+    defer close(fd)
     let buf = zeros(32768)
     loop {
-        let n = Kernel.m2(217, fd.to_u64(), mut buf, 32768, 0, 0, 0) catch { std.os.Errno { .. } => 0 }
+        let n = Kernel.m2(217, fd.to_u64(), mut buf, 32768, 0, 0, 0)?
         if n <= 0 { break }
         let at: u64 = 0
         while at < n.to_u64() {
             let size = le16(buf, at + 16).to_u64()
             let end = at + 19
             while buf[end] != 0 { end += 1 }
-            let name = std.text.from_utf8_slice(buf[at + 19..end]) catch { std.Malformed { .. } => "." }
-            if name != "." && name != ".." { names.push(name) }
+            let name: Option<str> = try { .Some(std.text.from_utf8_slice(buf[at + 19..end])?) } catch { std.Malformed { .. } => .None }
+            if name != .Some(".") && name != .Some("..") { names.push(name) }
             at += size
         }
         continue()
     }
-    close(fd)
     names
 }
 

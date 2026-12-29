@@ -105,6 +105,12 @@ pub fn services(edition: str, has: Extras) -> Vec<Service> {
     list
 }
 
+/// Whether what a service needs is there. The two that make containers need the guard over them too.
+pub fn may_start(s: Service, data: bool, is_guarded: bool) -> bool {
+    if s.in_room && !is_guarded { return false }
+    match s.need { .Nothing => true, .Data => data }
+}
+
 /// How long to leave a service alone after its nth crash in a row: at once, then doubling up to 30 s.
 pub fn backoff_ms(crashes: u64) -> u64 {
     if crashes <= 1 { return 0 }

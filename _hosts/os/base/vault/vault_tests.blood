@@ -6,7 +6,8 @@ priv fn a_label() -> Label { Label { from: "ThinkPad X1", at: 1798540800000, sys
 
 priv fn sealed_with(paper: str, l: Label, place: u64, last: bool, plain: [u8]) -> Vec<u8> {
     let .Some(s) = sealer(paper, l.salt, std.bytes.of_str(label_text(l))) else { return [] }
-    copied(sealed_piece(s, place, last, plain).view_of())
+    let .Some(sealed) = sealed_piece(s, place, last, plain) else { return [] }
+    copied(sealed.view_of())
 }
 
 priv fn opened_with(paper: str, l: Label, place: u64, last: bool, sealed: [u8]) -> Option<str> {
@@ -62,4 +63,83 @@ test "what can be fetched again is not in a backup, and what is this PC's own st
 test "a backup on a drive has a plain name" {
     assert is_plain_name("Browser 2026-12-29 14.05.intentic-browser")
     for name in ["", ".", "..", ".hidden", "a/b", "../a", "a\nb", "a\\b", "a:b", "a*"] { assert !is_plain_name(name) }
+}
+
+/// The head of an entry as busybox writes it.
+priv fn a_head(name: str, kind: u8, size: str) -> Vec<u8> {
+    let h = zeros(512)
+    put_bytes(mut h, 0, std.bytes.of_str(name))
+    put_bytes(mut h, 100, std.bytes.of_str("0000600"))
+    put_bytes(mut h, 124, std.bytes.of_str(size))
+    h[156] = kind
+    put_bytes(mut h, 257, std.bytes.of_str("ustar  "))
+    summed(mut h)
+    h
+}
+
+priv fn summed(mut h: Vec<u8>) {
+    put_bytes(mut h, 148, std.bytes.of_str("        "))
+    let sum: u64 = 0
+    for b in h { sum += b.to_u64() }
+    for i in 0..6 { h[153 - i] = '0' + (sum >> (i * 3) & 7).to_u8() }
+    h[154] = 0
+}
+
+test "what is in a tar is read as it was written" {
+    let .Some(e) = entry_of(a_head("browser/Default/Cookies", '0', "00000000017"), "") else { assert false; return () }
+    assert e.name == "browser/Default/Cookies" && e.kind == '0' && e.size == 15
+    // A file of more than eight gigabytes says its size in another way.
+    let big = a_head("app/a", '0', "")
+    big[124] = 0x80
+    big[131] = 2
+    summed(mut big)
+    let .Some(b) = entry_of(big, "") else { assert false; return () }
+    assert b.size == 2 << 32
+    let far = a_head("a", '0', "00000000000")
+    put_bytes(mut far, 257, std.bytes.of_str("ustar"))
+    far[262] = 0
+    put_bytes(mut far, 345, std.bytes.of_str("browser/b"))
+    summed(mut far)
+    let .Some(f) = entry_of(far, "") else { assert false; return () }
+    assert f.name == "browser/b/a"
+    let turned = a_head("browser/a", '0', "00000000017")
+    turned[0] = 'c'
+    big[125] = 1
+    summed(mut big)
+    for wrong in [turned, big, zeros(512), zeros(511), a_head("browser/a", '0', "0000000001x"), a_head("browser/a", '0', "")] { assert entry_of(wrong, "") is .None }
+}
+
+test "a name too long for a head is the one that came before it" {
+    // A head has the first hundred bytes of it, and here they end within a letter.
+    let cut = a_head("browser/${"a".repeat(91)}", '0', "00000000000")
+    cut[99] = 0xc5
+    summed(mut cut)
+    assert entry_of(cut, "") is .None
+    let .Some(e) = entry_of(cut, "browser/long") else { assert false; return () }
+    assert e.name == "browser/long"
+}
+
+test "nothing is unpacked but below the two folders" {
+    assert steps_of("browser/") == .Some(["browser"]) && steps_of("app/reading/a.json") == .Some(["app", "reading", "a.json"])
+    for wrong in ["", "/", "browserx/a", "etc/passwd", "/browser/a", "browser/../a", "browser/./a", "browser//a", "../browser", "app/..", "browser/a//"] { assert steps_of(wrong) is .None }
+}
+
+priv fn since(at: u64, right: bool) -> Option<Since> { .Some(Since { at, right }) }
+
+test "what was before is kept for a week, and longer where the clock was wrong" {
+    let (day, now): (u64, u64) = (86_400_000, 1_798_540_800_000)
+    assert week_of(since(now - 6 * day, true), now, true) == .Going && week_of(since(now - 8 * day, true), now, true) == .Over
+    // One that may be wrong ends nothing, however far it is.
+    assert week_of(since(now - 8 * day, false), now, false) == .Going && week_of(since(now - 8 * day, true), now, false) == .Going
+    assert week_of(since(now - 8 * day, false), now, true) == .Anew && week_of(since(now + day, true), now, true) == .Anew && week_of(.None, now, true) == .Anew
+}
+
+test "a state is named by the app and never like one of the system's own" {
+    assert is_state_name("0123456789abcdef0123456789abcdef")
+    for wrong in ["", "first", "none-0123456789abcdef0123456789a", "0123456789ABCDEF0123456789abcdef", "0123456789abcdef0123456789abcde", "../3456789abcdef0123456789abcdef"] { assert !is_state_name(wrong) }
+}
+
+test "an empty state is one like any other once it is left" {
+    assert left_as("none-0123456789abcdef0123456789abcdef") == "0123456789abcdef0123456789abcdef"
+    for other in ["first", "0123456789abcdef0123456789abcdef"] { assert left_as(other) == other }
 }

@@ -1,12 +1,12 @@
 /// PUTTING AWAY WHAT THE BROWSER KEEPS, AND BRINGING IT BACK: a backup, the same browser on a second PC, and moving to it.
 ///
 /// Nobody but root and the browser can read what it keeps ([[VAULT]]), so the app that the person asks has it done here. The
-/// app adds what it keeps itself, a folder of the home. What comes out is one sealed file (sealed.blood), among the
+/// app adds what it keeps itself, a folder of the home. What comes out is one sealed file (sealed.blood, packed.blood), among the
 /// downloads or on a drive. What opens it is the recovery key of the PC it was made on; for another PC's this one asks on a
 /// screen of its own, which no program of the owner's can read or type into.
 ///
-/// A backup that comes back is a second folder beside the browser's at first. The two change places as the browser starts,
-/// and the one of before is kept for a week, for whoever wants it back.
+/// A backup that comes back is a second folder beside the browser's at first. The two change places as the app starts, with
+/// what the app keeps, and the one of before stays for a week, for whoever wants it back (places.blood).
 namespace base
 
 /// The part of the session that the browser is.
@@ -22,9 +22,6 @@ const LEFT_OUT: [str; 20] = [
 /// video, whose maker gives it to each PC.
 const STAYS: [str; 4] = ["workspace", "app", "files", "WidevineCdm"]
 
-/// How long what the browser had before is kept.
-const BEFORE_FOR_MS: u64 = 7 * 86_400_000
-
 /// The browser waits while it is copied. A disk that takes longer has other things to do.
 const COPIED_WITHIN_MS: u64 = 15_000
 
@@ -34,7 +31,6 @@ const TRIES: u64 = 5
 
 const O_NOFOLLOW: u64 = 0o400000
 const ENXIO: i32 = 6
-const ELOOP: i32 = 40
 const SIGPIPE: u64 = 13
 
 /// When the newest backup was made, and the name of the drive it is on. Empty: it went to the downloads.
@@ -61,11 +57,17 @@ pub fn vault_answers(c: i32, app: i32, asks: str, asked: Js) -> bool needs { Ker
     let done: Result<(), No> = try {
         match asks {
             "kept" => { let _ = try write_all(c, "${kept()}\n"); return true }
+            "settle" => {
+                let is = settle_vault() catch { std.os.Errno { code } => fail in_short(code) }
+                let _ = try write_all(c, "${std.json.encode(is)}\n")
+                return true
+            }
             "backup" => back_up(app, asked)?
             "restore" => bring_back(app, asked)?
             "undo" => take_back()?
             "forget" => empty_vault()?
-            "key" => { let .Some(paper) = paper_key() else { fail No { why: "failed" } }; let _ = show_key(paper) }
+            "made" => rename("$VAULT/made.next", "$VAULT/made.json") catch { std.os.Errno { code } => fail in_short(code) }
+            "key" => { let .Some(paper) = paper_key() else { fail No { why: "failed" } }; if show_key(paper) is .Refused { .. } { fail No { why: "failed" } } }
             _ => return false
         }
     }
@@ -74,14 +76,31 @@ pub fn vault_answers(c: i32, app: i32, asks: str, asked: Js) -> bool needs { Ker
 }
 
 priv fn kept() -> str needs { Kernel } {
+    let places = open_lock("places", false) catch { std.os.Errno { .. } => -1 }
+    let before = if places >= 0 { before_now() ?? "" } else { state_named("before") ?? "" }
+    close(places)
     let last = std.json.decode<Made>(read_text("$VAULT/made.json") ?? "") catch { std.json.Bad { .. } => Made { at: 0, drive: "" } }
-    "{\"at\":${last.at},\"drive\":${std.json.encode(last.drive)},\"before\":${exists("$VAULT/before")},\"key\":${has_backup_key()}}"
+    "{\"at\":${last.at},\"drive\":${std.json.encode(last.drive)},\"before\":${before != ""},\"key\":${has_backup_key()}}"
 }
 
 /// At the start: what an answer that was cut off left behind.
 pub fn tidy_vault() needs { Kernel } {
-    let _ = try_put("$BROWSERS_PART/cgroup.freeze", "0")
-    for name in list_dir(VAULT) { if name == "copy" || name == "next.new" || name.starts_with("old-") { throw_away(name) } }
+    goes_on()
+    throw_away("profile.new")
+    clear_away()
+}
+
+/// The same while nothing is on its way in or out, and what could not be deleted before.
+pub fn clear_away() needs { Kernel } { for name in list_dir(VAULT) { if name == "copy" || name == "next.new" || name.starts_with("old-") { throw_away(name) } } }
+
+/// The browser is not to stand still any more.
+priv fn goes_on() needs { Kernel } {
+    for _ in 0..100 {
+        let _ = try_put("$BROWSERS_PART/cgroup.freeze", "0")
+        if !stands("frozen 1") { return () }
+        sleep_ms(20)
+    }
+    warn("browser", "it still stands still")
 }
 
 // ---- out
@@ -101,13 +120,15 @@ priv fn back_up(app: i32, asked: Js) needs { Kernel } fails { No } {
     let label = Label { from: computer_model(), at: clock_ns(0) / 1_000_000, system: release().version, salt: b64(random(32)) }
     let sent: Result<(), No> = try {
         copy_browser()?
-        try { pack(folder, to, label, paper)?; fsync(to)? } catch { std.os.Errno { code } => fail in_short(code) }
+        // The drive's file has its own name once it is whole. The app does the same with one among the downloads.
+        try { pack(folder, to, label, paper, drive == "")?; fsync(to)?; if drive != "" { finish_on_drive(name)? } } catch { std.os.Errno { code } => fail in_short(code) }
     }
     close(to)
     throw_away("copy")
-    if drive != "" { let_drive_go(if sent is .Ok(_) { "" } else { name }) }
+    if drive != "" { let_drive_go(name) }
     sent?
-    let _ = try save_file("$VAULT/made.json", std.json.encode(Made { at: label.at, drive: on }), 0o600)
+    // Among the downloads the app has yet to give it its name, and says so.
+    let _ = try save_file(if drive == "" { "$VAULT/made.next" } else { "$VAULT/made.json" }, std.json.encode(Made { at: label.at, drive: on }), 0o600)
     say("browser", "what it keeps was backed up")
     // Without it the backup is good for nothing once this PC is gone.
     if !key_on_paper() { let _ = show_key(paper) }
@@ -119,12 +140,11 @@ priv fn copy_browser() needs { Kernel } fails { No } {
     let places = held("places", true)?
     defer close(places)
     try {
-        let _ = ran_as_root("/usr/bin/rm", ["rm", "-rf", "$VAULT/copy"])?
-        mkdir("$VAULT/copy", 0o700)?
-        chown("$VAULT/copy", BROWSER, BROWSER)?
+        new_folder("copy")?
         if !exists("$VAULT/profile") { return () }
+        let keeper = lets_go_again()?
+        defer { goes_on(); pidfd_kill(keeper.pidfd, SIGKILL); let _ = wait_for(keeper.pid); close(keeper.pidfd) }
         let _ = try_put("$BROWSERS_PART/cgroup.freeze", "1")
-        defer { let _ = try_put("$BROWSERS_PART/cgroup.freeze", "0") }
         let until = now_ms() + 2000
         while exists("$BROWSERS_PART/cgroup.events") && !stands("frozen 1") {
             if now_ms() > until { fail std.os.Errno { code: EBUSY } }
@@ -132,10 +152,14 @@ priv fn copy_browser() needs { Kernel } fails { No } {
         }
         let f = fork_into(-1, CLONE_NEWNS)?
         if f.pid == 0 {
+            // None of the locks is this one's to hold.
+            close_from(3)
             try {
                 make_rooms()?
                 for (from, name) in [("profile", "from"), ("copy", "to")] { mkdir("$ROOMS/$name", 0o755)?; mount("$VAULT/$from", "$ROOMS/$name", "", MS_BIND, "")? }
                 as_browser()?
+                // After that, which would take it away again.
+                prctl(PR_SET_PDEATHSIG, SIGKILL, 0)?
                 copy_folder("$ROOMS/from", "$ROOMS/to", true)?
             } catch { std.os.Errno { code } => { warn("browser", "no copy of what it keeps: ${errno_text(code)}"); exit(if code == ENOSPC { 28 } else { 1 }) } }
             exit(0)
@@ -147,8 +171,24 @@ priv fn copy_browser() needs { Kernel } fails { No } {
     } catch { std.os.Errno { code } => fail in_short(code) }
 }
 
+/// A process that has the browser go on, should this one end or get stuck while that stands still.
+priv fn lets_go_again() -> Forked needs { Kernel } fails { std.os.Errno } {
+    let this = opened(getpid().to_u64())?
+    defer close(this)
+    let f = fork_into(-1, 0)?
+    if f.pid == 0 {
+        // None of the locks is this one's to hold.
+        dup_to(this, 3) catch { std.os.Errno { .. } => exit(1) }
+        close_from(4)
+        let _ = ready_within(3, COPIED_WITHIN_MS + 5000)
+        goes_on()
+        exit(0)
+    }
+    f
+}
+
 priv fn copy_folder(from: str, to: str, top: bool) needs { Kernel } fails { std.os.Errno } {
-    for name in list_dir(from) {
+    for name in names_in(from)? {
         if is_left_out(name, top) { continue }
         // Neither a link nor a socket is something it keeps.
         let a = open("$from/$name", O_RDONLY | O_NOFOLLOW | O_NONBLOCK, 0) catch { std.os.Errno { code } => { if code == ELOOP || code == ENXIO { continue }; fail std.os.Errno { code } } }
@@ -172,67 +212,16 @@ priv fn copy_file(from: i32, to: str) needs { Kernel } fails { std.os.Errno } {
     }
 }
 
-/// The copy and the app's folder, packed as the browser and sealed as root, into an open file.
-priv fn pack(folder: i32, to: i32, label: Label, paper: str) needs { Kernel } fails { std.os.Errno } {
-    let start = label_text(label)
-    let .Some(s) = sealer(paper, label.salt, std.bytes.of_str(start)) else { fail std.os.Errno { code: EINVAL } }
-    write_all(to, start)?
-    let (r, w) = pipe()?
-    defer close(r)
-    let f = tar(folder, "copy", MS_RDONLY, w, 1, ["tar", "-cz", "-C", "$ROOMS/pack", "browser", "app"])?
-    close(w)
-    defer close(f.pidfd)
-    let ended = false
-    let sent: Result<(), std.os.Errno> = try {
-        let place: u64 = 0
-        let piece = read_up_to(r, VAULT_PIECE)?
-        while true {
-            let next = read_up_to(r, VAULT_PIECE)?
-            let last = next.len() == 0
-            // The end is only written behind something that is whole.
-            if last {
-                let code = exit_code(wait_for(f.pid))
-                ended = true
-                if code != 0 { warn("browser", "packing what it keeps ended with $code"); fail std.os.Errno { code: EIO } }
-            }
-            write_all(to, sealed_piece(s, place, last, piece).view_of())?
-            if last { break }
-            piece = next
-            place += 1
-        }
-    }
-    // It has the drive open too, which cannot be pulled out as long as it runs.
-    if !ended { pidfd_kill(f.pidfd, SIGKILL); let _ = wait_for(f.pid) }
-    sent?
-}
-
-/// Busybox's tar as the browser, with `$ROOMS/pack` before it: `browser` is a folder of the vault, `app` is the one the app
-/// lent. `end` is its end of a pipe, and what it is to it.
-priv fn tar(folder: i32, vaults: str, how: u64, end: i32, number: i32, argv: Vec<str>) -> Forked needs { Kernel } fails { std.os.Errno } {
-    let f = fork_into(-1, CLONE_NEWNS)?
-    if f.pid != 0 { return f }
-    try {
-        make_rooms()?
-        for d in ["pack", "pack/browser"] { mkdir("$ROOMS/$d", 0o755)? }
-        mount("$VAULT/$vaults", "$ROOMS/pack/browser", "", MS_BIND, "")?
-        if how != 0 { mount("", "$ROOMS/pack/browser", "", MS_BIND | MS_REMOUNT | how, "")? }
-        put_mount(folder, "$ROOMS/pack/app")?
-        dup_to(end, number)?
-        close_from(3)
-        unblock_signals()
-        as_browser()?
-        exec("/usr/bin/busybox", argv, ["PATH=/usr/bin"])?
-    } catch { std.os.Errno { code } => warn("browser", "nothing could be packed or unpacked: ${errno_text(code)}") }
-    exit(127)
-    f
-}
-
 // ---- and in
 
 priv fn bring_back(app: i32, asked: Js) needs { Kernel } fails { No } {
     let doing = held("doing", false)?
     defer close(doing)
     let folder = lent_folder(app, asked, 2 | 4 | 8)?
+    // What comes in is what is in there afterwards, and nothing besides.
+    if (names_in("/proc/self/fd/$folder") catch { std.os.Errno { code } => fail in_short(code) }).len() != 0 { fail No { why: "failed" } }
+    let state = match member(asked, "state") { .Text { is } => is.clone(), _ => "" }
+    if !is_state_name(state) { fail No { why: "failed" } }
     let from = lent_file(app, asked, "from", false)?
     defer close(from)
     let start = zeros(LABEL_ROOM)
@@ -241,15 +230,9 @@ priv fn bring_back(app: i32, asked: Js) needs { Kernel } fails { No } {
     if is_newer(label.system, release().version) { fail No { why: "newer" } }
     let s = key_for(from, label, start[0..size].clone())?
     try {
-        let _ = ran_as_root("/usr/bin/rm", ["rm", "-rf", "$VAULT/next.new"])?
-        mkdir("$VAULT/next.new", 0o700)?
-        chown("$VAULT/next.new", BROWSER, BROWSER)?
+        new_folder("next.new")?
         unpack(folder, from, size, s)?
-        let _ = ran_as_root("/usr/bin/sync", ["sync"])?
-        let places = open_lock("places", true)?
-        defer close(places)
-        if exists("$VAULT/next") { throw_away("next") }
-        rename("$VAULT/next.new", "$VAULT/next")?
+        comes_next(state)?
     } catch { std.os.Errno { code } => { throw_away("next.new"); let no = in_short(code); fail if code == EIO { No { why: "damaged" } } else { no } } }
     say("browser", "a backup is what it keeps from its next start on")
 }
@@ -259,16 +242,12 @@ priv fn key_for(from: i32, label: Label, start: [u8]) -> Sealer needs { Kernel }
     if paper_key() is .Some(own) { if opened_by(own, from, label, start) is .Some(s) { return s } }
     // What it says of itself is a stranger's word until it opens.
     let pc = model_name("", label.from, "")
-    let tty = open("/dev/tty2", O_RDWR | O_NOCTTY, 0) catch { std.os.Errno { .. } => fail No { why: "key" } }
-    defer close(tty)
-    // What was typed there before is not meant for this.
-    let _ = ioctl(tty, 0x540b, 0) catch { std.os.Errno { .. } => 0i64 }
-    show(tty, "\x1b[2J\x1b[H\n  This backup is from ${if pc == "" { "another PC" } else { pc }}. Type that PC's recovery key.\n  To stop, press Enter alone.\n\n  Recovery key: ")
-    let cards = leave_session(tty)
-    defer { show(tty, "\x1b[2J\x1b[3J\x1b[H"); back_to_session(tty, cards) }
+    let .Some(a) = step_aside("  This backup is from ${if pc == "" { "another PC" } else { pc }}. Type that PC's recovery key.\n  To stop, press Enter alone.\n\n  Recovery key: ") else { fail No { why: "failed" } }
+    defer step_back(a)
+    let tty = a.tty
     for _ in 0..TRIES {
         if !ready_within(tty, TYPED_WITHIN_MS) { break }
-        let typed = hear_line(tty)
+        let typed = typed_line(tty) ?? ""
         if typed == "" { break }
         if recovery_typed(typed) is .Some(paper) {
             if opened_by(paper, from, label, start) is .Some(s) { return s }
@@ -286,131 +265,16 @@ priv fn opened_by(paper: str, from: i32, label: Label, start: [u8]) -> Option<Se
     .Some(s)
 }
 
-/// The piece at `at` of a file, still sealed, whether it is the last, and where the next one is.
-priv fn read_piece(from: i32, at: u64) -> (Vec<u8>, bool, u64) needs { Kernel } fails { std.os.Errno } {
-    let head: [u8; 4] = [0; 4]
-    pread_all(from, mut head, at)?
-    let .Some((size, last)) = piece_head(head) else { fail std.os.Errno { code: EIO } }
-    let sealed = zeros(size)
-    pread_all(from, mut sealed, at + 4)?
-    (sealed, last, at + 4 + size)
-}
-
-/// A backup's pieces from `first` on, opened as root and unpacked as the browser: `browser` into the vault and `app` into the
-/// app's folder. Nothing gets to be unpacked that did not open.
-priv fn unpack(folder: i32, from: i32, first: u64, s: Sealer) needs { Kernel } fails { std.os.Errno } {
-    let (r, w) = pipe()?
-    let f = tar(folder, "next.new", 0, r, 0, ["tar", "-xz", "-o", "-C", "$ROOMS/pack"])?
-    close(r)
-    defer close(f.pidfd)
-    let sent: Result<(), std.os.Errno> = try {
-        let at = first
-        let place: u64 = 0
-        while true {
-            let (sealed, last, next) = read_piece(from, at)?
-            let .Some(plain) = opened_piece(s, place, last, sealed) else { fail std.os.Errno { code: EIO } }
-            write_all(w, plain.view_of())?
-            at = next
-            place += 1
-            if last { break }
-        }
-        let more: [u8; 1] = [0; 1]
-        if pread(from, mut more, at)? != 0 { fail std.os.Errno { code: EIO } }
-    }
-    close(w)
-    let code = exit_code(wait_for(f.pid))
-    if room_on(VAULT)?.1 < 64 << 20 { fail std.os.Errno { code: ENOSPC } }
-    sent?
-    if code != 0 { warn("browser", "unpacking a backup ended with $code"); fail std.os.Errno { code: EIO } }
-}
-
-/// What the browser had before a backup came back is what it keeps from its next start on, and the other way round.
-priv fn take_back() needs { Kernel } fails { No } {
-    let doing = held("doing", false)?
-    defer close(doing)
-    let places = held("places", true)?
-    defer close(places)
-    if !exists("$VAULT/before") || exists("$VAULT/next") { fail No { why: "failed" } }
-    rename("$VAULT/before", "$VAULT/next") catch { std.os.Errno { code } => fail in_short(code) }
-}
-
-/// Nothing of what it keeps is on this PC once it has started again.
-priv fn empty_vault() needs { Kernel } fails { No } {
-    let doing = held("doing", false)?
-    defer close(doing)
-    let places = held("places", true)?
-    defer close(places)
-    try {
-        for name in ["next.new", "next"] { if exists("$VAULT/$name") { throw_away(name) } }
-        mkdir("$VAULT/next.new", 0o700)?
-        chown("$VAULT/next.new", BROWSER, BROWSER)?
-        save_file("$VAULT/forget", "", 0o600)?
-        rename("$VAULT/next.new", "$VAULT/next")?
-    } catch { std.os.Errno { code } => fail in_short(code) }
-}
-
-/// Before the browser starts: what is to be its folder from now on becomes it. Cut off anywhere, the next start goes on
-/// from there.
-pub fn settle_vault() needs { Kernel } fails { std.os.Errno } {
-    let places = open_lock("places", true)?
-    defer close(places)
-    let (now, next, before) = ("$VAULT/profile", "$VAULT/next", "$VAULT/before")
-    if exists(next) {
-        // The one that is just ending still writes. The app gave it a while already, and gives this one 15 s to be up.
-        let until = now_ms() + 4000
-        while exists("$BROWSERS_PART/cgroup.events") && !stands("populated 0") {
-            if now_ms() > until { let _ = try_put("$BROWSERS_PART/cgroup.kill", "1"); until = now_ms() + 2000 }
-            sleep_ms(10)
-        }
-        if exists(now) {
-            if exists(before) { throw_away("before") }
-            for name in STAYS { if exists("$now/$name") && !exists("$next/$name") { rename("$now/$name", "$next/$name")? } }
-            save_file("$VAULT/before-since", "${clock_ns(0) / 1_000_000}", 0o600)?
-            rename(now, before)?
-        }
-        rename(next, now)?
-    }
-    if !exists(before) && !exists("$VAULT/forget") { return () }
-    let since = std.num.parse_u64(read_text("$VAULT/before-since") ?? "") catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
-    if exists("$VAULT/forget") || clock_ns(0) / 1_000_000 > since + BEFORE_FOR_MS { if exists(before) { throw_away("before") } }
-    let _ = try unlink("$VAULT/forget")
-}
-
 // ---- what these are made of
-
-/// One of two locks: `doing` is whose backup it is, for as long as that takes; `places` is held while folders of the vault
-/// change places, which is no time at all.
-priv fn open_lock(name: str, waits: bool) -> i32 needs { Kernel } fails { std.os.Errno } {
-    let fd = open("/run/os/vault-$name", O_RDWR | O_CREAT, 0o600)?
-    let _ = Kernel.w6(73, fd.to_u64(), if waits { 2 } else { 6 }, 0, 0, 0, 0) catch { std.os.Errno { code } => { close(fd); fail std.os.Errno { code } } }
-    fd
-}
-
-priv fn held(name: str, waits: bool) -> i32 needs { Kernel } fails { No } { open_lock(name, waits) catch { std.os.Errno { .. } => fail No { why: "busy" } } }
-
-/// Puts a folder of the vault out of the way at once. It is deleted meanwhile, which may take a while.
-priv fn throw_away(name: str) needs { Kernel } {
-    let old = if name.starts_with("old-") { name.clone() } else { "old-${clock_ns(1)}" }
-    if old != name { let _ = try rename("$VAULT/$name", "$VAULT/$old") }
-    let f = fork_into(-1, 0) catch { std.os.Errno { .. } => return () }
-    if f.pid == 0 {
-        close_from(3)
-        let _ = try exec("/usr/bin/rm", ["rm", "-rf", "$VAULT/$old"], ["PATH=/usr/bin"])
-        exit(127)
-    }
-    close(f.pidfd)
-}
-
-priv fn stands(line: str) -> bool needs { Kernel } { (read_text("$BROWSERS_PART/cgroup.events") ?? "").contains(line) }
 
 const FOLDER: u64 = 0o040000
 const FILE: u64 = 0o100000
 
-/// What an open file is, and the disk it is on.
-priv fn what_is(fd: i32) -> (u64, u64) needs { Kernel } fails { std.os.Errno } {
+/// What an open file is, the disk it is on, and whose it is.
+priv fn what_is(fd: i32) -> (u64, u64, u64) needs { Kernel } fails { std.os.Errno } {
     let s: [u8; 144] = [0; 144]
     let _ = Kernel.m2(5, fd.to_u64(), mut s, 0, 0, 0, 0)?
-    (le32(s, 24).to_u64() & 0o170000, le64(s, 0))
+    (le32(s, 24).to_u64() & 0o170000, le64(s, 0), le32(s, 28).to_u64())
 }
 
 /// The app's folder that it lent, for the browser to use as its own.
@@ -419,27 +283,16 @@ priv fn lent_folder(app: i32, asked: Js, how: u64) -> i32 needs { Kernel } fails
     try { let users = users_of_the_other()?; defer close(users); shared(lent_by(app, n)?, users, how)? } catch { std.os.Errno { code } => fail in_short(code) }
 }
 
-/// A file the app has open. One that root is to write into is a plain file of this disk, and nothing that only looks like one.
+/// A file the app has open. One that root is to write into is a plain file of the owner's on this disk, and nothing that only
+/// looks like one.
 priv fn lent_file(app: i32, asked: Js, name: str, writes: bool) -> i32 needs { Kernel } fails { No } {
     let .Some(n) = descriptor_of(member(asked, name)) else { fail No { why: "failed" } }
     try {
         let fd = lent_by(app, n)?
-        let (kind, disk) = what_is(fd)?
-        if kind != FILE || (writes && disk != (file_id(VAULT) ?? (0, 0)).1) { close(fd); fail std.os.Errno { code: EINVAL } }
+        let (kind, disk, whose) = what_is(fd)?
+        if kind != FILE || writes && (whose != OWNER || disk != (file_id(VAULT) ?? (0, 0)).1) { close(fd); fail std.os.Errno { code: EINVAL } }
         fd
     } catch { std.os.Errno { code } => fail in_short(code) }
-}
-
-/// Reads until there are `n` bytes, or no more.
-priv fn read_up_to(fd: i32, n: u64) -> Vec<u8> needs { Kernel } fails { std.os.Errno } {
-    let b = zeros(n)
-    let got: u64 = 0
-    while got < n {
-        let more = read(fd, mut b[got..n])?
-        if more == 0 { break }
-        got += more
-    }
-    if got == n { b } else { copied(b[0..got]) }
 }
 
 /// What went wrong, in the word the app has a sentence for.

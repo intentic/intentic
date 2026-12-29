@@ -270,9 +270,12 @@ pub fn open_drive(device: str) -> str needs { Kernel } fails { No } {
 }
 
 /// Where a drive is while this writes a file onto it: seen by the process that does, and by no other.
-const WRITTEN_AT: str = "$ROOMS/drive"
+pub const WRITTEN_AT: str = "$ROOMS/drive"
 
-/// Makes a file on a drive, to write it. A drive that is open to read is closed first. The process that asks sees the files
+/// What a file on a drive is called until it is whole. One that was cut off stays so and is taken for nothing.
+pub fn unfinished_name(name: str) -> str { ".$name.part" }
+
+/// Makes a file on a drive, to write it, by its [[unfinished_name]]. A drive that is open to read is closed first. The process that asks sees the files
 /// in a way of its own from then on, until it ends.
 pub fn new_file_on(device: str, name: str) -> i32 needs { Kernel } fails { No } {
     for d in move drives() {
@@ -285,15 +288,23 @@ pub fn new_file_on(device: str, name: str) -> i32 needs { Kernel } fails { No } 
             make_rooms()?
             mkdir(WRITTEN_AT, 0o755)?
             mount(device, WRITTEN_AT, d.filesystem, MS_NOSUID | MS_NODEV | MS_NOEXEC, options)?
-            open("$WRITTEN_AT/$name", O_WRONLY | O_CREAT | O_EXCL, 0o644)?
+            // What a power cut or a pulled stick left of earlier ones.
+            for old in list_dir(WRITTEN_AT) { if old.starts_with(".") && old.ends_with(".intentic-browser.part") { let _ = try unlink("$WRITTEN_AT/$old") } }
+            open("$WRITTEN_AT/${unfinished_name(name)}", O_WRONLY | O_CREAT | O_EXCL, 0o644)?
         } catch { std.os.Errno { code } => { warn("drives", "nothing can be written on $device: ${errno_text(code)}"); let_drive_go(""); fail No { why: if code == ENOSPC { "full" } else { "drive" } } } }
     }
     fail No { why: "drive" }
 }
 
-/// Closes the drive again, so that it can be pulled out, without a file that did not get finished.
-pub fn let_drive_go(unfinished: str) needs { Kernel } {
-    if unfinished != "" { let _ = try unlink("$WRITTEN_AT/$unfinished") }
+/// Gives a file that is all there its own name, and waits until the drive has both.
+pub fn finish_on_drive(name: str) needs { Kernel } fails { std.os.Errno } {
+    rename_to_new("$WRITTEN_AT/${unfinished_name(name)}", "$WRITTEN_AT/$name")?
+    sync_disk_of(WRITTEN_AT)?
+}
+
+/// Closes the drive again, so that it can be pulled out, without a file of this name that did not get finished.
+pub fn let_drive_go(name: str) needs { Kernel } {
+    if name != "" { let _ = try unlink("$WRITTEN_AT/${unfinished_name(name)}") }
     for _ in 0..50 {
         if (try unmount_idle(WRITTEN_AT)) is .Ok(_) { return () }
         sleep_ms(20)

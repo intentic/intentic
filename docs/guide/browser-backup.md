@@ -10,7 +10,7 @@ Choose **Back up**, then **Downloads** or a USB drive that is plugged in. The br
 
 Only this PC's **recovery key** opens the file. If you have not written it down yet, the PC shows it after the backup. Write it down and keep it away from the PC and from the file.
 
-The file holds no websites' caches, and nothing of your sandboxes: [copy those](copy-sandbox.md) apart.
+What websites keep for use offline goes along. Caches do not, for the browser fills them again, nor do your sandboxes: [copy those](copy-sandbox.md) apart.
 
 ## Restore, or move to another PC
 
@@ -20,7 +20,7 @@ The file holds no websites' caches, and nothing of your sandboxes: [copy those](
 
 The browser starts again with what was in the backup. What it had before is kept for a week: **Undo the restore** goes back to it.
 
-After a move, choose **Remove…** on the old PC. It deletes the sign-ins, tabs and history there, and nothing else.
+After a move, choose **Remove…** on the old PC. It deletes all that the browser keeps there: sign-ins, tabs, history, extensions, scripts and settings. Backups and other downloads stay.
 
 ## When it does not work
 

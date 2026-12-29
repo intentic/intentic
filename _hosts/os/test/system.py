@@ -451,7 +451,13 @@ def test_settings():
         assert ic("clock status")["timezone"] == "Asia/Tokyo" and vm.run("date +%Z") == "JST"
         # The key is the machine's to show and not the owner's programs' to read.
         assert vm.run(owner("os recovery-key")) == '"Done"'
-        assert (folder / "recovery").read_text() in vm.run("cat /dev/vcs1")
+        # On a terminal of its own, where a session on the first one neither reads nor writes, and nothing of it stays there.
+        key = (folder / "recovery").read_text()
+        shows(vm, key, terminal=2)
+        assert vm.run("cat /sys/class/tty/tty0/active") == "tty2"
+        vm.type("\n")
+        vm.until("grep -qx tty1 /sys/class/tty/tty0/active", 10)
+        assert key not in screen(vm, 2)
         worked(vm)
         # The power button stops the machine in order.
         vm.qmp("system_powerdown")
@@ -1660,8 +1666,14 @@ def test_apart():
                 goes_to("mine")
                 assert carded(vm, "Question"), "a file of the owner's is shown without a question, or its address never got to the bar"
             picture(vm, "asked")
-            person.press(vm, "esc")
-            vm.until(f"! {SWAY} -t get_tree -r | grep -q '\"name\": \"Question\"'", 5)
+            # Its window is there before what it asks is, and hears no key until then.
+            for _ in range(10):
+                person.press(vm, "esc")
+                time.sleep(1)
+                if '"name": "Question"' not in vm.run(f"{SWAY} -t get_tree -r"):
+                    break
+            else:
+                raise AssertionError("the question does not go away")
             # Left open, it would be asked about again at the next start.
             person.press(vm, "ctrl", "w")
             vm.until(owner("! grep -q intentic/mine ~/.local/share/dev.intentic.desktop/browser/session.json"), 10)
@@ -1679,13 +1691,17 @@ VAULT, KEPT = "/var/lib/os/browser/profile", "/var/home/intentic/.local/share/de
 def sealed(vm):
     """What the browser keeps is its own account's: no program of the owner's reads it, looks into the browser or has it started."""
     vm.until("[ $(pgrep -f '[b]rowser-engine/intentic-browser' | wc -l) -gt 4 ]", 60)
-    who = vm.run("for p in $(pgrep -f '[b]rowser-engine/intentic-browser'); do stat -c %U /proc/$p; done | sort | uniq -c")
+    who = vm.run("for p in $(pgrep -f '[b]rowser-engine/intentic-browser'); do stat -c %U /proc/$p 2> /dev/null; done | sort | uniq -c")
     assert who.split()[1:] == ["browser"], who
     for asked in (f"ls {VAULT}", f"cat {VAULT}/Default/Cookies", "ls /var/lib/os/browser", "cat /proc/$(pgrep -of \"bwrap --unshare-user\")/environ", "ls /proc/$(pgrep -of \"[b]rowser-engine/intentic-browser\")/root"):
         said = vm.run(owner(asked) + " 2>&1", check=False)
         assert "denied" in said, f"{asked}: {said}"
     # This is not the session, and nor is what an agent runs on the machine.
-    said = vm.run(owner("curl -sS --http0.9 --max-time 5 --unix-socket /run/os/browser.sock http://os/") + " 2>&1", check=False)
+    for _ in range(10):
+        said = vm.run(owner("curl -sS --http0.9 --max-time 5 --unix-socket /run/os/browser.sock http://os/") + " 2>&1", check=False)
+        # It is refused before it has asked, and curl reads nothing of that when it is still sending.
+        if "Broken pipe" not in said:
+            break
     assert "only the app on this screen starts the browser" in said, said
 
 
@@ -1761,6 +1777,7 @@ def test_backup():
     folder, page = work / "desktop", person.Page()
     stick, small = blank(folder / "usb.img", 1), blank(folder / "small.img", 1 / 16)
     home = "/var/home/intentic"
+    app = f"{home}/.local/share/dev.intentic.desktop/browser"
     made, to = {"made": True}, f"> {home}/Downloads/a.intentic-browser"
     with VM(folder, [("main", folder / "disk.img", "nvme"), ("other", stick, "usb"), ("small", small, "usb")]) as vm:
         vm.ready()
@@ -1779,11 +1796,32 @@ def test_backup():
             """The whole app, as it does by itself once it was told that it is done."""
             old = vm.run("pgrep -of '^intentic-desktop'")
             vm.run(f"kill {old}")
-            vm.until(f"! test -e /proc/{old} && pgrep -f '[b]rowser-engine/intentic-browser' && test -e {VAULT}/Default && ! test -e /var/lib/os/browser/next", 60)
+            vm.until(f"! test -e /proc/{old} && pgrep -f '[b]rowser-engine/intentic-browser' && test -e {VAULT}/Default && ! ls /var/lib/os/browser | grep -q ^next-", 60)
+            assert not vm.run(f"ls {app} | grep -E '^(brought|pack)-|[.]n(ext|ew)$' || true")
+
+        def brings(backup):
+            """Asks for a backup as the app does: what the app itself keeps comes into a folder of its own, by the name of what the browser has then."""
+            state = os.urandom(16).hex()
+            vm.run(owner(f"mkdir -m 700 {app}/brought-{state}"))
+            return state, asking({"asks": "restore", "app": 7, "from": 8, "state": state}, f"< {app}/brought-{state}", f"< {backup}")
+
+        def restores(backup):
+            state, command = brings(backup)
+            assert json.loads(vm.run(command, 300)) == made
+            return state
+
+        def is_in(state, app_has, before=None):
+            """Both halves of what the browser keeps are of that state, the system's and the app's, and so is what was before."""
+            is_now = asks(vm, {"asks": "settle"})
+            assert (is_now["is"], is_now["before"], is_now["doing"]) == (state, before or "", False), is_now
+            assert vm.run(f"cat {app}/state") == state
+            assert vm.run(f"cat {app}/folds.json 2> /dev/null || true") == app_has
+            assert vm.run(f"ls {app} | grep ^before- || true") == (f"before-{before}" if before else "")
 
         def types_a_key(*typed):
             """A backup from another PC asks for that one's key, on the screen that no program of the owner's reads."""
-            vm.run(f"rm -f /tmp/said; ({asking(restore, in_new, backup)} > /tmp/said 2>&1 &)")
+            state, command = brings(f"{home}/Downloads/a.intentic-browser")
+            vm.run(f"rm -f /tmp/said; ({command} > /tmp/said 2>&1 &)")
             vm.until("test -e /dev/vcsa2", 20)
             shows(vm, r"Recovery key:\n", terminal=2)
             # The first to open a graphics card that nobody has gets it, and the session's screen would stay dark.
@@ -1799,25 +1837,29 @@ def test_backup():
             assert "Recovery key" not in screen(vm, 2)
             vm.until(f"""{SWAY} -t get_outputs -r | grep -q '"active": true'""", 10)
             vm.run("pkill -f 'sleep 600'")
-            return json.loads(vm.run("cat /tmp/said"))
+            return state, json.loads(vm.run("cat /tmp/said"))
 
         try:
             first = visits("kept")
             assert all(first), first
             # A site's cookies are written half a minute later.
             time.sleep(35)
-            vm.run(owner("mkdir -p ~/Downloads ~/ours/reading ~/new; echo ours > ~/ours/reading/a"))
-            in_ours, in_new, backup = f"< {home}/ours", f"< {home}/new", f"< {home}/Downloads/a.intentic-browser"
+            # A file of the app's that it only writes when somebody folds a bar.
+            vm.run(owner(f"mkdir -p ~/Downloads ~/ours/reading; echo ours > ~/ours/reading/a; echo {{}} > ~/ours/folds.json; touch ~/Downloads/a.intentic-browser; echo [] > {app}/folds.json"))
+            in_ours, backup = f"< {home}/ours", f"{home}/Downloads/a.intentic-browser"
             before = time.time()
             assert asks(vm, {"asks": "backup", "app": 7, "to": 8}, in_ours, to) == made
             note("desktop, the browser backed up", time.time() - before)
             note("desktop, a backup's size in KiB", int(vm.run(f"stat -c %s {home}/Downloads/a.intentic-browser")) // 1024)
             assert vm.run(f"head -n 1 {home}/Downloads/a.intentic-browser") == "intentic-browser 1"
             assert "frozen 0" in vm.run("cat /sys/fs/cgroup/os/session/browser/cgroup.events") and visits() == first
+            # Among the downloads it counts once the app gave it its name.
+            assert asks(vm, {"asks": "kept"})["at"] == 0
+            assert asks(vm, {"asks": "made"}) == made
             said = asks(vm, {"asks": "kept"})
             assert said["at"] > 0 and said["drive"] == "" and said["before"] is False and said["key"] is False, said
-            # Nowhere but into a plain file of this disk.
-            for other in ("> /tmp/a", "> /dev/null", "< /dev/null"):
+            # Nowhere but into a plain file of the owner's on this disk.
+            for other in ("> /tmp/a", "> /dev/null", "< /dev/null", "> /var/lib/os/a"):
                 assert asks(vm, {"asks": "backup", "app": 7, "to": 8}, in_ours, other) == {"no": "failed"}, other
 
             # On a stick, which can be pulled out at once and is opened again by whoever looks for it.
@@ -1829,53 +1871,74 @@ def test_backup():
             # Some of them end while they are read.
             assert f"/dev/{sda}" not in vm.run("cat /proc/[0-9]*/mounts 2> /dev/null || true")
             at = vm.os("drives", "open", f"/dev/{sda}")["Opened"]["folder"]
-            assert vm.run(f"ls {at}") == "b.intentic-browser"
-            assert asks(vm, {"asks": "restore", "app": 7, "from": 8}, in_new, f"< {at}/b.intentic-browser") == made
-            assert vm.run(f"cat {home}/new/reading/a; stat -c %U {home}/new/reading/a").split() == ["ours", "intentic"]
+            assert vm.run(f"ls -A {at}") == "b.intentic-browser"
+            state = restores(f"{at}/b.intentic-browser")
+            assert vm.run(f"cat {app}/brought-{state}/reading/a; stat -c '%U %a' {app}/brought-{state}/reading/a {app}/brought-{state}/reading").split() == ["ours", "intentic", "600", "intentic", "700"]
             assert asks(vm, {"asks": "backup", "app": 7, "drive": f"/dev/{sdb}", "name": "b.intentic-browser"}, in_ours) == {"no": "full"}
-            assert vm.run(f"ls {vm.os('drives', 'open', f'/dev/{sdb}')['Opened']['folder']}") == "films", "half a backup is left on the stick"
+            assert vm.run(f"ls -A {vm.os('drives', 'open', f'/dev/{sdb}')['Opened']['folder']}") == "films", "half a backup is left on the stick"
             for name in ("../b", "/b", ".b", ""):
                 assert asks(vm, {"asks": "backup", "app": 7, "drive": f"/dev/{sda}", "name": name}, in_ours) == {"no": "failed"}, name
             assert "no" in asks(vm, {"asks": "backup", "app": 7, "drive": "/dev/nvme0n1p4", "name": "b"}, in_ours)
 
+            # What is decided stays so until the app has started again.
+            for other in ("forget", "undo"):
+                assert "no" in asks(vm, {"asks": other}), other
+            assert json.loads(vm.run(brings(backup)[1], 300)) == {"no": "busy"}
+            starts_again()
+            assert visits() == first
+            is_in(state, "{}", before="first")
+
             # Removed, nothing of it is left; and then back from the file.
             assert asks(vm, {"asks": "forget"}) == made
+            vm.run(owner(f"mkdir -p {app}/engine-profile; echo cookies > {app}/history.json.next"))
             starts_again()
+            empty = asks(vm, {"asks": "settle"})
+            # Once it is in use it is empty no more, and is kept without the word for that.
+            used = empty["is"].removeprefix("none-")
+            assert empty["empty"] and empty["is"] == vm.run(f"cat {app}/state") and not vm.run(f"ls -d {app}/folds.json {app}/engine-profile {app}/history.json.next 2> /dev/null || true"), empty
             # The app's tabs come back, as it was not told here, and may have been there first.
             now = visits()
-            assert not set(now) & set(first) and not vm.run("ls -d /var/lib/os/browser/before 2> /dev/null || true"), (first, now)
+            assert not set(now) & set(first) and not vm.run("ls /var/lib/os/browser | grep ^before- || true"), (first, now)
             time.sleep(3)
             second = visits()
             assert all(second), second
             time.sleep(35)
-            restore = {"asks": "restore", "app": 7, "from": 8}
-            assert asks(vm, restore, in_new, backup) == made
+            vm.run(owner(f"echo [1] > {app}/folds.json"))
+            state = restores(backup)
             starts_again()
             assert visits() == first
             assert asks(vm, {"asks": "kept"})["before"] is True
+            is_in(state, "{}", before=used)
             assert asks(vm, {"asks": "undo"}) == made
             starts_again()
             assert visits() == second
+            is_in(used, "[1]", before=state)
 
             # What is no backup, or not all of one, changes nothing.
             vm.run(f"cd {home}/Downloads; head -c -100 a.intentic-browser > short; {{ head -c 300000 a.intentic-browser; echo x; tail -c +300003 a.intentic-browser; }} > other; echo no > no; "
                    "{ cat a.intentic-browser; echo x; } > long; sed '2s/\"system\":\"[^\"]*\"/\"system\":\"2999.1.1.0\"/' a.intentic-browser > newer; chown intentic *")
             for name, why in (("short", "damaged"), ("other", "damaged"), ("long", "damaged"), ("no", "damaged"), ("newer", "newer")):
-                assert asks(vm, restore, in_new, f"< {home}/Downloads/{name}") == {"no": why}, name
+                assert json.loads(vm.run(brings(f"{home}/Downloads/{name}")[1], 300)) == {"no": why}, name
                 assert not vm.run("ls /var/lib/os/browser | grep next || true"), name
+            # Nor does one without a name of its own, or with one that is there.
+            for number, name in enumerate(("", "../a", state, used)):
+                vm.run(owner(f"mkdir ~/again{number}"))
+                assert asks(vm, {"asks": "restore", "app": 7, "from": 8, "state": name}, f"< {home}/again{number}", f"< {backup}") == {"no": "failed"}, name
 
             # On another PC, which has a key of its own.
             key = vm.os("recovery-key")["RecoveryKey"]["key"]
             other = "".join({"c": "b", "b": "c"}.get(letter, letter) for letter in key)
             vm.run(f"cp -p /var/lib/os/recovery-key /tmp/key; printf %s '{other}' > /var/lib/os/recovery-key")
-            assert types_a_key(("", "")) == {"no": "key"}
-            assert types_a_key(("cbdef", "not a whole recovery key"), (other, "does not open it"), (key, "")) == made
+            assert types_a_key(("", ""))[1] == {"no": "key"}
+            state, said = types_a_key(("cbdef", "not a whole recovery key"), (other, "does not open it"), (key, ""))
+            assert said == made
             vm.run("cat /tmp/key > /var/lib/os/recovery-key")
             starts_again()
             assert visits() == first
+            is_in(state, "{}", before=used)
         except Exception:
             picture(vm, "failed")
-            print(vm.run("tail -n 20 /var/log/os/session.log; dmesg | grep -E 'browser:|drives:' | tail -30; ls -la /var/lib/os/browser; cat /tmp/said", check=False))
+            print(vm.run("tail -n 20 /var/log/os/session.log; dmesg | grep -E 'browser:|drives:' | tail -30; ls -la /var/lib/os/browser; ls -la " + app + "; cat /tmp/said", check=False))
             raise
         off(vm)
     stick.unlink()

@@ -583,7 +583,7 @@
                 "undo": "Le navigateur retrouve les connexions, les onglets et l’historique d’avant.",
                 "undoOk": "Annuler la restauration",
                 "removeTitle": "Supprimer les données du navigateur de ce PC ?",
-                "remove": "Toutes les connexions, les onglets et l’historique du navigateur sont supprimés ici. Seule une sauvegarde les ramène.",
+                "remove": "Tout ce que le navigateur garde ici est supprimé : connexions, onglets, historique, extensions, scripts et réglages. Seule une sauvegarde le ramène.",
                 "removeOk": "Supprimer"
             },
             "failed": {

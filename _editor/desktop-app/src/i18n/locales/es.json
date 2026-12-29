@@ -583,7 +583,7 @@
                 "undo": "El navegador recupera las sesiones, las pestañas y el historial que tenía antes.",
                 "undoOk": "Deshacer",
                 "removeTitle": "¿Eliminar los datos del navegador de este PC?",
-                "remove": "Borra aquí todas las sesiones, las pestañas y el historial del navegador. Solo una copia los recupera.",
+                "remove": "Borra aquí todo lo que guarda el navegador: sesiones, pestañas, historial, extensiones, scripts y ajustes. Solo una copia lo recupera.",
                 "removeOk": "Eliminar"
             },
             "failed": {

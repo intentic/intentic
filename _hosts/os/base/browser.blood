@@ -72,22 +72,23 @@ pub fn browser_service() needs { Kernel } {
     let _ = try mkdir(ROOMS, 0o755)
     tidy_vault()
     let at = door(BROWSER_SOCKET, 0o660, OWNER) catch { std.os.Errno { code } => { warn("browser", errno_text(code)); return () } }
-    answer_each(at, "browser", { c => { let _ = try serve_app(c) } })
+    answer_each(at, "browser", 64, { c => { let _ = try serve_app(c) } })
 }
 
 priv fn serve_app(c: i32) needs { Kernel } fails { std.os.Errno } {
-    let (pid, uid) = peer(c)
+    // Held from here on. What it hands in is looked up in it by number, and that is not to become another process's.
+    let app = caller(c)
     // What an agent runs on this machine is counted elsewhere, and cannot move here (init/parts.blood).
-    if uid != OWNER || !(read_text("/proc/$pid/cgroup") ?? "").starts_with("0::/os/session/") { say_to_app(c, "no", "only the app on this screen starts the browser")?; return () }
+    if app.uid != OWNER || !app.cgroup.starts_with("0::/os/session/") { say_to_app(c, "no", "only the app on this screen starts the browser")?; return () }
     read_timeout(c, 5000)?
     let text = read_line_of(c, 1 << 20)?
     let .Some(asked) = strict_json(text) else { say_to_app(c, "no", "not a request this system knows")?; return () }
     if member(asked, "asks") is .Text { is } {
         if is == "widevine" { write_all(c, if exists("$VAULT/profile/$WIDEVINE") { "{\"there\":true}\n" } else { "{\"there\":false}\n" })?; return () }
-        if vault_answers(c, opened(pid)?, is, asked) { return () }
+        if vault_answers(c, app.pidfd, is, asked) { return () }
     }
     let .Some(wanted) = wanted_of(asked) else { say_to_app(c, "no", "not a request this system knows")?; return () }
-    let done: Result<u64, std.os.Errno> = try { run_browser(c, pid, wanted)? }
+    let done: Result<u64, std.os.Errno> = try { run_browser(c, app.pidfd, wanted)? }
     match done {
         .Ok(code) => write_all(c, "{\"ended\":$code}\n")?,
         .Err(e) => { warn("browser", errno_text(e.code)); say_to_app(c, "no", errno_text(e.code))? }
@@ -100,9 +101,10 @@ priv fn say_to_app(c: i32, what: str, why: str) needs { Kernel } fails { std.os.
 priv fn read_line_of(c: i32, longest: u64) -> str needs { Kernel } fails { std.os.Errno } {
     let text = std.bytes.Bytes.new()
     let chunk: [u8; 4096] = [0; 4096]
+    let until = now_ms() + 10_000
     while text.len() < longest {
         let n = read(c, mut chunk)?
-        if n == 0 { break }
+        if n == 0 || now_ms() > until { break }
         text.push_bytes(chunk[0..n])
         if chunk[n - 1] == '\n' { break }
     }
@@ -154,11 +156,10 @@ priv fn is_told(name: str, value: str) -> bool {
 
 /// Starts it and waits until it has ended. The app is told when it runs, and that the folder of before can go once this one
 /// has proved itself.
-priv fn run_browser(c: i32, pid: u64, w: Wanted) -> u64 needs { Kernel } fails { std.os.Errno } {
-    // The disk is there by now: the app is on it.
-    for d in [VAULT, "$VAULT/h264"] { let _ = try mkdir(d, 0o700) }
-    settle_vault() catch { std.os.Errno { code } => warn("browser", "its folders could not change places: ${errno_text(code)}") }
-    let app = opened(pid)?
+priv fn run_browser(c: i32, app: i32, w: Wanted) -> u64 needs { Kernel } fails { std.os.Errno } {
+    make_vault()?
+    // Without its folder it would get an empty one, and what is still to take that place would never.
+    if !exists("$VAULT/profile") { let _ = settle_vault()? }
     let theirs = users_of_the_other()?
     let wire = lent_by(app, w.wire)?
     let session = shared(lent_by(app, w.session)?, theirs, 2 | 4)?
@@ -202,8 +203,13 @@ pub fn as_browser() needs { Kernel } fails { std.os.Errno } {
     chdir("/")?
 }
 
+/// What the browser keeps is in a folder of root's. The disk is there by now: the app that asks is on it.
+pub fn make_vault() needs { Kernel } fails { std.os.Errno } {
+    for d in [VAULT, "$VAULT/h264"] { mkdir(d, 0o700)?; chmod(d, 0o700)? }
+}
+
 /// A process, by something that stays this one's and no other's.
-priv fn opened(pid: u64) -> i32 needs { Kernel } fails { std.os.Errno } { Kernel.w6(434, pid, 0, 0, 0, 0, 0)?.to_i32() }
+pub fn opened(pid: u64) -> i32 needs { Kernel } fails { std.os.Errno } { Kernel.w6(434, pid, 0, 0, 0, 0, 0)?.to_i32() }
 
 /// What the app has open under this number. It waits for its answer meanwhile, and closes nothing.
 pub fn lent_by(app: i32, number: u64) -> i32 needs { Kernel } fails { std.os.Errno } { Kernel.w6(438, app.to_u64(), number, 0, 0, 0, 0)?.to_i32() }
@@ -211,7 +217,12 @@ pub fn lent_by(app: i32, number: u64) -> i32 needs { Kernel } fails { std.os.Err
 /// Users as a folder of the owner's has them, for the browser: the one is the other.
 pub fn users_of_the_other() -> i32 needs { Kernel } fails { std.os.Errno } {
     let f = fork_into(-1, 0x10000000)?
-    if f.pid == 0 { while true { sleep_ms(1000) } }
+    if f.pid == 0 {
+        // Nothing of what the other holds is held by this one too, nor does it outlast it.
+        let _ = try prctl(PR_SET_PDEATHSIG, SIGKILL, 0)
+        close_from(0)
+        while true { sleep_ms(1000) }
+    }
     let made: Result<i32, std.os.Errno> = try {
         for map in ["uid_map", "gid_map"] { put_text("/proc/${f.pid}/$map", "$OWNER $BROWSER 1")? }
         open("/proc/${f.pid}/ns/user", O_RDONLY, 0)?
@@ -223,7 +234,7 @@ pub fn users_of_the_other() -> i32 needs { Kernel } fails { std.os.Errno } {
 }
 
 /// A folder of the owner's as one of the browser's, to be put somewhere. `how` is 1 for reading alone, and 2, 4 and 8 for no
-/// set-user bits, no devices and no programs in it.
+/// set-user bits, no devices and no programs in it, and [[NO_LINKS]].
 pub fn shared(folder: i32, users: i32, how: u64) -> i32 needs { Kernel } fails { std.os.Errno } {
     let copy = Kernel.p2(428, folder.to_u64(), z(""), 1 | O_CLOEXEC | 0x1000, 0, 0, 0)?.to_i32()
     let set: [u8; 32] = [0; 32]
@@ -234,6 +245,23 @@ pub fn shared(folder: i32, users: i32, how: u64) -> i32 needs { Kernel } fails {
     copy
 }
 
+/// No link in a folder is followed (`MOUNT_ATTR_NOSYMFOLLOW`).
+pub const NO_LINKS: u64 = 0x200000
+
+/// Leaves this process nothing to write to but the folders named, each a mount. For a view of the files of its own.
+pub fn write_only_to(folders: Vec<str>) needs { Kernel } fails { std.os.Errno } {
+    set_mounts("/", 1, 0)?
+    for at in folders { set_mounts(at, NO_LINKS, 1)? }
+}
+
+/// Sets and clears what is so of a mount and of every one below it.
+priv fn set_mounts(at: str, set: u64, clear: u64) needs { Kernel } fails { std.os.Errno } {
+    let how: [u8; 32] = [0; 32]
+    put64(mut how, 0, set)
+    put64(mut how, 8, clear)
+    let _ = Kernel.p2p4(442, AT_FDCWD, z(at), 0x8000, how, 32)?
+}
+
 pub fn put_mount(what: i32, at: str) needs { Kernel } fails { std.os.Errno } {
     mkdir(at, 0o755)?
     let _ = Kernel.p2p4(429, what.to_u64(), z(""), AT_FDCWD, z(at), 4)?
@@ -242,6 +270,8 @@ pub fn put_mount(what: i32, at: str) needs { Kernel } fails { std.os.Errno } {
 /// An empty place that nobody else sees, in a process that has a view of the files of its own.
 pub fn make_rooms() needs { Kernel } fails { std.os.Errno } {
     mount("none", "/", "", MS_REC | MS_PRIVATE, "")?
+    // A drive that another writes to is not held in here too: it can be pulled out as soon as that is done.
+    let _ = try unmount(WRITTEN_AT)
     mount("tmpfs", ROOMS, "tmpfs", MS_NOSUID | MS_NODEV, "mode=755,size=1m")?
 }
 

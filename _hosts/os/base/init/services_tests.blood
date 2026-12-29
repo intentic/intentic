@@ -17,6 +17,15 @@ test "the desktop has a screen of its own and the server has none" {
     for name in ["seat", "session", "browser", "ahead", "bluetooth", "boost"] { assert runs("desktop", name.clone()) && !runs("server", name.clone()) }
 }
 
+test "no container is made where nothing guards the machine from it, and everything else runs" {
+    let held: Vec<str> = []
+    for s in services("server", Extras { ic: true, harness: false }) {
+        assert may_start(s, true, true) && may_start(s, false, true) == (s.need == .Nothing)
+        if !may_start(s, true, false) { held.push(s.name.clone()) }
+    }
+    assert held == ["containerd", "engine"]
+}
+
 test "a disk's size reads as its box says it" {
     assert size_text(1_000_204_886_016) == "1.0 TB"
     assert size_text(512_110_190_592) == "512 GB"

@@ -583,7 +583,7 @@
                 "undo": "Der Browser bekommt die Anmeldungen, Tabs und den Verlauf von vorher zurück.",
                 "undoOk": "Rückgängig machen",
                 "removeTitle": "Browserdaten von diesem PC entfernen?",
-                "remove": "Das löscht hier alle Anmeldungen, Tabs und den Verlauf des Browsers. Nur ein Backup bringt sie zurück.",
+                "remove": "Das löscht hier alles, was der Browser speichert: Anmeldungen, Tabs, Verlauf, Erweiterungen, Skripte und Einstellungen. Nur ein Backup bringt es zurück.",
                 "removeOk": "Entfernen"
             },
             "failed": {

@@ -7,12 +7,13 @@ pub fn control_service() needs { Kernel, std.sys.Env } {
     let ep = epoll() catch { std.os.Errno { .. } => return () }
     epoll_add(ep, owner, 1) catch { std.os.Errno { .. } => return () }
     epoll_add(ep, status, 2) catch { std.os.Errno { .. } => return () }
+    let crowd = Crowd { most: 128 }
     while true {
         for tag in epoll_wait(ep, -1) {
             let c = accept(if tag == 1 { owner } else { status }) catch { std.os.Errno { .. } => continue }
             // Each caller is answered in a process of its own: a slow one, an install among them, keeps
             // nobody waiting, and what one request does wrong ends with it.
-            let f = fork_into(-1, 0) catch { std.os.Errno { .. } => { close(c); continue } }
+            let .Some(f) = crowd.answered(c, "control") else { close(c); continue }
             if f.pid == 0 {
                 serve_one(c, tag == 1)
                 exit(0)
@@ -20,7 +21,6 @@ pub fn control_service() needs { Kernel, std.sys.Env } {
             close(c)
             close(f.pidfd)
         }
-        while reap() is .Some(_) {}
     }
 }
 
@@ -35,9 +35,35 @@ priv fn door(path: str, mode: u64, group: u64) -> i32 needs { Kernel } fails { s
     fd
 }
 
-/// Answers everyone who comes to a socket, each in a process of its own: a slow one keeps nobody waiting, and what goes wrong
-/// with it ends with it.
-pub fn answer_each(at: i32, name: str, answer: i32 -> ()) needs { Kernel } {
+/// Those who are being answered, each by a process of its own. There may be so many at once and no more. The system's own are
+/// not counted: no other program gets to keep them waiting, and the root of a container is one of those.
+struct Crowd { most: u64, here: Vec<i32> = [] }
+
+/// A process for whoever just came, which has `pid` 0 in there as after any fork. `None` when it is one too many.
+priv fn Crowd.answered(mut in_it: Crowd, c: i32, name: str) -> Option<Forked> needs { Kernel } {
+    in_it.thins()
+    let who = caller(c)
+    close(who.pidfd)
+    let counts = who.uid != 0 || !is_the_systems(who.cgroup)
+    if counts && in_it.here.len() >= in_it.most { return .None }
+    let f = fork_into(-1, 0) catch { std.os.Errno { code } => { warn(name, errno_text(code)); return .None } }
+    if counts && f.pid != 0 { in_it.here.push(f.pid) }
+    .Some(f)
+}
+
+/// Collects those that are done.
+priv fn Crowd.thins(mut in_it: Crowd) needs { Kernel } {
+    while reap() is .Some((pid, _)) {
+        let left: Vec<i32> = []
+        for one in in_it.here { if one != pid { left.push(one) } }
+        in_it.here = left
+    }
+}
+
+/// Answers everyone who comes to a socket, at most `most` at once, each in a process of its own: a slow one keeps nobody
+/// waiting, and what goes wrong with it ends with it.
+pub fn answer_each(at: i32, name: str, most: u64, answer: i32 -> ()) needs { Kernel } {
+    let crowd = Crowd { most }
     let signals = signal_fd([SIGCHLD]) catch { std.os.Errno { .. } => return () }
     let ep = epoll() catch { std.os.Errno { .. } => return () }
     epoll_add(ep, at, 1) catch { std.os.Errno { .. } => return () }
@@ -46,11 +72,11 @@ pub fn answer_each(at: i32, name: str, answer: i32 -> ()) needs { Kernel } {
         for tag in epoll_wait(ep, -1) {
             if tag == 2 {
                 while read_signal(signals) != 0 {}
-                while reap() is .Some(_) {}
+                crowd.thins()
                 continue
             }
             let c = accept(at) catch { std.os.Errno { .. } => continue }
-            let f = fork_into(-1, 0) catch { std.os.Errno { code } => { warn(name, errno_text(code)); close(c); continue } }
+            let .Some(f) = crowd.answered(c, name) else { close(c); continue }
             if f.pid == 0 {
                 for fd in [at, ep, signals] { close(fd) }
                 unblock_signals()
@@ -70,8 +96,10 @@ priv fn serve_one(c: i32, owner: bool) needs { Kernel, std.sys.Env } {
     read_timeout(c, 5000) catch { std.os.Errno { .. } => return () }
     let text = std.bytes.Bytes.new()
     let chunk: [u8; 4096] = [0; 4096]
+    let until = now_ms() + 10_000
     loop {
         let n = read(c, mut chunk) catch { std.os.Errno { .. } => return () }
+        if now_ms() > until { return () }
         if n == 0 { break }
         text.push_bytes(chunk[0..n])
         if chunk[n - 1] == '\n' || text.len() > LONGEST { break }
@@ -89,11 +117,26 @@ priv fn serve_one(c: i32, owner: bool) needs { Kernel, std.sys.Env } {
 /// Asked for by the owner's account, the key goes to the machine's own screen and not into the answer: a program that
 /// runs as the owner, or somebody far away who drives one, does not get to read it.
 pub fn show_key(key: str) -> Reply needs { Kernel } {
-    if exists("/run/user/$OWNER/sway.sock") { return show_key_beside_session(key) }
-    let tty = open("/dev/tty1", O_WRONLY | O_NOCTTY, 0) catch { std.os.Errno { .. } => return Reply.Refused { why: "this machine has no screen to show it on" } }
-    defer close(tty)
-    show(tty, "\n\n  ${what_it_opens()}\n\n    $key\n\n")
-    Reply.Done
+    let no = Reply.Refused { why: "this machine's own screen could not show it" }
+    let (told, tell) = pipe() catch { std.os.Errno { .. } => return no }
+    defer close(told)
+    let f = fork_into(-1, 0) catch { std.os.Errno { .. } => { close(tell); return no } }
+    if f.pid == 0 {
+        // Once it is there, the answer is not held up by whoever is reading.
+        setsid()
+        dup_to(tell, 3) catch { std.os.Errno { .. } => exit(1) }
+        close_from(4)
+        let .Some(a) = step_aside("  ${what_it_opens()}\n\n    $key\n\n  Press Enter once it is written down.") else { exit(1); return no }
+        let _ = try write_all(3, "y")
+        close(3)
+        if ready_within(a.tty, KEY_FOR_MS) && typed_line(a.tty).is_some() { note_key_on_paper() }
+        step_back(a)
+        exit(0)
+    }
+    close(tell)
+    close(f.pidfd)
+    let word: [u8; 1] = [0; 1]
+    if (read(told, mut word) ?? 0) == 1 { Reply.Done } else { no }
 }
 
 priv fn what_it_opens() -> str needs { Kernel } {
@@ -105,49 +148,85 @@ priv fn what_it_opens() -> str needs { Kernel } {
 /// How long the key stays when nobody presses Enter.
 const KEY_FOR_MS: u64 = 300_000
 
-/// The session has the first terminal, and what is written there is behind it. So the key goes to the second one, which no
-/// program of the owner's can look at, and the screen goes there and back.
-priv fn show_key_beside_session(key: str) -> Reply needs { Kernel } {
-    let tty = open("/dev/tty2", O_RDWR | O_NOCTTY, 0) catch { std.os.Errno { .. } => return Reply.Refused { why: "this machine has no screen to show it on" } }
-    defer close(tty)
-    let f = fork_into(-1, 0) catch { std.os.Errno { code } => return Reply.Refused { why: errno_text(code) } }
-    if f.pid != 0 { close(f.pidfd); return Reply.Done }
-    // The answer is not held up by whoever is reading.
-    setsid()
-    dup_to(tty, 3) catch { std.os.Errno { .. } => exit(1) }
-    close_from(4)
-    show(3, "\x1b[2J\x1b[H\n  ${what_it_opens()}\n\n    $key\n\n  Press Enter once it is written down.")
-    let cards = leave_session(3)
-    if ready_within(3, KEY_FOR_MS) { let _ = hear_line(3); note_key_on_paper() }
-    show(3, "\x1b[2J\x1b[3J\x1b[H")
-    back_to_session(3, cards)
-    exit(0)
-    Reply.Done
+/// Terminal 2 in place of the first one, for what no program of the owner's may read or type. The first is the session's, or
+/// on a server the owner's own.
+pub struct Aside {
+    tty: i32
+    cards: Vec<i32> = []
+    /// The terminal that was on the screen, and whether this one took its place.
+    from: u64
+    is_shown: bool = false
+    /// Held for as long as it lasts: two at once would share the screen, and what is typed.
+    alone: i32
+    /// Steps back should this process end before it does.
+    keeper: Option<Forked> = .None
 }
 
-/// The session lets go of the screen and takes it back by itself, as it does for the keys that switch terminals.
-priv fn switch_terminal(tty: i32, to: u64) needs { Kernel } { let _ = ioctl(tty, 0x5606, to) catch { std.os.Errno { .. } => 0i64 } }
-
-/// Shows terminal 2 in place of the session, and has the graphics cards until `back_to_session`. One that nobody has goes to
-/// the first program that opens it, whoever that is, and the session's screen would stay dark for as long as that one runs.
-pub fn leave_session(tty: i32) -> Vec<i32> needs { Kernel } {
+/// Shows a text there. `None` when it did not get onto the screen: there is none, or another is there already.
+pub fn step_aside(text: str) -> Option<Aside> needs { Kernel } {
+    let alone = open_lock("screen", false) catch { std.os.Errno { .. } => return .None }
+    let tty = open("/dev/tty2", O_RDWR | O_NOCTTY, 0) catch { std.os.Errno { .. } => { close(alone); return .None } }
+    let a = Aside { tty, from: on_screen(), alone }
+    a.keeper = steps_back_after(a) catch { std.os.Errno { .. } => { close(tty); close(alone); return .None } }
+    forget_typed(tty)
+    show(tty, "\x1b[2J\x1b[H\n$text")
+    // The session lets go of the screen and takes it back by itself, as it does for the keys that switch terminals.
     switch_terminal(tty, 2)
-    let until = now_ms() + 3000
-    while !(read_text("/sys/class/tty/tty0/active") ?? "").starts_with("tty2") {
-        if now_ms() > until { return [] }
+    let until = now_ms() + 10_000
+    while on_screen() != 2 {
+        if now_ms() > until { step_back(a); return .None }
         sleep_ms(2)
     }
+    a.is_shown = true
     // VT_WAITACTIVE: over once the terminal's own picture is on the screen, which it would not get from a card that is taken.
     let _ = ioctl(tty, 0x5607, 2) catch { std.os.Errno { .. } => 0i64 }
-    let cards: Vec<i32> = []
-    for name in list_dir("/dev/dri") { if name.starts_with("card") { cards.push(open("/dev/dri/$name", O_RDWR, 0) catch { std.os.Errno { .. } => continue }) } }
-    cards
+    // A graphics card that nobody has goes to the first program that opens it, whoever that is, and the session's screen would
+    // stay dark for as long as that one runs. So this has them meanwhile.
+    for name in list_dir("/dev/dri") { if name.starts_with("card") { a.cards.push(open("/dev/dri/$name", O_RDWR, 0) catch { std.os.Errno { .. } => continue }) } }
+    .Some(a)
 }
 
-pub fn back_to_session(tty: i32, cards: Vec<i32>) needs { Kernel } {
-    for c in cards { close(c) }
-    switch_terminal(tty, 1)
+/// A process that puts everything back should this one end with a key on the screen: nobody at the PC could.
+priv fn steps_back_after(a: Aside) -> Option<Forked> needs { Kernel } fails { std.os.Errno } {
+    let this = opened(getpid().to_u64())?
+    defer close(this)
+    let f = fork_into(-1, 0)?
+    if f.pid == 0 {
+        setsid()
+        for n in 3..256 { let fd = n.to_i32(); if fd != this && fd != a.tty && fd != a.alone { close(fd) } }
+        while !ready_within(this, 60_000) {}
+        step_back(Aside { tty: a.tty, from: a.from, is_shown: true, alone: a.alone })
+        exit(0)
+    }
+    .Some(f)
 }
+
+/// Leaves nothing of it there and puts the other one back.
+pub fn step_back(a: Aside) needs { Kernel } {
+    if a.keeper is .Some(k) { pidfd_kill(k.pidfd, SIGKILL); let _ = wait_for(k.pid); close(k.pidfd) }
+    show(a.tty, "\x1b[2J\x1b[3J\x1b[H")
+    forget_typed(a.tty)
+    for c in a.cards { close(c) }
+    // A session that did not let go in time may still do, and then the screen is this one's after all.
+    let until = now_ms() + 5000
+    while now_ms() < until {
+        if on_screen() != a.from { switch_terminal(a.tty, a.from) } else { if a.is_shown { break } }
+        sleep_ms(20)
+    }
+    close(a.tty)
+    close(a.alone)
+}
+
+/// The number of the terminal that is on the screen.
+priv fn on_screen() -> u64 needs { Kernel } {
+    let name = read_text("/sys/class/tty/tty0/active") ?? ""
+    if name.starts_with("tty") { std.num.parse_u64(name[3..name.len()].clone()) catch { std.Malformed { .. } => 1, std.Overflow { .. } => 1 } } else { 1 }
+}
+
+priv fn switch_terminal(tty: i32, to: u64) needs { Kernel } { let _ = ioctl(tty, 0x5606, to) catch { std.os.Errno { .. } => 0i64 } }
+
+/// What was typed there and nobody read (TCFLSH) is not meant for whoever comes next.
+priv fn forget_typed(tty: i32) needs { Kernel } { let _ = ioctl(tty, 0x540b, 0) catch { std.os.Errno { .. } => 0i64 } }
 
 priv fn send(c: i32, r: Reply) needs { Kernel } { let _ = try write_all(c, "${reply_text(r)}\n") }
 

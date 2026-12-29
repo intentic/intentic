@@ -255,5 +255,29 @@ pub fn peer(fd: i32) -> (u64, u64) needs { Kernel } {
     (le32(c, 0).to_u64(), le32(c, 4).to_u64())
 }
 
+/// Who connected to a socket, for whoever asks more of it than a number.
+pub struct Caller {
+    uid: u64
+    /// The process itself, or -1 when it had ended. Its number may be another's by then.
+    pidfd: i32
+    /// The group it is counted in, as /proc has it. Empty when it had ended.
+    cgroup: str
+}
+
+pub fn caller(fd: i32) -> Caller needs { Kernel } {
+    let (pid, uid) = peer(fd)
+    let gone = Caller { uid, pidfd: -1, cgroup: "" }
+    let held: [u8; 4] = [0; 4]
+    let len: [u8; 4] = [0; 4]
+    put32(mut len, 0, 4)
+    // SO_PEERPIDFD
+    Kernel.m4m5(55, fd.to_u64(), 1, 77, mut held, mut len) catch { std.os.Errno { .. } => return gone }
+    let pidfd = le32(held, 0).to_i32()
+    let cgroup = read_text("/proc/$pid/cgroup") ?? ""
+    // It is still there, so the number was its own while that was read.
+    let _ = Kernel.w6(424, pidfd.to_u64(), 0, 0, 0, 0, 0) catch { std.os.Errno { .. } => { close(pidfd); return gone } }
+    Caller { uid, pidfd, cgroup }
+}
+
 pub fn ioctl(fd: i32, request: u64, value: u64) -> i64 needs { Kernel } fails { std.os.Errno } { Kernel.w6(16, fd.to_u64(), request, value, 0, 0, 0)? }
 pub fn ioctl_buf(fd: i32, request: u64, mut buf: [u8]) -> i64 needs { Kernel } fails { std.os.Errno } { Kernel.m3(16, fd.to_u64(), request, mut buf, 0, 0)? }

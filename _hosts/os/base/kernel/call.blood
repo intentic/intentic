@@ -102,6 +102,9 @@ pub const ENODEV: i32 = 19
 pub const EOPNOTSUPP: i32 = 95
 pub const EINVAL: i32 = 22
 pub const ENOSPC: i32 = 28
+pub const ELOOP: i32 = 40
+/// What should be text is none.
+pub const EILSEQ: i32 = 84
 
 pub const AT_FDCWD: u64 = 0xffffffffffffff9c
 

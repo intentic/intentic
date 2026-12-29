@@ -322,7 +322,9 @@ impl Scripts {
 
     fn at(folder: PathBuf) -> std::io::Result<Self> {
         std::fs::create_dir_all(&folder)?;
-        let scripts = read(&folder.join("list.json"));
+        let mut scripts: Vec<Script> = read(&folder.join("list.json"));
+        // It may have come with a backup, and each is a file's name.
+        scripts.retain(|script| is_file_name(&script.id));
         Ok(Scripts {
             folder,
             held: Mutex::new(Held {
@@ -391,6 +393,11 @@ impl Scripts {
             ((), true)
         });
     }
+}
+
+/// Whether it is a name in the folder it is looked up in, and no way out of it.
+pub(super) fn is_file_name(name: &str) -> bool {
+    !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\', '\0'])
 }
 
 fn read<T: serde::de::DeserializeOwned + Default>(file: &Path) -> T {

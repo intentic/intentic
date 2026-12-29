@@ -43,11 +43,14 @@ pub fn welcome_service() needs { Kernel, std.sys.Env } {
 pub fn show(tty: i32, text: str) needs { Kernel } { let _ = try write_all(tty, text) }
 
 /// One line typed at the console, without its end.
-pub fn hear_line(tty: i32) -> str needs { Kernel } {
+pub fn hear_line(tty: i32) -> str needs { Kernel } { typed_line(tty) ?? "" }
+
+/// The same, and `None` where nobody typed one: Enter alone is an answer, and a terminal that is gone is not.
+pub fn typed_line(tty: i32) -> Option<str> needs { Kernel } {
     let b = zeros(512)
-    let n = read(tty, mut b) catch { std.os.Errno { .. } => { sleep_ms(1000); 0 } }
-    let s = std.text.from_utf8_slice(b[0..n]) ?? ""
-    s.trim()
+    let n = read(tty, mut b) catch { std.os.Errno { .. } => 0 }
+    if n == 0 { sleep_ms(1000); return .None }
+    .Some((std.text.from_utf8_slice(b[0..n]) ?? "").trim())
 }
 
 /// Asks which disk, has the owner spell out what happens to it, and watches the copy. Ends once the data is there, and on a
@@ -149,8 +152,9 @@ priv fn install_on(tty: i32, disk: str, there: bool) -> bool needs { Kernel } {
     while !exists("/var/lib/os") && now_ms() < until { sleep_ms(20) }
     if waits {
         show(tty, if made.Installed.recovery != "" { "  Press Enter once the key is written down." } else { "  Press Enter to go on." })
-        let _ = hear_line(tty)
-        if made.Installed.recovery != "" { note_key_on_paper() }
+        if typed_line(tty).is_some() && made.Installed.recovery != "" { note_key_on_paper() }
+        // This terminal is the session's from now on, and what is on it can be had from there.
+        show(tty, "\x1b[2J\x1b[3J\x1b[H")
     }
     let_go()
     exists("/var/lib/os")

@@ -583,7 +583,7 @@
                 "undo": "The browser goes back to the sign-ins, tabs and history it had before.",
                 "undoOk": "Undo",
                 "removeTitle": "Remove browser data from this PC?",
-                "remove": "This deletes every sign-in, tab and history entry of the browser here. Only a backup brings them back.",
+                "remove": "This deletes all that the browser keeps here: sign-ins, tabs, history, extensions, scripts and settings. Only a backup brings it back.",
                 "removeOk": "Remove"
             },
             "failed": {

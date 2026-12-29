@@ -64,13 +64,13 @@ priv fn nonce_of(place: u64, last: bool) -> Vec<u8> {
 }
 
 /// The piece at `place`, as it goes into the file.
-pub fn sealed_piece(s: Sealer, place: u64, last: bool, plain: [u8]) -> std.bytes.Bytes {
+pub fn sealed_piece(s: Sealer, place: u64, last: bool, plain: [u8]) -> Option<std.bytes.Bytes> {
     let head: [u8; 4] = [0; 4]
     put_be32(mut head, 0, plain.len + SEAL | (if last { LAST } else { 0 }))
     let out = std.bytes.Bytes.with_capacity(plain.len + SEAL + 4)
     out.push_bytes(head)
-    s.key.seal(nonce_of(place, last), s.label, plain, mut out) catch { _ => out.clear() }
-    out
+    s.key.seal(nonce_of(place, last), s.label, plain, mut out) catch { _ => return .None }
+    .Some(out)
 }
 
 /// What the four bytes before a piece say: its length, and whether it is the last. `None` when no piece is that long.

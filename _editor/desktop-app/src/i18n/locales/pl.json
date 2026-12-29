@@ -583,7 +583,7 @@
                 "undo": "Przeglądarka odzyska zalogowania, karty i historię sprzed przywrócenia.",
                 "undoOk": "Cofnij",
                 "removeTitle": "Usunąć dane przeglądarki z tego komputera?",
-                "remove": "Usunie to stąd wszystkie zalogowania, karty i historię przeglądarki. Przywróci je tylko kopia zapasowa.",
+                "remove": "Usunie to stąd wszystko, co przechowuje przeglądarka: zalogowania, karty, historię, rozszerzenia, skrypty i ustawienia. Przywróci to tylko kopia zapasowa.",
                 "removeOk": "Usuń"
             },
             "failed": {

@@ -199,6 +199,11 @@ impl History {
         Some((self.file.clone()?, serde_json::to_vec(&pages).ok()?))
     }
 
+    /// The file does not hold it after all.
+    pub fn not_saved(&mut self) {
+        self.saved = 0;
+    }
+
     /// Whether it has something to write and was written too short a while ago.
     pub fn waits(&self, now: u64) -> bool {
         self.saved != self.revision && self.is_early(now)

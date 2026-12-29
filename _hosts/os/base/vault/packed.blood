@@ -1,0 +1,262 @@
+/// A backup's insides: a tar, gzipped, of `browser` (what the browser keeps) and `app` (what the app does). Busybox packs it.
+/// It is unpacked here, because what comes in may be anybody's, also when it opens: only files and folders, only below those
+/// two, readable for their owner alone, and no more than the disk has to spare.
+namespace base
+
+/// What is left free on the disk whatever happens: programs, and the PC's own start, write some.
+const LEFT_FREE: u64 = 1 << 30
+/// What a file takes beside what is in it.
+const A_FILE: u64 = 4096
+const TAR_BLOCK: u64 = 512
+const LONGEST_NAME: u64 = 4096
+
+/// One entry of a tar: what it is called, of what kind it is, and how many bytes of it follow.
+pub struct Entry { name: str, kind: u8, size: u64 }
+
+/// Reads its head. `None` for one that is damaged, or that no backup has. Of a `long` name, which came before it, there is only
+/// the beginning in here, cut off in the middle of a letter maybe.
+pub fn entry_of(h: [u8], long: str) -> Option<Entry> {
+    if h.len != TAR_BLOCK { return .None }
+    // The sum of it all, with its own place read as spaces.
+    let sum: u64 = 0
+    for i in 0..TAR_BLOCK { sum += if i >= 148 && i < 156 { 32 } else { h[i].to_u64() } }
+    if tar_number(h[148..156]) != .Some(sum) { return .None }
+    let name = if long != "" { long.clone() } else { tar_text(h[0..100])? }
+    if long == "" && h[262] == 0 && h[257..262] == std.bytes.of_str("ustar") {
+        let above = tar_text(h[345..500])?
+        if above != "" { name = "$above/$name" }
+    }
+    .Some(Entry { name, kind: h[156], size: tar_number(h[124..136])? })
+}
+
+priv fn tar_text(b: [u8]) -> Option<str> {
+    let end: u64 = 0
+    while end < b.len && b[end] != 0 { end += 1 }
+    .Some(std.text.from_utf8_slice(b[0..end]) catch { std.Malformed { .. } => return .None })
+}
+
+/// Eight to a digit, and a size too long for that as it is, behind a first bit that says so.
+priv fn tar_number(b: [u8]) -> Option<u64> {
+    let n: u64 = 0
+    if b[0] & 0x80 != 0 {
+        for i in 0..b.len {
+            if n >> 40 != 0 { return .None }
+            n = n << 8 | (if i == 0 { b[i] & 0x7f } else { b[i] }).to_u64()
+        }
+        return .Some(n)
+    }
+    let digits: u64 = 0
+    for i in 0..b.len {
+        if b[i] == ' ' && digits == 0 { continue }
+        if b[i] == ' ' || b[i] == 0 { break }
+        if b[i] < '0' || b[i] > '7' { return .None }
+        n = n * 8 + (b[i] - '0').to_u64()
+        digits += 1
+    }
+    if digits == 0 { .None } else { .Some(n) }
+}
+
+/// The steps of an entry's name, when it is `browser`, `app` or below one of them.
+pub fn steps_of(name: str) -> Option<Vec<str>> {
+    let plain = if name.ends_with("/") { name[0..name.len() - 1].clone() } else { name.clone() }
+    let steps = parts_of(plain, "/")
+    if steps[0] != "browser" && steps[0] != "app" { return .None }
+    for s in steps { if s == "" || s == "." || s == ".." { return .None } }
+    .Some(steps)
+}
+
+/// The copy and the app's folder, packed as the browser and sealed as root, into an open file. `fills` when that is on this
+/// PC's own disk.
+pub fn pack(folder: i32, to: i32, label: Label, paper: str, fills: bool) needs { Kernel } fails { std.os.Errno } {
+    let start = label_text(label)
+    let .Some(s) = sealer(paper, label.salt, std.bytes.of_str(start)) else { fail std.os.Errno { code: EINVAL } }
+    write_all(to, start)?
+    let (r, w) = pipe()?
+    defer close(r)
+    let f = fork_into(-1, CLONE_NEWNS)?
+    if f.pid == 0 {
+        try {
+            set_out(folder, "copy")?
+            write_only_to([])?
+            run_busybox(-1, w, ["tar", "-cz", "-C", "$ROOMS/pack", "browser", "app"])?
+        } catch { std.os.Errno { code } => warn("browser", "nothing could be packed: ${errno_text(code)}") }
+        exit(127)
+    }
+    close(w)
+    defer close(f.pidfd)
+    let ended = false
+    let sent: Result<(), std.os.Errno> = try {
+        let place: u64 = 0
+        let piece = read_up_to(r, VAULT_PIECE)?
+        while true {
+            let next = read_up_to(r, VAULT_PIECE)?
+            let last = next.len() == 0
+            // The end is only written behind something that is whole.
+            if last {
+                let code = exit_code(wait_for(f.pid))
+                ended = true
+                if code != 0 { warn("browser", "packing what it keeps ended with $code"); fail std.os.Errno { code: EIO } }
+            }
+            if fills && place % 256 == 0 && room_on(VAULT)?.1 < LEFT_FREE { fail std.os.Errno { code: ENOSPC } }
+            let .Some(sealed) = sealed_piece(s, place, last, piece) else { fail std.os.Errno { code: EIO } }
+            write_all(to, sealed.view_of())?
+            if last { break }
+            piece = next
+            place += 1
+        }
+    }
+    // It has the drive open too, which cannot be pulled out as long as it runs.
+    if !ended { pidfd_kill(f.pidfd, SIGKILL); let _ = wait_for(f.pid) }
+    sent?
+}
+
+/// A backup's pieces from `first` on, opened as root, unzipped and unpacked as the browser: `browser` into `next.new` of the
+/// vault, and `app` into the app's folder. Nothing gets as far as that which did not open.
+pub fn unpack(folder: i32, from: i32, first: u64, s: Sealer) needs { Kernel } fails { std.os.Errno } {
+    let free = room_on(VAULT)?.1
+    let room = if free > LEFT_FREE { free - LEFT_FREE } else { 0 }
+    let (r, w) = pipe()?
+    let (plain, out) = pipe()?
+    let zip = fork_into(-1, CLONE_NEWNS)?
+    if zip.pid == 0 {
+        try { make_rooms()?; write_only_to([])?; run_busybox(r, out, ["gunzip", "-c"])? } catch { std.os.Errno { code } => warn("browser", "nothing could be unzipped: ${errno_text(code)}") }
+        exit(127)
+    }
+    let tar = fork_into(-1, CLONE_NEWNS) catch { std.os.Errno { code } => { pidfd_kill(zip.pidfd, SIGKILL); let _ = wait_for(zip.pid); fail std.os.Errno { code } } }
+    if tar.pid == 0 {
+        let done: Result<(), std.os.Errno> = try {
+            set_out(folder, "next.new")?
+            write_only_to(["$ROOMS/pack/browser", "$ROOMS/pack/app"])?
+            dup_to(plain, 3)?
+            close_from(4)
+            as_browser()?
+            take_apart(3, "$ROOMS/pack", room)?
+        }
+        if done is .Err(e) { warn("browser", "a backup was not unpacked: ${errno_text(e.code)}"); exit(if e.code == ENOSPC { 28 } else { 1 }) }
+        exit(0)
+    }
+    for fd in [r, plain, out] { close(fd) }
+    defer { close(zip.pidfd); close(tar.pidfd) }
+    let sent: Result<(), std.os.Errno> = try {
+        let at = first
+        let place: u64 = 0
+        while true {
+            let (sealed, last, next) = read_piece(from, at)?
+            let .Some(piece) = opened_piece(s, place, last, sealed) else { fail std.os.Errno { code: EIO } }
+            write_all(w, piece.view_of())?
+            at = next
+            place += 1
+            if last { break }
+        }
+        let more: [u8; 1] = [0; 1]
+        if pread(from, mut more, at)? != 0 { fail std.os.Errno { code: EIO } }
+    }
+    close(w)
+    let (unzipped, unpacked) = (exit_code(wait_for(zip.pid)), exit_code(wait_for(tar.pid)))
+    if unpacked == 28 { fail std.os.Errno { code: ENOSPC } }
+    sent?
+    if unzipped != 0 || unpacked != 0 { fail std.os.Errno { code: EIO } }
+}
+
+/// Makes what a tar says at `at`, with at most `room` bytes of the disk.
+priv fn take_apart(from: i32, at: str, room: u64) needs { Kernel } fails { std.os.Errno } {
+    let left = room
+    let long = ""
+    let halves: Vec<str> = []
+    while true {
+        let head = read_up_to(from, TAR_BLOCK)?
+        if head.len() == TAR_BLOCK && is_empty_block(head) { break }
+        let .Some(e) = entry_of(head, long) else { fail std.os.Errno { code: EIO } }
+        let padded = (e.size + TAR_BLOCK - 1) / TAR_BLOCK * TAR_BLOCK
+        // A name too long for a head comes first, as an entry of its own.
+        if e.kind == 'L' {
+            if long != "" || e.size > LONGEST_NAME { fail std.os.Errno { code: EIO } }
+            let said = read_up_to(from, padded)?
+            if said.len() != padded { fail std.os.Errno { code: EIO } }
+            long = tar_text(said) ?? ""
+            if long == "" { fail std.os.Errno { code: EIO } }
+            continue
+        }
+        let .Some(steps) = steps_of(e.name) else { fail std.os.Errno { code: EIO } }
+        long = ""
+        let path = "$at/${std.text.join(steps, "/")}"
+        let skips = steps.len() > 1 && steps[0] == "browser" && is_left_out(steps[1], true)
+        if !skips {
+            if left < A_FILE + padded { fail std.os.Errno { code: ENOSPC } }
+            left -= A_FILE + padded
+            // Others write there meanwhile too.
+            if room_on("$at/browser")?.1 < LEFT_FREE { fail std.os.Errno { code: ENOSPC } }
+        }
+        if steps.len() == 1 && e.kind == '5' { halves.push(steps[0].clone()) }
+        match e.kind {
+            '5' => { if e.size != 0 { fail std.os.Errno { code: EIO } }; if !skips { mkdir(path, 0o700)? } }
+            '0' | 0 => {
+                let to = if skips { -1 } else { open(path, O_WRONLY | O_CREAT | O_EXCL, 0o600)? }
+                defer close(to)
+                let todo = e.size
+                while todo > 0 {
+                    let some = read_up_to(from, if todo < VAULT_PIECE { todo } else { VAULT_PIECE })?
+                    if some.len() == 0 { fail std.os.Errno { code: EIO } }
+                    if to >= 0 { write_all(to, some)? }
+                    todo -= some.len()
+                }
+                if read_up_to(from, padded - e.size)?.len() != padded - e.size { fail std.os.Errno { code: EIO } }
+            }
+            _ => { warn("browser", "a backup holds something that is neither a file nor a folder"); fail std.os.Errno { code: EIO } }
+        }
+    }
+    // Another empty one at least is its end, and all there is after that is empty. Whoever writes it is not to find nobody there.
+    let rest: u64 = 0
+    while true {
+        let some = read_up_to(from, VAULT_PIECE)?
+        if !is_empty_block(some) { fail std.os.Errno { code: EIO } }
+        rest += some.len()
+        if some.len() == 0 { break }
+    }
+    if rest < TAR_BLOCK || !halves.contains("browser") || !halves.contains("app") { fail std.os.Errno { code: EIO } }
+}
+
+priv fn is_empty_block(b: [u8]) -> bool {
+    for i in 0..b.len { if b[i] != 0 { return false } }
+    true
+}
+
+/// `$ROOMS/pack` as this process alone sees it: `browser` is a folder of the vault, and `app` the one the app lent.
+priv fn set_out(folder: i32, vaults: str) needs { Kernel } fails { std.os.Errno } {
+    make_rooms()?
+    for d in ["pack", "pack/browser"] { mkdir("$ROOMS/$d", 0o755)? }
+    mount("$VAULT/$vaults", "$ROOMS/pack/browser", "", MS_BIND, "")?
+    put_mount(folder, "$ROOMS/pack/app")?
+}
+
+/// Becomes a program of Busybox's, as the browser, that reads `from` and writes `to`.
+priv fn run_busybox(from: i32, to: i32, argv: Vec<str>) needs { Kernel } fails { std.os.Errno } {
+    if from >= 0 { dup_to(from, 0)? }
+    dup_to(to, 1)?
+    close_from(3)
+    unblock_signals()
+    as_browser()?
+    exec("/usr/bin/busybox", argv, ["PATH=/usr/bin"])?
+}
+
+/// The piece at `at` of a file, still sealed, whether it is the last, and where the next one is.
+pub fn read_piece(from: i32, at: u64) -> (Vec<u8>, bool, u64) needs { Kernel } fails { std.os.Errno } {
+    let head: [u8; 4] = [0; 4]
+    pread_all(from, mut head, at)?
+    let .Some((size, last)) = piece_head(head) else { fail std.os.Errno { code: EIO } }
+    let sealed = zeros(size)
+    pread_all(from, mut sealed, at + 4)?
+    (sealed, last, at + 4 + size)
+}
+
+/// Reads until there are `n` bytes, or no more.
+priv fn read_up_to(fd: i32, n: u64) -> Vec<u8> needs { Kernel } fails { std.os.Errno } {
+    let b = zeros(n)
+    let got: u64 = 0
+    while got < n {
+        let more = read(fd, mut b[got..n])?
+        if more == 0 { break }
+        got += more
+    }
+    if got == n { b } else { copied(b[0..got]) }
+}

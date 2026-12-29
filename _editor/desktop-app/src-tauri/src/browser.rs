@@ -1204,8 +1204,8 @@ fn save_later(app: &AppHandle) {
     });
 }
 
-/// All of it, or at the app's `end` also what is written no more often than now and then.
-fn save(app: &AppHandle, end: bool) {
+/// All of it, or at the app's `end` also what is written no more often than now and then. Whether it could.
+fn save(app: &AppHandle, end: bool) -> bool {
     settle(app);
     let browser = app.state::<Browser>();
     let _writing = browser
@@ -1263,16 +1263,21 @@ fn save(app: &AppHandle, end: bool) {
         ("icons", icons),
     ];
     let scripts = scripts.into_iter().map(|file| ("scripts", Some(file)));
+    let mut is_saved = true;
     for (what, unsaved) in unsaved.into_iter().chain(scripts) {
         if let Some((file, bytes)) = unsaved {
             if let Err(error) = history::save(&file, &bytes) {
                 eprintln!("intentic: the browser's {what} could not be saved: {error}");
-                if what == "tabs" {
-                    browser.session().not_saved();
+                is_saved = false;
+                match what {
+                    "tabs" => browser.session().not_saved(),
+                    "history" => browser.history().not_saved(),
+                    _ => {}
                 }
             }
         }
     }
+    is_saved
 }
 
 /// The app is ending: what was said since the last save, with every window as it stands.

@@ -10,6 +10,8 @@ struct Init {
     asked: bool = false
     /// The engine's view of the files, or -1 while there is none.
     room: i32 = -1
+    /// Whether the kernel keeps every container from what is the machine's (kernel/guard.blood).
+    is_guarded: bool
 }
 
 pub fn init() needs { Kernel, std.sys.Env } {
@@ -18,8 +20,9 @@ pub fn init() needs { Kernel, std.sys.Env } {
     let _ = (try prctl(4, 0, 0)).ok()
     allow_many_files()
     make_cgroups()
-    guard_settings("/sys/fs/cgroup/work") catch { std.os.Errno { code } => warn("init", "containers can change this machine's settings: ${errno_text(code)}") }
-    guard_devices("/sys/fs/cgroup/work") catch { std.os.Errno { code } => warn("init", "containers are not kept from this machine's disks and keyboard: ${errno_text(code)}") }
+    let is_guarded = try { guard_settings("/sys/fs/cgroup/work")?; guard_devices("/sys/fs/cgroup/work")?; true } catch {
+        std.os.Errno { code } => { warn("init", "no container runs: nothing would keep it from this machine's settings, disks and keyboard: ${errno_text(code)}"); false }
+    }
     apply_kernel_settings("/usr/lib/os/kernel.settings")
     for d in ["/run/os", LIVE, "/run/lock", "/run/user", "/run/intentic-os"] { let _ = try mkdir(d, 0o755) }
     // The engine's own socket is in here (engine/door.blood).
@@ -32,7 +35,7 @@ pub fn init() needs { Kernel, std.sys.Env } {
     bring_up_loopback()
     open_image()
 
-    let me = Init { edition: release().edition, running: [] }
+    let me = Init { edition: release().edition, running: [], is_guarded }
     for s in move services(me.edition, Extras { ic: exists("/usr/bin/ic"), harness: exists("/usr/lib/os/test.sh") }) { me.running.push(Running { service: s }) }
 
     let signals = signal_fd([SIGHUP, SIGCHLD, SIGTERM, SIGINT, SIGUSR1, SIGUSR2]) catch { std.os.Errno { .. } => return () }
@@ -88,8 +91,7 @@ priv fn start_what_can(mut me: Init) needs { Kernel, std.sys.Env } {
     let now = now_ms()
     for i in 0..me.running.len() {
         if me.running[i].state != .Waiting || me.running[i].not_before_ms > now { continue }
-        let can = match me.running[i].service.need { .Nothing => true, .Data => me.data }
-        if can { start(mut me.running[i], me.room) }
+        if may_start(me.running[i].service, me.data, me.is_guarded) { start(mut me.running[i], me.room) }
     }
 }
 
@@ -143,7 +145,7 @@ priv fn run_service(s: Service, room: i32) needs { Kernel, std.sys.Env } {
     }
 }
 
-const PR_SET_PDEATHSIG: u64 = 1
+pub const PR_SET_PDEATHSIG: u64 = 1
 
 pub fn foreign_environment() -> Vec<str> {
     ["PATH=/usr/bin:/usr/sbin", "HOME=/var/lib/os/home", "LANG=C.UTF-8", "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt", "TMPDIR=/tmp"]

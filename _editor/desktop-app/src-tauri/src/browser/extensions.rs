@@ -22,6 +22,7 @@ pub mod popup;
 #[cfg(any(windows, test))]
 pub mod store;
 
+use super::scripts::is_file_name;
 use super::view::View;
 use super::{accounts, act_on, address, history, now, pages, Act, Browser, Place};
 use loader::Turn;
@@ -105,10 +106,14 @@ pub struct Extensions {
 
 impl Extensions {
     pub fn load(folder: PathBuf) -> Self {
-        let now = std::fs::read(folder.join("list.json"))
+        let mut now: Written = std::fs::read(folder.join("list.json"))
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
+        // It may have come with a backup, and both are the names of folders.
+        now.list
+            .retain(|kept| is_file_name(&kept.id) && is_file_name(&kept.version));
+        now.gone.retain(|id| is_file_name(id));
         Extensions {
             folder,
             now,

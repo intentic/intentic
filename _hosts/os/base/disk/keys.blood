@@ -176,13 +176,24 @@ pub fn recovery_key() -> Option<str> needs { Kernel } { read_text(RECOVERY) }
 /// Whether there is a key for backups alone. The disk's is shown with what is said of the disk.
 pub fn has_backup_key() -> bool needs { Kernel } { recovery_key().is_none() && exists(BACKUPS) }
 
-/// The key for paper: the disk's own, or where that is open to all, one for what leaves this PC (vault/vault.blood).
+/// The key for paper: the disk's own, or where that is open to all, one for what leaves this PC (vault/vault.blood). One that
+/// is there and cannot be read whole is no reason to make another: the one on paper would open nothing from then on.
 pub fn paper_key() -> Option<str> needs { Kernel } {
-    if recovery_key() is .Some(key) { return .Some(key) }
-    if read_text(BACKUPS) is .Some(key) { return .Some(key) }
+    let one = open_lock("paper", true) catch { std.os.Errno { .. } => return .None }
+    defer close(one)
+    for file in [RECOVERY, BACKUPS] { if there_is(file) { return recovery_typed(read_text(file)?) } }
     let key = recovery_text(random(32))
-    save_file(BACKUPS, key, 0o600) catch { std.os.Errno { .. } => return .None }
+    // What is on paper is another one, if any is.
+    let _ = try unlink(ON_PAPER)
+    try { save_file(BACKUPS, key, 0o600)?; sync_disk_of("/var/lib/os")? } catch { std.os.Errno { .. } => return .None }
     .Some(key)
+}
+
+/// Whether something is there, or there is no telling.
+pub fn there_is(path: str) -> bool needs { Kernel } {
+    let fd = open(path, O_RDONLY, 0) catch { std.os.Errno { code } => return code != ENOENT }
+    close(fd)
+    true
 }
 
 /// What guards the data, in a word: `chip`, `passphrase`, `recovery` when only the paper key opens it, or `nothing`.
