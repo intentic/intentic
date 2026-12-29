@@ -8,7 +8,7 @@ import { watchWakeups, type Wakeup } from "./testing/wakeups";
 /* AN EDITOR LEFT ALONE DOES NOTHING. The whole app (main.ts: App.vue, its router and stores) signed in to one sandbox,
    behind a platform and a daemon that answer every route and have nothing to say (testing/quietBackends.ts), on a fake
    clock with every timer counted by the site that armed it (testing/wakeups.ts). Left for an hour on screen it asks
-   only what is listed below, each with its reason; hidden for an hour it asks nothing and wakes for nothing; shown again
+   only what is listed below, each with its reason; hidden for an hour it asks nothing and wakes only to look for an update; shown again
    it refreshes at once, without waiting on a clock. A poll creeping back in fails here: move it to an event, or keep it
    with a stop while hidden and list it below with its reason.
 
@@ -165,9 +165,17 @@ const GOODBYE_TIMERS = new Map<string, Allowed>([
     [`idle _editor/web/src/lib/whenIdle.ts`, { most: 1, why: SNAPSHOT_FOLLOWS }],
 ]);
 
-// The rest of the hidden hour: nothing. An entry here needs a reason no event could stand in for.
+// The rest of the hidden hour: nothing but the hourly look for an update. An entry here needs a reason no event could stand in for.
 const HIDDEN_REQUESTS = new Map<string, Allowed>();
-const HIDDEN_TIMERS = new Map<string, Allowed>();
+const HIDDEN_TIMERS = new Map<string, Allowed>([
+    [
+        `interval _editor/ui/src/composables/usePoll.ts`,
+        {
+            most: 1,
+            why: `what is deployed, once an hour while nobody is here, so the page can take an update unseen (shell/quietUpdate.ts): the platform pushes nothing to a page`,
+        },
+    ],
+]);
 
 jest.useFakeTimers();
 const wakeups = watchWakeups();
@@ -332,7 +340,7 @@ describe(`the editor left alone`, () => {
         expect(sockets).toEqual([]);
     });
 
-    it(`asks nothing and wakes for nothing in an hour out of sight`, async () => {
+    it(`asks nothing in an hour out of sight, and wakes for nothing but the hourly look for an update`, async () => {
         turn(`hidden`);
         const goodbye = await live(`hiding`, GOODBYE_MS);
         const rest = await live(`hidden hour`, HOUR_MS - GOODBYE_MS);
