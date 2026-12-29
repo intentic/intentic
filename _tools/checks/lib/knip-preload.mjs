@@ -81,6 +81,10 @@ FileEntryCache.prototype.getFileDescriptor = function (path) {
     return descriptor;
 };
 
+// knip drops every entry once a file is added or gone (6.59), as an import may lead elsewhere then. importsHold asks that of
+// each entry, so the others stay, whichever checkout wrote them.
+FileEntryCache.prototype.setPaths = () => {};
+
 FileEntryCache.prototype.reconcile = function () {
     const count = read.get(this) ?? 0;
     if (count >= WORTH_WRITING || (count > 0 && (isPlugins(this) || !exists(this.filePath)))) {

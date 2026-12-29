@@ -168,10 +168,6 @@ const inspectNodesAsMarkup = (win: Global): void => {
 };
 
 const dom = new JSDOM(`<!DOCTYPE html>`, { pretendToBeVisual: true, url: `http://localhost:3000`, runScripts: `dangerously` });
-// jsdom fires `load` a task after it built the page; a suite starts on a page that has loaded.
-if (dom.window.document.readyState !== `complete`) {
-    await new Promise((loaded) => dom.window.addEventListener(`load`, loaded, { once: true }));
-}
 // jsdom has no text layout and omits Range's geometry API; ranges expose no line boxes here.
 dom.window.Range.prototype.getClientRects ??= () => Object.assign([], { item: () => null });
 const win = dom.window as unknown as Global;
@@ -203,5 +199,11 @@ populateGlobal(global, win);
 afterAll(() => {
     dom.window.close();
 });
+
+// jsdom fires `load` a task after it built the page; a suite starts on a page that has loaded. Last of all, since what a suite
+// imports beside this runs during the wait, and a class of it may extend HTMLElement as it loads.
+if (dom.window.document.readyState !== `complete`) {
+    await new Promise((loaded) => dom.window.addEventListener(`load`, loaded, { once: true }));
+}
 
 export { dom };

@@ -59,11 +59,17 @@ test("a new checkout reads the entries an earlier one wrote, and what its own fi
     // An entry only the cache holds, so a run that names it read the entry rather than the file.
     const entries = join(cache, readdirSync(cache).find((name) => name.startsWith("root-")));
     const kept = deserialize(readFileSync(entries));
-    const { exports } = kept.get(join(root, "src/lib/a.ts")).data;
+    const [, analyses] = kept;
+    const { exports } = analyses.get(join(root, "src/lib/a.ts")).data;
     exports.set("ghost", { ...exports.get("spare"), identifier: "ghost" });
     writeFileSync(entries, serialize(kept));
     checkout(root, files);
     assert.deepEqual(cached(), ["exports src/lib/a.ts ghost", "exports src/lib/a.ts spare"]);
+
+    // A file more leaves the others' entries as they are.
+    checkout(root, { ...files, "src/lib/new.ts": `export const fresh = 1;\n` });
+    assert.deepEqual(cached(), ["exports src/lib/a.ts ghost", "exports src/lib/a.ts spare", "files src/lib/new.ts src/lib/new.ts"]);
+    checkout(root, files);
 
     // Its text changed, by an edit git has not been told of: read again.
     written(root, { "src/lib/a.ts": `export const used = 1;\nexport const other = 2;\n` });
