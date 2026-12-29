@@ -113,6 +113,9 @@
     margin-right: var(--line-inset);
 }
 .chat-panel[data-line-opens] .chat-turns > .chat-line-opens:first-child:not(.chat-stack) {
+    /* A first message still in the queue has no .chat-prompt of its own to raise above the line's ground. */
+    position: relative;
+    z-index: 5;
     padding-top: 0;
 }
 .chat-panel[data-line-opens] .chat-turns > .chat-line-opens:first-child > :first-child .chat-prompt-pinned > .group {
