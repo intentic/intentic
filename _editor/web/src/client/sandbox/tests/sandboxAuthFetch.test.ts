@@ -24,7 +24,7 @@ jest.doMock("../useSandbox", () => ({
     useSandbox: () => ({ active: { value: { token: `connect` } }, activeSandboxId: { value: `s1` }, daemonUrl: { value: `https://daemon.test` } }),
 }));
 
-const { sandboxAuthenticatedFetch } = await import("../sandboxAuthFetch");
+const { sandboxAuthenticatedFetch, SandboxSignInError } = await import("../sandboxAuthFetch");
 const { forecastWith } = await import("../access/forecast");
 
 const fetchMock = jest.fn<(request: Request) => Promise<Response>>();
@@ -57,6 +57,17 @@ it(`a 403 is a verdict on the identity, not the bearer: no retry, nothing blamed
     expect(response.status).toBe(403);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(state.rejected).toEqual([]);
+});
+
+// The connection reads the two apart: a reader who did not sign in is not a sandbox that is too busy to answer.
+it(`says a sign-in is missing when the reader was asked and gave none, and nothing goes out`, async () => {
+    state.bearers = [];
+    await expect(sandboxAuthenticatedFetch(new Request(`https://daemon.test/settings`))).rejects.toBeInstanceOf(SandboxSignInError);
+    // A background call asked nobody, so it says nothing of a sign-in.
+    const background = await sandboxAuthenticatedFetch(new Request(`https://daemon.test/settings`), undefined, { background: true }).catch((error: unknown) => error);
+    expect(background).toBeInstanceOf(Error);
+    expect(background).not.toBeInstanceOf(SandboxSignInError);
+    expect(fetchMock).toHaveBeenCalledTimes(0);
 });
 
 // A request the person's access already refuses is answered here, in the daemon's own words, and never sent: it would

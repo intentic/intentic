@@ -17,7 +17,7 @@ import { DELETED_PATH } from "../../../../lib/routes/home";
 import { sandboxIdFromToken } from "../../../../models/sandbox/sandboxIdFromToken";
 import { useOperation } from "../../../../workbench/operations/operations";
 import { removalGrace, startRemovalGrace, stopRemovalGrace } from "../../../../models/sandbox/removal/removeSandbox";
-import { connectedByAddress } from "../../../../models/sandbox/removal/connectedByAddress";
+import { connectedByAddress } from "../../../../client/sandbox/connectedByAddress";
 import { graceSecondsLeft, latestLine, REMOVAL_GRACE_MS, removalKey, type RemovalProgress, removalSteps, type RemovalStep, stepWeight } from "./removalPlan";
 import { removalDoorOf, type RemovalSeams, runRemoval } from "./removalRun";
 import RemovalTakes from "./RemovalTakes.vue";

@@ -6,7 +6,7 @@ import { queryClient } from "../../../lib/queryPersistence";
 import { clearPresence, presenceStreamOpened } from "../../../workbench/presence/usePresence";
 import { classifyFailure, type ConnectionFailure, nextAttemptDelayMs, redialsFast, watchdogRecoveryDelay } from "../../../client/sandbox/connection";
 import { forgetEdgeVerdict, lastEdgeVerdict } from "../../../client/sandbox/edgeVerdict";
-import { SandboxUnaddressedError } from "../../../client/sandbox/sandboxAuthFetch";
+import { SandboxSignInError, SandboxUnaddressedError } from "../../../client/sandbox/sandboxAuthFetch";
 import { daemonErrorMessage, daemonErrorStatus, sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { useSandboxSession } from "../../../client/session/sandboxSession";
 import { acquireStreamSlot } from "../../../lib/streamBudget";
@@ -68,6 +68,10 @@ const lastKnown = new Map<string, boolean>();
 const failureOf = (error: unknown): ConnectionFailure => {
     if (error instanceof SandboxUnaddressedError) {
         return classifyFailure({ unaddressed: true, message: error.message });
+    }
+    // Never sent, for want of a session: the 401 the daemon would have answered.
+    if (error instanceof SandboxSignInError) {
+        return classifyFailure({ status: 401, message: error.message });
     }
     // Read for every arm below, not just the last: a watchdog trip on a box whose tunnel the edge says is gone is a
     // detached sandbox, not a slow one.

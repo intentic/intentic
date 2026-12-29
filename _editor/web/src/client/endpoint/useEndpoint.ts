@@ -1,15 +1,14 @@
-import type { SandboxSummary } from "@intentic/api-contract";
 import { computed, ref, shallowRef } from "vue";
+import { addressingOf } from "./addressingOf";
 import {
-    type Addressing,
     couldBeOnThisMachine,
     type Endpoint,
     isProvisional,
+    loopbackIdOf,
     PLAIN_HTTP_REPROBE_FLOOR_MS,
     probeEndpoint,
     provisionalStandsMs,
     shortcutFailedAlone,
-    sandboxIdOf,
     selectEndpoint,
     settledEndpoint,
 } from "./endpoint";
@@ -19,7 +18,6 @@ import { measuredProtocol, setStreamCapacity, setStreamCarrier, setStreamOverflo
 import { carriesStreams, driveStreamMux, muxSettled } from "../transport/muxCarrier";
 import { supportsRoute } from "../sandbox/useDaemonRoutes";
 import { useSandbox } from "../sandbox/useSandbox";
-import { rememberedLocalId } from "../directory/deviceDirectory";
 import { rememberRoute } from "./onThisComputer";
 
 // Transport half of `useSandbox`: calls resolve through `daemonBase` here, while `daemonUrl` remains the sandbox's
@@ -197,18 +195,6 @@ const climbLadder = (id: string, before: Endpoint | undefined, chosen: Endpoint)
     armReprobe(id);
 };
 
-const addressingOf = (sandbox: Pick<SandboxSummary, `id` | `token` | `hosted` | `localHostname`>, publicUrl: string): Addressing => ({
-    daemonUrl: publicUrl,
-    // Null on a member's row: no id to derive a loopback candidate from, so the tunnel it is (endpoint.ts).
-    token: sandbox.token ?? undefined,
-    // Null too on a row opened directly while the platform is down (directMode.ts): the id this device remembered for it
-    // stands in, so a sandbox on this computer is still dialled here.
-    localId: sandbox.token === null ? rememberedLocalId(sandbox.id) : undefined,
-    hosted: sandbox.hosted,
-    // Forwarded, never recomputed: the platform owns the certificate zone (endpoint.ts Addressing).
-    localHostname: sandbox.localHostname,
-});
-
 // Qualifies the active sandbox's fastest address; safe to call on every reconnect or frame since it short-circuits
 // once settled and coalesces concurrent callers.
 const resolve = async (): Promise<void> => {
@@ -283,19 +269,26 @@ const onRouteLost = (listener: (base: string) => void): (() => void) => {
     };
 };
 
+// The id the active sandbox answers under, on the shortcut and the tunnel alike; undefined when its row does not say.
+const activeLoopbackId = async (): Promise<string | undefined> => {
+    const sandbox = active.value;
+    const url = daemonUrl.value;
+    return sandbox === undefined || url === undefined ? undefined : await loopbackIdOf(addressingOf(sandbox, url));
+};
+
 // Demotes only when the tunnel answers and the shortcut does not: a broken stream or a missed deadline is as often a
 // busy daemon, which is no faster over the tunnel, and demoting then pins the window to the slow path for the whole
 // backoff. Returns whether it demoted, since the caller's retry differs either way.
 const demoteIfUnreachable = async (sandboxId: string): Promise<boolean> => {
     const endpoint = endpoints.value.get(sandboxId);
-    const token = active.value?.token ?? undefined;
     const tunnel = daemonUrl.value;
-    if (endpoint === undefined || token === undefined || token === `` || tunnel === undefined || tunnel === ``) {
-        // No endpoint, token or tunnel to check against: demotes unconditionally rather than guessing.
+    const expected = await activeLoopbackId();
+    if (endpoint === undefined || expected === undefined || tunnel === undefined || tunnel === ``) {
+        // No endpoint, id or tunnel to check against: demotes unconditionally rather than guessing.
         demote(sandboxId);
         return true;
     }
-    if (!(await shortcutFailedAlone(endpoint, tunnel, await sandboxIdOf(token)))) {
+    if (!(await shortcutFailedAlone(endpoint, tunnel, expected))) {
         return false;
     }
     demote(sandboxId);
@@ -315,12 +308,12 @@ const rechecking = new Map<string, Promise<void>>();
 const recheckAfterWake = (): void => {
     const id = activeSandboxId.value;
     const endpoint = id === undefined ? undefined : endpoints.value.get(id);
-    const token = active.value?.token ?? undefined;
     if (id === undefined || endpoint === undefined || endpoint.kind === `public` || rechecking.has(id)) {
         return;
     }
     const check = (async (): Promise<void> => {
-        if (token !== undefined && token !== `` && (await probeEndpoint(endpoint, await sandboxIdOf(token)))) {
+        const expected = await activeLoopbackId();
+        if (expected !== undefined && (await probeEndpoint(endpoint, expected))) {
             return;
         }
         await demoteIfUnreachable(id);

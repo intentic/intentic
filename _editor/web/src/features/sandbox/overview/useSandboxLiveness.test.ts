@@ -46,7 +46,9 @@ jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
     daemonErrorStatus: (error: unknown) => (error instanceof Refused ? error.status : undefined),
     daemonErrorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
 }));
-jest.doMock("../../../client/sandbox/sandboxAuthFetch", () => ({ SandboxUnaddressedError: class extends Error {} }));
+// Thrown by the authenticated fetch when the reader was asked to sign in and did not.
+class SignInMissing extends Error {}
+jest.doMock("../../../client/sandbox/sandboxAuthFetch", () => ({ SandboxUnaddressedError: class extends Error {}, SandboxSignInError: SignInMissing }));
 jest.doMock("../../../client/session/sandboxSession", () => ({ useSandboxSession: () => ({ invalidateSession: () => undefined }) }));
 jest.doMock("../../../client/sandbox/edgeVerdict", () => ({ forgetEdgeVerdict: () => undefined, lastEdgeVerdict: () => undefined }));
 // What the loop asked to hear when the page comes back from a sleep; a case calls it as the page would.
@@ -256,6 +258,17 @@ test.each([
     await advanceTimersByTimeAsync(9_500);
 
     expect({ dials: events.mock.calls.length, lists: refresh.mock.calls.length }).toEqual(expected);
+});
+
+// 2026-12-29: it read as no answer at all, and with the sandbox's netd answering, its page said "busy" for good.
+test(`a call that had no session to send is a missing sign-in, not a sandbox that does not answer`, async () => {
+    seemsAlive = true;
+    events.mockImplementation(async () => {
+        throw new SignInMissing(`sign in`);
+    });
+    start();
+    await waitFor(() => expect(failures()).toContain(`unauthenticated`));
+    expect(failures()).not.toContain(`network`);
 });
 
 test(`the loop goes back to its rung once the waking window has passed`, async () => {

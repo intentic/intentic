@@ -59,7 +59,7 @@ import { loadPicture, type Picture } from "./logo/logoCrop";
 import { daemonBehind, daemonDrifted } from "../../../client/sandbox/useDaemonRoutes";
 import { useT } from "@intentic/ui/i18n";
 import { askRemoveSandbox } from "../../../models/sandbox/removal/removeSandbox";
-import { connectedByAddress } from "../../../models/sandbox/removal/connectedByAddress";
+import { connectedByAddress } from "../../../client/sandbox/connectedByAddress";
 
 // Overview tab: sandbox identity (name, logo), self-reported image/version/URL relayed live via /info, and the
 // non-blocking update prompt. Excludes per-tab status links or a running list: those duplicate badges and panels

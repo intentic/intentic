@@ -24,7 +24,13 @@ const { directMode } = await import(`../../../client/directory/directState`);
 
 startRememberingSandboxes();
 
-const intentic = sandboxSummary({ id: `s1`, name: `intentic`, daemonUrl: `https://sandbox-82789f4106b4.radarsu.com`, lastSeenAt: `2026-10-01T18:00:09.479Z` });
+const intentic = sandboxSummary({
+    id: `s1`,
+    name: `intentic`,
+    daemonUrl: `https://sandbox-82789f4106b4.radarsu.com`,
+    lastSeenAt: `2026-10-01T18:00:09.479Z`,
+    daemonVersion: `1.2.3`,
+});
 const notes = sandboxSummary({ id: `s2`, name: `notes`, daemonUrl: `https://sandbox-574ea8038415.sbx.intentic.dev`, lastSeenAt: `2026-10-01T18:00:00.000Z` });
 const trip = sandboxSummary({ id: `s3`, name: `trip`, daemonUrl: `https://sandbox-1ea6479e2362.sbx.intentic.dev`, lastSeenAt: `2026-10-01T18:00:00.000Z` });
 
@@ -73,6 +79,12 @@ it(`reads a loopback id off an owner's row only: none for a member's, none for a
     const member = sandboxSummary({ id: `s4`, tier: `writer`, token: null, daemonUrl: notes.daemonUrl });
     const hosted = sandboxSummary({ id: `s5`, hosted: { state: `awake`, region: `ams`, warm: true } });
     expect([...(await localIdsOf([intentic, member, hosted])).entries()]).toEqual([[`s1`, await sandboxIdOf(`token-s1`)]]);
+});
+
+// The row's token was made by this platform for the row; the sandbox runs with another, which its address names.
+it(`reads the loopback id of a sandbox connected by its address off that address`, async () => {
+    const byAddress = sandboxSummary({ id: `s6`, daemonUrl: notes.daemonUrl, localHostname: `bbbbbbbbbbbb.local.here.test` });
+    expect([...(await localIdsOf([byAddress])).entries()]).toEqual([[`s6`, `574ea8038415`]]);
 });
 
 it(`never remembers a list this window seeded itself while open directly`, async () => {

@@ -18,7 +18,7 @@ import { arrangedSandboxes, sandboxOrder } from "../../models/home/sandboxOrder"
 import { movedOrder, useSortableDrag } from "../../components/sortable/sortableDrag";
 import SortableLift from "../../components/sortable/SortableLift.vue";
 import { useRequestAddSandbox, warmAddSandbox } from "../../models/sandbox/addSandbox";
-import { connectedByAddress } from "../../models/sandbox/removal/connectedByAddress";
+import { connectedByAddress } from "../../client/sandbox/connectedByAddress";
 import { askRemoveSandbox } from "../../models/sandbox/removal/removeSandbox";
 import { useSandboxPresence } from "../../models/home/useSandboxPresence";
 import { processAskedBy } from "../../models/processes/processAddress";
@@ -105,7 +105,7 @@ const withMenuId = (act: (id: string) => void): void => {
     }
 };
 // A sandbox connected by its address (Add sandbox ▸ Connect) goes back off the rail from its own tile, as it came on: the
-// shell's removal dialog, which for such a row only disconnects it (models/sandbox/removal/connectedByAddress.ts).
+// shell's removal dialog, which for such a row only disconnects it (client/sandbox/connectedByAddress.ts).
 const menuBox = computed(() => boxes.value[menuIndex.value]);
 const disconnect = (id: string): void => {
     const box = boxes.value.find((candidate) => candidate.id === id);

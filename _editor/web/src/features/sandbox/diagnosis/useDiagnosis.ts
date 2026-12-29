@@ -5,8 +5,8 @@ import { noteVerdict } from "../../../client/sandbox/edgeVerdict";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { loopbackPermission } from "../../../client/endpoint/loopbackPermission";
 import type { ConnectionFailure } from "../../../client/sandbox/connection";
-import { candidatesFor, couldBeOnThisMachine, probeEndpoint, sandboxIdOf } from "../../../client/endpoint/endpoint";
-import { rememberedLocalId } from "../../../client/directory/deviceDirectory";
+import { addressingOf } from "../../../client/endpoint/addressingOf";
+import { candidatesFor, couldBeOnThisMachine, loopbackIdOf, probeEndpoint } from "../../../client/endpoint/endpoint";
 import { sandboxFace } from "../../../app/environments/local";
 import { addressOf, type Diagnosis, diagnose, type Evidence, type NetdProbe, type HostedMachineState, heldEvidence, showsLife } from "./diagnose";
 import { probeNetd } from "./probes";
@@ -66,17 +66,18 @@ const hostedState = async (sandboxId: string): Promise<HostedMachineState | unde
 // endpoint resolver asks the same addresses under the same rule.
 const answersHere = async (): Promise<boolean | undefined> => {
     const box = active.value;
-    // A row opened directly carries no token: the id this device remembered for it stands in (useEndpoint.ts).
-    const localId = box?.token === null ? rememberedLocalId(box.id) : undefined;
-    if (box === undefined || box.daemonUrl === null || (box.token === null && localId === undefined) || !couldBeOnThisMachine(box)) {
+    if (box === undefined || box.daemonUrl === null || !couldBeOnThisMachine(box)) {
+        return undefined;
+    }
+    const addressing = addressingOf(box, box.daemonUrl);
+    const id = await loopbackIdOf(addressing);
+    if (id === undefined) {
         return undefined;
     }
     const permission = await loopbackPermission();
     if (permission !== `granted` && permission !== `ungated`) {
         return undefined;
     }
-    const id = box.token === null ? (localId ?? ``) : await sandboxIdOf(box.token);
-    const addressing = { daemonUrl: box.daemonUrl, token: box.token ?? undefined, localId, hosted: box.hosted, localHostname: box.localHostname };
     const local = (await candidatesFor(addressing)).filter((endpoint) => endpoint.kind !== `public`);
     const answers = await Promise.all(local.map((endpoint) => probeEndpoint(endpoint, id)));
     return answers.some(Boolean);

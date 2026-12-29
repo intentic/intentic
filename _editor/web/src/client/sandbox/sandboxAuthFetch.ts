@@ -18,6 +18,14 @@ export class SandboxUnaddressedError extends Error {
     }
 }
 
+// The daemon answers and the reader was asked to sign in, but did not: what the call lacks is their sign-in, not the
+// sandbox. Told apart so the connection says that (useSandboxLiveness.ts), and not that the sandbox is busy.
+export class SandboxSignInError extends Error {
+    constructor() {
+        super(t(`sandbox.sandboxClient.signIn`));
+    }
+}
+
 // The path a request names on its daemon: the URL's, less any path the daemon's own address already carries.
 const daemonPath = (request: Request, target: SandboxTarget): URL => {
     const url = new URL(request.url);
@@ -158,7 +166,7 @@ const timedOut = (): SandboxTimeoutError => {
 const bearerFor = async (target: SandboxTarget, background: boolean): Promise<SandboxBearer> => {
     const bearer = await getSessionToken(target, { background });
     if (bearer === undefined) {
-        throw new Error(background ? t(`sandbox.sandboxClient.noBackgroundSession`) : t(`sandbox.sandboxClient.signIn`));
+        throw background ? new Error(t(`sandbox.sandboxClient.noBackgroundSession`)) : new SandboxSignInError();
     }
     return bearer;
 };

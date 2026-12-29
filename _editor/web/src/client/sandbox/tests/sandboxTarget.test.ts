@@ -6,7 +6,9 @@ import { ref } from "vue";
 const active = ref<{ token?: string } | undefined>({ token: `connect-here` });
 const activeSandboxId = ref<string | undefined>(`sbx-here`);
 const daemonUrl = ref<string | undefined>(`https://here.test`);
-const sandboxes = ref<{ id: string; daemonUrl: string | null; token: string; hosted?: { region: string; warm: boolean }; tier?: string }[]>([]);
+const sandboxes = ref<
+    { id: string; daemonUrl: string | null; token: string; hosted?: { region: string; warm: boolean } | null; tier?: string; localHostname?: string }[]
+>([]);
 jest.doMock("../useSandbox", () => ({ useSandbox: () => ({ active, activeSandboxId, daemonUrl, sandboxes }) }));
 
 // The real useEndpoint runs on this mock: with no loopback resolved, daemonBase falls to daemonUrl.
@@ -38,6 +40,26 @@ describe("targetFor", () => {
             { id: `sbx-shared`, daemonUrl: `https://shared.test`, token: `connect-shared`, hosted: { region: `iad`, warm: true }, tier: `collaborator` },
         ];
         expect([targetFor(`sbx-hosted`)?.platformVouch, targetFor(`sbx-shared`)?.platformVouch]).toEqual([{ ownerTicket: true }, { ownerTicket: false }]);
+    });
+
+    // Its home is another platform: this one's word for the reader names the row's own token, which that sandbox refuses.
+    it("offers nothing of the platform's for a sandbox connected by its address, and says its token is not the sandbox's", () => {
+        sandboxes.value = [
+            {
+                id: `sbx-elsewhere`,
+                daemonUrl: `https://sandbox-aaaaaaaaaaaa.elsewhere.test`,
+                token: `connect-row`,
+                hosted: null,
+                tier: `owner`,
+                localHostname: `bbbbbbbbbbbb.local.here.test`,
+            },
+        ];
+        expect(targetFor(`sbx-elsewhere`)).toEqual({
+            sandboxId: `sbx-elsewhere`,
+            base: `https://sandbox-aaaaaaaaaaaa.elsewhere.test`,
+            connectToken: `connect-row`,
+            byAddress: true,
+        });
     });
 
     // Otherwise naming the active sandbox by id would quietly opt it out of its own resolved shortcut.

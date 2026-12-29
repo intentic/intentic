@@ -8,7 +8,8 @@ import { useAuth } from "../../../client/auth/useAuth";
 import { SANDBOX_LIST_KEY } from "../../../client/sandbox/useSandbox";
 import { sandboxIdOfDaemonUrl } from "@intentic/sandbox-contract/ids/hostnames";
 import { forgetSandbox, type LocalIds, missingSandboxes, noteUnknown, rememberListed } from "../../../client/directory/deviceDirectory";
-import { sandboxIdOf } from "../../../client/endpoint/endpoint";
+import { addressingOf } from "../../../client/endpoint/addressingOf";
+import { loopbackIdOf } from "../../../client/endpoint/endpoint";
 import { rememberedLogoOf } from "../../../client/directory/logoThumbnail";
 import { directMode } from "../../../client/directory/directState";
 
@@ -37,14 +38,18 @@ const platformIdentity = (): Promise<string | undefined> => {
     return identity;
 };
 
-// The loopback id of each own-machine row the reader owns, read off its connect token, so the device can remember where
-// the sandbox answers on its own computer without keeping the token (deviceDirectory.ts `localId`). A member's row has
-// no token, and a machine we run is never this computer.
+// The loopback id of each own-machine row the reader owns, read off its connect token (or the address it was connected
+// by), so the device can remember where the sandbox answers on its own computer without keeping the token
+// (deviceDirectory.ts `localId`). A member's row has no token, and a machine we run is never this computer.
 export const localIdsOf = async (rows: readonly SandboxSummary[]): Promise<LocalIds> => {
     const read = await Promise.all(
-        rows.map(async (row) => (row.token === null || row.token === `` || row.hosted !== null ? undefined : ([row.id, await sandboxIdOf(row.token)] as const))),
+        rows.map(async (row) =>
+            row.token === null || row.token === `` || row.hosted !== null || row.daemonUrl === null
+                ? undefined
+                : ([row.id, await loopbackIdOf(addressingOf(row, row.daemonUrl))] as const),
+        ),
     );
-    return new Map(read.filter((pair): pair is readonly [string, string] => pair !== undefined && pair[1] !== ``));
+    return new Map(read.filter((pair): pair is readonly [string, string] => pair?.[1] !== undefined && pair[1] !== ``));
 };
 
 // What the platform holds of the missing sandboxes it has not been asked about yet; one question per list, never a

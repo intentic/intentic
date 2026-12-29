@@ -4,7 +4,7 @@ import { t } from "@intentic/ui/i18n";
 import { shallowReactive } from "vue";
 import { manageDeviceSandbox } from "../../../../models/sandbox/devices/useDevices";
 import { askRemoveSandbox, closeRemoveSandbox, removeSandboxAsked } from "../../../../models/sandbox/removal/removeSandbox";
-import { connectedByAddress } from "../../../../models/sandbox/removal/connectedByAddress";
+import { connectedByAddress } from "../../../../client/sandbox/connectedByAddress";
 import { useNotifications } from "../../../../workbench/notifications/notifications";
 import { dismissOperation, type OperationReport, startOperation } from "../../../../workbench/operations/operations";
 import type { MachineDoor } from "../../live/sandboxDoors";

@@ -5,7 +5,7 @@ import { directMode } from "../../../client/directory/directState";
 import { type SandboxRpc, sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
-import { connectedByAddress } from "../removal/connectedByAddress";
+import { connectedByAddress } from "../../../client/sandbox/connectedByAddress";
 
 // A SANDBOX CONNECTED BY ITS ADDRESS WEARS ITS OWN LOGO (2026-12-24). Its row here is made by Connect with a name and an
 // address, and its logo is set on the platform it is home to, so its tile was a bare letter on every rail that drew it.

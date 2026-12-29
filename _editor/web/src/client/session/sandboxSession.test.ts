@@ -17,6 +17,8 @@ const state = {
     minted: 0,
     // Whether the target daemon answers its /health; a sign-in must never be raised for a machine that's off.
     daemonAnswers: true,
+    // The id it answers with there; another than the connect token's on a sandbox connected by its address.
+    answersAs: `sb-1`,
     // What the Google layer was asked to do with the credential; a session rejection must never reach either.
     cleared: 0,
     canceled: 0,
@@ -64,7 +66,7 @@ jest.doMock("../auth/useGoogleIdentity", () => ({
 // itself, and target resolution underneath is otherwise real.
 jest.doMock("../endpoint/endpoint", () => ({
     ...endpointOriginal,
-    healthAnswers: async () => state.daemonAnswers,
+    healthAnswers: async (_base: string, expected: string | undefined) => state.daemonAnswers && (expected === undefined || expected === state.answersAs),
     sandboxIdOf: async () => `sb-1`,
 }));
 // The platform's half of the email road (and the owner ticket's): what it mints is whatever a test says.
@@ -133,6 +135,7 @@ beforeEach(() => {
     state.idToken = `id-token`;
     state.cachedIdToken = undefined;
     state.daemonAnswers = true;
+    state.answersAs = `sb-1`;
     state.minted = 0;
     state.cleared = 0;
     state.canceled = 0;
@@ -278,9 +281,36 @@ it.each([[`owner`, ownerConnectToken()], [`member`, null]])(`will not raise a si
     const fetchMock = jest.fn();
     stubGlobal(`fetch`, fetchMock);
     const { useSandboxSession } = await load();
-    expect(await useSandboxSession().getSessionToken()).toBeUndefined();
+    // Said as the outage it is: "no session" is a reader who was asked and did not sign in.
+    await expect(useSandboxSession().getSessionToken()).rejects.toThrow(`didn't answer in time`);
     expect(state.minted).toBe(0);
     expect(fetchMock).not.toHaveBeenCalled();
+});
+
+// 2026-12-29: a sandbox whose home is another platform, connected by its address, on a computer that held no session for
+// it. The row's token was never that sandbox's, so its id matched nobody, nothing was asked, and the page said "busy".
+it.each([
+    [`google alone`, undefined],
+    [`google and email`, { email: `ana@corp.example`, methods: [`google` as const, `email` as const] }],
+])(`raises Google's sign-in for a sandbox connected by its address, whatever id it answers with (%s)`, async (_ways, ways) => {
+    accountWaysIn.value = ways;
+    state.answersAs = `sb-elsewhere`;
+    const fetchMock = jest.fn(async (_url: string) => sessionResponse());
+    stubGlobal(`fetch`, fetchMock);
+    const { useSandboxSession } = await load();
+    const target = { sandboxId: `sb-1`, base: `https://daemon.test`, connectToken: `connect`, byAddress: true as const };
+
+    expect(await useSandboxSession().getSessionToken(target)).toEqual({ token: `sess-minted`, kind: `session` });
+    // The platform's word names the row's own id, which that sandbox refuses: never asked for, never sent.
+    expect({ minted: state.minted, asserted: identityAssertion.mock.calls.length }).toEqual({ minted: 1, asserted: 0 });
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([`https://daemon.test/system/session`]);
+});
+
+it(`still raises nothing where another sandbox answers at the address of one set up here`, async () => {
+    state.answersAs = `sb-elsewhere`;
+    const { useSandboxSession } = await load();
+    await expect(useSandboxSession().getSessionToken()).rejects.toThrow(`didn't answer in time`);
+    expect(state.minted).toBe(0);
 });
 
 it(`holds a failed background establishment for a cooldown, but never a foreground one`, async () => {

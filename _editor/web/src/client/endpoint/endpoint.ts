@@ -40,7 +40,8 @@ export interface Addressing {
     // Certified loopback hostname as the platform reports it; null or absent means no certified shortcut exists.
     readonly localHostname?: string | null;
     // The 12-hex id the loopback port derives from, where it is known without the token: a sandbox this device remembers
-    // (deviceDirectory.ts `localId`), opened directly while the platform is down. The token's own id wins when both are.
+    // (deviceDirectory.ts `localId`), opened directly while the platform is down, or one connected by an address that
+    // carries it (addressingOf.ts). The token's own id wins when both are.
     readonly localId?: string | undefined;
 }
 
@@ -66,7 +67,7 @@ export const certifiedLoopbackUrl = (sandboxId: string, hostname: string | null 
 
 // The id this computer's loopback port for the sandbox derives from: read off the connect token when there is one (as it
 // always was, an empty answer included), else the one remembered for it; undefined when neither says.
-const loopbackIdOf = async (sandbox: Pick<Addressing, "token" | "localId">): Promise<string | undefined> =>
+export const loopbackIdOf = async (sandbox: Pick<Addressing, "token" | "localId">): Promise<string | undefined> =>
     sandbox.token === undefined || sandbox.token === `` ? sandbox.localId : await sandboxIdOf(sandbox.token);
 
 // Ranked by what usually multiplexes, not by distance: certified loopback and tunnel (h2 in most browsers) outrank plain

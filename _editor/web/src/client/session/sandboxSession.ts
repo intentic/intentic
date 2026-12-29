@@ -285,15 +285,21 @@ const exchange = async (
     }
 };
 
-// Which sandbox the connect token says should answer; undefined for a member, who holds none.
-const expectedId = async ({ connectToken }: SandboxTarget): Promise<string | undefined> =>
-    connectToken === undefined || connectToken === `` ? undefined : await sandboxIdOf(connectToken);
+// Which sandbox the connect token says should answer; undefined for a member, who holds none, and for a sandbox
+// connected by its address, whose row holds a token that sandbox never had. (2026-12-29: that token's id was expected
+// there too, so the sandbox read as silent, no sign-in was ever raised for it, and its page said "busy".)
+const expectedId = async ({ connectToken, byAddress }: SandboxTarget): Promise<string | undefined> =>
+    connectToken === undefined || connectToken === `` || byAddress === true ? undefined : await sandboxIdOf(connectToken);
 
 // Checks the daemon's unauthenticated /health before asking for a sign-in, paid only when the alternative is
 // prompting for a possibly offline machine. A member holds no connect token to say WHICH sandbox should answer, so
 // theirs asks only whether one answers at all: it used to answer yes unasked, and a member met Google's prompt for a
 // sandbox whose machine was off.
 const daemonAnswers = async (target: SandboxTarget): Promise<boolean> => healthAnswers(target.base, await expectedId(target));
+
+// Nothing answered, so no sign-in was raised: thrown as the outage it is, since "no session" (undefined) means the reader
+// was asked and did not sign in, which the connection says in other words (sandboxAuthFetch.ts SandboxSignInError).
+const daemonSilent = (): Error => new Error(t(`sandbox.sandboxClient.timedOut`));
 
 // A hosted sandbox's owner can present a signed platform ticket instead of a Google proof; asked only when no
 // Google proof is in hand, and any refusal falls through to Google. Never stored.
@@ -330,7 +336,10 @@ interface EmailChoice {
 // is closed so nothing stays parked. An account with no Google sign-in is never put in front of Google's gate: the
 // prompt alone is the wall, with its email road and the passkey. The email road has read the daemon's door already.
 const chooseSignIn = async (target: SandboxTarget, signal: AbortSignal, email?: EmailChoice): Promise<SignInChoice | undefined> => {
-    if ((email === undefined && !(await daemonAnswers(target))) || signal.aborted) {
+    if (email === undefined && !(await daemonAnswers(target))) {
+        throw daemonSilent();
+    }
+    if (signal.aborted) {
         return undefined;
     }
     const withoutGoogle = email?.withoutGoogle === true;
@@ -555,7 +564,10 @@ const ticketLink = async (target: ScopedTarget, signal: AbortSignal, withoutGoog
 // where the daemon takes one, the owner ticket where it is too old to, then the wall.
 const mintByEmail = async (target: ScopedTarget, signal: AbortSignal): Promise<StoredSession | undefined> => {
     const door = await daemonDoor(target);
-    if (!door.answers || signal.aborted) {
+    if (!door.answers) {
+        throw daemonSilent();
+    }
+    if (signal.aborted) {
         return undefined;
     }
     const withoutGoogle = emailOnly(accountWaysIn.value?.methods);
@@ -692,7 +704,8 @@ const establishShared = (target: ScopedTarget, background: boolean): Promise<San
 };
 
 // The bearer for a sandbox: a valid session (renewed in the background when due) or a freshly established one.
-// Undefined when none can be had without asking Google, which a background call may never do.
+// Undefined when none can be had without asking Google, which a background call may never do, or when the reader was
+// asked and did not sign in; a sandbox that does not answer throws.
 const getSessionToken = async (target = currentSandboxTarget(), options?: { readonly background?: boolean }): Promise<SandboxBearer | undefined> => {
     const background = options?.background === true;
     if (target === undefined || target.sandboxId === undefined) {
