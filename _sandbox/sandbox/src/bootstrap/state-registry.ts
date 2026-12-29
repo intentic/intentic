@@ -86,6 +86,7 @@ import { foldSyncEnrollmentsStep, syncEnrollmentsDocument } from "../hosts/enrol
 import { hostStandingKeysDocument } from "../hosts/enrollment/standing-keys.js";
 import { gpuPauseDocument, gpuPauseStep } from "../hosts/gpu/gpu-pause.js";
 import { hostSetupSeededDocument } from "../hosts/host-seed.js";
+import { osUsageDocument } from "../hosts/os-usage/usage-store.js";
 import { connectionHubDocument } from "../hub/hub-store.js";
 import { contactTasksDocument, contactTasksStep } from "../links/contacts/contact-tasks-store.js";
 import { linkedChildrenDocument } from "../links/linked-children-store.js";
@@ -260,10 +261,10 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     runtimeInstallsDocument,
     extensionFiresDocument,
     extensionSettingsDocument,
+    extensionUpdatePolicyDocument,
 ];
 
 const documentsPart2 = (): readonly DocumentSpec[] => [
-    extensionUpdatePolicyDocument,
     extensionUpdatesDocument,
     extensionUsageDocument,
     listenerOutboxDocument,
@@ -282,6 +283,7 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     hostStandingKeysDocument,
     gpuPauseDocument,
     hostSetupSeededDocument,
+    osUsageDocument,
     connectionHubDocument,
     contactTasksDocument,
     linkedChildrenDocument,
@@ -326,10 +328,10 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     s2sMirrorsDocument,
     identityAttestationsDocument,
     identityDomainsDocument,
+    sandboxIdentityDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
-    sandboxIdentityDocument,
     s2sOutboxDocument,
     s2sThreadsDocument,
     s2sSeenIdsDocument,

@@ -1119,6 +1119,12 @@
       "since": "v1.438.0"
     }
   ],
+  "history:os-usage/<card>/<day>.jsonl": [
+    {
+      "type": "{ at: number; captures: ({ at: number; part?: string; why: \"memory\" | \"processor\" | \"heat\" | \"unexplained\" | \"asked\" })[]; programs: { count: number; cpuMs: number; ended: number; memory: number; memoryPeak: number; part: string; program: string }[]; steps: { asleepSeconds: number; at: number; machine: { batteryJoules?: number; batteryPercent?: number; cards: { busyMs?: number; card: string; celsius?: number; joules?: number; memory?: number; onSeconds: number }[]; celsius?: number; cpuMs: number; memory: number; memoryTotal: number; packageJoules?: number; processors: number; read: number; received: number; sent: number; throttledMs?: number; waited: { cpuMs: number; diskMs: number; memoryMs: number }; wakes: number; written: number }; parts: { cache?: number; cpuMs: number; graphicsMs?: number; memory: number; memoryPeak?: number; part: string; read?: number; received?: number; sent?: number; waited?: { cpuMs: number; diskMs: number; memoryMs: number }; wakes?: number; written?: number }[]; seconds: number; until: number; version?: string }[]; stores?: { at: number; buildCache: number; containers: number; free: number; images: number; logs: number; total: number }; until: number; version: string }",
+      "since": "unreleased"
+    }
+  ],
   "history:own-domain.json": [
     {
       "type": "{ domain: string | null }",
