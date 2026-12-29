@@ -172,6 +172,8 @@ pub struct Plan {
     pub waits: bool,
     /// The tabs a window stands in, and where.
     pub programs: Vec<(u32, Place)>,
+    /// Those the host has a picture of that window in, for now.
+    pub pictured: Vec<(u32, Place)>,
     /// Closed tabs whose pages are no longer looked at.
     pub close: Vec<u32>,
 }
@@ -197,6 +199,8 @@ pub struct Stage {
     /// The bar over what is in front is away.
     folded: bool,
     cuts: Vec<Cut>,
+    /// Where something of the host's hangs over a program's window, which nothing is cut out of.
+    hanging: Vec<Cut>,
     /// The host draws over all of it.
     over: bool,
     panes: Vec<Pane>,
@@ -219,6 +223,16 @@ impl Stage {
         let at = panes.iter().position(|(tab, _)| *tab == id)?;
         let shares: Vec<f64> = panes.iter().map(|(_, share)| *share).collect();
         self.place()?.panes(&shares).get(at).copied()
+    }
+
+    /// Something of the host's hangs here over the programs' windows in front, or nothing does. Whether that is news.
+    pub fn hangs(&mut self, hanging: Vec<Cut>) -> bool {
+        let before = std::mem::replace(&mut self.hanging, hanging);
+        before != self.hanging
+    }
+
+    pub fn hanging(&self) -> &[Cut] {
+        &self.hanging
     }
 
     /// Whether the bar over what is in front is away (fold.rs), which a page that comes up is laid by at once: the host says
@@ -362,7 +376,8 @@ impl Stage {
                     });
                     continue;
                 }
-                (Front::Program, Some(place)) if !pane.own => plan.programs.push((*id, place)),
+                (Front::Program, Some(place)) if pane.own => plan.pictured.push((*id, place)),
+                (Front::Program, Some(place)) => plan.programs.push((*id, place)),
                 // What was there stands until the host has drawn the new tab under it, and says so.
                 (Front::New, _) if !pane.own && !self.over => plan.waits = true,
                 _ => {}
@@ -474,10 +489,9 @@ mod tests {
         assert_eq!(stage.pane_of(1, &split), Some(said.programs[0].1));
         // The host has a picture there now, and no window stands in it.
         stage.said(Some(PLACE), Vec::new(), &[1, 2], &[1], &[], &[1, 2]);
-        assert!(stage
-            .next(&[(1, Front::Program, 2.0), (2, Front::Page, 1.0)])
-            .programs
-            .is_empty());
+        let pictured = stage.next(&[(1, Front::Program, 2.0), (2, Front::Page, 1.0)]);
+        assert!(pictured.programs.is_empty());
+        assert_eq!(pictured.pictured, said.programs);
         assert_eq!(stage.pane_of(1, &split), Some(said.programs[0].1));
         assert_eq!(stage.pane_of(3, &split), None);
     }

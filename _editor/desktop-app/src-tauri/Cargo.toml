@@ -162,6 +162,10 @@ soup3 = "=0.5.0"
 gtk = "=0.18.2"
 # The screen's own pictures, cut and packed (src/shell/capture/frame.rs): the version tauri's icons already build against.
 png = "0.18"
+# The title of a sandbox's window that is out of sight (src/shell/picture/title.rs), drawn as sway draws it: pango, which gtk
+# brings, and what has that write on a picture.
+pango = { version = "=0.18.3", features = ["v1_44"] }
+pangocairo = "=0.18.0"
 # The desktop's activation token handed to GTK for the next focus (src/activation.rs): GDK's Wayland call, which the gtk
 # crate does not bind. The version tao already builds.
 gdkwayland-sys = "=0.18.2"

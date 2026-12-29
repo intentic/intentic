@@ -775,21 +775,23 @@ export interface LocalBrowserHost {
     /** Where what is in front is laid, less the parts something of this page's lies over; nowhere once this page goes. `tabs` are
      *  the ones side by side there as this page had them, each in its part of it (split/splitLayout.ts), and `own` those of them
      *  this page draws itself, or has drawn a picture of. `rows` are how much of its part this page keeps over the page of some,
-     *  from the top. */
+     *  from the top, and `hanging` is what lies over a program's window this page has a picture of. */
     place(
         place: LocalBrowserPlace | undefined,
         cuts: readonly LocalBrowserCut[],
         tabs: readonly number[],
         own: readonly number[],
         rows: readonly LocalBrowserRow[],
+        hanging: readonly LocalBrowserCut[],
     ): Promise<void>;
     /** What tab `id` shows as it looks now, drawn in its place under what hangs over it where that would be behind it. */
     picture(id: number): Promise<Blob | undefined>;
-    /** The dialogs over the programs' windows in front, as they look now: one picture as large as this page, seen through
-     *  everywhere else. None where there are none. */
-    dialogs(): Promise<Blob | undefined>;
-    /** One came up over the window in tab `id`, or went. */
-    onDialogs(listener: (id: number) => void): () => void;
+    /** The dialogs over programs' windows that this page is to draw while it has a picture of the ones in the tabs `own` and this
+     *  is `hanging` over them, as they look now: one picture as large as this page, seen through everywhere else. None where
+     *  there are none. One that reaches onto another monitor stays there itself, or is for the page of that to draw too. */
+    dialogs(own: readonly number[], hanging: readonly LocalBrowserCut[]): Promise<Blob | undefined>;
+    /** They are others now, or there are none. */
+    onDialogs(listener: () => void): () => void;
     /** What plays in every window of the browser's, the one begun last first and what is heard before what was stopped. */
     playing(): Promise<readonly LocalBrowserPlaying[]>;
     onPlaying(listener: (playing: readonly LocalBrowserPlaying[]) => void): () => void;

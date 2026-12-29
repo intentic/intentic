@@ -8,6 +8,10 @@
 //! A dialog comes up in the middle of its window, and stays where somebody drags it from there: out of sight and back too
 //! ([`Dialog`]). Sway says nothing of a drag, so where one stands is looked at before it is put anywhere else.
 //!
+//! While something of the strip's hangs over a window, that is out of sight and the page has a picture of it, and of its
+//! dialogs (picture.rs). One that reaches onto another monitor would be gone from there, where nothing hangs: it stays, unless
+//! it lies over what hangs too ([`Programs::is_clear`]).
+//!
 //! What can have one size alone has a tab only while its program has no other window: many show a small one first (Discord's
 //! updater), and the one they are after takes that tab, whether it comes over the small one or once that is gone
 //! ([`Programs::passes`]).
@@ -19,7 +23,7 @@
 //!
 //! Pure: places.rs hears sway and says to it what this decides.
 
-use crate::seams::Standing;
+use crate::seams::{Area, InFront};
 use intentic_sway_ipc::{sandbox_tier, Tier};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -86,6 +90,13 @@ impl Rect {
         let within = |at: f64, from: i64, size: i64| at >= from as f64 && at < (from + size) as f64;
         within(x, self.x, self.width) && within(y, self.y, self.height)
     }
+
+    pub fn meets(self, other: Rect) -> bool {
+        self.x < other.x + other.width
+            && other.x < self.x + self.width
+            && self.y < other.y + other.height
+            && other.y < self.y + self.height
+    }
 }
 
 /// A dialog, as far as where it stands goes.
@@ -108,33 +119,40 @@ struct Aside {
 
 impl Dialog {
     /// Where it stands while its window is `at` this place of the `screen`: in the middle of that, or as far from it as it was
-    /// moved. All of it is on the screen if it fits there, unless it was moved off it and its window is where it was. Pure.
-    pub fn place(&self, at: Rect, screen: Rect) -> Rect {
+    /// moved. All of it is on the screen if it fits there, unless it was moved off it and its window is where it was. One that
+    /// was moved to one of the `others`, the screens there are beside that, stays there wherever its window goes. Pure.
+    fn place(&self, at: Rect, screen: Rect, others: &[Rect]) -> Rect {
         let (width, height) = self.size;
-        let middle = at.middle(self.size);
+        let there = |(x, y): (i64, i64)| Rect {
+            x,
+            y,
+            width,
+            height,
+        };
         let (x, y) = match self.aside {
-            None => (middle.x, middle.y),
+            None => {
+                let middle = at.middle(self.size);
+                (middle.x, middle.y)
+            }
             Some(Aside { corner, of }) => {
                 let right = (2 * at.x + at.width - 2 * of.x - of.width) / 2;
                 let down = (2 * at.y + at.height - 2 * of.y - of.height) / 2;
-                if (right, down) == (0, 0) {
-                    let (x, y) = corner;
-                    return Rect {
-                        x,
-                        y,
-                        width,
-                        height,
-                    };
+                let moved = there(corner);
+                let middle = (corner.0 + width / 2, corner.1 + height / 2);
+                let middle = (middle.0 as f64, middle.1 as f64);
+                let is_seen = moved.meets(screen) || others.iter().any(|other| moved.meets(*other));
+                if ((right, down) == (0, 0) && is_seen)
+                    || others.iter().any(|other| other.has(middle))
+                {
+                    return moved;
                 }
                 (corner.0 + right, corner.1 + down)
             }
         };
-        Rect {
-            x: x.min(screen.x + screen.width - width).max(screen.x),
-            y: y.min(screen.y + screen.height - height).max(screen.y),
-            width,
-            height,
-        }
+        there((
+            x.min(screen.x + screen.width - width).max(screen.x),
+            y.min(screen.y + screen.height - height).max(screen.y),
+        ))
     }
 }
 
@@ -209,7 +227,7 @@ pub(super) struct Strip {
 
 impl Strip {
     /// The place on the screens of what is `at` this one of its page.
-    pub fn room(&self, at: &Standing) -> Rect {
+    fn on_screen(&self, at: Area) -> Rect {
         Rect {
             x: self.rect.x + at.x.round() as i64,
             y: self.rect.y + at.y.round() as i64,
@@ -217,16 +235,27 @@ impl Strip {
             height: at.height.round() as i64,
         }
     }
+
+    /// Whether it is on another monitor than `other`: the private tabs' is on one that has its own.
+    fn is_beside(&self, other: &Strip) -> bool {
+        !self.rect.meets(other.rect)
+    }
+
+    /// The monitors it is not on.
+    fn others(&self, strips: &[Strip]) -> Vec<Rect> {
+        let others = strips.iter().filter(|other| self.is_beside(other));
+        others.map(|other| other.rect).collect()
+    }
 }
 
 /// Where a window is put: on this workspace, there.
 type Put = (String, Rect);
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct Programs {
     known: BTreeMap<i64, Known>,
-    /// The tabs in front on each strip, and the windows that stand in them.
-    fronts: HashMap<String, (Vec<u32>, Vec<Standing>)>,
+    /// What each strip has in front.
+    fronts: HashMap<String, InFront>,
     /// Marks to apply before placement in the same request, including dialogs that acquired a tab.
     marks: HashMap<i64, String>,
     /// Where each window was put last; out of sight by none.
@@ -327,7 +356,9 @@ impl Programs {
             self.told.remove(&id);
             let mark = format!("unmark {IN_TAB}{id}{FIXED}, {}", known.mark(id));
             self.marks.insert(id, mark);
-            let standing = self.fronts.values_mut().flat_map(|(_, windows)| windows);
+            let fronts = self.fronts.values_mut();
+            let standing =
+                fronts.flat_map(|front| front.windows.iter_mut().chain(&mut front.pictured));
             for its in standing.filter(|standing| standing.window == id) {
                 its.window = window;
             }
@@ -347,12 +378,27 @@ impl Programs {
         known.filter_map(|(window, known)| Some((*window, known.dialog()?)))
     }
 
-    /// Whether one that is in sight is about to be put elsewhere ([`Programs::dragged`]).
+    /// Whether one that is in sight is about to be put elsewhere, or its window is about to go ([`Programs::dragged`]).
     pub fn moves_a_dialog(&self, strips: &[Strip]) -> bool {
-        self.dialogs().any(|(window, _)| {
-            let is_seen = self.seen(window).is_some();
-            is_seen && self.put.get(&window) != Some(&self.place(window, strips))
+        let moves = |put: &Put, window: i64| Some(put) != self.place(window, strips).as_ref();
+        let goes =
+            |window: i64| self.seen(window).is_some() && self.place(window, strips).is_none();
+        self.dialogs().any(|(window, Dialog { of, .. })| {
+            let put = self.seen(window);
+            put.is_some_and(|put| moves(put, window) || goes(of))
         })
+    }
+
+    /// The dialogs the page of `strip` is to draw, each with its place on the screens: out of sight, though the tab of its
+    /// window is in front.
+    pub fn drawn_on(&self, strip: &Strip, strips: &[Strip]) -> BTreeMap<i64, Rect> {
+        let place = |(window, _): (i64, Dialog)| {
+            let (its, at, is_seen) = self.stands(window, strips)?;
+            let is_there =
+                at.meets(strip.rect) && (its.label == strip.label || strip.is_beside(its));
+            (is_there && !is_seen).then_some((window, at))
+        };
+        self.dialogs().filter_map(place).collect()
     }
 
     /// Sway has `windows` like this now: a dialog that is not where it was put was moved there, and stays so far from the middle
@@ -468,26 +514,51 @@ impl Programs {
         gone.is_some_and(|gone| matches!(gone.kind, Kind::Tab { .. }))
     }
 
-    /// These tabs are in front on the strip of `label`, and these windows stand in them.
-    pub fn stand(&mut self, label: &str, tabs: Vec<u32>, windows: Vec<Standing>) {
-        self.fronts.insert(label.to_string(), (tabs, windows));
+    /// This is in front on the strip of `label`.
+    pub fn stand(&mut self, label: &str, front: InFront) {
+        self.fronts.insert(label.to_string(), front);
     }
 
-    /// The place on the screens of the tab `window` stands in, all of which it may not fill.
-    pub fn room(&self, window: i64, strips: &[Strip]) -> Option<Put> {
+    /// The strip the tab of `window` is in front on, the place of that on the screens, all of which the window may not fill, and
+    /// whether it is there and no picture of it.
+    fn tab<'a>(&self, window: i64, strips: &'a [Strip]) -> Option<(&'a Strip, Rect, bool)> {
         strips.iter().find_map(|strip| {
-            let (_, windows) = self.fronts.get(&strip.label)?;
-            let at = windows.iter().find(|standing| standing.window == window)?;
-            Some((strip.workspace.clone(), strip.room(at)))
+            let front = self.fronts.get(&strip.label)?;
+            let there = front.windows.iter().map(|its| (its, true));
+            let mut all = there.chain(front.pictured.iter().map(|its| (its, false)));
+            let (its, is_there) = all.find(|(its, _)| its.window == window)?;
+            Some((strip, strip.on_screen(its.at), is_there))
         })
+    }
+
+    /// The place on the screens of the tab `window` stands in.
+    fn room(&self, window: i64, strips: &[Strip]) -> Option<Rect> {
+        let (_, room, is_there) = self.tab(window, strips)?;
+        is_there.then_some(room)
     }
 
     /// Where `window` is to be, with `strips` as they are.
     fn place(&self, window: i64, strips: &[Strip]) -> Option<Put> {
+        let (strip, at, is_seen) = self.stands(window, strips)?;
+        is_seen.then(|| (strip.workspace.clone(), at))
+    }
+
+    /// Whether a dialog `at` this place, whose window is on `strip` and out of sight, can stay: it reaches onto another
+    /// monitor, and lies over nothing that hangs on this one.
+    fn is_clear(&self, at: Rect, strip: &Strip, others: &[Rect]) -> bool {
+        let front = self.fronts.get(&strip.label);
+        let mut hanging = front.into_iter().flat_map(|front| &front.hanging);
+        others.iter().any(|other| at.meets(*other))
+            && !hanging.any(|over| at.meets(strip.on_screen(*over)))
+    }
+
+    /// The strip `window` is in front on, where it stands on the screens, and whether it is seen there: with something hanging
+    /// over it, that is where it was and will be again.
+    fn stands<'a>(&self, window: i64, strips: &'a [Strip]) -> Option<(&'a Strip, Rect, bool)> {
         let known = self.known.get(&window)?;
         match &known.kind {
             Kind::Tab { fixed } => {
-                let (workspace, room) = self.room(window, strips)?;
+                let (strip, room, is_there) = self.tab(window, strips)?;
                 let size = if *fixed {
                     Some(known.size)
                 } else if self.told.get(&window) == Some(&(room.width, room.height)) {
@@ -496,23 +567,26 @@ impl Programs {
                     // A size the client kept in its old pane does not constrain the new one.
                     None
                 };
-                Some((workspace, size.map_or(room, |size| room.middle(size))))
+                Some((strip, size.map_or(room, |size| room.middle(size)), is_there))
             }
             Kind::OverWindow(of) => {
-                let (workspace, at) = self.place(*of, strips)?;
-                let screen = strips.iter().find(|strip| strip.workspace == workspace)?;
-                let place = known.dialog()?.place(at, screen.rect);
-                Some((workspace, place))
+                let (strip, at, is_there) = self.stands(*of, strips)?;
+                let others = strip.others(strips);
+                let place = known.dialog()?.place(at, strip.rect, &others);
+                Some((
+                    strip,
+                    place,
+                    is_there || self.is_clear(place, strip, &others),
+                ))
             }
             Kind::OverTab { strip: label, tab } => {
                 let strip = strips.iter().find(|strip| strip.label == *label)?;
-                let (tabs, _) = self.fronts.get(label)?;
-                let is_front = tabs.contains(tab);
-                is_front.then(|| (strip.workspace.clone(), strip.rect.middle(known.size)))
+                let is_front = self.fronts.get(label)?.tabs.contains(tab);
+                is_front.then(|| (strip, strip.rect.middle(known.size), true))
             }
             Kind::Small { strip: label } => {
                 let strip = strips.iter().find(|strip| strip.label == *label)?;
-                Some((strip.workspace.clone(), strip.rect.corner(known.size)))
+                Some((strip, strip.rect.corner(known.size), true))
             }
         }
     }
@@ -527,7 +601,7 @@ impl Programs {
         if known.fullscreen {
             return None;
         }
-        let (_, room) = self.room(window, strips)?;
+        let room = self.room(window, strips)?;
         let room = if fixed { room.middle(known.size) } else { room };
         Some((room.width, room.height))
     }
@@ -535,7 +609,7 @@ impl Programs {
     /// `window` is seen to be of `size` now. One of another than its tab's room is told that again, and after that stays as it is,
     /// in the middle of what it leaves free.
     pub fn sized(&mut self, window: i64, size: (i64, i64), strips: &[Strip]) {
-        let room = self.room(window, strips).map(|(_, room)| room);
+        let room = self.room(window, strips);
         let (Some(room), Some(known)) = (room, self.known.get_mut(&window)) else {
             return;
         };
@@ -655,13 +729,14 @@ impl Programs {
     /// Whether a window that is in front on the strip of `label` may fill the screen: going to that strip leaves it be.
     pub fn stands_on(&self, label: &str, window: i64) -> bool {
         let front = self.fronts.get(label);
-        front.is_some_and(|(_, windows)| windows.iter().any(|at| at.window == window))
+        front.is_some_and(|front| front.windows.iter().any(|at| at.window == window))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::seams::Standing;
     use serde_json::json;
 
     /// Discord's updater, over which its own window comes.
@@ -670,14 +745,7 @@ mod tests {
         let mut programs = Programs::default();
         programs.opened(&window(41, 7, "floating_con", "home"), false);
         assert!(programs.passes(41));
-        let place = Standing {
-            window: 41,
-            x: 0.0,
-            y: 80.0,
-            width: 1920.0,
-            height: 1000.0,
-        };
-        programs.stand("browser-1", vec![3], vec![place]);
+        programs.stand("browser-1", front(vec![3], vec![standing(41, 0.0, 1920.0)]));
         programs.arrange(&strips(), |_| true);
         programs.opened(&window(42, 7, "con", "home"), false);
         assert_eq!(programs.over(42).collect::<Vec<_>>(), vec![41]);
@@ -742,12 +810,21 @@ mod tests {
     }
 
     fn standing(window: i64, x: f64, width: f64) -> Standing {
-        Standing {
-            window,
+        let (y, height) = (80.0, 1000.0);
+        let at = Area {
             x,
-            y: 80.0,
+            y,
             width,
-            height: 1000.0,
+            height,
+        };
+        Standing { window, at }
+    }
+
+    fn front(tabs: Vec<u32>, windows: Vec<Standing>) -> InFront {
+        InFront {
+            tabs,
+            windows,
+            ..InFront::default()
         }
     }
 
@@ -780,7 +857,7 @@ mod tests {
             arrange(&mut programs),
             "[con_id=41] mark --add intentic-tab-41, border none, move container to workspace \"99:Out of sight\""
         );
-        programs.stand("browser-2", vec![5], vec![standing(41, 0.0, 1920.0)]);
+        programs.stand("browser-2", front(vec![5], vec![standing(41, 0.0, 1920.0)]));
         assert_eq!(
             arrange(&mut programs),
             concat!(
@@ -790,7 +867,7 @@ mod tests {
         );
         assert!(arrange(&mut programs).is_empty(), "it is there");
         assert_eq!(programs.seen(41).map(|(_, rect)| rect.x), Some(1920));
-        programs.stand("browser-2", vec![6], Vec::new());
+        programs.stand("browser-2", front(vec![6], Vec::new()));
         assert_eq!(
             arrange(&mut programs),
             "[con_id=41] move container to workspace \"99:Out of sight\""
@@ -812,9 +889,9 @@ mod tests {
                 standing(43, 1285.0, 635.0),
             ]
         };
-        programs.stand("browser-1", vec![1, 2, 3], panes(635.0));
+        programs.stand("browser-1", front(vec![1, 2, 3], panes(635.0)));
         arrange(&mut programs);
-        programs.stand("browser-1", vec![1, 2, 3], panes(500.0));
+        programs.stand("browser-1", front(vec![1, 2, 3], panes(500.0)));
         assert_eq!(
             arrange(&mut programs),
             concat!(
@@ -829,7 +906,10 @@ mod tests {
     fn a_failed_request_retries_the_mark_and_placement_together() {
         let mut programs = Programs::default();
         programs.opened(&window(41, 7, "con", "home"), false);
-        programs.stand("browser-1", vec![1, 2, 3], vec![standing(41, 0.0, 635.0)]);
+        programs.stand(
+            "browser-1",
+            front(vec![1, 2, 3], vec![standing(41, 0.0, 635.0)]),
+        );
         assert!(!programs.arrange(&strips(), |_| false));
         assert!(programs.seen(41).is_none());
         let again = arrange(&mut programs);
@@ -842,10 +922,16 @@ mod tests {
     fn a_fullscreen_window_takes_the_latest_pane_only_on_exit() {
         let mut programs = Programs::default();
         programs.opened(&window(41, 7, "con", "home"), false);
-        programs.stand("browser-1", vec![1, 2, 3], vec![standing(41, 0.0, 635.0)]);
+        programs.stand(
+            "browser-1",
+            front(vec![1, 2, 3], vec![standing(41, 0.0, 635.0)]),
+        );
         arrange(&mut programs);
         programs.fullscreen(41, true);
-        programs.stand("browser-1", vec![1, 2, 3], vec![standing(41, 0.0, 320.0)]);
+        programs.stand(
+            "browser-1",
+            front(vec![1, 2, 3], vec![standing(41, 0.0, 320.0)]),
+        );
         assert!(arrange(&mut programs).is_empty());
         programs.fullscreen(41, false);
         assert!(arrange(&mut programs)
@@ -866,7 +952,7 @@ mod tests {
         assert_eq!(kind(&programs, 51), Kind::OverWindow(41));
         assert_eq!(kind(&programs, 52), Kind::OverWindow(42));
         assert_eq!(programs.typed_in(41), 51);
-        programs.stand("browser-1", vec![5], vec![standing(41, 0.0, 1000.0)]);
+        programs.stand("browser-1", front(vec![5], vec![standing(41, 0.0, 1000.0)]));
         let commands = arrange(&mut programs);
         // In the middle of it, after it, and as large as it came.
         let dialog = commands
@@ -880,12 +966,12 @@ mod tests {
         assert!(dialog.ends_with("move absolute position 300 px 480 px"));
         assert!(!dialog.contains("resize"));
         assert_eq!(programs.has_keys(51), Some(41), "the person is at that tab");
-        programs.stand("browser-1", vec![6], Vec::new());
+        programs.stand("browser-1", front(vec![6], Vec::new()));
         assert_eq!(arrange(&mut programs).matches(APART).count(), 2);
         // One that is left without its window has a tab.
         assert!(programs.gone(41));
         assert_eq!(kind(&programs, 51), Kind::Tab { fixed: true });
-        programs.stand("browser-1", vec![7], vec![standing(51, 0.0, 320.0)]);
+        programs.stand("browser-1", front(vec![7], vec![standing(51, 0.0, 320.0)]));
         let promoted = arrange(&mut programs);
         assert!(promoted.starts_with(
             "[con_id=51] unmark intentic-over-51-41, mark --add intentic-tab-51-fixed, border none"
@@ -898,7 +984,7 @@ mod tests {
         let mut programs = Programs::default();
         programs.opened(&window(41, 7, "con", "home"), false);
         programs.opened(&window(51, 7, "floating_con", "home"), false);
-        programs.stand("browser-1", vec![5], vec![standing(41, 0.0, 1920.0)]);
+        programs.stand("browser-1", front(vec![5], vec![standing(41, 0.0, 1920.0)]));
         arrange(&mut programs);
         let said = |programs: &Programs, right: i64, down: i64| {
             [(41, 0, 0), (51, right, down)].map(|(id, right, down)| {
@@ -921,13 +1007,13 @@ mod tests {
         assert!(!programs.moves_a_dialog(&strips()), "it is there");
         // Partly off the screen, as somebody has one out of the way.
         let dragged = said(&programs, 1000, -300);
-        programs.stand("browser-1", vec![5], Vec::new());
+        programs.stand("browser-1", front(vec![5], Vec::new()));
         assert!(programs.moves_a_dialog(&strips()));
         programs.dragged(&dragged.iter().collect::<Vec<_>>());
         arrange(&mut programs);
         assert_eq!(at(&programs, 51), None);
         assert!(!programs.moves_a_dialog(&strips()), "none is in sight");
-        programs.stand("browser-1", vec![5], vec![standing(41, 0.0, 1920.0)]);
+        programs.stand("browser-1", front(vec![5], vec![standing(41, 0.0, 1920.0)]));
         let commands = arrange(&mut programs);
         assert!(
             commands.ends_with("move absolute position 1760 px 180 px"),
@@ -945,7 +1031,7 @@ mod tests {
         let dragged = said(&programs, -500, 200);
         programs.dragged(&dragged.iter().collect::<Vec<_>>());
         let mut stands = |x: f64, width: f64| {
-            programs.stand("browser-1", vec![5], vec![standing(41, x, width)]);
+            programs.stand("browser-1", front(vec![5], vec![standing(41, x, width)]));
             arrange(&mut programs);
             at(&programs, 51).unwrap()
         };
@@ -953,6 +1039,85 @@ mod tests {
         assert_eq!(stands(964.0, 956.0), (742, 680));
         assert_eq!(stands(0.0, 956.0), (0, 680), "it would be off the screen");
         assert_eq!(stands(0.0, 1920.0), (260, 680));
+    }
+
+    /// The page has a picture of window 41 on the first monitor, over all of which its tab is, and this hangs there.
+    fn pictured(hanging: (f64, f64, f64, f64)) -> InFront {
+        let (x, y, width, height) = hanging;
+        let hanging = Area {
+            x,
+            y,
+            width,
+            height,
+        };
+        InFront {
+            tabs: vec![5],
+            pictured: vec![standing(41, 0.0, 1920.0)],
+            hanging: vec![hanging],
+            ..InFront::default()
+        }
+    }
+
+    /// Dialog 51, dragged by this much, once a panel hangs at the right of the first monitor, and the pages that are to draw it.
+    fn under_a_panel(right: i64, down: i64) -> (Programs, Vec<String>) {
+        let (mut programs, said) = with_a_dialog();
+        let dragged = said(&programs, right, down);
+        programs.stand("browser-1", pictured((1500.0, 40.0, 400.0, 300.0)));
+        assert!(programs.moves_a_dialog(&strips()));
+        programs.dragged(&dragged.iter().collect::<Vec<_>>());
+        arrange(&mut programs);
+        assert_eq!(at(&programs, 41), None);
+        let strips = strips();
+        let on = strips
+            .iter()
+            .filter(|strip| !programs.drawn_on(strip, &strips).is_empty());
+        let on = on.map(|strip| strip.label.clone()).collect();
+        (programs, on)
+    }
+
+    #[test]
+    fn a_dialog_on_another_monitor_stays_there_while_a_panel_hangs_over_its_window() {
+        // Its middle is at 960, 580. On this monitor alone, it goes with its window.
+        let (programs, on) = under_a_panel(-300, 0);
+        assert_eq!((at(&programs, 51), on), (None, vec!["browser-1".into()]));
+        // Over there.
+        let (mut programs, on) = under_a_panel(2000, 100);
+        assert_eq!((at(&programs, 51), on), (Some((2760, 580)), Vec::new()));
+        // Nor is it told anything once its window is back.
+        programs.stand("browser-1", front(vec![5], vec![standing(41, 0.0, 1920.0)]));
+        assert!(!arrange(&mut programs).contains("con_id=51"));
+        // Behind another tab, it is out of sight wherever it was.
+        programs.stand("browser-1", front(vec![6], Vec::new()));
+        arrange(&mut programs);
+        assert_eq!(at(&programs, 51), None);
+        let first = &strips()[0];
+        assert!(programs.drawn_on(first, &strips()).is_empty());
+        // Across both, beside the panel, and under it: there each page has its part to draw.
+        let (programs, on) = under_a_panel(1000, 100);
+        assert_eq!((at(&programs, 51), on), (Some((1760, 580)), Vec::new()));
+        let (programs, on) = under_a_panel(1000, -300);
+        let both = vec!["browser-1".into(), "browser-2".into()];
+        assert_eq!((at(&programs, 51), on), (None, both));
+    }
+
+    #[test]
+    fn a_dialog_on_another_monitor_is_not_moved_by_its_window_and_is_back_once_that_monitor_goes() {
+        let (mut programs, said) = with_a_dialog();
+        let dragged = said(&programs, 2000, 100);
+        programs.dragged(&dragged.iter().collect::<Vec<_>>());
+        programs.stand(
+            "browser-1",
+            front(vec![5], vec![standing(41, 964.0, 956.0)]),
+        );
+        arrange(&mut programs);
+        assert_eq!(at(&programs, 51), Some((2760, 580)));
+        let left = [strips().remove(0)];
+        programs.arrange(&left, |_| true);
+        assert_eq!(at(&programs, 51), Some((1520, 580)));
+        // The private tabs' strip is on the monitor of another, and no monitor of its own.
+        let mut private = strips().remove(0);
+        private.label = "browser-3".into();
+        assert!(left[0].others(&[left[0].clone(), private]).is_empty());
     }
 
     #[test]
@@ -978,7 +1143,7 @@ mod tests {
         large["rect"] = json!({ "x": 0, "y": 0, "width": 900, "height": 1040 });
         programs.opened(&large, false);
         for (x, there) in [(0.0, (0, 40)), (1285.0, (1020, 40))] {
-            programs.stand("browser-1", vec![5], vec![standing(41, x, 635.0)]);
+            programs.stand("browser-1", front(vec![5], vec![standing(41, x, 635.0)]));
             arrange(&mut programs);
             assert_eq!(at(&programs, 51), Some(there));
         }
@@ -988,7 +1153,7 @@ mod tests {
     fn a_window_of_one_size_that_is_nobodys_dialog_stands_in_the_middle_of_a_tab() {
         let mut programs = Programs::default();
         programs.opened(&window(41, 7, "floating_con", "home"), false);
-        programs.stand("browser-1", vec![5], vec![standing(41, 0.0, 1000.0)]);
+        programs.stand("browser-1", front(vec![5], vec![standing(41, 0.0, 1000.0)]));
         arrange(&mut programs);
         let (_, rect) = programs.seen(41).unwrap();
         assert_eq!(
@@ -996,7 +1161,7 @@ mod tests {
             (300, 480, 400, 200)
         );
         // What is seen of its tab is all the room there is.
-        let (_, room) = programs.room(41, &strips()).unwrap();
+        let room = programs.room(41, &strips()).unwrap();
         assert_eq!((room.x, room.y, room.width), (0, 80, 1000));
     }
 
@@ -1015,7 +1180,7 @@ mod tests {
         programs.opened(&in_a_frame(41, "con"), false);
         programs.opened(&in_a_frame(42, "floating_con"), true);
         let windows = vec![standing(41, 0.0, 1000.0), standing(42, 1000.0, 800.0)];
-        programs.stand("browser-1", vec![5, 6], windows);
+        programs.stand("browser-1", front(vec![5, 6], windows));
         let commands = arrange(&mut programs);
         let own = "resize set 406 px 230 px, move absolute position 1197 px 465 px";
         assert!(commands.ends_with(own), "{commands}");
@@ -1032,7 +1197,7 @@ mod tests {
     fn a_window_that_does_not_fill_its_tab_is_told_again_and_then_stands_in_the_middle() {
         let mut programs = Programs::default();
         programs.opened(&window(41, 7, "con", "home"), false);
-        programs.stand("browser-1", vec![5], vec![standing(41, 0.0, 1000.0)]);
+        programs.stand("browser-1", front(vec![5], vec![standing(41, 0.0, 1000.0)]));
         arrange(&mut programs);
         let at = |programs: &Programs| programs.seen(41).map(|(_, rect)| (rect.x, rect.y));
         let whole = "[con_id=41] resize set 1000 px 1000 px";
@@ -1063,7 +1228,7 @@ mod tests {
     fn a_window_larger_than_its_tab_is_told_again_and_then_left_at_its_corner() {
         let mut programs = Programs::default();
         programs.opened(&window(41, 7, "con", "home"), false);
-        programs.stand("browser-1", vec![5], vec![standing(41, 0.0, 1000.0)]);
+        programs.stand("browser-1", front(vec![5], vec![standing(41, 0.0, 1000.0)]));
         arrange(&mut programs);
         programs.sized(41, (1000, 1078), &strips());
         let commands = arrange(&mut programs);
@@ -1093,7 +1258,7 @@ mod tests {
         };
         let sizes = |programs: &mut Programs, width: f64| {
             let windows = vec![standing(41, 0.0, width), standing(42, width, 800.0)];
-            programs.stand("browser-1", vec![5, 6], windows);
+            programs.stand("browser-1", front(vec![5, 6], windows));
             arrange(programs)
                 .split("; ")
                 .filter_map(|command| {
@@ -1119,7 +1284,7 @@ mod tests {
         assert_eq!(programs.seen(41).map(|(_, rect)| rect.x), Some(0));
         // Out of sight and back, too.
         small(&mut programs);
-        programs.stand("browser-1", vec![7], Vec::new());
+        programs.stand("browser-1", front(vec![7], Vec::new()));
         arrange(&mut programs);
         assert_eq!(
             sizes(&mut programs, 900.0),
@@ -1157,10 +1322,10 @@ mod tests {
             tab: 5,
         };
         assert!(programs.add(&popup, kind, None).is_some());
-        programs.stand("browser-1", vec![5], Vec::new());
+        programs.stand("browser-1", front(vec![5], Vec::new()));
         arrange(&mut programs);
         assert_eq!(programs.seen(61).map(|(_, rect)| rect.x), Some(760));
-        programs.stand("browser-1", vec![6], Vec::new());
+        programs.stand("browser-1", front(vec![6], Vec::new()));
         arrange(&mut programs);
         assert_eq!(programs.seen(61), None);
     }
@@ -1182,7 +1347,7 @@ mod tests {
             "{said}"
         );
         assert!(!said.contains("resize"), "{said}");
-        programs.stand("browser-1", vec![3], vec![standing(41, 0.0, 1920.0)]);
+        programs.stand("browser-1", front(vec![3], vec![standing(41, 0.0, 1920.0)]));
         assert_eq!(arrange(&mut programs), "", "another tab is no news to it");
         assert_eq!(programs.has_keys(51), None);
         assert_eq!(programs.tabs().count(), 0);

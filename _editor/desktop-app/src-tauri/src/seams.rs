@@ -220,16 +220,36 @@ pub type Said = (i32, &'static str, Vec<u8>);
 #[cfg(target_os = "linux")]
 pub type Saying = std::pin::Pin<Box<dyn std::future::Future<Output = Said> + Send>>;
 
-/// A window that stands in a tab, and where, in the pixels of the window whose strip that is on.
+/// A part of a strip's window, in the pixels of that.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub struct Area {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// A window that stands in a tab, and where.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub struct Standing {
     /// The screen's number for it.
     pub window: i64,
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-    pub height: f64,
+    pub at: Area,
+}
+
+/// What a strip has in front.
+#[derive(Debug, Clone, Default, PartialEq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub struct InFront {
+    pub tabs: Vec<u32>,
+    /// The windows that stand in them.
+    pub windows: Vec<Standing>,
+    /// Those the strip's page has a picture of instead, for as long as something of its own hangs over them.
+    pub pictured: Vec<Standing>,
+    /// And where that hangs.
+    pub hanging: Vec<Area>,
 }
 
 /// The screen the app's windows stand on. Unanswered, it is any desktop's: every window of the app's is where the reader
@@ -254,9 +274,8 @@ pub trait Screen: Sync {
 
     /* The windows that stand in the browser's tabs (browser/programs.rs). */
 
-    /// These `tabs` are in front on the strip of `label`, and these windows stand in them, each in its place; every other of
-    /// that strip's is out of sight.
-    fn stands(&self, _app: &AppHandle, _label: &str, _tabs: Vec<u32>, _windows: Vec<Standing>) {}
+    /// The strip of `label` has this in front: every other window of its tabs is out of sight.
+    fn stands(&self, _app: &AppHandle, _label: &str, _front: InFront) {}
     /// The keyboard to one of them.
     fn keyboard_to(&self, _app: &AppHandle, _window: i64) {}
     /// The tab of one was closed: it is to end, or, `stays`, only to be out of sight.
@@ -265,14 +284,9 @@ pub trait Screen: Sync {
     fn picture_of(&self, _app: &AppHandle, _window: i64) -> Option<Vec<u8>> {
         None
     }
-    /// The same of all that stands over these `windows` on the strip of `label`, as one picture as large as that, seen through
-    /// everywhere else; none where nothing does. Blocks.
-    fn picture_over(
-        &self,
-        _app: &AppHandle,
-        _label: &str,
-        _windows: &[Standing],
-    ) -> Option<Vec<u8>> {
+    /// The same of every dialog that is out of sight on the strip of `label` once it has this in `front`, though its window's tab
+    /// is there: one picture as large as that strip, seen through everywhere else, or none. Blocks.
+    fn picture_over(&self, _app: &AppHandle, _label: &str, _front: InFront) -> Option<Vec<u8>> {
         None
     }
 

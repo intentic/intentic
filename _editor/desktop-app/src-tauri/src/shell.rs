@@ -172,14 +172,8 @@ impl crate::seams::Screen for Answers {
     }
 
     #[cfg(target_os = "linux")]
-    fn stands(
-        &self,
-        _app: &tauri::AppHandle,
-        label: &str,
-        tabs: Vec<u32>,
-        windows: Vec<crate::seams::Standing>,
-    ) {
-        places::stands(label, tabs, windows);
+    fn stands(&self, _app: &tauri::AppHandle, label: &str, front: crate::seams::InFront) {
+        places::stands(label, front);
     }
 
     #[cfg(target_os = "linux")]
@@ -202,9 +196,9 @@ impl crate::seams::Screen for Answers {
         &self,
         _app: &tauri::AppHandle,
         label: &str,
-        windows: &[crate::seams::Standing],
+        front: crate::seams::InFront,
     ) -> Option<Vec<u8>> {
-        picture::over(label, windows)
+        picture::over(label, front)
     }
 
     fn resized(&self, app: &tauri::AppHandle) {

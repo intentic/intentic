@@ -6,7 +6,7 @@
 //!
 //! One thread hears sway and what the browser asks, and says to sway what follows, one command after another.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
@@ -16,12 +16,12 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
-use super::programs::{Dialog, Kind, Known, Programs, Rect, Strip, APART};
+use super::programs::{Kind, Known, Programs, Rect, Strip, APART};
 use crate::browser::playing;
 use crate::browser::programs::{self as tabs, Window};
 use crate::browser::screen::{self, Monitor};
 use crate::browser::Program;
-use crate::seams::Standing;
+use crate::seams::InFront;
 use crate::setup_link::{SettingsSection, ShellTarget};
 use crate::state::AppState;
 use crate::sway as ipc;
@@ -59,7 +59,9 @@ struct Seen {
     workspaces: HashSet<String>,
     /// Where the app's main window is on one.
     own: Option<String>,
-    dialogs: BTreeMap<i64, Dialog>,
+    programs: Programs,
+    /// The dialogs each strip's page has a picture of, or was told to draw.
+    drawn: HashMap<String, BTreeSet<i64>>,
 }
 
 static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
@@ -90,23 +92,21 @@ pub(super) fn strips_now() -> Vec<(String, i64, Rect)> {
         .collect()
 }
 
-/// The strip of page `label`, and every dialog there is.
-pub(super) fn dialogs_on(label: &str) -> Option<(Strip, BTreeMap<i64, Dialog>)> {
+/// The windows there are and the strips they are on, for whoever draws those as they are about to be.
+pub(super) fn now() -> Option<(Programs, Vec<Strip>)> {
     let seen = seen();
     let seen = seen.as_ref()?;
-    let strip = seen.strips.iter().find(|strip| strip.label == label)?;
-    Some((strip.clone(), seen.dialogs.clone()))
+    Some((seen.programs.clone(), seen.strips.clone()))
 }
 
-/// The windows a dialog came up over, or went from, between these two times. Pure.
-fn asked_over(before: &BTreeMap<i64, Dialog>, now: &BTreeMap<i64, Dialog>) -> BTreeSet<i64> {
-    let each = |dialogs: &BTreeMap<i64, Dialog>| -> BTreeSet<(i64, i64)> {
-        let each = dialogs.iter().map(|(dialog, its)| (*dialog, its.of));
-        each.collect()
+/// The page of strip `label` draws the dialogs `now`: whether those are others than before.
+pub(super) fn draws(label: &str, now: BTreeSet<i64>) -> bool {
+    let mut seen = seen();
+    let Some(seen) = &mut *seen else {
+        return false;
     };
-    let (before, now) = (each(before), each(now));
-    let other = before.symmetric_difference(&now);
-    other.map(|(_, of)| *of).collect()
+    let before = seen.drawn.insert(label.to_string(), now.clone());
+    before.unwrap_or_default() != now
 }
 
 /// The strip of the monitor under a pointer `at` this place of the page of strip `label`.
@@ -130,8 +130,7 @@ enum Say {
     Began,
     Stands {
         label: String,
-        tabs: Vec<u32>,
-        windows: Vec<Standing>,
+        front: InFront,
     },
     Strips,
     ToStrip(String),
@@ -151,13 +150,9 @@ fn say(what: Say) {
     }
 }
 
-pub(super) fn stands(label: &str, tabs: Vec<u32>, windows: Vec<Standing>) {
+pub(super) fn stands(label: &str, front: InFront) {
     let label = label.to_string();
-    say(Say::Stands {
-        label,
-        tabs,
-        windows,
-    });
+    say(Say::Stands { label, front });
 }
 
 pub(super) fn strips_changed() {
@@ -585,11 +580,7 @@ impl Shell {
                 }
                 *self = Shell::new(&self.app);
             }
-            Say::Stands {
-                label,
-                tabs,
-                windows,
-            } => self.programs.stand(&label, tabs, windows),
+            Say::Stands { label, front } => self.programs.stand(&label, front),
             Say::Strips => {
                 self.look();
                 self.look_at_workspaces();
@@ -1004,18 +995,18 @@ impl Shell {
         }
         let own = self.own.and_then(|window| self.programs.seen(window));
         let own = own.map(|(workspace, _)| workspace.clone());
-        let dialogs: BTreeMap<i64, Dialog> = self.programs.dialogs().collect();
-        let (is_news, asked) = {
+        let is_news = {
             let mut seen = seen();
             let seen = seen.get_or_insert_with(Seen::default);
             seen.strips.clone_from(&self.strips);
-            let asked = asked_over(&seen.dialogs, &dialogs);
-            seen.dialogs = dialogs;
-            let was = std::mem::replace(&mut seen.own, own.clone());
-            (was != own, asked)
+            seen.programs.clone_from(&self.programs);
+            std::mem::replace(&mut seen.own, own.clone()) != own
         };
-        for window in asked {
-            tabs::dialogs_changed(&self.app, window);
+        for strip in &self.strips {
+            let drawn = self.programs.drawn_on(strip, &self.strips);
+            if draws(&strip.label, drawn.into_keys().collect()) {
+                tabs::dialogs_changed(&self.app, &strip.label);
+            }
         }
         if is_news {
             crate::shown::place_changed(&self.app);
@@ -1062,27 +1053,6 @@ mod tests {
     const SANDBOXES: &str = include_str!(
         "../../../../../_hosts/os/image/desktop/usr/lib/os/desktop/sandbox-windows.conf"
     );
-
-    #[test]
-    fn a_dialog_that_came_or_went_is_news_of_its_window_and_one_that_moved_is_not() {
-        let mut programs = Programs::default();
-        let mut opens = |id: i64, over: Option<i64>| {
-            let marks = over.map_or(json!([]), |of| json!([format!("intentic-over-{id}-{of}")]));
-            let window = json!({
-                "id": id, "pid": id, "type": "con", "marks": marks,
-                "sandbox_engine": "dev.intentic.trusted-sandbox", "sandbox_app_id": "home",
-                "rect": { "x": 0, "y": 0, "width": 300, "height": 350 },
-            });
-            programs.opened(&window, false).unwrap();
-            programs.dialogs().collect::<BTreeMap<_, _>>()
-        };
-        let (none, one) = (opens(41, None), opens(51, Some(41)));
-        let two = opens(52, Some(42));
-        assert_eq!(asked_over(&none, &one), BTreeSet::from([41]));
-        assert_eq!(asked_over(&two, &one), BTreeSet::from([42]));
-        assert_eq!(asked_over(&two, &none), BTreeSet::from([41, 42]));
-        assert_eq!(asked_over(&two, &two), BTreeSet::new());
-    }
 
     /// By the program itself, or by another that it started before it ended: the same app of the same sandbox.
     #[test]

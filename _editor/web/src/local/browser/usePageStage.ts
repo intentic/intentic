@@ -71,6 +71,7 @@ interface Said {
     readonly tabs: readonly number[];
     readonly own: readonly number[];
     readonly rows: readonly LocalBrowserRow[];
+    readonly hanging: readonly LocalBrowserCut[];
 }
 
 const same = (one: Said | undefined, other: Said): boolean => JSON.stringify(one) === JSON.stringify(other);
@@ -124,22 +125,25 @@ export const usePageStage = (
         stage,
         host.seesThrough === true ? undefined : { ...leaving, hold: (records) => (panes.value.some(isLaid) ? leaving.hold(records) : undefined) },
     );
+    // What a program's window may not lie over: a tooltip gives way to it.
+    const overPrograms = (): readonly LocalBrowserCut[] =>
+        covers.value.surfaces.flatMap((surface, at) => (isHint(surface) ? [] : covers.value.cuts.slice(at, at + 1)));
     // Seen through its shade, a dialog has the page itself behind it, and no program's window.
     const isStilled = (pane: StagePane): boolean =>
-        isLaid(pane) && (pane.program ? covers.value.surfaces.some((surface) => !isHint(surface)) : covers.value.whole && host.seesThrough !== true);
+        isLaid(pane) && (pane.program ? overPrograms().length > 0 : covers.value.whole && host.seesThrough !== true);
     let said: Said | undefined;
     // What the app was told last, once it is done with it: it hears what is said at the same time in any order, and an older
     // word heard last would stay.
     let heard: Promise<void> = Promise.resolve();
     const tell = (now: Said): Promise<void> => {
-        const place = (): Promise<void> => host.place(now.place, now.cuts, now.tabs, now.own, now.rows);
+        const place = (): Promise<void> => host.place(now.place, now.cuts, now.tabs, now.own, now.rows, now.hanging);
         heard = heard.then(place, place);
         return heard;
     };
     // The state asked for last: what an older one still waits for is dropped.
     let turn = 0;
     const stills = new Set<number>();
-    const over = useDialogsOver(host, dialogs);
+    const over = useDialogsOver(host, dialogs, overPrograms, BACK_MS);
 
     const say = async (now: Said): Promise<void> => {
         const release = leaving.release();
@@ -177,7 +181,7 @@ export const usePageStage = (
         done.filter((id) => !isBack(id)).forEach(drop);
         const programs = done.filter(isBack);
         if (own === turn && !now.some((pane) => pane.program && stilled.includes(pane.id))) {
-            over.putAway(isBack, BACK_MS);
+            over.putAway(isBack);
         }
         if (programs.length > 0) {
             setTimeout(() => own === turn && programs.forEach(drop), BACK_MS);
@@ -190,11 +194,11 @@ export const usePageStage = (
         const element = stage.value;
         if (element === null || panes.value.length === 0) {
             over.end();
-            over.putAway(() => false, 0);
+            over.putAway(() => false);
             return;
         }
         const now = panes.value;
-        const { cuts: hanging, surfaces } = covers.value;
+        const { cuts: covered, surfaces } = covers.value;
         const placeNow = (): LocalBrowserPlace => ({ ...placeOf(element), ...bar() });
         const place = placeNow();
         const tabs = now.map(({ id }) => id);
@@ -207,7 +211,8 @@ export const usePageStage = (
         }
         const away = now.filter((pane) => pane.drawn || isStilled(pane)).map(({ id }) => id);
         // Nothing is cut out of a page that is not there.
-        const cuts = away.length === now.length ? [] : hanging;
+        const cuts = away.length === now.length ? [] : covered;
+        const hanging = programs.length === 0 ? [] : overPrograms();
         const kept = host.seesThrough === true ? cuts : keptCuts(said?.cuts ?? [], cuts);
         const rows = now.filter((pane) => pane.row && !pane.drawn).map(({ id }) => [id, rowOf(id)] as const);
         const roomy = keptRows(said?.rows ?? [], rows);
@@ -223,14 +228,14 @@ export const usePageStage = (
             ...(programs.length === 0 ? [] : [within(over.show(programs, JSON.stringify(place)), PICTURE_MS, undefined)]),
         ]);
         if (away.length < now.length) {
-            await say({ place, cuts: kept, tabs, own: gone, rows: roomy });
+            await say({ place, cuts: kept, tabs, own: gone, rows: roomy, hanging });
         }
         if (own === turn) {
             await drawn;
         }
         if (own === turn) {
             const there = placeNow();
-            await say({ place: there, cuts, tabs, own: away, rows });
+            await say({ place: there, cuts, tabs, own: away, rows, hanging });
             over.follow(JSON.stringify(there));
             dropped(own, now, stilled);
         }
@@ -249,6 +254,6 @@ export const usePageStage = (
     onMounted(soon);
     onBeforeUnmount(() => {
         turn += 1;
-        void say({ place: undefined, cuts: [], tabs: [], own: [], rows: [] });
+        void say({ place: undefined, cuts: [], tabs: [], own: [], rows: [], hanging: [] });
     });
 };

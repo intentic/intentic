@@ -10,15 +10,16 @@
 //! what is out of sight. Only the frame around a sandbox's is sway's, and is nowhere but on the screen: where that has none to
 //! show, it is drawn here.
 
-use std::collections::BTreeMap;
+mod title;
+
 use std::process::{Command, Stdio};
 
 use serde_json::Value;
 
 use super::capture::frame::{png_of, Frame};
-use super::places::dialogs_on;
-use super::programs::{Dialog, Rect, Strip};
-use crate::seams::Standing;
+use super::places;
+use super::programs::{Programs, Rect, Strip};
+use crate::seams::InFront;
 use crate::sway as ipc;
 
 type Size = (i64, i64);
@@ -40,17 +41,23 @@ pub fn of(window: i64) -> Option<Vec<u8>> {
     drawn(window, false)?.png()
 }
 
-/// Of the dialogs over these windows of the strip of page `label`, a PNG; none where there are none. Blocks.
-pub fn over(label: &str, windows: &[Standing]) -> Option<Vec<u8>> {
-    let (strip, dialogs) = dialogs_on(label)?;
+/// Of the dialogs the page of strip `label` is to draw once that has this in `front`, a PNG; none where there are none. Blocks.
+pub fn over(label: &str, front: InFront) -> Option<Vec<u8>> {
+    let (mut programs, strips) = places::now()?;
+    let strip = strips.iter().find(|strip| strip.label == label)?;
+    programs.stand(label, front);
     let tree = ipc::tree().ok()?;
     let all = intentic_sway_ipc::windows(&tree);
-    let places = places(&all, windows, &strip, &dialogs);
-    if places.is_empty() {
+    let placed = placed(&mut programs, &all, strip, &strips);
+    let ids = placed
+        .iter()
+        .filter_map(|(window, _)| window["id"].as_i64());
+    places::draws(label, ids.collect());
+    if placed.is_empty() {
         return None;
     }
     let drawn = std::thread::scope(|scope| {
-        let each = places.iter().map(|(window, place)| {
+        let each = placed.iter().map(|(window, place)| {
             let drawn = scope.spawn(move || drawn(window, true));
             (*place, drawn)
         });
@@ -72,31 +79,26 @@ pub fn over(label: &str, windows: &[Standing]) -> Option<Vec<u8>> {
 /// A window, and its place in a picture.
 type Placed<'a> = (&'a Value, Rect);
 
-/// The dialogs over the ones of `windows` that are `standing` on the `strip`, the lowest first, each with its place on that:
-/// where it is, or where it comes up again if it is out of sight. Pure.
-fn places<'a>(
+/// The dialogs the page of `strip` is to draw, the lowest first, each with its place on that: where sway has it among `windows`
+/// by now, or where it comes up again if it is out of sight. Pure.
+fn placed<'a>(
+    programs: &mut Programs,
     windows: &[&'a Value],
-    standing: &[Standing],
     strip: &Strip,
-    dialogs: &BTreeMap<i64, Dialog>,
+    strips: &[Strip],
 ) -> Vec<Placed<'a>> {
-    let on_screen = |each: &Value, dialog: &Dialog| {
-        let room = standing.iter().find(|at| at.window == dialog.of)?;
-        let there = Rect::of(each)?;
-        if each["visible"] == true {
-            return Some(there);
-        }
-        let its = windows.iter().find(|its| its["id"] == dialog.of)?;
-        let its = Rect::of(its)?;
-        let at = strip.room(room).middle((its.width, its.height));
-        let Rect { x, y, .. } = dialog.place(at, strip.rect);
-        Some(Rect { x, y, ..there })
-    };
+    programs.dragged(windows);
+    let drawn = programs.drawn_on(strip, strips);
     let place = |each: &&'a Value| {
-        let dialog = dialogs.get(&each["id"].as_i64()?)?;
-        let at = on_screen(each, dialog)?;
+        let will_be = drawn.get(&each["id"].as_i64()?)?;
+        let is = Rect::of(each)?;
+        let at = if each["visible"] == true {
+            &is
+        } else {
+            will_be
+        };
         let (x, y) = (at.x - strip.rect.x, at.y - strip.rect.y);
-        Some((*each, Rect { x, y, ..at }))
+        Some((*each, Rect { x, y, ..is }))
     };
     windows.iter().filter_map(place).collect()
 }
@@ -122,6 +124,7 @@ fn drawn(window: &Value, round: bool) -> Option<Sheet> {
     framed(
         &own?,
         around.and_then(Sheet::of_ppm),
+        || title::of(&title::words(window), all.width),
         room,
         (all.width, all.height),
     )
@@ -169,40 +172,58 @@ fn room_in(window: &Value, all: Rect) -> Rect {
 
 /// `own` in its `room` in a frame of this `size`: from its corner, or in the middle of the room where it does not fill it, as
 /// sway has it (sway-tabs.patch). What it leaves free is seen through. Where there is no picture of the frame `around` it, that
-/// is as sway draws it, less the words in it. Pure.
-fn framed(own: &Sheet, around: Option<Sheet>, room: Rect, size: Size) -> Option<Sheet> {
+/// is as sway draws it, with this `title`. Pure.
+fn framed(
+    own: &Sheet,
+    around: Option<Sheet>,
+    title: impl FnOnce() -> Option<Sheet>,
+    room: Rect,
+    size: Size,
+) -> Option<Sheet> {
     let around = around.filter(|around| (around.width, around.height) == size);
     let mut all = match around {
         Some(around) => around,
-        None => {
-            let (width, height) = size;
-            let mut frame = Sheet::clear(size)?;
-            frame.fill(
-                Rect {
-                    x: 0,
-                    y: 0,
-                    width,
-                    height,
-                },
-                AMBER,
-            );
-            // Its line is as thick at the sides as over a title it has not.
-            if room.y > room.x {
-                let within = Rect {
-                    x: 1,
-                    y: 1,
-                    width: width - 2,
-                    height: room.y - 2,
-                };
-                frame.fill(within, TITLE);
-            }
-            frame
-        }
+        None => frame(size, room, title)?,
     };
     all.fill(room, [0; 4]);
     let at = room.middle((own.width, own.height));
     all.lay(own, at, room);
     Some(all)
+}
+
+/// The frame of this `size` around that `room`. Pure.
+fn frame(
+    (width, height): Size,
+    room: Rect,
+    title: impl FnOnce() -> Option<Sheet>,
+) -> Option<Sheet> {
+    let mut frame = Sheet::clear((width, height))?;
+    let all = Rect {
+        x: 0,
+        y: 0,
+        width,
+        height,
+    };
+    frame.fill(all, AMBER);
+    // Its line is as thick at the sides as over a title it has not.
+    if room.y > room.x {
+        let within = Rect {
+            x: 1,
+            y: 1,
+            width: width - 2,
+            height: room.y - 2,
+        };
+        frame.fill(within, TITLE);
+        if let Some(title) = title() {
+            let at = Rect {
+                x: title::ASIDE,
+                y: (room.y - title.height) / 2,
+                ..within
+            };
+            frame.lay(&title, at, within);
+        }
+    }
+    Some(frame)
 }
 
 /// Pixels of four bytes each, row after row: the fourth is how little is seen through.
@@ -318,8 +339,8 @@ fn laid(over: [u8; 4], under: [u8; 4]) -> [u8; 4] {
 
 #[cfg(test)]
 mod tests {
-    use super::super::programs::Programs;
     use super::*;
+    use crate::seams::{Area, Standing};
     use serde_json::json;
 
     /// `width` by `height` of one colour.
@@ -387,7 +408,10 @@ mod tests {
 
     #[test]
     fn its_picture_is_in_the_frame_and_never_over_it() {
-        let of = |own: &Sheet| drawn(&framed(own, Some(plain(7, 6, b'#')), ROOM, (7, 6)).unwrap());
+        let of = |own: &Sheet| {
+            let around = Some(plain(7, 6, b'#'));
+            drawn(&framed(own, around, || None, ROOM, (7, 6)).unwrap())
+        };
         let whole = [
             "#######", "#######", "#aaaaa#", "#aaaaa#", "#aaaaa#", "#######",
         ];
@@ -406,7 +430,8 @@ mod tests {
         let own = plain(5, 3, b'a');
         let line = char::from(AMBER[0]);
         let of = |room: Rect, around: Option<Sheet>| {
-            let framed = drawn(&framed(&own, around, room, (7, 6)).unwrap());
+            let words = || Some(plain(9, 1, b'w'));
+            let framed = drawn(&framed(&own, around, words, room, (7, 6)).unwrap());
             framed
                 .join(" ")
                 .replace(line, "#")
@@ -416,7 +441,7 @@ mod tests {
         for around in [None, Some(plain(6, 6, b'o'))] {
             assert_eq!(
                 of(titled, around),
-                "####### #=====# ####### #aaaaa# #aaaaa# #######"
+                "####### #====w# ####### #aaaaa# #aaaaa# #######"
             );
         }
         // Of a trusted one it is a line alone.
@@ -424,7 +449,8 @@ mod tests {
             of(rect(1, 1, 5, 4), None),
             "####### #aaaaa# #aaaaa# #aaaaa# #.....# #######"
         );
-        assert_eq!(framed(&own, None, ROOM, (0, 6)), None, "of no size");
+        let none = framed(&own, None, || None, ROOM, (0, 6));
+        assert_eq!(none, None, "of no size");
         let hex = |[red, green, blue, _]: [u8; 4]| format!("#{red:02x}{green:02x}{blue:02x}");
         let mut lines = include_str!(
             "../../../../../_hosts/os/image/desktop/usr/lib/os/desktop/sandbox-windows.conf"
@@ -444,25 +470,34 @@ mod tests {
         })
     }
 
-    fn standing(window: i64, x: f64, width: f64) -> Standing {
-        Standing {
-            window,
+    fn area(x: f64, y: f64, width: f64, height: f64) -> Area {
+        Area {
             x,
-            y: 80.0,
+            y,
             width,
-            height: 1000.0,
+            height,
         }
     }
 
-    /// Which dialogs are in the picture, and where, from the lowest up: on the second monitor, of what sway has as `windows`,
-    /// where 5 and 8 stand side by side, 6 and 7 are over 5 and 9 is over 8.
-    fn placed(windows: &[Value], windows_of: &[Standing]) -> Vec<(i64, Rect)> {
-        let strip = Strip {
-            label: "browser-2".into(),
-            workspace: "2:Intentic Browser".into(),
-            window: 2,
-            rect: rect(1920, 0, 1920, 1080),
-        };
+    fn standing(window: i64, x: f64, width: f64) -> Standing {
+        let at = area(x, 80.0, width, 1000.0);
+        Standing { window, at }
+    }
+
+    /// Which dialogs are in the picture of the second monitor's page, or the first's, and where, from the lowest up: of what sway
+    /// has as `windows`, where 5 and 8 stand side by side on the second, 6 and 7 are over 5 and 9 is over 8.
+    fn on(
+        nth: usize,
+        windows: &[Value],
+        pictured: &[Standing],
+        hanging: &[Area],
+    ) -> Vec<(i64, Rect)> {
+        let strips = [1, 2].map(|nth| Strip {
+            label: format!("browser-{nth}"),
+            workspace: format!("{nth}:Intentic Browser"),
+            window: nth,
+            rect: rect(1920 * (nth - 1), 0, 1920, 1080),
+        });
         let mut programs = Programs::default();
         for (id, over) in [
             (5, None),
@@ -481,44 +516,70 @@ mod tests {
             }
             programs.opened(&known, false).unwrap();
         }
-        let dialogs = programs.dialogs().collect();
+        let front = |windows: &[Standing], pictured: &[Standing], hanging: &[Area]| InFront {
+            tabs: vec![1, 2],
+            windows: windows.to_vec(),
+            pictured: pictured.to_vec(),
+            hanging: hanging.to_vec(),
+        };
+        // They were there before, and moved since.
+        let both = [standing(5, 0.0, 956.0), standing(8, 964.0, 956.0)];
+        programs.stand("browser-2", front(&both, &[], &[]));
+        programs.arrange(&strips, |_| true);
+        programs.stand("browser-2", front(&[], pictured, hanging));
         let windows: Vec<&Value> = windows.iter().collect();
-        let places = places(&windows, windows_of, &strip, &dialogs).into_iter();
-        let places = places.map(|(window, at)| (window["id"].as_i64().unwrap(), at));
-        places.collect()
+        let placed = placed(&mut programs, &windows, &strips[nth - 1], &strips).into_iter();
+        let placed = placed.map(|(window, at)| (window["id"].as_i64().unwrap(), at));
+        placed.collect()
+    }
+
+    fn all(seven: Rect, visible: bool) -> [Value; 5] {
+        [
+            window(5, "con", rect(1920, 80, 956, 1000), visible),
+            window(8, "con", rect(2884, 80, 956, 1000), visible),
+            window(7, "floating_con", seven, visible),
+            // Wider than its pane, under that.
+            window(6, "floating_con", rect(1920, 440, 1200, 280), visible),
+            window(9, "floating_con", rect(3162, 500, 400, 160), visible),
+        ]
     }
 
     #[test]
     fn dialogs_are_in_the_picture_where_they_are_on_the_strip() {
-        let all = |visible: bool| {
-            [
-                window(5, "con", rect(1920, 80, 956, 1000), visible),
-                window(8, "con", rect(2884, 80, 956, 1000), visible),
-                // Dragged over the strip, and one wider than its pane under that.
-                window(7, "floating_con", rect(2000, 40, 302, 162), visible),
-                window(6, "floating_con", rect(1920, 440, 1200, 280), visible),
-                window(9, "floating_con", rect(3162, 500, 400, 160), visible),
-            ]
-        };
         let both = [standing(5, 0.0, 956.0), standing(8, 964.0, 956.0)];
-        assert_eq!(
-            placed(&all(true), &both),
-            [
-                (7, rect(80, 40, 302, 162)),
-                (6, rect(0, 440, 1200, 280)),
-                (9, rect(1242, 500, 400, 160)),
-            ]
-        );
+        // One was dragged over the strip.
+        let dragged = rect(2000, 40, 302, 162);
+        let there = [
+            (7, rect(80, 40, 302, 162)),
+            (6, rect(0, 440, 1200, 280)),
+            (9, rect(1242, 500, 400, 160)),
+        ];
+        assert_eq!(on(2, &all(dragged, true), &both, &[]), there);
         // Of the windows in front alone.
-        assert_eq!(placed(&all(true), &both[1..]).len(), 1);
+        assert_eq!(on(2, &all(dragged, true), &both[1..], &[]).len(), 1);
         // Out of sight, each where it comes up again, whatever sway has made of its place there.
+        assert_eq!(on(2, &all(dragged, false), &both, &[]), there);
+    }
+
+    #[test]
+    fn a_dialog_that_reaches_onto_another_monitor_is_drawn_only_where_it_is_in_the_way() {
+        let both = [standing(5, 0.0, 956.0), standing(8, 964.0, 956.0)];
+        let on = |nth: usize, seven: Rect, hanging: Area| {
+            let drawn = on(nth, &all(seven, true), &both, &[hanging]).into_iter();
+            let mut its = drawn.filter(|(id, _)| *id == 7).map(|(_, at)| at);
+            its.next()
+        };
+        let panel = area(0.0, 40.0, 300.0, 400.0);
+        // Over there altogether, it is there itself: on neither page.
+        let there = rect(1000, 300, 302, 162);
+        assert_eq!([1, 2].map(|nth| on(nth, there, panel)), [None, None]);
+        // Half of it here, beside the panel and under it: each page has its half.
+        let across = rect(1820, 600, 302, 162);
+        assert_eq!([1, 2].map(|nth| on(nth, across, panel)), [None, None]);
+        let across = rect(1820, 300, 302, 162);
         assert_eq!(
-            placed(&all(false), &both),
-            [
-                (7, rect(327, 499, 302, 162)),
-                (6, rect(0, 440, 1200, 280)),
-                (9, rect(1242, 500, 400, 160)),
-            ]
+            [1, 2].map(|nth| on(nth, across, panel)),
+            [Some(across), Some(rect(-100, 300, 302, 162))]
         );
     }
 

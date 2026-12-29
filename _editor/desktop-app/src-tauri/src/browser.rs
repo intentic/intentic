@@ -735,7 +735,7 @@ fn draw(app: &AppHandle, label: &str) {
             }
             _ => None,
         };
-        let (tabs, fronts, plan, place, cuts, session, windows) = {
+        let (tabs, fronts, plan, place, cuts, session, in_front) = {
             let mut hosts = browser.hosts();
             let session = if hosts.get(&label).is_some_and(|held| held.private.is_some()) {
                 // The pages that hold the private session now, which another joins.
@@ -769,7 +769,9 @@ fn draw(app: &AppHandle, label: &str) {
                 .collect();
             held.stage.folds(folded);
             let plan = held.stage.next(&fronts);
-            let windows = programs::laid(held, &plan.programs, across);
+            let hanging = held.stage.hanging();
+            let in_front =
+                programs::in_front(held, &plan.programs, &plan.pictured, hanging, across);
             (
                 held.tabs.list().to_vec(),
                 held.front(),
@@ -777,7 +779,7 @@ fn draw(app: &AppHandle, label: &str) {
                 held.stage.place(),
                 held.stage.cuts().to_vec(),
                 session,
-                windows,
+                in_front,
             )
         };
         small::drawn(&handle, &label, if drawn { &fronts } else { &[] });
@@ -841,7 +843,7 @@ fn draw(app: &AppHandle, label: &str) {
             engine::window::laid(&handle, &label, &plan, &cuts);
         }
         if screen::is(&label) {
-            crate::seams::screen().stands(&handle, &label, fronts.clone(), windows);
+            crate::seams::screen().stands(&handle, &label, in_front);
         }
         for id in &plan.ask {
             bring_up(&handle, *id);
@@ -2497,6 +2499,7 @@ pub async fn browser_place(
     tabs: Vec<u32>,
     own: Vec<u32>,
     rows: Vec<(u32, f64)>,
+    hanging: Vec<Cut>,
 ) -> Result<(), String> {
     refused(&webview)?;
     let app = webview.app_handle();
@@ -2507,7 +2510,8 @@ pub async fn browser_place(
         .get_mut(webview.label())
         .is_some_and(|host| {
             let front = host.front();
-            host.stage.said(place, cuts, &tabs, &own, &rows, &front)
+            let hangs = host.stage.hangs(hanging);
+            host.stage.said(place, cuts, &tabs, &own, &rows, &front) || hangs
         });
     if moved {
         draw(app, webview.label());
@@ -2552,23 +2556,24 @@ pub async fn browser_picture(webview: View, id: u32) -> Result<tauri::ipc::Respo
     Ok(tauri::ipc::Response::new(picture.unwrap_or_default()))
 }
 
-/// The dialogs over the windows in front, as they look now: one picture as large as the host, seen through everywhere else, as
-/// image bytes; empty where there are none.
+/// The dialogs this page is to draw while it has a picture of the windows in the tabs `own`, over which this hangs, as they
+/// look now: one picture as large as the host, seen through everywhere else, as image bytes; empty where there are none.
 #[tauri::command]
-pub async fn browser_dialogs(webview: View) -> Result<tauri::ipc::Response, String> {
+pub async fn browser_dialogs(
+    webview: View,
+    own: Vec<u32>,
+    hanging: Vec<Cut>,
+) -> Result<tauri::ipc::Response, String> {
     refused(&webview)?;
     let (app, label) = (webview.app_handle().clone(), webview.label().to_string());
     let across = across(&app, &label);
-    let windows = {
+    let front = {
         let browser = app.state::<Browser>();
         let hosts = browser.hosts();
         let host = hosts.get(&label);
-        host.map_or_else(Vec::new, |host| programs::standing(host, across))
+        host.map(|host| programs::under(host, &own, &hanging, across))
     };
-    if windows.is_empty() {
-        return Ok(tauri::ipc::Response::new(Vec::new()));
-    }
-    let taken = move || crate::seams::screen().picture_over(&app, &label, &windows);
+    let taken = move || crate::seams::screen().picture_over(&app, &label, front?);
     let picture = tauri::async_runtime::spawn_blocking(taken).await;
     let picture = picture.unwrap_or_default().unwrap_or_default();
     Ok(tauri::ipc::Response::new(picture))

@@ -1095,7 +1095,7 @@ const pageVerbs = (given: Given, args: InvokeArgs | undefined): Verbs => ({
     browser_act: () => act(given.act),
     browser_place: () => place(given),
     browser_picture: () => picture(Number(given.id)),
-    browser_dialogs: dialogsPicture,
+    browser_dialogs: () => dialogsPicture(given.own),
     browser_focus_page: () => undefined,
     browser_elsewhere: () => (isPrivate ? [] : ELSEWHERE),
     browser_reading: () => {

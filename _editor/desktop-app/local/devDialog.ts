@@ -37,7 +37,7 @@ const drawn = (): HTMLCanvasElement => {
 const open = (id: number): Dialog => {
     const dialog = { look: drawn(), at: { x: 0, y: 0 } };
     dialogs.set(id, dialog);
-    void emit(`browser://dialogs`, id);
+    void emit(`browser://dialogs`);
     return dialog;
 };
 const late = new Set<number>();
@@ -69,9 +69,9 @@ export const layDialogs = (now: typeof windows): void => {
     }
 };
 
-/** All there are in front in one picture as large as this page, none where there are none. */
-export const dialogsPicture = async (): Promise<ArrayBuffer> => {
-    const there = windows.flatMap(({ id }) => dialogs.get(id) ?? []);
+/** Those over the windows of tabs `own` in one picture as large as this page, none where there are none. */
+export const dialogsPicture = async (own: readonly number[]): Promise<ArrayBuffer> => {
+    const there = windows.flatMap(({ id }) => (own.includes(id) ? (dialogs.get(id) ?? []) : []));
     if (there.length === 0) {
         return new ArrayBuffer(0);
     }

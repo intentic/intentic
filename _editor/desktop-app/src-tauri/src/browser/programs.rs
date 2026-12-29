@@ -16,10 +16,11 @@
 //! strip is told and as one is pressed ([`equip`]). A press opens the app's page beside it, which asks for that command as it
 //! asks for an app, and gives its tab to the window that comes.
 
+use super::stage::{Cut, Place};
 use super::tabs::{Drawn, Program, Tab};
 use super::{bar, pinned_apps};
 use super::{changed, editor, focus_front, forget, moving, screen, Browser, Host};
-use crate::seams::Standing;
+use crate::seams::{Area, InFront, Standing};
 use crate::setup_link::apps::{Command, Installed};
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -344,21 +345,54 @@ pub fn asks(app: &AppHandle, window: i64) {
 
 const DIALOGS_EVENT: &str = "browser://dialogs";
 
-/// A dialog came up over `window`, or went: the strip that may have a picture of those up has another to draw ([`standing`]).
+/// The dialogs the page of strip `label` is to draw are others than it has a picture of.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub fn dialogs_changed(app: &AppHandle, window: i64) {
-    if let Some((label, id)) = at(app, window) {
-        super::view::say(app, &label, DIALOGS_EVENT, id);
-    }
+pub fn dialogs_changed(app: &AppHandle, label: &str) {
+    super::view::say(app, label, DIALOGS_EVENT, ());
 }
 
-/// The windows in front of `host`, which is `width` wide, each in the place its tab has there, whether it is in that or this
-/// page has a picture of it. Pure.
-pub(super) fn standing(host: &Host, width: f64) -> Vec<Standing> {
+/// What `host`, which is `width` wide, has in front once its page has a picture of the windows in the tabs `own`, over which
+/// this hangs. Pure.
+pub(super) fn under(host: &Host, own: &[u32], hanging: &[Cut], width: f64) -> InFront {
     let panes = host.tabs.panes();
     let place = |(id, _): &(u32, f64)| Some((*id, host.stage.pane_of(*id, &panes)?));
-    let places: Vec<(u32, super::stage::Place)> = panes.iter().filter_map(place).collect();
-    laid(host, &places, width)
+    let places = panes.iter().filter_map(place);
+    let (pictured, programs): (Vec<_>, Vec<_>) = places.partition(|(id, _)| own.contains(id));
+    in_front(host, &programs, &pictured, hanging, width)
+}
+
+/// The same with the windows in these places of it, and the pictures in those.
+pub(super) fn in_front(
+    host: &Host,
+    programs: &[(u32, Place)],
+    pictured: &[(u32, Place)],
+    hanging: &[Cut],
+    width: f64,
+) -> InFront {
+    let whole = host.stage.place().unwrap_or_default();
+    let area = |cut: &Cut| {
+        let Cut {
+            x,
+            y,
+            width: across,
+            height,
+            ..
+        } = *cut;
+        let place = Place {
+            x,
+            y,
+            width: across,
+            height,
+            ..whole
+        };
+        area_of(place.over(width))
+    };
+    InFront {
+        tabs: host.front(),
+        windows: laid(host, programs, width),
+        pictured: laid(host, pictured, width),
+        hanging: hanging.iter().map(area).collect(),
+    }
 }
 
 /* THE APP'S MAIN WINDOW (2026-12-28), whose tab is called after the page that is in it, and has that page's mark. */
@@ -517,23 +551,22 @@ pub fn has_keys(app: &AppHandle, window: i64) {
 }
 
 /// What the screen is to put where on the strip of `label`, of what its stage has for windows.
-pub(super) fn laid(
-    host: &Host,
-    programs: &[(u32, super::stage::Place)],
-    width: f64,
-) -> Vec<Standing> {
-    let standing = |(id, place): &(u32, super::stage::Place)| {
+fn laid(host: &Host, programs: &[(u32, Place)], width: f64) -> Vec<Standing> {
+    let standing = |(id, place): &(u32, Place)| {
         let window = host.tabs.get(*id)?.window?;
-        let place = place.over(width);
-        Some(Standing {
-            window,
-            x: place.x,
-            y: place.y,
-            width: place.width,
-            height: place.height,
-        })
+        let at = area_of(place.over(width));
+        Some(Standing { window, at })
     };
     programs.iter().filter_map(standing).collect()
+}
+
+fn area_of(place: Place) -> Area {
+    Area {
+        x: place.x,
+        y: place.y,
+        width: place.width,
+        height: place.height,
+    }
 }
 
 #[cfg(test)]
@@ -798,7 +831,7 @@ mod tests {
     fn a_window_is_laid_in_the_pixels_of_the_strips_own_window() {
         let mut host = Host::default();
         host.tabs.open(Tab::standing(1, Program::App, 41, "GIMP"));
-        let place = super::super::stage::Place {
+        let place = Place {
             x: 0.0,
             y: 80.0,
             width: 1000.0,
@@ -810,8 +843,22 @@ mod tests {
         let laid = laid(&host, &[(1, place), (9, place)], 2000.0);
         assert_eq!(laid.len(), 1);
         assert_eq!(
-            (laid[0].window, laid[0].y, laid[0].width),
+            (laid[0].window, laid[0].at.y, laid[0].at.width),
             (41, 160.0, 2000.0)
         );
+        // So is what hangs over it, while the page has a picture of it.
+        host.stage
+            .said(Some(place), Vec::new(), &[1], &[], &[], &[1]);
+        let menu = Cut {
+            x: 700.0,
+            y: 60.0,
+            width: 200.0,
+            height: 100.0,
+            round: 8.0,
+        };
+        let front = under(&host, &[1], &[menu], 2000.0);
+        assert_eq!((front.windows, front.pictured), (Vec::new(), laid));
+        let menu = front.hanging[0];
+        assert_eq!((menu.x, menu.y, menu.width), (1400.0, 120.0, 400.0));
     }
 }
