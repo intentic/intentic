@@ -3,8 +3,9 @@ From: intentic <agent@intentic.dev>
 Date: Wed, 23 Dec 2026 20:46:09 +0000
 Subject: [PATCH] Ship libffmpeg.so with the engine
 
-With is_component_ffmpeg=true the media library is a file of its own, which CEF's packaging does not know about. A file
-of its own can be swapped for another, as its licence asks for. From vetra-browser/cef-builds (MIT, Copyright (c) 2026 Vetra).
+Ours: with is_component_ffmpeg=true, which CEF does not build with, the media library is a file of its own that its
+packaging does not know about. A file of its own can be swapped for another, as its licence asks for. The line itself is
+vetra-browser/cef-builds' (MIT, Copyright (c) 2026 Vetra).
 ---
  tools/make_distrib.py | 1 +
  1 file changed, 1 insertion(+)

@@ -10,6 +10,10 @@
 # up, leaves its work folder as the artifact `state-<engine>`, and the next goes on from it. So does the next run, where
 # this one failed: a mistake in the last step costs that step and not the ten hours before it.
 #
+# What a build on main compiled is the artifact `compiled-browser-engine`, and the next version's takes from it each file
+# that would compile to the same bytes (ccache.conf). Between two versions of Chrome that is from none, where Chrome's profile
+# of how it is used is new, to nearly all. A change of our own finds nearly all.
+#
 # What passes `check` is published, in the one release `browser-engine`: an archive of each engine, and newest.json, which
 # names the newest with its size and its hash. From there the desktop app's next version takes it
 # (browser-program.yml), with proof that this workflow made it on main (newest.sh). A build that will not start or fails
@@ -75,9 +79,28 @@ jobs:
           printf '%s\n' "publish=$publish" "build=$build" "built-by=$by" >> "$GITHUB_OUTPUT"
           echo "Chrome serves $CHROMIUM, CEF's branch is on $CEF_CHROMIUM. $NAME: to build $build, to publish $publish." >> "$GITHUB_STEP_SUMMARY"
 
-  build:
+  # Before the hours a build takes: a Chromium that moved away from under a patch is known within minutes.
+  patches:
     needs: target
     if: needs.target.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+      - name: Does every patch fit
+        env:
+          CHROMIUM: ${{ needs.target.outputs.chromium }}
+          CEF_BRANCH: ${{ needs.target.outputs.cef-branch }}
+          CEF_COMMIT: ${{ needs.target.outputs.cef-commit }}
+        run: node _editor/browser-engine/scripts/check/patches.ts
+
+  build:
+    needs: [target, patches]
     # One after another, and a part that fails stops the rest. The first to run fetches the sources, and a part that
     # finds the engine already packaged does nothing.
     strategy:
@@ -97,6 +120,7 @@ jobs:
       ENGINE_WORK: /mnt/engine
       ENGINE_STATE: ${{ github.workspace }}/engine-state
       ENGINE_OUT: ${{ github.workspace }}/engine-out
+      ENGINE_COMPILED: ${{ github.workspace }}/engine-compiled
       NAME: ${{ needs.target.outputs.name }}
       CHROMIUM: ${{ needs.target.outputs.chromium }}
       CEF_BRANCH: ${{ needs.target.outputs.cef-branch }}
@@ -113,11 +137,12 @@ jobs:
           # The newest state of this very engine, this run's or an earlier one's, and only this repository's own: what is
           # unpacked from it is run.
           left="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=state-$NAME" --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id)] | max_by(.created_at) | .workflow_run.id // empty')"
+          # What builds of any version compiled, and only main's: objects from it go into this one.
+          compiled="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=compiled-browser-engine" --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id and .workflow_run.head_branch == "main")] | max_by(.created_at) | .workflow_run.id // empty')"
           at=nothing
           if [ -n "$left" ]; then at=started; fi
           if grep -qxF "$NAME" <<< "$names"; then at=finished; fi
-          echo "at=$at" >> "$GITHUB_OUTPUT"
-          echo "left=$left" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "at=$at" "left=$left" "compiled=$compiled" >> "$GITHUB_OUTPUT"
       - if: steps.before.outputs.at != 'finished'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -126,6 +151,17 @@ jobs:
         run: _editor/browser-engine/scripts/build.sh machine
       - if: steps.before.outputs.at == 'nothing'
         run: _editor/browser-engine/scripts/build.sh fetch
+      # What earlier builds compiled. Without it, or with a damaged one, the build takes its full time and is the same build.
+      - if: steps.before.outputs.at == 'nothing' && steps.before.outputs.compiled != ''
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compiled-browser-engine
+          path: ${{ env.ENGINE_COMPILED }}
+          run-id: ${{ steps.before.outputs.compiled }}
+          github-token: ${{ github.token }}
+      - if: steps.before.outputs.at == 'nothing'
+        run: _editor/browser-engine/scripts/build.sh take
       - if: steps.before.outputs.at == 'started'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -150,6 +186,21 @@ jobs:
           compression-level: 0
           retention-days: 2
           overwrite: true
+      # Before the packaging, so that a mistake there keeps it. Losing it costs the next build time, so it fails nothing.
+      - if: steps.compile.outputs.status == 'finished' && github.ref == 'refs/heads/main'
+        id: keep
+        continue-on-error: true
+        run: _editor/browser-engine/scripts/build.sh keep
+      - if: steps.keep.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compiled-browser-engine
+          path: ${{ env.ENGINE_COMPILED }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+          overwrite: true
       - if: steps.compile.outputs.status == 'finished'
         run: _editor/browser-engine/scripts/build.sh package
       - if: steps.compile.outputs.status == 'finished'
@@ -160,11 +211,10 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-  # The window Intentic Browser needs, on the engine that was just built, on X11 and on Wayland: first in a small program
-  # that asks the engine alone, then in the program the browser's windows are really in.
+  # What it asks is in the action, which browser-engine-checks.yml has asked of the newest published engine already.
   check:
     needs: [target, build]
-    if: ${{ !cancelled() && needs.target.outputs.publish == 'true' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.target.outputs.publish == 'true' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.target.outputs.build == 'false')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -188,30 +238,14 @@ jobs:
           path: engine-out
           run-id: ${{ needs.target.outputs.built-by || github.run_id }}
           github-token: ${{ github.token }}
-      # Ubuntu 24.04 lets a program make the namespaces the page sandbox is built from only when an AppArmor profile
-      # says so, and switching the sandbox off would leave out one of the things this checks.
-      - name: Unpack, and allow the page sandbox
+      - name: Unpack
         id: unpack
         run: |
           echo "sha256=$(sha256sum "engine-out/$NAME.tar.zst" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           mkdir engine && zstd -q -d --long=26 -c "engine-out/$NAME.tar.zst" | tar -xf - -C engine --strip-components=1
-          sudo apt-get update -q && sudo apt-get install -y -q dbus-daemon ninja-build weston xdotool xvfb
-          printf '%s\n' 'abi <abi/4.0>,' \
-            'profile engine-check /tmp/engine-check/app/host flags=(unconfined) {' '  userns,' '}' \
-            'profile intentic-browser /tmp/browser/intentic-browser flags=(unconfined) {' '  userns,' '}' > engine-check.apparmor
-          sudo apparmor_parser --replace engine-check.apparmor
-      - name: Cisco's decoder, as each computer fetches it
-        run: _editor/browser-engine/scripts/openh264.sh /tmp/cisco/openh264.so
-      - name: Can it carry the browser's window
-        env:
-          ENGINE_CHECK_BUILD: /tmp/engine-check
-          OPENH264_LIBRARY: /tmp/cisco/openh264.so
-        run: _editor/browser-engine/scripts/check/run.sh engine
-      - name: Intentic Browser's windows on it
-        run: |
-          _editor/browser-engine/scripts/browser.sh engine /tmp/browser/intentic-browser
-          node _editor/browser-engine/scripts/check/windows.ts /tmp/browser/intentic-browser engine x11
-          node _editor/browser-engine/scripts/check/windows.ts /tmp/browser/intentic-browser engine wayland
+      - uses: ./.github/actions/browser-engine-check
+        with:
+          engine: engine
 
   # One release holds every engine, so the page people look for the app's versions on names it once. It is a pre-release and
   # never the latest, which is what the app's own downloads go by.

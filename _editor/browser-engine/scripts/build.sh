@@ -6,9 +6,11 @@
 #   build.sh machine     free the disk and install what a build needs (a throwaway machine only)
 #   build.sh patches     CEF's branch with our patches on it, and nothing else: do they still fit?
 #   build.sh fetch       that, with the Chromium named by scripts/target.ts under it, configured
+#   build.sh take        what the builds before compiled, out of ENGINE_COMPILED, for ccache to look in (ccache.conf)
 #   build.sh compile     compile until UNTIL_MINUTE after JOB_START; says status=running or status=finished
 #   build.sh save        pack the work folder into ENGINE_STATE, emptying it as it goes
 #   build.sh restore     the other way round
+#   build.sh keep        what this build compiled or took, into ENGINE_COMPILED for the next one
 #   build.sh package     the engine as it goes out (engine.sh), one archive in ENGINE_OUT
 #
 # The names scripts/target.ts prints come in as the environment: CHROMIUM, CEF_BRANCH, CEF_COMMIT, GN_DEFINES, NAME.
@@ -20,7 +22,7 @@ ours="$work/cef-ours"
 src="$work/chromium/src"
 config=Release_GN_x64
 out="$src/out/$config"
-export PATH="$work/depot_tools:$PATH"
+export PATH="$work/depot_tools:$PATH" CCACHE_CONFIGPATH="$package/ccache.conf"
 
 say() {
   echo "$1"
@@ -36,7 +38,19 @@ machine() {
   sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
   sudo mkdir -p "$work"
   sudo chown "$(id -u):$(id -g)" "$work"
+  compiler_cache
   df -h "$work"
+}
+
+# Not Ubuntu's, which knows nothing of the module Chromium reads its headers as and would hand back what was compiled with
+# another. Not the static one of its own either: it reads the compiler and the profile, half a gigabyte, anew for every file.
+compiler_cache() {
+  local name=ccache-4.14.4-linux-x86_64-glibc sha256=dbc51b98cf6813a9c46b410d1859a010043a20e161f762e483079f87af6f34ba archive
+  archive="$(mktemp)"
+  curl -sSfL --retry 5 --retry-all-errors -o "$archive" "https://github.com/ccache/ccache/releases/download/v4.14.4/$name.tar.xz"
+  echo "$sha256  $archive" | sha256sum --check --quiet
+  sudo tar -xJf "$archive" -C /usr/local/bin --strip-components=1 "$name/ccache"
+  rm -f "$archive"
 }
 
 # Chromium's own list of system packages. It comes with the sources, so it runs after them.
@@ -83,6 +97,19 @@ licences() {
   grep -rqF --include='*.ninja' 'libavcodec/libopenh264dec.c' "$ffmpeg" || fail "nothing would load Cisco's decoder"
 }
 
+# None, or one that does not unpack, and this build compiles everything: hours, and nothing else. An entry that is damaged
+# inside ccache finds by its checksum.
+take() {
+  local archive="${ENGINE_COMPILED:?}/compiled.tar"
+  if [[ ! -f "$archive" ]]; then
+    echo "Nothing from an earlier build: this one compiles everything."
+  elif ! tar -C "$work" -xf "$archive" || ! ccache --zero-stats; then
+    echo "::warning::What earlier builds compiled does not unpack: this one compiles everything."
+    rm -rf "$work/ccache"
+  fi
+  rm -rf "$ENGINE_COMPILED"
+}
+
 compile() {
   local minutes=$((${UNTIL_MINUTE:-285} - ($(date +%s) - ${JOB_START:?}) / 60)) code=0
   export DEPOT_TOOLS_UPDATE=0
@@ -118,6 +145,17 @@ restore() {
   [[ ! -f "$src/build/install-build-deps.sh" ]] || packages
 }
 
+# Without what no build has used for three days, which is a version gone by: a build that failed and went on the next night
+# is younger. The folder empties as the archive grows, as in save.
+keep() {
+  mkdir -p "${ENGINE_COMPILED:?}"
+  ccache --evict-older-than 3d
+  # How much was taken, where the run's page shows it.
+  printf '%s\n' '```' "$(ccache --show-stats)" '```' | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  tar -C "$work" --remove-files -cf "$ENGINE_COMPILED/compiled.tar" ccache
+  du -sh "$ENGINE_COMPILED"
+}
+
 package() {
   local made
   mkdir -p "${ENGINE_OUT:?}" "$work/distrib"
@@ -137,6 +175,6 @@ package() {
 }
 
 case "${1:-}" in
-  machine | patches | fetch | compile | save | restore | package) "$1" ;;
-  *) fail "build.sh machine|patches|fetch|compile|save|restore|package" ;;
+  machine | patches | fetch | take | compile | save | restore | keep | package) "$1" ;;
+  *) fail "build.sh machine|patches|fetch|take|compile|save|restore|keep|package" ;;
 esac

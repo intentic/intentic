@@ -1,0 +1,95 @@
+# WHAT A BUILD OF THE ENGINE WOULD FAIL ON, asked in minutes (_editor/browser-engine). A build takes hours and asks all of
+# it at its end, so every change to the package is asked first:
+#
+# `patches`: does every patch, ours and CEF's, fit the Chromium a build would be made of today? browser-engine.yml asks once
+# more before each build, because Chromium moves when nothing here does.
+#
+# `steps`: do the build's scripts get through all they do around compiling? The last of it comes after ten hours.
+#
+# `windows`: do the check's scripts and the windows' program, as they are now, pass on the newest published engine?
+name: Browser engine (checks)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - _editor/browser-engine/**
+      - "!_editor/browser-engine/README.md"
+      - .github/actions/browser-engine-check/**
+      - .github/workflows/browser-engine-checks.yml
+  pull_request:
+    paths:
+      - _editor/browser-engine/**
+      - "!_editor/browser-engine/README.md"
+      - .github/actions/browser-engine-check/**
+      - .github/workflows/browser-engine-checks.yml
+  workflow_dispatch:
+
+# On main a run that started finishes, and of the pushes that came meanwhile only the newest is asked.
+concurrency:
+  group: browser-engine-checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  patches:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+      - name: Does every patch fit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node _editor/browser-engine/scripts/check/patches.ts
+
+  steps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      ENGINE_WORK: /mnt/engine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: _editor/browser-engine/scripts/build.sh machine
+      - run: _editor/browser-engine/scripts/check/rehearse.sh
+
+  windows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      # `gh attestation verify`, on the engine.
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+      # The part of an engine's name after its version is what it was built by (target.ts).
+      - name: The newest engine, and whether this checkout would build it the same
+        id: engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          _editor/browser-engine/scripts/newest.sh engine
+          built="$(jq -er .name engine.json | cut -d- -f4)"
+          wanted="$(node _editor/browser-engine/scripts/target.ts | sed -n 's/^name=//p' | cut -d- -f4)"
+          echo "same=$([ "$built" = "$wanted" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      # Where a change asks for something only the next engine can do, that build's own check is the one that decides.
+      - id: check
+        continue-on-error: ${{ steps.engine.outputs.same == 'false' }}
+        uses: ./.github/actions/browser-engine-check
+        with:
+          engine: engine
+      - if: steps.check.outcome == 'failure'
+        run: echo "::warning::A check failed on the newest published engine, which was built another way than this checkout would build one. If that is not why, the next build fails on it after its hours of compiling."

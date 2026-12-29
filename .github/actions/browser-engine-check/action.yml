@@ -1,0 +1,46 @@
+# WHETHER AN ENGINE CARRIES INTENTIC BROWSER'S WINDOWS, on X11 and on Wayland: first a small program that asks the engine
+# alone, then the program the browser's windows are really in, made from this checkout (_editor/browser-engine).
+#
+# browser-engine.yml asks it of an engine it has just built, browser-engine-checks.yml of the newest published one. One
+# list of steps for both, so whatever could fail after a build of ten hours has been tried before it.
+#
+# For a GitHub-hosted ubuntu-24.04 runner, after a checkout and Node.
+name: browser engine check
+description: Ask an engine, and this checkout's windows on it, whether they do what Intentic Browser needs.
+
+inputs:
+  engine:
+    description: The engine's folder.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # Ubuntu 24.04 lets a program make the namespaces the page sandbox is built from only when an AppArmor profile
+    # says so, and switching the sandbox off would leave out one of the things this checks.
+    - name: Screens to check on, and the page sandbox allowed
+      shell: bash
+      run: |
+        sudo apt-get update -q && sudo apt-get install -y -q dbus-daemon ninja-build weston xdotool xvfb
+        printf '%s\n' 'abi <abi/4.0>,' \
+          'profile engine-check /tmp/engine-check/app/host flags=(unconfined) {' '  userns,' '}' \
+          'profile intentic-browser /tmp/browser/intentic-browser flags=(unconfined) {' '  userns,' '}' > "$RUNNER_TEMP/engine-check.apparmor"
+        sudo apparmor_parser --replace "$RUNNER_TEMP/engine-check.apparmor"
+    - name: Cisco's decoder, as each computer fetches it
+      shell: bash
+      run: _editor/browser-engine/scripts/openh264.sh /tmp/cisco/openh264.so
+    - name: Can it carry the browser's window
+      shell: bash
+      env:
+        ENGINE: ${{ inputs.engine }}
+        ENGINE_CHECK_BUILD: /tmp/engine-check
+        OPENH264_LIBRARY: /tmp/cisco/openh264.so
+      run: _editor/browser-engine/scripts/check/run.sh "$ENGINE"
+    - name: Intentic Browser's windows on it
+      shell: bash
+      env:
+        ENGINE: ${{ inputs.engine }}
+      run: |
+        _editor/browser-engine/scripts/browser.sh "$ENGINE" /tmp/browser/intentic-browser
+        node _editor/browser-engine/scripts/check/windows.ts /tmp/browser/intentic-browser "$ENGINE" x11
+        node _editor/browser-engine/scripts/check/windows.ts /tmp/browser/intentic-browser "$ENGINE" wayland

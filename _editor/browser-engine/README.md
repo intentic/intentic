@@ -4,7 +4,7 @@ Our own Chromium for the browser in the desktop app and Intentic OS: which versi
 
 On Linux the desktop app brings the program, fetches the engine when the browser first opens and draws with WebKitGTK until then. Intentic OS has the engine in its image. Windows has WebView2.
 
-The engine is CEF (Chromium as a library) with our patches, on the version Chrome's extended channel serves, which gets every security fix. Every day the [workflow](../../.github/workflows/browser-engine.yml) builds what is new on GitHub's runners, checks it, and adds it to the `browser-engine` release.
+The engine is CEF (Chromium as a library) with our patches, on the version Chrome's extended channel serves, which gets every security fix. Every day the [workflow](../../.github/workflows/browser-engine.yml) builds what is new on GitHub's runners, checks it, and adds it to the `browser-engine` release. What such a build would fail on after its hours is [asked of every change](../../.github/workflows/browser-engine-checks.yml) here in minutes.
 
 The browser's windows are in a program of their own, `window/`, which the app starts and directs over a socket, in the words of `wire/`.
 
@@ -17,7 +17,8 @@ The browser's windows are in a program of their own, `window/`, which the app st
 - H.264 is Cisco's OpenH264, which Cisco pays the licence of: the app fetches it from Cisco ([openh264.rs](../desktop-app/src-tauri/src/browser/engine/openh264.rs)), the reader can turn it off, and `openh264.txt` is shown with it. Never put a copy of it in an engine, an image or this repository. `openh264.json` names the one an engine was checked with. Where it is not there, sites hear that H.264 does not play.
 - HE-AAC plays without its highest notes, and interlaced or 10-bit H.264 not at all.
 - An app fetches only the engine its own `engine.json` names, by its hash.
-- A patch in `patches/` is a commit on CEF's own repository, and one that no longer fits stops the build. Chromium's go into CEF's own patch list.
+- A patch in `patches/` is a commit on CEF's own repository, and one that no longer fits stops the build. Chromium's go into CEF's own patch list. Its header says where it comes from: `Upstream:` and the link, or `Ours:` and why.
+- A build takes from the last one on `main` every file that would compile to the same bytes ([ccache.conf](ccache.conf)), so that decides how long it takes and never what it is. Chrome's profile of how it is used is part of that, and about one version in three brings a new one, which compiles everything: we take it, as Chrome does. To build without any of it, delete the `compiled-…` artifacts.
 - The `cef` crate in `window/Cargo.toml` must be of the engine's major version or a later one.
 - Chromium's own payment window needs a tab of Chrome's, so pages are told there is none (`OWN_TILL` in `window/src/main.rs`) and Google Pay opens its own. The same goes for its "Continue as…" question (`OWN_SIGN_IN`): sites open their sign-in window.
 - Chromium's own page about a bad certificate stays, since only it can let somebody go on. The app takes one line out and puts its own way back in, by names `windows.ts` checks (`MADE_OURS` in the app's `engine/page.rs`).
@@ -29,6 +30,8 @@ The browser's windows are in a program of their own, `window/`, which the app st
 ## Commands
 
 - `pnpm target`: the engine and the `chrome` we should be on today.
+- `node scripts/check/patches.ts`: do the patches, CEF's own too, fit that Chromium? A few minutes.
+- `scripts/check/rehearse.sh`: a build's steps, on a Chromium of one file.
 - `scripts/check/run.sh <engine>`: can this engine carry the browser's window?
 - `scripts/openh264.sh <file>`: Cisco's decoder, for `OPENH264_LIBRARY` when an engine is checked.
 - `scripts/newest.sh <folder>`: the newest published engine.

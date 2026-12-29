@@ -3,9 +3,9 @@ From: intentic <agent@intentic.dev>
 Date: Mon, 28 Dec 2026 08:40:00 +0000
 Subject: [PATCH] Play H.264 with Cisco's decoder, and AAC-LC with ffmpeg's
 
-A decoder of H.264 takes a licence for each copy that goes out. Cisco pays it for its own build of OpenH264, for whoever
-fetches that from Cisco. So there is no decoder in the engine: it loads the file OPENH264_LIBRARY names as each process
-starts, before the page sandbox closes, and where there is none it tells sites that H.264 does not play.
+Ours: a decoder of H.264 takes a licence for each copy that goes out. Cisco pays it for its own build of OpenH264, for
+whoever fetches that from Cisco. So there is no decoder in the engine: it loads the file OPENH264_LIBRARY names as each
+process starts, before the page sandbox closes, and where there is none it tells sites that H.264 does not play.
 
 AAC-LC, the basic form, is what Fedora has shipped since 2017, after its lawyers looked. What HE-AAC adds to it (SBR and
 PS) is left out: such sound plays without its highest notes.

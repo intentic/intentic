@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # BUILD THE BROWSER A SANDBOX HAS: the program `chrome`, of the very Chromium the engine is on, for x64 and for ARM. It
 # cannot come out of the engine's own build: with CEF in it, Chrome's code calls into CEF's library. So it is a build of its
-# own, without CEF, in the same parts (build.sh, whose `machine`, `save` and `restore` it shares).
+# own, without CEF, in the same parts (build.sh, whose `machine`, `save` and `restore` it shares, and `take` and `keep`).
 #
 #   chrome.sh fetch      the Chromium named CHROMIUM, configured
 #   chrome.sh compile    compile until UNTIL_MINUTE after JOB_START; says status=running or status=finished
@@ -11,10 +11,11 @@
 # This file is all that decides what the build is: scripts/target.ts names a build after it.
 set -euo pipefail
 
+package="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 work="${ENGINE_WORK:?the folder to build in}"
 src="$work/chromium/src"
 out="$src/out/chrome"
-export PATH="$work/depot_tools:$PATH"
+export PATH="$work/depot_tools:$PATH" CCACHE_CONFIGPATH="$package/ccache.conf"
 
 case "${ARCH:?linux64 or linux-arm64}" in
   linux64) cpu=x64 strip=strip ;;
@@ -36,7 +37,8 @@ fail() {
 # lets --disable-infobars take its notices away. Without Google's branding it is Chromium by name and icon. H.264 and AAC
 # are the engine's own choice (target.ts), and so is a media library that can be replaced. Widevine is not in the
 # archive: the browser fetches it from Google. Unbranded, Chromium also turns on every experiment its developers are
-# testing, and a profile keeps their traces: off, as in Chrome.
+# testing, and a profile keeps their traces: off, as in Chrome. The last two are how it is compiled and not what: through
+# ccache, which is told every header a file read (ccache.conf).
 arguments() {
   cat << EOF
 is_official_build = true
@@ -50,6 +52,8 @@ is_cfi = false
 use_siso = false
 symbol_level = 0
 target_cpu = "$cpu"
+cc_wrapper = "ccache"
+system_headers_in_deps = true
 EOF
 }
 

@@ -73,6 +73,9 @@ const GN_DEFINES = [
     "is_cfi=false",
     "use_siso=false",
     "symbol_level=0",
+    // How it is compiled and not what: through ccache, which is told every header a file read (ccache.conf).
+    "cc_wrapper=ccache",
+    "system_headers_in_deps=true",
 ].join(" ");
 
 export const resolveTarget = (chromium: string, cefCommit: string, compatibility: string, recipe: readonly string[]): Target => {
@@ -113,7 +116,8 @@ const readRecipe = (): string[] => {
     return files.map((file) => readFileSync(join(PACKAGE, file), "utf8"));
 };
 
-const main = async (): Promise<void> => {
+// What to build today, as Chrome's version list and CEF's repository have it.
+export const findTarget = async (): Promise<Target> => {
     const { channel } = JSON.parse(readFileSync(join(PACKAGE, "engine.json"), "utf8")) as { channel: string };
     // Windows, because Chrome for Linux has no extended channel. The version is the same source for both.
     const history = `https://versionhistory.googleapis.com/v1/chrome/platforms/win64/channels/${channel}/versions/all/releases?filter=endtime=none`;
@@ -123,9 +127,12 @@ const main = async (): Promise<void> => {
         sha: string;
     };
     const compatibility = await (await read(`https://raw.githubusercontent.com/chromiumembedded/cef/${sha}/CHROMIUM_BUILD_COMPATIBILITY.txt`)).text();
-    const target = resolveTarget(chromium, sha, compatibility, readRecipe());
+    return resolveTarget(chromium, sha, compatibility, readRecipe());
+};
 
-    const chrome = chromeName(chromium, readFileSync(join(import.meta.dirname, "chrome.sh"), "utf8"));
+const main = async (): Promise<void> => {
+    const target = await findTarget();
+    const chrome = chromeName(target.chromium, readFileSync(join(import.meta.dirname, "chrome.sh"), "utf8"));
 
     const lines = Object.entries({ ...target, chrome }).map(([key, value]) => `${key}=${value}`);
     console.log(lines.join("\n"));

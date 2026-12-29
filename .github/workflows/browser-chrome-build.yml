@@ -1,6 +1,7 @@
 # One kind of computer's half of browser-chrome.yml: that Chromium's `chrome`, compiled in parts, as browser-engine.yml
 # compiles the engine and for its reasons. Each part goes on from the artifact `state-<name>-<arch>` the one before it left,
-# in this run or in one that failed, and leaves the browser as the artifact `<name>-<arch>`.
+# in this run or in one that failed, and leaves the browser as the artifact `<name>-<arch>`. What it compiled on main is
+# `compiled-chrome-<arch>`, for the next version as browser-engine.yml says.
 name: Browser chrome (build)
 
 on:
@@ -38,6 +39,7 @@ jobs:
       ENGINE_WORK: /mnt/engine
       ENGINE_STATE: ${{ github.workspace }}/engine-state
       ENGINE_OUT: ${{ github.workspace }}/engine-out
+      ENGINE_COMPILED: ${{ github.workspace }}/engine-compiled
       NAME: ${{ inputs.name }}
       CHROMIUM: ${{ inputs.chromium }}
       ARCH: ${{ inputs.arch }}
@@ -52,10 +54,12 @@ jobs:
           names="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '.artifacts[] | select(.expired | not) | .name')"
           # Only this repository's own: what is unpacked from it is run.
           left="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=state-$MADE" --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id)] | max_by(.created_at) | .workflow_run.id // empty')"
+          # What builds of any version compiled, and only main's: objects from it go into this one.
+          compiled="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=compiled-chrome-$ARCH" --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id and .workflow_run.head_branch == "main")] | max_by(.created_at) | .workflow_run.id // empty')"
           at=nothing
           if [ -n "$left" ]; then at=started; fi
           if grep -qxF "$MADE" <<< "$names"; then at=finished; fi
-          printf '%s\n' "at=$at" "left=$left" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "at=$at" "left=$left" "compiled=$compiled" >> "$GITHUB_OUTPUT"
       - if: steps.before.outputs.at != 'finished'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,6 +68,17 @@ jobs:
         run: _editor/browser-engine/scripts/build.sh machine
       - if: steps.before.outputs.at == 'nothing'
         run: _editor/browser-engine/scripts/chrome.sh fetch
+      # What earlier builds compiled. Without it, or with a damaged one, the build takes its full time and is the same build.
+      - if: steps.before.outputs.at == 'nothing' && steps.before.outputs.compiled != ''
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compiled-chrome-${{ env.ARCH }}
+          path: ${{ env.ENGINE_COMPILED }}
+          run-id: ${{ steps.before.outputs.compiled }}
+          github-token: ${{ github.token }}
+      - if: steps.before.outputs.at == 'nothing'
+        run: _editor/browser-engine/scripts/build.sh take
       - if: steps.before.outputs.at == 'started'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -87,6 +102,21 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 2
+          overwrite: true
+      # Before the packaging, so that a mistake there keeps it. Losing it costs the next build time, so it fails nothing.
+      - if: steps.compile.outputs.status == 'finished' && github.ref == 'refs/heads/main'
+        id: keep
+        continue-on-error: true
+        run: _editor/browser-engine/scripts/build.sh keep
+      - if: steps.keep.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compiled-chrome-${{ env.ARCH }}
+          path: ${{ env.ENGINE_COMPILED }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
           overwrite: true
       - if: steps.compile.outputs.status == 'finished'
         run: _editor/browser-engine/scripts/chrome.sh package
