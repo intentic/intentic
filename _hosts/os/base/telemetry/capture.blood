@@ -1,0 +1,348 @@
+/// A closer look, taken by itself when something is wrong: ten seconds of where the processors were, and what holds the
+/// memory. What a reading asks for every ten seconds has to be cheap. This does not, because it is rare.
+///
+/// It is a text for whoever looks into it, and like everything here it names parts of the system, the image's own programs,
+/// libraries and the kernel's functions, and nothing that is the owner's.
+namespace base
+
+@derive(Copy, std.Eq) pub enum Why { Memory, Processor, Heat, Unexplained, Asked }
+
+fn Why.word(w: Why) -> str {
+    match w { .Memory => "memory", .Processor => "processor", .Heat => "heat", .Unexplained => "unexplained", .Asked => "asked" }
+}
+priv fn Why.because(w: Why) -> str {
+    match w {
+        .Memory => "memory ran short", .Processor => "a part worked far more than it usually does", .Heat => "the processor slowed down because of its heat"
+        .Unexplained => "much of the processor time belonged to no part", .Asked => "somebody asked for it"
+    }
+}
+
+const A_DAY_AT_MOST: u64 = 6
+const AGAIN_AFTER_MS: u64 = 6 * HOUR_MS
+const TIMES_A_SECOND: u64 = 99
+/// How many lines a list of a capture has.
+const LINES: u64 = 30
+/// Left behind by whoever asks for one now.
+const ASKED_NOW: str = "/run/os/telemetry/ask"
+
+/// Whether one may be taken now, by the ones there are.
+fn may_capture(why: Why, part: str, now: u64, taken: Vec<CaptureReply>) -> bool {
+    let today: u64 = 0
+    for c in taken {
+        if c.why == "asked" || c.at + DAY_MS < now { continue }
+        today += 1
+        if c.why == why.word() && (c.part ?? "") == part && c.at + AGAIN_AFTER_MS > now { return false }
+    }
+    why == .Asked || today < A_DAY_AT_MOST
+}
+
+/// One on its way.
+pub struct Capture {
+    why: Why
+    part: str
+    at: u64
+    began: u64
+    sampler: Sampler
+    causes: Causes
+    /// Processor time of every process and thread of the kernel when it began, in microseconds.
+    before: std.Map<i64, i64>
+    /// The part of every control group there was, by the group's number.
+    groups: std.Map<u64, str>
+    /// What each part had when it began. Ten seconds later whatever took it all may be gone.
+    first: str
+}
+
+pub fn begin_capture(why: Why, part: str) -> Capture needs { Kernel } {
+    let before: std.Map<i64, i64> = std.Map.new()
+    for w in where_parts_are() { for pid in processes_in(w.at) { before.insert(pid, used_by(pid)) } }
+    for pid in processes_in(GROUPS) { before.insert(pid, used_by(pid)) }
+    Capture {
+        why, part: part.clone(), at: clock_ns(0) / 1_000_000, began: now_ms(), sampler: sample_processors(processors_on(), TIMES_A_SECOND)
+        causes: watch_causes(), before, groups: group_parts(), first: if why == .Memory { parts_table("MEMORY BY PART AT FIRST, MB") } else { "" }
+    }
+}
+
+/// Which part each control group is in, with the groups below the parts: a sandbox makes its own.
+priv fn group_parts() -> std.Map<u64, str> needs { Kernel } {
+    let out: std.Map<u64, str> = std.Map.new()
+    for w in where_parts_are() { add_groups(w.at, w.name, 0, mut out) }
+    out
+}
+priv fn add_groups(at: str, part: str, deep: u64, mut into: std.Map<u64, str>) needs { Kernel } {
+    if file_id(at) is .Some((id, _)) { into.insert(id, part.clone()) }
+    if deep < 6 { for below in folders_in(at) { add_groups("$at/$below", part, deep + 1, mut into) } }
+}
+
+priv fn used_by(pid: i64) -> i64 needs { Kernel } {
+    let f = after_name(read_text("/proc/$pid/stat") ?? "")
+    if f.len() < 22 { 0 } else { (number_of(f[11]) + number_of(f[12])) * 10_000 }
+}
+
+/// The processors that are on: `0-3,6` is five of them.
+fn processors_in(list: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for piece in list.trim().split(",") {
+        let ends = piece.split("-")
+        let from = whole(ends[0].clone()) ?? continue
+        for p in from..(whole(ends[ends.len() - 1].clone()) ?? from) + 1 { out.push(p) }
+    }
+    out
+}
+priv fn processors_on() -> Vec<u64> needs { Kernel } { processors_in(read_text("/sys/devices/system/cpu/online") ?? "0") }
+
+/// A process as a capture shows it.
+struct Shown { part: str, program: str, cpu: i64, memory: i64, swapped: i64 }
+
+/// Ends it and writes it down. `last` are the readings of the last minute.
+pub fn Capture.finish(mut c: Capture, last: Vec<Row>) needs { Kernel } {
+    let samples = c.sampler.finish()
+    let causes = c.causes.finish()
+    let took = highest((now_ms() - c.began).to_i64(), 1)
+    let shown: std.Map<i64, Shown> = std.Map.new()
+    for w in where_parts_are() {
+        for pid in processes_in(w.at) {
+            let used = highest(used_by(pid) - (c.before.lookup(pid) ?? 0), 0)
+            if w.name.starts_with("work/") { shown.insert(pid, Shown { part: w.name.clone(), program: "", cpu: used, memory: 0, swapped: 0 }); continue }
+            let roll = read_text("/proc/$pid/smaps_rollup") ?? ""
+            shown.insert(pid, Shown { part: w.name.clone(), program: program_of(pid), cpu: used, memory: after_word(roll, "Pss:"), swapped: after_word(roll, "SwapPss:") })
+        }
+    }
+    for pid in processes_in(GROUPS) {
+        let name = read_text("/proc/$pid/comm") ?? ""
+        shown.insert(pid, Shown { part: if pid == 1 { "init" } else { kernel_work(name) }, program: "", cpu: 0, memory: 0, swapped: 0 })
+    }
+    let about = if c.part == "" { "" } else { " (${c.part})" }
+    let t = "Intentic OS ${release().version}. ${(took + 50) / 1000}.${(took + 50) % 1000 / 100} seconds at ${moment_text(c.at)}, because ${c.why.because()}$about.\n"
+    t.push(memory_now())
+    t.push(c.first)
+    t.push(parts_table("MEMORY BY PART, MB"))
+    t.push(holders_table(read_text(HOLDERS_AT) ?? ""))
+    t.push(last_minute(last))
+    t.push(programs_table(shown, took))
+    let groups = group_parts()
+    for id in c.groups.keys_view() { if !groups.contains(id) { groups.insert(id, c.groups.lookup(id) ?? "ended") } }
+    t.push(processors_table(samples, shown, groups))
+    t.push(causes_table(causes, shown, took))
+    let to = if exists("/var/lib/os") && exists(DATA_KNOWN) { let _ = try mkdir(ROWS_AT, 0o700); ROWS_AT } else { ROWS_WAIT }
+    let name = "capture-${c.at}-${c.why.word()}${if c.part == "" { "" } else { "-${c.part.replace("/", "+")}" }}"
+    save_file("$to/$name", t, 0o600) catch { std.os.Errno { code } => warn("telemetry", "a capture was lost: ${errno_text(code)}") }
+    say("telemetry", "took a closer look because ${c.why.because()}$about")
+}
+
+/// `2026-12-28 16:40:12 UTC`.
+fn moment_text(ms: u64) -> str {
+    let s = ms / 1000
+    let (days, clock) = (s / 86_400, s % 86_400)
+    // Days since 1 March of the year 0, whose years end with their leap day.
+    let z = days + 719_468
+    let era = z / 146_097
+    let day = z % 146_097
+    let year = (day - day / 1460 + day / 36_524 - day / 146_096) / 365
+    let of_year = day - (365 * year + year / 4 - year / 100)
+    let m = (5 * of_year + 2) / 153
+    let month = if m < 10 { m + 3 } else { m - 9 }
+    let y = year + era * 400 + (if month <= 2 { 1 } else { 0 })
+    "$y-${two(month)}-${two(of_year - (153 * m + 2) / 5 + 1)} ${two(clock / 3600)}:${two(clock % 3600 / 60)}:${two(clock % 60)} UTC"
+}
+priv fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// `text` in a column of its own, to the left or to the right.
+fn left(text: str, width: u64) -> str { let t = text.clone(); while t.len() < width { t.push(" ") }; t }
+fn right(text: str, width: u64) -> str { let gap = ""; while gap.len() + text.len() < width { gap.push(" ") }; "$gap$text" }
+/// Kibibytes as mebibytes.
+priv fn mb(kb: i64) -> str { "${(kb + 512) / 1024}" }
+/// Tenths of a percent as percent.
+fn in_percent(tenths: i64) -> str { "${tenths / 10}.${tenths % 10}" }
+
+priv fn memory_now() -> str needs { Kernel } {
+    let m = read_text("/proc/meminfo") ?? ""
+    let out = "\nMEMORY, MB\n"
+    for (what, words_) in [
+        ("MemTotal:", "all"), ("MemFree:", "free"), ("MemAvailable:", "could be freed"), ("AnonPages:", "programs' own"), ("Cached:", "files and shared")
+        ("Shmem:", "of that shared"), ("Slab:", "the kernel's objects"), ("PageTables:", "page tables"), ("SwapTotal:", "swap"), ("SwapFree:", "swap that is free")
+    ] { out.push("${left(words_, 22)}${right(mb(after_word(m, what)), 8)}\n") }
+    let v = read_text("/proc/vmstat") ?? ""
+    out.push("${left("ended for want of it", 22)}${right("${after_word(v, "oom_kill")}", 8)} since the start\n")
+    out
+}
+
+/// What each part's memory is made of.
+priv fn parts_table(title: str) -> str needs { Kernel } {
+    let lines: Vec<(i64, str)> = []
+    for w in where_parts_are() {
+        let s = read_text("${w.at}/memory.stat") ?? ""
+        let all = file_number("${w.at}/memory.current") / 1024
+        let killed = after_word(read_text("${w.at}/memory.events") ?? "", "oom_kill")
+        if all < 1024 && killed == 0 { continue }
+        let line = left(w.name, 32)
+        for n in [all, after_word(s, "anon") / 1024, after_word(s, "file") / 1024, after_word(s, "shmem") / 1024, after_word(s, "kernel") / 1024, file_number("${w.at}/memory.swap.current") / 1024] {
+            line.push(right(mb(n), 9))
+        }
+        lines.push((all, "$line${right("$killed", 9)}\n"))
+    }
+    "\n${left(title, 32)}${right("all", 9)}${right("own", 9)}${right("files", 9)}${right("shared", 9)}${right("kernel", 9)}${right("swapped", 9)}${right("killed", 9)}\n${heaviest(lines)}"
+}
+
+/// On a kernel that was built to say it: which of its code took the memory it has. What the object stores handed out is in here by
+/// who asked for it, so the pages these stores are made of are left out.
+fn holders_table(text: str) -> str {
+    let sums: std.Map<str, i64> = std.Map.new()
+    for line in text.lines() {
+        let Option.Some(h) = holder_in(line) else { continue }
+        if h.function == "alloc_slab_page" { continue }
+        let key = "${left(h.function, 36)}${h.file}${if h.driver == "" { "" } else { " [${h.driver}]" }}"
+        sums.insert(key.clone(), (sums.lookup(key) ?? 0) + h.bytes)
+    }
+    let lines: Vec<(i64, str)> = []
+    for key in sums.keys_view() { let n = sums.lookup(key) ?? 0; if n >= 1 << 20 { lines.push((n, "${right(mb(n / 1024), 9)}  $key\n")) } }
+    if lines.len() == 0 { "" } else { "\nWHICH CODE OF THE KERNEL TOOK MEMORY, MB\n${heaviest(lines)}" }
+}
+
+/// The first of the lines, the largest number first.
+fn heaviest(lines: Vec<(i64, str)>) -> str {
+    let all = lines.clone()
+    all.sort_by_key({ one => 0 - one.0 })
+    let out = ""
+    for i in 0..all.len() { if i == LINES { break }; out.push(all[i].1) }
+    out
+}
+
+/// The last readings of the parts that moved most: what happened before it was noticed.
+fn last_minute(last: Vec<Row>) -> str {
+    let out = "\nTHE READINGS BEFORE IT, EVERY TEN SECONDS\n"
+    for (what, at, unit) in [("memory, MB", MEMORY, 1024i64), ("processor time, ms", CPU, 1000)] {
+        let lines: Vec<(i64, str)> = []
+        let names: Vec<str> = []
+        for r in last { for p in r.p { if !names.contains(p.n) { names.push(p.n.clone()) } } }
+        for n in names {
+            let (line, most) = (left(n, 32), 0i64)
+            for r in last {
+                let v = 0i64
+                // The machine is read a moment before its parts, so the kernel, which is what is left, can be a little below nothing.
+                for p in r.p { if p.n == n { v = highest(at_or_zero(p.v, at), 0) } }
+                most = highest(most, v)
+                line.push(right("${v / unit}", 9))
+            }
+            if most >= unit { lines.push((most, "$line\n")) }
+        }
+        out.push("$what\n${heaviest(lines)}")
+    }
+    out
+}
+
+priv fn programs_table(shown: std.Map<i64, Shown>, took: i64) -> str {
+    let sums: std.Map<str, Vec<i64>> = std.Map.new()
+    for pid in shown.keys_view() {
+        let Option.Some(s) = shown.lookup(pid) else { continue }
+        if s.program == "" { continue }
+        let key = "${left(s.part, 32)}${left(s.program, 28)}"
+        let v = sums.lookup(key) ?? [0, 0, 0, 0]
+        sums.insert(key, [v[0] + s.cpu, v[1] + s.memory, v[2] + s.swapped, v[3] + 1])
+    }
+    let (by_memory, by_work): (Vec<(i64, str)>, Vec<(i64, str)>) = ([], [])
+    for key in sums.keys_view() {
+        let v = sums.lookup(key) ?? [0, 0, 0, 0]
+        let line = "$key${right(in_percent(v[0] / took), 9)}${right(mb(v[1]), 9)}${right(mb(v[2]), 9)}${right("${v[3]}", 9)}\n"
+        if v[1] + v[2] >= 1024 { by_memory.push((v[1] + v[2], line.clone())) }
+        if v[0] > 0 { by_work.push((v[0], line)) }
+    }
+    let head = "${right("cpu %", 9)}${right("MB", 9)}${right("swapped", 9)}${right("running", 9)}\n"
+    "\nPROGRAMS BY MEMORY${right("", 42)}$head${heaviest(by_memory)}\nPROGRAMS BY WORK${right("", 44)}$head${heaviest(by_work)}"
+}
+
+/// Where the processors were: the part, the program, and the kernel's function or the library.
+priv fn processors_table(samples: Vec<Sample>, shown: std.Map<i64, Shown>, groups: std.Map<u64, str>) -> str needs { Kernel } {
+    if samples.len() == 0 { return "\nWHERE THE PROCESSORS WERE\nThis machine does not say.\n" }
+    let addresses: Vec<u64> = []
+    let known: std.Map<u64, bool> = std.Map.new()
+    for s in samples { if s.kernel && !known.contains(s.at) { known.insert(s.at, true); addresses.push(s.at) } }
+    let functions: std.Map<u64, str> = std.Map.new()
+    let names = kernel_functions(addresses)
+    for i in 0..addresses.len() { functions.insert(addresses[i], names[i].clone()) }
+    let maps: std.Map<i64, Vec<Mapped>> = std.Map.new()
+    let sums: std.Map<str, i64> = std.Map.new()
+    for s in samples {
+        let who = shown.lookup(s.pid)
+        // No process is a processor with nothing to do, or one that was interrupted then. One on its way out says it is none.
+        let part = if who is .Some(w) { w.part.clone() } else if s.pid == 0 { if s.kernel && is_rest(functions.lookup(s.at) ?? "") { "nothing to do" } else { "kernel/interrupts" } } else { groups.lookup(s.group) ?? "ended" }
+        let program = if who is .Some(w) { w.program.clone() } else if s.pid == 0 { "" } else { "one that ended" }
+        let at = ""
+        if s.kernel { at = "kernel: ${functions.lookup(s.at) ?? "somewhere"}" } else if who.is_some() && program != "" {
+            if !maps.contains(s.pid) { maps.insert(s.pid, mapped_in(read_text("/proc/${s.pid}/maps") ?? "")) }
+            at = library_at(maps.lookup(s.pid) ?? [], s.at)
+        } else { at = "its own code" }
+        let key = "${left(part, 32)}${left(program, 28)}$at"
+        sums.insert(key.clone(), (sums.lookup(key) ?? 0) + 1)
+    }
+    let lines: Vec<(i64, str)> = []
+    for key in sums.keys_view() { let n = sums.lookup(key) ?? 0; lines.push((n, "${right(in_percent(n * 1000 / samples.len().to_i64()), 6)}  $key\n")) }
+    "\nWHERE THE PROCESSORS WERE, PERCENT OF ${samples.len()} LOOKS\n${heaviest(lines)}"
+}
+
+/// What a processor runs when nobody wants it: choosing how deep to sleep, and sleeping.
+fn is_rest(function: str) -> bool { function.contains("idle") || function.starts_with("menu_") || function.contains("safe_halt") }
+
+/// A stretch of a program's memory and the file it is from.
+struct Mapped { from: u64, to: u64, name: str }
+
+/// Only what can run, and only the names of the image's files.
+fn mapped_in(maps: str) -> Vec<Mapped> {
+    let out: Vec<Mapped> = []
+    for line in maps.lines() {
+        let w = words(line.clone())
+        if w.len() < 5 || !w[1].contains("x") { continue }
+        let ends = w[0].split("-")
+        if ends.len() != 2 { continue }
+        let name = if w.len() < 6 { "code made while it ran" } else if w[5].starts_with("[") { "the kernel's page" } else { program_named(w[5]) }
+        out.push(Mapped { from: from_hex(ends[0]), to: from_hex(ends[1]), name: if name == ANOTHER { "somebody's own library" } else { name } })
+    }
+    out
+}
+
+fn library_at(maps: Vec<Mapped>, at: u64) -> str {
+    for m in maps { if at >= m.from && at < m.to { return m.name.clone() } }
+    "somewhere"
+}
+
+/// On a kernel that can be traced: what made the processors work.
+priv fn causes_table(causes: Vec<Cause>, shown: std.Map<i64, Shown>, took: i64) -> str needs { Kernel } {
+    if causes.len() == 0 { return "" }
+    let addresses = [c.who for c in causes if c.kind == CAUSE_TIMER || c.kind == CAUSE_WORK]
+    let names = kernel_functions(addresses)
+    let functions: std.Map<u64, str> = std.Map.new()
+    for i in 0..addresses.len() { functions.insert(addresses[i], names[i].clone()) }
+    let interrupts = read_text("/proc/interrupts") ?? ""
+    let out = ""
+    for (kind, title) in [
+        (CAUSE_WAKE, "WHO WOKE WHOM, TIMES A SECOND"), (CAUSE_TIMER, "THE KERNEL'S TIMERS, TIMES A SECOND"), (CAUSE_WORK, "THE KERNEL'S WORK, TIMES A SECOND")
+        (CAUSE_INTERRUPT, "INTERRUPTS, TIMES A SECOND")
+    ] {
+        let sums: std.Map<str, i64> = std.Map.new()
+        for c in causes {
+            if c.kind != kind { continue }
+            let what = if kind == CAUSE_WAKE {
+                "${left(if c.by == 0 { "a timer or a device" } else { shown_as(shown, c.by) }, 60)}${shown_as(shown, c.who.to_i64())}"
+            } else if kind == CAUSE_INTERRUPT { interrupt_named(interrupts, c.who) } else { functions.lookup(c.who) ?? "somewhere" }
+            sums.insert(what.clone(), (sums.lookup(what) ?? 0) + c.times)
+        }
+        let lines: Vec<(i64, str)> = []
+        for key in sums.keys_view() { let n = sums.lookup(key) ?? 0; lines.push((n, "${right(in_percent(n * 10_000 / took), 9)}  $key\n")) }
+        out.push("\n$title\n${heaviest(lines)}")
+    }
+    out
+}
+
+priv fn shown_as(shown: std.Map<i64, Shown>, thread: i64) -> str needs { Kernel } {
+    // A thread of a program goes by its process.
+    let pid = if shown.contains(thread) { thread } else { after_word(read_text("/proc/$thread/status") ?? "", "Tgid:") }
+    if shown.lookup(pid) is .Some(s) { "${s.part} ${s.program}".trim() } else { "one that ended" }
+}
+
+/// What a device calls its interrupt: the last word of its line in `/proc/interrupts`.
+fn interrupt_named(text: str, number: u64) -> str {
+    for line in text.lines() {
+        let w = words(line.clone())
+        if w.len() > 2 && w[0] == "$number:" { return w[w.len() - 1].clone() }
+    }
+    "interrupt $number"
+}

@@ -17,6 +17,7 @@
 //! - playing.rs: what plays in a page, and its site's answer to the keys for that.
 //! - protocol.rs: the engine's DevTools protocol, by which a page is asked for most things.
 //! - calls.rs: the app's commands, as that page calls them.
+//! - usage.rs: what each page uses, for the system's telemetry on Intentic OS.
 
 pub(crate) mod calls;
 pub mod container;
@@ -35,6 +36,7 @@ mod protocol;
 pub mod sharing;
 mod sheets;
 mod supply;
+mod usage;
 pub mod window;
 
 pub use page::{stop_fetch, Kind, FILES};
@@ -71,6 +73,7 @@ pub struct Engine {
     /// The files and folders the person let into its container, by their real paths (container.rs `lets`).
     let_in: Mutex<Vec<PathBuf>>,
     fetches: Mutex<fetches::Fetches>,
+    usage: usage::Usage,
 }
 
 impl Engine {
@@ -469,6 +472,7 @@ fn heard(app: &AppHandle, word: Word, bytes: Vec<u8>) {
             let files = files.into_iter().map(Into::into).collect();
             drops::open(app, Onto::Host(window), files);
         }
+        Word::Processes { pages } => usage::heard(app, pages),
         Word::Stray { profile, url } => notified::stray(app, profile, &url),
         Word::Ask { ask, about } => asked(app, ask, about, bytes),
         word => page::heard(app, word, bytes),

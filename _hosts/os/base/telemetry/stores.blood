@@ -1,0 +1,101 @@
+/// What Docker and the rest of the disk hold: the images, what builds left behind, what the containers changed of their
+/// images, and the logs. Docker has to go through its files for some of it, so it is asked every three hours, and the rest of
+/// the telemetry goes on while it does.
+///
+/// The volumes are the sandboxes' own and not looked into. What they hold is what no line here has.
+namespace base
+
+const STORES_AT: str = "/run/os/telemetry/stores.json"
+const STORES_EVERY_MS: u64 = 3 * 3_600_000
+/// A machine that starts has other things to do.
+const STORES_FIRST_MS: u64 = 600_000
+const STORES_LONGEST_MS: u64 = 300_000
+const DOCKER_SOCKET: str = "/run/docker.sock"
+const DOCKER_AT: str = "/var/lib/docker"
+const STORES_TAG: u64 = 3
+
+pub struct Stores { fd: i32, next: u64, got: std.bytes.Bytes }
+
+pub fn no_stores() -> Stores needs { Kernel } { Stores { fd: -1, next: if now_ms() < STORES_FIRST_MS { STORES_FIRST_MS } else { now_ms() + 5000 }, got: std.bytes.Bytes.new() } }
+
+/// The last ones known, for whoever asks.
+pub fn stores_now() -> Option<StoresReply> needs { Kernel } {
+    let s = std.json.decode<StoresReply>(read_text(STORES_AT)?) catch { std.json.Bad { .. } => return .None }
+    .Some(s)
+}
+
+/// Asks when it is time, and gives up on an answer that does not come.
+pub fn Stores.keep_up(mut s: Stores, ep: i32) needs { Kernel } {
+    if now_ms() < s.next { return () }
+    if s.fd >= 0 { s.over(ep); return () }
+    s.next = now_ms() + STORES_LONGEST_MS
+    let fd = socket(AF_UNIX, SOCK_STREAM | 0o2004000, 0) catch { std.os.Errno { .. } => return () }
+    try {
+        connect(fd, unix_address(DOCKER_SOCKET))?
+        // The older kind of request, whose answer ends where the connection does.
+        write_all(fd, "GET /v1.47/system/df?type=image&type=build-cache&type=container HTTP/1.0\r\nHost: docker\r\n\r\n")?
+        epoll_add(ep, fd, STORES_TAG)?
+        s.fd = fd
+        s.got = std.bytes.Bytes.new()
+    } catch { std.os.Errno { .. } => close(fd) }
+}
+
+priv fn Stores.over(mut s: Stores, ep: i32) needs { Kernel } {
+    epoll_drop(ep, s.fd)
+    close(s.fd)
+    s.fd = -1
+    s.got = std.bytes.Bytes.new()
+    s.next = now_ms() + STORES_EVERY_MS
+}
+
+/// Takes what has come. The answer is whole when Docker hangs up.
+pub fn Stores.take(mut s: Stores, ep: i32) needs { Kernel } {
+    if s.fd < 0 { return () }
+    let buf = zeros(65536)
+    loop {
+        let n = read(s.fd, mut buf) catch { std.os.Errno { code } => { if code == EAGAIN { return () }; 0 } }
+        if n == 0 { break }
+        s.got.push_bytes(buf[0..n])
+        // No machine of ours has that many images.
+        if s.got.len() > 16 << 20 { break }
+    }
+    let held = in_docker(std.text.from_utf8_slice(s.got.view_of()) ?? "")
+    s.over(ep)
+    let Option.Some(h) = held else { return () }
+    let (total, free) = room_on("/var") catch { std.os.Errno { .. } => return () }
+    h.at = clock_ns(0) / 1_000_000
+    h.total = total
+    h.free = free
+    h.logs = logs_size()
+    let _ = (try save_file(STORES_AT, std.json.encode(h), 0o600)).ok()
+}
+
+@derive(std.Json) pub struct DockerHolds {
+    pub LayersSize: Option<i64> = .None
+    pub Containers: Option<Vec<DockerContainer>> = .None
+    pub BuildCache: Option<Vec<DockerCache>> = .None
+}
+@derive(std.Json) pub struct DockerContainer { pub SizeRw: Option<i64> = .None }
+@derive(std.Json) pub struct DockerCache { pub Size: Option<i64> = .None, pub Shared: Option<bool> = .None }
+
+/// Docker's answer, as far as it is numbers.
+fn in_docker(answer: str) -> Option<StoresReply> {
+    let halves = answer.split("\r\n\r\n")
+    if halves.len() < 2 || !halves[0].contains(" 200 ") { return .None }
+    let d = std.json.decode<DockerHolds>(halves[1]) catch { std.json.Bad { .. } => return .None }
+    let s = StoresReply { images: positive(d.LayersSize ?? 0) }
+    for c in d.Containers ?? [] { s.containers += positive(c.SizeRw ?? 0) }
+    // What a build shares with an image is the image's.
+    for c in d.BuildCache ?? [] { if c.Shared != .Some(true) { s.buildCache += positive(c.Size ?? 0) } }
+    .Some(s)
+}
+priv fn positive(n: i64) -> u64 { if n > 0 { n.to_u64() } else { 0 } }
+
+/// The containers' logs, which Docker keeps beside each.
+priv fn logs_size() -> u64 needs { Kernel } {
+    let sum: u64 = 0
+    for c in list_dir("$DOCKER_AT/containers") {
+        for f in list_dir("$DOCKER_AT/containers/$c/local-logs") { sum += size_of("$DOCKER_AT/containers/$c/local-logs/$f") }
+    }
+    sum
+}

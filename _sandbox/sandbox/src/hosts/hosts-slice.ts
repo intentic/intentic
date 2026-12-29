@@ -41,6 +41,7 @@ import { fileCiDiskStore } from "./ci-disk/ci-disk-store.js";
 import { type CiDiskWatch, ciDiskBeats, createCiDiskWatch } from "./ci-disk/ci-disk-watch.js";
 import { tellCiDisk } from "./ci-disk/tell-ci-disk.js";
 import { fileGpuPause, type GpuPause } from "./gpu/gpu-pause.js";
+import { fileUsageStore, type UsageStore } from "./os-usage/usage-store.js";
 import { createStateCopy, type StateCopy } from "./sync/state-copy.js";
 import { syncChangeFeed } from "./sync/sync-changes.js";
 import { readText } from "../system/resources/cgroup.js";
@@ -57,6 +58,8 @@ export interface HostsSlice extends CameraParts {
     readonly computersAway: ComputerAway;
     // Which of them host CI runners on a disk nothing keeps, told to the owner while there is still room (ci-disk/).
     readonly ciDisks: CiDiskWatch;
+    // What used those of them on Intentic OS that hand it over, kept for agents to ask about (os-usage/).
+    readonly osUsage: UsageStore;
     // When the computers syncing /work may copy this sandbox's own state too, where a person turned that on (sync/state-copy.ts).
     readonly stateCopy: StateCopy;
     // Whose turn it is at each Android phone attached to them (android/phone-leases.ts); a turn's end gives its phones back.
@@ -156,6 +159,7 @@ export const hostsSlice = defineSlice<HostsSlice>({
                 now: Date.now,
             }),
             ciDisks: ciDiskWatch({ config: { historyRoot }, logger, whole }),
+            osUsage: fileUsageStore(historyRoot),
             stateCopy: stateCopy({ logger, whole }),
             syncPairings: syncPairings(burnsAt(syncPairConsumedDocument, historyRoot)),
             redeemCodes: redeemCodes(),

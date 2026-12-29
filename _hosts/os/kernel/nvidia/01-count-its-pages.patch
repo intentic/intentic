@@ -1,0 +1,48 @@
+Count the pages the driver holds where Linux counts those of every graphics driver, GPUActive in /proc/meminfo, as the
+drivers in the kernel do. Otherwise some 300 MB are missing from what uses the memory (../../base/telemetry/minute.blood).
+What waits in the driver's own pool stays counted as memory that can be taken back.
+
+--- a/kernel-open/common/inc/nv-linux.h
++++ b/kernel-open/common/inc/nv-linux.h
+@@ -443,18 +443,28 @@
+         kfree((void *) (ptr)); \
+     }
+ 
++// Linux counts the pages that graphics drivers hold (GPUActive in /proc/meminfo).
++#define NV_COUNT_PAGES(page, pages) \
++    mod_node_page_state(page_pgdat(page), NR_GPU_ACTIVE, (pages))
++
+ #define NV_ALLOC_PAGES_NODE(ptr, nid, order, gfp_mask) \
+     { \
+         (ptr) = (unsigned long) alloc_pages_node(nid, gfp_mask, order); \
++        if (ptr)                                     \
++            NV_COUNT_PAGES((struct page *)(ptr), 1L << (order)); \
+     }
+ 
+ #define NV_GET_FREE_PAGES(ptr, order, gfp_mask)      \
+     {                                                \
+         (ptr) = __get_free_pages(gfp_mask, order);   \
++        if (ptr)                                     \
++            NV_COUNT_PAGES(virt_to_page((void *)(ptr)), 1L << (order)); \
+     }
+ 
+ #define NV_FREE_PAGES(ptr, order)                    \
+     {                                                \
++        if (ptr)                                     \
++            NV_COUNT_PAGES(virt_to_page((void *)(ptr)), -(1L << (order))); \
+         free_pages(ptr, order);                      \
+     }
+ 
+--- a/kernel-open/nvidia/nv-vm.c
++++ b/kernel-open/nvidia/nv-vm.c
+@@ -415,6 +415,10 @@
+                             NR_KERNEL_MISC_RECLAIMABLE,
+                             delta_compound_pages << mem_pool->order);
+ #endif
++    // In the pool they are counted there, and in use as the driver's.
++    mod_node_page_state(NODE_DATA(mem_pool->node_id),
++                        NR_GPU_ACTIVE,
++                        -(delta_compound_pages << mem_pool->order));
+ }
+ 
+ static unsigned long

@@ -1,8 +1,8 @@
 /* SYSTEM SETTINGS (2026-12-22): Intentic OS's own settings, in a window of the app's over whatever is on the screen. In
  * it is what still needs an answer with every sandbox stopped: the network, the sound, the screens, the keyboard and
- * pointer, the time zone, the screen lock, the sandboxes on this PC and which of them may open windows here, the drives, and
- * the system itself (its version, its updates, Restart and Shut down). Everything else is a sandbox's, or the account's
- * Settings.
+ * pointer, the time zone, the screen lock, the sandboxes on this PC and which of them may open windows here, the drives, what
+ * uses this computer, and the system itself (its version, its updates, Restart and Shut down). Everything else is a
+ * sandbox's, or the account's Settings.
  *
  * The page is the app's own bundle (index.html), which draws `src/systemSettings/SystemSettings.vue` when it is handed
  * `window.__INTENTIC_SYSTEM_SETTINGS__`: a card like the file picker's (picker_card.rs), over the app's window. Unlike the

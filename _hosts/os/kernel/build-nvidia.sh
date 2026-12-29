@@ -16,6 +16,7 @@ source=$1 ksrc=$2 kout=$3 cards=$4 work=$5 out=$6
 jobs=${OS_JOBS:-$(nproc)}
 rm -rf "$work" "$out"; mkdir -p "$out"
 cp -r "$source" "$work"; chmod -R u+w "$work"
+for p in "$(dirname "$0")"/nvidia/*.patch; do patch -s -p1 -d "$work" < "$p"; done
 export KBUILD_BUILD_TIMESTAMP='2026-01-01' KBUILD_BUILD_USER=intentic KBUILD_BUILD_HOST=intentic
 export NV_BUILD_USER=intentic NV_BUILD_HOST=intentic SOURCE_DATE_EPOCH=1767225600
 unchecked=$work/unchecked

@@ -17,7 +17,7 @@ for file; do
     *'"platform":"'*'"key":"'* | *'"key":"'*'"platform":"'*) name=intentic-organisation.json ;;
     *'"sandbox":"'*'"key":"'* | *'"key":"'*'"sandbox":"'*) name=intentic-enroll.json ;;
     *'"key":'*) echo "$file has a key, and does not say what for" >&2; exit 1 ;;
-    '{'*'"ownSandbox":'*'}' | '{'*'"unattended":'*'}' | '{'*'"wifi":'*'}') name=intentic-install.json ;;
+    '{'*'"ownSandbox":'*'}' | '{'*'"unattended":'*'}' | '{'*'"wifi":'*'}' | '{'*'"telemetry":'*'}') name=intentic-install.json ;;
     *) echo "$file is not a key file" >&2; exit 1 ;;
   esac
   mcopy -o -i "$to@@1M" "$file" "::/$name"

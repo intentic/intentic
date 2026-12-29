@@ -118,6 +118,12 @@ pub fn chown(path: str, uid: u64, gid: u64) needs { Kernel } fails { std.os.Errn
 pub fn make_device(path: str, mode: u64, major: u64, minor: u64) needs { Kernel } fails { std.os.Errno } {
     let _ = Kernel.p1(133, z(path), mode, minor & 0xff | (major & 0xfff) << 8 | (minor >> 8) << 20, 0)?
 }
+/// The number a file has on its disk, and the disk's; none for a file that is not there.
+pub fn file_id(path: str) -> Option<(u64, u64)> needs { Kernel } {
+    let s: [u8; 144] = [0; 144]
+    let _ = Kernel.p1m2(4, z(path), mut s, 0) catch { std.os.Errno { .. } => return .None }
+    .Some((le64(s, 8), le64(s, 0)))
+}
 pub fn exists(path: str) -> bool needs { Kernel } {
     Kernel.p1(21, z(path), 0, 0, 0) catch { std.os.Errno { .. } => return false }
     true

@@ -26,11 +26,13 @@ test "whoever signs in first gets a sandbox, unless the stick says no or brings 
     assert !gives_own_sandbox("organisation.json", "{\"platform\":\"https://api\",\"key\":\"iok_x\"}")
 }
 
-test "what a stick says no to is among the owner's settings" {
-    assert refusals([("", "{\"wifi\":{\"ssid\":\"Home\"}}")]) is .None
-    assert refusals([("", "{\"screenLock\":false}")]) == .Some("{ \"screenLock\": false }\n")
+test "what a stick chooses is among the owner's settings" {
+    assert stick_choices([("", "{\"wifi\":{\"ssid\":\"Home\"}}")]) is .None
+    assert stick_choices([("", "{\"screenLock\":false}")]) == .Some("{ \"screenLock\": false }\n")
+    assert stick_choices([("", "{\"telemetry\":\"send\"}")]) == .Some("{ \"telemetry\": \"send\" }\n")
+    assert stick_choices([("", "{\"telemetry\":\"local\"}"), ("enroll.json", "{\"telemetry\":\"\\\", \\\"isolation\"}")]) is .None
     let fleet: Vec<(str, str)> = [("organisation.json", "{\"platform\":\"https://api\",\"key\":\"iok_x\"}"), ("", "{\"screenLock\":false}")]
-    assert refusals(fleet) == .Some("{ \"ownSandbox\": false, \"screenLock\": false }\n")
+    assert stick_choices(fleet) == .Some("{ \"ownSandbox\": false, \"screenLock\": false }\n")
 }
 
 test "without anybody there only the machine's one disk is erased, and never one with this system on it" {

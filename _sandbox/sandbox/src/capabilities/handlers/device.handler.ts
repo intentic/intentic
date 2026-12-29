@@ -15,18 +15,20 @@ const DEVICE: PeerHandlerSpec<DeviceConfig> = {
     pairHint: "click Connect and run the one-liner on that device",
     // The editor reads this one as offline rather than as a setup to finish, so it is the contract's word.
     awayHint: DEVICE_AWAY_DETAIL,
-    removal: "that machine's key is revoked and its link to this sandbox cut; nothing on the machine itself is deleted",
+    removal: "that machine's key is revoked, its link to this sandbox cut and what this sandbox kept of its use deleted; nothing on the machine itself is deleted",
     added: (id) => `Added "${id}". Run the one-time command its entry is offering on that device, the agent can work on it from the next turn.`,
     // Its standing key goes first: left behind by a failure, a key would connect a computer to a card made later under
-    // this name.
-    store: ({ hosts, standingKeys }) => ({
+    // this name. What was kept of its use goes with the card as well, whether or not it is connected.
+    store: ({ hosts, osUsage, standingKeys }) => ({
         enrolled: hosts.enrolled,
         relabelCard: async (from, to) => {
             await standingKeys.relabel(from, to);
+            await osUsage.rekey(from, to);
             return await hosts.relabelCard(from, to);
         },
         revokeCard: async (card) => {
             await standingKeys.drop(card);
+            await osUsage.forget(card);
             return await hosts.revokeCard(card);
         },
     }),

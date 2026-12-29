@@ -16,6 +16,7 @@ The app starts it with one end of a [socket](../wire). A window is the app's own
 - Chrome opens windows of its own for a site's notification that is pressed once its page is gone, and for what the site's worker opens. `src/strays.rs` closes each before it is drawn and tells the app its address. Whoever shows the developer tools hands them `Tools`, or they are closed too.
 - A page that was never on screen takes itself to be on it, runs at full speed and never rests. So each is shown for a moment, with nothing drawn, and hidden (`unseen` in `src/windows.rs`).
 - A handler's method left out answers 0, which for some is a refusal: without `can_download` no link to a file did anything.
+- The engine's own processes are handed the arguments where the system put them ([processes.rs](src/processes.rs)), and it writes over them what each has become. By that the app knows which processes a page is in and counts what it uses. With a copy, they are all called `--type=zygote`.
 - DevTools messages get no answer before a page has a document, so every page begins on `about:blank`.
 - Tests that need a screen are in [scripts/check/windows.ts](../scripts/check/windows.ts). `cargo test` covers only the sums.
 
@@ -27,5 +28,6 @@ The app starts it with one end of a [socket](../wire). A window is the app's own
 - [src/client.rs](src/client.rs): what the engine says of a page.
 - [src/fetches.rs](src/fetches.rs): downloads, `.part` until they are whole.
 - [src/strays.rs](src/strays.rs): the windows the engine would open by itself.
+- [src/processes.rs](src/processes.rs): which of the engine's processes each page is in.
 - [src/shades.rs](src/shades.rs): the app's colours, on a page's menu and its dialogs.
 - [src/assets.rs](src/assets.rs): the app's own page, served over the socket.

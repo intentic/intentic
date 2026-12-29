@@ -21,6 +21,7 @@ const READ_VERBS: readonly (readonly string[])[] = [
     ["sandbox", "logs"],
     ["sandbox", "doctor"],
     ["sandbox", "inspect"],
+    ["os", "telemetry", "show"],
     ["features"],
     ["--version"],
 ];

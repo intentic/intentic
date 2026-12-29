@@ -50,6 +50,7 @@ import { icOsBrightnessArgs, IntenticOsBrightnessSchema } from "./intentic-os-br
 import { icOsGamesSetArgs, IntenticOsGamesSchema } from "./intentic-os-games.js";
 import { icOsPointerSetArgs, icOsPointerVisibilityArgs, IntenticOsPointerStatusSchema } from "./intentic-os-pointer.js";
 import { icOsPowerSetArgs, icOsPowerSleepArgs, IntenticOsLockStatusSchema, IntenticOsPowerStateSchema } from "./intentic-os-power.js";
+import { icOsTelemetryArgs, icOsTelemetrySetArgs, IntenticOsUsageSchema, type IntenticOsTelemetry } from "./intentic-os-usage.js";
 
 // What `ic os` answers, as examples: golden/intentic-os.json holds a release.json, the shapes `ic os status --json`
 // gives (a quiet box, one with an update staged and a failed boot, one going back at its next start, one whose system did
@@ -139,6 +140,7 @@ test("every settings answer in the golden reads back field for field", () => {
         gamesStatus: IntenticOsGamesSchema,
         devicesStatus: IntenticOsDevicesStatusSchema,
         recovery: IntenticOsRecoverySchema,
+        usage: IntenticOsUsageSchema,
     } as const;
     for (const [key, schema] of Object.entries(readers)) {
         const examples = GOLDEN[key];
@@ -158,6 +160,18 @@ test("the screen and devices answers of an ic from before trust, graphics memory
     expect(screen.gpuMemory).toBeUndefined();
     const power = { available: true, reason: null };
     expect(IntenticOsDevicesStatusSchema.parse({ controllers: power, kvm: power, sandboxes: [] }).ntsync).toBeUndefined();
+});
+
+test("a question about usage reaches ic as moments and a count of steps, and nothing else does", () => {
+    expect(icOsTelemetryArgs({ since: 1000 })).toEqual(["os", "telemetry", "show", "--since", "1000", "--json"]);
+    expect(icOsTelemetryArgs({ since: 1000, until: 61_000, steps: 60, names: true })).toEqual([
+        ...["os", "telemetry", "show", "--since", "1000", "--until", "61000", "--steps", "60", "--names", "--json"],
+    ]);
+    for (const ask of [{ since: -1 }, { since: 0.5 }, { since: 0, steps: 0 }, { since: 0, steps: 121 }]) {
+        expect(() => icOsTelemetryArgs(ask), JSON.stringify(ask)).toThrow();
+    }
+    // SAFETY: deliberately not a setting: what a caller that skipped its own schema would pass.
+    expect(() => icOsTelemetrySetArgs("everywhere" as IntenticOsTelemetry)).toThrow();
 });
 
 test("the pointer theme applies to the whole seat and is absent on older images", () => {

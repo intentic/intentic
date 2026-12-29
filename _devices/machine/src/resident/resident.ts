@@ -16,6 +16,7 @@ import { connect, type DeviceLink, linkReading, reachedOverLoopback } from "../d
 import { hostedSlugs, keeperOn, startKeeper } from "../device/sandbox-rounds/keeper.js";
 import { startProbationWatch } from "../device/sandbox-rounds/probation-watch.js";
 import { startEgressFollower } from "../device/egress/follower.js";
+import { startUsageReports } from "../device/os-usage/usage-reports.js";
 import { machineRemote } from "../device/remote/remote.js";
 import { readChannelSlugs } from "../device/sandbox-rounds/swap-records.js";
 import { fleet } from "../device/tools/sandboxes.js";
@@ -331,6 +332,12 @@ const sessionRounds = (later: number, connections: ReadonlyMap<string, Connectio
     return [watch, keeper, startAutoPrepare(log, { delayMs: later }), upkeep, startEgressFollower(log)];
 };
 
+// What uses this computer, to the sandboxes that hold their socket now, on Intentic OS and where its own setting says so.
+const usageRound = (connections: ReadonlyMap<string, Connection>, log: Log): Round[] => {
+    const reports = startUsageReports(log, () => [...connections.values()].filter(({ peer }) => peer.state() === "open").map(({ link }) => link));
+    return reports === undefined ? [] : [reports];
+};
+
 interface RoundStarters {
     readonly session: () => readonly Round[];
     readonly backupAndTidy: () => Round;
@@ -374,6 +381,7 @@ const runtimeOf = (supervised: boolean, trial: Trial, kept: KeptCheck, lease: Pi
         ),
         startLogRoll(runLogPath, log),
         startMemoryLog(memoryLogPath, log),
+        ...usageRound(connections, log),
     ];
     const autoUpgrade = supervised ? undefined : startAutoUpgrade(log);
     const unproven = trial.prove(log);

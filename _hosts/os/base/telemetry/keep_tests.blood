@@ -1,0 +1,41 @@
+namespace base
+
+test "readings go after two days, minutes and captures after two weeks, and the oldest when there is no room" {
+    let now: u64 = 1_798_470_000_000
+    let hour = now / HOUR_MS
+    let day = now / DAY_MS
+    let files = [("full-${hour}", 10u64), ("full-${hour - 48}", 10), ("full-${hour - 50}", 10), ("minute-${day - 13}", 10), ("minute-${day - 16}", 10), ("capture-${now - 15 * DAY_MS}-memory", 10), ("capture-${now - DAY_MS}-heat", 10), ("else", 10)]
+    assert too_old(files, now) == ["full-${hour - 50}", "minute-${day - 16}", "capture-${now - 15 * DAY_MS}-memory"]
+    let big = [("full-${hour}", 10u64), ("full-${hour - 3}", ROOM), ("minute-${day}", 20)]
+    assert too_old(big, now) == ["full-${hour - 3}"]
+}
+
+test "a capture says when, why and of which part in its file's name" {
+    let c = capture_named("capture-1798468920000-memory-session+browser").get()?
+    assert c.at == 1_798_468_920_000 && c.why == "memory" && c.part == .Some("session/browser")
+    assert capture_named("capture-5-heat").get()?.part == .None
+    for f in ["full-5", "capture", "capture-x-heat"] { assert capture_named(f).is_none() }
+}
+
+test "a line that a power cut broke is passed over, and a row is taken once" {
+    let one = std.json.encode(Row { at: 100, ms: 10 })
+    let two = std.json.encode(Row { at: 200, ms: 10 })
+    let out: Vec<Row> = []
+    let last: u64 = 0
+    take_rows("$one\n${two[0..12]}", mut last, 1000, mut out)
+    take_rows("$one\n$two\n", mut last, 1000, mut out)
+    assert [r.at for r in out] == [100, 200]
+    let late: Vec<Row> = []
+    let after: u64 = 100
+    take_rows("$one\n$two\n", mut after, 150, mut late)
+    assert late.len() == 0
+}
+
+test "an hour in two steps is two answers, and time without rows is none" {
+    let rows = [Row { at: 60_000, ms: 60_000, m: [2_000_000, 1024] }, Row { at: 120_000, ms: 60_000, m: [4_000_000, 1024], p: [Counted { n: "engine", v: [1_500_000, 10, 20, 0, 4096] }] }, Row { at: 400_000, ms: 60_000 }]
+    let all = no_steps(0, 300_000, 2)
+    for r in rows { all.add(r) }
+    let s = all.replies()
+    assert s.len() == 2 && s[0].seconds == 120 && s[0].machine.cpuMs == 6000 && s[0].machine.memory == 1_048_576 && s[1].at == 300_000
+    assert std.json.encode(s[0].parts) == "[{\"part\":\"engine\",\"cpuMs\":1500,\"memory\":5120,\"memoryPeak\":20480,\"read\":4096}]"
+}

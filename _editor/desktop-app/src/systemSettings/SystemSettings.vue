@@ -29,6 +29,7 @@ import SettingsIndex from "./SettingsIndex.vue";
 import SoundPane from "./SoundPane.vue";
 import SystemPane from "./SystemPane.vue";
 import { askedSection, LOAD, onSectionAsked, sectionsHere, type SettingsSection } from "./systemSettings";
+import UsagePane from "./UsagePane.vue";
 import WindowsPane from "./WindowsPane.vue";
 
 // SYSTEM SETTINGS (systemSettings.ts says what is in it and why it is a window of its own): the sections on the left, each
@@ -48,6 +49,7 @@ const PANES: Readonly<Record<SettingsSection, Component>> = {
     lock: LockPane,
     sandboxes: SandboxesPane,
     windows: WindowsPane,
+    usage: UsagePane,
     games: GamesPane,
     drives: DrivesCard,
     system: SystemPane,

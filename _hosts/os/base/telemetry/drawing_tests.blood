@@ -1,0 +1,41 @@
+namespace base
+
+test "a card's own account of who drew" {
+    let old_kind = "pos:\t0\nflags:\t02100002\ndrm-driver:\ti915\ndrm-client-id:\t7\ndrm-pdev:\t0000:00:02.0\ndrm-total-system0:\t4 MiB\ndrm-engine-render:\t5000000 ns\ndrm-engine-copy:\t0 ns\ndrm-engine-video:\t1000000 ns\ndrm-engine-capacity-video:\t2\n"
+    let first = drawn_by(old_kind).get()?
+    assert first.0 == "0000:00:02.0 7"
+    assert first.1.work == 6_000_000 && first.1.clock == 0
+    assert drawn_since(Drawn { work: 1_000_000, clock: 0 }, first.1, 60_000) == 5000
+    // A newer card counts in its own clock: a quarter of it was this one's.
+    let new_kind = "drm-driver:\txe\ndrm-client-id:\t3\ndrm-pdev:\t0000:00:02.0\ndrm-cycles-rcs:\t300\ndrm-total-cycles-rcs:\t2000\n"
+    let second = drawn_by(new_kind).get()?
+    assert drawn_since(Drawn { work: 50, clock: 1000 }, second.1, 60_000) == 15_000_000
+    assert drawn_by("pos:\t0\nflags:\t02\n").is_none()
+}
+
+test "what NVIDIA's tool says" {
+    assert card_says("23, 1024, 35.50, 61\n") == (23, 1048576, 35500, 61)
+    assert card_says("0, 4, [N/A], 40\n") == (0, 4096, 0, 40)
+    assert card_says("") == (0, 0, 0, 0)
+}
+
+test "what Docker holds is what nobody else has" {
+    let answer = "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"LayersSize\":1000,\"Images\":[{\"Id\":\"sha256:1\",\"RepoTags\":[\"secret:latest\"]}],\"Containers\":[{\"Id\":\"a\",\"SizeRw\":50},{\"Id\":\"b\"}],\"BuildCache\":[{\"Size\":30,\"Shared\":false},{\"Size\":900,\"Shared\":true}]}"
+    let s = in_docker(answer).get()?
+    assert (s.images, s.containers, s.buildCache) == (1000, 50, 30)
+    assert in_docker("HTTP/1.0 500 Internal Server Error\r\n\r\n{\"message\":\"no\"}").is_none()
+}
+
+test "one that ended belongs where whoever started it does" {
+    let parts: std.Map<i64, str> = std.Map.new()
+    parts.insert(10, "session/ic")
+    let ended: Vec<Ending> = [
+        Ending { pid: 20, parent: 10, cpu: 5, peak: 1, file: 0, name: "wpctl" }
+        // Its parent ended too.
+        Ending { pid: 30, parent: 20, cpu: 7, peak: 1, file: 0, name: "sh" }
+        // A sandbox's.
+        Ending { pid: 40, parent: 39, cpu: 9, peak: 1, file: 0, name: "cc" }
+    ]
+    let found = [(part.clone(), x.pid) for (part, x) in parts_of_ended(ended, parts)]
+    assert found == [("session/ic", 20), ("session/ic", 30)]
+}

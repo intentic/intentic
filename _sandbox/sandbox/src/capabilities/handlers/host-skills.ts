@@ -420,6 +420,7 @@ the first sandbox paired with a box is the one meant to look after it. Its OS ha
 | \`mcp__devices__os_rollback\` | Queue the previous system for the next boot, or \`apply: true\` to reboot into it now. |
 | \`mcp__devices__os_reboot\` | Reboot the orderly way: every sandbox is left a note to pick up again, then the machine restarts. |
 | \`mcp__devices__os_channel\` | Follow \`stable\` or \`beta\`: stages that channel's image for the next boot, restarts nothing. |
+| \`mcp__devices__os_usage\` | What used it over a time, last night as well and with it off: CPU, memory, disk, network, energy and battery, by part, by program and by version. Which part used the battery is an estimate. |
 
 1. **Manage the sandboxes and the OS only through the device tools**: these and the sandbox tools above. Never ask for
    the Docker socket, and do not manage either with \`os\` or \`docker\` through \`run_command\`: \`ic\` keeps the

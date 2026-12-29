@@ -1,0 +1,169 @@
+/// What only a kernel that can be traced tells, and so only the images we build for our own machines (`OS_TRACE=1`): how
+/// often each part was put on a processor, and in a capture who woke whom, which of the kernel's timers and pieces of work
+/// ran, and which device interrupted. A published image has none of it, and everything here answers nothing there.
+namespace base
+
+const EVENTS: str = "/sys/kernel/tracing/events"
+
+/// Whether this kernel can be traced. The files for it are mounted when they are first asked for.
+pub fn can_trace() -> bool needs { Kernel } {
+    if !exists("/sys/kernel/tracing") { return false }
+    if !exists(EVENTS) { let _ = try mount("tracefs", "/sys/kernel/tracing", "tracefs", MS_NOSUID | MS_NODEV | MS_NOEXEC, "") }
+    exists("$EVENTS/sched/sched_switch/id")
+}
+
+/// Where a field of an event is, out of the event's own description of itself.
+fn field_at(format: str, name: str) -> Option<i64> {
+    for line in format.lines() {
+        let parts = line.trim().split(";")
+        if parts.len() < 3 || !parts[0].starts_with("field:") { continue }
+        let w = words(parts[0].clone())
+        if w.len() == 0 || w[w.len() - 1] != name { continue }
+        let at = parts[1].trim()
+        if at.starts_with("offset:") { return .Some(number_of(at[7..at.len()].clone())) }
+    }
+    .None
+}
+
+/// Runs `make`'s program at an event for as long as the answered files are open.
+priv fn at_event(event: str, field: str, make: |i64| -> Vec<u8> from { make }) -> Vec<i32> needs { Kernel } fails { std.os.Errno } {
+    let at = field_at(read_text("$EVENTS/$event/format") ?? "", field) ?? -1
+    if at < 0 { fail std.os.Errno { code: ENOENT } }
+    let e = trace_event(number_of((read_text("$EVENTS/$event/id") ?? "0").trim()).to_u64())?
+    let p = bpf_program(PROGRAM_TRACEPOINT, make(at), 0) catch { std.os.Errno { code } => { close(e); fail std.os.Errno { code } } }
+    let link = bpf_attach_event(p, e) catch { std.os.Errno { code } => { close(e); close(p); fail std.os.Errno { code } } }
+    [link, p, e]
+}
+
+/// Adds one to what `map` has for the key at `key` in the program's own memory.
+priv fn count_one(mut c: Code, map: i32, key: i64) {
+    c.map(1, map)
+    c.same(2, 10)
+    c.add(2, key)
+    c.call(1)
+    c.if_is(0, 0, "new$key")
+    c.set(1, 1)
+    c.add_at(0, 0, 1)
+    c.go("counted$key")
+    c.label("new$key")
+    c.set(1, 1)
+    c.store64(10, -40, 1)
+    c.map(1, map)
+    c.same(2, 10)
+    c.add(2, key)
+    c.same(3, 10)
+    c.add(3, -40)
+    c.set(4, 1)
+    c.call(2)
+    c.label("counted$key")
+}
+
+// ---- how often each part was put on a processor
+
+pub struct Turns { counts: i32 }
+
+/// Counted when a turn ends, which is when the group whose it was can be asked for.
+pub fn count_turns() -> Turns needs { Kernel } {
+    if !can_trace() { return Turns { counts: -1 } }
+    let map = bpf_map(MAP_LRU_HASH, 8, 8, 2048, 0) catch { std.os.Errno { .. } => return Turns { counts: -1 } }
+    let _ = at_event("sched/sched_switch", "prev_pid", { at => turns_program(map, at) }) catch { std.os.Errno { code } => {
+        warn("telemetry", "turns are not counted: ${errno_text(code)}")
+        return Turns { counts: -1 }
+    } }
+    Turns { counts: map }
+}
+
+fn turns_program(map: i32, at: i64) -> Vec<u8> {
+    let c = code()
+    c.load32(1, 1, at)
+    c.if_is(1, 0, "end")
+    // A service is two groups below the root, a part of one and nothing else that is a part three.
+    for depth in [2i64, 3] {
+        c.set(1, depth)
+        c.call(123)
+        c.if_is(0, 0, "end")
+        c.store64(10, -8 * depth, 0)
+        count_one(mut c, map, -8 * depth)
+    }
+    c.label("end")
+    c.end(0)
+    c.finished()
+}
+
+pub fn Turns.read_into(t: Turns, parts: Vec<Where>, mut into: Vec<Measured>) needs { Kernel } {
+    if t.counts < 0 { return () }
+    for i in 0..parts.len() {
+        let .Some((id, _)) = file_id(parts[i].at) else { continue }
+        let (key, v) = (zeros(8), zeros(8))
+        put64(mut key, 0, id)
+        if bpf_read(t.counts, key, mut v) { into[i].v[WAKES] = le64(v, 0).to_i64() }
+    }
+}
+
+// ---- for a capture: what made the processors work
+
+/// What is counted, and by what.
+const CAUSE_TIMER: u64 = 1
+const CAUSE_WORK: u64 = 2
+const CAUSE_INTERRUPT: u64 = 3
+const CAUSE_WAKE: u64 = 4
+
+pub struct Causes { counts: i32, open: Vec<i32> }
+/// `who` is a function of the kernel's, an interrupt's number, or who woke (`by`) and who was woken.
+pub struct Cause { kind: u64, who: u64, by: i64, times: i64 }
+
+pub fn watch_causes() -> Causes needs { Kernel } {
+    let c = Causes { counts: -1, open: [] }
+    if !can_trace() { return c }
+    c.counts = bpf_map(MAP_LRU_HASH, 16, 8, 8192, 0) catch { std.os.Errno { .. } => return c }
+    let map = c.counts
+    for (event, field, kind) in [
+        ("timer/timer_expire_entry", "function", CAUSE_TIMER), ("timer/hrtimer_expire_entry", "function", CAUSE_TIMER)
+        ("workqueue/workqueue_execute_start", "function", CAUSE_WORK), ("irq/irq_handler_entry", "irq", CAUSE_INTERRUPT)
+        ("sched/sched_waking", "pid", CAUSE_WAKE)
+    ] {
+        let opened = at_event(event, field, { at => cause_program(map, kind, at) }) catch { std.os.Errno { .. } => [] }
+        for fd in opened { c.open.push(fd) }
+    }
+    c
+}
+
+fn cause_program(map: i32, kind: u64, at: i64) -> Vec<u8> {
+    let c = code()
+    if kind == CAUSE_TIMER || kind == CAUSE_WORK { c.load64(6, 1, at) } else { c.load32(6, 1, at) }
+    c.store64(10, -8, 6)
+    c.set(7, 0)
+    if kind == CAUSE_WAKE {
+        // Whoever has the processor, by its process's number: none when it was a timer or a device.
+        c.call(14)
+        c.op(0x77, 0, 0, 0, 32)
+        c.same(7, 0)
+    }
+    c.op(0x67, 7, 0, 0, 8)
+    c.add(7, kind.to_i64())
+    c.store64(10, -16, 7)
+    count_one(mut c, map, -16)
+    c.end(0)
+    c.finished()
+}
+
+pub fn Causes.finish(mut c: Causes) -> Vec<Cause> needs { Kernel } {
+    for fd in c.open { close(fd) }
+    c.open = []
+    let out: Vec<Cause> = []
+    if c.counts < 0 { return out }
+    let key = [0xffu8 for _ in 0..16]
+    while bpf_next(c.counts, key) is .Some(next) {
+        let v = zeros(8)
+        if bpf_read(c.counts, next, mut v) {
+            let first = le64(next, 0)
+            out.push(Cause { kind: first & 255, who: le64(next, 8), by: (first >> 8).to_i64(), times: le64(v, 0).to_i64() })
+        }
+        key = next
+        if out.len() >= 8192 { break }
+    }
+    close(c.counts)
+    c.counts = -1
+    out.sort_by_key({ one => 0 - one.times })
+    out
+}

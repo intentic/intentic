@@ -284,6 +284,10 @@ export const RAW_ROUTES = {
     "GET /system/hosts/connect": { auth: "door", beforeBoot: true, control: "never" },
     "POST /system/hosts/keyring-changed": { auth: "door", control: "never" },
     "POST /system/hosts/leaving": { auth: "door", control: "never" },
+    // What used a computer on Intentic OS, handed over by its agent when the computer's own setting says so
+    // (schemas/os-usage-report.ts): how far this sandbox has it, and what came since.
+    "GET /system/hosts/os-usage": { auth: "door", control: "never" },
+    "POST /system/hosts/os-usage": { auth: "door", control: "never" },
     "POST /system/webext/enroll": { auth: "door", control: "never" },
     "GET /system/webext/connect": { auth: "door", beforeBoot: true, control: "never" },
     "POST /system/phones/enroll": { auth: "door", control: "never" },

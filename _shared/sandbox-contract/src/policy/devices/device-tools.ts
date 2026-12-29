@@ -21,7 +21,7 @@ import type { ServerProvenance } from "../reserved-servers.js";
 
    The machine builds its tools from these rows (_devices/machine/src/device/device-tool.ts takes only a name in
    DEVICE_TOOLS), and mcp.integration.test.ts there, mcp.test.ts in _devices/webext and the daemon's phone-peer.test.ts
-   hold each table equal to what is served. The daemon judges from its own copy: a tool only a newer device has is in no
+   hold each table equal to what is served. DAEMON_DEVICE_TOOLS are the few the daemon answers itself. The daemon judges from its own copy: a tool only a newer device has is in no
    row here, so its answer is outside content, it is waited on to the ceiling, and nothing of its arguments is shown. */
 
 /** The daemon server every connected computer's tools are mounted behind: `mcp__devices__run_command` (hosts/devices/devices-server.ts). */
@@ -400,6 +400,15 @@ export const DEVICE_TOOLS = {
 /** The name of a tool the machine agent serves. */
 export type DeviceToolName = keyof typeof DEVICE_TOOLS;
 
+/** The tools the devices server answers from what the sandbox itself keeps about a computer, so also while it is off. */
+export const DAEMON_DEVICE_TOOLS = {
+    // Counts, and the names the system's image gives its own parts and programs (hosts/os-usage/).
+    os_usage: { provenance: "control" },
+} as const satisfies Readonly<Record<string, PeerToolRow>>;
+
+/** The name of a tool the daemon answers for a computer. */
+export type DaemonDeviceToolName = keyof typeof DAEMON_DEVICE_TOOLS;
+
 /* The tools of the owner's phone (the Intentic Device app, _devices/android) and of their own browser (the extension,
    _devices/webext). What each does to the world is told by its own `tools/list`, and each keeps its own record of what it
    did; here is whose words it answers with, and the text it types. Control is the app's own voice; everything else carries
@@ -464,7 +473,7 @@ const BROWSER_TOOLS = {
 } as const satisfies Readonly<Record<string, PeerToolRow>>;
 
 /** Every tool of everything of the owner's that dials in, by the capability kind of its card. */
-export const PEER_TOOLS = { device: DEVICE_TOOLS, phone: PHONE_TOOLS, webext: BROWSER_TOOLS } as const satisfies Readonly<Record<PeerKind, unknown>>;
+export const PEER_TOOLS = { device: { ...DEVICE_TOOLS, ...DAEMON_DEVICE_TOOLS }, phone: PHONE_TOOLS, webext: BROWSER_TOOLS } as const satisfies Readonly<Record<PeerKind, unknown>>;
 
 const rowOf = (peer: PeerKind, tool: string): PeerToolRow | undefined => {
     const rows: Readonly<Record<string, PeerToolRow>> = PEER_TOOLS[peer];

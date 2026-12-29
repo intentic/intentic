@@ -117,7 +117,7 @@ fn answer_three(listener: std.os.Fd) needs { std.sys.Clock, std.sys.Net, std.sys
             }
         } else {
             let much: Vec<u8> = Vec.filled(1 << 16, 'x')
-            for _ in 0..64 { if (try std.sys.Net.send(asker, much)).is_err() { break } }
+            for _ in 0..80 { if (try std.sys.Net.send(asker, much)).is_err() { break } }
         }
         std.sys.Net.close_quiet(move asker)
     }

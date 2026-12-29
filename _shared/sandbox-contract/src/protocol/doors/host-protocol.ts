@@ -26,3 +26,7 @@ export const hostKeyringChangedUrl = (sandboxUrl: string): string => `${sandboxU
 // Where a machine tells its sandbox it is leaving on purpose, just before it unlinks (2026-12-09), bearer-authenticated
 // by the link token it is about to drop. The body is schemas/hosts.ts HostLeftSchema: what goes, and why.
 export const hostLeavingUrl = (sandboxUrl: string): string => `${sandboxUrl.replace(/\/$/, "")}/system/hosts/leaving`;
+
+// Where a computer on Intentic OS asks how far its sandbox has its usage figures (GET) and hands over what came since
+// (POST), bearer-authenticated by the link token (2026-12-28). The bodies are schemas/os-usage-report.ts.
+export const hostOsUsageUrl = (sandboxUrl: string): string => `${sandboxUrl.replace(/\/$/, "")}/system/hosts/os-usage`;

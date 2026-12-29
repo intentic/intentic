@@ -9,6 +9,7 @@ import { HOST_PEER } from "./host-peer.js";
 import { fileGpuPause } from "./gpu/gpu-pause.js";
 import { createPhoneLeases } from "./android/phone-leases.js";
 import type { HostsSlice } from "./hosts-slice.js";
+import { fileUsageStore } from "./os-usage/usage-store.js";
 import { createRunBuilds } from "./runs/run-builds.js";
 import { realTimer } from "./sensor-sessions.js";
 
@@ -29,6 +30,8 @@ export const hostsSliceFake = ({ historyRoot }: SliceFakeContext) =>
         hosts: filePeerStore(historyRoot, HOST_PEER.store),
         // The real store too: the settings routes answer a pause, and a save resumes one.
         gpuPause: fileGpuPause(historyRoot),
+        // The real store: the devices server asks it which computers it has figures of.
+        osUsage: fileUsageStore(historyRoot),
         // No device holds a socket, which a sign-in asks before offering the loopback catch (loopback-bridge.ts).
         hostHub: unstubbed<HostsSlice["hostHub"]>("hostHub", { connected: () => [] }),
         // No computer the owner was told is away, which the hosts roster asks of every card it lists.

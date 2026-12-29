@@ -1,0 +1,149 @@
+/// The kernel's own way of asking what a processor is doing: a hundred times a second, for as long as somebody asks, it
+/// writes down where each one is.
+namespace base
+
+const RING: u64 = 17 * 4096
+
+pub struct Sampler { fds: Vec<i32>, rings: Vec<u64> }
+/// Where a processor was: in which process, thread and control group, at which address, and whether that is the kernel's.
+pub struct Sample { pid: i64, thread: i64, group: u64, at: u64, kernel: bool }
+
+/// Opens an event of kind `kind` for one processor, or for every process on it.
+priv fn perf_open(mut attr: [u8], processor: u64) -> i32 needs { Kernel } fails { std.os.Errno } {
+    Kernel.m1w4(298, mut attr, 0xffffffffffffffff, processor, 0xffffffffffffffff, 8)?.to_i32()
+}
+
+/// An event the kernel can be told to report, by its number in `/sys/kernel/tracing`.
+pub fn trace_event(id: u64) -> i32 needs { Kernel } fails { std.os.Errno } {
+    let a: [u8; 128] = [0; 128]
+    put32(mut a, 0, 2)
+    put32(mut a, 4, 112)
+    put64(mut a, 8, id)
+    put64(mut a, 16, 1)
+    perf_open(mut a, 0)?
+}
+
+/// A number that kind `kind` of the kernel's counters keeps for one processor, from now on. [[counted]] answers what it is.
+pub fn count_event(kind: u64, what: u64, processor: u64) -> i32 needs { Kernel } fails { std.os.Errno } {
+    let a: [u8; 128] = [0; 128]
+    put32(mut a, 0, kind)
+    put32(mut a, 4, 112)
+    put64(mut a, 8, what)
+    perf_open(mut a, processor)?
+}
+pub fn counted(fd: i32) -> u64 needs { Kernel } {
+    let b: [u8; 8] = [0; 8]
+    let n = read(fd, mut b) catch { std.os.Errno { .. } => 0 }
+    if n == 8 { le64(b, 0) } else { 0 }
+}
+
+/// Starts looking at every processor. A virtual machine has no counter for it, and there a timer does the same.
+pub fn sample_processors(processors: Vec<u64>, times: u64) -> Sampler needs { Kernel } {
+    let s = Sampler { fds: [], rings: [] }
+    for p in processors {
+        let fd = -1i32
+        for (kind, what) in [(0u64, 0u64), (1, 0)] {
+            if fd >= 0 { break }
+            let a: [u8; 128] = [0; 128]
+            put32(mut a, 0, kind)
+            put32(mut a, 4, 112)
+            put64(mut a, 8, what)
+            put64(mut a, 16, times)
+            // The address, the process with the thread, and the group, which still says whose it was once the process is gone.
+            put64(mut a, 24, 3 | 1 << 21)
+            // Times a second rather than every so many, and not while there is nothing to do.
+            put64(mut a, 40, 1 << 10 | 1 << 7)
+            fd = perf_open(mut a, p) catch { std.os.Errno { .. } => -1 }
+        }
+        if fd < 0 { continue }
+        let ring = Kernel.w6(9, 0, RING, 3, 1, fd.to_u64(), 0) catch { std.os.Errno { .. } => { close(fd); continue } }
+        s.fds.push(fd)
+        s.rings.push(ring.to_u64())
+    }
+    s
+}
+
+/// Stops, and answers everything that was written down.
+pub fn Sampler.finish(mut s: Sampler) -> Vec<Sample> needs { Kernel } {
+    let out: Vec<Sample> = []
+    for i in 0..s.fds.len() {
+        // PERF_EVENT_IOC_DISABLE
+        let _ = (try ioctl(s.fds[i], 0x2401, 0)).ok()
+        let head: [u8; 8] = [0; 8]
+        let _ = Kernel.copy_from(mut head, s.rings[i] + 1024, 8)
+        let size = le64(head, 0)
+        if size > RING - 4096 { size = RING - 4096 }
+        let b = zeros(size)
+        if size > 0 { let _ = Kernel.copy_from(mut b, s.rings[i] + 4096, size) }
+        take_samples(b, mut out)
+        let _ = (try Kernel.w6(11, s.rings[i], RING, 0, 0, 0, 0)).ok()
+        close(s.fds[i])
+    }
+    s.fds = []
+    s.rings = []
+    out
+}
+
+fn take_samples(b: [u8], mut out: Vec<Sample>) {
+    let at: u64 = 0
+    while at + 8 <= b.len {
+        let size = le16(b, at + 6).to_u64()
+        if size < 8 || at + size > b.len { break }
+        // PERF_RECORD_SAMPLE. The low bits say whose code it was.
+        if le32(b, at) == 9 && size >= 32 {
+            out.push(Sample { at: le64(b, at + 8), pid: le32(b, at + 16).to_i32().to_i64(), thread: le32(b, at + 20).to_i32().to_i64(), group: le64(b, at + 24), kernel: le16(b, at + 4) & 7 == 1 })
+        }
+        at += size
+    }
+}
+
+/// The names of the kernel's functions at these addresses, `aes_xts_encrypt` or `intel_idle [module]`, in the same order.
+///
+/// Where the kernel put itself in memory is worth hiding, so the list of its functions has no addresses in it until it is
+/// told to show them to root, and that is taken back at once.
+pub fn kernel_functions(addresses: Vec<u64>) -> Vec<str> needs { Kernel } {
+    let hidden = "/proc/sys/kernel/kptr_restrict"
+    let before = (read_text(hidden) ?? "2").trim()
+    let sorted = addresses.clone()
+    sorted.sort()
+    let found = [(0u64, "") for _ in 0..sorted.len()]
+    let _ = try_put(hidden, "1")
+    let fd = open("/proc/kallsyms", O_RDONLY | O_CLOEXEC, 0) catch { std.os.Errno { .. } => -1 }
+    let _ = try_put(hidden, before)
+    if fd >= 0 && sorted.len() > 0 {
+        let buf = zeros(65536)
+        let have: u64 = 0
+        loop {
+            let n = read(fd, mut buf[have..buf.len()]) catch { std.os.Errno { .. } => 0 }
+            if n == 0 { break }
+            let end = have + n
+            let from: u64 = 0
+            for i in have..end { if buf[i] == '\n' { note_function(buf[from..i], sorted, mut found); from = i + 1 } }
+            for i in from..end { buf[i - from] = buf[i] }
+            have = end - from
+        }
+        close(fd)
+    }
+    // An address belongs to the last function that begins before it.
+    for i in 1..found.len() { if found[i].0 < found[i - 1].0 { found[i] = found[i - 1].clone() } }
+    let out: Vec<str> = []
+    for a in addresses {
+        let name = "somewhere"
+        for i in 0..sorted.len() { if sorted[i] == a { if found[i].1 != "" { name = found[i].1.clone() }; break } }
+        out.push(name)
+    }
+    out
+}
+
+/// One line of the list: `ffffffff81000000 T name`, with the module's name after a tab.
+fn note_function(line: [u8], sorted: Vec<u64>, mut found: Vec<(u64, str)>) {
+    if line.len < 20 || !(line[17] == 't' || line[17] == 'T' || line[17] == 'w' || line[17] == 'W') { return () }
+    let a: u64 = 0
+    for i in 0..16 { a = a << 4 | (nibble(line[i]) ?? 0).to_u64() }
+    if a == 0 || a > sorted[sorted.len() - 1] { return () }
+    // The first of ours that is not before it.
+    let (low, high) = (0u64, sorted.len())
+    while low < high { let middle = (low + high) / 2; if sorted[middle] < a { low = middle + 1 } else { high = middle } }
+    if low == sorted.len() || a <= found[low].0 { return () }
+    found[low] = (a, (std.text.from_utf8_slice(line[19..line.len]) ?? "").replace("\t", " "))
+}

@@ -640,6 +640,7 @@ fn of(word: &Word) -> Option<u32> {
         | Word::WindowDropped { .. }
         | Word::Stray { .. }
         | Word::Fetched { .. }
+        | Word::Processes { .. }
         | Word::Ask { .. } => None,
     }
 }
@@ -825,6 +826,7 @@ pub fn heard(app: &AppHandle, word: Word, bytes: Vec<u8>) {
         | Word::WindowDropped { .. }
         | Word::Stray { .. }
         | Word::Dropped { .. }
+        | Word::Processes { .. }
         | Word::Ask { .. } => {}
     }
 }

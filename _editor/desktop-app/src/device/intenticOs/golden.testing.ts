@@ -19,6 +19,7 @@ import { IntenticOsTimeZonesSchema } from "@intentic/sandbox-contract/schemas/in
 import { IntenticOsGamesSchema } from "@intentic/sandbox-contract/schemas/intentic-os-games";
 import { IntenticOsPowerStateSchema } from "@intentic/sandbox-contract/schemas/intentic-os-power";
 import { IntenticOsPointerStatusSchema } from "@intentic/sandbox-contract/schemas/intentic-os-pointer";
+import { IntenticOsUsageSchema } from "@intentic/sandbox-contract/schemas/intentic-os-usage";
 import type { ZodType } from "zod";
 
 // The contract's examples of what `ic os` prints for this computer's settings (_shared/sandbox-contract/golden/
@@ -46,6 +47,7 @@ export const GOLDEN = {
     gamesStatus: read(`gamesStatus`, IntenticOsGamesSchema),
     powerState: read(`powerState`, IntenticOsPowerStateSchema),
     timeZones: read(`timeZones`, IntenticOsTimeZonesSchema),
+    usage: read(`usage`, IntenticOsUsageSchema),
     drives: read(`drives`, IntenticOsDrivesSchema),
     driveImport: read(`driveImport`, IntenticOsDriveImportSchema),
     driveFiles: read(`driveFiles`, IntenticOsDriveFilesSchema),

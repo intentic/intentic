@@ -11,6 +11,7 @@ pub shareable extern service Kernel {
     fn p1(nr: i64, ...@ptr a: [u8], b: u64, c: u64, d: u64) -> i64 fails { std.os.Errno } = "syscall"
     fn p2(nr: i64, ...a: u64, @ptr b: [u8], c: u64, d: u64, e: u64, f: u64) -> i64 fails { std.os.Errno } = "syscall"
     fn m1(nr: i64, ...@ptr mut a: [u8], b: u64, c: u64, d: u64) -> i64 fails { std.os.Errno } = "syscall"
+    fn m1w4(nr: i64, ...@ptr mut a: [u8], b: u64, c: u64, d: u64, e: u64) -> i64 fails { std.os.Errno } = "syscall"
     fn m2(nr: i64, ...a: u64, @ptr mut b: [u8], c: u64, d: u64, e: u64, f: u64) -> i64 fails { std.os.Errno } = "syscall"
     fn m3(nr: i64, ...a: u64, b: u64, @ptr mut c: [u8], d: u64, e: u64) -> i64 fails { std.os.Errno } = "syscall"
     fn p1p2(nr: i64, ...@ptr a: [u8], @ptr b: [u8], c: u64) -> i64 fails { std.os.Errno } = "syscall"
@@ -26,7 +27,15 @@ pub shareable extern service Kernel {
     fn mount5(nr: i64, ...@ptr src: [u8], @ptr target: [u8], @ptr kind: [u8], flags: u64, @ptr data: [u8]) -> i64 fails { std.os.Errno } = "syscall"
     fn exec3(nr: i64, ...@ptr path: [u8], @ptr argv: [u64], @ptr envp: [u64]) -> i64 fails { std.os.Errno } = "syscall"
     fn clone3(nr: i64, ...mut args: CloneArgs, size: u64) -> i64 fails { std.os.Errno } = "syscall"
+    /// Copies nothing and answers where `a` is, for the calls that take addresses inside of what they are given.
+    fn at(@ptr a: [u8], from: u64, n: u64) -> u64 = "memcpy"
+    /// Copies out of memory that is not a buffer of ours: what the kernel mapped for us.
+    fn copy_from(@ptr mut to: [u8], from: u64, n: u64) -> u64 = "memcpy"
 }
+
+/// The address of a buffer. It is good for as long as the buffer is used: [[hold_on]] to it past the call.
+pub fn address(b: [u8]) -> u64 needs { Kernel } { Kernel.at(b, 0, 0) }
+pub fn hold_on<T>(_v: T) {}
 
 /// `struct clone_args`.
 @repr(C) @derive(Copy)

@@ -1,6 +1,11 @@
+import { DAEMON_DEVICE_TOOLS } from "@intentic/sandbox-contract/policy/devices/device-tools";
+import { textResult, tool } from "@intentic/sandbox-contract/peer-mcp-server";
+import { unstubbed } from "@intentic/testing";
+import { z } from "zod";
+import type { Services } from "../../composition.js";
 import type { MountCall } from "../../agent/tools/turn-mounts.routes.js";
 import type { RpcMessage } from "../../agent/tools/turn-mounts.js";
-import { createDevicesEndpoint, type DevicesDeps } from "./devices-server.js";
+import { createDevicesEndpoint, type DevicesDeps, hostDevicesDeps } from "./devices-server.js";
 
 const call: MountCall = { name: "devices", conversationId: "c1", signal: new AbortController().signal };
 const target = { kind: "devices" as const, ids: ["rog", "omen"] };
@@ -166,4 +171,41 @@ test("with no computer listing in time and none remembered, the listing ends wit
     const silent: DevicesDeps = { ...deps, device: async () => await new Promise<never>(() => undefined) };
     const answered = await createDevicesEndpoint(silent, 50)(target, { jsonrpc: "2.0", id: 1, method: "tools/list" }, call);
     expect(answered?.error).toEqual({ code: -32000, message: '"rog" did not list its tools: no answer within 50 ms.' });
+});
+
+// What the daemon keeps about a computer is asked for when that computer is off, which is when no bridge lists anything.
+test("a tool the daemon answers itself is listed and answered with every computer off, and reaches none of them", async () => {
+    const { deps: bridged, sent } = bridge([], {});
+    const kept = tool({
+        name: "os_usage",
+        description: "What used it.",
+        effect: "read",
+        input: z.object({ since: z.string().optional() }),
+        run: async ({ since = "24h" }, id: string) => textResult(`${id} since ${since}`),
+    });
+    const off: DevicesDeps = { ...bridged, device: async () => await new Promise<never>(() => undefined) };
+    const endpoint = createDevicesEndpoint({ ...off, own: [{ tool: kept, on: async (ids) => ids.filter((id) => id === "rog") }] }, 50);
+    expect(await endpoint(target, { jsonrpc: "2.0", id: 1, method: "tools/list" }, call)).toMatchObject({
+        result: {
+            tools: [
+                {
+                    name: "os_usage",
+                    annotations: { readOnlyHint: true },
+                    inputSchema: { required: ["device"], properties: { device: { enum: ["rog", "omen"], description: "Only on rog." }, since: { type: "string" } } },
+                },
+            ],
+        },
+    });
+    const asked = { name: "os_usage", arguments: { device: "Rog", since: "3h" } };
+    const answered = await endpoint(target, { jsonrpc: "2.0", id: 2, method: "tools/call", params: asked }, call);
+    expect(answered).toEqual({ jsonrpc: "2.0", id: 2, result: { content: [{ type: "text", text: "rog since 3h" }], isError: false } });
+    expect(sent).toEqual([]);
+    // With nothing to say of any of them it is not there, and the listing fails as it did.
+    const none = createDevicesEndpoint({ ...off, own: [{ tool: kept, on: async () => [] }] }, 50);
+    expect((await none(target, { jsonrpc: "2.0", id: 3, method: "tools/list" }, call))?.error).toEqual({ code: -32000, message: '"rog" did not list its tools: no answer within 50 ms.' });
+});
+
+test("the daemon's own tools are the ones the contract has a row for", () => {
+    const { own } = hostDevicesDeps(unstubbed<Services>("services", { osUsage: unstubbed<Services["osUsage"]>("osUsage", {}) }), async () => undefined);
+    expect(own?.map(({ tool: { name } }) => name).toSorted()).toEqual(Object.keys(DAEMON_DEVICE_TOOLS).toSorted());
 });

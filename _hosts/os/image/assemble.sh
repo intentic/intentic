@@ -16,6 +16,7 @@
 # OS_RELEASE_CERT, OS_RELEASE_SLH_KEY  what a newer release has to be signed for: the certificate (DER) of an RSA key and
 #                          the 96 bytes of an hsig-root/1 one; left out, none is accepted
 # OS_HARNESS=1             put the test harness's root shell in it (../test/vm.py); DROPBEAR, for one reached over a network
+# OS_TRACE=1               the kernel was built for tracing (../build.sh)
 # OS_EXTRA_CMDLINE         more kernel options, for a development image; the default is a quiet start
 #
 # Leaves in <out dir>: root.img (file system and its hash tree), kernel.efi (which holds the root hash), release.json,
@@ -68,6 +69,8 @@ if [ -n "${OS_HARNESS:-}" ]; then
   install -D -m 0644 "$here/../test/on-a-pc.sh" "$root/usr/lib/os/harness/on-a-pc.sh"
   [ -z "${DROPBEAR:-}" ] || install -m 0755 "$DROPBEAR"/bin/{dropbear,dropbearconvert} "$root/usr/lib/os/harness/"
 fi
+# What publish-os.sh knows a kernel by that can be traced.
+[ -z "${OS_TRACE:-}" ] || touch "$root/usr/lib/os/tracing-kernel"
 version=$(ls "$KERNEL_OUT/mods/lib/modules")
 cp -a "$KERNEL_OUT/mods/lib/modules/$version" "$root/usr/lib/modules/"
 if [ -n "${NVIDIA:-}" ]; then

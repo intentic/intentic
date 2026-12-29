@@ -99,7 +99,7 @@ test("goes on where an earlier run broke off, and leaves a published release as 
     assert.equal(versionOn(hub, "beta"), "2026.12.27.130");
 });
 
-test("puts nothing up unsigned, older than its channel, for tests, of another edition or on another channel", () => {
+test("puts nothing up unsigned, older than its channel, for tests, with a kernel that can be traced, of another edition or on another channel", () => {
     const { hub, image, publish } = place("refused");
     assert.notEqual(publish(image("2026.12.27.130"), { NO_KEYS: "1" }).code, 0);
     assert.match(publish(image("2026.12.27.131", "beta", "server")).said, /this is the server one/u);
@@ -107,6 +107,9 @@ test("puts nothing up unsigned, older than its channel, for tests, of another ed
     const forTests = image("2026.12.27.133");
     appendFileSync(join(forTests, "root.img"), "\0on-a-pc.sh\0");
     assert.match(publish(forTests).said, /one for tests/u);
+    const traced = image("2026.12.27.134");
+    appendFileSync(join(traced, "root.img"), "\0tracing-kernel\0");
+    assert.match(publish(traced).said, /a kernel that can be traced/u);
     assert.deepEqual(readdirSync(hub), []);
     assert.equal(publish(image("2026.12.27.1000")).code, 0);
     assert.match(publish(image("2026.12.27.959")).said, /beta already has 2026\.12\.27\.1000/u);

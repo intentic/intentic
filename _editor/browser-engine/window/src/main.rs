@@ -14,6 +14,7 @@ mod menu;
 mod picks;
 mod popup;
 mod prints;
+mod processes;
 mod profiles;
 mod shades;
 mod strays;
@@ -342,10 +343,9 @@ fn main() -> std::process::ExitCode {
     leave_no_dumps();
     // The engine is asked for the version of its interface this was made on, before anything else of it.
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
-    let args = Args::new();
     let mut app = Engine::new();
     let code = execute_process(
-        Some(args.as_main_args()),
+        Some(&processes::arguments()),
         Some(&mut app),
         std::ptr::null_mut(),
     );
@@ -359,6 +359,7 @@ fn main() -> std::process::ExitCode {
         eprintln!("intentic-browser: started by Intentic, never by itself");
         return exit(2);
     };
+    processes::make_room();
     if let Some(name) = value("name") {
         let _ = NAME.set(name);
     }
@@ -379,6 +380,8 @@ fn main() -> std::process::ExitCode {
         ends(&before, LEAVES_WITHIN);
     }
     profiles::at(home.clone());
+    // A copy: this one goes on being called what it was started as.
+    let args = Args::new();
     if initialize(
         Some(args.as_main_args()),
         Some(&settings(&home)),
@@ -540,6 +543,9 @@ fn carry_out(order: Order, bytes: &[u8]) {
             }
         }),
         Order::Hold { page, site } => windows::hold(page, site),
+        Order::Processes => say(Word::Processes {
+            pages: processes::of_pages(),
+        }),
         // Both are taken before they come here.
         Order::Answer { .. } | Order::Quit => {}
     }

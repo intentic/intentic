@@ -1,0 +1,102 @@
+/// The telemetry: what uses this machine, part by part, always. A look every ten seconds, the programs every minute, and the
+/// disk every five.
+///
+/// It stays on the machine unless the owner's settings say otherwise (`telemetry` in os.json: `local`, `send` or `off`), and
+/// it is the machine agent that sends. What it writes names parts of the system and programs of the image and nothing of the
+/// person's. It is a part of its own, so what it costs is in it.
+namespace base
+
+const EVERY_MS: u64 = 10_000
+const LOOKS_A_MINUTE: u64 = 6
+const DISK_EVERY_MS: u64 = 300_000
+/// The image's defaults, under the owner's own.
+const DEFAULT_CHOICES: str = "/usr/lib/intentic-os/os.json"
+
+@derive(std.Json) struct TelemetryChoice { telemetry: str = "" }
+
+/// Whether anything is recorded.
+priv fn is_recorded() -> bool needs { Kernel } {
+    for file in [OWNERS_CHOICES, DEFAULT_CHOICES] {
+        let .Some(text) = read_text(file) else { continue }
+        let c = std.json.decode<TelemetryChoice>(text) catch { std.json.Bad { .. } => continue }
+        if c.telemetry != "" { return c.telemetry != "off" }
+    }
+    true
+}
+
+pub fn telemetry_service() needs { Kernel } {
+    let _ = try mkdir(ROWS_WAIT, 0o700)
+    // It may wake together with something else: half a second more or less is nothing to it.
+    let _ = (try prctl(29, 500_000_000, 0)).ok()
+    let signals = signal_fd([SIGTERM]) catch { std.os.Errno { .. } => return () }
+    let ep = epoll() catch { std.os.Errno { .. } => return () }
+    epoll_add(ep, signals, 1) catch { std.os.Errno { .. } => return () }
+    while true {
+        if is_recorded() {
+            record(ep)
+            forget_all()
+            // What counts in the kernel for this process ends with it. The next one, started at once, sets up nothing.
+            exit(0)
+        }
+        forget_all()
+        while !is_recorded() { if epoll_wait(ep, 60_000).len() > 0 { exit(0) } }
+    }
+}
+
+/// Until the owner's settings say that nothing is to be recorded.
+priv fn record(ep: i32) needs { Kernel } {
+    let h = find_hardware([])
+    let traffic = count_traffic()
+    let turns = count_turns()
+    let version = release().version
+    let programs = no_programs()
+    let before = look(mut h, mut traffic, turns)
+    // What came before the first minute has no minute to be in.
+    let _ = minute(mut programs, together(), Row { at: 0, ms: 0 }, before, h)
+    let t = together()
+    let looks: u64 = 0
+    let next = before.all + EVERY_MS
+    let disk_at = before.all + DISK_EVERY_MS
+    let stores = no_stores()
+    let w = watch(ep)
+    while true {
+        for tag in epoll_wait(ep, next.saturating_sub(now_ms()).to_i64()) {
+            if tag == 1 { put_on_disk(clock_ns(0) / 1_000_000); w.keep(); exit(0) }
+            if tag == PRESSURE_TAG { w.take(.Memory, "") }
+            if tag == STORES_TAG { stores.take(ep) }
+            if tag == NVIDIA_TAG { programs.nvidia.take(ep) }
+        }
+        if now_ms() < next { continue }
+        let now = look(mut h, mut traffic, turns)
+        let moment = now.wall
+        let row = row_between(before, now)
+        keep_row(.Full, row)
+        t.add(row)
+        w.reading(row)
+        looks += 1
+        programs.endings.take()
+        stores.keep_up(ep)
+        // A moment before the minute is over, so that its answer is there by then.
+        if looks == LOOKS_A_MINUTE - 1 && programs.nvidia_open { programs.nvidia.ask(h, ep) }
+        if looks == LOOKS_A_MINUTE {
+            let m = minute(mut programs, t, row, now, h)
+            m.os = .Some(version.clone())
+            keep_row(.Minutes, m)
+            w.minute(m)
+            t = together()
+            looks = 0
+            if !is_recorded() { return () }
+        }
+        before = move now
+        if now_ms() >= disk_at {
+            put_on_disk(moment)
+            w.keep()
+            disk_at = now_ms() + DISK_EVERY_MS
+            // What was plugged in or pulled out since. Its counts are the sums of other things now.
+            h = find_hardware(h.energy)
+            before = look(mut h, mut traffic, turns)
+        }
+        next += EVERY_MS
+        if next <= now_ms() { next = now_ms() + EVERY_MS }
+    }
+}

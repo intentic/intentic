@@ -1,0 +1,155 @@
+/// Who draws: the time the graphics card worked for each part. The drivers of Intel and AMD say it of every program that has
+/// the card open, with the file it has it open by. NVIDIA's says nothing of the kind, only how busy the whole card is.
+namespace base
+
+/// What a program had used of a card the last time: nanoseconds, or for a newer Intel card its clock and the card's.
+struct Drawn { work: i64, clock: i64 }
+
+pub struct Drawing {
+    known: std.Map<str, Drawn>
+    /// Processes that were looked at twice and have no card open. Something of a sandbox is not looked at again.
+    without: std.Map<i64, i64>
+    fresh: bool
+}
+
+pub fn no_drawing() -> Drawing { Drawing { known: std.Map.new(), without: std.Map.new(), fresh: true } }
+
+/// Adds what each part had the card do in the last `ms` to its numbers. Answers whether anybody has NVIDIA's card open.
+pub fn Drawing.read_into(mut d: Drawing, ms: u64, parts: Vec<Where>, mut into: Vec<Counted>) -> bool needs { Kernel } {
+    let seen: std.Map<str, Drawn> = std.Map.new()
+    let without: std.Map<i64, i64> = std.Map.new()
+    let nvidia = false
+    for w in parts {
+        let sandbox = w.name.starts_with("work/")
+        let us = 0i64
+        for pid in if sandbox { processes_below(w.at) } else { processes_in(w.at) } {
+            let looks = d.without.lookup(pid) ?? 0
+            if sandbox && looks >= 2 { without.insert(pid, looks); continue }
+            let has = false
+            for fd in list_dir("/proc/$pid/fd") {
+                let to = read_link("/proc/$pid/fd/$fd") ?? ""
+                if to.starts_with("/dev/nvidia") { nvidia = true; has = true }
+                if !to.starts_with("/dev/dri/") { continue }
+                has = true
+                let Option.Some((who, now)) = drawn_by(read_text("/proc/$pid/fdinfo/$fd") ?? "") else { continue }
+                // The same opening of the card, seen from another process.
+                if seen.contains(who) { continue }
+                if d.known.lookup(who) is .Some(old) { us += drawn_since(old, now, ms) } else if !d.fresh { us += drawn_since(Drawn { work: 0, clock: 0 }, now, ms) }
+                seen.insert(who, now)
+            }
+            if !has && sandbox { without.insert(pid, looks + 1) }
+        }
+        if us <= 0 { continue }
+        for i in 0..into.len() {
+            if into[i].n != w.name { continue }
+            let v = numbers(NUMBERS)
+            for k in 0..into[i].v.len() { v[k] = into[i].v[k] }
+            v[GRAPHICS] = v[GRAPHICS] + us
+            into[i].v = trimmed(v)
+            break
+        }
+    }
+    d.known = seen
+    d.without = without
+    d.fresh = false
+    nvidia
+}
+
+/// Everything in a group and the ones a container made below it.
+priv fn processes_below(at: str) -> Vec<i64> needs { Kernel } {
+    let out = processes_in(at)
+    for n in list_dir(at) { if exists("$at/$n/cgroup.procs") { for p in processes_below("$at/$n") { out.push(p) } } }
+    out
+}
+
+/// One opening of a card, by the card and a number the driver gave it, and what was drawn through it so far.
+fn drawn_by(info: str) -> Option<(str, Drawn)> {
+    let (card, client) = ("", "")
+    let (ns, cycles, clock) = (0i64, 0i64, 0i64)
+    for line in info.lines() {
+        let halves = line.split(":\t")
+        if halves.len() < 2 { continue }
+        let (key, value) = (halves[0].clone(), halves[1].trim())
+        if key == "drm-client-id" { client = value.clone() }
+        if key == "drm-pdev" { card = value.clone() }
+        let n = words(value.clone())
+        if n.len() == 0 || key.contains("capacity") { continue }
+        if key.starts_with("drm-engine-") { ns += number_of(n[0]) }
+        if key.starts_with("drm-cycles-") { cycles += number_of(n[0]) }
+        if key.starts_with("drm-total-cycles-") { clock = highest(clock, number_of(n[0])) }
+    }
+    if client == "" { return .None }
+    .Some(("$card $client", if clock > 0 { Drawn { work: cycles, clock } } else { Drawn { work: ns, clock: 0 } }))
+}
+
+/// Microseconds of work between two looks.
+fn drawn_since(old: Drawn, now: Drawn, ms: u64) -> i64 {
+    if now.work <= old.work { return 0 }
+    if now.clock == 0 { return (now.work - old.work) / 1000 }
+    if old.clock == 0 || now.clock <= old.clock { return 0 }
+    (now.work - old.work) * (ms.to_i64() * 1000) / (now.clock - old.clock)
+}
+
+// ---- NVIDIA's own word
+
+const NVIDIA_SMI: str = "/usr/bin/nvidia-smi"
+const NVIDIA_TAG: u64 = 4
+
+/// A question to NVIDIA's tool on its way.
+pub struct Nvidia { fd: i32, pid: i32, busy: i64, memory: i64, milliwatts: i64, heat: i64 }
+
+pub fn no_nvidia() -> Nvidia { Nvidia { fd: -1, pid: 0, busy: 0, memory: 0, milliwatts: 0, heat: 0 } }
+
+/// Asks how busy the card is. Only while a program has it open and it is on anyway: a card that is asked wakes up, and one
+/// that is asked often never sleeps.
+pub fn Nvidia.ask(mut n: Nvidia, h: Hardware, ep: i32) needs { Kernel } {
+    if n.fd >= 0 { return () }
+    n.busy = 0
+    n.memory = 0
+    n.milliwatts = 0
+    n.heat = 0
+    let on = false
+    for c in h.cards { if c.name.starts_with("nvidia") && (read_text("${c.at}/power/runtime_status") ?? "") == "active" { on = true } }
+    if !on || !exists(NVIDIA_SMI) { return () }
+    let (from, to) = pipe() catch { std.os.Errno { .. } => return () }
+    let f = fork_into(-1, 0) catch { std.os.Errno { .. } => { close(from); close(to); return () } }
+    if f.pid == 0 {
+        let _ = try dup_to(to, 1)
+        close_from(3)
+        let _ = try exec(NVIDIA_SMI, [NVIDIA_SMI, "--query-gpu=utilization.gpu,memory.used,power.draw,temperature.gpu", "--format=csv,noheader,nounits"], ["PATH=/usr/bin"])
+        exit(127)
+    }
+    close(to)
+    close(f.pidfd)
+    n.pid = f.pid
+    n.fd = from
+    let _ = (try epoll_add(ep, from, NVIDIA_TAG)).ok()
+}
+
+pub fn Nvidia.take(mut n: Nvidia, ep: i32) needs { Kernel } {
+    if n.fd < 0 { return () }
+    let buf = zeros(4096)
+    let got = read(n.fd, mut buf) catch { std.os.Errno { .. } => 0 }
+    if got > 0 {
+        let v = card_says(std.text.from_utf8_slice(buf[0..got]) ?? "")
+        n.busy = v.0
+        n.memory = v.1
+        n.milliwatts = v.2
+        n.heat = v.3
+        return ()
+    }
+    epoll_drop(ep, n.fd)
+    close(n.fd)
+    n.fd = -1
+    let _ = wait_for(n.pid)
+}
+
+/// Percent, kibibytes, milliwatts and degrees, out of the tool's line. What a card does not measure is `[N/A]` there.
+fn card_says(text: str) -> (i64, i64, i64, i64) {
+    let w = text.lines().get_cloned(0) ?? ""
+    let f = [x.trim() for x in w.split(",")]
+    if f.len() < 4 { return (0, 0, 0, 0) }
+    let watts = f[2].split(".")
+    let hundredths = if watts.len() > 1 && watts[1].len() == 2 { number_of(watts[1].clone()) } else { 0 }
+    (number_of(f[0].clone()), number_of(f[1].clone()) * 1024, number_of(watts[0].clone()) * 1000 + hundredths * 10, number_of(f[3].clone()))
+}

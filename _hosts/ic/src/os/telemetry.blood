@@ -1,0 +1,165 @@
+/// `ic os telemetry`: WHAT USES THIS MACHINE, PART BY PART. The base counts it all day long and keeps two weeks of it (its
+/// `telemetry` service, `_hosts/os/base/telemetry`); ic asks for a stretch of time and shows it, and holds the setting that
+/// says where the figures may go:
+///
+/// - `local`, the default: they are kept on this machine and nothing leaves it.
+/// - `send`: the machine agent also sends them to the sandboxes this machine is connected to. The figures name parts of the
+///   system and programs of its image, and nothing the owner made, opened or visited.
+/// - `off`: nothing is counted, and what was kept is deleted.
+///
+/// The setting is `telemetry` in os.json, laid over like the rest ([[ic.os.policy]]). The base reads it by itself, within a
+/// minute.
+namespace ic.os.telemetry
+
+const LIMIT: std.time.Duration = std.time.seconds(30)
+
+/// How long Docker may take to say what its containers are called. Without an answer they stay numbers.
+const NAMES_LIMIT: std.time.Duration = std.time.seconds(10)
+
+const HOUR_MS: u64 = 3_600_000
+
+/// The words there are for it.
+const WORDS: [str; 3] = ["local", "send", "off"]
+
+/// What these files say, the last that knows a word winning. One nobody knows counts as nothing said.
+fn setting_of(layers: [Option<std.json.Value>]) -> str {
+    let said = "local"
+    for layer in layers {
+        let .Some(file) = layer else { continue }
+        if ic.json.text(file, "/telemetry") is .Some(word) && WORDS.any({ one => one == word }) { said = word }
+    }
+    said
+}
+
+/// The setting on this machine.
+pub fn setting() -> str needs { std.sys.Env, std.sys.Fs } {
+    let paths = ic.os.Paths.here()
+    setting_of([ic.os.read_json(paths.policy_defaults()), ic.os.read_json(paths.policy_owner())])
+}
+
+/// `ic os telemetry set <local|send|off>`.
+pub fn set(word: str) needs { ic.Device } fails { ic.Fail } {
+    if ic.os.screen.from_an_agent() {
+        fail ic.Fail { said: "Only the owner, at this machine, can say what is counted on it and where that goes." }
+    }
+    ic.os.policy.keep("telemetry", ic.json.str(word))?
+    ic.ui.Screen.done(match word {
+        "off" => "This machine no longer counts what uses it. What it had kept is deleted within a minute.",
+        "send" => "This machine counts what uses it, and sends that to the sandboxes it is connected to, the last two weeks of it first.",
+        _ => "This machine counts what uses it, and keeps that to itself.",
+    })
+}
+
+/// The stretch of time asked for. Nothing said is the last hour.
+priv fn stretch(since: Option<u64>, until: Option<u64>) -> (u64, u64) needs { std.sys.Clock } fails { ic.Fail } {
+    let end = until ?? ic.util.now_ms()
+    let start = since ?? end.saturating_sub(HOUR_MS)
+    if start >= end { fail ic.Fail { said: "--since has to be before --until (both in milliseconds since 1970)." } }
+    (start, end)
+}
+
+/// `ic os telemetry show [--since <ms>] [--until <ms>] [--steps <n>] [--names] [--json]`.
+pub fn show(since: Option<u64>, until: Option<u64>, steps: u64, names: bool, json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    let (start, end) = stretch(since, until)?
+    let setting = setting()
+    let version = ic.json.text(ic.os.release(ic.os.Paths.here())?, "/version") ?? ""
+    let fields: Vec<(str, std.json.Value)> = [("telemetry", ic.json.str(setting)), ("version", ic.json.str(version))]
+    if setting == "off" {
+        // What the base may still keep for a moment is no answer to give.
+        fields.append_move([
+            ("now", ic.json.num(ic.util.now_ms())), ("steps", ic.json.items([])), ("programs", ic.json.items([])),
+            ("captures", ic.json.items([])),
+        ])
+    } else {
+        let answer = ic.os.base.ask(.Telemetry { since: start, until: end, steps }, LIMIT)?
+        if !ic.json.has(answer, "/Telemetry/steps") {
+            fail ic.Fail { said: "the system answered something else than what uses this machine" }
+        }
+        fields.append_move(ic.json.members(answer, "/Telemetry"))
+        if names { fields.push(("names", names_here())) }
+    }
+    let usage = ic.json.object(move fields)
+    if json { return ic.os.emit_json(usage) }
+    if setting == "off" { return ic.ui.Screen.quiet("This machine does not count what uses it (ic os telemetry set local).") }
+    let at = 0u64
+    for step in ic.json.list(usage, "/steps") {
+        at += 1
+        ic.ui.Screen.report("What used this machine", if steps > 1 { .Some("part $at of $steps") } else { .None })
+        ic.ui.Screen.fields(lines_of(step, usage))
+    }
+}
+
+/// `ic os telemetry capture <at>`: the text of a closer look the system took by itself.
+///
+/// Without a moment, one is taken now: it takes ten seconds and is among the captures `show` lists after that.
+pub fn capture(at: Option<u64>) needs { ic.Device } fails { ic.Fail } {
+    let .Some(at) = at else {
+        ic.os.base.tell(.CaptureNow, LIMIT)?
+        return ic.ui.Screen.done("The system takes a closer look within the next 20 seconds. ic os telemetry show --json lists it under captures.")
+    }
+    let answer = ic.os.base.ask(.Capture { at }, LIMIT)?
+    let .Some(text) = ic.json.text(answer, "/Captured/text") else {
+        fail ic.Fail { said: "the system answered something else than a capture" }
+    }
+    ic.ui.Screen.line(text.strip_suffix("\n") ?? text)
+}
+
+/// A step for a person: the machine, then each part, the hardest worker first.
+fn lines_of(step: std.json.Value, usage: std.json.Value) -> Vec<(str, str)> {
+    let seconds = ic.json.count(step, "/seconds") ?? 0
+    let of = "/machine"
+    let memory = ic.util.human_bytes(ic.json.count(step, "$of/memory") ?? 0)
+    let total = ic.util.human_bytes(ic.json.count(step, "$of/memoryTotal") ?? 0)
+    let work = processor(ic.json.count(step, "$of/cpuMs") ?? 0, seconds)
+    let lines: Vec<(str, str)> = [("machine", "$work, $memory of $total${moved(step, of)}")]
+    let parts = ic.json.list(step, "/parts")
+    parts.sort_by_key({ one => 0 - (ic.json.integer(one, "/cpuMs") ?? 0) })
+    for part in parts {
+        let name = ic.json.text(part, "/part") ?? ""
+        let known = ic.json.text(usage, "/names/${name.replace("/", "~1")}")
+        let work = processor(ic.json.count(part, "/cpuMs") ?? 0, seconds)
+        let memory = ic.util.human_bytes(ic.json.count(part, "/memory") ?? 0)
+        lines.push((if known is .Some(said) { "$name ($said)" } else { name.clone() }, "$work, $memory${moved(part, "")}"))
+    }
+    lines
+}
+
+/// What went over the disk and the network, where anything did.
+priv fn moved(v: std.json.Value, of: str) -> str {
+    let said = ""
+    for (key, words) in [("read", "read"), ("written", "written"), ("received", "received"), ("sent", "sent")] {
+        let much = ic.json.count(v, "$of/$key") ?? 0
+        if much > 0 { said = "$said, ${ic.util.human_bytes(much)} $words" }
+    }
+    said
+}
+
+/// Processor time as a share of one processor over `seconds`: `12.5% of a processor`.
+fn processor(ms: u64, seconds: u64) -> str {
+    let share = if seconds == 0 { 0.0 } else { ms.to_f64() / (seconds.to_f64() * 10.0) }
+    "${std.text.fmt_f64_fixed_ties_even(share, 1)}% of a processor"
+}
+
+/// What the containers on this machine are called, by the part they are: `work/<the first twelve digits of its id>`. A
+/// container that is a sandbox's goes by the sandbox's name. It is asked for this machine's own screen and is in no figure
+/// that is kept or sent.
+priv fn names_here() -> std.json.Value needs { ic.docker.Cli } {
+    let format = r#"{{.ID}}\t{{.Names}}\t{{.Label "dev.intentic.sandbox"}}"#
+    let ran = try ic.docker.capture_bounded(["ps", "-a", "--format", format], NAMES_LIMIT)
+    let said = if ran is .Ok(answer) && answer.success() { answer.stdout.clone() } else { "" }
+    ic.json.object([(one.0.clone(), ic.json.str(one.1)) for one in names_in(said)])
+}
+
+fn names_in(listing: str) -> Vec<(str, str)> {
+    let names: Vec<(str, str)> = []
+    for line in listing.lines() {
+        let fields = line.split("\t")
+        if fields.len() != 3 || fields[0].len() < 12 { continue }
+        let slug = fields[2].trim()
+        // A sandbox's helpers carry its label too, and are not it.
+        let own = slug != "" && fields[1] == "intentic-sandbox-$slug"
+        names.push(("work/${fields[0][0..12]}", if own { slug } else { fields[1].clone() }))
+    }
+    names
+}

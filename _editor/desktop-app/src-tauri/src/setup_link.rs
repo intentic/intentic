@@ -772,12 +772,14 @@ pub enum SettingsSection {
     Drives,
     /// Which sandboxes may open windows on this screen, and how.
     Windows,
+    /// What uses the computer, part by part, and whether that is recorded.
+    Usage,
     /// The version, its updates, and Restart and Shut down.
     System,
 }
 
 impl SettingsSection {
-    const ALL: [SettingsSection; 13] = [
+    const ALL: [SettingsSection; 14] = [
         SettingsSection::Network,
         SettingsSection::Bluetooth,
         SettingsSection::Sound,
@@ -790,6 +792,7 @@ impl SettingsSection {
         SettingsSection::Sandboxes,
         SettingsSection::Drives,
         SettingsSection::Windows,
+        SettingsSection::Usage,
         SettingsSection::System,
     ];
 
@@ -819,6 +822,7 @@ impl SettingsSection {
             SettingsSection::Sandboxes => "sandboxes",
             SettingsSection::Drives => "drives",
             SettingsSection::Windows => "windows",
+            SettingsSection::Usage => "usage",
             SettingsSection::System => "system",
         }
     }

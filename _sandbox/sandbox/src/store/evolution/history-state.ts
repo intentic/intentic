@@ -58,6 +58,9 @@ export const HISTORY_FILES_WITHOUT_DOCUMENT: readonly StateFile[] = [
     // What each paired phone reported and how far it was read (phones/rules/phone-signals-store.ts). Left behind with the
     // pairing it belongs to: a phone pairs with the target anew and counts from its start there.
     { path: "phone-signals/", portability: "identity" },
+    // What used each PC on Intentic OS that hands it over (hosts/os-usage/usage-store.ts), left behind with its link: linked
+    // to the target, a PC hands over what its own system still has, up to 14 days.
+    { path: "os-usage/", portability: "identity" },
 
     // The sealed copies of the shared links this sandbox serves itself (share-copies.json lists them), good at its own
     // address alone.

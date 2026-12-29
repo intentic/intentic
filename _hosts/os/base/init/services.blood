@@ -4,7 +4,7 @@
 /// loaded or linked to start one. A foreign one is a program from the verified root.
 namespace base
 
-@derive(Copy, std.Eq) pub enum Task { Devices, Memory, Network, Clock, Engine, Control, Welcome, Verdict, Programs, Updates, Buttons, Keys, Session, Ahead, Watchdog, Power, Rest, Brightness, Bluetooth, Boost }
+@derive(Copy, std.Eq) pub enum Task { Devices, Memory, Network, Clock, Engine, Control, Welcome, Verdict, Programs, Updates, Buttons, Keys, Session, Ahead, Watchdog, Power, Rest, Brightness, Bluetooth, Telemetry, Boost }
 
 pub enum Run { Own(Task), Foreign { path: str, args: Vec<str> } }
 
@@ -67,6 +67,8 @@ pub fn services(edition: str, has: Extras) -> Vec<Service> {
         // Connects it to its owner's sandbox after an install, when the stick said to which.
         Service { name: "enroll", run: .Foreign { path: "/usr/bin/busybox", args: ["sh", "/usr/lib/os/enroll"] }, need: .Data, once: true }
         Service { name: "watchdog", run: .Own(.Watchdog), need: .Nothing, once: true }
+        // Before the disk is open too: what a start takes is worth knowing.
+        Service { name: "telemetry", run: .Own(.Telemetry), need: .Nothing }
         Service { name: "brightness", run: .Own(.Brightness), need: .Data, once: true }
     ]
     // On a desktop it only installs: once there is data, the screen is the session's.

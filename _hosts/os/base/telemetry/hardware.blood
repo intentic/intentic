@@ -1,0 +1,122 @@
+/// What only the hardware can say: the energy of the processor and the battery, heat, the disks' and the network's own
+/// counts, and whether a graphics card is on.
+namespace base
+
+const PCI: str = "/sys/bus/pci/devices"
+
+/// Where each thing is on this machine. Looked for at the start and now and then: a driver may be late, and a drive or a
+/// network adapter may be plugged in.
+pub struct Hardware {
+    /// Whole disks that are hardware, and their numbers as a group's `io.stat` has them.
+    disks: Vec<str>
+    disk_numbers: Vec<str>
+    adapters: Vec<str>
+    /// The processor's own count of its energy, one for each package.
+    energy: Vec<i32>
+    heat: Vec<str>
+    batteries: Vec<str>
+    cards: Vec<CardAt>
+}
+
+/// `busy` is what it was at when it was last on.
+pub struct CardAt { name: str, at: str, idle: Vec<str>, busy: i64 }
+
+/// `energy` are the counters of the last time, which go on.
+pub fn find_hardware(energy: Vec<i32>) -> Hardware needs { Kernel } {
+    let h = Hardware { disks: [], disk_numbers: [], adapters: [], energy: if energy.len() > 0 { energy.clone() } else { count_energy() }, heat: [], batteries: [], cards: [] }
+    for d in list_dir("/sys/block") {
+        if !exists("/sys/block/$d/device") || d.starts_with("sr") { continue }
+        h.disks.push(d.clone())
+        h.disk_numbers.push(read_text("/sys/block/$d/dev") ?? "")
+    }
+    for n in list_dir("/sys/class/net") { if exists("/sys/class/net/$n/device") { h.adapters.push("/sys/class/net/$n/statistics") } }
+    for m in list_dir("/sys/class/hwmon") {
+        let name = read_text("/sys/class/hwmon/$m/name") ?? ""
+        // The first is the whole processor's, and the others its cores'.
+        if name == "coretemp" || name == "k10temp" || name == "zenpower" { h.heat.push("/sys/class/hwmon/$m/temp1_input") }
+    }
+    for b in list_dir(SUPPLIES) {
+        if supply_says(b, "type") == "Battery" && supply_says(b, "scope") != "Device" { h.batteries.push("$SUPPLIES/$b") }
+    }
+    for at in list_dir(PCI) {
+        if !(read_text("$PCI/$at/class") ?? "").starts_with("0x03") { continue }
+        let name = match read_text("$PCI/$at/vendor") ?? "" { "0x8086" => "intel", "0x10de" => "nvidia", "0x1002" => "amd", _ => "other" }
+        let idle: Vec<str> = []
+        for card in list_dir("$PCI/$at/drm") {
+            for gt in list_dir("$PCI/$at/drm/$card/gt") { idle.push("$PCI/$at/drm/$card/gt/$gt/rc6_residency_ms") }
+        }
+        let same: u64 = 0
+        for c in h.cards { if c.name == name || c.name.starts_with("$name-") { same += 1 } }
+        h.cards.push(CardAt { name: if same == 0 { name } else { "$name-${same + 1}" }, at: "$PCI/$at", idle, busy: 0 })
+    }
+    h
+}
+
+const ENERGY: str = "/sys/bus/event_source/devices/power"
+
+/// The kernel names its counters of energy in a folder: the kind, the number of the package's, `event=0x02`, and the processor to
+/// ask for each package. A machine without them, as a virtual one, has none.
+priv fn count_energy() -> Vec<i32> needs { Kernel } {
+    let out: Vec<i32> = []
+    let what = (read_text("$ENERGY/events/energy-pkg") ?? "").trim().split("0x")
+    if what.len() != 2 { return out }
+    for p in processors_in(read_text("$ENERGY/cpumask") ?? "") {
+        out.push(count_event(file_number("$ENERGY/type").to_u64(), from_hex(what[1]), p) catch { std.os.Errno { .. } => continue })
+    }
+    out
+}
+
+/// It counts in joules divided by 2^32.
+fn millijoules(count: u64) -> i64 { ((count >> 16) * 1000 >> 16).to_i64() }
+
+/// Sectors of half a kibibyte, read and written, out of `/proc/diskstats`.
+fn sectors(text: str, disks: Vec<str>) -> (i64, i64) {
+    let (r, w) = (0i64, 0i64)
+    for line in text.lines() {
+        let all = words(line.clone())
+        if all.len() < 10 || !disks.contains(all[2]) { continue }
+        r += number_of(all[5])
+        w += number_of(all[9])
+    }
+    (r, w)
+}
+
+fn Hardware.read_into(mut h: Hardware, mut m: Vec<i64>, mut cards: Vec<Measured>) needs { Kernel } {
+    let (r, w) = sectors(read_text("/proc/diskstats") ?? "", h.disks)
+    m[READ] = r * 512
+    m[WRITTEN] = w * 512
+    for a in h.adapters { m[RECEIVED] = m[RECEIVED] + file_number("$a/rx_bytes"); m[SENT] = m[SENT] + file_number("$a/tx_bytes") }
+    for e in h.energy { m[PACKAGE_MJ] = m[PACKAGE_MJ] + millijoules(counted(e)) }
+    for t in h.heat { m[HEAT] = highest(m[HEAT], file_number(t) / 1000) }
+    m[THROTTLED] = file_number("/sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_total_time_ms")
+    for i in 0..h.cards.len() { cards.push(card_now(mut h.cards[i])) }
+}
+
+/// Whether a card is on is known without waking it. Everything else is asked only of one that is.
+priv fn card_now(mut c: CardAt) -> Measured needs { Kernel } {
+    let v = numbers(CARD_NUMBERS)
+    let state = read_text("${c.at}/power/runtime_status") ?? "unsupported"
+    // One that never sleeps has no count of the time it was awake.
+    v[CARD_ON] = if state == "unsupported" { clock_ns(1).to_i64() / 1000 } else { file_number("${c.at}/power/runtime_active_time") * 1000 }
+    if state != "suspended" && c.idle.len() > 0 {
+        // Its first engine room draws. What is not idle there is busy.
+        c.busy = v[CARD_ON] - file_number(c.idle[0]) * 1000
+    }
+    v[CARD_BUSY] = c.busy
+    Measured { name: c.name.clone(), v }
+}
+
+/// What a battery holds in millijoules, and how full all of them are in percent, or none without one. It is asked once a
+/// minute: the answer comes from a small chip that has other things to do.
+pub fn battery_now(h: Hardware) -> Option<(i64, i64)> needs { Kernel } {
+    if h.batteries.len() == 0 { return .None }
+    let (mj, percent) = (0i64, 0i64)
+    for b in h.batteries {
+        percent += file_number("$b/capacity")
+        // Millionths of a watt hour, or of an ampere hour at the voltage it was made for.
+        mj += if exists("$b/energy_now") { file_number("$b/energy_now") * 36 / 10 } else {
+            file_number("$b/charge_now") / 1000 * (file_number("$b/voltage_min_design") / 1000) * 36 / 10
+        }
+    }
+    .Some((mj, percent / h.batteries.len().to_i64()))
+}

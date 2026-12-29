@@ -61,6 +61,8 @@ test.each([
     [["engine", "disk", "--json"], false],
     [["engine", "disk", "--json", "--consumers", "--kept"], false],
     [["sandbox", "doctor", "work", "--json"], false],
+    [["os", "telemetry", "show", "--since", "0", "--json"], false],
+    [["os", "telemetry", "set", "send"], true],
 ])("`ic %j` changes what a reading holds: %p", (args, changes) => {
     expect(icRunChanges(args)).toBe(changes);
 });

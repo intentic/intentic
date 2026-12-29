@@ -125,7 +125,7 @@ pub fn minor_in(information: str) -> Option<u64> {
     .None
 }
 
-priv fn whole(s: str) -> Option<u64> {
+fn whole(s: str) -> Option<u64> {
     let n = std.num.parse_u64(s) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }
     .Some(n)
 }

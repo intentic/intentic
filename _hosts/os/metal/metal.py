@@ -661,6 +661,9 @@ exit $bad
 
 def cmd_check(pc, a):
     pc.need("target")
+    # What it counts of its own use goes to the sandbox it is connected to: it is one of ours. A system from before
+    # 2026-12-28 has no such setting.
+    pc.run("HOME=/var/home/intentic su -s /bin/sh intentic -c 'ic os telemetry set send'", check=False)
     r = subprocess.run([*pc.ssh(), "bash -s"], input=CHECKS.encode(), capture_output=True, timeout=400)
     print(r.stdout.decode(errors="replace").strip())
     if r.returncode:

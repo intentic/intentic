@@ -31,6 +31,7 @@ The main window holds two webviews: the local editor, built into the app, and th
 - On Linux, the browser draws with [our own Chromium](../browser-engine) once `browser/engine/supply.rs` has fetched it, else WebKitGTK. Ask its pages anything through `browser/view.rs`.
 - A tracker under a site's own name (a CNAME) is found on the pages of our own Chromium alone (`browser/blocker/cloaked.rs`). WebKitGTK judges requests by itself, and Windows' WebView2 does not say whom it asks for a name. None is looked up where a proxy is set, or where a name server is one of the internet's, which the engine may be asking over HTTPS.
 - On Intentic OS that Chromium is in a container (`browser/engine/container.rs`) and may have been taken over: what it asks for beyond it (a file, a new sandbox, control of the PC) the person allows on a card the app draws itself (`windows/ask_card.rs`), never on the browser's page.
+- On Intentic OS the app writes what each page uses to `$XDG_RUNTIME_DIR/usage/tabs.json` once a minute (`browser/engine/usage.rs`), for the system's telemetry. It may hold numbers and what kind of thing each is, never a title, an address or a name.
 - Linux builds need glibc 2.39: Ubuntu 24.04, Debian 13, Fedora 40, RHEL 10, Leap 16.0 or newer. That floor is also in `tauri.conf.json`, the download page and the quickstart.
 - Every cargo command needs the staged scripts and binaries, so use the package scripts, not bare `cargo`.
 - A machine that installs the app over and over sets `INTENTIC_TELEMETRY_INTERNAL=1`, or counts as a user.

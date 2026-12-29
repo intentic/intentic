@@ -1,0 +1,141 @@
+/// Programs that begin and end between two looks. A minute's look finds what runs then; something that runs for a second,
+/// twenty times a minute, is in none of them and yet in its part's processor time, as `ended`.
+///
+/// The kernel tells of every thread that ends, with what it used. That is a message for each, and a sandbox that builds ends
+/// thousands a second, so it is asked for only after a minute in which much of a part of the system was `ended`, and for
+/// ten minutes.
+namespace base
+
+const ENDINGS_FOR_MS: u64 = 600_000
+/// Processor time of a minute that no program is there for any more, from which on it is worth asking.
+pub const MUCH_ENDED_US: i64 = 600_000
+
+/// One process that ended: who started it, what it used in microseconds and kibibytes, its file's number and its name.
+struct Ending { pid: i64, parent: i64, cpu: i64, peak: i64, file: u64, name: str }
+
+pub struct Endings {
+    fd: i32
+    until: u64
+    /// What the threads of processes that still run had used when they ended.
+    threads: std.Map<i64, i64>
+    ended: Vec<Ending>
+}
+
+pub fn no_endings() -> Endings { Endings { fd: -1, until: 0, threads: std.Map.new(), ended: [] } }
+
+/// Asks the kernel to tell, or to go on telling.
+pub fn Endings.listen(mut e: Endings) needs { Kernel } {
+    e.until = now_ms() + ENDINGS_FOR_MS
+    if e.fd >= 0 { return () }
+    let fd = socket(AF_NETLINK, SOCK_RAW | 0o2004000, 16) catch { std.os.Errno { .. } => return () }
+    try {
+        let size = zeros(4)
+        put32(mut size, 0, 4 << 20)
+        // SO_RCVBUFFORCE: what comes between two readings waits there.
+        set_option(fd, 1, 33, size)?
+        let ask = message(16, 0, [3, 1, 0, 0])
+        attribute(mut ask, 2, "TASKSTATS\0")
+        let Option.Some(answer) = generic(fd, ask)? else { fail std.os.Errno { code: ENODEV } }
+        let family = le16(find_attribute(answer, 20, 1) ?? [0, 0], 0).to_u64()
+        let register = message(family, NLM_ACK, [1, 1, 0, 0])
+        attribute(mut register, 3, "${(read_text("/sys/devices/system/cpu/possible") ?? "0").trim()}\0")
+        let _ = generic(fd, register)?
+        e.fd = fd
+    } catch { std.os.Errno { code } => { warn("telemetry", "programs that end are not told apart: ${errno_text(code)}"); close(fd) } }
+}
+
+/// One request to a part of the kernel that has no number of its own, and its answer; none for a bare yes.
+priv fn generic(fd: i32, m: Vec<u8>) -> Option<Vec<u8>> needs { Kernel } fails { std.os.Errno } {
+    let b = m.clone()
+    let whole = b.len()
+    put32(mut b, 0, whole)
+    write_all(fd, b)?
+    let buf = zeros(8192)
+    let n = 0u64
+    for _ in 0..100 {
+        n = read(fd, mut buf) catch { std.os.Errno { code } => { if code != EAGAIN { fail std.os.Errno { code } }; sleep_ms(10); continue } }
+        break
+    }
+    if n < 20 { fail std.os.Errno { code: EIO } }
+    if le16(buf, 4) == 2 {
+        let code = le32(buf, 16).to_i32()
+        if code != 0 { fail std.os.Errno { code: 0 - code } }
+        return .None
+    }
+    .Some([x for x in buf[0..n]])
+}
+
+pub fn Endings.stop(mut e: Endings) needs { Kernel } {
+    if e.fd < 0 { return () }
+    close(e.fd)
+    e.fd = -1
+    e.threads = std.Map.new()
+}
+
+/// Takes in what has been told since, at every reading: something that woke for each would never sleep. Where there was more than fits, the rest is `ended` as before, and this ends early.
+pub fn Endings.take(mut e: Endings) needs { Kernel } {
+    if e.fd < 0 { return () }
+    let buf = zeros(16384)
+    loop {
+        let n = read(e.fd, mut buf) catch { std.os.Errno { code } => { if code != EAGAIN { e.stop() }; return () } }
+        if n < 20 { return () }
+        if told_ending(buf[0..n]) is .Some((process, last, ending)) {
+            let sum = (e.threads.lookup(process) ?? 0) + ending.cpu
+            if !last { e.threads.insert(process, sum); continue }
+            let _ = e.threads.remove(process)
+            if e.ended.len() < 20_000 { e.ended.push(Ending { pid: process, parent: ending.parent, cpu: sum, peak: ending.peak, file: ending.file, name: ending.name.clone() }) }
+        }
+    }
+}
+
+/// A thread's end: its process, whether it was the last of it, and what it used. The numbers are where the kernel's
+/// `struct taskstats` has them since its version 12.
+priv fn told_ending(m: [u8]) -> Option<(i64, bool, Ending)> needs { Kernel } {
+    let both = find_attribute(m, 20, 4)?
+    let s = find_attribute(both, 0, 3)?
+    if s.len() < 400 || le16(s, 0) < 12 { return .None }
+    let process = le32(s, 368).to_i64()
+    let ending = Ending {
+        pid: process
+        parent: le32(s, 132).to_i64()
+        cpu: (le64(s, 72) / 1000).to_i64()
+        peak: le64(s, 200).to_i64()
+        file: le64(s, 392)
+        name: ""
+    }
+    let last = s[8] & 0x20 != 0
+    if last { ending.name = name_of_ended(s[80..112], ending.file) }
+    .Some((process, last, ending))
+}
+
+/// The name of a program that is gone: what it called itself, if the image has a program of that name and it is that file.
+priv fn name_of_ended(called: [u8], file: u64) -> str needs { Kernel } {
+    let end: u64 = 0
+    while end < called.len && called[end] != 0 { end += 1 }
+    let name = std.text.from_utf8_slice(called[0..end]) ?? ""
+    if name == "" || name.contains("/") { return ANOTHER }
+    for folder in ["/usr/bin", "/usr/lib/os", "/usr/sbin"] {
+        if file_id("$folder/$name") is .Some((id, _)) { if id == file { return name } }
+    }
+    ANOTHER
+}
+
+/// The part each one that ended was in: its parent's, or that one's parent's if it is gone too. One of a sandbox has none
+/// here.
+fn parts_of_ended(ended: Vec<Ending>, parts: std.Map<i64, str>) -> Vec<(str, Ending)> {
+    let parents: std.Map<i64, i64> = std.Map.new()
+    for x in ended { parents.insert(x.pid, x.parent) }
+    let out: Vec<(str, Ending)> = []
+    for x in ended {
+        let at = x.parent
+        for _ in 0..16 {
+            if parts.lookup(at) is .Some(part) {
+                out.push((part.clone(), Ending { pid: x.pid, parent: x.parent, cpu: x.cpu, peak: x.peak, file: x.file, name: x.name.clone() }))
+                break
+            }
+            at = parents.lookup(at) ?? 0
+            if at == 0 { break }
+        }
+    }
+    out
+}

@@ -1,0 +1,254 @@
+/// One look at the machine: what the kernel has counted since the start, for all of it and for each part. Two looks make a
+/// row. A look is a few hundred small files, a few milliseconds, and wakes nothing that sleeps.
+namespace base
+
+const GROUPS: str = "/sys/fs/cgroup"
+/// What a part's numbers are read as: microseconds and bytes since its group was made, and its memory now.
+pub struct Measured { name: str, v: Vec<i64> }
+
+pub struct Look {
+    /// Milliseconds since 1970, since the start without the sleeps, and with them.
+    wall: u64
+    awake: u64
+    all: u64
+    machine: Vec<i64>
+    /// Time no processor had anything to do, in microseconds, time in interrupts, and what a host took of both.
+    idle: i64
+    interrupts: i64
+    stolen: i64
+    parts: Vec<Measured>
+    cards: Vec<Measured>
+    /// All the processor time and memory of the base's services and of the containers, those that are gone included.
+    os: (i64, i64)
+    work: (i64, i64)
+}
+
+/// The number after a word at the start of a line, `usage_usec 1234` or `MemFree:  12 kB`; 0 where there is none.
+fn after_word(text: str, word: str) -> i64 {
+    for line in text.lines() {
+        if !line.starts_with(word) { continue }
+        let w = words(line.clone())
+        if w.len() > 1 && w[0] == word { return number_of(w[1]) }
+    }
+    0
+}
+
+fn number_of(s: str) -> i64 { std.num.parse_i64(s) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 } }
+
+priv fn file_number(path: str) -> i64 needs { Kernel } { number_of(read_text(path) ?? "0") }
+
+/// How long something waited, in microseconds: the `total` of the line `some` of a pressure file.
+fn waited(text: str) -> i64 {
+    for w in words((text.lines().get_cloned(0) ?? "")) { if w.starts_with("total=") { return number_of(w[6..w.len()].clone()) } }
+    0
+}
+
+/// Bytes read and written on the machine's own disks, out of a group's `io.stat`. What goes through the encryption is
+/// counted there and at the disk under it, so `disks` names the disks that are hardware.
+fn disk_bytes(text: str, disks: Vec<str>) -> (i64, i64) {
+    let (r, w) = (0i64, 0i64)
+    for line in text.lines() {
+        let all = words(line.clone())
+        if all.len() == 0 || !disks.contains(all[0]) { continue }
+        for x in all {
+            if x.starts_with("rbytes=") { r += number_of(x[7..x.len()].clone()) }
+            if x.starts_with("wbytes=") { w += number_of(x[7..x.len()].clone()) }
+        }
+    }
+    (r, w)
+}
+
+/// Of a group's memory, the copies of files that the kernel gives back when something else needs the room, in kibibytes. The
+/// `file` of its `memory.stat` has shared memory in it as well, and what a program holds on to.
+fn given_back(stat: str) -> i64 { (after_word(stat, "inactive_file") + after_word(stat, "active_file")) / 1024 }
+
+/// What a group used, as far as every reading asks. A group that went away meanwhile reads as zeros.
+priv fn group_numbers(at: str, disks: Vec<str>) -> Vec<i64> needs { Kernel } {
+    let v = numbers(NUMBERS)
+    v[CPU] = after_word(read_text("$at/cpu.stat") ?? "", "usage_usec")
+    v[MEMORY] = file_number("$at/memory.current") / 1024
+    v[PEAK] = v[MEMORY]
+    v[CACHE] = given_back(read_text("$at/memory.stat") ?? "")
+    let (r, w) = disk_bytes(read_text("$at/io.stat") ?? "", disks)
+    v[READ] = r
+    v[WRITTEN] = w
+    v[WAITED_CPU] = waited(read_text("$at/cpu.pressure") ?? "")
+    v[WAITED_MEMORY] = waited(read_text("$at/memory.pressure") ?? "")
+    v[WAITED_DISK] = waited(read_text("$at/io.pressure") ?? "")
+    v
+}
+
+/// The names a part may have. A container goes by the start of its id, which is no name of anybody's. What a person calls
+/// a program that starts with the machine is theirs, so only our own keep their names.
+fn part_name(service: str, inside: str) -> str {
+    if service == "programs" && inside != "keeper" && !inside.starts_with("intentic") { return "programs/another" }
+    "$service/$inside"
+}
+fn container_name(group: str) -> str {
+    if group.len() >= 64 && all_hex(group[0..64].clone()) { return "work/${group[0..12]}" }
+    if group == "buildkit" { return "work/builds" }
+    "work/another"
+}
+priv fn all_hex(s: str) -> bool { for i in 0..s.len() { if nibble(s.byte(i)).is_none() { return false } }; true }
+
+/// A part, and the groups that make it up.
+pub struct Where { name: str, at: str }
+
+/// The parts there are right now. A service that is counted in parts has a group for each (init/parts.blood).
+pub fn where_parts_are() -> Vec<Where> needs { Kernel } {
+    let out: Vec<Where> = []
+    for service in folders_in("$GROUPS/os") {
+        let inside = if service == "session" || service == "programs" { folders_in("$GROUPS/os/$service") } else { [] }
+        if inside.len() == 0 { out.push(Where { name: service.clone(), at: "$GROUPS/os/$service" }); continue }
+        for p in inside { out.push(Where { name: part_name(service, p), at: "$GROUPS/os/$service/$p" }) }
+    }
+    for c in folders_in("$GROUPS/work") { out.push(Where { name: container_name(c), at: "$GROUPS/work/$c" }) }
+    out
+}
+
+/// The kernel's own files in a group have a dot in their names, and no group of ours has.
+pub fn folders_in(at: str) -> Vec<str> needs { Kernel } {
+    let out: Vec<str> = []
+    for n in list_dir(at) { if !n.contains(".") || exists("$at/$n/cgroup.procs") { out.push(n.clone()) } }
+    out
+}
+
+/// Processor time since the start in microseconds, out of `/proc/stat`: with nothing to do, in interrupts, and taken by the
+/// host of a virtual machine, which is nothing done here either and in the first. The last is the processors. The kernel
+/// writes hundredths of a second. Its time with nothing to do is measured for as long as the processor's tick is off, where
+/// its other numbers here are what a tick happened to find.
+fn processor_times(text: str) -> (i64, i64, i64, i64) {
+    let w = words(text.lines().get_cloned(0) ?? "")
+    if w.len() < 9 { return (0, 0, 0, 0) }
+    let count = 0i64
+    for line in text.lines() { if line.starts_with("cpu") && line.len() > 3 && std.text.is_ascii_digit(line.byte(3)) { count += 1 } }
+    ((number_of(w[4]) + number_of(w[5]) + number_of(w[8])) * 10_000, (number_of(w[6]) + number_of(w[7])) * 10_000, number_of(w[8]) * 10_000, count)
+}
+
+/// How often a program was put on a processor in all of the machine, out of `/proc/schedstat`: each one's ninth number.
+fn wakes_in(text: str) -> i64 {
+    let sum = 0i64
+    for line in text.lines() {
+        if !line.starts_with("cpu") { continue }
+        let w = words(line.clone())
+        if w.len() > 9 { sum += number_of(w[9]) }
+    }
+    sum
+}
+
+/// The free pages each processor keeps at hand, in kibibytes, out of `/proc/zoneinfo`. The kernel does not count them as free,
+/// and after some work they were 73 MB of a machine with 3 GB.
+fn free_at_hand(text: str) -> i64 {
+    let pages = 0i64
+    for line in text.lines() { if line.trim().starts_with("count:") { pages += number_of(words(line.clone())[1]) } }
+    pages * 4
+}
+
+pub fn look(mut h: Hardware, mut traffic: Traffic, turns: Turns) -> Look needs { Kernel } {
+    let m = numbers(MACHINE_NUMBERS)
+    let l = Look { wall: clock_ns(0) / 1_000_000, awake: clock_ns(1) / 1_000_000, all: clock_ns(7) / 1_000_000, machine: [], idle: 0, interrupts: 0, stolen: 0, parts: [], cards: [], os: (0, 0), work: (0, 0) }
+    // The machine's own time first and last would be better than once. It is read in the middle: before the parts it misses
+    // what reading them takes, and after them it has it twice.
+    let where_all = where_parts_are()
+    for i in 0..where_all.len() {
+        if i == where_all.len() / 2 {
+            let (idle, interrupts, stolen, count) = processor_times(read_text("/proc/stat") ?? "")
+            l.idle = idle
+            l.interrupts = interrupts
+            l.stolen = stolen
+            m[PROCESSORS_HERE] = count
+            l.awake = clock_ns(1) / 1_000_000
+            l.os = (after_word(read_text("$GROUPS/os/cpu.stat") ?? "", "usage_usec"), file_number("$GROUPS/os/memory.current") / 1024)
+            l.work = (after_word(read_text("$GROUPS/work/cpu.stat") ?? "", "usage_usec"), file_number("$GROUPS/work/memory.current") / 1024)
+        }
+        l.parts.push(Measured { name: where_all[i].name.clone(), v: group_numbers(where_all[i].at, h.disk_numbers) })
+    }
+    let mem = read_text("/proc/meminfo") ?? ""
+    m[TOTAL] = after_word(mem, "MemTotal:")
+    m[MEMORY] = m[TOTAL] - after_word(mem, "MemFree:") - free_at_hand(read_text("/proc/zoneinfo") ?? "")
+    m[CACHE] = after_word(mem, "Cached:") + after_word(mem, "Buffers:")
+    m[PEAK] = m[MEMORY]
+    m[WAITED_CPU] = waited(read_text("/proc/pressure/cpu") ?? "")
+    m[WAITED_MEMORY] = waited(read_text("/proc/pressure/memory") ?? "")
+    m[WAITED_DISK] = waited(read_text("/proc/pressure/io") ?? "")
+    m[WAKES] = wakes_in(read_text("/proc/schedstat") ?? "")
+    h.read_into(mut m, mut l.cards)
+    traffic.read_into(where_all, mut l.parts)
+    turns.read_into(where_all, mut l.parts)
+    l.machine = m
+    l
+}
+
+/// What was used between two looks. A part that is new began at 0. One that went away meanwhile leaves what it used in
+/// `os` or `work`, whose groups count the ones that are gone too. `kernel` is the rest of the machine: a minute divides it
+/// (minute.blood).
+pub fn row_between(a: Look, b: Look) -> Row {
+    let ms = b.awake.saturating_sub(a.awake)
+    let gone = b.all.saturating_sub(a.all).saturating_sub(ms)
+    let m = differences(b.machine, a.machine, { i => joins(i) })
+    m[CPU] = highest(m[PROCESSORS_HERE] * ms.to_i64() * 1000 - (b.idle - a.idle), 0)
+    let r = Row { at: b.wall, ms, slept: if gone > 500 { .Some(gone) } else { .None } }
+    let before: std.Map<str, Vec<i64>> = std.Map.new()
+    for p in a.parts { put_together(mut before, p) }
+    let now: std.Map<str, Vec<i64>> = std.Map.new()
+    for p in b.parts { put_together(mut now, p) }
+    let (os, work) = ((0i64, 0i64), (0i64, 0i64))
+    for name in now.keys_view() {
+        let v = differences(now.lookup(name) ?? [], before.lookup(name) ?? [], { i => joins(i) })
+        if name.starts_with("work/") { work = (work.0 + v[CPU], work.1 + v[MEMORY]) } else { os = (os.0 + v[CPU], os.1 + v[MEMORY]) }
+        if !nothing(v) { r.p.push(Counted { n: name.clone(), v: trimmed(v) }) }
+    }
+    let all_os = b.os.0 - a.os.0
+    let all_work = b.work.0 - a.work.0
+    // A part is read a moment before or after the group that holds it, so only what a clock could not explain is a part of
+    // its own.
+    push_rest(mut r, "os", all_os - os.0, b.os.1 - os.1)
+    push_rest(mut r, "work", all_work - work.0, b.work.1 - work.1)
+    let named = named_in(r)
+    let rest = numbers(NUMBERS)
+    rest[CPU] = m[CPU] - named.0
+    rest[MEMORY] = m[MEMORY] - named.1
+    r.p.push(Counted { n: "kernel", v: trimmed(rest) })
+    for c in b.cards {
+        let old = [x.v.clone() for x in a.cards if x.name == c.name]
+        r.cards.push(Counted { n: c.name.clone(), v: trimmed(differences(c.v, if old.len() > 0 { old[0].clone() } else { c.v.clone() }, { i => card_joins(i) })) })
+    }
+    r.m = trimmed(m)
+    r
+}
+
+fn highest(a: i64, b: i64) -> i64 { if a > b { a } else { b } }
+
+/// Less than this is the time between two reads.
+const A_MOMENT_US: i64 = 20_000
+const A_FEW_PAGES: i64 = 4096
+
+priv fn push_rest(mut r: Row, name: str, cpu: i64, memory: i64) {
+    let v = numbers(2)
+    if cpu > A_MOMENT_US { v[CPU] = cpu }
+    if memory > A_FEW_PAGES { v[MEMORY] = memory }
+    if !nothing(v) { r.p.push(Counted { n: name.clone(), v: trimmed(v) }) }
+}
+
+/// The processor time and the memory of all the parts a row names.
+fn named_in(r: Row) -> (i64, i64) {
+    let (c, b) = (0i64, 0i64)
+    for p in r.p { c += at_or_zero(p.v, CPU); b += at_or_zero(p.v, MEMORY) }
+    (c, b)
+}
+
+priv fn put_together(mut m: std.Map<str, Vec<i64>>, p: Measured) {
+    let v = m.lookup(p.name) ?? numbers(NUMBERS)
+    for i in 0..p.v.len() { v[i] = v[i] + p.v[i] }
+    m.insert(p.name.clone(), v)
+}
+
+/// What counts up becomes what it grew by, and the rest stays what it is now. A count that went back began anew.
+fn differences(now: [i64], before: [i64], how: |u64| -> Joins) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for i in 0..now.len {
+        let old = at_or_zero(before, i)
+        out.push(if how(i) != .Sum { now[i] } else if now[i] < old { now[i] } else { now[i] - old })
+    }
+    out
+}

@@ -1,0 +1,89 @@
+namespace ic.os.telemetry
+
+const VERSION: str = "2026.12.28.1449"
+
+priv fn golden(at: str) -> std.json.Value needs { std.sys.Fs } {
+    ic.fake.part(ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json"), "/usage/$at")
+}
+
+/// A machine that says so of itself.
+priv fn machine(owner: str) needs { std.sys.Fs } {
+    ic.fake.file("/usr/lib/intentic-os/release.json", "{\"version\":\"$VERSION\"}")
+    ic.fake.file("/usr/lib/intentic-os/os.json", r#"{"telemetry":"local"}"#)
+    if owner != "" { ic.fake.file("/etc/intentic/os.json", owner) }
+}
+
+test "the base's own answer is what the contract shows" {
+    let (used, off) = provide { std.sys.Host } { (golden("0"), golden("1")) }
+    let theirs = ic.json.object(ic.json.members(used, "").filter({ field =>
+        !["telemetry", "version", "names"].any({ one => one == field.0 })
+    }))
+    let reply = std.json.decode<base.TelemetryReply>(jsonx.encode(theirs))?
+    let (since, until) = (1798466400000u64, 1798470000000u64)
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine(r#"{"telemetry":"send"}"#)
+        let id = "3f9a1c22b07e"
+        bounded.Script.on("docker ps", bounded.said("$id\tintentic-sandbox-work\twork\n"))
+        ic.os.base.scripted([(.Telemetry { since, until, steps: 1 }, .Telemetry(reply))])
+        show(.Some(since), .Some(until), 1, true, true)?
+        assert ic.fake.json(std.sys.Stdio.Capture.stdout_text()?) == used
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine(r#"{"telemetry":"off"}"#)
+        show(.Some(since), .Some(until), 1, false, true)?
+        let said = ic.fake.json(std.sys.Stdio.Capture.stdout_text()?)
+        for key in ["telemetry", "version", "steps", "programs", "captures"] {
+            assert ic.fake.part(said, "/$key") == ic.fake.part(off, "/$key")
+        }
+        assert ic.os.base.Replies.heard().len() == 0
+    }
+}
+
+test "a word nobody knows is as good as none" {
+    assert setting_of([.None, .None]) == "local"
+    assert setting_of([ic.json.parse(r#"{"telemetry":"local"}"#), ic.json.parse(r#"{"telemetry":"send"}"#)]) == "send"
+    assert setting_of([ic.json.parse(r#"{"telemetry":"off"}"#), ic.json.parse(r#"{"telemetry":true}"#)]) == "off"
+    assert setting_of([ic.json.parse(r#"{"telemetry":"local"}"#), ic.json.parse(r#"{"telemetry":"everything"}"#)]) == "local"
+}
+
+test "setting it keeps the owner's other settings and an agent cannot" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine(r#"{"isolation":"vm","telemetry":"local"}"#)
+        set("send")?
+        let kept = ic.fake.json(ic.files.text("/etc/intentic/os.json").get()?)
+        assert kept == ic.fake.quoted("{'isolation':'vm','telemetry':'send'}")
+        assert setting() == "send"
+    }
+}
+
+test "containers go by their sandbox and helpers by their own name" {
+    let id = "3f9a1c22b07e"
+    assert names_in("$id\tintentic-sandbox-work\twork\naaaaaaaaaaaa\tintentic-tunnel-work\twork\nbbbbbbbbbbbb\tredis\t\nshort\tx\t\n") == [
+        ("work/$id", "work"), ("work/aaaaaaaaaaaa", "intentic-tunnel-work"), ("work/bbbbbbbbbbbb", "redis"),
+    ]
+}
+
+test "a person reads shares of a processor and what moved" {
+    assert processor(412000, 3480) == "11.8% of a processor"
+    assert processor(5, 0) == "0.0% of a processor"
+    let step = ic.fake.quoted("{'seconds':10,'machine':{'cpuMs':1000,'memory':2000,'memoryTotal':16000,'read':0},'parts':[{'part':'init','cpuMs':1,'memory':10},{'part':'work/3f9a1c22b07e','cpuMs':900,'memory':1000,'written':5000}]}")
+    let usage = ic.fake.quoted("{'names':{'work/3f9a1c22b07e':'work'}}")
+    assert lines_of(step, usage) == [
+        ("machine", "10.0% of a processor, 2.0 KB of 16.0 KB"),
+        ("work/3f9a1c22b07e (work)", "9.0% of a processor, 1.0 KB, 5.0 KB written"),
+        ("init", "0.0% of a processor, 10 bytes"),
+    ]
+}
+
+test "a closer look is shown as it was written, or taken now" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine("")
+        ic.os.base.scripted([
+            (.Capture { at: 5 }, .Captured { text: "Intentic OS\n\nMEMORY, MB\n" }), (.Capture { at: 6 }, .Refused { why: "there is no capture of that moment" }), (.CaptureNow, .Done),
+        ])
+        capture(.Some(5))?
+        assert std.sys.Stdio.Capture.stdout_text()? == "Intentic OS\n\nMEMORY, MB\n"
+        assert (try capture(.Some(6))).err().get()?.said == "there is no capture of that moment."
+        capture(.None)?
+    }
+}

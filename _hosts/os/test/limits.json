@@ -1,0 +1,226 @@
+{
+    "one": {
+        "brightness": {
+            "work": 0.0,
+            "memory": 0.0
+        },
+        "buttons": {
+            "work": 0.0,
+            "memory": 0.1
+        },
+        "clock": {
+            "work": 0.0,
+            "memory": 0.3
+        },
+        "containerd": {
+            "work": 0.3333,
+            "memory": 10.0
+        },
+        "control": {
+            "work": 0.0,
+            "memory": 0.1
+        },
+        "devices": {
+            "work": 0.0,
+            "memory": 6.4
+        },
+        "engine": {
+            "work": 0.0477,
+            "memory": 18.0
+        },
+        "enroll": {
+            "work": 0.0,
+            "memory": 0.0
+        },
+        "input": {
+            "work": 0.022,
+            "memory": 1.7
+        },
+        "keys": {
+            "work": 0.0,
+            "memory": 0.0
+        },
+        "memory": {
+            "work": 0.0,
+            "memory": 0.0
+        },
+        "network": {
+            "work": 0.0,
+            "memory": 0.2
+        },
+        "os": {
+            "work": 0,
+            "memory": 0
+        },
+        "power": {
+            "work": 0.003,
+            "memory": 0.3
+        },
+        "programs/keeper": {
+            "work": 0.0,
+            "memory": 0.1
+        },
+        "rest": {
+            "work": 0.0,
+            "memory": 2.0
+        },
+        "telemetry": {
+            "work": 0.0642,
+            "memory": 1.9
+        },
+        "the kernel": {
+            "work": 1.1189,
+            "memory": 59.3
+        },
+        "the machine": {
+            "work": 1.9245,
+            "wakes": 175.5
+        },
+        "updates": {
+            "work": 0.0,
+            "memory": 0.0
+        },
+        "verdict": {
+            "work": 0.0,
+            "memory": 0.4
+        },
+        "watchdog": {
+            "work": 0.0013,
+            "memory": 0.0
+        },
+        "welcome": {
+            "work": 0.3676,
+            "memory": 1.6
+        }
+    },
+    "desktop": {
+        "ahead": {
+            "work": 0.0,
+            "memory": 5.9
+        },
+        "bluetooth": {
+            "work": 0.0,
+            "memory": 0.1
+        },
+        "boost": {
+            "work": 0.0,
+            "memory": 0.0
+        },
+        "brightness": {
+            "work": 0.0,
+            "memory": 0.0
+        },
+        "buttons": {
+            "work": 0.0,
+            "memory": 0.1
+        },
+        "clock": {
+            "work": 0.0,
+            "memory": 0.1
+        },
+        "containerd": {
+            "work": 0.1801,
+            "memory": 10.4
+        },
+        "control": {
+            "work": 0.3686,
+            "memory": 0.5
+        },
+        "devices": {
+            "work": 0.0,
+            "memory": 6.4
+        },
+        "engine": {
+            "work": 0.3176,
+            "memory": 19.0
+        },
+        "enroll": {
+            "work": 0.0,
+            "memory": 0.0
+        },
+        "input": {
+            "work": 0.3105,
+            "memory": 1.9
+        },
+        "keys": {
+            "work": 0.0,
+            "memory": 0.0
+        },
+        "memory": {
+            "work": 0.0,
+            "memory": 0.0
+        },
+        "network": {
+            "work": 0.0,
+            "memory": 0.2
+        },
+        "os": {
+            "work": 0.0055,
+            "memory": 0.0
+        },
+        "power": {
+            "work": 0.0067,
+            "memory": 0.2
+        },
+        "programs/keeper": {
+            "work": 0.0,
+            "memory": 0.0
+        },
+        "rest": {
+            "work": 0.0001,
+            "memory": 1.0
+        },
+        "seat": {
+            "work": 0.0,
+            "memory": 0.2
+        },
+        "session/app": {
+            "work": 1.2074,
+            "memory": 190.3
+        },
+        "session/browser": {
+            "work": 0.6841,
+            "memory": 333.7
+        },
+        "session/helpers": {
+            "work": 0.0927,
+            "memory": 11.8
+        },
+        "session/sound": {
+            "work": 0.2337,
+            "memory": 16.4
+        },
+        "session/sway": {
+            "work": 2.3424,
+            "memory": 69.0
+        },
+        "telemetry": {
+            "work": 0.191,
+            "memory": 3.1
+        },
+        "the kernel": {
+            "work": 1.0646,
+            "memory": 75.1
+        },
+        "the machine": {
+            "work": 6.4685,
+            "wakes": 319.3
+        },
+        "updates": {
+            "work": 0.0,
+            "memory": 0.0
+        },
+        "verdict": {
+            "work": 0.0,
+            "memory": 0.0
+        },
+        "watchdog": {
+            "work": 0.002,
+            "memory": 0.0
+        },
+        "welcome": {
+            "work": 0.0,
+            "memory": 0.0
+        }
+    }
+}

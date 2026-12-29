@@ -1,8 +1,8 @@
 /// THE HOST POLICY, AND HOW A SANDBOX CONTAINER RUNS ON INTENTIC OS.
 ///
 /// `/usr/lib/intentic-os/os.json` ships the defaults and `/etc/intentic/os.json` holds the owner's own values, which win
-/// key by key: `{ "isolation": "auto", "pairOnLan": false, "updates": "stage", "ownSandbox": true, "screenLock": true }`. A
-/// file that is missing or unreadable counts as saying nothing, so a machine with neither runs on the defaults.
+/// key by key: `{ "isolation": "auto", "pairOnLan": false, "updates": "stage", "ownSandbox": true, "screenLock": true,
+/// "telemetry": "local" }` ([[ic.os.telemetry]] reads the last). A file that is missing or unreadable counts as saying nothing, so a machine with neither runs on the defaults.
 ///
 /// `isolation` is why this file exists. A sandbox started privileged (the Docker capability) holds the host's root under
 /// runc: a `--privileged` container can mount the host's disks and load kernel modules. In a Kata microVM it gets a
@@ -214,11 +214,27 @@ pub fn trust(slug: str, on: bool) needs { ic.Device } fails { ic.Fail } {
 
 /// Writes it down, which is all [[trust]] and a sandbox of the machine's own need ([[ic.os.own_sandbox]]).
 pub fn keep_trust(slug: str, on: bool) needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    changing_owners({ owner => with_trust(owner, slug, on) })?
+}
+
+/// Writes one setting into the owner's file; every other key stays as it was.
+pub fn keep(key: str, value: std.json.Value) needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    changing_owners({ owner =>
+        let fields = ic.json.members(owner, "").filter({ field => field.0 != key })
+        fields.push((key.clone(), value.clone()))
+        ic.json.object(move fields)
+    })?
+}
+
+/// Puts what `change` makes of the owner's file in its place, one run at a time.
+priv fn changing_owners(change: |std.json.Value| -> std.json.Value from { change })
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
     let file = ic.os.Paths.here().policy_owner()
     let read: Result<std.json.Value, ic.Fail> = .Ok(.Null)
     ic.os.changing(file, { =>
         read = try owners(file)
-        if read is .Ok(owner) { .Some("${jsonx.encode(with_trust(owner, slug, on))}\n") } else { .None }
+        if read is .Ok(owner) { .Some("${jsonx.encode(change(owner))}\n") } else { .None }
     })?
     let _owner = read?
 }

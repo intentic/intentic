@@ -1,0 +1,390 @@
+/// What a minute has beyond its six readings: the programs of each part of the system, and the kernel's own work by kind.
+///
+/// A sandbox stays one line. What is in it is its owner's, and so is the name of a program that is not the image's.
+namespace base
+
+/// A process as the last minute saw it. `started` tells it from another one with the same number.
+struct Process { started: i64, name: str, cpu: i64 }
+
+pub struct Programs {
+    known: std.Map<i64, Process>
+    battery: i64
+    interrupts: i64
+    stolen: i64
+    /// Until a minute was seen, what everything used since the start is not that minute's.
+    fresh: bool
+    /// What each file a program ran from is called, by its number.
+    files: std.Map<u64, str>
+    endings: Endings
+    drawing: Drawing
+    nvidia: Nvidia
+    /// Whether some program has NVIDIA's card open.
+    nvidia_open: bool
+}
+
+pub fn no_programs() -> Programs {
+    Programs {
+        known: std.Map.new(), battery: -1, interrupts: 0, stolen: 0, fresh: true, files: std.Map.new(), endings: no_endings(), drawing: no_drawing(), nvidia: no_nvidia()
+        nvidia_open: false
+    }
+}
+
+/// `last` is the reading the minute ends with, and `now` what that look found.
+pub fn minute(mut p: Programs, t: Together, last: Row, now: Look, h: Hardware) -> Row needs { Kernel } {
+    let r = t.row()
+    let seen: std.Map<i64, Process> = std.Map.new()
+    let kernel = divide_kernel(mut p, mut seen, mut r, last, now)
+    let programs: std.Map<str, Vec<i64>> = std.Map.new()
+    let parts: std.Map<i64, str> = std.Map.new()
+    let where_all = where_parts_are()
+    for w in where_all {
+        if w.name.starts_with("work/") { continue }
+        for pid in processes_in(w.at) {
+            parts.insert(pid, w.name.clone())
+            if look_at(mut p, mut seen, pid) is .Some(v) { count_program(mut programs, w.name, v.0, v.1) }
+        }
+    }
+    p.nvidia_open = p.drawing.read_into(t.ms, where_all, mut r.p)
+    p.endings.take()
+    for (part, x) in parts_of_ended(p.endings.ended, parts) { count_ending(p, mut programs, part, x) }
+    p.endings.ended = []
+    let ended = 0i64
+    for part in r.p {
+        let its = note_ended(mut programs, part)
+        // The way into a test image starts forty programs a second for as long as it runs, and nobody asks which.
+        if part.n != "test" { ended += its }
+    }
+    if ended > MUCH_ENDED_US && !p.fresh { p.endings.listen() } else if now_ms() > p.endings.until { p.endings.stop() }
+    say_nvidia(p.nvidia, mut r.cards)
+    for k in move kernel { r.p.push(k) }
+    for name in programs.keys_view() {
+        let both = name.split("\n")
+        r.g.push(ProgramCounted { n: both[0].clone(), p: both[1].clone(), v: trimmed(programs.lookup(name) ?? []) })
+    }
+    if battery_now(h) is .Some((mj, percent)) {
+        let m = numbers(MACHINE_NUMBERS)
+        for i in 0..r.m.len() { m[i] = r.m[i] }
+        if p.battery > mj { m[BATTERY_MJ] = p.battery - mj }
+        m[PERCENT] = percent + 1
+        p.battery = mj
+        r.m = trimmed(m)
+    }
+    r.pages = browser_pages(r.at)
+    if p.fresh { r.g = [] }
+    p.known = seen
+    p.interrupts = now.interrupts
+    p.stolen = now.stolen
+    p.fresh = false
+    r
+}
+
+fn processes_in(at: str) -> Vec<i64> needs { Kernel } { [number_of(l.clone()) for l in (read_text("$at/cgroup.procs") ?? "").lines() if l != ""] }
+
+/// The fields of `/proc/<pid>/stat` after the program's name, which may hold anything: its state is the first.
+fn after_name(stat: str) -> Vec<str> {
+    let end = stat.len()
+    while end > 0 && stat.byte(end - 1) != ')' { end -= 1 }
+    words(stat[end..stat.len()].clone())
+}
+
+/// A process of the system: its program, and what it used since the last minute.
+priv fn look_at(mut p: Programs, mut seen: std.Map<i64, Process>, pid: i64) -> Option<(str, Vec<i64>)> needs { Kernel } {
+    let f = after_name(read_text("/proc/$pid/stat")?)
+    if f.len() < 22 { return .None }
+    let started = number_of(f[19])
+    let cpu = (number_of(f[11]) + number_of(f[12])) * 10_000
+    let v = numbers(P_NUMBERS)
+    let name = ""
+    v[P_CPU] = cpu
+    if p.known.lookup(pid) is .Some(old) && old.started == started { name = old.name.clone(); v[P_CPU] = highest(cpu - old.cpu, 0) }
+    if name == "" { name = program_of(pid); p.remember(pid, name) }
+    // What is its own and not a library's or a file's that others have too.
+    let m = words(read_text("/proc/$pid/statm") ?? "")
+    if m.len() > 2 { v[P_MEMORY] = highest(number_of(m[1]) - number_of(m[2]), 0) * 4 }
+    v[P_PEAK] = v[P_MEMORY]
+    v[P_COUNT] = 1
+    seen.insert(pid, Process { started, name: name.clone(), cpu })
+    .Some((name, v))
+}
+
+/// The name of its file, for ones of the same file that are never seen while they run. A page of the browser is one of these
+/// when what it shows is replaced every few seconds.
+priv fn Programs.remember(mut p: Programs, pid: i64, name: str) needs { Kernel } {
+    let Option.Some((file, _)) = file_id("/proc/$pid/exe") else { return () }
+    if p.files.len() > 2000 { p.files = std.Map.new() }
+    if name.starts_with("browser: ") { p.files.insert(file, "browser: one that ended") } else if !p.files.contains(file) { p.files.insert(file, name.clone()) }
+}
+
+priv fn count_program(mut to: std.Map<str, Vec<i64>>, part: str, program: str, v: Vec<i64>) {
+    let key = "$part\n$program"
+    let sum = to.lookup(key) ?? numbers(P_NUMBERS)
+    for i in 0..v.len() { sum[i] = sum[i] + v[i] }
+    to.insert(key, sum)
+}
+
+/// One that ended since the last minute, by the kernel's own account of it.
+priv fn count_ending(p: Programs, mut to: std.Map<str, Vec<i64>>, part: str, x: Ending) {
+    let (name, before) = (x.name.clone(), 0i64)
+    if p.known.lookup(x.pid) is .Some(old) { name = old.name.clone(); before = old.cpu } else if name == ANOTHER { name = p.files.lookup(x.file) ?? ANOTHER }
+    let key = "$part\n$name"
+    let sum = to.lookup(key) ?? numbers(P_NUMBERS)
+    sum[P_CPU] = sum[P_CPU] + highest(x.cpu - before, 0)
+    sum[P_PEAK] = highest(sum[P_PEAK], x.peak)
+    sum[P_ENDED] = sum[P_ENDED] + 1
+    to.insert(key, sum)
+}
+
+/// What a part used and none of its programs did was used by ones that were gone by now. The kernel counts a process in
+/// hundredths of a second and a group exactly, so some of it is only that. Answers how much it was.
+priv fn note_ended(mut to: std.Map<str, Vec<i64>>, part: Counted) -> i64 {
+    let (sum, count) = (0i64, 0i64)
+    for key in to.keys_view() {
+        if !key.starts_with("${part.n}\n") { continue }
+        let v = to.lookup(key) ?? []
+        sum += at_or_zero(v, P_CPU)
+        count += at_or_zero(v, P_COUNT)
+    }
+    let rest = at_or_zero(part.v, CPU) - sum
+    if count == 0 || rest <= 10_000 * (count + 1) { return 0 }
+    to.insert("${part.n}\nended", [rest])
+    rest
+}
+
+/// What NVIDIA's tool said a moment ago, as if it had been so all minute.
+priv fn say_nvidia(n: Nvidia, mut cards: Vec<Counted>) {
+    if n.memory == 0 && n.milliwatts == 0 && n.busy == 0 { return () }
+    for i in 0..cards.len() {
+        if !cards[i].n.starts_with("nvidia") { continue }
+        let v = numbers(CARD_NUMBERS)
+        v[CARD_ON] = at_or_zero(cards[i].v, CARD_ON)
+        v[CARD_BUSY] = v[CARD_ON] * n.busy / 100
+        v[CARD_MEMORY] = n.memory
+        v[CARD_MJ] = v[CARD_ON] / 1000 * n.milliwatts / 1000
+        v[CARD_HEAT] = n.heat
+        cards[i].v = v
+        break
+    }
+}
+
+// ---- the names of programs
+
+/// Where our own programs are on a machine they were put on after the install.
+const OURS_AT: str = "/var/home/intentic/.intentic/"
+const OURS: [str; 6] = ["ic", "intentic-machine", "intentic-remoted", "intentic-keyring", "mutagen", "mutagen-agent"]
+pub const ANOTHER: str = "another program"
+
+/// A program's name: its file's when that is of the image or ours, and otherwise that it is somebody's own.
+fn program_named(file: str) -> str {
+    let name = file[(rfind_slash(file) ?? 0)..file.len()].clone()
+    if name == "" { return ANOTHER }
+    if file.starts_with("/usr/") || file.starts_with("/nix/store/") { return name }
+    if file.starts_with(OURS_AT) && OURS.any({ one => one == name }) { return name }
+    ANOTHER
+}
+priv fn rfind_slash(s: str) -> Option<u64> {
+    let i = s.len()
+    while i > 0 { if s.byte(i - 1) == '/' { return .Some(i) }; i -= 1 }
+    .None
+}
+
+/// What a process of a browser is there for, out of the words it was started with. Nothing else of them is looked at.
+fn browser_part(line: str) -> str {
+    let kind = ""
+    let service = ""
+    for w in line.replace("\0", " ").split(" ") {
+        if w.starts_with("--type=") { kind = w[7..w.len()].clone() }
+        if w.starts_with("--utility-sub-type=") { service = w[19..w.len()].clone() }
+    }
+    match kind {
+        "" => ""
+        "renderer" | "zygote" => ": page"
+        "gpu-process" => ": graphics"
+        "utility" => if service.starts_with("network") { ": network" } else { ": other" }
+        _ => ": other"
+    }
+}
+
+priv fn program_of(pid: i64) -> str needs { Kernel } {
+    let name = program_named(read_link("/proc/$pid/exe") ?? "")
+    let line = read_text("/proc/$pid/cmdline") ?? ""
+    let part = browser_part(line)
+    if part != "" { "browser$part" } else { name }
+}
+
+// ---- the kernel's own work
+
+/// Kinds of work by what the names of the kernel's threads and work queues begin with or hold.
+const KERNEL_WORK: [(str, str); 40] = [
+    ("crypt", "encryption"), ("verity", "checking"), ("erofs", "unpacking")
+    ("kswapd", "memory"), ("kcompactd", "memory"), ("khugepaged", "memory"), ("oom_reaper", "memory"), ("mm_percpu", "memory"), ("zram", "memory"), ("vmstat", "memory")
+    ("ksoftirqd", "interrupts"), ("irq/", "interrupts"), ("napi", "network"), ("iwl", "network"), ("cfg80211", "network"), ("phy", "network"), ("ipv6", "network"), ("netns", "network"), ("mld", "network"), ("wg-", "network"), ("inet", "network")
+    ("xfs", "disk"), ("jbd2", "disk"), ("ext4", "disk"), ("btrfs", "disk"), ("writeback", "disk"), ("nvme", "disk"), ("scsi", "disk"), ("ata_", "disk"), ("kblockd", "disk"), ("dm-", "disk"), ("dio/", "disk"), ("blkcg", "disk")
+    ("i915", "graphics"), ("drm", "graphics"), ("nv", "graphics"), ("card", "graphics"), ("ttm", "graphics")
+    ("kvm", "machines"), ("vhost", "machines")
+]
+
+/// A virtual machine's host takes its time in the middle of interrupts too, and the kernel leaves that in theirs. What makes
+/// more of the kernel's work than there was, up to what the host took, is that.
+fn interrupts_alone(all: i64, others: i64, interrupts: i64, stolen: i64) -> i64 {
+    let twice = highest(others + interrupts - all, 0)
+    if twice > stolen { twice = stolen }
+    highest(interrupts - twice, 0)
+}
+
+const SOFT_INTERRUPTS: str = "ksoftirqd"
+
+fn kernel_work(thread: str) -> str {
+    let t = thread.lower()
+    for w in KERNEL_WORK { if t.contains(w.0) { return "kernel/${w.1}" } }
+    if t.contains("amdgpu") || t.contains("gfx") || t.contains("sdma") { return "kernel/graphics" }
+    "kernel/other"
+}
+
+/// Takes the row's `kernel` apart. Answers the parts it became.
+priv fn divide_kernel(mut p: Programs, mut seen: std.Map<i64, Process>, mut r: Row, last: Row, now: Look) -> Vec<Counted> needs { Kernel } {
+    let whole_v: Vec<i64> = []
+    let rest: Vec<Counted> = []
+    for part in r.p { if part.n == "kernel" { whole_v = part.v.clone() } else { rest.push(Counted { n: part.n.clone(), v: part.v.clone() }) } }
+    r.p = rest
+    let cpu: std.Map<str, i64> = std.Map.new()
+    for pid in processes_in(GROUPS) {
+        let used = number_of(words(read_text("/proc/$pid/schedstat") ?? "0")[0]) / 1000
+        let old = p.known.lookup(pid)
+        let named = if old is .Some(o) { o.name.clone() } else { "" }
+        // A worker takes one kind of work after another. Its name says the last one.
+        if named == "" || named.starts_with("kworker") {
+            let said = read_text("/proc/$pid/comm") ?? ""
+            named = if said.starts_with("kworker") { said } else if said.starts_with(SOFT_INTERRUPTS) { SOFT_INTERRUPTS } else if pid == 1 { "init" } else { kernel_work(said) }
+        }
+        let since = if old is .Some(o) && o.cpu <= used { used - o.cpu } else if p.fresh { 0 } else { used }
+        let work = if named.starts_with("kworker") || named == SOFT_INTERRUPTS { kernel_work(named) } else { named.clone() }
+        // The time in interrupts, below, has this thread's in it.
+        if named == SOFT_INTERRUPTS { since = 0 }
+        cpu.insert(work.clone(), (cpu.lookup(work) ?? 0) + since)
+        seen.insert(pid, Process { started: 0, name: named, cpu: used })
+    }
+    let out: Vec<Counted> = []
+    let all = at_or_zero(whole_v, CPU)
+    if !p.fresh {
+        let others = 0i64
+        for name in cpu.keys_view() { others += cpu.lookup(name) ?? 0 }
+        let alone = interrupts_alone(all, others, highest(now.interrupts - p.interrupts, 0), highest(now.stolen - p.stolen, 0))
+        cpu.insert("kernel/interrupts", (cpu.lookup("kernel/interrupts") ?? 0) + alone)
+    }
+    let left = (all, at_or_zero(whole_v, MEMORY))
+    let memory = kernel_memory()
+    // The minute's mean, divided as it is divided now.
+    let here = 0i64
+    for q in last.p { if q.n == "kernel" { here = at_or_zero(q.v, MEMORY) } }
+    let uncounted = here
+    for name in memory.keys_view() { uncounted -= memory.lookup(name) ?? 0 }
+    // Whole pages that other drivers than those of graphics took, and tracing's own, only a kernel of ours that can be traced says.
+    let (drivers, tracing) = whole_pages(read_text(HOLDERS_AT) ?? "")
+    if tracing > 0 && tracing < uncounted {
+        memory.insert("kernel/objects", (memory.lookup("kernel/objects") ?? 0) + tracing)
+        uncounted -= tracing
+    }
+    let graphics = memory.lookup("kernel/drivers") ?? 0
+    let more = drivers - graphics
+    if more > 0 && uncounted > 0 { memory.insert("kernel/drivers", graphics + (if more < uncounted { more } else { uncounted })) }
+    for name in cpu.keys_view() { memory.insert(name.clone(), memory.lookup(name) ?? 0) }
+    for name in memory.keys_view() {
+        let v = numbers(3)
+        v[CPU] = cpu.lookup(name) ?? 0
+        v[MEMORY] = if here > 0 { (memory.lookup(name) ?? 0) * left.1 / here } else { 0 }
+        v[PEAK] = v[MEMORY]
+        if nothing(v) { continue }
+        all -= v[CPU]
+        out.push(Counted { n: name.clone(), v: trimmed(v) })
+    }
+    // What ran is measured to the microsecond. Its opposite is not: while a processor only naps, the kernel counts a whole tick as
+    // nothing to do for what it finds at that moment, and misses what the tick itself wakes. So where the parts come to more than
+    // the machine, about a hundredth of a processor on a PC at rest, they are right.
+    if all < 0 && !p.fresh && r.m.len() > CPU { r.m[CPU] = r.m[CPU] - all; all = 0 }
+    let named_memory = 0i64
+    for o in out { named_memory += at_or_zero(o.v, MEMORY) }
+    out.push(Counted { n: "unexplained", v: trimmed([all, left.1 - named_memory]) })
+    out
+}
+
+/// The kernel's memory that is in no part, by what it is for, in kibibytes: files nobody has asked for lately enough to be
+/// charged with them and the file systems' own blocks, the kernel's own objects, what graphics drivers hold, and swapped memory
+/// in its compressed form.
+priv fn kernel_memory() -> std.Map<str, i64> needs { Kernel } {
+    let mem = read_text("/proc/meminfo") ?? ""
+    let (files, objects) = (0i64, 0i64)
+    for k in ["Cached:", "Buffers:", "SwapCached:"] { files += after_word(mem, k) }
+    // What the file systems hold of their own blocks, counted by a patch of ours (02-count-the-file-systems-buffers.patch).
+    files += highest(after_word(mem, "KReclaimable:") - after_word(mem, "SReclaimable:"), 0)
+    for k in ["Slab:", "KernelStack:", "PageTables:", "SecPageTables:", "Percpu:", "VmallocUsed:"] { objects += after_word(mem, k) }
+    for g in ["os", "work"] {
+        let s = read_text("$GROUPS/$g/memory.stat") ?? ""
+        files -= after_word(s, "file") / 1024
+        objects -= after_word(s, "kernel") / 1024
+    }
+    let out: std.Map<str, i64> = std.Map.new()
+    out.insert("kernel/files", highest(files, 0))
+    out.insert("kernel/objects", highest(objects, 0))
+    // NVIDIA's driver counts there by a patch of ours (01-count-its-pages.patch).
+    out.insert("kernel/drivers", after_word(mem, "GPUActive:") + after_word(mem, "GPUReclaim:"))
+    let swap = words(read_text("/sys/block/zram0/mm_stat") ?? "")
+    out.insert("kernel/swap", if swap.len() > 2 { number_of(swap[2]) / 1024 } else { 0 })
+    out
+}
+
+/// Every place in the kernel's code that takes memory, with what it has now (`CONFIG_MEM_ALLOC_PROFILING`, trace.config).
+const HOLDERS_AT: str = "/proc/allocinfo"
+
+/// One of these places. `driver` is the module it is in, if it is in one, and `each` how much it takes at a time.
+struct Holder { bytes: i64, each: i64, file: str, driver: str, function: str }
+
+/// What a kernel that can be traced takes for that itself: a note on every page, and the room its events are written in.
+const TRACING: [str; 2] = ["mm/page_ext.c", "kernel/trace/ring_buffer.c"]
+
+/// What was taken in whole pages and is in no counter, in kibibytes: by drivers, and for tracing. Less than a page comes out of
+/// the kernel's object stores, and what is put together out of single pages (`vmalloc`) has a counter.
+fn whole_pages(text: str) -> (i64, i64) {
+    let (drivers, tracing) = (0i64, 0i64)
+    for line in text.lines() {
+        if !line.contains("[") && !TRACING.any({ file => line.contains(file) }) { continue }
+        let Option.Some(h) = holder_in(line) else { continue }
+        // A driver that takes one page here and eight there, as NVIDIA's does, comes to an odd mean.
+        if h.each < 4096 || h.bytes % 4096 != 0 || h.function.contains("vmalloc") { continue }
+        if h.driver != "" { drivers += h.bytes } else if TRACING.any({ file => file == h.file }) { tracing += h.bytes }
+    }
+    (drivers / 1024, tracing / 1024)
+}
+
+///      4136960     1010 drivers/net/some.c:20 [some] func:some_start
+fn holder_in(line: str) -> Option<Holder> {
+    let w = words(line.clone())
+    if w.len() < 4 { return .None }
+    let bytes = number_of(w[0])
+    if bytes <= 0 { return .None }
+    let named = w[3].starts_with("[")
+    let at = if named { 4 } else { 3 }
+    if w.len() <= at || !w[at].starts_with("func:") { return .None }
+    .Some(Holder { bytes, each: bytes / highest(number_of(w[1]), 1), file: w[2].split(":")[0].clone(), driver: if named { w[3].replace("[", "").replace("]", "") } else { "" }, function: w[at].replace("func:", "") })
+}
+
+// ---- the browser's own account of its pages
+
+/// The app writes it once a minute (the desktop app's `browser` engine). It is the owner's file, so it is only numbers here
+/// whatever it says.
+const PAGES: str = "/run/user/1000/usage/tabs.json"
+const PAGE_KINDS: [str; 6] = ["page", "extension", "worker", "graphics", "network", "browser"]
+@derive(std.Json) pub struct PagesFile { pub at: u64 = 0, pub tabs: Vec<PageIn> = [] }
+@derive(std.Json) pub struct PageIn { pub tab: i64 = 0, pub kind: str = "", pub cpuMs: i64 = 0, pub memory: i64 = 0 }
+
+pub fn pages_in(text: str, now: u64) -> Vec<PageCounted> {
+    let f = std.json.decode<PagesFile>(text) catch { std.json.Bad { .. } => return [] }
+    if f.at > now + 5000 || f.at + 90_000 < now { return [] }
+    let out: Vec<PageCounted> = []
+    for t in f.tabs {
+        if out.len() == 40 { break }
+        out.push(PageCounted { n: t.tab, k: if PAGE_KINDS.any({ one => one == t.kind }) { t.kind.clone() } else { "other" }, c: t.cpuMs * 1000, b: t.memory / 1024 })
+    }
+    out
+}
+
+priv fn browser_pages(now: u64) -> Vec<PageCounted> needs { Kernel } { pages_in(read_text(PAGES) ?? "", now) }

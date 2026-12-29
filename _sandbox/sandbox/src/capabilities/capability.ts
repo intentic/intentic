@@ -32,6 +32,8 @@ export interface CapabilityCtx {
     readonly hostHub: HostHub;
     // The keys those devices connect with again after a new install, which go where their card goes.
     readonly standingKeys: Services["standingKeys"];
+    // What those devices used, which goes where their card goes too.
+    readonly osUsage: Pick<Services["osUsage"], "rekey" | "forget">;
     // Tunnels to what those devices reach (`devices reach`): how a network disk is reached through one of them.
     readonly deviceTunnels: Services["deviceTunnels"];
     // Same pair for the user's browsers, same reason: hub is the live subject, store enrollment is the status.
@@ -120,6 +122,7 @@ export const capabilityCtx = (services: Services): CapabilityCtx => {
         hosts: services.hosts,
         hostHub: services.hostHub,
         standingKeys: services.standingKeys,
+        osUsage: services.osUsage,
         deviceTunnels: services.deviceTunnels,
         webexts: services.webexts,
         webextHub: services.webextHub,

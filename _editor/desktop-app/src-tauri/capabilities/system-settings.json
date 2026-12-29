@@ -1,7 +1,7 @@
 {
     "$schema": "../gen/schemas/desktop-schema.json",
     "identifier": "system-settings",
-    "description": "The system settings on Intentic OS (windows/system_settings.rs): a card of the app's own bundle over whichever Space is on screen. Local content, and only what those settings are: the system's status, its updates, channel, rollback, restart (into its recovery menu too) and shutdown, and the disk's recovery key put on the screen, which never comes back here (os.rs), the screen lock (shell/lock.rs, a PIN on its stdin), which sandboxes may draw on this screen or have this computer's devices (shell/screen.rs), and the network, Bluetooth, sound, screens and their brightness, keyboard, pointer, power, time zone and what a game gets (os_settings.rs), each one `ic os` verb. The two lists it names the sandboxes from: this computer's own and the account's, as the workspace last told it. The log of a change that did not finish, shown in the file manager (`reveal_log`). `close` is its × and Escape, `destroy` the same once a screen's change on trial is put back, and `start-dragging` is for its header. The install's own facts, for the analytics its events go out with. Since 2026-12-28, when This computer went from Intentic OS, what it held of this PC as well: its sandboxes with every verb of theirs (commands.rs, each a script of the app's own), their engine and the machine agent, the drives plugged in and what is on them, the switch for this PC's own terminal (terminals.rs), and `system_settings_leads`, the three pages of the main window this one opens (Repair, a new sandbox, that terminal). `dialog:default` is the question a verb asks first.",
+    "description": "The system settings on Intentic OS (windows/system_settings.rs): a card of the app's own bundle over whichever Space is on screen. Local content, and only what those settings are: the system's status, its updates, channel, rollback, restart (into its recovery menu too) and shutdown, and the disk's recovery key put on the screen, which never comes back here (os.rs), the screen lock (shell/lock.rs, a PIN on its stdin), which sandboxes may draw on this screen or have this computer's devices (shell/screen.rs), and the network, Bluetooth, sound, screens and their brightness, keyboard, pointer, power, time zone, what a game gets and what uses this computer (os_settings.rs), each one `ic os` verb. The two lists it names the sandboxes from: this computer's own and the account's, as the workspace last told it. The log of a change that did not finish, shown in the file manager (`reveal_log`). `close` is its × and Escape, `destroy` the same once a screen's change on trial is put back, and `start-dragging` is for its header. The install's own facts, for the analytics its events go out with. Since 2026-12-28, when This computer went from Intentic OS, what it held of this PC as well: its sandboxes with every verb of theirs (commands.rs, each a script of the app's own), their engine and the machine agent, the drives plugged in and what is on them, the switch for this PC's own terminal (terminals.rs), and `system_settings_leads`, the three pages of the main window this one opens (Repair, a new sandbox, that terminal). `dialog:default` is the question a verb asks first.",
     "windows": ["system-settings"],
     "permissions": [
         "core:default",
@@ -99,6 +99,9 @@
         "allow-os-clock-status",
         "allow-os-time-zones",
         "allow-os-time-zone-set",
+        "allow-os-telemetry-show",
+        "allow-os-telemetry-set",
+        "allow-os-telemetry-capture",
         "allow-os-drives-list",
         "allow-os-drives-seen",
         "allow-os-drive-words",

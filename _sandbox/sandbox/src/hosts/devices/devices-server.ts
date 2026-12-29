@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MCP_PROTOCOL_VERSION } from "@intentic/sandbox-contract/peer-mcp-server";
+import { MCP_PROTOCOL_VERSION, type McpTool, textResult } from "@intentic/sandbox-contract/peer-mcp-server";
 import type { MountCall, RpcEndpoint } from "../../agent/tools/turn-mounts.routes.js";
 import type { RpcMessage } from "../../agent/tools/turn-mounts.js";
 import { errorMessage } from "@intentic/base/errors";
@@ -7,6 +7,7 @@ import { opt } from "../../opt.js";
 import type { HostSummary } from "@intentic/sandbox-contract/schemas/hosts";
 import type { Services } from "../../composition.js";
 import { hostSummaries } from "../host-peer.js";
+import { usageDevices, usageTool, usageToolDeps } from "../os-usage/usage-tool.js";
 
 // EVERY CONNECTED COMPUTER BEHIND ONE MCP SERVER. A turn granted several devices used to mount each as a server of its
 // own (`mcp__rog__run_command`, `mcp__omen__run_command`, …), every one listing the same ~46 tools: about 11k tokens of
@@ -15,6 +16,9 @@ import { hostSummaries } from "../host-peer.js";
 // is all that moved: the call, stripped of `device`, goes through the per-card bridge exactly as a call to that card's
 // own server did (hosts/host-peer.ts's mcp: the environment crossing, the call gate, approval cards, the destructive
 // switch, the seal and the device's own audit trail), so every refusal and error reads as it did.
+
+// (2026-12-28) A few tools the daemon answers itself, from what it keeps about a computer (policy/devices/device-tools.ts
+// DAEMON_DEVICE_TOOLS): listed and answered with every computer off, which is when they are asked.
 
 // The argument every devices tool takes, naming the computer by its card id.
 const DEVICE_ARGUMENT = "device";
@@ -25,6 +29,13 @@ const OWN_DEVICE_ARGUMENT = "target";
 // Agents reach for Bash's `timeout` on run_command, whose deadline is `timeoutMs` (2026-11-16): taken as the same
 // milliseconds here, so a device agent of any version reads it.
 const TIMEOUT_ALIASED = new Set(["run_command"]);
+
+// A tool the daemon answers for a computer, called with its card.
+interface OwnTool {
+    readonly tool: McpTool<string>;
+    // Which of the granted cards it may have something to say of; on none, it is not listed.
+    readonly on: (ids: readonly string[]) => Promise<readonly string[]>;
+}
 
 export interface DevicesTarget {
     readonly kind: "devices";
@@ -46,6 +57,7 @@ export interface DevicesDeps {
     readonly remembered: (id: string) => RpcMessage | undefined;
     // A card whose own listing did not come in time or failed, why, and whether it was listed from memory: for the log.
     readonly unlisted: (id: string, reason: string) => void;
+    readonly own?: readonly OwnTool[];
 }
 
 // HOW LONG ONE COMPUTER'S TOOL LIST IS WAITED ON (2026-12-09). The server's tools/list waited for every granted card's
@@ -165,14 +177,27 @@ const cardListing = async (deps: DevicesDeps, id: string, message: RpcMessage, c
     return { id, tools: remembered, failure };
 };
 
+// The daemon's own tools, each for the computers it may have something to say of.
+const ownListing = async (deps: DevicesDeps, ids: readonly string[]): Promise<ListedTool[]> => {
+    const listed = await Promise.all(
+        (deps.own ?? []).map(async ({ tool: { name, description, inputSchema, annotations }, on }) => {
+            // history that cannot be read costs this one tool, never the computers' own
+            const cards = await on(ids).catch(() => []);
+            return cards.length === 0 ? [] : [withDevice(ListedTool.parse({ name, description, inputSchema, annotations }), ids, cards)];
+        }),
+    );
+    return listed.flat();
+};
+
 const listTools = async (deps: DevicesDeps, ids: readonly string[], message: RpcMessage, call: MountCall, waitMs: number): Promise<RpcMessage> => {
     const cards = await Promise.all(ids.map(async (id) => await cardListing(deps, id, message, call, waitMs)));
     const listings = cards.flatMap(({ id, tools }) => (tools === undefined ? [] : [{ id, tools }]));
-    if (listings.length === 0) {
+    const own = await ownListing(deps, ids);
+    if (listings.length === 0 && own.length === 0) {
         // Nothing listed at all, nor remembered: the first bridge's own error says why, as one device's server did.
         return cards[0]?.failure ?? { jsonrpc: "2.0", id: message.id ?? null, result: { tools: [] } };
     }
-    return { jsonrpc: "2.0", id: message.id ?? null, result: { tools: mergedListing(listings, ids) } };
+    return { jsonrpc: "2.0", id: message.id ?? null, result: { tools: [...mergedListing(listings, ids), ...own] } };
 };
 
 // (2026-11-17, the shinobi-society audit) Agents moved tarballs and binaries with `docker cp` through run_command, which
@@ -224,6 +249,13 @@ const callTool = async (deps: DevicesDeps, ids: readonly string[], message: RpcM
             `${said} Connected now: ${listOf(connected)}${connected.length < ids.length ? `; granted to this turn: ${listOf(ids)}` : ""}.`,
         );
     }
+    const own = deps.own?.find(({ tool }) => tool.name === params.data.name);
+    if (own !== undefined) {
+        const { [DEVICE_ARGUMENT]: _named, ...args } = params.data.arguments ?? {};
+        // A file it cannot read is this call's failure, said as one.
+        const result = await own.tool.call(args, id).catch((error: unknown) => textResult(errorMessage(error), true));
+        return message.id === undefined ? undefined : { jsonrpc: "2.0", id: message.id, result };
+    }
     const answer = await deps.device({ kind: "device", id }, forwardedCall(message, params.data, hasOwnDevice(deps, ids, params.data.name)), call);
     if (answer?.error === undefined) {
         return answer;
@@ -273,9 +305,15 @@ const summaryLine = (summary: HostSummary): string => {
     return `${summary.id}: ${summary.facts?.os ?? summary.platform}, environments ${sides.join(", ")}`;
 };
 
+const ownTools = (services: Services): readonly OwnTool[] => {
+    const usage = usageToolDeps(services);
+    return [{ tool: usageTool(usage), on: (ids) => usageDevices(usage, ids) }];
+};
+
 /** The devices server's reach into the hosts door, read off the summaries every screen reads. */
 export const hostDevicesDeps = (services: Services, device: DevicesDeps["device"]): DevicesDeps => ({
     device,
+    own: ownTools(services),
     // A card's key is its Windows side, the connection a tools/list always goes to (host-call-route.ts reroutes calls only).
     remembered: (id) => {
         const known = services.hostHub.knownTools(id);

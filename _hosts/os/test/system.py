@@ -5,7 +5,7 @@
 still, its engine cannot start) and `dead` (newer still, its kernel looks for a root nobody has). Each needs its two
 signatures except `one`. See make-images.sh.
 """
-import base64, functools, http.server, json, os, pathlib, re, shutil, subprocess, sys, threading, time, traceback
+import base64, concurrent.futures, functools, http.server, json, os, pathlib, re, shutil, subprocess, sys, threading, time, traceback
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import person
@@ -605,6 +605,209 @@ def test_programs():
         off(vm)
 
 
+def usage(vm, minutes, *words):
+    """What the system says used it in the last minutes, one step of it unless more are asked for."""
+    return json.loads(vm.run(owner(f"ic os telemetry show --since $(( $(date +%s)000 - {round(minutes * 60000)} )) {' '.join(words)} --json 2> /dev/null")))
+
+
+def part(step, name):
+    return next((p for p in step["parts"] if p["part"] == name), {"cpuMs": 0, "memory": 0})
+
+
+def minute_over(vm):
+    """Waits until the system has written down another minute."""
+    rows = "cat /run/os/telemetry/minute /var/lib/os/telemetry/minute-* 2> /dev/null | wc -l"
+    before = int(vm.run(rows))
+    vm.until(f"[ $({rows}) -gt {before} ]", 75, 0.2)
+
+
+# What a packet adds to the file in it: 40 bytes of addresses and counting for each 1460.
+FRAMED = 1500 / 1460
+
+
+def test_usage():
+    """What one part uses is found there, nearly everything is accounted for, and nothing is written down that is the owner's."""
+    folder = work / "stick"
+    big = images / "feed" / "usage.bin"
+    big.parent.mkdir(exist_ok=True)
+    big.write_bytes(os.urandom(1 << 20) * 200)
+    with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
+        started(vm)
+        served()
+        vm.until("grep -q '\"online\":true' /run/os/network.json", 15)
+        vm.until("os services | grep -q '\"name\":\"engine\",\"state\":\"up\"'", 40)
+        minute_over(vm)
+        # Something of the owner's own that starts with the machine: it computes, writes and fetches, then waits.
+        at = "/var/home/intentic"
+        script = ("t=$(cut -d\\  -f1 /proc/uptime); while [ $(cut -d. -f1 /proc/uptime) -lt $((${t%%.*} + 20)) ]; do i=0; while [ $i -lt 20000 ]; do i=$((i+1)); done; done; "
+                  f"dd if=/dev/zero of={at}/secret-file bs=1M count=300 conv=fsync; "
+                  "curl -s -o /dev/null http://10.0.2.2:18780/usage.bin; touch /tmp/used; sleep 4711")
+        vm.run(f"echo '{base64.b64encode(script.encode()).decode()}' | base64 -d > {at}/secret-name.sh")
+        vm.run(owner(f"mkdir -p {at}/.config/autostart; printf \"[Desktop Entry]\nType=Application\nExec=/usr/bin/busybox sh {at}/secret-name.sh\n\" > {at}/.config/autostart/secret-name.desktop"))
+        group = "/sys/fs/cgroup/os/programs/secret-name"
+        vm.until("test -e /tmp/used", 120, 0.5)
+        spent = int(vm.run(f"awk '/^usage_usec/ {{ print $2 }}' {group}/cpu.stat")) / 1000
+        minute_over(vm)
+        said = usage(vm, 4, "--names")
+        (work / "usage.json").write_text(json.dumps(said, indent=1))
+        step = said["steps"][0]
+        ours, machine = part(step, "programs/another"), step["machine"]
+        for name, found, expected in (("processor time, ms", ours["cpuMs"], spent), ("written, MB", ours.get("written", 0) / 1e6, 300 * 1.048576), ("received, MB", ours.get("received", 0) / 1e6, 200 * 1.048576 * FRAMED)):
+            note(f"{name}: used {expected:.0f}, found", f"{found:.0f}")
+            assert abs(found - expected) < expected * 0.05, (name, found, expected)
+        # Something else may be fetching too: the image of the machine's own sandbox is 2 GB. All of it is in some part.
+        fetched = sum(p.get("received", 0) for p in step["parts"])
+        note("of what the machine received in some part", f"{fetched / machine['received'] * 100:.1f} %")
+        assert abs(fetched - machine["received"]) < machine["received"] * 0.05, (fetched, machine["received"])
+        unexplained = part(step, "unexplained")
+        note("of the machine's processor time in no part", f"{unexplained['cpuMs'] / machine['cpuMs'] * 100:.1f} %")
+        note("of the machine's memory in no part", f"{unexplained['memory'] / machine['memory'] * 100:.1f} %")
+        for what, of in (("cpuMs", machine["cpuMs"]), ("memory", machine["memory"])):
+            # The parts add up to the machine, but for what is rounded.
+            assert abs(sum(p[what] for p in step["parts"]) - of) < of * 0.01, (what, step)
+            assert abs(unexplained[what]) < of * 0.05, (what, unexplained, of)
+        cost = part(step, "telemetry")
+        note("the telemetry itself", f"{cost['cpuMs'] / step['seconds'] / 10:.2f} % of a processor, {cost['memory'] / 1e6:.0f} MB")
+        assert cost["cpuMs"] / step["seconds"] / 10 < 1 and cost["memory"] < 40e6, cost
+        # Its own program, which is the image's, goes by its name, and what it was told to do is nowhere.
+        assert any(p["part"] == "programs/another" and p["program"] == "busybox" for p in said["programs"]), said["programs"]
+        vm.run(f"rm {at}/.config/autostart/secret-name.desktop {at}/secret-*")
+
+        # Somebody takes all the memory there is. One of these gives up at 2 GB, for which the machine still finds room.
+        eater = "/var/home/intentic/.config/autostart/secret-eater.desktop"
+        vm.run(owner(f"printf \"[Desktop Entry]\nType=Application\nExec=/usr/bin/busybox sh -c \\\"{' & '.join(['cat /dev/zero | tail'] * 3)}\\\"\n\" > {eater}"))
+        vm.until("ls /var/lib/os/telemetry | grep -q '^capture-.*-memory'", 90, 0.5)
+        vm.run(f"rm -f {eater}; pkill tail; true")
+        time.sleep(1)
+        taken = usage(vm, 5)["captures"]
+        assert taken and taken[-1]["why"] == "memory", taken
+        text = vm.run(owner(f"ic os telemetry capture {taken[-1]['at']}"))
+        (work / "capture.txt").write_text(text)
+        print("    " + "\n    ".join(text.split("\n")[:60]))
+        assert "programs/another" in text, text
+
+        # And one that somebody asks for.
+        vm.run(owner("ic os telemetry capture") + " 2>&1")
+        vm.until("ls /var/lib/os/telemetry | grep -q '^capture-.*-asked$'", 45, 0.5)
+        text = vm.run("cat /var/lib/os/telemetry/capture-*-asked")
+        (work / "asked.txt").write_text(text)
+        assert "because somebody asked for it" in text and "WHERE THE PROCESSORS WERE" in text, text
+
+        vm.run("sync")
+        kept = vm.run("cat /var/lib/os/telemetry/* /run/os/telemetry/* | grep -c secret || true")
+        assert kept == "0", vm.run("grep -o '.\\{40\\}secret.\\{20\\}' -r /var/lib/os/telemetry /run/os/telemetry | head")
+        vm.run(owner("ic os telemetry set off") + " 2>&1")
+        vm.until("[ -z \"$(ls /var/lib/os/telemetry /run/os/telemetry | grep -E 'full|minute|capture')\" ]", 80, 0.5)
+        said = usage(vm, 5)
+        assert said["telemetry"] == "off" and said["steps"] == [], said
+        vm.run(owner("ic os telemetry set local") + " 2>&1")
+        off(vm)
+    big.unlink()
+
+
+# What each part may take of a machine nobody uses, by image: `limits.json`, written by `LIMITS=write system.py … limits`.
+# `work` is processor time a minute, told in the time a fixed piece of work takes on the same processors just then, so that a
+# slow or busy host does not look like a system that does more. `memory` is in MB, `wakes` how often a second any program runs.
+# No two runs are the same, so each is worth the most it had in any: `LIMITS=write` begins anew, and `LIMITS=more` adds a run.
+LIMITS = pathlib.Path(__file__).parent / "limits.json"
+OVER = {"work": 1.6, "memory": 1.25, "wakes": 1.6}
+# What nobody notices, whatever the part had before: 0.3 % of a processor, 8 MB, and 10 turns a second.
+UNNOTICED = {"work": 0.1, "memory": 8, "wakes": 10}
+
+
+def yardstick(vm):
+    """The processor time, in ms, of a loop that is always the same."""
+    said = vm.run("busybox sh -c 'i=0; while [ $i -lt 1000000 ]; do i=$((i+1)); done; times' | tail -n 2 | head -n 1; true")
+    minutes, seconds = re.match(r"(\d+)m([\d.]+)s", said).groups()
+    return (int(minutes) * 60 + float(seconds)) * 1000
+
+
+def over_limits(used, limits):
+    """The parts that take more than they may, in words."""
+    found = []
+    for part in sorted(used):
+        for what, value in used[part].items():
+            had = limits.get(part, {}).get(what, 0)
+            most = max(had * OVER[what], had + UNNOTICED[what])
+            if value > most:
+                found.append(f"{part}: {what} {value:g}, was {had:g} and may be {most:.3g}")
+    return found
+
+
+def at_rest(image):
+    """What each part takes in a minute, once the machine has been left alone for a while."""
+    folder = work / ("desktop" if image == "desktop" else "stick")
+    disk = [("main", folder / "disk.img", "nvme")]
+    # No sandbox of its own meanwhile, whose image is 2 GB and fetched for as long as it is not there.
+    with VM(folder, disk) as vm:
+        started(vm)
+        vm.run("mkdir -p /etc/intentic; echo '{\"ownSandbox\": false}' > /etc/intentic/os.json")
+        off(vm)
+        vm.ended()
+    with VM(folder, disk) as vm:
+        started(vm)
+        if image == "desktop":
+            drawn(vm)
+        vm.until("os services | grep -q '\"name\":\"engine\",\"state\":\"up\"'", 40)
+        worked(vm)
+        # A server nobody has connected fetches the sandbox's image ahead, which is 2 GB. Without it this is a machine at rest.
+        if image != "desktop":
+            vm.run("for i in $(seq 30); do pkill -f '[i]mage prefetch' && break; sleep 1; done; pkill -f '[d]ocker.* pull'; true", 60)
+        before = yardstick(vm)
+        # The first minutes are the start's own.
+        time.sleep(150)
+        minute_over(vm)
+        # Steps of two minutes are the finest that divide the kernel's work.
+        for _ in range(6):
+            minute_over(vm)
+        steps = usage(vm, 6, "--steps 3")["steps"]
+        fetched = sum(s["machine"].get("received", 0) for s in steps)
+        # The desktop received 10 MB in one run, most likely what its browser fetches for itself. An image would be far more.
+        assert fetched < 50e6, f"{image} is not at rest: it received {fetched / 1e6:.0f} MB meanwhile"
+        loop = (before + yardstick(vm)) / 2
+        vm.run("rm /etc/intentic/os.json")
+        off(vm)
+        vm.ended()
+    # The busiest step is left out: something that comes once in a while is not what a machine at rest costs.
+    def typical(values):
+        return sum(sorted(values)[:-1]) / (len(values) - 1)
+    # `test` is the way in that a published image does not have. What interrupts take in a virtual machine, and what is in no
+    # part, depends on what else its host does: how often it wakes stands for the first, and the `usage` test has the second.
+    names = {p["part"] for s in steps for p in s["parts"]} - {"test", "kernel/interrupts", "unexplained"}
+    busy = {name: typical([part(s, name)["cpuMs"] / s["seconds"] * 60 for s in steps]) / loop for name in names}
+    # Without the files kept in memory, which are whoever's that read them first.
+    memory = {name: typical([part(s, name)["memory"] - part(s, name).get("cache", 0) for s in steps]) / 1e6 for name in names - {"kernel/files"}}
+    used = {name: {"work": round(busy[name], 4), "memory": round(memory[name], 1)} for name in names if not name.startswith("kernel")}
+    # The kernel's work goes from one of its parts to another with how quick the host's disk is.
+    used["the kernel"] = {"work": round(sum(ms for name, ms in busy.items() if name.startswith("kernel")), 4),
+                          "memory": round(sum(mb for name, mb in memory.items() if name.startswith("kernel")), 1)}
+    used["the machine"] = {"work": round(sum(busy.values()), 4), "wakes": round(typical([s["machine"]["wakes"] / s["seconds"] for s in steps]), 1)}
+    note(f"{image}, a loop of the yardstick, ms", f"{loop:.0f}")
+    return used
+
+
+def test_limits():
+    """No part takes more of a machine at rest than it did: `limits.json` says what that was."""
+    known = json.loads(LIMITS.read_text()) if LIMITS.exists() else {}
+    there = [image for image, folder in (("one", "stick"), ("desktop", "desktop")) if (work / folder / "disk.img").exists()]
+    over = []
+    # At the same time: two machines at rest leave each other alone.
+    with concurrent.futures.ThreadPoolExecutor() as at_once:
+        for image, used in zip(there, at_once.map(at_rest, there)):
+            for name in sorted(used, key=lambda n: -used[n].get("work", 0)):
+                note(f"{image} at rest, {name}", ", ".join(f"{what} {value:g}" for what, value in used[name].items()))
+            if os.environ.get("LIMITS") in ("write", "more"):
+                before = known.get(image, {}) if os.environ["LIMITS"] == "more" else {}
+                known[image] = {name: {what: max(each.get(name, {}).get(what, 0) for each in (used, before)) for what in used.get(name) or before[name]}
+                                for name in sorted({*used, *before})}
+                LIMITS.write_text(json.dumps(known, indent=4) + "\n")
+            over += [f"{image}, {each}" for each in over_limits(used, known[image])]
+            # Twice the work is found, or this test is worth nothing.
+            busiest = max((name for name in used if "work" in used[name]), key=lambda name: used[name]["work"])
+            assert over_limits({busiest: {"work": known[image][busiest]["work"] * 2}}, known[image]), (busiest, used[busiest])
+    assert not over, "\n    ".join(["more than it was", *over])
+
+
 def stick_with(folder, *files, image="one"):
     """A stick with key files on it, the way anybody puts them there."""
     stick = folder / "stick.img"
@@ -1123,8 +1326,8 @@ def counted(vm, service, parts):
     assert vm.run(f"cat {group}/cgroup.procs") == "", "something of it is in no part"
     # Read in one go, the whole before its parts and after them.
     spent = [int(n) for n in vm.run(f"cd {group}; awk '/^usage_usec/ {{ print $2 }}' cpu.stat */cpu.stat cpu.stat").split()]
-    # A part that ended took its own with it: none has here.
-    assert spent[0] <= sum(spent[1:-1]) <= spent[-1], spent
+    # A part that ended took its own with it: none has here. Each number is cut to a whole microsecond.
+    assert spent[0] - len(spent) <= sum(spent[1:-1]) <= spent[-1], spent
     print("    " + vm.run(f"cd {group}; for p in */; do echo $p $(awk '/^usage_usec/ {{ print int($2 / 1000) }}' $p/cpu.stat) ms $(($(cat $p/memory.current) / 1048576)) MiB; done").replace("\n", ", "))
 
 

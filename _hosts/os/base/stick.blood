@@ -1,6 +1,6 @@
 /// What an install stick may say about the computer it installs, in files beside `EFI`: which sandbox it belongs to, which
-/// organisation, the Wi-Fi to use, that nobody has to be asked, and that it is to have no sandbox of its own or no lock on
-/// its screen.
+/// organisation, the Wi-Fi to use, that nobody has to be asked, that it is to have no sandbox of its own or no lock on its
+/// screen, and where its telemetry goes.
 /// /usr/lib/os/enroll does what they say once there is data.
 namespace base
 
@@ -11,7 +11,7 @@ const ORGANISATION: str = "organisation.json"
 /// Where the machine keeps them until each is done, whole or not at all.
 pub const FROM_STICK: str = "/var/lib/os/stick"
 /// The owner's settings for `ic`, which has its defaults beside it in the root.
-const OWNERS_CHOICES: str = "/var/lib/intentic-os/etc/os.json"
+pub const OWNERS_CHOICES: str = "/var/lib/intentic-os/etc/os.json"
 
 /// What this program reads of such a file. The rest is for whoever it is handed to.
 @derive(std.Json) pub struct StickFile {
@@ -20,6 +20,8 @@ const OWNERS_CHOICES: str = "/var/lib/intentic-os/etc/os.json"
     pub ownSandbox: bool = true
     /// Whether whoever sits at its screen is asked for a PIN.
     pub screenLock: bool = true
+    /// Where what the system counts of its own use may go (telemetry/service.blood).
+    pub telemetry: str = ""
 }
 @derive(std.Json) pub struct StickWifi { pub ssid: str, pub password: str = "" }
 
@@ -67,16 +69,19 @@ pub fn stick_is_unattended() -> bool needs { Kernel } {
 /// What `ic os own-sandbox` keeps: whose this computer's own sandbox is, and whether it was made.
 const OWN_SANDBOX: str = "/var/lib/intentic-os/own-sandbox.json"
 
-/// What a stick's files say no to, as the owner's settings hold it, or none.
-pub fn refusals(files: Vec<(str, str)>) -> Option<str> {
-    let (own, lock) = (true, true)
+/// What a stick's files choose other than the image does, as the owner's settings hold it, or none.
+pub fn stick_choices(files: Vec<(str, str)>) -> Option<str> {
+    let (own, lock, telemetry) = (true, true, "")
     for f in files {
         if !gives_own_sandbox(f.0, f.1) { own = false }
-        if !stick_file(f.1).screenLock { lock = false }
+        let said = stick_file(f.1)
+        if !said.screenLock { lock = false }
+        if said.telemetry == "send" || said.telemetry == "off" { telemetry = said.telemetry }
     }
     let said: Vec<str> = []
     if !own { said.push("\"ownSandbox\": false") }
     if !lock { said.push("\"screenLock\": false") }
+    if telemetry != "" { said.push("\"telemetry\": \"$telemetry\"") }
     if said.len() == 0 { return .None }
     .Some("{ ${std.text.join(said, ", ")} }\n")
 }
@@ -86,7 +91,7 @@ pub fn refusals(files: Vec<(str, str)>) -> Option<str> {
 /// update.
 pub fn promise_own_sandbox(node: str) needs { Kernel } fails { std.os.Errno } {
     let files = [(f.0.clone(), f.1.to_str() ?? "") for f in stick_files(node)?]
-    if refusals(files) is .Some(said) {
+    if stick_choices(files) is .Some(said) {
         // Among the owner's own settings, where it can be changed like any other (`ic os`).
         save_file(OWNERS_CHOICES, said, 0o644)?
         chown(OWNERS_CHOICES, OWNER, OWNER)?

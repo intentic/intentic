@@ -27,6 +27,7 @@ pub enum Os {
     Pointer(OsPointer),
     Games(OsGames),
     Clock(OsClock),
+    Telemetry(OsTelemetry),
     Bluetooth(OsBluetooth),
     Drives(OsDrives),
     Recovery(OsRecovery),
@@ -69,6 +70,7 @@ pub fn Os.read(m: ic.cli.Matches, at: u64) -> Os fails { Unread } {
         "pointer" => .Pointer(OsPointer.read(m, at + 1)?),
         "games" => .Games(OsGames.read(m, at + 1)?),
         "clock" => .Clock(OsClock.read(m, at + 1)?),
+        "telemetry" => .Telemetry(OsTelemetry.read(m, at + 1)?),
         "bluetooth" => .Bluetooth(OsBluetooth.read(m, at + 1)?),
         "drives" => .Drives(OsDrives.read(m, at + 1)?),
         "recovery" => .Recovery(OsRecovery.read(m, at + 1)?),
@@ -328,6 +330,25 @@ pub fn OsClock.read(m: ic.cli.Matches, at: u64) -> OsClock fails { Unread } {
         "status" => .Status { json: m.on("json") },
         "zones" => .Zones { json: m.on("json") },
         "set-timezone" => .SetTimezone { zone: m.must("zone") },
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+@derive(Eq, Show)
+pub enum OsTelemetry {
+    Show { since: Option<u64>, until: Option<u64>, steps: u64, names: bool, json: bool },
+    Set { to: str },
+    Capture { at: Option<u64> },
+}
+
+pub fn OsTelemetry.read(m: ic.cli.Matches, at: u64) -> OsTelemetry fails { Unread } {
+    match m.word(at) {
+        "show" => .Show {
+            since: m.count("since"), until: m.count("until"), steps: m.count("steps") ?? 1, names: m.on("names"),
+            json: m.on("json"),
+        },
+        "set" => .Set { to: m.must("to") },
+        "capture" => .Capture { at: m.count("at") },
         word => fail Unread { word: word.clone() }
     }
 }

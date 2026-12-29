@@ -1,0 +1,31 @@
+namespace base
+
+test "the networks inside this machine are the bridges' and its own addresses" {
+    let routes = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\neth0\t00000000\t41F0A8C0\t0003\t0\t0\t0\t00000000\t0\t0\t0\neth0\t0000A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\ndocker0\t000011AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n"
+    let own = "Main:\n  +-- 0.0.0.0/0 3 0 5\n     |-- 192.168.0.7\n        /32 host LOCAL\n     |-- 192.168.0.255\n        /32 link BROADCAST\n"
+    assert inside_ranges(routes, own, ["docker0"]) == [
+        [16, 0, 0, 0, 172, 17, 0, 0],
+        [32, 0, 0, 0, 192, 168, 0, 7],
+    ]
+}
+
+test "the counters of a virtual machine's adapter" {
+    let text = "Inter-|   Receive |  Transmit\n face |bytes packets errs drop fifo frame compressed multicast|bytes\n    lo:     100       1    0    0    0     0          0         0      100       1    0    0    0     0       0          0\n  eth0: 5000      10    0    0    0     0          0         0     700       9    0    0    0     0       0          0\ntap0_kata: 700 9 0 0 0 0 0 0 5000 10 0 0 0 0 0 0\n"
+    assert adapter_bytes(text) == (5000, 700)
+}
+
+test "a jump knows how far it goes" {
+    let c = code()
+    c.if_is(1, 1, "end")
+    c.map(1, 5)
+    c.go("end")
+    c.set(2, -1)
+    c.label("end")
+    c.end(1)
+    let b = c.finished()
+    // One instruction is eight bytes, and a map's takes two.
+    assert b.len() == 7 * 8
+    assert le16(b, 2) == 4 && le16(b, 3 * 8 + 2) == 1
+    assert b[8..16] == [0x18, 0x11, 0, 0, 5, 0, 0, 0]
+    assert b[32..40] == [0xb7, 2, 0, 0, 255, 255, 255, 255]
+}

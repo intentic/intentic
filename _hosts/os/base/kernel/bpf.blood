@@ -1,0 +1,146 @@
+/// BPF: small programs of ours that the kernel runs inside itself, at a place we name, and the maps they count into. They are
+/// written here one instruction at a time, so an image needs no compiler and holds no file for it, and the kernel checks each
+/// before it takes it. What they are attached with is a file: it ends when that is closed, so nothing outlives the service
+/// that began it.
+namespace base
+
+pub const MAP_HASH: u64 = 1
+pub const MAP_LRU_HASH: u64 = 9
+pub const MAP_RANGES: u64 = 11
+
+pub const PROGRAM_TRACEPOINT: u64 = 5
+pub const PROGRAM_CGROUP_PACKET: u64 = 8
+
+priv fn bpf(command: u64, mut attr: [u8]) -> i64 needs { Kernel } fails { std.os.Errno } {
+    Kernel.m2(321, command, mut attr, attr.len, 0, 0, 0)?
+}
+
+pub fn bpf_map(kind: u64, key: u64, value: u64, most: u64, flags: u64) -> i32 needs { Kernel } fails { std.os.Errno } {
+    let a: [u8; 128] = [0; 128]
+    put32(mut a, 0, kind)
+    put32(mut a, 4, key)
+    put32(mut a, 8, value)
+    put32(mut a, 12, most)
+    put32(mut a, 16, flags)
+    bpf(0, mut a)?.to_i32()
+}
+
+/// Reads what a map has for a key into `value`. False where it has nothing.
+pub fn bpf_read(map: i32, key: [u8], mut value: [u8]) -> bool needs { Kernel } {
+    let a: [u8; 128] = [0; 128]
+    put32(mut a, 0, map.to_u64())
+    put64(mut a, 8, address(key))
+    put64(mut a, 16, address(value))
+    let there = (try bpf(1, mut a)).is_ok()
+    hold_on(key)
+    there
+}
+
+pub fn bpf_write(map: i32, key: [u8], value: [u8]) needs { Kernel } fails { std.os.Errno } {
+    let a: [u8; 128] = [0; 128]
+    put32(mut a, 0, map.to_u64())
+    put64(mut a, 8, address(key))
+    put64(mut a, 16, address(value))
+    let _ = bpf(2, mut a)?
+    hold_on(key)
+    hold_on(value)
+}
+
+/// The key after `key` in a map, the first for a key it does not have. None after the last.
+pub fn bpf_next(map: i32, key: [u8]) -> Option<Vec<u8>> needs { Kernel } {
+    let next = zeros(key.len)
+    let a: [u8; 128] = [0; 128]
+    put32(mut a, 0, map.to_u64())
+    put64(mut a, 8, address(key))
+    put64(mut a, 16, address(next))
+    let there = (try bpf(4, mut a)).is_ok()
+    hold_on(key)
+    if there { .Some(next) } else { .None }
+}
+
+pub fn bpf_drop(map: i32, key: [u8]) needs { Kernel } {
+    let a: [u8; 128] = [0; 128]
+    put32(mut a, 0, map.to_u64())
+    put64(mut a, 8, address(key))
+    let _ = (try bpf(3, mut a)).ok()
+    hold_on(key)
+}
+
+/// Hands a program to the kernel. `place` is where it will be attached, for the kinds that have to say so beforehand.
+pub fn bpf_program(kind: u64, code: Vec<u8>, place: u64) -> i32 needs { Kernel } fails { std.os.Errno } {
+    let license = "GPL\0"
+    let a: [u8; 128] = [0; 128]
+    put32(mut a, 0, kind)
+    put32(mut a, 4, code.len() / 8)
+    put64(mut a, 8, address(code))
+    put64(mut a, 16, address(license))
+    put32(mut a, 68, place)
+    let fd = bpf(5, mut a)?.to_i32()
+    hold_on(code)
+    hold_on(license)
+    fd
+}
+
+/// Attaches a program to an event of the kernel's, by the event's file ([[trace_event]]).
+pub fn bpf_attach_event(program: i32, event: i32) -> i32 needs { Kernel } fails { std.os.Errno } { bpf_attach(program, event, 41)? }
+
+/// Attaches a program at a place of `target`, beside whatever is there already, until the answered file is closed.
+pub fn bpf_attach(program: i32, target: i32, place: u64) -> i32 needs { Kernel } fails { std.os.Errno } {
+    let a: [u8; 128] = [0; 128]
+    put32(mut a, 0, program.to_u64())
+    put32(mut a, 4, target.to_u64())
+    put32(mut a, 8, place)
+    bpf(28, mut a)?.to_i32()
+}
+
+// ---- the instructions, as many as our programs use. A register is its number; 10 is the end of the program's own memory.
+
+pub struct Code { bytes: Vec<u8>, jumps: Vec<(u64, str)>, labels: std.Map<str, u64> }
+
+pub fn code() -> Code { Code { bytes: [], jumps: [], labels: std.Map.new() } }
+
+pub fn Code.op(mut c: Code, op: u64, to: u64, from: u64, offset: i64, value: i64) {
+    let i: [u8; 8] = [0; 8]
+    i[0] = op.to_u8()
+    i[1] = (from << 4 | to).to_u8()
+    put16(mut i, 2, (offset & 0xffff).to_u64())
+    put32(mut i, 4, (value & 0xffffffff).to_u64())
+    for x in i { c.bytes.push(x) }
+}
+
+pub fn Code.same(mut c: Code, to: u64, from: u64) { c.op(0xbf, to, from, 0, 0) }
+pub fn Code.set(mut c: Code, to: u64, value: i64) { c.op(0xb7, to, 0, 0, value) }
+pub fn Code.add(mut c: Code, to: u64, value: i64) { c.op(0x07, to, 0, 0, value) }
+pub fn Code.add_register(mut c: Code, to: u64, from: u64) { c.op(0x0f, to, from, 0, 0) }
+pub fn Code.subtract_register(mut c: Code, to: u64, from: u64) { c.op(0x1f, to, from, 0, 0) }
+pub fn Code.times(mut c: Code, to: u64, value: i64) { c.op(0x27, to, 0, 0, value) }
+pub fn Code.load32(mut c: Code, to: u64, from: u64, offset: i64) { c.op(0x61, to, from, offset, 0) }
+pub fn Code.load64(mut c: Code, to: u64, from: u64, offset: i64) { c.op(0x79, to, from, offset, 0) }
+pub fn Code.store32(mut c: Code, at: u64, offset: i64, from: u64) { c.op(0x63, at, from, offset, 0) }
+pub fn Code.store64(mut c: Code, at: u64, offset: i64, from: u64) { c.op(0x7b, at, from, offset, 0) }
+/// Adds to a number in a map, whichever processors do so at once.
+pub fn Code.add_at(mut c: Code, at: u64, offset: i64, from: u64) { c.op(0xdb, at, from, offset, 0) }
+pub fn Code.map(mut c: Code, to: u64, map: i32) { c.op(0x18, to, 1, 0, map.to_i64()); c.op(0, 0, 0, 0, 0) }
+/// One of the kernel's helpers, by its number.
+pub fn Code.call(mut c: Code, helper: i64) { c.op(0x85, 0, 0, 0, helper) }
+pub fn Code.end(mut c: Code, answer: i64) { c.set(0, answer); c.op(0x95, 0, 0, 0, 0) }
+
+pub fn Code.label(mut c: Code, name: str) { c.labels.insert(name.clone(), c.bytes.len() / 8) }
+priv fn Code.jump(mut c: Code, op: u64, a: u64, value: i64, to: str) {
+    c.jumps.push((c.bytes.len(), to.clone()))
+    c.op(op, a, 0, 0, value)
+}
+pub fn Code.go(mut c: Code, to: str) { c.jump(0x05, 0, 0, to) }
+pub fn Code.if_is(mut c: Code, a: u64, value: i64, to: str) { c.jump(0x15, a, value, to) }
+pub fn Code.if_not(mut c: Code, a: u64, value: i64, to: str) { c.jump(0x55, a, value, to) }
+pub fn Code.if_below(mut c: Code, a: u64, value: i64, to: str) { c.jump(0xa5, a, value, to) }
+
+/// The finished program: every jump knows how far it goes.
+pub fn Code.finished(c: Code) -> Vec<u8> {
+    let out = c.bytes.clone()
+    for (at, name) in c.jumps {
+        let to = c.labels.lookup(name) ?? 0
+        put16(mut out, at + 2, ((to.to_i64() - (at / 8).to_i64() - 1) & 0xffff).to_u64())
+    }
+    out
+}

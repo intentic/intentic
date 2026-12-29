@@ -34,6 +34,8 @@ bash _tools/scripts/desktop/in-desktop-image.sh _tools/scripts/desktop/build-des
 BUILD = """
 set -euo pipefail
 export IC=$REPO/_hosts/ic/dist-bin/ic-linux-amd64 OS_WORK=$METAL/build OS_EDITION=desktop
+# A kernel that can be traced, which only PCs of our own get.
+export OS_TRACE=1
 export OS_APP=$REPO/_editor/desktop-app/dist-bin/Intentic-0.0.0-amd64.deb
 mkdir -p "$OS_WORK" "$METAL/images"
 OS_ONLY=inputs "$OS/build.sh" "$METAL/images"

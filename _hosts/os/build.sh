@@ -10,6 +10,7 @@
 # OS_APP         the desktop app's .deb for the desktop edition (default: the newest release, fetched at every build)
 # OS_NO_FIRMWARE=1  leave the firmware out: a small image for virtual machines
 # OS_NO_NVIDIA=1    leave NVIDIA's driver out, half a gigabyte to fetch: for virtual machines too
+# OS_TRACE=1        a kernel that can be traced (kernel/trace.config), for PCs of our own: publish-os.sh takes no such image
 # and what image/assemble.sh takes: OS_EDITION (server or desktop), OS_VERSION, OS_CHANNEL, OS_REPOSITORY, OS_SIGN_KEY, OS_SIGN_CERT,
 # OS_RELEASE_CERT, OS_RELEASE_SLH_KEY, OS_HARNESS, OS_EXTRA_CMDLINE
 #
@@ -58,37 +59,40 @@ nix-build -Q "$here/nix" -A env -o "$work/env" > /dev/null
 # ---- the kernel: unpacked once for each version, patch and compiler, and built again when an option changes
 sum() { cat "$@" | sha256sum | cut -c1-32; }
 source=$linux-$(sum "$here"/kernel/patches/* <(grep -o 'nixpkgs/archive/[0-9a-f]*' "$here/nix/default.nix"))
-want=$source-$(sum "$here/kernel/base.config" "$here/kernel/build-kernel.sh" "$here/image/microcode.py")
-export KERNEL_SRC=$work/linux-$linux KERNEL_OUT=$work/kernel
+trace=${OS_TRACE:+-trace}
+want=$source-$(sum "$here/kernel/base.config" ${trace:+"$here/kernel/trace.config"} "$here/kernel/build-kernel.sh" "$here/image/microcode.py")
+# One beside the other, so that a build of one does not undo the other's.
+export KERNEL_SRC=$work/linux-$linux KERNEL_OUT=$work/kernel$trace
 if [ "$(cat "$work/kernel.source" 2> /dev/null)" != "$source" ]; then
   tar=$work/linux-$linux.tar.xz
   [ -f "$tar" ] || curl -fsSL --retry 3 -o "$tar" "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$linux.tar.xz"
   echo "$linux_sha256  $tar" | sha256sum -c - > /dev/null
-  rm -rf "$KERNEL_SRC" "$KERNEL_OUT" "$work/kernel.source" "$work/kernel.built"
+  rm -rf "$KERNEL_SRC" "$work"/kernel{,-trace} "$work/kernel.source" "$work"/kernel{,-trace}.built
   tar -xf "$tar" -C "$work"
   for p in "$here"/kernel/patches/*.patch; do patch -s -p1 -d "$KERNEL_SRC" < "$p"; done
   echo "$source" > "$work/kernel.source"
 fi
-if [ "$(cat "$work/kernel.built" 2> /dev/null)" != "$want" ]; then
-  python3 "$here/image/microcode.py" "$OS_MICROCODE_FROM/GenuineIntel.bin" "$OS_MICROCODE_FROM/amd-ucode" "$work/microcode"
-  export OS_MICROCODE=$work/microcode
+if [ "$(cat "$work/kernel$trace.built" 2> /dev/null)" != "$want" ]; then
+  python3 "$here/image/microcode.py" "$OS_MICROCODE_FROM/GenuineIntel.bin" "$OS_MICROCODE_FROM/amd-ucode" "$work/microcode$trace"
+  # Each kernel's own: files newer than a kernel have make link it again.
+  export OS_MICROCODE=$work/microcode$trace
   "$here/kernel/build-kernel.sh" "$KERNEL_SRC" "$KERNEL_OUT" config
   # An option the kernel did not take is one we think we have.
   [ ! -s "$KERNEL_OUT/config.missed" ] || exit 1
-  "$here/kernel/build-kernel.sh" "$KERNEL_SRC" "$KERNEL_OUT" modules > "$work/kernel.log" 2>&1 || { tail -30 "$work/kernel.log"; exit 1; }
-  echo "$want" > "$work/kernel.built"
-  rm -f "$work/nvidia.built"
+  "$here/kernel/build-kernel.sh" "$KERNEL_SRC" "$KERNEL_OUT" modules > "$work/kernel$trace.log" 2>&1 || { tail -30 "$work/kernel$trace.log"; exit 1; }
+  echo "$want" > "$work/kernel$trace.built"
+  rm -f "$work/nvidia$trace.built"
 fi
 
 # ---- NVIDIA's modules, for this kernel and signed with its key
-export NVIDIA_MODULES=$work/nvidia
+export NVIDIA_MODULES=$work/nvidia$trace
 if [ -z "${OS_NO_NVIDIA:-}" ]; then
-  want=$want-$(sum "$here/kernel/build-nvidia.sh" <(echo "$NVIDIA_SOURCE $NVIDIA_CARDS"))
-  if [ "$(cat "$work/nvidia.built" 2> /dev/null)" != "$want" ]; then
-    rm -f "$work/nvidia.built"
+  want=$want-$(sum "$here/kernel/build-nvidia.sh" "$here"/kernel/nvidia/*.patch <(echo "$NVIDIA_SOURCE $NVIDIA_CARDS"))
+  if [ "$(cat "$work/nvidia$trace.built" 2> /dev/null)" != "$want" ]; then
+    rm -f "$work/nvidia$trace.built"
     "$here/kernel/build-nvidia.sh" "$NVIDIA_SOURCE" "$KERNEL_SRC" "$KERNEL_OUT" "$NVIDIA_CARDS" "$work/nvidia-src" "$NVIDIA_MODULES" \
       > "$work/nvidia.log" 2>&1 || { tail -30 "$work/nvidia.log"; exit 1; }
-    echo "$want" > "$work/nvidia.built"
+    echo "$want" > "$work/nvidia$trace.built"
   fi
 fi
 
@@ -102,7 +106,7 @@ rm -rf "$work/base-src" && cp -r "$here/base" "$work/base-src" && rm -rf "$work/
 [ -z "${OS_NO_FIRMWARE:-}" ] || OS_FIRMWARE=""
 if [ "${OS_ONLY:-}" = inputs ]; then
   { cat "$work/env"; [ -n "${OS_NO_NVIDIA:-}" ] || { cat "$work/nvidia-env"; echo "export NVIDIA_MODULES=$NVIDIA_MODULES"; }
-    [ "${OS_EDITION:-}" != desktop ] || cat "$work/desktop-env"; printf 'export KERNEL_SRC=%s KERNEL_OUT=%s BASE=%s OS_FIRMWARE=%s\n' "$KERNEL_SRC" "$KERNEL_OUT" "$BASE" "$OS_FIRMWARE"; } > "$work/inputs"
+    [ "${OS_EDITION:-}" != desktop ] || cat "$work/desktop-env"; echo "export OS_TRACE=${OS_TRACE:-}"; printf 'export KERNEL_SRC=%s KERNEL_OUT=%s BASE=%s OS_FIRMWARE=%s\n' "$KERNEL_SRC" "$KERNEL_OUT" "$BASE" "$OS_FIRMWARE"; } > "$work/inputs"
   exit 0
 fi
 "$here/image/assemble.sh" "$1"

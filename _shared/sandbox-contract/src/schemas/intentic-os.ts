@@ -310,7 +310,8 @@ export type IntenticOsKeyboardLayouts = z.infer<typeof IntenticOsKeyboardLayouts
 
 // THE SECTIONS OF SYSTEM SETTINGS (2026-12-22), Intentic OS's own settings window (the desktop app's windows/system_settings.rs),
 // by the word a link opens it at (`intentic://shell?open=settings&at=sound`, the app's setup_link.rs). `windows` is which
-// sandboxes may open windows on this screen, `sandboxes` the ones on this computer and their verbs.
+// sandboxes may open windows on this screen, `sandboxes` the ones on this computer and their verbs, and `usage`
+// what uses the computer (intentic-os-usage.ts).
 export const IntenticOsSettingsSectionSchema = z.enum([
     "network",
     "bluetooth",
@@ -324,6 +325,7 @@ export const IntenticOsSettingsSectionSchema = z.enum([
     "sandboxes",
     "windows",
     "drives",
+    "usage",
     "system",
 ]);
 export type IntenticOsSettingsSection = z.infer<typeof IntenticOsSettingsSectionSchema>;

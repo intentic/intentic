@@ -11,6 +11,7 @@ An update goes into the spare of two slots and starts once. It becomes permanent
 - Only [base/kernel](base/kernel) makes system calls.
 - The build stops when the kernel did not take an option from [kernel/base.config](kernel/base.config).
 - An image built with `OS_HARNESS=1` has a root shell on a virtual port. Never publish one.
+- `OS_TRACE=1` builds a kernel that can be traced ([kernel/trace.config](kernel/trace.config)), for PCs of our own. The published kernel leaves tracing out, for safety, and `publish-os.sh` takes no such image.
 - The desktop's browser runs in a container the app starts ([container.rs](../../_editor/desktop-app/src-tauri/src/browser/engine/container.rs)): no Docker, no sway, nothing of the home. A file or socket of the system it is to have is named there too. The `apart` test looks from inside.
 - Names in `base/` are global: two functions with the same name in different files do not compile.
 - It is proven on one real PC, a laptop with a security chip and two graphics chips.
@@ -86,7 +87,7 @@ A key file beside `EFI` on the install stick connects the PC by itself after eve
 | An organisation's page, **Intentic OS install sticks** | `intentic-organisation.json` | runs a sandbox of its own in that organisation |
 | By hand, for choices without a key | `intentic-install.json` | does what the choices say |
 
-Any of them may hold `"wifi": {"ssid", "password"}`, `"unattended": true`, `"ownSandbox": false`, and `"screenLock": false` for a screen that asks nobody for a PIN.
+Any of them may hold `"wifi": {"ssid", "password"}`, `"unattended": true`, `"ownSandbox": false`, `"screenLock": false` for a screen that asks nobody for a PIN, and `"telemetry": "send"` or `"off"` (below).
 
 - `image/stick.sh <stick or disk.img> <file>...` puts them there. Windows does not show that partition.
 - A PC is known by its serial numbers and network chips (`os computer`), so installing it again gives it the same card or sandbox.
@@ -103,6 +104,20 @@ An installed desktop comes with one sandbox, for the first person who signs in. 
 [ic's own_sandbox](../ic/src/os/own_sandbox.blood) keeps that file, and the app's [own_sandbox.rs](../../_editor/desktop-app/src-tauri/src/own_sandbox.rs) makes the sandbox.
 
 It has the PC's `~/Downloads` as its own ([policy/downloads.blood](../ic/src/os/policy/downloads.blood)), and only while it has no other member ([pc-downloads.ts](../../_sandbox/sandbox/src/app-state/homes/pc-downloads.ts)).
+
+## What uses the machine
+
+The base counts what each part of the system takes: processor, memory, disk, network, graphics and energy, every 10 seconds, and its programs every minute. It keeps 48 hours in full and 14 days by the minute, in 256 MB at most. `ic os telemetry show`, **Usage** in System settings and a sandbox's `os_usage` tool all read that.
+
+- A part is a control group: a service of the base, or one of the groups of `session` and `programs`. What is in none of them belongs to the kernel by the name of its thread. The rest is `unexplained`, which the `usage` test keeps under 5 %.
+- Memory that drivers take in whole pages is `kernel/drivers`. Linux counts it for graphics, and for NVIDIA's driver by [a patch of ours](kernel/nvidia/01-count-its-pages.patch). A kernel built with `OS_TRACE=1` says it for every driver, and a capture there says which code took it.
+- `telemetry` in `os.json` says where the figures go: `local` keeps them on the PC, `send` lets the agent hand them to its sandboxes, `off` deletes them and stops counting. `metal.py` sets `send`.
+- When memory runs out, a part takes far more than in its own week, or the processor holds itself back, the base takes a closer look for 10 seconds, at most six times a day: `ic os telemetry capture`.
+- Never written down: titles and addresses of tabs, command lines, names of files, networks and sandboxes. A program goes by its name only if it is the image's.
+- The telemetry never opens an NVIDIA card that is asleep, and is a part itself.
+- [test/limits.json](test/limits.json) has what each part takes of a machine nobody uses. The `limits` test stops a release that takes 1.6 times as much. Where more is meant, record it anew: `LIMITS=write` and then `LIMITS=more` for a second run, since no two are the same.
+
+It starts in [base/telemetry/service.blood](base/telemetry/service.blood).
 
 ## Dark, and asleep
 

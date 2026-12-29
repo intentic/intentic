@@ -67,11 +67,15 @@ priv fn read_whole(fd: i32, bytes: u64) -> Vec<u8> needs { Kernel } fails { std.
 
 /// What the owner's programs need to find the screen, its sound and each other. The names are fixed, so a program that
 /// was there before the session finds it too.
-pub fn desktop_environment() -> Vec<str> {
+pub fn desktop_environment() -> Vec<str> needs { Kernel } {
     let run = "/run/user/$OWNER"
-    [
+    let out: Vec<str> = [
         "XDG_SESSION_TYPE=wayland", "XDG_CURRENT_DESKTOP=sway", "WAYLAND_DISPLAY=wayland-1", "SWAYSOCK=$run/sway.sock"
         "DBUS_SESSION_BUS_ADDRESS=unix:path=$run/bus", "LIBSEAT_BACKEND=seatd"
         "XKB_CONFIG_ROOT=$PROGRAMS/xkb", "ALSA_CONFIG_UCM2=$PROGRAMS/alsa/ucm2"
     ]
+    // Only the images for PCs of our own have a kernel that can be traced, and their app is not to count as somebody's
+    // (_editor/desktop-app).
+    if exists("/sys/kernel/tracing") { out.push("INTENTIC_TELEMETRY_INTERNAL=1") }
+    out
 }

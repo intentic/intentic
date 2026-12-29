@@ -177,6 +177,16 @@ fn counted_apart(command: &mut Command) {
     }
 }
 
+/// Every process of that part, by the numbers the app knows them by.
+pub fn processes() -> Vec<u32> {
+    let said = PART
+        .to_str()
+        .ok()
+        .and_then(|part| std::fs::read_to_string(part).ok());
+    let said = said.unwrap_or_default();
+    said.lines().filter_map(|line| line.parse().ok()).collect()
+}
+
 fn is_kept(name: &str) -> bool {
     KEPT.contains(&name) || KEPT_BEGINNING.iter().any(|start| name.starts_with(start))
 }

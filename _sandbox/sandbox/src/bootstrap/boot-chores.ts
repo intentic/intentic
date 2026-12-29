@@ -202,6 +202,8 @@ export const retentionChores = (phase: BootPhase): Chore[] => {
                   { name: "base-checkouts", everyMs: HOUR_MS, run: async (): Promise<void> => void (await baseCheckoutsOf(services).sweep(Date.now())) },
                   { name: "state-aged", everyMs: HOUR_MS, run: () => services.files.trash.sweep(Date.now()) },
                   // Root-scoped: a guest sharing the history root prunes nothing.
+                  // A PC's usage figures: a week in full, then by the hour, gone after 90 days (hosts/os-usage/usage-store.ts).
+                  { name: "os-usage", everyMs: DAY_MS, run: () => services.osUsage.sweep() },
                   { name: "log-retention", everyMs: HOUR_MS, run: () => pruneLogFiles(logsRoot(config.historyRoot)) },
               ]
             : []),

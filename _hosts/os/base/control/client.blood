@@ -47,6 +47,12 @@ pub fn client(args: Vec<str>) -> u8 needs { Kernel, std.sys.Env, std.sys.Stdio }
         "recovery-key" => Request.RecoveryKey
         "attest" => if words.len() == 2 { Request.Attest { nonce: words[1].clone() } } else { return usage() }
         "computer" => Request.Computer
+        "telemetry" => {
+            let now = clock_ns(0) / 1_000_000
+            let minutes = if words.len() == 2 { std.num.parse_u64(words[1]) catch { std.Malformed { .. } => return usage(), std.Overflow { .. } => return usage() } } else { 60 }
+            Request.Telemetry { since: now.saturating_sub(minutes * 60_000), until: now, steps: 1 }
+        }
+        "capture" => if words.len() == 1 { Request.CaptureNow } else if words.len() == 2 { Request.Capture { at: std.num.parse_u64(words[1]) catch { std.Malformed { .. } => return usage(), std.Overflow { .. } => return usage() } } } else { return usage() }
         _ => return usage()
     }
     let answer = ask(if request.reads() { STATUS_SOCKET } else { OWNER_SOCKET }, request) catch {
@@ -63,7 +69,7 @@ priv fn seconds_from_now(typed: str) -> u64 needs { Kernel } {
 }
 
 priv fn usage() -> u8 needs { std.sys.Stdio } {
-    std.sys.Stdio.eprintln("usage: os [status|services|disks|network|restart|off|keep|back|unlock|recovery|recovery-key|computer]\n       os sleep [<seconds>]\n       os stage <folder>\n       os install <disk> --erase [--passphrase]\n       os repair <disk>\n       os timezone <Area/City>\n       os wifi [join <network>|forget <network>|on|off]\n       os bluetooth <on|off>\n       os brightness [<1 to 100>]\n       os dim <on|off>\n       os drives [open <device>|eject <device>]\n       os attest <random bytes in hexadecimal>")
+    std.sys.Stdio.eprintln("usage: os [status|services|disks|network|restart|off|keep|back|unlock|recovery|recovery-key|computer]\n       os sleep [<seconds>]\n       os stage <folder>\n       os install <disk> --erase [--passphrase]\n       os repair <disk>\n       os timezone <Area/City>\n       os wifi [join <network>|forget <network>|on|off]\n       os bluetooth <on|off>\n       os brightness [<1 to 100>]\n       os dim <on|off>\n       os drives [open <device>|eject <device>]\n       os attest <random bytes in hexadecimal>\n       os telemetry [<minutes>]\n       os capture <moment>")
     2
 }
 

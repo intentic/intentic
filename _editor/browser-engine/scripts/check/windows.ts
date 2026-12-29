@@ -97,6 +97,7 @@ interface Word {
     readonly profile?: Profile;
     readonly wants?: readonly string[];
     readonly on?: boolean;
+    readonly pages?: readonly { readonly page: number | null; readonly processes: readonly number[] }[];
     readonly bytes: Buffer;
 }
 
@@ -1333,6 +1334,24 @@ const notified = async (app: App, at: string, notices: Notices): Promise<void> =
     });
 };
 
+/** What the system has counted of each process a page can be in, in ticks, by the number the engine calls it by. */
+const ticks = (): ReadonlyMap<number, number> => {
+    const all = new Map<number, number>();
+    for (const process of readdirSync("/proc").filter((entry) => /^\d+$/u.test(entry))) {
+        try {
+            const called = readFileSync(`/proc/${process}/cmdline`, "utf8");
+            const number = called.includes(` --user-data-dir=${home}/`) ? / --renderer-client-id=(\d+) /u.exec(called)?.[1] : undefined;
+            if (number !== undefined) {
+                const fields = readFileSync(`/proc/${process}/stat`, "utf8").split(") ").at(-1)?.split(" ") ?? [];
+                all.set(Number(number), Number(fields[11]) + Number(fields[12]));
+            }
+        } catch {
+            // It ended meanwhile.
+        }
+    }
+    return all;
+};
+
 /** The person signed in to one site three times over: as they are everywhere, and with two other accounts. */
 const accounts = async (begins: () => App, at: string): Promise<void> => {
     const [one, two] = [{ account: 1 }, { account: 2 }];
@@ -1435,6 +1454,33 @@ const apart = async (app: App, at: string, env: Record<string, string>): Promise
             input.click();
         })`;
         return (await app.run(1, asks)) === "of the person's";
+    });
+    await check("the app hears which processes a page is in, in numbers alone, and what that page uses is counted there", async () => {
+        await app.open(3, `${at.replace("127.0.0.1", "localhost")}/beside`);
+        await app.run(3, `document.title = "Ada at her bank"`);
+        // A frame of another site's is in a process of its own, or in one with that site's page.
+        const frame = `Object.assign(document.createElement("iframe"), { src: "${at}/words", onload: done })`;
+        await app.run(3, `new Promise((done) => document.body.append(${frame}))`);
+        app.send({ do: "processes" });
+        const { say, bytes, ...rest } = await app.until("the processes", (word) => word.say === "processes");
+        const said = `${bytes.length} bytes and ${JSON.stringify(rest)}`;
+        const processesOf = (page: number | null): readonly number[] => rest.pages?.find((one) => one.page === page)?.processes ?? [];
+        const before = ticks();
+        const used = (page: number): number => {
+            const [main = 0] = processesOf(page);
+            return (ticks().get(main) ?? Number.NaN) - (before.get(main) ?? 0);
+        };
+        // Until it was given half a second, which a busy computer takes its time with.
+        for (const until = Date.now() + ANSWER_MS; used(3) < 50 && Date.now() < until;) {
+            await app.run(3, "for (const until = Date.now() + 200; Date.now() < until;) {}");
+        }
+        const isWhole = processesOf(3).length === 2 && processesOf(1).length === 1 && processesOf(null).length === 1;
+        const isNumbers = /^0 bytes and \{"pages":\[(?:\{"page":(?:\d+|null),"processes":\[[\d,]+\]\},?)+\]\}$/u.test(said);
+        if (!isWhole || !isNumbers || used(3) < 50 || used(1) > 25) {
+            throw new Error(`${say}: ${said}, ${used(3)} and ${used(1)} ticks`);
+        }
+        app.send({ do: "closePage", page: 3 });
+        return true;
     });
     await check("a page is told that it cannot write into files", async () => (await app.run(1, "typeof showSaveFilePicker")) === "undefined");
     await check("a page printed is a PDF among the downloads", async () => {

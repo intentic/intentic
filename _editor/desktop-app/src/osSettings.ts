@@ -23,11 +23,12 @@ import type {
     IntenticOsPointerDevice,
     IntenticOsPointerStatus,
 } from "@intentic/sandbox-contract/schemas/intentic-os-pointer";
+import type { IntenticOsTelemetry, IntenticOsUsage } from "@intentic/sandbox-contract/schemas/intentic-os-usage";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 /* INTENTIC OS'S OWN SETTINGS: the screen lock (src-tauri/src/shell/lock.rs) and the network, Bluetooth, sound, screens, keyboard,
-   pointer, power, clock, games and drives (src-tauri/src/os_settings.rs), each a Tauri command running `ic os … --json`. The app gives
+   pointer, power, clock, usage, games and drives (src-tauri/src/os_settings.rs), each a Tauri command running `ic os … --json`. The app gives
    them to System settings (systemSettings/) and the few a bar panel changes to that, never to a page. Beside desktop.ts rather than in it, which holds the app's other commands and is past the size a reader takes
    in at once. */
 
@@ -178,6 +179,15 @@ export const osClockStatus = async (): Promise<IntenticOsClockStatus | null> =>
 /** Every zone the system knows, some six hundred: read when the section first opens. */
 export const osTimeZones = async (): Promise<IntenticOsTimeZones | null> => (await invoke<IntenticOsTimeZones | null>(`os_time_zones`)) ?? null;
 export const osTimeZoneSet = (zone: string): Promise<void> => invoke(`os_time_zone_set`, { zone });
+
+/** What uses this computer from `since` until now, in `steps` equal steps, with the sandboxes' names. Null where no figures
+ *  are kept: a system from before them, too. */
+export const osTelemetryShow = async (since: number, steps: number): Promise<IntenticOsUsage | null> =>
+    (await invoke<IntenticOsUsage | null>(`os_telemetry_show`, { since, steps })) ?? null;
+/** `off` deletes what was kept. */
+export const osTelemetrySet = (telemetry: IntenticOsTelemetry): Promise<void> => invoke(`os_telemetry_set`, { telemetry });
+/** One closer look the system took, as the text it wrote. */
+export const osTelemetryCapture = (at: number): Promise<string> => invoke(`os_telemetry_capture`, { at });
 
 /** The drives plugged in, and the devices of those plugged in since the reader last looked at the Drives card. */
 export interface OsDrivesSeen {

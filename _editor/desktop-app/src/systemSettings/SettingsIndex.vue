@@ -15,10 +15,14 @@ import { displays, keyboard, network, sound } from "../device/intenticOs/setting
 import { volumeIconOf } from "../device/intenticOs/soundCard";
 import { osState } from "../device/intenticOs/system";
 import { healthOf, waitingOf } from "../device/intenticOs/systemCard";
+import { lastHour } from "../device/intenticOs/usage/usage";
+import { wholeOf } from "../device/intenticOs/usage/usageSums";
+import { troublesOf } from "../device/intenticOs/usage/usageTroubles";
 import { engineListening, facts, read as machineRead, sandboxes } from "../device/machine";
 import { dragWindow } from "../dragWindow";
 import PowerFoot from "./PowerFoot.vue";
 import { sectionsHere, type SettingsSection } from "./systemSettings";
+import { headlineOf, titleOfTrouble } from "./usage/usageWords";
 
 // THE SECTIONS, each with how it stands now under its name, so the question most readers come with (which network, how
 // loud, which layout, is there an update) is answered before anything is opened. Folded to its glyphs where the window is
@@ -127,6 +131,23 @@ const windowsNow = computed<Standing>(() => {
         now: allowed === 0 ? t(`desktop.os.windows.off`) : t(`desktop.os.settings.now.sandboxes`, { count: allowed }, allowed),
     };
 });
+const usageNow = computed<Standing>(() => {
+    const read = lastHour.value;
+    if (read === undefined) {
+        return { icon: `usage` };
+    }
+    if (read.telemetry === `off`) {
+        return { icon: `usage`, now: t(`desktop.os.settings.now.notRecorded`) };
+    }
+    const whole = wholeOf(read.steps);
+    if (whole === undefined) {
+        return { icon: `usage`, now: t(`desktop.os.settings.now.nothingRecorded`) };
+    }
+    const [worst] = troublesOf(read, whole);
+    return worst === undefined
+        ? { icon: `usage`, now: t(`desktop.os.settings.now.usage`, { processor: headlineOf(`processor`, whole), memory: headlineOf(`memory`, whole) }) }
+        : { icon: `usage`, now: titleOfTrouble(t, worst), tone: `warning` };
+});
 const systemNow = computed<Standing>(() => {
     const status = osState.value;
     if (status === undefined) {
@@ -157,6 +178,7 @@ const standing = computed<Readonly<Record<SettingsSection, Standing>>>(() => ({
     },
     sandboxes: sandboxesNow.value,
     windows: windowsNow.value,
+    usage: usageNow.value,
     games: { icon: `gamepad`, now: games.value === undefined ? undefined : t(`desktop.os.settings.now.games.${games.value.first}`) },
     drives: drivesNow.value,
     system: systemNow.value,

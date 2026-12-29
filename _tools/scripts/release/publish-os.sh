@@ -20,6 +20,8 @@ folder=$PWD
 [[ $channel == beta || $channel == stable ]] || { echo "error: $channel is no channel" >&2; exit 1; }
 # An image for tests (OS_HARNESS) has a root shell in it. The names of its files stand in the file system as they are.
 if grep -aqF on-a-pc.sh root.img; then echo "error: this image is one for tests, with a root shell in it" >&2; exit 1; fi
+# A kernel that can be traced (OS_TRACE) is for PCs of our own.
+if grep -aqF tracing-kernel root.img; then echo "error: this image has a kernel that can be traced" >&2; exit 1; fi
 [ "$edition" = desktop ] || { echo "error: the feed has one edition, the desktop's, and this is the $edition one" >&2; exit 1; }
 
 newest=$(gh release download "os-$channel" --pattern release.json --output - 2> /dev/null | jq -r .release.version || true)

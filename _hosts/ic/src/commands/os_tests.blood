@@ -210,6 +210,19 @@ test "os settings verbs parse as their callers spell them" {
             ("clock status --json", .Clock(.Status { json: true })),
             ("clock zones --json", .Clock(.Zones { json: true })),
             ("clock set-timezone Europe/Warsaw", .Clock(.SetTimezone { zone: "Europe/Warsaw" })),
+            (
+                "telemetry show --json",
+                .Telemetry(.Show { since: .None, until: .None, steps: 1, names: false, json: true }),
+            ),
+            (
+                "telemetry show --since 1798466400000 --until 1798470000000 --steps 120 --names --json",
+                .Telemetry(.Show {
+                    since: .Some(1798466400000), until: .Some(1798470000000), steps: 120, names: true, json: true,
+                }),
+            ),
+            ("telemetry set send", .Telemetry(.Set { to: "send" })),
+            ("telemetry capture 1798468920000", .Telemetry(.Capture { at: .Some(1798468920000) })),
+            ("telemetry capture", .Telemetry(.Capture { at: .None })),
         ]) == ""
         assert accepted([
             // A password on the command line is not a flag ic has.
@@ -230,6 +243,12 @@ test "os settings verbs parse as their callers spell them" {
             "os games set --first always",
             "os games set --full-power maybe",
             "os clock set-timezone",
+            "os telemetry",
+            "os telemetry set",
+            "os telemetry set everything",
+            "os telemetry show --steps 0",
+            "os telemetry show --steps 121",
+            "os telemetry capture yesterday",
             "os display set",
             "os keyboard set",
             "os bluetooth scan --seconds 0",

@@ -1,0 +1,231 @@
+/// What each part sends and receives over the network, in bytes as the adapter sees them.
+///
+/// Two small programs of ours stand where a packet leaves a socket and where one reaches it, one pair for the system's own
+/// groups and one for the containers'. Each adds the packet's size to its group's two numbers and lets it pass. They look at
+/// nothing else of it but the address at the other end, and only to leave out what never leaves this machine: a container
+/// talking to its neighbour or to the browser here. No address is kept.
+///
+/// A microVM has a network of its own that no socket of ours is at the end of. Its numbers are those of its adapter, what it
+/// exchanged with this machine included.
+namespace base
+
+pub struct Traffic {
+    counts: i32
+    /// The networks that are inside this machine, and what the kernel's list of them said when they were last written down.
+    inside: i32
+    told: str
+    known: Vec<Vec<u8>>
+    /// Where the numbers of a container that is a virtual machine are, by its group; empty for one that is none.
+    machines: std.Map<str, str>
+}
+
+/// Where in a group's two numbers a packet belongs, and which end of it is the other one.
+const COMING: u64 = 0
+const GOING: u64 = 1
+
+pub fn count_traffic() -> Traffic needs { Kernel } {
+    let t = Traffic { counts: -1, inside: -1, told: "", known: [], machines: std.Map.new() }
+    try {
+        t.counts = bpf_map(MAP_LRU_HASH, 8, 16, 2048, 0)?
+        t.inside = bpf_map(MAP_RANGES, 8, 4, 1024, 1)?
+        for (group, depth) in [("os", [2i64, 3]), ("work", [2, 2])] {
+            let at = open("$GROUPS/$group", O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0)?
+            for way in [COMING, GOING] {
+                // Never closed: they count for as long as this service lives.
+                let _ = bpf_attach(bpf_program(PROGRAM_CGROUP_PACKET, counter(t.counts, t.inside, way, depth), way)?, at, way)?
+            }
+            close(at)
+        }
+    } catch { std.os.Errno { code } => {
+        warn("telemetry", "what the parts send and receive is not counted: ${errno_text(code)}")
+        t.counts = -1
+    } }
+    t
+}
+
+/// The program. `depth` is how far down the groups that are parts are: a service is two below the root, and a part of one
+/// three.
+fn counter(counts: i32, inside: i32, way: u64, depth: [i64]) -> Vec<u8> {
+    let c = code()
+    c.same(6, 1)
+    // What it takes on the cable: a large packet is sent as many, each with a head of its own.
+    c.load32(7, 6, 0)
+    c.load32(8, 6, 164)
+    c.if_below(8, 2, "one")
+    c.add(8, -1)
+    c.times(8, 66)
+    c.add_register(7, 8)
+    c.label("one")
+    c.add(7, 14)
+    // Never what a machine tells itself.
+    c.load32(1, 6, 40)
+    c.if_is(1, 1, "pass")
+    // An IPv4 packet with its other end inside this machine.
+    c.load32(1, 6, 16)
+    c.if_not(1, 8, "count")
+    c.same(1, 6)
+    c.set(2, if way == COMING { 12 } else { 16 })
+    c.same(3, 10)
+    c.add(3, -12)
+    c.set(4, 4)
+    c.call(26)
+    c.if_not(0, 0, "count")
+    c.set(1, 32)
+    c.store32(10, -16, 1)
+    c.map(1, inside)
+    c.same(2, 10)
+    c.add(2, -16)
+    c.call(1)
+    c.if_not(0, 0, "pass")
+    c.label("count")
+    for i in 0..depth.len {
+        if i > 0 && depth[i] == depth[i - 1] { continue }
+        c.same(1, 6)
+        c.set(2, depth[i])
+        c.call(83)
+        c.if_is(0, 0, "next$i")
+        c.store64(10, -8, 0)
+        c.map(1, counts)
+        c.same(2, 10)
+        c.add(2, -8)
+        c.call(1)
+        c.if_is(0, 0, "new$i")
+        c.add_at(0, (way * 8).to_i64(), 7)
+        c.go("next$i")
+        c.label("new$i")
+        c.set(1, 0)
+        c.store64(10, -32, 1)
+        c.store64(10, -24, 1)
+        c.store64(10, -32 + (way * 8).to_i64(), 7)
+        c.map(1, counts)
+        c.same(2, 10)
+        c.add(2, -8)
+        c.same(3, 10)
+        c.add(3, -32)
+        c.set(4, 1)
+        c.call(2)
+        c.label("next$i")
+    }
+    c.label("pass")
+    c.end(1)
+    c.finished()
+}
+
+/// The networks behind a bridge of this machine, out of `/proc/net/route`, and its own addresses, out of
+/// `/proc/net/fib_trie`, as the ranges the program asks about: how many bits count, and the address.
+fn inside_ranges(routes: str, own: str, bridges: Vec<str>) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    for line in routes.lines() {
+        let w = words(line.clone())
+        if w.len() < 8 || !bridges.contains(w[0]) { continue }
+        let (Option.Some(network), Option.Some(mask)) = (unhex(w[1]), unhex(w[7])) else { continue }
+        if network.len() != 4 || mask.len() != 4 { continue }
+        let bits: u64 = 0
+        for b in mask { for i in 0..8u8 { if b >> i & 1 == 1 { bits += 1 } } }
+        // The kernel writes an address as a number, its last byte first.
+        if bits > 0 { out.push(range(bits, [network[3], network[2], network[1], network[0]])) }
+    }
+    let last = ""
+    for line in own.lines() {
+        let w = words(line.clone())
+        if w.len() >= 2 && w[0] == "|--" { last = w[1].clone() }
+        if w.len() >= 3 && w[0] == "/32" && w[2] == "LOCAL" {
+            let a = ipv4_of(last)
+            if a.len() == 4 { out.push(range(32, a)) }
+        }
+    }
+    out
+}
+
+priv fn range(bits: u64, address: [u8]) -> Vec<u8> {
+    let r = zeros(8)
+    put32(mut r, 0, bits)
+    put_bytes(mut r, 4, address)
+    r
+}
+
+priv fn ipv4_of(text: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for x in text.split(".") {
+        let n = number_of(x)
+        if n < 0 || n > 255 { return [] }
+        out.push(n.to_u8())
+    }
+    out
+}
+
+priv fn Traffic.know_inside(mut t: Traffic) needs { Kernel } {
+    let (routes, own) = (read_text("/proc/net/route") ?? "", read_text("/proc/net/fib_trie") ?? "")
+    if t.told == "$routes$own" { return () }
+    t.told = "$routes$own"
+    let bridges = [n.clone() for n in list_dir("/sys/class/net") if exists("/sys/class/net/$n/bridge")]
+    let now = inside_ranges(routes, own, bridges)
+    for r in t.known { if !now.contains(r) { bpf_drop(t.inside, r) } }
+    for r in now { let _ = (try bpf_write(t.inside, r, [1, 0, 0, 0])).ok() }
+    t.known = now
+}
+
+pub fn Traffic.read_into(mut t: Traffic, parts: Vec<Where>, mut into: Vec<Measured>) needs { Kernel } {
+    if t.counts < 0 { return () }
+    t.know_inside()
+    let machines: std.Map<str, str> = std.Map.new()
+    for i in 0..parts.len() {
+        let at = parts[i].at.clone()
+        if at.starts_with("$GROUPS/work/") {
+            if (known_or_found(t.machines, at)) is .Some(from) {
+                machines.insert(at.clone(), from.clone())
+                if from != "" {
+                    let (received, sent) = adapter_bytes(read_text(from) ?? "")
+                    into[i].v[RECEIVED] = received
+                    into[i].v[SENT] = sent
+                    continue
+                }
+            }
+        }
+        let .Some((id, _)) = file_id(at) else { continue }
+        let key = zeros(8)
+        put64(mut key, 0, id)
+        let v = zeros(16)
+        if bpf_read(t.counts, key, mut v) {
+            into[i].v[RECEIVED] = le64(v, 0).to_i64()
+            into[i].v[SENT] = le64(v, 8).to_i64()
+        }
+    }
+    t.machines = machines
+}
+
+priv fn known_or_found(machines: std.Map<str, str>, at: str) -> Option<str> needs { Kernel } {
+    if machines.lookup(at) is .Some(from) { return .Some(from.clone()) }
+    microvm_adapter(at)
+}
+
+/// Where the numbers of the network adapter of a container's virtual machine are, empty for a container that is no virtual
+/// machine, and none while that cannot be said yet. The runtime is the machine: one of its threads lives in its network.
+priv fn microvm_adapter(at: str) -> Option<str> needs { Kernel } {
+    let pids = words(read_text("$at/cgroup.procs") ?? "")
+    if pids.len() == 0 { return .None }
+    let ours = read_link("/proc/self/ns/net") ?? ""
+    for pid in pids {
+        if read_link("/proc/$pid/exe") != .Some(RUNTIME) { continue }
+        for thread in list_dir("/proc/$pid/task") {
+            let net = read_link("/proc/$pid/task/$thread/ns/net") ?? ours
+            if net != ours { return .Some("/proc/$pid/task/$thread/net/dev") }
+        }
+        return .None
+    }
+    .Some("")
+}
+
+/// What the adapters of a network received and sent, out of its `net/dev`.
+fn adapter_bytes(text: str) -> (i64, i64) {
+    let (r, s) = (0i64, 0i64)
+    for line in text.lines() {
+        let halves = line.split(":")
+        if halves.len() != 2 || !halves[0].trim().starts_with("eth") { continue }
+        let w = words(halves[1].clone())
+        if w.len() < 9 { continue }
+        r += number_of(w[0])
+        s += number_of(w[8])
+    }
+    (r, s)
+}

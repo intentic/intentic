@@ -1,0 +1,52 @@
+Count the memory of XFS's buffers.
+
+XFS keeps the blocks of its own (inodes, directories, trees) in whole pages that no counter of the kernel has, so nothing says
+where they went: 280 MB on a PC with 16 GB after Docker built an image. They are given back when memory is wanted, which is
+what NR_KERNEL_MISC_RECLAIMABLE is for: /proc/meminfo has them in KReclaimable, and in what could be freed (MemAvailable).
+
+--- a/fs/xfs/xfs_buf.c
++++ b/fs/xfs/xfs_buf.c
+@@ -127,6 +127,19 @@
+ 	kmem_cache_free(xfs_buf_cache, bp);
+ }
+ 
++/*
++ * In /proc/meminfo as KReclaimable: no other counter has these pages, and the
++ * shrinker of the buffers gives them back.
++ */
++static void
++xfs_buf_count_folio(
++	struct folio		*folio,
++	long			pages)
++{
++	mod_node_page_state(folio_pgdat(folio), NR_KERNEL_MISC_RECLAIMABLE,
++			pages);
++}
++
+ static void
+ xfs_buf_free(
+ 	struct xfs_buf		*bp)
+@@ -145,8 +158,13 @@
+ 		vfree(bp->b_addr);
+ 	else if (bp->b_flags & _XBF_KMEM)
+ 		kfree(bp->b_addr);
+-	else if (bp->b_addr)
+-		folio_put(virt_to_folio(bp->b_addr));
++	else if (bp->b_addr) {
++		struct folio	*folio = virt_to_folio(bp->b_addr);
++
++		if (!xfs_buftarg_is_mem(bp->b_target))
++			xfs_buf_count_folio(folio, -folio_nr_pages(folio));
++		folio_put(folio);
++	}
+ 
+ 	call_rcu(&bp->b_rcu, xfs_buf_free_callback);
+ }
+@@ -163,6 +181,7 @@
+ 	if (!folio)
+ 		return -ENOMEM;
+ 	bp->b_addr = folio_address(folio);
++	xfs_buf_count_folio(folio, folio_nr_pages(folio));
+ 	trace_xfs_buf_backing_folio(bp, _RET_IP_);
+ 	return 0;
+ }

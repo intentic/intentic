@@ -1,5 +1,5 @@
 import { ProgramArgumentsSchema } from "../device-programs.js";
-import { auditDetail, DEVICE_TOOLS, DeadlineArgumentsSchema, deviceDeadlineOf, programInCall, toolProvenance } from "./device-tools.js";
+import { auditDetail, DAEMON_DEVICE_TOOLS, DEVICE_TOOLS, DeadlineArgumentsSchema, deviceDeadlineOf, programInCall, toolProvenance } from "./device-tools.js";
 
 /* What the catalogue answers for a tool it has a row for, and for one it has none. The programs a call carries are read in
    policy/tests/device-programs.test.ts; that each table is what is served, where each peer's tools are defined. */
@@ -71,6 +71,14 @@ describe("a tool with no row", () => {
 });
 
 describe("whose words an answer carries", () => {
+    test("is the sandbox's own for what the daemon answers itself, by names no computer serves", () => {
+        for (const tool of Object.keys(DAEMON_DEVICE_TOOLS)) {
+            expect(NAMES, tool).not.toContain(tool);
+            expect(toolProvenance("device", tool, {}), tool).toBe("control");
+            expect(toolProvenance("phone", tool, {}), tool).toBe("outside");
+        }
+    });
+
     test("can depend on the arguments, and is outside when they could not be read", () => {
         expect(toolProvenance("device", "clipboard", { action: "write" })).toBe("control");
         expect(toolProvenance("device", "clipboard", { action: "read" })).toBe("outside");

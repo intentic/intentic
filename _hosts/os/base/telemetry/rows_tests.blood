@@ -1,0 +1,23 @@
+namespace base
+
+test "minutes become an hour: time and bytes add up, memory is its mean, and a peak stays" {
+    let t = together()
+    let one = Row { at: 60_000, ms: 60_000, m: [900, 100], p: [Counted { n: "session/browser", v: [600, 100, 150, 0, 7] }] }
+    let two = Row { at: 90_000, ms: 30_000, slept: .Some(5000), m: [300, 400], p: [Counted { n: "session/browser", v: [100, 400, 500] }, Counted { n: "engine", v: [200] }] }
+    t.add(one)
+    t.add(two)
+    let r = t.row()
+    assert r.ms == 90_000 && r.at == 90_000 && r.slept == .Some(5000)
+    assert r.m == [1200, 200]
+    assert r.p[0].n == "session/browser" && r.p[0].v == [700, 200, 500, 0, 7]
+    assert r.p[1].n == "engine" && r.p[1].v == [200]
+}
+
+test "a row that is written is the row that is read, and one of a newer system too" {
+    let row = Row { at: 5, ms: 10_000, p: [Counted { n: "engine", v: [-3, 4] }], g: [ProgramCounted { n: "engine", p: "dockerd", v: [2] }] }
+    let text = std.json.encode(row)
+    assert text == "{\"at\":5,\"ms\":10000,\"m\":[],\"p\":[{\"n\":\"engine\",\"v\":[-3,4]}],\"g\":[{\"n\":\"engine\",\"p\":\"dockerd\",\"v\":[2]}]}"
+    let back = std.json.decode<Row>(text)?
+    assert std.json.encode(back) == text
+    assert std.json.decode<Row>("{\"at\":5,\"ms\":1,\"later\":{\"x\":[1]}}")?.ms == 1
+}

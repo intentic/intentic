@@ -23,5 +23,6 @@ pub fn run_task(t: Task) needs { Kernel, std.sys.Env } {
         .Boost => boost_service()
         .Power => power_service()
         .Rest => rest_service()
+        .Telemetry => telemetry_service()
     }
 }

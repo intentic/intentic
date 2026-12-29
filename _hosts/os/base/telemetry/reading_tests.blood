@@ -1,0 +1,113 @@
+namespace base
+
+test "a group's own files are read as the kernel writes them" {
+    assert after_word("MemTotal:       16265212 kB\nMemFree:         2100000 kB\n", "MemFree:") == 2_100_000
+    assert after_word("usage_usec 10\nuser_usec 4\n", "usage_usec") == 10 && after_word("anon 5\n", "anon_thp") == 0
+    assert waited("some avg10=0.00 avg60=0.00 avg300=0.00 total=4711\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=12\n") == 4711
+    // The encrypted volume and the disk under it both count what goes through them.
+    let io = "253:1 rbytes=4096 wbytes=100 rios=1 wios=1 dbytes=0 dios=0\n259:0 rbytes=4096 wbytes=200 rios=1 wios=1 dbytes=0 dios=0\n"
+    assert disk_bytes(io, ["259:0"]) == (4096, 200)
+}
+
+test "the pages a processor keeps at hand are free" {
+    assert free_at_hand("Node 0, zone    DMA32\n  pages free     478\n        managed  723\n  pagesets\n    cpu: 0\n              count:    368\n              high:     3\n    cpu: 1\n              count:    2\n  node_unreclaimable:  0\n") == 370 * 4
+}
+
+test "what a host took in the middle of interrupts is not counted twice, and nothing else is" {
+    assert interrupts_alone(100, 30, 90, 50) == 70
+    assert interrupts_alone(100, 30, 90, 5) == 85
+    assert interrupts_alone(100, 30, 60, 50) == 60
+    assert interrupts_alone(100, 130, 20, 0) == 20
+    assert interrupts_alone(100, 130, 20, 90) == 0
+}
+
+test "the processors' time with nothing to do is what they measured, waiting for a disk too" {
+    let stat = "cpu  100 0 50 1000 20 3 4 5 0 0\ncpu0 50 0 25 500 10 1 2 0 0 0\ncpu1 50 0 25 500 10 2 2 0 0 0\nintr 5\nctxt 9\n"
+    assert processor_times(stat) == (10_250_000, 70_000, 50_000, 2)
+    assert wakes_in("version 17\ntimestamp 1\ncpu0 0 0 0 0 0 0 900 80 70\ndomain0 MC 03 1\ncpu1 0 0 0 0 0 0 900 80 7\n") == 77
+}
+
+test "no name of anybody's becomes the name of a part" {
+    let id = "3f9a1c22b07e00000000000000000000000000000000000000000000000000ff"
+    assert container_name(id) == "work/3f9a1c22b07e"
+    for c in ["my-secret-project", "3f9a1c22b07e", "kata_$id"] { assert container_name(c) == "work/another" }
+    assert container_name("buildkit") == "work/builds"
+    assert part_name("session", "browser") == "session/browser" && part_name("programs", "intentic-machine") == "programs/intentic-machine"
+    assert part_name("programs", "my-tax-tool") == "programs/another"
+}
+
+test "a program is named by the image and by us, and by nobody else" {
+    assert program_named("/usr/bin/dockerd") == "dockerd"
+    assert program_named("/nix/store/abc-sway-1.11/bin/sway") == "sway"
+    assert program_named("/var/home/intentic/.intentic/ic/bin/ic") == "ic"
+    for file in ["/var/home/intentic/.intentic/secret-plan", "/var/home/intentic/bin/dockerd", "/tmp/usr/bin/x", "", "/data/ic", "/usr/"] { assert program_named(file) == ANOTHER }
+    // Of the words a browser's process is started with only its kind is kept.
+    assert browser_part("/x/browser\0--type=renderer\0--app=https://bank.example/secret\0") == ": page"
+    assert browser_part("/x/browser\0--type=utility\0--utility-sub-type=network.mojom.NetworkService\0") == ": network"
+    assert browser_part("/x/browser\0--type=https://bank.example\0") == ": other" && browser_part("sway\0--config\0x\0") == ""
+}
+
+test "a process's numbers stand after its name, whatever the name holds" {
+    let f = after_name("7 (a) S (b c) R 1 7 7 0 -1 4194560 100 0 0 0 11 12 0 0 20 0 1 0 4242 1000 50 0")
+    assert f[0] == "R" && f[11] == "11" && f[12] == "12" && f[19] == "4242"
+}
+
+test "the kernel's threads are known by the work they do" {
+    for t in [("kworker/u16:3-kcryptd/253:1", "encryption"), ("kworker/2:1H-kblockd", "disk"), ("irq/130-nvme0q3", "interrupts"), ("kswapd0", "memory"), ("nv_queue", "graphics"), ("rcu_preempt", "other"), ("kverityd", "checking")] {
+        assert kernel_work(t.0) == "kernel/${t.1}"
+    }
+}
+
+/// A look with these parts: a name, its processor time in microseconds and its memory.
+priv fn seen(ms: u64, idle: i64, used: i64, parts: Vec<(str, i64, i64)>, os: (i64, i64), work: (i64, i64)) -> Look {
+    let m = numbers(MACHINE_NUMBERS)
+    m[PROCESSORS_HERE] = 2
+    m[MEMORY] = used
+    let l = Look { wall: 1_000_000 + ms, awake: ms, all: ms, machine: m, idle, interrupts: 0, stolen: 0, parts: [], cards: [], os, work }
+    for p in parts { let v = numbers(NUMBERS); v[CPU] = p.1; v[MEMORY] = p.2; l.parts.push(Measured { name: p.0.clone(), v }) }
+    l
+}
+
+priv fn part_of(r: Row, name: str) -> Vec<i64> {
+    for p in r.p { if p.n == name { return p.v.clone() } }
+    []
+}
+
+test "the parts of a row add up to what the machine used" {
+    let a = seen(0, 0, 0, [("session/sway", 1_000_000, 100), ("engine", 5_000_000, 300), ("keys", 70_000, 0)], (6_070_000, 400), (0, 0))
+    // Ten seconds of two processors with 15 seconds of nothing to do: 5 seconds used. `keys` ended meanwhile, and a container
+    // came and went.
+    let b = seen(10_000, 15_000_000, 9000, [("session/sway", 2_000_000, 200), ("engine", 5_500_000, 300), ("work/3f9a1c22b07e", 900_000, 7000)], (8_070_000, 500), (2_000_000, 7000))
+    let r = row_between(a, b)
+    assert at_or_zero(r.m, CPU) == 5_000_000
+    assert named_in(r) == (5_000_000, 9000)
+    assert part_of(r, "session/sway") == [1_000_000, 200] && part_of(r, "engine") == [500_000, 300]
+    // What ended is in `os` and `work`, and the kernel has the rest.
+    assert at_or_zero(part_of(r, "os"), CPU) == 500_000 && at_or_zero(part_of(r, "work"), CPU) == 1_100_000
+    assert at_or_zero(part_of(r, "kernel"), CPU) == 1_000_000 && at_or_zero(part_of(r, "kernel"), MEMORY) == 1500
+}
+
+test "the copies of files a part gives back are not its shared memory, nor what it holds on to" {
+    let stat = "anon 4096000\nfile 9216000\nkernel 81920\nshmem 1024000\nfile_mapped 300000\ninactive_anon 1\nactive_anon 2\ninactive_file 6144000\nactive_file 1024000\nunevictable 1024000\n"
+    assert given_back(stat) == 7000
+    assert given_back("") == 0
+}
+
+test "a count that began anew is not a count that went back" {
+    assert differences([5, 80], [100, 70], { i => joins(i) }) == [5, 80]
+    assert differences([150], [100], { i => joins(i) }) == [50]
+}
+
+test "the browser's own account is numbers, whatever else is written into it" {
+    let text = "{\"at\":100000,\"tabs\":[{\"tab\":4,\"kind\":\"page\",\"cpuMs\":61,\"memory\":2048,\"title\":\"bank\"},{\"tab\":5,\"kind\":\"https://bank.example\",\"cpuMs\":1,\"memory\":0}]}"
+    let p = pages_in(text, 120_000)
+    assert std.json.encode(p) == "[{\"n\":4,\"k\":\"page\",\"c\":61000,\"b\":2},{\"n\":5,\"k\":\"other\",\"c\":1000,\"b\":0}]"
+    // Of a browser that is gone, or not a file of this kind.
+    assert pages_in(text, 900_000).len() == 0 && pages_in("[]", 100_000).len() == 0
+}
+
+test "the processor's energy" {
+    // Two watt hours, and what 100 W come to in 60 days, which has room.
+    assert millijoules(7200 << 32) == 7_200_000
+    assert millijoules(518_400_000 << 32) == 518_400_000_000
+}

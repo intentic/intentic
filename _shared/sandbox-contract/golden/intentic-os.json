@@ -412,5 +412,79 @@
   "recovery": [
     { "recoveryKeys": [{ "volume": "intentic-data", "key": "fhcdcbtb-ldtfnkbl-vrtnnubh-ihgthrgl-dukcretr-lkuvnbvg-kfgtbrdb-dnhjiudn" }] },
     { "recoveryKeys": [] }
+  ],
+  "usage": [
+    {
+      "telemetry": "send",
+      "version": "2026.12.28.1449",
+      "now": 1798470000000,
+      "steps": [
+        {
+          "at": 1798466400000,
+          "until": 1798470000000,
+          "version": "2026.12.28.1449",
+          "seconds": 3480,
+          "asleepSeconds": 120,
+          "machine": {
+            "processors": 12,
+            "cpuMs": 412000,
+            "memory": 5476083302,
+            "memoryTotal": 16655577088,
+            "read": 734003200,
+            "written": 398458880,
+            "received": 52428800,
+            "sent": 7340032,
+            "waited": { "cpuMs": 9100, "memoryMs": 0, "diskMs": 2300 },
+            "wakes": 8120000,
+            "packageJoules": 11310,
+            "batteryJoules": 21600,
+            "batteryPercent": 71,
+            "celsius": 61,
+            "throttledMs": 0,
+            "cards": [
+              { "card": "intel", "onSeconds": 3480, "busyMs": 96000 },
+              { "card": "nvidia", "onSeconds": 0 }
+            ]
+          },
+          "parts": [
+            {
+              "part": "session/browser",
+              "cpuMs": 141000,
+              "memory": 1060110336,
+              "memoryPeak": 1325400064,
+              "cache": 301989888,
+              "read": 209715200,
+              "written": 83886080,
+              "received": 47185920,
+              "sent": 5242880,
+              "waited": { "cpuMs": 2100, "memoryMs": 0, "diskMs": 640 },
+              "graphicsMs": 61000,
+              "wakes": 391000
+            },
+            { "part": "session/app", "cpuMs": 38000, "memory": 473956352 },
+            { "part": "work/3f9a1c22b07e", "cpuMs": 187000, "memory": 1863319552, "read": 314572800, "written": 251658240 },
+            { "part": "kernel/encryption", "cpuMs": 9000, "memory": 0 },
+            { "part": "unexplained", "cpuMs": -1200, "memory": 88080384 }
+          ]
+        }
+      ],
+      "programs": [
+        { "part": "session/browser", "program": "browser: page", "cpuMs": 88000, "memory": 612368384, "memoryPeak": 805306368, "count": 7, "ended": 3 },
+        { "part": "programs/keeper", "program": "another program", "cpuMs": 900, "memory": 10485760, "memoryPeak": 10485760, "count": 1, "ended": 0 }
+      ],
+      "tabs": [{ "tab": 4, "kind": "page", "cpuMs": 61000, "memory": 268435456 }],
+      "stores": {
+        "at": 1798468200000,
+        "total": 474989023232,
+        "free": 301989888000,
+        "images": 21474836480,
+        "buildCache": 9663676416,
+        "containers": 1073741824,
+        "logs": 41943040
+      },
+      "captures": [{ "at": 1798468920000, "why": "memory", "part": "session/browser" }],
+      "names": { "work/3f9a1c22b07e": "work" }
+    },
+    { "telemetry": "off", "version": "2026.12.28.1449", "now": 1798470000000, "steps": [], "programs": [], "captures": [] }
   ]
 }

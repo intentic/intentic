@@ -1,0 +1,145 @@
+/// Where the rows are kept: one line of JSON each, a file for an hour of readings and one for a day of minutes. New rows wait
+/// in memory and go to the disk every five minutes, so a disk that sleeps is not woken for each.
+namespace base
+
+const ROWS_AT: str = "/var/lib/os/telemetry"
+const ROWS_WAIT: str = "/run/os/telemetry"
+const HOUR_MS: u64 = 3_600_000
+const FULL_FOR_MS: u64 = 48 * HOUR_MS
+pub const MINUTES_FOR_MS: u64 = 14 * DAY_MS
+/// All of it together. The oldest goes first.
+const ROOM: u64 = 256 << 20
+
+/// Which rows: every reading, or the minutes.
+@derive(Copy, std.Eq) pub enum Grain { Full, Minutes }
+
+priv fn Grain.word(g: Grain) -> str { if g == .Full { "full" } else { "minute" } }
+priv fn Grain.span(g: Grain) -> u64 { if g == .Full { HOUR_MS } else { DAY_MS } }
+
+priv fn append(path: str, text: str) needs { Kernel } fails { std.os.Errno } {
+    let fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0o600)?
+    let wrote: Result<(), std.os.Errno> = try { write_all(fd, text)? }
+    close(fd)
+    if wrote is .Err(e) { fail e }
+}
+
+pub fn keep_row(g: Grain, r: Row) needs { Kernel } {
+    append("$ROWS_WAIT/${g.word()}", "${std.json.encode(r)}\n") catch { std.os.Errno { code } => warn("telemetry", "a row was lost: ${errno_text(code)}") }
+}
+
+/// Moves what waits in memory to the disk, once there is one.
+pub fn put_on_disk(now: u64) needs { Kernel } {
+    if !exists("/var/lib/os") || !exists(DATA_KNOWN) { return () }
+    let _ = try mkdir(ROWS_AT, 0o700)
+    for g in [Grain.Full, Grain.Minutes] {
+        let from = "$ROWS_WAIT/${g.word()}"
+        let text = read_text(from) ?? ""
+        if text == "" { continue }
+        let wrote = try append("$ROWS_AT/${g.word()}-${now / g.span()}", "$text\n")
+        if wrote is .Err(e) { warn("telemetry", "nothing was kept: ${errno_text(e.code)}"); return () }
+        let _ = try unlink(from)
+    }
+    drop_old(now)
+}
+
+/// The number in a file's name, when it is one of these files.
+fn kept_number(file: str, g: Grain) -> Option<u64> {
+    let start = "${g.word()}-"
+    if !file.starts_with(start) { return .None }
+    whole(file[start.len()..file.len()].clone())
+}
+
+/// The files to remove, the oldest first: those past their time, and then the oldest of all until the rest has room.
+fn too_old(files: [(str, u64)], now: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let left: Vec<(u64, str, u64)> = []
+    let all: u64 = 0
+    for f in files {
+        if capture_named(f.0) is .Some(c) { if c.at + MINUTES_FOR_MS < now { out.push(f.0.clone()) } else { left.push((c.at, f.0.clone(), f.1)); all += f.1 } }
+        for g in [Grain.Full, Grain.Minutes] {
+            let .Some(n) = kept_number(f.0, g) else { continue }
+            let end = (n + 1) * g.span()
+            if end + (if g == .Full { FULL_FOR_MS } else { MINUTES_FOR_MS }) < now { out.push(f.0.clone()) } else { left.push((end, f.0.clone(), f.1)); all += f.1 }
+        }
+    }
+    left.sort_by_key({ one => one.0 })
+    for f in left {
+        if all <= ROOM { break }
+        all -= f.2
+        out.push(f.1.clone())
+    }
+    out
+}
+
+priv fn drop_old(now: u64) needs { Kernel } {
+    let files: Vec<(str, u64)> = []
+    for f in list_dir(ROWS_AT) { files.push((f.clone(), size_of("$ROWS_AT/$f"))) }
+    for f in too_old(files, now) { let _ = try unlink("$ROWS_AT/$f") }
+}
+
+/// A capture's moment, why it was taken and of which part, out of its file's name: `capture-1798468920000-memory-session+browser`.
+fn capture_named(file: str) -> Option<CaptureReply> {
+    let w = file.split("-")
+    if w.len() < 3 || w[0] != "capture" { return .None }
+    let at = whole(w[1].clone())?
+    let part = if w.len() > 3 { std.text.join(w.slice(3, w.len()), "-").replace("+", "/") } else { "" }
+    .Some(CaptureReply { at, why: w[2].clone(), part: if part == "" { .None } else { .Some(part) } })
+}
+
+pub fn captures_between(since: u64, until: u64) -> Vec<CaptureReply> needs { Kernel } {
+    let out: Vec<CaptureReply> = []
+    for f in list_dir(ROWS_AT) { if capture_named(f) is .Some(c) && c.at > since && c.at <= until { out.push(c) } }
+    out.sort_by_key({ one => one.at })
+    out
+}
+
+pub fn capture_text(at: u64) -> Option<str> needs { Kernel } {
+    for f in list_dir(ROWS_AT) { if capture_named(f) is .Some(c) && c.at == at { return read_text("$ROWS_AT/$f") } }
+    .None
+}
+
+/// Everything that was ever kept, gone.
+pub fn forget_all() needs { Kernel } {
+    for at in [ROWS_AT, ROWS_WAIT] { for f in list_dir(at) { let _ = try unlink("$at/$f") } }
+}
+
+/// The rows that end between two moments, oldest first, a file's worth at a time: two weeks of them at once are more memory
+/// than the rest of the system has.
+pub struct KeptRows { files: Vec<str>, fresh: str, since: u64, until: u64, last: u64 }
+
+pub fn kept_rows(g: Grain, since: u64, until: u64) -> KeptRows needs { Kernel } {
+    // Those in memory are read first: moved to the disk meanwhile they are there twice, and otherwise they would be nowhere.
+    let fresh = read_text("$ROWS_WAIT/${g.word()}") ?? ""
+    let numbers_kept = [n for n in [kept_number(f, g) ?? 0 for f in list_dir(ROWS_AT)] if n > 0 && n >= since / g.span() && n <= until / g.span() + 1]
+    numbers_kept.sort()
+    // The last is taken first.
+    numbers_kept.reverse()
+    KeptRows { files: ["$ROWS_AT/${g.word()}-$n" for n in numbers_kept], fresh, since, until, last: since }
+}
+
+pub fn KeptRows.next(mut k: KeptRows) -> Option<Vec<Row>> needs { Kernel } {
+    let text = ""
+    if (try k.files.pop()) is .Ok(file) { text = read_text(file) ?? "" } else {
+        if k.fresh == "" { return .None }
+        text = k.fresh.clone()
+        k.fresh = ""
+    }
+    let out: Vec<Row> = []
+    take_rows(text, mut k.last, k.until, mut out)
+    .Some(out)
+}
+
+/// The rows of a text that come after `last` and not after `until`. A line that a power cut ended early is no row, and is
+/// passed over.
+fn take_rows(text: str, mut last: u64, until: u64, mut out: Vec<Row>) {
+    for line in text.lines() {
+        // The moment is the first of a line, so most lines need not be read whole.
+        if !line.starts_with("{\"at\":") { continue }
+        let end = line.find(",") catch { NotFound { .. } => continue }
+        let at = whole(line[6..end].clone()) ?? 0
+        if at <= last || at > until { continue }
+        let r = std.json.decode<Row>(line) catch { std.json.Bad { .. } => continue }
+        last = at
+        out.push(r)
+    }
+}

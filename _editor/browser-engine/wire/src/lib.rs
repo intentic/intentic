@@ -14,7 +14,7 @@ use std::io::{self, Read, Write};
 
 /// Counted up with every change to what is said here: an app and a program that differ in it do not go together, and the
 /// app then uses the system's engine.
-pub const SPEAKS: u32 = 13;
+pub const SPEAKS: u32 = 14;
 
 /// Longest frame taken: a file of the app's, or a picture of a large screen.
 const LONGEST: usize = 256 * 1024 * 1024;
@@ -111,6 +111,16 @@ pub enum Row {
     /// One of the app's, by the number it knows it by.
     Own(String, i32),
     Line,
+}
+
+/// The engine's processes one page is in, by the numbers it gave them: its own document's first, then those of what other
+/// sites have in it. No page's, those of the windows' own.
+///
+/// Whoever reads what this computer was used for reads what is made of this, so it is numbers and nothing else.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Runs {
+    pub page: Option<u32>,
+    pub processes: Vec<u32>,
 }
 
 /// What an ask is answered with. Each kind reads what it asked for and nothing else.
@@ -287,6 +297,8 @@ pub enum Order {
         page: u32,
         site: Option<String>,
     },
+    /// Which processes the pages are in, once: a [`Word::Processes`].
+    Processes,
     Quit,
 }
 
@@ -525,6 +537,10 @@ pub enum Word {
         total: Option<u64>,
         state: Fetch,
     },
+    /// Every page there is, and the windows' own.
+    Processes {
+        pages: Vec<Runs>,
+    },
     /// This is to be on the clipboard, by the page's own hand.
     Copy {
         page: u32,
@@ -613,7 +629,28 @@ mod tests {
             });
         assert_eq!(
             (SPEAKS, format!("{mark:x}").as_str()),
-            (13, "1469fad9653296d8")
+            (14, "356799c9354de753")
+        );
+    }
+
+    /// What is made of it leaves the computer (the app's `engine/usage.rs`): no title, address or name of anything may be in it.
+    #[test]
+    fn where_the_pages_run_is_said_in_numbers_alone() {
+        let word = Word::Processes {
+            pages: vec![
+                Runs {
+                    page: None,
+                    processes: vec![7],
+                },
+                Runs {
+                    page: Some(4),
+                    processes: vec![9, 12],
+                },
+            ],
+        };
+        assert_eq!(
+            serde_json::to_string(&word).unwrap(),
+            r#"{"say":"processes","pages":[{"page":null,"processes":[7]},{"page":4,"processes":[9,12]}]}"#
         );
     }
 

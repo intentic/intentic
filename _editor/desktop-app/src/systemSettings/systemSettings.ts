@@ -12,6 +12,7 @@ import { loadScreen } from "../device/intenticOs/screen/sandboxWindows";
 import { loadLock } from "../device/intenticOs/screen/security";
 import { loadDisplays, loadKeyboard, loadMicrophone, loadNetwork, loadSound } from "../device/intenticOs/settings";
 import { loadOs } from "../device/intenticOs/system";
+import { loadUsage } from "../device/intenticOs/usage/usage";
 import { refresh } from "../device/machine";
 
 /* SYSTEM SETTINGS (2026-12-22): Intentic OS's own settings, in a window of the app's over whichever Space is on screen
@@ -59,11 +60,11 @@ export const onSectionAsked = (handler: (section: SettingsSection) => void): Pro
         }
     });
 
-/** The index, in blocks: the machine's hardware and clock, what is on it and may use its screen, the system itself. */
+/** The index, in blocks: the machine's hardware and clock, what is on it and may use its screen, what uses it and the system itself. */
 export const SECTIONS: readonly (readonly SettingsSection[])[] = [
     [`network`, `bluetooth`, `sound`, `displays`, `input`, `power`, `clock`],
     [`lock`, `sandboxes`, `windows`, `games`, `drives`],
-    [`system`],
+    [`usage`, `system`],
 ];
 
 /** What each section reads. */
@@ -78,13 +79,14 @@ export const LOAD: Readonly<Record<SettingsSection, () => Promise<unknown>>> = {
     lock: loadLock,
     sandboxes: refresh,
     windows: loadScreen,
+    usage: () => loadUsage(),
     games: loadGames,
     drives: loadDrives,
     system: loadOs,
 };
 
 // The setting whose absence hides a section: ic says there is no screen on the server edition, so there is nothing to
-// lock, to turn off, to pair with, to resize, to play on or to hand a sandbox there.
+// lock, to turn off, to pair with, to resize, to play on or to hand a sandbox there. A system from before the figures has none.
 const NEEDS: Partial<Record<SettingsSection, string>> = {
     bluetooth: `bluetooth`,
     displays: `screens`,
@@ -92,6 +94,7 @@ const NEEDS: Partial<Record<SettingsSection, string>> = {
     power: `screens`,
     lock: `screen lock`,
     windows: `sandbox windows`,
+    usage: `usage`,
     games: `games`,
 };
 

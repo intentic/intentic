@@ -165,7 +165,7 @@ priv fn parts_in_use(order: Vec<str>) -> Map<str, Vec<bool>> needs { Kernel } {
     used
 }
 
-priv fn size_of(path: str) -> u64 needs { Kernel } {
+fn size_of(path: str) -> u64 needs { Kernel } {
     let fd = open(path, O_RDONLY | 0o1000000, 0) catch { std.os.Errno { .. } => return 0 }
     let size = file_size(fd)
     close(fd)

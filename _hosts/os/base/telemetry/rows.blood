@@ -1,0 +1,170 @@
+/// What the telemetry keeps: one row for each reading, ten seconds of the machine divided among its parts, and one for each
+/// minute, which also has the programs.
+///
+/// The books close: for processor time and memory, the parts of a row add up to what the machine used. What no part and no
+/// thread of the kernel accounts for is a part of its own, `unexplained`.
+namespace base
+
+/// What a number of a row is. A row's list stops after its last number that is not 0. New ones go to the end: rows of the
+/// last two weeks are read by these places.
+const CPU: u64 = 0
+/// Kibibytes, as every memory here. The rest is bytes, microseconds and millijoules.
+const MEMORY: u64 = 1
+const PEAK: u64 = 2
+const CACHE: u64 = 3
+const READ: u64 = 4
+const WRITTEN: u64 = 5
+const RECEIVED: u64 = 6
+const SENT: u64 = 7
+/// How long some of it waited: for a processor, for memory, for a disk.
+const WAITED_CPU: u64 = 8
+const WAITED_MEMORY: u64 = 9
+const WAITED_DISK: u64 = 10
+const GRAPHICS: u64 = 11
+const WAKES: u64 = 12
+const NUMBERS: u64 = 13
+
+// What only the machine has.
+const TOTAL: u64 = 13
+const PROCESSORS_HERE: u64 = 14
+const PACKAGE_MJ: u64 = 15
+const BATTERY_MJ: u64 = 16
+/// One more than the percent, so that an empty battery is told from none.
+const PERCENT: u64 = 17
+const HEAT: u64 = 18
+const THROTTLED: u64 = 19
+const MACHINE_NUMBERS: u64 = 20
+
+// What a graphics card has.
+const CARD_ON: u64 = 0
+const CARD_BUSY: u64 = 1
+const CARD_MEMORY: u64 = 2
+const CARD_MJ: u64 = 3
+const CARD_HEAT: u64 = 4
+const CARD_NUMBERS: u64 = 5
+
+// What a program has.
+const P_CPU: u64 = 0
+const P_MEMORY: u64 = 1
+const P_PEAK: u64 = 2
+const P_COUNT: u64 = 3
+const P_ENDED: u64 = 4
+const P_NUMBERS: u64 = 5
+
+/// How a number of several rows becomes one: added up, averaged over the time, the highest, or the last.
+@derive(Copy, std.Eq) enum Joins { Sum, Mean, Most, Last }
+
+fn joins(at: u64) -> Joins {
+    if at == MEMORY || at == CACHE { return .Mean }
+    if at == PEAK || at == HEAT { return .Most }
+    if at == TOTAL || at == PROCESSORS_HERE || at == PERCENT { return .Last }
+    .Sum
+}
+fn card_joins(at: u64) -> Joins { if at == CARD_MEMORY { .Mean } else if at == CARD_HEAT { .Most } else { .Sum } }
+fn program_joins(at: u64) -> Joins { if at == P_MEMORY { .Mean } else if at == P_PEAK || at == P_COUNT { .Most } else { .Sum } }
+
+@derive(std.Json) pub struct Counted { pub n: str, pub v: Vec<i64> = [] }
+@derive(std.Json) pub struct ProgramCounted { pub n: str, pub p: str, pub v: Vec<i64> = [] }
+/// A page of the browser, by its own account: a number that means nothing outside it, what it is, processor time and memory.
+@derive(std.Json) pub struct PageCounted { pub n: i64, pub k: str, pub c: i64 = 0, pub b: i64 = 0 }
+
+@derive(std.Json) pub struct Row {
+    /// Its end, in milliseconds since 1970, how long it is, and how long the machine slept in it.
+    pub at: u64
+    pub ms: u64
+    /// The system's version. Only a minute has it.
+    @std.Json(omit_empty: true) pub os: Option<str> = .None
+    @std.Json(omit_empty: true) pub slept: Option<u64> = .None
+    pub m: Vec<i64> = []
+    pub p: Vec<Counted> = []
+    @std.Json(omit_empty: true) pub cards: Vec<Counted> = []
+    @std.Json(omit_empty: true) pub g: Vec<ProgramCounted> = []
+    @std.Json(omit_empty: true) pub pages: Vec<PageCounted> = []
+}
+
+pub fn numbers(n: u64) -> Vec<i64> { [0i64 for _ in 0..n] }
+
+fn at_or_zero(v: [i64], at: u64) -> i64 { if at < v.len { v[at] } else { 0 } }
+
+/// Without the zeros at its end.
+fn trimmed(v: [i64]) -> Vec<i64> {
+    let n = v.len
+    while n > 0 && v[n - 1] == 0 { n -= 1 }
+    [x for x in v[0..n]]
+}
+
+fn nothing(v: [i64]) -> bool { v.all({ x => x == 0 }) }
+
+/// Several rows as one. Means are kept as sums over the time until [[Together.row]].
+pub struct Together {
+    ms: u64
+    slept: u64
+    at: u64
+    os: Option<str>
+    machine: Vec<i64>
+    parts: std.Map<str, Vec<i64>>
+    cards: std.Map<str, Vec<i64>>
+    programs: std.Map<str, Vec<i64>>
+}
+
+pub fn together() -> Together {
+    Together { ms: 0, slept: 0, at: 0, os: .None, machine: numbers(MACHINE_NUMBERS), parts: std.Map.new(), cards: std.Map.new(), programs: std.Map.new() }
+}
+
+fn add_numbers(mut to: Vec<i64>, v: [i64], ms: u64, how: |u64| -> Joins) {
+    for i in 0..v.len {
+        if i >= to.len() { break }
+        match how(i) {
+            .Sum => to[i] = to[i] + v[i]
+            .Mean => to[i] = to[i] + v[i] * ms.to_i64()
+            .Most => if v[i] > to[i] { to[i] = v[i] }
+            .Last => if v[i] != 0 { to[i] = v[i] }
+        }
+    }
+}
+
+priv fn add_named(mut to: std.Map<str, Vec<i64>>, name: str, size: u64, v: [i64], ms: u64, how: |u64| -> Joins) {
+    let sum = to.lookup(name) ?? numbers(size)
+    add_numbers(mut sum, v, ms, how)
+    to.insert(name.clone(), sum)
+}
+
+pub fn Together.add(mut t: Together, r: Row) { t.add_parts(r); t.add_lines(r) }
+
+/// All of a row but its programs.
+pub fn Together.add_parts(mut t: Together, r: Row) {
+    t.add_time(r)
+    add_numbers(mut t.machine, r.m, r.ms, { i => joins(i) })
+    for p in r.p { add_named(mut t.parts, p.n, NUMBERS, p.v, r.ms, { i => joins(i) }) }
+    for c in r.cards { add_named(mut t.cards, c.n, CARD_NUMBERS, c.v, r.ms, { i => card_joins(i) }) }
+}
+
+/// Only its programs.
+pub fn Together.add_programs(mut t: Together, r: Row) { t.add_time(r); t.add_lines(r) }
+
+priv fn Together.add_time(mut t: Together, r: Row) {
+    t.ms += r.ms
+    t.slept += r.slept ?? 0
+    if r.at > t.at { t.at = r.at }
+    if r.os.is_some() { t.os = r.os.clone() }
+}
+
+priv fn Together.add_lines(mut t: Together, r: Row) {
+    // A line that no name of a part or a program has in it.
+    for g in r.g { add_named(mut t.programs, "${g.n}\n${g.p}", P_NUMBERS, g.v, r.ms, { i => program_joins(i) }) }
+}
+
+priv fn meant(v: Vec<i64>, ms: u64, how: |u64| -> Joins) -> Vec<i64> {
+    [if how(i) == .Mean && ms > 0 { v[i] / ms.to_i64() } else { v[i] } for i in 0..v.len()]
+}
+
+pub fn Together.row(t: Together) -> Row {
+    let r = Row { at: t.at, ms: t.ms, os: t.os.clone(), slept: if t.slept > 0 { .Some(t.slept) } else { .None }, m: trimmed(meant(t.machine, t.ms, { i => joins(i) })) }
+    for name in t.parts.keys_view() { r.p.push(Counted { n: name.clone(), v: trimmed(meant(t.parts.lookup(name) ?? [], t.ms, { i => joins(i) })) }) }
+    for name in t.cards.keys_view() { r.cards.push(Counted { n: name.clone(), v: trimmed(meant(t.cards.lookup(name) ?? [], t.ms, { i => card_joins(i) })) }) }
+    for name in t.programs.keys_view() {
+        let both = name.split("\n")
+        r.g.push(ProgramCounted { n: both[0].clone(), p: both[1].clone(), v: trimmed(meant(t.programs.lookup(name) ?? [], t.ms, { i => program_joins(i) })) })
+    }
+    r
+}

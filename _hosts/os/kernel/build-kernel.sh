@@ -6,6 +6,7 @@
 #
 # The source tree must already hold the patches in patches/. OS_MICROCODE names a folder with processor updates
 # (../image/microcode.py): they go into the kernel, which then has them from its first moment with nothing to load.
+# OS_TRACE=1 adds trace.config: a kernel for PCs of our own, never for a release.
 #
 # image    puts the command line in $OS_CMDLINE into the built kernel and leaves <build dir>/kernel.efi (unsigned)
 #
@@ -17,16 +18,34 @@ src=$1 out=$2 step=${3:-config}
 here=$(cd "$(dirname "$0")" && pwd)
 jobs=${OS_JOBS:-$(nproc)}
 mkdir -p "$out"
+ours="$here/base.config${OS_TRACE:+ $here/trace.config}"
 placeholder="quiet intentic.cmdline=not-set-yet"
 export KBUILD_BUILD_TIMESTAMP='2026-01-01' KBUILD_BUILD_USER=intentic KBUILD_BUILD_HOST=intentic
 mk() { nice -n 10 make -C "$src" O="$out" LLVM=1 LLVM_IAS=1 ARCH=x86_64 -j"$jobs" \
   HOSTCC="${HOSTCC:-clang}" HOSTCFLAGS="${OS_HOSTCFLAGS:-}" HOSTLDFLAGS="${OS_HOSTLDFLAGS:-}" "$@"; }
 
+# The linked kernel with this image's command line in it, and what starts from it.
+with_command_line() {
+  cp "$out/vmlinux.linked" "$out/vmlinux"
+  perl -e '
+    my ($file, $old, $new) = @ARGV;
+    length($new) < 2048 or die "the command line is too long\n";
+    open(my $f, "+<:raw", $file) or die "$file: $!\n";
+    local $/; my $all = <$f>;
+    my $at = index($all, $old . ("\0" x (2048 - length $old)));
+    $at >= 0 or die "the built-in command line is not where it was\n";
+    index($all, $old . ("\0" x (2048 - length $old)), $at + 1) < 0 or die "two built-in command lines\n";
+    seek($f, $at, 0); print $f $new . ("\0" x (2048 - length $new)); close($f) or die;
+  ' "$out/vmlinux" "$placeholder" "$OS_CMDLINE"
+  mk -s bzImage
+}
+
 case $step in
 config)
   mk -s x86_64_defconfig
+  # shellcheck disable=SC2086
   (cd "$out" && "$src/scripts/kconfig/merge_config.sh" -m -O "$out" "$out/.config" \
-    "$src/kernel/configs/hardening.config" "$here/base.config" >/dev/null)
+    "$src/kernel/configs/hardening.config" $ours >/dev/null)
   "$src/scripts/config" --file "$out/.config" --set-str CMDLINE "$placeholder"
   if [ -n "${OS_MICROCODE:-}" ]; then
     "$src/scripts/config" --file "$out/.config" --set-str EXTRA_FIRMWARE_DIR "$OS_MICROCODE" \
@@ -35,8 +54,9 @@ config)
   mk -s olddefconfig
   # The last word on each option of ours, against what the kernel made of it.
   missed=0
+  # shellcheck disable=SC2086
   awk '/^CONFIG_[A-Z0-9a-z_]+=/ { k=$0; sub(/=.*/,"",k); v[k]=$0 }
-       /^# CONFIG_[A-Za-z0-9_]+ is not set/ { v[$2]=$2"=n" } END { for (k in v) print v[k] }' "$here/base.config" | sort |
+       /^# CONFIG_[A-Za-z0-9_]+ is not set/ { v[$2]=$2"=n" } END { for (k in v) print v[k] }' $ours | sort |
   while IFS= read -r want; do
     k=${want%%=*} val=${want#*=}
     got=$(sed -n "s/^$k=//p" "$out/.config"); got=${got:-n}
@@ -52,18 +72,14 @@ modules)
   ;;
 image)
   [ -s "$out/vmlinux.linked" ] || cp "$out/vmlinux" "$out/vmlinux.linked"
-  cp "$out/vmlinux.linked" "$out/vmlinux"
-  perl -e '
-    my ($file, $old, $new) = @ARGV;
-    length($new) < 2048 or die "the command line is too long\n";
-    open(my $f, "+<:raw", $file) or die "$file: $!\n";
-    local $/; my $all = <$f>;
-    my $at = index($all, $old . ("\0" x (2048 - length $old)));
-    $at >= 0 or die "the built-in command line is not where it was\n";
-    index($all, $old . ("\0" x (2048 - length $old)), $at + 1) < 0 or die "two built-in command lines\n";
-    seek($f, $at, 0); print $f $new . ("\0" x (2048 - length $new)); close($f) or die;
-  ' "$out/vmlinux" "$placeholder" "$OS_CMDLINE"
-  mk -s bzImage
+  with_command_line
+  if LC_ALL=C grep -aqF "$placeholder" "$out/vmlinux"; then
+    # Something that goes into the kernel was newer than it, so make linked it again, over the line just written. That is
+    # the kernel to write into from now on.
+    cp "$out/vmlinux" "$out/vmlinux.linked"
+    with_command_line
+    ! LC_ALL=C grep -aqF "$placeholder" "$out/vmlinux" || { echo "the kernel was built without its command line" >&2; exit 1; }
+  fi
   cp "$out/arch/x86/boot/bzImage" "$out/kernel.efi"
   ;;
 *) echo "unknown step $step" >&2; exit 2 ;;

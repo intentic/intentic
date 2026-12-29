@@ -22,6 +22,8 @@ it(`lists every section the contract names once, but for those this computer has
     expect(sectionsHere(new Set([`bluetooth`, `screens`, `keyboard`, `screen lock`, `sandbox windows`, `games`]))).toEqual([
         [`network`, `sound`, `clock`],
         [`sandboxes`, `drives`],
-        [`system`],
+        [`usage`, `system`],
     ]);
+    // A system from before the figures of what uses it.
+    expect(sectionsHere(new Set([`usage`])).at(-1)).toEqual([`system`]);
 });

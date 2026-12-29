@@ -1,0 +1,134 @@
+/// When a closer look is worth taking (capture.blood): memory runs short, a part of the system works far more than it usually
+/// does, the processor slows down because of its heat, or too much of what it does belongs to no part.
+namespace base
+
+/// Work of a minute, in microseconds, below which nothing is worth it: half a processor.
+const MUCH_US: i64 = 30_000_000
+/// The same for a part whose usual is not known yet, which takes a day: two processors.
+const VERY_MUCH_US: i64 = 120_000_000
+const FAR_ABOVE: i64 = 5
+const MINUTES_IN_A_ROW: u64 = 3
+const A_DAY_OF_MINUTES: i64 = 1440
+const A_WEEK_OF_MINUTES: i64 = 7 * 1440
+const UNEXPLAINED_US: i64 = 3_000_000
+/// A machine that starts is busy with that.
+const SETTLED_MS: u64 = 600_000
+const USUAL_AT: str = "/var/lib/os/telemetry/usual.json"
+const PRESSURE_TAG: u64 = 5
+/// Half a second of waiting for memory within two is told at once.
+const PRESSURE_ASK: str = "some 500000 2000000"
+
+/// What a part usually uses in a minute, and over how many minutes that was.
+@derive(std.Json) pub struct Usual { pub p: str, pub us: i64 = 0, pub n: i64 = 0 }
+@derive(std.Json) pub struct Usuals { pub all: Vec<Usual> = [] }
+
+pub struct Watch {
+    usual: std.Map<str, Usual>
+    /// Minutes in a row that a part was far above it.
+    far: std.Map<str, u64>
+    /// The last readings, the newest at the end.
+    last: Vec<Row>
+    killed: i64
+    /// The one on its way, if there is one.
+    running: Vec<Capture>
+}
+
+pub fn watch(ep: i32) -> Watch needs { Kernel } {
+    let w = Watch { usual: std.Map.new(), far: std.Map.new(), last: [], killed: killed_so_far(), running: [] }
+    if read_text(USUAL_AT) is .Some(text) {
+        let u = std.json.decode<Usuals>(text) catch { std.json.Bad { .. } => Usuals {} }
+        for one in u.all { w.usual.insert(one.p.clone(), one.clone()) }
+    }
+    try {
+        // Open for as long as this service runs: the kernel asks nobody while nothing waits.
+        let fd = open("/proc/pressure/memory", O_RDWR | O_NONBLOCK | O_CLOEXEC, 0)?
+        write_all(fd, "$PRESSURE_ASK\0")?
+        epoll_add_urgent(ep, fd, PRESSURE_TAG)?
+    } catch { std.os.Errno { code } => warn("telemetry", "a shortage of memory is noticed late: ${errno_text(code)}") }
+    w
+}
+
+priv fn killed_so_far() -> i64 needs { Kernel } { after_word(read_text("/proc/vmstat") ?? "", "oom_kill") }
+
+/// Begins one if it may be taken. One at a time.
+pub fn Watch.take(mut w: Watch, why: Why, part: str) needs { Kernel } {
+    if w.running.len() > 0 { return () }
+    let now = clock_ns(0) / 1_000_000
+    let taken = captures_between(0, now + DAY_MS)
+    if !may_capture(why, part, now, taken) { return () }
+    w.running.push(begin_capture(why, part))
+}
+
+/// After every reading. One that began at the last is over by now.
+pub fn Watch.reading(mut w: Watch, r: Row) needs { Kernel } {
+    w.last.push(r.clone())
+    if w.last.len() > LOOKS_A_MINUTE { let _ = try w.last.remove(0) }
+    if w.running.len() > 0 && now_ms() >= w.running[0].began + 5000 { w.running[0].finish(w.last); w.running.clear() }
+    let killed = killed_so_far()
+    if killed > w.killed || at_or_zero(r.m, WAITED_MEMORY) * 10 > r.ms.to_i64() * 1000 { w.take(.Memory, largest_grown(w.last)) }
+    w.killed = killed
+    if exists(ASKED_NOW) { let _ = try unlink(ASKED_NOW); w.take(.Asked, "") }
+}
+
+/// The part whose memory grew most over these readings, or had grown before it was gone: most likely who took it. Copies of
+/// files are left out, since the kernel gives them back before memory is short.
+fn largest_grown(last: Vec<Row>) -> str {
+    let (name, most) = ("", 0i64)
+    let first: std.Map<str, i64> = std.Map.new()
+    for r in last {
+        for p in r.p {
+            if p.n.starts_with("kernel") || p.n == "os" || p.n == "work" { continue }
+            let now = at_or_zero(p.v, MEMORY) - at_or_zero(p.v, CACHE)
+            let before = first.lookup(p.n) ?? { let at = if r.at == last[0].at { now } else { 0 }; first.insert(p.n.clone(), at); at }
+            if now - before > most { most = now - before; name = p.n.clone() }
+        }
+    }
+    // Less than this is not what the memory ran short of.
+    if most < 100 * 1024 { "" } else { name }
+}
+
+/// After every minute.
+pub fn Watch.minute(mut w: Watch, r: Row) needs { Kernel } {
+    let settled = now_ms() > SETTLED_MS
+    if settled && at_or_zero(r.m, THROTTLED) >= 1000 { w.take(.Heat, "") }
+    if w.unusual(r) is .Some((why, part)) && settled { w.take(why, part) }
+}
+
+/// What this minute has for too long now that is not usual, and what is usual after it.
+fn Watch.unusual(mut w: Watch, r: Row) -> Option<(Why, str)> {
+    let found: Option<(Why, str)> = .None
+    let all = at_or_zero(r.m, CPU)
+    for p in r.p {
+        // What a sandbox does is its owner's business.
+        if p.n.starts_with("work") { continue }
+        let used = at_or_zero(p.v, CPU)
+        let u = w.usual.lookup(p.n) ?? Usual { p: p.n.clone() }
+        let nobody = p.n == "unexplained"
+        let far = if nobody { used > UNEXPLAINED_US && used * 5 > all } else { is_far(used, u) }
+        let times = if far { (w.far.lookup(p.n) ?? 0) + 1 } else { 0 }
+        w.far.insert(p.n.clone(), times)
+        if times == MINUTES_IN_A_ROW { found = .Some((if nobody { Why.Unexplained } else { Why.Processor }, p.n.clone())) }
+        w.usual.insert(p.n.clone(), usual_after(u, used))
+    }
+    found
+}
+
+fn is_far(used: i64, u: Usual) -> bool {
+    if u.n < A_DAY_OF_MINUTES { used >= VERY_MUCH_US } else { used >= MUCH_US && used >= u.us * FAR_ABOVE }
+}
+
+/// The mean of the last week or so. What is far above it counts as five times it, so one bad hour is not the new usual.
+fn usual_after(u: Usual, used: i64) -> Usual {
+    let n = if u.n < A_WEEK_OF_MINUTES { u.n + 1 } else { A_WEEK_OF_MINUTES }
+    let most = (u.us + 1_000_000) * FAR_ABOVE
+    let x = if u.n >= A_DAY_OF_MINUTES && used > most { most } else { used }
+    Usual { p: u.p.clone(), us: u.us + (x - u.us) / n, n }
+}
+
+/// Remembered over a restart.
+pub fn Watch.keep(w: Watch) needs { Kernel } {
+    if !exists(ROWS_AT) { return () }
+    let u = Usuals {}
+    for name in w.usual.keys_view() { if w.usual.lookup(name) is .Some(one) { u.all.push(one.clone()) } }
+    let _ = (try save_file(USUAL_AT, std.json.encode(u), 0o600)).ok()
+}

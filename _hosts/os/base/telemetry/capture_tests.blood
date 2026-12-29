@@ -1,0 +1,120 @@
+namespace base
+
+test "a capture is taken at most six times a day and once in six hours for the same thing" {
+    let now: u64 = 1_798_470_000_000
+    let taken: Vec<CaptureReply> = [CaptureReply { at: now - HOUR_MS, why: "memory", part: .Some("session/browser") }]
+    assert !may_capture(.Memory, "session/browser", now, taken)
+    assert may_capture(.Memory, "engine", now, taken)
+    assert may_capture(.Heat, "", now, taken)
+    assert may_capture(.Memory, "session/browser", now + AGAIN_AFTER_MS, taken)
+    let many: Vec<CaptureReply> = [CaptureReply { at: now - i * HOUR_MS, why: "processor", part: .Some("p$i") } for i in 1..7u64]
+    assert !may_capture(.Heat, "", now, many)
+    assert may_capture(.Asked, "", now, many)
+    assert may_capture(.Heat, "", now + DAY_MS, many)
+}
+
+test "a moment is written as a date" {
+    assert moment_text(0) == "1970-01-01 00:00:00 UTC"
+    assert moment_text(1_798_476_012_000) == "2026-12-28 16:40:12 UTC"
+    assert moment_text(1_835_481_599_000) == "2028-02-29 23:59:59 UTC"
+}
+
+test "the processors that are on" {
+    assert processors_in("0-3,6\n") == [0, 1, 2, 3, 6]
+    assert processors_in("0") == [0]
+}
+
+priv fn used(part: str, cpu: i64, memory: i64) -> Row { Row { at: 1, ms: 60_000, m: [cpu * 2], p: [Counted { n: part.clone(), v: [cpu, memory] }] } }
+priv fn holding(at: u64, browser: i64, eater: i64) -> Row {
+    let r = Row { at, ms: 10_000, p: [Counted { n: "session/browser", v: [0, browser] }] }
+    if eater > 0 { r.p.push(Counted { n: "programs/another", v: [0, eater] }) }
+    r
+}
+priv fn quiet() -> Watch { Watch { usual: std.Map.new(), far: std.Map.new(), last: [], killed: 0, running: [] } }
+
+test "work far above a part's own week is unusual after three minutes, and a sandbox's never is" {
+    let w = quiet()
+    w.usual.insert("session/browser", Usual { p: "session/browser", us: 2_000_000, n: 5000 })
+    for minute in 1..5u64 {
+        let found = w.unusual(used("session/browser", 40_000_000, 0))
+        assert found.is_some() == (minute == 3)
+    }
+    // One that works that hard every day does what it always does.
+    let busy = quiet()
+    busy.usual.insert("engine", Usual { p: "engine", us: 20_000_000, n: 5000 })
+    for _ in 0..5 { assert busy.unusual(used("engine", 40_000_000, 0)).is_none() }
+    let sandbox = quiet()
+    for _ in 0..5 { assert sandbox.unusual(used("work/3f9a1c22b07e", 900_000_000, 0)).is_none() }
+    let unknown = quiet()
+    for minute in 1..4u64 { assert unknown.unusual(used("unexplained", 60_000_000, 0)).is_some() == (minute == 3) }
+}
+
+test "one bad hour is not the new usual" {
+    let u = Usual { p: "engine", us: 1_000_000, n: A_WEEK_OF_MINUTES }
+    for _ in 0..60 { u = usual_after(u, 900_000_000) }
+    assert u.us < 1_100_000
+}
+
+test "whoever grew most before memory ran short is the likely cause, killed or not" {
+    let last: Vec<Row> = [holding(1, 900_000, 10_000), holding(2, 950_000, 3_000_000), holding(3, 940_000, 0)]
+    assert largest_grown(last) == "programs/another"
+    // One that began within the minute grew by all it has.
+    let began: Vec<Row> = [holding(1, 900_000, 0), holding(2, 900_000, 2_000_000)]
+    assert largest_grown(began) == "programs/another"
+    assert largest_grown([holding(1, 900_000, 0), holding(2, 910_000, 0)]) == ""
+}
+
+test "what the kernel wrote down while it looked" {
+    let b = zeros(32 + 16 + 32)
+    // A sample in the kernel, a record of another kind, and a sample in a program.
+    put32(mut b, 0, 9); put16(mut b, 4, 1); put16(mut b, 6, 32); put64(mut b, 8, 0xffffffff81000010); put32(mut b, 16, 7); put32(mut b, 20, 8); put64(mut b, 24, 4711)
+    put32(mut b, 32, 5); put16(mut b, 38, 16)
+    put32(mut b, 48, 9); put16(mut b, 52, 2); put16(mut b, 54, 32); put64(mut b, 56, 0x1000); put32(mut b, 64, 9); put32(mut b, 68, 9)
+    let out: Vec<Sample> = []
+    take_samples(b, mut out)
+    assert out.len() == 2 && out[0].kernel && out[0].pid == 7 && out[0].thread == 8 && out[0].group == 4711 && !out[1].kernel && out[1].at == 0x1000
+}
+
+test "an address belongs to the function that begins before it" {
+    let ours: Vec<u64> = [0x100, 0x250]
+    let found: Vec<(u64, str)> = [(0u64, ""), (0u64, "")]
+    for line in ["0000000000000080 T early", "00000000000000f0 t near", "0000000000000200 T later\t[module]", "0000000000000240 d data", "0000000000000300 T beyond"] {
+        note_function(line, ours, mut found)
+    }
+    assert found == [(0xf0u64, "near"), (0x200u64, "later [module]")]
+}
+
+test "a library goes by its name only when it is the image's" {
+    let maps = "55d0c0000000-55d0c0010000 r-xp 00000000 00:1f 123 /usr/lib/browser/libcef.so\n55d0c0010000-55d0c0020000 rw-p 00000000 00:1f 123 /usr/lib/browser/libcef.so\n7f0000000000-7f0000001000 r-xp 00000000 00:00 0\n7f0000002000-7f0000003000 r-xp 00000000 08:01 9 /var/home/intentic/secret/thing.so\n"
+    let m = mapped_in(maps)
+    assert library_at(m, 0x55d0c0000005) == "libcef.so"
+    assert library_at(m, 0x7f0000000005) == "code made while it ran"
+    assert library_at(m, 0x7f0000002005) == "somebody's own library"
+    assert library_at(m, 0x1) == "somewhere"
+}
+
+test "where a field of an event is" {
+    let format = "name: sched_switch\nID: 316\nformat:\n\tfield:unsigned short common_type;\toffset:0;\tsize:2;\tsigned:0;\n\n\tfield:char prev_comm[16];\toffset:8;\tsize:16;\tsigned:0;\n\tfield:pid_t prev_pid;\toffset:24;\tsize:4;\tsigned:1;\n"
+    assert field_at(format, "prev_pid") == .Some(24)
+    assert field_at(format, "pid") == .None
+}
+
+test "which code of the kernel took memory" {
+    let text = "allocinfo - version: 2.0\n#     <size>  <calls> <tag info>\n    56373248     4737 mm/slub.c:2259 func:alloc_slab_page \n    41369600     1010 drivers/net/some.c:20 [some] func:some_start \n     1048576        1 drivers/net/some.c:80 [some] func:some_start accurate:no \n     4206592        4 net/table.c:2567 func:hash_table \n        4096        1 fs/small.c:7 func:small \n           0        0 fs/none.c:9 func:none \n"
+    let t = holders_table(text)
+    let lines = t.trim().split("\n")
+    assert lines.len() == 3
+    assert words(lines[1]) == ["40", "some_start", "drivers/net/some.c", "[some]"]
+    assert words(lines[2]) == ["4", "hash_table", "net/table.c"]
+    assert holders_table("") == ""
+    // Whole pages of a driver: 1010 of 40 KiB, and one of 1 MiB.
+    assert whole_pages(text) == (1010 * 40 + 1024, 0)
+    // Takings of one page and of several, what has a counter already, less than a page each, and tracing's own.
+    let more = "   12288        2 nvidia/nv-vm.c:1031 [nvidia] func:nv_alloc_system_pages\n   40960        2 nvidia/nv-linux.h:349 [nvidia] func:nv_vmalloc\n    8192       16 nvidia/os.c:7 [nvidia] func:os_alloc\n   20480        5 mm/page_ext.c:270 func:alloc_page_ext accurate:no\n"
+    assert whole_pages(more) == (12, 20)
+}
+
+test "a processor with nothing to do" {
+    for f in ["intel_idle [intel_idle]", "cpuidle_enter_state", "menu_select", "pv_native_safe_halt"] { assert is_rest(f) }
+    assert !is_rest("trace_call_bpf") && !is_rest("")
+}

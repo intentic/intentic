@@ -13,8 +13,8 @@ namespace ic.os.base
 /// The questions, which the base answers from what it knows.
 const QUESTION_LIMIT: std.time.Duration = std.time.seconds(30)
 
-/// The most an answer may be: a listing of networks or drives, with room to spare.
-const LONGEST_ANSWER: u64 = 1 << 20
+/// The most an answer may be: two weeks of telemetry in 120 steps ([[ic.os.telemetry]]), with room to spare.
+const LONGEST_ANSWER: u64 = 4 << 20
 
 /// Which socket a request goes to: the one anybody may ask on takes only questions.
 fn socket_of(request: base.Request) -> str needs { std.sys.Env } {

@@ -3,13 +3,43 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { figureNumber } from "./figureNumber.js";
-import { labelledPlaces, leftOf, linePath, lineScale, type LineSeries, topOf } from "./lineChart.js";
+import { labelledPlaces, leftOf, limitScale, linePath, lineScale, type LineSeries, topOf } from "./lineChart.js";
 import { seriesColor } from "./seriesAccent.js";
 import { FIGURE_ACCENTS } from "../../markdown/figures.js";
 
-const { x, series, title, unit = `` } = defineProps<{ x: readonly string[]; series: readonly LineSeries[]; title?: string; unit?: string }>();
+const {
+    x,
+    series,
+    title,
+    unit = ``,
+    size = `md`,
+    label,
+    limit,
+} = defineProps<{
+    x: readonly string[];
+    series: readonly LineSeries[];
+    title?: string;
+    unit?: string;
+    /** `sm` stands over the list it explains; `md` is a figure of its own. */
+    size?: `sm` | `md`;
+    /** What it draws, for a screen reader, where what stands over it says so and it has no title. */
+    label?: string;
+    /** The least and the most the measure can be, where it has a limit: how near a line is to it is then the reading. */
+    limit?: readonly [number, number];
+}>();
 
-const scale = computed(() => lineScale(series.flatMap(({ values }) => values.filter((value) => value !== null))));
+// A tick needs about 30px of the plot to itself.
+const TICKS = { sm: 3, md: 4 } as const;
+// What the names under the plot have room for, in letters: a small one stands in a pane that may be as narrow as a phone's.
+const ROOM = { sm: 30, md: 48 } as const;
+const scale = computed(() =>
+    limit === undefined
+        ? lineScale(
+              series.flatMap(({ values }) => values.filter((value) => value !== null)),
+              TICKS[size],
+          )
+        : limitScale(limit, TICKS[size]),
+);
 const said = (value: number | null | undefined): string => (value === null || value === undefined ? `–` : `${figureNumber(value)}${unit}`);
 const lines = computed(() =>
     series.map(({ name, values }, index) => ({
@@ -43,18 +73,19 @@ const step = (event: KeyboardEvent): void => {
     }
 };
 const here = computed(() => (at.value === undefined ? undefined : { at: at.value, left: leftOf(at.value, x.length), name: x[at.value] ?? `` }));
-const labels = computed(() => labelledPlaces(x).map((index) => ({ index, name: x[index] ?? ``, left: leftOf(index, x.length) })));
+const labels = computed(() => labelledPlaces(x, ROOM[size]).map((index) => ({ index, name: x[index] ?? ``, left: leftOf(index, x.length) })));
 </script>
 
 <template>
-    <figure class="flex min-w-0 flex-col gap-2">
+    <figure class="flex min-w-0 flex-col" :class="size === `sm` ? `gap-3` : `gap-2`">
         <figcaption v-if="title !== undefined" class="text-xs font-medium text-content">{{ title }}</figcaption>
-        <!-- Which line is which, with where each one ended: a single line is named by the title. -->
+        <!-- Which line is which, with where each one ended: a single line is named by the title. A small one stands among
+             figures that say how much, so its last value would only be one more of them. -->
         <ul v-if="lines.length > 1" class="flex flex-wrap gap-x-4 gap-y-1 text-2xs">
             <li v-for="line in lines" :key="line.name" class="flex items-center gap-1.5">
                 <span class="h-0.5 w-3 rounded-full" :style="{ background: line.colour }"></span>
                 <span class="text-muted">{{ line.name }}</span>
-                <span class="tabular-nums text-content">{{ said(line.last) }}</span>
+                <span v-if="size === `md`" class="tabular-nums text-content">{{ said(line.last) }}</span>
             </li>
         </ul>
         <div class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 text-2xs tabular-nums text-subtle">
@@ -65,10 +96,11 @@ const labels = computed(() => labelledPlaces(x).map((index) => ({ index, name: x
                 }}</span>
             </div>
             <div
-                class="relative h-44 rounded-xs outline-offset-4"
+                class="relative rounded-xs outline-offset-4"
+                :class="size === `sm` ? `h-24` : `h-44`"
                 role="img"
                 tabindex="0"
-                :aria-label="[title, ...lines.map((line) => `${line.name}: ${said(line.last)}`)].filter(Boolean).join(`. `)"
+                :aria-label="[title ?? label, ...lines.map((line) => `${line.name}: ${said(line.last)}`)].filter(Boolean).join(`. `)"
                 @pointermove="point"
                 @pointerdown="point"
                 @pointerleave="at = undefined"
@@ -117,12 +149,16 @@ const labels = computed(() => labelledPlaces(x).map((index) => ({ index, name: x
                     </div>
                 </template>
             </div>
-            <div class="relative col-start-2 mt-1.5 h-4" aria-hidden="true">
+            <!-- The last name ends where the plot does, so it comes closest to the one before it: on a very narrow plot that one goes. -->
+            <div class="@container relative col-start-2 mt-1.5 h-4" aria-hidden="true">
                 <span
-                    v-for="{ index, name, left } in labels"
+                    v-for="({ index, name, left }, place) in labels"
                     :key="index"
                     class="absolute whitespace-nowrap"
-                    :class="index === 0 ? `` : index === x.length - 1 ? `-translate-x-full` : `-translate-x-1/2`"
+                    :class="[
+                        index === 0 ? `` : index === x.length - 1 ? `-translate-x-full` : `-translate-x-1/2`,
+                        place > 0 && place === labels.length - 2 ? `@max-[12rem]:hidden` : ``,
+                    ]"
                     :style="{ left: `${left}%` }"
                     >{{ name }}</span
                 >

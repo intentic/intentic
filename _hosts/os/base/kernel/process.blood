@@ -151,9 +151,14 @@ pub const EPOLLHUP: u32 = 16
 pub fn epoll() -> i32 needs { Kernel } fails { std.os.Errno } { Kernel.w6(291, O_CLOEXEC, 0, 0, 0, 0, 0)?.to_i32() }
 
 /// Reports `tag` whenever `fd` has something.
-pub fn epoll_add(ep: i32, fd: i32, tag: u64) needs { Kernel } fails { std.os.Errno } {
+pub fn epoll_add(ep: i32, fd: i32, tag: u64) needs { Kernel } fails { std.os.Errno } { epoll_add_for(ep, fd, tag, EPOLLIN)? }
+
+/// The same for something out of the ordinary, which is what a pressure file tells of (EPOLLPRI).
+pub fn epoll_add_urgent(ep: i32, fd: i32, tag: u64) needs { Kernel } fails { std.os.Errno } { epoll_add_for(ep, fd, tag, 2)? }
+
+priv fn epoll_add_for(ep: i32, fd: i32, tag: u64, events: u32) needs { Kernel } fails { std.os.Errno } {
     let ev: [u8; 12] = [0; 12]
-    put32(mut ev, 0, EPOLLIN.to_u64())
+    put32(mut ev, 0, events.to_u64())
     put64(mut ev, 4, tag)
     let _ = Kernel.w3p4(233, ep.to_u64(), 1, fd.to_u64(), ev)?
 }

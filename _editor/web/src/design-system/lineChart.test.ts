@@ -1,4 +1,4 @@
-import { labelledPlaces, linePath, lineScale } from "@intentic/ui/line-chart";
+import { labelledPlaces, limitScale, linePath, lineScale } from "@intentic/ui/line-chart";
 
 describe(`a line chart's axis`, () => {
     it(`goes in round steps, from zero unless the values are all well away from it`, () => {
@@ -6,6 +6,12 @@ describe(`a line chart's axis`, () => {
         expect(lineScale([0.1, 0.25, 0.3]).ticks).toEqual([0, 0.1, 0.2, 0.3]);
         expect(lineScale([96.2, 97.1, 98.9])).toMatchObject({ min: 96, max: 99 });
         expect(lineScale([-4, 6])).toMatchObject({ min: -5, max: 7.5 });
+    });
+
+    it(`is the whole of a measure that has a limit, with the ticks that fall inside it`, () => {
+        expect(limitScale([0, 100])).toEqual({ min: 0, max: 100, ticks: [0, 25, 50, 75, 100] });
+        expect(limitScale([0, 15.5])).toEqual({ min: 0, max: 15.5, ticks: [0, 5, 10, 15] });
+        expect(limitScale([0, 100], 3).ticks).toEqual([0, 50, 100]);
     });
 
     it(`has room for one value, and for none`, () => {

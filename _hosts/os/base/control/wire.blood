@@ -60,6 +60,13 @@ pub const STATUS_SOCKET: str = "/run/os/status.sock"
     DimScreen { on: bool }
     /// What is near and paired is asked of BlueZ itself; this is the switch (bluetooth.blood).
     SwitchBluetooth { on: bool }
+    /// What used the machine from one moment to another, in milliseconds since 1970, in that many equal steps
+    /// (telemetry/answer.blood). It tells what the machine's containers do, so only the owner's side gets it.
+    Telemetry { since: u64, until: u64, steps: u64 }
+    /// The closer look the system took at that moment.
+    Capture { at: u64 }
+    /// To take one now.
+    CaptureNow
 }
 
 @derive(std.Json) pub enum Reply {
@@ -83,6 +90,8 @@ pub const STATUS_SOCKET: str = "/run/os/status.sock"
     Wifi(WifiReply)
     Drives(DrivesReply)
     Brightness(BrightnessReply)
+    Telemetry(TelemetryReply)
+    Captured { text: str }
 }
 
 /// An answer as it is sent: `"Done"`, or one name and what it holds, `{"Status":{...}}`.
@@ -90,7 +99,7 @@ pub fn reply_text(r: Reply) -> str {
     match r {
         .Done => "\"Done\""
         .NeedsPassword => "\"NeedsPassword\""
-        .Refused { .. } | .Installed { .. } | .RecoveryKey { .. } | .Opened { .. } | .Woke { .. } | .Computer { .. } => std.json.encode(r)
+        .Refused { .. } | .Installed { .. } | .RecoveryKey { .. } | .Opened { .. } | .Woke { .. } | .Computer { .. } | .Captured { .. } => std.json.encode(r)
         .Status(s) => "{\"Status\":${std.json.encode(s)}}"
         .Services(s) => "{\"Services\":${std.json.encode(s)}}"
         .Disks(d) => "{\"Disks\":${std.json.encode(d)}}"
@@ -99,6 +108,7 @@ pub fn reply_text(r: Reply) -> str {
         .Attested(p) => "{\"Attested\":${std.json.encode(p)}}"
         .Drives(d) => "{\"Drives\":${std.json.encode(d)}}"
         .Brightness(b) => "{\"Brightness\":${std.json.encode(b)}}"
+        .Telemetry(t) => "{\"Telemetry\":${std.json.encode(t)}}"
     }
 }
 
@@ -136,6 +146,63 @@ pub fn reply_text(r: Reply) -> str {
 @derive(std.Json) pub struct WifiReply { pub adapter: bool, pub enabled: bool, pub networks: Vec<Heard> }
 /// A network in reach. `asks` is what it wants from whoever joins: `nothing`, `password`, `account` or `wep`.
 @derive(std.Json) pub struct Heard { pub ssid: str, pub signal: u64, pub asks: str, pub known: bool, pub active: bool }
+
+// What used the machine, in the words of the contract (_shared/sandbox-contract/src/schemas/intentic-os-usage.ts), which says
+// what each is. A number that is 0 or was not measured is left out where it may be.
+@derive(std.Json) pub struct TelemetryReply {
+    pub now: u64
+    pub steps: Vec<StepReply> = []
+    pub programs: Vec<ProgramReply> = []
+    @std.Json(omit_empty: true) pub tabs: Vec<PageReply> = []
+    @std.Json(omit_empty: true) pub stores: Option<StoresReply> = .None
+    pub captures: Vec<CaptureReply> = []
+}
+@derive(std.Json) pub struct StepReply { pub at: u64, pub until: u64, @std.Json(omit_empty: true) pub version: Option<str> = .None, pub seconds: u64, pub asleepSeconds: u64, pub machine: MachineReply, pub parts: Vec<PartReply> }
+@derive(std.Json) pub struct WaitedReply { pub cpuMs: i64, pub memoryMs: i64, pub diskMs: i64 }
+@derive(std.Json) pub struct MachineReply {
+    pub processors: i64
+    pub cpuMs: i64
+    pub memory: i64
+    pub memoryTotal: i64
+    pub read: i64
+    pub written: i64
+    pub received: i64
+    pub sent: i64
+    pub waited: WaitedReply
+    pub wakes: i64
+    @std.Json(omit_empty: true) pub packageJoules: Option<i64> = .None
+    @std.Json(omit_empty: true) pub batteryJoules: Option<i64> = .None
+    @std.Json(omit_empty: true) pub batteryPercent: Option<i64> = .None
+    @std.Json(omit_empty: true) pub celsius: Option<i64> = .None
+    @std.Json(omit_empty: true) pub throttledMs: Option<i64> = .None
+    pub cards: Vec<CardReply> = []
+}
+@derive(std.Json) pub struct CardReply {
+    pub card: str
+    pub onSeconds: i64
+    @std.Json(omit_empty: true) pub busyMs: Option<i64> = .None
+    @std.Json(omit_empty: true) pub memory: Option<i64> = .None
+    @std.Json(omit_empty: true) pub joules: Option<i64> = .None
+    @std.Json(omit_empty: true) pub celsius: Option<i64> = .None
+}
+@derive(std.Json) pub struct PartReply {
+    pub part: str
+    pub cpuMs: i64
+    pub memory: i64
+    @std.Json(omit_empty: true) pub memoryPeak: Option<i64> = .None
+    @std.Json(omit_empty: true) pub cache: Option<i64> = .None
+    @std.Json(omit_empty: true) pub read: Option<i64> = .None
+    @std.Json(omit_empty: true) pub written: Option<i64> = .None
+    @std.Json(omit_empty: true) pub received: Option<i64> = .None
+    @std.Json(omit_empty: true) pub sent: Option<i64> = .None
+    @std.Json(omit_empty: true) pub waited: Option<WaitedReply> = .None
+    @std.Json(omit_empty: true) pub graphicsMs: Option<i64> = .None
+    @std.Json(omit_empty: true) pub wakes: Option<i64> = .None
+}
+@derive(std.Json) pub struct ProgramReply { pub part: str, pub program: str, pub cpuMs: i64, pub memory: i64, pub memoryPeak: i64, pub count: i64, pub ended: i64 }
+@derive(std.Json) pub struct PageReply { pub tab: i64, pub kind: str, pub cpuMs: i64, pub memory: i64 }
+@derive(std.Json) pub struct StoresReply { pub at: u64 = 0, pub total: u64 = 0, pub free: u64 = 0, pub images: u64 = 0, pub buildCache: u64 = 0, pub containers: u64 = 0, pub logs: u64 = 0 }
+@derive(std.Json) pub struct CaptureReply { pub at: u64, pub why: str, @std.Json(omit_empty: true) pub part: Option<str> = .None }
 
 /// Whether a request only reads.
 pub fn Request.reads(r: Request) -> bool {

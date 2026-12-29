@@ -6,6 +6,7 @@ use super::container;
 use super::openh264;
 use super::protected;
 use super::supply::{self, Supply};
+use super::usage;
 use intentic_browser_wire::{read, write, Order, Word, SPEAKS};
 use std::ffi::{OsStr, OsString};
 use std::io;
@@ -243,10 +244,12 @@ pub fn came_up(app: &AppHandle, chromium: &str, speaks: u32) {
     super::window::tell_keys(app);
     super::window::tell_shades(app);
     super::tell_blocker(app);
+    usage::begins(app);
 }
 
 /// It ended, and every window with it. One that had been up a while is started again by the windows that come back.
 fn came_down(app: &AppHandle) {
+    usage::ends(app);
     let browser = app.state::<Browser>();
     let process = &browser.engine.process;
     let is_wanted = {
@@ -302,6 +305,7 @@ pub fn end(app: &AppHandle) {
         return;
     }
     process.send(Order::Quit, Vec::new());
+    usage::ends(app);
     let mut run = process.run();
     *run = Run::Ending;
     let is_ending = |run: &mut Run| matches!(run, Run::Ending);

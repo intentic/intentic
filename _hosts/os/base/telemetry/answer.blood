@@ -1,0 +1,138 @@
+/// What was used from one moment to another, put together from the rows that are kept. The process that answers a request
+/// reads the files itself, so a question about two weeks does not hold up the next reading.
+namespace base
+
+const MOST_STEPS: u64 = 120
+/// From here on a step is made of minutes, which know the kernel's work by kind. A finer one is made of readings.
+const MINUTES_FROM_MS: u64 = 120_000
+
+pub fn used_between(since: u64, until: u64, steps: u64) -> Reply needs { Kernel } {
+    if until <= since || steps == 0 || steps > MOST_STEPS { return Reply.Refused { why: "that is no span of time in 1 to $MOST_STEPS steps" } }
+    let long = (until - since) / steps
+    let by_minutes = long >= MINUTES_FROM_MS
+    let (all, programs, pages) = (no_steps(since, long, steps), together(), no_pages(until))
+    let minutes = kept_rows(.Minutes, since, until)
+    while minutes.next() is .Some(rows) {
+        for r in rows {
+            if by_minutes { all.add(r) }
+            programs.add_programs(r)
+            pages.add(r)
+        }
+    }
+    if !by_minutes {
+        let full = kept_rows(.Full, since, until)
+        while full.next() is .Some(rows) { for r in rows { all.add(r) } }
+    }
+    Reply.Telemetry(TelemetryReply {
+        now: clock_ns(0) / 1_000_000
+        steps: all.replies()
+        programs: programs_of(programs.row())
+        tabs: pages.replies()
+        stores: stores_now()
+        captures: captures_between(since, until)
+    })
+}
+
+/// The steps of an answer, each put together from its rows. One without any is left out.
+struct Steps { since: u64, long: u64, all: Vec<Together> }
+
+fn no_steps(since: u64, long: u64, steps: u64) -> Steps {
+    let s = Steps { since, long, all: [] }
+    for _ in 0..steps { s.all.push(together()) }
+    s
+}
+
+/// A row belongs to the step its middle is in.
+fn Steps.add(mut s: Steps, r: Row) {
+    let middle = r.at.saturating_sub((r.ms + (r.slept ?? 0)) / 2)
+    let n = middle.saturating_sub(s.since) / s.long
+    if n >= s.all.len() { n = s.all.len() - 1 }
+    s.all[n].add_parts(r)
+}
+
+fn Steps.replies(s: Steps) -> Vec<StepReply> {
+    let out: Vec<StepReply> = []
+    for n in 0..s.all.len() { if s.all[n].ms > 0 { out.push(step_reply(s.all[n].row(), s.since + n * s.long, s.since + (n + 1) * s.long)) } }
+    out
+}
+
+fn some_ms(v: [i64], at: u64) -> Option<i64> { let n = at_or_zero(v, at) / 1000; if n == 0 { .None } else { .Some(n) } }
+fn some_of(v: [i64], at: u64, times: i64) -> Option<i64> { let n = at_or_zero(v, at) * times; if n == 0 { .None } else { .Some(n) } }
+
+fn waited_reply(v: [i64]) -> WaitedReply {
+    WaitedReply { cpuMs: at_or_zero(v, WAITED_CPU) / 1000, memoryMs: at_or_zero(v, WAITED_MEMORY) / 1000, diskMs: at_or_zero(v, WAITED_DISK) / 1000 }
+}
+
+fn step_reply(r: Row, at: u64, until: u64) -> StepReply {
+    let m = r.m.view_of()
+    let s = StepReply {
+        at, until, version: r.os.clone(), seconds: r.ms / 1000, asleepSeconds: (r.slept ?? 0) / 1000
+        machine: MachineReply {
+            processors: at_or_zero(m, PROCESSORS_HERE), cpuMs: at_or_zero(m, CPU) / 1000
+            memory: at_or_zero(m, MEMORY) * 1024, memoryTotal: at_or_zero(m, TOTAL) * 1024
+            read: at_or_zero(m, READ), written: at_or_zero(m, WRITTEN), received: at_or_zero(m, RECEIVED), sent: at_or_zero(m, SENT)
+            waited: waited_reply(m), wakes: at_or_zero(m, WAKES)
+            packageJoules: some_ms(m, PACKAGE_MJ), batteryJoules: some_ms(m, BATTERY_MJ)
+            batteryPercent: if at_or_zero(m, PERCENT) > 0 { .Some(at_or_zero(m, PERCENT) - 1) } else { .None }
+            celsius: some_of(m, HEAT, 1), throttledMs: some_of(m, THROTTLED, 1)
+        }
+        parts: []
+    }
+    for c in r.cards {
+        s.machine.cards.push(CardReply {
+            card: c.n.clone(), onSeconds: at_or_zero(c.v, CARD_ON) / 1_000_000, busyMs: some_ms(c.v, CARD_BUSY)
+            memory: some_of(c.v, CARD_MEMORY, 1024), joules: some_ms(c.v, CARD_MJ), celsius: some_of(c.v, CARD_HEAT, 1)
+        })
+    }
+    for p in r.p {
+        let w = waited_reply(p.v)
+        s.parts.push(PartReply {
+            part: p.n.clone(), cpuMs: at_or_zero(p.v, CPU) / 1000, memory: at_or_zero(p.v, MEMORY) * 1024
+            memoryPeak: some_of(p.v, PEAK, 1024), cache: some_of(p.v, CACHE, 1024)
+            read: some_of(p.v, READ, 1), written: some_of(p.v, WRITTEN, 1), received: some_of(p.v, RECEIVED, 1), sent: some_of(p.v, SENT, 1)
+            waited: if w.cpuMs + w.memoryMs + w.diskMs > 0 { .Some(w) } else { .None }
+            graphicsMs: some_ms(p.v, GRAPHICS), wakes: some_of(p.v, WAKES, 1)
+        })
+    }
+    s
+}
+
+/// How many programs an answer names. The rest is in its part all the same.
+const MOST_PROGRAMS: u64 = 150
+
+fn programs_of(r: Row) -> Vec<ProgramReply> {
+    let out: Vec<ProgramReply> = []
+    for g in r.g {
+        out.push(ProgramReply {
+            part: g.n.clone(), program: g.p.clone(), cpuMs: at_or_zero(g.v, P_CPU) / 1000, memory: at_or_zero(g.v, P_MEMORY) * 1024
+            memoryPeak: at_or_zero(g.v, P_PEAK) * 1024, count: at_or_zero(g.v, P_COUNT), ended: at_or_zero(g.v, P_ENDED)
+        })
+    }
+    out.sort_by_key({ one => 0 - one.cpuMs })
+    if out.len() > MOST_PROGRAMS { out.truncate(MOST_PROGRAMS) }
+    out
+}
+
+/// The browser's pages in the last hour asked for: before that their numbers meant other pages.
+struct Pages { until: u64, times: i64, sums: std.Map<str, PageReply> }
+
+fn no_pages(until: u64) -> Pages { Pages { until, times: 0, sums: std.Map.new() } }
+
+fn Pages.add(mut p: Pages, r: Row) {
+    if r.pages.len() == 0 || r.at + HOUR_MS < p.until { return () }
+    p.times += 1
+    for page in r.pages {
+        let key = "${page.k} ${page.n}"
+        let old = p.sums.lookup(key) ?? PageReply { tab: page.n, kind: page.k.clone(), cpuMs: 0, memory: 0 }
+        p.sums.insert(key, PageReply { tab: old.tab, kind: old.kind.clone(), cpuMs: old.cpuMs + page.c / 1000, memory: old.memory + page.b * 1024 })
+    }
+}
+
+fn Pages.replies(p: Pages) -> Vec<PageReply> {
+    let out: Vec<PageReply> = []
+    for k in p.sums.keys_view() {
+        if p.sums.lookup(k) is .Some(x) { out.push(PageReply { tab: x.tab, kind: x.kind.clone(), cpuMs: x.cpuMs, memory: x.memory / p.times }) }
+    }
+    out.sort_by_key({ one => 0 - one.cpuMs })
+    out
+}

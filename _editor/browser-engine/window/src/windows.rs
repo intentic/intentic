@@ -39,6 +39,14 @@ pub fn who(browser: i32) -> Option<Who> {
         .cloned()
 }
 
+/// Every browser there is.
+pub fn everyone() -> Vec<(i32, Who)> {
+    let who = WHO.read().unwrap_or_else(PoisonError::into_inner);
+    who.iter()
+        .map(|(browser, whose)| (*browser, whose.clone()))
+        .collect()
+}
+
 pub fn born(browser: i32, whose: Who) {
     WHO.write()
         .unwrap_or_else(PoisonError::into_inner)

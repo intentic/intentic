@@ -252,7 +252,7 @@ const COMMANDS: &[&str] = &[
     "os_screen_status",
     "os_screen_allow",
     "os_screen_device",
-    // Intentic OS: this computer's network, Bluetooth, sound, screens, keyboard, pointer, power, time zone and drives (os_settings.rs).
+    // Intentic OS: this computer's network, Bluetooth, sound, screens, keyboard, pointer, power, time zone, usage and drives (os_settings.rs).
     "os_network_status",
     "os_wifi_list",
     "os_wifi_connect",
@@ -294,6 +294,9 @@ const COMMANDS: &[&str] = &[
     "os_clock_status",
     "os_time_zones",
     "os_time_zone_set",
+    "os_telemetry_show",
+    "os_telemetry_set",
+    "os_telemetry_capture",
     "os_drives_list",
     "os_drives_seen",
     "os_drive_words",

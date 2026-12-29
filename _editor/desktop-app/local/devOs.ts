@@ -9,14 +9,16 @@ import type {
     IntenticOsSoundStatus,
     IntenticOsWifiList,
 } from "@intentic/sandbox-contract/schemas/intentic-os";
+import { type Computer, type UsageGiven, usageVerbs } from "./devUsage";
 
 /* INTENTIC OS'S SCREEN STOOD IN FOR ON A DEV SERVER: what the app says of itself there (src-tauri/src/os.rs `kiosk`), and of
    the machine (shell/status.rs), so the signs and the clock on the strip can be looked at, and the settings under them
    (os_settings.rs) read and changed. A link for the app is dropped here, where a browser would stop at asking what to open
    it with. `?os=wired` is a computer with a cable and no Wi-Fi or Bluetooth, `?os=update` one with an update staged and a battery nearly
-   empty. */
+   empty. `?usage=` is what uses it (devUsage.ts). */
 
-const asked = new URLSearchParams(location.search).get(`os`);
+const search = new URLSearchParams(location.search);
+const asked = search.get(`os`);
 const isWired = asked === `wired`;
 const isWaiting = asked === `update`;
 
@@ -111,7 +113,7 @@ const changed = <Said>(said: Said): Said => {
 };
 
 // What each command is given; each reads what its own takes.
-interface Given {
+interface Given extends UsageGiven {
     readonly ssid?: string;
     readonly password?: string | null;
     readonly on?: boolean;
@@ -223,6 +225,8 @@ const VERBS: Readonly<Record<string, (given: Given) => unknown>> = {
         sound = { ...sound, output: outputs.outputs.find((one) => one.default)?.name ?? null };
         return changed(null);
     },
+    // SAFETY: a developer's own address; anything else than the five fails where it is looked up.
+    ...usageVerbs((search.get(`usage`) ?? (isWired ? `server` : `busy`)) as Computer),
     os_status: () => null,
     os_update: async () => {
         await sleep(4_000);

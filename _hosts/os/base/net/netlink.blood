@@ -10,7 +10,7 @@ const NLM_CREATE: u64 = 0x400
 const NLM_REPLACE: u64 = 0x100
 
 /// A request being built: a header, a fixed part, then attributes.
-priv fn message(kind: u64, flags: u64, fixed: [u8]) -> Vec<u8> {
+pub fn message(kind: u64, flags: u64, fixed: [u8]) -> Vec<u8> {
     let b = zeros(16)
     put16(mut b, 4, kind)
     put16(mut b, 6, flags | NLM_REQUEST)
@@ -19,7 +19,7 @@ priv fn message(kind: u64, flags: u64, fixed: [u8]) -> Vec<u8> {
     b
 }
 
-priv fn attribute(mut b: Vec<u8>, kind: u64, value: [u8]) {
+pub fn attribute(mut b: Vec<u8>, kind: u64, value: [u8]) {
     let head = zeros(4)
     put16(mut head, 0, 4 + value.len)
     put16(mut head, 2, kind)
@@ -64,7 +64,7 @@ priv fn talk(b: Vec<u8>) -> Vec<Vec<u8>> needs { Kernel } fails { std.os.Errno }
 }
 
 /// An attribute's value inside an answer, from the byte its attributes start at.
-priv fn find_attribute(m: [u8], from: u64, kind: u64) -> Option<Vec<u8>> {
+pub fn find_attribute(m: [u8], from: u64, kind: u64) -> Option<Vec<u8>> {
     let at = from
     while at + 4 <= m.len {
         let size = le16(m, at).to_u64()

@@ -111,7 +111,7 @@ priv fn supplies() -> Vec<Supply> needs { Kernel } {
     out
 }
 
-priv fn supply_says(name: str, what: str) -> str needs { Kernel } { (read_text("$SUPPLIES/$name/$what") ?? "").trim() }
+pub fn supply_says(name: str, what: str) -> str needs { Kernel } { (read_text("$SUPPLIES/$name/$what") ?? "").trim() }
 
 pub fn power_service() needs { Kernel } {
     let events = uevent_socket() catch { std.os.Errno { code } => { warn("power", errno_text(code)); return () } }

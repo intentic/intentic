@@ -6,6 +6,8 @@ import { type Capability, deviceScopesOn } from "@intentic/sandbox-contract/sche
 import { stubEnv } from "@intentic/testing/bun";
 import { fileInstalls, grantFiles } from "../../hosts/enrollment/file-access.js";
 import { fileStandingKeys } from "../../hosts/enrollment/standing-keys.js";
+import { report, steps } from "../../hosts/os-usage/usage.testing.js";
+import { fileUsageStore } from "../../hosts/os-usage/usage-store.js";
 import { HOST_PEER } from "../../hosts/host-peer.js";
 import { createPeerHub, type PeerClient } from "../../peers/peer-hub.js";
 import { filePeerStore } from "../../peers/peer-store.js";
@@ -35,6 +37,7 @@ const tempCtx = ({ root = mkdtempSync(join(tmpdir(), "host-cap-")), cards = [], 
         historyRoot: mkdtempSync(join(tmpdir(), "cap-history-")),
         hosts: { enrolled: async () => false },
         standingKeys: fileStandingKeys(mkdtempSync(join(tmpdir(), "cap-history-"))),
+        osUsage: fileUsageStore(mkdtempSync(join(tmpdir(), "cap-history-"))),
         hostHub: { online: () => facts !== undefined, state: () => (facts === undefined ? { online: false } : { online: true, facts }) },
     } as unknown as CapabilityCtx;
     return { ctx, root };
@@ -212,4 +215,16 @@ test("a card's standing key follows its new name and goes with the card", async 
     expect(await ctx.standingKeys.find(key)).toEqual({ card: "desk", several: false });
     await deviceHandler.remove?.(ctx, "desk", laptop.config);
     expect(await ctx.standingKeys.find(key)).toBeUndefined();
+});
+
+test("what was kept of a computer's use follows its card's new name and goes with the card", async () => {
+    const { ctx } = await pairedMachine();
+    const usage = fileUsageStore(mkdtempSync(join(tmpdir(), "cap-history-")));
+    const at = Date.now() - 60 * 60_000;
+    await usage.take("rog", report(steps(at, 1)));
+    const kept = { ...ctx, osUsage: usage };
+    await deviceHandler.rename.carry?.(kept, "rog", "desk", laptop.config);
+    expect((await usage.span("desk"))?.since).toBe(at);
+    await deviceHandler.remove?.(kept, "desk", laptop.config);
+    expect(await usage.span("desk")).toBeUndefined();
 });
