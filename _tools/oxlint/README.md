@@ -13,6 +13,7 @@ The lint setup: a hook that runs after each agent edit, and extra rules that app
 
 - [lint-edit.mjs](lint-edit.mjs): the hook.
 - [added.mjs](added.mjs): finds what an edit added.
+- [in-process.mjs](in-process.mjs): runs oxlint inside the hook, with no second process.
 - [../../.oxlintrc.json](../../.oxlintrc.json): the rules and why each exception exists.
 - [../../.oxlintrc.plugins.json](../../.oxlintrc.plugins.json): the plugin rules.
 - [anti-slop/index.ts](anti-slop/index.ts): the plugin.

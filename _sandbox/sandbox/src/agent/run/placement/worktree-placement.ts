@@ -10,6 +10,8 @@ import { opt } from "../../../opt.js";
 import { branchLinesOf } from "../../../conversations/land/branch/branch-land.js";
 import { agentRepoReview, anchorOf } from "../../../conversations/land/agent-changes.js";
 import { headSha } from "../../../git/changes/changes.js";
+import { readOnFeed } from "../../../git/feed/checkout-feed.js";
+import { committedGitlinks } from "../../../git/gitlinks/gitlinks.js";
 import { followedParent, landTargetOf, type Upstream, upstreamOf, underLeases } from "../../../conversations/land/land-target.js";
 import { isIsolated, worktreeOf } from "../../../conversations/registry/agents-store.js";
 import type { ConversationWorktree } from "../../../conversations/worktrees/worktrees.js";
@@ -290,6 +292,35 @@ export interface WorktreeSteps extends LandingHooks {
     readonly run: (worktree: WorktreeRun) => AsyncIterable<AgentEvent>;
 }
 
+// Whether a main checkout holds nothing a version commit would take: nothing uncommitted, an executable bit included, and
+// no gitlink in HEAD, which such a commit may take out (git/remote/root-repo.ts nothingToCapture, asked again under the
+// lock wherever this says otherwise). Read once per change netd counted there (git/feed), so a checkout nobody touched
+// since the last turn opened costs no git.
+const nothingToVersion = async (main: string): Promise<boolean> => {
+    try {
+        return await readOnFeed("nothing-to-version", main, defaultGit, async () => {
+            const status = ["--no-optional-locks", "-c", "core.fileMode=true", "status", "--porcelain", "-z", "--untracked-files=normal", "--ignore-submodules=dirty"];
+            if ((await defaultGit(main, status)).stdout !== "") {
+                return false;
+            }
+            const head = await headSha(main);
+            return head !== undefined && (await committedGitlinks(main, head)).length === 0;
+        });
+    } catch {
+        // a checkout git cannot answer for is the version step's to try, and to say why it could not.
+        return false;
+    }
+};
+
+// The owner's own edits committed in those of `repos` that hold any (WorktreeSteps.versionMain), the rest left alone
+// (2026-12-29): each took its repository's lock to find that out, one after another, and so waited out every land and
+// checkout going on in repositories the turn had nothing to read from.
+const versionEdited = async (deps: Pick<Services, "agentWorktrees">, steps: Pick<WorktreeSteps, "versionMain">, repos: readonly string[]): Promise<void> => {
+    const clean = await Promise.all(repos.map((repo) => nothingToVersion(deps.agentWorktrees.mainDir(repo))));
+    const edited = repos.filter((_, at) => clean[at] !== true);
+    await (edited.length === 0 ? undefined : steps.versionMain(edited));
+};
+
 // The sandbox's generated skills, which git does not carry, handed to the checkout (generated-skills.ts). After the
 // rebase, which can take a branch's committed copies away, so the turn opens on the live ones. A fenced checkout is cut
 // to its folders and never held `.agents`, so it is left as it is. Best-effort: a turn without them still runs.
@@ -373,7 +404,7 @@ export const worktreePlacement = (
             const before = new Set((worktreeOf(entry)?.repos ?? []).map(({ repo }) => repo));
             await (before.size === 0 ? undefined : coverCheckpoints(deps, conversationId, worktree.repos.filter(({ repo }) => !before.has(repo))));
             clock.mark("cover");
-            await steps.versionMain(worktree.repos.map(({ repo }) => repo));
+            await versionEdited(deps, steps, worktree.repos.map(({ repo }) => repo));
             clock.mark("version-main");
             const synced = await unlessStopped(turn.signal, rebaseLeased());
             clock.mark("rebase");
@@ -404,7 +435,7 @@ export const worktreePlacement = (
             const releases = [
                 turnTakesRepos(conversationId, takeRepos),
                 siblingOpener(worktree.cwd, async (repos) => {
-                    await steps.versionMain(repos);
+                    await versionEdited(deps, steps, repos);
                     await giveCheckouts(deps, conversationId, repos);
                 }),
             ];

@@ -2,12 +2,13 @@ import { readFile, statfs } from "node:fs/promises";
 import { cpus, freemem, loadavg, availableParallelism, platform, totalmem } from "node:os";
 import { dirname } from "node:path";
 import { errnoCode, undefinedIfMissing } from "@intentic/base/errors";
+import { cachedAsync } from "@intentic/base/held";
 import { parseJsonWith } from "@intentic/base/json";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { HostStats } from "@intentic/sandbox-contract/schemas/device-stacks";
 import { z } from "zod";
 import { assertScope } from "../../policy.js";
-import { type Docker, machineDocker, READ_TIMEOUT_MS, stacksRoot } from "./stacks.js";
+import { type Docker, machineDocker, machineEngine, READ_TIMEOUT_MS, stacksRoot } from "./stacks.js";
 
 /* HOW FULL THIS MACHINE IS (2026-11-25), for the Deployments extension's low-disk and low-memory alerts (HostStatsSchema
    in schemas/device-stacks.ts): free space where Docker keeps its images and volumes and where the stacks live, memory a new
@@ -37,6 +38,10 @@ const diskAt = async (role: Disk["role"], path: string, nearest: boolean): Promi
 
 // Where Docker keeps its data, as its engine says, or undefined when it does not answer.
 const dockerRoot = async (docker: Docker): Promise<string | undefined> => {
+    const told = docker === machineDocker ? await machineEngine.rootDir() : undefined;
+    if (told !== undefined) {
+        return told;
+    }
     const result = await docker(["info", "--format", "{{json .DockerRootDir}}"], { timeoutMs: READ_TIMEOUT_MS });
     const root = result.status === 0 ? parseJsonWith(result.stdout.trim(), z.string()) : undefined;
     return root === undefined || root === "" ? undefined : root;
@@ -69,7 +74,13 @@ const readHostStats = async (docker: Docker): Promise<HostStats> => {
     };
 };
 
+// (2026-12-29) One reading for every sandbox and board that polls it: a disk does not fill in ten seconds.
+const HOST_STATS_MS = 10_000;
+// allow(module-state): facts of this one machine, by the endpoint docker is pointed at
+const readings = cachedAsync<string, HostStats>({ ttlMs: HOST_STATS_MS });
+
 export const hostStats = async (scopes: DeviceScopes, docker: Docker = machineDocker): Promise<string> => {
     assertScope(scopes, "shell");
-    return JSON.stringify(await readHostStats(docker));
+    const read = () => readHostStats(docker);
+    return JSON.stringify(await (docker === machineDocker ? readings.get(process.env["DOCKER_HOST"] ?? "", read) : read()));
 };

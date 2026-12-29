@@ -27,6 +27,7 @@ import {
     READ_TIMEOUT_MS,
     runSteps,
     type StepRun,
+    stacksChanged,
     stacksRoot,
 } from "./stacks.js";
 
@@ -235,6 +236,8 @@ export const deployStack = async (
                 throw error;
             }
             throw new Error(hideSecrets(errorMessage(error), secrets), { cause: error });
+        } finally {
+            stacksChanged();
         }
     });
 };

@@ -73,6 +73,9 @@ const armArgs = (): string[] => [
     TMUX_CHANGED_CHANNEL,
 ];
 
+/** Fast re-arm for a server whose hooks are already installed: print the stamp and wait, skipping 12 redundant set-hooks. */
+const waitArgs = (): string[] => ["display-message", "-p", TMUX_STAMP_FORMAT, ";", "wait-for", TMUX_CHANGED_CHANNEL];
+
 /** The default server's socket, as a tmux client given no `-L` or `-S` finds it. */
 const tmuxSocketPath = (env: NodeJS.ProcessEnv = process.env, uid: number = process.getuid?.() ?? 0): string => {
     const inside = env["TMUX"]?.split(",")[0];
@@ -286,6 +289,8 @@ export const createTmuxWatch = (deps: TmuxWatchDeps): TmuxWatch => {
     let waiter: ChildProcess | undefined;
     let unwatchDir: (() => void) | undefined;
 
+    let hooksServerPid: number | undefined;
+
     const armed = (stamp: string): void => {
         // The waiter hears the server go from here on.
         unwatchDir?.();
@@ -299,6 +304,15 @@ export const createTmuxWatch = (deps: TmuxWatchDeps): TmuxWatch => {
         if (server !== undefined) {
             known.serverPid = server;
             deps.onServer?.(server);
+            // If a fast waitArgs arm landed on a restarted server, install hooks right away so no change goes unannounced.
+            if (hooksServerPid !== server) {
+                hooksServerPid = undefined;
+                const stale = waiter;
+                waiter = undefined;
+                stale?.kill();
+                arm();
+                return;
+            }
         }
         changes.tell(known.generation);
     };
@@ -328,6 +342,7 @@ export const createTmuxWatch = (deps: TmuxWatchDeps): TmuxWatch => {
     const lost = (error: Error): void => {
         known.serverPid = undefined;
         known.armedStamp = undefined;
+        hooksServerPid = undefined;
         known.blind ||= !isNoTmuxServer(error);
         known.refusal = known.blind ? noteRefusal(deps.logger, error, known.refusal) : known.refusal;
         watchForServer();
@@ -342,18 +357,34 @@ export const createTmuxWatch = (deps: TmuxWatchDeps): TmuxWatch => {
             return;
         }
         known.socketMoved = false;
-        const child = spawnTmux(armArgs());
+        const needHooks = known.serverPid === undefined || hooksServerPid !== known.serverPid;
+        const child = spawnTmux(needHooks ? armArgs() : waitArgs());
         waiter = child;
-        followWaiter(child, armed, ({ code, stamped, error }) => {
-            waiter = waiter === child ? undefined : waiter;
-            known.generation += 1;
-            // A change, or a server's goodbye to its waiters as it exits: the next arm says which.
-            if (!stopped && code === 0 && stamped) {
-                arm();
-            } else if (!stopped) {
-                lost(error);
-            }
-        });
+        followWaiter(
+            child,
+            (stamp) => {
+                if (needHooks) {
+                    const pid = Number(stamp.split(" ")[0]);
+                    if (Number.isInteger(pid) && pid > 0) {
+                        hooksServerPid = pid;
+                    }
+                }
+                armed(stamp);
+            },
+            ({ code, stamped, error }) => {
+                if (waiter !== child) {
+                    return;
+                }
+                waiter = undefined;
+                known.generation += 1;
+                // A change, or a server's goodbye to its waiters as it exits: the next arm says which.
+                if (!stopped && code === 0 && stamped) {
+                    arm();
+                } else if (!stopped) {
+                    lost(error);
+                }
+            },
+        );
     }
 
     return {

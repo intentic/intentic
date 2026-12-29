@@ -7,7 +7,7 @@ import { ORPCError } from "@orpc/server";
 import { extract } from "tar-stream";
 import { gitOut } from "../../harness/route-fakes.testing.js";
 import { committedStack, repoFolder } from "./device-stack-bundle.js";
-import { deployDeviceStack } from "./device-stacks.js";
+import { deployDeviceStack, deviceStacks } from "./device-stacks.js";
 import { STACK_DEVICE, stackDevice, type StackDeviceOptions } from "./device-stacks.testing.js";
 
 // A deploy against real git: which repository and which compose file it resolves, that only the last commit is packed
@@ -175,4 +175,16 @@ test("the computer refusing what this sandbox sends is FORBIDDEN in its words, t
     });
     await expect(deployDeviceStack(onAsking.services, { id: STACK_DEVICE, name: "shop", repo: "shop" })).rejects.toMatchObject({ code: "FORBIDDEN", message: said });
     expect(onAsking.staging.map((op) => op.op)).toEqual(["have"]);
+});
+
+test("a stack just deployed is in the next listing of the computer's stacks", async () => {
+    await repoAt(root, "shop", { "compose.yaml": "services: {}\n" });
+    const { services, tools } = stackDevice({
+        root,
+        tool: async ({ tool }) => ({ text: JSON.stringify(tool === "list_stacks" ? { root: "/srv", stacks: [] } : deployed) }),
+    });
+    await deviceStacks(services, STACK_DEVICE);
+    await deployDeviceStack(services, { id: STACK_DEVICE, name: "shop", repo: "shop" });
+    await deviceStacks(services, STACK_DEVICE);
+    expect(tools.map((call) => call.tool)).toEqual(["list_stacks", "deploy_stack", "list_stacks"]);
 });

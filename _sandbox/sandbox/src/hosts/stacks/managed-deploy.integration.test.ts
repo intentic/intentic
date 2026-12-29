@@ -8,6 +8,7 @@ import { gitOut } from "../../harness/route-fakes.testing.js";
 import { markerFor } from "../../secrets/marks/secret-marks.js";
 import type { SecretUse } from "../../secrets/secret-uses.js";
 import { memoryGrants } from "../../grants/grants.js";
+import { deviceStacks } from "./device-stacks.js";
 import { STACK_DEVICE, stackDevice, type ToolAnswer, type ToolCall } from "./device-stacks.testing.js";
 import { deployManaged, type ManagedDeployDeps } from "./managed-deploy.js";
 
@@ -172,4 +173,14 @@ test("a named commit resolves to its full sha, and one the checkout lacks is fet
     await expect(deployManaged(deps, { ...INPUT, commit: "deadbeef00" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(fetched).toEqual([join(root, "shop")]);
     expect(tools.filter((call) => call.tool === "deploy_stack")).toHaveLength(1);
+});
+
+test("whose stack it would replace is read off the computer now, not off the boards' last listing, and they list anew after it", async () => {
+    const { deps, tools, services } = fixture();
+    const boards = () => deviceStacks(services, STACK_DEVICE);
+    await boards();
+    await deployManaged(deps, INPUT);
+    await boards();
+    await boards();
+    expect(tools.map((call) => call.tool)).toEqual(["list_stacks", "list_stacks", "deploy_stack", "list_stacks"]);
 });

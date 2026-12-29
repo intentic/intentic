@@ -1,0 +1,29 @@
+/// Which checkouts have each watch in their tree: a notice names a watch and no checkout. Kept by `netd.feed.dirs`, which has the same
+/// the other way round.
+namespace netd.feed.holders
+
+pub struct Holders { priv ids: std.Map<i32, Vec<u64>> }
+
+pub fn Holders.new() -> Holders { Holders { ids: std.Map.new() } }
+
+pub fn Holders.has(h: Holders, wd: i32) -> bool { h.ids.contains(wd) }
+
+/// The checkouts that have `wd`, none when none does.
+pub fn Holders.of(h: Holders, wd: i32) -> Vec<u64> { h.ids.get_cloned(wd) ?? [] }
+
+pub fn Holders.add(mut h: Holders, wd: i32, id: u64) {
+    let ids: Vec<u64> = h.ids.remove(wd) ?? []
+    if !ids.contains(id) { ids.push(id) }
+    h.ids.insert(wd, ids)
+}
+
+pub fn Holders.remove(mut h: Holders, wd: i32, id: u64) {
+    let ids: Vec<u64> = h.ids.remove(wd) ?? return
+    ids.retain { other => other != id }
+    if !ids.is_empty() { h.ids.insert(wd, ids) }
+}
+
+/// Every watch is gone with the instance they were of.
+pub fn Holders.clear(mut h: Holders) { h.ids.clear() }
+
+pub fn Holders.len(h: Holders) -> u64 { h.ids.len() }

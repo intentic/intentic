@@ -44,6 +44,7 @@ import type { Services } from "../../composition.js";
 import { DEVICE_ANSWER_MARGIN_MS, DEVICE_CALL_CEILING_MS, QUICK_CALL_MS } from "../../peers/device-call-deadline.js";
 import { type DeviceNeed, deviceClientFor, parsedToolAnswer, relayTool } from "../devices/device-tool-relay.js";
 import { committedStack, type PackedTree, repoFolder, withPackedTree } from "./device-stack-bundle.js";
+import { createDevicePolls, type DevicePolls } from "../runs/device-runs.js";
 import { alreadyStaged, type StagedBundle, stageBundle, type StagingDeadlines } from "../runs/device-staging.js";
 import type { HostClient } from "../host-peer.js";
 
@@ -78,23 +79,61 @@ const PROGRAMS: DeviceNeed = { feature: DEVICE_FEATURE_PROGRAMS, to: "receive wh
 // are strict and would refuse them, so it is refused here first, saying to update it.
 const STACKS_MANAGED: DeviceNeed = { feature: DEVICE_FEATURE_STACKS_MANAGED, to: "take a stack this sandbox manages (its .env, registry logins, hooks, health checks and image pins)" };
 
+// What the boards poll of each computer, one read shared by all of them (../runs/device-runs.ts createDevicePolls).
+interface StackPolls {
+    readonly stacks: DevicePolls<DeviceStacks>;
+    readonly host: DevicePolls<HostStats>;
+}
+
+const POLL_FRESH_MS = 5_000;
+const POLL_STALE_MS = 30_000;
+// A call that got no answer, or none that reads as one. A switched-off tool or an old agent has words of its own.
+const unanswered = (_id: string, error: Error): boolean => error instanceof ORPCError && error.code === "BAD_GATEWAY";
+
+// Kept per hub, whose connections they are read over: a daemon has one, and each suite's fake its own.
+const pollsOfHub = new WeakMap<StackServices["hostHub"], StackPolls>();
+const pollsOf = ({ hostHub }: Pick<StackServices, "hostHub">): StackPolls => {
+    const held = pollsOfHub.get(hostHub);
+    if (held !== undefined) {
+        return held;
+    }
+    const options = { freshMs: POLL_FRESH_MS, staleMs: POLL_STALE_MS, silent: unanswered };
+    const polls: StackPolls = { stacks: createDevicePolls(options), host: createDevicePolls(options) };
+    pollsOfHub.set(hostHub, polls);
+    return polls;
+};
+
+// Something done to a computer's stacks: no listing read before it ended is given after it, however it ended.
+const changingStacks = async <T>(services: StackServices, id: string, change: () => Promise<T>): Promise<T> => {
+    const { stacks } = pollsOf(services);
+    stacks.forget(id);
+    try {
+        return await change();
+    } finally {
+        stacks.forget(id);
+    }
+};
+
 // Every compose project on the computer, as `list_stacks` reads them.
 export const deviceStacks = async (services: StackServices, id: string): Promise<DeviceStacks> => {
-    deviceClientFor(services, id, [STACKS]);
-    return parsedToolAnswer(id, "list_stacks", await relayTool(services, id, "list_stacks", {}, READ_DEADLINE_MS), DeviceStacksSchema);
+    const client = deviceClientFor(services, id, [STACKS]);
+    const ask = async () => parsedToolAnswer(id, "list_stacks", await relayTool(services, id, "list_stacks", {}, READ_DEADLINE_MS), DeviceStacksSchema);
+    return await pollsOf(services).stacks.read(id, ask, client);
 };
 
 // (2026-11-25) How full the computer is (`host_stats`): its Docker and stacks disks, memory and load, for the Deployments
 // extension's monitor (`GET /system/devices/{id}/host-stats`).
 const HOST_STATS: DeviceNeed = { feature: DEVICE_FEATURE_HOST_STATS, to: "say how full its disks and memory are" };
 export const deviceHostStats = async (services: StackServices, id: string): Promise<HostStats> => {
-    deviceClientFor(services, id, [HOST_STATS]);
-    return parsedToolAnswer(id, "host_stats", await relayTool(services, id, "host_stats", {}, READ_DEADLINE_MS), HostStatsSchema);
+    const client = deviceClientFor(services, id, [HOST_STATS]);
+    const ask = async () => parsedToolAnswer(id, "host_stats", await relayTool(services, id, "host_stats", {}, READ_DEADLINE_MS), HostStatsSchema);
+    return await pollsOf(services).host.read(id, ask, client);
 };
 
 export const deviceStackOp = async (services: StackServices, input: DeviceStackOpInput): Promise<StackOpResult> => {
     deviceClientFor(services, input.id, [STACKS]);
-    return { output: await relayTool(services, input.id, "stack_action", { name: input.name, op: input.op }, OP_DEADLINE_MS) };
+    const act = () => relayTool(services, input.id, "stack_action", { name: input.name, op: input.op }, OP_DEADLINE_MS);
+    return { output: await changingStacks(services, input.id, act) };
 };
 
 export const deviceStackLogs = async (services: StackServices, input: DeviceStackLogsInput): Promise<StackLogs> => {
@@ -163,14 +202,19 @@ export const deployDeviceStack = async (services: StackServices, input: DeviceSt
     const { commit, composeFile } = await committedStack(dir, input.repo, input.composeFile);
     const source = await withPackedTree(dir, input.repo, commit, (packed) => staged(client, input.id, input.name, packed));
     const args: DeployStackToolArgs = { source, name: input.name, composeFile, commit };
-    const text = await relayTool(services, input.id, "deploy_stack", args, DEPLOY_DEADLINE_MS);
+    const text = await changingStacks(services, input.id, () => relayTool(services, input.id, "deploy_stack", args, DEPLOY_DEADLINE_MS));
     const deployed = parsedToolAnswer(input.id, "deploy_stack", text, DeployedSchema);
     return { stack: input.name, path: deployed.path, commit, output: deployed.output };
 };
 
 // (2026-11-25) MANAGED DEPLOYS (managed-deploy.ts): the computer's client once its agent can take every part of one,
 // refused before anything is packed or carried otherwise, in the hub's words (offline) or saying which update it needs.
-export const managedStackClient = (services: StackServices, id: string): HostClient => deviceClientFor(services, id, [STACKS, PROGRAMS, STACKS_MANAGED]);
+// The deploy reads next whose stack it would replace, so the boards' last listing does not stand for it.
+export const managedStackClient = (services: StackServices, id: string): HostClient => {
+    const client = deviceClientFor(services, id, [STACKS, PROGRAMS, STACKS_MANAGED]);
+    pollsOf(services).stacks.forget(id);
+    return client;
+};
 
 // What the managed deploy hands the machine besides the tree: the managed fields of deploy_stack's args, rendered already.
 export type ManagedStackFields = Omit<DeployStackToolArgs, "source" | "name" | "composeFile" | "commit">;
@@ -201,7 +245,7 @@ export const deployManagedStack = async (services: StackServices, input: Managed
     const args: DeployStackToolArgs = { source, name: input.name, composeFile: input.composeFile, commit: input.commit, ...input.fields };
     let text: string;
     try {
-        text = await relayTool(services, input.id, "deploy_stack", args, DEPLOY_DEADLINE_MS);
+        text = await changingStacks(services, input.id, () => relayTool(services, input.id, "deploy_stack", args, DEPLOY_DEADLINE_MS));
     } catch (error) {
         // relayTool says FORBIDDEN for every answer the machine marked an error, which for deploy_stack is the deploy
         // failing there (its switches and the stack's owner were read by the stack list and the staging before this),

@@ -249,15 +249,23 @@ const portsRoutes = (services: Services) =>
         ...services,
         bridgeHeads: createBridgeHeads(services.config.historyRoot),
         claimsOf: (listeners) => {
-            const sessions = new Map<string, string | undefined>();
-            for (const id of services.agents.ids()) {
-                const session = services.conversations.sessionIdOf(id);
-                const name = session === undefined ? undefined : agentSessionName(session);
-                if (name !== undefined) {
-                    sessions.set(name, sessions.has(name) ? undefined : id);
+            // Build the tmux session -> conversation map lazily on first lookup: most /ports polls have no agent-session
+            // listeners at all, avoiding a scan of all live + archived conversation ids on every poll.
+            let sessions: Map<string, string | undefined> | undefined;
+            const lookup = (session: string): string | undefined => {
+                if (sessions === undefined) {
+                    sessions = new Map<string, string | undefined>();
+                    for (const id of services.agents.ids()) {
+                        const sid = services.conversations.sessionIdOf(id);
+                        const name = sid === undefined ? undefined : agentSessionName(sid);
+                        if (name !== undefined) {
+                            sessions.set(name, sessions.has(name) ? undefined : id);
+                        }
+                    }
                 }
-            }
-            return reattributeHandedPorts(services, listeners, (session) => sessions.get(session));
+                return sessions.get(session);
+            };
+            return reattributeHandedPorts(services, listeners, lookup);
         },
     });
 

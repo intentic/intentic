@@ -374,6 +374,8 @@ export interface AgentsRegistry {
     readonly list: () => RosterCard[];
     // The archive, newest first; read on demand, never broadcast.
     readonly listArchived: () => AgentSummary[];
+    // How many conversations (live and archived) carry a seal, maintained in O(1) so seal-jail checks never project every summary.
+    readonly sealedCount: () => number;
     readonly get: (id: string) => AgentSummary | undefined;
     // The persisted entry, including the per-repo bases diff and land need.
     readonly entry: (id: string) => PersistedAgent | undefined;
@@ -680,7 +682,15 @@ export const createFleet = (
     // thousands of archived conversations.
     const entries = new Map<string, PersistedAgent>();
     const boardIds = new Set<string>();
+    let sealedTotal = 0;
     const putEntry = (next: PersistedAgent): void => {
+        const previous = entries.get(next.id);
+        if (previous?.seal !== undefined) {
+            sealedTotal -= 1;
+        }
+        if (next.seal !== undefined) {
+            sealedTotal += 1;
+        }
         entries.delete(next.id);
         entries.set(next.id, next);
         boardIds.delete(next.id);
@@ -689,6 +699,9 @@ export const createFleet = (
         }
     };
     const deleteEntry = (id: string): void => {
+        if (entries.get(id)?.seal !== undefined) {
+            sealedTotal -= 1;
+        }
         entries.delete(id);
         boardIds.delete(id);
     };
@@ -1086,6 +1099,7 @@ export const createFleet = (
         init: async () => {
             entries.clear();
             boardIds.clear();
+            sealedTotal = 0;
             const loaded = store.agents.load().map(restored).map(withHomeTitle);
             for (const entry of loaded) {
                 putEntry(entry);
@@ -1136,6 +1150,7 @@ export const createFleet = (
                 .filter((entry) => entry.archivedAt !== undefined)
                 .toSorted((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0))
                 .map(summaryOf),
+        sealedCount: () => sealedTotal,
         get: (id) => {
             const entry = entryOf(id);
             return entry === undefined ? undefined : cardOf(entry);

@@ -294,13 +294,15 @@ COPY --from=trees editor-copy /opt/intentic-editor-copy
 # chmod also checks that every CLI shipped. lsp starts a fresh compiler per request; OCR needs the privacy pack's models or exits 2.
 # fileq supplies Git textconv and rg document search; daemon diff routes use --no-textconv and render derived sides separately.
 # memory-room shares the daemon's admission formula and fails open when the daemon or CLI is unavailable.
+# native/build.sh compiles the daemon's C helpers with the tools stage's own compiler; pane-log-clean is one of them, since
+# there is one of it for every open pane (its TypeScript, dist/logs/pane-log-clean.js, does the same in 30 to 50 times the memory).
 RUN chmod +x /opt/sandbox/node_modules/@intentic/lsp/dist/cli.js \
         /opt/sandbox/node_modules/@intentic/webq/dist/cli.js \
         /opt/sandbox/node_modules/@intentic/fileq/dist/cli.js \
         /opt/sandbox/node_modules/@intentic/fileq/bin/fileq-rg-pre \
         /opt/sandbox/node_modules/@intentic/ocr/dist/cli.js \
         /opt/sandbox/node_modules/@intentic/constants/src/memory-room.mjs \
-        /opt/sandbox/dist/logs/pane-log-clean.js \
+    && bash /opt/sandbox/native/build.sh \
     && ln -s /opt/sandbox/node_modules /usr/local/bin/node_modules \
     && ln -s /opt/sandbox/node_modules/@intentic/lsp/dist/cli.js /usr/local/bin/lsp \
     && ln -s /opt/sandbox/node_modules/@intentic/webq/dist/cli.js /usr/local/bin/webq \
@@ -308,7 +310,7 @@ RUN chmod +x /opt/sandbox/node_modules/@intentic/lsp/dist/cli.js \
     && ln -s /opt/sandbox/node_modules/@intentic/fileq/bin/fileq-rg-pre /usr/local/bin/fileq-rg-pre \
     && ln -s /opt/sandbox/node_modules/@intentic/ocr/dist/cli.js /usr/local/bin/ocr \
     && ln -s /opt/sandbox/node_modules/@intentic/constants/src/memory-room.mjs /usr/local/bin/memory-room \
-    && ln -s /opt/sandbox/dist/logs/pane-log-clean.js /usr/local/bin/pane-log-clean \
+    && ln -s /opt/sandbox/native/build/pane-log-clean /usr/local/bin/pane-log-clean \
     && fileq git-attributes > /etc/gitattributes \
     && git config --global core.attributesFile /etc/gitattributes \
     && git config --global diff.fileq.textconv 'fileq read --plain' \

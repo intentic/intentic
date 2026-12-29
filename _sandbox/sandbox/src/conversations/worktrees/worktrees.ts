@@ -24,11 +24,12 @@ import { claudeStoreOf, type StoreOwner } from "../../sessions/session-store.js"
 import { mirroredDirs, overlaysDir, PACKAGE_STORE, type TurnIsolation } from "./isolation.js";
 import { coneForScope } from "./worktree-cone.js";
 import { addWorktree } from "./lifecycle/checkout-aside.js";
-import { addWorktreeShared } from "./lifecycle/shared-checkout.js";
+import { placeWorktreeShared } from "./lifecycle/shared-checkout.js";
 import { mirrorLinks } from "./mirror-links.js";
 import { createRepoLock, type RepoLockMode } from "../../store/git/repo-lock.js";
 import { keepLocalFiles } from "./lifecycle/local-files.js";
 import { isVacant, refillCheckout } from "./lifecycle/rebuilt-checkout.js";
+import { createCheckoutFills, type Fill } from "./lifecycle/checkout-fills.js";
 import { includeIntoCheckout } from "./lifecycle/worktree-include.js";
 import { type HookPlace, runArchiveHooks, runSetupHooks } from "./lifecycle/checkout-hooks.js";
 import { uncoverRepos, viewIsLive } from "./siblings/live-views.js";
@@ -235,6 +236,21 @@ export const createAgentWorktrees = (
         });
     };
 
+    const fills = createCheckoutFills();
+    // `task` under the repo's lock, then, with the lock let go, whatever checkout it placed there written out: `leave`
+    // hands over what writes it (checkout-fills.ts). Fails as either does.
+    const placing = async <T>(id: string, repo: string, task: (leave: (fill: Fill) => void) => Promise<T>): Promise<T> => {
+        const caller = gitCallerWith(currentGitCaller(), "fill");
+        let filled: Promise<void> | undefined;
+        const answer = await withRepoLock(repo, () =>
+            task((fill) => {
+                filled = fills.start(repo, worktreeDir(id, repo), () => perf.track("git.checkout.fill", { repo }, () => withGitCaller(caller, fill)));
+            }),
+        );
+        await filled;
+        return answer;
+    };
+
     // What HEAD or a full ref name resolves to, undefined when nothing: exit 1 is `-q --verify`'s own "no such thing".
     // Any other failure throws, since a git that could not run has said nothing about the name. Off the ref files where
     // they hold it (store/git/head-files.ts): composing a new conversation asks four names of every repository.
@@ -300,7 +316,15 @@ export const createAgentWorktrees = (
     const outOfTree = async (repo: string): Promise<void> =>
         options.relocateGitDirs?.() === true ? convergeJoinedRepo(workspace, historyRoot, logger, repo, git) : undefined;
 
-    const createOne = async (id: string, repo: string, pinned?: string, fence?: Fence, scope?: Fence): Promise<{ repo: string; base: string } | undefined> => {
+    // Under the repo's lock, which it leaves the files' writing past (`placing`).
+    const createOne = async (
+        id: string,
+        repo: string,
+        leave: (fill: Fill) => void,
+        pinned?: string,
+        fence?: Fence,
+        scope?: Fence,
+    ): Promise<{ repo: string; base: string } | undefined> => {
         const main = mainDir(repo);
         await outOfTree(repo);
         const base = pinned ?? (await composableHead(repo));
@@ -311,12 +335,16 @@ export const createAgentWorktrees = (
         const target = worktreeDir(id, repo);
         const cone = coneForScope(fence, scope, repo);
         const standing = await standingOne(id, repo, base);
-        if (standing === undefined) {
-            // A crash between branch creation and checkout leaves the branch without a dir; attach it, don't recreate.
-            await addWorktree(main, target, branch, base, await branchExists(main, branch), { historyRoot, logger, id, repo, target }, cone, git);
-        }
-        // The ignored files the repository's `.worktreeinclude` names, copied from the main checkout (worktree-include.ts).
-        await includeIntoCheckout({ main, target, id, repo, logger }, git, cone);
+        const fill =
+            standing === undefined
+                ? // A crash between branch creation and checkout leaves the branch without a dir; attach it, don't recreate.
+                  await addWorktree(main, target, branch, base, await branchExists(main, branch), { historyRoot, logger, id, repo, target }, cone, git)
+                : undefined;
+        leave(async () => {
+            await fill?.();
+            // The ignored files the repository's `.worktreeinclude` names, copied from the main checkout (worktree-include.ts).
+            await includeIntoCheckout({ main, target, id, repo, logger }, git, cone);
+        });
         // The state dir needs nothing here: tracked slice checks out normally; untracked binds via the namespace.
         return standing ?? { repo, base };
     };
@@ -430,8 +458,35 @@ export const createAgentWorktrees = (
         return outcome !== "gone";
     };
 
-    const repairOne = async (id: string, repo: string): Promise<void> => {
+    // Checkouts on their way off the disk, from before their repo's lock is asked for.
+    const departing = new Set<string>();
+    // `task`, which takes the checkout away, under the repo's lock and once its files are written.
+    const takingAway = async (id: string, repo: string, task: () => Promise<void>): Promise<void> => {
         const target = worktreeDir(id, repo);
+        departing.add(target);
+        try {
+            await withRepoLock(repo, async () => {
+                await fills.settled(target);
+                await task();
+            });
+        } finally {
+            departing.delete(target);
+        }
+    };
+
+    // Whether a checkout needs nothing of repairOne, told by a few file reads with no lock taken (2026-12-29): the state
+    // nearly every turn after a conversation's first finds each of its repos in, and each turn used to wait out whatever
+    // held one of them, a land or another conversation's checkout. One that is being written or taken away, or whose repo
+    // still has its git dir in its folder, is repairOne's to judge under the lock.
+    const standsWhole = async (id: string, repo: string): Promise<boolean> => {
+        const target = worktreeDir(id, repo);
+        const settled = repo === "root" || options.relocateGitDirs?.() !== true || (await lstat(join(mainDir(repo), ".git")).catch(undefinedIfMissing))?.isFile() === true;
+        return settled && (await linked(id, repo)) && !(await isLockedByAdding(target)) && !departing.has(target);
+    };
+
+    const repairOne = async (id: string, repo: string, leave: (fill: Fill) => void): Promise<void> => {
+        const target = worktreeDir(id, repo);
+        await fills.settled(target);
         // Before the link check: a checkout made over an in-tree git dir reads as linked from the daemon's own view.
         await outOfTree(repo);
         if ((await linked(id, repo)) && (await finishedOne(id, repo))) {
@@ -449,9 +504,11 @@ export const createAgentWorktrees = (
             await releaseGoneCheckouts(mainDir(repo));
             // One --force: without it git refuses a path whose registration outlived its directory. It still refuses a path
             // that is not empty, and a LOCKED registration (that takes -f twice): it never lands on files or overrides a lock.
-            await addWorktreeShared(mainDir(repo), target, ["--force", target, `agent/${id}`], git).catch((error: unknown) =>
-                logger.warn({ err: error, repo }, "agents: worktree re-attach failed"),
-            );
+            const failed = (error: unknown): void => logger.warn({ err: error, repo }, "agents: worktree re-attach failed");
+            const fill = await placeWorktreeShared(mainDir(repo), target, ["--force", target, `agent/${id}`], git).catch(failed);
+            if (fill !== undefined) {
+                leave(() => fill().catch(failed));
+            }
         }
     };
 
@@ -583,7 +640,7 @@ export const createAgentWorktrees = (
     // files the branch cannot carry are set aside into the trash first (keepLocalFiles).
     // Best-effort: a ref that fails to park just leaves a branch behind for the next boot sweep to pick up.
     const releaseOne = (id: string, repo: string, title: string | undefined): Promise<void> =>
-        withRepoLock(repo, async () => {
+        takingAway(id, repo, async () => {
             const main = mainDir(repo);
             await preserveOne(id, repo, title, true);
             await keepLocalFiles({ worktree: worktreeDir(id, repo), main, historyRoot, id, repo, logger }, git);
@@ -597,6 +654,7 @@ export const createAgentWorktrees = (
     // off making it. `head` is what a new one would be cut from, which may have moved since.
     const standingOne = async (id: string, repo: string, head: string): Promise<{ repo: string; base: string } | undefined> => {
         const branch = `agent/${id}`;
+        await fills.settled(worktreeDir(id, repo));
         if ((await checkedOutBranch(worktreeDir(id, repo))) !== branch || !(await linked(id, repo)) || !(await finishedOne(id, repo))) {
             return undefined;
         }
@@ -633,7 +691,7 @@ export const createAgentWorktrees = (
     // snapshot supplied). Cut to the fence and scope as it is made, as a first checkout is: `.worktreeinclude`'s copies in a
     // folder with nothing tracked are ones narrowing afterwards leaves standing.
     const joinOne = async (id: string, repo: string, pinned: string | undefined, cut: Cut): Promise<{ repo: string; base: string } | undefined> =>
-        withRepoLock(repo, async () => ((await unparked(id, repo)) ? createOne(id, repo, pinned, cut.fence, cut.scope) : undefined));
+        placing(id, repo, async (leave) => ((await unparked(id, repo)) ? createOne(id, repo, leave, pinned, cut.fence, cut.scope) : undefined));
 
     // Brings a recorded composition to `want`: repos it lacks join, ones it doesn't name leave; root is never a leaver.
     // Leaving is releaseOne, so uncommitted edits land on agent/<id>; join and leave run concurrently.
@@ -712,7 +770,11 @@ export const createAgentWorktrees = (
             const releaseSpace = await reserveCompositionSpace(id, recorded, live, { ...options, mainDir, worktreeDir, head: composableHead, git, buildsHere, admissionOwner }, fence, checkoutPaths);
             try {
                 if (recorded.length > 0) {
-                    await eachRepo(recorded, "root-first", (repo) => withRepoLock(repo, () => repairOne(id, repo)));
+                    await eachRepo(recorded, "root-first", async (repo) => {
+                        if (!(await standsWhole(id, repo))) {
+                            await placing(id, repo, (leave) => repairOne(id, repo, leave));
+                        }
+                    });
                     // An unselected, unfenced conversation keeps every repo it was born with and takes in any composable
                     // since: a project folder whose repo was unborn when it began, a repo cloned after. Anything narrowed
                     // goes to what it should now hold, so a changed scope moves the checkout on the next turn.
@@ -729,7 +791,7 @@ export const createAgentWorktrees = (
                 // Root first: its checkout creates the dir nested worktrees mount into (root excludes each repo dir).
                 const created = new Map<string, { repo: string; base: string }>();
                 await eachRepo(live, "root-first", async (repo, { base: pinned }) => {
-                    const made = await withRepoLock(repo, () => createOne(id, repo, pinned, fence, checkoutPaths));
+                    const made = await placing(id, repo, (leave) => createOne(id, repo, leave, pinned, fence, checkoutPaths));
                     if (made !== undefined) {
                         created.set(repo, made);
                     }
@@ -752,7 +814,7 @@ export const createAgentWorktrees = (
         },
         remove: async (id, recorded) => {
             await eachRepo(recorded, "root-last", (repo) =>
-                withRepoLock(repo, async () => {
+                takingAway(id, repo, async () => {
                     const main = mainDir(repo);
                     const target = worktreeDir(id, repo);
                     // An archived conversation's checkout went when it was archived, its record with it: nothing to ask
@@ -790,6 +852,7 @@ export const createAgentWorktrees = (
             // Root is the workspace itself, never the vanished repo, so asking for it risks trashing the whole
             // checkout.
             const target = worktreeDir(id, repo);
+            await fills.settled(target);
             if (repo === "root" || !(await pathExists(target))) {
                 return;
             }

@@ -155,7 +155,7 @@
                 "src/**/*-worker.ts",
                 "src/extensions/backend/backend-host-main.ts",
                 "src/runtimes/cursor/cursor-agent-runtime.ts",
-                "{src,bench}/**/*.test.{ts,mts,mjs}",
+                "{src,bench,native}/**/*.test.{ts,mts,mjs}",
                 "src/fences/*.ts",
                 // Started by path, as a process of its own, by the copy tier (_tools/e2e/copies/copies-boot.ts).
                 "src/copies/two-daemons.testing.ts",
@@ -164,6 +164,8 @@
                 "bin/*.mjs",
                 "bin/*.test.mjs",
                 "scripts/*.{sh,mjs}",
+                // What each native helper is worth beside the TypeScript it stands in for, run by hand.
+                "native/bench.mjs",
                 // The Harbor bench's turn runner is started by its Python agent, and `taskenv` is copied into the agents'
                 // containers and run there (bench/harbor/intentic_harbor/agents.py).
                 "bench/harbor/intentic-turn.ts",

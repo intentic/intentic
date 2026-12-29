@@ -57,6 +57,8 @@ priv struct Checkout {
     git_dir: str
     common_dir: str
     generation: u64
+    /// What its HEAD names: the only branch whose moves it counts.
+    head: netd.feed.head.Head = .Unread
     dirs: netd.feed.dirs.Dirs
     /// Directories still to be walked for new watches, none in another.
     owed: Vec<Vec<u8>> = []
@@ -115,6 +117,11 @@ pub struct Feed {
     priv inotify: Option<netd.inotify.Inotify> = .None
     priv key: std.crypto.SipKey
     priv checkouts: Vec<Checkout> = []
+    /// Where each stands in `checkouts`, by its id and by its directory.
+    priv by_id: std.Map<u64, u64>
+    priv by_dir: std.Map<str, u64>
+    /// Whose tree each watch is in.
+    priv holders: netd.feed.holders.Holders
     priv purposes: std.Map<i32, Vec<Purpose>>
     priv leaving: Vec<Leaving> = []
     priv asks: Vec<Ask> = []
@@ -135,6 +142,9 @@ pub struct Feed {
 pub fn Feed.new() -> Feed {
     Feed {
         key: std.crypto.SipKey.from_bytes([0u8; 16]),
+        by_id: std.Map.new(),
+        by_dir: std.Map.new(),
+        holders: netd.feed.holders.Holders.new(),
         purposes: std.Map.new(),
         retry: relay.Backoff.new(netd.span.SECOND, 60 * netd.span.SECOND, 60 * netd.span.SECOND),
     }
@@ -167,23 +177,33 @@ pub fn Feed.watch(mut f: Feed, checkout: netd_wire.WatchedCheckout) needs { std.
         f.unwatch(checkout.dir)
     }
     f.ids += 1
+    let i: u64 = f.checkouts.len()
+    f.by_id.insert(f.ids, i)
+    f.by_dir.insert(checkout.dir.clone(), i)
     f.checkouts.push(Checkout {
         id: f.ids,
         dir: checkout.dir.clone(),
         git_dir: checkout.git_dir.clone(),
         common_dir: checkout.common_dir.clone(),
         generation: f.floor,
-        dirs: netd.feed.dirs.Dirs.new(f.key),
+        dirs: netd.feed.dirs.Dirs.new(f.ids, f.key),
     })
-    f.attach(f.checkouts.len() - 1)
+    f.attach(i)
 }
 
 /// Stops counting the checkout at `dir`, and drops its git dirs' watches once no other checkout reads them.
 pub fn Feed.unwatch(mut f: Feed, dir: str) needs { netd.native.Native } {
     let .Some(i) = f.place(dir) else { return }
     let .Some(gone) = (try f.checkouts.swap_remove(i)).ok() else { return }
+    let _ = f.by_id.remove(gone.id)
+    let _ = f.by_dir.remove(gone.dir)
+    // The last one stands in its place now.
+    if i < f.checkouts.len() {
+        f.by_id.insert(f.checkouts[i].id, i)
+        f.by_dir.insert(f.checkouts[i].dir.clone(), i)
+    }
     if gone.generation >= f.floor { f.floor = gone.generation + 1 }
-    f.release(gone.dirs.watches())
+    f.release(gone.dirs.clear(mut f.holders))
     for path in [gone.git_dir.clone(), gone.common_dir.clone()] {
         let read: bool = false
         for other in f.checkouts { if other.git_dir == path || other.common_dir == path { read = true } }
@@ -227,10 +247,10 @@ pub fn Feed.close(mut f: Feed) needs { std.sys.Fs } {
     }
 }
 
-priv fn Feed.place(f: Feed, dir: str) -> Option<u64> {
-    for i in 0..f.checkouts.len() { if f.checkouts[i].dir == dir { return .Some(i) } }
-    .None
-}
+fn Feed.place(f: Feed, dir: str) -> Option<u64> { f.by_dir.get_cloned_str(dir) }
+
+/// The same by its id. None once it was let go.
+fn Feed.place_of(f: Feed, id: u64) -> Option<u64> { f.by_id.get_cloned(id) }
 
 // Opening and losing the instance.
 
@@ -249,8 +269,9 @@ priv fn Feed.open(mut f: Feed, now: u64) needs { std.sys.Random, std.Log, netd.n
     }
     if !first { std.Log.info("the change feed reads again; every checkout counts as changed", []) }
     f.opened = if now == 0 { 1 } else { now }
+    f.holders.clear()
     for i in 0..f.checkouts.len() {
-        f.checkouts[i].dirs = netd.feed.dirs.Dirs.new(f.key)
+        f.checkouts[i].dirs = netd.feed.dirs.Dirs.new(f.checkouts[i].id, f.key)
         f.attach(i)
     }
 }
@@ -308,9 +329,10 @@ priv fn Feed.read(mut f: Feed, now: u64) needs { std.sys.Fs, std.sys.Clock, std.
     }
 }
 
-priv fn Feed.handle(mut f: Feed, event: netd.inotify.Event) needs { std.Log, netd.native.Native } {
+priv fn Feed.handle(mut f: Feed, event: netd.inotify.Event) needs { std.sys.Fs, std.Log, netd.native.Native } {
     f.follow_rename(event)
-    for i in 0..f.checkouts.len() {
+    for id in f.holders.of(event.wd) {
+        let .Some(i) = f.place_of(id) else { continue }
         if f.checkouts[i].dirs.path(event.wd) is .Some(at) {
             let path: Vec<u8> = at.to_owned()
             f.tree_changed(i, path, event)
@@ -324,7 +346,7 @@ priv fn Feed.handle(mut f: Feed, event: netd.inotify.Event) needs { std.Log, net
 /// Something happened in the watched directory `at` of checkout `i`.
 priv fn Feed.tree_changed(mut f: Feed, i: u64, at: Vec<u8>, event: netd.inotify.Event) needs { netd.native.Native } {
     f.checkouts[i].generation += 1
-    if event.says(netd.inotify.IGNORED) { let _ = f.checkouts[i].dirs.remove(event.wd) }
+    if event.says(netd.inotify.IGNORED) { let _ = f.checkouts[i].dirs.remove(mut f.holders, event.wd) }
     if at.is_empty() && event.says(netd.inotify.IGNORED | netd.inotify.MOVE_SELF) {
         // The checkout itself was removed, or stands somewhere else now.
         f.let_go(i, "")
@@ -348,7 +370,7 @@ priv fn Feed.tree_changed(mut f: Feed, i: u64, at: Vec<u8>, event: netd.inotify.
     }
 }
 
-priv fn Feed.git_changed(mut f: Feed, reason: Purpose, event: netd.inotify.Event) needs { std.Log, netd.native.Native } {
+priv fn Feed.git_changed(mut f: Feed, reason: Purpose, event: netd.inotify.Event) needs { std.sys.Fs, std.Log, netd.native.Native } {
     let gone: bool = event.says(netd.inotify.IGNORED)
     // A directory of the tree as well says more than was asked for here.
     if !gone && !event.says(GIT_MASK) { return }
@@ -359,6 +381,7 @@ priv fn Feed.git_changed(mut f: Feed, reason: Purpose, event: netd.inotify.Event
                 if c.git_dir == dir {
                     if gone || is_checkout_file(name) { c.generation += 1 }
                     if name == "index" { c.index_owed = true }
+                    if name == "HEAD" { c.head = netd.feed.head.read(c.git_dir, c.common_dir) }
                 }
                 if c.common_dir == dir && (gone || name == "packed-refs") { c.generation += 1 }
                 if gone && (c.git_dir == dir || c.common_dir == dir) { c.adrift = true }
@@ -373,7 +396,7 @@ priv fn Feed.git_changed(mut f: Feed, reason: Purpose, event: netd.inotify.Event
             }
         },
         .Refs { common, at } => {
-            f.each_reading(common) { c => c.generation += 1 }
+            f.ref_changed(common, at, event)
             if event.says(netd.inotify.ISDIR) {
                 // One renamed takes everything in it along.
                 let from: Vec<u8> = if event.says(netd.inotify.MOVED_FROM | netd.inotify.MOVED_TO) { netd.feed.paths.full(common, "refs") } else { netd.feed.paths.join(at.view_of(), event.name.view_of()) }
@@ -387,6 +410,26 @@ priv fn Feed.git_changed(mut f: Feed, reason: Purpose, event: netd.inotify.Event
                 owe(mut c, [])
             }
         },
+    }
+}
+
+/// A ref, or a directory of them, at or in `at` is not what it was. A branch counts for the checkouts whose HEAD reads it. Of any other
+/// ref the daemon reads some off the repository's own checkout, and off a linked one the remote's branches by its name.
+priv fn Feed.ref_changed(mut f: Feed, common: str, at: Vec<u8>, event: netd.inotify.Event) needs { std.sys.Fs } {
+    let name: [u8] = event.name.view_of()
+    let is_directory: bool = name.is_empty() || event.says(netd.inotify.ISDIR)
+    // Git writes a ref beside its place, by a name no ref can have, and renames it there.
+    if !is_directory && name.ends_with(".lock") { return }
+    let path: Vec<u8> = if name.is_empty() { at.clone() } else { netd.feed.paths.join(at.view_of(), name) }
+    let is_branch: bool = netd.feed.paths.holds(netd.feed.paths.full(common, "refs/heads").view_of(), path.view_of())
+    f.each_reading(common) { c =>
+        if c.head.reads(path.view_of()) {
+            c.generation += 1
+            // Its branch may be another name for some other ref from now on.
+            if c.head is .On { .. } { c.head = netd.feed.head.read(c.git_dir, common) }
+        } else if !is_branch && (is_directory || c.git_dir == common || c.head.follows(path.view_of())) {
+            c.generation += 1
+        }
     }
 }
 
@@ -405,19 +448,18 @@ priv fn Feed.each_reading(mut f: Feed, common: str, act: |mut Checkout| -> ()) {
 priv fn Feed.follow_rename(mut f: Feed, event: netd.inotify.Event) needs { netd.native.Native } {
     let before: Vec<Leaving> = std.mem.replace(mut f.leaving, [])
     for left in before {
-        for i in 0..f.checkouts.len() {
-            if f.checkouts[i].id != left.id { continue }
-            let to: Option<Vec<u8>> = .None
-            if event.says(netd.inotify.MOVED_TO) && event.cookie == left.cookie && f.checkouts[i].dirs.path(event.wd) is .Some(at) {
-                to = .Some(netd.feed.paths.join(at.view_of(), event.name.view_of()))
-            }
-            if to is .Some(path) { f.checkouts[i].dirs.rename(left.path.view_of(), path.view_of()) } else { f.let_go(i, left.path.view_of()) }
+        let .Some(i) = f.place_of(left.id) else { continue }
+        let to: Option<Vec<u8>> = .None
+        if event.says(netd.inotify.MOVED_TO) && event.cookie == left.cookie && f.checkouts[i].dirs.path(event.wd) is .Some(at) {
+            to = .Some(netd.feed.paths.join(at.view_of(), event.name.view_of()))
         }
+        if to is .Some(path) { f.checkouts[i].dirs.rename(left.path.view_of(), path.view_of()) } else { f.let_go(i, left.path.view_of()) }
     }
     if !event.says(netd.inotify.MOVED_FROM) || !event.says(netd.inotify.ISDIR) { return }
-    for c in f.checkouts {
-        if c.dirs.path(event.wd) is .Some(at) {
-            f.leaving.push(Leaving { cookie: event.cookie, id: c.id, path: netd.feed.paths.join(at.view_of(), event.name.view_of()) })
+    for id in f.holders.of(event.wd) {
+        let .Some(i) = f.place_of(id) else { continue }
+        if f.checkouts[i].dirs.path(event.wd) is .Some(at) {
+            f.leaving.push(Leaving { cookie: event.cookie, id, path: netd.feed.paths.join(at.view_of(), event.name.view_of()) })
         }
     }
 }
@@ -429,6 +471,8 @@ priv fn Feed.attach(mut f: Feed, i: u64) needs { std.Log, netd.native.Native } {
     if f.inotify is .None { return }
     let (git_dir, common_dir): (str, str) = (f.checkouts[i].git_dir.clone(), f.checkouts[i].common_dir.clone())
     f.checkouts[i].adrift = false
+    // Read with the walk this owes, once its watch stands.
+    f.checkouts[i].head = .Unread
     for dir in [git_dir, common_dir.clone()] {
         if !f.watch_git(dir, .Git { dir: dir.clone() }) { f.checkouts[i].adrift = true }
     }
@@ -495,21 +539,18 @@ priv fn Feed.replace_git(mut f: Feed, reason: Purpose, wd: i32) needs { netd.nat
 
 priv fn Feed.refuse_reading(mut f: Feed, dir: str, path: [u8], code: i32) needs { std.Log, netd.native.Native } {
     let dropped: Vec<i32> = []
-    for c in mut f.checkouts { if c.git_dir == dir || c.common_dir == dir { refuse(mut c, path, code, mut dropped) } }
+    for c in mut f.checkouts { if c.git_dir == dir || c.common_dir == dir { refuse(mut c, mut f.holders, path, code, mut dropped) } }
     f.release(dropped)
 }
 
 /// No count of this checkout can be trusted. What it has watched so far is no use to it, and leaves room for others.
-priv fn refuse(mut c: Checkout, path: [u8], code: i32, mut dropped: Vec<i32>) needs { std.Log, netd.native.Native } {
+priv fn refuse(mut c: Checkout, mut holders: netd.feed.holders.Holders, path: [u8], code: i32, mut dropped: Vec<i32>) needs { std.Log, netd.native.Native } {
     if !c.refused {
         std.Log.warn("the change feed could not watch a directory", [.Str("error", netd.native.worded(code)), .Str("path", std.text.from_utf8_lossy(path))])
     }
     c.refused = true
     forget_all(mut c)
-    for wd in c.dirs.watches() {
-        let _ = c.dirs.remove(wd)
-        dropped.push(wd)
-    }
+    dropped.append_move(c.dirs.clear(mut holders))
 }
 
 priv fn is_gone(code: i32) -> bool { code == std.os.ENOENT || code == std.os.ENOTDIR }
@@ -517,18 +558,14 @@ priv fn is_gone(code: i32) -> bool { code == std.os.ENOENT || code == std.os.ENO
 /// Stops watching what checkout `i` has at `path` and in it.
 priv fn Feed.let_go(mut f: Feed, i: u64, path: [u8]) needs { netd.native.Native } {
     let gone: Vec<i32> = f.checkouts[i].dirs.under(path)
-    for wd in gone { let _ = f.checkouts[i].dirs.remove(wd) }
+    for wd in gone { let _ = f.checkouts[i].dirs.remove(mut f.holders, wd) }
     f.release(gone)
 }
 
 /// Takes back the watches nobody has a use for any more.
 priv fn Feed.release(f: Feed, watches: Vec<i32>) needs { netd.native.Native } {
     let .Some(inotify) = f.inotify else { return }
-    for wd in watches {
-        let used: bool = f.purposes.contains(wd)
-        for c in f.checkouts { if c.dirs.path(wd) is .Some(_) { used = true } }
-        if !used { inotify.remove(wd) }
-    }
+    for wd in watches { if !f.purposes.contains(wd) && !f.holders.has(wd) { inotify.remove(wd) } }
 }
 
 priv fn Feed.leave_git(mut f: Feed, dir: str) needs { netd.native.Native } {
@@ -581,11 +618,11 @@ fn Feed.step(mut f: Feed, i: u64) needs { std.sys.Fs, std.sys.Env, std.Log, netd
     let .Some(walk) = move taken else { return }
     if (try walk.todo.pop()).ok() is .Some(step) {
         f.listed += 1
-        visit(inotify, mut f.checkouts[i], mut walk, step, mut dropped)
+        visit(inotify, mut f.checkouts[i], mut f.holders, mut walk, step, mut dropped)
     } else if walk.tracks.len() > 0 {
-        look_at_tracked(inotify, mut f.checkouts[i], mut walk, mut dropped)
+        look_at_tracked(inotify, mut f.checkouts[i], mut f.holders, mut walk, mut dropped)
     } else {
-        end(mut f.checkouts[i], walk, mut dropped)
+        end(mut f.checkouts[i], mut f.holders, walk, mut dropped)
         f.release(dropped)
         return
     }
@@ -596,6 +633,7 @@ fn Feed.step(mut f: Feed, i: u64) needs { std.sys.Fs, std.sys.Env, std.Log, netd
 /// Starts on all that is owed.
 priv fn begin(mut c: Checkout, key: std.crypto.SipKey) -> Walk needs { std.sys.Fs, std.sys.Env } {
     let from: Vec<Vec<u8>> = std.mem.replace(mut c.owed, [])
+    if c.head is .Unread { c.head = netd.feed.head.read(c.git_dir, c.common_dir) }
     if c.index_owed || c.tracked is .Unread { c.tracked = read_index(c.git_dir) }
     let outer: Vec<netd.feed.ignores.Rules> = []
     // Named from the common dir: in a linked worktree, or a repository whose git dir stands elsewhere, `<checkout>/.git` is a pointer
@@ -678,15 +716,15 @@ priv fn is_ignored(walk: Walk, path: [u8], level: Option<u64>) -> bool {
 }
 
 /// Watches the directory a step leads to, and goes on to those in it.
-priv fn visit(inotify: netd.inotify.Inotify, mut c: Checkout, mut walk: Walk, step: Step, mut dropped: Vec<i32>) needs { std.sys.Fs, std.Log, netd.native.Native } {
-    let .Some(wd) = watch_tree(inotify, mut c, step.path, mut dropped) else { return }
+priv fn visit(inotify: netd.inotify.Inotify, mut c: Checkout, mut holders: netd.feed.holders.Holders, mut walk: Walk, step: Step, mut dropped: Vec<i32>) needs { std.sys.Fs, std.Log, netd.native.Native } {
+    let .Some(wd) = watch_tree(inotify, mut c, mut holders, step.path, mut dropped) else { return }
     walk.visited.insert(wd)
     let path: Vec<u8> = netd.feed.paths.full(c.dir, step.path.view_of())
     try {
         let listing: netd.feed.files.Listing = netd.feed.files.list(path.view_of())?
         if listing.has_git && !step.path.is_empty() {
             // It became another repository's since it was seen.
-            let _ = c.dirs.remove(wd)
+            let _ = c.dirs.remove(mut holders, wd)
             dropped.push(wd)
             return
         }
@@ -696,22 +734,22 @@ priv fn visit(inotify: netd.inotify.Inotify, mut c: Checkout, mut walk: Walk, st
             if is_wanted(c.dir, walk, child.view_of(), level) { walk.todo.push(Step { path: child, level }) }
         }
     } catch {
-        std.os.Errno { code } => if !is_gone(code) { refuse(mut c, path.view_of(), code, mut dropped) },
+        std.os.Errno { code } => if !is_gone(code) { refuse(mut c, mut holders, path.view_of(), code, mut dropped) },
     }
 }
 
 /// Watches one directory of a checkout. One already watched keeps its watch and takes the path it was found at.
-priv fn watch_tree(inotify: netd.inotify.Inotify, mut c: Checkout, path: Vec<u8>, mut dropped: Vec<i32>) -> Option<i32> needs { std.Log, netd.native.Native } {
+priv fn watch_tree(inotify: netd.inotify.Inotify, mut c: Checkout, mut holders: netd.feed.holders.Holders, path: Vec<u8>, mut dropped: Vec<i32>) -> Option<i32> needs { std.Log, netd.native.Native } {
     let at: Vec<u8> = netd.feed.paths.full(c.dir, path.view_of())
     let links: u32 = if path.is_empty() { 0 } else { netd.inotify.DONT_FOLLOW }
     try {
         let wd: i32 = inotify.add(at.view_of(), TREE_MASK | netd.inotify.MASK_ADD | links)?
-        let _ = c.dirs.put(wd, path.clone())
+        c.dirs.put(mut holders, wd, path.clone())
         .Some(wd)
     } catch {
         std.os.Errno { code } => {
             if !is_gone(code) {
-                refuse(mut c, at.view_of(), code, mut dropped)
+                refuse(mut c, mut holders, at.view_of(), code, mut dropped)
             } else if path.is_empty() {
                 forget_all(mut c)
                 c.adrift = true
@@ -723,7 +761,7 @@ priv fn watch_tree(inotify: netd.inotify.Inotify, mut c: Checkout, path: Vec<u8>
 
 /// Watches the directories that hold tracked files and that no walk came by: ignored ones, which a status reads all the same. Only
 /// those standing on the disk, reached through no link.
-priv fn look_at_tracked(inotify: netd.inotify.Inotify, mut c: Checkout, mut walk: Walk, mut dropped: Vec<i32>) needs { std.sys.Fs, std.Log, netd.native.Native } {
+priv fn look_at_tracked(inotify: netd.inotify.Inotify, mut c: Checkout, mut holders: netd.feed.holders.Holders, mut walk: Walk, mut dropped: Vec<i32>) needs { std.sys.Fs, std.Log, netd.native.Native } {
     let last: u64 = walk.tracks.len() - 1
     let missing: Vec<Vec<u8>> = []
     let at: u64 = walk.tracks[last].at
@@ -738,7 +776,7 @@ priv fn look_at_tracked(inotify: netd.inotify.Inotify, mut c: Checkout, mut walk
     for path in missing {
         let is_reached: bool = path == walk.tracks[last].from || c.dirs.has(path[..netd.feed.paths.parent(path.view_of()) ?? 0])
         if is_reached && netd.feed.files.is_directory(netd.feed.paths.full(c.dir, path.view_of()).view_of()) {
-            if watch_tree(inotify, mut c, path, mut dropped) is .Some(wd) {
+            if watch_tree(inotify, mut c, mut holders, path, mut dropped) is .Some(wd) {
                 walk.visited.insert(wd)
                 walk.grew = true
             }
@@ -750,11 +788,11 @@ priv fn look_at_tracked(inotify: netd.inotify.Inotify, mut c: Checkout, mut walk
 }
 
 /// Everything owed is watched. The count moves, since a change landing before its watch did was unseen.
-priv fn end(mut c: Checkout, walk: Walk, mut dropped: Vec<i32>) {
+priv fn end(mut c: Checkout, mut holders: netd.feed.holders.Holders, walk: Walk, mut dropped: Vec<i32>) {
     for path in walk.again {
         for wd in c.dirs.under(path.view_of()) {
             if walk.visited.contains(wd) { continue }
-            let _ = c.dirs.remove(wd)
+            let _ = c.dirs.remove(mut holders, wd)
             dropped.push(wd)
         }
     }

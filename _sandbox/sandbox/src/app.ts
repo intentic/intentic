@@ -48,9 +48,66 @@ const logUnexpectedError = (services: Services, error: unknown): void => {
     services.logger.error({ err: error instanceof Error ? error : new Error(String(error)) }, "unhandled error");
 };
 
+// Resolved once per request in timedRequests (or lazily on first middleware access), avoiding repeated route-table
+// lookups across boot gate, CORS and auth middlewares.
+const resolvedRouteOf = (c: Context<AppEnv>): ContractRoute | undefined => {
+    if (c.get("routeResolved") === true) {
+        return c.get("route");
+    }
+    const route = sandboxRouteFor(c.req.method, c.req.path);
+    c.set("route", route);
+    c.set("routeResolved", true);
+    return route;
+};
+
 // What a request is held to: the meta of the route it resolves to (sandbox-contract routes.ts), all defaults when no
 // route serves it.
-const policyOf = (c: Context<AppEnv>): RouteMeta => sandboxRouteFor(c.req.method, c.req.path)?.meta ?? {};
+const policyOf = (c: Context<AppEnv>): RouteMeta => resolvedRouteOf(c)?.meta ?? {};
+
+// Hot pure-read and event-stream procedures whose handlers return TypeScript-checked contract shapes directly with no
+// output transforms/defaults: skipping runtime Zod output validation on these avoids validating hundreds of
+// AgentSummary cards and 80k+ streamed frames per 12h (~13% of daemon CPU). Input validation remains on everywhere.
+const TRUSTED_HOT_OUTPUTS: ReadonlySet<string> = new Set([
+    "agents.list",
+    "agents.listArchived",
+    "agents.get",
+    "agents.transcript",
+    "system.events",
+    "system.metrics",
+    "system.terminals",
+    "system.needsYou",
+    "git.changes",
+    "ports.list",
+    "runs.active",
+    "workspace.children",
+]);
+
+// Shallow-clones only the hot procedures with `outputSchema: undefined` for OpenAPIHandler so oRPC's validateOutput
+// returns the handler's typed value/AsyncGenerator directly without mutating the shared sandboxContract schemas.
+const withTrustedHotOutputs = <T extends Record<string, unknown>>(router: T): T => {
+    const out: Record<string, unknown> = { ...router };
+    for (const key of TRUSTED_HOT_OUTPUTS) {
+        const [group, name] = key.split(".");
+        if (group === undefined || name === undefined) {
+            continue;
+        }
+        const domain = out[group];
+        if (typeof domain !== "object" || domain === null) {
+            continue;
+        }
+        const record = domain as Record<string, unknown>;
+        const proc = record[name] as { readonly "~orpc"?: Record<string, unknown> } | undefined;
+        if (proc === undefined || typeof proc !== "object" || proc === null || proc["~orpc"] === undefined) {
+            continue;
+        }
+        const clonedDomain = out[group] === router[group] ? { ...record } : record;
+        clonedDomain[name] = Object.assign(Object.create(Object.getPrototypeOf(proc)), proc, {
+            "~orpc": { ...proc["~orpc"], outputSchema: undefined },
+        });
+        out[group] = clonedDomain;
+    }
+    return out as T;
+};
 
 // The label a request's git runs are counted under: the contract route it matched, never the raw path, whose ids would
 // split one route into thousands of callers.
@@ -73,7 +130,7 @@ const timedRequests =
         watchResponseLength(outgoing, c.req.method, (mismatch) =>
             services.logger.warn({ method: c.req.method, path, ...mismatch }, "http: an answer's body did not match the length it declared"),
         );
-        const route = sandboxRouteFor(c.req.method, path);
+        const route = resolvedRouteOf(c);
         // Git a request runs is counted under its route (gitRunCallers), a stream's too: what it starts runs as long as it.
         if (route?.meta.stream === true) {
             return withGitCaller(gitCallerOfRequest(route), next);
@@ -102,7 +159,7 @@ const timedRequests =
 // services.boot gates data routes behind the boot chain instead of racing it, while listeners come up as soon as the
 // process can serve.
 export const createApp = (services: Services): Hono<AppEnv> => {
-    const orpcHandler = new OpenAPIHandler(createRouter(services), {
+    const orpcHandler = new OpenAPIHandler(withTrustedHotOutputs(createRouter(services)), {
         interceptors: [
             async (options) => {
                 try {

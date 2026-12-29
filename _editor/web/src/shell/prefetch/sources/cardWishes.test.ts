@@ -8,14 +8,20 @@ const { cardWishes } = await import(`./cardWishes`);
 
 // SAFETY: the wishes read a card's id, branch and seal alone.
 const card = (branch?: string): FleetAgent => ({ id: `a1`, branch }) as FleetAgent;
-const wished = (agent: FleetAgent): string[] => cardWishes(agent, false).map(({ key }) => key);
+const wished = (agent: FleetAgent, focused = true): string[] => cardWishes(agent, focused).map(({ key }) => key);
 const hold = (review: Pick<AgentChanges, `absorbed` | `repos`>): void => void queryClient.setQueryData(agentChangesKey(`a1`), review);
 
 afterEach(() => queryClient.clear());
 
-test(`a card asks for its transcript, and for its review where it has a branch to diff`, () => {
+test(`the focused card asks for its transcript, and for its review where it has a branch to diff`, () => {
     expect(wished(card())).toEqual([`agent:a1:transcript`]);
     expect(wished(card(`agent/a1`))).toEqual([`agent:a1:transcript`, `agent:a1:changes`]);
+});
+
+test(`any other card asks for its transcript alone, a review of it already in hand included`, () => {
+    expect(wished(card(`agent/a1`), false)).toEqual([`agent:a1:transcript`]);
+    hold({ absorbed: 2, repos: [] });
+    expect(wished(card(`agent/a1`), false)).toEqual([`agent:a1:transcript`]);
 });
 
 test(`where the work went is asked once the review in hand holds nothing but committed files`, () => {

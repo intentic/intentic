@@ -9,6 +9,10 @@ import type { WarmBand, WarmTask } from "../warmPlan";
 import { warmQuery } from "../warmQuery";
 
 // What the background loader (agentsWarm.ts) reads ahead for one board card.
+//
+// ITS REVIEW ONLY WHILE ITS CHAT IS THE ONE OPEN (2026-12-29). A review is worked out per ask, a diff of the agent's branch
+// against the main line, and every turn that settles makes it stale: warmed for all forty cards of a busy board, the daemon
+// diffed branches all day for reviews nobody opened.
 
 // A review whose every file is committed already draws nothing of its own: the panel shows where that work went, and holds
 // the reader on it until it is read. Known only once the review is in hand, so it is asked the beat after.
@@ -23,7 +27,7 @@ export const cardWishes = (agent: FleetAgent, focused: boolean): readonly WarmTa
     const band: WarmBand = focused ? `now` : `near`;
     const transcript = isSealed(agent) ? [] : [warmQuery(`agent:${agent.id}:transcript`, band, agentTranscriptQuery(agent.id))];
     const changes =
-        agent.branch === undefined
+        agent.branch === undefined || !focused
             ? []
             : [warmQuery(`agent:${agent.id}:changes`, band, { queryKey: agentChangesKey(agent.id), queryFn: () => fetchAgentChanges(agent.id) })];
     const history = changes.length > 0 && showsHistory(agent.id) ? [warmQuery(`agent:${agent.id}:history`, band, agentHistoryQuery(agent.id))] : [];

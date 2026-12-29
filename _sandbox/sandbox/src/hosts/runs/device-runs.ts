@@ -1,6 +1,8 @@
+import { within } from "@intentic/base/async";
 import type { DeviceRun, DeviceRunState, RunBuiltFrom, RunOutput } from "@intentic/sandbox-contract/schemas/run-targets";
 import type { Logger } from "pino";
 import { opt } from "../../opt.js";
+import { callFailure } from "../../peers/call-failure.js";
 import type { DeviceTunnels } from "../device-tunnels.js";
 
 // PROGRAMS RUNNING ON THE OWNER'S COMPUTERS, AS THE SANDBOX SEES THEM: what a device run (`devices run`, the Run
@@ -111,7 +113,117 @@ export interface DeviceToolAnswer {
 // One call to a device tool.
 export type DeviceToolCall = (device: string, tool: string, args: DeviceToolArgs, timeoutMs: number) => Promise<DeviceToolAnswer>;
 
+/* ONE READ OF A COMPUTER, HOWEVER MANY POLL IT (2026-12-29). Every open board and badge polls each computer on its own
+   clock, and each poll was a call of its own over the link. Over twelve hours that was ~3,700 calls each of
+   `list_stacks` and `host_stats` and 5,800 of `app_status`; with a WSL distro hung on omen every one of them waited out
+   its whole deadline, a minute for a stack read. So the pollers of one read share it: an answer stands for `freshMs`, one
+   read runs at a time, and an answer up to `staleMs` old is given at once while it is read again behind the ask.
+
+   A computer that left SILENT_AFTER asks in a row unanswered is taken as hung: a poll gets the last answer or the last
+   failure at once, and one ask every PROBE_EVERY_MS goes out to find it back. Any answer ends that, a refusal
+   included, and so does a new connection. */
+const SILENT_AFTER = 2;
+const PROBE_EVERY_MS = 15_000;
+// What the poll that sends that one ask waits for it: a computer that is back answers in less, and is seen at once.
+const PROBE_WAIT_MS = 1_000;
+
+export interface DevicePollOptions {
+    readonly freshMs: number;
+    // How old an answer may be and still be given while a newer one is read; `freshMs` when left out, so never.
+    readonly staleMs?: number;
+    // Whether a failed ask is the computer not answering, as against what it answered.
+    readonly silent: (device: string, error: Error) => boolean;
+    readonly now?: () => number;
+    readonly probeWaitMs?: number;
+}
+
+export interface DevicePolls<T> {
+    // `link` is the connection it is read over: what was read, or not answered, over another one says nothing of this.
+    readonly read: (device: string, ask: () => Promise<T>, link?: object) => Promise<T>;
+    // Somebody acts on the computer: nothing read so far stands, that of an ask still on its way and its silence included.
+    readonly forget: (device: string) => void;
+}
+
+interface Polled<T> {
+    readonly link: object | undefined;
+    answer?: { readonly at: number; readonly value: T } | undefined;
+    asking?: Promise<T> | undefined;
+    silence?: { readonly asks: number; readonly error: Error; readonly probeAt: number } | undefined;
+}
+
+export const createDevicePolls = <T>({ freshMs, staleMs = freshMs, silent, now = Date.now, probeWaitMs = PROBE_WAIT_MS }: DevicePollOptions): DevicePolls<T> => {
+    const polled = new Map<string, Polled<T>>();
+
+    const entryOf = (device: string, link: object | undefined): Polled<T> => {
+        const held = polled.get(device);
+        if (held !== undefined && held.link === link) {
+            return held;
+        }
+        const entry: Polled<T> = { link };
+        polled.set(device, entry);
+        return entry;
+    };
+
+    // The ask in flight, or a new one. Only the one the entry still holds is filed: `forget` takes it away.
+    const asked = (device: string, entry: Polled<T>, ask: () => Promise<T>): Promise<T> => {
+        if (entry.asking !== undefined) {
+            return entry.asking;
+        }
+        const started = Promise.resolve().then(ask);
+        entry.asking = started;
+        const file = (told: Pick<Polled<T>, "answer" | "silence">): void => {
+            if (entry.asking === started) {
+                entry.asking = undefined;
+                entry.answer = told.answer;
+                entry.silence = told.silence;
+            }
+        };
+        started.then(
+            (value) => file({ answer: { at: now(), value } }),
+            (error: Error) =>
+                file(silent(device, error) ? { answer: entry.answer, silence: { asks: (entry.silence?.asks ?? 0) + 1, error, probeAt: now() + PROBE_EVERY_MS } } : {}),
+        );
+        return started;
+    };
+
+    return {
+        read: async (device, ask, link) => {
+            const entry = entryOf(device, link);
+            const at = now();
+            const age = entry.answer === undefined ? Number.POSITIVE_INFINITY : at - entry.answer.at;
+            if (entry.answer !== undefined && age < freshMs) {
+                return entry.answer.value;
+            }
+            const last = age < staleMs ? entry.answer : undefined;
+            const { silence } = entry;
+            if (silence === undefined || silence.asks < SILENT_AFTER) {
+                const answer = asked(device, entry, ask);
+                return last === undefined ? await answer : last.value;
+            }
+            if (entry.asking === undefined && at >= silence.probeAt) {
+                const probed = asked(device, entry, ask).then((value) => ({ value }));
+                const heard = await within(probed, probeWaitMs, undefined).catch((error: Error) => {
+                    if (!silent(device, error)) {
+                        throw error;
+                    }
+                    return undefined;
+                });
+                if (heard !== undefined) {
+                    return heard.value;
+                }
+            }
+            if (last === undefined) {
+                throw silence.error;
+            }
+            return last.value;
+        },
+        forget: (device) => void polled.delete(device),
+    };
+};
+
 const LIST_MS = 15_000;
+// How long a computer's list stands for the polls of it. Every start and stop made here ends it sooner.
+const LIST_FRESH_MS = 3_000;
 const LOGS_MS = 15_000;
 // app_stop asks, waits the run's grace (five seconds unless its target says otherwise), forces, and waits five more:
 // this covers all of it but the grace, which is added per run.
@@ -189,8 +301,14 @@ export const createDeviceRuns = (deps: {
     readonly logger: Pick<Logger, "info">;
     // Lands into a repository since a moment (run-builds.ts), for a run's `landsSince`.
     readonly landsSince?: (repo: string, since: number) => number;
+    readonly now?: () => number;
 }): DeviceRuns => {
     const held = new Map<string, Held>();
+    const polls = createDevicePolls<readonly ListedRun[]>({
+        freshMs: LIST_FRESH_MS,
+        silent: (device, error) => callFailure("device", device, "app_status", error, LIST_MS).kind === "timeout",
+        ...opt("now", deps.now),
+    });
 
     const asked = async (device: string, tool: string, args: DeviceToolArgs, timeoutMs: number): Promise<string> => {
         const { text, refused } = await deps.call(device, tool, args, timeoutMs);
@@ -219,8 +337,10 @@ export const createDeviceRuns = (deps: {
         }
     };
 
-    const list = async (device: string): Promise<DeviceRun[]> => {
-        const runs = parseRunList(await asked(device, "app_status", {}, LIST_MS));
+    const listed = async (device: string): Promise<readonly ListedRun[]> => parseRunList(await asked(device, "app_status", {}, LIST_MS));
+
+    // The computer's lines are what the polls share; what this sandbox holds of each run is laid over them per ask.
+    const seen = async (device: string, runs: readonly ListedRun[]): Promise<DeviceRun[]> => {
         await Promise.all(runs.filter((run) => run.state === "ended").map((run) => release(device, run.id)));
         return runs.map((run) => withHeld(device, run));
     };
@@ -229,13 +349,19 @@ export const createDeviceRuns = (deps: {
         const own = held.get(keyOf(device, id));
         const grace = own === undefined ? UNKNOWN_GRACE_SECONDS : (own.stopGraceSeconds ?? DEFAULT_GRACE_SECONDS);
         const args = { id, force: ask.force === true, ...opt("by", ask.by) };
-        const text = await asked(device, "app_stop", args, STOP_MS + grace * 1000);
-        await release(device, id);
-        return text;
+        try {
+            const text = await asked(device, "app_stop", args, STOP_MS + grace * 1000);
+            await release(device, id);
+            return text;
+        } finally {
+            // A stop that failed may have stopped it all the same.
+            polls.forget(device);
+        }
     };
 
     return {
         started: (device, id, run) => {
+            polls.forget(device);
             held.set(keyOf(device, id), {
                 name: run.name,
                 repo: run.repo,
@@ -249,10 +375,11 @@ export const createDeviceRuns = (deps: {
                 void release(device, id);
             }
         },
-        list,
+        list: async (device) => await seen(device, await polls.read(device, () => listed(device))),
         stop,
         stopNamed: async (device, name, by) => {
-            const running = (await list(device)).filter((run) => run.name === name && run.state === "running");
+            // Asked now, never of the polls: a run started since their last read would be left running.
+            const running = (await seen(device, await listed(device))).filter((run) => run.name === name && run.state === "running");
             const stopped: { id: string; text: string }[] = [];
             for (const run of running) {
                 stopped.push({ id: run.id, text: await stop(device, run.id, { by }) });
@@ -262,6 +389,9 @@ export const createDeviceRuns = (deps: {
         output: async (device, id, { since, lines }) => {
             const read = parseRunLogs(await asked(device, "app_logs", { id, lines: since === undefined ? lines : MAX_TAIL_LINES }, LOGS_MS));
             if (read.run?.state === "ended") {
+                if (held.get(keyOf(device, id))?.ended === false) {
+                    polls.forget(device);
+                }
                 await release(device, id);
             }
             const answer: RunOutput = { total: read.total, lines: since === undefined ? read.lines : linesSince(read.lines, read.total, since) };

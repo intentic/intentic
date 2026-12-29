@@ -1508,6 +1508,33 @@ describe("agents registry", () => {
         expect(store.entry("c1")?.social.reactions).toEqual([]);
         expect(await registry.react("nope", "👍", ada, true, 2_000)).toBeUndefined();
     });
+
+    it("tracks sealedCount in O(1) across sealing, unsealing, archiving, removing and reload", async () => {
+        const { store, registry, conversations } = await emptyFleet();
+        expect(registry.sealedCount()).toBe(0);
+        await ranTurn(conversations, 1_000, [], { conversationId: "c1" });
+        await ranTurn(conversations, 2_000, [], { conversationId: "c2" });
+        expect(registry.sealedCount()).toBe(0);
+        const seal = { since: 3_000, readers: [{ email: "ada@example.com" }] };
+        await registry.setSeal("c1", seal);
+        expect(registry.sealedCount()).toBe(1);
+        // Re-sealing an already sealed conversation must not double-count.
+        await registry.setSeal("c1", { since: 3_500, readers: [{ email: "ada@example.com" }] });
+        expect(registry.sealedCount()).toBe(1);
+        await registry.setSeal("c2", seal);
+        expect(registry.sealedCount()).toBe(2);
+        // Archiving keeps the seal counted (archived transcripts remain on the volume).
+        await registry.setArchived(["c1"], 4_000);
+        expect(registry.sealedCount()).toBe(2);
+        // Reloading from SQLite restores the exact count.
+        const reloaded = createFleet(store, standings(), presences());
+        await reloaded.agents.init();
+        expect(reloaded.agents.sealedCount()).toBe(2);
+        await reloaded.agents.setSeal("c2", undefined);
+        expect(reloaded.agents.sealedCount()).toBe(1);
+        await reloaded.conversations.dispose(["c1"]);
+        expect(reloaded.agents.sealedCount()).toBe(0);
+    });
 });
 
 // Whose a conversation is: derived once from the opening turn, inherited by a child from its parent, and moved only by

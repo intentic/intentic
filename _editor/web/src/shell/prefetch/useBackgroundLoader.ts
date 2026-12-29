@@ -1,6 +1,7 @@
 import { ref, toValue, watch } from "vue";
 import type { QueryCacheNotifyEvent } from "@tanstack/vue-query";
 import { useChat } from "../../models/conversations/run/useChat";
+import { attended } from "../../workbench/window/attended";
 import { onScreen } from "../../workbench/window/onScreen";
 import { queryClient } from "../../lib/queryPersistence";
 import { useSandbox } from "../../client/sandbox/useSandbox";
@@ -30,8 +31,10 @@ const firstAnswerOut = (): boolean =>
         .some((query) => query.state.fetchStatus === `fetching` && query.state.data === undefined && query.getObserversCount() > 0);
 
 const gates: LoaderGates = {
-    // Paused when this window isn't visible, or the daemon is unreachable (reachable).
-    paused: () => !onScreen.value || !toValue(reachable),
+    // Paused when this window is out of sight or the daemon unreachable, and when nobody has used the app for half an hour
+    // (attended.ts): reading ahead is for somebody about to press, and a board left up overnight read every transcript
+    // again as its agents worked.
+    paused: () => !onScreen.value || !attended.value || !toValue(reachable),
     // Busy when any query is fetching (something on screen is waiting) or a conversation is streaming. A section's read
     // stands aside only for an answer somebody is waiting on: a board in use polls three times a second and always has a
     // chat streaming, so by the wider rule it was never the rail's turn, and what it reads is a short answer.
@@ -51,13 +54,14 @@ const movesData = (event: QueryCacheNotifyEvent): boolean =>
 // session never takes a later start for its own.
 const session = ref(0);
 
-// What can hand the loop something to do: this window shown again, the daemon reachable again, the cache's data moving,
+// What can hand the loop something to do: this window shown or used again, the daemon reachable again, the cache's data moving,
 // or the plan naming a wish it did not (a card a push added, which no cache entry announces).
 const changes: ChangeFeed = (wake) => {
     const stopWatching = watch(
         [
             () => session.value,
             () => onScreen.value,
+            () => attended.value,
             () => toValue(reachable),
             () =>
                 warmPlan()

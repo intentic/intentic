@@ -3,6 +3,9 @@
 // CSI, OSC and two-byte escapes; global, so reset `lastIndex` before reusing it with `test`.
 export const ANSI: RegExp;
 
+// Strips ANSI escape sequences (uses the native addon fast-path when built, falling back to `ANSI`).
+export const stripAnsi: (text: string) => string;
+
 // The final frame of a line a spinner redrew with `\r`.
 export const collapseCr: (line: string) => string;
 

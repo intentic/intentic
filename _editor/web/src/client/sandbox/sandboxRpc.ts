@@ -8,8 +8,9 @@ import { OpenAPILink, type OpenAPILinkOptions } from "@orpc/openapi-client/fetch
 import { trackPerf } from "../../app/perf/perf";
 import { answerParseOptions } from "./daemon/answerParse";
 import { uuid } from "../../lib/uuid";
+import { whenIdle } from "../../lib/whenIdle";
 import { folderRefusal } from "./daemon/folderRefusal";
-import { routeRefusalText, staleDaemonReason, supportsRouteAt } from "./useDaemonRoutes";
+import { type DaemonSurfaceRecord, routeRefusalText, routeSurfaceOf, staleDaemonReason, supportsRouteAt } from "./useDaemonRoutes";
 import { useSandbox } from "./useSandbox";
 import { sandboxAuthenticatedFetch, SandboxUnaddressedError } from "./sandboxAuthFetch";
 import { RefusalDataSchema, refusalText, SandboxHttpError, wordsOf } from "./sandboxHttpError";
@@ -18,6 +19,7 @@ import { type ContractModule, loadContract } from "./daemon/contract";
 import { reasonOfAnswer } from "./access/accessReason";
 import { accessWords } from "./access/accessWords";
 import { refusedUnforeseen } from "./access/forecast";
+import { connection } from "./wake/sandboxAway";
 
 // The typed oRPC client for the sandbox daemons, the one way the app calls a contract procedure. A call's context
 // aims and paces it; a refusal reads as a SandboxHttpError in the daemon's words, and an answer arrives parsed by the
@@ -142,15 +144,75 @@ const linkOptions: OpenAPILinkOptions<SandboxCallContext> = {
     },
 };
 
+// AN ANSWER THE DAEMON HAS PARSED BY THIS VERY SCHEMA IS NOT PARSED AGAIN (2026-12-29). The daemon puts every answer
+// through the procedure's output schema before it sends it, and its hello says which schema that was, by its prints
+// (sandbox-contract protocol/routes.ts). Where they are this build's own, parsing here changes nothing and holds the
+// thread the page is drawn on: a third of a second a frame for long transcripts, read again as each turn settles. Any
+// other daemon's answer is parsed as before: older, newer, one that has not said, another sandbox's.
+//
+// This build's print of a route is worked out in an idle moment once the route has answered a second time, and its answers
+// are parsed until it is there. All 800 at once held a page for a second or more, for a page that calls a few dozen.
+type RoutePrint = NonNullable<DaemonSurfaceRecord[`prints`]>[string];
+
+// allow(module-state): facts of this build, the same for every sandbox the window shows
+const ownPrints = new Map<string, RoutePrint>();
+const answeredOnce = new Set<string>();
+const printAsked = new Set<string>();
+
+const workOutPrint = async (contract: ContractModule, path: readonly string[]): Promise<void> => {
+    const { routePrintsOf } = await import(`@intentic/sandbox-contract/protocol/routes`);
+    const [group = ``, name = ``] = path;
+    // SAFETY: the contract is groups of procedures, read by name here as sandboxAnswerSchema reads it.
+    const procedure = (contract.sandboxContract as Readonly<Record<string, Readonly<Record<string, unknown>>>>)[group]?.[name];
+    const route = path.join(`.`);
+    const print = routePrintsOf({ [group]: { [name]: procedure } }, {})[route];
+    if (print !== undefined) {
+        ownPrints.set(route, print);
+    }
+};
+
+const ownPrintOf = (contract: ContractModule, path: readonly string[]): RoutePrint | undefined => {
+    const route = path.join(`.`);
+    if (!answeredOnce.has(route)) {
+        answeredOnce.add(route);
+    } else if (!printAsked.has(route)) {
+        printAsked.add(route);
+        // one that cannot be worked out (its chunk did not come) leaves the route's answers parsed.
+        whenIdle(() => void workOutPrint(contract, path).catch(() => undefined));
+    }
+    return ownPrints.get(route);
+};
+
+// The print the active daemon gives a route while its stream is up; none for a call aimed at another sandbox. A daemon
+// whose stream dropped may come back as another build, which its next hello says.
+const printGiven = (path: readonly string[], context: SandboxCallContext): RoutePrint | undefined => {
+    const active = useSandbox().activeSandboxId.value;
+    return active === undefined || elsewhere(context) !== undefined || connection.value.phase !== `online`
+        ? undefined
+        : routeSurfaceOf(active)?.prints?.[path.join(`.`)];
+};
+
 // Every answer as the app reads it, for its own client and each extension's alike: a refusal becomes a
 // SandboxHttpError in the daemon's words, and what arrived is parsed by the procedure's output schema, interpreted
-// until the route turns out to be hot (daemon/answerParse.ts).
+// until the route turns out to be hot (daemon/answerParse.ts), unless the daemon has parsed it by that schema (above).
 const answered: NonNullable<OpenAPILinkOptions<SandboxCallContext>[`interceptors`]>[number] = async ({ path, context, next }) => {
+    const given = printGiven(path, context);
     const answer = await next().catch((error: unknown) => {
         throw refusalOf(error, elsewhere(context) === undefined ? path.join(`.`) : undefined);
     });
-    const schema = (await loadContract()).sandboxAnswerSchema(path);
-    return schema === undefined ? answer : schema.parse(answer, answerParseOptions(path.join(`.`)));
+    const contract = await loadContract();
+    const schema = contract.sandboxAnswerSchema(path);
+    if (schema === undefined) {
+        return answer;
+    }
+    // The very print given before the call: a switch or a new hello since then means another daemon may have answered.
+    if (given !== undefined && given === printGiven(path, context)) {
+        const own = ownPrintOf(contract, path);
+        if (own?.[0] === given[0] && own[1] === given[1]) {
+            return answer;
+        }
+    }
+    return schema.parse(answer, answerParseOptions(path.join(`.`)));
 };
 
 // A link over the contract that is still loading (daemon/contract.ts): each call waits for it, which at the start is the import

@@ -29,9 +29,28 @@ export const MIN_COMPRESSED_BYTES = 1024;
 const PREFERENCE: readonly Coding[] = ["zstd", "br", "gzip"];
 
 // The best coding the request accepts; a coding named with q=0 is refused, anything else named is accepted.
+// Fast-paths the standard header shapes sent by browsers without allocating split/map/filter arrays or Sets.
 export const codingFor = (acceptEncoding: string | undefined): Coding | undefined => {
+    if (acceptEncoding === undefined || acceptEncoding === "" || acceptEncoding === "identity") {
+        return undefined;
+    }
+    if (!acceptEncoding.includes(";")) {
+        const lower = acceptEncoding.toLowerCase();
+        for (const coding of PREFERENCE) {
+            let at = lower.indexOf(coding);
+            while (at !== -1) {
+                const before = at === 0 ? "," : lower[at - 1]!;
+                const after = at + coding.length === lower.length ? "," : lower[at + coding.length]!;
+                if ((before === "," || before === " " || before === "\t") && (after === "," || after === " " || after === "\t")) {
+                    return coding;
+                }
+                at = lower.indexOf(coding, at + 1);
+            }
+        }
+        return undefined;
+    }
     const accepted = new Set(
-        (acceptEncoding ?? "")
+        acceptEncoding
             .split(",")
             .map((entry) => entry.trim().toLowerCase().split(";"))
             .filter(([, quality]) => quality === undefined || !/^\s*q\s*=\s*0(\.0*)?\s*$/u.test(quality))
@@ -55,31 +74,39 @@ export const isCompressibleText = (contentType: string | null): boolean =>
 export const isEventStream = (contentType: string | null): boolean =>
     contentType !== null && /^(text\/event-stream|application\/x-ndjson)\b/iu.test(contentType);
 
+const zstdCompressAsync = promisify(zstdCompress);
+const brotliCompressAsync = promisify(brotliCompress);
+const gzipAsync = promisify(gzip);
+
 // One-shot levels for an answer encoded as it is sent: single milliseconds on a megabyte, run on libuv's pool, off
 // the daemon's loop.
 const dynamicEncoders = {
-    zstd: (body) => promisify(zstdCompress)(body, { params: { [constants.ZSTD_c_compressionLevel]: 3 } }),
+    zstd: (body) => zstdCompressAsync(body, { params: { [constants.ZSTD_c_compressionLevel]: 3 } }),
     br: (body) =>
-        promisify(brotliCompress)(body, {
+        brotliCompressAsync(body, {
             params: { [constants.BROTLI_PARAM_QUALITY]: 5, [constants.BROTLI_PARAM_SIZE_HINT]: body.byteLength },
         }),
-    gzip: (body) => promisify(gzip)(body, { level: 6 }),
+    gzip: (body) => gzipAsync(body, { level: 6 }),
 } satisfies Record<Coding, (body: Buffer) => Promise<Buffer>>;
 
 // Levels for a body encoded once and sent many times (a script every visitor of a customer's page loads): a second
 // or so of the pool per megabyte, spent once, for 10-15% fewer bytes than the dynamic level on every send after.
 const staticEncoders = {
-    zstd: (body) => promisify(zstdCompress)(body, { params: { [constants.ZSTD_c_compressionLevel]: 19 } }),
+    zstd: (body) => zstdCompressAsync(body, { params: { [constants.ZSTD_c_compressionLevel]: 19 } }),
     br: (body) =>
-        promisify(brotliCompress)(body, {
+        brotliCompressAsync(body, {
             params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_SIZE_HINT]: body.byteLength },
         }),
-    gzip: (body) => promisify(gzip)(body, { level: 9 }),
+    gzip: (body) => gzipAsync(body, { level: 9 }),
 } satisfies Record<Coding, (body: Buffer) => Promise<Buffer>>;
 
-export const encodeOnce = async (coding: Coding, body: Buffer, level: "dynamic" | "static" = "dynamic"): Promise<Uint8Array<ArrayBuffer>> =>
-    // Copied into a plain view: a Response takes an ArrayBuffer-backed body.
-    new Uint8Array(await (level === "static" ? staticEncoders : dynamicEncoders)[coding](body));
+export const encodeOnce = async (coding: Coding, body: Buffer, level: "dynamic" | "static" = "dynamic"): Promise<Uint8Array<ArrayBuffer>> => {
+    const out = await (level === "static" ? staticEncoders : dynamicEncoders)[coding](body);
+    // Zero-copy view when zlib allocated a dedicated ArrayBuffer; copies only when backed by a shared slab.
+    return out.buffer instanceof ArrayBuffer && out.byteOffset === 0 && out.byteLength === out.buffer.byteLength
+        ? new Uint8Array(out.buffer)
+        : new Uint8Array(out);
+};
 
 // An encoder and the flush kind that makes everything written to it so far decodable.
 export interface StreamEncoder {

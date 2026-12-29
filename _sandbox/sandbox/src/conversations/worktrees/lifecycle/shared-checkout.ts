@@ -3,7 +3,9 @@ import { chmod, copyFile, mkdir, stat, statfs } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { mapPool } from "@intentic/base/async";
 import type { GitRunner } from "@intentic/base/git";
+import { headSha } from "../../../git/changes/changes.js";
 import { markFinished, UNFINISHED_LOCK } from "../../../workspace/layout/unfinished-checkout.js";
+import type { Fill } from "./checkout-fills.js";
 
 // A CHECKOUT THAT SHARES ITS FILES' BLOCKS WITH THE MAIN ONE (2026-12-22). Every conversation gets a full copy of each
 // repository it works in, and nearly all of it is what the main checkout holds already: measured that day on four
@@ -28,8 +30,6 @@ const SHARES_BLOCKS: ReadonlySet<number> = new Set([0x58_46_53_42, 0x91_23_68_3e
 const CLONES_AT_ONCE = 16;
 // A filesystem made without the feature refuses every clone alike; so many refusals with none made is that.
 const REFUSALS_BEFORE_GIVING_UP = 32;
-
-const ZERO_OID = "0".repeat(40);
 
 export interface Sharing {
     // Whether a file under `from` can be cloned to one under `to`.
@@ -87,35 +87,60 @@ const cloneShared = async (main: string, target: string, git: GitRunner, sharing
     });
 };
 
-const fillShared = async (main: string, target: string, git: GitRunner, sharing: Sharing): Promise<void> => {
+const writeShared = async (main: string, target: string, git: GitRunner, sharing: Sharing): Promise<void> => {
     await git(target, ["read-tree", "HEAD"]);
     // whatever stopped it, checkout-index below writes every file that is not there.
     await cloneShared(main, target, git, sharing).catch(() => undefined);
     // it exits 1 to say a file differs, which the next line puts right.
     await git(target, ["update-index", "-q", "--ignore-missing", "--refresh"]).catch(() => undefined);
     await git(target, [...CHECKOUT_WORKERS, "checkout-index", "-a", "-f", "-u", "-q"]);
-    // `worktree add` runs it itself unless told to leave the files alone, with these words.
-    const head = (await git(target, ["rev-parse", "HEAD"])).stdout.trim();
-    await git(target, ["hook", "run", "--ignore-missing", "post-checkout", "--", ZERO_OID, head, "1"]);
 };
 
-/** `git worktree add <args>` in the repository's `main` checkout, `target` among the args, its files sharing main's blocks where they can. */
-export const addWorktreeShared = async (main: string, target: string, args: readonly string[], git: GitRunner, sharing: Sharing = BLOCKS): Promise<void> => {
-    // The checkout's own folder is not there yet; the one it goes into is on the same filesystem.
+/**
+ * `git worktree add <args>` in the repository's `main` checkout, `target` among the args, up to the files: its record
+ * made, marked unfinished until the answer has run, which has `write` write them for the commit it is handed. No
+ * post-checkout hook, as the daemon's git runs none (GIT_HOOKS_OFF).
+ */
+export const placeWorktree = async (main: string, target: string, args: readonly string[], git: GitRunner, write: (head: string) => Promise<void>): Promise<Fill> => {
+    await git(main, ["worktree", "add", "--no-checkout", ...UNFINISHED_LOCK, ...args]);
+    return async () => {
+        try {
+            const head = await headSha(target, git);
+            if (head === undefined) {
+                throw new Error(`${target} was made at no commit`);
+            }
+            await write(head);
+            await markFinished(target);
+        } catch (error) {
+            // As `worktree add` leaves nothing behind when it fails halfway.
+            // what could not be written is the failure worth telling, not what could not be removed after it.
+            await git(main, ["worktree", "remove", "--force", "--force", target]).catch(() => undefined);
+            throw error;
+        }
+    };
+};
+
+// Whether the files of a checkout at `target` can share main's blocks. Its own folder is not there yet; the one it goes
+// into, made here, is on the same filesystem.
+const sharesWith = async (main: string, target: string, sharing: Sharing): Promise<boolean> => {
     const parent = dirname(target);
     await mkdir(parent, { recursive: true });
-    if (!(await sharing.can(main, parent))) {
-        await git(main, [...CHECKOUT_WORKERS, "worktree", "add", ...args]);
+    return sharing.can(main, parent);
+};
+
+/** placeWorktree, whose files share main's blocks where they can, else as `worktree add` itself writes them. */
+export const placeWorktreeShared = async (main: string, target: string, args: readonly string[], git: GitRunner, sharing: Sharing = BLOCKS): Promise<Fill> => {
+    const shares = await sharesWith(main, target, sharing);
+    return placeWorktree(main, target, args, git, async (head) => {
+        await (shares ? writeShared(main, target, git, sharing) : git(target, [...CHECKOUT_WORKERS, "reset", "--hard", "--no-recurse-submodules", "-q", head]));
+    });
+};
+
+/** `git worktree add <args>` whole, its files sharing main's blocks where they can. */
+export const addWorktreeShared = async (main: string, target: string, args: readonly string[], git: GitRunner): Promise<void> => {
+    if (await sharesWith(main, target, BLOCKS)) {
+        await (await placeWorktreeShared(main, target, args, git))();
         return;
     }
-    await git(main, ["worktree", "add", "--no-checkout", ...UNFINISHED_LOCK, ...args]);
-    try {
-        await fillShared(main, target, git, sharing);
-        await markFinished(target);
-    } catch (error) {
-        // As `worktree add` leaves nothing behind when it fails halfway.
-        // what could not be written is the failure worth telling, not what could not be removed after it.
-        await git(main, ["worktree", "remove", "--force", "--force", target]).catch(() => undefined);
-        throw error;
-    }
+    await git(main, [...CHECKOUT_WORKERS, "worktree", "add", ...args]);
 };

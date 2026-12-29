@@ -401,22 +401,43 @@ export const withSnapshot = (root, rev, use) => {
     }
 };
 
-/**
- * What each of `ids` said at `rev`, keyed by check id, for turn-findings.mjs to read the live run against, from a
- * snapshot of `rev` (withSnapshot). `undefined` when the snapshot couldn't be taken, in which case the caller counts
- * every problem as its own: the safe direction to be wrong in. `until` is checkVerdicts'.
- */
-export const reportsAt = (root, rev, ids, { until } = {}) => {
-    if (ids.length === 0) {
-        return undefined; // nothing askable
+/* ONE RUN ASKS A COMMIT A CHECK (2026-12-29). Agents end their turns on the same main commit within seconds of each other,
+   and each run that found no kept answer asked the base itself: the same knip over the same tree, 45 s and 1.5 GB of
+   memory apiece, side by side. So a run holds the check's lock at that commit while it asks, and one that finds it held
+   waits for the answer the holder keeps (keptReports). The lock is the kernel's, on a descriptor this process holds open,
+   so it ends with the process however that ends and nobody waits on the dead, a run in another pid namespace included.
+   Where there is no `flock`, or nowhere to keep an answer, each run asks for itself as before. */
+const UNLOCKED = () => undefined;
+// What `flock` is told to exit with when another run holds the lock: its own 1 is also a usage error's, which a `flock`
+// without these flags (busybox's) answers, and that one locks nothing.
+const HELD_ELSEWHERE = 75;
+
+// Takes the lock of asking `id` for the answers kept in `answers`, waiting at most `waitMs`: the function that gives it
+// back, or undefined when another run held it throughout.
+const askingLock = (answers, id, waitMs) => {
+    let lock;
+    try {
+        mkdirSync(answers, { recursive: true });
+        lock = openSync(join(answers, `${id}.lock`), "a");
+    } catch {
+        // a cache dir that takes no file keeps no answer either, so there is nothing to wait for
+        return UNLOCKED;
     }
-    const kept = keptReports(root, rev, ids.filter((id) => !BESIDE.has(id)));
-    const asked = ids.filter((id) => !kept.reports.has(id));
-    if (asked.length === 0) {
-        return kept.reports;
+    const patience = waitMs > 0 ? ["--timeout", String(waitMs / 1000)] : ["--nonblock"];
+    // The lock belongs to the open file, not to the `flock` that takes it, so it is this process's once that has ended.
+    const { status, signal } = spawnSync("flock", ["--conflict-exit-code", String(HELD_ELSEWHERE), ...patience, "3"], { stdio: ["ignore", "ignore", "ignore", lock] });
+    if (status === HELD_ELSEWHERE || signal !== null) {
+        closeSync(lock);
+        return undefined;
     }
-    const fresh = withSnapshot(root, rev, (snapshot, lent) => {
-        const verdicts = checkVerdicts(snapshot, asked, { until });
+    return () => closeSync(lock);
+};
+
+// What `ids` say at `rev`, from a snapshot of it, each answer kept that another run may read; undefined when the snapshot
+// could not be taken.
+const freshReports = (root, rev, ids, until, keep) =>
+    withSnapshot(root, rev, (snapshot, lent) => {
+        const verdicts = checkVerdicts(snapshot, ids, { until });
         return verdicts === undefined
             ? undefined
             : new Map(
@@ -424,13 +445,74 @@ export const reportsAt = (root, rev, ids, { until } = {}) => {
                       // `findings` keys each line with the source it anchors to in the snapshot, read before it is removed.
                       const report = { ok: verdict.ok, lines: problemLines(verdict), findings: findingCounts(verdict, snapshot), blind: blindAtBase(verdict, lent) };
                       if (lent && verdict.late !== true && !BESIDE.has(verdict.id)) {
-                          kept.keep(verdict.id, report);
+                          keep(verdict.id, report);
                       }
                       return [verdict.id, report];
                   }),
               );
     });
-    return fresh === undefined ? undefined : new Map([...kept.reports, ...fresh]);
+
+// A check the base was not asked in time: it could not say, as one stopped at its deadline could not.
+const UNANSWERED = { ok: false, lines: new Map(), findings: new Map(), blind: true };
+
+/**
+ * What each of `ids` said at `rev`, keyed by check id, for turn-findings.mjs to read the live run against, from a
+ * snapshot of `rev` (withSnapshot). `undefined` when the snapshot couldn't be taken, in which case the caller counts
+ * every problem as its own: the safe direction to be wrong in. `until` is checkVerdicts'. A check another run is asking
+ * the same commit now is waited for until then, not asked beside it (askingLock).
+ */
+export const reportsAt = (root, rev, asking, { until } = {}) => {
+    if (asking.length === 0) {
+        return undefined; // nothing askable
+    }
+    const ids = [...new Set(asking)]; // one named twice would wait on the lock this run already holds for it
+    const keepable = ids.filter((id) => !BESIDE.has(id));
+    const { answers, reports, keep } = keptReports(root, rev, keepable);
+    // Asks those of `asked` nobody has kept an answer to since; false when the snapshot could not be taken.
+    const ask = (asked) => {
+        for (const [id, report] of keptReports(root, rev, asked.filter((each) => keepable.includes(each))).reports) {
+            reports.set(id, report);
+        }
+        const left = asked.filter((id) => !reports.has(id));
+        const fresh = left.length === 0 ? new Map() : freshReports(root, rev, left, until, keep);
+        for (const [id, report] of fresh ?? []) {
+            reports.set(id, report);
+        }
+        return fresh !== undefined;
+    };
+    // First what nobody else is asking, in one snapshot, then each check another run had, which has its answer by then as
+    // a rule. No lock is waited for with another held, so two runs never wait on each other.
+    const locks = new Map(
+        ids.filter((id) => !reports.has(id)).map((id) => [id, answers === undefined || BESIDE.has(id) ? UNLOCKED : askingLock(answers, id, 0)]),
+    );
+    try {
+        if (!ask([...locks].filter(([, release]) => release !== undefined).map(([id]) => id))) {
+            return undefined;
+        }
+    } finally {
+        for (const release of locks.values()) {
+            release?.();
+        }
+    }
+    for (const [id, taken] of locks) {
+        if (taken !== undefined) {
+            continue;
+        }
+        const waitMs = until === undefined ? STALE_AFTER_MS : until - Date.now();
+        const release = waitMs > 0 ? askingLock(answers, id, waitMs) : undefined;
+        if (release === undefined) {
+            reports.set(id, UNANSWERED);
+            continue;
+        }
+        try {
+            if (!ask([id])) {
+                return undefined;
+            }
+        } finally {
+            release();
+        }
+    }
+    return reports;
 };
 
 /**
@@ -482,6 +564,8 @@ const keptReport = (folder, commit, id) => {
     }
 };
 
+// The answers kept of `ids` at `rev`, with where they lie (`folder` for every commit's, `answers` for this one's; absent
+// where none can be kept) and `keep`, which adds one.
 const keptReports = (root, rev, ids) => {
     const pool = snapshotPoolOf(root);
     const commit = git(root, "rev-parse", "-q", "--verify", `${rev}^{commit}`)?.trim();
@@ -502,7 +586,7 @@ const keptReports = (root, rev, ids) => {
             // an answer that cannot be kept is asked again next time, which is what happened before
         }
     };
-    return { folder, reports, keep };
+    return { folder, answers: join(folder, commit), reports, keep };
 };
 
 // Commits whose answers nobody wrote for REPORTS_KEPT_MS: the main line has moved past them.

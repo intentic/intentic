@@ -44,16 +44,21 @@ export const memberRefusal = (
     path: string,
     target?: string,
 ): MemberRefusal | undefined => {
+    const meta = sandboxRouteFor(method, path)?.meta;
     if (caller.tier === "guest") {
-        if (assistantRoleOf(caller) !== undefined && sandboxRouteFor(method, path)?.meta.guided === false) {
+        if (assistantRoleOf(caller) !== undefined && meta?.guided === false) {
             return { error: "your assistant was set up by whoever manages this sandbox, and only they change this", floor: "maintainer", reason: "guided" };
         }
-        return guestReach(method, path, target) || homeReach(caller, method, path)
+        const guestAllowed = meta?.guest === true || (meta?.attachmentFloor !== undefined && attachment(target));
+        const homeAllowed = caller.agents === "home" && caller.lands === true && meta?.home === "land";
+        return guestAllowed || homeAllowed
             ? undefined
             : { error: "not open to a guest member", floor: "viewer", reason: "guest" };
     }
-    const floor = routeFloor(method, path, target);
-    if (!tierAtLeast(caller.tier, floor) && !givenRight(caller, method, path)) {
+    const floor = meta?.attachmentFloor !== undefined && attachment(target) ? meta.attachmentFloor : (meta?.floor ?? defaultFloor(method));
+    const right = meta?.right;
+    const hasRight = right !== undefined && (caller.manages?.includes(right) ?? false);
+    if (!tierAtLeast(caller.tier, floor) && !hasRight) {
         return { error: `${floor} access required`, floor, reason: "floor" };
     }
     // The collaborator floor is driving agents. A person who edits files by hand without running agents holds the
@@ -100,23 +105,12 @@ const taskRefusal = (caller: ReachCaller): MemberRefusal | undefined => {
     return memberRefusal(caller, "POST", "/agent");
 };
 
-// Whether the caller was given the part of the sandbox this route runs (route-meta.ts `right`).
-const givenRight = (caller: { readonly manages?: readonly ManageRight[] | undefined }, method: string, path: string): boolean => {
-    const right = sandboxRouteFor(method, path)?.meta.right;
-    return right !== undefined && (caller.manages?.includes(right) ?? false);
-};
-
 // Whether a guest member may reach this request at all: a route on the guest's list, or an upload into the attachments
 // that ride with its own message. A route added later is closed to a guest until it says otherwise.
 export const guestReach = (method: string, path: string, target?: string): boolean => {
     const meta = sandboxRouteFor(method, path)?.meta;
     return meta?.guest === true || (meta?.attachmentFloor !== undefined && attachment(target));
 };
-
-// What a home-only guest reaches beyond the guest list: the land press, when their home lands by itself (`landsHere`),
-// which the route then admits on that home alone (conversations/home/home-conversation.ts refuseUnlessHome).
-const homeReach = (caller: { readonly agents?: AgentAccess | undefined; readonly lands?: true | undefined }, method: string, path: string): boolean =>
-    caller.agents === "home" && caller.lands === true && homeLandReach(method, path);
 
 // Whether a route is the land press a home-only member who lands may make (route-meta.ts `home`).
 export const homeLandReach = (method: string, path: string): boolean => sandboxRouteFor(method, path)?.meta.home === "land";

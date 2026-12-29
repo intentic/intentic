@@ -1,0 +1,36 @@
+namespace netd.feed.head
+
+fn put(path: str, text: str) needs { std.sys.Fs } { assert (try std.sys.Fs.write(path, std.bytes.of_str(text))) is .Ok(_) }
+
+/// The branch HEAD is on, where one is named, with this in its file.
+fn branch_of(dir: str, held: str) -> Option<str> needs { std.sys.Fs } {
+    put("$dir/HEAD", held)
+    if read(dir, dir) is .On { branch, .. } { .Some(std.text.from_utf8_lossy(branch.view_of())) } else { .None }
+}
+
+test "a branch is read as git reads it, and whatever else HEAD holds names none" {
+    provide { std.sys.Host } {
+        let dir: str = netd.testing.scratch("head-read")
+        defer { netd.testing.sweep("head-read") }
+        assert (try std.sys.Fs.make_dir_all("$dir/refs/heads/agent")) is .Ok(_)
+        assert read(dir, dir) is .Unknown
+        assert branch_of(dir, "ref: refs/heads/agent/a\n") == .Some("agent/a")
+        assert branch_of(dir, "ref:refs/heads/main") == .Some("main")
+        for held in ["", "ref: ", "ref: refs/heads/", "ref: refs/worktree/a\n", "0123456789012345678901234567890123456789\n"] { assert branch_of(dir, held) is .None }
+        // The branch is another name for one.
+        put("$dir/refs/heads/agent/a", "ref: refs/heads/main\n")
+        assert branch_of(dir, "ref: refs/heads/agent/a\n") is .None
+        put("$dir/refs/heads/agent/a", "0123456789012345678901234567890123456789\n")
+        assert branch_of(dir, "ref: refs/heads/agent/a\n") == .Some("agent/a")
+    }
+}
+
+test "a branch is moved by itself and the directories it is in, and followed by a remote's of the name" {
+    let on: Head = .On { path: std.bytes.of_str("/r/refs/heads/agent/a"), branch: std.bytes.of_str("agent/a") }
+    for path in ["/r/refs/heads/agent/a", "/r/refs/heads/agent", "/r/refs"] { assert on.reads(path) }
+    for path in ["/r/refs/heads/agent/a-b", "/r/refs/heads/agent/a/b", "/r/refs/heads/age", "/r/refs/heads/main"] { assert !on.reads(path) }
+    for path in ["/r/refs/remotes/origin/agent/a", "/r/refs/remotes/origin/intentic/agent/a"] { assert on.follows(path) }
+    for path in ["/r/refs/remotes/origin/sub-agent/a", "/r/refs/remotes/origin/a", "agent/a", ""] { assert !on.follows(path) }
+    let unknown: Head = .Unknown
+    assert unknown.reads("/r/refs/heads/main") && unknown.follows("/r/refs/tags/v1")
+}

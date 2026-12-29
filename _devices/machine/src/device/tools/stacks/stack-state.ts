@@ -109,7 +109,7 @@ export const userDockerDir = (): string => process.env["DOCKER_CONFIG"] ?? join(
 const UserConfigSchema = z.object({ currentContext: z.string().optional() });
 
 // The context the person's docker talks to (Docker Desktop's `desktop-linux`), when it is not the default.
-const currentContextOf = async (userDir: string): Promise<string | undefined> => {
+export const currentContextOf = async (userDir: string): Promise<string | undefined> => {
     const text = await readFile(join(userDir, "config.json"), "utf8").catch(undefinedIfMissing);
     const context = text === undefined ? undefined : parseJsonWith(text, UserConfigSchema)?.currentContext;
     return context === undefined || context === "" || context === "default" ? undefined : context;

@@ -9,7 +9,6 @@ import { appendFileSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync
 import { createHash } from "node:crypto";
 import { basename, join } from "node:path";
 import {
-    ANSI,
     bodyBytes,
     CACHE_MARKER,
     cacheKeyOf,
@@ -23,6 +22,7 @@ import {
     redactText,
     secretValues,
     sessionKeyFromLog,
+    stripAnsi,
 } from "./cleaners.mjs";
 import { CEILING_CHARS, middleCut, selfBounded, withCutMarker } from "./bounded-output.mjs";
 import { pointCutMarkers } from "./output-cap.mjs";
@@ -257,7 +257,7 @@ export const filterOutput = (
     raw,
     { command = "", exitCode = "0", durationS = "0", retain, enabled = new Set(CLEANERS), cacheStore, values = [], pipeline = "" },
 ) => {
-    const input = raw.replaceAll(ANSI, "").split("\n").map(collapseCr);
+    const input = stripAnsi(raw).split("\n").map(collapseCr);
     // The trailing \n of the last output line is not an extra line.
     if (input.at(-1) === "") {
         input.pop();
@@ -390,7 +390,7 @@ const narrowedOutput = (command) => pipelinesOf(command).some((stages) => stages
 const withTestDigest = (raw, filtered, { command, outcomes, now }) => {
     let digest = "";
     try {
-        const input = raw.replaceAll(ANSI, "").split("\n").map(collapseCr);
+        const input = stripAnsi(raw).split("\n").map(collapseCr);
         digest = outcomes === undefined ? "" : testDigest(input, { ...outcomes, command, narrowed: narrowedOutput(command), now: now() });
     } catch {
         // the digest is an addition to the trimmed output, so a digest that cannot be made costs

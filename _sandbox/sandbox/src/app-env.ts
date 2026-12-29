@@ -1,12 +1,13 @@
+import type { ContractRoute } from "@intentic/sandbox-contract/protocol/routes";
 import type { Context } from "hono";
 import type { ProvenCaller } from "./auth/auth.js";
 import { type Actor, NOBODY, personOf } from "./auth/actor.js";
 import { opt } from "./opt.js";
 
 // The Hono env: admission (app.ts) stashes who the request comes from and what they may see and change here
-// (auth/actor.ts), which the oRPC context below carries to handlers.
+// (auth/actor.ts), which the oRPC context below carries to handlers, plus the resolved route matched once per request.
 export interface AppEnv {
-    Variables: { actor: Actor };
+    Variables: { actor: Actor; route?: ContractRoute | undefined; routeResolved?: boolean };
 }
 
 /** Who a request comes from; nobody, who reaches nothing, where nothing admitted it. */

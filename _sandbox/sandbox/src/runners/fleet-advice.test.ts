@@ -70,13 +70,13 @@ describe("how full a machine is", () => {
         ["saturated cores by load", { load: 0.95 }, 0, { standing: "busy", strain: ["cpu"] }],
         ["saturated cores by pressure", { cpuPressure: 45 }, 0, { standing: "busy", strain: ["cpu"] }],
         ["cores far past saturated", { load: 1.6 }, 0, { standing: "full", strain: ["cpu"] }],
-        ["every slot taken", {}, 6, { standing: "full", strain: ["agents"] }],
-        ["three quarters of the slots taken", {}, 5, { standing: "busy", strain: ["agents"] }],
+        ["every slot taken", {}, 12, { standing: "full", strain: ["agents"] }],
+        ["three quarters of the slots taken", {}, 9, { standing: "busy", strain: ["agents"] }],
         // 2026-11-24: omen took ten subagents while its C: drive filled, and Docker Desktop died with all of them on it.
         ["a disk short of one more job", { freeDiskMb: 4_000 }, 0, { standing: "full", strain: ["disk"] }],
         ["a disk with room for fewer than three jobs", { freeDiskMb: 12_000 }, 0, { standing: "busy", strain: ["disk"] }],
         ["a disk its host wants back, whatever it reads", REFUSING, 0, { standing: "full", strain: ["disk"] }],
-        ["several at once, the ones that leave no room first", { memoryFreeMb: 500, load: 1 }, 5, { standing: "full", strain: ["memory", "cpu", "agents"] }],
+        ["several at once, the ones that leave no room first", { memoryFreeMb: 500, load: 1 }, 9, { standing: "full", strain: ["memory", "cpu", "agents"] }],
         // A runner that predates the live figures still has a load and a size to be judged by.
         ["no memory figures", { memoryFreeMb: undefined, memoryLimitMb: undefined, cpuPressure: undefined, memoryStall: undefined }, 1, { standing: "calm", strain: [] }],
     ])("%s", (_what, facts, agents, verdict) => {
@@ -89,7 +89,7 @@ describe("how full a machine is", () => {
 
     // Slots follow the memory the sandbox may use, not the machine's: a 3 GiB container on a 64 GiB box holds four.
     test("a container's memory limit sizes its slots, not the machine around it", () => {
-        expect(machineLoad(idle(), 0).slots).toBe(6);
+        expect(machineLoad(idle(), 0).slots).toBe(12);
         expect(machineLoad(idle({ cpus: 16, memoryMb: 65_536, memoryLimitMb: 3_072, memoryFreeMb: 2_600 }), 0).slots).toBe(4);
     });
 
@@ -171,10 +171,10 @@ describe("the fleet as one reading", () => {
     });
 
     // 2026-12-15: three children were placed here "since no runner had more room", here reading busy on its free memory,
-    // and each waited for memory the five turns already running held, while omen stood idle.
+    // and each waited for memory the turns already running held, while omen stood idle.
     test("reads this sandbox full for one more agent turn once the door would hold it, and a runner with room takes it", async () => {
         measureHereForTest(async () => ({ ...idle({ memoryFreeMb: 5_000 }), agentsFit: 1 }));
-        const fleet = deps({ omen: idle() }, 5);
+        const fleet = deps({ omen: idle() }, 9);
         const roomFor = (here: number) => ({ here, runners: new Map<string, number>() });
         expect(await readHere(fleet, roomFor(0))).toMatchObject({ standing: "busy" });
         // Room for one: the door admits it, so here reads as its free memory says.

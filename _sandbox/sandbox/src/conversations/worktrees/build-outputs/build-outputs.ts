@@ -39,8 +39,8 @@ const BUILD_OUTPUTS: readonly BuildOutput[] = [
     { dir: ".dart_tool", markers: ["pubspec.yaml"] },
 ];
 
-// Never descended into: git's own, the overlay mount points, and what is already somebody else's to clean.
-const SKIPPED = new Set([".git", "node_modules", "dist", "refs", ".pnpm-store"]);
+// Never descended into: git's own, the overlay mount points, tool caches that are never Cargo targets, and what is already somebody else's to clean.
+const SKIPPED = new Set([".git", "node_modules", "dist", "refs", ".pnpm-store", ".turbo", ".next", ".nuxt", ".blood", "coverage", "out-tsc", "__pycache__", ".venv"]);
 
 // Deep enough for this monorepo's deepest crate (_editor/browser-engine/window/target is 3 below a repo root) with room.
 const MAX_DEPTH = 8;
@@ -70,10 +70,9 @@ export const cacheTagged = async (dir: string): Promise<boolean> => (await cache
 // Whether Cargo tagged this folder as its target directory.
 export const cargoTagged = async (dir: string): Promise<boolean> => CARGO_TAG.test((await cacheTagOf(dir)) ?? "");
 
-// Whether `dir`, an entry of a folder whose plain files are `siblings`, is a build tool's output by name and marker or by
-// Cargo's tag. Read by the sweep and by the Storage scan, so the two cannot disagree about what one is.
-const isBuildOutputDir = async (dir: string, name: string, siblings: ReadonlySet<string>): Promise<boolean> =>
-    BUILD_OUTPUTS.some((output) => output.dir === name && output.markers.some((marker) => siblings.has(marker))) || (await cargoTagged(dir));
+// Whether a directory matches a known build-output name beside one of its marker files in `siblings`.
+const isNamedBuildOutput = (name: string, siblings: ReadonlySet<string>): boolean =>
+    BUILD_OUTPUTS.some((output) => output.dir === name && output.markers.some((marker) => siblings.has(marker)));
 
 // The same question asked of one folder alone, its siblings read from beside it: the Storage scan's, which meets folders
 // one at a time rather than listed with their parent's files.
@@ -91,6 +90,8 @@ export const isBuildOutputPath = async (dir: string): Promise<boolean> => {
 
 // Candidates by name and marker or Cargo's tag, not descended into; symlinks are never followed. `root` is one
 // repository's checkout.
+// CACHEDIR.TAG is checked only when the directory's own `readdir` listing actually contains it: probing every subdir
+// with `open(".../CACHEDIR.TAG")` beforehand caused tens of thousands of libuv ENOENT allocations per sweep.
 export const findBuildOutputs = async (root: string, depth = 0): Promise<string[]> => {
     if (depth > MAX_DEPTH) {
         return [];
@@ -101,14 +102,22 @@ export const findBuildOutputs = async (root: string, depth = 0): Promise<string[
     if (depth > 0 && entries.some((entry) => entry.name === ".git")) {
         return [];
     }
-    const files = new Set(entries.filter((entry) => !entry.isDirectory()).map((entry) => entry.name));
+    const files = new Set<string>();
+    for (const entry of entries) {
+        if (!entry.isDirectory()) {
+            files.add(entry.name);
+        }
+    }
+    if (depth > 0 && files.has("CACHEDIR.TAG") && (await cargoTagged(root))) {
+        return [root];
+    }
     const found: string[] = [];
     for (const entry of entries) {
         if (!entry.isDirectory() || SKIPPED.has(entry.name)) {
             continue;
         }
         const path = join(root, entry.name);
-        if (await isBuildOutputDir(path, entry.name, files)) {
+        if (isNamedBuildOutput(entry.name, files)) {
             found.push(path);
             continue;
         }

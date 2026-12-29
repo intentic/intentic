@@ -83,6 +83,14 @@ const namespaced = (work: string, historyRoot: string): ReturnType<typeof create
         perf,
     });
 
+// Asks until it holds; the bound is a hang's, not a timing.
+const until = async (holds: () => Promise<boolean>): Promise<void> => {
+    for (const deadline = Date.now() + 10_000; !(await holds()); ) {
+        expect(Date.now()).toBeLessThan(deadline);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+};
+
 // `/work/later`, a repository with git's ordinary in-tree `.git` and one commit, standing at `dir`.
 const plainRepo = async (dir: string, file = "a\n", message = "later"): Promise<void> => {
     await mkdir(dir, { recursive: true });
@@ -776,6 +784,76 @@ describe("a checkout a restart cut off", () => {
 
 // Pass 1 commits without the repo lock and pass 2 may queue behind a land for it; a kept job or background process is
 // still writing meanwhile. What lands in that window is removed by `worktree remove --force`, so it must reach the branch.
+// 2026-12-29: writing a checkout held its repository's lock for all of it, and every other conversation's turn, land and
+// sync there waited.
+describe("a checkout's files", () => {
+    // `/work/intent`'s checkouts stop where their files are about to be written, until `write` is called.
+    const held = async (): Promise<Awaited<ReturnType<typeof setup>> & { readonly writing: Promise<void>; readonly write: () => void }> => {
+        const { promise: writing, resolve: reached } = Promise.withResolvers<void>();
+        const { promise: written, resolve: write } = Promise.withResolvers<void>();
+        const git: GitRunner = async (dir, args, env) => {
+            if (args.includes("reset") && dir.endsWith("/intent")) {
+                reached();
+                await written;
+            }
+            return defaultGit(dir, args, env);
+        };
+        return { ...(await setup(undefined, git)), writing, write };
+    };
+
+    test("are written with the repository's lock let go, the checkout nobody's until they are there", async () => {
+        const { worktrees, writing, write } = await held();
+        const opening = worktrees.ensure("c1", []);
+        await writing;
+
+        expect(await worktrees.withRepoLock("intent", async () => "a land's")).toBe("a land's");
+        expect(await worktrees.attached("c1", "intent")).toBe(false);
+
+        write();
+        const { cwd } = await opening;
+        expect(await worktrees.attached("c1", "intent")).toBe(true);
+        expect(await readFile(join(cwd, "intent", "deploy.config.ts"), "utf8")).toBe("v1\n");
+        expect(await sh(join(cwd, "intent"), "status", "--porcelain")).toBe("");
+    });
+
+    test("are waited for by the same conversation asking for its checkout again, and by its removal", async () => {
+        const { work, worktrees, writing, write } = await held();
+        const opening = worktrees.ensure("c1", []);
+        await writing;
+        // A turn stopped as it opened leaves its opening running, and the next one opens the conversation anew.
+        const again = worktrees.ensure("c1", []);
+        write();
+        const [first, second] = await Promise.all([opening, again]);
+        expect(second.repos).toEqual(first.repos);
+
+        const removing = worktrees.ensure("c2", []).then(({ repos }) => worktrees.remove("c2", repos));
+        await removing;
+        expect(existsSync(worktrees.conversationDir("c2"))).toBe(false);
+        expect(await sh(join(work, "intent"), "branch", "--list", "agent/c2")).toBe("");
+        expect(await sh(join(second.cwd, "intent"), "status", "--porcelain")).toBe("");
+    });
+
+    test("standing already, the conversation's next turn waits for nobody's lock, unless its checkout is being taken away", async () => {
+        const { work, worktrees } = await setup();
+        const { cwd, repos } = await worktrees.ensure("c1", []);
+        const { promise: landing, resolve: landed } = Promise.withResolvers<void>();
+        const locks = Promise.all(["root", "intent"].map((repo) => worktrees.withRepoLock(repo, () => landing)));
+
+        expect((await worktrees.ensure("c1", repos)).repos).toEqual(repos);
+
+        // Behind the land: the retire, and the turn that brings the conversation back once it has gone.
+        await writeFile(join(cwd, "intent", "deploy.config.ts"), "v2\n");
+        const retiring = worktrees.retire("c1", repos, "Fix the parser");
+        await until(async () => (await sh(join(work, "intent"), "log", "-1", "--format=%s", "agent/c1")) === "Agent: Fix the parser");
+        const returning = worktrees.ensure("c1", repos);
+        landed();
+        await Promise.all([locks, retiring]);
+        await returning;
+        await worktrees.ensure("c1", repos);
+        expect(await readFile(join(cwd, "intent", "deploy.config.ts"), "utf8")).toBe("v2\n");
+    });
+});
+
 test("retire keeps work written after the first preserve, while the checkout waits for the repo lock", async () => {
     const { work, worktrees } = await setup();
     const conversation = await worktrees.ensure("c1", []);
@@ -790,13 +868,10 @@ test("retire keeps work written after the first preserve, while the checkout wai
     const held = Promise.all(["root", "intent"].map((repo) => worktrees.withRepoLock(repo, () => landing)));
 
     const retiring = worktrees.retire("c1", conversation.repos, "Fix the parser");
-    // Pass 1 is done once both branches carry its commit; a hang bound, not a timing.
+    // Pass 1 is done once both branches carry its commit.
     const preserved = async (dir: string): Promise<boolean> =>
         (await sh(dir, "log", "-1", "--format=%s", "agent/c1")) === "Agent: Fix the parser";
-    for (const deadline = Date.now() + 10_000; !((await preserved(work)) && (await preserved(intent))); ) {
-        expect(Date.now()).toBeLessThan(deadline);
-        await new Promise((resolve) => setTimeout(resolve, 10));
-    }
+    await until(async () => (await preserved(work)) && (await preserved(intent)));
     await writeFile(join(conversation.cwd, "late.md"), "written late\n");
     await writeFile(join(conversation.cwd, "intent", "deploy.config.ts"), "written late\n");
     release();

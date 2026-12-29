@@ -1,11 +1,12 @@
 import { resetSandboxScope } from "@intentic/extension-api";
 import { REQUEST_ID_HEADER, UNDERTAKING_HEADER } from "@intentic/sandbox-contract/protocol/headers";
-import { SANDBOX_ROUTE_NAMES, sandboxRouteFingerprints } from "@intentic/sandbox-contract";
+import { SANDBOX_ROUTE_NAMES, sandboxRouteFingerprints, sandboxRoutePrints } from "@intentic/sandbox-contract";
 import { RoleConflictSchema } from "@intentic/sandbox-contract/schemas/roles";
 import { staleRefusal } from "@intentic/sandbox-contract/schemas/revisions";
 import { ServedSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
-import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
-import { readFailure, setDaemonRoutes } from "../useDaemonRoutes";
+import { SETTLES, stubGlobal, unstubAllGlobals, waitFor } from "@intentic/testing/bun";
+import { initialConnection } from "../connection";
+import { readFailure, setDaemonRoutes, setDaemonRoutesFor } from "../useDaemonRoutes";
 import { SandboxHttpError } from "../sandboxHttpError";
 import { ref } from "vue";
 
@@ -41,6 +42,7 @@ const sandbox = {
 jest.doMock("../useSandbox", () => ({ useSandbox: () => sandbox }));
 
 const { sandboxRpc, gatedSandboxRpc } = await import("../sandboxRpc");
+const { connection } = await import("../wake/sandboxAway");
 const { SandboxUnaddressedError } = await import("../sandboxAuthFetch");
 
 // The daemon serves /events as an oRPC event iterator over text/event-stream; this reproduces that exact wire
@@ -331,6 +333,80 @@ it(`hands a streamed frame on unparsed, including a kind this build does not kno
         received.push(frame);
     }
     expect(received).toEqual([{ kind: `somethingLater`, detail: 1 }, { kind: `heartbeat` }]);
+});
+
+// The daemon has parsed its answer by its own output schema; where its hello says that schema is this build's, the page
+// does not do it over. Seen by an answer no daemon of this build could give: parsed it is refused, handed on it is not.
+describe(`an answer from a daemon of this very build`, () => {
+    const IMPOSSIBLE = { skills: `not a list` };
+    // SAFETY: the route is in the contract, so it has a print; a missing one fails every test here.
+    const own = sandboxRoutePrints()[`settings.get`] as readonly [string, string];
+    const [wire, core] = own;
+    const hello = (id: string, given: readonly [string, string] | undefined): void =>
+        setDaemonRoutesFor(id, SANDBOX_ROUTE_NAMES, undefined, undefined, given === undefined ? undefined : { prints: { "settings.get": [...given] } });
+    const online = (): void => void (connection.value = { ...initialConnection, phase: `online` });
+    const asked = async (at?: string): Promise<"parsed" | "handed on"> =>
+        await sandboxRpc.settings.get(undefined, { context: { at } }).then(
+            (answer) => {
+                expect(answer).toEqual(IMPOSSIBLE as never);
+                return `handed on`;
+            },
+            (failure: unknown) => {
+                expect(failure).not.toBeInstanceOf(SandboxHttpError);
+                return `parsed`;
+            },
+        );
+    // Until this build's own print of the route is there, which the second answer has worked out at idle.
+    const untilPrinted = async (): Promise<void> => void (await waitFor(async () => expect(await asked()).toBe(`handed on`), SETTLES));
+
+    beforeEach(() => {
+        authState.token = `session-token`;
+        stubGlobal(`fetch`, jest.fn(async () => json(200, IMPOSSIBLE)));
+        hello(`s1`, own);
+        online();
+    });
+    afterEach(() => {
+        connection.value = initialConnection;
+        hello(`s1`, undefined);
+        hello(`s2`, undefined);
+    });
+
+    it(`is parsed until this build's own print of the route is worked out, and handed on as it came from then on`, async () => {
+        expect(await asked()).toBe(`parsed`);
+        await untilPrinted();
+        expect(await asked()).toBe(`handed on`);
+        expect(await asked(`s1`)).toBe(`handed on`);
+    });
+
+    it.each<[string, () => void]>([
+        [`has not said how it prints the route`, () => hello(`s1`, undefined)],
+        [`prints what it takes and answers another way`, () => hello(`s1`, [`0000000000000`, core])],
+        [`prints the core of it another way`, () => hello(`s1`, [wire, `0000000000000`])],
+        [`is not on the line now, and may come back as another build`, () => void (connection.value = { ...initialConnection, phase: `retrying` })],
+    ])(`is parsed all the same where the daemon %s`, async (_why, change) => {
+        await untilPrinted();
+        expect(await asked()).toBe(`handed on`);
+        change();
+        expect(await asked()).toBe(`parsed`);
+    });
+
+    it(`is parsed where it is another sandbox's, whatever that one has said`, async () => {
+        hello(`s2`, own);
+        await untilPrinted();
+        expect(await asked(`s2`)).toBe(`parsed`);
+    });
+
+    it(`is parsed where the daemon said hello again while it was on its way`, async () => {
+        await untilPrinted();
+        stubGlobal(
+            `fetch`,
+            jest.fn(async () => {
+                hello(`s1`, [`0000000000000`, core]);
+                return json(200, IMPOSSIBLE);
+            }),
+        );
+        expect(await asked()).toBe(`parsed`);
+    });
 });
 
 // Last, since it leaves the sandbox unaddressed for good.

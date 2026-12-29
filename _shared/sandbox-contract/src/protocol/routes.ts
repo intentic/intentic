@@ -86,15 +86,25 @@ const UNORDERED = new Set(["required", "enum", "anyOf", "oneOf", "allOf"]);
 // Canonicalizes JSON: object keys and set-valued arrays (UNORDERED) sorted, everything else left as written, so a
 // cosmetic edit doesn't fingerprint as a payload change. Positional arrays like a tuple's `prefixItems` stay ordered,
 // or distinct shapes would collide.
+// Pre-computes each unordered element's JSON string once (Schwartzian transform) instead of re-stringifying inside
+// every sort comparator comparison.
 const canonical = (value: unknown, key?: string): unknown => {
     if (Array.isArray(value)) {
         const items = value.map((item) => canonical(item));
-        return key !== undefined && UNORDERED.has(key) ? items.toSorted((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))) : items;
+        if (key !== undefined && UNORDERED.has(key) && items.length > 1) {
+            const keyed = items.map((item) => [item, JSON.stringify(item)] as const);
+            keyed.sort((a, b) => a[1].localeCompare(b[1]));
+            return keyed.map(([item]) => item);
+        }
+        return items;
     }
     if (typeof value !== "object" || value === null) {
         return value;
     }
-    const entries = Object.entries(value as Record<string, unknown>).toSorted(([a], [b]) => a.localeCompare(b));
+    const entries = Object.entries(value as Record<string, unknown>);
+    if (entries.length > 1) {
+        entries.sort(([a], [b]) => a.localeCompare(b));
+    }
     return entries.map(([name, nested]) => [name, canonical(nested, name)]);
 };
 
@@ -271,8 +281,9 @@ function* routedProcedures(contract: Record<string, unknown>): Generator<readonl
 // existence and shape are advertised, and checked, independently.
 export const routeShapes = (contract: Record<string, unknown>): Record<string, string> => {
     const shapes: Record<string, string> = {};
+    const convert = convertingOnce();
     for (const [name, procedure] of routedProcedures(contract)) {
-        const shape = firstPrintOf(schemasOf(procedure));
+        const shape = firstPrintOf(schemasOf(procedure), convert);
         if (shape !== undefined) {
             shapes[name] = shape;
         }
@@ -285,9 +296,10 @@ export const routeShapes = (contract: Record<string, unknown>): Record<string, s
 // above.
 export const routePrintsOf = (contract: Record<string, unknown>, raw: Readonly<Record<string, RawRouteSchemas>>) => {
     const prints: Record<string, RoutePrints> = {};
+    const convert = convertingOnce();
     const sides: (readonly [string, RawRouteSchemas])[] = [...[...routedProcedures(contract)].map(([name, procedure]) => [name, schemasOf(procedure)] as const), ...Object.entries(raw)];
     for (const [name, route] of sides) {
-        const both = printsOrNone(route);
+        const both = printsOrNone(route, convert);
         if (both !== undefined) {
             prints[name] = both;
         }
@@ -301,8 +313,9 @@ export const routePrintsOf = (contract: Record<string, unknown>, raw: Readonly<R
 // The table is passed in rather than imported, so this file stays free of the raw tables that read its types.
 export const rawRouteFingerprintsOf = (table: Record<string, RawRouteSchemas>) => {
     const prints: Record<string, string> = {};
+    const convert = convertingOnce();
     for (const [name, route] of Object.entries(table)) {
-        const print = firstPrintOf(route);
+        const print = firstPrintOf(route, convert);
         if (print !== undefined) {
             prints[name] = print;
         }
@@ -318,15 +331,15 @@ export interface RouteSurface {
     readonly prints: Readonly<Record<string, RoutePrints>>;
 }
 
-// The surface worked out one route per step, each route's schemas converted once for all its prints; whoever drives it
-// decides when to hand the thread back between steps (routeSurfaceOf).
+// The surface worked out one route per step, sharing one schema conversion cache across the whole walk so schemas
+// referenced by multiple routes are converted once; whoever drives it decides when to hand the thread back between steps.
 function* surfaceSteps(contract: Readonly<Record<string, object>>, raw: Readonly<Record<string, RawRouteSchemas>>): Generator<undefined, RouteSurface> {
     const fingerprints: Record<string, string> = {};
     const rawFingerprints: Record<string, string> = {};
     const prints: Record<string, RoutePrints> = {};
+    const convert = convertingOnce();
     for (const [name, procedure] of routedProcedures(contract)) {
         const route = schemasOf(procedure);
-        const convert = convertingOnce();
         const first = firstPrintOf(route, convert);
         if (first !== undefined) {
             fingerprints[name] = first;
@@ -338,7 +351,6 @@ function* surfaceSteps(contract: Readonly<Record<string, object>>, raw: Readonly
         yield undefined;
     }
     for (const [name, route] of Object.entries(raw)) {
-        const convert = convertingOnce();
         const both = printsOrNone(route, convert);
         if (both !== undefined) {
             prints[name] = both;
@@ -376,35 +388,59 @@ export const routeSurfaceOf = async (contract: Readonly<Record<string, object>>,
 // A template split once: a literal segment, or undefined for a `{param}`; `tail` for a raw route's trailing `/*`.
 interface Pattern {
     readonly route: ContractRoute;
+    readonly method: string;
+    readonly upperMethod: string;
     readonly segments: readonly (string | undefined)[];
     readonly tail: boolean;
+    readonly order: number;
 }
 
-const compiled = new WeakMap<readonly ContractRoute[], readonly Pattern[]>();
+// Compiled segment trie over a route table so lookups are O(path depth) instead of scanning all ~350 routes per call.
+interface TrieNode {
+    readonly literals: Map<string, TrieNode>;
+    param: TrieNode | undefined;
+    readonly exact: Pattern[];
+    readonly tails: Pattern[];
+}
 
-const patternsOf = (routes: readonly ContractRoute[]): readonly Pattern[] => {
+const emptyNode = (): TrieNode => ({ literals: new Map(), param: undefined, exact: [], tails: [] });
+
+const compiled = new WeakMap<readonly ContractRoute[], TrieNode>();
+
+const trieOf = (routes: readonly ContractRoute[]): TrieNode => {
     const known = compiled.get(routes);
     if (known !== undefined) {
         return known;
     }
-    const patterns = routes.map((route) => {
+    const root = emptyNode();
+    for (let order = 0; order < routes.length; order += 1) {
+        const route = routes[order]!;
         const parts = route.path.split("/").slice(1);
         const tail = parts.at(-1) === "*";
         const segments = (tail ? parts.slice(0, -1) : parts).map((part) => (part.startsWith("{") && part.endsWith("}") ? undefined : part));
-        return { route, segments, tail };
-    });
-    compiled.set(routes, patterns);
-    return patterns;
-};
-
-// Whether a template takes a request's segments. Hono (`raw`) gives a `{param}` only a non-empty segment and a `/*` one
-// or more further ones; oRPC's router gives a `{param}` any segment, the empty one included.
-const takes = (pattern: Pattern, segments: readonly string[], raw: boolean): boolean => {
-    const { segments: wanted, tail } = pattern;
-    if (tail ? segments.length <= wanted.length : segments.length !== wanted.length) {
-        return false;
+        const pattern: Pattern = { route, method: route.method, upperMethod: route.method.toUpperCase(), segments, tail, order };
+        let node = root;
+        for (const segment of segments) {
+            if (segment === undefined) {
+                node.param ??= emptyNode();
+                node = node.param;
+            } else {
+                let child = node.literals.get(segment);
+                if (child === undefined) {
+                    child = emptyNode();
+                    node.literals.set(segment, child);
+                }
+                node = child;
+            }
+        }
+        if (tail) {
+            node.tails.push(pattern);
+        } else {
+            node.exact.push(pattern);
+        }
     }
-    return wanted.every((segment, index) => (segment === undefined ? !raw || segments[index] !== "" : segment === segments[index]));
+    compiled.set(routes, root);
+    return root;
 };
 
 // oRPC's router tries a literal segment before a parameter, left to right: `/agents/search` is the search route, not
@@ -429,21 +465,89 @@ const orpcSegments = (path: string): string[] => {
     return segments.at(-1) === "" ? segments.slice(0, -1) : segments;
 };
 
-const contractRouteFor = (routes: readonly ContractRoute[], method: string, path: string): ContractRoute | undefined => {
-    const segments = orpcSegments(path);
-    return mostLiteral(patternsOf(routes).filter((pattern) => answers(pattern.route.method.toUpperCase(), method, false) && takes(pattern, segments, false)))
-        ?.route;
+// Walks the contract trie trying literals before `{param}` left-to-right: the first method-matching leaf hit is
+// guaranteed to be the most-literal match (matching `moreLiteral` precedence in O(depth)).
+const matchContract = (node: TrieNode, segments: readonly string[], depth: number, method: string): ContractRoute | undefined => {
+    if (depth === segments.length) {
+        for (const pattern of node.exact) {
+            if (answers(pattern.upperMethod, method, false)) {
+                return pattern.route;
+            }
+        }
+        return undefined;
+    }
+    const seg = segments[depth]!;
+    const literal = node.literals.get(seg);
+    if (literal !== undefined) {
+        const hit = matchContract(literal, segments, depth + 1, method);
+        if (hit !== undefined) {
+            return hit;
+        }
+    }
+    if (node.param !== undefined) {
+        return matchContract(node.param, segments, depth + 1, method);
+    }
+    return undefined;
+};
+
+const contractRouteFor = (routes: readonly ContractRoute[], method: string, path: string): ContractRoute | undefined =>
+    matchContract(trieOf(routes), orpcSegments(path), 0, method);
+
+// Collects every matching raw pattern from the trie (typically 0-2 hits). Hono gives a `{param}` only a non-empty
+// segment and a `/*` one or more further ones.
+const collectRaw = (node: TrieNode, segments: readonly string[], depth: number, method: string, hits: Pattern[]): void => {
+    if (depth < segments.length) {
+        for (const pattern of node.tails) {
+            if (answers(pattern.method, method, true)) {
+                hits.push(pattern);
+            }
+        }
+        const seg = segments[depth]!;
+        const literal = node.literals.get(seg);
+        if (literal !== undefined) {
+            collectRaw(literal, segments, depth + 1, method, hits);
+        }
+        if (seg !== "" && node.param !== undefined) {
+            collectRaw(node.param, segments, depth + 1, method, hits);
+        }
+        return;
+    }
+    for (const pattern of node.exact) {
+        if (answers(pattern.method, method, true)) {
+            hits.push(pattern);
+        }
+    }
 };
 
 // Hono matches the path exactly, and among overlapping routes the first registered answers; a preflight belongs to none
 // of them, so the most literal names it.
 const rawRouteFor = (routes: readonly ContractRoute[], method: string, path: string): ContractRoute | undefined => {
     const segments = path.split("/").slice(1);
-    const matching = patternsOf(routes).filter((pattern) => answers(pattern.route.method, method, true) && takes(pattern, segments, true));
-    return (method === "OPTIONS" ? mostLiteral(matching) : matching[0])?.route;
+    const hits: Pattern[] = [];
+    collectRaw(trieOf(routes), segments, 0, method, hits);
+    if (hits.length === 0) {
+        return undefined;
+    }
+    if (hits.length === 1) {
+        return hits[0]!.route;
+    }
+    if (method === "OPTIONS") {
+        hits.sort((a, b) => a.order - b.order);
+        return mostLiteral(hits)?.route;
+    }
+    let first = hits[0]!;
+    for (let i = 1; i < hits.length; i += 1) {
+        if (hits[i]!.order < first.order) {
+            first = hits[i]!;
+        }
+    }
+    return first.route;
 };
 
-const pathOf = (pathWithQuery: string): string => pathWithQuery.split("?")[0] ?? pathWithQuery;
+const pathOf = (pathWithQuery: string): string => {
+    const q = pathWithQuery.indexOf("?");
+    return q === -1 ? pathWithQuery : pathWithQuery.slice(0, q);
+};
 
 // The contract route a request belongs to, read as oRPC's router reads it, or undefined for a hand-written daemon route
 // (/health, /workspace/raw) the contract never declared. Query string stripped first.

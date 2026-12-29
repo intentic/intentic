@@ -180,14 +180,58 @@ const sweepReadings = (now: number): void => {
     }
 };
 
+// The generation each checkout was last found at, and since when: a write that began after `since` moves it past that
+// number. Every asker's look is kept, so a turn's first command has the one its start took (settle-checkouts.ts).
+interface Standing {
+    readonly generation: number;
+    readonly since: number;
+    // Until when the feed is taken to see every write there, asked again once a MAX_AGE_MS.
+    trusted: number;
+}
+// The least recently asked is let go past what netd watches at once: nothing is known of a checkout it has let go.
+const standings = new Map<string, Standing>();
+
+const standingOf = async (dir: string): Promise<Standing | undefined> => {
+    const generation = await feed?.generation(dir);
+    const before = standings.get(dir);
+    standings.delete(dir);
+    if (generation === undefined) {
+        return undefined;
+    }
+    // Timed after the answer: what was written while it was asked may be counted in it already.
+    const standing = before?.generation === generation ? before : { generation, since: Date.now(), trusted: before?.trusted ?? 0 };
+    standings.set(dir, standing);
+    const [oldest] = standings.keys();
+    if (standings.size > MAX_WATCHED && oldest !== undefined) {
+        standings.delete(oldest);
+    }
+    return standing;
+};
+
 // The daemon behind netd names its feed at boot; without one (a test, a tool) every read goes to git.
 export const useCheckoutFeed = (next: CheckoutFeed | undefined): void => {
     feed = next;
     readings.clear();
+    standings.clear();
 };
 
 // The generation of the checkout at `dir`, or undefined where nothing counts it.
-export const checkoutGeneration = async (dir: string): Promise<number | undefined> => feed?.generation(dir);
+export const checkoutGeneration = async (dir: string): Promise<number | undefined> => (await standingOf(dir))?.generation;
+
+// Whether nothing a `git status` of the checkout at `dir` reads was written since `since`. Only ever said where the count
+// shows it: a checkout nothing counts, one last asked about after `since`, and one that could have been written unseen
+// (whole-sight.ts) are all a no.
+export const stoodStillSince = async (dir: string, since: number): Promise<boolean> => {
+    const standing = await standingOf(dir);
+    if (standing === undefined || standing.since >= since) {
+        return false;
+    }
+    const now = Date.now();
+    if (now >= standing.trusted && (await seesEveryWrite(dir))) {
+        standing.trusted = now + MAX_AGE_MS;
+    }
+    return now < standing.trusted;
+};
 
 // For a reader of nothing but what `git status` reads, which is what netd counts: the longer age it may ask for. Scans of
 // the Changes panel come about a minute apart, as commands of one turn do, so at the usual age each read every checkout
@@ -199,7 +243,7 @@ export const STATUS_AGE_MS = 10 * 60_000;
 // afresh. `maxAgeMs` past the usual minute is given where nothing can change unseen (MAX_AGE_MS). Each asker's own age
 // counts: one reading serves both a reader that takes it ten minutes old and one that takes it a minute old.
 export const readOnFeed = async <T>(kind: string, dir: string, git: GitRunner, read: () => Promise<T>, maxAgeMs: number = MAX_AGE_MS): Promise<T> => {
-    const generation = feed === undefined || (git !== defaultGit && git !== politeGit) ? undefined : await feed.generation(dir);
+    const generation = git !== defaultGit && git !== politeGit ? undefined : await checkoutGeneration(dir);
     if (generation === undefined) {
         return read();
     }

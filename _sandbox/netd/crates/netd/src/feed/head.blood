@@ -1,0 +1,56 @@
+/// Which of a repository's refs a checkout's count is for. All its checkouts share them: counted for every one, a commit in one of 120
+/// worktrees had the status of the others read again (2026-12-29).
+namespace netd.feed.head
+
+/// More than a file with the name of a ref in it ever holds.
+priv const REF_MOST: u64 = 64 * 1024
+
+/// What HEAD names.
+pub enum Head {
+    Unread
+    /// No branch: it is detached or cannot be read, or its branch is another name for some other ref. Any ref may be the one it reads.
+    Unknown
+    /// `branch` of the repository at `common`, whose file is at `path` there, while it has one.
+    On { path: Vec<u8>, branch: Vec<u8> }
+}
+
+/// HEAD of the git dir at `git_dir` as it stands now.
+pub fn read(git_dir: str, common: str) -> Head needs { std.sys.Fs } {
+    let .Some(name) = named_in(netd.feed.paths.full(git_dir, "HEAD")) else { return .Unknown }
+    let heads: [u8] = "refs/heads/"
+    if name.len() <= heads.len() || !std.slice.eq(name[..heads.len()], heads) { return .Unknown }
+    let path: Vec<u8> = netd.feed.paths.full(common, name.view_of())
+    if named_in(path) is .Some(_) { return .Unknown }
+    .On { path, branch: name[heads.len()..].to_vec() }
+}
+
+/// The ref that the file at `path` says to look at instead. None for one that holds a commit, or is not there.
+priv fn named_in(path: Vec<u8>) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let .Held { bytes } = netd.feed.files.contents(path.view_of(), REF_MOST) else { return .None }
+    let word: [u8] = "ref:"
+    let held: [u8] = bytes.view_of()
+    if held.len() < word.len() || !std.slice.eq(held[..word.len()], word) { return .None }
+    let (from, to): (u64, u64) = (word.len(), held.len())
+    while from < to && is_blank(held[from]) { from += 1 }
+    while to > from && is_blank(held[to - 1]) { to -= 1 }
+    .Some(held[from..to].to_vec())
+}
+
+priv fn is_blank(byte: u8) -> bool { byte == ' ' || (byte >= 9 && byte <= 13) }
+
+/// Whether HEAD reads what is at `path`: its branch, or a directory that is in.
+pub fn Head.reads(h: Head, path: [u8]) -> bool {
+    match h {
+        .Unread | .Unknown => true,
+        .On { path: own, .. } => netd.feed.paths.holds(path, own.view_of()),
+    }
+}
+
+/// Whether the ref at `path`, which is no branch of this repository, is a remote's branch by the name of HEAD's, or by one that ends
+/// in it: `origin/main` and the `origin/intentic/main` a backup goes to, which the daemon counts `main` against.
+pub fn Head.follows(h: Head, path: [u8]) -> bool {
+    match h {
+        .Unread | .Unknown => true,
+        .On { branch, .. } => path.len() > branch.len() && path[path.len() - branch.len() - 1] == '/' && std.slice.eq(path[path.len() - branch.len()..], branch.view_of()),
+    }
+}

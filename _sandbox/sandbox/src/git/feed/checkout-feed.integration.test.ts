@@ -5,7 +5,7 @@ import type { FromNode } from "@intentic/sandbox-contract/netd-wire";
 import { statusPaths } from "../changes/changes.js";
 import { gitSlice } from "../git-slice.js";
 import { commit, newRepo, sh, tempDir } from "../git.testing.js";
-import { type CheckoutFeed, MAX_WATCHED, netdCheckoutFeed, readOnFeed, STATUS_AGE_MS, useCheckoutFeed } from "./checkout-feed.js";
+import { type CheckoutFeed, checkoutGeneration, MAX_WATCHED, netdCheckoutFeed, readOnFeed, STATUS_AGE_MS, stoodStillSince, useCheckoutFeed } from "./checkout-feed.js";
 import { onLocalDisks } from "./whole-sight.js";
 
 // The daemon's half of the change feed against a stand-in netd: which checkouts it names, how its questions batch,
@@ -195,6 +195,43 @@ test("a longer age is given only to a checkout on this kernel's own disk that re
     expect(await statusPaths(dir, fresh)).toEqual([]);
     await commit(inner);
     expect(await statusPaths(dir, fresh)).toEqual(["inner"]);
+});
+
+test("a checkout stood still since a moment only if its count was seen before it, has not moved, and misses no write", async () => {
+    const [dir, linked] = [await newRepo(await tempDir()), await newRepo(await tempDir())];
+    await sh(linked, "clone", "-q", dir, join(linked, "inner"));
+    await commit(linked);
+    const generations = new Map([[dir, 1], [linked, 1], ["/repo", 1]]);
+    useCheckoutFeed(stillFeed(generations));
+    const start = Date.now();
+    const at = async <T>(second: number, ask: () => Promise<T>): Promise<T> => {
+        const clock = jest.spyOn(Date, "now").mockReturnValue(start + second * 1_000);
+        const answer = await ask();
+        clock.mockRestore();
+        return answer;
+    };
+    const stood = (second: number, since: number, checkout = dir): Promise<boolean> => at(second, () => stoodStillSince(checkout, start + since * 1_000));
+    // The first look at it says nothing of what came before.
+    expect(await stood(10, 5)).toBe(false);
+    expect([await stood(20, 10), await stood(20, 11), await stood(500, 11)]).toEqual([false, true, true]);
+    generations.set(dir, 2);
+    expect([await stood(510, 505), await stood(520, 505), await stood(520, 511)]).toEqual([false, false, true]);
+    // Anybody's look counts.
+    generations.set(dir, 3);
+    await at(530, () => checkoutGeneration(dir));
+    expect(await stood(540, 535)).toBe(true);
+    // Not counted for a while: what was written then is in no number.
+    generations.delete(dir);
+    expect(await stood(550, 545)).toBe(false);
+    generations.set(dir, 3);
+    expect([await stood(560, 545), await stood(570, 565)]).toEqual([false, true]);
+    // One that records another repository's commit, and one that is no checkout.
+    for (const blind of [linked, "/repo"]) {
+        await stood(10, 5, blind);
+        expect(await stood(20, 15, blind)).toBe(false);
+    }
+    useCheckoutFeed(stillFeed(generations));
+    expect(await stood(580, 575)).toBe(false);
 });
 
 test("only a filesystem every write of which goes through this kernel is trusted, its nested mounts with it", () => {

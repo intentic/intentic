@@ -122,3 +122,43 @@ test("each call reaches the machine's tool with just its inputs and answers what
         ["stack_logs", { name: "shop", tail: 50 }],
     ]);
 });
+
+const LISTED = JSON.stringify({ root: "/srv", stacks: [] } satisfies DeviceStacks);
+const USED = JSON.stringify({ disks: [], memory: { totalBytes: 2, availableBytes: 1 }, load: [0, 0, 0], cpus: 1 } satisfies HostStats);
+const asPolled = (over: StackDeviceOptions = {}) =>
+    stackDevice({ features: ["stacks", "programs", "host-stats"], tool: async ({ tool }) => ({ text: tool === "host_stats" ? USED : LISTED }), ...over });
+
+test("the boards polling one computer share a read of its stacks and of its disks", async () => {
+    const { services, tools } = asPolled();
+    await Promise.all([list(services), list(services), hostStats(services), hostStats(services)]);
+    await Promise.all([list(services), hostStats(services)]);
+    expect(tools.map((call) => call.tool)).toEqual(["list_stacks", "host_stats"]);
+    // Another daemon's hub reads for itself.
+    const other = asPolled();
+    await list(other.services);
+    expect(other.tools).toHaveLength(1);
+});
+
+test("an op on a stack is in the very next listing, one that failed too, and leaves the disks' reading be", async () => {
+    let refused = false;
+    const { services, tools } = asPolled({ tool: async ({ tool }) => ({ text: tool === "host_stats" ? USED : LISTED, refused: refused && tool === "stack_action" }) });
+    await Promise.all([list(services), hostStats(services)]);
+    await restart(services);
+    await list(services);
+    refused = true;
+    await expect(restart(services)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await Promise.all([list(services), hostStats(services)]);
+    expect(tools.map((call) => call.tool)).toEqual(["list_stacks", "host_stats", "stack_action", "list_stacks", "stack_action", "list_stacks"]);
+});
+
+test("a computer that answers nothing twice is not asked by the next poll, which fails in the same words", async () => {
+    const { services, tools } = asPolled({
+        tool: async () => {
+            throw new DOMException("The operation timed out.", "TimeoutError");
+        },
+    });
+    for (let poll = 0; poll < 4; poll += 1) {
+        await expect(list(services)).rejects.toMatchObject({ code: "BAD_GATEWAY", message: expect.stringContaining("did not answer") });
+    }
+    expect(tools).toHaveLength(2);
+});

@@ -86,13 +86,13 @@ export interface ScanPlace {
 // The scan a turn runs after each command, over `dirty` (checkoutDirtyPaths) and the names the command's text gave.
 // `noteFolders` are the folders whose markdown files count too, as workspace paths.
 export const scanProducedDocuments =
-    (place: ScanPlace, dirty: () => Promise<readonly string[]>, noteFolders: () => Promise<readonly string[]> = async () => []): DocumentScan =>
+    (place: ScanPlace, dirty: (since?: number) => Promise<readonly string[]>, noteFolders: () => Promise<readonly string[]> = async () => []): DocumentScan =>
     async (since, named) => {
         // without the folders a command's notes go unnamed, and its documents are still found.
         const folders = await noteFolders().catch((): readonly string[] => []);
         const isNote = (path: string): boolean => /\.md$/iu.test(path) && folders.some((folder) => path.startsWith(`${folder}/`));
         const candidates = new Set<string>();
-        for (const path of await dirty().catch((): readonly string[] => [])) {
+        for (const path of await dirty(since).catch((): readonly string[] => [])) {
             if (deliverableKindOf(path) !== undefined || isNote(path)) {
                 candidates.add(path);
             }

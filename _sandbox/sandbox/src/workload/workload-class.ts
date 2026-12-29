@@ -12,6 +12,7 @@ import { getPriority, setPriority } from "node:os";
 import type { Readable, Writable } from "node:stream";
 import { sleep } from "@intentic/base/async";
 import { forkedExec } from "@intentic/base/git";
+import { nativeAccel } from "../seams/native-accel.js";
 import { childEnv } from "./child-env.js";
 
 // What a process is to this sandbox, decided by whoever spawned it and applied as it starts: its CPU niceness, its IO
@@ -110,10 +111,15 @@ const raiseNice = (pid: number, wanted: number): void => {
     }
 };
 
+// `ionice -c 2 -n 7`: best-effort IO at its lowest level. Node has no call for it, so without the native addon it takes a
+// process of its own.
+const IO_CLASS_BEST_EFFORT = 2;
+const IO_LEVEL_LOWEST = 7;
+
 /**
  * Puts a process that has not yet started its work in its class. The rank and niceness land synchronously, in the call, so a
  * caller that applies it right after spawn (spawnAs) or before typing into a pane (managed panels) covers everything
- * the process forks; the IO class, which Node has no call for, lands when the returned promise settles.
+ * the process forks. So does the IO class where the native addon is; elsewhere it lands when the returned promise settles.
  */
 export const applyWorkload = async (pid: number, workload: Workload): Promise<void> => {
     if (process.platform !== "linux") {
@@ -122,8 +128,8 @@ export const applyWorkload = async (pid: number, workload: Workload): Promise<vo
     const priority = priorityOf(workload);
     raiseOomScore(pid, priority.oomScoreAdj);
     raiseNice(pid, priority.nice);
-    if (priority.lowIo) {
-        await forkedExec("ionice", ["-c", "2", "-n", "7", "-p", String(pid)])
+    if (priority.lowIo && nativeAccel()?.setIoPriority(pid, IO_CLASS_BEST_EFFORT, IO_LEVEL_LOWEST) !== true) {
+        await forkedExec("ionice", ["-c", String(IO_CLASS_BEST_EFFORT), "-n", String(IO_LEVEL_LOWEST), "-p", String(pid)])
             // no ionice on this machine, or the process is gone; it then shares the disk like the rest.
             .catch(() => undefined);
     }

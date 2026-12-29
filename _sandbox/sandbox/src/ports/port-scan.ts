@@ -1,4 +1,5 @@
 import { opt } from "../opt.js";
+import { nativeAccel } from "../seams/native-accel.js";
 import { readPids } from "../seams/session-processes.js";
 import { readdir, readFile, readlink } from "node:fs/promises";
 import { join } from "node:path";
@@ -101,16 +102,36 @@ const loopbackBind = (hexAddress: string): { host: LoopbackHost; forwardable: bo
     return hexAddress === `${"0".repeat(24)}01000000` ? { host: "::1", forwardable: true } : undefined; // ::1
 };
 
+// The kernel's own process table; any other root is a fixture, which only the files under it describe.
+const PROC = "/proc";
+
+const listenerRow = (address: string, port: number, inode: string) => {
+    const bind = loopbackBind(address);
+    return bind === undefined ? [] : [{ port, ...bind, address, inode }];
+};
+
 const parseListeners = (table: string) =>
-    tcpRows(table, "0A").flatMap(({ address, port, inode }) => {
-        const bind = loopbackBind(address);
-        return bind === undefined || inode === undefined ? [] : [{ port, ...bind, address, inode }];
-    });
+    tcpRows(table, "0A").flatMap(({ address, port, inode }) => (inode === undefined ? [] : listenerRow(address, port, inode)));
 
 export type ListenerRows = ReturnType<typeof parseListeners>;
+
+// The addon answers in threes: what a flat list of them says, one after another.
+const threes = function* (flat: readonly (string | number)[]): Generator<[string, string | number, string | number]> {
+    for (let at = 0; at + 2 < flat.length; at += 3) {
+        yield [String(flat[at]), flat[at + 1] ?? "", flat[at + 2] ?? ""];
+    }
+};
+
+// The same rows asked of the kernel's socket tables in one request, which skips writing them out as text and reading that
+// back. Undefined where there is no addon, or the kernel does not answer it (gVisor, a kernel without inet_diag).
+const kernelListeners = (): ListenerRows | undefined => {
+    const sockets = nativeAccel()?.listeningSockets();
+    return sockets === undefined ? undefined : [...threes(sockets)].flatMap(([address, port, inode]) => listenerRow(address, Number(port), String(inode)));
+};
+
 const reading = new SingleFlight<string, ListenerRows>();
-export const listenerRows = (procRoot = "/proc"): Promise<ListenerRows> =>
-    reading.run(procRoot, async () => (await listenerTables(procRoot)).flatMap(parseListeners));
+export const listenerRows = (procRoot = PROC): Promise<ListenerRows> =>
+    reading.run(procRoot, async () => (procRoot === PROC ? kernelListeners() : undefined) ?? (await listenerTables(procRoot)).flatMap(parseListeners));
 
 // Naming what a listener is (port-identity.ts) needs the workspace root and extension process index, facts this scan
 // doesn't have, so it takes them as arguments there.
@@ -138,7 +159,20 @@ const socketAt = async (procRoot: string, pid: number, fd: string): Promise<stri
     return target?.match(/^socket:\[(\d+)\]$/)?.[1];
 };
 
+// The whole walk in one piece on a thread of its own, no link of it a turn of this process's loop.
+const nativeHolders = async (wanted: ReadonlySet<string>): Promise<Map<string, SocketHolder> | undefined> => {
+    // a walk that could not be started is walked here instead
+    const found = await nativeAccel()
+        ?.findSocketHolders([...wanted])
+        .catch(() => undefined);
+    return found === undefined ? undefined : new Map([...threes(found)].map(([inode, pid, fd]) => [inode, { pid: Number(pid), fd: String(fd) }]));
+};
+
 const walkHolders = async (procRoot: string, wanted: ReadonlySet<string>): Promise<Map<string, SocketHolder>> => {
+    const native = procRoot === PROC ? await nativeHolders(wanted) : undefined;
+    if (native !== undefined) {
+        return native;
+    }
     const holders = new Map<string, SocketHolder>();
     const pids = (await readPids(procRoot)).sort((a, b) => a - b);
     await mapPool(pids, WALK_CONCURRENCY, async (pid) => {

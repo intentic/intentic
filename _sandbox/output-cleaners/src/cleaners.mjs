@@ -5,8 +5,9 @@
 import { createDecipheriv, createHash, hkdfSync } from "node:crypto";
 import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-import { bodyBytes, invocation, multilineParts } from "./cleaner-shapes.mjs";
+import { ANSI, bodyBytes, invocation, multilineParts } from "./cleaner-shapes.mjs";
 import { dedupeRuns, elideWideRuns } from "./repeated-output.mjs";
 import { foldLogTemplates } from "./log-templates.mjs";
 import { compactJsonArrays } from "./json-arrays.mjs";
@@ -14,9 +15,9 @@ import { foldHitRuns, foldPathRuns } from "./path-runs.mjs";
 import { fairSearch, SEARCH_COMMAND } from "./search-fairness.mjs";
 import { byteBudget, capOutput, FAIL_TAIL, priorityCap, READ_COMMAND, READ_MAX_BYTES } from "./output-cap.mjs";
 import { contextualEntries, redactLines, redactText, secretReference } from "./short-secrets.mjs";
+import { cleanToolText as cleanText } from "./text-shaping.mjs";
 
 export { ANSI, collapseCr, bodyBytes } from "./cleaner-shapes.mjs";
-export { cleanToolText } from "./text-shaping.mjs";
 export { CREDENTIAL_ISSUER_PREFIXES, CREDENTIAL_ISSUERS, redactText, SECRET_REFERENCE, secretReference } from "./short-secrets.mjs";
 
 // Success-path per-command noise strippers. Narrow patterns: a false command match strips nothing real.
@@ -599,3 +600,45 @@ export const collapseCached = (body, command, store, retain = () => undefined) =
     }
     return { body, cached: false };
 };
+
+// The daemon's native addon (sandbox/native/text-scan.h) strips what ANSI matches in half the time, up to a few hundred
+// thousand characters. Beside this package's sources in a checkout, and in the image at the daemon's own directory;
+// without it the pattern does it all.
+const NATIVE_ABI = 1;
+const loadNative = () => {
+    for (const path of [fileURLToPath(new URL("../../sandbox/native/build/intentic_accel.node", import.meta.url)), "/opt/sandbox/native/build/intentic_accel.node"]) {
+        const loading = { exports: {} };
+        try {
+            process.dlopen(loading, path);
+        } catch {
+            continue; // not built, or not for this machine
+        }
+        return loading.exports.abi === NATIVE_ABI ? loading.exports : undefined;
+    }
+    return undefined;
+};
+let native;
+
+// Strips ANSI escape sequences, using the native addon fast-path when available and falling back to the regex.
+export const stripAnsi = (text) => {
+    if (!text.includes("\x1b")) {
+        return text;
+    }
+    native ??= { addon: loadNative() };
+    const stripped = native.addon?.stripAnsi(text);
+    return stripped !== undefined && !stripped.includes("\x1b") ? stripped : text.replaceAll(ANSI, "");
+};
+
+// The text with its escapes gone, or as it is where one pass leaves an ESC: what two passes would make of that is not what
+// the pattern's one does.
+const withoutEscapes = (text) => {
+    if (!text.includes("\x1b")) {
+        return text;
+    }
+    native ??= { addon: loadNative() };
+    const stripped = native.addon?.stripAnsi(text);
+    return stripped === undefined || stripped.includes("\x1b") ? text : stripped;
+};
+
+// The generic stages for an MCP tool's text (text-shaping.mjs).
+export const cleanToolText = (text, limits) => cleanText(withoutEscapes(text), limits);

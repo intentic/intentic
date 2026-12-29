@@ -1,8 +1,8 @@
 // Pins that the worktree a snapshot run checks out is taken back however the run ends (check-snapshot.mjs): a run killed
 // at its deadline used to leave the worktree registered in the repository, and its directory under the temp dir.
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -211,4 +211,96 @@ process.stdout.write(JSON.stringify(only.map((id) => ({ id, ok: !fails.includes(
     }
     commit({ "a.txt": "moved on\n" });
     assert.deepEqual(likelyAskedAt(root, "HEAD", ids), [], "it passed where it was last asked");
+});
+
+// 2026-12-29: five agents ending their turns on one main commit each ran the same knip over it at once.
+const FLOCK = process.platform === "linux" && spawnSync("flock", ["--version"], { stdio: "ignore" }).status === 0;
+
+// A repository whose checks each say so in `asked` and then wait for `go`, with what a run of reportsAt answered in a
+// process of its own, as every turn's end is.
+const gated = () => {
+    const { root } = repo({
+        ".gitignore": "node_modules\n",
+        "_tools/checks/run.mjs": `import { appendFileSync, existsSync, watch } from "node:fs";
+import { dirname } from "node:path";
+const only = process.argv[process.argv.indexOf("--only") + 1].split(",");
+const go = process.env.CHECK_SNAPSHOT_GO;
+await new Promise((resolve) => {
+    const made = watch(dirname(go), () => look());
+    const look = () => existsSync(go) && (made.close(), resolve());
+    appendFileSync(process.env.CHECK_SNAPSHOT_ASKED, only.join(",") + "\\n");
+    look();
+});
+process.stdout.write(JSON.stringify(only.map((id) => ({ id, ok: false, measured: true, stdout: "a.ts:1  finding of " + id + "\\n", stderr: "" }))));
+`,
+    });
+    mkdirSync(join(root, "node_modules"));
+    const [asked, go] = [`${root}.asked`, `${root}.go`];
+    writeFileSync(asked, "");
+    const script = `import { reportsAt } from ${JSON.stringify(new URL("./check-snapshot.mjs", import.meta.url).href)};
+const [ids, within] = process.argv.slice(1);
+const reports = reportsAt(${JSON.stringify(root)}, "HEAD", ids.split(","), within === undefined ? {} : { until: Date.now() + Number(within) });
+process.stdout.write(JSON.stringify([...reports].map(([id, { blind, lines }]) => [id, blind, [...lines.values()]])));`;
+    const run = (...args) => {
+        const child = spawn(process.execPath, ["--input-type=module", "-e", script, ...args], {
+            detached: true,
+            stdio: ["ignore", "pipe", "inherit"],
+            env: { ...process.env, CHECK_SNAPSHOT_ASKED: asked, CHECK_SNAPSHOT_GO: go },
+        });
+        let said = "";
+        child.stdout.on("data", (chunk) => (said += chunk));
+        return { pid: child.pid, answer: new Promise((resolve) => child.once("close", () => resolve(said === "" ? undefined : JSON.parse(said)))) };
+    };
+    const askedFor = () => readFileSync(asked, "utf8").split("\n").filter(Boolean);
+    // Once the checks asked so far are what `holds` wants, told of each by the file they say it in; the bound is a hang's.
+    const whenAsked = (holds) =>
+        new Promise((resolve, reject) => {
+            const said = watch(asked, () => look());
+            const look = () => {
+                if (holds(askedFor())) {
+                    said.close();
+                    resolve();
+                }
+            };
+            AbortSignal.timeout(30_000).addEventListener("abort", () => {
+                said.close();
+                reject(new Error(`asked only ${askedFor().join("; ")}`));
+            });
+            look();
+        });
+    return { run, askedFor, whenAsked, open: () => writeFileSync(go, "") };
+};
+
+const finding = (id) => [id, false, [`a.ts:1  finding of ${id}`]];
+
+test("runs that need the same commit's answer at once ask it of one, and the rest read what it kept", { skip: !FLOCK }, async (t) => {
+    const { run, askedFor, whenAsked, open } = gated();
+    t.after(open);
+    const first = run("x");
+    await whenAsked((asked) => asked.length === 1);
+    const others = [run("x,y"), run("x,z")];
+    // Each asks its own check alone, so it has found the other one's lock held by then and waits for that next.
+    await whenAsked((asked) => asked.includes("y") && asked.includes("z"));
+    open();
+    assert.deepEqual(await first.answer, [finding("x")]);
+    assert.deepEqual((await Promise.all(others.map(({ answer }) => answer))).map((reports) => reports.toSorted()), [
+        [finding("x"), finding("y")],
+        [finding("x"), finding("z")],
+    ]);
+    assert.deepEqual(askedFor().toSorted(), ["x", "y", "z"]);
+});
+
+test("a run killed while it asked holds nobody up, and one that outlasts the asker's time leaves the check unanswered", { skip: !FLOCK }, async (t) => {
+    const { run, askedFor, whenAsked, open } = gated();
+    t.after(open);
+    const killed = run("x");
+    await whenAsked((asked) => asked.length === 1);
+    assert.deepEqual(await run("x", "300").answer, [["x", true, []]]);
+    assert.equal(askedFor().length, 1);
+    process.kill(-killed.pid, "SIGKILL");
+    await killed.answer;
+    open();
+    // Named twice, as two verdicts of one check name it, it is asked once and does not wait on itself.
+    assert.deepEqual(await run("x,x").answer, [finding("x")]);
+    assert.deepEqual(askedFor(), ["x", "x"]);
 });

@@ -55,6 +55,24 @@ it(`runs only what is one click away on a desktop, once, at idle, and survives a
     expect(extra).not.toHaveBeenCalled();
 });
 
+it(`stops where it is while the window is out of sight, and goes on once it is shown`, async () => {
+    const see = (state: DocumentVisibilityState): void => {
+        Object.defineProperty(document, `visibilityState`, { configurable: true, value: state });
+        document.dispatchEvent(new Event(`visibilitychange`));
+    };
+    const loads = [loading(), loading()];
+    const called = () => loads.map((load) => load.mock.calls.length);
+    prefetchViewsAtIdle({ near: () => loads.map((load) => ({ load })) });
+    await advanceTimersByTimeAsync(1_500);
+    expect(called()).toEqual([1, 0]);
+    see(`hidden`);
+    await advanceTimersByTimeAsync(60_000);
+    expect(called()).toEqual([1, 0]);
+    see(`visible`);
+    await advanceTimersByTimeAsync(1_000);
+    expect(called()).toEqual([1, 1]);
+});
+
 it(`runs every view a phone can draw, its next tap's first, then what is one click away and the rest`, async () => {
     turnPhone(true);
     const order: string[] = [];

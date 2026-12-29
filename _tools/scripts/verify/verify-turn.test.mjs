@@ -243,13 +243,14 @@ process.stdout.write("[]");\n`,
     assert.doesNotMatch(all, /--only|--paths/u);
 });
 
-// 2026-12-25: main fails a check of its own most of the time, so nearly every run asked the base after the tree.
-test("a check main failed last is asked of the base while the tree's is still running", async () => {
+// A repository on a base commit whose `graph` check fails as it did at the commit before, where it was asked: what a run
+// there says, and in which order the tree and the base were asked. With `waitForBase` the tree's own answer waits for the
+// base to have been asked, which one after the other would never come.
+const askedOrder = async (entry, waitForBase) => {
     const { root, write, commit, checks } = repo();
     const asked = join(root, "asked.log");
-    // The tree's own answer waits for the base to have been asked, which one after the other would never come.
     checks(
-        `{ id: "graph", gate: "tidy" }`,
+        entry,
         `import { appendFileSync, readFileSync, watch } from "node:fs";
 const at = !process.argv.includes("graph") ? "rules" : process.cwd() === ${JSON.stringify(root)} ? "tree" : "base";
 appendFileSync(${JSON.stringify(asked)}, at + " asked\\n");
@@ -264,7 +265,7 @@ if (at === "tree" && process.env.WAIT_FOR_BASE === "1") {
     changed.close();
 }
 appendFileSync(${JSON.stringify(asked)}, at + " answered\\n");
-process.stdout.write(JSON.stringify([{ id: "graph", gate: "tidy", ok: false, measured: true, stdout: "  - a.ts: unused\\n", stderr: "" }]));\n`,
+process.stdout.write(JSON.stringify([{ id: "graph", gate: "tidy", ok: process.env.GRAPH_PASSES === "1", measured: true, stdout: "  - a.ts: unused\\n", stderr: "" }]));\n`,
     );
     write(".gitignore", "asked.log\nnode_modules\n");
     write("node_modules/.keep", "");
@@ -273,16 +274,36 @@ process.stdout.write(JSON.stringify([{ id: "graph", gate: "tidy", ok: false, mea
     assert.equal((await heard((io) => run(root, ["--base", first], io))).code, 0);
     const second = commit("next");
     write("b.ts", "export const b = 1;\n");
-    rmSync(asked);
-    process.env.WAIT_FOR_BASE = "1";
-    try {
-        const { code, err } = await heard((io) => run(root, ["--base", second], io));
-        assert.equal(code, 0);
-        assert.match(err, /graph: already failing/u);
-    } finally {
-        delete process.env.WAIT_FOR_BASE;
-    }
-    const said = readFileSync(asked, "utf8").trim().split("\n");
+    const again = async (env = {}) => {
+        rmSync(asked);
+        Object.assign(process.env, env);
+        try {
+            const { code, err } = await heard((io) => run(root, ["--base", second], io));
+            return { code, err, said: readFileSync(asked, "utf8").trim().split("\n").filter((line) => !line.startsWith("rules")) };
+        } finally {
+            Object.keys(env).forEach((name) => delete process.env[name]);
+        }
+    };
+    return { again, opening: waitForBase ? { WAIT_FOR_BASE: "1" } : {} };
+};
+
+// 2026-12-25: main fails a check of its own most of the time, so nearly every run asked the base after the tree.
+test("a check main failed last is asked of the base while the tree's is still running", async () => {
+    const { again, opening } = await askedOrder(`{ id: "graph", gate: "tidy" }`, true);
+    const { code, err, said } = await again(opening);
+    assert.equal(code, 0);
+    assert.match(err, /graph: already failing/u);
     assert.equal(said.filter((line) => line === "base asked").length, 1);
     assert.ok(said.indexOf("base asked") < said.indexOf("tree answered"), said.join(", "));
+});
+
+// 2026-12-29: the slow one is a knip of 1.5 GB, and two at once swapped the machine.
+test("a slow check is asked of the base after the tree, once, and never for a tree that passed it", async () => {
+    const { again } = await askedOrder(`{ id: "graph", gate: "tidy", slow: true }`, false);
+    assert.deepEqual((await again({ GRAPH_PASSES: "1" })).said, ["tree asked", "tree answered"]);
+    const { code, err, said } = await again();
+    assert.equal(code, 0);
+    assert.match(err, /graph: already failing/u);
+    assert.deepEqual(said, ["tree asked", "tree answered", "base asked", "base answered"]);
+    assert.deepEqual((await again()).said, ["tree asked", "tree answered"], "the base's answer is kept");
 });

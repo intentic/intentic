@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { JsonValue } from "@intentic/base/fetch-json";
+import { writeFileAtomic } from "@intentic/base/fs";
+import { forkedExec } from "@intentic/base/git";
 import { shellQuote } from "@intentic/sandbox-run/quote";
 import { agentSessionName } from "@intentic/sandbox-contract/session-names";
 import { z } from "zod";
@@ -15,6 +17,7 @@ import { STATUS_FILE } from "../../../agent/tools/jobs/job-files.js";
 import { makeRunDir, writeRunFile, writeRunFiles } from "../../../agent/tools/jobs/run-files.js";
 import { resolveCommandSecrets, type SecretAccess } from "../../../secrets/secret-access.js";
 import { opt } from "../../../opt.js";
+import { nativeBuilt } from "../../../seams/native-accel.js";
 import { WORKLOAD_ENV } from "../../../seams/workload-stamp.js";
 import { AGENT_SESSION_ENV } from "../../../system/boot/container-owner.js";
 import { TMUX_RUN_BIN } from "../../../terminal/terminal-run.js";
@@ -282,14 +285,28 @@ export const shellDoor = (routeOf: (session: string) => ShellRoute | undefined, 
 };
 
 export interface ShellHost {
-    // The script OpenCode is told to run as its shell, written fresh for every boot (it names this daemon's node and
-    // socket), with its socket listening before any command could ask; undefined where the daemon does not route it.
+    // The program OpenCode is told to run as its shell, written fresh for every boot (the script names this daemon's node
+    // and socket), with its socket listening before any command could ask; undefined where the daemon does not route it.
     readonly path: () => Promise<string | undefined>;
     readonly close: () => Promise<void>;
 }
 
+const NATIVE_PROBE_MS = 5_000;
+
+// The native shell (native/opencode-shell.c) where it was built and runs: with no session named it is bash, so running
+// nothing through it says so. One built on another machine is as good as none.
+const nativeShell = async (): Promise<Buffer | undefined> => {
+    const built = nativeBuilt("opencode-shell");
+    try {
+        await forkedExec(built, ["-c", ":"], { env: {}, timeout: NATIVE_PROBE_MS });
+        return await readFile(built);
+    } catch {
+        return undefined; // the script stands in
+    }
+};
+
 /**
- * The shell for one OpenCode service: the script, and the 0600 socket it asks over, in `dir` (owner-only: what can write
+ * The shell for one OpenCode service: the program, and the 0600 socket it asks over, in `dir` (owner-only: what can write
  * to the socket can have commands prepared). A command is placed by its session on the service's judges, and runs the
  * way that turn's judge says. No `dir`, no routing: OpenCode keeps its own shell.
  */
@@ -306,9 +323,10 @@ export const shellHost = (dir: string | undefined, judges: ReadonlyMap<string, P
         path: async () => {
             const path = join(dir, SHELL_SCRIPT_NAME);
             await mkdir(dir, { recursive: true, mode: 0o700 });
-            await writeFile(path, shellScript(socketPath, process.execPath), { mode: 0o755 });
-            // A file that was already there keeps its old mode through writeFile.
-            await chmod(path, 0o755);
+            // Renamed into place: the one there may still be running a command, and a program that runs cannot be written to.
+            // The native shell starts in about a millisecond, the script a node for every command; both find the daemon at the
+            // socket beside them, so either is a copy here and never a link.
+            await writeFileAtomic(path, (await nativeShell()) ?? shellScript(socketPath, process.execPath), 0o755);
             await socket.listen();
             return path;
         },

@@ -1,4 +1,4 @@
-import { rm, writeFile } from "node:fs/promises";
+import { chmod, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { LandConflict } from "@intentic/sandbox-contract/schemas/agents";
@@ -317,6 +317,38 @@ test("a pinned workflow step runs on its run's snapshot, and is never rebased on
             repos: [{ repo: "root", from: base, dir: composed.cwd }],
         },
     ]);
+});
+
+// 2026-12-29: every repository's lock was taken as a turn opened, to find that nearly none held an edit of the owner's.
+test("a turn opening asks for a version commit only where the main tree holds something to commit", async () => {
+    const { deps, work, composed } = await begun("versioned");
+    const asked: (readonly string[])[] = [];
+    const open = async (): Promise<void> => {
+        const turn = {
+            input: { prompt: "go on", conversationId: "versioned", autoLand: false },
+            conversationId: "versioned",
+            snapshot: { conversationId: "versioned", index: 0 },
+            signal: undefined,
+        };
+        const steps = { ...stepsOf(composed, []), versionMain: async (repos: readonly string[]) => asked.push(repos) };
+        await drain(placedTurn(deps.conversations, "versioned", worktreePlacement(deps, turn, steps)));
+    };
+    await open();
+    expect(asked).toEqual([]);
+
+    await writeFile(join(work, "notes.md"), "the owner's\n");
+    await open();
+    expect(asked).toEqual([["root"]]);
+
+    await gitOut(work, "add", "-A");
+    await gitOut(work, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "notes");
+    await open();
+    expect(asked).toHaveLength(1);
+
+    // The daemon's own git reads no executable bits; the commit records one gained.
+    await chmod(join(work, "app.ts"), 0o755);
+    await open();
+    expect(asked).toHaveLength(2);
 });
 
 // A rebase by hand leaves the last land's recorded tip off the branch's history; the land check once measured from such a

@@ -322,6 +322,218 @@ test "a linked worktree reads the exclude file of its repository" {
     }
 }
 
+/// A linked worktree of the repository at `dir`, beside it, on a branch of its own.
+fn worktree(dir: str, name: str, branch: str) -> netd_wire.WatchedCheckout needs { std.sys.Fs, std.sys.Process } {
+    let linked: str = "$dir-$name"
+    let _ = try std.sys.Fs.remove_tree(linked)
+    git(dir, ["worktree", "add", "-q", "-b", branch.clone(), linked.clone()])
+    netd_wire.WatchedCheckout { dir: linked, git_dir: "$dir/.git/worktrees/work-$name", common_dir: "$dir/.git" }
+}
+
+/// Which of `dirs` count something more since `before`, which is what they count from then on.
+fn moved(mut f: Feed, dirs: Vec<str>, mut before: Vec<Option<u64>>) -> Vec<bool> needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, std.Log, netd.native.Native } {
+    let after: Vec<Option<u64>> = counts(mut f, dirs)
+    let found: Vec<bool> = []
+    for i in 0..dirs.len() {
+        assert before[i] is .Some(_) && after[i] is .Some(_)
+        found.push(after[i] > before[i])
+    }
+    before = after
+    found
+}
+
+/// Whether every watch in the feed's one list of them is some checkout's and the other way round, and each checkout is found where it stands.
+fn is_in_step(f: Feed) -> bool {
+    let watched: std.Set<i32> = std.Set.new()
+    for i in 0..f.checkouts.len() {
+        let c: view Checkout = f.checkouts[i]
+        if f.place(c.dir) != .Some(i) || f.place_of(c.id) != .Some(i) { return false }
+        for wd in c.dirs.under([]) {
+            watched.insert(wd)
+            if !f.holders.of(wd).contains(c.id) { return false }
+        }
+    }
+    let held: u64 = 0
+    for wd in watched.items_view() {
+        for id in f.holders.of(wd) {
+            let .Some(i) = f.place_of(id) else { return false }
+            if f.checkouts[i].dirs.path(wd) is .None { return false }
+        }
+        held += 1
+    }
+    held == f.holders.len() && f.by_id.len() == f.checkouts.len() && f.by_dir.len() == f.checkouts.len()
+}
+
+// A commit in one of a repository's worktrees had the status of every other taken again.
+test "a branch moves the count of the checkout on it and of no other" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("branches")
+        defer { netd.testing.sweep("feed-branches") }
+        let (a, b): (netd_wire.WatchedCheckout, netd_wire.WatchedCheckout) = (worktree(dir, "a", "agent/a"), worktree(dir, "b", "agent/a-b"))
+        git(dir, ["branch", "agent/other"])
+        git(a.dir, ["commit", "-q", "--allow-empty", "-m", "two"])
+        let dirs: Vec<str> = [dir.clone(), a.dir.clone(), b.dir.clone()]
+        let f: Feed = counting([checkout(dir), a.clone(), b.clone()])
+        let before: Vec<Option<u64>> = counts(mut f, dirs)
+        // Nobody is on it, whether it moves, comes or goes.
+        git(dir, ["update-ref", "refs/heads/agent/other", "agent/a"])
+        git(dir, ["branch", "agent/new"])
+        git(dir, ["branch", "-q", "-D", "agent/new"])
+        assert moved(mut f, dirs, mut before) == [false, false, false]
+        git(dir, ["update-ref", "refs/heads/agent/a", "agent/a~1"])
+        assert moved(mut f, dirs, mut before) == [false, true, false]
+        git(b.dir, ["commit", "-q", "--allow-empty", "-m", "three"])
+        assert moved(mut f, dirs, mut before) == [false, false, true]
+        git(dir, ["commit", "-q", "--allow-empty", "-m", "four"])
+        assert moved(mut f, dirs, mut before) == [true, false, false]
+        // Packed, any of them may be read from there.
+        git(dir, ["pack-refs", "--all"])
+        assert moved(mut f, dirs, mut before) == [true, true, true]
+        // Its directory went with it, and one made again may hold any branch before it is watched.
+        git(dir, ["update-ref", "refs/heads/agent/a", "agent/a-b"])
+        assert moved(mut f, dirs, mut before) == [false, true, true]
+        git(dir, ["update-ref", "refs/heads/agent/a", "agent/a~1"])
+        assert moved(mut f, dirs, mut before) == [false, true, false]
+        f.close()
+    }
+}
+
+test "a checkout that switches is counted for the branch it is on now, and one on none for any" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("switch")
+        defer { netd.testing.sweep("feed-switch") }
+        let a: netd_wire.WatchedCheckout = worktree(dir, "a", "agent/a")
+        git(a.dir, ["commit", "-q", "--allow-empty", "-m", "two"])
+        for branch in ["next", "deep/er/next", "other"] { git(dir, ["branch", branch.clone(), "agent/a"]) }
+        let dirs: Vec<str> = [a.dir.clone()]
+        let f: Feed = counting([a.clone()])
+        let before: Vec<Option<u64>> = counts(mut f, dirs)
+        let was: str = "agent/a"
+        for branch in ["next", "deep/er/next"] {
+            git(a.dir, ["switch", "-q", branch.clone()])
+            assert moved(mut f, dirs, mut before) == [true]
+            git(dir, ["update-ref", "refs/heads/$was", "HEAD"])
+            assert moved(mut f, dirs, mut before) == [false]
+            git(dir, ["update-ref", "refs/heads/$branch", "HEAD"])
+            assert moved(mut f, dirs, mut before) == [true]
+            was = branch.clone()
+        }
+        // A branch that is another name for one, which it is read through.
+        git(dir, ["symbolic-ref", "refs/heads/$was", "refs/heads/other"])
+        assert moved(mut f, dirs, mut before) == [true]
+        git(dir, ["update-ref", "refs/heads/other", "HEAD"])
+        assert moved(mut f, dirs, mut before) == [true]
+        git(a.dir, ["checkout", "-q", "--detach"])
+        assert moved(mut f, dirs, mut before) == [true]
+        git(dir, ["branch", "one-more"])
+        assert moved(mut f, dirs, mut before) == [true]
+        // A lock taken and given back is no ref.
+        assert netd.testing.run("touch", ["$dir/.git/refs/heads/one-more.lock"])
+        assert (try std.sys.Fs.remove("$dir/.git/refs/heads/one-more.lock")) is .Ok(_)
+        assert moved(mut f, dirs, mut before) == [false]
+        f.close()
+    }
+}
+
+// A directory of refs that is moved takes its branches to other names, and what is written in it from then on is of those.
+test "a directory of branches that is renamed counts for whoever is on one of either name" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("ref-dirs")
+        defer { netd.testing.sweep("feed-ref-dirs") }
+        let (a, b): (netd_wire.WatchedCheckout, netd_wire.WatchedCheckout) = (worktree(dir, "a", "old/a"), worktree(dir, "b", "agent/b"))
+        let dirs: Vec<str> = [dir.clone(), a.dir.clone(), b.dir.clone()]
+        let f: Feed = counting([checkout(dir), a.clone(), b.clone()])
+        let before: Vec<Option<u64>> = counts(mut f, dirs)
+        let heads: str = "$dir/.git/refs/heads"
+        assert (try std.sys.Fs.rename("$heads/old", "$heads/new")) is .Ok(_)
+        assert moved(mut f, dirs, mut before) == [false, true, false]
+        put("${a.git_dir}/HEAD", "ref: refs/heads/new/a\n")
+        assert moved(mut f, dirs, mut before) == [false, true, false]
+        put("$heads/new/a", netd.files.text("$heads/agent/b") ?? "")
+        assert moved(mut f, dirs, mut before) == [false, true, false]
+        put("$heads/new/c", netd.files.text("$heads/agent/b") ?? "")
+        assert moved(mut f, dirs, mut before) == [false, false, false]
+        f.close()
+    }
+}
+
+// The daemon counts what is saved here against the remote's branch and the one a backup goes to, once per count (backup-review.ts), and
+// keeps a mark of its own of what it carried over (stray-work.ts).
+test "a ref that is no branch moves the repository's own checkout, and a linked one if it is a remote's branch by the name" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("remotes")
+        defer { netd.testing.sweep("feed-remotes") }
+        let (a, b): (netd_wire.WatchedCheckout, netd_wire.WatchedCheckout) = (worktree(dir, "a", "topic"), worktree(dir, "b", "agent/b"))
+        let dirs: Vec<str> = [dir.clone(), a.dir.clone(), b.dir.clone()]
+        let f: Feed = counting([checkout(dir), a.clone(), b.clone()])
+        for name in ["remotes/origin/main", "remotes/origin/intentic/main", "intentic/carried/x"] { git(dir, ["update-ref", "refs/$name", "HEAD"]) }
+        let before: Vec<Option<u64>> = counts(mut f, dirs)
+        git(dir, ["update-ref", "refs/remotes/origin/hot-topic", "HEAD"])
+        git(dir, ["update-ref", "refs/intentic/carried/y", "HEAD"])
+        assert moved(mut f, dirs, mut before) == [true, false, false]
+        for name in ["topic", "intentic/topic"] {
+            git(dir, ["update-ref", "refs/remotes/origin/$name", "HEAD"])
+            assert moved(mut f, dirs, mut before) == [true, true, false]
+        }
+        f.close()
+    }
+}
+
+test "the checkouts of a watch and the places of the checkouts stay in step through renames, ends and shared trees" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("in-step")
+        defer { netd.testing.sweep("feed-in-step") }
+        // One stands in the other, which watches its directories too until it holds a `.git`.
+        let inner: str = "$dir/inner"
+        make("$inner/deep")
+        git("$dir/src", ["init", "-q", "../made", "--separate-git-dir", "$dir-made"])
+        let (a, b): (netd_wire.WatchedCheckout, netd_wire.WatchedCheckout) = (worktree(dir, "a", "a"), worktree(dir, "b", "b"))
+        let shared: netd_wire.WatchedCheckout = netd_wire.WatchedCheckout { dir: inner.clone(), git_dir: "$dir-made", common_dir: "$dir-made" }
+        let f: Feed = counting([checkout(dir), a.clone(), shared, b.clone()])
+        assert is_in_step(f)
+        let .Some(wd) = f.checkouts[2].dirs.watch("deep") else {
+            assert false
+            return
+        }
+        assert f.holders.of(wd).len() == 2 && f.checkouts[0].dirs.path(wd) == .Some(std.bytes.of_str("inner/deep"))
+
+        assert (try std.sys.Fs.rename("$inner/deep", "$inner/deeper")) is .Ok(_)
+        settle(mut f)
+        assert is_in_step(f) && f.checkouts[0].dirs.watch("inner/deeper") == .Some(wd) && f.checkouts[2].dirs.watch("deeper") == .Some(wd)
+
+        // The first goes, and the last stands in its place.
+        f.unwatch(dir)
+        assert is_in_step(f) && f.checkouts[0].dir == b.dir && f.holders.of(wd).len() == 1
+        let dirs: Vec<str> = [a.dir.clone(), b.dir.clone(), inner.clone()]
+        let before: Vec<Option<u64>> = counts(mut f, dirs)
+        put("${b.dir}/src/a.txt", "b")
+        assert moved(mut f, dirs, mut before) == [false, true, false]
+        put("$inner/deeper/x.txt", "x")
+        assert moved(mut f, dirs, mut before) == [false, false, true]
+        git(a.dir, ["commit", "-q", "--allow-empty", "-m", "two"])
+        assert moved(mut f, dirs, mut before) == [true, false, false]
+
+        // The last one itself, then one that is asked for anew, and one whose tree goes.
+        f.unwatch(f.checkouts[f.checkouts.len() - 1].dir.clone())
+        f.unwatch("$dir-nowhere")
+        f.watch(a)
+        f.watch(checkout(dir))
+        settle(mut f)
+        assert is_in_step(f)
+        assert (try std.sys.Fs.remove_tree(b.dir)) is .Ok(_)
+        assert count(mut f, b.dir) is .None && is_in_step(f)
+
+        f.lose(std.sys.Clock.now())
+        f.unwatch(b.dir)
+        f.again = 0
+        settle(mut f)
+        assert is_in_step(f) && f.holders.len() > 0
+        f.reset()
+        assert is_in_step(f) && f.holders.len() == 0 && f.purposes.is_empty()
+        f.close()
+    }
+}
+
 // `git status` reads a tracked file wherever it stands, ignored directory or not.
 test "a tracked file in an ignored directory is counted the moment the index holds it" {
     provide { std.sys.Host, std.Log.Null, netd.native.Native } {

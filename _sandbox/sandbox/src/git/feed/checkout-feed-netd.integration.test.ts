@@ -1,15 +1,17 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { observeGitCommands } from "@intentic/base/git";
 import { repoRoot } from "@intentic/constants/node";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { requires } from "@intentic/testing/requires";
 import { connectNetd, type NetdLink } from "../../netd/netd-link.js";
+import { turnShellEdits } from "../../agent/tools/agent-shell-edits.js";
 import { statusPaths } from "../changes/changes.js";
 import { ignoredOutputsOf } from "../changes/ignored-outputs.js";
-import { sh, tempDir, write } from "../git.testing.js";
+import { commit, newRepo, sh, tempDir, write } from "../git.testing.js";
 import { netdCheckoutFeed, useCheckoutFeed } from "./checkout-feed.js";
 
 // The daemon's reads against the real netd's change feed: this test is the Node netd supervises, over the same
@@ -100,4 +102,56 @@ test.skipIf(!built.runs)(built.title("an unchanged checkout's status is read onc
     await settled(() => statusPaths(dir));
     await write(dir, { "b.txt": "b\n" });
     expect(await cost(async () => expect((await statusPaths(dir)).toSorted()).toEqual(["a.txt", "b.txt"]))).toBe(1);
+});
+
+// Every conversation has a worktree of the one repository: a commit in one had each of the others' status read again.
+test.skipIf(!built.runs)(built.title("a commit on one worktree's branch leaves the statuses of the others kept"), async () => {
+    const main = await newRepo(join(await tempDir(), "main"));
+    const [a, b] = [`${main}-a`, `${main}-b`];
+    for (const dir of [a, b]) {
+        await sh(main, "worktree", "add", "-q", "-b", `agent/${dir === a ? "a" : "b"}`, dir);
+    }
+    for (const dir of [main, a, b]) {
+        await countedIn(dir).settled(() => statusPaths(dir));
+    }
+    const costs = async (): Promise<number[]> => {
+        const spent: number[] = [];
+        for (const dir of [main, a, b]) {
+            spent.push(await countedIn(dir).cost(() => statusPaths(dir)));
+        }
+        return spent;
+    };
+    await commit(a, { "a.txt": "a\n" });
+    expect(await costs()).toEqual([0, 1, 0]);
+    await sh(main, "update-ref", "refs/heads/agent/b", "agent/a");
+    expect(await costs()).toEqual([0, 0, 1]);
+});
+
+test.skipIf(!built.runs)(built.title("a command that only reads costs no git, and every way a shell writes a file is still seen"), async () => {
+    const dir = await newRepo(join(await tempDir(), "work"), { "a.ts": "one\n", "b.ts": "one\n", "c.ts": "one\n" });
+    await write(dir, { "a.ts": "two\n" });
+    const scan = turnShellEdits(dir, "/work");
+    const { cost, settled } = countedIn(dir);
+    const shell = async (script: string): Promise<readonly string[]> => {
+        // Files are timed by a clock that ticks, some milliseconds behind.
+        await Bun.sleep(25);
+        const since = Date.now();
+        await Bun.sleep(25);
+        await promisify(execFile)("sh", ["-c", script], { cwd: dir });
+        return scan(since);
+    };
+    await settled(() => shell("true"));
+    expect(await cost(() => shell("cat a.ts; ls -la; git log -1; git --no-optional-locks status"))).toBe(0);
+    for (const [script, path] of [
+        ["sed -i s/two/three/ a.ts", "a.ts"],
+        ["echo more >> a.ts", "a.ts"],
+        ["cat > b.ts <<'EOF'\nnew\nEOF", "b.ts"],
+        ["mkdir -p deep/er && echo new > deep/er/d.ts", "deep/er/d.ts"],
+        ["echo more >> deep/er/d.ts", "deep/er/d.ts"],
+        ["mv c.ts deep/moved.ts", "deep/moved.ts"],
+        ["chmod +x b.ts", "b.ts"],
+    ] as const) {
+        expect(await shell(script)).toEqual([`/work/${path}`]);
+        expect(await cost(async () => expect(await shell("cat a.ts")).toEqual([]))).toBe(0);
+    }
 });

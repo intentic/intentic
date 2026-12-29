@@ -184,11 +184,11 @@ export const checkHooksOf = (
 const dirtyFilesOf = (
     deps: HarnessHooksDeps,
     context: TurnContext,
-): (() => Promise<readonly { readonly onDisk: string; readonly path: string }[]>) => {
+): ((since?: number) => Promise<readonly { readonly onDisk: string; readonly path: string }[]>) => {
     const dirty = checkoutDirtyPaths(context.localCwd);
     const installs = installedCopyDirtyPaths(deps.workspace.root);
-    return async () => [
-        ...(await dirty()).map((path) => {
+    return async (since?: number) => [
+        ...(await dirty(since)).map((path) => {
             const onDisk = join(context.localCwd, path);
             return { onDisk, path: fromWorktree(onDisk, context.base.spec.isolation?.plan) };
         }),

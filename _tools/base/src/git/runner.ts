@@ -8,7 +8,7 @@ import { settleOnCopy } from "./index-settle.js";
 import { stderrOf } from "../errors.js";
 import { untranslatedEnv } from "../node/untranslated-env.js";
 import { GIT_DURABILITY_ARGS, reportGitFailure } from "./durability.js";
-import type { ForkKill, ForkRequest, ForkResponse } from "./forker.js";
+import type { ForkBaseEnv, ForkKill, ForkRequest, ForkResponse } from "./forker.js";
 import { clearStaleLock } from "./locks.js";
 import { pathspecArgs, subcommandOf } from "./pathspecs.js";
 
@@ -33,22 +33,89 @@ export const RUN_REPO_HOOKS: Readonly<Record<string, string>> = { [REPO_HOOKS_EN
 // before git reports it done (durability.ts says why).
 const GIT_CONFIG_ARGS = ["-c", "core.fileMode=false", ...GIT_SAFETY_ARGS, ...GIT_DURABILITY_ARGS] as const;
 
-// The globals and env one call runs with: the hooks pin dropped from the globals for a call that asks for the
-// repository's hooks, and the asking itself dropped from the env.
-const hooksFor = (
-    globals: readonly string[],
-    env: Readonly<Record<string, string>> | undefined,
-): { readonly globals: readonly string[]; readonly env: Readonly<Record<string, string>> | undefined } => {
-    if (env?.[REPO_HOOKS_ENV] === undefined) {
-        return { globals, env };
+// Pure read-only git verbs that never write objects, refs or the index: skipping `-c core.fsync=all -c
+// core.fsyncMethod=batch` avoids parsing durability config on 80k+ read-only invocations per 12h.
+const READ_ONLY_GIT_VERBS: ReadonlySet<string> = new Set([
+    "status",
+    "diff",
+    "diff-tree",
+    "diff-index",
+    "diff-files",
+    "ls-files",
+    "ls-tree",
+    "ls-remote",
+    "rev-parse",
+    "rev-list",
+    "merge-base",
+    "for-each-ref",
+    "show-ref",
+    "check-ignore",
+    "check-attr",
+    "cat-file",
+    "log",
+    "show",
+    "count-objects",
+    "symbolic-ref",
+    "describe",
+    "shortlog",
+    "blame",
+]);
+
+// Merged into a call's env when operating on an ephemeral worktree checkout (reconstructible from main + branch ref):
+// skips `core.fsync=all` so WSL2 VHDX journal flushes don't stall every parallel agent on worktree setup.
+const EPHEMERAL_GIT_ENV = "INTENTIC_GIT_EPHEMERAL";
+export const EPHEMERAL_GIT: Readonly<Record<string, string>> = { [EPHEMERAL_GIT_ENV]: "1" };
+
+const withoutDurability = (globals: readonly string[]): readonly string[] => {
+    const out: string[] = [];
+    for (let i = 0; i < globals.length; i += 1) {
+        if (
+            globals[i] === "-c" &&
+            (globals[i + 1] === "core.fsync=all" || globals[i + 1] === "core.fsyncMethod=batch")
+        ) {
+            i += 1;
+            continue;
+        }
+        out.push(globals[i]!);
     }
-    const { [REPO_HOOKS_ENV]: asked, ...rest } = env;
-    const at = globals.findIndex((arg, index) => arg === GIT_HOOKS_OFF[0] && globals[index + 1] === GIT_HOOKS_OFF[1]);
-    const kept = asked === "run" && at >= 0 ? [...globals.slice(0, at), ...globals.slice(at + 2)] : globals;
-    return { globals: kept, env: Object.keys(rest).length === 0 ? undefined : rest };
+    return out;
 };
+
 // --no-optional-locks keeps status off index.lock.
 export const GIT_GLOBAL_ARGS = ["--no-optional-locks", ...GIT_CONFIG_ARGS] as const;
+
+const GIT_GLOBAL_READ_ARGS: readonly string[] = withoutDurability(GIT_GLOBAL_ARGS);
+
+// The globals and env one call runs with: the hooks pin dropped from the globals for a call that asks for the
+// repository's hooks, durability args skipped for pure read-only verbs or ephemeral checkouts, and internal flags
+// dropped from the env.
+const globalsFor = (
+    globals: readonly string[],
+    subcommand: string,
+    env: Readonly<Record<string, string>> | undefined,
+): { readonly globals: readonly string[]; readonly env: Readonly<Record<string, string>> | undefined } => {
+    const wantHooks = env?.[REPO_HOOKS_ENV] === "run";
+    const wantEphemeral = env?.[EPHEMERAL_GIT_ENV] === "1";
+    const skipDurability = wantEphemeral || READ_ONLY_GIT_VERBS.has(subcommand);
+    let nextGlobals = globals;
+    if (skipDurability && !wantHooks && globals === GIT_GLOBAL_ARGS) {
+        nextGlobals = GIT_GLOBAL_READ_ARGS;
+    } else if (skipDurability || wantHooks) {
+        let filtered = skipDurability ? withoutDurability(globals) : globals;
+        if (wantHooks) {
+            const at = filtered.findIndex((arg, index) => arg === GIT_HOOKS_OFF[0] && filtered[index + 1] === GIT_HOOKS_OFF[1]);
+            if (at >= 0) {
+                filtered = [...filtered.slice(0, at), ...filtered.slice(at + 2)];
+            }
+        }
+        nextGlobals = filtered;
+    }
+    if (env?.[REPO_HOOKS_ENV] === undefined && env?.[EPHEMERAL_GIT_ENV] === undefined) {
+        return { globals: nextGlobals, env };
+    }
+    const { [REPO_HOOKS_ENV]: _hooks, [EPHEMERAL_GIT_ENV]: _ephemeral, ...rest } = env;
+    return { globals: nextGlobals, env: Object.keys(rest).length === 0 ? undefined : rest };
+};
 
 // execFile rejects stdout past 1 MiB by default; 16 MiB covers a large untracked tree without going unbounded.
 const MAX_GIT_OUTPUT = 16 * 1024 * 1024;
@@ -251,16 +318,43 @@ interface ForkedOptions {
 // agent socket, which its own git signs through (a background fetch, a pull from the editor) and which every other child
 // of the daemon would inherit from process.env. Set by the process that owns it; a call's own `env` still wins.
 let ownEnv: Readonly<Record<string, string>> = {};
+let syncedForChild: ChildProcess | undefined;
+let syncedEnvSnapshot: Record<string, string | undefined> | undefined;
+let syncedOwnEnv: Readonly<Record<string, string>> | undefined;
+
 export const setRunnerEnv = (env: Readonly<Record<string, string>>): void => {
     ownEnv = env;
+    syncedOwnEnv = undefined;
+};
+
+// Detects in-place mutations to process.env (e.g. in tests) with zero allocation in the steady state, and syncs the
+// base env to the forker only when the child starts or something actually changed (instead of cloning and
+// JSON-serializing ~80 process.env entries over IPC on all ~93,000 git calls per 12h).
+const sameBaseEnv = (snapshot: Record<string, string | undefined>): boolean => {
+    let count = 0;
+    for (const key in process.env) {
+        if (snapshot[key] !== process.env[key]) {
+            return false;
+        }
+        count += 1;
+    }
+    return count === Object.keys(snapshot).length;
+};
+
+const syncForkerBaseEnv = (channel: ChildProcess): void => {
+    if (syncedForChild === channel && syncedOwnEnv === ownEnv && syncedEnvSnapshot !== undefined && sameBaseEnv(syncedEnvSnapshot)) {
+        return;
+    }
+    const snapshot: Record<string, string | undefined> = { ...process.env };
+    const merged: Record<string, string | undefined> = { ...snapshot, ...ownEnv };
+    const payload: ForkBaseEnv = { baseEnv: merged, untranslatedBaseEnv: untranslatedEnv(merged) };
+    channel.send(payload, () => undefined);
+    syncedForChild = channel;
+    syncedEnvSnapshot = snapshot;
+    syncedOwnEnv = ownEnv;
 };
 
 const runForked = async (command: string, args: readonly string[], options: ForkedOptions): Promise<GitRun> => {
-    // Merged, not replaced: execFile's `env` replaces the whole environment, and git needs PATH/HOME too. Always sent,
-    // since the forker's own environment is this process's as it was at fork time, and a variable the process has
-    // dropped since (netd's sockets, once the daemon's netd door has them) must not reach what it runs.
-    const merged = { ...process.env, ...ownEnv, ...options.env };
-    const resolved = options.untranslated === true ? untranslatedEnv(merged) : merged;
     const limits = {
         maxBuffer: options.maxBuffer,
         ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
@@ -269,6 +363,8 @@ const runForked = async (command: string, args: readonly string[], options: Fork
     const { signal, onStderr } = options;
     const channel = onStderr === undefined ? residentForker() : undefined;
     if (channel === undefined) {
+        const merged = { ...process.env, ...ownEnv, ...options.env };
+        const resolved = options.untranslated === true ? untranslatedEnv(merged) : merged;
         // No forker: this process execs directly, so there is one clock, not the two the forked path needs.
         const from = process.hrtime.bigint();
         try {
@@ -288,9 +384,17 @@ const runForked = async (command: string, args: readonly string[], options: Fork
     }
     // Nothing starts once stopped, as execFile starts nothing for an aborted signal.
     signal?.throwIfAborted();
+    syncForkerBaseEnv(channel);
     const id = nextRequestId;
     nextRequestId += 1;
-    const request: ForkRequest = { id, command, args, ...limits, env: resolved };
+    const request: ForkRequest = {
+        id,
+        command,
+        args,
+        ...limits,
+        ...(options.untranslated === true ? { untranslated: true } : {}),
+        ...(options.env !== undefined ? { envOverrides: options.env } : {}),
+    };
     // Asks the forker to end this request; the answer then arrives `aborted`, once the command has exited.
     const stop = (): void => {
         const kill: ForkKill = { kill: id };
@@ -504,9 +608,10 @@ const runGit = async (
     env: Readonly<Record<string, string>> | undefined,
 ): Promise<{ readonly stdout: string; readonly stderr: string }> => {
     const [command, ...rest] = argv;
-    const hooks = hooksFor(globals, env);
     // Classified from the caller's args, not the full command: politeGit's nice/ionice prefix isn't a verb.
-    const unbounded = UNBOUNDED.has(subcommandOf(args) ?? "");
+    const verb = subcommandOf(args) ?? "";
+    const hooks = globalsFor(globals, verb, env);
+    const unbounded = UNBOUNDED.has(verb);
     const from = process.hrtime.bigint();
     // Summed across attempts, not overwritten by the last one; each retry is a real git run.
     let execMs = 0;

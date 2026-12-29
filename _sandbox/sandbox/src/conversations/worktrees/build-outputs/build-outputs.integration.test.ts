@@ -84,3 +84,16 @@ test("a pass told to stop leaves the rest for later, and a scan's one-folder que
     expect(await isBuildOutputPath(join(root, "tmp/cargo-out"))).toBe(true);
 });
 
+test("finds Cargo CACHEDIR.TAG build outputs during tree walk without missing custom target dirs", async () => {
+    put(".gitignore", "target/\nbuild/\n.gradle/\n.dart_tool/\nnode_modules/\ncustom-target/\n");
+    put("custom-target/CACHEDIR.TAG", "Signature: 8a477f597d28d172789f06886806bc55\n# This file is a cache directory tag created by cargo.\n");
+    put("custom-target/debug/libfoo.rlib", "artifact");
+    // Non-cargo CACHEDIR.TAG (e.g. Blood cache) must NOT be pruned.
+    put("other-cache/CACHEDIR.TAG", "Signature: 8a477f597d28d172789f06886806bc55\n");
+    put("other-cache/keep.bin", "keep");
+    const { removed } = await pruneBuildOutputs(root);
+    expect(removed).toContain("custom-target");
+    expect(removed).not.toContain("other-cache");
+    expect(existsSync(join(root, "other-cache/keep.bin"))).toBe(true);
+});
+

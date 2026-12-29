@@ -1,9 +1,9 @@
 import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { pathExists } from "@intentic/base/fs";
 import { defaultGit, gitInit, type GitRunner } from "@intentic/base/git";
 import { createLogger } from "../../../logger.js";
+import { isUnfinished } from "../../../workspace/layout/unfinished-checkout.js";
 import { addWorktree } from "./checkout-aside.js";
 import type { Sharing } from "./shared-checkout.js";
 
@@ -40,7 +40,7 @@ afterAll(async () => {
 
 const checkout = async (id: string, cone?: readonly string[], sharing?: Sharing): Promise<string> => {
     const target = join(base, id);
-    await addWorktree(
+    const fill = await addWorktree(
         main,
         target,
         `agent/${id}`,
@@ -51,6 +51,7 @@ const checkout = async (id: string, cone?: readonly string[], sharing?: Sharing)
         defaultGit,
         sharing,
     );
+    await fill();
     return target;
 };
 
@@ -114,23 +115,33 @@ test("a filesystem that refuses every clone costs a few tries, and git writes th
     expect(tries).toBeLessThan(60);
 });
 
-test("a checkout that cannot be written leaves nothing behind, as git's own does", async () => {
-    const failing: GitRunner = (dir, args, ...rest) => (args.includes("checkout-index") ? Promise.reject(new Error("No space left on device")) : defaultGit(dir, args, ...rest));
-    const target = join(base, "full");
-    const adding = addWorktree(
-        main,
-        target,
-        "agent/full",
-        await git(main, "rev-parse", "HEAD"),
-        false,
-        { historyRoot: join(base, "history"), logger, id: "full", repo: "app", target },
-        undefined,
-        failing,
-        copied(),
-    );
-    await expect(adding).rejects.toThrow("No space left");
-    expect(await pathExists(target)).toBe(false);
+// What writes the files of each kind of checkout: one sharing blocks, a plain one, one narrowed to folders.
+test.each([
+    { id: "full-shared", writes: "checkout-index", cone: undefined, sharing: copied() },
+    { id: "full-plain", writes: "reset", cone: undefined, sharing: copied({ can: async () => false }) },
+    { id: "full-narrowed", writes: "read-tree", cone: ["kept"], sharing: undefined },
+])("a checkout that cannot be written leaves nothing behind but what stood in its place ($id)", async ({ id, writes, cone, sharing }) => {
+    const failing: GitRunner = (dir, args, ...rest) => (args.includes(writes) ? Promise.reject(new Error("No space left on device")) : defaultGit(dir, args, ...rest));
+    const target = join(base, id);
+    await mkdir(target);
+    await writeFile(join(target, "written-before.txt"), "the conversation's\n");
+    const place = { historyRoot: join(base, "history"), logger, id, repo: "app", target };
+    const fill = await addWorktree(main, target, `agent/${id}`, await git(main, "rev-parse", "HEAD"), false, place, cone, failing, sharing);
+    expect(await isUnfinished(target)).toBe(true);
+
+    await expect(fill()).rejects.toThrow("No space left");
+
+    expect(await readdir(target)).toEqual(["written-before.txt"]);
     expect(await git(main, "worktree", "list")).not.toContain(target);
+});
+
+test("files that stood where a checkout goes are on it once it is written", async () => {
+    const target = join(base, "stood");
+    await mkdir(join(target, "kept"), { recursive: true });
+    await writeFile(join(target, "kept", "run.sh"), "the conversation's\n");
+    await checkout("stood", ["kept"]);
+    expect(await readFile(join(target, "kept", "run.sh"), "utf8")).toBe("the conversation's\n");
+    expect(await git(target, "status", "--porcelain")).toBe("M kept/run.sh");
 });
 
 test("a sparse checkout of many files holds its folders, whole and clean, and nothing else", async () => {

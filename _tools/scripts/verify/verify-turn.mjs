@@ -224,9 +224,14 @@ const verdictsNow = async (root, base, plan, until) => {
 /* THE BASE IS ASKED WHILE THE TREE IS (2026-12-25). Main fails a whole-tree check or two of its own most of the time, and
    moves about four times an hour, so nearly every run asked the base as well, after the tree: the same check twice in a
    row, 27 s of a new conversation's first turn's end on an idle machine. The ones main failed last are asked of the base
-   at once, and judgeTree finds their answers kept; a guess that proves wrong is kept too, so it is made once a commit. */
-const askBaseAhead = async (root, base, plan, until) => {
-    const likely = plan === undefined ? [] : likelyAskedAt(root, base, plan.whole);
+   at once, and judgeTree finds their answers kept; a guess that proves wrong is kept too, so it is made once a commit.
+
+   NEVER THE SLOW ONE (2026-12-29). Dead code is a knip of 1.5 GB, so asking it of both at once held over 3 GB for the most
+   of a minute, on a machine that then swapped, and a tree that passed it had never needed the base's answer. judgeTree
+   asks it after the tree's own, only when that failed, and only when nobody has kept the answer. */
+const askBaseAhead = async (root, base, checks, plan, until) => {
+    const slow = new Set(checks?.filter((check) => check.slow === true).map(({ id }) => id));
+    const likely = plan === undefined ? [] : likelyAskedAt(root, base, plan.whole.filter((id) => !slow.has(id)));
     const known = likely.length === 0 ? undefined : await checksAt(root, base);
     const ids = likely.filter((id) => known === undefined || known.has(id));
     if (ids.length === 0) {
@@ -273,7 +278,7 @@ export const run = async (root, args, io = defaultIo) => {
         note(`asked ${plan.rules.length} rule(s) about ${plan.paths?.length ?? "all"} changed file(s) and ${plan.whole.length} whole-tree check(s); ${plan.skipped.length} read nothing this change touched`);
     }
     const until = plan === undefined ? undefined : started + ANSWER_MS;
-    const [now] = await Promise.all([verdictsNow(root, base, plan, until), askBaseAhead(root, base, plan, until)]);
+    const [now] = await Promise.all([verdictsNow(root, base, plan, until), askBaseAhead(root, base, checks, plan, until)]);
     if (now === undefined) {
         note("the checks did not answer (node _tools/checks/run.mjs --json), so nothing is judged");
         return 0;

@@ -12,8 +12,18 @@ export interface ForkRequest {
     readonly timeout?: number;
     // Absent runs it in this process's own working directory.
     readonly cwd?: string;
-    // Whole child environment when set (e.g. GIT_INDEX_FILE); absent inherits this process's own at fork time.
+    // Whole child environment when set (legacy / direct callers); absent uses the synced baseEnv (+ optional overrides).
     readonly env?: Readonly<Record<string, string | undefined>>;
+    // Small delta overlaid onto the synced baseEnv, avoiding JSON-serializing ~80 process.env keys on every git call.
+    readonly envOverrides?: Readonly<Record<string, string>>;
+    // When true, starts from the C-locale untranslated variant of baseEnv.
+    readonly untranslated?: boolean;
+}
+
+// Updates the cached base environments held inside the forker so per-call requests carry only overrides.
+export interface ForkBaseEnv {
+    readonly baseEnv: Readonly<Record<string, string | undefined>>;
+    readonly untranslatedBaseEnv: Readonly<Record<string, string | undefined>>;
 }
 
 // Ends the command a request started (SIGTERM, which git answers by removing its own index.lock), for a run a person
@@ -43,8 +53,27 @@ if (send === undefined) {
 // The commands still running, by request id, for a ForkKill to reach; `stopped` holds the ones it reached.
 const running = new Map<number, ChildProcess>();
 const stopped = new Set<number>();
+// Synced base environments pushed by the parent whenever process.env or ownEnv changes.
+let baseEnv: Readonly<Record<string, string | undefined>> | undefined;
+let untranslatedBaseEnv: Readonly<Record<string, string | undefined>> | undefined;
 
-process.on("message", (message: ForkRequest | ForkKill) => {
+const resolveEnv = (request: ForkRequest): Readonly<Record<string, string | undefined>> | undefined => {
+    if (request.env !== undefined) {
+        return request.env;
+    }
+    const base = request.untranslated === true ? untranslatedBaseEnv : baseEnv;
+    if (base === undefined) {
+        return request.envOverrides === undefined ? undefined : { ...process.env, ...request.envOverrides };
+    }
+    return request.envOverrides === undefined ? base : { ...base, ...request.envOverrides };
+};
+
+process.on("message", (message: ForkRequest | ForkKill | ForkBaseEnv) => {
+    if ("baseEnv" in message) {
+        baseEnv = message.baseEnv;
+        untranslatedBaseEnv = message.untranslatedBaseEnv;
+        return;
+    }
     if ("kill" in message) {
         // kill() is false for a command that already exited, whose own answer then stands.
         if (running.get(message.kill)?.kill("SIGTERM") === true) {
@@ -53,6 +82,7 @@ process.on("message", (message: ForkRequest | ForkKill) => {
         return;
     }
     const request = message;
+    const resolvedEnv = resolveEnv(request);
     const from = process.hrtime.bigint();
     try {
         const child = execFile(
@@ -62,7 +92,7 @@ process.on("message", (message: ForkRequest | ForkKill) => {
                 maxBuffer: request.maxBuffer,
                 ...(request.timeout !== undefined ? { timeout: request.timeout } : {}),
                 ...(request.cwd !== undefined ? { cwd: request.cwd } : {}),
-                ...(request.env !== undefined ? { env: request.env } : {}),
+                ...(resolvedEnv !== undefined ? { env: resolvedEnv } : {}),
             },
             (error, stdout, stderr) => {
                 running.delete(request.id);

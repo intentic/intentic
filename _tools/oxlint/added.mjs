@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { repoRoot } from "../constants/src/node.mjs";
+import { lintHere, OXLINT_ENV } from "./in-process.mjs";
 
 /** The extensions `pnpm lint` reads. */
 export const LINTABLE = new Set([`.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.vue`, `.astro`]);
@@ -101,8 +102,8 @@ export const introduced = (current, baseline) => {
     });
 };
 
-/** The flags of a JSON report under `config`, the file list aside. */
-export const reportFlags = (checkout, config) => [
+// The flags of a JSON report under `config`, the file aside.
+const reportFlags = (checkout, config) => [
     `-c`,
     join(checkout, config),
     `-f`,
@@ -113,46 +114,54 @@ export const reportFlags = (checkout, config) => [
     ...(config === PLUGINS_CONFIG ? [`--report-unused-disable-directives`] : []),
 ];
 
-/** oxlint's stdout for `args`, run from `checkout`; throws as execFileSync does, with the report on `error.stdout`.
- *  Every caller lints one file (lint-edit.mjs, and `report` for it), so it runs on one thread (`threadsFor`). */
-export const oxlintOut = (oxlint, checkout, args) => {
-    const [file, argv] = oxlintCommand(oxlint, [...threadsFor(1), ...args]);
-    return execFileSync(file, argv, {
-        cwd: checkout,
-        encoding: `utf8`,
-        stdio: [`ignore`, `pipe`, `ignore`],
-        timeout: OXLINT_TIMEOUT_MS,
-        maxBuffer: 64 * 1024 * 1024,
-    });
-};
-
-/** oxlint's JSON report for `files` under `config`, or undefined when it answered with anything else. */
-export const report = (oxlint, checkout, config, ...files) => {
-    const read = (stdout) => {
-        const parsed = JSON.parse(stdout);
-        return { diagnostics: parsed.diagnostics ?? [], files: parsed.number_of_files ?? 0 };
-    };
+// A JSON report's files linted and diagnostics; undefined for output that is not one (a crash, a timeout, a plugin that no
+// longer loads).
+const parsedReport = (printed) => {
     try {
-        return read(oxlintOut(oxlint, checkout, [...reportFlags(checkout, config), ...files]));
-    } catch (error) {
-        // A non-zero exit with findings still prints the report.
-        try {
-            return read(error.stdout ?? `{}`);
-        } catch {
-            // output that is not oxlint's JSON is the "did not answer" every caller reports
-            return undefined;
-        }
+        const parsed = JSON.parse(printed);
+        return Number.isInteger(parsed.number_of_files) ? { files: parsed.number_of_files, diagnostics: parsed.diagnostics ?? [] } : undefined;
+    } catch {
+        // output that is not oxlint's JSON is the "did not answer" every caller reports
+        return undefined;
     }
 };
 
+// What the command prints for `args`, a failing exit's output included: oxlint exits non-zero with findings, its report
+// printed all the same.
+const oxlintPrints = (oxlint, checkout, args) => {
+    const [file, argv] = oxlintCommand(oxlint, args);
+    try {
+        return execFileSync(file, argv, {
+            cwd: checkout,
+            encoding: `utf8`,
+            stdio: [`ignore`, `pipe`, `ignore`],
+            env: { ...process.env, ...OXLINT_ENV },
+            timeout: OXLINT_TIMEOUT_MS,
+            maxBuffer: 64 * 1024 * 1024,
+        });
+    } catch (error) {
+        return String(error?.stdout ?? ``);
+    }
+};
+
+/**
+ * oxlint's report on `file` under `config` (`{ files, diagnostics }`, `files` the number it judged), run from `checkout`
+ * with `flags` before the report's own; undefined when it answered with anything else. In this process, else by the
+ * command. One file, so it runs on one thread (`threadsFor`).
+ */
+export const report = async (oxlint, checkout, config, file, flags = []) => {
+    const args = [...threadsFor(1), ...flags, ...reportFlags(checkout, config), file];
+    return parsedReport(await lintHere(oxlint, checkout, args)) ?? parsedReport(oxlintPrints(oxlint, checkout, args));
+};
+
 /** Diagnostics for `content` read as the file at `rel`, from a scratch copy outside the tree that keeps its basename. */
-export const diagnosticsOf = (oxlint, checkout, config, rel, content) => {
+export const diagnosticsOf = async (oxlint, checkout, config, rel, content) => {
     // Same basename, so filename-shaped overrides (`**/*.test.ts`) still apply; outside the tree, so no full lint reads it.
     const scratch = mkdtempSync(join(tmpdir(), `oxlint-baseline-`));
     try {
         const copy = join(scratch, basename(rel));
         writeFileSync(copy, content);
-        return report(oxlint, checkout, config, copy)?.diagnostics;
+        return (await report(oxlint, checkout, config, copy))?.diagnostics;
     } finally {
         rmSync(scratch, { recursive: true, force: true });
     }

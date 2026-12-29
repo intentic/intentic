@@ -1,6 +1,8 @@
 import { useDevice } from "@intentic/ui";
+import { watch } from "vue";
 import { pageSettled } from "../../app/perf/pageOpen";
 import { type ViewLoader, viewLoaders } from "../../components/asyncView";
+import { onScreen } from "../../workbench/window/onScreen";
 
 // Fetches the code of what is likely opened next in the background once the shell is idle, so it opens at once.
 // Sequential, not parallel: background work must not compete with the current view's own requests. Failures are
@@ -49,6 +51,23 @@ const whenIdle = (fallbackMs: number): Promise<void> =>
         }
     });
 
+// A window out of sight fetches nothing: the walk stops where it is, and goes on once the window is shown.
+const whenShown = (): Promise<void> =>
+    new Promise((resolve) => {
+        if (onScreen.value) {
+            resolve();
+            return;
+        }
+        const stop = watch(
+            onScreen,
+            () => {
+                stop();
+                resolve();
+            },
+            { flush: `sync` },
+        );
+    });
+
 // THE CODE FACE COMES BEFORE THE FIRST PRESS THAT NEEDS IT. A face is fetched when something first asks for it, and the
 // moment it lands every line on the page is laid out again: opening the first view that draws a path or a command cost
 // 60-90ms of layout on top of the view, and its words changed shape under the reader (2026-12-22). Asked for while the
@@ -75,6 +94,7 @@ const walk = async ({ near = () => [], extra = [] }: WalkedChunks): Promise<void
         await whenIdle(fallbackMs);
         // A page just pressed for is idle too, while it waits for its data (app/perf/pageOpen.ts).
         await pageSettled();
+        await whenShown();
         fallbackMs = NEXT_FALLBACK_MS;
         try {
             await loader.load();

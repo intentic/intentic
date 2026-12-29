@@ -93,3 +93,29 @@ test("a kill ends the one request it names, as aborted, and leaves a finished re
         probe.stop();
     }
 });
+
+test("synced baseEnv and per-request envOverrides avoid resending full env on each call", async () => {
+    const probe = startForker();
+    try {
+        probe.child.send({
+            baseEnv: { PATH: process.env["PATH"], SHARED_FLAG: "from-base", OVERRIDE_ME: "base" },
+            untranslatedBaseEnv: { PATH: process.env["PATH"], SHARED_FLAG: "from-untranslated", LC_ALL: "C" },
+        });
+        const plain = await probe.ask({
+            command: "sh",
+            args: ["-c", 'printf "%s|%s" "$SHARED_FLAG" "$OVERRIDE_ME"'],
+            maxBuffer: 1024 * 1024,
+            envOverrides: { OVERRIDE_ME: "delta" },
+        });
+        expect(plain.stdout).toBe("from-base|delta");
+        const untranslated = await probe.ask({
+            command: "sh",
+            args: ["-c", 'printf "%s|%s" "$SHARED_FLAG" "$LC_ALL"'],
+            maxBuffer: 1024 * 1024,
+            untranslated: true,
+        });
+        expect(untranslated.stdout).toBe("from-untranslated|C");
+    } finally {
+        probe.stop();
+    }
+});

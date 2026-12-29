@@ -12,11 +12,11 @@ import { cardWishes } from "./cardWishes";
 import { diffWishes } from "./diffWishes";
 import { reviewsToRead, type ReviewToRead } from "./reviewsToRead";
 
-// Warms each board card's transcript and changes before the click, for the cards visible on /agents
-// (windowFinished's window) in board order: attention, active, then finished; transcript before changes.
+// Warms each board card's transcript before the click, for the cards visible on /agents (windowFinished's window) in
+// board order: attention, active, then finished. The focused card's changes too, after its transcript (cardWishes.ts).
 // Skips cards with no registry entry (unregistered), since the daemon does not know their ids.
 
-// Caps board cards warmed; two or three reads each, kept well under the plan's cap so it can't crowd out review diffs.
+// Caps board cards warmed; one read each and up to three for the focused one, kept well under the plan's cap so it can't crowd out review diffs.
 const MAX_CARDS = 40;
 
 const { lanes } = useAgents();

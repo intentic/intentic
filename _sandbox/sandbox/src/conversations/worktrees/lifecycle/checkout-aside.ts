@@ -7,8 +7,8 @@ import { MIRRORED_DIRS } from "@intentic/constants/mirror-roots";
 import type { Logger } from "pino";
 import { opt } from "../../../opt.js";
 import { repositoryOf } from "../../../store/git/git-dir.js";
-import { markFinished, UNFINISHED_LOCK } from "../../../workspace/layout/unfinished-checkout.js";
-import { addWorktreeShared, CHECKOUT_WORKERS, type Sharing } from "./shared-checkout.js";
+import type { Fill } from "./checkout-fills.js";
+import { CHECKOUT_WORKERS, placeWorktree, placeWorktreeShared, type Sharing } from "./shared-checkout.js";
 
 // WHAT A CONVERSATION WROTE WHERE A REPOSITORY'S CHECKOUT NOW HAS TO STAND. A nested repo the conversation does not
 // carry is a hole in its root checkout: the root excludes the path as it excludes every repo, so whatever a turn wrote
@@ -108,21 +108,32 @@ const carryOnto = async ({ logger, id, repo, target }: CheckoutPlace, aside: str
     }
 };
 
-// Runs `worktree add` (`add`) over whatever the hole holds, and rethrows a refusal once the hole is put back.
-const addCheckoutOver = async (place: CheckoutPlace, main: string, add: () => Promise<unknown>): Promise<void> => {
+// Places the checkout (`add`) over whatever the hole holds, which goes onto it once its files are written. A refusal of
+// either is rethrown once the hole is put back.
+const placeOver = async (place: CheckoutPlace, main: string, add: () => Promise<Fill>): Promise<Fill> => {
     const stood = await standAside(place, main);
-    try {
-        await add();
-    } catch (error) {
-        await putBack(place, stood);
-        throw error;
-    }
-    if (stood.files !== undefined) {
-        await carryOnto(place, stood.files);
-    }
+    const orPutBack = async <T>(step: () => Promise<T>): Promise<T> => {
+        try {
+            return await step();
+        } catch (error) {
+            await putBack(place, stood);
+            throw error;
+        }
+    };
+    const fill = await orPutBack(add);
+    return async () => {
+        await orPutBack(fill);
+        if (stood.files !== undefined) {
+            await carryOnto(place, stood.files);
+        }
+    };
 };
 
-/** Adds a checkout, sharing the main one's blocks where the disk can (shared-checkout.ts), and a sparse one without ever populating the excluded paths first. */
+/**
+ * Makes a checkout's record, the repository's lock held, and answers what writes its files, which needs no lock
+ * (checkout-fills.ts): sharing the main one's blocks where the disk can (shared-checkout.ts), and a sparse one's without
+ * ever populating the excluded paths first.
+ */
 export const addWorktree = async (
     main: string,
     target: string,
@@ -133,14 +144,15 @@ export const addWorktree = async (
     cone: readonly string[] | undefined,
     git: GitRunner,
     sharing?: Sharing,
-): Promise<void> => {
+): Promise<Fill> => {
     const args = existingBranch ? [target, branch] : ["-b", branch, target, base];
     if (cone === undefined) {
-        await addCheckoutOver(place, main, () => addWorktreeShared(main, target, args, git, sharing));
-        return;
+        return placeOver(place, main, () => placeWorktreeShared(main, target, args, git, sharing));
     }
-    await addCheckoutOver(place, main, () => git(main, ["worktree", "add", "--no-checkout", ...UNFINISHED_LOCK, ...args]));
-    await git(target, ["sparse-checkout", "set", "--cone", ...cone]);
-    await git(target, [...CHECKOUT_WORKERS, "read-tree", "-mu", "HEAD"]);
-    await markFinished(target);
+    return placeOver(place, main, () =>
+        placeWorktree(main, target, args, git, async () => {
+            await git(target, ["sparse-checkout", "set", "--cone", ...cone]);
+            await git(target, [...CHECKOUT_WORKERS, "read-tree", "-mu", "HEAD"]);
+        }),
+    );
 };
