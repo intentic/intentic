@@ -3,9 +3,9 @@ import type { AgentScriptRun } from "@intentic/sandbox-contract/schemas/agents";
 import { Button } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 
-// A WORKFLOW RUN its parent's agent started, on one line at the head of the parent's tray (ChildRows): its name, the phase
-// its script marked, how many of its agents are at work of how many it started, and the Stop that ends it. A run is a
-// script, not a conversation: it starts the next agent as each one ends or is stopped, with its parent at rest, so the
+// A WORKFLOW RUN its parent's agent started, on one line over the agents in the parent's open tray (ChildRows): its name,
+// the phase its script marked, how many of its agents are at work of how many it started, and the Stop that ends it. A run
+// is a script, not a conversation: it starts the next agent as each one ends or is stopped, with its parent at rest, so the
 // agents under it cannot be stopped one by one. This row is where the reader finds what keeps starting them, and ends it.
 
 // A second press while the first is under way is the same operation, which the ledger runs once (familyStop.ts).

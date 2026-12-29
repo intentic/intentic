@@ -30,8 +30,9 @@ import { CHILD_ROWS, type ChildFind } from "../../models/fleet/board/childRows";
 // that opens like an in-process subagent's row: in this card's column, on what it was asked.
 // Require CHILD_ROWS and actual children. Open trays for focused cards, visible children or active filters; otherwise show stable ChildCount.
 // Reader-only asks remain visible even under unfocused cards because chat cards have no other place to show that news.
-// So do the workflow runs the card's agent started (ScriptRunRow): a run starts the next agent as each one stops, so its
-// row, with its Stop, is the news of what keeps them coming, whichever card is looked at.
+// The workflow runs the card's agent started (ScriptRunRow) open with the tray, over the agents they start. Under a card the
+// reader is not on, a run is no news (2026-12-28: its row there read as one more session): the lit ChildCount says agents
+// are at work, and the card's menu has Stop everything (familyStop.ts).
 // A grandchild rides here too, never as the card's own: a step in under its starter's row where that row is in its section,
 // else flush with "via <starter>" (childFold.TrayLine). 2026-11-24: a tray drew 11 agents flat under an orchestrator that
 // had started 6, and its owner took all 11 for its own.
@@ -135,7 +136,7 @@ const menu = (child: TrayChild, event: MouseEvent): void => {
 // A shut tray with nothing in it draws nothing: not its frosted strip on a wallpaper (wallpapers.css), which on an empty
 // box still painted a sliver under the card. Worn from the render that shuts the fold, so a shutting fold, pinned
 // outside the flow (trayFold), has already left the column its final height.
-const drawn = computed(() => shown.value || (tray.value?.asks.length ?? 0) > 0 || runs.value.length > 0);
+const drawn = computed(() => shown.value || (tray.value?.asks.length ?? 0) > 0);
 // Where the rows start: the card's title edge (its border, padding, mark and the gap after it), where the board's
 // trays start their names (styles.css `[data-tray]`). A raised AgentCard: 1 + 16 + 18 + 10; a compact one, a sheet's row and a
 // panel's: 1 + 12 + 18 + 10. RailCard: 1 + 12 + 18 + 8, less a row's own `px-2`, so the name, not the hover wash, lines up.
@@ -151,10 +152,6 @@ const inset = computed(() => (props.rail ? `ml-7.75` : props.raised && !props.co
         class="relative flex flex-col"
         :class="[inset, { 'child-tray pt-1': drawn }]"
     >
-        <!-- What keeps starting the rows below: its Stop is the one press that ends it, so it is drawn under any card. -->
-        <div v-if="runs.length > 0" class="flex flex-col">
-            <ScriptRunRow v-for="run in runs" :key="run.id" :run="run" @stop="pressStopFamily(agent, run)" />
-        </div>
         <!-- A child asking the reader keeps its row under any card: the one row that is news whichever card is looked at. -->
         <div v-if="tray.asks.length > 0" class="flex flex-col">
             <ChildRow
@@ -178,6 +175,8 @@ const inset = computed(() => (props.rail ? `ml-7.75` : props.raised && !props.co
         <Transition :css="false" @enter="openTray" @leave="trayFold.leave">
             <div v-if="shown" data-tray-fold>
                 <div class="flex flex-col">
+                    <!-- What keeps starting the rows below, with the Stop that ends it. -->
+                    <ScriptRunRow v-for="run in runs" :key="run.id" :run="run" @stop="pressStopFamily(agent, run)" />
                     <ListFill :pitch="ROW_PX" :least="leastOf(tray.lead)">
                         <template v-for="child in tray.lead" :key="child.id">
                             <!-- A spawned child whose first turn has not begun: a stand-in where its row will arrive, whose press

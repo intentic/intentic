@@ -92,12 +92,15 @@ it(`keeps the tray shut under a card the reader is not on, counting its family a
 });
 
 // 2026-11-22, marta: a workflow run kept starting agents under a stopped card, and nothing on the board named it. Its row,
-// with its Stop, now heads the tray under any card, the reader on it or not (ScriptRunRow).
-it(`names a workflow run its agent started at the head of the tray, with its Stop, under a card the reader is not on`, async () => {
+// with its Stop, opens with the card's tray (ScriptRunRow). 2026-12-28: drawn under every card, it read as one more session.
+it(`names a workflow run its agent started, with its Stop, in the tray of the card the reader is on and under no other`, async () => {
     const run = { id: `wfr-1`, name: `spaces-materialize`, calls: 13, working: 1, failed: 2, phase: `Umowy`, startedAt: 1 };
     setAgents([{ ...lead, status: `stopped`, scriptRuns: [run] }, helper(`port`, { title: `port the parser`, status: `running`, startedAt: 2 })], 100);
     const board = await mountBoard();
+    expect(board.querySelector(`[data-script-run]`)).toBeNull();
+    expect(count(board, t(`agents.childRows.workingCount`, { running: 1, total: 1 }))).toBe(`1`);
 
+    await focus(board, `ship the release`);
     const row = tray(board)?.querySelector(`[data-script-run]`);
     expect(row?.textContent).toContain(`spaces-materialize`);
     expect(row?.querySelector(`button`)?.getAttribute(`aria-label`)).toBe(t(`agents.familyStop.stop`));
