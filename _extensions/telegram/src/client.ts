@@ -30,6 +30,16 @@ export interface TelegramChat {
     readonly username?: string;
 }
 
+export interface TelegramForwardOrigin {
+    // "user" | "hidden_user" | "chat" | "channel", an open string as a chat's.
+    readonly type: string;
+    readonly sender_user?: TelegramUser;
+    // All that is known of somebody who hides their account from forwards.
+    readonly sender_user_name?: string;
+    readonly sender_chat?: TelegramChat;
+    readonly chat?: TelegramChat;
+}
+
 export interface TelegramMessage {
     readonly message_id: number;
     readonly from?: TelegramUser;
@@ -42,6 +52,8 @@ export interface TelegramMessage {
     // Whether `message_thread_id` names a forum topic (rather than a reply thread in an ordinary supergroup).
     readonly is_topic_message?: boolean;
     readonly reply_to_message?: TelegramMessage;
+    // Whose words these are when `from` only passed them on; `type` says which of the rest is there.
+    readonly forward_origin?: TelegramForwardOrigin;
     readonly entities?: ReadonlyArray<{ type: string; offset: number; length: number }>;
     readonly caption_entities?: ReadonlyArray<{ type: string; offset: number; length: number }>;
     readonly photo?: ReadonlyArray<{ file_id: string; file_size?: number }>;

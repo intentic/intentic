@@ -14,7 +14,7 @@ import {
     stopFromChat,
     tablesToCode,
 } from "@intentic/connector-runtime";
-import type { TelegramCallbackQuery, TelegramConnection, TelegramMemberUpdate, TelegramMessage, TelegramUpdate, TelegramUser } from "./client.js";
+import type { TelegramCallbackQuery, TelegramConnection, TelegramForwardOrigin, TelegramMemberUpdate, TelegramMessage, TelegramUpdate, TelegramUser } from "./client.js";
 import { createTelegramReply, sendingTo, sendMarkdown, type ShownReactions, TELEGRAM_MAX, type TelegramReplyDeps } from "./reply.js";
 import { decodeThread, routeOf, type TelegramRoute, type ThreadMemory, threadMemory } from "./threads.js";
 
@@ -50,7 +50,7 @@ const isoOf = (message: TelegramMessage): string => new Date(message.date * 1_00
 
 // Describes the message when it carries no words (e.g. a captionless photo), so it reads as "sent a photo" rather than
 // nothing; the file itself is in `extra.attachments`.
-const contentOf = (message: TelegramMessage): string => {
+const wordsOf = (message: TelegramMessage): string => {
     const written = message.text ?? message.caption ?? "";
     if (written !== "") {
         return written;
@@ -72,6 +72,18 @@ const contentOf = (message: TelegramMessage): string => {
         return `[audio: ${message.audio.file_name ?? "track"}]`;
     }
     return "";
+};
+
+const originOf = (origin: TelegramForwardOrigin): string => {
+    const chat = origin.sender_chat ?? origin.chat;
+    return (origin.sender_user === undefined ? (origin.sender_user_name ?? chat?.title ?? chat?.username) : nameOf(origin.sender_user)) ?? "somebody else";
+};
+
+// What the message says. Forwarded words are marked as somebody else's: under the forwarder's name alone, an agent takes
+// them for that person's own request.
+const contentOf = (message: TelegramMessage): string => {
+    const words = wordsOf(message);
+    return message.forward_origin === undefined ? words : `[forwarded from ${originOf(message.forward_origin)}] ${words}`;
 };
 
 // Every file the message carries as name + file_id; the id is what `getFile` takes to download it.
