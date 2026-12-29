@@ -61,7 +61,7 @@ const badge = computed(() => {
         waiting: device.setupMode.value || device.syncSetup.value?.error !== undefined,
         startingDocker: device.dockerStarting.value,
         // A deb or rpm upgrade installed under the running app is one restart away too.
-        updateReady: device.update.value.kind === `ready` || device.update.value.kind === `installed`,
+        updateReady: (device.update.value.kind === `ready` || device.update.value.kind === `installed`) && !device.update.value.quietly,
         folderSetup: folderSetupRunningBesides(folderSetups.value, folderPath()),
         // Only Windows has this PC's own setup: elsewhere its check speaks of Docker, which the tile already does.
         pc: device.info.value?.os === `windows` ? pcStanding.value : undefined,

@@ -121,7 +121,7 @@ export const SETTINGS_CARDS: readonly SettingEntry[] = [
     },
 
     // Notifications: the desktop app's own notices, then what a phone or a browser is sent, then what the tab or the
-    // app's icon shows, then the sounds.
+    // app's icon shows, then the sounds, then when Intentic itself updates.
     {
         id: `desktop-notifications`,
         slug: `notifications`,
@@ -164,6 +164,13 @@ export const SETTINGS_CARDS: readonly SettingEntry[] = [
             ...(embedded() ? [] : [t(`settings.settingsNotifications.chimeAsks`), t(`settings.settingsNotifications.chimeFinished`)]),
             t(`settings.search.sounds`),
         ],
+    },
+
+    {
+        id: `updates`,
+        slug: `notifications`,
+        title: () => t(`settings.settingsNotifications.updates`),
+        terms: () => [t(`settings.settingsNotifications.updatesAway`), t(`settings.settingsNotifications.updatesAsap`), t(`settings.search.updates`)],
     },
 
     // When spoken words go, drawn at the foot of Notifications (settingsNav.ts `within`): the first row of Voice's list, or

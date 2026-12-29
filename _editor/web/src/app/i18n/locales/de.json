@@ -16026,6 +16026,9 @@
             }
         },
         "settingsNotifications": {
+            "updates": "Updates",
+            "updatesAway": "Wenn ich weg bin",
+            "updatesAsap": "Sobald sie da sind",
             "appIcon": "Taskleiste und Infobereich",
             "appIconStatus": "Agentenstatus am App-Symbol anzeigen",
             "browserTab": "Browser-Tab",
@@ -16155,6 +16158,7 @@
             "toolCalls": "Verlauf, Agentenschritte, Details, Werkzeuge",
             "statusBar": "CPU, Speicher, RAM, Messwerte, Anzeigen, Fußzeile, Kosten, Ausgaben, Statusleiste, Board",
             "pushNotifications": "Handy, Smartphone, mobil, benachrichtigen, Hinweise, Web-Push",
+            "updates": "neue version, release, neu laden, neustart, automatische updates, zu viele updates",
             "pushReach": "leise, stumm, zusammenfassung, bündeln, zu viele benachrichtigungen, klingelt",
             "statusBadge": "Badge, Symbol, Taskleiste, Infobereich, Favicon, Tab-Titel",
             "sounds": "Signalton, Audio, Ton, Klang, Piepton",
@@ -17012,6 +17016,10 @@
             "waitingChannelHint": "Eine Frage, eine Berechtigung oder ein Plan zur Freigabe, ein fehlgeschlagener Durchlauf.",
             "newsChannel": "Neues von Agenten",
             "newsChannelHint": "Fertige Durchläufe, Erwähnungen und andere Neuigkeiten deiner Agenten."
+        },
+        "quietUpdate": {
+            "updated": "Intentic wurde aktualisiert, während du weg warst",
+            "change": "Zeitpunkt ändern"
         },
         "pushQuestionBody": {
             "pulledInFirst": "Zuvor kam {count} Commit vom Remote dazu. | Zuvor kamen {count} Commits vom Remote dazu.",

@@ -179,7 +179,7 @@ fn from_base64url(text: &str) -> Option<Vec<u8>> {
 
 /// Whether release `version` comes before `from`, both `major.minor.patch`. A version that does not read as one is
 /// not older, so a cut-over that is set stays required for it.
-fn older(version: &str, from: &str) -> bool {
+pub(super) fn older(version: &str, from: &str) -> bool {
     let parts = |text: &str| -> Option<(u64, u64, u64)> {
         let mut numbers = text.split('-').next()?.split('.').map(str::parse::<u64>);
         let parsed = (

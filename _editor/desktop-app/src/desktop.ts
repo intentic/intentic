@@ -113,10 +113,11 @@ export type UpdateStage =
     | { kind: `checking` }
     | { kind: `current` }
     | { kind: `downloading`; version: string; percent: number }
-    | { kind: `ready`; version: string }
+    // `quietly`: it waits for the app to be out of sight and is taken then (update/quiet.rs), so nothing asks for it.
+    | { kind: `ready`; version: string; quietly: boolean }
     | { kind: `manual`; version: string | null; reason: string; url: string }
     // A deb or rpm upgrade already replaced this app on disk while it ran: the offer is a restart onto it.
-    | { kind: `installed` };
+    | { kind: `installed`; quietly: boolean };
 
 export const desktopInfo = (): Promise<DesktopInfo> => invoke(`desktop_info`);
 

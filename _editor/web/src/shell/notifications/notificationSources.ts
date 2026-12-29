@@ -369,7 +369,8 @@ export const startNotificationSources = (): void => {
     holdSandboxOutage(signInAgain);
     holdStaleAnswer();
 
-    // Never acts on its own, no auto-reload or restart, except the desktop build's update-on-quit.
+    // Only what is to be asked: an update that waits for the reader to be away (app/appUpdate.ts) is no offer, and is taken
+    // by shell/quietUpdate.ts.
     const { offer, take, dismiss: dismissUpdate } = useAppUpdate(onScreen);
     // One card, three causes, and each says which it is: an unfetchable chunk is a repair, and calling it a new
     // version would send the reader looking for a changelog. Each states the click's cost up front, since a restart

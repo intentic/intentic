@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Row, RowGroup, ToggleSwitch } from "@intentic/ui";
+import { Button, Row, RowGroup, SegmentedControl, ToggleSwitch } from "@intentic/ui";
 import { computed, onMounted, ref, watch } from "vue";
 import { usePushNotifications } from "../../workbench/push/usePushNotifications";
 import { usePushReach } from "../../workbench/push/usePushReach";
@@ -7,6 +7,7 @@ import { type Chime, playChime } from "../../workbench/browser-tab/chimes";
 import { sendTestNotice } from "../../shell/browser-tab/desktopSignal";
 import { chimeAlerts, chimeAsks, chimeFinished, noticeAsks, noticeFinished, tabStatus } from "../../workbench/browser-tab/tabPreferences";
 import { desktopVersion } from "../../app/environments/desktop";
+import { updatePace, type UpdatePace } from "../../app/preferences/updatePace";
 import { embedded, nativeSetsNotifications, tellNative } from "../../app/environments/nativeApp";
 import { askDesktopNoticeSetting, desktopNotices, desktopNoticeSetting } from "../../app/environments/desktopNotices";
 import { readerHere } from "../../workbench/browser-tab/readerHere";
@@ -138,6 +139,14 @@ const unsupportedLine = (): string => {
     return t(`settings.settingsNotifications.unsupportedBrowser`);
 };
 
+const updateChoices = computed(
+    () =>
+        [
+            { label: t(`settings.settingsNotifications.updatesAway`), value: `away` },
+            { label: t(`settings.settingsNotifications.updatesAsap`), value: `asap` },
+        ] satisfies readonly { label: string; value: UpdatePace }[],
+);
+
 // One line per distinct state; `denied` matters since the page cannot re-prompt after a block.
 const status = computed(() => {
     switch (state.value) {
@@ -231,6 +240,13 @@ const status = computed(() => {
             </Row>
             <Row v-if="!inPhoneApp" as="label" icon="check-circle" :title="t(`settings.settingsNotifications.chimeFinished`)">
                 <template #control><ToggleSwitch :model-value="chimeFinished" @update:model-value="setChimeFinished" /></template>
+            </Row>
+        </RowGroup>
+
+        <!-- The page's reload and the desktop app's restart alike: the last things Intentic itself would interrupt for. -->
+        <RowGroup data-setting="updates">
+            <Row icon="refresh" :title="t(`settings.settingsNotifications.updates`)">
+                <template #control><SegmentedControl v-model="updatePace" :options="updateChoices" wrap /></template>
             </Row>
         </RowGroup>
     </div>

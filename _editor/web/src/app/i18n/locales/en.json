@@ -16026,6 +16026,9 @@
             }
         },
         "settingsNotifications": {
+            "updates": "Updates",
+            "updatesAway": "When I'm away",
+            "updatesAsap": "As soon as they're out",
             "appIcon": "Taskbar and tray",
             "appIconStatus": "Show agent status on the app's icon",
             "browserTab": "Browser tab",
@@ -16155,6 +16158,7 @@
             "toolCalls": "transcript, agent steps, details, tools",
             "statusBar": "cpu, memory, ram, metrics, gauges, footer, cost, spend, dollars, status bar, board",
             "pushNotifications": "phone, mobile, notify, alerts, web push",
+            "updates": "new version, release, reload, restart, automatic update, too many updates",
             "pushReach": "quiet, silent, summary, batch, too many notifications, rings",
             "statusBadge": "badge, tray, taskbar, favicon, tab title, icon",
             "sounds": "chime, audio, sound, beep, ding",
@@ -17012,6 +17016,10 @@
             "waitingChannelHint": "A question, a permission or a plan to approve, a turn that failed.",
             "newsChannel": "Agent updates",
             "newsChannelHint": "Finished turns, mentions and other news from your agents."
+        },
+        "quietUpdate": {
+            "updated": "Intentic updated while you were away",
+            "change": "Change when"
         },
         "pushQuestionBody": {
             "pulledInFirst": "{count} commit from the remote came in first. | {count} commits from the remote came in first.",

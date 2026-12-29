@@ -77,13 +77,14 @@ impl Card {
         self.agents > 0 || !self.work.is_empty() || self.moving
     }
 
+    /// Something that ends with the app, or is lost by it.
+    fn loses(&self) -> bool {
+        self.unsaved > 0 || self.terminals > 0 || self.busy()
+    }
+
     /// Anything to ask at all.
     pub fn asks(&self) -> bool {
-        self.from_close
-            || self.unsaved > 0
-            || self.terminals > 0
-            || self.busy()
-            || self.sandboxes == Sandboxes::Ask
+        self.from_close || self.loses() || self.sandboxes == Sandboxes::Ask
     }
 
     /// Whether "always do this" may retire the question about work under way: never over what a quit loses.
@@ -94,9 +95,7 @@ impl Card {
     /// The sandboxes question waits for a quit that has nothing else to ask: beside work under way it would be a second
     /// decision on the card. Until then a quit does what the unchosen setting does, which is keep them running.
     fn settled(mut self) -> Card {
-        if self.sandboxes == Sandboxes::Ask
-            && (self.busy() || self.unsaved > 0 || self.terminals > 0)
-        {
+        if self.sandboxes == Sandboxes::Ask && self.loses() {
             self.sandboxes = Sandboxes::Keep;
         }
         self
@@ -268,17 +267,31 @@ fn asking() -> std::sync::MutexGuard<'static, Option<Asking>> {
 
 /// What a close or a quit would interrupt now.
 fn gather(app: &AppHandle, from_close: bool) -> Card {
-    let runs = crate::scripts::running_ids();
     Card {
         from_close,
+        sandboxes: sandboxes_now(app),
+        ..under_way(app)
+    }
+    .settled()
+}
+
+/// What is under way or unsaved here now, whatever ends the app.
+fn under_way(app: &AppHandle) -> Card {
+    let runs = crate::scripts::running_ids();
+    Card {
         unsaved: super::unsaved::unsaved_windows(),
         agents: crate::host_agents::running(),
         terminals: crate::terminals::running(app),
         work: work_of(&runs, crate::project::busy()),
         moving: !super::quit::moves_stopped(&runs, crate::scripts::moving).is_empty(),
-        sandboxes: sandboxes_now(app),
+        ..Card::default()
     }
-    .settled()
+}
+
+/// Whether the app's end would take something with it, which a restart nobody asked for waits for (update/quiet.rs). The
+/// sandboxes are none of it: a restart leaves them running.
+pub fn ends_something(app: &AppHandle) -> bool {
+    under_way(app).loses()
 }
 
 fn sandboxes_now(app: &AppHandle) -> Sandboxes {

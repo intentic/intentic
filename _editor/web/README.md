@@ -15,6 +15,7 @@ One static build serves every environment. The browser tab, the Desktop app, the
 - A sandbox may run an older daemon. Do not rebuild a field it does not send from ones it does; say it needs an update.
 - Ask `useAccess` before drawing or sending something a role could refuse.
 - A new analytics event or property goes in `app/analyticsEvents/eventRegistry.ts` first.
+- An open page moves to a new build while nobody is at it (`shell/quietUpdate.ts`). For a fix nobody should wait for, write the last broken release in [urgent.json](urgent.json): everyone on it or older is asked at once, in the Desktop app too.
 - The dev server must stay on `https://localhost:47145`: CORS and sign-in trust only that origin.
 
 ## Key files

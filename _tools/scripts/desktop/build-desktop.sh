@@ -373,11 +373,19 @@ if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] && [ "$LINUX_ONLY" -eq 0 ] && [ "$WIN
     fi
     appimage_sig="$(cat "$OUT/$APPIMAGE_NAME.sig")"
     nsis_sig="$(cat "$OUT/$NSIS_NAME.sig")"
+    # The last release whose users are asked to restart at once, whatever they chose, as the hosted editor's build.json says
+    # of its pages (_editor/web/vite.shared.ts). An app from before it ignores the word.
+    leave="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).leave' "$ROOT/_editor/web/urgent.json")"
+    if ! [[ "$leave" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        echo "error: _editor/web/urgent.json names '${leave}', which is no release" >&2
+        exit 1
+    fi
     cat >"$OUT/latest.json" <<MANIFEST
 {
     "version": "${VERSION}",
     "notes": "https://github.com/intentic/intentic/releases/tag/v${VERSION}",
     "pub_date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+    "leave": "${leave}",
     "platforms": {
         "linux-x86_64": { "signature": "${appimage_sig}", "url": "${DOWNLOADS}/${APPIMAGE_NAME}" },
         "windows-x86_64": { "signature": "${nsis_sig}", "url": "${DOWNLOADS}/${NSIS_NAME}" }

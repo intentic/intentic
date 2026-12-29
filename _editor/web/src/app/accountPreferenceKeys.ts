@@ -32,6 +32,10 @@ export const ACCOUNT_PREFERENCE_KEYS: readonly string[] = [
     `ui-recent-sandboxes`,
     // The new sandboxes not to be offered another one's things again (models/copies/notOffered.ts).
     `ui-copy-not-offered`,
+    // Whether updates go in by themselves while nobody is there or are offered as they are out, and whether that was said
+    // (app/preferences/updatePace.ts).
+    `ui-update-pace`,
+    `ui-update-pace-told`,
 ];
 // Left out on purpose. `ui-audience`: the words are the sandbox's mode's (client/sandbox/audienceSync.ts).
 // `ui-profile`: which link brought this browser, a fact about the browser.

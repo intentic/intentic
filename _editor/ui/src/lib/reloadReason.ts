@@ -19,8 +19,8 @@ import { deviceKey, removeStoredValue, storedValue, storeValue } from "./browser
 
 // `account-switch`: the reader switched or added an account, or signed one out and carried on as another. `account-change`:
 // the page found itself drawn for an account that is no longer the browser's (another tab switched, a session ended),
-// which nobody here pressed for.
-const REASONS = [`update`, `stale-chunk`, `self-heal`, `opener-fallback`, `sign-out`, `sign-in`, `account-switch`, `account-change`] as const;
+// which nobody here pressed for. `quiet-update`: a newer deploy, taken while nobody was at the window (web's appUpdate.ts).
+const REASONS = [`update`, `quiet-update`, `stale-chunk`, `self-heal`, `opener-fallback`, `sign-out`, `sign-in`, `account-switch`, `account-change`] as const;
 export type ReloadReason = (typeof REASONS)[number];
 
 // The ones that follow a press: the update offer's button, the sign-in dialog, Sign out, the account menu's switch.

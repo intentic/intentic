@@ -224,6 +224,12 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
                 super::prefs::heard(app, window, values);
             }
         }
+        // Work of the page's a restart would end, whatever window it is in (update/quiet.rs).
+        Some(Link::Window(WindowVerb::Holds(holds))) => {
+            if let Some(window) = source.window() {
+                crate::update::page_holds(window, holds);
+            }
+        }
         // This computer's own sandbox, to be made after all (own_sandbox.rs).
         Some(Link::Window(WindowVerb::OwnAgain)) => crate::own_sandbox::pressed(app),
         // The page's own title bar, working the window it is drawn in (`work_the_window`). Nothing is parked

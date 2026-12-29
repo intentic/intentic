@@ -11,7 +11,11 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use crate::commands::VERSION;
 
 mod pq;
+mod quiet;
 mod staging;
+
+pub(crate) use quiet::PACE;
+pub use quiet::{came_back, page_holds, returned};
 
 /* This app is tray-resident by design — the × hides the workspace rather than ending the process (windows.rs) — and `main` cuts a release most days. */
 
@@ -61,6 +65,8 @@ pub enum Stage {
     /// download is the thing this module exists not to be.
     Ready {
         version: String,
+        /// It waits for the app to be out of sight and says nothing meanwhile but its row in the tray (update/quiet.rs).
+        quietly: bool,
     },
     /// This copy cannot replace itself: a deb/rpm install, or a manifest it will never be able to verify. The
     /// version is what we know of it, which for a failure may be nothing.
@@ -71,7 +77,10 @@ pub enum Stage {
     },
     /// A deb or rpm upgrade already replaced this app on disk while it ran ([`replaced_on_disk`]): only a restart onto
     /// it is left, and that is the offer, never a download of what is installed already.
-    Installed,
+    Installed {
+        /// As for [`Stage::Ready`].
+        quietly: bool,
+    },
 }
 
 impl Stage {
@@ -86,19 +95,30 @@ impl Stage {
             Stage::Downloading { version, percent } => {
                 (format!("Downloading {version}… {percent}%"), false)
             }
-            Stage::Ready { version } => (format!("Restart to update to {version}"), true),
+            Stage::Ready { version, .. } => (format!("Restart to update to {version}"), true),
             Stage::Manual { version, .. } => match version {
                 Some(version) => (format!("Download Intentic {version}"), true),
                 None => ("Download the latest Intentic".into(), true),
             },
-            Stage::Installed => ("Restart to use the new Intentic".into(), true),
+            Stage::Installed { .. } => ("Restart to use the new Intentic".into(), true),
         }
     }
 
-    /// The version this app would move to, where one is known — what the workspace page is told.
+    /// The version this app would move to, where one is downloaded.
     pub fn ready_version(&self) -> Option<&str> {
         match self {
-            Stage::Ready { version } => Some(version.as_str()),
+            Stage::Ready { version, .. } => Some(version.as_str()),
+            _ => None,
+        }
+    }
+
+    /// The version the workspace's page is to offer: none while it waits quietly.
+    pub fn offered_version(&self) -> Option<&str> {
+        match self {
+            Stage::Ready {
+                version,
+                quietly: false,
+            } => Some(version.as_str()),
             _ => None,
         }
     }
@@ -127,6 +147,8 @@ struct Staged {
     file: PathBuf,
     /// When this run first offered it, by the wall clock: a monotonic one stands still while a laptop sleeps.
     since: SystemTime,
+    /// The release running is one to leave at once, as the newest one says it (update/quiet.rs `leaves_now`).
+    urgent: bool,
 }
 
 /// The update row before anything is known, which lib.rs builds the tray with.
@@ -165,8 +187,10 @@ fn announce_to_workspace(app: &AppHandle, stage: &Stage) {
     let Some(window) = crate::frame::face(app, crate::windows::WORKSPACE) else {
         return;
     };
-    let Some(version) = stage.ready_version() else {
-        return;
+    // None, where the page may be offering this one: the reader chose to be asked no more.
+    let version = match stage {
+        Stage::Ready { .. } => stage.offered_version().unwrap_or_default(),
+        _ => return,
     };
     let script = format!(
         "window.dispatchEvent(new CustomEvent('intentic-desktop-update', {{ detail: {{ version: \"{}\" }} }}));",
@@ -262,7 +286,8 @@ fn installed_anew(app: &AppHandle) -> bool {
     if updatable() != Updatable::OtherPackaging || !replaced_on_disk() {
         return false;
     }
-    set(app, Stage::Installed);
+    let quietly = quiet::quietly(app, false);
+    set(app, Stage::Installed { quietly });
     true
 }
 
@@ -293,6 +318,7 @@ pub fn start(app: &AppHandle) {
     if updatable() == Updatable::NotARelease || crate::machine::image_carries_app() {
         return;
     }
+    quiet::start(app);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         // What a previous session staged is left for the check: `install` is a method on the `Update` those bytes came
@@ -373,17 +399,20 @@ async fn check_now(app: &AppHandle) {
     };
 
     // Already holding this one, or one staged lately: the check must not download again, and must not drop the `Update`
-    // the staged bytes belong to.
+    // the staged bytes belong to. One that is itself to be left at once is no update to hold.
     if let Some(waiting) = settled.ready_version() {
-        let since = app
-            .state::<UpdateState>()
-            .ready
-            .lock()
-            .unwrap()
-            .as_ref()
-            .map(|staged| staged.since);
-        if still_offered(waiting, since, &found.version, SystemTime::now()) {
-            return set(app, settled);
+        let since = {
+            let state = app.state::<UpdateState>();
+            let mut ready = state.ready.lock().unwrap();
+            ready.as_mut().map(|staged| {
+                staged.urgent = quiet::leaves_now(&found.raw_json, VERSION);
+                staged.since
+            })
+        };
+        let spoiled = waiting != found.version && quiet::leaves_now(&found.raw_json, waiting);
+        if !spoiled && still_offered(waiting, since, &found.version, SystemTime::now()) {
+            set(app, settled);
+            return said_again(app);
         }
     }
 
@@ -513,13 +542,38 @@ fn pq_checked(update: &Update, bytes: &[u8]) -> Result<(), String> {
 /// The verified download in `file` is ready to install.
 fn offer(app: &AppHandle, update: Update, file: PathBuf) {
     let version = update.version.clone();
+    let urgent = quiet::leaves_now(&update.raw_json, VERSION);
     *app.state::<UpdateState>().failures.lock().unwrap() = 0;
     *app.state::<UpdateState>().ready.lock().unwrap() = Some(Staged {
         update,
         file,
         since: SystemTime::now(),
+        urgent,
     });
-    set(app, Stage::Ready { version });
+    let quietly = quiet::quietly(app, urgent);
+    set(app, Stage::Ready { version, quietly });
+}
+
+/// Whether the release running is one to leave at once, as far as this run has heard.
+fn urgent(app: &AppHandle) -> bool {
+    let state = app.state::<UpdateState>();
+    let ready = state.ready.lock().unwrap();
+    ready.as_ref().is_some_and(|staged| staged.urgent)
+}
+
+/// The offer as it stands now that the reader chose otherwise, or a week went by: every surface is told where that changes
+/// whether it is made. Nothing where nothing is ready.
+pub fn said_again(app: &AppHandle) {
+    let quietly = || quiet::quietly(app, urgent(app));
+    let next = match stage(app) {
+        Stage::Ready { version, .. } => Stage::Ready {
+            version,
+            quietly: quietly(),
+        },
+        Stage::Installed { .. } => Stage::Installed { quietly: quietly() },
+        _ => return,
+    };
+    set(app, next);
 }
 
 /* One failed check is a laptop on a train. */
@@ -635,8 +689,45 @@ fn held_by(runs: &[String], folders: &[String]) -> String {
     }
 }
 
+/// What follows an install.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum After {
+    /// The app comes back in front, with the browser's windows as they were: somebody pressed for it.
+    Restart,
+    /// It comes back in the tray, which is where it was (update/quiet.rs).
+    Tray,
+    /// It stays gone: this is its way out.
+    Nothing,
+}
+
+/// The staged release as the installer is to run where nobody asked for it: with no window, where the ordinary one shows its
+/// progress (tauri.conf.json's `passive`). Elsewhere, and where it cannot be read back or would refuse these `bytes`, the one
+/// that was staged.
+fn unseen(app: &AppHandle, staged: Update, bytes: &[u8]) -> Update {
+    if !cfg!(windows) {
+        return staged;
+    }
+    let read_back = app
+        .updater_builder()
+        .installer_args(["/S"])
+        .build()
+        .and_then(|updater| updater.restore_update(staged.raw_json.clone()))
+        .and_then(|update| match update {
+            Some(update) => update.verify(bytes).map(|()| Some(update)),
+            None => Ok(None),
+        });
+    match read_back {
+        Ok(update) => update.unwrap_or(staged),
+        Err(error) => {
+            eprintln!("intentic: the installer will show its progress: {error}");
+            staged
+        }
+    }
+}
+
 /* APPLYING IT — the swap, and the only part of this that the user can feel. */
-pub fn install(app: &AppHandle, restart: bool) -> Result<(), String> {
+fn install(app: &AppHandle, after: After) -> Result<(), String> {
+    let restart = after != After::Nothing;
     if let Some(refusal) = refusal(app) {
         return Err(refusal.to_string());
     }
@@ -680,10 +771,14 @@ pub fn install(app: &AppHandle, restart: bool) -> Result<(), String> {
     // installer `/R`): right for "Restart to update", wrong for the install a Quit carries out on its way out, after which
     // Intentic came back on its own half a minute after the reader had quit it (2026-10-12). Elsewhere this changes
     // nothing: Linux restarts below, and only when asked.
-    let update = staged.update.restart_after_install(restart);
+    let update = match after {
+        After::Tray => unseen(app, staged.update, &bytes),
+        After::Restart | After::Nothing => staged.update,
+    }
+    .restart_after_install(restart);
     // The Windows updater exits the process itself; it does not emit RunEvent::Exit.
     let before_update = crate::launch::updater_exit();
-    crate::seams::browser().before_update(app, restart);
+    crate::seams::browser().before_update(app, after == After::Restart);
     if let Err(error) = update.install(bytes) {
         crate::launch::updater_refused(before_update);
         crate::seams::browser().before_update(app, false);
@@ -694,7 +789,7 @@ pub fn install(app: &AppHandle, restart: bool) -> Result<(), String> {
     }
     // Windows never reaches this line. Linux does, having just replaced the file this process is running from.
     if restart {
-        if let Err(error) = restart_onto_update(app) {
+        if let Err(error) = restart_onto_update(app, after) {
             if resume_prefetch {
                 let _ = crate::onboarding::onboarding_pause(app.clone(), false);
             }
@@ -707,7 +802,7 @@ pub fn install(app: &AppHandle, restart: bool) -> Result<(), String> {
 /// The restart onto an update already on disk, unless a local window has unsaved changes now: a restart cannot be
 /// held once asked for (windows.rs `hold_quit`), so it is not asked for. It waits, and the offer means it from then
 /// on (`take_offer`); a quit meanwhile lands on the new version at the next launch all the same.
-fn restart_onto_update(app: &AppHandle) -> Result<(), String> {
+fn restart_onto_update(app: &AppHandle, after: After) -> Result<(), String> {
     if crate::windows::unsaved::unsaved_windows() > 0 {
         app.state::<UpdateState>()
             .restart_due
@@ -716,8 +811,37 @@ fn restart_onto_update(app: &AppHandle) -> Result<(), String> {
     }
     crate::onboarding::pause_for_update(app)?;
     crate::launch::exiting(crate::launch::ExitCause::Update);
-    crate::seams::browser().before_update(app, true);
+    crate::seams::browser().before_update(app, after == After::Restart);
     app.restart();
+}
+
+/// The update taken with nobody pressing for it, at a moment update/quiet.rs found. A refusal is no news: it is tried again at
+/// the next such moment.
+fn take_quietly(app: &AppHandle) {
+    let due = app
+        .state::<UpdateState>()
+        .restart_due
+        .load(Ordering::SeqCst);
+    let leaving_for = match stage(app) {
+        Stage::Ready { version, .. } => Some(version),
+        Stage::Installed { .. } => None,
+        _ => return,
+    };
+    if let Some(refusal) = refusal(app) {
+        return eprintln!("intentic: update not taken by itself: {refusal}");
+    }
+    let Some(before) = quiet::leaving(app, leaving_for.as_deref()) else {
+        return eprintln!("intentic: update not taken by itself: its return could not be noted");
+    };
+    let taken = if due || leaving_for.is_none() {
+        restart_onto_update(app, After::Tray)
+    } else {
+        install(app, After::Tray)
+    };
+    if let Err(error) = taken {
+        quiet::stayed(app, &before);
+        eprintln!("intentic: update not taken by itself: {error}");
+    }
 }
 
 /// An install that failed has spent its staged bytes, so the offer becomes the download page with the reason on
@@ -748,15 +872,15 @@ pub fn take_offer(app: &AppHandle) -> Result<(), String> {
         .restart_due
         .load(Ordering::SeqCst)
     {
-        return restart_onto_update(app);
+        return restart_onto_update(app, After::Restart);
     }
     match stage(app) {
-        Stage::Ready { .. } => install(app, true),
+        Stage::Ready { .. } => install(app, After::Restart),
         // The package manager installed it already: the offer is the restart onto it, once nothing runs that a
         // restart would leave behind.
-        Stage::Installed => match refusal(app) {
+        Stage::Installed { .. } => match refusal(app) {
             Some(refusal) => Err(refusal.to_string()),
-            None => restart_onto_update(app),
+            None => restart_onto_update(app, After::Restart),
         },
         Stage::Manual { url, .. } => {
             use tauri_plugin_opener::OpenerExt;
@@ -812,7 +936,7 @@ pub fn install_on_exit(app: &AppHandle) {
     if !matches!(stage(app), Stage::Ready { .. }) {
         return;
     }
-    if let Err(error) = install(app, false) {
+    if let Err(error) = install(app, After::Nothing) {
         eprintln!("intentic: update not installed on quit: {error}");
     }
 }
@@ -877,7 +1001,8 @@ mod tests {
         }
         assert!(
             Stage::Ready {
-                version: "1.2.3".into()
+                version: "1.2.3".into(),
+                quietly: true,
             }
             .tray()
             .1
@@ -910,13 +1035,13 @@ mod tests {
     /// A deb or rpm upgraded under the running app: the offer is the restart, and it is one.
     #[test]
     fn an_upgrade_already_installed_is_offered_as_a_restart() {
-        let (text, enabled) = Stage::Installed.tray();
+        let (text, enabled) = Stage::Installed { quietly: false }.tray();
         assert!(enabled);
         assert!(text.starts_with("Restart"), "{text}");
-        assert_eq!(Stage::Installed.ready_version(), None);
+        assert_eq!(Stage::Installed { quietly: false }.ready_version(), None);
         assert_eq!(
-            serde_json::to_value(Stage::Installed).unwrap(),
-            serde_json::json!({ "kind": "installed" })
+            serde_json::to_value(Stage::Installed { quietly: true }).unwrap(),
+            serde_json::json!({ "kind": "installed", "quietly": true })
         );
     }
 
@@ -1000,11 +1125,19 @@ mod tests {
     fn the_page_is_told_about_a_version_only_once_it_is_downloaded() {
         assert_eq!(
             Stage::Ready {
-                version: "1.2.3".into()
+                version: "1.2.3".into(),
+                quietly: false,
             }
-            .ready_version(),
+            .offered_version(),
             Some("1.2.3")
         );
+        // Nor about one that waits for the app to be out of sight, though it is ready all the same.
+        let waiting = Stage::Ready {
+            version: "1.2.3".into(),
+            quietly: true,
+        };
+        assert_eq!(waiting.offered_version(), None);
+        assert_eq!(waiting.ready_version(), Some("1.2.3"));
         assert_eq!(
             Stage::Downloading {
                 version: "1.2.3".into(),

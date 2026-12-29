@@ -168,6 +168,9 @@ printf '"workspace"\n' >"$CONFIG_DIR/last-face.json"
 # Since 2026-12-08 that face opens only where the workspace last listed a sandbox (state.rs `opening`); otherwise the
 # launch lands on This computer's Agents. So a roster with one is pinned, as smoke.sh and the Windows tier do.
 printf '%s\n' '{"sandboxes":[{"id":"smoke-sandbox","name":"Smoke sandbox","place":"cloud","shared":false}]}' >"$CONFIG_DIR/roster.json"
+# And a reader who asked to be told of an update as soon as it is out (update/quiet.rs): by default the app says nothing of
+# one for a week, and takes it once it has been in the tray for ten minutes, which this tier does not wait for.
+printf '%s\n' '{"version":1,"values":{"ui-update-pace":"asap"}}' >"$CONFIG_DIR/ui-prefs.json"
 
 # 1. it downloads without being asked
 setsid "$INSTALLED" >/tmp/intentic-app.log 2>&1 &

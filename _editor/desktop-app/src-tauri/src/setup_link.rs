@@ -650,6 +650,10 @@ pub enum WindowVerb {
     /// The page saying whether it holds unsaved changes (`window?do=dirty&value=0|1`): what a local window's close
     /// and the app's Quit ask about first (windows.rs).
     Dirty(bool),
+    /// The page saying whether it holds work a restart of the app would end (`window?do=holds&value=0|1`): a call, a file not
+    /// saved, an upload. The app restarts itself onto an update only while none does (update/quiet.rs). An older app drops
+    /// the link.
+    Holds(bool),
     /// A press on an empty stretch of the bar: hand the window to the platform's own move loop.
     Drag,
     /// Bring the window in front of the reader, out of the tray or from under other windows: what a page's
@@ -1421,6 +1425,7 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
                 confirmed: switch(get("confirmed"))?,
             },
             "dirty" => WindowVerb::Dirty(switch(Some(get("value")?))?),
+            "holds" => WindowVerb::Holds(switch(Some(get("value")?))?),
             "drag" => WindowVerb::Drag,
             "raise" => WindowVerb::Raise,
             "fullscreen" => WindowVerb::Fullscreen(switch(Some(get("value")?))?),
@@ -2548,6 +2553,14 @@ L"}"#,
             (
                 "intentic://window?do=dirty&value=0",
                 WindowVerb::Dirty(false),
+            ),
+            (
+                "intentic://window?do=holds&value=1",
+                WindowVerb::Holds(true),
+            ),
+            (
+                "intentic://window?do=holds&value=0",
+                WindowVerb::Holds(false),
             ),
             ("intentic://window?do=drag", WindowVerb::Drag),
             ("intentic://window?do=raise", WindowVerb::Raise),

@@ -354,6 +354,19 @@ pub fn beckon(app: &AppHandle, label: &str) {
     }
 }
 
+/// Whether there is a window of the engine's, on screen or minimised. Windows' and any other are Tauri's own.
+pub fn any_up(app: &AppHandle) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        !engine::window::all(app).is_empty()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app;
+        false
+    }
+}
+
 /// Whether a window of the browser's own that is no window of Tauri's is on screen, leaving out `gone`.
 pub fn any_seen(app: &AppHandle, gone: Option<&str>) -> bool {
     #[cfg(target_os = "linux")]

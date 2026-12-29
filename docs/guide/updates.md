@@ -12,21 +12,23 @@ Take a new release without losing your files, and go back to the version before 
 - A change that takes away something developers build on is listed on the card. That update never installs by itself. The [changelog](https://intentic.dev/changelog/) marks it too.
 - Stored files an update has to convert are copied aside first, and put back if the new version does not start.
 
-How screens look, how features work inside and defaults you never set can change without a warning.
+Screens and defaults you never set can change without a warning.
 
 ## With a tools change waiting
 
-An approved change to the sandbox's installed tools goes in with the update. The **Environment** card is where those changes wait. **Update now** brings both in one restart, from Overview or from that card. A change you have not approved yet stays behind, and the update card says so.
+An approved change to the sandbox's installed tools waits on the **Environment** card and goes in with the update, in one restart. A change you have not approved yet stays behind.
 
 ## Automatic updates
 
-With **Update automatically** on, a downloaded update installs when no agent is working and nobody is at the editor. A busy terminal, a scheduled run or an app open on your screen also makes it wait. So does a command an agent left running in the background and is waiting for, for up to a day. **Not now** and **Not today** put it off.
+With **Update automatically** on, a downloaded update installs when no agent is working and nobody is at the editor. A busy terminal, a scheduled run or an app open on your screen also makes it wait. So does a background command an agent waits for, for up to a day. **Not now** and **Not today** put it off.
 
 If your guardrails ask before **Restarting the sandbox**, every update waits for you.
 
-## From a terminal
+## The page and the desktop app
 
-On the machine that runs the sandbox:
+These update themselves while you are away, the app only with no window open. A call, a running terminal or an unsaved file makes them wait. After a week, or for an urgent fix, a card asks you. To be asked every time, set **Account ▸ Notifications & voice ▸ Updates** to **As soon as they're out**.
+
+## From a terminal on the sandbox's machine
 
 ```bash
 ic sandbox update <slug>
@@ -38,6 +40,6 @@ ic sandbox rollback <slug> --to <version>
 ## Good to know
 
 - A new version that does not start, or keeps failing in its first 24 hours, is swapped back by itself.
-- A sandbox run by Docker Compose updates the Compose way: `docker compose pull && docker compose up -d`.
-- A sandbox intentic hosts is restarted onto the new version by intentic.
-- After a rollback, an older version may not read a file a newer one wrote. It leaves the file alone. Update again to read it.
+- With Docker Compose, run `docker compose pull && docker compose up -d`.
+- intentic updates the sandboxes it hosts.
+- After a rollback, the older version leaves alone any file it cannot read. Update again to read it.

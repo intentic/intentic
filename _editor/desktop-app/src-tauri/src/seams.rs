@@ -146,6 +146,10 @@ pub trait Browser: Sync {
     fn reader(&self, _app: &AppHandle) -> Option<String> {
         None
     }
+    /// Whether there is a window of its engine's at all, a minimised one too.
+    fn any_up(&self, _app: &AppHandle) -> bool {
+        false
+    }
     /// Whether a window of its engine's is on screen, leaving out `gone`.
     fn any_seen(&self, _app: &AppHandle, _gone: Option<&str>) -> bool {
         false

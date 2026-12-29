@@ -365,6 +365,7 @@ pub(super) fn work_the_window(app: &AppHandle, label: &str, verb: WindowVerb) {
         WindowVerb::Mode(mode, look) => announced(app, mode, look),
         // Answered before this is reached too (`handle_link`): about every page of the app, not this window.
         WindowVerb::Prefs(values) => super::prefs::heard(app, label, values),
+        WindowVerb::Holds(holds) => crate::update::page_holds(label, holds),
         // Only the face the reader is looking at speaks for them.
         WindowVerb::Stay if crate::frame::shown() == Some(label) => crate::frame::stay(),
         WindowVerb::Stay => {}

@@ -555,18 +555,24 @@ pub fn run() {
                 update::start(app.handle());
             }
 
+            // The app back on an update it took by itself (update/quiet.rs): into the tray it left, and with the arguments of
+            // the launch before it, whose documents the reader closed since.
+            let returned = update::returned(app.handle());
+
             // A COLD start on a document or a folder (a double-click, "Open with Intentic"): its window is what
             // this launch is for, so no face opens beside it.
             // One that asks for the browser likewise.
-            let opened_local = browser::open_args(app.handle(), std::env::args().skip(1))
-                || local::open_args(
-                    app.handle(),
-                    std::env::args().skip(1),
-                    std::env::current_dir().ok().as_deref(),
-                );
+            let opened_local = returned.is_none()
+                && (browser::open_args(app.handle(), std::env::args().skip(1))
+                    || local::open_args(
+                        app.handle(),
+                        std::env::args().skip(1),
+                        std::env::current_dir().ok().as_deref(),
+                    ));
 
             // A launch at sign-in, which the reader asked for once, from the tray (autostart.rs).
-            let background = std::env::args().any(|arg| arg == autostart::ARG);
+            let background =
+                returned.is_some() || std::env::args().any(|arg| arg == autostart::ARG);
 
             /* BEFORE the link, nothing opens. */
             if app.webviews().is_empty() && !opened_local {
@@ -608,6 +614,12 @@ pub fn run() {
                 app.handle(),
                 std::time::Duration::from_secs(if windowed { 3 } else { 0 }),
             );
+            // The workspace's page as well where it was in the tray before such an update: it carries the sandboxes'
+            // notifications, which would otherwise stop until somebody opened the app.
+            if returned.is_some_and(|returned| returned.workspace) {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move { windows::load_workspace_hidden(&handle) });
+            }
             launch::opened(if frame::face(app.handle(), windows::WORKSPACE).is_some() {
                 "workspace"
             } else if frame::face(app.handle(), windows::HOME).is_some() {

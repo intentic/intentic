@@ -16026,6 +16026,9 @@
             }
         },
         "settingsNotifications": {
+            "updates": "Mises à jour",
+            "updatesAway": "En mon absence",
+            "updatesAsap": "Dès leur sortie",
             "appIcon": "Barre des tâches et zone de notification",
             "appIconStatus": "Afficher l'état des agents sur l'icône de l'application",
             "browserTab": "Onglet du navigateur",
@@ -16155,6 +16158,7 @@
             "toolCalls": "transcription, étapes de l'agent, détails, outils",
             "statusBar": "CPU, mémoire, RAM, métriques, jauges, pied de page, coût, dépenses, barre d'état, tableau",
             "pushNotifications": "téléphone, mobile, notifier, alertes, push web",
+            "updates": "nouvelle version, sortie, recharger, redémarrer, mise à jour automatique, trop de mises à jour",
             "pushReach": "silencieux, résumé, regrouper, trop de notifications, sonne",
             "statusBadge": "badge, zone de notification, barre des tâches, favicon, titre de l'onglet, icône",
             "sounds": "signal sonore, audio, son, bip",
@@ -17012,6 +17016,10 @@
             "waitingChannelHint": "Une question, une permission ou un plan à approuver, un tour qui a échoué.",
             "newsChannel": "Nouvelles des agents",
             "newsChannelHint": "Tours terminés, mentions et autres nouvelles de vos agents."
+        },
+        "quietUpdate": {
+            "updated": "Intentic s'est mis à jour en votre absence",
+            "change": "Changer le moment"
         },
         "pushQuestionBody": {
             "pulledInFirst": "{count} commit du distant a d'abord été récupéré. | {count} commits du distant ont d'abord été récupérés.",

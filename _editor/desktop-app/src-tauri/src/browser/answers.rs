@@ -145,6 +145,10 @@ impl crate::seams::Browser for Answers {
         editor::reader(app)
     }
 
+    fn any_up(&self, app: &AppHandle) -> bool {
+        view::any_up(app)
+    }
+
     fn any_seen(&self, app: &AppHandle, gone: Option<&str>) -> bool {
         view::any_seen(app, gone)
     }

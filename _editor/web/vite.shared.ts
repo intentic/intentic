@@ -52,15 +52,23 @@ const RELEASE = ((): string | null => {
 // and the bundle only knows what it's running. Beside the bundle, under the build's own base (the app's `/`, the demo's
 // `/demo/`), which is where app/appUpdate.ts asks for it. Answered in dev too, so the poll there reads `dev` rather than
 // a 404 the browser logs on every load.
+//
+// `leave` (urgent.json) names the last release whose pages are to be told of this build at once, whatever their reader
+// chose: a fix that cannot wait until they are away is shipped with the version it fixes written there. The desktop app's
+// own manifest carries the same word (build-desktop.sh).
+const buildManifest = (): string => {
+    const { leave } = JSON.parse(readFileSync(join(import.meta.dirname, `urgent.json`), `utf8`)) as { leave: string };
+    return JSON.stringify({ buildId: BUILD_ID, leave });
+};
 export const buildStamp = (): Plugin => ({
     name: `intentic-build-stamp`,
     generateBundle() {
-        this.emitFile({ type: `asset`, fileName: `build.json`, source: JSON.stringify({ buildId: BUILD_ID }) });
+        this.emitFile({ type: `asset`, fileName: `build.json`, source: buildManifest() });
     },
     configureServer(server) {
         server.middlewares.use(`${server.config.base}build.json`, (_request, response) => {
             response.setHeader(`content-type`, `application/json`);
-            response.end(JSON.stringify({ buildId: BUILD_ID }));
+            response.end(buildManifest());
         });
     },
 });

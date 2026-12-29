@@ -3,7 +3,8 @@
 import "@intentic/testing/dom";
 import { advanceTimersByTimeAsync, freshImport, stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import { takeReloadReason } from "@intentic/ui/reload-reason";
-import { effectScope, nextTick } from "vue";
+import { effectScope, nextTick, ref } from "vue";
+import type { UpdatePace } from "./preferences/updatePace";
 
 // Two failure modes: never appearing defeats the point (a stale workspace nobody reloads); appearing wrongly is
 // worse, since the button it draws reloads the page. Every "no banner" case below is one a naive implementation
@@ -11,6 +12,8 @@ import { effectScope, nextTick } from "vue";
 
 const OLDER = `1720000000000`;
 const NEWER = `1730000000000`;
+
+const pace = ref<UpdatePace>(`asap`);
 
 /** A fresh module graph per test: the offer is module state (there is one app, so there is one offer). */
 const load = async (options: {
@@ -20,6 +23,10 @@ const load = async (options: {
     readonly desktopUpdate?: string | null;
     // A local window: the desktop app's window on a folder of the user's own disk (app/environments/local.ts).
     readonly local?: boolean;
+    // What this person chose; asked at once unless a test is about waiting for them to be away.
+    readonly pace?: UpdatePace;
+    // The release this page is of, as release.yml stamps it.
+    readonly release?: string;
 }) => {
     stubGlobal(`fetch`, () =>
         Promise.resolve({
@@ -33,6 +40,13 @@ const load = async (options: {
         options.desktopUpdate === undefined ? undefined : { version: `1.0.0`, installId: `id`, update: options.desktopUpdate };
     window.__INTENTIC_LOCAL__ =
         options.local === true ? { daemonUrl: `http://127.0.0.1:4100`, token: `t`, id: `f`, name: `notes`, path: `/home/me/notes` } : undefined;
+    pace.value = options.pace ?? `asap`;
+    if (options.release === undefined) {
+        Reflect.deleteProperty(import.meta.env, `RELEASE`);
+    } else {
+        Object.assign(import.meta.env, { RELEASE: options.release });
+    }
+    jest.doMock(`./preferences/updatePace`, () => ({ updatePace: pace, updatePaceTold: ref(false) }));
     jest.doMock(`./buildEpoch`, () => ({ buildId: () => options.running, dropOutdatedMirrors: () => undefined }));
     return await freshImport<typeof import("./appUpdate")>("./appUpdate", import.meta.url);
 };
@@ -47,6 +61,7 @@ const settled = async (): Promise<void> => {
 
 beforeEach(() => {
     window.__INTENTIC_LOCAL__ = undefined;
+    sessionStorage.clear();
     unstubAllGlobals();
     jest.restoreAllMocks();
 });
@@ -163,5 +178,96 @@ describe(`the clock`, () => {
         const { scopes, askedAfter } = await reading(STALE);
         expect(await askedAfter(2 * QUARTER_HOUR)).toBe(1);
         scopes.forEach((scope) => scope.stop());
+    });
+});
+
+// Whoever did not choose to be asked at once is asked for nothing until it cannot wait.
+describe(`while updates wait for the reader to be away`, () => {
+    const QUIET = { ...STALE, pace: `away` } as const;
+
+    it(`offers no newer deploy, and says one waits`, async () => {
+        const { useAppUpdate, waitingQuietly } = await load(QUIET);
+        const { offer } = useAppUpdate();
+        await settled();
+        expect(offer.value).toBeUndefined();
+        expect(waitingQuietly.value).toBe(true);
+        pace.value = `asap`;
+        expect([offer.value, waitingQuietly.value]).toEqual([{ kind: `web` }, false]);
+    });
+
+    it(`still offers the repair of a page missing a piece, which no waiting mends`, async () => {
+        expect(await offered(QUIET, `incomplete`)).toEqual({ kind: `incomplete` });
+    });
+
+    it(`takes back the app's offer when the app does`, async () => {
+        const { useAppUpdate } = await load({ ...CURRENT, pace: `away`, desktopUpdate: APP.version });
+        const { offer } = useAppUpdate();
+        expect(offer.value).toEqual(APP);
+        window.dispatchEvent(new CustomEvent(`intentic-desktop-update`, { detail: { version: `` } }));
+        expect(offer.value).toBeUndefined();
+    });
+
+    // `leave` is the last release to be left at once: that one and those before it, and none after.
+    it.each<[string | undefined, string, { readonly kind: `web` } | undefined]>([
+        [`1.213.0`, `1.214.0`, { kind: `web` }],
+        [`1.214.0`, `1.214.0`, { kind: `web` }],
+        [`1.215.0`, `1.214.0`, undefined],
+        [`1.214.0`, `0.0.0`, undefined],
+        [`1.214.0`, `soon`, undefined],
+        [undefined, `1.214.0`, undefined],
+    ])(`a page of release %s, told to leave %s, is offered %j`, async (release, leave, offer) => {
+        expect(await offered({ ...QUIET, ...(release === undefined ? {} : { release }), deployed: { buildId: NEWER, leave } })).toEqual(offer);
+    });
+
+    it(`offers it after all once it has waited a week, having gone on asking meanwhile`, async () => {
+        const { useAppUpdate, OFFERED_AFTER_MS } = await load(QUIET);
+        jest.useFakeTimers();
+        const { offer } = useAppUpdate();
+        await settled();
+        await advanceTimersByTimeAsync(OFFERED_AFTER_MS - 60 * 60 * 1000);
+        expect(offer.value).toBeUndefined();
+        await advanceTimersByTimeAsync(2 * 60 * 60 * 1000);
+        expect(offer.value).toEqual({ kind: `web` });
+        jest.useRealTimers();
+    });
+
+    const reloading = async (options: Parameters<typeof load>[0]) => {
+        const reload = jest.fn();
+        const update = await load(options);
+        stubGlobal(`location`, { reload });
+        update.useAppUpdate();
+        await settled();
+        return { ...update, reload };
+    };
+
+    it(`reloads for a build once in a tab, and says the reload was its own`, async () => {
+        const { takeQuietly, reload } = await reloading(QUIET);
+        expect(await takeQuietly(() => true)).toBe(true);
+        expect(takeReloadReason()).toBe(`quiet-update`);
+        // The page that comes back is still on the old build: a proxy serves it, and another reload would bring the same.
+        const again = await reloading(QUIET);
+        expect(await again.takeQuietly(() => true)).toBe(false);
+        expect(again.updatedQuietly()).toBe(false);
+        expect(reload).toHaveBeenCalledTimes(1);
+        expect(again.reload).not.toHaveBeenCalled();
+        // A later build is another matter, and a page that arrives on the one it left for knows how it came.
+        expect(await (await reloading({ ...QUIET, deployed: { buildId: `1740000000000` } })).takeQuietly(() => true)).toBe(true);
+        expect((await load({ ...CURRENT, running: `1740000000000` })).updatedQuietly()).toBe(true);
+    });
+
+    it(`stays where it is when the host does not answer, the build came back, or the reader did`, async () => {
+        const offline = await reloading(QUIET);
+        stubGlobal(`fetch`, () => Promise.reject(new TypeError(`offline`)));
+        expect(await offline.takeQuietly(() => true)).toBe(false);
+        expect(offline.waitingQuietly.value).toBe(true);
+
+        const rolledBack = await reloading(QUIET);
+        stubGlobal(`fetch`, async () => ({ ok: true, json: async () => ({ buildId: OLDER }) }));
+        expect(await rolledBack.takeQuietly(() => true)).toBe(false);
+        expect(rolledBack.waitingQuietly.value).toBe(false);
+
+        const back = await reloading(QUIET);
+        expect(await back.takeQuietly(() => false)).toBe(false);
+        expect([offline.reload, rolledBack.reload, back.reload].flatMap((reload) => reload.mock.calls)).toEqual([]);
     });
 });

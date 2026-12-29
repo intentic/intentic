@@ -224,6 +224,10 @@ fn take(app: &AppHandle, from: Option<&str>, told: Values, is_accounts: bool) {
             page.eval(&script);
         }
     }
+    // The reader chose when updates are taken: an offer already made is taken back, or a waiting one is made.
+    if changed.contains_key(crate::update::PACE) {
+        crate::update::said_again(app);
+    }
     crate::seams::browser().prefs_changed(app, &was, &changed);
 }
 

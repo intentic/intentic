@@ -84,6 +84,12 @@ interface DesktopWebview {
     /* THIS BUILD ASKS A PAGE FOR A PASS TO SEND A DOWNLOAD TO ONE OF THE PERSON'S SANDBOXES (2026-12-27, presence/desktopSends.ts;
      * its browser/downloads/pass.rs). An older one sends only to those connected to the browser. */
     sendPasses?: boolean;
+    /* THIS BUILD RESTARTS ITSELF ONTO AN UPDATE WHILE IT IS IN THE TRAY AND NOBODY IS USING IT (2026-12-29, its
+     * update/quiet.rs), unless a page of it says it holds work a restart would end (`intentic://window?do=holds`). An older
+     * one only ever restarts on a press, and drops the link. */
+    quietUpdates?: boolean;
+    /* The app came up on such an update by itself (appUpdate.ts `updatedQuietly`). */
+    updatedQuietly?: boolean;
 }
 
 declare global {
@@ -243,6 +249,14 @@ export const markDesktopWindowDirty = (dirty: boolean): void => {
         return;
     }
     openDesktopLink(`intentic://window?do=dirty&value=${dirty ? 1 : 0}`);
+};
+
+/* WORK A RESTART OF THE APP WOULD END, said by a page of it that is out of sight (shell/quietUpdate.ts): a call, a file with
+   unsaved changes, an upload. The app restarts itself onto an update only while no page of it says so. */
+export const tellDesktopHolds = (held: boolean): void => {
+    if (desktopApp()?.quietUpdates === true) {
+        openDesktopLink(`intentic://window?do=holds&value=${held ? 1 : 0}`);
+    }
 };
 
 /* The close the app held back, now agreed to: unsaved edits and all. */

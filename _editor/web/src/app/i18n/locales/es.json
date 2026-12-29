@@ -16026,6 +16026,9 @@
             }
         },
         "settingsNotifications": {
+            "updates": "Actualizaciones",
+            "updatesAway": "Cuando no estoy",
+            "updatesAsap": "En cuanto salen",
             "appIcon": "Barra de tareas y bandeja",
             "appIconStatus": "Mostrar el estado de los agentes en el icono de la aplicación",
             "browserTab": "Pestaña del navegador",
@@ -16155,6 +16158,7 @@
             "toolCalls": "transcripción, pasos del agente, detalles, herramientas",
             "statusBar": "CPU, memoria, RAM, métricas, indicadores, pie, coste, gasto, barra de estado, tablero",
             "pushNotifications": "teléfono, móvil, notificar, alertas, push web",
+            "updates": "nueva versión, lanzamiento, recargar, reiniciar, actualización automática, demasiadas actualizaciones",
             "pushReach": "silencioso, resumen, agrupar, demasiadas notificaciones, suena",
             "statusBadge": "insignia, bandeja, barra de tareas, favicon, título de la pestaña, icono",
             "sounds": "aviso sonoro, audio, sonido, pitido",
@@ -17012,6 +17016,10 @@
             "waitingChannelHint": "Una pregunta, un permiso o un plan que aprobar, un turno que falló.",
             "newsChannel": "Novedades de los agentes",
             "newsChannelHint": "Turnos terminados, menciones y otras novedades de tus agentes."
+        },
+        "quietUpdate": {
+            "updated": "Intentic se actualizó mientras no estabas",
+            "change": "Cambiar cuándo"
         },
         "pushQuestionBody": {
             "pulledInFirst": "Antes ha entrado {count} commit del remoto. | Antes han entrado {count} commits del remoto.",

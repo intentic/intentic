@@ -48,6 +48,7 @@ import { startNotificationSources } from "./notifications/notificationSources";
 import { startProcessHousekeeping } from "./rail/processHousekeeping";
 import { startThisComputerRail } from "./rail/thisComputerRail";
 import { startBackgroundLoader, stopBackgroundLoader } from "./prefetch/useBackgroundLoader";
+import { startQuietUpdates } from "./quietUpdate";
 
 // EVERY RUNNER THE EDITOR STARTS, with how long it runs (workbench/runtime/runners.ts says what each lifetime is). Work
 // that belongs to no screen is declared here, never started from a component's setup: a component's lifetime is the
@@ -55,6 +56,8 @@ import { startBackgroundLoader, stopBackgroundLoader } from "./prefetch/useBackg
 const EDITOR_RUNNERS: readonly Runner[] = [
     // Every standing fact and open question the app can float, declared once (shell/notifications/notificationSources.ts).
     { name: `notification-sources`, lifetime: `window`, start: () => startNotificationSources() },
+    // A newer deploy taken while nobody is at the window: each window is a page of its own, and reloads by itself.
+    { name: `quiet-update`, lifetime: `window`, start: () => startQuietUpdates() },
     // What is worth a hand only for the next few minutes: in every window, since it is wherever the reader is that it must reach.
     { name: `alerts`, lifetime: `window`, start: () => startAlertWatch() },
     // A card in a docked or popped-out chat can be pressed without ever opening the board.
