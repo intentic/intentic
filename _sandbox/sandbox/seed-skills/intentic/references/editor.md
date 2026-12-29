@@ -73,12 +73,15 @@ page by name.
   fills the agent's composer. A card's corner carries one stamp per check run on its work (**Self-check**, **Code
   review**, **Test**), marked "work changed since" with **Again** once the work moved. None of them is a gate.
 - **What the next message starts from** (a pill in the composer with its size, on a chat of 100k tokens or more whose
-  prompt cache is cold, or of 150k once words are typed): **Trimmed** is what a cold Claude chat does by itself, resuming a
-  copy without its older tool output; every message stays. A press offers **Everything** (the session as it is) and
-  **Fresh start**: a new session of the same chat, which starts from a summary (where a model is set for hand-off
-  summaries), the latest messages and where the work stands. Either holds for one message. The chat, its card and its
-  branch stay. The context icon on the chat's **Fresh session** divider opens all of what the new session was told, the
-  summary first. Taking up only what a turn offered (**Do it**, **Do all**) picks Fresh start by itself.
+  prompt cache is cold, or of 150k once words are typed). A cache is also gone once the chat moves to another account or
+  model, by a pick or because its account ran out. **Trimmed** is what a cold chat on Claude Code does by itself, whichever
+  provider's model it runs: it resumes a copy without its older tool output, and every message stays. A press offers
+  **Everything** (the session as it is) and **Fresh start**: a new session of the same chat, which starts from a summary
+  (where a model is set for hand-off summaries), the latest messages and where the work stands. Either holds for one
+  message. A chat working on another machine has Trimmed and Everything, no Fresh start. A chat on another provider's own
+  agent (Codex, Devin…) is not trimmed: it has Everything and Fresh start. The chat, its card and its branch stay. The
+  context icon on the chat's **Fresh session** divider opens all of what the new session was told, the summary first.
+  Taking up only what a turn offered (**Do it**, **Do all**) picks Fresh start by itself.
 - Notices over the composer (a queue, a blocked account, an armed edit) share that one place too, each an icon while
   another stands. A board card shows one notice at a time.
 

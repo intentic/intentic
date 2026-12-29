@@ -16,6 +16,7 @@ import { startTurnRun } from "./turn-runs.js";
 import { turnPulseOf } from "./turn-pulse.js";
 import { checkpointWorktree } from "../../checkpoints/checkpoint-worktree.js";
 import { estimateSessionTrim } from "../../providers/limit-handoff.js";
+import { nextMessageForParent } from "./next-message.js";
 
 // The turn engine behind the TurnStarter port: every door a subsystem starts or drives a turn through, over one turn
 // body. Composition binds the body to streamAgent; a suite binds its own, and gets the real run, journal and card logic.
@@ -148,6 +149,7 @@ export const turnDoors = (services: () => Services, body: TurnStarter["stream"])
             yield* body(routed, signal);
         },
         estimateTrim: async (params) => await estimateSessionTrim(services(), params),
+        nextMessage: async (ask) => await nextMessageForParent(services(), ask),
         checkpoint: async (conversationId, repos, title) => await checkpointWorktree(services(), conversationId, repos, title),
         steer: async (conversationId, steer) => {
             const daemon = services();

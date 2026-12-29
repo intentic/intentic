@@ -1,4 +1,4 @@
-import { COLD_GRACE_MS, HANDOFF_MODES, type HandoffMode, type HandoffOffer } from "@intentic/sandbox-contract/schemas/providers/handoff";
+import { COLD_GRACE_MS, HANDOFF_CARRY_UNDER, HANDOFF_MODES, type HandoffMode, type HandoffOffer } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import type { IconName, Tip } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { formatTokens } from "@intentic/ui/format";
@@ -12,6 +12,7 @@ import { type ChatCard, chatOf } from "../../../../models/agent-status/chatOf";
 import { handoffIcon, handoffLabel } from "../../../../models/conversations/endings/handoffChoice";
 import type { ConversationView } from "../../../../models/conversations/panel/useChat-view";
 import { readsAsContinuing } from "../../../../models/conversations/run/turnRequest";
+import { turnInFlight } from "../../../../models/agent-status/agentStatus-standing";
 import { cacheGone, freshPaysNow } from "../../../../models/fleet/promptCache";
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 
@@ -23,12 +24,17 @@ import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 // A fresh session is the reader's to ask for, or Carry on's (leftOpen/ChatLeftOpen.vue): what it forgets is never given up
 // for them.
 
-/**
- * Whether a message to this conversation may be offered a fresh session: one that pays now, and no held turn asking
- * already how the conversation goes on (carry, trim or summary), which is the same question.
- */
-export const freshOffered = (card: (Pick<FleetAgent, "freshPays" | "promptCache" | "updatedAt"> & ChatCard) | undefined, now: number): boolean =>
-    card !== undefined && chatOf(card).ending?.held?.handoff === undefined && freshPaysNow(card, now);
+type NextCard = Pick<FleetAgent, "freshPays" | "promptCache" | "contextTokens" | "runner" | "updatedAt"> & ChatCard;
+
+// A held turn that already asks how the conversation goes on (carry, trim or summary), which is the same question.
+const asksAlready = (card: ChatCard): boolean => chatOf(card).ending?.held?.handoff !== undefined;
+
+/** Whether a message to this conversation may be offered a fresh session: one that pays now, and no held turn asking already. */
+export const freshOffered = (card: NextCard | undefined, now: number): boolean => card !== undefined && !asksAlready(card) && freshPaysNow(card, now);
+
+// A chat on a runner takes no fresh session, so its card never says one pays; gone cold it is trimmed there all the same.
+const trimmedAway = (card: NextCard | undefined, now: number): boolean =>
+    card?.runner !== undefined && (card.contextTokens ?? 0) > HANDOFF_CARRY_UNDER && !asksAlready(card) && !turnInFlight(card) && cacheGone(card, now);
 
 export interface NextRow {
     readonly value: HandoffMode;
@@ -65,41 +71,44 @@ export const nextRows = (ways: Ways): readonly NextRow[] => {
 };
 
 // What the pane's own view says of its composer (useChat-view.ts).
-type ComposerView = Pick<ConversationView, "conversation" | "draft" | "staged" | "streaming" | "editing" | "provider" | "account">;
+type ComposerView = Pick<ConversationView, "conversation" | "draft" | "staged" | "streaming" | "editing" | "provider">;
 
 /**
  * One pane's pill. `claimed` is whether something else already settles what Send does, beside the turn running and the
  * armed edit the view tells of: a workflow or a loop, a composer with no such choices.
  */
 export const useComposerNext = (view: ComposerView, card: Readonly<Ref<FleetAgent | undefined>>, claimed: () => boolean) => {
-    const { conversation, draft, staged, streaming, editing, provider, account } = view;
+    const { conversation, draft, staged, streaming, editing, provider } = view;
     // Only a cache still warm is waited on, and it goes cold on the clock alone.
-    const now = useNow(() => card.value?.freshPays !== undefined && !cacheGone(card.value, Date.now() - COLD_GRACE_MS), 30_000);
+    const waits = (on: FleetAgent | undefined): on is FleetAgent => on?.freshPays !== undefined || on?.runner !== undefined;
+    const now = useNow(() => waits(card.value) && !cacheGone(card.value, Date.now() - COLD_GRACE_MS), 30_000);
     const cold = computed(() => card.value !== undefined && cacheGone(card.value, now.value - COLD_GRACE_MS));
-    // Another provider, account or loop picked opens a session of its own, whatever this one holds.
+    // Another provider or loop picked opens a session of its own, whatever this one holds. Another account goes on in this
+    // one and reads all of it again (its card's cache is `left`), so it is asked about like a cold one.
     const continuing = computed(() => {
         const session = conversation.value.session.value;
-        return (
-            session === undefined ||
-            readsAsContinuing(session, { agent: provider.value, account: account.value, harness: conversation.value.selection.harness.value })
-        );
+        return session === undefined || readsAsContinuing(session, { agent: provider.value, account: undefined, harness: conversation.value.selection.harness.value });
     });
     const asked = computed(() => conversation.value.nextWay.value);
     // A command is the harness's, and says nothing about where the conversation goes on from.
     const command = computed(() => draft.value.trimStart().startsWith(`/`));
     const settled = computed(() => streaming.value || editing.value !== undefined || claimed() || !continuing.value || command.value);
-    const offered = computed(() => !settled.value && freshOffered(card.value, now.value));
+    const offered = computed(() => !settled.value && (freshOffered(card.value, now.value) || trimmedAway(card.value, now.value - COLD_GRACE_MS)));
 
     const { query } = useSandboxQuery({
-        // Asked again once a turn has moved the chat on, or its cache has gone cold.
-        queryKey: computed(() => rpcKey(`agent.nextMessage`, { conversationId: conversation.value.conversationId }, card.value?.updatedAt, cold.value)),
+        // Asked again once a turn has moved the chat on, its cache has gone cold, or a pick moved it (as the sandbox has it).
+        queryKey: computed(() =>
+            rpcKey(`agent.nextMessage`, { conversationId: conversation.value.conversationId }, card.value?.updatedAt, cold.value, card.value?.account, card.value?.picked),
+        ),
         queryFn: () => sandboxRpc.agent.nextMessage({ conversationId: conversation.value.conversationId }),
         enabled: computed(() => offered.value && supportsRoute(`agent.nextMessage`)),
-        staleTime: Infinity,
+        // An account can run out while the chat rests, which moves its next message off it: opened again, it is asked again.
+        staleTime: 60_000,
     });
     const measured = computed(() => query.data.value?.offer);
     const ways = computed(
-        (): Ways => measured.value ?? { suggested: `carry`, carry: { tokens: card.value?.contextTokens }, summary: {} },
+        (): Ways =>
+            measured.value ?? { suggested: `carry`, carry: { tokens: card.value?.contextTokens }, ...(card.value?.freshPays === undefined ? {} : { summary: {} }) },
     );
     const way = computed((): HandoffMode => asked.value ?? ways.value.suggested);
     const tokens = computed(() => ways.value[way.value]?.tokens);
@@ -110,9 +119,13 @@ export const useComposerNext = (view: ComposerView, card: Readonly<Ref<FleetAgen
         /** Whether it differs from what the sandbox would do by itself. */
         on: computed(() => asked.value !== undefined),
         rows: computed(() => nextRows(ways.value)),
-        // A cold chat says it before a word is typed, so the reader knows what coming back takes; a warm one, where reading it
-        // again is cheap, only over words. A way asked for stays whatever changes around it: it is what the next Send does.
-        shown: computed(() => asked.value !== undefined || (offered.value && (staged.value || (cold.value && measured.value !== undefined)))),
+        // One that would be trimmed, or is cold, says it before a word is typed, so the reader knows what coming back takes; a
+        // warm one, where reading it again is cheap, only over words. A way asked for stays whatever changes around it: it is
+        // what the next Send does.
+        shown: computed(() => {
+            const answered = measured.value !== undefined && (cold.value || measured.value.trim !== undefined);
+            return asked.value !== undefined || (offered.value && (answered || (staged.value && card.value?.freshPays !== undefined)));
+        }),
         icon: computed((): IconName => handoffIcon(way.value)),
         label: computed(() => handoffLabel(way.value)),
         size: computed(() => (tokens.value === undefined ? undefined : formatTokens(tokens.value))),

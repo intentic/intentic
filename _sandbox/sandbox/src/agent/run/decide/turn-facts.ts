@@ -260,7 +260,7 @@ const conversationCold = (services: Pick<TurnFactsDeps, "conversations">, conver
 // runs on: read as "nothing new", every press after a limit reset was moved to another account and nothing let the
 // person run on the one they knew had room (2026-11-12). Such a turn goes where it was picked, and the provider's own
 // answer decides. A turn the sandbox started by itself never forces (spent-door.ts sandboxStarted).
-const accountRouteOf = async (services: TurnFactsDeps, input: RoutedTurn, entry: ConversationEntry | undefined): Promise<AccountRoute> => {
+export const accountRouteOf = async (services: TurnFactsDeps, input: RoutedTurn, entry: ConversationEntry | undefined): Promise<AccountRoute> => {
     const remembered = routingFor(entry?.profile, { agent: input.agent, harness: input.harness }).account;
     if ((input.account !== undefined && input.account !== remembered) || remembered === undefined || handPicked(input)) {
         return { kind: "keep" };

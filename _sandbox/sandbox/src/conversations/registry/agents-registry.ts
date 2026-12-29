@@ -286,17 +286,22 @@ const unpricedTurnsOf = (before: number | undefined, unpriced: boolean): number 
 };
 
 // The window's fill the entry keeps: this turn's reading under the session it ran in, else the last one while the
-// session is still the one it measured. A session with no id has nothing to name its reading by, and keeps none.
+// session is still the one it measured. A session with no id has nothing to name its reading by, and keeps none. Beside it,
+// what the turn ran on, which is where its prompt cache is: a turn the provider never answered and a settle with no turn
+// under it (a land by hand) wrote no cache, so the one before stands.
 const settledContext = (entry: PersistedAgent, flush: SettleFlush): PersistedAgent["context"] => {
     const session = flush.sessionId ?? entry.sessionId;
     if (session === undefined) {
         return undefined;
     }
-    const { contextTokens: tokens, contextWindow: window } = flush.context;
-    if (tokens !== undefined && window !== undefined) {
-        return { tokens, window, session };
+    const kept = entry.context?.session === session ? entry.context : undefined;
+    const { contextTokens, contextWindow } = flush.context;
+    const fill = contextTokens !== undefined && contextWindow !== undefined ? { tokens: contextTokens, window: contextWindow } : kept;
+    if (fill === undefined) {
+        return undefined;
     }
-    return entry.context?.session === session ? entry.context : undefined;
+    const ranOn = flush.ranTurn && flush.answeredAt !== undefined ? entry.profile : kept;
+    return { tokens: fill.tokens, window: fill.window, session, ...opt("account", ranOn?.account), ...opt("model", ranOn?.model) };
 };
 
 // How the turn ended goes on the entry (settledEnding), unless the settle keeps the ending it had. The open work is

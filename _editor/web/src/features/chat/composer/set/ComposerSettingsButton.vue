@@ -8,7 +8,7 @@ import { computed, ref } from "vue";
 import { CHANGES_SEND } from "../composerMore";
 import type { SetControl } from "./setControl";
 
-const { said, label } = defineProps<{
+const { said, label, yields } = defineProps<{
     /** What it names: the set controls this send takes, most telling first (composerSet.ts). */
     said: readonly SetControl[];
     label: string;
@@ -16,6 +16,9 @@ const { said, label } = defineProps<{
     expanded: boolean;
     /** One of them was just changed by something other than its own press: ringed once (composerPopovers.ts). */
     flashed: boolean;
+    /** What the next message starts from stands beside it (ComposerNextPill): a narrow row has room for one of the two in
+     *  words, and that one is what Send does. */
+    yields: boolean;
 }>();
 
 const first = computed(() => said[0]);
@@ -45,7 +48,7 @@ defineExpose({ el });
             :class="{ 'text-danger': first?.failed, 'text-link': loud && !first?.failed }"
         />
         <template v-if="first !== undefined">
-            <span class="max-w-44 min-w-0 truncate" :class="{ 'text-content': loud }">{{ first.name }}</span>
+            <span class="max-w-44 min-w-0 truncate" :class="{ 'text-content': loud, '@max-sm:hidden': yields }">{{ first.name }}</span>
             <!-- A phone's width goes to the name: the menu holds the rest. -->
             <span v-if="said.length > 1" class="shrink-0 text-subtle tabular-nums @max-sm:hidden">+{{ said.length - 1 }}</span>
         </template>

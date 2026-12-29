@@ -16,7 +16,8 @@ import { sealHeld } from "../../../auth/seal-scope.js";
 import { queueView } from "../../actor/conversation-queue.js";
 import { awaitingWake, type ConversationState, type TurnUsage } from "../../actor/conversation-state.js";
 import type { PersistedAgent, Postures, Social, Totals } from "../agents-store.js";
-import { pickOf } from "../pick/standing-pick.js";
+import { leavesCache } from "../pick/cache-left.js";
+import { nextProfile, pickOf } from "../pick/standing-pick.js";
 
 // Live context readings: how full the window is, how large it is, whether that is worth starting over from, and how long
 // what is already cached stays cheap to re-send. One clause on the summary, since no reader wants one without the others.
@@ -30,7 +31,7 @@ const contextFill = (
         ...opt("contextTokens", fill?.tokens),
         ...opt("contextWindow", fill?.window),
         ...opt("freshPays", pays !== undefined && takesFreshStart(entry) ? pays : undefined),
-        ...opt("promptCache", cacheClock(state)),
+        ...opt("promptCache", cacheClock(entry, state)),
         ...opt("keepWarm", state?.keepWarm),
     };
 };
@@ -38,7 +39,7 @@ const contextFill = (
 // Whether a message here may ask for a fresh session (`startFresh`): not a home's, which starts fresh by itself
 // (home/home-rollover.ts), nor one on a runner: a fresh session is seeded from the conversation's record, which is kept
 // here and not where the runner opens the session, so it would start knowing nothing.
-export const takesFreshStart = ({ identity, placement }: PersistedAgent): boolean =>
+const takesFreshStart = ({ identity, placement }: PersistedAgent): boolean =>
     identity.home !== true && !(placement.kind === "worktree" && placement.runner !== undefined);
 
 // The live turn's reading, else the one the entry kept from its last settled turn (agents-store.ts `context`) while
@@ -56,11 +57,16 @@ const windowFill = (entry: PersistedAgent, state: ConversationState | undefined)
 };
 
 // The cache's deadline, and how far a hold could reach where the daemon can keep it: its provider's refresh budget, less
-// what a live hold already spent (the same cap arming applies, cache-keepwarm.ts).
-const cacheClock = (state: ConversationState | undefined): AgentSummary["promptCache"] => {
+// what a live hold already spent (the same cap arming applies, cache-keepwarm.ts). One the next message leaves behind, by a
+// pick made since, is worth no hold.
+const cacheClock = (entry: PersistedAgent, state: ConversationState | undefined): AgentSummary["promptCache"] => {
     const cache = state?.turn.promptCache;
     if (state === undefined || cache === undefined) {
         return undefined;
+    }
+    const { account, model } = nextProfile(entry);
+    if (state.phase.kind !== "running" && leavesCache(entry.context, { session: entry.sessionId, account, model })) {
+        return { ...cache, left: true };
     }
     const budget = state.turn.keepable?.budget;
     const spent = state.keepWarm?.ended === undefined ? (state.keepWarm?.refreshes ?? 0) : 0;

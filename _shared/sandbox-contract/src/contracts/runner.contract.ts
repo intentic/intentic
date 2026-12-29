@@ -2,6 +2,7 @@ import { oc } from "@orpc/contract";
 import { streamOf } from "../protocol/routes.js";
 import { z } from "zod";
 import { AgentEventSchema } from "../events/agent-events.js";
+import { AskNextMessageSchema, NextMessageStartSchema } from "../schemas/providers/handoff.js";
 import {
     RunnerAttachSchema,
     RunnerCommandAttachSchema,
@@ -186,6 +187,10 @@ export const runnerContract = {
     estimateTrim: oc
         .input(z.object({ conversationId: z.string().min(1), sessionId: z.string().min(1), contextTokens: z.number().int().nonnegative().optional() }))
         .output(z.object({ estimate: z.object({ tokens: z.number(), cleared: z.number(), overhead: z.number() }).optional() })),
+    // What a conversation's next message would start from, read where its session is, for the parent's composer: the runner
+    // trims a cold session as its own turn opens, so it alone says whether it will. An older runner lacks it (NOT_FOUND) and
+    // the composer says nothing; the turn is trimmed there all the same.
+    nextMessage: oc.input(AskNextMessageSchema).output(NextMessageStartSchema),
     // Commit the conversation's current worktree state on the runner, for a mid-turn steer bookmark the parent can trust.
     checkpoint: oc
         .input(z.object({ conversationId: z.string().min(1) }))

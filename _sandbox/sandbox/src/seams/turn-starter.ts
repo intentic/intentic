@@ -25,6 +25,7 @@ import type {
 } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { LimitPolicy, RetryPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import type { ResumeReason } from "@intentic/sandbox-contract/events/resume";
+import type { AskNextMessage, HandoffOffer } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import type { SessionOwner } from "@intentic/sandbox-contract/schemas/agents";
 import type { Caller } from "../auth/auth.js";
 import type { TurnErrand, TurnSpeaker } from "@intentic/sandbox-contract/schemas/speaker";
@@ -217,6 +218,8 @@ export interface TurnStarter {
         readonly sessionId?: string | undefined;
         readonly contextTokens?: number | undefined;
     }) => Promise<{ readonly tokens: number; readonly cleared: number; readonly overhead: number } | undefined>;
+    // What the next message starts from, said to the sandbox this runner works for of the session it would resume here.
+    readonly nextMessage: (ask: AskNextMessage) => Promise<HandoffOffer | undefined>;
     // Pins the checkout before steering a live turn, on the machine where that checkout stands.
     readonly checkpoint: (
         conversationId: string,

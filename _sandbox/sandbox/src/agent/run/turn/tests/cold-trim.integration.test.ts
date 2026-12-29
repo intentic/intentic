@@ -5,10 +5,14 @@ import { unstubbed } from "@intentic/testing";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { TRIM_KEEPS_RESULTS } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import type { UsageTurn } from "@intentic/sandbox-contract/schemas/providers/usage";
+import type { ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { Services } from "../../../../composition.js";
+import type { PersistedAgent } from "../../../../conversations/registry/agents-store.js";
 import { conversationEntry } from "../../../../conversations/registry/agents-store.testing.js";
 import { services as routeServices, recordingTurnStores } from "../../../../harness/route-services.testing.js";
 import { collect } from "../../../../harness/route-client.testing.js";
+import { claudeReading } from "../../../providers/claude/claude-usage.testing.js";
 import { streamAgent } from "../../stream-agent.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { coldTrimTurn } from "../cold-trim.js";
@@ -43,15 +47,20 @@ const transcript = (lastAt?: number): string => {
     const chain = [...reads, { type: "user", message: { content: "Preserve this unanswered instruction" } }];
     return chain.map((entry, i) => `${JSON.stringify({ uuid: `u${i}`, parentUuid: i === 0 ? null : `u${i - 1}`, sessionId: "session", ...entry })}\n`).join("");
 };
-const services = (ledger: readonly UsageTurn[] = []) =>
+const services = (ledger: readonly UsageTurn[] = [], entry: Partial<PersistedAgent> = {}) =>
     unstubbed<Services>("services", {
-        agents: unstubbed<Services["agents"]>("agents", { entry: () => conversationEntry({ sessionId: "session" }) }),
+        agents: unstubbed<Services["agents"]>("agents", { entry: () => conversationEntry({ sessionId: "session", ...entry }) }),
         agentWorktrees: unstubbed<Services["agentWorktrees"]>("agentWorktrees", { sessionStore: () => store }),
-        logger: unstubbed<Services["logger"]>("logger", { warn: () => {} }),
+        logger: unstubbed<Services["logger"]>("logger", { info: () => {}, warn: () => {} }),
         usage: unstubbed<Services["usage"]>("usage", { turns: async () => [...ledger] }),
     });
-const trim = (turn: Parameters<typeof coldTrimTurn>[1], held: boolean, basis: Parameters<typeof coldTrimTurn>[4], ledger?: readonly UsageTurn[]) =>
-    coldTrimTurn(services(ledger), turn, SandboxSettingsSchema.parse({}), held, basis);
+const trim = (
+    turn: Parameters<typeof coldTrimTurn>[1],
+    held: boolean,
+    basis: Parameters<typeof coldTrimTurn>[4],
+    ledger?: readonly UsageTurn[],
+    entry?: Partial<PersistedAgent>,
+) => coldTrimTurn(services(ledger, entry), turn, SandboxSettingsSchema.parse({}), held, basis);
 const basis = { contextTokens: 150_000, promptCache: { at: 1, ttlMs: 300_000 } };
 const input = () => ({ prompt: "continue", agent: "claude" as const, sessionId: "session", conversationId: "cold" });
 
@@ -66,13 +75,63 @@ test("a large cold session resumes as a trimmed copy, every conversation's, and 
     expect(await readFile(path(), "utf8")).toBe(original);
 });
 
-test("a press on Continue is trimmed as a message is; a re-run, a held turn and one asked for whole are not", async () => {
+test("a press on Continue and a re-run are trimmed as a message is; a hand-off's turn and one asked for whole are not", async () => {
     await writeFile(path(), transcript());
     expect((await trim({ ...input(), resume: "continued" }, false, basis))?.stamps).toEqual({ coldTrimmed: 2 });
-    expect(await trim({ ...input(), resume: "restart" }, false, basis)).toBeUndefined();
+    expect((await trim({ ...input(), resume: "door" }, false, basis))?.stamps).toEqual({ coldTrimmed: 2 });
+    expect(await trim({ ...input(), resume: "summarized" }, false, basis)).toBeUndefined();
     expect(await trim({ ...input(), carryWhole: true }, false, basis)).toBeUndefined();
     expect(await trim(input(), true, basis)).toBeUndefined();
     expect(await trim(input(), false, undefined)).toBeUndefined();
+});
+
+// The prompt cache is the account's and the model's: moved off either, a session is read whole again a minute after its last turn.
+test.each<[boolean, string, Partial<PersistedAgent>]>([
+    [true, "picked another account since", { profile: { provider: "claude", harness: "native", account: "b" } }],
+    [true, "picked another model since", { profile: { provider: "claude", harness: "native", account: "a", model: "sonnet" } }],
+    [true, "picked one that stands until its next turn", { pick: { provider: "claude", harness: "native", account: "b", at: 1 } }],
+    [true, "is on a runner, whose record drops the session as a turn on another account begins", { sessionId: undefined, profile: { provider: "claude", harness: "native", account: "b" } }],
+    [false, "ran elsewhere before a session it has left", { context: { tokens: 150_000, window: 1_000_000, session: "older", account: "b" } }],
+    [false, "never said what it ran on", { context: { tokens: 150_000, window: 1_000_000, session: "session" }, profile: { provider: "claude", harness: "native" } }],
+])("a warm session is trimmed (%p) where its conversation %s", async (trims, _name, entry) => {
+    await writeFile(path(), transcript());
+    const warm = { contextTokens: 150_000, promptCache: { at: Date.now(), ttlMs: 3_600_000 } };
+    const ranOn = { tokens: 150_000, window: 1_000_000, session: "session", account: "a", model: "opus[1m]" };
+    const profile = { provider: "claude", harness: "native", account: "a", model: "opus" } as const;
+    const result = await trim({ ...input(), harness: "native" }, false, warm, [], { context: ranOn, profile, ...entry });
+    expect(result?.stamps).toEqual(trims ? { coldTrimmed: 2 } : undefined);
+});
+
+// Planning moves it only after the session is settled, so the trim asks the same question first.
+test("a warm session on an account whose allowance ran out is trimmed, since the sandbox sends the turn on another", async () => {
+    await writeFile(path(), transcript());
+    // SAFETY: the route reads only an account's id and label.
+    const accounts = [{ id: "a", label: "first" }, { id: "b", label: "second" }] as OauthAccount[];
+    const refusal: ProviderRefusal = { at: Date.now(), kind: "limit", message: "Usage limit reached.", account: "a", model: "opus" };
+    const profile = { provider: "claude", harness: "native", account: "a", model: "opus" } as const;
+    const entry = { profile, context: { tokens: 150_000, window: 1_000_000, session: "session", account: "a", model: "opus" } };
+    const trimmed = (refusals: readonly ProviderRefusal[]) =>
+        coldTrimTurn(
+            {
+                ...services([], entry),
+                perf: unstubbed<Services["perf"]>("perf", { track: (_op, _fields, run) => run() }),
+                claudeStore: unstubbed<Services["claudeStore"]>("claudeStore", { list: async () => accounts }),
+                claudeSeats: unstubbed<Services["claudeSeats"]>("claudeSeats", { read: async () => ({}) }),
+                accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", { read: async () => ({ b: claudeReading({ five_hour: { utilization: 5 } }) }) }),
+                providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", {
+                    onFile: async () => ({ claude: refusals }),
+                    offPlan: async () => [],
+                    flapping: async () => new Set(),
+                }),
+                conversations: unstubbed<Services["conversations"]>("conversations", { state: () => undefined }),
+            },
+            { ...input(), harness: "native" },
+            SandboxSettingsSchema.parse({}),
+            false,
+            { contextTokens: 150_000, promptCache: { at: Date.now(), ttlMs: 3_600_000 } },
+        );
+    expect((await trimmed([refusal]))?.stamps).toEqual({ coldTrimmed: 2 });
+    expect(await trimmed([])).toBeUndefined();
 });
 
 test("a compacted session is trimmed too, on what it holds since", async () => {

@@ -342,8 +342,11 @@ const VARIANT_WORDS: ReadonlySet<string> = new Set([
     "agent",
 ]);
 
-// The id as a catalog spells it: a routed `provider/` prefix and the CLI's context suffix (`[1m]`) are not the model's.
-const bareId = (id: string): string => (id.split("/").at(-1) ?? id).replace(/\[[^\]]*\]$/, "");
+/** A model id without the CLI's context-window suffix (`claude-opus-5-5[1m]` to `claude-opus-5-5`), the form a message names. */
+export const apiModel = (id: string): string => id.replace(/\[[^\]]*\]$/u, "");
+
+// The id as a catalog spells it: a routed `provider/` prefix and that suffix are not the model's.
+const bareId = (id: string): string => apiModel(id.split("/").at(-1) ?? id);
 
 const lineOf = (id: string): string =>
     familyOf(id)

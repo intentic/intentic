@@ -19,7 +19,7 @@ const COOLING_FRACTION = 0.2;
 
 // Everything the reading takes: a standing to place the card by, plus the two facts the daemon measured.
 export interface CacheStanding extends AgentStanding {
-    readonly promptCache?: { readonly at: number; readonly ttlMs: number; readonly keepableUntil?: number };
+    readonly promptCache?: { readonly at: number; readonly ttlMs: number; readonly keepableUntil?: number; readonly left?: true };
     readonly contextTokens?: number;
     readonly keepWarm?: KeepWarm;
 }
@@ -68,20 +68,22 @@ export const coldHold = (agent: CacheStanding, now: number): HoldEnd | undefined
 /** The size of a chat as a tip's figure; empty where nobody measured it, which a tip leaves out. */
 const tokensOf = (tokens: number | undefined): string => (tokens === undefined ? `` : t(`agents.promptCache.tokens`, { tokens: formatTokens(tokens) }));
 
+// Whether the next message would read the cache back: inside its lifetime, and not left behind by a pick of another account
+// or model, which has a cache of its own.
+const answers = (cache: CacheStanding["promptCache"], now: number): boolean => cache !== undefined && cache.left !== true && cache.at + cache.ttlMs > now;
+
 // Whether a chip is still ahead for this card, which is what the card's clock has to be running for it to appear on the
 // minute it should. Read like `limitClosed`, off the caller's own instant rather than the shared tick: the roster frame
 // that ends a turn is what re-evaluates it, and that frame is exactly when a new deadline is set.
 export const cacheWarm = (agent: CacheStanding, now: number = Date.now()): boolean =>
-    agent.promptCache !== undefined &&
-    agent.promptCache.at + agent.promptCache.ttlMs > now &&
+    answers(agent.promptCache, now) &&
     (markable(agent) || (endedEarly(agent) !== undefined && !turnInFlight(agent)));
 
 // A hold still running, as opposed to one that ended or none at all.
 export const keptWarm = (agent: CacheStanding): KeepWarm | undefined => (agent.keepWarm?.ended === undefined ? agent.keepWarm : undefined);
 
-// Alive as the provider sees it, whatever lane the card sits in: the nudge is gated by lane, the cache is not.
-export const cacheAlive = (agent: CacheStanding, now: number): boolean =>
-    agent.promptCache !== undefined && agent.promptCache.at + agent.promptCache.ttlMs > now && !turnInFlight(agent);
+// Alive for the next message, whatever lane the card sits in: the nudge is gated by lane, the cache is not.
+export const cacheAlive = (agent: CacheStanding, now: number): boolean => answers(agent.promptCache, now) && !turnInFlight(agent);
 
 // The longest a cache the sandbox keeps a clock for lives, for a card whose clock is gone (a sandbox restarted since its
 // last turn): older than this it is cold whatever it was.
@@ -234,13 +236,13 @@ export const warmMark = (agent: CacheStanding, now: number): WarmMark | undefine
 // `markable` rules out.
 export const cacheCooling = (agent: CacheStanding, now: number): CacheCooling | undefined => {
     const cache = agent.promptCache;
-    if (cache === undefined || !markable(agent)) {
+    if (cache === undefined || !answers(cache, now) || !markable(agent)) {
         return undefined;
     }
     const deadline = cache.at + cache.ttlMs;
     const left = deadline - now;
     const window = cache.ttlMs * COOLING_FRACTION;
-    if (left <= 0 || left > window) {
+    if (left > window) {
         return undefined;
     }
     const countdown = formatElapsed((deadline - now) / 1000);

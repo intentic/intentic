@@ -33,7 +33,7 @@ const measured = computed(() => next.rows.value.some((row) => row.tokens !== und
         v-if="next.shown.value"
         ref="pill"
         type="button"
-        class="composer-ghost h-8 shrink-0 gap-1.5 px-2.5 text-2xs font-medium whitespace-nowrap max-md:h-11"
+        class="composer-ghost h-8 shrink-0 gap-1.5 px-2.5 text-2xs font-medium whitespace-nowrap max-md:h-11 @max-sm:gap-1 @max-sm:px-1"
         :class="{ 'composer-active': next.on.value && !steered, 'composer-steered': steered }"
         :disabled="steered"
         :aria-expanded="open"

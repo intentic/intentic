@@ -403,6 +403,36 @@ describe("agents registry", () => {
         expect(registry.entry("c1")?.context).toBeUndefined();
     });
 
+    // Where the prompt cache is: with the account and model of the last turn the provider answered (pick/cache-left.ts).
+    it("keeps what the last answered turn ran on, through a pick, a land by hand and a turn refused before it was answered", async () => {
+        const { registry, conversations } = await emptyFleet();
+        const on = (account: string) => turn({ profile: { agent: "claude", harness: "native", account, model: "opus" } });
+        const ranOn = () => registry.entry("c1")?.context;
+        expect(await beginTurn(conversations, on("a"), 1_000)).toBe("begun");
+        conversations.send("c1", { kind: "frame", frame: { kind: "session", sessionId: "sess-1", account: "a" } }, 1_100);
+        conversations.send("c1", { kind: "frame", frame: { kind: "context_usage", tokens: 40_000, contextWindow: 200_000, cachedAt: 1_200, cacheTtlMs: 3_600_000 } }, 1_200);
+        await settle(conversations, 1_500);
+        const first = { tokens: 40_000, window: 200_000, session: "sess-1", account: "a", model: "opus" };
+        expect(ranOn()).toStrictEqual(first);
+        expect(registry.list()[0]?.promptCache).toEqual({ at: 1_200, ttlMs: 3_600_000 });
+
+        await registry.switchAccount("c1", "b", undefined, { at: 2_000 });
+        await settle(conversations, 2_100);
+        expect(ranOn()).toStrictEqual(first);
+        // The card says the next message leaves that cache behind.
+        expect(registry.list()[0]?.promptCache).toEqual({ at: 1_200, ttlMs: 3_600_000, left: true });
+
+        expect(await beginTurn(conversations, on("b"), 3_000)).toBe("begun");
+        conversations.send("c1", { kind: "frame", frame: { kind: "error", message: "limit", code: "rate_limit" } }, 3_100);
+        await settle(conversations, 3_200);
+        expect(ranOn()).toStrictEqual(first);
+
+        expect(await beginTurn(conversations, on("b"), 4_000)).toBe("begun");
+        conversations.send("c1", { kind: "frame", frame: { kind: "delta", text: "done" } }, 4_100);
+        await settle(conversations, 4_200);
+        expect(ranOn()).toStrictEqual({ ...first, account: "b" });
+    });
+
     it("writes the session id through to the store as the frame arrives, not at the finish that flushes it", async () => {
         const { store, registry, conversations } = await begunFleet();
         frame(conversations, { kind: "session", sessionId: "sess-1" });

@@ -371,6 +371,7 @@ export const createRunnerService = (services: Services, identity: RunnerIdentity
         estimateTrim: os.estimateTrim.handler(async ({ input }) => ({
             estimate: await services.turns.estimateTrim({ turn: { conversationId: input.conversationId }, sessionId: input.sessionId, ...opt("contextTokens", input.contextTokens) }),
         })),
+        nextMessage: os.nextMessage.handler(async ({ input }) => opt("offer", await services.turns.nextMessage(input))),
         checkpoint: os.checkpoint.handler(async ({ input }) => {
             const placement = services.agents.entry(input.conversationId)?.placement;
             const repos = placement?.kind === "worktree" ? placement.repos : [];

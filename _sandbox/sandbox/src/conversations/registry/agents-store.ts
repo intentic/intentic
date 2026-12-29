@@ -312,7 +312,9 @@ export const PersistedAgentSchema = z.object({
     // fresh or cleared session never shows another's fill. The card falls back to it while the live turn has no reading
     // of its own: after a daemon restart, and in a running turn before its loop reports one (a Claude turn reports only
     // as it ends). Added 2026-12-18, optional: before it, the reading lived only in memory and every restart dropped it.
-    context: z.object({ tokens: z.number(), window: z.number(), session: z.string() }).optional(),
+    // `account` and `model` are what the last turn the provider answered ran on, whose prompt cache holds this session
+    // (pick/cache-left.ts). Added 2026-12-29, optional: absent, nobody can say the next turn leaves that cache.
+    context: z.object({ tokens: z.number(), window: z.number(), session: z.string(), account: z.string().optional(), model: z.string().optional() }).optional(),
     // Turn index the context window was last compacted under; the next turn after it restates its preamble notes.
     compactedTurn: z.number().optional(),
     ending: EndingSchema,

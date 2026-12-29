@@ -15,6 +15,7 @@ interface Asked {
     readonly tokens?: number | undefined;
     readonly cache?: typeof clock | undefined;
     readonly held?: boolean;
+    readonly left?: boolean;
 }
 
 // Trimming rewrites the session a person carries on in, so only a cache known to be gone, on a turn that would pay to
@@ -28,15 +29,19 @@ test.each<[boolean, string, Asked]>([
     [false, "a cache whose instant reads as nothing", { cache: { ...clock, at: Number.NaN } }],
     [false, "a context at the floor", { tokens: 100_000 }],
     [false, "a context of unknown size", { tokens: undefined }],
-    [false, "another provider's turn", { over: { agent: "codex" } }],
+    [true, "a warm cache the turn leaves behind", { now: 200_000, left: true }],
+    [false, "a small context, wherever it goes", { tokens: 100_000, left: true }],
+    [true, "a Claude Code session another endpoint serves", { over: { agent: "endpoint/proxy" } }],
+    [false, "a session of another runtime", { over: { agent: "codex" } }],
+    [true, "a message the door refused and sent again", { over: { resume: "door" } }],
     [false, "a turn with no session", { over: { sessionId: undefined } }],
     [false, "a fork", { over: { forkOf: { conversationId: "parent", keep: 1, files: "now" } } }],
     [false, "a rewind", { over: { resumeAt: "cut" } }],
     [false, "a turn already going trimmed", { over: { resume: "trimmed" } }],
     [false, "a conversation with a turn held", { held: true }],
 ])("trims (%p) %s", (trims, _, asked) => {
-    const { over, now, tokens, cache, held } = { now: COLD_AT, tokens: 100_001, cache: clock, held: false, ...asked };
-    expect(coldTrimEligible({ ...turn, ...over }, cache, tokens, 100_000, held, now)).toBe(trims);
+    const { over, now, tokens, cache, held, left } = { now: COLD_AT, tokens: 100_001, cache: clock, held: false, left: false, ...asked };
+    expect(coldTrimEligible({ ...turn, ...over }, { promptCache: cache, contextTokens: tokens }, held, now, left)).toBe(trims);
 });
 
 test("delivery counts cleared results only when the runtime resumes the cold copy", () => {

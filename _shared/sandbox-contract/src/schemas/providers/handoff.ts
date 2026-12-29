@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { tokensLabel } from "../keep-warm.js";
+import { type CacheClock, tokensLabel } from "../keep-warm.js";
 import type { SandboxNotice } from "../../events/sandbox-notice.js";
 
 // What a conversation hands the session that continues it after a spent usage allowance, when the prompt cache is cold
@@ -71,6 +71,11 @@ export const HANDOFF_SUMMARY_OVER = 700_000;
 // How long past its clock a cache is taken to be cold: an expiry edge stays whole. The trim and the composer that says it is
 // coming both wait it out.
 export const COLD_GRACE_MS = 30_000;
+
+/** Whether a cache is certainly gone: past its lifetime and that margin. No clock, or half of one, never says so. */
+export const cacheExpired = (cache: CacheClock | undefined, now: number): boolean =>
+    cache !== undefined && Number.isFinite(cache.at) && Number.isFinite(cache.ttlMs) && cache.ttlMs > 0 && now > cache.at + cache.ttlMs + COLD_GRACE_MS;
+
 // How large a home conversation's context may grow before its next message starts a fresh session (home-rollover.ts). 150k
 // sits under where a typical conversation here peaked (the spend ledger, 2026-10-13..27: median peak 172k), and a turn
 // ending at 100-150k cost about $1 on average there against about $9 for one ending at 300-500k.
@@ -117,7 +122,7 @@ export const StartFreshSchema = z
 export const CarryWholeSchema = z
     .literal(true)
     .describe(
-        "Answer this message in the session as it is, older tool output and all. Without it, a large session whose prompt cache has expired resumes as a copy with older tool output cleared, since going on means reading all of it again. Ignored where `startFresh` is given, and wherever nothing would have been trimmed.",
+        "Answer this message in the session as it is, older tool output and all. Without it, a large session whose prompt cache is gone (expired, or kept for the account or model it ran on before) resumes as a copy with older tool output cleared, since going on means reading all of it again. Ignored where `startFresh` is given, and wherever nothing would have been trimmed.",
     );
 
 // What a conversation's next message starts from, as its composer says before anything is sent (agent.nextMessage).
@@ -126,10 +131,19 @@ export const NextMessageQuerySchema = z.object({
 });
 export const NextMessageStartSchema = z.object({
     offer: HandoffOfferSchema.optional().describe(
-        "The ways that message can go on, with the context each starts from; `suggested` is what happens unless it asks otherwise (`startFresh` for `summary`, `carryWhole` for `carry`). Absent where there is no choice: a small conversation, a running or held turn, a home, one on another machine.",
+        "The ways that message can go on, with the context each starts from; `suggested` is what happens unless it asks otherwise (`startFresh` for `summary`, `carryWhole` for `carry`). Absent where there is no choice: a small conversation, a running or held turn, a home, or one on another machine that would not be trimmed.",
     ),
 });
 export type NextMessageStart = z.infer<typeof NextMessageStartSchema>;
+
+// The same, asked of the machine a conversation runs on (runner.contract.ts nextMessage): the session its next turn would
+// resume there, and what that turn would be sent on, which only the asking sandbox knows.
+export const AskNextMessageSchema = NextMessageQuerySchema.extend({
+    sessionId: z.string().min(1),
+    account: z.string().optional(),
+    model: z.string().optional(),
+});
+export type AskNextMessage = z.infer<typeof AskNextMessageSchema>;
 
 // The sandbox's suggestion for a session of `tokens` context: carry a small one (trimming saves little), trim the
 // middle band (keeps almost everything at a fraction of the read), summarise a very large one (a trimmed copy still

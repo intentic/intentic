@@ -1,8 +1,9 @@
 import type { HookCallback, ModelUsage, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { apiModel } from "@intentic/sandbox-contract/models/model-order";
 import type { TurnHookList } from "../hook-timing.js";
 import { weightedTokens } from "./burn-weight.js";
 import { MessageTally } from "./message-tally.js";
-import { apiModel, learnUsdRates, resetUsdRates, usdOf } from "./usd-rates.js";
+import { learnUsdRates, resetUsdRates, usdOf } from "./usd-rates.js";
 
 /* THE HARNESS'S METER LINE (decide/experiments.ts meterLine): one short line after a tool result saying what the turn has
    spent so far: how full the context is against the model's window, what the turn cost, and how long it has run.

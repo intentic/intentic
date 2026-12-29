@@ -42,6 +42,29 @@ test("says starting fresh pays by how large the context is, never of a home nor 
     expect(filled(210_000, { placement: { kind: "worktree", branch: "agent/c1", repos: [], runner: "runner-1" } })).toBeUndefined();
 });
 
+// A provider keeps the prompt cache per account and model, so a pick of another leaves it, and holding it warm buys nothing.
+test("says the next message leaves its cache where a pick moved it to another account or model, once the turn is over", () => {
+    const cache = { at: 1_000, ttlMs: 3_600_000 };
+    const over = { ...idle, turn: { ...idle.turn, promptCache: cache, keepable: { budget: 3 } } };
+    const wrote = { ...context, account: "a", model: "opus[1m]" };
+    const picking = (pick: { account?: string; model?: string } | undefined, state = over) =>
+        liveReadings(
+            conversationEntry({
+                sessionId: "s-1",
+                context: wrote,
+                profile: { provider: "claude", harness: "native", account: "a", model: "opus[1m]" },
+                ...(pick === undefined ? {} : { pick: { provider: "claude", harness: "native", at: 1, ...pick } }),
+            }),
+            state,
+        ).promptCache;
+    // The same model with a longer window is the same cache.
+    for (const still of [picking(undefined), picking({ account: "a", model: "opus" })]) {
+        expect(still).toMatchObject({ ...cache, keepableUntil: expect.any(Number) });
+        expect(still?.left).toBeUndefined();
+    }
+    expect([picking({ account: "b" }), picking({ model: "sonnet" })]).toEqual([{ ...cache, left: true }, { ...cache, left: true }]);
+});
+
 // 2026-12-24: half of what flew a card into Attention asked nobody anything.
 test("asks for a person over a question or something only they can do, never over work it could still do", () => {
     const flag = (kind?: "work" | "owner", asks?: "yes-no") =>

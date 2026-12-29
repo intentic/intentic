@@ -188,21 +188,25 @@ export const chooseHandoff = ({ conversationId }: SandboxHandlerInput<`agent`, `
     return { ok: true };
 };
 
-// What a large chat's next message starts from: trimmed by itself once its cache is cold, whole while it is warm.
+// What a large chat's next message starts from: trimmed by itself once its cache is cold or left behind, whole while it is
+// warm. One on another machine takes no fresh session, so it has nothing to choose until a trim is coming.
 export const nextMessage = ({ conversationId }: SandboxHandlerInput<`agent`, `nextMessage`>): SandboxHandlerOutput<`agent`, `nextMessage`> => {
     const card = roster.agents.find((agent) => agent.id === conversationId);
     const tokens = card?.contextTokens;
-    if (card?.freshPays === undefined || tokens === undefined) {
+    if (card === undefined || tokens === undefined) {
         return {};
     }
-    const cold = card.promptCache === undefined || card.promptCache.at + card.promptCache.ttlMs < Date.now();
+    const cold = card.promptCache === undefined || card.promptCache.left === true || card.promptCache.at + card.promptCache.ttlMs < Date.now();
+    if (card.runner === undefined ? card.freshPays === undefined : !cold) {
+        return {};
+    }
     return {
         offer: {
             suggested: cold ? `trim` : `carry`,
             basis: `size`,
             carry: { tokens },
             ...(cold ? { trim: { tokens: Math.round(tokens * 0.46), cleared: 49 } } : {}),
-            summary: { tokens: 27_000, reads: 96_000 },
+            ...(card.runner === undefined ? { summary: { tokens: 27_000, reads: 96_000 } } : {}),
         },
     };
 };

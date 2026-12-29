@@ -115,6 +115,9 @@ async function* settledOnParent(
     let account = input.account;
     let model = input.model === "" ? undefined : input.model;
     let ran = false;
+    // How many tool outputs the runner cleared as it trimmed a cold session, which it says in the hand-off it relays: filed
+    // on this ledger's row as a local turn's is, or a runner's trims are spend nobody can tell from a whole resume.
+    let coldTrimmed: number | undefined;
     // What the runner's streams counted that no usage frame accounted for, which a turn cut short goes on with (runner-spend.ts).
     const spend = runnerSpend(() => account);
     await openRunnerSpend(services.config.historyRoot);
@@ -136,6 +139,9 @@ async function* settledOnParent(
         const answeredAt = folded.note(event);
         account = accountOf(event) ?? account;
         model = event.kind === "init" ? event.model : model;
+        if (event.kind === "handoff" && event.mode === "trim" && event.fellBack !== true && replaced.way === undefined) {
+            coldTrimmed = event.cleared;
+        }
         // A failure held is a turn to settle even where its refusal was all the runtime said.
         if (!ran && !ranThere(event) && folded.readings().held === undefined) {
             return;
@@ -203,7 +209,7 @@ async function* settledOnParent(
                 isolated: true,
                 spawnedChild: isSpawnedChild(services.conversations, conversationId),
                 isolation: undefined,
-                experiments: {},
+                experiments: opt("coldTrimmed", coldTrimmed),
                 frames: folded,
                 startedAt,
             });

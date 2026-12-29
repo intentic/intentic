@@ -845,6 +845,7 @@ defineExpose({ listen: toggleVoice });
                                             :hint="settingsHint"
                                             :expanded="moreOpen"
                                             :flashed="saidControls.some(({ key }) => key === flashed)"
+                                            :yields="nextStart.shown.value"
                                             @click="moreOpen = !moreOpen"
                                         />
 

@@ -392,3 +392,11 @@ test("a failure on a sign-in of the runner's own files and holds nothing here", 
     expect(limit.error).toMatchObject({ autoResume: "available" });
     expect(limit.error).not.toHaveProperty("nextAt");
 });
+
+// Filed here it is the only record: the runner's own ledger stays on its machine.
+test("a cold session the runner trimmed is on this sandbox's ledger row, and one it could not trim is not", async () => {
+    const trimmed = await failedThere("runner-trimmed", [session, { kind: "handoff", mode: "trim", cleared: 12, from: 240_000, tokens: 90_000 }, worked]);
+    expect(trimmed.writes.usage).toMatchObject([{ outcome: "ok", coldTrimmed: 12 }]);
+    const whole = await failedThere("runner-untrimmed", [session, { kind: "handoff", mode: "trim", fellBack: true }, worked]);
+    expect(whole.writes.usage[0]).not.toHaveProperty("coldTrimmed");
+});

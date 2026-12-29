@@ -18,6 +18,12 @@ export interface CacheClock {
 export const PromptCacheSchema = z.object({
     at: z.number().describe("When its last request touched the provider's prompt cache, in milliseconds."),
     ttlMs: z.number().describe("How long that entry lives from `at`, in milliseconds."),
+    left: z
+        .literal(true)
+        .optional()
+        .describe(
+            "Present when the next message goes to another account or model than the last one: a provider keeps a cache for each, so that message reads all of the conversation again however long this entry still lives.",
+        ),
     rollsAt: z
         .number()
         .optional()

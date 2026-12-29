@@ -109,7 +109,7 @@ const composer = ({ plain = false }: { plain?: boolean } = {}) => {
                 reachable: ref(true),
             });
             return () => [
-                h(ComposerSettingsButton, { said: said.value, label: `Settings`, hint: hint.value, expanded: true, flashed: false }),
+                h(ComposerSettingsButton, { said: said.value, label: `Settings`, hint: hint.value, expanded: true, flashed: false, yields: false }),
                 h(ComposerMoreMenu, {
                     set: set.value,
                     rows: controls.moreRows.value,

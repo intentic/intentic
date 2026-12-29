@@ -38,6 +38,7 @@ it.each([
     [`more than a fifth of five minutes`, cached(3, 5 * MINUTE), undefined, undefined],
     [`the last fifth of five minutes`, cached(4.25, 5 * MINUTE), `45s`, false],
     [`a cache gone cold`, cached(60, HOUR), undefined, undefined],
+    [`one the next message leaves behind`, { promptCache: { at: NOW - 55 * MINUTE, ttlMs: HOUR, left: true } }, undefined, undefined],
     [`no published deadline`, { promptCache: undefined }, undefined, undefined],
     [`a turn in flight, which refreshes its own entry`, { ...cached(55, HOUR), status: `running`, attention: NO_ATTENTION }, undefined, undefined],
     [`a finished card`, { ...cached(55, HOUR), status: `landed`, attention: NO_ATTENTION }, undefined, undefined],
@@ -51,6 +52,7 @@ it.each([
 it.each([
     [`a warm cache`, {}, true],
     [`a cold one`, cached(60, HOUR), false],
+    [`one the next message leaves behind`, { promptCache: { at: NOW - 5 * MINUTE, ttlMs: HOUR, left: true } }, false],
     [`a running turn`, { status: `running`, attention: NO_ATTENTION }, false],
     [`a finished card`, { status: `landed`, attention: NO_ATTENTION }, false],
 ] as const)("runs the card's clock for %s: %p", (_case, over, runs) => {
@@ -63,6 +65,7 @@ it.each([
     [`a large one, warm`, { freshPays: `now` }, true],
     [`a middling one, warm`, { freshPays: `cold` }, false],
     [`a middling one, cold`, { freshPays: `cold`, ...cached(120, HOUR) }, true],
+    [`a middling one, moved to another account while warm`, { freshPays: `cold`, promptCache: { at: NOW - 5 * MINUTE, ttlMs: HOUR, left: true } }, true],
     [`a middling one with no clock, lately quiet`, { freshPays: `cold`, promptCache: undefined }, false],
     [`a middling one with no clock, long quiet`, { freshPays: `cold`, promptCache: undefined, updatedAt: NOW - 2 * HOUR }, true],
     [`a small one`, {}, false],
@@ -78,6 +81,7 @@ it.each([
     [`a finished card's`, { status: `landed`, attention: NO_ATTENTION, promptCache: keepable }, true],
     [`a provider that cannot keep one`, {}, false],
     [`a cold one`, { promptCache: { ...keepable, at: NOW - HOUR } }, false],
+    [`one the next message leaves behind`, { promptCache: { ...keepable, left: true } }, false],
     [`one past its reach`, { promptCache: { ...keepable, keepableUntil: NOW - MINUTE } }, false],
     [`a running turn's`, { status: `running`, attention: NO_ATTENTION, promptCache: keepable }, false],
 ] as const)("offers to keep %s: %p", (_case, over, offered) => {

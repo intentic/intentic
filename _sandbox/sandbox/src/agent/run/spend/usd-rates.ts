@@ -1,4 +1,5 @@
 import type { ModelUsage } from "@anthropic-ai/claude-agent-sdk";
+import { apiModel } from "@intentic/sandbox-contract/models/model-order";
 import { type TokenCounts, weightedTokens } from "./burn-weight.js";
 
 /* WHAT ONE INPUT-TOKEN EQUIVALENT COSTS, per model, as Claude Code's own results price it. burn-weight.ts weighs the four
@@ -12,9 +13,6 @@ import { type TokenCounts, weightedTokens } from "./burn-weight.js";
    a quarter of what it did (#74). */
 
 const usdPerWeighted = new Map<string, number>();
-
-/** A model id without its context-window suffix (`claude-opus-5-5[1m]` to `claude-opus-5-5`), the form a message names. */
-export const apiModel = (model: string): string => model.replace(/\[[^\]]*\]$/u, "");
 
 /** Learns each priced model's rate from a result's per-model accounting. */
 export const learnUsdRates = (usage: Readonly<Record<string, ModelUsage>>): void => {

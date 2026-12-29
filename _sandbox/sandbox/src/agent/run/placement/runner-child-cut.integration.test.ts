@@ -145,6 +145,7 @@ const runner = async (identity: RunnerIdentity) => {
         writeReferenceShelfLink: os.writeReferenceShelfLink.handler(() => ({ ok: true })),
         removeReferenceShelfEntries: os.removeReferenceShelfEntries.handler(() => ({ ok: true })),
         estimateTrim: os.estimateTrim.handler(() => ({ estimate: undefined })),
+        nextMessage: os.nextMessage.handler(() => ({})),
         checkpoint: os.checkpoint.handler(() => ({ checkpoint: undefined })),
         followMainLines: os.followMainLines.handler(() => ({ ok: true })),
         syncWorkspace: os.syncWorkspace.handler(({ input }) => {

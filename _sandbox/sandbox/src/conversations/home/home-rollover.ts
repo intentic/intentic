@@ -1,6 +1,6 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
-import { COLD_GRACE_MS, type FreshStartWhy, HOME_FRESH_OVER } from "@intentic/sandbox-contract/schemas/providers/handoff";
+import { cacheExpired, type FreshStartWhy, HOME_FRESH_OVER } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import { parentOfActor } from "../../auth/principal.js";
 import type { Services } from "../../composition.js";
 import type { RoutedTurn } from "../../seams/turn-starter.js";
@@ -37,9 +37,6 @@ export interface RolloverBasis {
     readonly now: number;
 }
 
-const cold = (cache: RolloverBasis["promptCache"], now: number): boolean =>
-    cache !== undefined && Number.isFinite(cache.at) && Number.isFinite(cache.ttlMs) && cache.ttlMs > 0 && now > cache.at + cache.ttlMs + COLD_GRACE_MS;
-
 /** Why this home turn opens a fresh session, or undefined when it resumes the one it has (or is not a home's). */
 export const homeRolloverOf = (basis: RolloverBasis): FreshStartWhy | undefined => {
     if (!basis.home) {
@@ -54,7 +51,7 @@ export const homeRolloverOf = (basis: RolloverBasis): FreshStartWhy | undefined 
     if (basis.contextTokens >= basis.budget) {
         return "budget";
     }
-    return basis.contextTokens >= basis.budget / 2 && cold(basis.promptCache, basis.now) ? "cold" : undefined;
+    return basis.contextTokens >= basis.budget / 2 && cacheExpired(basis.promptCache, basis.now) ? "cold" : undefined;
 };
 
 /** A turn's fresh start, as its preflight carries it out: a home's, or the one a message to any conversation asked for. */

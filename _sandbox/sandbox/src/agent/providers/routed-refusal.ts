@@ -1,7 +1,7 @@
 import { opt } from "../../opt.js";
 import type { HarnessCredential } from "./agent-request.js";
 import { parseJsonOr } from "@intentic/base/json";
-import { apiModel } from "../run/spend/usd-rates.js";
+import { apiModel } from "@intentic/sandbox-contract/models/model-order";
 import { isDeadKeyText } from "../../engines/failure-sentences.js";
 
 // Distinguishes an auth refusal (a subscription that excludes the model, which the proxy then answers instantly and
