@@ -105,9 +105,6 @@ export const usePaneTranscript = (pane: PaneTranscriptHost) => {
     const streaming = computed(() => pane.streaming.value && !endedOnFailure.value);
     // The bubble this turn writes into, if any (liveBubbleOf); recomputed per frame, scanning only the tail.
     const liveBubble = computed(() => liveBubbleOf(messages.value, pane.writing.value));
-    // The status line belongs at the transcript's very end: inside the live bubble only while that bubble is the last row.
-    // Rows drawn after it (a notice of a switched account, a rebase, a resumed turn) push it to the column's foot.
-    const statusBelow = computed(() => liveBubble.value !== undefined && liveBubble.value !== messages.value.at(-1));
     // Settled turns come back as the same objects frame to frame (turnsOf's `previous`), so a streamed reply redraws its own
     // turn, not every turn above it.
     const turns = computed<ChatTurn[]>((previous) => turnsOf(messages.value, previous));
@@ -147,16 +144,10 @@ export const usePaneTranscript = (pane: PaneTranscriptHost) => {
         liveRow: computed(() => (streaming.value ? liveBubble.value?.id : undefined)),
         // True for the assistant bubble currently being streamed into.
         isStreaming: (message: ChatMessage): boolean => streaming.value && liveBubble.value?.id === message.id,
-        // Rows follow the live bubble, so its status line is drawn at the column's foot instead (statusBelow).
-        statusBelow,
-        // A sent turn before its first frame, or one whose bubble has rows under it, drawn at the column's foot; a parked
-        // card is the prompt, not idle work, unless a person ended the turn, which the line then says.
-        showTurnStatus: computed(
-            () =>
-                streaming.value &&
-                (!awaitingDecision.value || ending.value !== undefined) &&
-                (liveBubble.value === undefined || statusBelow.value),
-        ),
+        // Whether the status line is drawn, for the whole live turn and not just before its first word, since the model can
+        // go quiet mid-call. A parked card is the prompt, not idle work, unless a person ended the turn, which the line
+        // then says.
+        showTurnStatus: computed(() => streaming.value && (!awaitingDecision.value || ending.value !== undefined)),
         // A turn's strip, of what its cards do not draw while runs are unfolded, from its first picture: a turn still
         // writing shows what it has looked at so far, which is what a reader steers it by, the way its documents show from
         // the first write (deliverablesOf).

@@ -4845,14 +4845,13 @@
             "show": "Pokaż"
         },
         "chatTurnStatus": {
-            "attemptNothingLost": "(próba {attempt}, nic nie przepadło)",
+            "notSentYet": "jeszcze nie wysłano",
             "preparing": "Przygotowuje",
-            "preparingUnsent": "Przygotowuje, nic jeszcze nie wysłano",
-            "providerAtCapacity": "Dostawca modelu jest przeciążony: {retry}",
-            "providerNotResponding": "Dostawca modelu nie odpowiada: {retry}",
-            "providerRateLimiting": "Dostawca modelu ogranicza liczbę zapytań: {retry}",
-            "retrying": "ponawia",
+            "providerAtCapacity": "Dostawca przeciążony",
+            "providerNotResponding": "Dostawca nie odpowiada",
+            "providerRateLimiting": "Dostawca ogranicza liczbę zapytań",
             "retryingAt": "ponawia {when}",
+            "retryingAttempt": "ponawia, próba {attempt}",
             "retryingIn": "ponawia za {wait}",
             "thinking": "Myśli",
             "waitingOnSubagents": "Czeka na {count} podagenta | Czeka na {count} podagenty | Czeka na {count} podagentów"

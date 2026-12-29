@@ -4845,14 +4845,13 @@
             "show": "Show"
         },
         "chatTurnStatus": {
-            "attemptNothingLost": "(attempt {attempt}, nothing lost)",
+            "notSentYet": "not sent yet",
             "preparing": "Preparing",
-            "preparingUnsent": "Preparing, nothing sent yet",
-            "providerAtCapacity": "The model provider is at capacity: {retry}",
-            "providerNotResponding": "The model provider is not responding: {retry}",
-            "providerRateLimiting": "The model provider is rate-limiting: {retry}",
-            "retrying": "retrying",
+            "providerAtCapacity": "Provider at capacity",
+            "providerNotResponding": "Provider not responding",
+            "providerRateLimiting": "Provider is rate-limiting",
             "retryingAt": "retrying at {when}",
+            "retryingAttempt": "retrying, attempt {attempt}",
             "retryingIn": "retrying in {wait}",
             "thinking": "Thinking",
             "waitingOnSubagents": "Waiting on {count} subagent | Waiting on {count} subagents"

@@ -11,6 +11,7 @@ import { timeSpentWords } from "../../../../models/conversations/transcript/sand
 import { timeSlicesOf } from "../../../../models/conversations/transcript/turnTimeSplit";
 import { choiceName } from "../../../../models/harness/harnessProfile";
 import { noticePartsOf } from "./noticeParts";
+import ChatTurnStatus from "../ChatTurnStatus.vue";
 import NoticeRow from "./NoticeRow.vue";
 import { sliceFill } from "./noticeTimeLook";
 import NoticeTimeSplit from "./NoticeTimeSplit.vue";
@@ -19,7 +20,9 @@ import NoticeTimeSplit from "./NoticeTimeSplit.vue";
    (noticeLayout.ts). Switches, cache, re-reads, rebases, installs and the retries something got past are not lines down
    the column any more; they are here, a press away, each drawn as the event it was (NoticeRow). The line says how the
    turn ended and how long it ran, where its work went, and how many events there were, with a dot when one was a
-   problem or a warning. While the turn still runs it shows the count alone: the status line says it is working.
+   problem or a warning. While the turn still runs its place on the line is the status line's (ChatTurnStatus), with the
+   count at the end, so what says "Thinking 14s" becomes what says "Done in 1m 32s" where it stood; a run that is parked
+   on a card, or goes on in a later turn, shows the count alone.
    A turn the sandbox said where its time went (a `timeSpent` row, turnTimeSplit.ts) draws that as a thin bar after how
    long it ran, a part per colour, and the bar opens the split in place; it is never one of the events (2026-12-14). */
 
@@ -27,6 +30,8 @@ const props = defineProps<{
     receipt: TurnReceipt;
     // The turn is still being written.
     live: boolean;
+    // The status line stands on this receipt: it is the turn's foot, and the turn is at work (ChatPaneTurns).
+    working: boolean;
     // The refusal incident each drawn row stands for (chatIncidents.ts).
     incidents: ReadonlyMap<number, ChatIncident>;
     home: boolean;
@@ -117,9 +122,10 @@ const listId = useId();
 
 <template>
     <!-- A turn still running whose only row so far says where an earlier run's time went has nothing to say yet. -->
-    <div v-if="ending || count > 0" class="chat-meta flex w-full min-w-0 flex-col" data-notice-receipt>
+    <div v-if="working || ending || count > 0" class="chat-meta flex w-full min-w-0 flex-col" data-notice-receipt>
         <div class="flex min-h-7 min-w-0 items-center gap-x-2 text-2xs text-subtle">
-            <template v-if="ending">
+            <ChatTurnStatus v-if="working" />
+            <template v-else-if="ending">
                 <span class="chat-mark"><Icon :name="ending.icon" class="text-xs" :class="ending.icon === `stop` ? `text-subtle` : toneInk(`success`)" /></span>
                 <!-- Where its time went: how long it ran, underlined by its split, a part per colour, which opens the split.
                      Under the words rather than beside them, so the line keeps the width its other words had. -->
@@ -140,11 +146,11 @@ const listId = useId();
                 </button>
                 <span v-else class="shrink-0 text-muted tabular-nums">{{ ending.words }}</span>
             </template>
-            <template v-if="land">
+            <template v-if="land && !working">
                 <span v-if="ending" aria-hidden="true">·</span>
                 <span class="min-w-0 truncate font-medium" :class="toneInk(land.tone)" data-notice-receipt-land>{{ land.words }}</span>
             </template>
-            <template v-if="ranAs">
+            <template v-if="ranAs && !working">
                 <span v-if="ending || land" aria-hidden="true">·</span>
                 <!-- Two short words in every language: kept whole, so a narrow chat cuts the land's line before it. -->
                 <span class="shrink-0" data-notice-receipt-profile>{{ ranAs }}</span>

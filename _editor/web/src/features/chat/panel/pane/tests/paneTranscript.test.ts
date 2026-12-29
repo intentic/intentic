@@ -6,8 +6,8 @@ import type { ChatMessage } from "../../../../../models/conversations/transcript
 import type { WritingDraft } from "../../../transcript/deliverables/deliverables";
 import { usePaneTranscript } from "../paneTranscript";
 
-// Pins what a pane draws of its transcript beyond the rows: which bubble is live, when the working line stands in for
-// one, and which turn's pictures get a strip.
+// Pins what a pane draws of its transcript beyond the rows: which bubble is live, when the working line is drawn, and
+// which turn's pictures get a strip.
 
 const SHOT = `${STATE_DIR}/shots/home.png`;
 // Two turns: the first took a picture, the second is still being answered.
@@ -49,11 +49,11 @@ const paneOf = (rows: readonly ChatMessage[] = ROWS, streaming = false) => {
 };
 
 describe(`the live turn`, () => {
-    it(`writes into the last turn's answer, or draws the working line until there is one`, () => {
+    it(`writes into the last turn's answer, with the working line drawn before there is one and under it`, () => {
         const { state, live } = paneOf();
         expect(live()).toEqual([[], false]);
         state.streaming.value = true;
-        expect(live()).toEqual([[4], false]);
+        expect(live()).toEqual([[4], true]);
         state.messages.value = ASKED;
         expect(live()).toEqual([[], true]);
         // Never over a card it is parked on, until a person ends that turn: a Stop otherwise drew nothing for seconds.
@@ -74,15 +74,11 @@ describe(`the live turn`, () => {
         });
         expect(paneOf([...ASKED, failed(`rate_limit`)], true).live()).toEqual([[], false]);
         expect(paneOf([...ASKED, failed(`codex-advisory`)], true).live()).toEqual([[], true]);
-        expect(paneOf([...ASKED, failed(`rate_limit`), ROWS[3]!], true).live()).toEqual([[4], false]);
+        expect(paneOf([...ASKED, failed(`rate_limit`), ROWS[3]!], true).live()).toEqual([[4], true]);
     });
 
-    // A turn carried to another account kept writing into its bubble while notices were drawn under it, and the working
-    // line sat inside the bubble above them, mid-transcript. The same for a message sent into the turn mid-sentence.
-    it(`draws the working line at the foot once rows follow the bubble being written`, () => {
-        const switched = paneOf([...ROWS, { id: 5, role: `notice`, text: `Switched to Claude.`, local: true }], true);
-        expect([switched.live(), switched.pane.statusBelow.value]).toEqual([[[4], true], true]);
-
+    // A message said into a run mid-sentence stands under the sentence, which the run goes on writing above it.
+    it(`goes on writing into its bubble once rows follow it, and calls no half of the run done before the run is`, () => {
         const run = `r1`;
         const split = paneOf(
             [
@@ -94,8 +90,7 @@ describe(`the live turn`, () => {
             true,
         );
         split.state.writing.value = 2;
-        expect([split.live(), split.pane.statusBelow.value]).toEqual([[[2], true], true]);
-        // Neither half is done until the run is, and an earlier run's turn is.
+        expect(split.live()).toEqual([[2], true]);
         expect(split.pane.turns.value.map(split.pane.runsNow)).toEqual([false, true, true]);
         split.state.streaming.value = false;
         expect(split.pane.turns.value.map(split.pane.runsNow)).toEqual([false, false, false]);

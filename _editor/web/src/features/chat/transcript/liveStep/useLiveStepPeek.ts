@@ -3,8 +3,8 @@ import { computed, inject, type InjectionKey, nextTick, provide, ref, type Ref, 
 import type { LiveStep } from "./liveStep";
 
 // THE CARD THAT SHOWS A LIVE STEP WHOLE, one per chat column. It belongs to the column and not to the status line it
-// hangs off, since that line is mounted again each time the agent opens a row: a card the line owned closed under its
-// reader. The line in place says where it stands (`stand`), and the card moves from one to the next.
+// hangs off, since that line is mounted again whenever the turn it stands under changes (a message said into the run
+// opens the next one): a card the line owned closed under its reader. The line in place says where it stands (`stand`), and the card moves from one to the next.
 //
 // A pointer resting on the line raises it, a press keeps it, and it holds the step it was raised on however many the
 // agent takes meanwhile. Leaving both, Escape, a press elsewhere or the turn's end closes it.

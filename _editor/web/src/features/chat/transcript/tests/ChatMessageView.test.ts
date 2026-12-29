@@ -7,7 +7,7 @@ import { LAND_FIX_OPENING } from "@intentic/sandbox-contract/events/land-breakag
 import { LAND_CONFLICT_OPENING } from "@intentic/sandbox-contract/events/land-conflict";
 import { VERIFY_NUDGE_OPENING } from "@intentic/sandbox-contract/events/verify-nudge";
 import { watchWakePrompt, watchWakeRow } from "@intentic/sandbox-contract/events/watch-wake";
-import type { AgentActivity, AgentJob, AgentWatch } from "@intentic/sandbox-contract/schemas/agents";
+import type { AgentJob, AgentWatch } from "@intentic/sandbox-contract/schemas/agents";
 import type { S2sContact } from "@intentic/sandbox-contract/schemas/s2s";
 import { foldTurn } from "@intentic/sandbox-contract/transcript-fold";
 import { unstubbed } from "@intentic/testing";
@@ -17,7 +17,6 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { adoptSandboxMode } from "../../../../app/useAudience";
 import { S2S_CONTACTS } from "../../../../lib/queryKeys";
 import { queryClient } from "../../../../lib/queryPersistence";
-import { clockOffset, resetSandboxClock } from "../../../../models/agent-status/sandboxClock";
 import { conversationView, PANE_VIEW } from "../../../../models/conversations/panel/useChat-view";
 import { errands } from "../../../../models/conversations/run/errands";
 import { Conversation } from "../../../../models/conversations/session/conversation";
@@ -29,7 +28,7 @@ import { provided } from "../../../../testing/inSetup";
 import { mounting } from "../../../../testing/mounting";
 import { scrollersUnderShut } from "../../../../testing/scrollersUnderShut";
 import { shownText } from "../../../../testing/shownText";
-import type { LiveStepPeek } from "../liveStep/useLiveStepPeek";
+import { spacedText as spaced } from "../../../../testing/spacedText";
 
 // One transcript row over a real conversation: which of its shapes a row takes, what stays folded, and what each press
 // does. What a line says, how rows are grouped and what a card asks have suites of their own (noticeLayout, sandboxNotice,
@@ -37,10 +36,8 @@ import type { LiveStepPeek } from "../liveStep/useLiveStepPeek";
 
 // The board's card for the conversation, and what a watch's Stop answers.
 interface Roster {
-    subagents?: { running: number; total: number };
     watches?: AgentWatch[];
     jobs?: AgentJob[];
-    activity?: AgentActivity;
 }
 const roster = ref<Roster>({});
 const stopWatching = jest.fn(async (_chat: string, _watch: string): Promise<{ stopped: boolean; stopReason?: string }> => ({ stopped: true }));
@@ -95,11 +92,10 @@ interface Pane {
     readonly rows?: ChatMessage[];
     readonly phase?: RunPhase;
     readonly view?: object;
-    readonly peek?: LiveStepPeek;
     readonly provider?: string;
 }
 // The row drawn in a chat holding `rows` (itself alone unless a case says more), with the calls its presses make.
-const draw = (message: ChatMessage, { rows = [message], phase, view = {}, peek, provider }: Pane = {}, props: Record<string, unknown> = {}) => {
+const draw = (message: ChatMessage, { rows = [message], phase, view = {}, provider }: Pane = {}, props: Record<string, unknown> = {}) => {
     const chat = new Conversation(`agent-1`);
     chat.transcript.adopt(rows);
     if (phase !== undefined) {
@@ -115,10 +111,7 @@ const draw = (message: ChatMessage, { rows = [message], phase, view = {}, peek, 
         ChatMessageView,
         { message, streaming: phase !== undefined, ...props },
         {
-            provides: [
-                provided(PANE_VIEW, { ...conversationView(computed(() => chat)), ...view }),
-                ...(peek === undefined ? [] : [provided(Symbol.for(`intentic.live-step-peek`) as never, peek)]),
-            ],
+            provides: [provided(PANE_VIEW, { ...conversationView(computed(() => chat)), ...view })],
             plugins: [
                 (app) => app.use(VueQueryPlugin, { queryClient }),
                 (app) => app.use(createRouter({ history: createMemoryHistory(), routes: [{ path: `/:rest(.*)*`, component: { render: () => null } }] })),
@@ -138,15 +131,6 @@ const draw = (message: ChatMessage, { rows = [message], phase, view = {}, peek, 
 };
 const running = (over: Partial<Extract<RunPhase, { kind: `running` }>> = {}): RunPhase => ({ kind: `running`, run: `r1`, controller: new AbortController(), startedAt: NOW - 35_000, ...over });
 
-// What an element says with its parts spaced apart, as the gap between them draws it.
-const spaced = (element: Element | null): string => {
-    const words: string[] = [];
-    const walker = document.createTreeWalker(element!, NodeFilter.SHOW_TEXT);
-    while (walker.nextNode() !== null) {
-        words.push(walker.currentNode.textContent ?? ``);
-    }
-    return words.join(` `).replaceAll(/\s+/gu, ` `).trim();
-};
 // A row the daemon's own fold writes, so it is the one a live turn and a reopened chat both draw.
 const folded = (...events: Parameters<typeof foldTurn>[1]): ChatMessage => ({ id: 31, ...foldTurn([], events).at(-1)! });
 
@@ -161,54 +145,8 @@ beforeEach(() => {
 afterEach(() => {
     jest.useRealTimers();
     adoptSandboxMode(`hands-on`);
-    resetSandboxClock();
     resetSandboxScope();
     document.body.className = ``;
-});
-
-describe(`the live turn's status line`, () => {
-    const LIVE: ChatMessage = { id: 1, role: `assistant`, text: `` };
-    const live = (over: Parameters<typeof running>[0] = {}, pane: Pane = {}) => draw(LIVE, { phase: running(over), ...pane });
-
-    it(`counts from the turn's start, however late the view mounts, and keeps counting`, async () => {
-        const { element } = live();
-        expect(element.textContent).toContain(`(35s)`);
-        jest.advanceTimersByTime(30_000);
-        await nextTick();
-        expect(element.textContent).toContain(`(1m 5s)`);
-        expect(live({ startedAt: NOW - 3_960_000 }).element.textContent).toContain(`(1h 6m)`);
-    });
-
-    // M2's clock ran 96 s fast: a re-attached turn, stamped by the sandbox a second ago, read "1m 36s" on the browser's clock.
-    it(`counts a turn stamped on the sandbox's clock on that clock`, () => {
-        clockOffset.value = 96_000;
-        expect(live({ clock: `sandbox`, startedAt: NOW - 97_000 }).element.textContent).toContain(`(1s)`);
-    });
-
-    // Until its request has left for the provider, the roster's step is still the last turn's.
-    it.each<[string, Parameters<typeof running>[0], Roster, string, boolean]>([
-        [`that it is being prepared`, { unsent: `unheard` }, { activity: { tool: `Read`, target: `src/a.ts` } }, `Preparing…`, false],
-        [`that nothing was sent yet`, { unsent: `waiting` }, { activity: { tool: `Read`, target: `src/a.ts` } }, `Preparing, nothing sent yet…`, false],
-        [`the children it waits on`, {}, { subagents: { running: 2, total: 2 }, activity: { tool: `Read`, target: `src/a.ts` } }, `2 subagents`, false],
-        [`its step, over the checklist item`, {}, { activity: { tool: `Edit`, target: `src/guard.ts`, todo: `write tests` } }, `Edit src/guard.ts…`, true],
-        [`a command past the cd it leads with`, {}, { activity: { tool: `Bash`, target: `cd /work/intentic && pnpm test` } }, `Bash pnpm test…`, true],
-        [`the checklist item`, {}, { activity: { todo: `write tests` } }, `write tests…`, false],
-        [`that it is thinking, when the roster knows nothing yet`, {}, {}, `Thinking…`, false],
-    ])(`says %s, and opens only a step of its own`, (_name, phase, card, said, opens) => {
-        roster.value = card;
-        const peek = unstubbed<LiveStepPeek>(`peek`, { open: computed({ get: () => false, set: () => undefined }), stand: () => () => undefined });
-        const { element } = live(phase, { peek });
-        expect(element.textContent).toContain(said);
-        expect(element.querySelector(`[aria-haspopup="dialog"]`) !== null).toBe(opens);
-    });
-
-    it(`says a turn a person stopped is stopping, with no clock and nothing claimed about its step`, () => {
-        roster.value = { activity: { tool: `Edit`, target: `CheckoutPanel.tsx` } };
-        const said = live({ ending: `stop` }).element.textContent;
-        expect(said).toContain(`Stopping…`);
-        expect(said).not.toContain(`(35s)`);
-        expect(said).not.toContain(`CheckoutPanel`);
-    });
 });
 
 describe(`a prompt`, () => {

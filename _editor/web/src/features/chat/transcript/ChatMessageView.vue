@@ -34,7 +34,6 @@ import ChatAsideLane from "./asides/ChatAsideLane.vue";
 import ChatNotes from "./asides/ChatNotes.vue";
 import ChatTodoList from "./ChatTodoList.vue";
 import ChatTurnAsides from "./asides/ChatTurnAsides.vue";
-import ChatTurnStatus from "./ChatTurnStatus.vue";
 import { isFreshStart } from "./notices/noticeLook";
 import NoticeFreshStart from "./notices/NoticeFreshStart.vue";
 import NoticeMemory from "./notices/NoticeMemory.vue";
@@ -63,8 +62,6 @@ const props = defineProps<{
     doomed?: boolean;
     // How this row's checklist snapshot draws (transcript.ts); absent draws the list in full.
     checklistView?: ChecklistView;
-    // Rows follow this live bubble, so the column's foot draws the turn's status line rather than this bubble.
-    statusBelow?: boolean;
     // A conversation's first message: the Context glyph beside it opens everything the chat was told before its first word
     // (ChatSystemPrompt), the notes this message went out with included, so it draws no paperclip of its own.
     opening?: boolean;
@@ -107,7 +104,7 @@ const showsTodos = computed(
     () => (props.message.todos?.length ?? 0) > 0 && !(props.checklistView !== undefined && changedNothing(props.checklistView)),
 );
 
-const { conversation, awaitingDecision, editing, streaming: conversationStreaming, ending } = usePaneView();
+const { conversation, editing, streaming: conversationStreaming, ending } = usePaneView();
 
 // The card this row holds, if any: every button on it answers through the chat's one reply (CardReplies).
 const requestId = computed(() => requestIdOf(props.message));
@@ -156,11 +153,6 @@ const shielded = useShieldedMarks(body, () => props.message.role === `assistant`
 // Delegated listener for markdown's copy buttons, file links and links a side view claims (inside v-html); bound to
 // press, since a live rerender can destroy the button before click fires.
 const onMarkdownClick = (event: MouseEvent): void => pressProse(event, conversation.value.conversationId);
-
-// Status line shows for the whole live turn, not just before the first token, since the model can go quiet
-// mid-tool-call. Reads the conversation's streaming flag, not this message's. A turn a person ended shows it too, parked
-// or not: that line is where the ending is said.
-const showTyping = computed(() => props.streaming && !props.statusBelow && (!awaitingDecision.value || ending.value !== undefined));
 
 // Still being written into: live, and nobody has ended the turn. A Stop takes every spinner in the bubble down at the
 // press (a tool still letting go reads unfinished, as it will once settled); whatever the stream's tail still brings is
@@ -389,6 +381,8 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
             'chat-doomed': doomed,
             // A one-line row of the meta lane (a notice, a background job): a run of them closes up into one log (chat.css).
             'chat-message-meta': metaLine,
+            // A bubble opened before anything was written into it holds no row, so the status line under it stands still.
+            'empty:hidden': streaming,
         }"
         :data-ask-row="askKey"
         @click="onMarkdownClick"
@@ -561,9 +555,6 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
                  the dock above the composer, a stub stands here for it. -->
             <ChatAskStub v-if="stubbed" :ask-key="askKey!" />
             <component :is="CARDS[card]" v-else-if="card" :message="message" :settling="settling" :reply="reply" />
-
-            <!-- Same component ChatPane mounts at the column's foot for a turn with no bubble yet — one spinner, one status line. -->
-            <ChatTurnStatus v-if="showTyping" />
         </template>
 
         <!-- Trailer belongs to the turn's opener, whatever it turned out to be (prompt, errand, or restored assistant text). -->

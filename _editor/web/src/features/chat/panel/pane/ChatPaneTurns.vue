@@ -39,6 +39,7 @@ import {
     fromSandbox,
     openedBeforeToday,
 } from "../../../../models/conversations/transcript/transcript";
+import { NO_EVENTS } from "../../../../models/conversations/transcript/noticeLayout";
 import { errandOf } from "../../../../models/conversations/run/errands";
 import { useBarLine } from "../line/barLine";
 import { usePaneTranscript } from "./paneTranscript";
@@ -93,7 +94,6 @@ const {
     isStreaming,
     liveRow,
     showTurnStatus,
-    statusBelow,
     stripOf,
     deliverablesOf,
     markdownOf,
@@ -210,7 +210,14 @@ provide(CHAT_SURFACE, viewingIn(useChatSurface(), viewer));
 const ChatPageDrafts = defineAsyncComponent(() => loadChunk(() => import(`../../transcript/pages/ChatPageDrafts.vue`)));
 const drafting = computed(() => streaming.value && conversation.value.turn.pageDrafts.value.size > 0);
 
-// The card the status line below raises on its step, whichever row that line stands under.
+// The live turn's status line stands at the foot of the newest turn, on that turn's receipt (NoticeReceipt), so the line
+// that says it is working is the line that then says how it went. A turn called back before it was sent left the
+// transcript whole, and is told over the box (ChatUnsentNote).
+const working = computed(() => showTurnStatus.value && conversation.value.turn.back.calledBack.value === undefined);
+const newest = computed(() => turns.value.at(-1)?.id);
+const statusOn = (turn: ChatTurn): boolean => working.value && turn.id === newest.value;
+
+// The card the status line raises on its step, whichever turn that line stands under.
 const livePeek = provideLiveStepPeek(() => conversation.value.conversationId);
 
 // The column whose `path:line` links raise a preview of the file (FileRefPeek).
@@ -286,7 +293,6 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
                         v-memo="[
                             message,
                             isStreaming(message),
-                            isStreaming(message) && statusBelow,
                             turn.folded,
                             doomed.has(message.id),
                             cutsAbove.get(message.id),
@@ -339,7 +345,6 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
                             :notice-tier="notices.tiers.get(message.id)"
                             :arrivals="notices.groups.get(message.id)?.rows"
                             :streaming="isStreaming(message)"
-                            :status-below="statusBelow"
                             :folded="message.id === turn.id ? turn.folded : undefined"
                             :doomed="doomed.has(message.id)"
                             :checklist-view="checklistViews.get(message.id)"
@@ -347,11 +352,14 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
                             :steps="steps.tailSteps(message.id)"
                         />
                     </div>
-                    <!-- How the turn went, and what happened to its machinery behind the count (NoticeReceipt). -->
+                    <!-- Pages the live turn is still writing, drawn as their markup streams in, just above where the turn says it is working. -->
+                    <ChatPageDrafts v-if="drafting && turn.id === newest" />
+                    <!-- What the turn is doing, then how it went, and what happened to its machinery behind the count (NoticeReceipt). -->
                     <NoticeReceipt
-                        v-if="notices.receipts.get(turn.id)"
-                        :receipt="notices.receipts.get(turn.id)!"
+                        v-if="statusOn(turn) || notices.receipts.get(turn.id)"
+                        :receipt="notices.receipts.get(turn.id) ?? NO_EVENTS"
                         :live="runsNow(turn)"
+                        :working="statusOn(turn)"
                         :incidents="incidents.drawn"
                         :home="home"
                     />
@@ -394,10 +402,8 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
         </EmptyState>
         <!-- What an empty chat says, which is the composer's to word; not while it loads, whose outline is only held back a moment. -->
         <slot v-else-if="!waiting && !queued" name="empty" />
-        <!-- Pages the live turn is still writing, drawn as their markup streams in, just above where the turn says it is working. -->
-        <ChatPageDrafts v-if="drafting" />
-        <!-- The live turn before it's written anything, or with rows under its bubble (showTurnStatus); outside the turn sections so it is always the last thing the transcript says. A turn called back before it was sent left the transcript whole, and is told over the box (ChatUnsentNote). -->
-        <ChatTurnStatus v-if="showTurnStatus && conversation.turn.back.calledBack.value === undefined" />
+        <!-- A run followed before any of its rows are here has no turn to stand on, so its status line stands alone. -->
+        <div v-if="working && messages.length === 0" class="chat-meta"><ChatTurnStatus /></div>
         <!-- What waits or is on its way, where the message the reader just sent would have been: after everything that ran, above the error line a press on it may leave. -->
         <ChatFoot :appointed="appointed" />
         <p v-if="error !== undefined" class="min-w-0 text-xs text-danger">{{ error }}</p>

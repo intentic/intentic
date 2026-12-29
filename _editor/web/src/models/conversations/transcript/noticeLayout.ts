@@ -45,6 +45,18 @@ export interface TurnReceipt {
     readonly time: TimeSpent | undefined;
 }
 
+/** A turn nothing has happened to yet: the receipt its status line stands on until something does. */
+export const NO_EVENTS: TurnReceipt = {
+    rows: [],
+    problems: 0,
+    warnings: 0,
+    land: undefined,
+    durationMs: undefined,
+    stopped: false,
+    profile: undefined,
+    time: undefined,
+};
+
 /** Reports, or news about subagents, that arrived back to back: drawn as one at the first. */
 export interface ArrivalGroup {
     readonly rows: readonly ChatMessage[];
