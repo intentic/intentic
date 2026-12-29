@@ -10,8 +10,8 @@ import { HeldFrames } from "./held-frames.js";
    (2026-11-04, two turns on omen). Here the turn is pumped to its end whoever listens, every frame it makes is kept in
    order, and a parent that comes back reads on from the frame it last saw (runner-dispatch.ts). */
 
-// How long a finished turn's frames wait for a parent that never collects them; collecting (its branch's push) drops them
-// at once. A day covers a laptop shut overnight.
+// How long a finished turn's frames wait for a parent that never collects them; collecting (its branch's push, and its
+// frames read to the last) drops them at once. A day covers a laptop shut overnight.
 const HELD_TURN_RETAINED_MS = 24 * 60 * 60 * 1000;
 
 // Past this, a turn's oldest frames are let go: a replay from before them opens with a notice carrying their count.
@@ -35,6 +35,8 @@ class HeldTurn {
     private readonly frames: HeldFrames<AgentEvent>;
     // How many frames the parent said it has (`ack`): where a parent that lost its own count (a restart) reads on from.
     acked = 0;
+    // Its branch went back to the parent since it finished.
+    home = false;
     sawDone = false;
     finishedAt: number | undefined;
     private readonly end = Promise.withResolvers<void>();
@@ -53,6 +55,11 @@ class HeldTurn {
 
     get live(): boolean {
         return this.finishedAt === undefined;
+    }
+
+    // Nothing left to hand over: its branch went home and the parent has every frame, the ones after `done` included.
+    get spent(): boolean {
+        return !this.live && this.home && this.acked >= this.count;
     }
 
     append(event: AgentEvent): void {
@@ -89,7 +96,8 @@ export interface RemoteTurns {
     readonly interrupt: (conversationId: string) => boolean;
     // Waits (bounded) for a turn that said `done` to finish unwinding; at once for anything else.
     readonly settle: (conversationId: string) => Promise<void>;
-    // Its branch went back to the parent: a finished turn is let go; a running one is not finished being delivered.
+    // Its branch went back to the parent: a finished turn is let go once the parent has its every frame too, since a socket
+    // that dropped between `done` and the `landed` after it is read on from here; a running one is not finished being delivered.
     readonly delivered: (conversationId: string) => void;
     // Turns running now, for the invariant that compares the board's running cards with live turns.
     readonly live: () => readonly { readonly conversationId: string; readonly startedAt: number }[];
@@ -127,6 +135,11 @@ export const createRemoteTurns = ({ now = Date.now, budgetBytes = HELD_TURN_BUDG
         }
         return held;
     };
+    const letGoSpent = (conversationId: string, held: HeldTurn): void => {
+        if (held.spent) {
+            turns.delete(conversationId);
+        }
+    };
     return {
         start: (conversationId, run) => {
             for (const id of turns.keys()) {
@@ -151,6 +164,7 @@ export const createRemoteTurns = ({ now = Date.now, budgetBytes = HELD_TURN_BUDG
             const held = lookup(conversationId);
             if (held !== undefined) {
                 held.acked = Math.max(held.acked, Math.min(after, held.count));
+                letGoSpent(conversationId, held);
             }
         },
         interrupt: (conversationId) => {
@@ -168,8 +182,10 @@ export const createRemoteTurns = ({ now = Date.now, budgetBytes = HELD_TURN_BUDG
             }
         },
         delivered: (conversationId) => {
-            if (lookup(conversationId)?.live === false) {
-                turns.delete(conversationId);
+            const held = lookup(conversationId);
+            if (held?.live === false) {
+                held.home = true;
+                letGoSpent(conversationId, held);
             }
         },
         live: () => [...turns.entries()].filter(([, held]) => held.live).map(([conversationId, held]) => ({ conversationId, startedAt: held.startedAt })),

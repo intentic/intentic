@@ -3,6 +3,7 @@ import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settin
 import { pino } from "pino";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
+import { fakeTurns } from "../../seams/turn-starter.testing.js";
 import { isolatedAgent } from "../registry/agents-store.testing.js";
 import { IN_MEMORY } from "@intentic/base/sqlite";
 import { fleetStoreOver, memoryFleet } from "../registry/agents-registry.testing.js";
@@ -156,6 +157,18 @@ describe("the land a wake held", () => {
         await landHeldForWake(services, ID, land);
         expect(landed).toEqual([]);
         expect(await takeLandHeldForWake(services, ID)).toBeUndefined();
+    });
+
+    it("goes back to its conversation to resolve where it clashes with the main tree, as the close's own land would", async () => {
+        const fake = fakeTurns();
+        const services = { ...(await deps()), turns: unstubbed<Services["turns"]>("turns", fake.turns) };
+        await noteLandHeldForWake(services, ID, { autoLand: true });
+        await landHeldForWake(services, ID, async () => ({
+            landed: false,
+            changed: true,
+            conflicts: [{ repo: "root", paths: [{ path: "app.ts", reason: "diverged" }], clean: 0 }],
+        }));
+        expect(fake.started).toMatchObject([{ conversationId: ID, errand: "land-conflict", speaker: { kind: "sandbox" } }]);
     });
 
     it("never throws for a land that broke: the disarm that asked must not fail on it", async () => {

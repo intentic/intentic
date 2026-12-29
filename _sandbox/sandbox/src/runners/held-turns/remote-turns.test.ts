@@ -162,6 +162,23 @@ test("past its byte budget a turn lets its oldest frames go, and a replay from b
     expect(frames.filter((frame) => frame.kind === "delta").length).toBeLessThan(4);
 });
 
+// 2026-12-29: `landed` comes after `done`, and a parent whose socket dropped between the two reads on for it.
+test("a finished turn whose branch went home is kept until the parent has the frames after its done", async () => {
+    const landed: AgentEvent = { kind: "landed", landed: false, held: true };
+    const turns = createRemoteTurns();
+    void turns.start("c1", async function* () {
+        yield { kind: "done" };
+        yield landed;
+    });
+    await settle();
+    turns.ack("c1", 1);
+    turns.delivered("c1");
+    expect(turns.held("c1")).toEqual({ state: "finished", events: 2, acked: 1 });
+    expect(await drain(turns.follow("c1", 1))).toEqual([landed]);
+    turns.ack("c1", 2);
+    expect(turns.held("c1").state).toBe("none");
+});
+
 test("a turn that said done is let go once it finished unwinding and its branch went home, never before", async () => {
     const turns = createRemoteTurns();
     let release: () => void = () => undefined;
@@ -172,6 +189,7 @@ test("a turn that said done is let go once it finished unwinding and its branch 
         });
     });
     await settle();
+    turns.ack("c1", 1);
     turns.delivered("c1");
     expect(turns.held("c1").state).toBe("live");
     const settled = turns.settle("c1");

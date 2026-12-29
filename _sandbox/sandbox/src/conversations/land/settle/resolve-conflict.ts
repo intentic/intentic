@@ -13,8 +13,8 @@ import { conversationProfile } from "../../registry/agents-store.js";
 // press, up to ten hours later on one sandbox, by which time the agent had to re-read everything it had just written.
 //
 // Never for a clash only the person's own uncommitted edits make, which no rebase reaches: the card stays in conflict
-// and its next turn reads it. Nor for the resolve turn's own land (the caller checks): a resolve that clashed again is
-// not asked once more, the next land is pressed or the next turn lands the branch again.
+// and its next turn reads it. Nor for a resolve turn's own land that clashed on what it was asked to resolve (the caller
+// checks, ../clashes-anew.ts): the next land is pressed or the next turn lands the branch again.
 
 export const resolveConflictNow = async (
     services: Pick<Services, "agents" | "turns" | "logger">,

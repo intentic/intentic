@@ -18,7 +18,6 @@ import {
     resolvesAtOnce,
     settleLandBooks,
 } from "./turn-landing.js";
-import { landConflictPrompt } from "@intentic/sandbox-contract/events/land-conflict";
 import { conversationEntry, isolatedAgent } from "../registry/agents-store.testing.js";
 import { noteLandHeldForWake, takeLandHeldForWake } from "./wake-held.js";
 import type { PersistedAgent } from "../registry/agents-store.js";
@@ -60,13 +59,11 @@ describe("a land's clash", () => {
     const plain = isolatedAgent([], { id: "c" });
     const home = isolatedAgent([], { id: "h", identity: { home: true } });
     test.each([
-        ["an automatic land's", true, plain, "fix the bug", true],
-        ["a held land's", false, plain, "fix the bug", false],
-        ["a home's held land's", false, home, "fix the bug", true],
-        ["a resolve turn's own", true, plain, landConflictPrompt([{ repo: "root", clean: 0, paths: [{ path: "a.ts", reason: "diverged" }] }]), false],
-        ["a home's resolve turn's own", false, home, landConflictPrompt([]), false],
-    ] as const)("is %s sent back at once: %p", (_case, automatic, finished, prompt, sent) => {
-        expect(resolvesAtOnce(automatic, finished, prompt)).toBe(sent);
+        ["an automatic land's", true, plain, true],
+        ["a held land's", false, plain, false],
+        ["a home's held land's", false, home, true],
+    ] as const)("is %s sent back at once: %p", (_case, automatic, finished, sent) => {
+        expect(resolvesAtOnce(automatic, finished)).toBe(sent);
     });
 });
 

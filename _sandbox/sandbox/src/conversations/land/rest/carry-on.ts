@@ -5,12 +5,13 @@ import { turnComing } from "../../actor/conversation-holdings.js";
 import { type IsolatedAgent, isIsolated } from "../../registry/agents-store.js";
 import { subagentCountsOf } from "../../actor/subagent-roster.js";
 import { holdsChildren, landTargetOf, type LandTarget } from "../land-target.js";
-import { decideLanding, performLandingWrites } from "../turn-landing.js";
+import { resolveConflictNow } from "../settle/resolve-conflict.js";
+import { decideLanding, performLandingWrites, resolvesAtOnce } from "../turn-landing.js";
 import { landsLater, unlandable } from "./land-rest.js";
 
 export type CarryOnDeps = Pick<
     Services,
-    "agents" | "agentWorktrees" | "conversations" | "logger" | "sandboxSettings" | "activity" | "ruleFirings" | "auth" | "members" | "ownerEmail"
+    "agents" | "agentWorktrees" | "conversations" | "logger" | "sandboxSettings" | "activity" | "ruleFirings" | "auth" | "members" | "ownerEmail" | "turns"
 >;
 
 // Whether something it started is still at work and will report to it: the family lands once, with the turn those reports
@@ -47,7 +48,8 @@ export type RestingLand = (parent: IsolatedAgent) => Promise<LandResult>;
  * agent that is at work or to the conversation at the top. That one lands in the main tree under the sandbox's rules, as
  * its turn's close would, and its card asks the owner only where they hold it (until 2026-12-25 it always asked, in a
  * sandbox that lands everything by itself too). Not a parent whose last turn failed or was stopped (land-rest.ts), nor
- * into one that judges its children's work first. Never throws: the land that brought this on went through, and one that
+ * into one that judges its children's work first. A clash with the main tree goes back to that parent, as its turn's own
+ * would (settle/resolve-conflict.ts). Never throws: the land that brought this on went through, and one that
  * breaks here stays on that parent's card.
  */
 export const carryOn = async (services: CarryOnDeps, parentId: string, land: RestingLand): Promise<void> => {
@@ -66,6 +68,9 @@ export const carryOn = async (services: CarryOnDeps, parentId: string, land: Res
         }
         const landed = await land(parent);
         services.logger.info({ conversationId: parentId, landed: landed.landed, changed: landed.changed }, "agents: work a resting agent took from its child went on from there");
+        if (!landed.landed && resolvesAtOnce(target.kind === "main", parent)) {
+            await resolveConflictNow(services, parentId, landed.conflicts);
+        }
     } catch (error) {
         services.logger.warn({ err: error, conversationId: parentId }, "agents: work a resting agent took from its child could not go on, it waits on that agent's branch");
     }

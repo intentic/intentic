@@ -1194,6 +1194,17 @@ describe("the branch a runner delivers", () => {
         expect(atLanded).toEqual({ pushes: 2, head: tip });
     });
 
+    test("is said finished though the socket died before that word was read, off the next one", async () => {
+        const turns = createRemoteTurns();
+        const { services, through } = parent();
+        const script = [delta("a"), done, held];
+        const [, second] = await through([script, { turns, dieAfter: 2 }], [script, { turns }]);
+        const frames = await dispatched(services);
+        expect(frames.slice(-2)).toStrictEqual([done, held]);
+        expect(noticesOf(frames)).toEqual([]);
+        expect(second?.calls()).toContain("attachTurn:2");
+    });
+
     test("is not said finished when the last push failed, nor when the runner never said the turn was over", async () => {
         const { services, through } = parent();
         let pushes = 0;

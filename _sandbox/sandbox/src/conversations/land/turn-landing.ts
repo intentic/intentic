@@ -5,6 +5,7 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import type { Rule } from "@intentic/sandbox-contract/schemas/settings";
 import type { WorkspaceEvent } from "@intentic/sandbox-contract/schemas/automations";
 import { isLandConflict } from "@intentic/sandbox-contract/events/land-conflict";
+import { clashesAnew } from "./clashes-anew.js";
 import { landAgent, type LandOutcome } from "./land.js";
 import { afterLand } from "./rederive.js";
 import { landFailureOf } from "./land-failure.js";
@@ -212,10 +213,13 @@ const landingFacts = async (
 
 // Whether a land's clash goes straight back to its conversation (settle/resolve-conflict.ts) rather than waiting on its card:
 // where the work was meant to land by itself, and for a home, whose person presses nothing. Held work's clash waits for
-// a Resolve press, as its land waits for a Land press. A resolve turn's own clash is never sent back, recognised by its
-// prompt whoever sent it, so a clash that outlives one resolve cannot loop.
-export const resolvesAtOnce = (automatic: boolean, finished: Pick<IsolatedAgent, "identity">, prompt: string): boolean =>
-    (automatic || finished.identity.home === true) && !isLandConflict(prompt);
+// a Resolve press, as its land waits for a Land press.
+export const resolvesAtOnce = (automatic: boolean, finished: Pick<IsolatedAgent, "identity">): boolean => automatic || finished.identity.home === true;
+
+// Whether this turn is one a clash may be sent back from: any but a resolve turn, recognised by its prompt whoever sent
+// it, whose own clash goes back only where it is a new one (clashes-anew.ts), so one that outlives its resolve cannot loop.
+const mayResolveNext = async (deps: Pick<LandingDeps, "agentWorktrees">, turn: Pick<LandingTurn, "prompt">, finished: IsolatedAgent, landed: LandOutcome): Promise<boolean> =>
+    !isLandConflict(turn.prompt) || (await clashesAnew(deps.agentWorktrees, finished, landed));
 
 // A land that changed something: recorded, verified against the whole repository off the turn's clock where it reached
 // the tree, reported, and announced. One into a parent's checkout is recorded and framed only: the main tree did not
@@ -255,7 +259,7 @@ async function* recordLand(
         if (books.outcome === "conflict") {
             deps.perf.record("agent.land-conflict", 0, { id, resolveTurn: isLandConflict(turn.prompt) });
         }
-        if (books.outcome === "conflict" && resolvesAtOnce(automatic, finished, turn.prompt)) {
+        if (books.outcome === "conflict" && resolvesAtOnce(automatic, finished) && (await mayResolveNext(deps, turn, finished, landed))) {
             hooks.resolveConflict(id, landed.conflicts);
         }
         return;

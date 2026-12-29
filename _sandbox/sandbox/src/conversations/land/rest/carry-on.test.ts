@@ -5,6 +5,7 @@ import { unstubbed } from "@intentic/testing";
 import { pino } from "pino";
 import { childActor } from "../../../auth/principal.js";
 import type { Services } from "../../../composition.js";
+import { fakeTurns } from "../../../seams/turn-starter.testing.js";
 import { expectTurn } from "../../actor/conversation-holdings.js";
 import { type ConversationState, idleConversation } from "../../actor/conversation-state.js";
 import { NO_QUEUE } from "../../actor/conversation-queue.js";
@@ -87,6 +88,16 @@ describe("work a resting parent took from its child", () => {
         expect(landed).toEqual([]);
         await carryOn(servicesOf({ rules: LANDS }), "top", land);
         expect(landed).toEqual(["top"]);
+    });
+
+    it("goes back to the conversation at the top to resolve where it clashes with the main tree, and to no agent below it", async () => {
+        const clashed = async (): Promise<LandResult> => ({ landed: false, changed: true, conflicts: [{ repo: "root", paths: [{ path: "app.ts", reason: "diverged" }], clean: 0 }] });
+        const fake = fakeTurns();
+        const services = { ...servicesOf({ rules: LANDS }), turns: unstubbed<Services["turns"]>("turns", fake.turns) };
+        await carryOn(services, "mid", clashed);
+        expect(fake.started).toEqual([]);
+        await carryOn(services, "top", clashed);
+        expect(fake.started).toMatchObject([{ conversationId: "top", errand: "land-conflict", speaker: { kind: "sandbox" } }]);
     });
 
     it("is brought on by a child's clean ending alone: a turn that failed or was stopped landed nothing", async () => {

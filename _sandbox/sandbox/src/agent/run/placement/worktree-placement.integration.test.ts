@@ -136,15 +136,33 @@ describe("a runner's finished turn", () => {
         readonly prompt?: string;
         readonly frames?: readonly AgentEvent[];
         readonly signal?: AbortSignal;
+        // What the turn did in its checkout, committed on the runner; its own line in app.ts unless said.
+        readonly works?: (worktree: string) => Promise<void>;
         // What happened on the main line while the turn ran.
         readonly meanwhile?: (work: string) => Promise<void>;
     }
 
-    const ran = async (id: string, { rules = handsOffRules([]), autoLand, prompt = "ship it", frames = [...REMOTE, FINISHED], signal, meanwhile }: Remote = {}) => {
-        const made = await begun(id, { runner: "r-1" }, { sandboxSettings: { get: async () => ({ rules }) as Awaited<ReturnType<Services["sandboxSettings"]["get"]>> } });
-        if (autoLand !== undefined) {
-            await made.deps.agents.setAutoLand(id, autoLand);
+    const itsLine = async (worktree: string): Promise<void> => {
+        await writeFile(join(worktree, "app.ts"), "line one\nthe runner's work\n");
+        await commitIn(worktree, "the runner's commit");
+    };
+
+    const onRunner = (id: string, { rules = handsOffRules([]) }: Remote = {}) =>
+        begun(id, { runner: "r-1" }, { sandboxSettings: { get: async () => ({ rules }) as Awaited<ReturnType<Services["sandboxSettings"]["get"]>> } });
+
+    const ran = async (id: string, remote: Remote = {}) => {
+        const made = await onRunner(id, remote);
+        if (remote.autoLand !== undefined) {
+            await made.deps.agents.setAutoLand(id, remote.autoLand);
         }
+        return turnOn(made, id, remote);
+    };
+
+    const turnOn = async (
+        made: Awaited<ReturnType<typeof onRunner>>,
+        id: string,
+        { prompt = "ship it", frames = [...REMOTE, FINISHED], signal, works = itsLine, meanwhile }: Remote = {},
+    ) => {
         const settled: string[] = [];
         const handedBack: (readonly LandConflict[] | undefined)[] = [];
         const emitted: WorkspaceEvent[] = [];
@@ -159,8 +177,7 @@ describe("a runner's finished turn", () => {
                 dispatch: () =>
                     (async function* (): AsyncGenerator<AgentEvent> {
                         // Committed on the runner and delivered into the mirror before the turn's end is relayed.
-                        await writeFile(join(made.worktree, "app.ts"), "line one\nthe runner's work\n");
-                        await commitIn(made.worktree, "the runner's commit");
+                        await works(made.worktree);
                         await meanwhile?.(made.work);
                         yield* frames;
                     })(),
@@ -230,6 +247,32 @@ describe("a runner's finished turn", () => {
 
         const again = await ran("clashes-again", { meanwhile: clash, prompt: landConflictPrompt(CLASHED) });
         expect(again).toMatchObject({ handedBack: [], tree: "", onCard: { conflicts: [{ repo: "root" }] } });
+    });
+
+    // 2026-12-29 (cosmos-pfa7): the resolve was done as asked while two other conversations landed in the same files, and
+    // their clash waited on the card for a person to press Resolve a second time.
+    test("hands a resolve turn's clash back too when the main line moved again under what it resolved, never one it left standing", async () => {
+        const id = "keeps-moving";
+        const made = await onRunner(id);
+        const mainLine = (line: string) => async (work: string): Promise<void> => {
+            await writeFile(join(work, "app.ts"), `line one\n${line}\n`);
+            await commitIn(work, line);
+        };
+        // The agent's half of a resolve: its branch on the main line as it stands, holding both sides.
+        const resolves = async (worktree: string): Promise<void> => {
+            await gitOut(worktree, "reset", "-q", "--hard", "main");
+            await itsLine(worktree);
+        };
+        const prompt = landConflictPrompt(CLASHED);
+        expect((await turnOn(made, id, { meanwhile: mainLine("the owner's line") })).handedBack).toHaveLength(1);
+        expect((await turnOn(made, id, { prompt, works: resolves, meanwhile: mainLine("another conversation's line") })).handedBack).toMatchObject([
+            [{ repo: "root", paths: [{ path: "app.ts" }] }],
+        ]);
+        // A turn that resolved nothing meets the clash it was sent for, however far the main line went on meanwhile.
+        const stuck = await turnOn(made, id, { prompt, works: async () => {}, meanwhile: mainLine("a third line") });
+        expect(stuck).toMatchObject({ handedBack: [], tree: "", onCard: { conflicts: [{ repo: "root" }] } });
+        // Resolved with nothing new in the way, it lands.
+        expect(await turnOn(made, id, { prompt, works: resolves })).toMatchObject({ handedBack: [], landed: [{ landed: true }], tree: "M app.ts" });
     });
 });
 

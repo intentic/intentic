@@ -96,7 +96,7 @@ const resolvesByItself = async (deps: DriftNewsDeps, entry: IsolatedAgent): Prom
     }
     const span = entry.placement.repos.map(({ repo, base, landedTip }) => ({ repo, from: landedTip ?? base, dir: deps.agentWorktrees.worktreeDir(entry.id, repo) }));
     const decided = await decideLanding(deps, target, entry, undefined, span);
-    return resolvesAtOnce(decided.mode === "check", entry, DRIFT_OPENING);
+    return resolvesAtOnce(decided.mode === "check", entry);
 };
 
 // Who hears of it, decided before anything is said, so the mark can say it was asked before the asking.

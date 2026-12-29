@@ -39,6 +39,14 @@ const AWAKE_RECHECK_MS = 60_000;
 // How often the parent tells the runner how many frames it has: what a parent that restarted mid-turn reads on from.
 const ACK_EVERY_MS = 2_000;
 
+/* WHAT THE RUNNER SAYS AFTER `done` IS READ TO ITS END (2026-12-29). Its `landed` frame, the word this sandbox lands the
+   work on (runner-dispatch.ts), comes after `done`, while `done` is still being answered here: its branch and files brought
+   home, a minute on a busy machine. A socket replaced in that minute took the unread word with it, the turn read as over all
+   the same, and a hands-off sandbox landed nothing: the clash its close then only measured sat in Attention for a press.
+   How long the end of a turn waits for its runner to come back and say the rest: a new socket takes seconds, and past this
+   the branch does not come home either (deliverBranch), so there is nothing to land. */
+const RUNNER_TAIL_MS = 120_000;
+
 // Ceiling on asking the runner what it holds; a socket that does not answer within it is treated as gone.
 const ASK_MS = 15_000;
 
@@ -341,9 +349,43 @@ const afterStream = (context: RelayContext, cursor: RelayCursor, client: RunnerC
     return empty > MAX_EMPTY_REATTACHES ? { outcome: "lost", client } : "reattach";
 };
 
+// The frames after `done` of a turn whose stream died before its end, read on whichever socket the runner has now. Nothing
+// is said of the gap: to whoever reads the turn it is over. Answers with the socket it ended on.
+async function* readTail(context: RelayContext, cursor: RelayCursor, last: RunnerClient, frame: RelayFrame): AsyncGenerator<AgentEvent, RunnerClient> {
+    const deadline = Date.now() + RUNNER_TAIL_MS;
+    let client = last;
+    // The socket held now first, the very one the stream died on included: a stream can die alone.
+    let next = context.hub.client(context.runnerId);
+    for (;;) {
+        next ??= await context.hub.reconnected(context.runnerId, client, deadline - Date.now(), context.signal);
+        if (next === undefined) {
+            break;
+        }
+        client = next;
+        next = undefined;
+        const attempt = await pickUp(client, context, cursor.received);
+        if (attempt.kind === "over") {
+            return client;
+        }
+        if (attempt.kind === "gone") {
+            break;
+        }
+        if (attempt.kind === "attached" && (yield* drain(context, attempt.stream, { cursor, client }, frame)) === undefined) {
+            return client;
+        }
+    }
+    if (context.signal?.aborted !== true) {
+        context.logger.warn(
+            { id: context.conversationId, runner: context.runnerId, after: cursor.received },
+            "runner dispatch: what the runner said after the turn's done was not heard, so work it finished waits on its branch",
+        );
+    }
+    return client;
+}
+
 /**
- * The turn's frames from `first.open`, then, whenever the stream dies short of `done`, from wherever the runner reads on.
- * `frame` maps each frame to what is relayed for it (none drops it); every frame counts toward the cursor either way.
+ * The turn's frames from `first.open`, then, whenever the stream dies, from wherever the runner reads on, past `done`
+ * included. `frame` maps each frame to what is relayed for it (none drops it); every frame counts toward the cursor either way.
  */
 export async function* relayTurn(
     context: RelayContext,
@@ -374,6 +416,9 @@ export async function* relayTurn(
         if (next !== "reattach") {
             if (next.outcome === "lost") {
                 yield { kind: "error", message: `The runner "${context.runnerId}" keeps dropping this turn's stream as soon as it is opened, so this turn stops following it.` };
+            }
+            if (next.outcome === "done" && died !== undefined && context.signal?.aborted !== true) {
+                return { outcome: "done", client: yield* readTail(context, cursor, client, frame) };
             }
             return next;
         }

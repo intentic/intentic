@@ -19,6 +19,7 @@ import { planThreeWay, type ThreeWay, unwrittenThreeWay, writeThreeWay } from ".
 import { hiddenBeforeWrites, settleWrites, type Unhidden } from "./unhidden/unhidden.js";
 import { opt } from "../../opt.js";
 import type { IsolatedAgent, RepoRecord } from "../registry/agents-store.js";
+import type { ClashedRepo } from "../registry/land-marks.js";
 import type { AgentWorktrees } from "../worktrees/worktrees.js";
 import type { PerfTracker } from "../../system/resources/perf.js";
 import { assertLandable } from "./landable.js";
@@ -58,6 +59,8 @@ export interface LandOutcome extends LandResult {
     // Repos where the land wrote the whole branch rather than the remainder past the last land (wholeBranchPlan), each
     // with the anchor it measured from: what reads the land's span afterwards widens it there (widenedSpan).
     readonly wholeBranch?: readonly { readonly repo: string; readonly from: string }[];
+    // For each repo in `conflicts`, the commit its work clashed with, read under the land's own locks.
+    readonly clashed?: readonly ClashedRepo[];
 }
 
 // Re-diffed over the changes' own paths so rename pairing stays coherent; an empty set must return early since a bare
@@ -447,6 +450,17 @@ const writePlans = async (
     return { repos: plans.map(({ next }) => next), conflicts, resolving };
 };
 
+// What each refused repo clashed with; one whose checkout is gone clashed with no commit, and is left out.
+const clashedWith = async (run: LandRun, conflicts: readonly LandConflict[]): Promise<ClashedRepo[]> => {
+    const clashed = await Promise.all(
+        conflicts.map(async ({ repo }) => {
+            const onto = await headSha(writtenInto(run, repo), run.git).catch(() => undefined);
+            return onto === undefined ? [] : [{ repo, onto }];
+        }),
+    );
+    return clashed.flat();
+};
+
 export const landAgent = async (
     worktrees: AgentWorktrees,
     entry: IsolatedAgent,
@@ -494,14 +508,15 @@ export const landAgent = async (
                 // A refusal returns the original repo records, so a later land still applies the whole composed change.
                 const target = into === undefined ? {} : { into };
                 if (conflicts.length > 0) {
-                    return { landed: false, changed, repos: [...entry.placement.repos], diff, conflicts, ...target };
+                    return { landed: false, changed, repos: [...entry.placement.repos], diff, conflicts, clashed: await clashedWith(run, conflicts), ...target };
                 }
                 const hidden = into === undefined ? await time("write", "hidden", () => hiddenBeforeWrites(plannings.map(({ plan }) => (plan.write?.onto === undefined ? plan.write : undefined)), git)) : [];
                 const written = await writePlans(plannings.map(({ plan }) => plan), run);
                 const resolving = written.resolving.length > 0 ? { resolving: written.resolving } : {};
                 const unhidden = opt("unhidden", await time("write", "settle", () => settleWrites(hidden, new Set(written.conflicts.map(({ repo }) => repo)), git)));
                 if (written.conflicts.length > 0) {
-                    return { landed: false, changed, repos: written.repos, diff, conflicts: refusalInto(written.conflicts, into), ...resolving, ...unhidden, ...target };
+                    const clashed = await clashedWith(run, written.conflicts);
+                    return { landed: false, changed, repos: written.repos, diff, conflicts: refusalInto(written.conflicts, into), clashed, ...resolving, ...unhidden, ...target };
                 }
                 // Every write went through: the main tree derives its own files from them, after this land (rederive.ts).
                 const rederive = opt("rederive", into === undefined ? rederiveWrites(plannings.map(({ plan }) => (plan.write?.onto === undefined ? plan.write : undefined))) : undefined);

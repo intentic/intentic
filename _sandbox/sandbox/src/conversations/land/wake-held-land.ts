@@ -1,8 +1,9 @@
-import { decideLanding, performLandingWrites } from "./turn-landing.js";
+import { decideLanding, performLandingWrites, resolvesAtOnce } from "./turn-landing.js";
 import { isIsolated } from "../registry/agents-store.js";
 import { landByHandLeased, type LandByHandDeps } from "./land-by-hand.js";
 import { landsLater, unlandable } from "./rest/land-rest.js";
 import { landTargetOf } from "./land-target.js";
+import { resolveConflictNow } from "./settle/resolve-conflict.js";
 import { takeLandHeldForWake } from "./wake-held.js";
 
 // THE LAND A WAKE HELD, run once the wake goes away without firing. A turn that ends while the conversation will run
@@ -11,7 +12,8 @@ import { takeLandHeldForWake } from "./wake-held.js";
 // person stops what it waits on and then lands it by hand: on 2026-10-12 a finished conversation sat 38 minutes behind
 // a demo server its turn had left running, and landed only on the second press. Stopping the wait is now the whole of
 // it: the skipped land runs here, deciding as the close would have (the rules, the turn's own answer to landing by
-// itself) and landing as a person's press does (land-by-hand.ts).
+// itself) and landing as a person's press does (land-by-hand.ts). Nobody pressed it, though, so its clash with the main tree
+// goes back to the conversation as the close's would (settle/resolve-conflict.ts).
 
 export type WakeHeldLandDeps = LandByHandDeps;
 
@@ -47,6 +49,9 @@ export const landHeldForWake = async (services: WakeHeldLandDeps, conversationId
         }
         const landed = await land(services, entry, "check", "outstanding");
         services.logger.info({ conversationId, landed: landed.landed, changed: landed.changed }, "agents: the wake its land waited on went away, and the land it held ran");
+        if (!landed.landed && resolvesAtOnce(target.kind === "main", entry)) {
+            await resolveConflictNow(services, conversationId, landed.conflicts);
+        }
     } catch (error) {
         services.logger.warn({ err: error, conversationId }, "agents: the land a wake held could not run, the work waits on its branch");
     }

@@ -7,7 +7,8 @@ import type { PersistedAgent } from "./agents-store.js";
 // tree still owes (land/version-landed.ts), and the land a turn's close skipped because a wake was armed
 // (land/wake-held.ts). Both are kept on the conversation's record, written the moment they begin and cleared the moment
 // they are answered, so the boot finds exactly what was still owed. Added 2026-10-19, optional: a row written before it
-// owes nothing. A third (2026-11-19): held work found no longer merging, kept so a restart does not tell it again.
+// owes nothing. A third (2026-11-19): held work found no longer merging, kept so a restart does not tell it again. A fourth
+// (2026-12-29): what a refused land clashed with, which the resolve turn it asks for is read against (land/clashes-anew.ts).
 
 // One repo of a held branch that stopped merging into what it lands on (overlap/branch-drift.ts): the commit of that line it was
 // tried onto, and the files that would not merge, each with the conversations whose landed commits changed it since.
@@ -19,6 +20,10 @@ export const DriftRepoSchema = z.object({
     more: z.number().optional(),
 });
 export type DriftRepo = z.infer<typeof DriftRepoSchema>;
+
+// One repo a land refused, and the commit of the checkout it was to land into that it clashed with.
+const ClashedRepoSchema = z.object({ repo: z.string(), onto: z.string() });
+export type ClashedRepo = z.infer<typeof ClashedRepoSchema>;
 
 export const LandMarksSchema = z.object({
     // When a land reached the main tree whose version commit (and drafted subject) has not been written yet; cleared by
@@ -32,6 +37,9 @@ export const LandMarksSchema = z.object({
     // once; `asked` says a resolve turn, or its parent, was asked to fix it this time, which is asked once until it clears.
     // Added 2026-11-19, optional: a row from before it has never been found drifting.
     drift: z.object({ at: z.number(), tips: z.string(), asked: z.boolean().optional(), repos: z.array(DriftRepoSchema) }).optional(),
+    // What the last land or measure refused on, beside the conflicts its card shows; gone with the first that is not refused.
+    // Added 2026-12-29, optional: a row from before it says nothing of what it clashed with.
+    clashed: z.array(ClashedRepoSchema).optional(),
 });
 export type LandMarks = z.infer<typeof LandMarksSchema>;
 
@@ -46,10 +54,10 @@ export const owesVersionCommit = (outcome: { readonly landed: boolean; readonly 
     outcome.landed && outcome.changed && outcome.into === undefined;
 
 // The marks with every absent one left out, none at all when nothing is owed: what a record keeps.
-const kept = ({ versionPending, wakeHeld, drift }: LandMarks): LandMarks | undefined =>
-    versionPending === undefined && wakeHeld === undefined && drift === undefined
+const kept = ({ versionPending, wakeHeld, drift, clashed }: LandMarks): LandMarks | undefined =>
+    versionPending === undefined && wakeHeld === undefined && drift === undefined && clashed === undefined
         ? undefined
-        : { ...opt("versionPending", versionPending), ...opt("wakeHeld", wakeHeld), ...opt("drift", drift) };
+        : { ...opt("versionPending", versionPending), ...opt("wakeHeld", wakeHeld), ...opt("drift", drift), ...opt("clashed", clashed) };
 
 // The record with these marks, the field dropped when none is left, so a record that owes nothing reads as before.
 const withLandMarks = (entry: PersistedAgent, marks: LandMarks): PersistedAgent => {
@@ -68,9 +76,19 @@ export interface LandMarkBooks {
 }
 
 // The record as a land leaves it: one that reached the main tree owes its version commit from that write on, so a
-// restart before the commit still makes it (version-landed.ts settlePendingVersions).
-export const markedOnLand = (entry: PersistedAgent, outcome: Parameters<typeof owesVersionCommit>[0]): PersistedAgent =>
-    owesVersionCommit(outcome) ? withLandMarks(entry, { ...landMarksOf(entry), versionPending: Date.now() }) : entry;
+// restart before the commit still makes it (version-landed.ts settlePendingVersions), and one refused says what it clashed
+// with, as its silence clears that, the way it clears the conflicts themselves (agents-registry.ts recordLanded).
+export const markedOnLand = (
+    entry: PersistedAgent,
+    outcome: Parameters<typeof owesVersionCommit>[0] & { readonly clashed?: readonly ClashedRepo[] | undefined },
+): PersistedAgent => {
+    const { clashed: _before, ...marks } = landMarksOf(entry);
+    return withLandMarks(entry, {
+        ...marks,
+        ...(owesVersionCommit(outcome) ? { versionPending: Date.now() } : {}),
+        ...opt("clashed", outcome.clashed === undefined ? undefined : [...outcome.clashed]),
+    });
+};
 
 // AgentsRegistry.amendLandMarks over the registry's own books: written at once, never broadcast (nothing on a card reads
 // them), and no write at all when the change leaves them as they were.
