@@ -11,15 +11,15 @@
         "directory": "_sandbox/sandbox"
     },
     "scripts": {
-        "indexes": "node scripts/write-indexes.mjs",
-        "prebuild": "node scripts/write-indexes.mjs",
+        "indexes": "bun scripts/write-indexes.mjs",
+        "prebuild": "bun scripts/write-indexes.mjs",
         "build": "node ../../_tools/scripts/lib/with-test-slots.mjs 6 -- tsc && tsc -p tsconfig.bench.json",
-        "pretypecheck": "node scripts/write-indexes.mjs && (node scripts/conversion-checks-fresh.mjs || bun --conditions=@intentic/src src/store/shapes/write-state-shapes.ts --checks)",
+        "pretypecheck": "bun scripts/write-indexes.mjs && (bun scripts/conversion-checks-fresh.mjs || bun --conditions=@intentic/src src/store/shapes/write-state-shapes.ts --checks)",
         "typecheck": "bun check -p tsconfig.test.json",
         "watch": "tsc --build --watch",
-        "predev": "node scripts/write-indexes.mjs",
-        "dev": "tsx watch ./src/main.ts",
-        "pretest": "node scripts/write-indexes.mjs",
+        "predev": "bun scripts/write-indexes.mjs",
+        "dev": "bun --watch --conditions=@intentic/src ./src/main.ts",
+        "pretest": "bun scripts/write-indexes.mjs",
         "test": "suites --worker-gib=2",
         "test:watch": "suites --watch",
         "e2e": "INTENTIC_E2E=1 suites e2e",
@@ -27,12 +27,12 @@
         "e2e:capabilities": "INTENTIC_E2E_CAPABILITIES=1 suites conformance.e2e",
         "eval:automations": "suites --manual automation-requests.eval",
         "bench:ademark": "bun bench/ademark/ademark-bench.ts",
-        "bench:agents": "tsx bench/agent-bench.ts",
-        "bench:browser-corpus": "tsx bench/browser-corpus-stats.ts",
-        "bench:browser-cost": "tsx bench/browser-cost.ts",
+        "bench:agents": "bun --conditions=@intentic/src bench/agent-bench.ts",
+        "bench:browser-corpus": "bun --conditions=@intentic/src bench/browser-corpus-stats.ts",
+        "bench:browser-cost": "bun --conditions=@intentic/src bench/browser-cost.ts",
         "bench:harbor": "BUN_OPTIONS=--conditions=@intentic/src bun bench/harbor/harbor-bench.ts",
-        "bench:home": "tsx bench/home-cost-stats.ts",
-        "bench:trim": "tsx bench/trim-bench.ts"
+        "bench:home": "bun --conditions=@intentic/src bench/home-cost-stats.ts",
+        "bench:trim": "bun --conditions=@intentic/src bench/trim-bench.ts"
     },
     "dependencies": {
         "@agentclientprotocol/sdk": "catalog:",
@@ -112,7 +112,6 @@
         "@types/ws": "catalog:",
         "typescript": "catalog:",
         "pino-pretty": "catalog:",
-        "testcontainers": "catalog:",
-        "tsx": "catalog:"
+        "testcontainers": "catalog:"
     }
 }

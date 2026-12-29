@@ -59,7 +59,9 @@ it(`cuts the page along what lies over it, rounded as the plate that fills it, a
     anchor.append(surface(`plate`, `border-top-left-radius: 13px`, [40, 80, 200, 300]));
     const plain = surface(`plain`, ``, [400, 80, 200, 300]);
     plain.append(surface(`row`, `border-top-left-radius: 9px`, [410, 90, 180, 30]));
-    const { whole, cuts } = coversOver(stage, [menu, anchor, plain, surface(`above`, ``, [0, 0, 200, 100])]);
+    const above = surface(`above`, ``, [0, 0, 200, 100]);
+    document.body.append(menu, anchor, plain, above);
+    const { whole, cuts } = coversOver(stage, [menu, anchor, plain, above]);
     expect(whole).toBe(false);
     expect(cuts[0]).toEqual({ x: 40, y: 80, width: 200, height: 300, round: 8 });
     expect(cuts.map(({ round }) => round)).toEqual([8, 13, 0]);

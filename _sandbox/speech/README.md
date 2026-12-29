@@ -7,7 +7,6 @@ The routes stay in the daemon (`@intentic/sandbox`), which hands this package th
 ## Rules
 
 - Each local engine runs in its own child process. Idle memory is freed, a native crash stays contained, and sherpa-onnx's ONNX Runtime never meets the one OCR loads.
-- From source under node, the child starts through `tsx`, which is why it is a dev dependency.
 - One speech process serves everyone and does one thing at a time. A person's phrase goes before a listener's.
 - A microphone waiting for its name keeps the model loaded for as long as it listens, and its phrases are heard with a bias towards that name.
 - A phrase nobody speaks in is answered with no words before a model sees it.

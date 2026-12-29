@@ -1,5 +1,4 @@
 import { type ChildProcess, fork } from "node:child_process";
-import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 // The daemon's side of a process that holds models in memory: dictation's (speech-engine.ts) and the voices'
@@ -63,11 +62,9 @@ export const shortNow = async (short: ModelProcessDeps["short"]): Promise<boolea
     // a memory reading that fails measures nothing, and nothing measured is never short.
     (await short?.().catch(() => false)) === true;
 
-// The worker, through tsx when this runs from source under node; bun runs TypeScript itself.
 const forkWorker = (worker: URL): ChildProcess => {
     const source = import.meta.url.endsWith(".ts");
-    const execArgv = source && process.versions["bun"] === undefined ? ["--import", createRequire(import.meta.url).resolve("tsx")] : [];
-    return fork(`${fileURLToPath(worker)}${source ? ".ts" : ".js"}`, [], { execArgv, serialization: "advanced", stdio: ["ignore", "ignore", "pipe", "ipc"] });
+    return fork(`${fileURLToPath(worker)}${source ? ".ts" : ".js"}`, [], { serialization: "advanced", stdio: ["ignore", "ignore", "pipe", "ipc"] });
 };
 
 interface IdleClock {

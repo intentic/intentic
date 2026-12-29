@@ -426,7 +426,7 @@ const environmentContents = (): EnvironmentContents => ({
             tools: [
                 { name: `playwright`, version: `1.56.2` },
                 { name: `chromium`, version: `140.0.7339` },
-                { name: `node`, version: `24.22.1` },
+                { name: `node`, version: `26.15.1` },
                 { name: `xvfb-run` },
             ],
             extras: 34,
@@ -479,7 +479,7 @@ const environmentContents = (): EnvironmentContents => ({
             name: `Node.js`,
             origin: `base`,
             state: `active`,
-            tools: [{ name: `node`, version: `24.22.1` }],
+            tools: [{ name: `node`, version: `26.15.1` }],
             purpose: `The runtime everything JavaScript in here runs on.`,
         },
         {

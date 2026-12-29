@@ -37,20 +37,20 @@ const pointer = (type: string, clientY: number): PointerEvent => new PointerEven
 
 it(`steps into a tall picture where it was read to, and back to its rest from there`, async () => {
     const { pane, placed } = await show({ width: 768, height: 9000 });
-    expect(placed()).toBe(`translate3d(0px, 0px, 0) scale(0.5)`);
+    expect(placed()).toBe(`translate3d(0px, 0px, 0px) scale(0.5)`);
 
     pane.setPointerCapture = () => {};
     pane.dispatchEvent(pointer(`pointerdown`, 500));
     pane.dispatchEvent(pointer(`pointermove`, 400));
     pane.dispatchEvent(pointer(`pointerup`, 400));
     await nextTick();
-    expect(placed()).toBe(`translate3d(0px, -100px, 0) scale(0.5)`);
+    expect(placed()).toBe(`translate3d(0px, -100px, 0px) scale(0.5)`);
 
     pane.dispatchEvent(new MouseEvent(`dblclick`, { bubbles: true }));
     await nextTick();
-    expect(placed()).toBe(`translate3d(0px, -250px, 0) scale(1.25)`);
+    expect(placed()).toBe(`translate3d(0px, -250px, 0px) scale(1.25)`);
 
     pane.dispatchEvent(new MouseEvent(`dblclick`, { bubbles: true }));
     await nextTick();
-    expect(placed()).toBe(`translate3d(0px, 0px, 0) scale(0.5)`);
+    expect(placed()).toBe(`translate3d(0px, 0px, 0px) scale(0.5)`);
 });

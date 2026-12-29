@@ -1,4 +1,5 @@
 diff --git a/esm/vs/base/browser/ui/codicons/codicon/codicon.css b/esm/vs/base/browser/ui/codicons/codicon/codicon.css
+index c4a0e75..9c00467 100644
 --- a/esm/vs/base/browser/ui/codicons/codicon/codicon.css
 +++ b/esm/vs/base/browser/ui/codicons/codicon/codicon.css
 @@ -3,14 +3,8 @@
@@ -32,6 +33,7 @@ diff --git a/esm/vs/base/browser/ui/codicons/codicon/codicon.css b/esm/vs/base/b
 +	mask: var(--intentic-editor-icon, var(--intentic-icon-code)) center / contain no-repeat;
 +}
 diff --git a/esm/vs/editor/contrib/inlineProgress/browser/inlineProgressWidget.css b/esm/vs/editor/contrib/inlineProgress/browser/inlineProgressWidget.css
+index cb376ac..4afdbe9 100644
 --- a/esm/vs/editor/contrib/inlineProgress/browser/inlineProgressWidget.css
 +++ b/esm/vs/editor/contrib/inlineProgress/browser/inlineProgressWidget.css
 @@ -25,6 +25,5 @@
@@ -43,9 +45,10 @@ diff --git a/esm/vs/editor/contrib/inlineProgress/browser/inlineProgressWidget.c
 +	--intentic-editor-icon: var(--intentic-icon-close);
  }
 diff --git a/esm/vs/platform/theme/browser/iconsStyleSheet.js b/esm/vs/platform/theme/browser/iconsStyleSheet.js
+index 2554e16..4ddaf55 100644
 --- a/esm/vs/platform/theme/browser/iconsStyleSheet.js
 +++ b/esm/vs/platform/theme/browser/iconsStyleSheet.js
-@@ -19,39 +19,18 @@
+@@ -19,39 +19,18 @@ export function getIconsStyleSheet(themeService) {
          dispose: () => disposable.dispose(),
          onDidChange: onDidChangeEmmiter.event,
          getCSS() {
@@ -77,8 +80,7 @@ diff --git a/esm/vs/platform/theme/browser/iconsStyleSheet.js b/esm/vs/platform/
 -                    rootAttribs.push(css.inline `${contentVar}: ${css.stringValue(definition.fontCharacter)}; ${fontFamilyVar}: 'codicon';`);
 -                    rules.push(css.inline `.codicon-${css.className(contribution.id)}:before { content: ${css.stringValue(definition.fontCharacter)}; }`);
 -                }
-+                rules.push(css.inline `.codicon-${css.className(contribution.id)}:before { --intentic-editor-icon: var(--intentic-icon-${css.className(base.id)}, var(--intentic-icon-code)); }`);
-             }
+-            }
 -            for (const id in usedFontIds) {
 -                const definition = usedFontIds[id];
 -                const fontWeight = definition.weight ? css.inline `font-weight: ${css.identValue(definition.weight)};` : css.inline ``;
@@ -88,7 +90,8 @@ diff --git a/esm/vs/platform/theme/browser/iconsStyleSheet.js b/esm/vs/platform/
 -                    src.push(css.inline `${css.asCSSUrl(l.location)} format(${css.stringValue(l.format)})`);
 -                }
 -                rules.push(css.inline `@font-face { src: ${src.join(', ')}; font-family: ${css.stringValue(id)};${fontWeight}${fontStyle} font-display: block; }`);
--            }
++                rules.push(css.inline `.codicon-${css.className(contribution.id)}:before { --intentic-editor-icon: var(--intentic-icon-${css.className(base.id)}, var(--intentic-icon-code)); }`);
+             }
 -            rules.push(css.inline `:root { ${rootAttribs.join(' ')} }`);
              return rules.join('\n');
          }

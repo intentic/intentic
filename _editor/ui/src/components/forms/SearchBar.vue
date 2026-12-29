@@ -1,7 +1,7 @@
 <!-- The app's one search field, in `panel` (a popover's borderless first band) or `field` (a soft, filled box above a list) dress. -->
 <script setup lang="ts">
 import { keyCap } from "../../lib/input/keys.js";
-import { twMerge } from "tailwind-merge";
+import { twMerge } from "tailwind-variants";
 import { computed, onBeforeUnmount, onMounted, ref, useAttrs, watch } from "vue";
 import Icon from "../primitives/Icon.vue";
 import type { IconName } from "../../icons/iconSets.js";

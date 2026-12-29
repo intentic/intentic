@@ -9,9 +9,9 @@
 /// A page is raw BGRX rows, `--size` of them. The report is the page's `document.title` ("done") and `window.report`, and is
 /// printed here. `?packed=0` opens it as a viewer that does not ask for exact copies.
 ///
-/// The two scripts, from `_editor/web/src/models/browsers/media`: `esbuild worker/decodeWorker.ts --bundle --format=esm
-/// --outfile=decodeWorker.js` and `esbuild mediaPicture.ts --bundle --format=esm --conditions=@intentic/src
-/// '--define:import.meta.env={"BASE_URL":"/"}' --outfile=mediaPicture.js`.
+/// The two scripts, from `_editor/web/src/models/browsers/media`: `bun build worker/decodeWorker.ts
+/// --outfile=decodeWorker.js` and `bun build mediaPicture.ts --conditions=@intentic/src
+/// --define 'import.meta.env={"BASE_URL":"/"}' --outfile=mediaPicture.js`.
 namespace browserbench
 
 const EXACT: str = "exact"

@@ -86,7 +86,7 @@ test.each([
     ["an end date already past", { source: NPM, expiresAt: Date.now() - 1_000 }, /end date has already passed/],
     ["a cron that does not parse", { trigger: { kind: "schedule", cron: "every friday" } }, /invalid cron/],
     ["a cron that parses but never comes round", { trigger: { kind: "schedule", cron: "2020-01-01T00:00:00" } }, /no next run/],
-    ["a cron on a day that does not exist", { trigger: { kind: "schedule", cron: "2026-02-30T10:00:00" } }, /no next run/],
+    ["a cron on a day that does not exist", { trigger: { kind: "schedule", cron: "2026-02-30T10:00:00" } }, /invalid cron/],
     ["a source nobody declares", { trigger: listens("rooms") }, /unknown listener provider/],
     ["an event its source lacks", { trigger: listens("s2s", "contact_request") }, /has no event type "contact_request"/],
     ["a wait on messages nobody keeps", { trigger: { kind: "listener", provider: "s2s", maxDelayMinutes: 30 } }, /is lost, so it cannot wait/],

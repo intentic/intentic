@@ -1,5 +1,5 @@
 import { cp, mkdir, rename } from "node:fs/promises";
-import hostPath, { dirname, join, type PlatformPath } from "node:path";
+import hostPath, { dirname, join } from "node:path";
 import { errnoCode, errorMessage } from "@intentic/base/errors";
 import { type ProcedureHandler, refuse } from "@intentic/contract-serve";
 import { STATE_DIR } from "@intentic/sandbox-contract";
@@ -48,7 +48,7 @@ const nameOf = (segments: readonly string[]): string => segments.at(-1) ?? ``;
 // Whether an entry moved or copied from `from` to `to` would land inside itself: the folder `to` goes in is `from` or
 // below it. Asked of that folder, not of `to` itself, so a rename to another spelling of the entry's own name
 // (`Report.docx` to `report.docx`, one path to Windows) is not taken for one.
-export const intoItself = (from: string, to: string, rules: PlatformPath = hostPath): boolean => within(from, rules.dirname(to), rules);
+export const intoItself = (from: string, to: string, rules: typeof hostPath = hostPath): boolean => within(from, rules.dirname(to), rules);
 
 // A resolved path's real place, or the refusal a route answers with.
 const foundOr = (resolved: Resolved, name: string): string => {

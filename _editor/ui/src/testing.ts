@@ -54,7 +54,7 @@ export const stubReducedMotion = (reduces: boolean): (() => void) => {
     globalThis.matchMedia = (query: string): MediaQueryList => {
         const answer = real.call(globalThis, query);
         // A move reads only `matches`; the rest of the query is the real one, so a bound query still subscribes.
-        return query.includes(`reduced-motion`) ? Object.assign(Object.create(answer), { matches: reduces }) : answer;
+        return query.includes(`reduced-motion`) ? Object.create(answer, { matches: { value: reduces } }) : answer;
     };
     return () => {
         globalThis.matchMedia = real;

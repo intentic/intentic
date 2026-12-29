@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type { SendOptions } from "@cursor/sdk";
 import { HISTORY_ROOT } from "@intentic/constants";
 import { unstubbed } from "@intentic/testing";
@@ -13,7 +13,8 @@ import { makeOwnedDir } from "@intentic/testing/owned-dir";
 import { requires } from "@intentic/testing/requires";
 import type { Logger } from "pino";
 import { createTurnIsolation, startAnchor } from "../../conversations/worktrees/isolation.js";
-import { type CursorHost, type CursorRuntimeSpawn, namespacedHost, type RuntimeProcess, runtimeCommand } from "./cursor-host.js";
+import { bundledForNode } from "../../harness/on-node.testing.js";
+import { type CursorHost, type CursorRuntimeSpawn, namespacedHost, type RuntimeProcess } from "./cursor-host.js";
 import type { CodedError, HostMessage } from "./cursor-runtime-protocol.js";
 
 // The real runtime process (cursor-agent-runtime.ts) under node, driving a stand-in SDK module that reports what the
@@ -61,7 +62,9 @@ afterAll(() => {
 });
 
 // Node, not the suite's own bun, runs the runtime, as node runs the daemon.
-const command = { file: "node", args: runtimeCommand().args };
+const runtimeFile = join(scratch, "cursor-agent-runtime.mjs");
+writeFileSync(runtimeFile, await bundledForNode(fileURLToPath(new URL("cursor-agent-runtime.ts", import.meta.url))));
+const command = { file: "node", args: [runtimeFile] };
 
 // What the nsenter argv would have run, run directly: the channel and the runtime without the namespace.
 const withoutNamespace: CursorRuntimeSpawn = (_command, args) => {

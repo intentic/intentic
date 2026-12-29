@@ -1,7 +1,7 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { client, methods, type RequestPermissionRequest, type RequestPermissionResponse, type SessionNotification } from "@agentclientprotocol/sdk/unstable";
+import { client, methods, PROTOCOL_VERSION, type RequestPermissionRequest, type RequestPermissionResponse, type SessionNotification } from "@agentclientprotocol/sdk/unstable";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { fakeDaemon } from "./__fixtures__/fake-daemon.js";
 import { bridgeAgentApp } from "./bridge.js";
@@ -46,6 +46,7 @@ const harness = async (scenario: (prompt: string) => AgentEvent[]): Promise<Harn
 // One fresh editor session, and a way to prompt in it.
 const open = async (h: Harness) => {
     const conn = h.connect();
+    await conn.agent.request(methods.agent.initialize, { protocolVersion: PROTOCOL_VERSION });
     const { sessionId } = await conn.agent.request(methods.agent.session.new, { cwd: "/home/me/mirror", mcpServers: [] });
     const say = (text: string) => conn.agent.request(methods.agent.session.prompt, { sessionId, prompt: [{ type: "text", text }] });
     return { conn, sessionId, say };

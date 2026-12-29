@@ -25,7 +25,7 @@ const PLACED = "fair-sage-ey2r";
 interface ParentSeen {
     readonly conversation: string | undefined;
     readonly path: string;
-    readonly query: Record<string, string>;
+    readonly query: Record<string, string | undefined>;
 }
 let parent: ServerType;
 let parentUrl: string;

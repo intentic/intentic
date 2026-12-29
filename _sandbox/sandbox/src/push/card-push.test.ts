@@ -4,7 +4,7 @@ import { TranscriptFold } from "@intentic/sandbox-contract/transcript-fold";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
 import pino from "pino";
-import webpush from "web-push";
+import * as webpush from "web-push";
 import type { Services } from "../composition.js";
 import { parkedCards, type StandingYes } from "../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../conversations/registry/agents-registry.testing.js";
@@ -37,7 +37,6 @@ interface Pushed {
 const stubSends = (landing: Promise<void>) => {
     const reached: Pushed[] = [];
     let asked = false;
-    jest.spyOn(webpush, "setVapidDetails").mockImplementation(() => undefined);
     jest.spyOn(webpush, "sendNotification").mockImplementation(async (_target, payload) => {
         asked = true;
         await landing;

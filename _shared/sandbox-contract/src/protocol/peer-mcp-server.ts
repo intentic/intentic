@@ -1,5 +1,5 @@
 // Named imports rather than the `z` namespace: this module is bundled into the browser extension, where the
-// namespace keeps zod's 60 locales (~250 kB) that esbuild can otherwise drop. _devices/webext/scripts/size-budget.mjs holds the ceiling.
+// namespace keeps zod's 60 locales (~250 kB) that the bundler can otherwise drop. _devices/webext/scripts/size-budget.mjs holds the ceiling.
 import { prettifyError, toJSONSchema } from "zod";
 import type * as z from "zod";
 import { isRecord } from "@intentic/base/escape";

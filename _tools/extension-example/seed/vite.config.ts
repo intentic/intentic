@@ -15,7 +15,7 @@ export default defineConfig({
             // Keeps only the contract modules the code imports: they are declarations, but the package does not say so.
             treeshake: { moduleSideEffects: (id: string) => (SIDE_EFFECT_FREE.test(id) ? false : undefined) },
             // Whitespace too, which a library build keeps for a downstream bundler this bundle never meets.
-            output: { inlineDynamicImports: true, minify: true },
+            output: { codeSplitting: false, minify: true },
         },
     },
 });

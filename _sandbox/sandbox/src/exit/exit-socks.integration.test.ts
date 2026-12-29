@@ -59,7 +59,7 @@ const received = (socket: Socket, count: number): Promise<Buffer> =>
     new Promise((resolve) => {
         let seen = Buffer.alloc(0);
         socket.on("close", () => resolve(seen));
-        socket.on("data", (chunk) => {
+        socket.on("data", (chunk: Buffer) => {
             seen = Buffer.concat([seen, chunk]);
             if (seen.length >= count) {
                 resolve(seen);

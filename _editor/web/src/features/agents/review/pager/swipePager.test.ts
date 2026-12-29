@@ -119,7 +119,7 @@ describe(`a phone's agent pages`, () => {
         const { chat, changes, inChat } = await mount();
         await drag(inChat, -200);
         expect(page.value).toBe(`changes`);
-        expect(chat.style.transform).toBe(`translate3d(-100%, 0, 0)`);
+        expect(chat.style.transform).toBe(`translate3d(-100%, 0px, 0px)`);
         expect(chat.style.visibility).toBe(`hidden`);
         expect(changes()?.style.transform).toBe(``);
         expect(chat.hasAttribute(`inert`)).toBe(true);
@@ -134,8 +134,8 @@ describe(`a phone's agent pages`, () => {
         touch(inChat, `touchmove`, { x: 170, y: 300 });
         touch(inChat, `touchmove`, { x: 140, y: 300 });
         // Both pages drawn mid-move, each at its distance from the finger.
-        expect(chat.style.transform).toBe(`translate3d(-20%, 0, 0)`);
-        expect(changes()?.style.transform).toBe(`translate3d(80%, 0, 0)`);
+        expect(chat.style.transform).toBe(`translate3d(-20%, 0px, 0px)`);
+        expect(changes()?.style.transform).toBe(`translate3d(80%, 0px, 0px)`);
         expect(changes()?.style.visibility).toBe(``);
         touch(inChat, `touchend`, { x: 140, y: 300 }, (clock += 200));
         await nextTick();
@@ -171,7 +171,7 @@ describe(`a phone's agent pages`, () => {
         page.value = `changes`;
         await nextTick();
         await nextTick();
-        expect(chat.style.transform).toBe(`translate3d(-100%, 0, 0)`);
+        expect(chat.style.transform).toBe(`translate3d(-100%, 0px, 0px)`);
         expect(changes()?.style.transform).toBe(``);
         page.value = `chat`;
         pages.value = [`chat`];

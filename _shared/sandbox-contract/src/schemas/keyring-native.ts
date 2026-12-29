@@ -1,5 +1,5 @@
 // Named imports rather than the `z` namespace, and nothing from schemas/keyring.ts: this module is bundled into the
-// browser extension, where the namespace keeps zod's locales (~330 kB) that esbuild can otherwise drop
+// browser extension, where the namespace keeps zod's locales (~330 kB) that the bundler can otherwise drop
 // (_devices/webext/scripts/size-budget.mjs holds the ceiling). The three schemas it shares with keyring.ts are spelled
 // again below, and keyring-native.test.ts holds them equal.
 import { array, boolean, discriminatedUnion, enum as zEnum, literal, number, object, string, union } from "zod";

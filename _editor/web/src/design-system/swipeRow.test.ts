@@ -76,7 +76,7 @@ describe(`a swipeable row`, () => {
         expect(committed).toBe(1);
         expect(clicked).toBe(0);
         // Gone off its own edge, where it stays until whoever owns it takes it away.
-        expect(body(row).style.transform).toBe(`translate3d(-${WIDTH + 24}px, 0, 0)`);
+        expect(body(row).style.transform).toBe(`translate3d(-${WIDTH + 24}px, 0px, 0px)`);
     });
 
     it(`springs back short of the line, and floods the action's colour only past it`, async () => {
@@ -85,7 +85,7 @@ describe(`a swipeable row`, () => {
         const pane = row.querySelector(`.swipe-pane`)!;
         press(card, `pointerdown`, 280);
         press(card, `pointermove`, 240);
-        expect(body(row).style.transform).toBe(`translate3d(-40px, 0, 0)`);
+        expect(body(row).style.transform).toBe(`translate3d(-40px, 0px, 0px)`);
         expect(pane.hasAttribute(`data-armed`)).toBe(false);
         press(card, `pointermove`, 150);
         expect(pane.hasAttribute(`data-armed`)).toBe(true);

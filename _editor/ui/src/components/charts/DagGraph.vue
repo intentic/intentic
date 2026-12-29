@@ -1,11 +1,11 @@
 <!-- Domain-agnostic, read-only DAG renderer: dagre positions nodes, Vue Flow pans/zooms. -->
 <script setup lang="ts" generic="T">
-import { VueFlow, BaseEdge, Handle, Position } from "@vue-flow/core";
-import type { Edge, Node, VueFlowStore } from "@vue-flow/core";
-import "@vue-flow/core/dist/style.css";
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId, watch } from "vue";
+import { VueFlow, BaseEdge, Handle, Position } from "@xyflow/vue";
+import type { Edge, Node, VueFlowInstance } from "@xyflow/vue";
+import "@xyflow/vue/base.css";
+import { computed, onBeforeUnmount, ref, shallowRef, useId, watch } from "vue";
 import { useDevice } from "../../composables/useDevice.js";
-import { type DagEdge, type DagExtent, type DagNode, laneKey, lanePath, layoutDag, layoutSignature, smoothPath } from "./dagLayout.js";
+import { type DagEdge, type DagExtent, type DagNode, type DagPoint, laneKey, lanePath, layoutDag, layoutSignature, smoothPath } from "./dagLayout.js";
 
 const {
     nodes,
@@ -72,7 +72,7 @@ defineSlots<{
     overlay(props: { fitAll: () => void }): unknown;
 }>();
 
-// Unique per instance: Vue Flow scopes its injected state by id, and two graphs may share a page.
+// Unique per instance: Vue Flow names its DOM ids by it, and two graphs may share a page.
 const flowId = useId();
 
 // A mouse always gets the gestures; a coarse pointer only where the host asked (touchPan). With every gesture off,
@@ -101,17 +101,20 @@ watch(signature, () => {
 });
 watch(placement, (placed) => emit(`placed`, placed.extent), { immediate: true });
 
-const flowNodes = computed<Node<DagNode<T>>[]>(() =>
+type CardNode = Node<DagNode<T> & Record<string, unknown>, `card`>;
+type LaneEdge = Edge<{ lane: readonly DagPoint[] }>;
+
+const flowNodes = computed<CardNode[]>(() =>
     nodes.map((node) => ({
         id: node.id,
         type: `card`,
         position: placement.value.nodes.get(node.id) ?? { x: 0, y: 0 },
-        data: node,
+        data: { ...node },
         style: { width: `${node.width ?? nodeWidth}px`, height: `${node.height ?? nodeHeight}px` },
     })),
 );
 
-const flowEdges = computed<Edge[]>(() => {
+const flowEdges = computed<LaneEdge[]>(() => {
     const ids = new Set(nodes.map((node) => node.id));
     const seen = new Map<string, number>();
     return edges
@@ -144,22 +147,23 @@ const targetPosition = computed(() => (direction === `LR` ? Position.Left : Posi
 // decides whether a fit stays legible.
 const extent = computed(() => placement.value.extent);
 
-// Refits on a graph swap (patch, not remount), keyed on the layout signature, not node count, after nextTick.
+// Refits on a graph swap (patch, not remount), keyed on the layout signature, not node count.
 // Undefined fit is Vue Flow's own default; the capped fit's padding matches DagEditor's, for consistent sizing.
 const PADDING = 0.08;
 const padOf = (): { x: number; y: number } => {
     const value = fitPadding ?? PADDING;
     return typeof value === `number` ? { x: value, y: value } : value;
 };
+// Vue Flow reads a bare number as pixels.
+const percent = (share: number): `${number}%` => `${share * 100}%`;
 // Zoom below which fitting the whole graph isn't worth it; kept under the readable floor for the clamped view.
 const LEGIBLE_FIT = 0.45;
 const FIT = computed(() => {
     const pad = padOf();
-    return magnify ? undefined : { padding: pad, maxZoom: 1 };
+    return magnify ? undefined : { padding: { x: percent(pad.x), y: percent(pad.y) }, maxZoom: 1 };
 });
 
-// Shallow, not an optimization: ref()/reactive() would unwrap `dimensions` and break `store.dimensions.value`.
-const flow = shallowRef<VueFlowStore>();
+const flow = shallowRef<VueFlowInstance<CardNode, LaneEdge>>();
 const root = ref<HTMLElement>();
 
 // Blocks refitting once the reader has panned; `@move-start` fires only for a user transform, not our own fits.
@@ -170,16 +174,15 @@ const hold = (): void => {
 
 // Applies the fit `readableZoom` describes, picking clamp vs. full fit from an estimate that mirrors Vue Flow's own
 // zoom arithmetic.
-const applyFit = (store: VueFlowStore): void => {
+const applyFit = (store: VueFlowInstance<CardNode, LaneEdge>, frame: { readonly width: number; readonly height: number }): void => {
     const pad = padOf();
     if (readableZoom === undefined) {
         void store.fitView(FIT.value);
         return;
     }
-    // Frame may be unmeasured yet; the plain fit is a no-op until boxes exist, retried by the resize observer.
-    const frame = store.dimensions.value;
+    // Frame may have no size yet; the plain fit waits for one, and the resize observer retries.
     const box = extent.value;
-    if (frame === undefined || frame.width === 0 || frame.height === 0) {
+    if (frame.width === 0 || frame.height === 0) {
         void store.fitView(FIT.value);
         return;
     }
@@ -216,8 +219,7 @@ const applyFit = (store: VueFlowStore): void => {
 // once.
 const fitAll = (): void => {
     const pad = padOf();
-    const padding = typeof pad === `number` ? pad : Math.max(pad.x, pad.y);
-    void flow.value?.fitView({ padding, maxZoom: 1 });
+    void flow.value?.fitView({ padding: percent(Math.max(pad.x, pad.y)), maxZoom: 1 });
 };
 
 // A toolbar of the caller's own, outside the canvas, reaches it through a template ref; one drawn over the canvas has
@@ -227,27 +229,27 @@ defineExpose({ fitAll });
 // Single entry point back to a fitted view; guards the reader's own pan so nothing else re-fits over it.
 const refit = (): void => {
     const store = flow.value;
-    if (store === undefined || held) {
+    const element = root.value;
+    if (store === undefined || element === undefined || held) {
         return;
     }
-    applyFit(store);
+    applyFit(store, { width: element.clientWidth, height: element.clientHeight });
 };
 
 watch(
     signature,
-    async () => {
+    () => {
         // A new graph replaces whatever the reader had panned to, so the pan hold is released and the graph refit.
         held = false;
-        await nextTick();
         refit();
     },
+    // After the new graph reached Vue Flow, whose own fit then waits for its cards' boxes.
+    { flush: `post` },
 );
 
-// Applies the caller's fit options on ready, unlike `fit-view-on-init`, which always uses Vue Flow's default. Waits a
-// tick since fitView needs each node's measured box first.
-const onReady = async (store: VueFlowStore): Promise<void> => {
-    flow.value = store;
-    await nextTick();
+// The first fit is ours too, not the `fit-view` prop's: only applyFit knows the readable zoom.
+const onReady = (instance: VueFlowInstance<CardNode, LaneEdge>): void => {
+    flow.value = instance;
     refit();
 };
 
@@ -304,7 +306,8 @@ const toggle = (id: string): void => {
             :zoom-on-pinch="gestures"
             :zoom-on-scroll="gestures && wheelZoom"
             :pan-on-scroll="false"
-            @pane-ready="onReady"
+            :pro-options="{ hideAttribution: true }"
+            @init="onReady"
             @nodes-initialized="refit()"
             @move-start="hold()"
         >
@@ -314,8 +317,8 @@ const toggle = (id: string): void => {
                     :id="edge.id"
                     :path="
                         edgeShape === `smooth`
-                            ? smoothPath({ x: edge.sourceX, y: edge.sourceY }, { x: edge.targetX, y: edge.targetY }, edge.data.lane, rankSep, direction)
-                            : lanePath({ x: edge.sourceX, y: edge.sourceY }, { x: edge.targetX, y: edge.targetY }, edge.data.lane, undefined, direction)
+                            ? smoothPath({ x: edge.sourceX, y: edge.sourceY }, { x: edge.targetX, y: edge.targetY }, edge.data?.lane ?? [], rankSep, direction)
+                            : lanePath({ x: edge.sourceX, y: edge.sourceY }, { x: edge.targetX, y: edge.targetY }, edge.data?.lane ?? [], undefined, direction)
                     "
                 />
             </template>
@@ -346,6 +349,10 @@ const toggle = (id: string): void => {
 </template>
 
 <style>
+/* Each edge is an svg in a box with no width of its own; capped to it (base.css), the svg is 0 wide and draws nothing. */
+.dag-graph .vue-flow__edges svg {
+    max-width: none;
+}
 .dag-graph .vue-flow__edge-path {
     stroke: currentColor;
     stroke-opacity: 0.45;

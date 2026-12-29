@@ -39,7 +39,7 @@ export const fakeCodexProcess = (answer: (method: string) => { readonly [key: st
         stdin,
         stdout,
         stderr,
-        once: (event, listener) => {
+        once: (event: string | symbol, listener: (...args: unknown[]) => void) => {
             events.once(event, listener);
             return child;
         },

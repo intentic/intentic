@@ -350,6 +350,8 @@ describe(`tucked away`, () => {
         await nextTick();
         expect(card()).toBeNull();
         expect(panel.tucked.value).toBe(false);
+        // A frame asked for on the fake clock and never drawn would hold up every later one of the page.
+        jest.runOnlyPendingTimers();
         expect(panel.active.value).toBe(first);
     });
 

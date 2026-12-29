@@ -1,7 +1,9 @@
 {
     "extends": "./tsconfig.json",
     "compilerOptions": {
-        "outDir": "./out-tsc/app"
+        "outDir": "./out-tsc/app",
+        // The boot suites run the Vite config's own bundling (vite.appearance.ts), whose files import each other by full name.
+        "allowImportingTsExtensions": true
     },
     "include": ["./src/**/*.ts", "./src/**/*.vue", "./env.d.ts", "./appearance.ts"]
 }

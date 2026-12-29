@@ -1,4 +1,5 @@
 import { Duplex, pipeline, Readable, Transform } from "node:stream";
+import type { ReadableWritablePair } from "node:stream/web";
 import { constants, crc32, createDeflateRaw } from "node:zlib";
 import { isPackedName } from "@intentic/sandbox-contract/formats/packed-formats";
 
@@ -56,7 +57,8 @@ export const levelledGzip = (): LevelledGzip => {
     );
     let level = DEFLATED;
     return {
-        gzip: Duplex.from({ writable: counted, readable: framed }),
+        // SAFETY: Node takes a pair of its own streams here as well as a web pair, which is all its types list.
+        gzip: Duplex.from({ writable: counted, readable: framed } as unknown as ReadableWritablePair),
         packing: async (name) => {
             const next = alreadyCompressed(name) ? STORED : DEFLATED;
             if (next === level) {

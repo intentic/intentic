@@ -4,6 +4,8 @@ import { type App, createApp, defineComponent, h, nextTick, ref } from "vue";
 import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
 import { useLaneFills } from "../laneFill";
 
+const FRAME_MS = 17;
+
 let app: App | undefined;
 afterEach(() => {
     app?.unmount();
@@ -84,7 +86,9 @@ it(`draws everything at once for a card about to be scrolled to`, async () => {
 
 it(`stops waiting for the lane to settle once the part not drawn yet is scrolled into sight`, async () => {
     // The lane never settles, so nothing but the spacer coming into sight can draw the rest.
-    stubGlobal(`setTimeout`, () => 0);
+    // The page's own frames keep their clock: one whose timer never fires asks for no other.
+    const clock = globalThis.setTimeout;
+    stubGlobal(`setTimeout`, (run: () => void, ms: number) => (ms < FRAME_MS ? clock(run, ms) : 0));
     // Nothing is laid out here, so where the spacer stands is said: under the window, until it is scrolled to.
     let top = 5000;
     const box = jest.spyOn(Element.prototype, `getBoundingClientRect`).mockImplementation(() => new DOMRect(0, top, 100, 0));

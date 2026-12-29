@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { channelId, type RelayChannel, type WebPushChannel } from "@intentic/sandbox-contract/schemas/push";
 import pino from "pino";
-import webpush, { WebPushError } from "web-push";
+import * as webpush from "web-push";
 import { createPushSender } from "./push.js";
 import { OPERATORS } from "./push-audience.js";
 import { filePushStore } from "./push-store.js";
@@ -100,10 +100,9 @@ test.each([
     [410, [LIVE]],
     [500, [REFUSING, LIVE]],
 ])("a browser whose push service answers %i leaves %j registered, and the others are still notified", async (status, left) => {
-    jest.spyOn(webpush, "setVapidDetails").mockImplementation(() => undefined);
     jest.spyOn(webpush, "sendNotification").mockImplementation(async (target) => {
         if (target.endpoint === REFUSING) {
-            throw new WebPushError("refused", status, {}, "", target.endpoint);
+            throw new webpush.WebPushError("refused", status, {}, "", target.endpoint);
         }
         return { statusCode: 201, body: "", headers: {} };
     });

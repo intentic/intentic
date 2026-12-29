@@ -1,5 +1,5 @@
 // Runnable, framework-free check for the bounded upload chunker (the web app has no test runner).
-// Run: node _editor/web/scripts/uploadChunking.check.mjs  (Node 24 strips the imported .ts types natively.)
+// Run: node _editor/web/scripts/uploadChunking.check.mjs  (Node strips the imported .ts types natively.)
 import assert from "node:assert/strict";
 import { CHUNK_BYTES, CHUNK_FILES, chunkItems } from "../src/lib/files/uploadChunking.ts";
 

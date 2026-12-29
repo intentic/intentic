@@ -80,5 +80,5 @@ it(`lays two pictures over each other in one pane when swipe is picked, the afte
     await turn();
     const overlay = element.querySelector(`[role="slider"]`)!;
     expect(pictures(overlay)).toEqual([`blob:fake/3`, `blob:fake/4`]);
-    expect(overlay.querySelectorAll(`img`)[1]?.getAttribute(`style`)).toContain(`inset(0 0 0 50%)`);
+    expect(overlay.querySelectorAll(`img`)[1]?.getAttribute(`style`)).toContain(`inset(0px 0px 0px 50%)`);
 });

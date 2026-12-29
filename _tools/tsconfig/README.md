@@ -21,8 +21,6 @@ flowchart LR
 Native builds use TypeScript 7's `tsc`. Vue and Astro checkers keep TypeScript 6.0.3 through `catalog:typescript6`
 until they support the native compiler. Scripts using the JavaScript compiler API import the official
 `@typescript/typescript6` wrapper explicitly, which also keeps its `tsc6` binary from shadowing native `tsc`.
-Cosmiconfig's TypeScript config loader uses that wrapper too, through the [compatibility patch](../patches/cosmiconfig@9.0.2.patch)
-and its `packageExtensions` dependency; its optional peer otherwise selects root TypeScript 7, which lacks that API.
 
 ## Key files
 

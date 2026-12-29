@@ -16,7 +16,7 @@ The image is not bare, and reaching for an install before looking wastes a lot o
 profile:
 
 - **Toolchain**: git (+ git-lfs), tmux, zsh, make/g++, python3 with **pip and venv** (`python` works too),
-  node 24 (which runs `.ts` files directly: `tsx` is a shim over it), pnpm/npm.
+  node 26 (which runs `.ts` files directly: `tsx` is a shim over it), pnpm/npm.
 - **Python libraries**: **PyYAML** and **Pillow** are baked, so `import yaml` and `from PIL import Image`
   work with no venv. They are the only two; anything else still needs pip inside a venv.
 - **Python projects**: `uv` (+ `uvx`), `ruff` and `pyright` ride the `python` feature pack, which the standard

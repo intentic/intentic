@@ -3,7 +3,7 @@ import { SOURCE_LIMIT } from "@intentic/browser/user-scripts";
 import { createMcpServer, type McpTool, textResult, tool } from "@intentic/sandbox-contract/peer-mcp-server";
 import { WEBEXT_TICKET_TOOL } from "@intentic/sandbox-contract/webext";
 // Named imports rather than the `z` namespace: the namespace keeps zod's 60 locales (~250 kB) in this store-shipped
-// bundle, which esbuild can otherwise drop. _devices/webext/scripts/size-budget.mjs holds the ceiling.
+// bundle, which the bundler can otherwise drop. _devices/webext/scripts/size-budget.mjs holds the ceiling.
 import { array, boolean, enum as zEnum, number, object, string } from "zod";
 import { record } from "./audit.js";
 import { KIT_TOOLS } from "./kits/index.js";

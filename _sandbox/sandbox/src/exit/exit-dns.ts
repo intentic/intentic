@@ -126,7 +126,7 @@ const askOnce = (server: string, localAddress: string | undefined, host: string,
         socket.setTimeout(QUERY_TIMEOUT_MS, () => finish(new Error(`DNS query for ${host} timed out through the exit`)));
         socket.on("error", (error) => finish(error));
         socket.on("connect", () => socket.write(framed));
-        socket.on("data", (chunk) => {
+        socket.on("data", (chunk: Buffer) => {
             buffer = Buffer.concat([buffer, chunk]);
             if (buffer.length < 2) {
                 return;

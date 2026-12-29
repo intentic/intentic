@@ -61,7 +61,7 @@ const rootsNamed = (roots: readonly string[], plan: JsExecutionPlan): string => 
 // Exported for the tests that pin its honesty: what a scoped plan promises must be what js-runtime enforces.
 export const jsToolDescription = (plan: JsExecutionPlan): string =>
     `Run a JavaScript program in the workspace: the code execution mode, a peer of the shell. ` +
-    `An ES module (top-level \`await\`) on Node 24, with \`fetch\`, every \`node:\` builtin and the workspace's own node_modules. ` +
+    `An ES module (top-level \`await\`) on Node 26, with \`fetch\`, every \`node:\` builtin and the workspace's own node_modules. ` +
     `${
         plan.readRoots.length === 0
             ? "This session's scripts have NO filesystem access. "

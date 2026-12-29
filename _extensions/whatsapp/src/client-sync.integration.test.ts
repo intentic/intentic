@@ -144,7 +144,7 @@ describe("the address book of a session that synced before the store existed", (
         const first = await opened(sessionDir);
         first.socket.resyncAppState.mockImplementation(async () => {
             // With no version on record WhatsApp sends the whole collection.
-            expect(await first.socket.auth.keys.get("app-state-sync-version", [CONTACTS])).toHaveProperty(CONTACTS, null);
+            expect((await first.socket.auth.keys.get("app-state-sync-version", [CONTACTS]))[CONTACTS]).toBeUndefined();
             first.socket.ev.emit("contacts.upsert", [{ id: CHAT, name: "Vicheta Samnang" }]);
             await first.socket.auth.keys.set({ "app-state-sync-version": { [CONTACTS]: { version: 9, hash: Buffer.alloc(0), indexValueMap: {} } } });
         });

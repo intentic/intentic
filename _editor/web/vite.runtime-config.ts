@@ -1,9 +1,10 @@
 import { fileURLToPath } from "node:url";
 import { errorMessage } from "@intentic/base/errors";
+import { build } from "rolldown";
 import type { Plugin } from "vite";
 
 // THE RUNTIME CONFIG, made where it is asked for (2026-12-01). index.html loads `window.env` from /assets/js/env.js as a
-// classic script, before any module runs. The dev script used to have esbuild write it into public/assets/js/env.js,
+// classic script, before any module runs. The dev script used to bundle it into public/assets/js/env.js,
 // and that file was committed. It inlines what the environment files import (the route table, the constants), so a
 // change to those left the committed copy stale until the next `pnpm dev`, in whichever checkout ran it, rewrote it
 // there, as a change no conversation had made. Nothing here writes into the source tree: the dev server bundles
@@ -11,7 +12,7 @@ import type { Plugin } from "vite";
 // entrypoint.sh fills when the container starts.
 
 /** Where the page asks for it. nginx.conf, entrypoint.sh, public/sw.js and vite.offline.ts name the same path. */
-export const RUNTIME_CONFIG_PATH = `/assets/js/env.js`;
+const RUNTIME_CONFIG_PATH = `/assets/js/env.js`;
 
 const here = (path: string): string => fileURLToPath(new URL(path, import.meta.url));
 const LOCAL = here(`./src/app/environments/environment.local.ts`);
@@ -22,15 +23,14 @@ export const devApiUrl = (env: NodeJS.ProcessEnv = process.env): string => env[`
 
 /** One environment file as the classic script index.html loads: bundled, with what it imports inlined. */
 export const bundleRuntimeConfig = async (entry: string, options: { readonly minify?: boolean; readonly define?: Record<string, string> } = {}): Promise<string> => {
-    // Loaded on use: a Vite config pays for it only when env.js is asked for, and a suite under the DOM preload, where
-    // esbuild's API refuses to load (its Uint8Array is the window's), can still import this file.
-    const { build } = await import(`esbuild`);
-    const result = await build({ entryPoints: [entry], bundle: true, write: false, format: `iife`, target: `es2024`, logLevel: `silent`, ...options });
-    const [output] = result.outputFiles;
-    if (output === undefined) {
-        throw new Error(`esbuild wrote nothing for ${entry}`);
-    }
-    return output.text;
+    const { output } = await build({
+        input: entry,
+        write: false,
+        logLevel: `silent`,
+        transform: { target: `es2024`, define: options.define },
+        output: { format: `iife`, minify: options.minify ?? false },
+    });
+    return output[0].code;
 };
 
 /** The dev page's config: environment.local.ts with the api it calls (`devApiUrl`). */

@@ -54,7 +54,7 @@ const far = async (answer: Answer = echo): Promise<Far> => {
         state.sessions += 1;
         held.push(session);
     });
-    server.on("stream", (stream, headers) => {
+    server.on("stream", (stream: ServerHttp2Stream, headers: http2.IncomingHttpHeaders) => {
         let body = "";
         stream.on("data", (chunk: Buffer) => {
             body += chunk.toString();

@@ -531,7 +531,7 @@ export const shared = {
         // Pre-bundled since each loads via dynamic import from the source-linked ui lib, which the dep optimizer
         // otherwise leaves un-prebundled, so requests 404/504 and highlighting or diagrams silently fail.
         // - shiki/core, shiki/engine/javascript, @shikijs/themes/*, shikiLangDeps: useHighlighter, <Code>, Monaco.
-        // - @vue-flow/core, @dagrejs/dagre: DagGraph, lazily imported by graph views.
+        // - @xyflow/vue, @dagrejs/dagre: DagGraph, lazily imported by graph views.
         // - mermaid: MermaidDiagram, lazily imported on the first document with a diagram.
         // - monaco's editor.worker.start.js: the editor worker's own entry (editorWorker.ts), found only when the first
         //   editor spawns it, which re-optimised and reloaded the dev page under whoever opened a diff first. The demo
@@ -543,7 +543,7 @@ export const shared = {
             `shiki/engine/javascript`,
             `@shikijs/themes/light-plus`,
             `@shikijs/themes/dark-plus`,
-            `@vue-flow/core`,
+            `@xyflow/vue`,
             `@dagrejs/dagre`,
             `mermaid`,
             MONACO_WORKER,

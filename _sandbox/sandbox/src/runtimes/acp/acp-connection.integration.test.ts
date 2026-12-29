@@ -8,7 +8,7 @@ import { acpLaunchOf } from "./acp-spawn.js";
 // The pool over a real agent process; only the reaper's clock is the test's own.
 
 const logger = createLogger({ logLevel: "silent", logPretty: false, historyRoot: "" });
-const launch = acpLaunchOf({ command: "node --import tsx src/runtimes/acp/__fixtures__/fake-acp-process.ts" });
+const launch = acpLaunchOf({ command: "bun src/runtimes/acp/__fixtures__/fake-acp-process.ts" });
 const connections = createAcpConnections(logger, unstubbed<TerminalRunner>("terminal", { visible: false }), { idleMs: 300_000, unheldMs: 80_000 });
 
 const acquire = (): Promise<AcpConnection> => connections.acquire("fake", launch, process.cwd());

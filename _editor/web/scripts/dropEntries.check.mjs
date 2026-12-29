@@ -1,5 +1,5 @@
 // Runnable, framework-free check for the drop-traversal recursion (no test runner in the web app). Run: node
-// _editor/web/scripts/dropEntries.check.mjs (Node 24 strips the imported .ts types natively.)
+// _editor/web/scripts/dropEntries.check.mjs (Node strips the imported .ts types natively.)
 import assert from "node:assert/strict";
 import { collectDroppedFiles, filesToEntries, isRootGitPath } from "../src/models/workspace/tree/dropEntries.ts";
 

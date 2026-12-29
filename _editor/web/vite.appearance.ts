@@ -6,7 +6,7 @@ import { bundleRuntimeConfig } from "./vite.runtime-config.ts";
 const entry = fileURLToPath(new URL(`./appearance.ts`, import.meta.url));
 const marker = /<!-- intentic:appearance (web|local|browser|sandbox|copy|offline|demo|card) -->/u;
 
-const inlineAppearance = async (html: string): Promise<string> => {
+export const inlineAppearance = async (html: string): Promise<string> => {
     const page = marker.exec(html)?.[1];
     if (page === undefined) {
         return html;

@@ -132,7 +132,7 @@
             "vite": false,
             // local-files orders its build before the app's, which bundles its binary. The rest are packages of the editor's
             // that vite.local.config.ts has Vite bundle ahead, by name (`optimizeDeps` in ../web/vite.shared.ts).
-            "ignoreDependencies": ["@intentic/local-files", "@dagrejs/dagre", "@shikijs/*", "@vue-flow/core", "mermaid", "shiki"]
+            "ignoreDependencies": ["@intentic/local-files", "@dagrejs/dagre", "@shikijs/*", "@xyflow/vue", "mermaid", "shiki"]
         },
         // The page a shared link opens: the suite and its preload (vite finds both documents' scripts). The app's
         // chat code comes in compiled, through an alias.
@@ -180,9 +180,7 @@
             "entry": ["src/cli.ts", "src/**/*.test.{ts,mts,mjs}"]
         },
         "_sandbox/cli": {
-            "entry": ["src/cli.ts", "src/**/*.test.{ts,mts,mjs}"],
-            // tsx is spawned from node_modules/.bin (sandbox-run.command.integration.test.ts).
-            "ignoreDependencies": ["tsx"]
+            "entry": ["src/cli.ts", "src/**/*.test.{ts,mts,mjs}"]
         },
         "_devices/machine": {
             "entry": ["src/cli.ts", "src/**/*.test.{ts,mts,mjs}"]
@@ -314,10 +312,8 @@
             "ignoreDependencies": ["@intentic/testing"]
         },
         // Dictation and speaking each run in a child process forked by path; the image build runs the model fetcher.
-        // tsx is the fork's loader from source, found with require.resolve (speech-engine.ts, voice-process.ts).
         "_sandbox/speech": {
-            "entry": ["src/index.ts", "src/**/*-worker.ts", "scripts/*.mjs", "src/**/*.test.{ts,mts,mjs}"],
-            "ignoreDependencies": ["tsx"]
+            "entry": ["src/index.ts", "src/**/*-worker.ts", "scripts/*.mjs", "src/**/*.test.{ts,mts,mjs}"]
         },
         "_sandbox/*": {
             "entry": ["src/index.ts", "src/**/*.test.{ts,mts,mjs}"]
@@ -397,6 +393,8 @@
                 "window-sync/vite.config.ts",
                 "window-sync/index.html"
             ],
+            // The two daemons, started by path in the sandbox's own package (copies-boot.ts).
+            "ignoreUnresolved": ["src/copies/two-daemons.testing.ts"],
             // As the desktop app's `vite`: running these configs needs builds, up to the database client.
             "playwright": false
         }

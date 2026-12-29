@@ -53,8 +53,8 @@ COPY --chmod=0755 entrypoint.sh /entrypoint.sh
 COPY --from=build /dist /usr/share/nginx/html
 # THE SAME LESSON AS THE LINE ABOVE, one directory wider: a COPY carries the build tree's modes into the image,
 # and the tree these jobs build in OUTLIVES them (the CI workspace is persistent and `dist` is on the kept
-# list). One file in it, `assets/js/env.js`, was written by esbuild over whatever was already there — esbuild
-# truncates rather than recreates, so a mode was inherited forever once it landed (`vite build` emits it now, into
+# list). One file in it, `assets/js/env.js`, was written over whatever was already there, truncated
+# rather than recreated, so a mode was inherited forever once it landed (`vite build` emits it now, into
 # an emptied dist, and the chmod stays for any file that still inherits one). A 0600 there costs the whole
 # app: nginx's worker is unprivileged, the request for env.js answers 403, `window.env` is never defined, and
 # what a visitor gets is a login page that cannot sign anybody in. The onboarding tier caught it that way, as

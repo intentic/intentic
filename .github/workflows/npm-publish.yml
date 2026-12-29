@@ -42,10 +42,6 @@ jobs:
           node-version-file: package.json
           cache: pnpm
 
-      # OIDC trusted publishing landed in npm 11.5.1; Node 24 ships an older 11.x. After setup-node, which
-      # brings its own npm along with the node it installs.
-      - run: npm install -g npm@latest
-
       - run: pnpm install --frozen-lockfile
 
       # Stamp the release version onto the tree, BEFORE the build: the packed tarballs carry it, the version

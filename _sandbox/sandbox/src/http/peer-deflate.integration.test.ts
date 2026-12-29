@@ -1,5 +1,5 @@
-import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { printedOnNode } from "../harness/on-node.testing.js";
 
 // Over a real socket, with a client that offers permessage-deflate as every browser and ws do: a peer link is
 // negotiated deflated and its frames arrive whole; a media socket's offer is dropped, so it stays raw. Probed under
@@ -14,11 +14,7 @@ interface Probed {
 }
 
 // SAFETY: the probe prints exactly one JSON object of this shape and nothing else.
-const {
-    paths: probed,
-    bounds,
-    crowd,
-} = JSON.parse(execFileSync("node", ["--conditions=@intentic/src", "--import", "tsx", probe], { encoding: "utf8", timeout: 60_000 })) as Probed;
+const { paths: probed, bounds, crowd } = JSON.parse(await printedOnNode(probe)) as Probed;
 
 test("a peer link is negotiated deflated; every other socket is served raw, whatever the client offers", () => {
     for (const path of ["/system/hosts/connect", "/system/runners/connect"]) {

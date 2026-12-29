@@ -2,7 +2,7 @@ import "@intentic/testing/dom";
 import { bootScript } from "./bootScript.test-helper";
 import { LOCALE_CODES, LOCALE_KEY, negotiate } from "@intentic/ui/locales";
 
-const script = bootScript(`../index.html`);
+const script = await bootScript(`../index.html`);
 
 /** Runs the pre-paint script with a browser that offers `languages` and a store holding `stored`. */
 const paintedLang = (languages: readonly string[], stored?: string): string | null => {

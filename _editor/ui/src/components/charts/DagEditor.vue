@@ -1,9 +1,9 @@
 <!-- Editable counterpart to <DagGraph>; both share dagLayout.ts so they draw the same graph. -->
 <script setup lang="ts" generic="T">
-import { Handle, Panel, Position, VueFlow } from "@vue-flow/core";
-import type { Connection, Edge, Node, VueFlowStore } from "@vue-flow/core";
-import "@vue-flow/core/dist/style.css";
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId, watch } from "vue";
+import { ConnectionMode, Handle, Panel, Position, VueFlow } from "@xyflow/vue";
+import type { Connection, Edge, Node, VueFlowInstance } from "@xyflow/vue";
+import "@xyflow/vue/base.css";
+import { type ComponentPublicInstance, computed, onBeforeUnmount, ref, shallowRef, useId, useTemplateRef, watch } from "vue";
 import { type DagEdge, type DagNode, layoutDag, layoutSignature } from "./dagLayout.js";
 import Icon from "../primitives/Icon.vue";
 import { useT } from "../../i18n/index.js";
@@ -42,7 +42,7 @@ const emit = defineEmits<{
 
 defineSlots<{ node(props: { node: DagNode<T>; selected: boolean }): unknown }>();
 
-// Vue Flow scopes its injected state by id: unique per instance so two graphs can share a page.
+// Vue Flow names its DOM ids by it: unique per instance so two graphs can share a page.
 const flowId = useId();
 
 // Kept locally, not modelled: an edge selection is transient, unlike a node selection which drives an inspector.
@@ -54,12 +54,14 @@ watch(signature, () => {
     placement.value = layoutDag(nodes as readonly DagNode<never>[], edges, { direction, nodeWidth, nodeHeight });
 });
 
-const flowNodes = computed<Node<DagNode<T>>[]>(() =>
+type CardNode = Node<DagNode<T> & Record<string, unknown>, `card`>;
+
+const flowNodes = computed<CardNode[]>(() =>
     nodes.map((node) => ({
         id: node.id,
         type: `card`,
         position: placement.value.nodes.get(node.id) ?? { x: 0, y: 0 },
-        data: node,
+        data: { ...node },
         style: { width: `${node.width ?? nodeWidth}px`, height: `${node.height ?? nodeHeight}px` },
     })),
 );
@@ -98,10 +100,11 @@ const targetPosition = computed(() => (direction === `LR` ? Position.Left : Posi
 
 // Caps fit at 1x so a small graph sits at natural size instead of being magnified to fill this much larger canvas
 // — the opposite of DagGraph, whose callers give it only a short band.
-// `padding` is a viewport fraction per side; 0.08 leaves room to breathe without shrinking labels illegible.
-const FIT = { padding: 0.08, maxZoom: 1 } as const;
+// `padding` is a share of the viewport per side; 8% leaves room to breathe without shrinking labels illegible.
+const FIT = { padding: `8%`, maxZoom: 1 } as const;
 
-const flow = shallowRef<VueFlowStore>();
+const flow = shallowRef<VueFlowInstance<CardNode>>();
+const canvas = useTemplateRef<ComponentPublicInstance>(`canvas`);
 
 // `@move-start` fires only on a real gesture; once held, nothing auto-fits over where the reader panned to.
 let held = false;
@@ -128,20 +131,21 @@ onBeforeUnmount(() => {
 
 // Refits on a real layout change (keyed on signature, not node count), and releases any hold: an edit changes the
 // picture, so a new node landing outside the viewport must not look like the click did nothing.
-watch(signature, async () => {
-    held = false;
-    await nextTick();
-    refit();
-});
+watch(
+    signature,
+    () => {
+        held = false;
+        refit();
+    },
+    { flush: `post` },
+);
 
-// Not `fit-view-on-init` (that uses Vue Flow's own magnifying default); fits on ready instead, plus
-// `nodes-initialized` (fitView no-ops before nodes are measured) and a resize observer for the inspector opening.
-const onReady = async (store: VueFlowStore): Promise<void> => {
-    flow.value = store;
-    await nextTick();
+// Fits on ready, on `nodes-initialized`, and when the canvas changes size, as it does when the inspector opens.
+const onReady = (instance: VueFlowInstance<CardNode>): void => {
+    flow.value = instance;
     refit();
-    const element = store.vueFlowRef.value;
-    if (element !== null) {
+    const element = canvas.value?.$el;
+    if (element instanceof Element) {
         observer?.disconnect();
         observer = new ResizeObserver(() => {
             if (refitFrame === 0) {
@@ -186,8 +190,10 @@ const fit = (): void => {
 </script>
 
 <template>
+    <!-- `Loose`: a drag may start and end on either handle of a card. -->
     <VueFlow
         :id="flowId"
+        ref="canvas"
         class="dag-editor h-full w-full text-subtle"
         :nodes="flowNodes"
         :edges="flowEdges"
@@ -198,8 +204,10 @@ const fit = (): void => {
         :elements-selectable="true"
         :delete-key-code="null"
         :zoom-on-double-click="false"
+        :connection-mode="ConnectionMode.Loose"
         :connection-radius="30"
-        @pane-ready="onReady"
+        :pro-options="{ hideAttribution: true }"
+        @init="onReady"
         @nodes-initialized="refit()"
         @move-start="hold()"
         @connect="onConnect"
@@ -257,6 +265,10 @@ const fit = (): void => {
 
 <style>
 /* Matches DagGraph's edge chrome, plus two states unique here: a picked edge, and a grabbable handle. */
+/* Each edge is an svg in a box with no width of its own; capped to it (base.css), the svg is 0 wide and draws nothing. */
+.dag-editor .vue-flow__edges svg {
+    max-width: none;
+}
 .dag-editor .vue-flow__edge-path {
     stroke: currentColor;
     stroke-opacity: 0.45;

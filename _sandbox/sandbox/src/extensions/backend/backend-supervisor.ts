@@ -5,7 +5,6 @@ import { killGroup } from "../../workload/process-group.js";
 import { detachedStamp } from "../../seams/workload-stamp.js";
 import { spawnAs } from "../../workload/workload-class.js";
 import { createHash, randomBytes } from "node:crypto";
-import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { createBackoff, Delayer, Latest, startPeriodic } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
@@ -105,14 +104,12 @@ const namespacePath = (pathname: string): { readonly extension: string; readonly
     return segments[0] !== "x" || segments[1] === undefined ? undefined : { extension: segments[1], rest: segments.slice(2).join("/") };
 };
 
-// Resolves the host entry beside this file so dev and dist take the same code path (.js under node, .ts under tsx).
+// Resolves the host entry beside this file so dev and dist take the same code path (.js under node, .ts under bun).
 // Uses an absolute path so the spawn's cwd cannot change which one runs.
 const hostCommand = (): { readonly file: string; readonly args: readonly string[] } => {
     const dev = import.meta.url.endsWith(".ts");
     const entry = fileURLToPath(new URL(dev ? "./backend-host-main.ts" : "./backend-host-main.js", import.meta.url));
-    return dev
-        ? { file: process.execPath, args: ["--import", createRequire(import.meta.url).resolve("tsx"), entry] }
-        : { file: process.execPath, args: [entry] };
+    return { file: process.execPath, args: dev ? ["--conditions=@intentic/src", entry] : [entry] };
 };
 
 const HEALTH_TIMEOUT_MS = 15_000;

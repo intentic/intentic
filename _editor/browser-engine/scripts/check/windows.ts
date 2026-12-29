@@ -6,7 +6,7 @@
 // Needs dbus-daemon, and Xvfb and xdotool, or Weston: presses and what is seen are only checked on X11, where a test can do both. Run
 // as root it starts the program as nobody, or the page sandbox would have to be off.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { createHash, createPublicKey, type JsonWebKey, type KeyObject, verify, X509Certificate } from "node:crypto";
+import { createHash, createPublicKey, type KeyObject, verify, type webcrypto, X509Certificate } from "node:crypto";
 import { chownSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createSecureServer } from "node:https";
@@ -455,7 +455,7 @@ class BoundSite {
 
 /** The key a browser offers at the start, which its signed word carries in its head. */
 const keyIn = (token: string): KeyObject | undefined => {
-    const head = JSON.parse(Buffer.from(token.split(".")[0] ?? "", "base64url").toString() || "{}") as { jwk?: JsonWebKey };
+    const head = JSON.parse(Buffer.from(token.split(".")[0] ?? "", "base64url").toString() || "{}") as { jwk?: webcrypto.JsonWebKey };
     return head.jwk === undefined ? undefined : createPublicKey({ key: head.jwk, format: "jwk" });
 };
 

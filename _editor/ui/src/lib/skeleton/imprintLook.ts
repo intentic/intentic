@@ -162,7 +162,8 @@ const surfaced = (style: CSSStyleDeclaration): boolean =>
     ruled(style.borderTopWidth, style.borderTopStyle, style.borderTopColor) ||
     ruled(style.borderLeftWidth, style.borderLeftStyle, style.borderLeftColor);
 
-export const painted = (style: CSSStyleDeclaration): boolean => surfaced(style) || (style.boxShadow !== `` && style.boxShadow !== `none`);
+// No shadow is `none` in a browser and `currentcolor none` in a test's DOM.
+export const painted = (style: CSSStyleDeclaration): boolean => surfaced(style) || (style.boxShadow !== `` && !style.boxShadow.endsWith(`none`));
 
 // Its insides start at its edge, as a list's row does and a button's do not: the page picked in a side menu is a painted
 // button as wide as the menu, and drawn whole it was one slab among rows of glyphs and names (2026-12-23). A link's words

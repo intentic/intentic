@@ -1,5 +1,5 @@
 // Named imports rather than the `z` namespace: this module is bundled into the browser extension, where the
-// namespace keeps zod's 60 locales (~250 kB) that esbuild can otherwise drop. _devices/webext/scripts/size-budget.mjs holds the ceiling.
+// namespace keeps zod's 60 locales (~250 kB) that the bundler can otherwise drop. _devices/webext/scripts/size-budget.mjs holds the ceiling.
 import { enum as zEnum, literal, looseObject, object, optional, preprocess, string, undefined as zUndefined } from "zod";
 import type * as z from "zod";
 // Success ack for routes that only report completion (push, disconnect, self-host register). A paused turn or missing

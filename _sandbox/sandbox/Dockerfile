@@ -8,7 +8,7 @@
 # adds the daemon and everything else compiled from the commit. ic builds an overlay FROM `tools` (the image names it
 # in its `dev.intentic.tools` label) and copies the commit's paths back on top (`dev.intentic.image-top`, composed by
 # compose-image-dockerfile.mjs), so a new release no longer invalidates the overlay's own layers.
-FROM node:24.22.1-trixie-slim@sha256:43b9ba1142b8dcf33fa8f922ca1be85714adc444e0586c7cf7726daaeabc1bea AS tools
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS tools
 # Links the GHCR package to the repo (inherits its visibility/permissions, shows under its Packages).
 LABEL org.opencontainers.image.source=https://github.com/intentic/intentic
 
@@ -265,7 +265,7 @@ RUN chmod +x /opt/intentic-cli/dist/cli.js \
     && ln -s /opt/intentic-cli/dist/cli.js /usr/local/bin/intentic
 # `tsx` as a shim over node's own type stripping. Agents reach for tsx to run a one-off .ts script because that
 # is what the ecosystem taught them, and a project that lists it in devDependencies resolves its own — but a
-# scratch script outside any package hit `tsx: not found` and the agent went looking for workarounds. Node 24
+# scratch script outside any package hit `tsx: not found` and the agent went looking for workarounds. Node 26
 # executes TypeScript directly, so the shim is the whole implementation. NOT tsgo: that is a compiler (a tsc
 # replacement) and cannot run a file. A project-local tsx still wins — node_modules/.bin precedes /usr/local/bin.
 RUN printf '%s\n' '#!/bin/sh' 'exec node "$@"' > /usr/local/bin/tsx \
@@ -508,7 +508,7 @@ ENV SHELL=/bin/bash CLAUDE_CODE_SHELL=/bin/bash
 # send as ANTHROPIC_AUTH_TOKEN to a same-host proxy). The ENV is a pointer, not the binary — cli-proxy-api
 # itself is the `translator` pack, and main.ts only spawns it when it is present and a connected provider
 # routes through it. Baked in every profile so config.translator.url is set wherever the pack lands; a bare
-# `tsx watch` dev run leaves both empty ⇒ no translator, and routed (codex/grok-under-Claude-Code) turns
+# `pnpm dev` run leaves both empty ⇒ no translator, and routed (codex/grok-under-Claude-Code) turns
 # surface streamAgent's clean "no translator" error. The port is TRANSLATOR_PORT (@intentic/constants) — every
 # fixed bind in this container is declared there and asserted distinct, because this line once read 8788 and
 # silently fought the loopback listener for it. container-ports.test.ts holds the two in step.

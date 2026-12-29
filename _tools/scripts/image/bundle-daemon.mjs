@@ -12,7 +12,7 @@
 // (siblingModule, backend-host-main.js), and each bundled module's import.meta and __dirname are rewritten to the file it
 // came from, so whatever it finds relative to itself (a worker, image-packs/, package.json) is where it was.
 import { readFile, writeFile } from "node:fs/promises";
-import { findPackageJSON, isBuiltin } from "node:module";
+import { findPackageJSON } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -127,59 +127,63 @@ const main = async () => {
     if (given === undefined) {
         throw new Error("usage: node bundle-daemon.mjs <deployed sandbox dir>");
     }
-    // esbuild takes absWorkingDir only absolute, and prepare-image-trees.sh passes ".image-out/sandbox".
     const root = resolve(given);
     // Loaded here, not at the top: the tests of the helpers above run where no node_modules is installed.
-    const { build } = await import("esbuild");
+    const { rolldown } = await import("rolldown");
     const dist = join(root, "dist");
     const entry = join(dist, ENTRY);
     const unreviewed = [];
-    const result = await build({
-        entryPoints: [entry],
-        // Paths esbuild writes into the bundle's comments read from the deployed tree, wherever the script runs.
-        absWorkingDir: root,
-        bundle: true,
-        write: false,
-        outfile: entry,
+    const externals = new Set();
+    const bundle = await rolldown({
+        input: entry,
+        cwd: root,
         platform: "node",
-        format: "esm",
-        target: "node24",
-        keepNames: true,
-        metafile: true,
-        logLevel: "warning",
         // The deployed tree's tsconfig extends one the deploy does not carry; nothing here needs it.
-        tsconfigRaw: "{}",
-        banner: { js: BANNER },
+        tsconfig: false,
+        logLevel: "warn",
+        transform: { target: "node26" },
         plugins: [
             {
                 name: "daemon-bundle",
-                setup(bundler) {
-                    bundler.onResolve({ filter: /^[^./]/ }, (args) =>
-                        args.path.startsWith("node:") || EXTERNAL.has(packageOf(args.path)) ? { path: args.path, external: true } : undefined,
-                    );
-                    bundler.onLoad({ filter: /\.(m?js|cjs)$/ }, async (args) => {
-                        const source = await readFile(args.path, "utf8");
-                        if (DYNAMIC_LOAD.test(source) && !REVIEWED_DYNAMIC.some((pattern) => pattern.test(args.path))) {
-                            unreviewed.push(args.path);
+                resolveId: {
+                    filter: { id: /^[^./]/ },
+                    handler(id) {
+                        const name = packageOf(id);
+                        if (!EXTERNAL.has(name)) {
+                            return null;
                         }
-                        const commonJs = await isCommonJs(args.path);
-                        return { contents: relocated(source, { rel: relative(dist, args.path), commonJs }), loader: "js", resolveDir: dirname(args.path) };
-                    });
+                        externals.add(name);
+                        return { id, external: true };
+                    },
+                },
+                load: {
+                    filter: { id: /\.(m?js|cjs)$/ },
+                    async handler(file) {
+                        const source = await readFile(file, "utf8");
+                        if (DYNAMIC_LOAD.test(source) && !REVIEWED_DYNAMIC.some((pattern) => pattern.test(file))) {
+                            unreviewed.push(file);
+                        }
+                        return { code: relocated(source, { rel: relative(dist, file), commonJs: await isCommonJs(file) }), moduleType: "js" };
+                    },
                 },
             },
         ],
     });
+    const { output } = await bundle.generate({ format: "esm", codeSplitting: false, keepNames: true, banner: BANNER });
+    await bundle.close();
     if (unreviewed.length > 0) {
         throw new Error(`these modules load something by a computed name, which would resolve from dist/ once bundled; make their package external or review them:\n  ${unreviewed.join("\n  ")}`);
     }
-    const externals = new Set(Object.values(result.metafile.outputs).flatMap((output) => output.imports.filter((one) => one.external && !isBuiltin(one.path)).map((one) => packageOf(one.path))));
     const unresolved = [...externals].filter((name) => !ABSENT_FROM_IMAGE.has(name) && !resolvesFrom(name, entry));
     if (unresolved.length > 0) {
         throw new Error(`external packages that do not resolve from ${dist}: ${unresolved.join(", ")}`);
     }
-    const [output] = result.outputFiles;
-    await writeFile(entry, asciiOnly(output.text));
-    console.log(`bundled ${Object.keys(result.metafile.inputs).length} modules into ${entry} (${(output.contents.length / 2 ** 20).toFixed(1)} MiB)`);
+    if (output.length !== 1) {
+        throw new Error(`the bundle is one file, and came out as ${output.map((one) => one.fileName).join(", ")}`);
+    }
+    const [{ code, moduleIds }] = output;
+    await writeFile(entry, asciiOnly(code));
+    console.log(`bundled ${moduleIds.length} modules into ${entry} (${(Buffer.byteLength(code) / 2 ** 20).toFixed(1)} MiB)`);
 };
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

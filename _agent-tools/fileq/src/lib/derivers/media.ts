@@ -35,7 +35,7 @@ export const mediaDeriver: Deriver = {
             ["Artist", common.artist],
             ["Album", common.album],
             ["Year", common.year],
-            ["Genre", common.genre?.join(", ")],
+            ["Genre", common.genres?.join(", ")],
         ];
         for (const [label, value] of tags) {
             if (value !== undefined && value !== "") {

@@ -3,10 +3,10 @@ import { basename, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 import type { RpcMessage } from "../../../agent/tools/turn-mounts.js";
 
-// What the router reads back out of a @playwright/mcp 0.0.83 answer (playwright-core 1.64 Response.serialize): markdown
+// What the router reads back out of a @playwright/mcp answer (playwright-core 1.67 Response.serialize): markdown
 // sections under `### Title`, the page's address and title under `### Page`, every tab under `### Open tabs` when there is
-// more than one, and the snapshot either inline in a ```yaml fence or as `- [Snapshot](path)`, a file the backend wrote
-// with its path relative to its working directory, which is this daemon's (the backend inherits it).
+// more than one, and the snapshot under `### Snapshot r<n>`, either inline in a ```yaml fence or as `- [Snapshot](path)`, a
+// file the backend wrote with its path relative to its working directory, which is this daemon's (the backend inherits it).
 
 const TextAnswerSchema = z.looseObject({ content: z.array(z.looseObject({ type: z.string(), text: z.string().exactOptional() })) });
 
@@ -37,18 +37,33 @@ export const sectionOf = (text: string, title: string): string | undefined => {
     return end === -1 ? body : body.slice(0, end);
 };
 
+// Numbered since 1.67, and plain in an answer that counts no revisions.
+const SNAPSHOT_TITLE = /^### (Snapshot(?: r\d+)?)$/mu;
+const snapshotSection = (text: string): string => {
+    const title = SNAPSHOT_TITLE.exec(text)?.[1];
+    return title === undefined ? "" : (sectionOf(text, title) ?? "");
+};
+
 const YAML_FENCE = /```yaml\n([\s\S]*?)\n```/u;
 const SNAPSHOT_LINK = /^- \[Snapshot\]\(([^)]+)\)/mu;
 
 /** The snapshot printed inline in an answer, if it carries one. */
-export const inlineYaml = (text: string): string | undefined => YAML_FENCE.exec(sectionOf(text, "Snapshot") ?? "")?.[1];
+export const inlineYaml = (text: string): string | undefined => YAML_FENCE.exec(snapshotSection(text))?.[1];
 
 /** The answer's text with its inline snapshot replaced, and `note` said above it. */
 export const withInlineYaml = (text: string, yaml: string, note: string | undefined): string =>
     text.replace(YAML_FENCE, () => `${note === undefined ? "" : `${note}\n`}\`\`\`yaml\n${yaml}\n\`\`\``);
 
 /** The file an answer's snapshot was written to, as the backend printed it. */
-export const snapshotLink = (text: string): string | undefined => SNAPSHOT_LINK.exec(sectionOf(text, "Snapshot") ?? "")?.[1];
+export const snapshotLink = (text: string): string | undefined => SNAPSHOT_LINK.exec(snapshotSection(text))?.[1];
+
+const BACKEND_CHANGES = /(?:^|\n)### Snapshot changes since r\d+\n[\s\S]*?(?=\n### |$)/u;
+
+/** The answer without the backend's own diff of the page, for one that is told what changed in the router's words. */
+export const withoutBackendChanges = (answer: RpcMessage): RpcMessage => {
+    const text = answerText(answer);
+    return text === undefined || !BACKEND_CHANGES.test(text) ? answer : withText(answer, text.replace(BACKEND_CHANGES, ""));
+};
 
 /** The absolute path of a file the backend printed, tried against its working directory and then the output directory. */
 export const readBackendFile = async (link: string, outputDir: string | undefined): Promise<{ readonly path: string; readonly text: string } | undefined> => {

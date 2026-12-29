@@ -5,6 +5,7 @@ import {
     type AgentCapabilities,
     client,
     methods,
+    PROTOCOL_VERSION,
     RequestError,
     type PromptResponse,
     type RequestPermissionRequest,
@@ -285,6 +286,8 @@ export const fakeAcpConnection = (app: AgentApp, capabilities: AgentCapabilities
             return { terminalId: `term-${(terminals += 1)}` };
         })
         .connect(app);
+    // The agent answers nothing else before this; what a test sends next is read after it.
+    void conn.agent.request(methods.agent.initialize, { protocolVersion: PROTOCOL_VERSION });
     const connection: AcpConnection = {
         agent: conn.agent,
         capabilities,

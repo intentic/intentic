@@ -1,7 +1,7 @@
 # Shared CI tools. Keep this base digest identical to _sandbox/sandbox/Dockerfile: pnpm-deployed native modules run in that image.
 # Do not substitute musl/Alpine: its resolved native dependencies cannot load in the glibc sandbox.
 # ci-desktop inherits this base; when changing Debian releases, update _tools/desktop-smoke/Dockerfile to match.
-FROM node:24.22.1-trixie-slim@sha256:43b9ba1142b8dcf33fa8f922ca1be85714adc444e0586c7cf7726daaeabc1bea
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 
 # What LINKS the GHCR package to this repository, and the reason is not cosmetic: an unlinked private package
 # is one the repository's own GITHUB_TOKEN cannot pull, so every job that runs in this image dies at
@@ -25,7 +25,7 @@ RUN apt-get update \
 # Browser jobs must not need apt's mirrors after the image is built: a missing route left an empty
 # package index and failed verify-machine before its suites ran. Keep this pin with the Playwright catalog
 # and browser pack. Launch once during the build, then remove the browser so ordinary jobs still stand down.
-ARG PLAYWRIGHT_VERSION=1.64.1
+ARG PLAYWRIGHT_VERSION=1.66.1
 RUN npx --yes playwright@${PLAYWRIGHT_VERSION} install --with-deps chromium \
     && npx --yes playwright@${PLAYWRIGHT_VERSION} screenshot --browser chromium about:blank /tmp/ci-chromium.png \
     && rm -rf /root/.cache/ms-playwright /root/.npm/_npx /var/lib/apt/lists/* /tmp/ci-chromium.png

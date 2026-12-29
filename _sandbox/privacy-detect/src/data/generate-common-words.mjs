@@ -11,7 +11,7 @@
 // the generated file's header from https://downloads.wortschatz-leipzig.de/corpora/<corpus>.tar.gz, unpack them into
 // one directory, then:
 //
-//   node --import tsx src/data/generate-common-words.mjs <that directory>
+//   bun src/data/generate-common-words.mjs <that directory>
 //
 // A word is ordinary in a language when that corpus writes it in lowercase at least MIN_LOWERCASE times and at least
 // LOWERCASE_SHARE as often as capitalized: a name is written lowercase only by mistake, a word mostly is. German writes
@@ -30,7 +30,7 @@ const MIN_LENGTH = 3;
 
 const source = process.argv[2];
 if (source === undefined) {
-    console.error("usage: node --import tsx generate-common-words.mjs <directory with the unpacked corpora>");
+    console.error("usage: bun generate-common-words.mjs <directory with the unpacked corpora>");
     process.exit(1);
 }
 

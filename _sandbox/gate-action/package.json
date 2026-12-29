@@ -11,7 +11,7 @@
         "directory": "_sandbox/gate-action"
     },
     "scripts": {
-        "build": "tsc && esbuild src/main.ts --bundle --platform=node --format=esm --target=node24 --outfile=dist/index.mjs --log-level=warning",
+        "build": "tsc && bun build src/main.ts --target=node --format=esm --outfile=dist/index.mjs",
         "typecheck": "bun check -p tsconfig.test.json",
         "watch": "tsc --build --watch",
         "test": "suites",
@@ -27,7 +27,6 @@
         "@intentic/tsconfig": "workspace:*",
         "@types/bun": "catalog:",
         "@types/node": "catalog:",
-        "typescript": "catalog:",
-        "esbuild": "catalog:"
+        "typescript": "catalog:"
     }
 }

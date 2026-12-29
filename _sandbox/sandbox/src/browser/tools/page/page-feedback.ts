@@ -13,6 +13,7 @@ import {
     sectionOf,
     snapshotLink,
     withInlineYaml,
+    withoutBackendChanges,
     withText,
     withTextBlock,
 } from "./page-answers.js";
@@ -188,7 +189,7 @@ const withChanges = async (feedback: Feedback, owner: string, answer: RpcMessage
         return answer;
     }
     const { before, after, tabNote } = feedback.memory.remember(owner, header, read.yaml);
-    return withTextBlock(answer, ["### Changes", ...changeLines({ before, after, tabNote, fullFile: read.file })].join("\n"));
+    return withTextBlock(withoutBackendChanges(answer), ["### Changes", ...changeLines({ before, after, tabNote, fullFile: read.file })].join("\n"));
 };
 
 // Another call that left a snapshot (a tab opened or picked, a text waited for): remembered, so the next action is

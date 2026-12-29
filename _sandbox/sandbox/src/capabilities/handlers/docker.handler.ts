@@ -105,7 +105,7 @@ const dockerUp = async (): Promise<boolean> =>
         () => false,
     );
 
-// A bare dev run (`tsx watch` outside the image) may carry no docker CLI, a soft outcome, not an error.
+// A bare dev run (`pnpm dev` outside the image) may carry no docker CLI, a soft outcome, not an error.
 const cliMissing = async (): Promise<boolean> =>
     forkedExec("docker", ["--version"]).then(
         () => false,

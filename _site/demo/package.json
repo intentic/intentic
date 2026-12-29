@@ -23,7 +23,7 @@
         "@intentic/tsconfig": "workspace:*",
         "@shikijs/langs": "catalog:",
         "@shikijs/themes": "catalog:",
-        "@vue-flow/core": "catalog:",
+        "@xyflow/vue": "catalog:",
         "mermaid": "catalog:",
         "playwright-core": "catalog:",
         "shiki": "catalog:",

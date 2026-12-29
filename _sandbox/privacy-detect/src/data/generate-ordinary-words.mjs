@@ -11,7 +11,7 @@
 // word list (`<corpus>-words.txt`: id, word, count) is read. Download
 // https://downloads.wortschatz-leipzig.de/corpora/eng_news_2023_300K.tar.gz, unpack it, then:
 //
-//   node --import tsx src/data/generate-ordinary-words.mjs <the unpacked directory>
+//   bun src/data/generate-ordinary-words.mjs <the unpacked directory>
 //
 // The thresholds are generate-common-words.mjs's: written in lowercase at least MIN_LOWERCASE times, and at least
 // LOWERCASE_SHARE as often as capitalized. A surname nobody listed is written lowercase only by mistake, so it stays out
@@ -28,7 +28,7 @@ const MIN_LENGTH = 3;
 
 const source = process.argv[2];
 if (source === undefined) {
-    console.error("usage: node --import tsx generate-ordinary-words.mjs <directory with the unpacked eng_news corpus>");
+    console.error("usage: bun generate-ordinary-words.mjs <directory with the unpacked eng_news corpus>");
     process.exit(1);
 }
 

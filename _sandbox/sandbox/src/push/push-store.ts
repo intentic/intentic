@@ -1,6 +1,6 @@
 import { channelId, DEFAULT_PUSH_REACH, type PushChannel, type PushReach, PushReachSchema, RelayChannelSchema, WebPushChannelSchema } from "@intentic/sandbox-contract/schemas/push";
 // allow(crypto-primitives): Web Push (RFC 8291, RFC 8292): VAPID and the payload encryption are P-256, which the browsers' push services fix
-import webpush from "web-push";
+import { generateVAPIDKeys } from "web-push";
 import { z } from "zod";
 import { opt } from "../opt.js";
 import { defineDocument } from "../store/evolution/documents.js";
@@ -59,7 +59,7 @@ export const pushDocument = defineDocument({
 // Must run only inside `update`: concurrent callers both seeing an empty publicKey would each mint and persist their
 // own pair.
 // Never rotated once written; every live web-push channel is bound to the public key it was created with.
-const keyed = (state: PushState): PushState => (state.publicKey === "" ? { ...state, ...webpush.generateVAPIDKeys() } : state);
+const keyed = (state: PushState): PushState => (state.publicKey === "" ? { ...state, ...generateVAPIDKeys() } : state);
 
 export const filePushStore = (path: string): PushStore => {
     // Absent or corrupt state parses as unkeyed; `keyed` mints a fresh pair, and losing channels is recoverable.

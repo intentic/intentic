@@ -22,7 +22,7 @@ export interface PressRoute {
 
 export interface RequestParts {
     readonly path: Readonly<Record<string, string>>;
-    readonly query: Readonly<Record<string, string>>;
+    readonly query: Readonly<Record<string, string | undefined>>;
     readonly body: Readonly<Record<string, unknown>>;
 }
 

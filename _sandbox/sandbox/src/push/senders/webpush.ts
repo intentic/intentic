@@ -1,6 +1,6 @@
 import type { PushNotification, WebPushChannel } from "@intentic/sandbox-contract/schemas/push";
 // allow(crypto-primitives): Web Push (RFC 8291, RFC 8292): VAPID and the payload encryption are P-256, which the browsers' push services fix
-import webpush, { WebPushError } from "web-push";
+import { sendNotification, WebPushError } from "web-push";
 import { type ChannelSend, DEAD, SEND_TIMEOUT_MS } from "./send.js";
 
 /* Web push sends encrypted payloads with the sandbox VAPID key. */
@@ -12,12 +12,15 @@ import { type ChannelSend, DEAD, SEND_TIMEOUT_MS } from "./send.js";
 export const sendWebPush =
     (keys: { publicKey: string; privateKey: string }): ChannelSend<WebPushChannel> =>
     async (channel: WebPushChannel, notification: PushNotification) => {
-        // `mailto:` is required by the VAPID spec as the contact a push service can reach; it is never sent
-        // anywhere else and identifies the software, not the user (the daemon has no address of its own).
-        webpush.setVapidDetails("mailto:agent@intentic.dev", keys.publicKey, keys.privateKey);
         try {
             const { endpoint, keys: encryption } = channel;
-            await webpush.sendNotification({ endpoint, keys: encryption }, JSON.stringify(notification), { TTL: 600, timeout: SEND_TIMEOUT_MS });
+            await sendNotification({ endpoint, keys: encryption }, JSON.stringify(notification), {
+                TTL: 600,
+                timeout: SEND_TIMEOUT_MS,
+                // `mailto:` is required by the VAPID spec as the contact a push service can reach; it is never sent
+                // anywhere else and identifies the software, not the user (the daemon has no address of its own).
+                vapidDetails: { subject: "mailto:agent@intentic.dev", ...keys },
+            });
             return { delivered: true };
         } catch (error) {
             if (error instanceof WebPushError && DEAD.has(error.statusCode)) {

@@ -251,6 +251,7 @@ test("typing and a counter's new text come back as changes to the element, by re
     await harness.call("browser_navigate", { url: `${harness.base}/actions` });
     const snapshot = await harness.call("browser_snapshot");
     const typed = await harness.call("browser_type", { target: refOf(snapshot.text, /textbox "Name"/u), text: "Ada" });
+    expect(typed.text).not.toContain("### Snapshot changes since");
     expect(changesOf(typed)).toMatch(/- Changed:\n {2}- textbox "Name" \[ref=[^\]]+\]: "" → "Ada"/u);
     const counted = await harness.call("browser_click", { target: refOf(snapshot.text, /button "Count"/u) });
     expect(changesOf(counted)).toContain("Clicked 1");
@@ -283,25 +284,26 @@ test("a click on a covered element is refused naming the cover, not left to time
     // Drives a real Chromium through several calls (navigation, snapshots, clicks with the 350 ms settle each).
 }, 60_000);
 
-// @playwright/mcp as published keeps every request until the agent navigates, so a dev server's page that reloads itself
-// after each edit grows it without end (2026-12-26). patches/playwright-core@1.64.0-alpha-1790635538000.patch bounds it.
-test("a page that reloads itself keeps its API calls listed under the numbers they had, and lets old pictures go", async () => {
+// A dev server's page reloads itself after each edit, and a tab that kept every request until the agent navigated grew
+// without end (2026-12-26). @playwright/mcp bounds the list since 1.67; this is what tells of a version that stops.
+test("a page that reloads itself keeps its latest requests alone, each under the number it had", async () => {
     if (harness === undefined) {
         return;
     }
     await harness.call("browser_navigate", { url: `${harness.base}/reloads` });
     await harness.call("browser_wait_for", { text: "Settled", time: 60 });
-    const list = await harness.call("browser_network_requests");
-    const numbers = [...list.text.matchAll(/^(\d+)\. \[GET\] \S+\/api\/(first|last)/gmu)].map(([, number, name]) => [name, Number(number)] as const);
-    expect(numbers.map(([name]) => name)).toEqual(["first", "last", "first", "last"]);
-    // The document, the first call, its pictures and the last call, twice over.
-    expect(numbers.map(([, number]) => number)).toEqual([2, 1_303, 1_305, 2_606]);
-    expect(list.text).toMatch(/Note: 1000 older requests are no longer kept\./u);
+    // The document, the first call, its pictures and the last call, twice over: 2,606 requests, of which the last 1,000
+    // stay, numbered on from what this browser asked for before.
+    const list = await harness.call("browser_network_requests", { all: true, filter: "/api/" });
+    const listed = [...list.text.matchAll(/^(\d+)\. \[GET\] \S+\/api\/(first|last)/gmu)].map(([, number, name]) => ({ name, number: Number(number) }));
+    expect(listed.map(({ name }) => name)).toEqual(["last"]);
+    const newest = listed[0]?.number ?? 0;
+    expect(newest).toBeGreaterThanOrEqual(2_606);
 
-    const last = await harness.call("browser_network_request", { index: 2_606, part: "response-body" });
+    const last = await harness.call("browser_network_request", { index: newest, part: "response-body" });
     expect(last.text).toContain("answer to /api/last");
-    const gone = await harness.call("browser_network_request", { index: 3 });
+    const gone = await harness.call("browser_network_request", { index: newest - 1_000 });
     expect(gone.isError).toBe(true);
-    expect(gone.text).toContain("Request #3 not found");
+    expect(gone.text).toContain(`Request #${newest - 1_000} not found`);
     // 2,600 pictures through a real Chromium, on a machine that may be busy.
 }, 120_000);

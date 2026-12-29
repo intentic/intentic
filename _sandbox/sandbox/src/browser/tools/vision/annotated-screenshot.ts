@@ -8,6 +8,7 @@ import { SCREENSHOT_VERB } from "../../cast/browser-artifacts.js";
 import { screenshotFileOf } from "../../cast/screenshot-provenance.js";
 import { evaluated, sectionsOf, ToolAnswerSchema } from "../evaluate-answer.js";
 import type { McpToolSchema } from "../browser-router.js";
+import { inlineYaml } from "../page/page-answers.js";
 import { type Box, labelsOf, parseSnapshot, refsToMeasure, type ScreenLabel } from "./screenshot-labels.js";
 import { paintLabels } from "./label-painter.js";
 
@@ -82,10 +83,9 @@ const refusal = (text: string): RpcMessage => ({ jsonrpc: "2.0", result: { conte
 const snapshotYaml = (answer: RpcMessage): { readonly yaml: string } | { readonly failure: string } => {
     const read = ToolAnswerSchema.safeParse(answer.result);
     const text = read.success ? read.data.content.map((block) => block.text ?? "").join("\n") : "";
-    const body = sectionsOf(text).find((section) => section.title === "Snapshot")?.body;
-    const fenced = body === undefined ? undefined : /```yaml\n([\s\S]*?)\n```/u.exec(body)?.[1];
-    if (read.success && read.data.isError !== true && fenced !== undefined) {
-        return { yaml: fenced };
+    const yaml = inlineYaml(text);
+    if (read.success && read.data.isError !== true && yaml !== undefined) {
+        return { yaml };
     }
     const error = sectionsOf(text).find((section) => section.title === "Error")?.body ?? text;
     return { failure: error.split("\n").find((line) => line.trim() !== "")?.slice(0, 200) ?? "the browser answered no snapshot" };

@@ -1,6 +1,6 @@
 <!-- Design-system single-select replacing native <select>/PrimeVue Select: token-styled rows with icon/label/description/check, group headers. -->
 <script setup lang="ts" generic="T extends string">
-import { twMerge } from "tailwind-merge";
+import { twMerge } from "tailwind-variants";
 import { computed, ref, useAttrs, useSlots } from "vue";
 import { useDevice } from "../../composables/useDevice.js";
 import { normalizePickerGroups, type PickerOption, type PickerOptions } from "./picker.js";

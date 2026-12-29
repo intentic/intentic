@@ -1,8 +1,9 @@
 // Writes the daemon's generated indexes from its source text (src/store/shapes/state-modules.ts sourceDefinitions):
 // src/bootstrap/state-registry.ts, every stored document and structural boot step, src/app-raw-routes.ts, every raw
 // route table, src/bootstrap/slices/slice-registry.ts, every leaf slice of the composition, and
-// src/store/evolution/history-documents.generated.ts, what each history document says of its own portability. `--check` writes nothing and exits 1 naming each index that is stale. Plain `node`, with the scan
-// module's types stripped by node itself, so it runs before any install of tsx and loads no daemon module.
+// src/store/evolution/history-documents.generated.ts, what each history document says of its own portability. `--check` writes nothing and exits 1 naming each index that is stale. The
+// package's scripts run it on bun and the repository's checks on node, which strips the scan module's types itself, so it
+// needs no install and loads no daemon module.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { sourceDefinitions } from "../src/store/shapes/state-modules.ts";

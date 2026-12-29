@@ -37,7 +37,7 @@ injectWorkspacePackages: false
 # to do it for you.
 verifyDepsBeforeRun: false
 
-nodeVersion: 24.22.1
+nodeVersion: 26.15.1
 
 # Exact pins, everywhere, for the same reason the catalog holds exact versions: a range in a manifest is a
 # second resolution that the lockfile records and nobody chose. This cannot live in .npmrc — pnpm 12 reads only
@@ -55,12 +55,7 @@ audit:
   level: moderate
   ignorePrune: true
 
-# Its .ts config loader calls the JavaScript compiler API. The patch imports the official legacy wrapper
-# explicitly: pnpm binds the optional TypeScript peer to root 7 even when a legacy dependency is added beside it.
 packageExtensions:
-  cosmiconfig@9.0.2:
-    dependencies:
-      "@typescript/typescript6": 6.0.2
   # astro check's TSX converter pins @emnapi/core 1.11.3 but leaves the matching runtime to its wasm loader's
   # peer range, which also admits 2.0.0-beta. Since astro 7.4 brought rolldown 1.3 (whose wasm binding pins the
   # beta), that peer resolved to 2.0.0-beta.2 and @astrojs/check died loading it (`bridge.setLastError is not a
@@ -115,16 +110,6 @@ overrides:
   # once svgo's own ranges reach them.
   "svgo>css-select": 7.0.0
   "svgo>css-what": 8.1.0
-  # html-to-text 10.0.1, the newest, reads mail (mailparser) with htmlparser2 10, whose domutils 3 has the same
-  # deep-nesting advisories. It calls only `parseDocument`, unchanged in 12, the catalog's copy.
-  "html-to-text>htmlparser2": 12.0.0
-  # @connectrpc/connect-node asks for undici ^5.28.4, and the 5.x line is EOL:
-  # all twelve of its open advisories — three of them high — are fixed only in 6.x, so no in-range bump exists.
-  # What connect-node imports is one thing, `Headers`, and it installs it as a global only when the Node major
-  # is below 18 (node-headers-polyfill.js); on this workspace's Node 24 that branch is dead and none of the
-  # vulnerable fetch, WebSocket or Set-Cookie code is ever entered. connect-node is absent from the current
-  # lockfile; retain the scoped 6.x override in case an SDK brings it back.
-  "@connectrpc/connect-node>undici": 6.29.1
   # Two packages pin deepmerge-ts to the 7.x line — @prisma/config to an exact 7.1.5 and html-to-text (via
   # mailparser) to ^7.1.5 — and every 7.x release blows the stack on a recursive object graph
   # (GHSA-ggr8-5vv4-36mx, fixed only in 8.0.0; the 7.1.6 that landed just before it is still vulnerable).
@@ -139,25 +124,13 @@ overrides:
   # miniflare (wrangler's local runtime) pins sharp and ws exactly, a patch or minor behind what the rest of the
   # tree resolves, so without these it carries a second copy of each, one of them a native image library. Same
   # majors; drop them once miniflare's own pins catch up with the catalog.
-  "miniflare>sharp": 0.35.5
-  "miniflare>ws": 8.23.1
+  "miniflare>sharp": 0.35.6
+  "miniflare>ws": 8.23.4
   # Oxlint's JS plugin ABI is explicitly NOT semver-stable — the docs say so — so every copy of
   # @oxlint/plugins in the tree has to be the one `oxlint` itself was built against, or the config fails to
   # load before a single file is linted.
   # ponytail: bump together with oxlint.
   "@oxlint/plugins": 1.99.0
-  # Exact pins and closed major lines that a lockfile refresh cannot move past an advisory.
-  # typed-rest-client (behind @actions/*) pins qs to exactly 6.15.1, which crashes on comma-format arrays
-  # (GHSA-q8mj-m7cp-5q26, GHSA-6pq8-jhm2-2vcw); held on the copy express resolves, so the tree keeps one qs.
-  "typed-rest-client>qs": 6.17.1
-  # satori pins fflate to exactly 0.7.3, whose unzipSync loops forever on a malformed ZIP64 archive
-  # (GHSA-px8p-9vwx-vf98, fixed in 0.7.5). Same minor; @shuding/opentype.js's ^0.7.3 dedupes onto it.
-  "satori>fflate": 0.7.5
-  # archiver-utils (testcontainers > archiver) asks for glob ^10, and the AbortSignal bypass covers every
-  # release from 9.0.0 to 14.0.1 (GHSA-3g3m-2fjr-6pw4) with no 10.x backport. Its only call is `glob.sync`,
-  # which glob 14 still exports from its CommonJS entry. 14.0.6 is the floor: below it `ignore` patterns skip
-  # the braceExpandMax limit `pattern` gets (GHSA-qxr8-q827-836c).
-  "archiver-utils>glob": 14.0.7
 
 # 1440 IS ALSO PNPM'S OWN DEFAULT, and stating it is not redundant: `minimumReleaseAgeStrict` defaults to true
 # only when the age is set explicitly, false when it is inherited. So the pair below is today's behaviour
@@ -182,13 +155,10 @@ minimumReleaseAgeExclude:
   - "@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.358"
   - "@anthropic-ai/claude-agent-sdk-win32-x64@0.3.358"
   - "@anthropic-ai/claude-agent-sdk@0.3.358"
-  - image-size@2.0.4
   - "@opencode/client@2.6.7"
   - "@opencode/protocol@2.6.7"
   - "@opencode/schema@2.6.7"
-  - monaco-editor-core@0.57.0
   - "@muse-code/sdk@1.5.5"
-  - marked@18.1.0
   - "@oven/bun-darwin-aarch64@1.5.0"
   - "@oven/bun-darwin-x64@1.5.0"
   - "@oven/bun-freebsd-aarch64@1.5.0"
@@ -202,7 +172,6 @@ minimumReleaseAgeExclude:
   - "@oven/bun-windows-aarch64@1.5.0"
   - "@oven/bun-windows-x64@1.5.0"
   - bun@1.5.0
-  - music-metadata@12.3.2
   - "@cursor/sdk-darwin-arm64@1.7.0"
   - "@cursor/sdk-darwin-x64@1.7.0"
   - "@cursor/sdk-linux-arm64@1.7.0"
@@ -224,9 +193,8 @@ allowBuilds:
   bun: true
   core-js: false
   cpu-features: false
+  # Only @muse-code/sdk brings it; nothing here is built with it.
   esbuild: true
-  lmdb: false
-  msgpackr-extract: false
   onnxruntime-node: false
   prisma: true
   protobufjs: false
@@ -252,7 +220,7 @@ catalog:
   # Version conflicts are resolved to the newest compatible release. Held to a single copy per package, which is
   # what lets the overrides above dedupe rather than add.
   entries:
-    "@agentclientprotocol/sdk": 2.0.2
+    "@agentclientprotocol/sdk": 2.16.1
     "@anthropic-ai/claude-agent-sdk": 0.3.358
     "@astrojs/check": 0.9.12
     "@astrojs/sitemap": 3.7.8
@@ -264,12 +232,12 @@ catalog:
     # account. packs.integration.test.ts holds the two in step, the @openai/codex precedent.
     # ponytail: bump together with image-packs/cursor.Dockerfile.
     "@cursor/sdk": 1.7.0
-    "@dagrejs/dagre": 3.1.1
+    "@dagrejs/dagre": 3.1.5
     "@discordjs/voice": 0.19.2
-    "@hono/node-server": 2.1.11
-    "@hono/otel": 1.2.0
-    "@huggingface/hub": 2.17.5
-    "@huggingface/transformers": 4.3.0
+    "@hono/node-server": 2.2.0
+    "@hono/otel": 1.4.1
+    "@huggingface/hub": 2.19.0
+    "@huggingface/transformers": 4.3.2
     "@jitl/quickjs-singlefile-cjs-release-sync": 0.32.0
     # Meta's MSP client for Muse Code (runtimes/muse in the daemon). MIT, zero runtime deps, and versioned in lockstep
     # with the Muse Code release it speaks to: engines.json blesses the matching CLI build (1.4.6-R…), and
@@ -278,32 +246,32 @@ catalog:
     # The sandbox-to-sandbox protocol's hybrid primitives (sandbox-contract protocol/s2s/): pure JS, the same under
     # Node, Bun and a browser, where node:crypto under Bun has no ML-KEM encapsulate. post-quantum is the one
     # @puristic/env already pulled in.
-    "@noble/ciphers": 2.4.0
-    "@noble/curves": 2.2.0
-    "@noble/hashes": 2.4.0
-    "@noble/post-quantum": 0.6.1
+    "@noble/ciphers": 2.5.0
+    "@noble/curves": 2.5.2
+    "@noble/hashes": 2.5.1
+    "@noble/post-quantum": 0.8.1
     # The Network extension's feed parser (RSS, Atom) and the canonical JSON Atlas Protocol hashes envelopes over.
     htmlparser2: 12.0.0
-    safe-stable-stringify: 2.5.0
+    safe-stable-stringify: 3.0.1
     "@openai/codex-sdk": 0.180.0
     "@opencode/client": 2.6.7
     "@opentelemetry/api": 1.10.0
-    "@opentelemetry/context-async-hooks": 3.0.0
-    "@opentelemetry/core": 3.0.0
-    "@opentelemetry/exporter-trace-otlp-proto": 0.300.0
-    "@opentelemetry/resources": 3.0.0
-    "@opentelemetry/sdk-node": 0.300.0
-    "@opentelemetry/semantic-conventions": 1.43.0
+    "@opentelemetry/context-async-hooks": 3.2.0
+    "@opentelemetry/core": 3.2.0
+    "@opentelemetry/exporter-trace-otlp-proto": 0.303.0
+    "@opentelemetry/resources": 3.2.0
+    "@opentelemetry/sdk-node": 0.303.0
+    "@opentelemetry/semantic-conventions": 1.45.0
     "@parcel/watcher": 2.6.0
-    "@orpc/client": 1.16.1
-    "@orpc/contract": 1.16.1
-    "@orpc/openapi": 1.16.1
-    "@orpc/openapi-client": 1.16.1
-    "@orpc/server": 1.16.1
+    "@orpc/client": 1.17.4
+    "@orpc/contract": 1.17.4
+    "@orpc/openapi": 1.17.4
+    "@orpc/openapi-client": 1.17.4
+    "@orpc/server": 1.17.4
     # The plugin API the vendored anti-slop rules compile against, pinned to `oxlint` — see the override above.
     "@oxlint/plugins": 1.99.0
-    "@playwright/mcp": 0.0.83
-    "@playwright/test": 1.64.1
+    "@playwright/mcp": 0.0.88
+    "@playwright/test": 1.66.1
     # Held on the PrimeVue 4 line on purpose: PrimeVue 5 (and @primeuix/themes 3, which it pairs with) left MIT for
     # the commercial "PrimeUI License": a licence key checked by @primeui/license-manager, a revenue/headcount cap on
     # the free tier, and no redistribution "as a component library or development tool", which is what
@@ -315,20 +283,20 @@ catalog:
     "@prisma/client": 7.10.1
     "@puristic/env": 1.6.1
     "@resvg/resvg-js": 2.6.2
-    "@shikijs/langs": 4.5.0
-    "@shikijs/monaco": 4.5.0
-    "@shikijs/themes": 4.5.0
-    "@slack/socket-mode": 3.1.0
-    "@slack/web-api": 8.2.0
+    "@shikijs/langs": 4.8.2
+    "@shikijs/monaco": 4.8.2
+    "@shikijs/themes": 4.8.2
+    "@slack/socket-mode": 3.2.1
+    "@slack/web-api": 8.10.0
     "@stricli/core": 1.3.0
     "@tailwindcss/vite": 4.3.5
-    "@tanstack/query-persist-client-core": 5.104.5
-    "@tanstack/vue-query": 5.104.5
+    "@tanstack/query-persist-client-core": 5.109.0
+    "@tanstack/vue-query": 5.109.0
     "@tauri-apps/api": 2.12.4
     "@tauri-apps/cli": 2.12.3
     "@tauri-apps/plugin-dialog": 2.8.3
     "@types/bun": 1.5.0
-    "@types/node": 24.19.5
+    "@types/node": 26.6.12
     "@types/pg": 8.23.1
     "@types/semver": 7.8.0
     "@types/ssh2": 1.15.6
@@ -336,7 +304,7 @@ catalog:
     "@types/ws": 8.18.2
     "@typescript/typescript6": 6.0.2
     "@vitejs/plugin-vue": 6.1.2
-    "@vue-flow/core": 1.48.2
+    "@xyflow/vue": 2.1.0
     "@xterm/addon-search": 0.16.0
     "@xterm/addon-web-links": 0.12.0
     "@xterm/addon-webgl": 0.19.0
@@ -345,39 +313,38 @@ catalog:
     astro: 7.5.3
     # The WhatsApp gateway's protocol library. Its `latest` tag is a release candidate — 7.0.0 has been in rc for
     # the whole of the 7.x line — so the pin looks provisional but is in fact the newest published build.
-    baileys: 7.0.0-rc14
-    better-auth: 1.7.31
+    baileys: 7.3.1
+    better-auth: 1.7.32
     bun: 1.5.0
-    chokidar: 6.0.0
-    croner: 10.0.1
-    discord.js: 14.27.0
+    chokidar: 6.0.1
+    croner: 11.2.1
+    discord.js: 14.29.0
     docx-preview: 0.4.1
     dompurify: 3.5.2
-    esbuild: 0.28.2
     # fileq's image deriver: EXIF facts off a photo without decoding pixels.
     exifr: 7.1.3
-    fast-check: 4.10.2
+    fast-check: 5.0.1
     # fileq's zip surgeon: pptx slide parts out, binary test fixtures built in code.
-    fflate: 0.8.3
-    file-type: 22.2.0
-    hono: 4.13.28
+    fflate: 0.8.4
+    file-type: 22.4.0
+    hono: 5.0.6
     idb-keyval: 6.3.0
     # fileq's image dimensions, header-only (no pixel decode, no native code).
-    image-size: 2.0.4
-    ignore: 7.0.12
-    imapflow: 2.9.1
-    jose: 6.2.13
-    jsdom: 30.1.3
+    image-size: 2.4.0
+    ignore: 7.0.18
+    imapflow: 2.15.2
+    jose: 6.3.1
+    jsdom: 31.3.0
     # Types only, and pinned to what @orpc/openapi itself resolves: it is the JSON Schema dialect oRPC's
     # generator declares in its own signatures, so a converter feeding that generator has to speak the same one.
     json-schema-typed: 9.0.0
-    knip: 6.43.0
-    mailparser: 3.12.4
+    knip: 6.59.0
+    mailparser: 3.15.15
     # fileq's docx deriver: docx → semantic HTML, which webq's markdown writer then renders.
-    mammoth: 1.13.0
-    marked: 18.1.0
+    mammoth: 1.13.1
+    marked: 18.4.4
     # fileq's audio/video deriver: duration, codec facts and tags without decoding a frame.
-    music-metadata: 12.3.2
+    music-metadata: 13.9.1
     # Opus through libopus: the Discord gateway decodes received voice to PCM for transcription, and the daemon's voice
     # sockets decode the editor's microphone and encode its spoken replies (_sandbox/speech/src/opus.ts). napi-rs: the platform binding ships as a prebuilt optional dependency, one
     # per target and sixteen of them — including musl, which the binding it replaced had no prebuild for — and
@@ -386,7 +353,7 @@ catalog:
     # time and dragged in a `tar` override to stay clear of a live path-traversal advisory.
     mediaplex: 1.0.0
     mermaid: 12.2.0
-    monaco-editor-core: 0.57.0
+    monaco-editor-core: 0.58.0
     # The daemon's pre-save test of a MySQL card signs in with it (capabilities/probe-databases.ts); the same version the
     # override below holds the tree on.
     mysql2: 3.27.0
@@ -402,66 +369,67 @@ catalog:
     # find), so a PDF reads the same in every webview instead of depending on a browser plugin WebKitGTK and Android lack.
     pdfjs-dist: 6.5.438
     pg: 8.23.1
-    pino: 10.3.1
+    pino: 10.4.0
     pino-pretty: 13.2.0
-    playwright: 1.64.1
+    playwright: 1.66.1
     posthog-js: 1.467.13
-    prettier: 3.9.10
+    prettier: 3.10.3
     primevue: 4.5.5
     prisma: 7.10.1
     quickjs-emscripten-core: 0.32.0
-    read-excel-file: 9.3.12
+    read-excel-file: 9.3.32
+    # What the browser extension, the page's inline scripts and the daemon's image bundle are built with: the bundler
+    # Vite carries, at the version Vite pins, so the tree holds one copy.
+    rolldown: 1.6.0
     # The OpenGraph cards' layout (@intentic/astro-integrations og-images.mjs); resvg above draws them.
-    satori: 0.33.5
-    semantic-release: 25.0.9
+    satori: 0.67.1
+    semantic-release: 26.0.3
     semver: 7.8.6
     # astro:assets' default image service loads `sharp` from the PROJECT, not from astro's own tree — so the
     # site has to declare it even though astro carries the same optional dependency. astro 7.4 asks for ^0.35.4,
     # so the two share one copy without an override.
-    sharp: 0.35.5
+    sharp: 0.35.6
     # The daemon's local speech-to-text (_sandbox/speech): k2-fsa's prebuilt N-API addon over its own ONNX Runtime,
     # loaded only in the speech worker process. The per-platform binaries (linux-x64, linux-arm64) arrive as its
     # optionalDependencies, so each natively built image half installs its own; no install script runs.
     # v2 ignores espeak-ng dataDir; Piper now needs an external phonemizer or lexicon. Keep v1 until the adapter supplies
     # phonemeCodepoints: the pinned Polish Piper model produces no audio with v2, while v1 passes the real voice suite.
     sherpa-onnx-node: 1.13.8
-    shiki: 4.5.0
+    shiki: 4.8.2
     # TOML for the sandbox-definition surface (sandbox.toml): a strict 1.0 parser with no coercion surprises.
-    smol-toml: 1.9.0
-    ssh2: 1.17.0
-    tailwind-merge: 3.7.0
-    # The kit's variant recipes (_editor/ui/src/lib): variants, compound rules and slots over twMerge, which it
-    # already carries as a peer. Runtime only in @intentic/ui; extensions reach the recipes through the host.
-    tailwind-variants: 3.3.1
+    smol-toml: 1.9.1
+    ssh2: 2.0.0
+    # The kit's variant recipes (_editor/ui/src/lib): variants, compound rules and slots, and the
+    # class merger it brings (twMerge). Runtime only in @intentic/ui; extensions reach the recipes through the host.
+    tailwind-variants: 4.2.1
     tailwindcss: 4.3.5
-    tar-stream: 3.2.2
-    testcontainers: 12.2.1
-    tsx: 4.23.15
+    tar-stream: 3.3.0
+    testcontainers: 12.2.4
     turbo: 2.11.17
     # The released native compiler replaces tsgo. Compiler-API scripts use @typescript/typescript6 explicitly;
     # Vue and Astro keep the typescript6 catalog below until their checkers support the native compiler.
     typescript: 7.1.2
     # fileq's pdf deriver: a serverless pdf.js build that extracts text layers in plain Node — no worker, no
     # canvas, no DOM shims — at a fraction of pdfjs-dist's install.
-    unpdf: 1.9.1
+    unpdf: 3.1.0
     # The viewers' TIFF decoder (photopea's UTIF.js): LZW, deflate, PackBits, JPEG and CCITT fax scans, 1 to 32 bits, CMYK,
     # so a .tif draws in every webview rather than only in Safari, the one browser that decodes TIFF itself.
     utif2: 4.1.0
     # QR codes drawn in the browser (the phone pairing dialog): the code carries a live pairing token, so it is never
     # rendered by a third-party service. Zero dependencies.
     uqr: 0.1.3
-    vite: 8.4.5
-    vue: 3.5.44
-    vue-i18n: 11.4.29
-    vue-router: 5.4.0
-    vue-tsc: 3.3.13
-    web-push: 3.6.7
-    wrangler: 4.154.0
-    ws: 8.23.1
+    vite: 8.4.6
+    vue: 3.5.48
+    vue-i18n: 11.7.1
+    vue-router: 5.7.7
+    vue-tsc: 3.4.5
+    web-push: 4.0.0
+    wrangler: 4.177.0
+    ws: 8.23.4
     yaml: 2.9.1
     zod: 4.6.7
-    '@axe-core/playwright': 4.13.0
-    playwright-core: 1.64.1
+    '@axe-core/playwright': 4.14.1
+    playwright-core: 1.66.1
     "@mozilla/readability": 0.6.0
     "@duckduckgo/autoconsent": 19.6.0
 
@@ -473,6 +441,4 @@ catalogs:
 patchedDependencies:
   primevue@4.5.5: _editor/ui/patches/primevue@4.5.5.patch
   mermaid@12.2.0: _editor/ui/patches/mermaid@12.2.0.patch
-  monaco-editor-core@0.57.0: _editor/ui/patches/monaco-editor-core@0.57.0.patch
-  cosmiconfig@9.0.2: _tools/patches/cosmiconfig@9.0.2.patch
-  playwright-core@1.64.0-alpha-1790635538000: _sandbox/sandbox/patches/playwright-core@1.64.0-alpha-1790635538000.patch
+  monaco-editor-core@0.58.0: _editor/ui/patches/monaco-editor-core@0.58.0.patch

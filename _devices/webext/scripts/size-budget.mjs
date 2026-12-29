@@ -91,7 +91,9 @@ if (over.length > 0 || strays.length > 0) {
     if (strays.length > 0) {
         console.error(`dist/ holds files the store upload does not expect: ${strays.join(", ")}`);
     }
-    console.error("Check with: pnpm --filter @intentic/webext exec esbuild src/background/main.ts --bundle --minify --analyze --outfile=/dev/null");
+    console.error(
+        "See what is in it with: bun build _devices/webext/src/background/main.ts --minify --metafile-md=/tmp/webext-size.md --outfile=/tmp/webext-size.js",
+    );
     process.exit(1);
 }
 

@@ -1,4 +1,4 @@
-/* Browser bundle: DOM types and bundler resolution; esbuild emits the artifacts. */
+/* Browser bundle: DOM types and bundler resolution; rolldown emits the artifacts. */
 {
     "compilerOptions": {
         "composite": false,

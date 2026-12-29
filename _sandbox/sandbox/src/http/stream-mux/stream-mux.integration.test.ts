@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { sandboxContract } from "@intentic/sandbox-contract";
 import { STREAM_MUX_PATH } from "@intentic/sandbox-contract/protocol/stream-mux";
@@ -8,6 +7,7 @@ import { OpenAPILink } from "@orpc/openapi-client/fetch";
 import { createApp } from "../../app.js";
 import { testConfig } from "../../env.config.testing.js";
 import { rejectAuth } from "../../auth/auth-slice.testing.js";
+import { printedOnNode } from "../../harness/on-node.testing.js";
 import { collect, proven, rejectForbidden } from "../../harness/route-client.testing.js";
 import { services } from "../../harness/route-services.testing.js";
 import { attachedRows, startedRun } from "../../harness/route-turns.testing.js";
@@ -114,10 +114,10 @@ test("the socket's own door lets in the editor's copy served from this sandbox's
 // Over a real socket, on the server the daemon is served by, under Node (Bun's own `ws` stands in for the real one):
 // netd's word on the upgrade reaches each call, the call's own bearer rides its channel, a door is sent back to HTTP,
 // and a page of another origin never gets a socket.
-test("a browser's socket, through the daemon's own server: channels answered, a door sent back, a foreign page refused", () => {
+test("a browser's socket, through the daemon's own server: channels answered, a door sent back, a foreign page refused", async () => {
     const probe = fileURLToPath(new URL("../__fixtures__/stream-mux-probe.testing.ts", import.meta.url));
     // SAFETY: the probe prints exactly one JSON object of this shape and nothing else.
-    const probed = JSON.parse(execFileSync("node", ["--conditions=@intentic/src", "--import", "tsx", probe], { encoding: "utf8", timeout: 60_000 })) as {
+    const probed = JSON.parse(await printedOnNode(probe)) as {
         readonly refused: string;
         readonly answers: Record<string, unknown>;
     };

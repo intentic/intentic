@@ -1,4 +1,4 @@
-import { createHash, createPublicKey, generateKeyPairSync, type JsonWebKey, verify } from "node:crypto";
+import { createHash, createPublicKey, generateKeyPairSync, verify, type webcrypto } from "node:crypto";
 import { obtainCertificate } from "./acme.js";
 import type { TxtLookup } from "./authoritative-dns.js";
 
@@ -51,7 +51,7 @@ const fakeCa = (opts: { authzStatus?: () => string; nonceFailures?: number; refu
         // Every POST is a JWS: verified the way a real CA would, and recorded.
         const jws = JSON.parse(String(init?.body)) as { protected: string; payload: string; signature: string };
         const header = JSON.parse(Buffer.from(jws.protected, "base64url").toString()) as Record<string, unknown>;
-        const key = createPublicKey({ key: (header["jwk"] ?? accountPublicJwk) as JsonWebKey, format: "jwk" });
+        const key = createPublicKey({ key: (header["jwk"] ?? accountPublicJwk) as webcrypto.JsonWebKey, format: "jwk" });
         const signed = Buffer.from(`${jws.protected}.${jws.payload}`, "ascii");
         expect(verify("sha256", signed, { key, dsaEncoding: "ieee-p1363" }, Buffer.from(jws.signature, "base64url")), `bad signature on ${url}`).toBe(true);
         // A nonce is single-use, and the URL is bound into the header so a request can't be replayed elsewhere.

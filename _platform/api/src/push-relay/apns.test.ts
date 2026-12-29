@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from "node:crypto";
 import { once } from "node:events";
-import { createServer, type IncomingHttpHeaders } from "node:http2";
+import { createServer, type IncomingHttpHeaders, type ServerHttp2Stream } from "node:http2";
 import type { AddressInfo } from "node:net";
 import type { PushNotification } from "@intentic/sandbox-contract/schemas/push";
 import type { Config } from "../config.js";
@@ -14,7 +14,7 @@ const { privateKey } = generateKeyPairSync(`ec`, { namedCurve: `P-256` });
 const apple = async () => {
     const heard: { headers: IncomingHttpHeaders; body: { aps: Record<string, unknown>; url?: string } }[] = [];
     const server = createServer();
-    server.on(`stream`, (stream, headers) => {
+    server.on(`stream`, (stream: ServerHttp2Stream, headers: IncomingHttpHeaders) => {
         const chunks: Buffer[] = [];
         stream.on(`data`, (chunk: Buffer) => chunks.push(chunk));
         stream.on(`end`, () => {

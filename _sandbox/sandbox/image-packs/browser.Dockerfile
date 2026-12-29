@@ -12,8 +12,8 @@
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     --mount=type=cache,target=/root/.npm \
-    npx --yes playwright@1.64.1 install-deps chromium \
-    && npx --yes playwright@1.64.1 install ffmpeg \
+    npx --yes playwright@1.66.1 install-deps chromium \
+    && npx --yes playwright@1.66.1 install ffmpeg \
     && apt-get update && apt-get install -y --no-install-recommends xvfb ffmpeg xdotool openbox wmctrl xclip x11-utils libxkbcommon-x11-0 fonts-noto-color-emoji fonts-liberation \
         fonts-noto-cjk libpulse0 pulseaudio pulseaudio-utils xsettingsd
 # Accessibility for the sandbox desktop (desktop/agent-desktop.ts), its own layer so a bump never re-fetches the packages
@@ -69,7 +69,7 @@ RUN --mount=type=cache,target=/root/.npm \
     esac; \
     curl -fsSL --retry 5 --retry-all-errors "https://github.com/intentic/intentic/releases/download/browser-engine/chrome-${CHROMIUM_VERSION}-${CHROMIUM_BUILD}-${platform}.tar.zst" -o /tmp/chromium.tar.zst; \
     echo "$chromium_sha  /tmp/chromium.tar.zst" | sha256sum -c -; \
-    browser="$(npx --yes playwright@1.64.1 install --dry-run chromium | sed -n 's/^ *Install location: *//p' | grep '/chromium-')"; \
+    browser="$(npx --yes playwright@1.66.1 install --dry-run chromium | sed -n 's/^ *Install location: *//p' | grep '/chromium-')"; \
     shell="$(dirname "$browser")/chromium_headless_shell-${browser##*/chromium-}"; \
     rm -rf "$browser" "$shell"; \
     mkdir -p "$browser/chrome-$platform" "$shell/chrome-headless-shell-$platform"; \
@@ -78,7 +78,7 @@ RUN --mount=type=cache,target=/root/.npm \
     ln -s "../../${browser##*/}/chrome-$platform/chrome" "$shell/chrome-headless-shell-$platform/chrome-headless-shell"; \
     touch "$browser/INSTALLATION_COMPLETE" "$browser/DEPENDENCIES_VALIDATED" "$shell/INSTALLATION_COMPLETE" "$shell/DEPENDENCIES_VALIDATED"; \
     "$browser/chrome-$platform/chrome" --version; \
-    npx --yes playwright@1.64.1 screenshot --browser chromium about:blank /tmp/chromium.png; \
+    npx --yes playwright@1.66.1 screenshot --browser chromium about:blank /tmp/chromium.png; \
     rm -rf /tmp/chromium.png /root/.config/chromium
 # No `.links` entry of Playwright's names this browser, and a `playwright install` of another version deletes what none
 # does: the daemon's browser tools and every repo's Playwright then failed with "Executable doesn't exist" until a

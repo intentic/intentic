@@ -43,6 +43,7 @@
                     "@intentic/testing/dom",
                     "**/sandbox/switching/sandboxScope",
                     "**/models/sandbox/sandboxScreen",
+                    "**/bootstrap/interpreted-schemas.js",
                     "**/extension-host/hostModules"
                 ]
             }

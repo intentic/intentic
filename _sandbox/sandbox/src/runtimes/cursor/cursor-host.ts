@@ -1,5 +1,4 @@
 import type { Readable } from "node:stream";
-import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import type * as CursorSdk from "@cursor/sdk";
 import type { AgentOptions, SDKCustomTool, SendOptions } from "@cursor/sdk";
@@ -104,15 +103,13 @@ const spawnRuntime: CursorRuntimeSpawn = (command, args, spawnDepth, owner) => {
     return child;
 };
 
-// The runtime entry beside this file, so dev and dist take the same path (.ts under tsx, .js under node), absolute so
+// The runtime entry beside this file, so dev and dist take the same path (.ts under bun, .js under node), absolute so
 // no cwd changes which one runs. Its name carries "agent-runtime", which is how the process scan files it.
-export const runtimeCommand = (): { readonly file: string; readonly args: readonly string[] } => {
+const runtimeCommand = (): { readonly file: string; readonly args: readonly string[] } => {
     const dev = import.meta.url.endsWith(".ts");
     const entry = fileURLToPath(new URL(dev ? "./cursor-agent-runtime.ts" : "./cursor-agent-runtime.js", import.meta.url));
     // A source checkout may have no built workspace dependencies. Select their source exports in the child too.
-    return dev
-        ? { file: process.execPath, args: ["--conditions=@intentic/src", "--import", createRequire(import.meta.url).resolve("tsx"), entry] }
-        : { file: process.execPath, args: [entry] };
+    return { file: process.execPath, args: dev ? ["--conditions=@intentic/src", entry] : [entry] };
 };
 
 // How long a closing runtime gets to answer the close call, and then again to settle its local store, before it is killed.

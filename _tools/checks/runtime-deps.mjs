@@ -67,7 +67,7 @@ const carriedBy = (tree, graph) => {
 
 // A bundler inlines its imports; only a package that runs what tsc emits (or its source as it is) resolves them where it
 // ships. The emitting config is the build's first command's.
-const BUNDLED = /\b(?:vite|esbuild|rollup|tsup|webpack|bun build)\b|\bnode\s/;
+const BUNDLED = /\b(?:vite|rolldown|rollup|tsup|webpack|bun build)\b|\bnode\s/;
 const runsOwnOutput = (build) => build === undefined || (/^(?:tsgo|tsc)\b/.test(build) && !BUNDLED.test(build));
 const TEST_SUPPORT = /(?:^|\/)testing\.ts$|\.testing\.ts$/;
 const SOURCE = /^_.*\/src\/.*\.(?:[cm]?[jt]s|vue)$/;

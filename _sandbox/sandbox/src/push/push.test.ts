@@ -2,7 +2,7 @@ import { insidePath, page } from "@intentic/sandbox-contract/app-routes";
 import type { PushNotification } from "@intentic/sandbox-contract/schemas/push";
 import { unstubbed } from "@intentic/testing";
 import pino from "pino";
-import webpush from "web-push";
+import * as webpush from "web-push";
 import { opt } from "../opt.js";
 import { registerPresence, updatePresence } from "../system/presence.js";
 import { automationFired, diskLow, turnAwaiting, turnFinished } from "./notifications.js";
@@ -46,7 +46,6 @@ const storeOf = (...channels: StoredChannel[]): PushStore =>
 // Every send the web-push transport was handed, by endpoint and payload; nothing leaves the process.
 const stubSends = (): { readonly endpoint: string; readonly payload: string }[] => {
     const reached: { readonly endpoint: string; readonly payload: string }[] = [];
-    jest.spyOn(webpush, "setVapidDetails").mockImplementation(() => undefined);
     jest.spyOn(webpush, "sendNotification").mockImplementation(async (target, payload) => {
         reached.push({ endpoint: target.endpoint, payload: String(payload) });
         return { statusCode: 201, body: "", headers: {} };

@@ -66,16 +66,16 @@
         "@types/node": "catalog:",
         "@typescript/typescript6": "catalog:",
         "bun": "catalog:",
-        "esbuild": "catalog:",
         "knip": "catalog:",
         "oxlint": "catalog:",
         "prettier": "catalog:",
+        "rolldown": "catalog:",
         "semantic-release": "catalog:",
         "turbo": "catalog:",
         "typescript": "catalog:"
     },
     "engines": {
-        "node": "24.22.1",
+        "node": "26.15.1",
         "pnpm": "12.30.1"
     },
     "packageManager": "pnpm@12.30.1"

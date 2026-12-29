@@ -74,7 +74,7 @@ const nameFor = (user: { name?: string | null; email: string }): string => {
     return name.length > 0 ? name : (user.email.split(`@`)[0] ?? user.email).slice(0, 60);
 };
 
-// Mounted at /api/auth/** in app.ts; baseURL is the API origin, webOrigin is trusted for post-sign-in redirects. Dev's
+// Mounted at /api/auth/* in app.ts; baseURL is the API origin, webOrigin is trusted for post-sign-in redirects. Dev's
 // mismatched ports are same-site over https, so the Secure, SameSite=Lax session cookie still rides cross-port.
 export const createAuth = (config: Config, prisma: PrismaClient, logger: Logger) =>
     betterAuth({

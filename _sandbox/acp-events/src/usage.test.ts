@@ -1,10 +1,9 @@
-import type { PromptResponse } from "@agentclientprotocol/sdk/unstable";
-import { promptUsage } from "./usage.js";
+import { type AnsweredPrompt, promptUsage } from "./usage.js";
 
 // What an ACP turn cost, from the usage its prompt response carries: a session's running totals read as each turn's
 // difference, a smaller reading as a turn's own count, and no usage as no reading at all.
 
-const reply = (inputTokens: number, outputTokens: number, cachedReadTokens = 0): PromptResponse => ({
+const reply = (inputTokens: number, outputTokens: number, cachedReadTokens = 0): AnsweredPrompt => ({
     stopReason: "end_turn",
     usage: { totalTokens: inputTokens + outputTokens, inputTokens, outputTokens, cachedReadTokens },
 });

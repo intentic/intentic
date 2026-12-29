@@ -20,8 +20,15 @@ const { reachable } = useSandbox();
 // issued for that box. A ref/getter, since the aim can change under a mounted panel.
 // `select` narrows what the cache holds to what a reader wants (a count out of a list): the entry stays the procedure's
 // own, shared with every other reader of it, and only this reader's `data` is the narrowed one.
-export function useSandboxQuery<T, Selected = T>(options: UseQueryOptions<T, Error, Selected>, aimedAt?: MaybeRefOrGetter<string | undefined>) {
+// `enabled` is a value, a ref or a getter, never vue-query's form that is handed the query: the gate is read outside the
+// query too, where there is none to hand it.
+export function useSandboxQuery<T, Selected = T>(
+    options: UseQueryOptions<T, Error, Selected> & { readonly enabled?: MaybeRefOrGetter<boolean | undefined> },
+    aimedAt?: MaybeRefOrGetter<string | undefined>,
+) {
     const resolved = toValue(options);
+    // SAFETY: the signature takes no other form.
+    const asked = (): boolean => toValue(resolved.enabled as MaybeRefOrGetter<boolean | undefined>) !== false;
     const canReach = computed(() => toValue(aimedAt) !== undefined || toValue(reachable) === true);
     // Every daemon-backed read is timed here rather than at each call site, so none can skip it. `queryKey`'s first
     // element groups the table entry; the rest of the key varies per call and isn't part of the op name.
@@ -41,7 +48,7 @@ export function useSandboxQuery<T, Selected = T>(options: UseQueryOptions<T, Err
                 : {}),
             // Reachability is an additional gate, not a replacement: a caller's own `enabled` (e.g. missing id) still
             // applies.
-            enabled: computed(() => canReach.value && (resolved.enabled === undefined || toValue(resolved.enabled) !== false)),
+            enabled: computed(() => canReach.value && asked()),
         },
         // Passed explicitly rather than resolved via inject(), which needs a Vue setup context a read triggered from a
         // plain handler doesn't have.
@@ -80,7 +87,7 @@ export function useSandboxQuery<T, Selected = T>(options: UseQueryOptions<T, Err
     // Held is that gate open and the reachability one shut: nobody asks until the sandbox answers, so <Await> times no wait
     // of its own and offers no retry over it (a refetch would only be sent to a sandbox still waking).
     const loaded = useLoaded<Selected>(() => {
-        const wanted = (resolved.enabled === undefined || toValue(resolved.enabled) !== false) && locked.value === undefined;
+        const wanted = asked() && locked.value === undefined;
         return {
             data: locked.value === undefined ? query.data.value : undefined,
             error: standingFailure.value,

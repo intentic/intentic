@@ -149,7 +149,7 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
     app.use(`*`, bodyLimit({ maxSize: BODY_LIMIT_BYTES, onError: (refused) => refused.text(`error: request body too large`, 413) }));
 
     // Better Auth owns everything under /api/auth (sign-in, OAuth callback, session, sign-out).
-    app.on([`POST`, `GET`], `/api/auth/**`, (c: Context) => auth.handler(c.req.raw));
+    app.on([`POST`, `GET`], `/api/auth/*`, (c: Context) => auth.handler(c.req.raw));
 
     app.route(
         `/`,

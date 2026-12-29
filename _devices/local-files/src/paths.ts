@@ -1,6 +1,6 @@
 import type { Stats } from "node:fs";
 import { lstat, realpath, stat } from "node:fs/promises";
-import hostPath, { basename, dirname, join, type PlatformPath, relative, sep } from "node:path";
+import hostPath, { basename, dirname, join, relative, sep } from "node:path";
 import { isInside, windowsHolds } from "@intentic/base/contained";
 import { undefinedIfMissing } from "@intentic/base/errors";
 
@@ -16,7 +16,7 @@ export type Resolved = { readonly kind: "found"; readonly abs: string } | Unreso
 // Whether `abs` is `root` itself or somewhere under it; both real paths. `..name` is a legal file name, so only a
 // whole `..` segment counts as leaving. Read by this platform's path rules unless others are named: Windows compares
 // without case.
-export const within = (root: string, abs: string, rules: PlatformPath = hostPath): boolean =>
+export const within = (root: string, abs: string, rules: typeof hostPath = hostPath): boolean =>
     // Only which path rules apply matters to isInside, so any POSIX platform stands for the rest.
     isInside(root, abs, { platform: rules === hostPath.win32 ? `win32` : `linux` });
 

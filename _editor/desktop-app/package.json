@@ -53,7 +53,7 @@
         "@types/bun": "catalog:",
         "@types/node": "catalog:",
         "@vitejs/plugin-vue": "catalog:",
-        "@vue-flow/core": "catalog:",
+        "@xyflow/vue": "catalog:",
         "mermaid": "catalog:",
         "sharp": "catalog:",
         "shiki": "catalog:",

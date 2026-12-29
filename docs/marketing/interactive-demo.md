@@ -314,7 +314,7 @@ from breaking the demo outright. `DEMO_PATH` is a relative `/demo/`, so a previe
   therefore reaches GitHub once, before Vite runs; an unpinned extension is left out of the recording with a
   warning rather than failing the build.
 - **`optimizeDeps.include` is anchored at the consuming config's root**, so `_site/demo` declares the five
-  packages that list names (`shiki`, `@shikijs/langs`, `@shikijs/themes`, `@vue-flow/core`, `@dagrejs/dagre`)
+  packages that list names (`shiki`, `@shikijs/langs`, `@shikijs/themes`, `@xyflow/vue`, `@dagrejs/dagre`)
   even though it imports none of them directly: pnpm does not hoist. If that list in `vite.shared.ts` grows,
   the demo's `package.json` has to grow with it or its highlighting silently degrades.
 - **Fixture drift** is the failure mode that would embarrass us. Contract-typed handlers catch shape drift at

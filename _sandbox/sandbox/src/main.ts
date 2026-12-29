@@ -1,3 +1,5 @@
+// First: zod reads it as each schema the imports below hold is built.
+import "./bootstrap/interpreted-schemas.js";
 import { stopOwnJob, stopOwnWatches } from "./conversations/card-stops.routes.js";
 import { setRunnerEnv } from "@intentic/base/git";
 import { DisposableStore } from "@intentic/base/lifecycle";

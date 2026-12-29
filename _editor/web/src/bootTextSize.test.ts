@@ -10,8 +10,8 @@ const PAGES = [`../index.html`, `../../desktop-app/local.html`, `../../desktop-a
 const painted = TEXT_SIZES.filter((size) => size !== DEFAULT_TEXT_SIZE);
 
 describe(`the text size ladder before a module loads`, () => {
-    it.each(PAGES)(`%s paints every rung but the default`, (page) => {
-        const run = new Function(bootScript(page));
+    it.each(PAGES)(`%s paints every rung but the default`, async (page) => {
+        const run = new Function(await bootScript(page));
         for (const size of TEXT_SIZES) {
             localStorage.setItem(`ui-text-size`, size);
             document.documentElement.removeAttribute(`data-text-size`);

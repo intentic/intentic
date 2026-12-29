@@ -8,7 +8,7 @@ import { join, relative } from "node:path";
 // src/bootstrap/state-registry.ts, src/app-raw-routes.ts, src/bootstrap/slices/slice-registry.ts and
 // src/store/evolution/history-documents.generated.ts from, and the registry's test checks it against. Never
 // shipped. Node imports and erasable types only: scripts/write-indexes.mjs and scripts/conversion-checks-fresh.mjs run it
-// with plain `node`, before any tsx starts.
+// before any install, and the repository's checks run it on plain `node`.
 
 export interface Definition {
     // Package-relative to src/, forward slashes, with its .ts extension.
@@ -237,7 +237,7 @@ export const CONVERSION_CHECKS_STAMP = "// inputs: ";
 /**
  * A digest of everything the generated shape checks are written from: the generator, the frozen shapes, and every
  * document's module and the name it is exported under. Equal digests mean the file `--checks` would write is the one
- * already there, so the typecheck skips loading every document module under tsx to write it again (1.3 to 1.7 s a run,
+ * already there, so the typecheck skips loading every document module to write it again (1.3 to 1.7 s a run,
  * measured 2026-10-02). A key built from a constant in another module is the one input it does not follow; the freeze
  * before every land rewrites the shapes for a moved key, which changes the digest.
  */

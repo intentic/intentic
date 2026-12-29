@@ -1,4 +1,4 @@
-#!/usr/bin/env -S node --max-semi-space-size=1 --optimize-for-size
+#!/usr/local/bin/bun
 import { createRequire } from "node:module";
 import { StringDecoder } from "node:string_decoder";
 import { existsSync } from "node:fs";
@@ -12,11 +12,11 @@ import { Delayer } from "@intentic/base/async";
 // would concatenate into garbage if escapes were merely stripped. One process per pane replays it through a headless VT
 // emulator and persists the rendered screen.
 //
-// The shebang's V8 flags exist because there is one of these per open pane: a dozen at a time with seven sessions
-// running, 186 MB between them, most of it young-generation headroom a renderer of a 10k-line screen never needs.
-// Replaying 20 MB of coloured output (measured 2026-10-08) peaked at 191 MB resident with Node's defaults and 84 MB
-// with these, rendering about 60% slower (1.0 s to 1.7 s): a log file a few hundred milliseconds behind costs nobody
-// anything, while the memory is held for the life of the pane.
+// Run by bun, because there is one of these per open pane, a dozen at a time with seven sessions running, and each
+// holds its memory for the life of the pane. Against Node with its heap flags (2026-12-29) a quiet pane keeps 9 MB of its
+// own rather than 15, one that has printed a little 19 rather than 23, and 20 MB of coloured output takes half the CPU;
+// after that much both keep 45. The shebang names the image's own bun: /opt/sandbox/heavy-shims comes first on an
+// agent's PATH, and its bun queues for memory.
 
 // @xterm/headless is CommonJS; ESM named-export detection fails, so it loads via require, typed via import.
 const { Terminal } = createRequire(import.meta.url)("@xterm/headless") as typeof import("@xterm/headless");

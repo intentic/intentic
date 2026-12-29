@@ -1,5 +1,5 @@
 // Runtime web config (mirrors atlas). environment.local.ts (dev) / environment.deployment.ts (deploy)
-// set window.env via an esbuild-bundled script loaded before the app, so the SPA talks to the API
+// set window.env via a bundled script loaded before the app, so the SPA talks to the API
 // directly at api.url, no dev-server proxy, calls go cross-origin (the API enables CORS).
 export type WebEnvironment = {
     production: boolean;

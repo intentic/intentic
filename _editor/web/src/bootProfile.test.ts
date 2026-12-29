@@ -6,7 +6,8 @@ import { bootScript } from "./bootScript.test-helper";
 
 const read = (path: string): string => readFileSync(resolve(import.meta.dirname, path), `utf8`);
 const html = read(`../index.html`);
-const SCRIPT = bootScript(`../index.html`);
+const SCRIPT = await bootScript(`../index.html`);
+const CARD = await bootScript(`../../desktop-app/index.html`);
 
 const APP = `https://app.intentic.dev`;
 const SCHEME = `ui-color-scheme`; // _editor/ui/src/composables/useTheme.ts
@@ -226,8 +227,8 @@ describe(`the first frame of a page the desktop app built`, () => {
     });
 });
 
-it.each([`local`, `sandbox`, `browser`, `copy`, `offline`, `demo`])(`%s honors the default and saved choices before paint`, (page) => {
-    const script = bootScript(page === `demo` ? `../../../_site/demo/index.html` : `../../desktop-app/${page}.html`);
+it.each([`local`, `sandbox`, `browser`, `copy`, `offline`, `demo`])(`%s honors the default and saved choices before paint`, async (page) => {
+    const script = await bootScript(page === `demo` ? `../../../_site/demo/index.html` : `../../desktop-app/${page}.html`);
     for (const [stored, expected] of [
         [{}, SUNSET],
         [{ [SCHEME]: `system`, [SKIN]: `system` }, DAYLIGHT],
@@ -260,17 +261,15 @@ describe(`System on Intentic OS`, () => {
 
 // The quit question, the sign-in card, the file picker and This computer: the app says what they wear.
 describe(`a card of the desktop app's own`, () => {
-    const script = bootScript(`../../desktop-app/index.html`);
-
     it.each(EVERY_LOOK)(`wears %s in the %s the app says, and stores nothing`, (row, mode) => {
         const other = mode === `dark` ? `light` : `dark`;
-        const card = boot(`/`, { desktopLook: row, desktopMode: mode }, other, script);
+        const card = boot(`/`, { desktopLook: row, desktopMode: mode }, other, CARD);
         expect(card.look).toEqual(wornOf(row, mode));
         expect(card.stored).toEqual({});
     });
 
     it(`is Sunset where the app says nothing, and changes with the reader's look while it is up`, () => {
-        const card = boot(`/`, {}, `light`, script);
+        const card = boot(`/`, {}, `light`, CARD);
         expect(card.look).toEqual(SUNSET);
         expect(card.wear({ look: `light`, mode: `light` })).toEqual(DAYLIGHT);
         expect(card.wear({ look: `silver`, mode: `dark` })).toEqual(wornOf(`silver`, `dark`));
@@ -297,8 +296,8 @@ it(`replaces only the old browser-wide Desk seed, even for an account whose ID n
     });
 });
 
-it(`paints the newer desktop preferences before considering the last window's look`, () => {
-    const script = bootScript(`../../desktop-app/local.html`);
+it(`paints the newer desktop preferences before considering the last window's look`, async () => {
+    const script = await bootScript(`../../desktop-app/local.html`);
     const stored = { [SCHEME]: `light`, [SKIN]: `none`, "intentic.prefs-version": `12` };
     const carried = { version: 13, values: { [SCHEME]: `dark`, [SKIN]: `sanctum` } };
     expect(boot(`/`, { stored, carried, desktopLook: `sunset` }, `light`, script)).toMatchObject({
@@ -308,8 +307,8 @@ it(`paints the newer desktop preferences before considering the last window's lo
     expect(boot(`/`, { stored, carried: { ...carried, version: 12 } }, `light`, script)).toMatchObject({ stored, look: DAYLIGHT });
 });
 
-it(`opens the isolated hero in Sunset without changing the visitor's demo`, () => {
-    const script = bootScript(`../../../_site/demo/index.html`);
+it(`opens the isolated hero in Sunset without changing the visitor's demo`, async () => {
+    const script = await bootScript(`../../../_site/demo/index.html`);
     const stored = { [SCHEME]: `dark`, [SKIN]: `sanctum` };
     expect(boot(`/?mode=desk`, { name: `intentic-demo-hero`, stored }, `light`, script)).toMatchObject({ stored, look: SUNSET });
     expect(boot(`/?mode=desk`, { stored }, `light`, script).look).toEqual(DAYLIGHT);

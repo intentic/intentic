@@ -8,10 +8,10 @@ import {
     ndJsonStream,
     type PermissionOption,
     type PromptRequest,
-    type PromptResponse,
     RequestError,
     type SessionUpdate,
 } from "@agentclientprotocol/sdk/unstable";
+import type { AnsweredPrompt } from "@intentic/acp-events/usage";
 import { webStream } from "@intentic/base/web-stream";
 import { z } from "zod";
 
@@ -94,7 +94,7 @@ const ToolAnswerSchema = z.object({ result: z.object({ isError: z.boolean().opti
 const ValueSchema = z.object({ value: z.string() });
 
 // One prompt, answered by the word it carries.
-const answerPrompt = async (sessions: Sessions, params: PromptRequest, client: AgentContext): Promise<PromptResponse> => {
+const answerPrompt = async (sessions: Sessions, params: PromptRequest, client: AgentContext): Promise<AnsweredPrompt> => {
     const { sessionId } = params;
     const text = params.prompt.map((block) => (block.type === `text` ? block.text : ``)).join(``);
     const push = (update: SessionUpdate): Promise<void> => client.notify(methods.client.session.update, { sessionId, update });

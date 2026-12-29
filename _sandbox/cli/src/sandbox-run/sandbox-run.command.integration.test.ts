@@ -8,20 +8,18 @@ import { localDaemonPort } from "@intentic/sandbox-run";
 
 const exec = promisify(execFile);
 const packageRoot = join(import.meta.dirname, "..", "..");
-const TSX = join(packageRoot, "node_modules", ".bin", "tsx");
 const CLI = join(packageRoot, "src", "cli.ts");
 
 // A failed spawn must never look like a legitimate refusal: `code` distinguishes the two, `stderr` carries the reason.
-const runProbes = async (args: string[]): Promise<{ stdout: string }> => exec(TSX, [CLI, "sandbox", "host-probes", ...args]);
+const runProbes = async (args: string[]): Promise<{ stdout: string }> => exec(process.execPath, [CLI, "sandbox", "host-probes", ...args]);
 
-// `env` is the probe's own environment (how a runner seeds a standing ask), merged over the test runner's so tsx still
-// finds node.
+// `env` is the probe's own environment (how a runner seeds a standing ask), merged over the test runner's.
 const runVerb = async (
     args: string[],
     stdin: string,
     env: Record<string, string> = {},
 ): Promise<{ stdout: string; stderr: string; code: number }> => {
-    const child = exec(TSX, [CLI, "sandbox", "run-command", ...args], { env: { ...process.env, ...env } });
+    const child = exec(process.execPath, [CLI, "sandbox", "run-command", ...args], { env: { ...process.env, ...env } });
     child.child.stdin?.end(stdin);
     try {
         const { stdout, stderr } = await child;
@@ -75,7 +73,7 @@ test("--format json prints the argv for PowerShell to splat, and --no-local-publ
 // Two halves of the preflight protocol: `host-probes` says what to ask the host; `run-command --unsupported` emits the
 // run without the flag but with the reason, so the daemon never has to guess why.
 test("host-probes names what to ask the host, for what the overlay or the owner asked", async () => {
-    // Independent invocations run concurrently: tsx startup is this file's cost, neither reads the other's result.
+    // Independent invocations run concurrently: starting the CLI is this file's cost, neither reads the other's result.
     // --host-runtime is attached: its values are docker flags, so a detached spelling would misparse them as ours.
     const [both, allOrNothing] = await Promise.all([
         // One line, not two: the union is deduped before probing.
