@@ -154,7 +154,6 @@ test("product scope leaves out tests, harnesses, build scripts and output; shell
         "_devices/remoted/src/camera/choose_tests.blood",
         "_editor/web/vite.shared.ts",
         "_editor/desktop-app/local/devDesktop.ts",
-        "_hosts/os/view/run.sh",
         "_hosts/ic/engine/build.sh",
     ]) {
         assert.equal(isProductPath(path), false, path);

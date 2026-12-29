@@ -6,7 +6,7 @@
     stick <folder>            what goes on the PC's rescue stick, to be copied onto a FAT32 one (stick.ps1 does it on Windows)
     setup                     the first contact: lays the stick out, checks the way back, says what the PC is made of
     install <image>           erases the disk and installs the image the way its own stick would, then starts and checks it
-        --erase SERIAL        needed when the disk holds anything that is not Intentic OS
+        --erase SERIAL        the serial number of that disk, always: everything on it goes, somebody's sandboxes and sign-ins too
     enroll <file>             connects the PC to a sandbox by itself, now and after every install: `intentic-enroll.json`,
                               which "Save key file" on the computer's card there saves
     update <image>            puts a newer image in the spare slot, tries it, and says which of the two runs in the end
@@ -27,19 +27,22 @@ The first time:
     2. put `out` on an empty stick of 8 GB or more. On the PC's own Windows, as administrator: stick.ps1
     3. in the firmware's settings turn Secure Boot and Fast Boot off, and start the stick once from the firmware's menu
     4. `metal.py setup --host <the address on the PC's screen>`, and put the disk's serial number into its pc.json
-    5. `metal.py install <image>`. From here on nobody has to touch the PC, and the stick stays in it
+    5. `metal.py install <image> --erase <serial>`. From here on nobody has to touch the PC, and the stick stays in it
 
 What it cannot do: a PC that hangs before its watchdog is wound needs its power button held. It comes up in the rescue.
 
 An <image> is a folder image/assemble.sh made with OS_HARNESS=1. The rescue comes first in the firmware's order and
 everything else is started once, so a crash, a hang or a power cut ends in the rescue (rescue-start.sh, box.sh).
 
+Only a PC somebody set up for it is ever touched: one with a folder here, that answers with the host key of the stick made
+for it, and that has the disk its pc.json names. Any other is refused, whatever the command.
+
 A PC's settings, keys and logs are in $METAL/<name>, never in the repository. Its pc.json: `disk`, the serial number of
 the disk under test, and `host`, its address; without one, or when it moved, the network it was last seen on is searched.
 With `card`, its name among the devices of the sandbox this runs in, the system on its disk is also reached through the
 connection it keeps to that sandbox, wherever the two are.
 """
-import argparse, datetime, hashlib, io, ipaddress, json, os, pathlib, re, shutil, subprocess, sys, tarfile, time
+import argparse, datetime, hashlib, io, ipaddress, json, os, pathlib, re, shlex, shutil, subprocess, sys, tarfile, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 HOME = pathlib.Path("/work/.intentic/local/metal")
@@ -110,18 +113,25 @@ class Pc:
         return self.run(" ".join(["bash", "/run/rescue/box.sh", *map(lambda w: "'" + str(w).replace("'", "'\\''") + "'", words)]), **how)
 
     def who(self):
-        """(`rescue` or `target`, the id of its start), or nothing. It is asked the way it answered last, and then the other."""
-        before = self.through
+        """(`rescue` or `target`, the id of its start), or nothing. It is asked the way it answered last, and then the other.
+        Everything here asks this first, so this is where another PC is turned away: the host key is the stick's, and goes
+        with it when somebody puts it into another one."""
+        before, disk = self.through, self.facts.get("disk")
+        ask = "cat /run/rescue/role /run/metal/role 2> /dev/null; cat /proc/sys/kernel/random/boot_id"
+        if disk:
+            ask += f"; cat /sys/block/*/device/serial /sys/block/*/device/vpd_pg80 /sys/block/*/device/wwid 2> /dev/null | grep -aqF {shlex.quote(disk)} || echo another"
         for own in (bool(before), not before):
             self.through = self.tunnel() if own else None
             if not (self.through if own else self.facts.get("host")):
                 continue
             try:
                 # A network that lets nobody through says nothing, which is not waited for as long where there is another way.
-                said = self.run("cat /run/rescue/role /run/metal/role 2> /dev/null; cat /proc/sys/kernel/random/boot_id",
-                                timeout=6 if self.facts.get("card") and not own else 15).split()
+                said = self.run(ask, timeout=6 if self.facts.get("card") and not own else 15).split()
             except Wrong:
                 continue
+            if said[2:] == ["another"]:
+                raise Wrong(f"this is not {self.folder.name}: the PC that answers has no disk with the serial number {disk}. Its rescue stick may be in another PC. "
+                            f"If {self.folder.name} got a new disk, take `disk` out of {self.file} and run `setup`")
             if len(said) == 2:
                 if own and not before:
                     say(f"nothing gets to {self.facts.get('host', 'it')} from here: going through the PC's own connection")
@@ -478,11 +488,13 @@ def enrolled(pc, hand_over=False):
 def cmd_install(pc, a):
     folder, offer, kernel, root, part = image(a.image)
     version = offer["release"]["version"]
-    pc.rescue()
     d = pc.disk()
-    strangers = pc.box("strangers", d)
-    if strangers and a.erase != d:
-        raise Wrong(f"the disk {d} holds something that is not Intentic OS:\n{strangers}\nTo erase all of it: --erase {d}")
+    # Before anything happens to the PC, which may be in use.
+    if a.erase != d:
+        strangers = pc.box("strangers", d) if pc.need()[0] == "rescue" else ""
+        raise Wrong(f"installing erases {pc.folder.name}'s disk {d} with everything on it, somebody's sandboxes and sign-ins too"
+                    + (f". It holds something that is not Intentic OS:\n{strangers}\n" if strangers else ". ") + f"To keep it all, `update`. To erase it: --erase {d}")
+    pc.rescue()
     if ((records := pc.fetch()) / "runs").exists():
         say(f"what was on the stick from before is in {records}")
     say(f"sending {version} ({root[1] >> 20} MB) to the stick")
@@ -558,6 +570,7 @@ def hold(pc, start):
 def cmd_update(pc, a):
     folder, offer, kernel, root, _ = image(a.image)
     version = offer["release"]["version"]
+    pc.disk()
     if (pc.who() or (pc.find() and pc.who()) or [""])[0] == "rescue":
         say("starting the system on the disk, which is what gets the update")
         cmd_start(pc, a)
@@ -755,6 +768,9 @@ def main():
     a = p.parse_args()
     pc = Pc(a.pc)
     try:
+        if a.command != "stick" and not pc.file.exists():
+            known = ", ".join(sorted(f.parent.name for f in METAL.glob("*/pc.json"))) or "none"
+            raise Wrong(f"{a.pc} is no test PC of Intentic OS (there is: {known}). One becomes it with a rescue stick made for it: --help")
         # Two runs at once would restart the PC under each other.
         if a.command not in ("status", "sh", "look", "stick"):
             pc.folder.mkdir(parents=True, exist_ok=True)

@@ -76,11 +76,10 @@ class Port:
 
 
 class VM:
-    def __init__(self, folder, disks, memory=3072, cpus=4, args=(), vars_from=None, network=True, forward="", chip=True, order=True, screen=HIDDEN, sleeps=False):
+    def __init__(self, folder, disks, memory=3072, cpus=4, args=(), vars_from=None, network=True, forward="", chip=True, order=True, sleeps=False):
         """`disks`: (name, file, kind) with kind nvme, virtio, sata or usb; a name starting with `~` keeps no changes.
         `chip`: with a security chip, whose memory is in the folder like the firmware's settings are.
         `order`: the firmware is told to start them in the order given, rather than keep an order of its own.
-        `screen`: QEMU's words for the graphics card and the window it is seen in; unless told, nobody sees it.
         `sleeps`: it can sleep. Its screen, network and shell then keep over a sleep what they were told, for the drivers of
         QEMU's own devices do not tell them again."""
         self.folder = pathlib.Path(folder)
@@ -101,7 +100,7 @@ class VM:
         # KVM drops the timer of a running machine too (2026-12-29, Linux 6.12): it stands still for 20 s, its console then has
         # "rcu_preempt kthread timer wakeup didn't happen", or it takes itself for hung and restarts.
         line += ["-drive", f"if=pflash,format=raw,readonly=on,file={OVMF}/OVMF_CODE.fd", "-drive", f"if=pflash,format=raw,file={f}/vars.fd"]
-        line += [*screen, "-device", "qemu-xhci,id=xhci", "-serial", "none"]
+        line += [*HIDDEN, "-device", "qemu-xhci,id=xhci", "-serial", "none"]
         line += ["-device", "virtio-serial-pci", "-chardev", f"socket,id=con,path={f}/console,server=on,wait=off", "-device", "virtconsole,chardev=con"]
         line += ["-chardev", f"socket,id=har,path={f}/harness,server=on,wait=off", "-device", "virtserialport,chardev=har,name=harness"]
         line += ["-qmp", f"unix:{f}/qmp,server=on,wait=off"]

@@ -85,6 +85,18 @@ def closed_network():
         file.write_text(json.dumps(json.loads(file.read_text()) | {"host": facts["host"], "card": None}))
 
 
+@contextlib.contextmanager
+def another_pc():
+    """The stick is in a PC with another disk than the one written down."""
+    file = work / "metal/vm/pc.json"
+    before = file.read_text()
+    file.write_text(json.dumps(json.loads(before) | {"disk": "other"}))
+    try:
+        yield
+    finally:
+        file.write_text(before)
+
+
 def answers(limit=240):
     until = time.time() + limit
     while time.time() < until:
@@ -123,9 +135,13 @@ def part_renew(pc):
 
 
 def part_strangers(pc):
-    """A disk with a Windows on it is not erased for the asking."""
+    """A disk with a Windows on it is not erased for the asking, nor is a PC that is not the one written down."""
     said = metal("install", images / "one", fails=True)
     assert "Basic data partition" in said, said
+    with another_pc():
+        for words in (["install", images / "one", "--erase", "other"], ["update", images / "one"], ["use"]):
+            assert "this is not vm" in metal(*words, fails=True)
+    assert "is no test PC" in metal("--pc", "nobody", "status", fails=True)
     assert "Basic data partition" in metal("sh", "sgdisk -p /dev/nvme0n1")
 
 
@@ -154,6 +170,9 @@ def part_update(pc):
     said = metal("update", images / "dead", fails=True)
     assert "2026.12.2.0 is back" in said and "Kernel panic" in said, said
     metal("check")
+    # It holds nothing but this system, and somebody's data all the same. Asked while it runs, it goes on running.
+    assert f"--erase {SERIAL}" in metal("install", images / "one", fails=True)
+    metal("check")
 
 
 def part_hang(pc):
@@ -181,9 +200,9 @@ def part_panic(pc):
 
 def part_dead(pc):
     """An image that cannot start from its own stick, and then a good one again."""
-    said = metal("install", images / "dead", fails=True)
+    said = metal("install", images / "dead", "--erase", SERIAL, fails=True)
     assert "never got as far" in said and "Kernel panic" in said, said
-    metal("install", images / "one")
+    metal("install", images / "one", "--erase", SERIAL)
 
 
 def part_wrecked(pc):
@@ -192,7 +211,7 @@ def part_wrecked(pc):
     pc.qmp("system_reset")
     said = answers()
     assert "the rescue answers" in said, said
-    metal("install", images / "one")
+    metal("install", images / "one", "--erase", SERIAL)
 
 
 def part_use(pc):

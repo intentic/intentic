@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Puts this checkout's Intentic OS on a real PC: the job each PC has in .intentic/run.json (`devices run os-jurek`).
+"""Puts this checkout's Intentic OS on a real PC: the `os` job of .intentic/run.json, which is jurek's (`devices run os`).
 
-    run.py <pc>            builds the desktop edition and puts it beside what the PC runs. Its data, sign-ins and connection
-                           stay, and an image that does not work is given up for the last one
-    run.py <pc> --fresh    erases the PC's disk and installs it anew. The PC connects itself to its sandbox when it has a
-                           key file (metal.py enroll)
+    run.py <pc>                   builds the desktop edition and puts it beside what the PC runs. Its data, sign-ins and
+                                  connection stay, and an image that does not work is given up for the last one
+    run.py <pc> --erase SERIAL    erases the PC's disk, which has this serial number, and installs it anew. The PC connects
+                                  itself to its sandbox when it has a key file (metal.py enroll)
+
+A PC nobody set up for it is refused, and so is another one that answers in its place (metal.py). The job never erases.
 
 Everything on it is from this checkout, the app included: a release would lack what landed since. The system is built
 from a copy taken at the start, because others land into the checkout meanwhile: on 2026-12-28 a PC got a sway of 08:30
@@ -12,7 +14,7 @@ with a sway.conf of 08:37 that it did not understand. Nix and Docker have to be 
 metal.py. The build is kept in $METAL/build and the image in $METAL/images/now. The first run compiles for the better
 part of an hour, the next ones take about 20 minutes. It ends with its exit code; its last line says what came of it.
 """
-import argparse, atexit, os, pathlib, re, shutil, signal, subprocess, sys, tempfile, threading
+import argparse, atexit, json, os, pathlib, re, shutil, signal, subprocess, sys, tempfile, threading
 
 HERE = pathlib.Path(__file__).resolve().parent
 OS, REPO = HERE.parent, HERE.parents[2]
@@ -22,7 +24,7 @@ NIX = "/nix/var/nix/profiles/intentic-nix/bin"
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 p.add_argument("pc")
-p.add_argument("--fresh", action="store_true")
+p.add_argument("--erase", metavar="SERIAL")
 a = p.parse_args()
 
 APP = """
@@ -46,16 +48,20 @@ export OS_EXTRA_CMDLINE='quiet loglevel=3' OS_ZSTD_LEVEL=12
 rm -f "$METAL/images/now/disk.img"
 """
 metal = [sys.executable, "-u", str(HERE / "metal.py"), "--pc", a.pc]
+facts = METAL / a.pc / "pc.json"
+# metal.py asks the same, after an hour of building.
+if a.erase is not None and facts.exists() and a.erase != (disk := json.loads(facts.read_text()).get("disk")):
+    sys.exit(f"{a.erase or 'nothing'} is not the serial number of {a.pc}'s disk, which is {disk}. With it, everything on that disk goes, somebody's sandboxes and sign-ins too")
 image = str(METAL / "images/now")
 steps = [
     ("Look for the PC", [*metal, "status"]),
     ("Build ic", ["bash", str(REPO / "_tools/scripts/build/build-ic.sh"), "linux-x64"]),
     ("Build the app", ["bash", "-c", APP]),
     ("Build the system", ["flock", str(METAL / "build.lock"), "bash", "-c", BUILD]),
-    ("Erase the disk and install it" if a.fresh else "Put it beside what runs, and try it", [*metal, "install" if a.fresh else "update", image]),
+    ("Erase the disk and install it", [*metal, "install", image, "--erase", a.erase]) if a.erase else ("Put it beside what runs, and try it", [*metal, "update", image]),
     # An install leaves the PC waiting in the rescue at every start, and this one is somebody's.
     # It checks what it installed by itself; an update only waits until the system works.
-    ("Let it start by itself from now on", [*metal, "use"]) if a.fresh else ("Check it", [*metal, "check"]),
+    ("Let it start by itself from now on", [*metal, "use"]) if a.erase else ("Check it", [*metal, "check"]),
 ]
 running = None
 

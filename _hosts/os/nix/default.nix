@@ -8,7 +8,6 @@
 #   microcode   processor updates, as ../image/microcode.py wants them
 #   env         a file to source: the toolchain for the kernel, the base and the image, and for the tests
 #   nvidiaEnv   another: where NVIDIA's driver is
-#   viewEnv     another: a screen for a virtual machine's window (../view)
 #
 # `app` is the desktop app's .deb, which only the desktop edition has.
 { system ? "x86_64-linux", app ? "" }:
@@ -292,12 +291,6 @@ rec {
   # Apart as well: half a gigabyte to fetch, which an image for virtual machines does without.
   nvidiaEnv = pkgs.writeText "intentic-os-nvidia-env" ''
     export NVIDIA=${nvidia.parts} NVIDIA_CARDS=${nvidia.parts.cards} NVIDIA_SOURCE=${nvidia.source}
-  '';
-
-  viewEnv = pkgs.writeText "intentic-os-view-env" ''
-    export PATH=${lib.makeBinPath [ pkgs.xorg-server pkgs.matchbox ]}:$PATH
-    # The C library as a program finds it that was not made by Nix: Blood's compiler (above) is one.
-    export LOADER=${pkgs.glibc}/lib/ld-linux-x86-64.so.2
   '';
 
   env = pkgs.writeText "intentic-os-env" ''
