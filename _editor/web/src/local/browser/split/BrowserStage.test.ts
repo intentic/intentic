@@ -65,3 +65,47 @@ it(`goes at once over a page that is cut out under it, and fades over one it is 
     await through.letGo();
     expect(through.shown()?.classList.contains(`landing-leave-active`)).toBe(true);
 });
+
+// Something opened from the + over a program's window: that window's picture was up under the list, and stayed in the place
+// of whatever came next. Under the next window nobody saw it; with both closed it stood over the new tab (jurek, 2026-12-29).
+it(`puts a window's picture away with its tab, whatever has the place then`, async () => {
+    jest.useFakeTimers();
+    const box = jest.spyOn(Element.prototype, `getBoundingClientRect`).mockReturnValue(new DOMRect(0, 0, 1000, 600));
+    const [drawing, draws] = [globalThis.createImageBitmap, jest.spyOn(HTMLCanvasElement.prototype, `getContext`).mockReturnValue(null)];
+    globalThis.createImageBitmap = async () => ({ width: 1000, height: 600, close: () => {} });
+    const program = (id: number, title: string): LocalBrowserTab => ({ ...NEWS, id, url: `intentic-window:${id}`, title, program: `app` });
+    const [steam, discord] = [program(1, `Steam`), program(2, `Discord`)];
+    const props = shallowReactive<Record<string, unknown> & { state: LocalBrowserState }>({
+        host: unstubbed<LocalBrowserHost>(`host`, { seesThrough: true, place: async () => undefined, picture: async () => new Blob([`a window`]) }),
+        state: { tabs: [steam], active: 1, laid: [], closed: [] },
+        roster: undefined,
+        act: async () => undefined,
+        carried: undefined,
+        joining: undefined,
+        aimed: undefined,
+    });
+    const stage = mount(BrowserStage, props, { plugins: [(app) => app.use(PrimeVue, { unstyled: true })] });
+    // The browser's own page is nothing that hangs over it.
+    stage.id = `app`;
+    const menu = document.createElement(`div`);
+    const pictures = () => [...stage.querySelectorAll(`canvas`)].filter((canvas) => !canvas.hidden).length;
+    const settled = async (): Promise<number> => {
+        await jest.advanceTimersByTimeAsync(400);
+        return pictures();
+    };
+    try {
+        await settled();
+        document.body.append(menu);
+        expect(await settled()).toBe(1);
+        // Picked there, the other one's tab comes to the front as the list goes.
+        props.state = { tabs: [steam, discord], active: 2, laid: [], closed: [] };
+        menu.remove();
+        expect(await settled()).toBe(0);
+    } finally {
+        menu.remove();
+        jest.useRealTimers();
+        box.mockRestore();
+        draws.mockRestore();
+        globalThis.createImageBitmap = drawing;
+    }
+});

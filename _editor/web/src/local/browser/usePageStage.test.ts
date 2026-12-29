@@ -27,14 +27,14 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
     };
     const panes = shallowRef(first);
     const stills = new Map([1, 2].map((id) => [id, Object.assign(document.createElement(`canvas`), { hidden: true })]));
+    const stillUp = (): readonly number[] => [...stills].flatMap(([id, canvas]) => (canvas.hidden ? [] : [id]));
     const told: string[] = [];
     let heard = (): void => {};
     let answers: Promise<void> | undefined;
     const place: LocalBrowserHost[`place`] = async (at, cuts, tabs, own, rows) => {
         const laid = at === undefined ? [] : tabs.filter((id) => !own.includes(id));
-        const still = [...stills].flatMap(([id, canvas]) => (canvas.hidden ? [] : [id]));
         told.push(
-            `laid ${laid.join(`,`)} own ${own.join(`,`)} still ${still.join(`,`)} cuts ${cuts.length}${rows.map(([id, high]) => ` row ${id}:${high}`).join(``)}`,
+            `laid ${laid.join(`,`)} own ${own.join(`,`)} still ${stillUp().join(`,`)} cuts ${cuts.length}${rows.map(([id, high]) => ` row ${id}:${high}`).join(``)}`,
         );
         heard();
         await answers;
@@ -73,7 +73,7 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
     const dialog = box(document.createElement(`div`));
     const menu = document.createElement(`div`);
     menu.getBoundingClientRect = () => new DOMRect(700, 0, 200, 300);
-    return { app, told, next, dialog, menu, panes, holdUp, mount: () => void app.mount(root) };
+    return { app, told, next, dialog, menu, panes, holdUp, stillUp, mount: () => void app.mount(root) };
 };
 const page = (id: number): StagePane => ({ id, drawn: false, program: false, row: false });
 const drawing = globalThis.createImageBitmap;
@@ -83,6 +83,7 @@ beforeEach(() => {
 afterEach(() => {
     globalThis.createImageBitmap = drawing;
     document.body.replaceChildren();
+    jest.useRealTimers();
     jest.restoreAllMocks();
 });
 
@@ -123,6 +124,24 @@ it(`has a picture of a program's window under whatever hangs over it, and the pa
         `laid 1 own 2 still 2 cuts 1`,
         `laid 1,2 own  still 2 cuts 0`,
     ]);
+    app.unmount();
+});
+
+it(`puts that picture away where this page draws something there, or another tab is, and has one again when asked`, async () => {
+    const program: StagePane = { id: 2, drawn: false, program: true, row: false };
+    const { app, next, menu, panes, mount, stillUp } = laidOver([program], { seesThrough: true });
+    await next(mount);
+    jest.useFakeTimers();
+    const settled = async (act: () => void): Promise<readonly number[]> => {
+        act();
+        await jest.advanceTimersByTimeAsync(400);
+        return stillUp();
+    };
+    expect(await settled(() => document.body.append(menu))).toEqual([2]);
+    // Its window closed, and what says so is drawn there.
+    expect(await settled(() => (panes.value = [{ ...program, drawn: true }]))).toEqual([]);
+    expect(await settled(() => (panes.value = [program]))).toEqual([2]);
+    expect(await settled(() => (panes.value = [page(1)]))).toEqual([]);
     app.unmount();
 });
 

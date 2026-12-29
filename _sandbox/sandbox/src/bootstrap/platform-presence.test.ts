@@ -308,6 +308,32 @@ test("a runner is kept awake whatever its settings say, and an ordinary sandbox 
     expect(await quietProbes(promising({})).keepAwake()).toBe(false);
 });
 
+// Whoever sits at the computer has Steam in front of them and no editor open: the sandbox stopped under it (2026-12-29).
+test("an app on the computer's own screen holds both sleeps for as long as it is open", async () => {
+    let open = true;
+    const services = unstubbed<Services>("services", {
+        ...promising({}),
+        processes: unstubbed<Services["processes"]>("services.processes", { serverKeys: () => [] }),
+        panelUpstreamOf: async () => ({ state: "stopped" }),
+    });
+    const { appsInUse } = quietProbes(services, undefined, async () => open);
+    let now = NOW;
+    const watch = startQuietWatch(quietProbesOf({ appsInUse }), { logger, now: () => now });
+    try {
+        await watch.check();
+        now += 24 * 3_600_000;
+        await watch.check();
+        expect(watch.read()).toEqual({ personAt: now, activeAt: now, workedAt: 0 });
+        // Quit, it is quiet from the next look on, not from when anybody was last at an editor.
+        open = false;
+        now += 60_000;
+        await watch.check();
+        expect(watch.read()).toMatchObject({ quietSince: now, unattendedSince: now });
+    } finally {
+        watch.stop();
+    }
+});
+
 // What the sleep socket answers the keeper with is a check run after its question, so it reads each change to a booking.
 test("a fresh check reads booked messages as they are added, re-timed or cancelled, alongside automations", async () => {
     const services = promising({ automations: [once("later", inMinutes(90))] });

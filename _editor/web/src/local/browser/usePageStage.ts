@@ -167,12 +167,15 @@ export const usePageStage = (
         }
         image?.close();
     };
-    // Pictures of what is laid again go once that is there: a page is as soon as it is said, a program's window a moment later.
-    const dropped = (own: number, back: readonly StagePane[]): void => {
-        back.filter((pane) => !pane.program).forEach(({ id }) => drop(id));
-        const programs = back.filter((pane) => pane.program);
+    // Pictures nothing hangs over any more go once what they are of is there: a page is as soon as it is said, a program's window
+    // a moment later. One whose tab is no longer in front, or that this page draws something in the place of now, goes at once.
+    const dropped = (own: number, now: readonly StagePane[], stilled: readonly number[]): void => {
+        const done = [...stills].filter((id) => !stilled.includes(id));
+        const isBack = (id: number): boolean => now.some((pane) => pane.id === id && pane.program && !pane.drawn);
+        done.filter((id) => !isBack(id)).forEach(drop);
+        const programs = done.filter(isBack);
         if (programs.length > 0) {
-            setTimeout(() => own === turn && programs.forEach(({ id }) => drop(id)), BACK_MS);
+            setTimeout(() => own === turn && programs.forEach(drop), BACK_MS);
         }
     };
 
@@ -201,7 +204,8 @@ export const usePageStage = (
             ...(now.some((pane) => pane.drawn && !gone.includes(pane.id)) || JSON.stringify(roomy) !== JSON.stringify(rows)
                 ? [presented(element)]
                 : []),
-            ...stilled.filter((id) => !gone.includes(id)).map((id) => still(id, own)),
+            // One away already has its picture up, but for a tab this page drew something in the place of until now.
+            ...stilled.filter((id) => !gone.includes(id) || !stills.has(id)).map((id) => still(id, own)),
         ]);
         if (away.length < now.length) {
             await say({ place, cuts: kept, tabs, own: gone, rows: roomy });
@@ -211,10 +215,7 @@ export const usePageStage = (
         }
         if (own === turn) {
             await say({ place: placeOf(element), cuts, tabs, own: away, rows });
-            dropped(
-                own,
-                now.filter(({ id }) => stills.has(id) && !away.includes(id)),
-            );
+            dropped(own, now, stilled);
         }
     };
     const soon = (): void => void settle().catch((error: unknown) => console.warn(`browser: the page could not be placed`, error));

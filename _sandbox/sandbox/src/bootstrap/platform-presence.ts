@@ -2,6 +2,7 @@ import type { ReachPosture } from "../system/listeners/reach-posture.js";
 import { DEFAULT_PROBES, lastTerminalActivity, startIdleStop } from "../system/sleep/idle-stop.js";
 import { connectedCount, editorActiveAt } from "../system/presence.js";
 import type { QuietProbes } from "../system/quiet-watch.js";
+import { appOnScreen } from "../desktop/on-screen-apps.js";
 import { appInUse } from "../scaffold/app-rest.js";
 import { fileRestartResume } from "../system/restart-resume.js";
 import type { BootPhase } from "./boot-phase.js";
@@ -100,11 +101,19 @@ export const nextPromisedWakeAt = async (services: BootPhase["services"]): Promi
    (machine.log 2026-10-31T09:36:34, the parent's "peer disconnected" the same second). A wake comes only from somebody
    opening a sandbox's page or from its own alarm, and a runner has neither, so it stayed down until it was removed.
    Kept awake here, which every ic reads the same way (no `quietSince`), whatever its version. */
-export const quietProbes = (services: BootPhase["services"], upMs: () => number = () => process.uptime() * 1000): QuietProbes => ({
+/* AN APP ON THE COMPUTER'S OWN SCREEN IS IN USE FOR AS LONG AS IT IS OPEN (2026-12-29). It is no editor and no served port,
+   so Steam and Discord, open in front of whoever sat at the PC, read as nobody, and the sandbox slept under them fifteen
+   minutes later (jurek, 2026-12-29 03:29). Both sleeps are held, the one for memory too: a stop closes the app with
+   whatever was not saved in it, which an editor left open never loses. */
+export const quietProbes = (
+    services: BootPhase["services"],
+    upMs: () => number = () => process.uptime() * 1000,
+    onScreen: () => Promise<boolean> = appOnScreen,
+): QuietProbes => ({
     connected: connectedCount,
     working: () => workingNow(services, "idle-stop").length,
     terminalActivityAt: lastTerminalActivity,
-    appsInUse: () => appInUse(services.panelUpstreamOf)(...services.processes.serverKeys()),
+    appsInUse: async () => (await onScreen()) || (await appInUse(services.panelUpstreamOf)(...services.processes.serverKeys())),
     editorActiveAt,
     nextWakeAt: async () => (await nextPromisedWake(services, "sleep")) ?? 0,
     keepAwake: async () =>

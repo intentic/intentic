@@ -126,6 +126,7 @@ It starts in [base/telemetry/service.blood](base/telemetry/service.blood).
 A dark or locked screen stops nothing. Asleep, the hardware stops, and every sandbox with it.
 
 - [ic's rest](../ic/src/os/rest.blood) decides: when the screen goes dark, when the machine sleeps, and when its clock wakes it for what a sandbox has planned. `ic os power` has its verbs.
+- A sandbox nobody uses is put to sleep on its own, by the agent. An app of it open on this screen counts as use (`on-screen-apps.ts` in the daemon).
 - [base/power.blood](base/power.blood) does what only root may: the sleep itself, thrift on battery, and stopping in order at 3 %.
 - [nix/sway-unseen.patch](nix/sway-unseen.patch) keeps windows drawing that a lock or a dark screen hides, and lets no program type at the lock screen. When sway is updated, `test/system.py work images windows rest` says whether it still does.
 

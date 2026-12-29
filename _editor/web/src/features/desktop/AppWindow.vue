@@ -3,7 +3,8 @@
      An installed app is opened by the tab itself, so it is there from the press on. For a reader at the sandbox's own computer
      that computer draws it, in a window of its own (atItsComputer.ts), and the tab goes; its picture here is for anyone else,
      and for an app that will not start there. On Intentic OS that window has a tab too, which is this one: it stays as it is
-     until the window stands in it, and never closes for another to open (2026-12-27). It was opened to be used, so the first press into the picture takes the desktop
+     until the window stands in it, and never closes for another to open (2026-12-27). An app of a sandbox that sleeps is
+     opened once that is up, which this page wakes as it dials it (2026-12-29). It was opened to be used, so the first press into the picture takes the desktop
      over. All of it stands on the wallpaper, as a window does on any desktop.
      What the app is also opened with (its commands: a private window, a new message) is on the browser's bar, and opens in a tab
      of its own, which is this page again at an address that says the command (2026-12-28). -->
@@ -11,11 +12,14 @@
 import { Button, EmptyState } from "@intentic/ui";
 import { errorMessage } from "@intentic/base/errors";
 import { useT } from "@intentic/ui/i18n";
-import { computed, onMounted, ref, watch, watchEffect } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { awaitAppWindow, closeOwnWindow, desktopVersion } from "../../app/environments/desktop";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
+import { unanswered } from "../../client/sandbox/unheard";
 import { useSandbox } from "../../client/sandbox/useSandbox";
+import { sandboxWaking } from "../../client/sandbox/wake/sandboxWaking";
+import { throughWake } from "../../client/sandbox/wake/throughWake";
 import { barHasControls, useBarOver } from "../../workbench/bar/barControls";
 import { openAppOnStrip, readAppWindow } from "../../workbench/browsers/appTab";
 import { onScreen } from "../../workbench/window/onScreen";
@@ -33,8 +37,14 @@ const asked = readAppWindow(route.query);
 const opened = ref(asked.app === undefined ? { window: asked.window } : undefined);
 // The window the picture is of now, which its app may have put in the place of the one it opened with.
 const now = ref(asked.window);
-const { activeSandboxId } = useSandbox();
+const { active, activeSandboxId, activeWakeRefused, connection } = useSandbox();
 const failed = ref<string>();
+const isGone = ref(false);
+onBeforeUnmount(() => (isGone.value = true));
+
+const isRefused = computed(() => activeWakeRefused.value !== undefined);
+const isWaking = computed(() => sandboxWaking(active.value, connection.value, Date.now(), isRefused.value));
+const sandboxNamed = computed(() => ({ name: active.value?.name ?? t(`shared.thisSandbox`) }));
 
 // A program can run and show nothing, which is said of it after longer than any took so far: GIMP's first start is 12 s.
 const NO_WINDOW_AFTER_MS = 30_000;
@@ -50,15 +60,21 @@ const open = async (key: string): Promise<void> => {
     failed.value = undefined;
     isAwaited.value = false;
     try {
-        // On the sandbox's desktop where the reader asked for that, or is at another computer; else wherever it runs best.
-        const where = asked.where ?? ((await findAtItsComputer(activeSandboxId.value)) ? undefined : `desktop`);
-        awaitAppWindow(where === undefined);
-        // allow(view-lifetime): this page is the app's own tab; one closed before the look was taken wants no app opened, and a second open only brings the app forward.
-        const { window, opens } = await sandboxRpc.nativeApps.open({
-            key,
-            ...(where === undefined ? {} : { where }),
-            ...(asked.command === undefined ? {} : { command: asked.command }),
-        });
+        const { window, opens } = await throughWake(
+            async () => {
+                // On the sandbox's desktop where the reader asked for that, or is at another computer; else wherever it runs best.
+                // Looked at again each time: at its computer or not, nobody can tell of one that sleeps.
+                const where = asked.where ?? ((await findAtItsComputer(activeSandboxId.value)) ? undefined : `desktop`);
+                awaitAppWindow(where === undefined);
+                // allow(view-lifetime): this page is the app's own tab; one closed before the look was taken wants no app opened, and a second open only brings the app forward.
+                return await sandboxRpc.nativeApps.open({
+                    key,
+                    ...(where === undefined ? {} : { where }),
+                    ...(asked.command === undefined ? {} : { command: asked.command }),
+                });
+            },
+            () => isGone.value || isRefused.value,
+        );
         if (opens !== `browsers`) {
             closeOwnWindow();
             isAwaited.value = desktopVersion() !== undefined;
@@ -68,7 +84,7 @@ const open = async (key: string): Promise<void> => {
         [opened.value, now.value] = [{ window }, window];
     } catch (error) {
         awaitAppWindow(false);
-        failed.value = errorMessage(error);
+        failed.value = unanswered(error, activeSandboxId.value) ? t(`sandbox.diagnosis.stuckTitle`, sandboxNamed.value) : errorMessage(error);
     }
 };
 const start = (): void => void (asked.app === undefined ? undefined : open(asked.app));
@@ -103,6 +119,8 @@ const tools = ref<HTMLElement>();
 
 // What it is opened as: its window's own title is not there yet, and its first one is not always its own (an updater's).
 const opening = computed(() => t(`run.apps.opening`, { name: asked.name ?? name.value }));
+// A wake takes long enough to ask what it is waiting for.
+const waitsFor = computed(() => (isWaking.value ? t(`sandbox.diagnosis.asleepTitle`, sandboxNamed.value) : undefined));
 // Words straight on the wallpaper (skins/wallpapers.css).
 const INK = `[text-shadow:var(--wallpaper-ink-shadow,none)]`;
 </script>
@@ -142,6 +160,6 @@ const INK = `[text-shadow:var(--wallpaper-ink-shadow,none)]`;
             </EmptyState>
         </div>
         <!-- As far down as under the bar that comes with the picture, so the words stay where they are. -->
-        <EmptyState v-else class="flex-1 pt-10" :class="INK" size="page" icon="spinner" spin :title="opening" />
+        <EmptyState v-else class="flex-1 pt-10" :class="INK" size="page" icon="spinner" spin :title="opening" :line="waitsFor" />
     </div>
 </template>

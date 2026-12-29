@@ -618,7 +618,11 @@ const boot = async (): Promise<void> => {
     shutdown.push(() => room.close());
     // The work signal ticks on the quiet watch's changes and reads it, so the watch's listener is set once both exist.
     const beat = { tick: (): void => undefined };
-    const quiet = startQuietWatch(quietProbes(services), { logger, onChange: () => beat.tick() });
+    const quiet = startQuietWatch(
+        // No app on a screen of its own: that is looked up in the process table, which here is the developer's.
+        quietProbes(services, undefined, async () => false),
+        { logger, onChange: () => beat.tick() },
+    );
     shutdown.push(() => quiet.stop());
     const sleepSocket = await startSleepSocket(quiet, () => workingNow(services, "idle-stop").length, logger, join(base, "sleep.sock"));
     shutdown.push(() => sleepSocket.close());

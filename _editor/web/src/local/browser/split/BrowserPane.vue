@@ -128,7 +128,14 @@ defineExpose({
                     <Button size="small" tier="accent" :label="t(`ui.action.reload`)" @click="reload" />
                 </template>
             </EmptyState>
-            <canvas ref="still" hidden aria-hidden="true" class="pointer-events-none absolute inset-0 size-full object-cover object-left-top" />
+            <!-- Of this tab alone: another that comes to the front here has none, where the last one's would stay for good. -->
+            <canvas
+                ref="still"
+                :key="tab.id"
+                hidden
+                aria-hidden="true"
+                class="pointer-events-none absolute inset-0 size-full object-cover object-left-top"
+            />
         </div>
     </div>
 </template>

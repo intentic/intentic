@@ -33,10 +33,12 @@ export const aimedFromHere = (box: string | undefined): (() => string | undefine
 
 /**
  * Resolves once the sandbox at `box` answers, at once where it does already. `box` is read as it changes: a switch to
- * another sandbox makes this conversation's one no longer the one watched, and what waited asks it directly.
+ * another sandbox makes this conversation's one no longer the one watched, and what waited asks it directly. So does it once
+ * `isOver`, for a wait that something else may end.
  */
-export const whenAnswering = (box: () => string | undefined): Promise<void> => {
-    if (!awayAt(box())) {
+export const whenAnswering = (box: () => string | undefined, isOver: () => boolean = () => false): Promise<void> => {
+    const waits = (): boolean => awayAt(box()) && !isOver();
+    if (!waits()) {
         return Promise.resolve();
     }
     return new Promise((resolve) => {
@@ -44,9 +46,9 @@ export const whenAnswering = (box: () => string | undefined): Promise<void> => {
         const scope = effectScope(true);
         scope.run(() => {
             watch(
-                () => awayAt(box()),
-                (stillAway) => {
-                    if (!stillAway) {
+                waits,
+                (stillWaits) => {
+                    if (!stillWaits) {
                         scope.stop();
                         resolve();
                     }

@@ -5,7 +5,9 @@ import { procFile, readPids } from "../seams/session-processes.js";
    which stays in front of it as its shell for as long as the app runs, whoever started it: a press in the Apps view, an
    extension's own tool (Steam), an agent. So the process table answers for all of them, also after a daemon restart, which
    the source's own list of what it opened does not. Asked by what restarts the sandbox at a moment nobody chose
-   (seams/restart/quiet-holds.ts): an update closed the game the owner was playing, since a window there is no editor tab. */
+   (seams/restart/quiet-holds.ts): an update closed the game the owner was playing, since a window there is no editor tab.
+   And by what lets the sandbox sleep (bootstrap/platform-presence.ts quietProbes), which closed Steam under its owner for
+   the same reason (2026-12-29). */
 
 // What `on-screen` answers itself, opening nothing.
 const OPENS_NOTHING = new Set(["--help", "--devtools"]);

@@ -1,7 +1,8 @@
 import type { Logger } from "pino";
 import { opt } from "../opt.js";
 
-// Tell the host keeper when sleep is safe: quietSince requires no editor, clock-driven work, terminal activity or workspace-app users.
+// Tell the host keeper when sleep is safe: quietSince requires no editor, clock-driven work, terminal activity, workspace-app users
+// or app on the computer's own screen (desktop/on-screen-apps.ts).
 // Terminal input, and work seen between passes, advance the quiet start. nextWakeAt is the earliest promised job; personAt is last
 // presence this boot (0 if none); workedAt is the last moment work ran this boot (0 if none), which halves the keeper's limit (ic idle_limit).
 // keepAwake (owner setting or continuous event/listener reception) suppresses quietSince entirely.
