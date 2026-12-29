@@ -9,7 +9,6 @@ import {
     type RunnerNixOutcome,
     type RunnerSync,
     type RunnerSyncLine,
-    type RunnerSyncWork,
     type RunnerTurn,
     runnerGitUrl,
 } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
@@ -19,6 +18,8 @@ import { implement, ORPCError } from "@orpc/server";
 import type { Services } from "../composition.js";
 import { adoptDefinitionSettings } from "../definition/apply-definition.js";
 import { parseDefinitionToml } from "../definition/definition.js";
+import { createMainLineFollower, type MainLineFollower } from "./mirror/main-line-follower.js";
+import type { SyncNow } from "./mirror/sync-progress.js";
 import { gitEnv, pushToParent, type RunnerSyncDeps, type SyncSay, syncFromParent } from "./runner-sync.js";
 import { createRunnerCommands, type RunningCommands } from "./runner-command.js";
 import { materializeFiles } from "./files/runner-files.js";
@@ -50,34 +51,16 @@ type ContractInput<K extends keyof typeof runnerContract> = InferContractRouterI
 // one because it is the same code.
 
 // Turns a sync's callback lines into a stream via the shared `narrate` pump, each with the work it reports
-// (RunnerSyncWork) riding on it: narrate carries text alone and yields it in the order it was said, so the n-th line is
-// matched back to what the n-th say carried. Only this wire's terminal `done` frame lives here.
-async function* narrated(run: (say: SyncSay) => Promise<void>): AsyncGenerator<RunnerSyncLine> {
-    const works = new Map<number, RunnerSyncWork>();
-    let said = 0;
-    let yielded = 0;
-    const lines = narrate(
+// (RunnerSyncWork) in its frame, and what the sync is doing right now beside them, marked as passing (RunnerSyncLineSchema).
+const narrated = (run: (say: SyncSay, now: SyncNow) => Promise<void>): AsyncGenerator<RunnerSyncLine> =>
+    narrate(
         (onLine) =>
-            run((line, work) => {
-                if (work !== undefined) {
-                    works.set(said, work);
-                }
-                said += 1;
-                onLine(line);
-            }),
+            run(
+                (line, work) => onLine(line, opt("work", work)),
+                (doing) => onLine(doing, { progress: true }),
+            ),
         (outcome): RunnerSyncLine => (outcome.ok ? { kind: "done", ok: true } : { kind: "done", ok: false, detail: outcome.error }),
     );
-    for await (const frame of lines) {
-        if (frame.kind !== "line") {
-            yield frame;
-            continue;
-        }
-        const work = works.get(yielded);
-        works.delete(yielded);
-        yielded += 1;
-        yield { kind: "line", text: frame.text, ...opt("work", work) };
-    }
-}
 
 // Translates a dispatched turn into this daemon's own; an unknown provider/harness or an escaping attachment path
 // is refused, not thrown.
@@ -202,11 +185,16 @@ export const syncHeld = (
     deps: RunnerSyncDeps,
     identity: RunnerIdentity,
     input: RunnerSync,
+    // What this runner fetches of its own accord, which waits while a turn's pull is on the link.
+    follower?: Pick<MainLineFollower, "besides">,
 ): AsyncGenerator<RunnerSyncLine> => {
     if (input.op === "pull") {
         return remoteTurns.held(input.conversationId).state === "live"
             ? refusedPull()
-            : narrated((onLine) => syncFromParent(deps, identity, input, onLine));
+            : narrated((say, now) => {
+                  const pull = (): Promise<void> => syncFromParent(deps, identity, input, say, now);
+                  return follower === undefined ? pull() : follower.besides(pull);
+              });
     }
     return narrated(async (onLine) => {
         await remoteTurns.settle(input.conversationId);
@@ -301,7 +289,9 @@ export const createRunnerService = (services: Services, identity: RunnerIdentity
             const entry = services.agents.entry(id);
             return entry === undefined || entry.seal !== undefined ? undefined : entry.social.title?.text;
         },
+        perf: services.perf,
     };
+    const follower = createMainLineFollower(deps, identity, services.logger);
     const files: FileDoorDeps = {
         workspaceRoot: services.workspace.root,
         historyRoot: services.config.historyRoot,
@@ -333,7 +323,12 @@ export const createRunnerService = (services: Services, identity: RunnerIdentity
         // Measured on every ask, by the same ruler the parent measures itself with, so its fleet advice compares like with like.
         describe: os.describe.handler(async () => await machineFacts(services.workspace.root, { budget: services.resources, gpuPause: services.gpuPause })),
         ping: os.ping.handler(() => ({ ok: true })),
-        syncWorkspace: os.syncWorkspace.handler(({ input }) => syncHeld(remoteTurns, deps, identity, input as RunnerSync)),
+        syncWorkspace: os.syncWorkspace.handler(({ input }) => syncHeld(remoteTurns, deps, identity, input as RunnerSync, follower)),
+        // Where the parent's main lines are now: fetched in the background, before a turn waits for them.
+        followMainLines: os.followMainLines.handler(({ input }) => {
+            follower.follow(input);
+            return { ok: true };
+        }),
         runTurn: os.runTurn.handler(({ input }) => runHeldTurn(services, input)),
         attachTurn: os.attachTurn.handler(({ input }) => followHeld(remoteTurns, input)),
         heldTurn: os.heldTurn.handler(({ input }) => remoteTurns.held(input.conversationId)),

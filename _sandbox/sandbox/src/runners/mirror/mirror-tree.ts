@@ -8,12 +8,14 @@ import { STATE_DIR } from "@intentic/constants";
 import { DEFINITION_SOURCES } from "../../definition/definition.js";
 import { convergeSharedConfig } from "../../git/remote/repo-git-dirs.js";
 import { repositoryOf } from "../../store/git/git-dir.js";
+import { awaitFolder, stopAwaitingFolder } from "../../workspace/layout/awaited-folders.js";
 import { EMPTY_TREE, repoGitDir } from "../../workspace/layout/git-layout.js";
 import { discoverRepos, ROOT_REPO } from "../../workspace/layout/repo-discovery.js";
 import type { RunnerIdentity } from "../runner-identity.js";
 import {
     git,
     isAncestor,
+    MIRRORED_REF,
     PARENT_MAIN_REF,
     pathsOf,
     revParse,
@@ -22,6 +24,8 @@ import {
     type SyncRepo,
     type SyncSay,
 } from "./mirror-git.js";
+import { onParentMain, type Standing, standingIn } from "./mirror-standing.js";
+import { filesWritten, type SyncNow } from "./sync-progress.js";
 
 /* A RUNNER'S /work IS A COPY OF ITS PARENT'S MAIN LINES, AND A COPY NEVER ARGUES WITH WHAT IT COPIES.
 
@@ -40,11 +44,11 @@ import {
      goes;
    - anything else can only be a person's, by hand in a terminal here: kept under a rescue ref, named in the sync's lines.
 
+   Asked only of a repo about to move (2026-12-28). Until then every pull looked for edits in every repo and put them back,
+   moved or not, at half a second a turn; a person's edit here now stands until that repo's main line next moves.
+
    And it holds the parent's repositories, no others, the root repo moved before the rest: another repository's folder is
    the root repo's until its new main line lets go of it, and only then can it be filled. */
-
-// The commit of the parent's main line this working dir was last moved to.
-const MIRRORED_REF = "refs/runner-parent/checked-out";
 
 // Where a person's edits in the mirror's own working dir are kept before it moves on. Git's own ref namespace, inside the
 // repo's git dir on /history: nothing of it is a path under /work.
@@ -53,6 +57,10 @@ const RESCUE_PREFIX = "refs/runner-rescue/main-line/";
 const RESCUES_KEPT = 10;
 
 const LSTATS_AT_ONCE = 32;
+
+// Files written out by four processes, as for a conversation's checkout and with its measurements (conversations/worktrees/
+// lifecycle/shared-checkout.ts): a first checkout is every file, with a turn waiting on it.
+const CHECKOUT_WORKERS = ["-c", "checkout.workers=4"] as const;
 
 const workingDirOf = (deps: Pick<RunnerSyncDeps, "workspaceRoot">, dir: string): string =>
     dir === "" ? deps.workspaceRoot : join(deps.workspaceRoot, dir);
@@ -84,7 +92,7 @@ export const ensureGitDir = async (identity: RunnerIdentity, deps: RunnerSyncDep
     if (held) {
         return;
     }
-    await mkdir(dirname(gitDir), { recursive: true });
+    await awaitFolder(gitDir);
     // Bare only as it is made, which is the one way to make a git dir that names no working dir.
     await git(identity, deps.historyRoot, ["init", "--bare", gitDir]);
     await git(identity, gitDir, ["config", "core.bare", "false"]);
@@ -102,9 +110,6 @@ const isLinked = async ({ dir, gitDir }: Mirror): Promise<boolean> => {
 const linkWorkingDir = async (mirror: Mirror, say: SyncSay): Promise<void> => {
     const { repo, dir, gitDir } = mirror;
     await mkdir(dir, { recursive: true });
-    if (await isLinked(mirror)) {
-        return;
-    }
     const link = join(dir, ".git");
     if (await isDirectory(link)) {
         // A repository somebody made in this folder by hand: whole, and out of the way.
@@ -113,19 +118,19 @@ const linkWorkingDir = async (mirror: Mirror, say: SyncSay): Promise<void> => {
         say(`${repo}: a repository made by hand in the runner's copy is kept in ${join(dir, aside)}`);
     }
     await writeFileAtomic(link, `gitdir: ${gitDir}\n`);
+    await stopAwaitingFolder(gitDir);
 };
 
 /**
  * What a mirror from before MIRRORED_REF was last moved to: the main line it last fetched, when what it has checked out
  * stands on that. Asked before a fetch moves the line on; unanswered, the next move takes nothing here as checked out.
  */
-export const adoptMirrored = async (identity: RunnerIdentity, { gitDir }: Mirror): Promise<void> => {
-    if ((await revParse(identity, gitDir, MIRRORED_REF)) !== "") {
+export const adoptMirrored = async (identity: RunnerIdentity, { gitDir }: Mirror, { mirrored, parentMain }: Standing): Promise<void> => {
+    if (mirrored !== "" || parentMain === "") {
         return;
     }
-    const parked = await revParse(identity, gitDir, PARENT_MAIN_REF);
-    if (await isAncestor(identity, gitDir, parked, await revParse(identity, gitDir, "HEAD"))) {
-        await git(identity, gitDir, ["update-ref", MIRRORED_REF, parked]);
+    if (await isAncestor(identity, gitDir, parentMain, await revParse(identity, gitDir, "HEAD"))) {
+        await git(identity, gitDir, ["update-ref", MIRRORED_REF, parentMain]);
     }
 };
 
@@ -239,26 +244,30 @@ const ownFiles = async (dir: string, paths: readonly string[]): Promise<() => Pr
     };
 };
 
-/** Moves one repo of the mirror onto the parent's main line as last fetched, whatever its working dir holds. */
-export const moveMirror = async (identity: RunnerIdentity, mirror: Mirror, mainBranch: string, say: SyncSay): Promise<void> => {
-    const { repo, dir } = mirror;
-    await linkWorkingDir(mirror, say);
-    const incoming = await revParse(identity, dir, PARENT_MAIN_REF);
-    const from = await revParse(identity, dir, MIRRORED_REF);
-    const held = await heldHere(identity, dir, from, incoming);
-    const foreign = held.filter((path) => !isOwn(repo, path));
-    if (
-        foreign.length === 0 &&
-        from === incoming &&
-        (await revParse(identity, dir, "HEAD")) === incoming &&
-        (await git(identity, dir, ["branch", "--show-current"])) === mainBranch
-    ) {
-        return;
+/** Whether this repo's working dir is where the parent's main line as last fetched is, by its git dir's word and its link to it. */
+export const standsOnParentMain = async (mirror: Mirror, standing: Standing): Promise<boolean> => onParentMain(standing) && (await isLinked(mirror));
+
+/**
+ * Moves one repo of the mirror onto the parent's main line as last fetched, whatever its working dir holds; false when
+ * it was there already. `now` hears how far a big checkout is.
+ */
+export const moveMirror = async (identity: RunnerIdentity, mirror: Mirror, mainBranch: string, say: SyncSay, now: SyncNow): Promise<boolean> => {
+    const { repo, dir, gitDir } = mirror;
+    // Asked again here, under the locks a move holds: another conversation's pull may have moved it since.
+    const standing = await standingIn(identity, gitDir, { mainBranch });
+    const linked = await isLinked(mirror);
+    if (linked && onParentMain(standing)) {
+        return false;
     }
+    if (!linked) {
+        await linkWorkingDir(mirror, say);
+    }
+    const { parentMain: incoming, mirrored: from } = standing;
+    const held = await heldHere(identity, dir, from, incoming);
     await rescue(
         identity,
         mirror,
-        foreign.filter((path) => !isDaemonState(repo, path)),
+        held.filter((path) => !isOwn(repo, path) && !isDaemonState(repo, path)),
         { from, incoming },
         say,
     );
@@ -268,38 +277,42 @@ export const moveMirror = async (identity: RunnerIdentity, mirror: Mirror, mainB
     );
     try {
         // Onto the parent's own branch name, so the two converge rather than grow a second history; and whichever
-        // conversation's checkout may stand on that branch, since this one is where it belongs.
-        await git(identity, dir, ["checkout", "-f", "--ignore-other-worktrees", "-B", mainBranch, PARENT_MAIN_REF]);
+        // conversation's checkout may stand on that branch, since this one is where it belongs. By commit, since the next
+        // fetch may park a newer one while files are still being written.
+        await git(identity, dir, [...CHECKOUT_WORKERS, "checkout", "-f", "--progress", "--ignore-other-worktrees", "-B", mainBranch, incoming], {
+            onStderr: (chunk) => {
+                const percent = filesWritten(chunk);
+                if (percent !== undefined) {
+                    now(`writing the files of ${repo} ${percent}%`);
+                }
+            },
+        });
     } finally {
         await putBack();
     }
     await git(identity, dir, ["update-ref", MIRRORED_REF, incoming]);
+    return true;
 };
 
 /**
- * Takes the repositories the parent does not have out of the mirror (one it deleted, one it folded back into the repo
- * around it, the starter site an older build seeded here): work done in one would go nowhere, since no push names it.
- * Their git dirs stay on /history, what a person edited there kept in them; the conversations that hold a checkout of one
- * let it go as they do for any repository that vanished (conversations/registry/vanished/vanished-repos.ts).
- * `parentRepos` is the parent's whole list, absent from a parent older than it, which then retires nothing.
+ * The repositories here that the parent does not have (one it deleted, one it folded back into the repo around it, the
+ * starter site an older build seeded here). `parentRepos` is the parent's whole list, absent from a parent older than it,
+ * which then names none.
  */
-export const retireForeignRepos = async (
-    identity: RunnerIdentity,
-    deps: RunnerSyncDeps,
-    parentRepos: readonly string[] | undefined,
-    say: SyncSay,
-): Promise<void> => {
+export const foreignRepos = async (deps: Pick<RunnerSyncDeps, "workspaceRoot">, parentRepos: readonly string[] | undefined): Promise<string[]> => {
     if (parentRepos === undefined) {
-        return;
+        return [];
     }
     const theirs = new Set(parentRepos);
-    const foreign = (await discoverRepos(deps.workspaceRoot)).filter((name) => !theirs.has(name));
-    for (const repo of foreign) {
-        await deps.worktrees.withRepoLock(repo, () => retire(identity, mirrorOf(deps, { repo, dir: repo }), say));
-    }
+    return (await discoverRepos(deps.workspaceRoot)).filter((name) => !theirs.has(name));
 };
 
-const retire = async (identity: RunnerIdentity, mirror: Mirror, say: SyncSay): Promise<void> => {
+/**
+ * Takes one of them out of the mirror: work done in it would go nowhere, since no push names it. Its git dir stays on
+ * /history, what a person edited there kept in it; the conversations that hold a checkout of it let it go as they do for
+ * any repository that vanished (conversations/registry/vanished/vanished-repos.ts).
+ */
+export const retireRepo = async (identity: RunnerIdentity, mirror: Mirror, say: SyncSay): Promise<void> => {
     const { repo, dir, gitDir } = mirror;
     if (!(await isLinked(mirror))) {
         // Its history is in the folder itself (or another repo's), and would go with it.
@@ -311,7 +324,9 @@ const retire = async (identity: RunnerIdentity, mirror: Mirror, say: SyncSay): P
     const untracked = pathsOf(await git(identity, dir, ["ls-files", "--others", "--exclude-standard", "-z"]));
     await rescue(identity, mirror, [...edited, ...untracked], { from: head, incoming: head === "" ? EMPTY_TREE : head }, say);
     await rm(dir, { recursive: true, force: true });
-    // Moved from nothing if the parent has it again one day.
+    // Moved from nothing if the parent has it again one day: with the line it was last fetched at still parked, that would
+    // read as what is checked out (adoptMirrored), and every file as deleted by hand.
     await git(identity, gitDir, ["update-ref", "-d", MIRRORED_REF]);
+    await git(identity, gitDir, ["update-ref", "-d", PARENT_MAIN_REF]);
     say(`${repo}: the parent has no such repository, so it is no longer part of the runner's copy`);
 };

@@ -4,6 +4,7 @@ import { undefinedIfMissing } from "@intentic/base/errors";
 import { pathExists } from "@intentic/base/fs";
 import { IGNORED_DIRS } from "@intentic/workspace-ignore";
 import type { Logger } from "pino";
+import { awaitsFolder } from "../workspace/layout/awaited-folders.js";
 import { checkoutsOf, convergeGitDirs, type GitDirPointer, reapGitDir } from "../workspace/layout/git-dir-owners.js";
 import { hasGitEntry, isValidRepoId } from "../workspace/layout/repo-discovery.js";
 import type { HistoryGitRunner } from "./history-git.js";
@@ -93,6 +94,12 @@ export const createGitDirReaper = (options: GitDirReaperOptions): GitDirReaper =
             return false;
         }
         keptSaid.delete(entry);
+        const gitDir = join(gitsRoot, entry);
+        if (await awaitsFolder(gitDir)) {
+            // Fetched ahead of its folder: neither a deleted repository's, nor one whose pointer was lost.
+            emptySince.delete(entry);
+            return false;
+        }
         const worktree = join(workspaceRoot, id);
         if (!(await pathExists(worktree))) {
             emptySince.delete(entry);
@@ -106,7 +113,6 @@ export const createGitDirReaper = (options: GitDirReaperOptions): GitDirReaper =
             await reapGitDir(historyRoot, entry, logger, "its folder now holds another repository");
             return false;
         }
-        const gitDir = join(gitsRoot, entry);
         if (!(await looksEmptied(worktree)) || (await deletionState(git, gitDir, worktree)) !== "deleted") {
             emptySince.delete(entry);
             if (hasPointer) {

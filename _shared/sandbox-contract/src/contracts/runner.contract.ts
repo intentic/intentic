@@ -11,6 +11,7 @@ import {
     RunnerDefinitionAppliedSchema,
     RunnerFactsSchema,
     RunnerHeldTurnSchema,
+    RunnerMainLinesSchema,
     ReferenceShelfAskSchema,
     ReferenceShelfLinkWriteSchema,
     ReferenceShelfListSchema,
@@ -52,6 +53,10 @@ export const runnerContract = {
     describe: oc.output(RunnerFactsSchema),
     // `pull` updates the checkout, `push` returns a turn's result; streamed since a first sync clones repos.
     syncWorkspace: oc.input(RunnerSyncSchema).output(streamOf(RunnerSyncLineSchema)),
+    // Where the parent's main lines are, said as the runner connects and whenever one moves: the runner fetches what it lacks
+    // on its own time, so the next turn's pull finds it there. Answered at once, before any of it is fetched; an older
+    // runner lacks the procedure (NOT_FOUND), and each turn's pull fetches as before.
+    followMainLines: oc.input(RunnerMainLinesSchema).output(OkSchema),
     // One turn in, the frames a local turn would produce out; the parent republishes them into the local pipeline.
     runTurn: oc.input(RunnerTurnSchema).output(streamOf(AgentEventSchema)),
     // The same turn's frames again, from `after` on, then live until it ends: how a parent whose socket dropped mid-turn

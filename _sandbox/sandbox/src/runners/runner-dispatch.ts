@@ -15,15 +15,16 @@ import {
 import { defaultGit } from "@intentic/base/git";
 import { whenAborted, within } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
-import { mainBranchOf } from "../git/agent-refs.js";
 import type { ConversationWorktree,AgentWorktrees } from "../conversations/worktrees/worktrees.js";
 import type { Services } from "../composition.js";
 import type { RoutedTurn } from "../seams/turn-starter.js";
 import type { PrincipalChain, PrincipalChainOf } from "../access/principal-chain.js";
 import { discoverRepos, ROOT_REPO } from "../workspace/layout/repo-discovery.js";
+import { branchTipIn, mainBranchIn } from "./main-lines.js";
 import type { RunnerClient, RunnerHub } from "./runner-peer.js";
 import { followsRules, type RunnerRulesSource, sendRunnerRules } from "./runner-rules.js";
 import { unreachedOn } from "./sign-ins/reach.js";
+import { drainSync, showPull, type SyncOutcome } from "./sync-status.js";
 import { hostAnswering } from "../hosts/host-room.js";
 import { forgetRemoteRequest, forgetRemoteRequestsOf, noteRemoteRequest } from "./runner-requests.js";
 import { collectHeld, payOwedStop, type RelayContext, type RelayEnd, type RelayFrame, relayTurn, type RunnerLetGo, type RunnerLinkLost, stopRemoteTurn, supersedeOwedStop } from "./held-turns/runner-relay.js";
@@ -76,6 +77,8 @@ export interface DispatchServices extends RunnerRulesSource {
     // Brings the runner up to date for a turn its build cannot take (system/updates/runner-updates.ts updateForTurn), saying
     // what it waits for; absent, such a turn is refused at once.
     readonly updateRunner?: (runnerId: string, conversationId: string, signal: AbortSignal | undefined) => AsyncGenerator<"updating", RunnerUpdatedForTurn | undefined>;
+    // Where the time a turn waited for its runner's copy is kept (system/resources/perf.ts).
+    readonly perf?: Pick<Services["perf"], "record">;
     // The exact member, service, role and organisation limits the parent resolved for this dispatched turn.
     readonly principalChain: PrincipalChainOf;
 }
@@ -95,9 +98,6 @@ const DONE_DELIVERY_MS = 120_000;
 
 // The status line a turn waiting out its runner's update shows.
 const UPDATE_STATUS = "runner-update";
-// The one a turn shows while its runner's copy of the workspace is brought level: a first pull, or one after the runner
-// was away for days, is minutes over a home link (4.5 on 2026-12-25), which read as a turn doing nothing.
-const PULL_STATUS = "runner-pull";
 
 // Asks, when a dropped runner has been away long enough to wonder, whether the machine it runs on still answers.
 const hostAnsweringOf = (services: DispatchServices, runnerId: string): RelayContext["hostAnswering"] => {
@@ -130,30 +130,6 @@ const relayContextOf = (services: DispatchServices, runnerId: string, conversati
 /** How a turn whose runner could not prepare its workspace ends, nothing having run there: a spawned child placed on the
  *  runner by the sandbox runs here instead on reading it (children.ts). */
 export const RUNNER_PREP_FAILED = "Preparing the runner's workspace failed";
-
-// What one sync came to: why it failed, if it did, and the conversation's work it reported handling (RunnerSyncWork).
-export interface SyncOutcome {
-    readonly failure: string | undefined;
-    readonly works: readonly RunnerSyncWork[];
-}
-
-// Sync lines go to the log, not the transcript: they are operations plumbing (clone progress, per-repo acks), and the
-// transcript's own worktree frame already tells the user where things stand. The work a line reports is the exception,
-// said in the conversation by whoever drained it (workNotice).
-const drainSync = async (services: Pick<DispatchServices, "logger">, stream: AsyncIterable<RunnerSyncLine>): Promise<SyncOutcome> => {
-    const works: RunnerSyncWork[] = [];
-    for await (const line of stream) {
-        if (line.kind === "line") {
-            services.logger.info({ line: line.text }, "runner sync");
-            if (line.work !== undefined) {
-                works.push(line.work);
-            }
-            continue;
-        }
-        return { failure: line.ok ? undefined : (line.detail ?? "the runner's workspace sync failed without saying why"), works };
-    }
-    return { failure: "the runner's sync stream ended without an outcome — the link likely dropped", works };
-};
 
 // The notices a sync's reported work owes the conversation, as turn frames.
 const workFrames = (works: readonly RunnerSyncWork[], runnerId: string): AgentEvent[] =>
@@ -359,20 +335,13 @@ async function* broughtUp(
 
 // Repo id, workspace-relative dir ("" for the root), and each repo's own main branch, read from the parent's checkout
 // since the parent is the origin.
-export const syncRepos = async (services: Pick<DispatchServices, "agentWorktrees">, worktree: Pick<ConversationWorktree, "repos">): Promise<RunnerSync["repos"]> => {
-    const repos: { repo: string; dir: string; mainBranch: string }[] = [];
-    for (const { repo } of worktree.repos) {
-        const mainBranch = (await mainBranchOf(services.agentWorktrees.mainDir(repo), defaultGit).catch(() => undefined)) ?? "main";
-        repos.push({ repo, dir: repo === "root" ? "" : repo, mainBranch });
-    }
-    return repos;
-};
-
-// The commit a ref of the parent's repo is at, undefined when it cannot be read (a branch not made yet).
-const tipOf = (dir: string, ref: string): Promise<string | undefined> =>
-    defaultGit(dir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).then(
-        (out) => out.stdout.trim() || undefined,
-        () => undefined,
+export const syncRepos = (services: Pick<DispatchServices, "agentWorktrees">, worktree: Pick<ConversationWorktree, "repos">): Promise<RunnerSync["repos"]> =>
+    Promise.all(
+        worktree.repos.map(async ({ repo }) => ({
+            repo,
+            dir: repo === ROOT_REPO ? "" : repo,
+            mainBranch: await mainBranchIn(services.agentWorktrees.mainDir(repo)),
+        })),
     );
 
 // A pull with what the parent has as it asks: every repository (RunnerSync `workspaceRepos`), and the commits its main
@@ -385,7 +354,7 @@ const pullOf = async (services: Pick<DispatchServices, "agentWorktrees" | "works
     repos: await Promise.all(
         sync.repos.map(async (entry) => {
             const dir = services.agentWorktrees.mainDir(entry.repo);
-            const [mainTip, branchTip] = await Promise.all([tipOf(dir, `refs/heads/${entry.mainBranch}`), tipOf(dir, `refs/heads/${sync.branch}`)]);
+            const [mainTip, branchTip] = await Promise.all([branchTipIn(dir, entry.mainBranch), branchTipIn(dir, sync.branch)]);
             return { ...entry, ...opt("mainTip", mainTip), ...opt("branchTip", branchTip) };
         }),
     ),
@@ -478,7 +447,7 @@ export const pushHome = async (
 ): Promise<SyncOutcome> => {
     let pushed: SyncOutcome;
     try {
-        pushed = await drainSync(services, await client.syncWorkspace(sync));
+        pushed = await drainSync(services.logger, await client.syncWorkspace(sync));
     } catch (error) {
         pushed = { failure: errorMessage(error), works: [] };
     }
@@ -644,13 +613,10 @@ async function* prepareRunner(at: {
         };
         return undefined;
     }
-    yield { kind: "agent_status", key: PULL_STATUS, text: `Bringing the workspace on the runner "${runnerId}" up to date` };
-    let pulled: SyncOutcome;
-    try {
-        pulled = await drainSync(services, await live.syncWorkspace(await pullOf(services, sync("pull"))));
-    } finally {
-        yield { kind: "agent_status", key: PULL_STATUS, text: null };
-    }
+    const from = Date.now();
+    const pulled = yield* showPull(services.logger, runnerId, async () => await live.syncWorkspace(await pullOf(services, sync("pull"))));
+    // What the turn waited for its runner's copy, which the runner's own stages are the parts of (runner-sync.ts).
+    services.perf?.record("runner.prepare", Date.now() - from, { runner: runnerId, conversation: at.turn.conversationId }, pulled.failure !== undefined);
     yield* workFrames(pulled.works, runnerId);
     if (pulled.failure !== undefined) {
         // Said so whoever placed it can act: the runner's copy is the runner's to repair, and the same task runs here

@@ -20,6 +20,7 @@ import {
     setRunnerEnv,
     settleIndex,
     inGitCallerPart,
+    narratedGit,
     withGitCaller,
     withGitCallerPart,
 } from "./runner.js";
@@ -100,6 +101,20 @@ test("cancellableGit kills the git it is running when its signal aborts, and sta
 
 // What git sees of the locale, printed by a shell alias git runs with its own environment.
 const LOCALE_PROBE = ["-c", 'alias.locale=!printf "%s|%s|%s" "${LC_MESSAGES-unset}" "${LC_ALL-unset}" "${LANGUAGE-unset}"', "locale"];
+
+// A git whose words are read only when it is over says nothing of a download that takes minutes.
+test("narratedGit hears what git says while it runs, and fails and answers like any other", async () => {
+    const dir = await tempRepo();
+    await exec("git", ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "first"], { cwd: dir });
+    const heard: string[] = [];
+    const git = narratedGit((chunk) => void heard.push(chunk));
+    const copy = join(await mkdtemp(join(tmpdir(), "intentic-narrated-")), "copy");
+    tempDirs.push(join(copy, ".."));
+    const cloned = await git(dir, ["clone", "--progress", "--no-local", dir, copy]);
+    expect(heard.join("")).toContain("Receiving objects: 100%");
+    expect(cloned.stderr).toContain("Receiving objects: 100%");
+    await expect(git(dir, ["rev-parse", "--verify", "no-such-ref"])).rejects.toThrow("no-such-ref");
+});
 
 test("every git this runner starts reads its messages untranslated, whatever locale its caller runs in", async () => {
     const dir = await tempRepo();

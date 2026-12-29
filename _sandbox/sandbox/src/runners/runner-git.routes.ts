@@ -16,8 +16,10 @@ import { defineRawRoutes } from "../http/raw-route-server.js";
 // route spawns git's own --stateless-rpc half and moves bytes. Auth is the runner's bearer token; push safety is git's
 // own denyCurrentBranch=refuse, so a runner pushes to refs/runner-incoming/<id> instead of the checked-out branch.
 
-// Bounds the whole spawn, not idle time; a stall this long is a dead connection, not a big repository.
-const GIT_RPC_TIMEOUT_MS = 10 * 60 * 1000;
+// How long an rpc may move no byte either way before it is ended. Never how long it takes: until 2026-12-28 the whole of it
+// had ten minutes, and a runner's first download took nine of them, on a link that a little slower would have been cut off
+// each time and started over from nothing. A git still working says so every five seconds (its own keepalive).
+const GIT_STALL_MS = 3 * 60 * 1000;
 
 // How much of a failed rpc's stderr the daemon's log carries, from its start.
 const STDERR_LOGGED = 2000;
@@ -25,6 +27,20 @@ const STDERR_LOGGED = 2000;
 const execFileAsync = promisify(execFile);
 
 const SERVICES = new Set(["git-upload-pack", "git-receive-pack"]);
+
+// Ends git once nothing has moved for `stallMs`; `moved` is called by every byte. Gone with git itself.
+const endsWhenStalled = (child: ChildProcess, stallMs: number): { readonly moved: () => void } => {
+    const timer = setTimeout(() => child.kill(), stallMs);
+    child.once("close", () => clearTimeout(timer));
+    child.once("error", () => clearTimeout(timer));
+    const moved = (): void => {
+        if (child.exitCode === null && child.signalCode === null) {
+            timer.refresh();
+        }
+    };
+    child.stdout?.on("data", moved);
+    return { moved };
+};
 
 // What git says, after `head`, at the pace the runner reads it. A runner that hangs up ends git with it.
 const answerOf = (child: ChildProcess & { readonly stdout: Readable }, service: string, kind: "advertisement" | "result", head = ""): Response => {
@@ -81,6 +97,8 @@ const gitEnv = (c: Context): NodeJS.ProcessEnv => {
 const rpcArgs = (service: string, gitDir: string, advertise: boolean): string[] => [
     // Stated explicitly though it's the default: a future git or stray config file could move the default.
     ...(service === "git-receive-pack" ? ["-c", "receive.denyCurrentBranch=refuse"] : []),
+    // A runner's first download leaves out big old files and brings them after (mirror/first-download.ts).
+    ...(service === "git-upload-pack" ? ["-c", "uploadpack.allowFilter=true"] : []),
     // A push into the workspace's repository runs none of its hooks (pre-receive, update, reference-transaction).
     ...GIT_SAFETY_ARGS,
     service.replace(/^git-/, ""),
@@ -92,7 +110,7 @@ const rpcArgs = (service: string, gitDir: string, advertise: boolean): string[] 
 // GET /info/refs: opens both flows, service-prefixed per the smart-HTTP spec (a `# service=` pkt-line, a flush, then
 // git's advertisement).
 export const createRunnerGitRefsRoute =
-    (services: Services) =>
+    (services: Services, stallMs = GIT_STALL_MS) =>
     async (c: Context): Promise<Response> => {
         const runner = await bearerPeer(services.runners, c);
         if (typeof runner !== "string") {
@@ -106,7 +124,8 @@ export const createRunnerGitRefsRoute =
         if (gitDir === undefined) {
             return c.json({ error: "no such repository" }, 404);
         }
-        const child = spawn("git", rpcArgs(service, gitDir, true), { stdio: ["ignore", "pipe", "pipe"], timeout: GIT_RPC_TIMEOUT_MS, env: gitEnv(c) });
+        const child = spawn("git", rpcArgs(service, gitDir, true), { stdio: ["ignore", "pipe", "pipe"], env: gitEnv(c) });
+        endsWhenStalled(child, stallMs);
         // Nobody reads why an advertisement failed; left unread, a full pipe would hold git.
         child.stderr.resume();
         return answerOf(child, service, "advertisement", `${pktLine(`# service=${service}\n`)}0000`);
@@ -115,7 +134,7 @@ export const createRunnerGitRefsRoute =
 // POST /git-upload-pack or /git-receive-pack: the (optionally gunzipped) body is the client's half; the child's stdout
 // streams back the answer.
 export const createRunnerGitRpcRoute =
-    (services: Services, service: "git-upload-pack" | "git-receive-pack") =>
+    (services: Services, service: "git-upload-pack" | "git-receive-pack", stallMs = GIT_STALL_MS) =>
     async (c: Context): Promise<Response> => {
         const runner = await bearerPeer(services.runners, c);
         if (typeof runner !== "string") {
@@ -129,7 +148,8 @@ export const createRunnerGitRpcRoute =
         if (raw === null) {
             return c.json({ error: "empty request" }, 400);
         }
-        const child = spawn("git", rpcArgs(service, gitDir, false), { stdio: ["pipe", "pipe", "pipe"], timeout: GIT_RPC_TIMEOUT_MS, env: gitEnv(c) });
+        const child = spawn("git", rpcArgs(service, gitDir, false), { stdio: ["pipe", "pipe", "pipe"], env: gitEnv(c) });
+        const { moved } = endsWhenStalled(child, stallMs);
         // Logged only: the refusal itself already reaches the client in-protocol, this is for the daemon's log. Read to
         // the end so the pipe never fills, but kept only up to what is logged, however long the rpc talks.
         let stderr = "";
@@ -144,6 +164,7 @@ export const createRunnerGitRpcRoute =
             }
         });
         const request = Readable.fromWeb(nodeStream(raw));
+        request.on("data", moved);
         const inbound = c.req.header("content-encoding") === "gzip" ? request.pipe(createGunzip()) : request;
         // A runner gone mid-request, and a git that ended before it read it all (EPIPE), are both answered by the exit above.
         request.on("error", () => child.kill());

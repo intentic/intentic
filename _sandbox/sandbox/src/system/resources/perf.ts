@@ -50,6 +50,17 @@ const SLOW_MS: Readonly<Record<string, number>> = {
     "agent.land.plan": 500,
     "agent.land.write": 300,
     "agent.land.finish": 150,
+    // A runner's copy of the workspace brought level before a turn, as the turn waits for it (runners/runner-dispatch.ts)
+    // and as the runner spends it (runners/runner-sync.ts), with its stages: the parent asked over a home link, a wait
+    // behind another pull's checkout, that checkout, the conversation's own refs. A quiet one is a few hundred ms.
+    "runner.prepare": 2_000,
+    "runner.pull": 2_000,
+    "runner.pull.fetch": 1_500,
+    "runner.pull.wait": 1_000,
+    "runner.pull.move": 2_000,
+    "runner.pull.settle": 1_000,
+    // One repository fetched, by a turn's pull or in the background.
+    "runner.fetch": 1_500,
     // One WebSocket round trip to a device; floor is high because the honest cost is a network hop, not tolerance.
     "devices.pull": 4_000,
     // Pushing one frame to one connected browser's /events stream.

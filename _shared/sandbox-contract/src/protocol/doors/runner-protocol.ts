@@ -466,7 +466,21 @@ export const RunnerRulesSchema = z.object({
 });
 export type RunnerRules = z.infer<typeof RunnerRulesSchema>;
 
-// A workspace sync, narrated line by line as it happens (first contact clones whole repos). `op`: `pull` brings the
+const CommitSchema = z.string().regex(/^[0-9a-f]{40,64}$/u);
+// One repository of the parent's, and the branch its main line is on.
+const MainLineSchema = z.object({
+    repo: z.string().min(1),
+    // "" for the workspace root itself; every other repo sits at its root-relative dir.
+    dir: z.string(),
+    mainBranch: z.string().min(1),
+});
+
+// Where the parent's main lines are (runnerContract.followMainLines): every repository it has, so the runner fetches them
+// between turns, before one waits on it.
+export const RunnerMainLinesSchema = z.object({ repos: z.array(MainLineSchema.extend({ mainTip: CommitSchema })) });
+export type RunnerMainLines = z.infer<typeof RunnerMainLinesSchema>;
+
+// A workspace sync, narrated line by line as it happens (a first one downloads every repo). `op`: `pull` brings the
 // runner's checkout current before a turn, `push` returns the branch after; `repos` is the parent's own record, since
 // the runner's mirror could be stale.
 export const RunnerSyncSchema = z.object({
@@ -474,15 +488,11 @@ export const RunnerSyncSchema = z.object({
     conversationId: z.string().min(1),
     branch: z.string().min(1),
     repos: z.array(
-        z.object({
-            repo: z.string().min(1),
-            // "" for the workspace root itself; every other repo sits at its root-relative dir.
-            dir: z.string(),
-            mainBranch: z.string().min(1),
+        MainLineSchema.extend({
             // A pull's: the commits the parent's main line and the turn's branch are at as it asks. A runner whose copy of
             // either already reads that commit skips its fetch; absent (an older parent, a branch not made yet), it fetches.
-            mainTip: z.string().regex(/^[0-9a-f]{40,64}$/u).optional(),
-            branchTip: z.string().regex(/^[0-9a-f]{40,64}$/u).optional(),
+            mainTip: CommitSchema.optional(),
+            branchTip: CommitSchema.optional(),
         }),
     ),
     // A pull's: every repository the parent has, those outside `repos` too (one the conversation has no branch in), so the
@@ -511,8 +521,10 @@ export const RunnerSyncWorkSchema = z.object({
 export type RunnerSyncWork = z.infer<typeof RunnerSyncWorkSchema>;
 
 export const RunnerSyncLineSchema = z.union([
-    // `work` rides a plain line, so a parent that predates it reads the text and drops the rest.
-    z.object({ kind: z.literal("line"), text: z.string(), work: RunnerSyncWorkSchema.optional() }),
+    // `work` rides a plain line, so a parent that predates it reads the text and drops the rest. So does `progress`: the
+    // text is then what the sync is doing right now (how far a download is), shown while it lasts and kept nowhere; empty
+    // once there is nothing to say.
+    z.object({ kind: z.literal("line"), text: z.string(), work: RunnerSyncWorkSchema.optional(), progress: z.boolean().optional() }),
     z.object({
         kind: z.literal("done"),
         ok: z.boolean(),

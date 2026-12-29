@@ -13,6 +13,7 @@ import { onListenerStatusMoved } from "../capabilities/status/listener-status.js
 import { onSettingsFileChange, settingsDocument } from "../settings/settings-store.js";
 import { startRefWatch, subscribeRefChanges } from "../git/remote/ref-watch.js";
 import { convergeSharedConfig } from "../git/remote/repo-git-dirs.js";
+import { shareMainLines } from "../runners/runner-follow.js";
 import { nixDeclarationFollower } from "../runners/runner-nix.js";
 import { shareRunnerRules } from "../runners/runner-rules.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
@@ -107,6 +108,8 @@ export const startChangeReactions = ({ logger, role, services, shutdown, traits 
     }
     shutdown.push(inBackground("repo-watch", () => startRepoWatch(services.workspace.root, logger)));
     shutdown.push(inBackground("ref-watch", () => startRefWatch(services.workspace.root, subscribeRepoChanges, logger)));
+    // And where its main lines are, so they fetch what moved before a turn waits for it.
+    shutdown.push(shareMainLines(services, subscribeRefChanges));
     // Everything a land standing is measured against outside the registry: refs (main's HEAD, agent tips) and the main
     // checkouts' files (a landed path discarded, a blocking edit cleared), told apart because only some standings read
     // files at all.

@@ -243,6 +243,8 @@ interface ForkedOptions {
     readonly untranslated?: boolean;
     // Kills the command when aborted: the forker's own kill (ForkKill), or execFile's where there is no forker.
     readonly signal?: AbortSignal;
+    // Hears stderr as the command writes it. Started from this process instead of the forker, which answers once, at the end.
+    readonly onStderr?: ((chunk: string) => void) | undefined;
 }
 
 // What every command this runner starts carries that the process's own environment must not: the sandbox daemon's ssh
@@ -264,13 +266,17 @@ const runForked = async (command: string, args: readonly string[], options: Fork
         ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
         ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
     };
-    const { signal } = options;
-    const channel = residentForker();
+    const { signal, onStderr } = options;
+    const channel = onStderr === undefined ? residentForker() : undefined;
     if (channel === undefined) {
         // No forker: this process execs directly, so there is one clock, not the two the forked path needs.
         const from = process.hrtime.bigint();
         try {
-            const output = await exec(command, [...args], { ...limits, env: resolved, ...(signal !== undefined ? { signal } : {}) });
+            const running = exec(command, [...args], { ...limits, env: resolved, ...(signal !== undefined ? { signal } : {}) });
+            if (onStderr !== undefined) {
+                running.child.stderr?.on("data", (chunk: Buffer | string) => onStderr(String(chunk)));
+            }
+            const output = await running;
             return { ...output, execMs: Number(process.hrtime.bigint() - from) / 1e6 };
         } catch (error) {
             // Guards a non-object throw, which is rethrown untouched instead of being boxed.
@@ -324,7 +330,7 @@ const runGitSlotted = async (
     env: Readonly<Record<string, string>> | undefined,
     bulk: boolean,
     unbounded: boolean,
-    signal: AbortSignal | undefined,
+    { signal, onStderr }: Pick<RunnerOptions, "signal" | "onStderr">,
 ): Promise<GitRun> => {
     // Untranslated: git's refusals are classified by their English words (LOCK_CONTENTION, @intentic/sandbox's git.ts).
     const options: ForkedOptions = {
@@ -332,6 +338,7 @@ const runGitSlotted = async (
         untranslated: true,
         ...(env === undefined ? {} : { env }),
         ...(signal === undefined ? {} : { signal }),
+        ...(onStderr === undefined ? {} : { onStderr }),
     };
     if (!bulk || unbounded) {
         return await runForked(command, args, options);
@@ -462,10 +469,11 @@ interface RunnerOptions {
     // Whether a run waits out a settle in its checkout; the settle's own run is the one that must not.
     readonly gated: boolean;
     readonly signal?: AbortSignal | undefined;
+    readonly onStderr?: ((chunk: string) => void) | undefined;
 }
 
 const gitRunnerVia =
-    (argv: readonly string[], { bulk, globals, gated, signal }: RunnerOptions): GitRunner =>
+    (argv: readonly string[], { bulk, globals, gated, signal, onStderr }: RunnerOptions): GitRunner =>
     async (dir, args, env) => {
         const pending = gated ? settling.get(dir) : undefined;
         if (pending !== undefined) {
@@ -477,7 +485,7 @@ const gitRunnerVia =
         const caller = callerScope.getStore() ?? UNLABELLED_GIT_CALLER;
         runsByCaller.set(caller, (runsByCaller.get(caller) ?? 0) + 1);
         try {
-            return await runGit(argv, { bulk, globals, signal }, dir, args, env);
+            return await runGit(argv, { bulk, globals, signal, onStderr }, dir, args, env);
         } finally {
             const left = (runningIn.get(dir) ?? 1) - 1;
             if (left === 0) {
@@ -490,7 +498,7 @@ const gitRunnerVia =
 
 const runGit = async (
     argv: readonly string[],
-    { bulk, globals, signal }: Pick<RunnerOptions, "bulk" | "globals" | "signal">,
+    { bulk, globals, signal, onStderr }: Pick<RunnerOptions, "bulk" | "globals" | "signal" | "onStderr">,
     dir: string,
     args: readonly string[],
     env: Readonly<Record<string, string>> | undefined,
@@ -511,7 +519,7 @@ const runGit = async (
             execMs,
             attempts,
             failed,
-            forked: forker !== undefined,
+            forked: forker !== undefined && onStderr === undefined,
             queueDepth: waitingBulk.length,
         });
     };
@@ -519,7 +527,7 @@ const runGit = async (
         try {
             // Checked per attempt, so a stop that lands while backing off index.lock starts nothing more.
             signal?.throwIfAborted();
-            const output = await runGitSlotted(command!, [...rest, ...hooks.globals, "-C", dir, ...pathspecArgs(args)], hooks.env, bulk, unbounded, signal);
+            const output = await runGitSlotted(command!, [...rest, ...hooks.globals, "-C", dir, ...pathspecArgs(args)], hooks.env, bulk, unbounded, { signal, onStderr });
             execMs += output.execMs;
             observe(attempt, false);
             return { stdout: output.stdout, stderr: output.stderr };
@@ -547,6 +555,11 @@ export const defaultGit: GitRunner = gitRunnerVia(["git"], { bulk: false, global
 // tree or a commit run; it still forks from the resident child, which kills on the runner's behalf (ForkKill).
 export const cancellableGit = (signal: AbortSignal): GitRunner =>
     gitRunnerVia(["git"], { bulk: false, globals: GIT_GLOBAL_ARGS, gated: true, signal });
+
+// `defaultGit` for a transfer someone is watching: `onStderr` hears what git says as it says it, which with `--progress` is
+// how far a download is, long before the command ends.
+export const narratedGit = (onStderr: (chunk: string) => void): GitRunner =>
+    gitRunnerVia(["git"], { bulk: false, globals: GIT_GLOBAL_ARGS, gated: true, onStderr });
 
 // CPU/IO demoted (nice +10, ionice best-effort) for bulk agent work; its ENOENT fallback is bulk-classed too.
 const nicedGit: GitRunner = gitRunnerVia(["nice", "-n", "10", "ionice", "-c", "2", "-n", "7", "git"], {

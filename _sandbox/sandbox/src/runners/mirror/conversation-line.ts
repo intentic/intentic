@@ -9,7 +9,7 @@ import {
     isAncestor,
     mergeBase,
     PARENT_MAIN_REF,
-    PARENT_TURN_REF,
+    rescuePrefix,
     revParse,
     RUNNER_COMMITTER,
     type RunnerSyncDeps,
@@ -19,12 +19,18 @@ import {
 /* A CONVERSATION'S OWN BRANCH AND CHECKOUT ON A RUNNER, which hold work the parent may not have yet: unlike the mirror's
    main lines around them (mirror-tree.ts), nothing here is reset before the parent has it. */
 
-// Where a build before `sync-keeps-work` set a conversation's work aside before a reset (`<prefix><ms>`). Nothing makes
-// these any more; each one found is sent home to the same name in the parent's git dir and dropped here.
-const rescuePrefix = (conversationId: string): string => `refs/runner-rescue/${conversationId}/`;
-
-const contains = async (identity: RunnerIdentity, cwd: string, tip: string, ref: string): Promise<boolean> =>
-    await isAncestor(identity, cwd, tip, await revParse(identity, cwd, ref));
+/** One conversation's line in one repo, as its pull found it: commits, which another conversation's pull cannot move. */
+export interface LineAt {
+    readonly repo: string;
+    readonly gitDir: string;
+    readonly branch: string;
+    readonly conversationId: string;
+    // Where its own branch is here, what the parent last had of it, and where the parent has it now; the first two are
+    // empty where there is none yet.
+    readonly tip: string;
+    readonly delivered: string;
+    readonly parentTip: string;
+}
 
 // Edits to tracked files, staged or not: what a reset would throw away. A nested repository's own state is no edit of
 // this one's: the root repo's submodule entry trails the repository it names, and each is synced as itself.
@@ -40,11 +46,19 @@ const filesBetween = async (identity: RunnerIdentity, cwd: string, from: string,
     return names.split("\n").filter((line) => line !== "").length;
 };
 
+// Whether the index is the checked-out commit's, submodule entries too, which trackedChanges leaves out.
+const nothingStaged = (identity: RunnerIdentity, cwd: string): Promise<boolean> =>
+    git(identity, cwd, ["diff", "--cached", "--quiet"]).then(
+        () => true,
+        // the answer when it differs, and the safe one when git cannot say: the reset is then made.
+        () => false,
+    );
+
 // Replays the commits after `base` onto the parent's branch, in the checkout; false, with the checkout as it was, when
 // they do not apply cleanly.
-const replayOntoParent = async (identity: RunnerIdentity, checkout: string, base: string): Promise<boolean> => {
+const replayOntoParent = async (identity: RunnerIdentity, checkout: string, parentTip: string, base: string): Promise<boolean> => {
     try {
-        await git(identity, checkout, [...RUNNER_COMMITTER, "rebase", "--no-autostash", "--onto", PARENT_TURN_REF, base]);
+        await git(identity, checkout, [...RUNNER_COMMITTER, "rebase", "--no-autostash", "--onto", parentTip, base]);
         return true;
     } catch {
         // a conflict is an answer here: the branch stays as it was, and the caller says so.
@@ -84,22 +98,15 @@ export const commitLeftovers = async (deps: RunnerSyncDeps, repo: string, conver
    Until 2026-11-24 a pull moved such work to a rescue ref on the runner and reset. On a runner whose push did not yet
    commit a failed turn's leftovers, ginger-v2nz lost its edits to 176 files that way twice, once per resume: only its
    18 new files, untracked and so untouched by the reset, reached the parent, and the snapshot stayed on the runner. */
-const settleCheckout = async (
-    deps: RunnerSyncDeps,
-    identity: RunnerIdentity,
-    at: { readonly repo: string; readonly checkout: string; readonly conversationId: string },
-    say: SyncSay,
-): Promise<void> => {
-    const { repo, checkout, conversationId } = at;
+const settleCheckout = async (deps: RunnerSyncDeps, identity: RunnerIdentity, at: LineAt, checkout: string, say: SyncSay): Promise<void> => {
+    const { repo, conversationId, delivered, parentTip } = at;
     const tip = await revParse(identity, checkout, "HEAD");
-    const delivered = await revParse(identity, checkout, deliveredRef(conversationId));
     const dirty = tip !== "" && (await trackedChanges(identity, checkout));
-    if (
-        tip === "" ||
-        (!dirty &&
-            ((await contains(identity, checkout, tip, PARENT_TURN_REF)) || (await contains(identity, checkout, tip, deliveredRef(conversationId)))))
-    ) {
-        await git(identity, checkout, ["reset", "--hard", PARENT_TURN_REF]);
+    if (tip === "" || (!dirty && ((await isAncestor(identity, checkout, tip, parentTip)) || (await isAncestor(identity, checkout, tip, delivered))))) {
+        // Where the parent's branch is already, as in most repos of most turns.
+        if (tip !== parentTip || !(await nothingStaged(identity, checkout))) {
+            await git(identity, checkout, ["reset", "--hard", parentTip]);
+        }
         return;
     }
     if (dirty) {
@@ -107,7 +114,6 @@ const settleCheckout = async (
         await commitLeftovers(deps, repo, conversationId, say).catch(() => undefined);
     }
     const work = await revParse(identity, checkout, "HEAD");
-    const parentTip = await revParse(identity, checkout, PARENT_TURN_REF);
     // The commits the parent never received start after what it last had, when that is under them, and only then are
     // they replayed. A branch the runner rewound under it says nothing of which commits the parent has (it may hold
     // them rebased), so it is counted from where the two lines meet and kept as it is.
@@ -120,7 +126,7 @@ const settleCheckout = async (
             repo,
             sha: work,
             files,
-            ...opt("parentTip", parentTip === "" ? undefined : parentTip),
+            parentTip,
         });
     if (await trackedChanges(identity, checkout)) {
         kept("they could not be committed");
@@ -130,7 +136,7 @@ const settleCheckout = async (
         say(`${repo}: carried ${files} changed files the parent never received into this turn`, { kind: "carried", repo, sha: work, files });
         return;
     }
-    if (fromDelivered && (await replayOntoParent(identity, checkout, delivered))) {
+    if (fromDelivered && (await replayOntoParent(identity, checkout, parentTip, delivered))) {
         const replayed = await revParse(identity, checkout, "HEAD");
         say(`${repo}: carried ${files} changed files the parent never received into this turn, onto the parent's branch`, {
             kind: "carried",
@@ -145,42 +151,48 @@ const settleCheckout = async (
 
 // The same for a conversation's branch with no checkout here: commits the parent never received keep the branch where
 // it is; otherwise it moves onto the parent's.
-const settleBranch = async (
-    identity: RunnerIdentity,
-    at: { readonly repo: string; readonly cwd: string; readonly branch: string; readonly conversationId: string },
-    say: SyncSay,
-): Promise<void> => {
-    const { repo, cwd, branch, conversationId } = at;
-    const tip = await revParse(identity, cwd, `refs/heads/${branch}`);
-    if (tip === "" || (await contains(identity, cwd, tip, PARENT_TURN_REF)) || (await contains(identity, cwd, tip, deliveredRef(conversationId)))) {
-        await git(identity, cwd, ["branch", "-f", branch, PARENT_TURN_REF]);
+const settleBranch = async (identity: RunnerIdentity, at: LineAt, say: SyncSay): Promise<void> => {
+    const { repo, gitDir, branch, tip, delivered, parentTip } = at;
+    if (tip === parentTip) {
         return;
     }
-    const parentTip = await revParse(identity, cwd, PARENT_TURN_REF);
-    const files = await filesBetween(identity, cwd, await mergeBase(identity, cwd, tip, parentTip), tip);
+    if (tip === "" || (await isAncestor(identity, gitDir, tip, parentTip)) || (await isAncestor(identity, gitDir, tip, delivered))) {
+        await git(identity, gitDir, ["branch", "-f", branch, parentTip]);
+        return;
+    }
+    const files = await filesBetween(identity, gitDir, await mergeBase(identity, gitDir, tip, parentTip), tip);
     say(`${repo}: kept ${branch}, which holds commits the parent never received; the next push brings them home`, {
         kind: "kept",
         repo,
         sha: tip,
         files,
-        ...opt("parentTip", parentTip === "" ? undefined : parentTip),
+        parentTip,
     });
 };
 
-/** Brings the conversation's line in one repo level with the parent's branch as last fetched, its undelivered work kept. */
-export const settleLine = async (
-    deps: RunnerSyncDeps,
-    identity: RunnerIdentity,
-    at: { readonly repo: string; readonly dir: string; readonly branch: string; readonly conversationId: string },
-    say: SyncSay,
-): Promise<void> => {
-    const { repo, dir, branch, conversationId } = at;
+/**
+ * Brings the conversation's line in one repo level with the parent's branch, its undelivered work kept. Writes only a ref
+ * that moves: each one is a disk flush, which a busy disk makes a second of (31 s went into 22 of them on 2026-12-27).
+ */
+export const settleLine = async (deps: RunnerSyncDeps, identity: RunnerIdentity, at: LineAt, say: SyncSay): Promise<void> => {
+    const { repo, gitDir, conversationId, delivered, parentTip } = at;
+    const noteDelivered = async (): Promise<void> => {
+        if (delivered !== parentTip) {
+            await git(identity, gitDir, ["update-ref", deliveredRef(conversationId), parentTip]);
+        }
+    };
     if (await deps.worktrees.attached(conversationId, repo)) {
-        await settleCheckout(deps, identity, { repo, checkout: deps.worktrees.worktreeDir(conversationId, repo), conversationId }, say);
-    } else {
-        await settleBranch(identity, { repo, cwd: dir, branch, conversationId }, say);
+        await settleCheckout(deps, identity, at, deps.worktrees.worktreeDir(conversationId, repo), say);
+        await noteDelivered();
+        return;
     }
-    await git(identity, dir, ["update-ref", deliveredRef(conversationId), PARENT_TURN_REF]);
+    if (at.tip === "") {
+        // A branch that is new here stands on nothing the parent lacks, so neither write waits for the other.
+        await Promise.all([settleBranch(identity, at, say), noteDelivered()]);
+        return;
+    }
+    await settleBranch(identity, at, say);
+    await noteDelivered();
 };
 
 // Sends home every snapshot an earlier build set aside for this conversation (rescuePrefix), to the same name in the

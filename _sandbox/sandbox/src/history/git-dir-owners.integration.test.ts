@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { cp, mkdir, readdir, readFile, rename, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { newRepo, sh, silentLogger, tempDir } from "../git/git.testing.js";
+import { awaitFolder, stopAwaitingFolder } from "../workspace/layout/awaited-folders.js";
 import { freeGitDirFor } from "../workspace/layout/git-dir-owners.js";
 import { repoGitDir } from "../workspace/layout/git-layout.js";
 import { workspacePaths } from "../workspace/workspace.js";
@@ -161,4 +162,25 @@ test("a repository keeps its git dir where the history root is a link, and one a
     expect(await origin(dir)).toBe("refused");
     await sweep();
     expect(await origin(dir)).toBe(ORIGIN);
+});
+
+// 2026-12-27: a runner's first download of four repositories was swept away before the checkout it was for, and made again.
+test("a git dir fetched ahead of its folder waits for it, and is a repository like any other once it came", async () => {
+    const { work, historyRoot, parked, sweep } = await setup();
+    const gitDir = repoGitDir(historyRoot, "app");
+    await mkdir(work, { recursive: true });
+    await awaitFolder(gitDir);
+    await sh(historyRoot, "init", "-q", "--bare", gitDir);
+
+    await sweep();
+    expect(parked("app")).toBe(true);
+    // Its place is still a folder of the repository around it, which it must not be linked into yet.
+    await mkdir(join(work, "app"));
+    await sweep();
+    expect(existsSync(join(work, "app", ".git"))).toBe(false);
+
+    await stopAwaitingFolder(gitDir);
+    await rm(join(work, "app"), { recursive: true });
+    await sweep();
+    expect(parked("app")).toBe(false);
 });

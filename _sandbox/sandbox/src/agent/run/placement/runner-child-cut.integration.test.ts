@@ -146,6 +146,7 @@ const runner = async (identity: RunnerIdentity) => {
         removeReferenceShelfEntries: os.removeReferenceShelfEntries.handler(() => ({ ok: true })),
         estimateTrim: os.estimateTrim.handler(() => ({ estimate: undefined })),
         checkpoint: os.checkpoint.handler(() => ({ checkpoint: undefined })),
+        followMainLines: os.followMainLines.handler(() => ({ ok: true })),
         syncWorkspace: os.syncWorkspace.handler(({ input }) => {
             if (input.op === "pull") {
                 pulls.push(input.conversationId);

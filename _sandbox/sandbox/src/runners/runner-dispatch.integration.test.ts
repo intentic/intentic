@@ -336,7 +336,7 @@ test("a link that drops mid-turn is read through: every frame once, the gap said
 });
 
 // A first pull, or one after days away, is minutes of a turn that has said nothing; and the runner lets go of every
-// repository its parent does not name (runners/mirror/mirror-tree.ts retireForeignRepos).
+// repository its parent does not name (runners/mirror/mirror-tree.ts foreignRepos).
 test("a pull tells the runner every repository the parent has, and the turn says it is under way until it is done", async () => {
     const root = await mkdtemp(join(tmpdir(), "dispatch-repos-"));
     for (const repo of ["engine", "apps/site"]) {

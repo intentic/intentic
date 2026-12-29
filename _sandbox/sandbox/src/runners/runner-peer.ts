@@ -24,6 +24,7 @@ import { nixDriftLine, type ParentNix, parentNixPackages } from "../environment/
 import { runnerEnrollmentsDocument, runnerPairConsumedDocument } from "../peers/enrollment.js";
 import { pushRunnerPresentation } from "./naming/runner-label.js";
 import { followRunnerFeed } from "./live/runner-feed.js";
+import { tellMainLines } from "./runner-follow.js";
 import { pushNixDeclaration } from "./runner-nix.js";
 import { sendRunnerRules } from "./runner-rules.js";
 import { ownLinkDown } from "../system/listeners/own-link.js";
@@ -189,6 +190,7 @@ export const runnerPeerRoutes = (services: Services) =>
             void pushRunnerPresentation(services, id);
             void sendRunnerRules(services, id);
             void pushNixDeclaration(services, id);
+            void tellMainLines(services, id);
             // Its conversations' jobs and watches, and word of its browsers and desktop, for as long as this socket holds.
             const client = services.runnerHub.client(id);
             if (client !== undefined) {

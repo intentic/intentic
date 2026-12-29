@@ -1,20 +1,12 @@
-import { mapPool, serialLock } from "@intentic/base/async";
-import { exitCodeOf } from "@intentic/base/errors";
+import { keyedLock, mapPool, serialLock } from "@intentic/base/async";
 import { type RunnerSync, runnerGitUrl, runnerIncomingRef } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { ROOT_REPO } from "../workspace/layout/repo-discovery.js";
 import { commitLeftovers, sendRescuesHome, settleLine } from "./mirror/conversation-line.js";
-import {
-    deliveredRef,
-    git,
-    isAncestor,
-    PARENT_MAIN_REF,
-    PARENT_TURN_REF,
-    revParse,
-    type RunnerSyncDeps,
-    type SyncRepo,
-    type SyncSay,
-} from "./mirror/mirror-git.js";
-import { adoptMirrored, ensureGitDir, mirrorOf, moveMirror, retireForeignRepos } from "./mirror/mirror-tree.js";
+import { type Fetched, fetchRepo } from "./mirror/mirror-fetch.js";
+import { deliveredRef, git, isAncestor, PARENT_MAIN_REF, revParse, type RunnerSyncDeps, type SyncRepo, type SyncSay } from "./mirror/mirror-git.js";
+import { standingIn } from "./mirror/mirror-standing.js";
+import { foreignRepos, type Mirror, mirrorOf, moveMirror, retireRepo, standsOnParentMain } from "./mirror/mirror-tree.js";
+import { paced, spanLabel, type SyncNow, watchDownloads } from "./mirror/sync-progress.js";
 import type { RunnerIdentity } from "./runner-identity.js";
 
 export { gitEnv, type RunnerSyncDeps, type SyncSay } from "./mirror/mirror-git.js";
@@ -25,22 +17,32 @@ export { gitEnv, type RunnerSyncDeps, type SyncSay } from "./mirror/mirror-git.j
 
    A pull fetches every repo before it moves any, then moves the root repo before the others. Until 2026-12-25 each repo did all
    of its own, a few at once: one whose fetch failed left the others moved, and a nested repository was filled while the
-   repo around it still had files in its folder. */
+   repo around it still had files in its folder.
 
-// One sync at a time on this runner. Every pull moves the same parking refs and checks out the same main line in the
-// shared working dir, so two conversations dispatched here together (a fan-out) would otherwise race on the repo's
-// index.lock and on each other's parked refs, failing one turn before it starts.
-const exclusively = serialLock();
+   And it does only what the parent's word and the mirror's own refs say is left to do (2026-12-28). Every pull used to
+   check, fetch, move and write every repo, one conversation at a time for the whole runner: two seconds for a turn
+   nothing had moved for, and behind a first download, all of that download. Now a repo that stands where the parent's
+   does is read once and left; what waits, waits only for what it shares: a repo's fetch for another fetch of that repo
+   (mirror/mirror-fetch.ts), a move for another move (`moving`), and a conversation's sync for that conversation's own. */
+
+// The mirror's working dirs moved by one pull at a time: they nest, and each is one index.
+const moving = serialLock();
+
+// A conversation's own branch and checkout, by its id: its pull and its push take turns.
+const ofConversation = keyedLock<string>();
 
 // How many of a sync's repos are worked at once. They share nothing but the link: one at a time, an eleven-repo
 // workspace spent ~45 s on every push and pull (ginger-v2nz, 2026-11-24), most of it on repos the turn never touched.
 const REPO_CONCURRENCY = 4;
 
+// How many are only settled at once: a ref or two each, whose cost is the disk's flush and not this machine's work.
+const SETTLED_AT_ONCE = 16;
+
 // Runs `work` over the repos, a few at once, each to its end: one repo's failure never hides another's delivery, and the
 // first failure is the sync's once all are done.
-const eachRepo = async (repos: readonly SyncRepo[], work: (repo: SyncRepo) => Promise<void>): Promise<void> => {
+const eachRepo = async <Repo>(repos: readonly Repo[], work: (repo: Repo) => Promise<void>, atOnce = REPO_CONCURRENCY): Promise<void> => {
     const failures: unknown[] = [];
-    await mapPool(repos, REPO_CONCURRENCY, async (repo) => {
+    await mapPool(repos, atOnce, async (repo) => {
         try {
             await work(repo);
         } catch (error) {
@@ -54,14 +56,13 @@ const eachRepo = async (repos: readonly SyncRepo[], work: (repo: SyncRepo) => Pr
 
 // The root repo before the others: every one of them sits in a folder of its, which is the root repo's until that has
 // moved (workspace/layout/repo-discovery.ts finds no repository inside another).
-const rootFirst = async (repos: readonly SyncRepo[], work: (repo: SyncRepo) => Promise<void>): Promise<void> => {
+const rootFirst = async <Repo extends { readonly mirror: Mirror }>(repos: readonly Repo[], work: (repo: Repo) => Promise<void>, atOnce?: number): Promise<void> => {
+    const isRoot = ({ mirror }: Repo): boolean => mirror.repo === ROOT_REPO;
+    await eachRepo(repos.filter(isRoot), work, atOnce);
     await eachRepo(
-        repos.filter(({ repo }) => repo === ROOT_REPO),
+        repos.filter((repo) => !isRoot(repo)),
         work,
-    );
-    await eachRepo(
-        repos.filter(({ repo }) => repo !== ROOT_REPO),
-        work,
+        atOnce,
     );
 };
 
@@ -83,8 +84,13 @@ export const workHandedBack = async (checkout: string, conversationId: string): 
     }
 };
 
-export const syncFromParent = (deps: RunnerSyncDeps, identity: RunnerIdentity, input: RunnerSync, say: SyncSay): Promise<void> =>
-    exclusively(() => pullFromParent(deps, identity, input, say));
+export const syncFromParent = (
+    deps: RunnerSyncDeps,
+    identity: RunnerIdentity,
+    input: RunnerSync,
+    say: SyncSay,
+    now: SyncNow = () => undefined,
+): Promise<void> => ofConversation(input.conversationId, () => pullFromParent(deps, identity, input, say, now));
 
 // `leftovers` false pushes the branch's tip alone: the turn is still running there, so its checkout is mid-write.
 export const pushToParent = (
@@ -93,101 +99,139 @@ export const pushToParent = (
     input: RunnerSync,
     say: SyncSay,
     options: { readonly leftovers?: boolean } = {},
-): Promise<void> => exclusively(() => eachRepo(input.repos, (repo) => deliverRepo(deps, identity, input, repo, say, options.leftovers ?? true)));
+): Promise<void> =>
+    ofConversation(input.conversationId, () => eachRepo(input.repos, (repo) => deliverRepo(deps, identity, input, repo, say, options.leftovers ?? true)));
 
-const pullFromParent = async (deps: RunnerSyncDeps, identity: RunnerIdentity, input: RunnerSync, say: SyncSay): Promise<void> => {
-    const sent = new Set<string>();
-    await eachRepo(input.repos, async (repo) => {
-        if (await fetchRepo(deps, identity, input, repo, say)) {
-            sent.add(repo.repo);
-        }
-    });
-    await retireForeignRepos(identity, deps, wholeList(input), say);
-    // Under each repo's lock, which every other git of this daemon's in the shared working dir holds: a checkout cut from
-    // it, a panel's write.
-    await rootFirst(input.repos, (repo) =>
-        deps.worktrees.withRepoLock(repo.repo, () => moveMirror(identity, mirrorOf(deps, repo), repo.mainBranch, say)),
-    );
-    await rootFirst(input.repos, async ({ repo, dir }) => {
-        const mirror = mirrorOf(deps, { repo, dir });
-        if (sent.has(repo)) {
-            await settleLine(deps, identity, { repo, dir: mirror.dir, branch: input.branch, conversationId: input.conversationId }, say);
-        }
-        await sendRescuesHome(identity, mirror.gitDir, runnerGitUrl(identity.parentUrl, repo), repo, input.conversationId, say);
-        say(`${repo}: up to date`);
-    });
+// How long a sync's stages took, by name.
+type Stages = Partial<Record<"fetch" | "wait" | "move" | "settle", number>>;
+
+const timed = async <T>(stages: Stages, stage: keyof Stages, task: () => Promise<T>): Promise<T> => {
+    const from = Date.now();
+    try {
+        return await task();
+    } finally {
+        stages[stage] = Date.now() - from;
+    }
 };
+
+const pullFromParent = async (deps: RunnerSyncDeps, identity: RunnerIdentity, input: RunnerSync, say: SyncSay, now: SyncNow): Promise<void> => {
+    const from = Date.now();
+    const stages: Stages = {};
+    const counts = { fetched: 0, moved: 0 };
+    let failed = true;
+    try {
+        const { fetched, foreign } = await timed(stages, "fetch", () => bringOver(deps, identity, input, say, now));
+        counts.fetched = fetched.filter(({ asked }) => asked).length;
+        counts.moved = await moveAll(deps, identity, { fetched, foreign }, { say, now, stages });
+        await timed(stages, "settle", () => settleAll(deps, identity, input, fetched, say));
+        failed = false;
+    } finally {
+        const ms = Date.now() - from;
+        const fields = { conversation: input.conversationId, repos: input.repos.length, ...counts };
+        deps.perf?.record("runner.pull", ms, { ...fields, ...stages }, failed);
+        for (const [stage, took] of Object.entries(stages)) {
+            deps.perf?.record(`runner.pull.${stage}`, took, fields, failed);
+        }
+        const spent = Object.entries(stages).map(([stage, took]) => `${stage} ${spanLabel(took)}`);
+        say(
+            `${failed ? "not finished" : "up to date"} after ${spanLabel(ms)} (${spent.join(", ")}): ` +
+                `${counts.fetched} of ${input.repos.length} repositories fetched, ${counts.moved} moved`,
+        );
+    }
+};
+
+interface BroughtOver {
+    readonly fetched: readonly Fetched[];
+    readonly foreign: readonly string[];
+}
+
+// Every repo's lines from the parent, and beside it which repositories here are no longer the parent's.
+const bringOver = async (deps: RunnerSyncDeps, identity: RunnerIdentity, input: RunnerSync, say: SyncSay, now: SyncNow): Promise<BroughtOver> => {
+    const fetched: Fetched[] = [];
+    const unwatch = watchDownloads(
+        input.repos.map((repo) => mirrorOf(deps, repo).gitDir),
+        now,
+    );
+    try {
+        const [foreign] = await Promise.all([
+            foreignRepos(deps, wholeList(input)),
+            eachRepo(input.repos, async (repo) => void fetched.push(await fetchRepo(deps, identity, repo, input, say))),
+        ]);
+        return { fetched, foreign };
+    } finally {
+        unwatch();
+    }
+};
+
+// How long a move may wait for another's before the wait is worth a word.
+const WAIT_SAID_AFTER_MS = 1_000;
+
+// Moves the working dirs that are not where the parent's main line is, and takes out the repositories it has no more; how
+// many moved. Most turns move none, and then wait for nobody.
+const moveAll = async (
+    deps: RunnerSyncDeps,
+    identity: RunnerIdentity,
+    { fetched, foreign }: BroughtOver,
+    { say, now, stages }: { readonly say: SyncSay; readonly now: SyncNow; readonly stages: Stages },
+): Promise<number> => {
+    const left = await Promise.all(fetched.map(async (repo) => ((await standsOnParentMain(repo.mirror, repo.standing)) ? [] : [repo])));
+    const due = left.flat();
+    if (due.length === 0 && foreign.length === 0) {
+        return 0;
+    }
+    let moved = 0;
+    const from = Date.now();
+    const doing = paced(now);
+    const word = setTimeout(() => doing("waiting for another conversation's files to be written"), WAIT_SAID_AFTER_MS);
+    await moving(() => {
+        clearTimeout(word);
+        stages.wait = Date.now() - from;
+        // Under each repo's lock, which every other git of this daemon's in the shared working dir holds: a checkout cut
+        // from it, a panel's write.
+        return timed(stages, "move", async () => {
+            for (const repo of foreign) {
+                await deps.worktrees.withRepoLock(repo, () => retireRepo(identity, mirrorOf(deps, { repo, dir: repo }), say));
+            }
+            await rootFirst(due, async ({ mirror, mainBranch }) => {
+                moved += (await deps.worktrees.withRepoLock(mirror.repo, () => moveMirror(identity, mirror, mainBranch, say, doing))) ? 1 : 0;
+            });
+        });
+    });
+    doing("");
+    return moved;
+};
+
+// The conversation's own line in every repo the parent has it in, and home with whatever an older build set aside.
+const settleAll = (deps: RunnerSyncDeps, identity: RunnerIdentity, input: RunnerSync, fetched: readonly Fetched[], say: SyncSay): Promise<void> =>
+    rootFirst(
+        fetched,
+        async ({ mirror: { repo, gitDir }, standing, turn }) => {
+            const { conversationId, branch } = input;
+            if (turn !== "") {
+                await settleLine(deps, identity, { repo, gitDir, branch, conversationId, tip: standing.branch, delivered: standing.delivered, parentTip: turn }, say);
+            }
+            if (standing.rescues) {
+                await sendRescuesHome(identity, gitDir, runnerGitUrl(identity.parentUrl, repo), repo, conversationId, say);
+            }
+        },
+        SETTLED_AT_ONCE,
+    );
 
 // The parent's whole list of repositories, unless it leaves out one this very sync carries: a list read while the parent's
 // own workspace was changing is no word on what to remove here.
 const wholeList = ({ workspaceRepos, repos }: RunnerSync): readonly string[] | undefined =>
     workspaceRepos !== undefined && repos.every(({ repo }) => workspaceRepos.includes(repo)) ? workspaceRepos : undefined;
 
-// Whether this copy's parking ref already reads the commit the parent said its ref is at: then a fetch would bring
-// nothing, and costs a round trip and a git process on each side (two per repo, every turn; 2026-12-15 audit).
-const alreadyAt = async (identity: RunnerIdentity, cwd: string, ref: string, tip: string | undefined): Promise<boolean> =>
-    tip !== undefined && (await revParse(identity, cwd, ref)) === tip;
-
-// Whether `ref` names no branch the parent has: `ls-remote --exit-code` exits 2 for that and nothing else. A name git
-// would not take answers the same way without being an absent branch, so it is asked of git first.
-const parentLacks = async (identity: RunnerIdentity, cwd: string, url: string, ref: string): Promise<boolean> => {
-    try {
-        await git(identity, cwd, ["check-ref-format", ref]);
-    } catch {
-        // a malformed name is not an absent branch; the fetch's own refusal is what fails the sync.
-        return false;
-    }
-    try {
-        await git(identity, cwd, ["ls-remote", "--exit-code", url, ref]);
-        return false;
-    } catch (error) {
-        return exitCodeOf(error) === 2;
-    }
-};
-
-// Parks the parent's main line and the conversation's branch in the repo's git dir, moving nothing; false when the parent
-// has no such branch yet, which this repo then starts from its main line. Any other failure fails the sync, since the
-// parent hard-resets onto what comes back and main lacks the earlier turns.
-const fetchRepo = async (
-    deps: RunnerSyncDeps,
-    identity: RunnerIdentity,
-    { branch }: RunnerSync,
-    { repo, dir, mainBranch, mainTip, branchTip }: SyncRepo,
-    say: SyncSay,
-): Promise<boolean> => {
-    const mirror = mirrorOf(deps, { repo, dir });
-    await ensureGitDir(identity, deps, mirror);
-    await adoptMirrored(identity, mirror);
-    const { gitDir } = mirror;
-    const url = runnerGitUrl(identity.parentUrl, repo);
-    if (!(await alreadyAt(identity, gitDir, PARENT_MAIN_REF, mainTip))) {
-        say(`${repo}: fetching from the parent…`);
-        await git(identity, gitDir, ["fetch", "--no-tags", url, `+refs/heads/${mainBranch}:${PARENT_MAIN_REF}`]);
-    }
-    if (await alreadyAt(identity, gitDir, PARENT_TURN_REF, branchTip)) {
-        return true;
-    }
-    try {
-        await git(identity, gitDir, ["fetch", "--no-tags", url, `+refs/heads/${branch}:${PARENT_TURN_REF}`]);
-        return true;
-    } catch (error) {
-        if (await parentLacks(identity, gitDir, url, `refs/heads/${branch}`)) {
-            say(`${repo}: the parent has no ${branch} yet, starting it at ${mainBranch}`);
-            return false;
-        }
-        throw error;
-    }
-};
-
 const deliverRepo = async (
     deps: RunnerSyncDeps,
     identity: RunnerIdentity,
     input: RunnerSync,
-    { repo, dir }: SyncRepo,
+    of: SyncRepo,
     say: SyncSay,
     leftovers: boolean,
 ): Promise<void> => {
-    const { gitDir } = mirrorOf(deps, { repo, dir });
+    const { repo } = of;
+    const { gitDir } = mirrorOf(deps, of);
     const url = runnerGitUrl(identity.parentUrl, repo);
     // Leftovers that cannot be committed fail the delivery, but only once the commits beside them have gone.
     let stranded: { readonly error: unknown } | undefined;
@@ -196,15 +240,15 @@ const deliverRepo = async (
             stranded = { error };
         });
     }
-    await deliverBranchOf(identity, input, repo, gitDir, url, say);
+    await deliverBranchOf(identity, input, of, gitDir, url, say);
     if (stranded !== undefined) {
         throw stranded.error;
     }
 };
 
 // The conversation's branch as it stands, and any snapshot set aside for it.
-const deliverBranchOf = async (identity: RunnerIdentity, input: RunnerSync, repo: string, gitDir: string, url: string, say: SyncSay): Promise<void> => {
-    const tip = await revParse(identity, gitDir, `refs/heads/${input.branch}`);
+const deliverBranchOf = async (identity: RunnerIdentity, input: RunnerSync, { repo, mainBranch }: SyncRepo, gitDir: string, url: string, say: SyncSay): Promise<void> => {
+    const { branch: tip, delivered, rescues } = await standingIn(identity, gitDir, { mainBranch, turn: input });
     if (tip === "") {
         // A repo the turn never touched has no branch here; nothing to deliver is a normal answer.
         say(`${repo}: no ${input.branch} here, nothing to push`);
@@ -212,10 +256,12 @@ const deliverBranchOf = async (identity: RunnerIdentity, input: RunnerSync, repo
     }
     // The tip the parent already has (the branch it sent, or this tip's earlier push) costs no round trip: on an
     // eleven-repo workspace that was ten pushes of unchanged branches per delivery, twice per turn.
-    if (tip !== (await revParse(identity, gitDir, deliveredRef(input.conversationId)))) {
+    if (tip !== delivered) {
         say(`${repo}: pushing ${tip.slice(0, 7)}…`);
         await git(identity, gitDir, ["push", "--no-verify", url, `+refs/heads/${input.branch}:${runnerIncomingRef(input.conversationId)}`]);
         await git(identity, gitDir, ["update-ref", deliveredRef(input.conversationId), tip]);
     }
-    await sendRescuesHome(identity, gitDir, url, repo, input.conversationId, say);
+    if (rescues) {
+        await sendRescuesHome(identity, gitDir, url, repo, input.conversationId, say);
+    }
 };

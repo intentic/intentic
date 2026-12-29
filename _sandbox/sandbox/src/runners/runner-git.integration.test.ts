@@ -4,8 +4,11 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { promisify } from "node:util";
 import { serve, type ServerType } from "@hono/node-server";
+import { sleep } from "@intentic/base/async";
+import { webStream } from "@intentic/base/web-stream";
 import { STATE_DIR } from "@intentic/constants";
 import { runnerIncomingRef, type RunnerSyncWork } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { Hono } from "hono";
@@ -104,6 +107,46 @@ test("a runner that hangs up mid-answer, or sends more than git reads, raises no
     } finally {
         process.off("uncaughtException", note);
     }
+});
+
+// Until 2026-12-28 the whole of an rpc had ten minutes, which a first download over a slow link outlived; now only silence
+// ends one.
+test("an rpc is ended when nothing moves, never for how long it takes", async () => {
+    const STALL_MS = 1_000;
+    const services = {
+        config: { historyRoot: parentHistory },
+        workspace: { root: parentWork },
+        logger: { warn: () => undefined, info: () => undefined },
+        runners: { verify: async () => ({ kind: "enrolled", id: "test-runner" }) },
+    } as unknown as Services;
+    const door = new Hono();
+    door.post("/system/runners/git/:repo/git-upload-pack", createRunnerGitRpcRoute(services, "git-upload-pack", STALL_MS));
+    const want = `want ${await git(parentWork, ["rev-parse", mainBranch])}\n`;
+    const request = `${(want.length + 4).toString(16).padStart(4, "0")}${want}00000009done\n`;
+    const asks = async (pieces: AsyncIterable<Buffer>): Promise<string> => {
+        const body = webStream<Uint8Array>(Readable.toWeb(Readable.from(pieces)));
+        const init = { method: "POST", headers: { authorization: `Bearer ${TOKEN}` }, body, duplex: "half" } as RequestInit;
+        return await (await door.request("/system/runners/git/root/git-upload-pack", init)).text();
+    };
+
+    // Spread byte by byte over twice the limit, the last one only once that is over: a limit on the whole would have ended
+    // it before.
+    const slowly = async function* (): AsyncGenerator<Buffer> {
+        const twiceTheLimit = sleep(2 * STALL_MS);
+        for (const byte of request.slice(0, -1)) {
+            yield Buffer.from(byte);
+            await sleep((2 * STALL_MS) / request.length);
+        }
+        await twiceTheLimit;
+        yield Buffer.from(request.slice(-1));
+    };
+    expect(await asks(slowly())).toContain("PACK");
+
+    const goneSilent = async function* (): AsyncGenerator<Buffer> {
+        yield Buffer.from(request.slice(0, -1));
+        await new Promise(() => undefined);
+    };
+    expect(await asks(goneSilent())).not.toContain("PACK");
 });
 
 // The parent says where its lines are as it asks (RunnerSync mainTip, branchTip): two fetches per repo per turn otherwise.
