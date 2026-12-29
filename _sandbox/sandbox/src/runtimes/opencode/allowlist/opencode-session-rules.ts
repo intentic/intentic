@@ -2,7 +2,7 @@ import type { PermissionRule } from "@opencode/client";
 import { SERVER_PERMISSIONS } from "../opencode-config.js";
 import { type OpenCodeMounts, sessionToolRules } from "../opencode-mcp.js";
 import { DEFAULT_MODE_ASKS, type SessionJudge } from "../opencode-permissions.js";
-import { allowlistRules, roleRules } from "./opencode-allowlist.js";
+import { allowedActions, allowlistRules, roleRules } from "./opencode-allowlist.js";
 import type { HarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
 import { CORE_BUILTINS, profileSettings } from "../../../agent/run/decide/harness-profile.js";
 
@@ -47,5 +47,5 @@ export const sessionRulesOf = (turn: SessionRulesTurn, mounts: OpenCodeMounts): 
         list === undefined
             ? [...sessionToolRules(mounts), ...asks]
             : allowlistRules(list, mounts, { plan: turn.agent === "plan", asks, serverAsks: SERVER_PERMISSIONS });
-    return [...own, ...roleRules(turn.role)];
+    return [...own, ...roleRules(turn.role, list === undefined ? undefined : allowedActions(list, mounts))];
 };

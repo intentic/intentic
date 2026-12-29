@@ -326,8 +326,12 @@ export const honoured = (
             ...opt("posture", facts.posture),
             // Whether the sandbox runs hands-off, which its guidance and its command gate read (TurnPolicy.handsOff).
             ...opt("handsOff", settings.mode === "hands-off" ? true : undefined),
-            // Anchored at the workspace root, not the start folder: a role may start in one repo and read a sibling.
-            ...opt("roleScope", roleScopeOf(role, context.effectiveCwd)),
+            // Anchored at the workspace root, not the start folder: a role may start in one repo and read a sibling. The
+            // start folder goes along, since that is where the turn runs and what a relative path is read from.
+            ...opt(
+                "roleScope",
+                roleScopeOf(role, context.effectiveCwd, { root: facts.root, ...opt("start", startPath), ...opt("checkout", base.spec.isolation?.plan) }),
+            ),
             ...(access.denied.length > 0 ? { disallowedTools: access.denied } : {}),
             ...honouredPolicy(base, capabilities),
         },

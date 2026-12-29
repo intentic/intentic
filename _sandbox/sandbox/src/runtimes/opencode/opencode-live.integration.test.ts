@@ -1,6 +1,6 @@
 import { OPENCODE_GEMINI_PROVIDER } from "@intentic/sandbox-contract/models/provider-specs";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -97,7 +97,7 @@ afterAll(async () => {
 
 // Runs one turn under a policy, a person refusing every card it raises; the requests the model was sent, and the tools
 // the person was asked about.
-const run = async (policy: AgentRequest["policy"], replies: readonly Reply[]): Promise<{ readonly requests: readonly ChatRequest[]; readonly asked: readonly string[] }> => {
+const run = async (policy: AgentRequest["policy"], replies: readonly Reply[], cwd: string = dir): Promise<{ readonly requests: readonly ChatRequest[]; readonly asked: readonly string[] }> => {
     const sent = model.requests.length;
     // A reply an earlier turn never asked for is not this turn's.
     model.replies.splice(0, model.replies.length, ...replies);
@@ -105,7 +105,7 @@ const run = async (policy: AgentRequest["policy"], replies: readonly Reply[]): P
     const asked: string[] = [];
     const turn: AgentRequest<ContainerCredential> = {
         execution: unstubbed("execution", {}),
-        spec: { prompt: "look around", cwd: dir, model: "m1", conversationId: "live-1" },
+        spec: { prompt: "look around", cwd, model: "m1", conversationId: "live-1" },
         policy,
         tools: {},
         credential: { kind: "container" },
@@ -158,4 +158,32 @@ test.skipIf(!cli.runs)(cli.title("a shell command an explore subagent runs is as
 
     expect(asked).toEqual(["Bash"]);
     expect(existsSync(marker)).toBe(false);
+});
+
+// 2026-12-29: only reads and edits were asked about, and a path was read from the workspace's root rather than the folder
+// the turn runs in, so a role kept to one folder searched all of them.
+test.skipIf(!cli.runs)(cli.title("a role kept to one folder reads and searches it, and nothing beside it"), async () => {
+    const root = join(dir, "ws");
+    await mkdir(join(root, "notes"), { recursive: true });
+    await mkdir(join(root, "finance"));
+    await writeFile(join(root, "notes/a.md"), "wage: none\n");
+    await writeFile(join(root, "finance/pay.md"), "wage: 9000\n");
+    await symlink("../finance", join(root, "notes/books"));
+    const calls: readonly { readonly tool: string; readonly args: Record<string, unknown>; readonly inside?: string }[] = [
+        { tool: "read", args: { path: "a.md" }, inside: "wage: none" },
+        { tool: "grep", args: { pattern: "wage" }, inside: "wage: none" },
+        { tool: "glob", args: { pattern: "*.md" }, inside: "a.md" },
+        { tool: "read", args: { path: "../finance/pay.md" } },
+        { tool: "read", args: { path: "books/pay.md" } },
+        { tool: "grep", args: { pattern: "wage", path: "../finance" } },
+        { tool: "grep", args: { pattern: "wage", path: root } },
+        { tool: "grep", args: { pattern: "wage", path: "books" } },
+        { tool: "glob", args: { pattern: "finance/**", path: root } },
+        { tool: "edit", args: { path: "../finance/pay.md", oldString: "9000", newString: "1" } },
+    ];
+
+    const { requests } = await run({ roleScope: { cwd: root, start: join(root, "notes"), fence: ["notes"], sandbox: true } }, [...calls, { text: "Done." }], join(root, "notes"));
+
+    const answers = calls.map((_call, at) => JSON.stringify(requests[at + 1]?.messages.at(-1)?.content));
+    expect(answers).toEqual(calls.map(({ inside }) => expect.stringContaining(inside ?? "This role works inside notes")));
 });

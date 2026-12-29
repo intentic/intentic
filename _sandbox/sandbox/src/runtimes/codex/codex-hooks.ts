@@ -207,6 +207,8 @@ export interface CodexHookSession {
     // What the loop attaches to the gate (turn-relay.ts).
     readonly gateHooks: GateHooks;
     readonly record: (id: string) => CodexGateRecord | undefined;
+    // Ends the commands the turn left open: Codex SIGKILLs a command's process group, wrapper and all (shell-line.ts).
+    readonly endOpen: (stopped: boolean) => void;
     readonly dispose: () => Promise<void>;
 }
 
@@ -305,6 +307,7 @@ export const createCodexHookSession = (options: CodexHookSessionOptions): CodexH
             afterTool,
         },
         record: (id) => records.get(id),
+        endOpen: shell.endOpen,
         dispose: () => shell.dispose(),
     };
 };

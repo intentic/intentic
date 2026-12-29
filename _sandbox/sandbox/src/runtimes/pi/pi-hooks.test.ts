@@ -68,6 +68,41 @@ test("a call off the turn's tool list is refused under the name the list is writ
     expect(await ask("/tool-call", { tool: "mcp__ui__ask", input: { question: "Which?" } })).toEqual({});
 });
 
+// 2026-12-29: a role kept to `notes` read any file by a path from where Pi runs, searched everything by naming no path, and
+// listed any folder, `ls` being a name no list held.
+test("a role's folders hold on every file tool of Pi's, each path as Pi itself reads it", async () => {
+    const { ask } = attached(request({ policy: { roleScope: { cwd: "/w", fence: ["notes"], sandbox: true } } }));
+    const refusal = async (tool: string, input: object, cwd = "/w/notes"): Promise<string | undefined> => {
+        const answer = await ask("/tool-call", { tool, input, cwd });
+        return answer["block"] === true ? String(answer["reason"]) : undefined;
+    };
+    for (const [tool, input] of [
+        ["read", { path: "a.md" }],
+        ["edit", { path: "drafts/new.md" }],
+        ["grep", { pattern: "x" }],
+        ["ls", {}],
+        ["find", { pattern: "**/*.md" }],
+        // Pi matches an absolute pattern against whole paths.
+        ["find", { pattern: "/w/notes/*.md", path: "/w/notes" }],
+    ] as const) {
+        expect(await refusal(tool, input), `${tool} ${JSON.stringify(input)}`).toBeUndefined();
+    }
+    for (const [tool, input, cwd] of [
+        ["read", { path: "../finance/pay.md" }],
+        ["read", { path: "@../finance/pay.md" }],
+        ["read", { path: "file:///w/finance/pay.md" }],
+        ["write", { path: "/w/finance/pay.md" }],
+        ["grep", { pattern: "x" }, "/w"],
+        ["grep", { pattern: "x", path: "@/w/finance" }],
+        ["ls", { path: "/w/finance" }],
+        ["ls", {}, "/w"],
+        ["find", { pattern: "finance/**" }, "/w"],
+        ["find", { pattern: "*.md", path: "@../finance" }],
+    ] as const) {
+        expect(await refusal(tool, input, cwd), `${tool} ${JSON.stringify(input)}`).toContain("This role works inside notes");
+    }
+});
+
 test("a shell line's secret reference is resolved before it runs, the rules having read the reference", async () => {
     // The safety judge is asked about the line as written, reference and all; a gate with judging on and no verdict asks.
     const judged: string[] = [];

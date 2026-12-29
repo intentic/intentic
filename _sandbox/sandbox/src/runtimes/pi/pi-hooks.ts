@@ -1,4 +1,5 @@
 import { isAbsolute, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { HookCallback, HookJSONOutput, PostToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
 import type { JsonValue } from "@intentic/base/fetch-json";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
@@ -11,6 +12,7 @@ import { createShellLines } from "../decorators/shell-line.js";
 import type { CommandGuard } from "../../guard/command-guard.js";
 import { mcpServerOf, sealOutside } from "../../guard/outside-results.js";
 import type { TurnTaint } from "../../guard/turn-taint.js";
+import { globFolder } from "../../roles/role-scope.js";
 import type { HookAnswer, HookEndpoint } from "../daemon-tools/hook-socket.js";
 import { createPolicyGate, guardFailed, policyLimitsOf } from "../daemon-tools/policy-gate.js";
 
@@ -70,6 +72,36 @@ const RepairSchema = z.object({ kind: OutputRepairKindSchema });
 const CommandSchema = z.object({ command: z.string() });
 const PathSchema = z.object({ path: z.string() });
 
+const SearchSchema = z.object({ path: z.string().min(1).optional().catch(undefined), pattern: z.string().catch("") });
+
+const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/gu;
+
+// A path as Pi's file tools read it before they open it (1.10.0, utils/paths.js normalizePath): its odd spaces as plain
+// ones, one leading `@` dropped, a file URL as the path it names.
+const piPath = (path: string): string => {
+    const bare = path.replace(UNICODE_SPACES, " ").replace(/^@/u, "");
+    if (!bare.startsWith("file://")) {
+        return bare;
+    }
+    try {
+        return fileURLToPath(bare);
+    } catch {
+        // allow(silent-catch): a URL that names no local path (another host's) fails in Pi's own reading of it too.
+        return bare;
+    }
+};
+
+// What a file tool's call points at, for the role's folders; undefined for a call that names no path, which a search reads
+// as the folder it runs in.
+const piPaths = (name: string, input: ToolInput): readonly string[] | undefined => {
+    const { path, pattern } = SearchSchema.parse(input);
+    const named = path === undefined ? undefined : piPath(path);
+    if (name === "Glob") {
+        return [globFolder(named, pattern)];
+    }
+    return named === undefined ? undefined : [named];
+};
+
 // What the Claude Code loop's hooks answer, as far as a Pi call takes it: a refusal, a changed input, a changed result
 // (the redaction hook's sentence in place of a result it could not mask, or the masked blocks).
 const HookSaidSchema = z.object({
@@ -107,6 +139,8 @@ export interface PiHooks {
     // Names the Pi session the turn runs, whose id names the terminal panel's tmux session.
     readonly session: (sessionFile: string) => void;
     readonly attach: (turn: PiHookTurn) => () => void;
+    // Ends the commands the turn left open: Pi SIGKILLs a command's process group, wrapper and all (shell-line.ts).
+    readonly endOpen: (stopped: boolean) => void;
     // What the output repair did since the last call, for a prompt's usage frame; undefined when it did nothing.
     readonly repairs: () => OutputRepairs | undefined;
 }
@@ -219,7 +253,7 @@ export const createPiHooks = (request: AgentRequest, options: PiHooksOptions): P
         const { tool, input, id = "", cwd = request.spec.cwd } = parsed.data;
         const name = piToolName(tool);
         const program = tool === POWERSHELL ? CommandSchema.safeParse(input).data?.command : undefined;
-        const verdict = await policy.consult(TURN_KEY, { tool: name, input, cwd, program }, { failed: guardFailed });
+        const verdict = await policy.consult(TURN_KEY, { tool: name, input, cwd, program, paths: piPaths(name, input) }, { failed: guardFailed });
         if (verdict.decision === "deny") {
             return { block: true, reason: verdict.reason };
         }
@@ -321,6 +355,7 @@ export const createPiHooks = (request: AgentRequest, options: PiHooksOptions): P
             sessionKey = piSessionKey(sessionFile);
         },
         repairs: tally.take,
+        endOpen: shell.endOpen,
         attach: (turn) => {
             live = turn;
             for (const source of marks.splice(0)) {

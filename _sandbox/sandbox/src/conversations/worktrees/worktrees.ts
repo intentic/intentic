@@ -636,8 +636,8 @@ export const createAgentWorktrees = (
     // checkout removed before the ref parks since that's what makes it deletable.
     // Preserves again first, under the lock: pass 1 ran without it, and the wait for it can sit behind a land while a
     // kept job or background process is still writing. Without this, `worktree remove --force` takes what landed in
-    // that window while the branch claims the work was kept. A failing preserve throws, so nothing is removed. Ignored
-    // files the branch cannot carry are set aside into the trash first (keepLocalFiles).
+    // that window while the branch claims the work was kept. A failing preserve throws, so nothing is removed. What the
+    // branch does not carry, ignored or left out by the capture, is set aside into the trash first (keepLocalFiles).
     // Best-effort: a ref that fails to park just leaves a branch behind for the next boot sweep to pick up.
     const releaseOne = (id: string, repo: string, title: string | undefined): Promise<void> =>
         takingAway(id, repo, async () => {

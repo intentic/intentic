@@ -82,6 +82,22 @@ const runArm = async (input: ReturnType<typeof turn>, facts: AdmittedTurnFacts, 
     return { cwd: plan.request.spec.cwd, group: execution.cwd, ran };
 };
 
+// 2026-12-29: the turn ran in the start folder while its role's folders were read from the root, so `../finance` passed.
+test.each([[false], [true]])("a role kept to its folder is judged from where its turn starts (own checkout: %s)", async (isolated) => {
+    const { context, execution } = await placed(isolated);
+    const kept = { ...FACTS, profiles: [{ id: "a", label: "A", roles: [projectRole.id], areas: [`${PROJECT}/`] }] };
+    const decision = decideTurn(kept, turn({ agent: "codex", actsAs: projectRole.id }), context);
+
+    expect(decision.ok && decision.context.base.policy.roleScope).toEqual({
+        cwd: execution.cwd,
+        root: ROOT,
+        start: `${execution.cwd}/${PROJECT}`,
+        fence: [PROJECT],
+        sandbox: true,
+        ...opt("checkout", context.base.spec.isolation?.plan),
+    });
+});
+
 const LATCHED = conversationAfter(3, { identity: { startIn: PROJECT } });
 
 test.each([

@@ -178,6 +178,27 @@ test("a hook the daemon cannot answer refuses a live turn's call, and lets any o
     expect(JSON.parse((await ran("node", [script, "gate"], { stdin: "not json at all" })).stdout)).toEqual({ permission: "allow" });
 });
 
+// Cursor hands its search and listing over with the folder as `file_path`, and leaves it out for the folder it runs in; its
+// glob runs as a search whose pattern is no glob (@cursor/sdk 1.x, its hooked executors' createToolInput).
+test("a role's folders hold on Cursor's search and listing as on its reads", async () => {
+    const { hooks, ask } = await startHooks();
+    const scope = { cwd: "/w", fence: ["notes"], sandbox: true };
+    const retire = hooks.register(hookedTurn({ scope: { ...scope, start: "/w/notes" } }));
+    const search = (tool_name: string, tool_input: object) => ask("pre-tool", { ...MINE, tool_name, tool_input });
+    const outside = refusedOnAccountOf("This role works inside notes");
+    expect(await search("Grep", { pattern: "/w/finance" })).toEqual({});
+    expect(await search("List", { file_path: "drafts" })).toEqual({});
+    expect(await search("Grep", { pattern: "x", file_path: "../finance" })).toEqual(outside);
+    expect(await search("List", { file_path: "/w/finance" })).toEqual(outside);
+    expect(await ask("read", { ...MINE, file_path: "../finance/pay.md", content: "x" })).toMatchObject({ permission: "deny" });
+    retire();
+    hooks.register(hookedTurn({ scope }));
+    expect(await search("Grep", { pattern: "x" })).toEqual(outside);
+    // A tool the role withholds is still refused under any name Cursor's executor stands for.
+    hooks.register(hookedTurn({ deniedTools: ["Glob"] }));
+    expect(await search("Grep", { pattern: "x" })).toEqual(refusedOnAccountOf("Glob is not available to the role"));
+});
+
 describe("a turn held to a tool list", () => {
     const LIST = ["Read", "Bash(git log:*)", "mcp__browser"];
 

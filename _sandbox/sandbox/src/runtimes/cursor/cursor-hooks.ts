@@ -309,8 +309,8 @@ const resolveHeld = async (registry: TurnRegistry, turn: CursorGateTurn, held: {
 };
 
 // A shell command the turn's list or its role does not allow: the refusal, else undefined.
-const shellRefusal = (turn: CursorGateTurn, said: string): string | undefined =>
-    (turn.allowedTools === undefined ? undefined : hookToolRefusal(turn.allowedTools, "Shell", said)) ?? hookRoleRefusal(turn, "Shell", {});
+const shellRefusal = async (turn: CursorGateTurn, said: string): Promise<string | undefined> =>
+    (turn.allowedTools === undefined ? undefined : hookToolRefusal(turn.allowedTools, "Shell", said)) ?? (await hookRoleRefusal(turn, "Shell", {}));
 
 // beforeShellExecution: the tool list's narrowing, the owner's rules, the person in `default` mode, and then the
 // command's secrets, in that order.
@@ -325,7 +325,7 @@ const gateHandler = async (registry: TurnRegistry, payload: GateRequest): Promis
     }
     const { turn } = placed;
     // Again here, as well as in preToolUse: a call whose preToolUse never ran is still held to the list and the role.
-    const listed = shellRefusal(turn, said);
+    const listed = await shellRefusal(turn, said);
     if (listed !== undefined) {
         return denied(listed);
     }
@@ -380,7 +380,7 @@ const readHandler = async (registry: TurnRegistry, payload: ReadRequest): Promis
     for (const turn of placed === undefined ? registry.turns.values() : [placed]) {
         const refusal =
             deniedSkillRefusal(path, turn.deniedSkills) ??
-            hookRoleRefusal(turn, "Read", { file_path: path }) ??
+            (await hookRoleRefusal(turn, "Read", { file_path: path })) ??
             ((await turn.secrets?.holds(path, content)) === true ? secretReadRefusal(path) : undefined);
         if (refusal !== undefined) {
             return { permission: "deny", user_message: refusal };
@@ -405,7 +405,7 @@ const readHandler = async (registry: TurnRegistry, payload: ReadRequest): Promis
 // stored value, whose result would echo it. An MCP call is checked in beforeMCPExecution, which names its server.
 const preToolRefusal = async (turn: CursorGateTurn, tool: string, said: string | undefined, payload: ToolRequest): Promise<string | undefined> => {
     const listed = tool.startsWith("MCP:") || turn.allowedTools === undefined ? undefined : hookToolRefusal(turn.allowedTools, tool, said);
-    const withheld = listed ?? (tool.startsWith("MCP:") ? undefined : hookRoleRefusal(turn, tool, payload.tool_input));
+    const withheld = listed ?? (tool.startsWith("MCP:") ? undefined : await hookRoleRefusal(turn, tool, payload.tool_input));
     if (withheld !== undefined) {
         return withheld;
     }

@@ -61,9 +61,18 @@ test("a listed turn denies everything, allows the list, then keeps the asks of t
     ]);
 });
 
-test("a role's withheld tools are denied, and its fence puts every read and edit through the ask that checks the path", () => {
+test("a role's withheld tools are denied, and its folders put every file tool through the ask that checks the path", () => {
     expect(roleRules({ deniedTools: ["Edit", "Write", "Bash", "BashOutput", "Skill(x)"] })).toEqual([rule("edit", "deny"), rule("shell", "deny"), rule("skill", "deny", "x")]);
-    expect(roleRules({ deniedTools: ["Edit"], scope: { cwd: "/w", fence: ["notes"], sandbox: true } })).toEqual([rule("edit", "deny"), rule("read", "ask")]);
+    expect(roleRules({ deniedTools: ["Edit"], scope: { cwd: "/w", fence: ["notes"], sandbox: true } })).toEqual([rule("edit", "deny"), rule("read", "ask"), rule("glob", "ask"), rule("grep", "ask")]);
+    // No folders, only the sandbox's own config kept from it: a search changes nothing, so it is not asked about.
+    expect(roleRules({ scope: { cwd: "/w", fence: undefined, sandbox: false } })).toEqual([rule("read", "ask"), rule("edit", "ask")]);
+});
+
+// An ask offers its tool to the model again, so a folder's asks may not name one the turn's list left out.
+test("a role's folders ask about the listed file tools only", () => {
+    const role = { scope: { cwd: "/w", fence: ["notes"], sandbox: true } };
+
+    expect(sessionRulesOf({ allowedTools: ["Read"], role }, mounts)).toEqual([DENY_ALL, rule("read", "allow"), rule("external_directory", "allow"), rule("read", "ask")]);
 });
 
 test("the role's rules come last, so nothing before them hands a tool back, and a sealed turn is denied everything", () => {

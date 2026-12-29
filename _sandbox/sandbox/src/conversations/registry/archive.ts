@@ -137,29 +137,70 @@ const cancelBookings = (deps: AgentArchiveDeps, id: string): void => {
     }
 };
 
+// Why an archive could not take the conversation, by what holds it.
+const heldBecause = (deps: AgentArchiveDeps, id: string): string => {
+    const phase = deps.conversations.state(id)?.phase;
+    if (phase?.kind === "closing" || (phase?.kind === "running" && phase.stopping !== undefined)) {
+        return "it is still stopping, archive it once it has stopped";
+    }
+    return phase?.kind === "rewinding" ? "something else is changing it right now, archive it once that is done" : "a turn started in it meanwhile";
+};
+
 // Retires each checkout before stamping the marker, so a mid-way failure leaves the agent on the board, worktree
 // intact. Retires run concurrently; the marker is still one persist and broadcast for the batch.
-export const archiveAgents = async (deps: AgentArchiveDeps, ids: readonly string[], now: number): Promise<AgentArchiveResult> => {
-    const pending = ids.filter((id) => deps.agents.entry(id) !== undefined);
-    // Each answers its refusal, or undefined once its checkout is gone, in the order the caller picked.
-    const refusals = await mapBounded(pending, TEARDOWN_CONCURRENCY, async (id): Promise<string | undefined> => {
-        // A message booked for later would go out by itself at its time, into a conversation it would find archived
-        // and be refused there. Filing the conversation away says it is done with, so its bookings are cancelled, before
-        // the checkout goes, so none fires into a checkout being retired. The aged sweep never reaches one (archivable).
-        cancelBookings(deps, id);
-        const entry = deps.agents.entry(id);
-        // A workspace conversation has no checkout to retire; archiving it is only the registry's presentation change.
-        if (entry === undefined || !isIsolated(entry)) {
-            return undefined;
+// NO TURN UNDER A RETIRE (2026-12-29). A batch waits on repository locks, and a turn that began in one of its
+// conversations meanwhile lost its checkout. Each is asked for just before its own retire: `due`, where the caller's reason
+// may have passed, then the lease a rewind takes, which a conversation with a turn in it refuses and every `begin` is held
+// off by. It is kept until the conversation is filed and its shells are gone; words said meanwhile wait in its queue and go
+// out as it is let go, a person's bringing the conversation back.
+export const archiveAgents = async (
+    deps: AgentArchiveDeps,
+    ids: readonly string[],
+    now: number,
+    due: (id: string) => boolean = () => true,
+): Promise<AgentArchiveResult> => {
+    const pending = [...new Set(ids)].filter((id) => deps.agents.entry(id) !== undefined);
+    const held = new Set<string>();
+    const letGo = (id: string): void => {
+        if (held.delete(id)) {
+            deps.conversations.send(id, { kind: "rewind-released" });
         }
+    };
+    // Its refusal, or undefined once its checkout is gone.
+    const retireOne = async (id: string): Promise<string | undefined> => {
         try {
-            await deps.agentWorktrees.retire(id, entry.placement.repos, sharedTitleOf(entry));
+            const refusal = !due(id) ? "it was used again meanwhile" : deps.conversations.send(id, { kind: "rewind-leased" }).reply ? undefined : heldBecause(deps, id);
+            if (refusal !== undefined) {
+                deps.logger.info({ id, why: refusal }, "agents: not archived, its checkout stays");
+                return refusal;
+            }
+            held.add(id);
+            // A message booked for later would go out by itself at its time, into a conversation it would find archived
+            // and be refused there. Filing the conversation away says it is done with, so its bookings are cancelled, before
+            // the checkout goes, so none fires into a checkout being retired. The aged sweep never reaches one (archivable).
+            cancelBookings(deps, id);
+            const entry = deps.agents.entry(id);
+            // A workspace conversation has no checkout to retire; archiving it is only the registry's presentation change.
+            if (entry !== undefined && isIsolated(entry)) {
+                await deps.agentWorktrees.retire(id, entry.placement.repos, sharedTitleOf(entry));
+            }
             return undefined;
         } catch (error) {
+            letGo(id);
             deps.logger.warn({ err: error, id }, "agents: archive skipped, worktree retire failed");
             return reasonOf(error);
         }
-    });
+    };
+    try {
+        // In the order the caller picked.
+        return await fileAway(deps, pending, await mapBounded(pending, TEARDOWN_CONCURRENCY, retireOne), now);
+    } finally {
+        [...held].forEach(letGo);
+    }
+};
+
+// The archive's second half: marks what gave its checkout back, then ends what each still ran.
+const fileAway = async (deps: AgentArchiveDeps, pending: readonly string[], refusals: readonly (string | undefined)[], now: number): Promise<AgentArchiveResult> => {
     const archived = pending.filter((_id, index) => refusals[index] === undefined);
     const failed = pending.flatMap((id, index) => (refusals[index] === undefined ? [] : [{ id, reason: refusals[index] }]));
     if (archived.length > 0) {
@@ -282,7 +323,20 @@ export const sweepAgedAgents = async (deps: AgentArchiveDeps, now: number, reten
     if (aged.length === 0) {
         return [];
     }
-    const { archived, failed } = await archiveAgents(deps, aged, now);
+    // Asked again as each one's turn comes: aged still, or a child going with a parent that was (a parent is asked first,
+    // agedFamilies). The parent's answer is kept, since its own retire may since have moved its card.
+    const went = new Set<string>();
+    const stillAged = (id: string): boolean => {
+        const card = boardCard(deps.agents, id);
+        const parentId = parentOfActor(card?.startedBy);
+        const parent = parentId !== undefined && went.has(parentId) ? deps.agents.get(parentId) : undefined;
+        const due = card !== undefined && (archivableByAge(card, now, retentionMs) || (parent !== undefined && goesWithParent(card, parent)));
+        if (due) {
+            went.add(id);
+        }
+        return due;
+    };
+    const { archived, failed } = await archiveAgents(deps, aged, now, stillAged);
     deps.logger.info({ count: archived.length, failed: failed.length }, "agents: archived aged-out agents");
     return archived;
 };

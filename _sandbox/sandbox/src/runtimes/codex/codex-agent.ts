@@ -1070,6 +1070,7 @@ const codexRunGate = (request: CodexRequest, guard: { readonly gate: CommandGuar
         halt: () => halted.abort(),
         close: async () => {
             detach();
+            session.endOpen(request.signal?.aborted === true);
             await session.dispose();
         },
     };

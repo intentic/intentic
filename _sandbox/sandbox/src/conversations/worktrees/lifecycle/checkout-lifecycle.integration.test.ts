@@ -227,13 +227,82 @@ test("a folder that holds nothing but an ignored one is kept once, and the check
     await mkdir(join(checkout, "app", "permissions", "generated"), { recursive: true });
     await writeFile(join(checkout, "app", "permissions", "generated", "a.toml"), "a\n");
 
-    expect(await scanAtRiskLocalFiles(checkout, join(work, "app"), defaultGit)).toEqual({ atRisk: ["app/permissions/generated/a.toml"], complete: true });
+    expect(await scanAtRiskLocalFiles(checkout, join(work, "app"), defaultGit)).toEqual({ atRisk: ["app/permissions/generated/a.toml"], complete: true, unjudged: [] });
     await worktrees.retire("c1", conversation.repos, "t");
 
     expect(existsSync(checkout)).toBe(false);
     const kept = (await readdir(join(historyRoot, "trash"))).find((name) => name.includes("-local-files-")) ?? "";
     expect(await readFile(join(historyRoot, "trash", kept, "files", "app", "permissions", "generated", "a.toml"), "utf8")).toBe("a\n");
     expect(existsSync(join(historyRoot, "trash", kept, KEPT_MANIFEST))).toBe(true);
+});
+
+// 2026-12-29: what the capture leaves out of the branch (git/changes/scratch.ts) went with the checkout, at every retire.
+test("a retire keeps what the capture left out: scratch files, a new hidden folder, and clones holding work of their own", async () => {
+    const { app, historyRoot, worktrees } = await setup({ ".gitignore": "/ignored\n", "index.ts": "v1\n" });
+    const conversation = await worktrees.ensure("c1", []);
+    const checkout = join(conversation.cwd, "app");
+    const write = async (path: string, text: string): Promise<void> => {
+        await mkdir(join(checkout, path, ".."), { recursive: true });
+        await writeFile(join(checkout, path), text);
+    };
+    const remote = join(historyRoot, "..", "remote.git");
+    await sh(app, "clone", "-q", "--bare", repoGitDir(historyRoot, "app"), remote);
+    for (const clone of ["committed", "edited", "pushed", "ignored/committed"]) {
+        await sh(checkout, "clone", "-q", remote, clone);
+    }
+    for (const clone of ["committed", "ignored/committed"]) {
+        await write(`${clone}/own.ts`, "own\n");
+        await commit(join(checkout, clone), "the clone's own commit");
+    }
+    await write("edited/index.ts", "edited\n");
+    await write("work.ts", "work\n");
+    await write(".env", "SECRET=agent\n");
+    await write("notes.bak", "notes\n");
+    await write(".plans/plan.md", "plan\n");
+    await write(".plans/node_modules/dep/index.js", "dep\n");
+    await write("src/new.ts", "new\n");
+    await write("src/.env.local", "NEXT=1\n");
+    const warned = jest.spyOn(logger, "warn");
+
+    await worktrees.retire("c1", conversation.repos, "t");
+
+    expect(existsSync(checkout)).toBe(false);
+    expect((await sh(app, "log", "--all", "--name-only", "--format=")).split("\n")).toEqual(expect.arrayContaining(["src/new.ts", "work.ts"]));
+    const entries = await trashEntries(historyRoot);
+    expect(entries).toHaveLength(1);
+    const kept = join(historyRoot, "trash", entries[0] ?? "");
+    // SAFETY: setAsideLocalFiles wrote this file in this shape; the assertion below reads one field of it.
+    const manifest = JSON.parse(await readFile(join(kept, KEPT_MANIFEST), "utf8")) as { paths: string[] };
+    const paths = [".env", ".plans/plan.md", "committed/", "edited/", "ignored/committed/", "notes.bak", "src/.env.local"];
+    expect(manifest.paths.toSorted()).toEqual(paths);
+    expect(await readFile(join(kept, "files", ".plans", "plan.md"), "utf8")).toBe("plan\n");
+    expect(await sh(join(kept, "files", "committed"), "log", "-1", "--format=%s")).toBe("the clone's own commit");
+    expect(await sh(join(kept, "files", "edited"), "status", "--porcelain")).toBe("M index.ts");
+    expect(warned.mock.calls.map(([said]) => said)).toContainEqual(expect.objectContaining({ id: "c1", repo: "app", kept: 7, paths, unjudged: [] }));
+    warned.mockRestore();
+});
+
+test("a checkout whose scratch cannot be moved stays, with everything in it", async () => {
+    const { historyRoot, worktrees } = await setup({ "index.ts": "v1\n" });
+    const conversation = await worktrees.ensure("c1", []);
+    const checkout = join(conversation.cwd, "app");
+    await writeFile(join(checkout, ".env"), "SECRET=agent\n");
+    await writeFile(join(historyRoot, "trash"), "no folder can be made here\n");
+
+    await expect(worktrees.retire("c1", conversation.repos, "t")).rejects.toThrow();
+
+    expect(await readFile(join(checkout, ".env"), "utf8")).toBe("SECRET=agent\n");
+});
+
+test("a repository the conversation is made of is never taken for a clone inside the root's checkout", async () => {
+    const { work, worktrees } = await setup({ "index.ts": "v1\n" });
+    const conversation = await worktrees.ensure("c1", []);
+    await writeFile(join(conversation.cwd, "app", "index.ts"), "edited\n");
+
+    for (const maxEntries of [DEFAULT_SCAN_LIMITS.maxEntries, 0]) {
+        const { atRisk } = await scanAtRiskLocalFiles(conversation.cwd, work, defaultGit, { ...DEFAULT_SCAN_LIMITS, maxEntries });
+        expect(atRisk).not.toContain("app/");
+    }
 });
 
 test("a scan cut short by its budget keeps what it had no time to judge whole, and says so", async () => {
@@ -245,7 +314,7 @@ test("a scan cut short by its budget keeps what it had no time to judge whole, a
     await writeFile(join(checkout, "data", "deep", "b.db"), "b\n");
     await writeFile(join(checkout, ".env"), "E=1\n");
     const scan = await scanAtRiskLocalFiles(checkout, join(work, "app"), defaultGit, { ...DEFAULT_SCAN_LIMITS, maxEntries: 2 });
-    expect(scan).toEqual({ atRisk: [".env", "data/"], complete: false });
+    expect(scan).toEqual({ atRisk: [".env", "data/"], complete: false, unjudged: ["data/"] });
 });
 
 test(".worktreeinclude lines follow gitignore's anchoring and refuse paths outside the repository", () => {

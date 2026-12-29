@@ -12,7 +12,7 @@ import { repositoryOf } from "../../store/git/git-dir.js";
 import type { Logger } from "pino";
 import { promisify } from "node:util";
 import { detachedStamp } from "../../seams/workload-stamp.js";
-import { PACKAGE_STORE } from "../../workload/worktree-paths.js";
+import { DEPENDENCY_DIRS, PACKAGE_STORE } from "../../workload/worktree-paths.js";
 import { gitPointersIn, type SandboxLayout, sandboxAvailable, startSandboxAnchor, type WholeJail } from "./turn-sandbox.js";
 import { ownLayers, withLayerRepair } from "./layers/layer-repair.js";
 import { currentBoot, oneMountAtATime, OVERLAY_FS_NAME, overlayOptions, prepareLayer, probeOverlay } from "./layers/overlay-layers.js";
@@ -463,14 +463,11 @@ const holdMountAnchor = async (
     }
 };
 
-// Dependency trees, which a folder inside the fence resolves through from above it (the workspace's root
-// `node_modules`). Every other mirror is build output, a folder's own work in another form, so it goes in only where the
-// fence admits it: a fence on `project/support` keeps the `project` directory on the way down, and `project/dist` is
-// built from every sibling the fence leaves out.
-const DEPENDENCY_DIRS = new Set(["node_modules", ".venv"]);
-
 // Whether the main checkout's copy of a mirror may stand in a fenced checkout, decided by the fence. Where the checkout
-// lacks the parent folder, discovery never offered the mirror (mirroredDirs).
+// lacks the parent folder, discovery never offered the mirror (mirroredDirs). A dependency tree goes in from above the
+// fence's folders too (DEPENDENCY_DIRS). Every other mirror is build output, a folder's own work in another form, so it
+// goes in only where the fence admits it: a fence on `project/support` keeps the `project` directory on the way down, and
+// `project/dist` is built from every sibling the fence leaves out.
 export const mirrorAdmitted = (fence: readonly string[], rel: string): boolean => {
     const parent = dirname(rel) === "." ? "" : dirname(rel);
     return DEPENDENCY_DIRS.has(basename(rel)) ? parent === "" || fenceReaches(fence, parent) : fenceAllows(fence, rel);

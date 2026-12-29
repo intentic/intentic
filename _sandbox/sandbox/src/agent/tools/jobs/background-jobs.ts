@@ -828,6 +828,13 @@ export const backgroundJobOf = (actors: Holders, conversationId: string, id: str
         .of(conversationId)
         .find((record) => record.shellId === id || record.job.id === id)?.job;
 
+/** Whether the run in `dir` is one of the conversation's jobs, whose end is its turn's ending to decide (job-fates.ts). */
+export const isJobRun = (actors: Holders, conversationId: string, dir: string): boolean =>
+    actors
+        .holdings(JOBS)
+        .of(conversationId)
+        .some((record) => record.job.dir === dir);
+
 /** The id the model was given for the job, else the daemon's own. */
 export const jobHandle = (actors: Holders, job: BackgroundJob): string => actors.holdings(JOBS).get(job.id)?.shellId ?? job.id;
 

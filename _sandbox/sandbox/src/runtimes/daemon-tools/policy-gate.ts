@@ -4,7 +4,6 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import type { Logger } from "pino";
 import { allowlistRefusal, denylistRefusal, toolAllowed, toolDenied } from "../../agent/tools/tool-allowlist.js";
 import { type RoleScope, scopeRefusal } from "../../roles/role-scope.js";
-import { editedPath } from "../../rules/edit-tools.js";
 import { askCwdOf, askProgramOf, CONSULT_FAILED, VendorToolInputSchema } from "../decorators/vendor-ask.js";
 import { JS_TOOL_NAME } from "../../seams/js-tool-names.js";
 import { type CommandGuard, consultWith, type GuardOutcome, JS_SUBJECT, type GuardSubject, vendorSubject } from "../../guard/command-guard.js";
@@ -26,10 +25,11 @@ export interface PolicyCall {
     // The program the call runs, when the runtime already knows it; otherwise read off the input of a shell or script
     // tool (programOf below).
     readonly program?: string | undefined;
-    // Where it runs, when the runtime says per call; otherwise read off the input, else the gate's own.
+    // Where it runs, when the runtime says per call; otherwise read off the input, else the gate's own. The role's folders
+    // read a path from here too, else from the folder the turn starts in.
     readonly cwd?: string | undefined;
     // The files a call touches, when the runtime already knows them (a Codex patch names several); otherwise read off
-    // the input's path field (rules/edit-tools.ts editedPath).
+    // the input's path field, a search's pattern, or the folder it runs in (roles/role-scope.ts pathsOf).
     readonly paths?: readonly string[] | undefined;
 }
 
@@ -132,23 +132,13 @@ export const roleLimitsOf = (policy: {
 }): Pick<PolicyTurn, "deniedTools" | "scope"> | undefined =>
     policy.disallowedTools === undefined && policy.roleScope === undefined ? undefined : { deniedTools: policy.disallowedTools, scope: policy.roleScope };
 
-// The role's limits: a refusal for a tool it withholds, or for a file outside its folders (or the sandbox's own
-// config, where it may not change it); else undefined.
-export const roleRefusal = (turn: Pick<PolicyTurn, "deniedTools" | "scope">, call: PolicyCall): string | undefined => {
+// The role's limits: a refusal for a tool it withholds, or for a file or a search outside its folders (or the sandbox's
+// own config, where it may not change it); else undefined.
+export const roleRefusal = async (turn: Pick<PolicyTurn, "deniedTools" | "scope">, call: PolicyCall): Promise<string | undefined> => {
     if (turn.deniedTools !== undefined && toolDenied(turn.deniedTools, { name: call.tool })) {
         return denylistRefusal({ name: call.tool });
     }
-    if (turn.scope === undefined) {
-        return undefined;
-    }
-    const paths = call.paths ?? [editedPath(call.input)].filter((path) => path !== undefined);
-    for (const path of paths) {
-        const refused = scopeRefusal(turn.scope, call.tool, path);
-        if (refused !== undefined) {
-            return refused;
-        }
-    }
-    return undefined;
+    return turn.scope === undefined ? undefined : scopeRefusal(turn.scope, call);
 };
 
 // The turn's own rewrite: a refusal, or the call that will actually run and the input it was changed to, if it was.
@@ -210,7 +200,7 @@ export const consultPolicy = async (turn: PolicyTurn | undefined, call: PolicyCa
     if (listed !== undefined) {
         return listed;
     }
-    const withheld = roleRefusal(turn, call);
+    const withheld = await roleRefusal(turn, call);
     if (withheld !== undefined) {
         return { decision: "deny", reason: withheld };
     }

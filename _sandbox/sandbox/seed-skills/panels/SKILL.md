@@ -75,8 +75,8 @@ Each conversation works in its own checkout, which starts with the tracked files
   Neither runs until the owner approves its exact command and the files it names on Asks, so editing the
   script asks again. Write one only when the project needs it, and tell the owner it waits for their approval.
 
-Ignored files only a checkout held (an `.env.local` it wrote, a dev database) are moved to the trash, never deleted,
-when the checkout is removed; the Storage card lists them under Trash.
+Files only a checkout held, ignored or left out of its commit (an `.env` it wrote, a dev database, a clone with unpushed
+work), are moved to the trash, never deleted, when the checkout is removed; the Storage card lists them under Trash.
 
 ## The app Start finds without one
 

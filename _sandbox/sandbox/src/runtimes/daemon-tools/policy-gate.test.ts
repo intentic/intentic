@@ -182,4 +182,20 @@ describe("the role's limits, on every runtime's gate", () => {
             reason: expect.stringContaining("sandbox's own configuration"),
         });
     });
+
+    // 2026-12-29: every path was read from the workspace's root, while the turn runs in the folder its role starts in, so a
+    // patch of a file in the folder was refused and one that climbed out of it was let through.
+    test.each<[string, Partial<PolicyCall>, string | undefined]>([
+        ["a patch in the folder", { tool: "Edit", input: {}, paths: ["a.md"] }, undefined],
+        ["a patch that climbs out", { tool: "Edit", input: {}, paths: ["a.md", "../finance/pay.md"] }, "finance/pay.md"],
+        ["a search of the folder", { tool: "Grep", input: { pattern: "x" } }, undefined],
+        ["a search with no path in another folder", { tool: "Grep", input: { pattern: "x" }, cwd: "/w/finance" }, "finance"],
+        ["a listing of another folder", { tool: "LS", input: { path: "/w/finance" } }, "finance"],
+    ])("a path is read from the folder the call runs in, else the one the turn starts in: %s", async (_what, call, refused) => {
+        const turn = turnWith(allowAll, { scope: { ...scope, start: "/w/notes" } });
+        const said = refused === undefined ? { decision: "allow" as const } : { decision: "deny" as const, reason: expect.stringContaining(refused) };
+        expect(await consultPolicy(turn, { tool: "Read", input: {}, ...call })).toEqual(said);
+        // The same with the runtime naming the folder itself, as Codex and Pi do.
+        expect(await consultPolicy(turnWith(allowAll, { scope }), { tool: "Read", input: {}, cwd: "/w/notes", ...call })).toEqual(said);
+    });
 });

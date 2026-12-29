@@ -97,16 +97,22 @@ export const hookToolRefusal = (list: readonly string[], tool: string, command: 
 
 /**
  * The role's refusal for a built-in call, in the vocabulary its gate reads (a tool it withholds under any of the Claude
- * names Cursor's executor stands for, or a path outside its folders), or undefined.
+ * names Cursor's executor stands for, or a path outside its folders), or undefined. The folders are asked under the first
+ * name alone: a Grep's pattern is no glob, whatever tool of Cursor's ran it.
  */
-export const hookRoleRefusal = (turn: Pick<PolicyTurn, "deniedTools" | "scope">, tool: string, input: PolicyCall["input"]): string | undefined => {
-    for (const name of HOOK_TOOLS.get(tool) ?? [tool]) {
-        const refused = roleRefusal(turn, { tool: name, input });
-        if (refused !== undefined) {
-            return refused;
+export const hookRoleRefusal = async (
+    turn: Pick<PolicyTurn, "deniedTools" | "scope">,
+    tool: string,
+    input: PolicyCall["input"],
+): Promise<string | undefined> => {
+    const names = HOOK_TOOLS.get(tool) ?? [tool];
+    for (const name of names) {
+        const withheld = await roleRefusal({ deniedTools: turn.deniedTools }, { tool: name, input });
+        if (withheld !== undefined) {
+            return withheld;
         }
     }
-    return undefined;
+    return roleRefusal({ scope: turn.scope }, { tool: names[0] ?? tool, input });
 };
 
 /** The refusal for an MCP call off the list, or undefined when the list allows it. */

@@ -478,7 +478,10 @@ export const createPiAgent = (spawnPi: PiSpawn, timeouts: TurnTimeouts = DEFAULT
             unopened: "Pi failed to start",
             // A throwing setup (switch_session timeout, a dead transport), with Pi's own stderr folded in.
             failure: (error, proc) => withStderrTail(error instanceof Error ? error.message : "Pi agent failed", proc.stderrTail()),
-            close: (proc) => proc.kill(),
+            close: (proc) => {
+                proc.kill();
+                hooks.endOpen(request.signal.aborted);
+            },
             serve,
         });
     };

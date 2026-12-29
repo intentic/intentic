@@ -70,7 +70,7 @@ const board = async (count: number): Promise<Board> => {
         entries.push(isolatedAgent((await worktrees.ensure(id, [])).repos, { id }));
     }
     store.agents.save(entries);
-    const { agents } = memoryFleet(store);
+    const { agents, conversations } = memoryFleet(store);
     await agents.init();
     const reaped: string[] = [];
     const running = new Set<string>();
@@ -83,6 +83,8 @@ const board = async (count: number): Promise<Board> => {
             running: (id) => running.has(id),
             // Nothing booked for later: the archive's teardown asks, and has nothing to cancel.
             queued: () => NO_QUEUE,
+            // The archive holds each conversation against its own turns while its checkout goes.
+            send: conversations.send,
         }),
         reaper: { reapConversation: async (id) => void reaped.push(id) },
         turnJournal: { list: async () => journal },

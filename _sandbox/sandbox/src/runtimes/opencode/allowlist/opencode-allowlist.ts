@@ -1,4 +1,5 @@
 import type { PermissionRule } from "@opencode/client";
+import type { RoleScope } from "../../../roles/role-scope.js";
 import { mcpToolKey, type OpenCodeMounts } from "../opencode-mcp.js";
 
 // A turn's tool list (TurnPolicy.allowedTools) as OpenCode session rules. OpenCode 2 offers the model a tool only when the
@@ -37,10 +38,15 @@ const EDIT_NEEDS = ["Edit", "Write"] as const;
 const FILE_ACTIONS: ReadonlySet<string> = new Set(["read", "edit", "glob", "grep"]);
 
 // What a role withholds, as session rules appended after everything else (the last match wins): each withheld tool's
-// action denied, so OpenCode never offers it; and, for a role held to folders, every read and edit asked about, so the
-// fence reads its path (opencode-permissions.ts) before it runs. 2026-10-25: a read-only or fenced role on OpenCode
-// edited and ran anything, since only the Claude Code loop read either.
-export const roleRules = (role: { readonly deniedTools?: readonly string[] | undefined; readonly scope?: unknown } | undefined): PermissionRule[] => {
+// action denied, so OpenCode never offers it; and, for a role held to folders, every read, edit and search asked about, so
+// the fence reads its path (opencode-permissions.ts) before it runs; a role held only off the sandbox's own config has no
+// search to ask about. `listed` is what the turn's list allows (allowedActions), where it has one: an ask offers its tool
+// again, so none is added for an action off it. 2026-10-25: a read-only or fenced role on OpenCode edited and ran anything,
+// since only the Claude Code loop read either. 2026-12-29: its searches were still never asked about, so they read every folder.
+export const roleRules = (
+    role: { readonly deniedTools?: readonly string[] | undefined; readonly scope?: RoleScope | undefined } | undefined,
+    listed?: ReadonlySet<string>,
+): PermissionRule[] => {
     const denied = new Set<string>();
     for (const entry of role?.deniedTools ?? []) {
         const name = entry.trim();
@@ -49,7 +55,8 @@ export const roleRules = (role: { readonly deniedTools?: readonly string[] | und
             denied.add(action);
         }
     }
-    const asks = role?.scope === undefined ? [] : ["read", "edit"].filter((action) => !denied.has(action));
+    const paths = role?.scope === undefined ? [] : ["read", "edit", ...(role.scope.fence === undefined ? [] : ["glob", "grep"])];
+    const asks = paths.filter((action) => !denied.has(action) && listed?.has(action) !== false);
     // A withheld skill (`Skill(<name>)`) by its name, the resource OpenCode's skill action is asked under.
     const skills = (role?.deniedTools ?? []).flatMap((entry) => /^Skill\((.+)\)$/u.exec(entry.trim())?.slice(1, 2) ?? []);
     return [

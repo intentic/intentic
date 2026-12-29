@@ -54,9 +54,13 @@ const withEnv = (line: string, env: CreateTerminalRequest["env"]): string => {
     return entries.length === 0 ? line : `${entries.map((entry) => `export ${entry.name}=${shellQuote(entry.value)};`).join(" ")} ${line}`;
 };
 
-/** One phase's terminal shell: `prepare` rewrites a create's line or throws the refusal; `dispose` once the phase ends. */
-export const acpTerminalShell = (request: Pick<AgentRequest, "spec" | "tools" | "signal">, session: string, terminals: boolean) => {
+/**
+ * One phase's terminal shell: `prepare` rewrites a create's line or throws the refusal; `dispose` once the phase ends.
+ * `ended` is the turn's (TerminalTurn): a command that outlived its window has given its terminal back, and is ended here.
+ */
+export const acpTerminalShell = (request: Pick<AgentRequest, "spec" | "tools" | "signal">, session: string, terminals: boolean, ended: AbortSignal) => {
     const shell = createShellLines({ tools: request.tools, isolation: request.spec.isolation, owner: request.spec.conversationId, terminals, mask: true });
+    whenAborted(ended, () => shell.endOpen(true));
     return {
         prepare: async (create: CreateTerminalRequest): Promise<PreparedTerminal> => {
             const said = await shell.line(withEnv(terminalLine(create), create.env), { session, cwd: create.cwd ?? request.spec.cwd }, request.signal);

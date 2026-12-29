@@ -3,9 +3,10 @@ import { basename, dirname, join } from "node:path";
 import type { GitRunner } from "@intentic/base/git";
 import { pathExists } from "@intentic/base/fs";
 import type { Logger } from "pino";
-import { gitDirOf } from "../../../store/git/git-dir.js";
+import { gitDirOf, repositoryOf } from "../../../store/git/git-dir.js";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { MIRRORED_DIRS } from "@intentic/constants/mirror-roots";
+import { isUnfinished } from "../../../workspace/layout/unfinished-checkout.js";
 import { cacheTagged } from "../build-outputs/build-outputs.js";
 
 /* WHAT A CHECKOUT HOLDS THAT ITS BRANCH NEVER WILL (2026-11-24). Retiring a checkout commits what `git status` shows and
@@ -17,6 +18,9 @@ import { cacheTagged } from "../build-outputs/build-outputs.js";
  * lists it and the trash sweep clears it once it has sat its while (system/resources/storage/trash-sweep.ts). The scan is
  * bounded by time and by entries: what it had no time to judge is set aside whole rather than lost, and the manifest
  * beside it says the scan was cut short.
+ * So is what that commit left out though no rule ignores it (2026-12-29): the scratch no capture stages (an `.env`, a
+ * `.bak`, a new hidden folder, a file over 50 MB; git/changes/scratch.ts) and a clone the agent made in the checkout, which
+ * is moved whole, its `.git` with it, when it holds changes or commits nobody else has. Until then a retire deleted both.
  * The idea is Orca's (src/main/git/worktrees/removal/worktree-at-risk-local-files.ts); Orca warns and asks, while a
  * retire here runs unattended, so nothing asks and the files are kept instead. */
 
@@ -80,6 +84,8 @@ export interface LocalFilesScan {
     readonly atRisk: readonly string[];
     // False when a limit cut the scan short, so some entries were kept whole without being judged.
     readonly complete: boolean;
+    // Which ones, of `atRisk`.
+    readonly unjudged: readonly string[];
 }
 
 interface Budget {
@@ -120,8 +126,27 @@ const readWhole = async (path: string): Promise<Buffer | undefined> => {
     }
 };
 
+// Whether another repository found in the checkout is one the conversation is composed of: it stands where the main tree
+// holds that same repository, and its own retire answers for it.
+const isComposed = async (path: string, mainPath: string): Promise<boolean> => {
+    const repository = await repositoryOf(path);
+    return repository !== undefined && repository === (await repositoryOf(mainPath));
+};
+
+// Whether a clone holds work that goes with it: a commit no remote-tracking branch has (its tags aside, since they came
+// from the remote as often as not), or a change it never committed. One git cannot read is taken to.
+const holdsOwnWork = async (clone: string, git: GitRunner): Promise<boolean> => {
+    try {
+        const unpushed = await git(clone, ["rev-list", "-n", "1", "--exclude=refs/tags/*", "--all", "--not", "--remotes"]);
+        return unpushed.stdout !== "" || (await git(clone, ["--no-optional-locks", "status", "--porcelain", "-z"])).stdout !== "";
+    } catch {
+        // kept whole rather than lost, as an unreadable file is.
+        return true;
+    }
+};
+
 // One entry of the checkout, judged: the files under it to keep, or the entry whole when the budget ran out mid-way.
-const judge = async (worktree: string, main: string, rel: string, budget: Budget, kept: string[]): Promise<"judged" | "cut"> => {
+const judge = async (worktree: string, main: string, rel: string, git: GitRunner, budget: Budget, kept: string[]): Promise<"judged" | "cut"> => {
     if (spent(budget)) {
         return "cut";
     }
@@ -142,8 +167,10 @@ const judge = async (worktree: string, main: string, rel: string, budget: Budget
         return "judged";
     }
     const names = (await readdir(path).catch(undefinedIfMissing)) ?? [];
-    // Another repository's checkout or clone: its own retire (or the conversation's own `.git` handling) answers for it.
     if (names.includes(".git")) {
+        if (!(await isComposed(path, join(main, rel))) && (await holdsOwnWork(path, git))) {
+            kept.push(`${rel}/`);
+        }
         return "judged";
     }
     // Output under a name no table knows, by its own tool's word. This repository's own `.blood` and `.image-out` were 24
@@ -156,7 +183,7 @@ const judge = async (worktree: string, main: string, rel: string, budget: Budget
         if (REGENERABLE_DIRS.has(name)) {
             continue;
         }
-        if ((await judge(worktree, main, join(rel, name), budget, below)) === "cut") {
+        if ((await judge(worktree, main, join(rel, name), git, budget, below)) === "cut") {
             return "cut";
         }
     }
@@ -175,7 +202,22 @@ const underAnother = (entry: string, listed: ReadonlySet<string>): boolean => {
     return false;
 };
 
-/** The checkout's ignored files that would be lost with it: neither regenerable nor identical to the main checkout's. */
+// What git tracks nowhere in the checkout: the ignored entries, and the untracked ones the capture left there. `--directory`
+// reports a wholly untracked directory once, so a dependency tree is never listed file by file. A checkout a restart cut
+// off may have no index yet, and then every file of its branch reads as untracked: only its ignored ones are asked for.
+const untrackedEntries = async (worktree: string, git: GitRunner): Promise<ReadonlySet<string>> => {
+    const others = ["ls-files", "-z", "--others", "--exclude-standard", "--directory"];
+    const listings = [[...others, "--ignored"], ...((await isUnfinished(worktree)) ? [] : [[...others, "--no-empty-directory"]])];
+    const listed = await Promise.all(listings.map((args) => git(worktree, args)));
+    return new Set(
+        listed
+            .flatMap(({ stdout }) => stdout.split("\0"))
+            .filter((entry) => entry !== "")
+            .map((entry) => entry.replace(/\/$/u, "")),
+    );
+};
+
+/** The checkout's untracked files that would be lost with it: neither regenerable nor identical to the main checkout's. */
 export const scanAtRiskLocalFiles = async (
     worktree: string,
     main: string,
@@ -183,34 +225,30 @@ export const scanAtRiskLocalFiles = async (
     limits: ScanLimits = DEFAULT_SCAN_LIMITS,
     now: () => number = Date.now,
 ): Promise<LocalFilesScan> => {
-    // `--directory` reports a wholly ignored directory once, so a dependency tree is never listed file by file.
-    const { stdout } = await git(worktree, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"]);
-    const listed = new Set(
-        stdout
-            .split("\0")
-            .filter((entry) => entry !== "")
-            .map((entry) => entry.replace(/\/$/u, "")),
-    );
+    const listed = await untrackedEntries(worktree, git);
     const entries = [...listed]
         .filter((entry) => !entry.split("/").some((segment) => REGENERABLE_DIRS.has(segment)) && !underAnother(entry, listed))
         .toSorted();
     const budget: Budget = { entries: 0, bytes: 0, until: now() + limits.deadlineMs, limits, now };
     const atRisk: string[] = [];
+    const unjudged: string[] = [];
     let complete = true;
     for (const entry of entries) {
         const kept: string[] = [];
-        if ((await judge(worktree, main, entry, budget, kept)) === "cut") {
+        if ((await judge(worktree, main, entry, git, budget, kept)) === "cut") {
             complete = false;
             // Not judged in time: kept whole. A file is cheap to keep; a directory goes as one rename.
             const info = await lstat(join(worktree, entry)).catch(undefinedIfMissing);
-            if (info !== undefined && !info.isSymbolicLink()) {
-                atRisk.push(info.isDirectory() ? `${entry}/` : entry);
+            if (info !== undefined && !info.isSymbolicLink() && !(await isComposed(join(worktree, entry), join(main, entry)))) {
+                const whole = info.isDirectory() ? `${entry}/` : entry;
+                unjudged.push(whole);
+                atRisk.push(whole);
             }
             continue;
         }
         atRisk.push(...kept);
     }
-    return { atRisk, complete };
+    return { atRisk, complete, unjudged };
 };
 
 // What the trash entry says about itself, beside the files: where they came from, and whether the scan finished.
@@ -237,6 +275,9 @@ const setAsideLocalFiles = async (
     );
 };
 
+// How many paths the log names; the manifest beside the files names them all.
+const LOGGED_PATHS = 20;
+
 export interface KeptPlace {
     readonly worktree: string;
     readonly main: string;
@@ -262,8 +303,8 @@ export const keepLocalFiles = async (place: KeptPlace, git: GitRunner, limits?: 
     const dest = join(historyRoot, "trash", `${encodeURIComponent(repo)}-${id}-local-files-${at}`);
     await setAsideLocalFiles(worktree, scan, dest, { conversation: id, repo, at });
     logger.warn(
-        { id, repo, kept: scan.atRisk.length, complete: scan.complete, dest },
-        "agents: ignored files only this checkout held were moved to the trash before it was removed",
+        { id, repo, kept: scan.atRisk.length, paths: scan.atRisk.slice(0, LOGGED_PATHS), complete: scan.complete, unjudged: scan.unjudged.slice(0, LOGGED_PATHS), dest },
+        "agents: untracked files only this checkout held were moved to the trash before it was removed; what the scan had no time to judge went whole",
     );
     return dest;
 };

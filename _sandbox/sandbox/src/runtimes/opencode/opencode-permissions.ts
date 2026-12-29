@@ -1,12 +1,14 @@
 import type { OpenCodeClient, OpenCodeEvent, PermissionRule } from "@opencode/client";
-import { type PolicyTurn, roleRefusal } from "../daemon-tools/policy-gate.js";
+import { type PolicyCall, type PolicyTurn, roleRefusal } from "../daemon-tools/policy-gate.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { displayNameOf } from "@intentic/agent-context/tool-calls";
+import { globFolder } from "../../roles/role-scope.js";
 import type { Approval } from "../../agent/person/person.js";
 import type { CommandGuard } from "../../guard/command-guard.js";
 import { opt } from "../../opt.js";
 import { allowlistRefusal, toolAllowed } from "../../agent/tools/tool-allowlist.js";
 import type { ShellRoute } from "./shell/opencode-shell.js";
+import { z } from "zod";
 import { answerVendorAsk, askCwdOf, askProgramOf, VendorToolInputSchema } from "../decorators/vendor-ask.js";
 
 // Who answers OpenCode's permission asks. The server's rules ask about every shell command (opencode-config.ts), and a
@@ -26,8 +28,8 @@ export interface SessionJudge {
     // The turn's tool list. Its session's rules already offer only the listed tools (allowlist/opencode-allowlist.ts); what they
     // cannot read is a shell entry narrowed to a command, so every command is asked about and checked here.
     readonly allowedTools?: readonly string[];
-    // What the role withholds and its folders (policy-gate.ts roleRefusal): an ask for a withheld tool, or for a file
-    // outside the folders, is refused before the rulebook or a person is asked.
+    // What the role withholds and its folders (policy-gate.ts roleRefusal): an ask for a withheld tool, or for a file or a
+    // search outside the folders, is refused before the rulebook or a person is asked.
     readonly role?: Pick<PolicyTurn, "deniedTools" | "scope">;
     // How the turn's sessions' shell commands run once allowed: in its terminal pane, secrets resolved, output masked
     // (shell/opencode-shell.ts). Absent, the daemon's shell script runs them as written.
@@ -53,13 +55,17 @@ export interface PermissionAsk {
     readonly sessionID: string;
     // Which action: `shell`, `edit`, or one this config does not mention.
     readonly kind: string;
-    // What the ask is about, as OpenCode names it: the command line, the files, the URL.
+    // What the ask is about, as OpenCode names it: the command line, the files, the URL, a search's pattern.
     readonly resources: readonly string[];
     // What the classifier reads: the command the metadata names, else the resources the ask is about.
     readonly program: string | undefined;
     // Where it runs: the directory the metadata names, else the one the session runs in.
     readonly cwd?: string;
+    // The folder or file a search is pointed at, which its metadata names; absent, it searches where it runs.
+    readonly path?: string;
 }
+
+const SearchMetadataSchema = z.object({ path: z.string().min(1).optional().catch(undefined) }).catch({});
 
 /** The ask an event raises, or undefined for every other event. */
 export const permissionAskOf = (event: OpenCodeEvent): PermissionAsk | undefined => {
@@ -76,6 +82,7 @@ export const permissionAskOf = (event: OpenCodeEvent): PermissionAsk | undefined
         resources,
         program: askProgramOf(input, resources.join(" ")),
         ...opt("cwd", askCwdOf(input, event.location?.directory)),
+        ...opt("path", SearchMetadataSchema.parse(metadata).path),
     };
 };
 
@@ -99,8 +106,7 @@ const listRefusal = (judge: SessionJudge | undefined, ask: PermissionAsk, progra
     return program !== undefined && toolAllowed(list, call) ? undefined : allowlistRefusal(call, list);
 };
 
-// OpenCode's permission actions as the one tool vocabulary names them, for the role's check. A file action's resources
-// are the paths it touches.
+// OpenCode's permission actions as the one tool vocabulary names them, for the role's check.
 const ASK_TOOLS: ReadonlyMap<string, string> = new Map([
     ["shell", "Bash"],
     ["read", "Read"],
@@ -112,14 +118,31 @@ const ASK_TOOLS: ReadonlyMap<string, string> = new Map([
     ["subagent", "Task"],
 ]);
 
-// The role's refusal for an ask: a tool it withholds, or a read or edit of a path outside its folders.
-const askRoleRefusal = (judge: SessionJudge | undefined, ask: PermissionAsk): string | undefined => {
-    const tool = ASK_TOOLS.get(ask.kind);
-    if (judge?.role === undefined || tool === undefined) {
-        return undefined;
+// The searches, asked about only so the role's folders can read their path (roleRules): once those let one through, no
+// person is asked, as the Claude loop's default mode asks nobody about a search.
+const SEARCH_ASKS: ReadonlySet<string> = new Set(["glob", "grep"]);
+
+// What an ask points at, as the role's folders read it. A file action's resources are the files, by their path from the
+// folder it runs in; a search's one resource is its pattern, which ripgrep anchors at the folder searched even where it
+// starts with a slash.
+const askTargetOf = (ask: PermissionAsk): Pick<PolicyCall, "input" | "paths"> => {
+    switch (ask.kind) {
+        case "read":
+        case "edit":
+            return { input: {}, paths: ask.resources };
+        case "glob":
+            return { input: {}, paths: [globFolder(ask.path, ask.resources.join(" ").replace(/^\/+/u, ""))] };
+        case "grep":
+            return { input: { path: ask.path } };
+        default:
+            return { input: {}, paths: [] };
     }
-    const paths = ask.kind === "read" || ask.kind === "edit" ? ask.resources : [];
-    return roleRefusal(judge.role, { tool, input: {}, paths });
+};
+
+// The role's refusal for an ask: a tool it withholds, or a file or a search outside its folders.
+const askRoleRefusal = async (judge: SessionJudge | undefined, ask: PermissionAsk): Promise<string | undefined> => {
+    const tool = ASK_TOOLS.get(ask.kind);
+    return judge?.role === undefined || tool === undefined ? undefined : roleRefusal(judge.role, { tool, cwd: ask.cwd, ...askTargetOf(ask) });
 };
 
 /**
@@ -131,13 +154,14 @@ const askRoleRefusal = (judge: SessionJudge | undefined, ask: PermissionAsk): st
  */
 export const answerPermission = async (client: OpenCodeClient, judge: SessionJudge | undefined, ask: PermissionAsk): Promise<void> => {
     const program = ask.kind === RULEBOOK_READS ? ask.program : undefined;
-    const listed = listRefusal(judge, ask, program) ?? askRoleRefusal(judge, ask);
+    const listed = listRefusal(judge, ask, program) ?? (await askRoleRefusal(judge, ask));
     if (listed !== undefined) {
         await client.permission.reply({ sessionID: ask.sessionID, requestID: ask.id, decision: "reject", message: listed });
         return;
     }
     const ruled = await answerVendorAsk(judge, { tool: displayNameOf(ask.kind), program, cwd: ask.cwd, canRefuse: true });
-    const answer = ruled.allow && !ruled.asked && judge?.approve !== undefined ? await judge.approve(ask) : ruled;
+    const carded = ruled.allow && !ruled.asked && !SEARCH_ASKS.has(ask.kind);
+    const answer = carded && judge?.approve !== undefined ? await judge.approve(ask) : ruled;
     const reply: PermissionReply = answer.allow ? { decision: "once" } : { decision: "reject", message: answer.reason };
     await client.permission.reply({ sessionID: ask.sessionID, requestID: ask.id, ...reply });
 };

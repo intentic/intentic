@@ -174,6 +174,51 @@ test("a command off the turn's tool list is refused with the list's words, befor
     ]);
 });
 
+// The asks as OpenCode 2.6.7 raises them (recorded off a real server): a file by its path from the session's folder, a
+// search by its pattern, with the folder it is pointed at in the metadata.
+describe("a role kept to some folders", () => {
+    const notes = { role: { scope: { cwd: "/w", start: "/w/notes", fence: ["notes"], sandbox: true } } };
+    const at = "/w/notes";
+    test.each<[what: string, ask: Parameters<typeof asked>[0], directory: string | undefined, allowed: boolean]>([
+        ["a file inside", { action: "read", resources: ["a.md"] }, at, true],
+        ["an edit inside", { action: "edit", resources: ["a.md"] }, at, true],
+        ["a search of the folder", { action: "grep", resources: ["x"], metadata: { root: "." } }, at, true],
+        ["a glob of the folder", { action: "glob", resources: ["**/*.md"], metadata: { root: "." } }, at, true],
+        ["a glob named from the root", { action: "glob", resources: ["notes/**"], metadata: { root: "." } }, "/w", true],
+        // Read back after the stream reopened, an ask carries no folder: the one the turn starts in stands in.
+        ["an ask that names no folder", { action: "read", resources: ["a.md"] }, undefined, true],
+        ["a file outside", { action: "read", resources: ["../finance/pay.md"] }, at, false],
+        ["an edit outside", { action: "edit", resources: ["../finance/pay.md"] }, at, false],
+        ["a search pointed outside", { action: "grep", resources: ["x"], metadata: { root: ".", path: "../finance" } }, at, false],
+        ["a search of everything", { action: "grep", resources: ["x"], metadata: { root: "." } }, "/w", false],
+        ["a glob pointed outside", { action: "glob", resources: ["*"], metadata: { root: "../finance", path: "../finance" } }, at, false],
+        ["a glob naming an outside folder", { action: "glob", resources: ["finance/**"], metadata: { root: "." } }, "/w", false],
+        // ripgrep anchors a leading slash at the folder it searches.
+        ["the same with a leading slash", { action: "glob", resources: ["/finance/**"], metadata: { root: "." } }, "/w", false],
+    ])("%s", async (_what, data, directory, allowed) => {
+        const { client, replies } = server();
+        const event = asked(data);
+
+        await answerPermission(client, { ...judgeOf(unconsulted(true)).judge, ...notes }, askOf(directory === undefined ? event : { ...event, location: { directory } }));
+
+        expect(replies).toEqual([
+            allowed
+                ? { sessionID: "ses_1", requestID: "per_1", decision: "once" }
+                : { sessionID: "ses_1", requestID: "per_1", decision: "reject", message: expect.stringContaining("This role works inside notes") },
+        ]);
+    });
+
+    test("puts no card in front of a person for a search in `default` mode", async () => {
+        const { client, replies } = server();
+        const approve = async (): Promise<Approval> => ({ allow: false, reason: "asked about a search" });
+        for (const action of ["grep", "glob"]) {
+            await answerPermission(client, { ...judgeOf(unconsulted(true)).judge, ...notes, approve }, askOf(asked({ id: action, action, resources: ["a.md"] })));
+        }
+
+        expect(replies.map((reply) => reply.decision)).toEqual(["once", "once"]);
+    });
+});
+
 // The reason is what OpenCode hands the model as the call's failure; a reply with one keeps the session going.
 test("a registered session's command is judged by the policy, and a refusal goes back with its reason", async () => {
     const { client, replies } = server();

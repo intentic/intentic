@@ -27,6 +27,11 @@ export const MAIN_MOUNT = "/mnt/intentic-main";
 // workspace nobody ran pnpm in has none, and the worktree keeps its own then.
 export const PACKAGE_STORE = ".pnpm-store";
 
+// Installed dependency trees, which a folder resolves through from above it (the workspace's root `node_modules`): what a
+// fenced turn's sandbox carries beside its folders (isolation.ts mirrorAdmitted), and what a role's folders may read
+// through a link of their own (roles/role-scope.ts).
+export const DEPENDENCY_DIRS: ReadonlySet<string> = new Set(["node_modules", ".venv"]);
+
 // Per-conversation runtime state the session store symlinks onto the workspace (sessions/session-store.ts); settings and
 // skills stay container-local on purpose. Here, not in the store, because a fenced conversation's own store
 // (turn-sandbox.ts) and the agent's HOME (agent-home.ts) need the same names before a turn starts: the symlinks are made

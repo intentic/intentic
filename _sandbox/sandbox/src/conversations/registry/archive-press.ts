@@ -1,4 +1,5 @@
 import type { ConversationActors } from "../actor/conversation-actors.js";
+import type { ConversationState } from "../actor/conversation-state.js";
 import { type AgentArchiveDeps, type AgentArchiveResult, archiveAgents } from "./archive.js";
 
 // ARCHIVING A CARD THAT READS "STOPPING…" (2026-11-05). A stop is a request: the runtime is told and the turn ends when
@@ -15,14 +16,17 @@ const stopUnderway = (conversations: Pick<ConversationActors, "state">, id: stri
     return phase?.kind === "running" && phase.stopping !== undefined;
 };
 
-/** Resolves once the conversation has no turn running, or after `ms` whatever it is doing; never rejects. */
-const untilTurnEnds = async (conversations: Pick<ConversationActors, "running" | "observe">, id: string, ms: number): Promise<void> => {
-    if (!conversations.running(id)) {
+// A stop has wound down once the turn's run has too: until then it still holds the conversation.
+const holds = (phase: ConversationState["phase"] | undefined): boolean => phase?.kind === "running" || phase?.kind === "closing";
+
+/** Resolves once the conversation has no turn running or closing, or after `ms` whatever it is doing; never rejects. */
+const untilTurnEnds = async (conversations: Pick<ConversationActors, "state" | "observe">, id: string, ms: number): Promise<void> => {
+    if (!holds(conversations.state(id)?.phase)) {
         return;
     }
     const ended = Promise.withResolvers<void>();
     const unobserve = conversations.observe((conversationId, _event, _before, after) => {
-        if (conversationId === id && after.phase.kind !== "running") {
+        if (conversationId === id && !holds(after.phase)) {
             ended.resolve();
         }
     });
@@ -41,8 +45,8 @@ export const archivableNow = (conversations: Pick<ConversationActors, "running" 
 
 /**
  * Archives `ids` once every stop under way among them has finished, waiting at most `waitMs` (the route's STOP_WAIT_MS).
- * One still unwinding past that, or begun meanwhile, keeps its checkout and comes back in `failed` with the reason, as a
- * release that failed does.
+ * One still unwinding past that, or begun by the time its own retire comes, keeps its checkout and comes back in `failed`
+ * with the reason (archive.ts archiveAgents), as a release that failed does.
  */
 export const archiveOnPress = async (
     deps: AgentArchiveDeps & { readonly conversations: Pick<ConversationActors, "observe"> },
@@ -51,15 +55,5 @@ export const archiveOnPress = async (
     waitMs: number,
 ): Promise<AgentArchiveResult> => {
     await Promise.all(ids.map((id) => untilTurnEnds(deps.conversations, id, waitMs)));
-    const busy = new Set(ids.filter((id) => deps.conversations.running(id)));
-    const result = await archiveAgents(
-        deps,
-        ids.filter((id) => !busy.has(id)),
-        now(),
-    );
-    const refused = [...busy].map((id) => ({
-        id,
-        reason: stopUnderway(deps.conversations, id) ? "it is still stopping, archive it once it has stopped" : "a turn started in it meanwhile",
-    }));
-    return { archived: result.archived, failed: [...refused, ...result.failed] };
+    return await archiveAgents(deps, ids, now());
 };

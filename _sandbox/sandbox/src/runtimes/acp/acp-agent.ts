@@ -159,7 +159,7 @@ const bindPhase = (connection: AcpConnection, request: AgentRequest, session: st
     const { onUpdate, onFrames } = phaseReading(connection, request, turn.captureText, { queue, held, wake: wait.wake });
     // terminal/create runs in the conversation's own tmux session; the first one surfaces it in the panel.
     const tmuxSession = agentSessionName(session);
-    const shell = acpTerminalShell(request, session, tmuxRunEnabled());
+    const shell = acpTerminalShell(request, session, tmuxRunEnabled(), turn.commands.signal);
     let terminalSurfaced = false;
     if (turn.sealed) {
         // No form (absent declines it) and no terminal (absent refuses it); a permission is refused without asking.

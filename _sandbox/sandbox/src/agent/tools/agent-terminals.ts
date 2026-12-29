@@ -487,6 +487,9 @@ export interface BashHookOptions {
     // Conversation and routing a background job's completion wakes; absent leaves such a job ordinary, so it still
     // dies with the turn — a conversationless turn has nowhere to deliver the wake anyway.
     readonly jobs?: BackgroundJobSeed | undefined;
+    // Told of each foreground call sent to a pane, by its id and its run dir: what a loop whose stop kills the wrapper
+    // outright ends itself (runtimes/decorators/shell-line.ts endOpen).
+    readonly onForeground?: ((toolUseId: string, dir: string) => void) | undefined;
     // What lines that grew heavy outside the queue took (queue/learned-lines.ts); absent, none is queued for it.
     readonly learned?: LearnedPeaks | undefined;
     // The longest foreground call the turn's CLI lets run (its BASH_MAX_TIMEOUT_MS, pinned-env.ts bashMaxTimeoutMs): the
@@ -500,6 +503,7 @@ export const bashTmuxHooks = ({
     owner,
     secrets,
     jobs,
+    onForeground,
     maxTimeoutMs = BASH_MAX_TIMEOUT_MS,
     ...heavySources
 }: BashHookOptions = {}): Partial<Record<HookEvent, HookCallbackMatcher[]>> => {
@@ -588,6 +592,9 @@ export const bashTmuxHooks = ({
                                 : undefined;
                         // Through run-files.ts in one directory open: for a fenced turn this dir is in the turn's own temp dir.
                         await writeRunFiles(dir, runFiles);
+                        if (job === undefined) {
+                            onForeground?.(input.tool_use_id, dir);
+                        }
                         const jobFlag = job === undefined ? "" : `-b ${shellQuote(job.dir)} `;
                         return {
                             hookSpecificOutput: {

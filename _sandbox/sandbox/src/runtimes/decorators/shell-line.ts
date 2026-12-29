@@ -6,7 +6,8 @@ import { z } from "zod";
 import type { TurnTools } from "../../agent/providers/agent-request.js";
 import { maskTargets } from "../../agent/tools/agent-redaction.js";
 import { bashTmuxHooks } from "../../agent/tools/agent-terminals.js";
-import type { BackgroundJobSeed } from "../../agent/tools/jobs/background-jobs.js";
+import { type BackgroundJobSeed, isJobRun } from "../../agent/tools/jobs/background-jobs.js";
+import { endOpenRuns } from "../../agent/tools/jobs/job-files.js";
 import { handoffDirOf, type TurnPlacement } from "../../conversations/worktrees/isolation.js";
 import { resolveCommandSecrets } from "../../secrets/secret-access.js";
 import { createMaskWrapper } from "./mask-script.js";
@@ -60,6 +61,10 @@ export interface ShellLines {
     // person can answer (agent-terminals.ts settleForeground); undefined otherwise, and for any call `line` never sent to
     // the panel.
     readonly settle: (id: string, result: string, signal: AbortSignal) => Promise<string | undefined>;
+    // Once the turn is over: ends every line still in its pane that was not filed as a job, for a loop whose stop kills the
+    // wrapper before it can (job-files.ts endOpenRuns). `stopped` is whether the turn was stopped rather than ended. Not
+    // awaited, as a job's stop is not: the processes take their grace in the background.
+    readonly endOpen: (stopped: boolean) => void;
     readonly dispose: () => Promise<void>;
 }
 
@@ -70,7 +75,7 @@ const SECRETS_UNREADABLE =
 
 // The Claude loop's own Bash hooks, built once per runner so a call's PreToolUse and PostToolUse halves share what the
 // first kept of it: the rewrite before the line runs, the job filing after it returned.
-const panelHooks = (options: ShellLineOptions) => {
+const panelHooks = (options: ShellLineOptions, onForeground: (id: string, dir: string) => void) => {
     const hooks = bashTmuxHooks({
         envKeys: Object.keys(options.tools.cliEnv ?? {}),
         isolation: options.isolation,
@@ -79,6 +84,7 @@ const panelHooks = (options: ShellLineOptions) => {
         heavy: options.tools.heavyCommands,
         offload: options.tools.offloadCommands,
         jobs: options.jobs,
+        onForeground,
         learned: options.tools.learnedPeaks,
     });
     return {
@@ -139,8 +145,11 @@ const panelSettle = (hook: HookCallback | undefined) => async (id: string, resul
 /** One turn's command runner for a loop the daemon judges: the line in the panel's session or with its references
  *  resolved in place, then under the mask while there are stored values to mask. */
 export const createShellLines = (options: ShellLineOptions): ShellLines => {
-    const hooks = options.terminals ? panelHooks(options) : undefined;
+    // The run dir of every line sent to the panel, with its call's id: a finished one's has no runner left to end.
+    const runs = new Map<string, string>();
+    const hooks = options.terminals ? panelHooks(options, (id, dir) => void runs.set(dir, id)) : undefined;
     const panel = hooks === undefined ? undefined : panelRewrite(hooks.pre);
+    const settle = panelSettle(hooks?.post);
     const runRoot = handoffDirOf(options.isolation?.anchor) ?? tmpdir();
     const masks = createMaskWrapper(runRoot);
     const secrets = options.tools.secrets;
@@ -183,5 +192,16 @@ export const createShellLines = (options: ShellLineOptions): ShellLines => {
         return { command: targets.length === 0 ? executed : await masks.wrap(executed, targets) };
     };
 
-    return { line, settle: panelSettle(hooks?.post), dispose: () => masks.dispose() };
+    const endOpen = (stopped: boolean): void => {
+        const { jobs } = options;
+        const open = [...runs].filter(([dir]) => jobs === undefined || !isJobRun(jobs.conversations, jobs.conversationId, dir));
+        runs.clear();
+        for (const [, id] of open) {
+            // Lets the call go, so a result that arrives late files no job for a command being ended.
+            void settle(id, "", AbortSignal.abort());
+        }
+        void endOpenRuns(open.map(([dir]) => dir), stopped);
+    };
+
+    return { line, settle, endOpen, dispose: () => masks.dispose() };
 };

@@ -1,7 +1,9 @@
 import { existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { sleep } from "@intentic/base/async";
 import { pathExists } from "@intentic/base/fs";
+import { endWholeSession } from "../../../seams/session-processes.js";
 import { jobRunnerPids } from "./job-processes.js";
 import { appendRunFile, renameRunFile, writeRunFile } from "./run-files.js";
 
@@ -13,6 +15,8 @@ export const STATUS_FILE = "status";
 export const OUTPUT_FILE = "out";
 // Written by bin/tmux-run before it touches tmux; its absence once the turn is gone means the command never ran.
 export const COMMAND_FILE = "cmd";
+// Written by bin/tmux-run as it returns a foreground call early, its command running on: how much output it showed.
+const SHOWN_FILE = "shown";
 // The status body of a job whose command never ran, which no exit code can be.
 export const NEVER_RAN = "never-ran";
 // The status body of a run a restart took down mid-command, which left no exit code to read.
@@ -98,5 +102,41 @@ export const settleRunnerlessJobs = async (jobs: readonly { readonly dir: string
     } catch {
         // /proc or a run's dir unreadable for one look leaves every job as it was; the next poll looks again.
         return [];
+    }
+};
+
+// How long a pane its wrapper had just asked tmux for may take to show a runner, once the wrapper is gone.
+const PANE_OPENING_MS = 500;
+
+/* A TURN'S OPEN COMMANDS END WITH IT, WHATEVER BECAME OF THEIR WRAPPERS (2026-12-29). Codex and Pi stop a command by
+   SIGKILL to its process group, which takes bin/tmux-run before the trap that closes the pane, so a stopped turn's
+   command ran on until the reaper's ten minutes were up. The daemon ends the pane's whole session itself, the runner with
+   it, so a runner about to start its command starts none. */
+/**
+ * Ends every command in `dirs` (a turn's runs, less those filed as jobs) still in its pane, by the runner that names its
+ * dir. One bin/tmux-run already returned early is left to run on unless the turn was `stopped`. Never throws.
+ */
+export const endOpenRuns = async (dirs: readonly string[], stopped: boolean): Promise<void> => {
+    const isOpen = async (dir: string): Promise<boolean> => {
+        const [started, finished, shown] = await Promise.all([COMMAND_FILE, STATUS_FILE, SHOWN_FILE].map((name) => pathExists(join(dir, name))));
+        return started === true && finished !== true && (stopped || shown !== true);
+    };
+    const openOf = async (runs: readonly string[]): Promise<readonly string[]> => {
+        const answers = await Promise.all(runs.map(isOpen));
+        return runs.filter((_, index) => answers[index] === true);
+    };
+    const endThose = async (runs: readonly string[]): Promise<readonly string[]> => {
+        const leaders = await jobRunnerPids(runs);
+        await Promise.all([...leaders.values()].map((leader) => endWholeSession(leader)));
+        return openOf(runs.filter((dir) => !leaders.has(dir)));
+    };
+    try {
+        const unseen = await endThose(await openOf(dirs));
+        if (unseen.length > 0) {
+            await sleep(PANE_OPENING_MS, { unref: true });
+            await endThose(unseen);
+        }
+    } catch {
+        // a /proc that cannot be read, or a process that may not be signalled, leaves the pane to the reaper's clock.
     }
 };
