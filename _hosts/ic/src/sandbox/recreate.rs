@@ -541,7 +541,9 @@ fn recreate(
         Mode::Rollback { to } => {
             /* A pin is a local tag no registry has: one pruned outside ic is reached again through its version, and one that names none is no way back at all (versions.rs). */
             let ways = versions::ways_back(&saved, &|image| docker::image_exists(image));
-            let versions::WayBack { pin, image: target } = match to {
+            let versions::WayBack {
+                pin, image: target, ..
+            } = match to {
                 Some(to) => versions::resolve_to(&ways, to)?,
                 None => match ways.into_iter().next() {
                     Some(previous) => previous,

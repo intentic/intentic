@@ -210,6 +210,12 @@ priv fn heal_stale(asleep: [Sleeper]) -> Vec<str> needs { ic.Device } {
     healed
 }
 
+/// The same for whoever sweeps over every sandbox anyway, asking docker nothing while no record says asleep.
+pub fn forget_gone() needs { ic.Device } {
+    let asleep = asleep_here()
+    if !asleep.is_empty() { let _ = heal_stale(asleep) }
+}
+
 priv fn heal(slug: str) -> bool needs { ic.Device } {
     let taken = try { ic.sandbox.lock.hold(slug, .Skip)? } catch { _ => return false }
     let .Some(lock) = taken else { return false }
@@ -222,7 +228,8 @@ priv fn heal(slug: str) -> bool needs { ic.Device } {
 /// Alarms come first and need no platform: this machine's clock is the whole of their question. Then every platform is
 /// asked at once, each sandbox started as soon as its own platform's answer names it, and with a `wait` each ask may be
 /// held open (cut to the soonest alarm). Last, and only while something still sleeps, one docker listing finds the
-/// records that outlived their sandbox.
+/// records that outlived their sandbox: not after an ask a platform held, since those follow one another for as long as
+/// anything sleeps, and the watch's sweep lists for them ([[forget_gone]]).
 pub fn wakes(json: bool, source: ic.commands.FixSource, wait: std.time.Duration) needs { ic.Device } fails { ic.Fail } {
     if json { ic.ui.Screen.human_to_stderr() }
     let asleep = asleep_here()
@@ -230,7 +237,7 @@ pub fn wakes(json: bool, source: ic.commands.FixSource, wait: std.time.Duration)
         woken(asleep, Waker { json, source: ic.sandbox.fix.model.Source.of(source) }, wait.ns.to_u64() / 1_000_000)
     }
     let left = if woke { asleep_here() } else { asleep }
-    if !left.is_empty() {
+    if !left.is_empty() && !held {
         let healed = heal_stale(left)
         left.retain({ one => !healed.contains(one.slug) })
     }

@@ -124,7 +124,8 @@ priv fn say(slug: str, slept: bool, why: str, alarm: Option<u64>, json: bool) ne
 
 pub fn run(args: Args) needs { ic.Device } fails { ic.Fail } {
     if args.json { ic.ui.Screen.human_to_stderr() }
-    ic.docker.require_daemon()?
+    // A sweep over every sandbox asks by listing them, which says it too.
+    if args.slug is .Some(_) || args.idle is .None { ic.docker.require_daemon()? }
     let why = (args.reason ?? "").trim()
     let reason: Option<str> = if why.len() > 0 { .Some(why) } else { .None }
     let source = ic.sandbox.fix.model.Source.of(args.source)
@@ -189,24 +190,32 @@ struct Ask {
 /// enough. A sandbox that stays awake is an answer, not a failure.
 priv fn sleep_idle(slug: Option<str>, minutes: u64, json: bool, ask: Ask) needs { ic.Device } fails { ic.Fail } {
     let idle_ms = minutes.saturating_mul(60_000)
-    let slugs: Vec<str> = if slug is .Some(_) {
-        [ic.sandbox.resolve_slug(slug, "ic sandbox sleep")?]
-    } else {
-        let .Some(all) = ic.sandbox.live_slugs() else {
-            fail ic.Fail {
-                said: ic.ui.explain(
-                    "No sandbox was put to sleep.",
-                    .Some("Docker could not list the sandboxes on this device."),
-                    .Some("ic docker prepare --dry-run"),
-                ),
-            }
-        }
-        all
-    }
-    for one in slugs {
+    if slug is .Some(_) {
+        let one = ic.sandbox.resolve_slug(slug, "ic sandbox sleep")?
         let end = consider(one, idle_ms, ask)
         say(one, end.slept, end.why, end.alarm, json)
+        return
     }
+    let all = try { ic.sandbox.listing.seen_gated()? } catch {
+        e => fail ic.Fail {
+            said: ic.ui.explain(
+                "No sandbox was put to sleep.",
+                .Some("Docker could not list the sandboxes on this device: ${e.said}"),
+                .Some("ic docker prepare --dry-run"),
+            ),
+        },
+    }
+    // One the listing has down is down: nothing more is asked of docker about it.
+    for one in all {
+        let end = if one.running { consider(one.slug, idle_ms, ask) } else { down(one.slug) }
+        say(one.slug, end.slept, end.why, end.alarm, json)
+    }
+}
+
+/// What is said of a sandbox that does not run.
+priv fn down(slug: str) -> Considered needs { ic.Device } {
+    let record = (try ic.record.read(slug)).ok() ?? ic.record.ChannelRecord {}
+    awake(if record.asleep { "asleep" } else { "not running" })
 }
 
 /// How one sandbox came out of the keeper's sweep: whether it slept, why, and the alarm its sleep set.
@@ -253,11 +262,8 @@ priv fn Ask.read(ask: Ask, move signal: Option<ic.sandbox.fix.chain.WorkSignal>)
 
 priv fn under_lock(slug: str, limit_ms: u64, ask: Ask) -> Considered needs { ic.Device } {
     let container = ic.sandbox.container_of(slug)
-    if !ic.sandbox.inside.running(container) {
-        let record = (try ic.record.read(slug)).ok() ?? ic.record.ChannelRecord {}
-        return awake(if record.asleep { "asleep" } else { "not running" })
-    }
-    let record = ic.sandbox.mirror.reconcile(slug)
+    if !ic.sandbox.inside.running(container) { return down(slug) }
+    let record = ic.sandbox.mirror.reconcile_on(slug, container)
     let parked = ic.docker.container_exists(ic.sandbox.parked_of(slug))
     if held_back(record, parked, true, ic.util.now_ms()) is .Some(why) { return awake(why) }
     // The heartbeat screens: most rounds most sandboxes are in use, and saying so needs no node inside them.

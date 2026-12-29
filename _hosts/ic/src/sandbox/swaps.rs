@@ -2,7 +2,7 @@ use serde_json::{json, Map, Value};
 
 use crate::record::{self, ChannelRecord, Phase};
 use crate::sandbox::now_ms;
-use crate::sandbox::probation::cutover_in_progress;
+use crate::sandbox::probation::{cutover_in_progress, settled, stopped_on_purpose};
 use crate::util::Result;
 
 /* WHICH SWAPS ARE IN FLIGHT, answered without Docker.
@@ -18,7 +18,9 @@ the machine agent needs it (a sandbox mid-swap is a parked container, and Docker
 agent under it). The answer is `DeviceSwapSchema` in the contract; golden/swap-verdicts.json is each record's row. */
 
 /// One sandbox's swap, as a row of the answer: None when its record names no swap in flight or on probation. The
-/// verdict (`cutoverInProgress`) is ic's rule at `now`, never the caller's. Pure.
+/// verdict (`cutoverInProgress`) is ic's rule at `now`, never the caller's. `settled` says the new version is past every
+/// look that could still be pending on it, so a watch may look less often, and `stopped` that the sandbox is asleep or was
+/// stopped by its owner, so there is nothing to judge until it runs.
 pub fn row(slug: &str, record: &ChannelRecord, now: u64) -> Option<Value> {
     let swap = record.swap.as_ref()?;
     let mut row = Map::new();
@@ -35,6 +37,12 @@ pub fn row(slug: &str, record: &ChannelRecord, now: u64) -> Option<Value> {
         "cutoverInProgress".into(),
         json!(cutover_in_progress(swap, now)),
     );
+    if settled(swap, now) {
+        row.insert("settled".into(), json!(true));
+    }
+    if stopped_on_purpose(record) {
+        row.insert("stopped".into(), json!(true));
+    }
     Some(Value::Object(row))
 }
 

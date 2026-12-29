@@ -13,7 +13,7 @@ import { startHostReserve } from "../device/sandbox-rounds/host-reserve/host-res
 import { enableIcServe } from "../device/tools/ic-serve/ic-serve.js";
 import { type HostLink, LINK_STAMP_MS, linkStatePath, readLinks, stampLinkStates } from "../device/config.js";
 import { connect, type DeviceLink, linkReading, reachedOverLoopback } from "../device/connection.js";
-import { hostedSlugs, keeperOn, startKeeper } from "../device/sandbox-rounds/keeper.js";
+import { hostedSlugs, keeperOn, type LinkView, startKeeper } from "../device/sandbox-rounds/keeper.js";
 import { startProbationWatch } from "../device/sandbox-rounds/probation-watch.js";
 import { startEgressFollower } from "../device/egress/follower.js";
 import { startUsageReports } from "../device/os-usage/usage-reports.js";
@@ -318,9 +318,10 @@ interface Round {
 
 // The rounds of an agent somebody is signed in for, or that runs where there is no sign-in to wait for (a distro, Linux).
 const sessionRounds = (later: number, connections: ReadonlyMap<string, Connection>, lease: PidRecord, log: Log): Round[] => {
-    const watch = startProbationWatch(log);
+    const links = (): LinkView[] => [...connections].map(([url, held]) => ({ url, reading: linkReading(held.peer, held.link) }));
+    const watch = startProbationWatch(log, links);
     const keeper = startKeeper(log, {
-        links: () => [...connections].map(([url, held]) => ({ url, reading: linkReading(held.peer, held.link) })),
+        links,
         loopback: reachedOverLoopback,
         watching: watch.running,
         poke: (slug) => redialSandbox(connections, slug),

@@ -59,11 +59,16 @@ pub fn push(slug: &str) {
 /// container as it was started here, grants those: the volume is the sandbox's own to write, and one that wrote itself
 /// `privileged` there would be given it at the next restart.
 pub fn reconcile(slug: &str) -> ChannelRecord {
+    match holder(slug) {
+        Some(container) => reconcile_on(slug, &container),
+        None => record::read(slug).unwrap_or_default(),
+    }
+}
+
+/// `reconcile` for a caller that knows which container holds the sandbox's volume.
+pub fn reconcile_on(slug: &str, container: &str) -> ChannelRecord {
     let home = record::read(slug).unwrap_or_default();
-    let Some(container) = holder(slug) else {
-        return home;
-    };
-    let Some(volume) = fetch(&container, "channel").map(|text| record::parse(&text)) else {
+    let Some(volume) = fetch(container, "channel").map(|text| record::parse(&text)) else {
         return home;
     };
     if !newer(&volume, &home) {
@@ -75,7 +80,7 @@ pub fn reconcile(slug: &str) -> ChannelRecord {
         .as_ref()
         .filter(|shape| shape.privileged || shape.gpus)
     {
-        let runs = desired::running(&container);
+        let runs = desired::running(container);
         let granted = held_to(asked, home.desired.as_ref(), &runs);
         if granted != *asked {
             let what = if granted.privileged != asked.privileged {
@@ -88,7 +93,7 @@ pub fn reconcile(slug: &str) -> ChannelRecord {
         }
     }
     let _ = record::write_file(&record::record_path(slug), &volume);
-    match fetch(&container, "channel.before").filter(|text| !text.trim().is_empty()) {
+    match fetch(container, "channel.before").filter(|text| !text.trim().is_empty()) {
         Some(before) => {
             let _ = record::write_before(slug, &record::parse(&before));
         }

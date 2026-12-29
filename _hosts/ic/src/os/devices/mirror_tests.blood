@@ -259,7 +259,7 @@ test "a controller plugged in reaches each granted sandbox and is gone when it g
             "folder /os/dev/input",
             "folder /os/run/udev/data",
             "folder /os/var/lib/intentic-os",
-            "follow docker events --filter type=container --filter event=start --format {{.ID}}",
+            "follow docker events --filter type=container --filter event=start --format {{.Actor.ID}}",
         ]
         // Every container is kept to that one controller, and before there was a file for it.
         assert ic.os.kernel.Script.guarded() == ["/os/sys/fs/cgroup/work but 81"]

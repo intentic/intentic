@@ -165,9 +165,22 @@ pub struct Inspected {
     object: std.json.Value
 }
 
-/// Every listed container's facts off its volume, in the order given, read side by side: one `docker cp` per file, a
+/// The facts in the two files as they were read, each `.None` when it was not there or not JSON.
+pub fn facts_from(row: Option<std.json.Value>, shown: Option<std.json.Value>) -> VolumeFacts {
+    let facts = VolumeFacts {}
+    if row is .Some(file) { facts.platform_id = platform_id_from(file) }
+    if shown is .Some(file) {
+        facts.display_name = name_from(file)
+        facts.logo = logo_from(file)
+        facts.runner_of = runner_of_from(file)
+    }
+    facts
+}
+
+/// Those containers' facts off their volumes, in the order given, read side by side: one `docker cp` per file, a
 /// container's two files at once and every container at once, so a machine of five sandboxes waits for the slowest copy
-/// rather than the sum. `docker cp` takes one path, so the presentation file is a second copy, never a second wait.
+/// rather than the sum. For the containers no exec answered for ([[ic.sandbox.containment.Reading]]), stopped ones
+/// above all.
 pub fn volume_facts(containers: [Inspected]) -> Vec<VolumeFacts> needs { ic.sandbox.Look } {
     let reads: Vec<(Inspected, str)> = []
     for one in containers {
@@ -178,14 +191,7 @@ pub fn volume_facts(containers: [Inspected]) -> Vec<VolumeFacts> needs { ic.sand
     let files = std.tasks.par_map(reads, { read => read_within(vars.clone(), read.0, read.1) })
     let facts: Vec<VolumeFacts> = []
     for i in 0..containers.len() {
-        let one = VolumeFacts {}
-        if files[i * 2] is .Some(row) { one.platform_id = platform_id_from(row) }
-        if files[i * 2 + 1] is .Some(shown) {
-            one.display_name = name_from(shown)
-            one.logo = logo_from(shown)
-            one.runner_of = runner_of_from(shown)
-        }
-        facts.push(one)
+        facts.push(facts_from(files[i * 2].clone(), files[i * 2 + 1].clone()))
     }
     facts
 }

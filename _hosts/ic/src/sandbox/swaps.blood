@@ -20,13 +20,23 @@ struct Row {
     swap: ic.record.Swap
     /// ic's rule, never the caller's.
     in_progress: bool
+    /// Past every look that could still be pending on the new version ([[ic.sandbox.probation.settled]]), so a watch may
+    /// look less often.
+    settled: bool
+    /// Asleep, or stopped by its owner: nothing to judge until it runs.
+    stopped: bool
 }
 
 /// `.None` when the record names no swap in flight or on probation.
-fn row(slug: str, record: ic.record.ChannelRecord, now: u64) -> Option<Row> {
+fn row(slug: str, record: ic.record.ChannelRecord, now: u64) -> Option<Row> needs { std.sys.Env } {
     let swap = record.swap?.clone()
-    let in_progress = ic.sandbox.probation.cutover_in_progress(swap, now)
-    .Some(Row { slug: slug.clone(), swap, in_progress })
+    .Some(Row {
+        slug: slug.clone(),
+        in_progress: ic.sandbox.probation.cutover_in_progress(swap, now),
+        settled: ic.sandbox.probation.settled(swap, now),
+        stopped: ic.sandbox.probation.stopped_on_purpose(record),
+        swap,
+    })
 }
 
 fn Row.json(row: Row) -> std.json.Value {
@@ -39,6 +49,8 @@ fn Row.json(row: Row) -> std.json.Value {
     ]
     if swap.alive is .Some(alive) { fields.push(("alive", ic.json.num(alive))) }
     if swap.until is .Some(until) && swap.phase is .Probation { fields.push(("probationUntil", ic.json.num(until))) }
+    if row.settled { fields.push(("settled", ic.json.bool(true))) }
+    if row.stopped { fields.push(("stopped", ic.json.bool(true))) }
     ic.json.object(fields)
 }
 

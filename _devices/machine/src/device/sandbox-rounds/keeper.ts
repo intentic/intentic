@@ -635,6 +635,10 @@ const sleepUnneeded = async (state: KeeperState, seams: KeeperSeams, scope: Keep
     if (sleep === undefined || sleepMinutes === undefined || scope.running.length === 0) {
         return;
     }
+    // Nothing this side keeps was up when this round's listing was read: nothing to put to sleep, and nothing to ask docker.
+    if (state.listed?.every((row) => row.keptElsewhere !== undefined || row.running === false) === true) {
+        return;
+    }
     state.fixing = true;
     const releases = scope.running.map((slug) => seams.hold(slug));
     try {

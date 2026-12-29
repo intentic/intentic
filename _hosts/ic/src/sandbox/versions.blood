@@ -60,6 +60,8 @@ pub fn without(record: ic.record.ChannelRecord, image: str) -> ic.record.Channel
 pub struct WayBack {
     pin: ic.record.Pin
     image: str
+    /// Whether the pin's own image is on this machine, where that was asked.
+    kept: bool = false
 }
 
 /// THE WAYS BACK this sandbox has, newest first: every kept pin a rollback can still reach, each once, since two pruned
@@ -69,8 +71,9 @@ pub struct WayBack {
 pub fn ways_back(record: ic.record.ChannelRecord, on_machine: (str) -> bool) -> Vec<WayBack> {
     let ways: Vec<WayBack> = []
     for pin in record.targets() {
-        let .Some(image) = reachable(pin, on_machine(pin.image)) else { continue }
-        if !ways.any({ way => way.image == image }) { ways.push(WayBack { pin: pin.clone(), image }) }
+        let kept = on_machine(pin.image)
+        let .Some(image) = reachable(pin, kept) else { continue }
+        if !ways.any({ way => way.image == image }) { ways.push(WayBack { pin: pin.clone(), image, kept }) }
     }
     ways
 }
@@ -176,7 +179,8 @@ pub fn targets_json(record: ic.record.ChannelRecord, on_machine: (str) -> bool) 
     let rows: Vec<std.json.Value> = []
     for way in ways_back(record, on_machine) {
         let fields: Vec<(str, std.json.Value)> = [("image", ic.json.str(way.image))]
-        if !on_machine(way.image) { fields.push(("download", ic.json.bool(true))) }
+        let here = if way.image == way.pin.image { way.kept } else { on_machine(way.image) }
+        if !here { fields.push(("download", ic.json.bool(true))) }
         if way.pin.version is .Some(version) { fields.push(("version", ic.json.str(version))) }
         rows.push(ic.json.object(fields))
     }

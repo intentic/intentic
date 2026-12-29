@@ -134,6 +134,33 @@ test "the sweep leaves a sandbox another side keeps and one another run holds" {
     }
 }
 
+test "the sweep asks docker once for a computer where nothing runs" {
+    for (state, record, why) in [("exited", "asleep=1\n", "asleep"), ("exited", "held=1\n", "not running")] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            device()
+            ic.fake.file(ic.record.record_path(SLUG), record)
+            bounded.Script.on("docker ps", bounded.said("$BOX\t$state\timg:1\n"))
+            run(asked(.None, .Some(30)))?
+            assert bounded.Script.lines().len() == 1
+            assert std.sys.Stdio.Capture.stdout_text()?.contains("\"why\":\"$why\"")
+        }
+    }
+}
+
+test "the sweep sleeps the one that runs and is quiet among all it lists" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Clock.sleep(std.time.seconds(3 * 3600))
+        device()
+        stands(true)
+        fetch.Http.Stub.on(.Post, REPORTS, fetch.Canned { status: 204 })
+        says(reading(90, .None), reading(90, .None))
+        bounded.Script.on("docker ps", bounded.said("$BOX\trunning\timg:1\nintentic-sandbox-off\texited\timg:1\n"))
+        run(asked(.None, .Some(30)))?
+        assert powered() == ["docker stop $BOX"] && ic.record.read(SLUG)?.asleep
+        for ran in bounded.Script.lines() { assert !ran.contains("intentic-sandbox-off") && !ran.starts_with("docker version") }
+    }
+}
+
 /// Its record as a sleep left it.
 priv fn asleep(wake_at: Option<u64>) needs { std.sys.Env, std.sys.Fs } {
     let alarm = if wake_at is .Some(at) { "wake_at=$at\n" } else { "" }
@@ -215,6 +242,26 @@ test "a record that outlived its sandbox no longer says it is asleep" {
                 assert std.sys.Stdio.Capture.stdout_text()? == "{\"asleep\":${if healed { "0" } else { "1" }}}\n"
                 assert powered().is_empty()
             }
+        }
+    }
+}
+
+test "a platform that held its ask has nothing listed after it and the watchs sweep finds who is gone" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        provide { ic.fake.Threads } {
+            device()
+            asleep(.None)
+            bounded.Script.on("docker ps", bounded.said("intentic-sandbox-other\n"))
+            fetch.Http.Stub.on(.Post, ASKED, fetch.Canned { body: std.bytes.of_str(r#"{"wake":[],"held":true}"#) })
+            wakes(true, .Agent, std.time.seconds(25))?
+            assert std.sys.Stdio.Capture.stdout_text()? == "{\"asleep\":1,\"held\":true}\n"
+            assert bounded.Script.lines() == [] && ic.record.read(SLUG)?.asleep
+            forget_gone()
+            assert !ic.record.read(SLUG)?.asleep
+            // With nobody asleep there is nothing to find.
+            let before = bounded.Script.lines().len()
+            forget_gone()
+            assert bounded.Script.lines().len() == before
         }
     }
 }

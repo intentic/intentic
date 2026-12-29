@@ -102,6 +102,32 @@ test("links sent together reach the app one at a time, the first at once", async
     expect(heard()).toBe(`intentic://4`);
 });
 
+/* A WINDOW OF THE APP'S OWN ENGINE BEGINS A PROCESS FOR EVERY ADDRESS A PAGE GOES TO, so what can be told without is. */
+test("what the app takes without the page going there is told at once, in the order it was said in", async () => {
+    const { openDesktopLink } = await load();
+    const told: string[] = [];
+    let takes = false;
+    const tell = (link: string): boolean => {
+        if (takes) {
+            told.push(link);
+        }
+        return takes;
+    };
+    const links = page({ ...inApp, __INTENTIC_TELL__: tell });
+    // Not yet: the page goes to the first, and the second waits for that.
+    openDesktopLink(`intentic://1`);
+    openDesktopLink(`intentic://2`);
+    takes = true;
+    openDesktopLink(`intentic://3`);
+    expect(told).toEqual([]);
+    expect(links()).toEqual([`intentic://1`]);
+    expect(told).toEqual([`intentic://2`, `intentic://3`]);
+    openDesktopLink(`intentic://4`);
+    openDesktopLink(`intentic://5`);
+    expect(told.slice(2)).toEqual([`intentic://4`, `intentic://5`]);
+    expect(links()).toEqual([`intentic://1`]);
+});
+
 test("the scheme and the look are announced only inside the app", async () => {
     const { announceDesktopMode } = await load();
     const browser = page();

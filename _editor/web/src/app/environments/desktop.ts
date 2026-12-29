@@ -1,6 +1,7 @@
 // The desktop app as the browser sees it: the app's windows load this SPA and mark themselves via
 // `__INTENTIC_DESKTOP__` (injected by Tauri). Everything here builds an `intentic://` link, never IPC, since the
 // app intercepts those navigations in Rust; the identical link also works from an external browser via OS routing.
+// In Intentic Browser's own window the same link is said to the app without going to it (`__INTENTIC_TELL__`).
 // Nothing here imports Tauri or is desktop-only at runtime, and nothing here runs at import: this module loads
 // wherever floating.ts does, node tests included (where to DOWNLOAD the app is desktopDownloads.ts, which does not).
 
@@ -91,6 +92,9 @@ declare global {
         /* One random string per launch of the desktop app, injected into every webview it opens (windows.rs). The page
          * never sends it to analytics (analytics.ts). */
         __INTENTIC_LAUNCH_ID__?: string;
+        /* Takes a link this page would go to, and answers whether the app was told (its browser/engine/tells.rs). Only in a
+         * window of the app's own engine, which begins a process for every address a page goes to. */
+        __INTENTIC_TELL__?: (link: string) => boolean;
     }
 }
 
@@ -515,6 +519,9 @@ export const desktopRepairLink = (options: { slug?: string; from?: string; reaso
 /* Page load is complete only when the document reports `readyState === "complete"`. */
 const pageLoaded = (): boolean => document.readyState === `complete`;
 
+/* Told, where the app takes a link so: nothing is gone to, so none waits for the one before it or for the page to load. */
+const tellApp = (link: string): boolean => window.__INTENTIC_TELL__?.(link) === true;
+
 /* A navigation, not a fetch, since that's what the app intercepts. */
 // Handed over one at a time, a beat apart. WebKit (the Linux and macOS webviews) schedules a `location.href` change and
 // lets a second one in the same task replace it, so links sent together (WindowControls' `ready` beside `mode`, a local
@@ -531,6 +538,10 @@ const handNextLink = (): void => {
         handingOver = false;
         return;
     }
+    if (tellApp(next.link)) {
+        handNextLink();
+        return;
+    }
     globalThis.location.href = next.link;
     // allow(product-polling): a gap between links the desktop app's navigation handler must see one at a time; ends with the queue
     setTimeout(handNextLink, LINK_GAP_MS);
@@ -542,6 +553,10 @@ export const openDesktopLink = (link: string, about?: string): void => {
     const stale = about === undefined ? -1 : waitingLinks.findIndex((waiting) => waiting.about === about);
     if (stale >= 0) {
         waitingLinks.splice(stale, 1, { link, about });
+        return;
+    }
+    // Behind those that wait, where some do: the app hears them in the order they were said in.
+    if (!handingOver && tellApp(link)) {
         return;
     }
     waitingLinks.push({ link, about });

@@ -20,6 +20,11 @@ export const DeviceSwapSchema = z.looseObject({
     probationUntil: z.number().int().nonnegative().optional().catch(undefined),
     // ic's verdict at the moment it answered: this cutover is being done right now by a live ic run.
     cutoverInProgress: z.boolean(),
+    // On probation, past every look that could still be pending on the new version, and nothing held against it: a watch
+    // may look less often. Absent when not so, and from an ic from before the field.
+    settled: z.boolean().optional().catch(undefined),
+    // The sandbox is asleep or was stopped on purpose, so there is nothing of it to judge until it runs. Absent as above.
+    stopped: z.boolean().optional().catch(undefined),
 });
 export type DeviceSwap = z.infer<typeof DeviceSwapSchema>;
 

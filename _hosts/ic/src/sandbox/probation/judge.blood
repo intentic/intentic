@@ -6,8 +6,8 @@
 /// tests build every one. A number changes here, there and in the golden together.
 namespace ic.sandbox.probation
 
-/// Consecutive failed looks that end a probation in a rollback: the agent looks every minute, so about three minutes of
-/// a version that is plainly down, never one bad answer.
+/// Consecutive failed looks that end a probation in a rollback: the agent looks every minute after one that failed, so
+/// about three minutes of a version that is plainly down, never one bad answer.
 const STRIKES: u64 = 3
 
 /// Container restarts that are a crash loop on their own, whatever the daemon says.

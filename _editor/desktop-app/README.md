@@ -8,7 +8,7 @@ The main window holds two webviews: the local editor, built into the app, and th
 
 - Three layers: the app itself, then its browser, then Intentic OS ([layers.json](src-tauri/layers.json), the `desktop-boundaries` check). A lower one never names a higher one. It asks through a trait in `src-tauri/src/seams.rs`, whose default answer is an app without that layer.
 - The browser is part of the app, never a program of its own: no second entry, icon or name in the system, and no offer to be the default. Whoever made it the default while the app offered that keeps it (`browser/default_app.rs`, `installer-hooks.nsh`).
-- The hosted workspace and web pages in the browser are strangers: no command of the app. The workspace reaches it only through `intentic://` links. Name a webview in a capability, never a window: the window also holds remote content.
+- The hosted workspace and web pages in the browser are strangers: no command of the app. The workspace reaches it only through `intentic://` links. In our own Chromium it hands them over without going to them (`browser/engine/tells.rs`), since every address a page goes to starts a process. Name a webview in a capability, never a window: the window also holds remote content.
 - Only a person's press switches the view or raises the window. A run that needs an answer flashes the taskbar or sends a notification.
 - Browser tabs and history are files on this computer and ask no server of Intentic's. A sign-in moves to a sandbox only on a yes given that time.
 - A tab is on one strip and no other. Moved to another window or monitor (`browser/moving.rs`), it goes with its page still running, and nothing of it stays behind.

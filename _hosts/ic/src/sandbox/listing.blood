@@ -246,11 +246,31 @@ priv fn object_of(all: [ic.sandbox.loopback.Inspected], container: str) -> Optio
     .None
 }
 
-/// Every container row under the sandbox prefix, from one bounded `docker ps -a`; an engine that did not answer, or
-/// refused, is a stop rather than an empty list.
-priv fn ps_rows() -> Vec<Row> needs { ic.docker.Cli } fails { ic.Fail } {
+/// Every container under the sandbox prefix, as one bounded `docker ps -a` answered.
+priv fn ps_asked() -> bounded.Captured needs { ic.docker.Cli } fails { ic.Fail } {
     let filter = "name=^${ic.sandbox.CONTAINER_PREFIX}"
-    let ps = ic.docker.capture_bounded(["ps", "-a", "--filter", filter, "--format", FIELDS], READ_LIMIT)?
+    ic.docker.capture_bounded(["ps", "-a", "--filter", filter, "--format", FIELDS], READ_LIMIT)?
+}
+
+/// Its rows; an engine that did not answer, or refused, is a stop rather than an empty list.
+priv fn ps_rows() -> Vec<Row> needs { ic.docker.Cli } fails { ic.Fail } { rows_of(ps_asked()?)? }
+
+/// The rows where nobody has asked yet whether docker is there. Rows of ours say it is. Anything else has the gate every
+/// flow shares say what is wrong and what to do about it, an empty listing too: a Docker switched to Windows containers
+/// lists none of ours, which is not a machine without sandboxes. An engine that let the listing run out of time is not
+/// waited for a second time.
+priv fn gated_rows() -> Vec<Row> needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail } {
+    let ps = try { ps_asked()? } catch {
+        e => {
+            ic.docker.require_daemon()?
+            fail e
+        },
+    }
+    if !ps.timed_out && (!ps.success() || rows_from(ps.stdout).is_empty()) { ic.docker.require_daemon()? }
+    rows_of(ps)?
+}
+
+priv fn rows_of(ps: bounded.Captured) -> Vec<Row> fails { ic.Fail } {
     if ps.success() { return rows_from(ps.stdout) }
     let why = if ps.timed_out {
         "Docker did not answer within ${ic.util.seconds(READ_LIMIT)}s."
@@ -276,6 +296,9 @@ pub struct Seen {
 /// Every sandbox on this machine, by the listing's own rules (a sidecar, a parked container beside its live one and a
 /// moved copy are none), with whether each runs. Fails when docker could not say, never an empty list in its place.
 pub fn seen() -> Vec<Seen> needs { ic.docker.Cli } fails { ic.Fail } { seen_from(ps_rows()?) }
+
+/// [[seen]] for a run that has not asked yet whether docker is there.
+pub fn seen_gated() -> Vec<Seen> needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail } { seen_from(gated_rows()?) }
 
 /// The same, over rows docker already gave.
 fn seen_from(rows: [Row]) -> Vec<Seen> {
@@ -308,8 +331,7 @@ pub fn seen_inspected() -> Vec<(Seen, Option<std.json.Value>)> needs { ic.docker
 
 /// One line of JSON on stdout, and nothing else there.
 pub fn list_json() needs { ic.Device } fails { ic.Fail } {
-    ic.docker.require_daemon()?
-    let rows = ps_rows()?
+    let rows = gated_rows()?
     let inspected = inspect_all(rows)
     let here = ic.sandbox.side.here()
     let known = sandboxes_of(rows)
@@ -359,26 +381,46 @@ pub fn list_json() needs { ic.Device } fails { ic.Fail } {
     let kept = ic.sandbox.usage.kept_for_listing(keeps_any)
     let out: Vec<std.json.Value> = []
     let looked_at: Vec<ic.sandbox.loopback.Inspected> = []
+    let facts: Vec<Option<ic.sandbox.loopback.VolumeFacts>> = []
     for (one, fields) in listing {
         let row = fields.clone()
         let memory: Option<u64> = .None
+        let told: Option<ic.sandbox.loopback.VolumeFacts> = .None
         for (container, reading) in readings {
             if container != one.container { continue }
             memory = reading.memory
+            told = reading.facts.clone()
             for i in 0..row.len() { if row[i].0 == "resources" { row[i] = ("resources", with_bounds(row[i].1, reading)) } }
         }
         if ic.sandbox.usage.usage_json(one.slug, memory, kept) is .Some(usage) { row.push(("usage", usage)) }
         if one.inspected is .Some(object) {
             looked_at.push(ic.sandbox.loopback.Inspected { container: one.container.clone(), object: object.clone() })
+            facts.push(told)
         }
         out.push(ic.json.object(row))
     }
     // How this machine reaches each one with no network: its id, its loopback port, the platform's id, and the owner's
-    // name and logo the daemon kept.
-    let facts = ic.sandbox.loopback.volume_facts(looked_at)
-    let line = jsonx.encode(ic.json.items(ic.sandbox.loopback.with_addressing(out, looked_at, facts)))
+    // name and logo the daemon kept. The reads above brought them for each sandbox that answered.
+    let line = jsonx.encode(ic.json.items(ic.sandbox.loopback.with_addressing(out, looked_at, all_facts(looked_at, facts))))
     // allow(terminal-output): the --json answer, one line, which the desktop app and the machine agent read.
     let _heard = try std.sys.Stdio.write_out("$line\n")
+}
+
+/// The facts of each container in the order given: as told already, or read off its volume.
+priv fn all_facts(looked_at: [ic.sandbox.loopback.Inspected], told: [Option<ic.sandbox.loopback.VolumeFacts>])
+    -> Vec<ic.sandbox.loopback.VolumeFacts> needs { ic.sandbox.Look }
+{
+    let silent: Vec<ic.sandbox.loopback.Inspected> = []
+    for i in 0..looked_at.len() { if told[i] is .None { silent.push(looked_at[i].clone()) } }
+    let read = ic.sandbox.loopback.volume_facts(silent)
+    let all: Vec<ic.sandbox.loopback.VolumeFacts> = []
+    let next = 0u64
+    for one in told {
+        if one is .Some(facts) { all.push(facts.clone()); continue }
+        all.push(read[next].clone())
+        next += 1
+    }
+    all
 }
 
 /// What is known of one sandbox beside docker's rows: who keeps it, and its record.

@@ -22,12 +22,16 @@ const GOLDEN = JSON.parse(readFileSync(join(repoRoot(import.meta.url), "_shared/
     readonly cases: VerdictCase[];
 };
 
+/* What only an ic with the command says of a swap: without it a sandbox on probation is looked at every minute, as it always
+was (probation-watch.ts). */
+const withoutPace = ({ settled: _settled, stopped: _stopped, ...swap }: DeviceSwap): DeviceSwap => swap;
+
 test.each(GOLDEN.cases)("$name", async ({ record, now, swap }) => {
     const home = mkdtempSync(join(tmpdir(), "ic-home-"));
     writeFileSync(join(home, `sandbox-${GOLDEN.slug}.channel`), record);
     // Not one of ic's records, whatever it says.
     writeFileSync(join(home, `sandbox-${GOLDEN.slug}.log`), record);
-    expect(await swapsFromFiles(home, now)).toEqual(swap === null ? [] : [swap]);
+    expect(await swapsFromFiles(home, now)).toEqual(swap === null ? [] : [withoutPace(swap)]);
 });
 
 // Every caller defers or pauses on the answer; a directory ic never made must read as "no swap", not stop the agent.

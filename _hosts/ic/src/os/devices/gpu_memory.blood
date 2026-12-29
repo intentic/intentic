@@ -314,7 +314,7 @@ pub const STARTS: [str; 7] = [
     "--filter",
     "event=start",
     "--format",
-    "{{.ID}}",
+    "{{.Actor.ID}}",
 ]
 
 /// Keeps the screen's reserve and each drawing sandbox's cap: a look each time one is asked for (Docker started a

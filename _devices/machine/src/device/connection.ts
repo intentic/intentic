@@ -112,16 +112,18 @@ const sleepWatch = (config: HostLink, dial: Dial, now: () => number, linkLog: Lo
     };
 };
 
-// A machine's link: the dial loop, and whether it is waiting for its sandbox to wake rather than failing to reach it.
+// A machine's link: the dial loop, whether it is waiting for its sandbox to wake rather than failing to reach it, and
+// when its socket last opened.
 export interface DeviceLink extends PeerLink {
     readonly asleepSince: () => number | undefined;
+    readonly openedAt: () => number | undefined;
 }
 
 // A link as the processes that are not the agent read it (config.ts `LinkReading`): the socket's own state, the
 // platform's word that its sandbox is gone as device.json holds it now (the link's connection writes that mark into the
 // file, and only the file read this tick has it, not the link the connection was dialled with), and since when the link
-// has been waiting for its sandbox to wake.
-export const linkReading = (peer: Pick<DeviceLink, "state" | "outage"> & Partial<Pick<DeviceLink, "asleepSince">>, held: HostLink | undefined): LinkReading => {
+// has been waiting for its sandbox to wake, or has been open.
+export const linkReading = (peer: Pick<DeviceLink, "state" | "outage"> & Partial<Pick<DeviceLink, "asleepSince" | "openedAt">>, held: HostLink | undefined): LinkReading => {
     const outage = peer.outage();
     // SAFETY: a link device.json holds is a HostLink with, at most, the gone mark its connection wrote beside it.
     const goneSince = (held as MarkedLink | undefined)?.goneSince;
@@ -137,6 +139,10 @@ export const linkReading = (peer: Pick<DeviceLink, "state" | "outage"> & Partial
     }
     if (asleepSince !== undefined) {
         said = { ...said, asleepSince };
+    }
+    const openSince = state === "open" ? peer.openedAt?.() : undefined;
+    if (openSince !== undefined) {
+        said = { ...said, openSince };
     }
     return said;
 };
@@ -294,6 +300,8 @@ export const connect = (
     // The socket this link is on now, and the daemon address it dialled (what a tunnel back to the sandbox dials).
     let held: WebSocket | undefined;
     let linkBase: string | undefined;
+    // When that socket opened.
+    let openedAt: number | undefined;
     const gone = goneWatch(config, dial, forget, goneStore, now, linkLog);
     const sleeping = sleepWatch(config, dial, now, linkLog);
     const handler = new RPCHandler(
@@ -338,6 +346,7 @@ export const connect = (
         hello: () => ({ type: "hello", token: config.token, version }),
         attach: (ws) => {
             held = ws;
+            openedAt = now();
             gone.forgive();
             sleeping.opened();
             // A link that is gone drives nothing; only its latest socket speaks for it, as one abandoned may close late.
@@ -371,5 +380,6 @@ export const connect = (
             link.retryNow();
         },
         asleepSince: sleeping.asleepSince,
+        openedAt: () => openedAt,
     };
 };

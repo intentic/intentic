@@ -225,3 +225,40 @@ test "an engine that does not list its containers is a stop and never an empty l
         assert std.sys.Stdio.Capture.stdout_text()? == ""
     }
 }
+
+/// What docker was asked under `verb`.
+priv fn asked(verb: str) -> u64 needs { bounded.Script } {
+    [ran.clone() for ran in bounded.Script.lines() if ran.starts_with("docker $verb")].len()
+}
+
+test "a listing asks for the version of docker only where it shows no sandbox" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        device()
+        list_json()?
+        assert asked("version") == 0
+        bounded.Script.on("docker ps -a", bounded.said(""))
+        assert seen_gated()?.is_empty() && asked("version") == 1
+        // A docker that refused the listing is asked what is wrong with it, one that let it run out of time is not.
+        bounded.Script.on("docker ps -a", bounded.refused(1, "permission denied"))
+        assert (try seen_gated()) is .Err(_) && asked("version") == 2
+        bounded.Script.on("docker ps -a", bounded.hung())
+        assert (try seen_gated()) is .Err(e) && e.said.contains("could not be listed")
+        assert asked("version") == 2
+    }
+}
+
+test "the name of a sandbox that runs is read with its bounds and copied out of one that says nothing" {
+    let row = r#"platform-row={"platformId":"cm1"}"#
+    let named = "$row\npresentation={\"name\":\"Shop = one\"}\n"
+    for (said, copies) in [(named.clone(), 0u64), ("$row\npresentation=\n", 0), ("root=max\n", 2)] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            device()
+            bounded.Script.on("docker exec intentic-sandbox-work", bounded.said(said))
+            list_json()?
+            let one = ic.fake.json(std.sys.Stdio.Capture.stdout_text()?)
+            assert ic.json.text(one, "/0/platformId") == (if copies == 0 { .Some("cm1") } else { .None })
+            assert ic.json.text(one, "/0/displayName") == (if said == named { .Some("Shop = one") } else { .None })
+            assert asked("cp") == copies && asked("exec") == 1
+        }
+    }
+}

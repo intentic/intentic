@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 
 use crate::checks::{Finding, Outcome};
 use crate::docker;
+use crate::sandbox::loopback::{facts_from, VolumeFacts};
 use crate::shape::{self, Shape};
 use crate::ui;
 
@@ -122,7 +123,14 @@ pub struct Reading {
     /// (2026-12-09) The container's working set now, its root cgroup's memory.current less the file pages on the inactive
     /// list (as docker stats counts it): the listing's `usage.memoryBytes`. None where memory.current did not read.
     pub memory: Option<u64>,
+    /// What the listing names the sandbox by, off its history volume; None where the exec was not asked for it.
+    pub facts: Option<VolumeFacts>,
 }
+
+/// The listing's two files off the history volume, each on a line of its own (a line break in JSON only ever stands
+/// between two parts of it): a `docker cp` for each was two more programs for every sandbox in every listing, and a
+/// listing is read twice a minute while somebody looks at their devices.
+const FACTS_SCRIPT: &str = r#"for f in platform-row presentation; do printf '%s=%s\n' "$f" "$(head -c 4194304 "${HISTORY_ROOT:-/history}/$f.json" 2>/dev/null | tr -d '\r\n')"; done"#;
 
 /// The three files, one per line, each named so a file that is not there reads as absent rather than shifting the rest,
 /// and the root cgroup's memory in use (`memory=<memory.current> <inactive_file>`), which the same exec costs nothing more.
@@ -182,7 +190,15 @@ pub fn parse_reading(text: &str) -> Reading {
         workload: field(text, "workload").and_then(Bound::parse),
         live: field(text, "override").and_then(override_live),
         memory: working_set(field(text, "memory")),
+        facts: facts_in(text),
     }
+}
+
+/// `FACTS_SCRIPT`'s part of the answer; None where it has none. Pure.
+fn facts_in(text: &str) -> Option<VolumeFacts> {
+    let file = |name: &str| field(text, name).map(|said| serde_json::from_str::<Value>(said).ok());
+    let (row, shown) = (file("platform-row")?, file("presentation")?);
+    Some(facts_from(row.as_ref(), shown.as_ref()))
 }
 
 /// `<memory.current> <inactive_file>` as the working set in bytes: the first less the second (0 where the second did
@@ -200,24 +216,26 @@ fn working_set(said: Option<&str>) -> Option<u64> {
 /// The bounds in force inside `container`, from one short exec. None when the container did not answer it (stopped,
 /// wedged, or a docker that refused).
 pub fn read(container: &str) -> Option<Reading> {
-    read_within(container, READ_LIMIT)
+    read_with(container, &bounds_script())
 }
 
-fn read_within(container: &str, limit: Duration) -> Option<Reading> {
-    let script = bounds_script();
-    docker::ask(&["exec", container, "sh", "-c", &script], limit)
+fn read_with(container: &str, script: &str) -> Option<Reading> {
+    docker::ask(&["exec", container, "sh", "-c", script], READ_LIMIT)
         .said()
         .map(|text| parse_reading(&text))
 }
 
-/// Every running container's reading at once, one thread each, so a listing of eight sandboxes waits about as long as
-/// the slowest one rather than the sum of them.
+/// Every running container's reading at once, with the facts a listing shows it by, one thread each, so a listing of
+/// eight sandboxes waits about as long as the slowest one rather than the sum of them.
 pub fn read_all(containers: &[String]) -> Vec<(String, Reading)> {
     std::thread::scope(|scope| {
         let handles: Vec<_> = containers
             .iter()
             .map(|container| {
-                scope.spawn(move || read(container).map(|reading| (container.clone(), reading)))
+                scope.spawn(move || {
+                    let script = format!("{}; {FACTS_SCRIPT}", bounds_script());
+                    read_with(container, &script).map(|reading| (container.clone(), reading))
+                })
             })
             .collect();
         handles
@@ -939,6 +957,38 @@ mod tests {
     }
 
     #[test]
+    fn a_listings_facts_ride_the_same_exec_and_one_that_was_not_asked_has_none() {
+        let read = |said: &str| parse_reading(said).facts;
+        assert_eq!(read("root=max\n"), None);
+        let named =
+            read("platform-row={\"platformId\":\"cm1\"}\npresentation={\"name\":\"Shop = one\"}\n");
+        let named = named.expect("both files were asked for");
+        assert_eq!(named.platform_id.as_deref(), Some("cm1"));
+        assert_eq!(named.display_name.as_deref(), Some("Shop = one"));
+        assert_eq!(
+            read("platform-row=\npresentation=not json\n"),
+            Some(VolumeFacts::default())
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_facts_script_gives_each_file_on_one_line_and_an_absent_one_empty() {
+        let root = tempfile::tempdir().unwrap();
+        let row = "{\r\n  \"platformId\": \"cm1\"\n}\n";
+        std::fs::write(root.path().join("platform-row.json"), row).unwrap();
+        let ran = std::process::Command::new("sh")
+            .args(["-c", FACTS_SCRIPT])
+            .env("HISTORY_ROOT", root.path())
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&ran.stdout),
+            "platform-row={  \"platformId\": \"cm1\"}\npresentation=\n"
+        );
+    }
+
+    #[test]
     fn the_kernels_files_are_read_as_bytes_or_unbounded_and_a_missing_one_is_absent() {
         let reading = parse_reading("root=max\nworkload=4294967296\noverride={\"swapGib\":4}\n");
         assert_eq!(
@@ -952,7 +1002,7 @@ mod tests {
                     memory: None,
                     cpus: None,
                 }),
-                memory: None,
+                ..Reading::default()
             }
         );
         // An image from before the sandbox's own bounds has no leaf and no override.
@@ -1152,8 +1202,7 @@ mod tests {
         let rog = Reading {
             root: Some(Bound::Unbounded),
             workload: Some(Bound::Unbounded),
-            live: None,
-            memory: None,
+            ..Reading::default()
         };
         assert!(matches!(
             swap_bound_outcome(&rog, "s"),
@@ -1161,9 +1210,7 @@ mod tests {
         ));
         let old_image = Reading {
             root: Some(Bound::Unbounded),
-            workload: None,
-            live: None,
-            memory: None,
+            ..Reading::default()
         };
         let Outcome::Warn { problem } = swap_bound_outcome(&old_image, "s") else {
             panic!("an unbounded old image is a warning")

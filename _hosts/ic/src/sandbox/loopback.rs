@@ -154,7 +154,7 @@ pub fn platform_id(container: &str, inspected: Option<&Value>) -> Option<String>
 
 /// What a listing row says of a sandbox off its history volume, each None when its file is missing, unreadable or
 /// says nothing: never an error, since the rest of the row stands without it.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct VolumeFacts {
     pub platform_id: Option<String>,
     pub display_name: Option<String>,
@@ -163,9 +163,20 @@ pub struct VolumeFacts {
     pub runner_of: (Option<String>, Option<String>),
 }
 
-/// Every listed container's facts off its volume, read side by side: one `docker cp` per file, a container's two files
-/// at once and every container at once, so a machine of five sandboxes waits for the slowest copy rather than the sum.
-/// `docker cp` takes one path, so the presentation file is a second copy, never a second wait.
+/// The facts in the two files as they were read, each None when it was not there or not JSON. Pure.
+pub fn facts_from(row: Option<&Value>, shown: Option<&Value>) -> VolumeFacts {
+    let (display_name, logo) = shown.map(presentation_from).unwrap_or_default();
+    VolumeFacts {
+        platform_id: row.and_then(platform_id_from),
+        display_name,
+        logo,
+        runner_of: shown.map(runner_of_from).unwrap_or_default(),
+    }
+}
+
+/// Those containers' facts off their volumes, read side by side: one `docker cp` per file, a container's two files at
+/// once and every container at once, so a machine of five sandboxes waits for the slowest copy rather than the sum. For
+/// the containers no exec answered for (`containment::Reading`), stopped ones above all.
 pub fn volume_facts(
     containers: &[String],
     inspected: &HashMap<String, Value>,
@@ -175,26 +186,19 @@ pub fn volume_facts(
             .iter()
             .map(|container| {
                 let inspected = inspected.get(container);
-                let row = scope.spawn(move || platform_id(container, inspected));
-                let presentation = scope.spawn(move || {
-                    history_file(container, inspected, PRESENTATION_FILE)
-                        .map(|file| (presentation_from(&file), runner_of_from(&file)))
-                        .unwrap_or_default()
-                });
-                (container, row, presentation)
+                let row =
+                    scope.spawn(move || history_file(container, inspected, PLATFORM_ROW_FILE));
+                let shown =
+                    scope.spawn(move || history_file(container, inspected, PRESENTATION_FILE));
+                (container, row, shown)
             })
             .collect();
         reads
             .into_iter()
-            .map(|(container, row, presentation)| {
-                let ((display_name, logo), runner_of) = presentation.join().unwrap_or_default();
-                let facts = VolumeFacts {
-                    platform_id: row.join().ok().flatten(),
-                    display_name,
-                    logo,
-                    runner_of,
-                };
-                (container.clone(), facts)
+            .map(|(container, row, shown)| {
+                let row = row.join().ok().flatten();
+                let shown = shown.join().ok().flatten();
+                (container.clone(), facts_from(row.as_ref(), shown.as_ref()))
             })
             .collect()
     })

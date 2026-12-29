@@ -82,12 +82,19 @@ pub struct Reading {
     /// The container's working set now, its root cgroup's memory.current less the file pages on the inactive list (as
     /// docker stats counts it): the listing's `usage.memoryBytes`.
     memory: Option<u64> = .None
+    /// What the listing names the sandbox by, off its history volume; `.None` where the exec was not asked for it.
+    facts: Option<ic.sandbox.loopback.VolumeFacts> = .None
 }
 
 /// The three files, one per line, each named so a file that is not there reads as absent rather than shifting the
 /// rest, and the root cgroup's memory in use (`memory=<memory.current> <inactive_file>`), which the same exec costs
 /// nothing more.
 const BOUNDS_SCRIPT: str = r#"printf 'root=%s\n' "$(cat /sys/fs/cgroup/memory.swap.max 2>/dev/null)"; printf 'workload=%s\n' "$(cat /sys/fs/cgroup/workload/memory.swap.max 2>/dev/null)"; printf 'override=%s\n' "$(cat /run/intentic/workload-bounds.json 2>/dev/null | tr -d '\n')"; printf 'memory=%s %s\n' "$(cat /sys/fs/cgroup/memory.current 2>/dev/null)" "$(sed -n 's/^inactive_file //p' /sys/fs/cgroup/memory.stat 2>/dev/null)""#
+
+/// The listing's two files off the history volume, each on a line of its own (a line break in JSON only ever stands
+/// between two parts of it): a `docker cp` for each was two more programs for every sandbox in every listing, and a
+/// listing is read twice a minute while somebody looks at their devices.
+const FACTS_SCRIPT: str = r#"for f in platform-row presentation; do printf '%s=%s\n' "$f" "$(head -c 4194304 "${HISTORY_ROOT:-/history}/$f.json" 2>/dev/null | tr -d '\r\n')"; done"#
 
 /// The value of one `name=value` line of a script's answer.
 priv fn field(text: str, name: str) -> Option<str> { ic.util.kv(text, name) }
@@ -119,7 +126,15 @@ pub fn parse_reading(text: str) -> Reading {
         workload: Bound.parse(field(text, "workload") ?? ""),
         live: override_live(field(text, "override") ?? ""),
         memory: working_set(field(text, "memory") ?? ""),
+        facts: facts_in(text),
     }
+}
+
+/// [[FACTS_SCRIPT]]'s part of the answer; `.None` where it has none.
+priv fn facts_in(text: str) -> Option<ic.sandbox.loopback.VolumeFacts> {
+    let row = field(text, "platform-row")?
+    let shown = field(text, "presentation")?
+    .Some(ic.sandbox.loopback.facts_from(ic.json.parse(row), ic.json.parse(shown)))
 }
 
 /// `<memory.current> <inactive_file>` as the working set in bytes: the first less the second (0 where the second did
@@ -142,8 +157,8 @@ priv fn inside(container: str, script: str, limit: std.time.Duration) -> Option<
     ic.docker.ask(["exec", "$container", "sh", "-c", "$script"], limit).said()
 }
 
-/// Every running container's reading at once, so a listing of eight sandboxes waits about as long as the slowest one
-/// rather than the sum of them. One that did not answer is left out.
+/// Every running container's reading at once, with the facts a listing shows it by, so a listing of eight sandboxes waits
+/// about as long as the slowest one rather than the sum of them. One that did not answer is left out.
 pub fn read_all(containers: [str]) -> Vec<(str, Reading)> needs { ic.sandbox.Look } {
     // The environment is this thread's own: each reader gets the variables as they are now.
     let vars = std.sys.Env.snapshot()
@@ -156,7 +171,9 @@ pub fn read_all(containers: [str]) -> Vec<(str, Reading)> needs { ic.sandbox.Loo
 }
 
 priv fn read_within(move vars: std.sys.EnvMap, container: str) -> Option<Reading> needs { ic.docker.Reach } {
-    provide { std.sys.Env.Fixed(move vars) } { read(container) }
+    provide { std.sys.Env.Fixed(move vars) } {
+        .Some(parse_reading(inside(container, "$BOUNDS_SCRIPT; $FACTS_SCRIPT", READ_LIMIT)?))
+    }
 }
 
 /// What a live reshape left in `container`, its swap and its caps (works on a stopped container too: the file is on its

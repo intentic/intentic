@@ -1482,6 +1482,37 @@ const apart = async (app: App, at: string, env: Record<string, string>): Promise
         app.send({ do: "closePage", page: 3 });
         return true;
     });
+    await check("a sandbox's page tells the app things with no process begun for it, after it was loaded again too", async () => {
+        const source = readFileSync(new URL("../../../desktop-app/src-tauri/src/browser/engine/tells.js", import.meta.url), "utf8");
+        app.send({ do: "page", window: WINDOW, page: 3, profile: "workspace", ground: 0xffffffff, keeps: at });
+        await app.ask(3, "Page.enable", {});
+        await app.ask(3, "Page.addScriptToEvaluateOnNewDocument", { source });
+        const heard: unknown[] = [];
+        const said = async (nth: number): Promise<void> => {
+            const document = app.happens(3, "Page.frameNavigated");
+            app.send({ do: "go", page: 3, url: `${at}/beside?${nth}` });
+            await document;
+            await app.ask(3, "Runtime.addBinding", { name: "intenticTellSay" });
+            await app.run(3, "new Promise((done) => (document.readyState === 'complete' ? done() : addEventListener('load', () => done())))");
+            const before = Math.max(...ticks().keys());
+            for (let one = 0; one < 5; one++) {
+                const told = app.happens(3, "Runtime.bindingCalled");
+                const took = await app.run(3, `__INTENTIC_TELL__("intentic://window?do=bar&nth=${nth}.${one}")`);
+                heard.push(took, (await told) as unknown);
+                await pause(100);
+            }
+            const begun = [...ticks().keys()].filter((number) => number > before);
+            if (begun.length > 0) {
+                throw new Error(`${begun.length} processes begun`);
+            }
+        };
+        await said(1);
+        await said(2);
+        const names = await app.run(3, "String(globalThis.intenticTellSay)");
+        app.send({ do: "closePage", page: 3 });
+        const links = heard.filter((_, index) => index % 2 === 1).map((given) => (given as { readonly payload: string }).payload);
+        return names === "undefined" && heard.filter((one) => one === true).length === 10 && new Set(links).size === 10;
+    });
     await check("a page is told that it cannot write into files", async () => (await app.run(1, "typeof showSaveFilePicker")) === "undefined");
     await check("a page printed is a PDF among the downloads", async () => {
         await app.run(1, "document.title = 'A page, 1/2'; setTimeout(print)");

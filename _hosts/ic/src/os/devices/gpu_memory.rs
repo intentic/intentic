@@ -388,7 +388,7 @@ const STARTS: [&str; 7] = [
     "--filter",
     "event=start",
     "--format",
-    "{{.ID}}",
+    "{{.Actor.ID}}",
 ];
 
 /// Keep the screen's reserve and each drawing sandbox's cap for as long as the controller service runs (desktop edition):

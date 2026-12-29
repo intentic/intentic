@@ -3,10 +3,10 @@
 /// After a swap the old container stays parked, stopped and ready, for a probation period. `ic sandbox watch` looks at
 /// the new version and, when it keeps crashing, never becomes ready, cannot convert the stored files or loses the tunnel
 /// the old one had, puts the old container back by itself: a rename and a start, no download, no build, nothing asked of
-/// the broken daemon. The machine agent runs it every minute while a swap is on probation; without an agent, every ic
-/// run that touches the sandbox finishes what an interrupted one left. The same look finishes a swap that died halfway
-/// (Ctrl-C, a closed SSH session, an agent restart, a reboot): the record says a cutover was in flight, and what is on
-/// docker says how far it got.
+/// the broken daemon. The machine agent runs it every minute while a new version may still fail, and every ten minutes once
+/// it has settled or while it is stopped ([[ic.sandbox.swaps]]). Without an agent, every ic run that touches the sandbox
+/// finishes what an interrupted one left. The same look finishes a swap that died halfway (Ctrl-C, a closed SSH session, an
+/// agent restart, a reboot): the record says a cutover was in flight, and what is on docker says how far it got.
 namespace ic.sandbox.probation
 
 /// How long the parked container is kept after a swap. IC_PROBATION_SECONDS shortens it for the nightly drill.

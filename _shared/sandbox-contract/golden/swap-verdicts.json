@@ -1,5 +1,5 @@
 {
-  "about": "ic's channel records (the text it writes under its home) and, for each, the swap row `ic sandbox swaps --json` answers at `now`: null when the record names no swap. `ic` owns the rule (probation/watch.blood cutover_in_progress: a cutover is in progress while its own heartbeat, else its start, is under staleMs old); the device agent's fallback for an ic without the command is held to the same rows. Tested in ic (ic/src/sandbox/swaps.blood) and TS (devices/machine swap-records.test.ts, the contract's device-swaps.test.ts).",
+  "about": "ic's channel records (the text it writes under its home) and, for each, the swap row `ic sandbox swaps --json` answers at `now`: null when the record names no swap. `ic` owns the rule (probation/watch.blood cutover_in_progress: a cutover is in progress while its own heartbeat, else its start, is under staleMs old); the device agent's fallback for an ic without the command is held to the same rows. Tested in ic (_hosts/ic/src/sandbox/swaps.blood) and TS (devices/machine swap-records.test.ts, the contract's device-swaps.test.ts).",
   "slug": "work",
   "heartbeatSecs": 15,
   "staleMs": 90000,
@@ -69,6 +69,36 @@
       "record": "swap_phase=probation\nswap_at=1000000\nprobation_until=87400000\nswap_alive=1000500\n",
       "now": 1001000,
       "swap": { "slug": "work", "phase": "probation", "at": 1000000, "alive": 1000500, "probationUntil": 87400000, "cutoverInProgress": false }
+    },
+    {
+      "name": "fifteen minutes into a probation with nothing held against it, the new version is settled",
+      "record": "swap_phase=probation\nswap_at=1000000\nprobation_until=87400000\n",
+      "now": 1900000,
+      "swap": { "slug": "work", "phase": "probation", "at": 1000000, "probationUntil": 87400000, "cutoverInProgress": false, "settled": true }
+    },
+    {
+      "name": "one millisecond sooner it is not",
+      "record": "swap_phase=probation\nswap_at=1000000\nprobation_until=87400000\n",
+      "now": 1899999,
+      "swap": { "slug": "work", "phase": "probation", "at": 1000000, "probationUntil": 87400000, "cutoverInProgress": false }
+    },
+    {
+      "name": "a failed look standing against it keeps it from being settled",
+      "record": "swap_phase=probation\nswap_at=1000000\nprobation_until=87400000\nprobation_strikes=1\n",
+      "now": 9000000,
+      "swap": { "slug": "work", "phase": "probation", "at": 1000000, "probationUntil": 87400000, "cutoverInProgress": false }
+    },
+    {
+      "name": "one asleep has nothing to judge until it wakes",
+      "record": "asleep=1\nswap_phase=probation\nswap_at=1000000\nprobation_until=87400000\n",
+      "now": 9000000,
+      "swap": { "slug": "work", "phase": "probation", "at": 1000000, "probationUntil": 87400000, "cutoverInProgress": false, "settled": true, "stopped": true }
+    },
+    {
+      "name": "nor has one its owner stopped",
+      "record": "held=1\nswap_phase=probation\nswap_at=1000000\nprobation_until=87400000\n",
+      "now": 1001000,
+      "swap": { "slug": "work", "phase": "probation", "at": 1000000, "probationUntil": 87400000, "cutoverInProgress": false, "stopped": true }
     },
     {
       "name": "the last occurrence of a key wins, and a CRLF record reads like an LF one",

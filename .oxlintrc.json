@@ -73,6 +73,8 @@
                     "__INTENTIC_LOCAL_HOST__",
                     // How a loaded workspace page is taken to a path without a reload (web desktop.ts `installDesktopOpener`).
                     "__INTENTIC_OPEN__",
+                    // How that page tells the app things without going to a link (web desktop.ts `openDesktopLink`).
+                    "__INTENTIC_TELL__",
                     // The sandbox an Intentic OS PC came with, told to the hosted editor's pages (web presence/ownSandbox.ts).
                     "__INTENTIC_OWN_SANDBOX__",
                     // The desktop app's bundled editor on this computer's sandboxes, offline (desktop-app local/sandbox.ts).

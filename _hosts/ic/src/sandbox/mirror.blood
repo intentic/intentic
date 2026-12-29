@@ -35,8 +35,15 @@ pub fn push(slug: str) needs { ic.docker.Cli, std.sys.Fs } {
 /// container as it was started here, grants those: the volume is the sandbox's own to write, and one that wrote itself
 /// `privileged` there would be given it at the next restart.
 pub fn reconcile(slug: str) -> ic.record.ChannelRecord needs { ic.docker.Cli, ic.ui.Screen, std.sys.Fs } {
+    if holder(slug) is .Some(container) { return reconcile_on(slug, container) }
+    (try ic.record.read(slug)).ok() ?? ic.record.ChannelRecord {}
+}
+
+/// [[reconcile]] for a caller that knows which container holds the sandbox's volume.
+pub fn reconcile_on(slug: str, container: str) -> ic.record.ChannelRecord
+    needs { ic.docker.Cli, ic.ui.Screen, std.sys.Fs }
+{
     let home = (try ic.record.read(slug)).ok() ?? ic.record.ChannelRecord {}
-    let .Some(container) = holder(slug) else { return home }
     let .Some(text) = fetched(container, "channel") else { return home }
     let volume = ic.record.parse(text)
     if !newer(volume, home) { return home }

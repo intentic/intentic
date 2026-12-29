@@ -60,6 +60,11 @@ describe("linkReading", () => {
         });
         expect(linkReading({ state: () => "open", outage: () => undefined, asleepSince: () => 9 }, undefined)).toEqual({ state: "open" });
     });
+
+    it("says since when an open link has been open, and nothing of the time before one that is not", () => {
+        expect(linkReading({ state: () => "open", outage: () => undefined, openedAt: () => 11 }, undefined)).toEqual({ state: "open", openSince: 11 });
+        expect(linkReading({ ...peer, openedAt: () => 11 }, undefined)).toEqual({ state: "connecting", outage: { failures: 30, since: 5 } });
+    });
 });
 
 // Setup, uninstall and a revocation all change the link list under a running agent; none of them may restart it.

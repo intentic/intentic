@@ -375,7 +375,10 @@ pub fn run(args: Args) -> Result<()> {
     if args.json {
         ui::send_human_to_stderr();
     }
-    docker::require_daemon()?;
+    // A sweep over every sandbox asks by listing them, which says it too.
+    if args.slug.is_some() || args.idle.is_none() {
+        docker::require_daemon()?;
+    }
     let reason = args
         .reason
         .as_deref()
@@ -441,25 +444,42 @@ fn sleep_now(slug: Option<String>, json: bool, source: Source, reason: Option<&s
 /// enough. A sandbox that stays awake is an answer, not a failure.
 fn sleep_idle(slug: Option<String>, minutes: u64, json: bool, ask: Ask) -> Result<()> {
     let idle_ms = minutes.saturating_mul(60_000);
-    let slugs = match slug {
-        Some(slug) => vec![resolve_slug(Some(slug), "ic sandbox sleep")?],
-        None => match crate::sandbox::live_slugs() {
-            Some(slugs) => slugs,
-            None => bail!(
-                "{}",
-                ui::explain(
-                    "No sandbox was put to sleep.",
-                    Some("Docker could not list the sandboxes on this device."),
-                    Some("ic docker prepare --dry-run"),
-                )
-            ),
-        },
-    };
-    for slug in slugs {
+    if slug.is_some() {
+        let slug = resolve_slug(slug, "ic sandbox sleep")?;
         let (slept, why, alarm) = consider(&slug, idle_ms, ask);
         say(&slug, slept, &why, alarm, json);
+        return Ok(());
+    }
+    let all = match crate::sandbox::listing::seen_gated() {
+        Ok(all) => all,
+        Err(err) => bail!(
+            "{}",
+            ui::explain(
+                "No sandbox was put to sleep.",
+                Some(&format!(
+                    "Docker could not list the sandboxes on this device: {}",
+                    err.0
+                )),
+                Some("ic docker prepare --dry-run"),
+            )
+        ),
+    };
+    // One the listing has down is down: nothing more is asked of docker about it.
+    for one in all {
+        let (slept, why, alarm) = if one.running {
+            consider(&one.slug, idle_ms, ask)
+        } else {
+            (false, down(&one.slug), None)
+        };
+        say(&one.slug, slept, &why, alarm, json);
     }
     Ok(())
+}
+
+/// What is said of a sandbox that does not run.
+fn down(slug: &str) -> String {
+    let asleep = crate::record::read(slug).is_ok_and(|record| record.asleep);
+    if asleep { "asleep" } else { "not running" }.to_string()
 }
 
 /* A RUNNER IS NEVER SWEPT TO SLEEP (2026-11-09). It is a container its parent sandbox dispatches turns to over the socket
@@ -516,14 +536,9 @@ fn considered(slug: &str, idle_ms: u64, ask: Ask) -> (bool, String, Option<u64>)
     };
     let container = container_of(slug);
     if !inside::running(&container) {
-        let asleep = crate::record::read(slug).is_ok_and(|record| record.asleep);
-        return (
-            false,
-            if asleep { "asleep" } else { "not running" }.to_string(),
-            None,
-        );
+        return (false, down(slug), None);
     }
-    let record = mirror::reconcile(slug);
+    let record = mirror::reconcile_on(slug, &container);
     if let Some(why) = held_back(
         &record,
         docker::container_exists(&parked_of(slug)),
@@ -968,11 +983,21 @@ fn heal_stale(asleep: &[(String, ChannelRecord)]) -> Vec<String> {
     healed
 }
 
+/// The same for whoever sweeps over every sandbox anyway, asking docker nothing while no record says asleep.
+pub fn forget_gone() {
+    let asleep = asleep_here();
+    if !asleep.is_empty() {
+        heal_stale(&asleep);
+    }
+}
+
 /// `ic sandbox wakes`: polled while anything here sleeps, so it asks docker nothing at all until a record says asleep,
 /// and a platform it cannot reach is nothing to wake rather than an error. Alarms come first and need no platform: this
 /// machine's clock is the whole of their question. Then every platform is asked at once, each sandbox started as soon as
 /// its own platform's answer names it, and with `--wait` each ask may be held open (cut to the soonest alarm). Last, and
-/// only while something still sleeps, one docker listing finds the records that outlived their sandbox.
+/// only while something still sleeps, one docker listing finds the records that outlived their sandbox: not after an ask a
+/// platform held, since those follow one another for as long as anything sleeps, and the watch's sweep lists for them
+/// (`forget_gone`).
 pub fn wakes(args: WakesArgs) -> Result<()> {
     if args.json {
         ui::send_human_to_stderr();
@@ -1005,7 +1030,7 @@ pub fn wakes(args: WakesArgs) -> Result<()> {
     );
     let woke = waker.finish();
     let mut left = if woke { asleep_here() } else { asleep };
-    if !left.is_empty() {
+    if !left.is_empty() && !held {
         let healed = heal_stale(&left);
         left.retain(|(slug, _)| !healed.contains(slug));
     }
@@ -1038,6 +1063,7 @@ mod tests {
 
     use super::*;
     use crate::record::{Phase, Swap};
+    use crate::world::World;
 
     const NOW: u64 = 1_791_240_330_000;
     const MIN: u64 = 60_000;
@@ -1065,6 +1091,40 @@ mod tests {
             stdout: stdout.to_string(),
             stderr: String::new(),
         })
+    }
+
+    #[test]
+    fn the_sweep_asks_docker_once_for_a_computer_where_nothing_runs() {
+        let world = World::new();
+        world.docker.said(
+            "ps -a",
+            "intentic-sandbox-nap\texited\timg:1\nintentic-sandbox-off\texited\timg:1\n",
+        );
+        std::fs::write(world.home().join("sandbox-nap.channel"), "asleep=1\n").unwrap();
+        let ask = Ask {
+            source: Source::Agent,
+            reason: None,
+            unattended: false,
+        };
+        sleep_idle(None, 30, true, ask).unwrap();
+        assert_eq!(world.docker.ran().len(), 1, "{:?}", world.docker.ran());
+        assert_eq!(
+            (down("nap"), down("off")),
+            ("asleep".into(), "not running".into())
+        );
+    }
+
+    #[test]
+    fn a_record_that_outlived_its_sandbox_is_awake_after_the_watchs_sweep_and_docker_is_asked_only_then(
+    ) {
+        let world = World::new();
+        world.docker.said("ps -a", "intentic-sandbox-other\n");
+        std::fs::write(world.home().join("sandbox-gone.channel"), "asleep=1\n").unwrap();
+        forget_gone();
+        assert!(!crate::record::read("gone").unwrap().asleep);
+        let asked = world.docker.ran().len();
+        forget_gone();
+        assert_eq!(world.docker.ran().len(), asked);
     }
 
     #[test]

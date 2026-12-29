@@ -669,3 +669,26 @@ test("a sweep runs at its five minutes when a sandbox is listed stopped, Docker 
     await round(NOW + 30_000 + 15 * MIN);
     expect(fake.asked).toEqual([undefined, undefined, undefined, undefined]);
 });
+
+// Each run of `ic sandbox sleep` asks docker several times, every five minutes, whether or not anything is up.
+test("ic is asked to put sandboxes to sleep only while one this side keeps may be running", async () => {
+    const asked: number[] = [];
+    const sleepsWith = async (listing: NonNullable<ReturnType<typeof fakeKeeper>["listing"]>): Promise<number> => {
+        const { fake, state } = setup();
+        fake.records = [SLUG];
+        fake.listing = listing;
+        fake.clock = NOW + 30_000;
+        asked.length = 0;
+        const sleep = async (minutes: number): Promise<IcRun> => {
+            asked.push(minutes);
+            return await Promise.resolve({ code: 0, output: "" });
+        };
+        await runKeeperRound(state, { ...fake.seams, sleepMinutes: async () => await Promise.resolve(30), sleep }, () => undefined);
+        return asked.length;
+    };
+    const theirs = { slug: "theirs", keptElsewhere: "windows", running: true };
+    expect(await sleepsWith([{ slug: SLUG, running: false, asleep: true }, theirs])).toBe(0);
+    expect(await sleepsWith([{ slug: SLUG, running: true }, theirs])).toBe(1);
+    // An ic that does not say.
+    expect(await sleepsWith([{ slug: SLUG }])).toBe(1);
+});

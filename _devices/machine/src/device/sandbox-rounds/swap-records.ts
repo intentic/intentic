@@ -15,12 +15,16 @@ export const icHome = (env: NodeJS.ProcessEnv = process.env): string => {
 
 // One sandbox's swap, as far as a reader that only asks "is something going on" needs it. `phase` is ic's word, kept as
 // written so a phase a newer ic adds still reads as "something is going on"; `at` is when the cutover began and
-// `probationUntil` when the watch lets go, both ms. ic's answer (`DeviceSwap`) is assignable to it.
+// `probationUntil` when the watch lets go, both ms. `settled` is ic's word that a new version is past every look that could
+// still be pending on it with nothing held against it, `stopped` that its sandbox is asleep or was stopped on purpose; an ic
+// from before them says neither. ic's answer (`DeviceSwap`) is assignable to it.
 export interface SwapRecord {
     readonly slug: string;
     readonly phase?: string | undefined;
     readonly at?: number | undefined;
     readonly probationUntil?: number | undefined;
+    readonly settled?: boolean | undefined;
+    readonly stopped?: boolean | undefined;
 }
 
 const RECORD_PREFIX = "sandbox-";

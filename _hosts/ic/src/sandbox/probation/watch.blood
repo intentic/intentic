@@ -65,6 +65,8 @@ pub fn run(slug: Option<str>, json: bool) needs { ic.Device } fails { ic.Fail } 
     // swaps are judged, so a rollback above is fenced too. Its sentences never reach the stdout a `--json` reader
     // parses.
     if json { ic.ui.Screen.human_to_stderr() }
+    // The sweep over every sandbox is also where a record that outlived its sandbox stops saying it is asleep.
+    if slug is .None { ic.sandbox.sleep.forget_gone() }
     ic.sandbox.egress.round(slug)
 }
 

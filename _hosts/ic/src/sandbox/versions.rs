@@ -55,6 +55,8 @@ pub fn without(record: &ChannelRecord, image: &str) -> ChannelRecord {
 pub struct WayBack {
     pub pin: Pin,
     pub image: String,
+    /// Whether the pin's own image is on this machine, where that was asked.
+    pub kept: bool,
 }
 
 /// THE WAYS BACK this sandbox has, newest first: every kept pin a rollback can still reach, each once, since two pruned
@@ -65,9 +67,10 @@ pub struct WayBack {
 pub fn ways_back(record: &ChannelRecord, on_machine: &dyn Fn(&str) -> bool) -> Vec<WayBack> {
     let mut ways: Vec<WayBack> = Vec::new();
     for pin in record.targets() {
-        if let Some(image) = reachable(&pin, on_machine(&pin.image)) {
+        let kept = on_machine(&pin.image);
+        if let Some(image) = reachable(&pin, kept) {
             if !ways.iter().any(|way| way.image == image) {
-                ways.push(WayBack { pin, image });
+                ways.push(WayBack { pin, image, kept });
             }
         }
     }
@@ -120,6 +123,7 @@ pub fn resolve_to(ways: &[WayBack], to: &str) -> Result<WayBack> {
             ..Pin::default()
         },
         image,
+        kept: false,
     };
     if is_published(to) {
         let version = to.trim_start_matches('v');
@@ -202,7 +206,12 @@ pub fn targets_json(record: &ChannelRecord, on_machine: &dyn Fn(&str) -> bool) -
             .into_iter()
             .map(|way| {
                 let mut entry = Map::new();
-                if !on_machine(&way.image) {
+                let here = if way.image == way.pin.image {
+                    way.kept
+                } else {
+                    on_machine(&way.image)
+                };
+                if !here {
                     entry.insert("download".into(), json!(true));
                 }
                 entry.insert("image".into(), json!(way.image));
@@ -362,6 +371,18 @@ mod tests {
             ..ChannelRecord::default()
         }
         .with_previous(previous.as_ref())
+    }
+
+    #[test]
+    fn a_listing_asks_for_each_kept_image_once() {
+        let kept = pin("intentic-sandbox-rollback-x:aaaaaaaaaaaa", "1.3.0");
+        let record = with_targets(Some(kept), vec![]);
+        let asked = std::cell::Cell::new(0);
+        let listed = targets_json(&record, &|_| {
+            asked.set(asked.get() + 1);
+            true
+        });
+        assert_eq!((listed.as_array().map(Vec::len), asked.get()), (Some(1), 1));
     }
 
     #[test]

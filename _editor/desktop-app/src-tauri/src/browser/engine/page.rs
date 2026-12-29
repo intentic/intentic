@@ -14,7 +14,7 @@ use super::super::{act_on, Act, Browser, Word as Said};
 use super::protocol::{bind, call, document, say, world, PAGE};
 use super::{
     answer, answer_with, dangers, fetches, moved, notified, playing, protected, protocol, send,
-    sharing, sheets, window, with_page,
+    sharing, sheets, tells, window, with_page,
 };
 use crate::setup_link::Source;
 use crate::state::AppState;
@@ -221,6 +221,7 @@ fn begin(app: &AppHandle, id: u32, kind: Kind, url: &str) {
             handed(app, id, private, url);
         }
         Kind::Editor => {
+            tells::begin(app, id);
             let origin = hosted::app_origin(&app.state::<AppState>());
             let scripts = hosted::init_scripts(app, &editor::label(id), &origin);
             begin_own(
@@ -862,14 +863,20 @@ fn ask_size(app: &AppHandle, id: u32) {
 fn happened(app: &AppHandle, id: u32, session: &str, method: &str, given: Value) {
     let private = match with_page(app, id, |page| page.kind) {
         Some(Kind::Web { private }) => private,
-        // Of a page that is no site's only what plays there is asked.
-        Some(_) => {
+        // Of a page that is no site's only what plays there is asked, and a sandbox's tells the app things.
+        Some(kind) => {
             match method {
                 "Page.frameNavigated" => {
+                    if kind == Kind::Editor && given["frame"]["parentId"].is_null() {
+                        tells::hears(app, id);
+                    }
                     playing::hears(app, id, session, given["frame"]["id"].clone());
                 }
                 "Runtime.bindingCalled" if given["name"] == playing::SAY => {
                     said(app, id, session, given);
+                }
+                "Runtime.bindingCalled" if kind == Kind::Editor && given["name"] == tells::SAY => {
+                    link(app, id, given["payload"].as_str().unwrap_or_default());
                 }
                 _ => {}
             }

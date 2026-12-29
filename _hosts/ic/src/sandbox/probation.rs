@@ -18,10 +18,10 @@ use crate::util::Result;
 After a swap the old container stays parked, stopped and ready, for a probation period. `ic sandbox watch` looks at the
 new version and, when it keeps crashing, never becomes ready, cannot convert the stored files or loses the tunnel the
 old one had, puts the old container back by itself: a rename and a start, no download, no build, nothing asked of the
-broken daemon. The machine agent runs it every minute while a swap is on probation; without an agent, every ic run
-that touches the sandbox finishes what an interrupted one left. The same look finishes a swap that died halfway
-(Ctrl-C, a closed SSH session, an agent restart, a reboot): the record says a cutover was in flight, and what is on
-docker says how far it got. */
+broken daemon. The machine agent runs it every minute while a new version may still fail, and every ten minutes once it
+has settled or while it is stopped (swaps.rs). Without an agent, every ic run that touches the sandbox finishes what an
+interrupted one left. The same look finishes a swap that died halfway (Ctrl-C, a closed SSH session, an agent restart, a
+reboot): the record says a cutover was in flight, and what is on docker says how far it got. */
 
 /* THE POLICY NUMBERS AND THE RULE BELOW ARE THE CONTRACT'S TOO. Hosted sandboxes (Fly) have no ic beside them: the
 platform's api watches a new image there by the same rule (`judgeProbation`, `probationStep` and `UPDATE_PROBATION` in
@@ -38,8 +38,8 @@ const GRACE_SECS: u64 = 10 * 60;
 const JOURNAL_SECS: u64 = 15 * 60;
 /// How long past the grace a tunnel the old version had may still read as checking before that counts against it.
 const TUNNEL_EXTRA_SECS: u64 = 5 * 60;
-/// Consecutive failed looks that end a probation in a rollback: the agent looks every minute, so about three minutes
-/// of a version that is plainly down, never one bad answer.
+/// Consecutive failed looks that end a probation in a rollback: the agent looks every minute after one that failed, so
+/// about three minutes of a version that is plainly down, never one bad answer.
 const STRIKES: u32 = 3;
 /// Container restarts that are a crash loop on their own, whatever the daemon says.
 const RESTARTS: u64 = CRASH_LOOP_RESTARTS as u64;
@@ -561,6 +561,10 @@ pub fn run(slug: Option<String>, as_json: bool) -> Result<()> {
     stdout a `--json` reader parses. */
     if as_json {
         crate::ui::send_human_to_stderr();
+    }
+    // The sweep over every sandbox is also where a record that outlived its sandbox stops saying it is asleep.
+    if named.is_none() {
+        crate::sandbox::sleep::forget_gone();
     }
     crate::sandbox::egress::round(named.as_deref());
     Ok(())

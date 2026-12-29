@@ -270,7 +270,9 @@ describe(`a link whose sandbox is asleep on this computer`, () => {
         connection.retryNow();
         await waitFor(() => expect(sockets).toHaveLength(1));
         expect(connection.asleepSince()).toBeUndefined();
+        expect(connection.openedAt()).toBeUndefined();
         sockets[0]?.opens();
+        expect(connection.openedAt()).toBe(Date.now());
         expect(said.at(-1)).toBe(`${PUBLIC}: connected as "my-pc"`);
 
         connection.stop();

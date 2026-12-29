@@ -411,12 +411,37 @@ fn inspected_from(listing: &str) -> HashMap<String, Value> {
         .collect()
 }
 
-/// Every container row under the sandbox prefix, from one bounded `docker ps -a`; an engine that did not answer, or
-/// refused, is a stop rather than an empty list.
-fn ps_rows() -> Result<Vec<Row>> {
+/// Every container under the sandbox prefix, as one bounded `docker ps -a` answered.
+fn ps_asked() -> Result<docker::Bounded> {
     let args = ps_args();
     let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    let ps = docker::capture_bounded(&arg_refs, READ_LIMIT)?;
+    docker::capture_bounded(&arg_refs, READ_LIMIT)
+}
+
+/// Its rows; an engine that did not answer, or refused, is a stop rather than an empty list.
+fn ps_rows() -> Result<Vec<Row>> {
+    rows_of(&ps_asked()?)
+}
+
+/// The rows where nobody has asked yet whether docker is there. Rows of ours say it is. Anything else has the gate every
+/// flow shares say what is wrong and what to do about it, an empty listing too: a Docker switched to Windows containers
+/// lists none of ours, which is not a machine without sandboxes. An engine that let the listing run out of time is not
+/// waited for a second time.
+fn gated_rows() -> Result<Vec<Row>> {
+    let ps = match ps_asked() {
+        Ok(ps) => ps,
+        Err(err) => {
+            docker::require_daemon()?;
+            return Err(err);
+        }
+    };
+    if !ps.timed_out && (ps.code != Some(0) || rows_from(&ps.stdout).is_empty()) {
+        docker::require_daemon()?;
+    }
+    rows_of(&ps)
+}
+
+fn rows_of(ps: &docker::Bounded) -> Result<Vec<Row>> {
     if ps.timed_out || ps.code != Some(0) {
         bail!(
             "{}",
@@ -448,6 +473,11 @@ pub struct Seen {
 #[cfg_attr(not(unix), allow(dead_code))] // read by `ic os`, which is unix-only
 pub fn seen() -> Result<Vec<Seen>> {
     Ok(seen_from(&ps_rows()?))
+}
+
+/// `seen` for a run that has not asked yet whether docker is there.
+pub fn seen_gated() -> Result<Vec<Seen>> {
+    Ok(seen_from(&gated_rows()?))
 }
 
 /// The same, over rows docker already gave. Pure.
@@ -494,8 +524,7 @@ pub fn seen_inspected() -> Result<Vec<(Seen, Option<Value>)>> {
 
 /// `ic sandbox list --json`: one line of JSON on stdout, and nothing else there.
 pub fn list_json() -> Result<()> {
-    docker::require_daemon()?;
-    let rows = ps_rows()?;
+    let rows = gated_rows()?;
     let inspected = inspect_all(&rows);
     let here = side::here();
     let mut records = HashMap::new();
@@ -573,7 +602,16 @@ pub fn list_json() -> Result<()> {
         .any(|row| row.get("keptElsewhere").is_none());
     let kept = crate::sandbox::usage::kept_for_listing(keeps_any);
     let listed = with_usage(listed, &readings, kept.as_ref());
-    let facts = loopback::volume_facts(&containers, &inspected);
+    // The reads above brought the facts of each sandbox that answered.
+    let mut facts: HashMap<String, loopback::VolumeFacts> = readings
+        .into_iter()
+        .filter_map(|(container, reading)| Some((container, reading.facts?)))
+        .collect();
+    let silent: Vec<String> = containers
+        .into_iter()
+        .filter(|container| !facts.contains_key(container))
+        .collect();
+    facts.extend(loopback::volume_facts(&silent, &inspected));
     // allow(terminal-output): the --json answer, one line of JSON the desktop app and the machine agent read.
     println!("{}", loopback::with_addressing(listed, &inspected, &facts));
     Ok(())
@@ -589,6 +627,24 @@ mod tests {
              intentic-sandbox-tunnel-work\texited\tcloudflare/cloudflared\n\
              intentic-sandbox-tunnel-lab\tcreated\tintentic-sandbox-env-lab:abc\n",
         )
+    }
+
+    #[test]
+    fn a_listing_asks_for_the_version_of_docker_only_where_it_shows_no_sandbox() {
+        let world = crate::world::World::new();
+        let docker = &world.docker;
+        let versions = || docker.ran_with("version").len();
+        docker.said("version", "linux\n");
+        docker.said("ps -a", "intentic-sandbox-work\trunning\timg:1\n");
+        assert_eq!(seen_gated().unwrap().len(), 1);
+        assert_eq!(versions(), 0);
+        docker.said("ps -a", "");
+        assert!(seen_gated().unwrap().is_empty());
+        assert!(versions() > 0);
+        let before = versions();
+        docker.refused("ps -a", "permission denied");
+        assert!(seen_gated().unwrap_err().0.contains("could not be listed"));
+        assert!(versions() > before);
     }
 
     #[test]
