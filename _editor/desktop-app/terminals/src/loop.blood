@@ -15,6 +15,9 @@ const SILENT: u64 = 90_000_000_000
 /// How long a quit waits for what the terminals started to end by itself before it is killed.
 const EXIT_PATIENCE: u64 = 1_200_000_000
 
+/// Why a terminal ended that a quit ended.
+priv const QUIT: str = "Intentic quit"
+
 /// What there is to pass on.
 @derive(Eq, Show)
 pub enum Passed {
@@ -37,6 +40,8 @@ priv struct Viewer {
     heard_at: u64
     pongs: u32 = 0
     has_left: bool = false
+    /// How its terminal ended, where a quit let go of that before this page was told.
+    cut_off: Option<Told> = Option.None
 }
 
 priv linear struct Running {
@@ -121,7 +126,8 @@ priv fn Loop.of_viewer(mut l: Loop, at: u64) -> Option<Passed> needs { Machine }
     let now: u64 = std.sys.Clock.now()
     if now.saturating_sub(l.viewers[at].heard_at) >= SILENT { return .Some(l.let_go(at, move .Some(.Closed))) }
     let .Some(i) = l.place(l.viewers[at].number) else {
-        return .Some(l.let_go(at, move .Some(.Exit { code: -1, reason: .Some("this terminal has ended") })))
+        let told: Told = if l.viewers[at].cut_off is .Some(told) { told.clone() } else { .Exit { code: -1, reason: .Some("this terminal has ended") } }
+        return .Some(l.let_go(at, move .Some(told)))
     }
     if l.viewers[at].is_behind() { return .None }
     loop {
@@ -211,7 +217,7 @@ priv fn Loop.hear(mut l: Loop, move word: Word, now: u64) needs { Machine } {
         },
         .End { number } => if l.place(number) is .Some(i) { l.running[i].session.end("closed", now) },
         .Quit { gone } => {
-            for i in 0..l.running.len() { l.running[i].session.end("Intentic quit", now) }
+            for i in 0..l.running.len() { l.running[i].session.end(QUIT, now) }
             l.quitting.push_linear(Quitting { until: now + EXIT_PATIENCE, gone })
         },
     }
@@ -262,6 +268,14 @@ priv fn Loop.settle(mut l: Loop, i: u64) -> bool needs { Machine } {
     true
 }
 
+/// Leaves the pages of a terminal that is about to be let go of with how it ended.
+priv fn Loop.cut_off(mut l: Loop, i: u64) {
+    let number: u64 = l.running[i].number
+    let told: Told = .Exit { code: -1, reason: .Some(QUIT) }
+    if l.running[i].session.ended() is .Some(ended) { told = .Exit { code: ended.code, reason: ended.reason.clone() } }
+    for viewer in mut l.viewers { if viewer.number == number { viewer.cut_off = .Some(told.clone()) } }
+}
+
 /// Tells whoever quits once nothing is left, and kills what is left when the patience is over.
 priv fn Loop.quit_on(mut l: Loop, now: u64) needs { Machine } {
     if l.quitting.is_empty() { return }
@@ -273,8 +287,9 @@ priv fn Loop.quit_on(mut l: Loop, now: u64) needs { Machine } {
         // One that is over stays until its pages were told how it ended.
         if l.running[i].session.is_over() && l.running[i].session.viewer_count() > 0 {
             i += 1
-        } else if l.running.try_remove(i) is .Some(left) {
-            left.free()
+        } else {
+            l.cut_off(i)
+            if l.running.try_remove(i) is .Some(left) { left.free() }
         }
     }
     Shared.with_mutex(l.open) { mut all => all.clear() }
