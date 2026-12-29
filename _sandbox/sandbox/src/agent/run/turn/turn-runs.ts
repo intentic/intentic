@@ -10,12 +10,12 @@ import { TranscriptFold, type TurnEnding } from "@intentic/sandbox-contract/tran
 import type { TurnSpeaker } from "@intentic/sandbox-contract/schemas/speaker";
 import type { Logger } from "pino";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
-import { type AttachedRun, type AttachEntry, type AttachHead, claimRun, freeRun, type LiveRun, RUN_RETAINED_MS, RUNS } from "../../../conversations/actor/conversation-holdings.js";
+import { type AttachedRun, type AttachEntry, type AttachHead, claimRun, freeRun, type LiveRun, RUN_RETAINED_MS, RUNS, wordsOver } from "../../../conversations/actor/conversation-holdings.js";
 import type { BeginRefusal } from "../../../conversations/actor/conversation-decide.js";
 import type { QueuedItem } from "../../../conversations/actor/conversation-queue.js";
 import { Departure } from "../../../conversations/departure/departure.js";
 import type { DomainEvents } from "../../../seams/domain-events.js";
-import type { ConversationTurn, RoutedTurn, TurnStarter } from "../../../seams/turn-starter.js";
+import type { ConversationTurn, OpeningWords, RoutedTurn, TurnStarter } from "../../../seams/turn-starter.js";
 import { forgetTurnWaits } from "../../../seams/turn-time/turn-waits.js";
 import type { JournalledTurn } from "../../../store/journals/turn-journal.js";
 import { opt } from "../../../opt.js";
@@ -77,6 +77,7 @@ export class TurnRun implements LiveRun {
     private readonly cancelling = new AbortController();
     readonly departure: Departure;
     readonly said: Omit<QueuedItem, "revision">[] = [];
+    stored: Promise<unknown> | undefined;
 
     constructor(
         // The user's message the turn opens with, or the notice standing in for a repeated one; for a run carried on
@@ -331,6 +332,9 @@ export interface RunOptions extends RecordPorts {
     readonly route?: (turn: ConversationTurn) => Promise<RoutedTurn>;
     // How many boots already re-ran this turn, so a resume that dies again isn't resumed a third time; starts at 0.
     readonly attempts?: number;
+    // The words the turn opens on (StartOptions.words), kept on disk by its claim until its `begin` stores it.
+    // `comesBack`: a turn the door turns away gives them back to the queue (carried-words.ts), so they stay until it has.
+    readonly words?: OpeningWords & { readonly comesBack: boolean };
     // Keeps a turn turned away at the door when no sender keeps its words: the refusal goes out marked held, so its
     // message stays in the record, and this is handed the turn to hold for a press. Absent, the sender keeps them (the
     // composer behind POST /agent), and the refusal hands them back instead. `said`: what was said into the turn while it
@@ -395,12 +399,12 @@ export function startTurnRun(
     deps: RunDeps,
     turnFn: TurnStarter["stream"],
     sent: ConversationTurn,
-    { observer, journalled = false, logged = false, opening, continues, transcript, artifacts, log: openLog, before, route, attempts = 0, holdTurnedAway }: RunOptions = {},
+    { observer, journalled = false, logged = false, opening, continues, transcript, artifacts, log: openLog, before, route, attempts = 0, words, holdTurnedAway }: RunOptions = {},
 ): TurnRun | BeginRefusal {
     // Routed on the way in (idempotent), for a caller that starts a run without the port.
     let input: RoutedTurn = withRuntimeDefaults(withClippedTitle(sent));
     const run = newRun(opening, continues, sent.speaker, journalled);
-    const claimed = claimRun(deps.conversations, input.conversationId, run);
+    const claimed = claimRun(deps.conversations, input.conversationId, run, { ...opt("words", words?.items), ...opt("opening", words?.opening) });
     if (claimed !== "claimed") {
         return claimed;
     }
@@ -520,6 +524,8 @@ export function startTurnRun(
         let rerun: { readonly at?: number } | undefined;
         let stopped = false;
         try {
+            // A message whose write failed is still its sender's, who was told so (turn-admission.ts): nothing runs on it here.
+            await run.stored;
             await before;
             await routed();
             for await (const frame of turnFn(input, run.signal)) {
@@ -575,6 +581,9 @@ export function startTurnRun(
             await runLog?.close(recorded);
             try {
                 endJournal(recorded);
+                if (words !== undefined && !(words.comesBack && run.ranNothing)) {
+                    wordsOver(deps.conversations, input.conversationId, run);
+                }
             } finally {
                 // Whatever the journal answered, so what waits on the record is never held for good.
                 run.recordedNow();

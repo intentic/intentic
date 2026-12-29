@@ -14,7 +14,7 @@ import { conversationProfile } from "../../../conversations/registry/agents-stor
 import { onStandingPick } from "../../../conversations/registry/pick/standing-pick.js";
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
-import type { Steer, TurnInput, TurnStarter, Unqueued, Unsaid, Unsteered } from "../../../seams/turn-starter.js";
+import type { StartedRun, Steer, TurnInput, TurnStarter, Unqueued, Unsaid, Unsteered } from "../../../seams/turn-starter.js";
 import { askedRunner, openingRunner } from "../placement/runner-fit.js";
 import { conversationIdentity, unpairedRunner } from "../placement/turn-placement.js";
 import { recordConversationPrompt, recordPrompt } from "../../../sessions/search/transcript-search.js";
@@ -130,12 +130,15 @@ const onCurrentRouting = (services: Services, turn: Turn): Turn => {
  * here as it would there, rather than at a moment nobody is watching.
  */
 const openingOf = async (services: Services, turn: Turn): Promise<BeginTurn | Unsaid> => {
+    const asked = askedRunner(withRuntimeDefaults(turn));
+    return asked !== undefined && !(await services.runners.enrolled(asked)) ? { invalid: unpairedRunner(asked) } : openingAs(services, turn);
+};
+
+// That opening as the request names it, its runner taken at its word: for one checked just now, or for a turn starting now,
+// which checks it itself.
+const openingAs = (services: Services, turn: Turn): BeginTurn => {
     const routed = withRuntimeDefaults(turn);
-    const asked = askedRunner(routed);
-    if (asked !== undefined && !(await services.runners.enrolled(asked))) {
-        return { invalid: unpairedRunner(asked) };
-    }
-    return conversationIdentity(routed, turn.conversationId, { isolated: asked !== undefined || routed.isolated === true, runner: openingRunner(services, routed) });
+    return conversationIdentity(routed, turn.conversationId, { isolated: askedRunner(routed) !== undefined || routed.isolated === true, runner: openingRunner(services, routed) });
 };
 
 // Whether the live turn takes words now: not being stopped, and not parked on a card, whose answer comes first.
@@ -267,10 +270,12 @@ export const createAdmission = (
     const kept = (conversationId: string, receipts: ReadonlyMap<string, MessageReceipt>): void => keepReceipts(services().conversations, conversationId, receipts);
 
     // Starts the turn a batch makes, a person's only if its words are; a person's is watched until it settles, since a
-    // refusal at the door hands its words back to the queue rather than the sandbox holding the turn.
-    const startWith = async (batch: readonly Omit<QueuedItem, "revision">[], turn: Turn): Promise<string | BeginRefusal> => {
+    // refusal at the door hands its words back to the queue rather than the sandbox holding the turn. The words go with it:
+    // out of the queue where they waited in it, and on disk until the turn itself is (conversations/actor/decide/outgoing-decide.ts).
+    const startWith = async (batch: readonly Omit<QueuedItem, "revision">[], turn: Turn): Promise<StartedRun | BeginRefusal> => {
         const person = batch[0]?.voice === "person";
-        const started = await start(turn, { senderKeeps: person });
+        const opening = services().agents.entry(turn.conversationId) === undefined ? openingAs(services(), turn) : undefined;
+        const started = await start(turn, { senderKeeps: person, words: { items: batch, ...opt("opening", opening) } });
         if (typeof started === "string") {
             return started;
         }
@@ -283,7 +288,7 @@ export const createAdmission = (
         if (person) {
             void checkWslMemoryFor(services(), turn.conversationId);
         }
-        return started.id;
+        return started;
     };
 
     // Whether anything waiting may go out now: a hold keeps it, and so does a recovery the daemon runs by itself or a rewind
@@ -321,7 +326,7 @@ export const createAdmission = (
         }
         const batch = together(items);
         const person = batch[0]?.voice === "person";
-        const started = (): Promise<string | BeginRefusal> => startWith(batch, { ...turnOf(daemon, batch), ...opt("pressed", pressed) });
+        const started = (): Promise<StartedRun | BeginRefusal> => startWith(batch, { ...turnOf(daemon, batch), ...opt("pressed", pressed) });
         let run = await started();
         // A person's words reopen an archived conversation, as they did at the door they were sent through: one booked
         // for later was archived since (the aged sweep, an older editor), and its time is that person's say-so too.
@@ -342,7 +347,8 @@ export const createAdmission = (
             return undefined;
         }
         daemon.conversations.send(conversationId, { kind: "queue-taken", ids: batch.map((item) => item.id) });
-        return new Map(batch.map((item) => [item.id, { delivered: "started", run }]));
+        const { id } = run;
+        return new Map(batch.map((item) => [item.id, { delivered: "started", run: id }]));
     };
 
     // Everything of the queue that can go out now, by message id.
@@ -411,7 +417,12 @@ export const createAdmission = (
         if (run === "archived") {
             return daemon.conversations.deleting(conversationId) ? DELETING : ARCHIVED;
         }
-        return run === "busy" ? undefined : { delivered: "started", run };
+        if (run === "busy") {
+            return undefined;
+        }
+        // Its sender lets go of its copy at this answer, so the message is on disk before it is given (2026-12-29).
+        await run.stored;
+        return { delivered: "started", run: run.id };
     };
 
     // A message nothing waits ahead of goes straight where it can; any other joins the queue, which then lets out what it

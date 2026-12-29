@@ -27,6 +27,10 @@ export interface ConversationBooks {
     readonly open: (turn: BeginTurn, now: number, inFlight: JournalledTurn | undefined) => void;
     // The entry a scheduled send opens before any turn runs, resting idle; nothing for a conversation that has one.
     readonly book: (turn: BeginTurn, now: number) => void;
+    // The same entry on disk alone, by the next `persist`, for a conversation whose first words are on their way; and off
+    // the disk again when they open nothing (registry/kept-openings.ts).
+    readonly keepOpening: (turn: BeginTurn, now: number) => void;
+    readonly dropOpening: (id: string) => void;
     readonly settle: (id: string, flush: SettleFlush, now: number) => void;
     readonly abandon: (id: string, failure: string | undefined, now: number) => void;
     // A cancel ended the turn the card read as coming back (conversation-decide.ts onDropped).
@@ -42,6 +46,8 @@ export interface ConversationBooks {
     readonly compacted: (id: string) => void;
     // The begun run's journal row, rewritten or deleted on its own.
     readonly journal: (id: string, entry: JournalledTurn) => Promise<void>;
+    // The same row, for the next `persist` to write with whatever else it owes.
+    readonly stageJournal: (id: string, entry: JournalledTurn) => void;
     readonly unjournal: (id: string) => Promise<void>;
     readonly persist: () => Promise<void>;
     readonly reprobe: () => Promise<unknown>;
@@ -51,7 +57,8 @@ export interface ConversationBooks {
     readonly progress: (id: string) => void;
     // Forgets the entries and every projection cache kept beside them; the actors' own half goes first, in dispose.
     readonly remove: (ids: readonly string[]) => Promise<void>;
-    // The queue onto the conversation's entry, for the next `persist` to write; nothing for one with no entry yet.
+    // The queue onto the conversation's entry, or onto the opening kept for one with no entry yet, for the next `persist`
+    // to write; nothing for one with neither.
     readonly queue: (id: string, queue: TurnQueue) => void;
     // A spent allowance's unfired hold onto the entry (undefined takes it off), for the next `persist` to write.
     readonly hold: (id: string, hold: StoredLimitHold | undefined) => void;
@@ -180,7 +187,10 @@ const effectsOn = (books: ConversationBooks): { readonly [K in ConversationEffec
     reprobe: () => books.reprobe(),
     "entry-opened": (_id, effect, now) => books.open(effect.turn, now, effect.inFlight),
     "entry-booked": (_id, effect, now) => books.book(effect.turn, now),
+    "opening-kept": (_id, effect, now) => books.keepOpening(effect.turn, now),
+    "opening-dropped": (id) => books.dropOpening(id),
     "journal-written": (id, effect) => books.journal(id, effect.entry),
+    "journal-staged": (id, effect) => books.stageJournal(id, effect.entry),
     "journal-cleared": (id) => books.unjournal(id),
     "entry-settled": (id, effect, now) => books.settle(id, effect.flush, now),
     "entry-abandoned": (id, effect, now) => books.abandon(id, effect.failure, now),

@@ -17,9 +17,10 @@ import type { FailedEnding, PersistedAgent, PriorEnding } from "../registry/agen
 import { keptHold, type StoredLimitHold, storedLimitHold } from "./limit-hold.js";
 import type { HeldReading } from "./limit-booking.js";
 import { answers, comingBackNow, endingSetAside, failureOf, onReturned, sanitizeFailure, withdrawRefusal } from "./turn-failure.js";
-import { BROADCAST, queueWrites, unchanged, withQueue, withResume, writtenQueue } from "./decide/decision-parts.js";
+import { BROADCAST, queueStored, queueWrites, unchanged, withQueue, withResume, writtenQueue } from "./decide/decision-parts.js";
 import { onClaim, onRewindLeased, onRewindReleased, onRunEnded, refusesArchived, settledPhase } from "./decide/holder-decide.js";
 import { onGrantTaken } from "./decide/grant-decide.js";
+import { onStoppedSettingOut, onWordsOver, withoutRun } from "./decide/outgoing-decide.js";
 import { onSteerCaptured, onSteerReserved } from "./decide/steer-decide.js";
 import { onDropped, onHandoffChosen, onHeldFired, onHeldOffline, onHeldRead, onHeldRepointed, onKeepWarmArmed, onKeepWarmEnded, onKeepWarmRefreshed, onSuperseded } from "./decide/held-decide.js";
 import {
@@ -136,8 +137,12 @@ export interface SettleFlush {
 
 export type ConversationEvent =
     // Claims the conversation for a run, ahead of the `begin` its turn makes several awaits later, unless it is archived,
-    // or a turn or a rewind holds it.
-    | { readonly kind: "claim"; readonly run: string }
+    // or a turn or a rewind holds it. `words`: the messages that run is to deliver, taken out of the queue where they wait
+    // there and kept on disk until their turn is; `opening` is the conversation's own, for words that open it
+    // (decide/outgoing-decide.ts). Told to nobody: `queue-taken` follows, for words that waited.
+    | { readonly kind: "claim"; readonly run: string; readonly words?: readonly Omit<QueuedItem, "revision">[]; readonly opening?: BeginTurn }
+    // That run is over, its turn never stored, and its words on the record or nobody's: they go from the disk too.
+    | { readonly kind: "words-over"; readonly run: string }
     // The claimed run is over, its turn settled or never begun: the conversation is free for the next.
     | { readonly kind: "run-ended"; readonly run: string }
     // The turn begins: the claimed run's, or one no run carries, which claims the conversation here on the same terms.
@@ -242,7 +247,8 @@ export type ConversationEvent =
     // The waiting messages `ids` names (every one, when it names none) are booked anew, whatever held them before;
     // answers whether every one named waits (anything at all, when none are named).
     | { readonly kind: "queue-rescheduled"; readonly booking: Booking; readonly ids?: readonly string[] }
-    // A turn delivered these waiting messages: it started with them, or they were said into it.
+    // A turn delivered these waiting messages: they were said into it, or it started with them, out of the queue since its
+    // claim, which told nobody.
     | { readonly kind: "queue-taken"; readonly ids: readonly string[] }
     // A refusal at the door handed these back: at the head again, held.
     // `hold` says why they wait: the door refused them (absent), or a stop called their turn back.
@@ -286,8 +292,14 @@ export type ConversationEffect =
     // The entry a scheduled send opens, before any turn: what `entry-opened` writes, resting as idle, never as a turn cut
     // short. Nothing when the conversation already has one.
     | { readonly kind: "entry-booked"; readonly turn: BeginTurn }
+    // The same entry on disk alone, for a conversation whose first words are on their way: in no list and on no board, it
+    // is what a restart ahead of their turn finds them by. Taken off again when they open nothing.
+    | { readonly kind: "opening-kept"; readonly turn: BeginTurn }
+    | { readonly kind: "opening-dropped" }
     // The begun run's journal row rewritten, or deleted, on its own.
     | { readonly kind: "journal-written"; readonly entry: JournalledTurn }
+    // The same row owed to the `persist` after it, which takes the turn's words off the queue in that one write.
+    | { readonly kind: "journal-staged"; readonly entry: JournalledTurn }
     | { readonly kind: "journal-cleared" }
     | { readonly kind: "entry-settled"; readonly flush: SettleFlush }
     | { readonly kind: "entry-abandoned"; readonly failure: string | undefined }
@@ -506,6 +518,8 @@ const onBegin = (state: ConversationState, turn: BeginTurn, now: number, entry: 
     const session = entry?.sessionId;
     const staged = state.journal?.written === false ? state.journal : undefined;
     const kept = state.keepWarm;
+    // The turn has its words from here, so the queue on disk lets go of them in the write that stores it.
+    const outgoing = withoutRun(state.outgoing, claimedRun(state));
     return {
         state: {
             ...state,
@@ -521,11 +535,12 @@ const onBegin = (state: ConversationState, turn: BeginTurn, now: number, entry: 
             },
             journal: staged === undefined ? state.journal : { ...staged, written: true },
             keepWarm: undefined,
+            outgoing,
         },
         effects: [
             { kind: "entry-opened", turn, ...opt("inFlight", staged?.entry) },
             // An entry opened just now missed what already waits: a message sent while the first turn was starting.
-            ...(entry === undefined && state.queue.items.length > 0 ? [{ kind: "queue-written", queue: state.queue } as const] : []),
+            ...(outgoing !== state.outgoing || (entry === undefined && state.queue.items.length > 0) ? [queueStored({ queue: state.queue, outgoing })] : []),
             ...(session === undefined ? [] : [{ kind: "session-prompt", sessionId: session, prompt: turn.prompt } as const]),
             { kind: "conversation-prompt", prompt: turn.prompt },
             // Published before the write: this is the frame that moves every board's card into Active.
@@ -553,7 +568,10 @@ const stoppedRow = ({ journal, phase }: ConversationState, ending: StopEnding): 
 // (2026-12-29).
 const onStop = (state: ConversationState, ending: StopEnding): Decision<undefined> => {
     const running = runningPhase(state);
-    if (running === undefined || running.stopping !== undefined) {
+    if (running === undefined) {
+        return onStoppedSettingOut(state);
+    }
+    if (running.stopping !== undefined) {
         return unchanged(state, undefined);
     }
     const queue = hold(state.queue, "stopped");
@@ -562,7 +580,7 @@ const onStop = (state: ConversationState, ending: StopEnding): Decision<undefine
         state: { ...state, phase: { ...running, stopping: ending, parked: [] }, queue, journal },
         effects: [
             ...(journal === undefined || journal === state.journal || !journal.written ? [] : [{ kind: "journal-written", entry: journal.entry } as const]),
-            ...queueWrites(state.queue, queue),
+            ...queueWrites(state, queue),
             ...BROADCAST,
         ],
         reply: undefined,
@@ -656,9 +674,15 @@ const onAbandon = (state: ConversationState, reason: string, entry: PersistedAge
 const onJournalled = (state: ConversationState, run: string, filed: JournalledTurn): Decision<undefined> => {
     const stopped = state.journal?.run === run && state.journal.entry.run?.stopped === true;
     const entry = stopped && filed.run !== undefined ? { ...filed, run: { ...filed.run, stopped: true as const } } : filed;
-    return state.journal?.written === true
-        ? { state: { ...state, journal: { run, entry, written: true } }, effects: [{ kind: "journal-written", entry }], reply: undefined }
-        : unchanged({ ...state, journal: { run, entry, written: false } }, undefined);
+    if (state.journal?.written !== true) {
+        return unchanged({ ...state, journal: { run, entry, written: false } }, undefined);
+    }
+    // A row on disk is what a restart runs that turn from, so its words leave the queue there in the same write: a run
+    // claimed while the one before it was still being recorded files its row over that one's, ahead of its own `begin`.
+    const next: ConversationState = { ...state, journal: { run, entry, written: true }, outgoing: withoutRun(state.outgoing, run) };
+    return next.outgoing === state.outgoing
+        ? { state: next, effects: [{ kind: "journal-written", entry }], reply: undefined }
+        : { state: next, effects: [{ kind: "journal-staged", entry }, queueStored(next), { kind: "persist" }], reply: undefined };
 };
 
 // A record never written has nothing to delete. One another run filed since is that run's: a run ends (and a next one
@@ -725,7 +749,8 @@ type Handler<K extends ConversationEvent["kind"]> = (
 ) => Decision<ReplyOf<Extract<ConversationEvent, { kind: K }>>>;
 
 const HANDLERS: { readonly [K in ConversationEvent["kind"]]: Handler<K> } = {
-    claim: (state, event, _now, entry) => onClaim(state, event.run, entry),
+    claim: (state, event, _now, entry) => onClaim(state, event, entry),
+    "words-over": (state, event, _now, entry) => onWordsOver(state, event.run, entry),
     "run-ended": (state, event) => onRunEnded(state, event.run),
     begin: (state, event, now, entry) => onBegin(state, event.turn, now, entry),
     journalled: (state, event) => onJournalled(state, event.run, event.entry),
@@ -789,8 +814,11 @@ const HANDLERS: { readonly [K in ConversationEvent["kind"]]: Handler<K> } = {
         const queue = rescheduled(state.queue, event.booking, ids);
         return withQueue(state, queue, queue.items.length > 0);
     },
-    "queue-taken": (state, event) => withQueue(state, taken(state.queue, event.ids), undefined),
-    "queue-returned": (state, event) => onReturned(state, event.items, event.hold),
+    "queue-taken": (state, event) =>
+        state.queue.items.some((item) => event.ids.includes(item.id))
+            ? withQueue(state, taken(state.queue, event.ids), undefined)
+            : { state, effects: BROADCAST, reply: undefined },
+    "queue-returned": (state, event, _now, entry) => onReturned(state, event.items, event.hold, entry),
     "queue-removed": (state, event) => {
         const { queue, change } = removed(state.queue, event.id, event.revision);
         return withQueue(state, queue, change);

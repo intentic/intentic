@@ -6,6 +6,7 @@ import type { ConversationEffect, ConversationEvent, Decision } from "./conversa
 import { type QueueHold, returned, waitingOf } from "./conversation-queue.js";
 import type { ConversationState } from "./conversation-state.js";
 import { BROADCAST, withQueue, withResume } from "./decide/decision-parts.js";
+import { openingLeft, withoutReturned } from "./decide/outgoing-decide.js";
 
 // What a failed turn's ending records on its conversation, read off the turn's error frame (conversation-decide.ts).
 
@@ -161,8 +162,15 @@ const held = ({ phase }: ConversationState): boolean => phase.kind === "running"
  * held turn it superseded is set aside with the words, unless the refusal left a held turn of its own. Once only, and
  * never under a turn begun since, whose `begin` set aside its own.
  */
-export const onReturned = (state: ConversationState, items: Extract<ConversationEvent, { kind: "queue-returned" }>["items"], hold?: QueueHold): Decision<undefined> => {
-    const back = withQueue(state, returned(state.queue, items, hold), undefined);
+export const onReturned = (
+    state: ConversationState,
+    items: Extract<ConversationEvent, { kind: "queue-returned" }>["items"],
+    hold: QueueHold | undefined,
+    entry: PersistedAgent | undefined,
+): Decision<undefined> => {
+    // Back in the queue, they are on their way nowhere: the write that holds them there is the one that says so.
+    const returning = withQueue({ ...state, outgoing: withoutReturned(state.outgoing, items) }, returned(state.queue, items, hold), undefined);
+    const back = { ...returning, effects: [...openingLeft(returning.state, entry), ...returning.effects] };
     const over = state.turn.endingBefore;
     if (over === undefined || held(state)) {
         return back;

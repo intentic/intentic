@@ -31,8 +31,10 @@ export interface LeftoverPolicy {
     // made by hand: they shield a stamped process under them only while it is younger than UNTAGGED_SHIELD_MS, so a
     // session nothing will ever close cannot hold a finished turn's process for the life of the sandbox (2026-10-05).
     readonly untaggedPanePids?: ReadonlySet<number>;
-    // Processes spared for themselves alone, never for what they started: the tmux server of a jail that holds a background
-    // job (reaper.ts ReaperDeps.jailedJobs), whose other panes are a finished turn's like any.
+    // Processes spared for themselves alone, never for what they started: the tmux server everyone's terminals are on, which
+    // carries the stamp of whichever conversation's command forked it (2026-12-29: ended with that conversation, it took
+    // every other one's terminals along), and the one of a jail that holds a background job (reaper.ts
+    // ReaperDeps.jailedJobs), whose other panes are a finished turn's like any.
     readonly spared?: ReadonlySet<number>;
     // This daemon's own pid: a `one-shot` helper is live while its parent is, which is this daemon or another process of
     // the same helper (2026-10-05). Absent, a one-shot is judged like any owner nothing reports live.

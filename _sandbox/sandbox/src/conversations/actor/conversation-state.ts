@@ -9,7 +9,7 @@ import type { JournalledTurn } from "../../store/journals/turn-journal.js";
 import type { HeldTurn } from "../../agent/run/turn/holds/held-turn.js";
 import { opt } from "../../opt.js";
 import type { FailedEnding, PersistedAgent, PriorEnding } from "../registry/agents-store.js";
-import { holdOf, NO_QUEUE, type TurnQueue, waitingOf } from "./conversation-queue.js";
+import { holdOf, NO_QUEUE, type OutgoingItem, type TurnQueue, waitingOf } from "./conversation-queue.js";
 import { type HeldReading, heldReopen, sendableAt } from "./limit-booking.js";
 
 // One conversation's in-memory life as a value: which phase it is in, what its live turn has measured, and the
@@ -236,6 +236,9 @@ export interface ConversationState {
     // What waits for its next turn (conversation-queue.ts), written onto the entry at every change and read back from it
     // by an actor made after a restart.
     readonly queue: TurnQueue;
+    // What left the queue with a run whose turn is not stored yet: written with the queue, and waiting for nobody
+    // (decide/outgoing-decide.ts).
+    readonly outgoing: readonly OutgoingItem[];
     // A hold on the prompt cache while the conversation sits idle; the next turn to begin takes it.
     readonly keepWarm: KeepWarm | undefined;
 }
@@ -318,6 +321,7 @@ export const idleConversation = (queue: TurnQueue = NO_QUEUE): ConversationState
     workflow: undefined,
     journal: undefined,
     queue,
+    outgoing: [],
     keepWarm: undefined,
 });
 

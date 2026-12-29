@@ -231,19 +231,22 @@ const holdsOutsideTmux = (panes: ReadonlyMap<number, string>, sessions: readonly
 
 const scratchDepsOf = ({ logger, keptJobDirs }: ReaperDeps): ScratchSweepDeps => (keptJobDirs === undefined ? { logger } : { logger, keptJobDirs });
 
+const justOne = (pid: number | undefined): ReadonlySet<number> => new Set(pid === undefined ? [] : [pid]);
+
 // After a forced reap's SIGTERM, how long its processes have before SIGKILL, and how long the owner is remembered for
 // it: the registry may forget the conversation the moment the reap returns (a discard), and the sweep would then no
 // longer license a survivor outside the daemon's group.
 const FORCED_KILL_AFTER_MS = 10_000;
 
-// The processes of a conversation that is over, whatever the registry says of it by now.
-const leftBehindBy = async (owner: string, deps: ReaperDeps, group: number): Promise<Leftover[]> => {
+// The processes of a conversation that is over, whatever the registry says of it by now, but for the tmux `server`.
+const leftBehindBy = async (owner: string, deps: ReaperDeps, group: number, server: number | undefined): Promise<Leftover[]> => {
     const [scanned, panes] = await Promise.all([(deps.scan ?? scanProcesses)(), deps.panePids("fresh")]);
     return leftoverProcesses(scanned, {
         group,
         ownerLive: (candidate) => candidate !== owner && (deps.processOwnerLive ?? deps.ownerLive)(candidate),
         ownerKnown: (candidate) => candidate === owner || deps.ownerKnown(candidate),
         panePids: new Set(panes.keys()),
+        spared: justOne(server),
         selfPid: process.pid,
     }).filter((leftover) => leftover.owner === owner);
 };
@@ -328,19 +331,20 @@ export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
         return reclaimed;
     };
 
-    // Everything that holds a process open now: the panes tmux lists, each holder outside it, and the jailed jobs.
-    const holders = async (read: TmuxRead): Promise<{ readonly panes: Map<number, string>; readonly spared: ReadonlySet<number> }> => {
+    // Everything that holds a process open now: the panes tmux lists, each holder outside it, and the jailed jobs; and the
+    // servers those terminals are on, `server` the one tmux's own listing named.
+    const holders = async (read: TmuxRead, server: number | undefined): Promise<{ readonly panes: Map<number, string>; readonly spared: ReadonlySet<number> }> => {
         const [listed, jailed] = await Promise.all([deps.panePids(read), deps.jailedJobs?.()]);
-        return { panes: new Map([...listed, ...(jailed?.panes ?? [])]), spared: jailed?.servers ?? new Set() };
+        return { panes: new Map([...listed, ...(jailed?.panes ?? [])]), spared: new Set([...justOne(server), ...(jailed?.servers ?? [])]) };
     };
 
-    const sweepProcesses = async (now: number, sessions: readonly AgentSessionState[]): Promise<PassLeft> => {
+    const sweepProcesses = async (now: number, sessions: readonly AgentSessionState[], server: number | undefined): Promise<PassLeft> => {
         if (group === undefined || process.platform !== "linux") {
             return NOTHING_LEFT;
         }
         let held: Awaited<ReturnType<typeof holders>>;
         try {
-            held = await holders("current");
+            held = await holders("current", server);
         } catch (error) {
             // Unknown panes are not "no panes": every process under a live terminal would lose its exemption.
             logger.warn({ err: error }, "reaper: could not list terminal panes, skipping the process sweep this pass");
@@ -374,7 +378,7 @@ export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
         }
         const due = leftovers.filter((leftover) => now - (unownedSince.get(leftover.pid)?.since ?? now) >= PROCESS_GRACE_MS);
         const still = async (): Promise<ReadonlySet<number>> => {
-            const { panes, spared } = await holders("fresh");
+            const { panes, spared } = await holders("fresh", (await tmux.fresh()).server);
             return new Set((await leftoversBy(scanned, panes, sessions, { ...policy, spared }, now)).leftovers.map((entry) => entry.pid));
         };
         const reclaimed = await reclaim(due, still);
@@ -467,8 +471,9 @@ export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
             }
         }
         // The kept listing finds candidates; whatever is killed or signalled is confirmed on a fresh one first.
-        const sessions = await tags(sessionsOf((await tmux.current()).panes, now));
-        const processes = await sweepProcesses(now, sessions);
+        const listed = await tmux.current();
+        const sessions = await tags(sessionsOf(listed.panes, now));
+        const processes = await sweepProcesses(now, sessions, listed.server);
         await sweepTerminals(now, sessions);
         await sweepBrowsers(now);
         return bothLeft(processes, { held: holding(sessions), dueAt: undefined });
@@ -513,14 +518,15 @@ export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
     const reapConversation = async (owner: string, options: { readonly force?: boolean } = {}): Promise<void> => {
         const now = Date.now();
         try {
-            const sessions = sessionsOf((await tmux.fresh()).panes, now).filter((session) => session.name.startsWith(AGENT_SESSION_PREFIX));
+            const listed = await tmux.fresh();
+            const sessions = sessionsOf(listed.panes, now).filter((session) => session.name.startsWith(AGENT_SESSION_PREFIX));
             const mine = sessions.filter((session) => session.owner === owner && (options.force === true || !session.attached));
             await Promise.all(mine.map((session) => killSession(session.name)));
             await deps.browsers.closeFor(owner);
             if (group !== undefined && process.platform === "linux") {
                 // The conversation is over: SIGTERM its processes now; survivors meet SIGKILL on a pass after.
                 // A pane listing that fails rejects to the catch below rather than exempting nothing.
-                const mineToo = await leftBehindBy(owner, deps, group);
+                const mineToo = await leftBehindBy(owner, deps, group, listed.server);
                 for (const leftover of mineToo) {
                     if (
                         leftover.startTimeTicks !== undefined &&

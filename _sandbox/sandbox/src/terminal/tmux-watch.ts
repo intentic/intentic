@@ -211,9 +211,15 @@ interface StampReading {
     readonly server: number | undefined;
 }
 
-export const whatStampSays = (stamp: string, known: Readonly<Pick<Known, "generation" | "serverPid" | "armedStamp" | "lastListed">>): StampReading => {
+// The server's pid as a stamp opens with it.
+const serverOf = (stamp: string): number | undefined => {
     const pid = Number(stamp.split(" ")[0]);
-    if (Number.isInteger(pid) && pid > 0 && pid !== known.serverPid) {
+    return Number.isInteger(pid) && pid > 0 ? pid : undefined;
+};
+
+export const whatStampSays = (stamp: string, known: Readonly<Pick<Known, "generation" | "serverPid" | "armedStamp" | "lastListed">>): StampReading => {
+    const pid = serverOf(stamp);
+    if (pid !== undefined && pid !== known.serverPid) {
         return { moved: true, server: pid };
     }
     const seen = stamp === known.armedStamp || (known.lastListed?.stamp === stamp && known.lastListed.at === known.generation);
@@ -364,10 +370,7 @@ export const createTmuxWatch = (deps: TmuxWatchDeps): TmuxWatch => {
             child,
             (stamp) => {
                 if (needHooks) {
-                    const pid = Number(stamp.split(" ")[0]);
-                    if (Number.isInteger(pid) && pid > 0) {
-                        hooksServerPid = pid;
-                    }
+                    hooksServerPid = serverOf(stamp) ?? hooksServerPid;
                 }
                 armed(stamp);
             },
@@ -466,6 +469,8 @@ export interface TmuxPane {
 }
 
 interface TmuxListed {
+    // The server's own pid; undefined when there is no server.
+    readonly server: number | undefined;
     readonly panes: readonly TmuxPane[];
 }
 
@@ -554,7 +559,7 @@ export const createTmuxListing = (follow: Pick<TmuxFollow, "generation" | "liste
             if (at !== undefined && stamp !== undefined && follow.generation() === at) {
                 follow.listed(stamp, at);
             }
-            return { panes };
+            return { server: stamp === undefined ? undefined : serverOf(stamp), panes };
         });
         if (at !== undefined) {
             kept = { at, reading };

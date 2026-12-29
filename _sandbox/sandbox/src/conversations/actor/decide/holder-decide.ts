@@ -1,8 +1,9 @@
 import type { PersistedAgent } from "../../registry/agents-store.js";
-import type { ClaimOutcome, Decision } from "../conversation-decide.js";
+import type { ClaimOutcome, ConversationEvent, Decision } from "../conversation-decide.js";
 import { type ConversationPhase, type ConversationState, isDeleting } from "../conversation-state.js";
 import { opt } from "../../../opt.js";
 import { BROADCAST, unchanged } from "./decision-parts.js";
+import { setOut } from "./outgoing-decide.js";
 
 // Who holds a conversation, one at a time: a run from its claim until it has unwound, or a rewind. The turn a run
 // carries begins, runs and settles in conversation-decide.ts.
@@ -11,13 +12,14 @@ import { BROADCAST, unchanged } from "./decision-parts.js";
 // (`agents.clearArchived` before the turn starts), so the engine never has to know who is speaking.
 export const refusesArchived = (entry: PersistedAgent | undefined): boolean => entry?.archivedAt !== undefined;
 
-// Both holders of the mutex are read together, and the claim is this one synchronous step.
-export const onClaim = (state: ConversationState, run: string, entry: PersistedAgent | undefined): Decision<ClaimOutcome> => {
+// Both holders of the mutex are read together, and the claim is this one synchronous step. The words the run is to
+// deliver leave the queue in it, and stay on disk (outgoing-decide.ts).
+export const onClaim = (state: ConversationState, claim: Extract<ConversationEvent, { kind: "claim" }>, entry: PersistedAgent | undefined): Decision<ClaimOutcome> => {
     // One being deleted is as closed as an archived one, and no wait would open it.
     if (refusesArchived(entry) || isDeleting(state)) {
         return unchanged(state, "archived");
     }
-    return state.phase.kind === "idle" ? unchanged({ ...state, phase: { kind: "starting", run } }, "claimed") : unchanged(state, "busy");
+    return state.phase.kind === "idle" ? setOut({ ...state, phase: { kind: "starting", run: claim.run } }, claim) : unchanged(state, "busy");
 };
 
 // A run that ends with no turn begun gives the card its own ending back, since a window may have drawn it as coming. One

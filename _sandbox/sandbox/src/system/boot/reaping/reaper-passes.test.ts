@@ -42,12 +42,12 @@ const world = () => {
     const tmux: TmuxListing = {
         current: async () => {
             state.reads.push("current");
-            return { panes: state.current };
+            return { server: undefined, panes: state.current };
         },
-        activity: async () => ({ panes: state.current }),
+        activity: async () => ({ server: undefined, panes: state.current }),
         fresh: async () => {
             state.reads.push("fresh");
-            return { panes: state.fresh };
+            return { server: undefined, panes: state.fresh };
         },
     };
     const deps: ReaperDeps = {

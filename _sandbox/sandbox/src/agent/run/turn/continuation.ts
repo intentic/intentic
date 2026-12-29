@@ -71,7 +71,7 @@ export const continueQueued = async (
     if (services.conversations.archived(conversationId)) {
         await services.agents.clearArchived([conversationId]);
     }
-    const started = await carryOnTurn(services, continuationTurn(item));
+    const started = await carryOnTurn(services, continuationTurn(item), {}, undefined, { items: [item] });
     if (started === undefined) {
         return undefined;
     }

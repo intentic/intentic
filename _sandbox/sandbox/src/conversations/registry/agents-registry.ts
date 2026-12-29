@@ -34,6 +34,7 @@ import { MAX_NOTE_LENGTH, MAX_SUBJECT_LENGTH } from "../../git/ops/commit-messag
 import type { ConversationUnits } from "../../store/conversation-units.js";
 import { type ConversationActors, type ConversationBooks, createConversationActors } from "../actor/conversation-actors.js";
 import { activateLoadedFleet } from "./fleet-activation.js";
+import { keptOpenings } from "./kept-openings.js";
 import { type LandMarks, landMarksAmender, markedOnLand } from "./land-marks.js";
 import type { BeginTurn, SettleFlush } from "../actor/conversation-decide.js";
 import { repeatedFailure, turnedAwayEntry, withdrawnEntry } from "../actor/turn-failure.js";
@@ -260,16 +261,6 @@ const rewriteIn =
         const changed = entry === undefined ? undefined : change(entry);
         if (changed !== undefined && changed !== entry) {
             replace(changed);
-        }
-    };
-
-// The books' `book`, over the fleet's own reader and writer.
-const bookInto =
-    (entryOf: (id: string) => PersistedAgent | undefined, replace: (entry: PersistedAgent) => void): ConversationBooks["book"] =>
-    (turn, now) => {
-        const booked = bookedEntry(turn, entryOf, now);
-        if (booked !== undefined) {
-            replace(booked);
         }
     };
 
@@ -724,6 +715,7 @@ export const createFleet = (
     // opening entry; both drained only once the write commits, so a failed one is retried by the next.
     const dirty = new Set<string>();
     const journalled = new Map<string, JournalledTurn>();
+    const openings = keptOpenings(store.agents);
     // Live account of each agent's commit message being drafted: drafting starts after the landing turn has ended, and a
     // finished report stays until the next land replaces it.
     const messageDrafts = new Map<string, LandedMessageDraft>();
@@ -760,7 +752,7 @@ export const createFleet = (
     // Every entry changed since the last write and every journal row owed with them, one transaction. Synchronous
     // underneath, so writes land in the order they were asked for; async only so a caller can await it like any write.
     const persist = async (): Promise<void> => {
-        if (dirty.size === 0 && journalled.size === 0) {
+        if (dirty.size === 0 && journalled.size === 0 && !openings.owing()) {
             return;
         }
         const changed: PersistedAgent[] = [];
@@ -773,11 +765,13 @@ export const createFleet = (
         const rows = [...journalled];
         store.transaction(() => {
             store.agents.save(changed);
+            openings.write();
             for (const [, turn] of rows) {
                 store.journal.putTurn(turn);
             }
         });
         dirty.clear();
+        openings.written();
         journalled.clear();
     };
 
@@ -901,11 +895,25 @@ export const createFleet = (
         // The turn's journal row rides with the entry that opens it, so neither is ever written without the other.
         open: (turn, now, inFlight) => {
             replace(openedEntry(entryOf(turn.conversationId), turn, entryOf, now));
+            openings.opened(turn.conversationId);
             if (inFlight !== undefined) {
                 journalled.set(turn.conversationId, inFlight);
             }
         },
-        book: bookInto(entryOf, replace),
+        book: (turn, now) => {
+            const booked = bookedEntry(turn, entryOf, now);
+            if (booked !== undefined) {
+                replace(booked);
+                openings.opened(turn.conversationId);
+            }
+        },
+        keepOpening: (turn, now) => {
+            const opening = bookedEntry(turn, entryOf, now);
+            if (opening !== undefined) {
+                openings.keep(withHomeTitle(opening));
+            }
+        },
+        dropOpening: openings.drop,
         settle: (id, flush, now) => rewrite(id, (entry) => settledEntry(entry, flush, now)),
         // The daemon's own sentence about a resume that never came; the original failure's classification goes with it.
         abandon: (id, failure, now) => rewrite(id, (entry) => ({ ...entry, ending: { kind: "failed", ...opt("failure", failure), own: true }, updatedAt: now })),
@@ -939,9 +947,13 @@ export const createFleet = (
         },
         queue: (id, queue) => {
             const entry = entryOf(id);
-            if (entry !== undefined) {
-                replace({ ...entry, queue });
+            if (entry === undefined) {
+                openings.queue(id, queue);
+                return;
             }
+            // One nothing ever waited in is no queue, as an entry nothing was queued on has none.
+            const { queue: _was, ...rest } = entry;
+            replace(queue.revision === 0 ? rest : { ...rest, queue });
         },
         hold: (id, hold) => {
             const entry = entryOf(id);
@@ -959,6 +971,7 @@ export const createFleet = (
             }
             store.journal.putTurn(turn);
         },
+        stageJournal: (id, turn) => void journalled.set(id, turn),
         unjournal: async (id) => {
             if (!journalled.delete(id)) {
                 store.journal.deleteTurn(id);
@@ -977,6 +990,7 @@ export const createFleet = (
                 staleLeftOpen.delete(id);
                 dirty.delete(id);
                 journalled.delete(id);
+                openings.opened(id);
             }
             standings.forget(ids);
             presences.forget(ids);
@@ -1064,7 +1078,7 @@ export const createFleet = (
             ...held,
             // Only while its turn runs: a settled card must not name the run it just finished as under way.
             ...(state?.phase.kind === "running" ? opt("run", state.phase.run) : {}),
-            ...queueClause(entry),
+            ...queueClause(entry, state),
             ...landingClause(entry, status),
         };
         // What a press does now and what its chat shows, off the card's own fields and the turn the actor holds

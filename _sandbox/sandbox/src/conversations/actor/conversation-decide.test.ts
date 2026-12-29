@@ -6,7 +6,7 @@ import type { JournalledTurn } from "../../store/journals/turn-journal.js";
 import { opt } from "../../opt.js";
 import type { Ending, FailedEnding, PersistedAgent } from "../registry/agents-store.js";
 import { type BeginTurn, type ConversationEffect, type ConversationEvent, decide, type SettleFlush } from "./conversation-decide.js";
-import { hold, joined, NO_QUEUE, scheduled } from "./conversation-queue.js";
+import { hold, joined, NO_QUEUE, scheduled, storedQueue, taken } from "./conversation-queue.js";
 import { answers, repeatedFailure } from "./turn-failure.js";
 import { type ConversationState, type EntryBefore, freshRuntime, idleConversation, NO_USAGE, type ParkedCard, type StopEnding } from "./conversation-state.js";
 
@@ -66,6 +66,9 @@ const WAITING = joined(NO_QUEUE, QUEUED);
 // A booked message with an unbooked one waiting beside it: what a Stop holds, and what it leaves on its time.
 const LATER = { ...QUEUED, id: "m-2", turn: { ...QUEUED.turn, prompt: "then tag it", messageId: "m-2" } } as const;
 const MIXED = joined(scheduled(NO_QUEUE, LATER, { until: 90_000 }), QUEUED);
+// The same message on its way out with a run, and what waits once it left the queue ahead of another.
+const GOING = [{ run: "run-1", item: QUEUED }] as const;
+const AFTER_IT = taken(joined(WAITING, LATER), [QUEUED.id]);
 // What a settling turn showed of its own work, as settle-turn.ts notes it just ahead of the settle that files it.
 const PROOF: TurnProof = { at: 4_000, verification: "failing", check: "pnpm test" };
 const REACH: TurnReach = { at: 4_000, live: [{ path: `${STATE_DIR}/local/extensions/intentic-x`, extension: "intentic.x" }] };
@@ -96,6 +99,26 @@ const rows: readonly Row[] = [
         },
         effects: [
             { kind: "entry-opened", turn: OPENING },
+            { kind: "conversation-prompt", prompt: OPENING.prompt },
+            { kind: "broadcast" },
+            { kind: "persist" },
+        ],
+        reply: "begun",
+    },
+    {
+        name: "begin takes its run's words off the queue in the write that stores the turn",
+        from: { ...starting(), outgoing: GOING, queue: AFTER_IT },
+        event: { kind: "begin", turn: OPENING },
+        entry: SESSIONED,
+        to: {
+            ...idleConversation(AFTER_IT),
+            phase: { kind: "running", run: "run-1", startedAt: NOW, parked: [], stopping: undefined },
+            turn: { ...freshRuntime("run-1"), lastAt: NOW, endingBefore: { kind: "idle" }, entryBefore: standing(SESSIONED) },
+        },
+        effects: [
+            { kind: "entry-opened", turn: OPENING },
+            { kind: "queue-written", queue: AFTER_IT },
+            { kind: "session-prompt", sessionId: "s-0", prompt: OPENING.prompt },
             { kind: "conversation-prompt", prompt: OPENING.prompt },
             { kind: "broadcast" },
             { kind: "persist" },
@@ -458,6 +481,79 @@ const rows: readonly Row[] = [
         to: rewinding(),
         effects: [],
         reply: "archived",
+    },
+    {
+        name: "a claim takes its words out of the queue, and the queue on disk keeps them at its head",
+        from: { ...idle(), queue: joined(WAITING, LATER) },
+        event: { kind: "claim", run: "run-1", words: [QUEUED] },
+        entry: ENTRY,
+        to: { ...starting(), queue: AFTER_IT, outgoing: GOING },
+        effects: [{ kind: "queue-written", queue: storedQueue(AFTER_IT, GOING) }, { kind: "persist" }],
+        reply: "claimed",
+    },
+    {
+        name: "a claim whose words open the conversation keeps its opening on disk with them",
+        from: idle(),
+        event: { kind: "claim", run: "run-1", words: [QUEUED], opening: OPENING },
+        to: { ...starting(), outgoing: GOING },
+        effects: [{ kind: "opening-kept", turn: OPENING }, { kind: "queue-written", queue: storedQueue(NO_QUEUE, GOING) }, { kind: "persist" }],
+        reply: "claimed",
+    },
+    {
+        name: "a claim refused leaves its words where they wait",
+        from: { ...running(), queue: WAITING },
+        event: { kind: "claim", run: "run-2", words: [QUEUED] },
+        entry: ENTRY,
+        to: { ...running(), queue: WAITING },
+        effects: [],
+        reply: "busy",
+    },
+    {
+        name: "a message joining behind words on their way is written behind them",
+        from: { ...starting(), outgoing: GOING },
+        event: { kind: "queue-joined", item: LATER },
+        entry: ENTRY,
+        to: { ...starting(), outgoing: GOING, queue: joined(NO_QUEUE, LATER) },
+        effects: [{ kind: "queue-written", queue: storedQueue(joined(NO_QUEUE, LATER), GOING) }, { kind: "persist" }],
+    },
+    {
+        name: "a run's journal row filed over the last run's takes its words off the queue in the same write",
+        from: { ...starting(), outgoing: GOING, journal: { run: "run-0", entry: { ...IN_FLIGHT, run: { id: "run-0" } }, written: true } },
+        event: { kind: "journalled", run: "run-1", entry: CARRIED_FLIGHT },
+        entry: ENTRY,
+        to: { ...starting(), journal: { run: "run-1", entry: CARRIED_FLIGHT, written: true } },
+        effects: [{ kind: "journal-staged", entry: CARRIED_FLIGHT }, { kind: "queue-written", queue: NO_QUEUE }, { kind: "persist" }],
+    },
+    {
+        name: "a stop on a run whose turn has not begun holds its words on disk",
+        from: { ...starting(), outgoing: GOING },
+        event: { kind: "stop", ending: "stopped" },
+        entry: ENTRY,
+        to: { ...starting(), outgoing: [{ run: "run-1", item: QUEUED, stopped: true }] },
+        effects: [{ kind: "queue-written", queue: { ...storedQueue(NO_QUEUE, GOING), paused: "stopped" } }, { kind: "persist" }],
+    },
+    {
+        name: "a run over with no turn stored lets its words go from the disk, and another's stay",
+        from: { ...idle(), outgoing: [...GOING, { run: "run-2", item: LATER }] },
+        event: { kind: "words-over", run: "run-1" },
+        entry: ENTRY,
+        to: { ...idle(), outgoing: [{ run: "run-2", item: LATER }] },
+        effects: [{ kind: "queue-written", queue: storedQueue(NO_QUEUE, [{ run: "run-2", item: LATER }]) }, { kind: "persist" }],
+    },
+    {
+        name: "a run over with no turn stored for a conversation it would have opened takes its opening off the disk",
+        from: { ...idle(), outgoing: GOING },
+        event: { kind: "words-over", run: "run-1" },
+        to: idle(),
+        effects: [{ kind: "opening-dropped" }, { kind: "queue-written", queue: NO_QUEUE }, { kind: "persist" }],
+    },
+    {
+        name: "a run over with its turn stored has no words left to let go",
+        from: idle(),
+        event: { kind: "words-over", run: "run-1" },
+        entry: ENTRY,
+        to: idle(),
+        effects: [],
     },
     ...[starting(), running(), closing(), rewinding()].map((held) => ({
         name: `a claim under a ${held.phase.kind} conversation is refused`,

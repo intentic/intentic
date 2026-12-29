@@ -21,7 +21,7 @@ import { forgetProviderFailures, outageRetryDue, outageRetryFired, providerOutag
 import { sessionFor } from "../../../conversations/registry/routing.js";
 import { handoffFor, pressed, routingAsked, sameRuntime } from "./holds/handoff-way.js";
 import { consumeEntry, type JournalledTurn, parkedRestoreSpent, resumeBars, spendAttempt } from "../../../store/journals/turn-journal.js";
-import type { ConversationTurn, StartedRun, StartOptions, TurnStarter } from "../../../seams/turn-starter.js";
+import type { ConversationTurn, OpeningWords, StartedRun, StartOptions, TurnStarter } from "../../../seams/turn-starter.js";
 import { refusedBegin } from "../placement/turn-placement.js";
 import { conversationRun } from "./conversation-run.js";
 import { type RunOptions, startTurnRun, type TurnRun } from "./turn-runs.js";
@@ -246,12 +246,14 @@ export const fireHeldResume = async (
 // note as the whole prompt: the person wrote nothing, so nothing is recorded as theirs, and the agent is not handed a
 // word it would read as theirs. A door refusal is the sandbox's to keep, since no composer holds these words, so the
 // next press runs it again. A turn that ended while its run still unwinds is waited out, since its card already offers
-// this press. Undefined when a turn already holds the conversation; the caller reopens an archived one.
+// this press. Undefined when a turn already holds the conversation; the caller reopens an archived one. `words`: the
+// Continue that waited in the queue for this, which stays on disk until the turn is.
 export const carryOnTurn = async (
     services: Pick<Services, "agents" | "conversations" | "turns">,
     turn: ConversationTurn,
     how: Pick<ResumeRouting, "carry" | "handoff"> = {},
     byPerson?: true,
+    words?: OpeningWords,
 ): Promise<StartedRun | undefined> => {
     const { conversationId } = turn;
     if (services.conversations.state(conversationId)?.phase.kind === "closing") {
@@ -266,6 +268,7 @@ export const carryOnTurn = async (
         held === undefined
             ? { ...rest, prompt: CONTINUATION_NOTE, resume: "continued", ...opt("sessionId", sessionFor(services, turn)) }
             : { ...rerunOf(services, held, { ...routingAsked(turn), ...how }), ...pressPast(services, held, byPerson) },
+        ...(words === undefined ? [] : [{ words }]),
     );
     return started === "busy" || started === "archived" ? undefined : started;
 };
@@ -299,7 +302,7 @@ export const startConversationTurn = async (
     services: Services,
     body: TurnStarter["stream"],
     sent: ConversationTurn,
-    { attempts = 0, senderKeeps = false, continues }: StartOptions & Pick<RunOptions, "continues"> = {},
+    { attempts = 0, senderKeeps = false, continues, words }: StartOptions & Pick<RunOptions, "continues"> = {},
 ): Promise<TurnRun | BeginRefusal> => {
     const { conversationId, prompt } = sent;
     // A subagent's turn nobody watches is its parent's to send again: the parent hears its ending as it always has, and a
@@ -309,6 +312,7 @@ export const startConversationTurn = async (
         ...conversationRun(services, sent, { ...opt("continues", continues) }),
         journalled: true,
         attempts,
+        ...opt("words", words && { ...words, comesBack: senderKeeps }),
         observer: {
             awaiting: (awaiting, requestId) => services.events.publish("turn.awaiting", { conversationId, awaiting, requestId }),
             settled: (outcome, closing) => services.events.publish("turn.finished", { conversationId, prompt, speaker: sent.speaker, closing, outcome }),

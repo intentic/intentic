@@ -253,14 +253,38 @@ export const taken = (queue: TurnQueue, ids: readonly string[]): TurnQueue =>
         holdOf(queue),
     );
 
+// The queue with these messages at its head, booked by nothing, and held or not as `hold` says.
+const ahead = (queue: TurnQueue, items: readonly Omit<QueuedItem, "revision">[], hold: QueueHold | undefined): TurnQueue => {
+    const back = items.filter((item) => !queue.items.some((waiting) => waiting.id === item.id));
+    return next(queue, [...back.map((item) => rebooked({ ...item, revision: queue.revision + 1 }, undefined)), ...queue.items], hold);
+};
+
 /**
  * Puts back at the head what a refusal handed back, held until somebody says go, since sending it again as it is refuses
  * again, or what a stop called back before it was sent. A booked message behind them keeps its time.
  */
-export const returned = (queue: TurnQueue, items: readonly Omit<QueuedItem, "revision">[], reason: QueueHold = "refused"): TurnQueue => {
-    const back = items.filter((item) => !queue.items.some((waiting) => waiting.id === item.id));
-    return next(queue, [...back.map((item) => rebooked({ ...item, revision: queue.revision + 1 }, undefined)), ...queue.items], reason);
-};
+export const returned = (queue: TurnQueue, items: readonly Omit<QueuedItem, "revision">[], reason: QueueHold = "refused"): TurnQueue => ahead(queue, items, reason);
+
+/** A message out of the queue with the run that is to deliver it, whose turn nothing on disk holds yet (decide/outgoing-decide.ts). */
+export interface OutgoingItem {
+    readonly run: string;
+    readonly item: Omit<QueuedItem, "revision">;
+    // A stop landed on that run before its turn began.
+    readonly stopped?: true;
+}
+
+/**
+ * The queue as the entry stores it: what is on its way out still at its head, so a restart finds it where it was, ahead
+ * of what waits behind it. One a stop landed on is held there, as a stop holds what waits.
+ */
+export const storedQueue = (queue: TurnQueue, outgoing: readonly OutgoingItem[]): TurnQueue =>
+    outgoing.length === 0
+        ? queue
+        : ahead(
+              queue,
+              outgoing.map(({ item }) => item),
+              outgoing.some(({ stopped }) => stopped === true) ? "stopped" : holdOf(queue),
+          );
 
 /**
  * Holds the unbooked messages, for the reason given; nothing unbooked waiting has nothing to hold. A booked message is the

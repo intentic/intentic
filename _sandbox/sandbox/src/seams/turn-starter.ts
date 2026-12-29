@@ -29,8 +29,8 @@ import type { AskNextMessage, HandoffOffer } from "@intentic/sandbox-contract/sc
 import type { SessionOwner } from "@intentic/sandbox-contract/schemas/agents";
 import type { Caller } from "../auth/auth.js";
 import type { TurnErrand, TurnSpeaker } from "@intentic/sandbox-contract/schemas/speaker";
-import type { BeginRefusal } from "../conversations/actor/conversation-decide.js";
-import type { QueueChange, TurnQueue } from "../conversations/actor/conversation-queue.js";
+import type { BeginRefusal, BeginTurn } from "../conversations/actor/conversation-decide.js";
+import type { QueueChange, QueuedItem, TurnQueue } from "../conversations/actor/conversation-queue.js";
 
 // How a subsystem starts or drives a conversation's turn without importing the turn engine: it names this port in its
 // deps, and composition hands it the engine's own implementation (agent/run/turn/turn-doors.ts).
@@ -173,6 +173,15 @@ export interface Said {
 export interface StartedRun {
     readonly id: string;
     readonly frames: () => AsyncGenerator<AgentEvent>;
+    // Settles once the words it was started with (StartOptions.words) are on disk, and rejects where they could not be.
+    readonly stored?: Promise<unknown> | undefined;
+}
+
+// The messages a turn is started with, as the queue keeps them, and the opening of the conversation they open, for one with
+// no entry yet.
+export interface OpeningWords {
+    readonly items: readonly Omit<QueuedItem, "revision">[];
+    readonly opening?: BeginTurn;
 }
 
 export interface StartOptions {
@@ -182,6 +191,9 @@ export interface StartOptions {
     // other start is the sandbox's own (a fix press, a peer's message, a re-run), so the sandbox is the only keeper a
     // refusal leaves.
     readonly senderKeeps?: boolean;
+    // The words a person, an agent or the sandbox was told went with this turn, taken off the queue where they waited in it
+    // and kept on disk until the turn itself is stored. Absent on a turn no message started, whose starter keeps its own.
+    readonly words?: OpeningWords;
 }
 
 export interface DetachedRunOptions {

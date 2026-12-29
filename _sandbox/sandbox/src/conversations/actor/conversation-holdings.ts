@@ -3,7 +3,7 @@ import type { AgentEvent, AttachFrame } from "@intentic/sandbox-contract/events/
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import type { Departure } from "../departure/departure.js";
 import type { ConversationActors, ConversationObserver } from "./conversation-actors.js";
-import type { ClaimOutcome } from "./conversation-decide.js";
+import type { ClaimOutcome, ConversationEvent } from "./conversation-decide.js";
 import type { QueuedItem } from "./conversation-queue.js";
 import { keepsWaiting } from "./queue-waits.js";
 
@@ -225,6 +225,9 @@ export interface LiveRun {
     readonly attach: (fellBehind: () => Error, signal?: AbortSignal) => AttachedRun;
     // Raw frames from this instant on.
     readonly frames: () => AsyncGenerator<AgentEvent>;
+    // Settles once the words it opens on are on disk with its claim, and rejects where that write failed: until then its
+    // sender still has the only copy. Absent on a stand-in, and before it is claimed.
+    stored?: Promise<unknown> | undefined;
     // False for a run started through the unjournalled door on purpose (a loop's iteration, whose loop keeps its own
     // books and starts the next one after a restart); absent or true for one the turn journal is meant to hold.
     readonly journalled?: boolean;
@@ -236,14 +239,29 @@ export const RUNS: Holding<LiveRun> = { name: "turn runs" };
 /**
  * Takes the conversation for `run` from this instant, ahead of all its turn awaits before its own `begin` (its record
  * opened, what it runs on decided, its preflight passed), so of two starts in one moment the second is told `busy` and
- * the card reads the turn as on its way; else names why it may not.
+ * the card reads the turn as on its way; else names why it may not. `words`: what the run is to deliver, on disk until its
+ * turn is (decide/outgoing-decide.ts).
  */
-export const claimRun = (actors: Pick<ConversationActors, "holdings" | "send">, conversationId: string, run: LiveRun): ClaimOutcome => {
-    const { reply } = actors.send(conversationId, { kind: "claim", run: run.id });
+export const claimRun = (
+    actors: Pick<ConversationActors, "holdings" | "send">,
+    conversationId: string,
+    run: LiveRun,
+    words: Pick<Extract<ConversationEvent, { kind: "claim" }>, "words" | "opening"> = {},
+): ClaimOutcome => {
+    const { reply, settled } = actors.send(conversationId, { kind: "claim", run: run.id, ...words });
     if (reply === "claimed") {
+        run.stored = settled;
         actors.holdings(RUNS).hold(conversationId, conversationId, run);
     }
     return reply;
+};
+
+/** The run is over with no turn stored for its words, and none of them on their way back to the queue: nothing keeps them on disk any more. */
+export const wordsOver = (actors: Pick<ConversationActors, "send" | "state">, conversationId: string, run: LiveRun): void => {
+    // Disposed under its run, as `freeRun` below.
+    if (actors.state(conversationId) !== undefined) {
+        actors.send(conversationId, { kind: "words-over", run: run.id });
+    }
 };
 
 /** The run has unwound: its conversation is free. One disposed under its run has nothing to free, and a send would make it an actor again. */

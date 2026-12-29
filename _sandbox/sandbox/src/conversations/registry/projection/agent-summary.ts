@@ -166,7 +166,11 @@ export const leftOpenFlag = (entry: PersistedAgent, state: ConversationState | u
     state?.phase.kind !== "running" && !now.stale && !goesOn(now) && leftOpenForYou(entry.leftOpen).length > 0 ? { leftOpen: true } : {};
 
 // Written onto the entry at every change, so a conversation no actor has heard of since a restart shows it too.
-export const queueClause = ({ queue }: PersistedAgent): Pick<AgentSummary, "queue"> => (queue === undefined ? {} : { queue: queueView(queue) });
+// Less what the entry keeps in it that is on its way out already (actor/decide/outgoing-decide.ts), which waits for nobody.
+export const queueClause = ({ queue }: PersistedAgent, state: ConversationState | undefined): Pick<AgentSummary, "queue"> => {
+    const waits = state !== undefined && state.outgoing.length > 0 ? state.queue : queue;
+    return waits === undefined || waits.revision === 0 ? {} : { queue: queueView(waits) };
+};
 
 // What the card says the conversation is: where it works, where it came from and as whom, its name, who answers for it
 // and what people left on it, and the settings its last turn ran under.

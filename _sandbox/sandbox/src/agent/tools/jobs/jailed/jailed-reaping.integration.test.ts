@@ -53,6 +53,8 @@ const jobIn = async (anchor: IsolationAnchor, command: string, conversationId = 
     return job;
 };
 
+const NO_TMUX = { server: undefined, panes: [] };
+
 // The turn is over and nothing of the conversation runs; a pane listing that holds none of the jail's, as tmux's own does.
 const reaper = (deps: Partial<ReaperDeps> = {}): ResourceReaper =>
     createResourceReaper({
@@ -63,7 +65,7 @@ const reaper = (deps: Partial<ReaperDeps> = {}): ResourceReaper =>
         liveSessionNames: () => new Set(),
         panePids: async () => new Map(),
         jailedJobs: () => jailedJobProcesses(actors),
-        tmux: { current: async () => ({ panes: [] }), activity: async () => ({ panes: [] }), fresh: async () => ({ panes: [] }) },
+        tmux: { current: async () => NO_TMUX, activity: async () => NO_TMUX, fresh: async () => NO_TMUX },
         scan: world.scan,
         onTmuxChange: () => () => undefined,
         onOwnerStopped: () => () => undefined,
