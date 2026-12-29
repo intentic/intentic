@@ -99,6 +99,10 @@ run timed-out buildkit_retry timed_out
             ],
             ["blob upload invalid", "error: failed to push: blob upload invalid"],
             [
+                "the same loss as `docker push` words it, after the layers it did take (killed 1.488.0)",
+                "74d97c428c51: Layer already exists\n54e759f01c6b: Pushed\nunknown blob",
+            ],
+            [
                 "an upload session GHCR lost at its closing PUT, the HTML page following on its own line (killed 1.463.0)",
                 "[core] #96 ERROR: failed to push ghcr.io/intentic/sandbox:core-1.463.0-amd64: unexpected status from PUT request to https://ghcr.io/v2/intentic/sandbox/blobs/upload/16.65b74476-8ea0-4f87-bcd0-8b117f76e0c5?digest=sha256%3A31091514903e014b2a595d52448cf10532b96c904184584a90601aa6e33e4bf3: 400 Bad Request: ",
             ],
@@ -426,7 +430,8 @@ for (const subject of SUBJECTS) {
     const compiled = [];
     for (const pattern of patterns) {
         try {
-            compiled.push({ pattern, regexp: new RegExp(pattern, "i") });
+            // `m`, since grep reads a line at a time: its ^ and $ are a line's.
+            compiled.push({ pattern, regexp: new RegExp(pattern, "im") });
         } catch (error) {
             problems.push(`${subject.script}: ${pattern} does not compile: ${error.message}`);
         }
