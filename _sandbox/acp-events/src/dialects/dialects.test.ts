@@ -1,5 +1,5 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import { GROK_DIALECT, KIMI_DIALECT } from "./index.js";
+import { GROK_DIALECT, type Json, KIMI_DIALECT } from "./index.js";
 import { fixture, replay } from "./replay.testing.js";
 
 // Recorded traffic replayed through each dialect (replay.testing.ts says where every fixture comes from).
@@ -58,6 +58,39 @@ test("Grok's subagents cancelled with the turn end as killed", () => {
     const ends = kinds(frames, "subagent_update").filter((event) => event.kind === "subagent_update" && event.status === "killed");
     expect(ends.length).toBeGreaterThanOrEqual(2);
     expect(reader.live("session-1").subagents).toEqual([]);
+});
+
+// Every prompt's figure as Grok recorded it, and the subagents it left out: those still running when the prompt was stopped.
+test.each<[string, string, readonly (readonly [number, number, number])[]]>([
+    ["a prompt's figure already includes the subagent it waited for", "grok-1.0.46-subagent-foreground.jsonl", [[69_762, 529, 37_888]]],
+    ["and one that finished in the background before it ended", "grok-1.0.46-subagent-background.jsonl", [[93_445, 618, 47_488]]],
+    [
+        "a subagent stopped with its prompt is counted beside it, whichever ended first",
+        "grok-1.0.46-subagent-stop.jsonl",
+        [[22_476, 321, 6_656], [13_659, 89, 1_152], [47_043, 968, 30_208], [13_659, 89, 1_152], [49_584, 786, 48_256]],
+    ],
+    ["a prompt the agent started itself counts as well", "grok-background-task.jsonl", [[69_127, 207, 35_968], [34_928, 219, 34_688]]],
+])("what Grok's prompts used: %s", (_title, recording, expected) => {
+    expect(replay(GROK_DIALECT, fixture(recording)).used).toEqual(
+        expected.map(([inputTokens, outputTokens, cachedReadTokens]) => ({
+            sessionId: "session-1",
+            usage: { totalTokens: inputTokens + outputTokens, inputTokens, outputTokens, cachedReadTokens, cachedWriteTokens: 0 },
+        })),
+    );
+});
+
+test("a Grok subagent left running when its prompt ended is counted once it ends, and a prompt that used nothing says nothing", () => {
+    const reader = GROK_DIALECT.reader();
+    const say = (sessionId: string, update: { readonly [key: string]: Json }) => reader.notification("_x.ai/session/update", { sessionId, update });
+    const ended = (sessionId: string, inputTokens: number) => say(sessionId, { sessionUpdate: "turn_completed", usage: { inputTokens, outputTokens: 0 } });
+    say("s", { sessionUpdate: "subagent_spawned", subagent_id: "a", parent_session_id: "s", child_session_id: "a" });
+    expect(ended("s", 100)).toMatchObject([{ sessionId: "s", used: [{ inputTokens: 100 }] }]);
+    expect(ended("a", 7)).toMatchObject([{ sessionId: "s", used: [{ inputTokens: 7 }] }]);
+    say("s", { sessionUpdate: "subagent_finished", subagent_id: "a", status: "completed" });
+    // The wake that reports it is a prompt of its own, whose figure the subagent is not in either.
+    expect(ended("s", 20)).toMatchObject([{ sessionId: "s", used: [{ inputTokens: 20 }] }]);
+    expect(ended("s", 0)).toEqual([]);
+    expect(say("s", { sessionUpdate: "turn_completed" })).toEqual([]);
 });
 
 test("Grok's ask-user request is the shared question card, answered in Grok's own shape", () => {

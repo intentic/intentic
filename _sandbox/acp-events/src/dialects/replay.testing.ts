@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { SessionNotification } from "@agentclientprotocol/sdk/unstable";
+import type { SessionNotification, Usage } from "@agentclientprotocol/sdk/unstable";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { sessionUpdateEvent } from "../events.js";
 import { type AcpDialect, childFrame, dialectReading, type DialectReader, type Json, placeUpdate, type VendorQuestion } from "./dialect.js";
@@ -22,6 +22,8 @@ export interface Line {
 export interface Replay {
     // Each frame with the session whose turn draws it.
     readonly frames: readonly { readonly sessionId: string; readonly event: AgentEvent }[];
+    // What the agent said its prompts used, with the session whose turn counts it.
+    readonly used: readonly { readonly sessionId: string; readonly usage: Usage }[];
     readonly questions: readonly VendorQuestion[];
     readonly reader: DialectReader;
 }
@@ -40,6 +42,7 @@ const CWD = "/workspace/project";
 export const replay = (dialect: AcpDialect, lines: readonly Line[], until = lines.length): Replay => {
     const reader = dialect.reader();
     const frames: { sessionId: string; event: AgentEvent }[] = [];
+    const used: { sessionId: string; usage: Usage }[] = [];
     const questions: VendorQuestion[] = [];
     for (const { direction, message } of lines.slice(0, until)) {
         if (direction !== "in" || message.method === undefined) {
@@ -64,7 +67,8 @@ export const replay = (dialect: AcpDialect, lines: readonly Line[], until = line
         }
         for (const read of reader.notification(message.method, params) ?? []) {
             frames.push(...read.events.map((event) => ({ sessionId: read.sessionId, event })));
+            used.push(...(read.used ?? []).map((usage) => ({ sessionId: read.sessionId, usage })));
         }
     }
-    return { frames, questions, reader };
+    return { frames, used, questions, reader };
 };

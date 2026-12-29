@@ -1,4 +1,4 @@
-import type { ToolCall, ToolCallUpdate } from "@agentclientprotocol/sdk/unstable";
+import type { ToolCall, ToolCallUpdate, Usage } from "@agentclientprotocol/sdk/unstable";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { SubagentStatus } from "@intentic/sandbox-contract/schemas/terminal";
 import type { z } from "zod";
@@ -11,7 +11,13 @@ import { type BackgroundedSchema, type CompletedSchema, type GrokTask, isSubagen
 interface Subagent {
     readonly session: string;
     readonly call: string;
+    // The session it runs in.
+    readonly child: string;
     finished: boolean;
+    // What its own prompts used, until a prompt of the session that spawned it ends: with the subagent finished, that
+    // prompt's figure includes it; with it still running none ever will, and it is counted `apart` from then on.
+    used: Usage[];
+    apart: boolean;
 }
 
 interface Task {
@@ -71,8 +77,9 @@ export const spawned = (state: GrokState, envelopeSession: string, update: z.inf
     const parent = update.parent_session_id ?? envelopeSession;
     const spawn = takeSpawn(state, parent, update.description?.trim());
     const at = home(state, parent, spawn?.call ?? update.subagent_id);
-    state.subagents.set(update.subagent_id, { session: parent, call: at.call, finished: false });
-    state.children.set(update.child_session_id ?? update.subagent_id, { parentSessionId: at.session, callId: at.call });
+    const child = update.child_session_id ?? update.subagent_id;
+    state.subagents.set(update.subagent_id, { session: parent, call: at.call, child, finished: false, used: [], apart: false });
+    state.children.set(child, { parentSessionId: at.session, callId: at.call });
     return { sessionId: at.session, events: [bornFrame(at.call, update, spawn?.background ?? false)] };
 };
 
@@ -91,6 +98,25 @@ export const finished = (state: GrokState, update: z.infer<typeof FinishedSchema
         state.wakes.add(known.session);
     }
     return [{ sessionId: home(state, known.session, "").session, events: [finishedFrame(known.call, update)] }];
+};
+
+// A prompt of the session ended, one the agent started itself included: the wake it was owed has come, and what it used
+// is said for the turn it belongs to, with that of the subagents its own figure leaves out (grok-turns.ts).
+export const turnCompleted = (state: GrokState, session: string, usage: Usage | undefined): DialectFrames[] => {
+    state.wakes.delete(session);
+    const used = usage === undefined ? [] : [usage];
+    const self = [...state.subagents.values()].find((subagent) => subagent.child === session);
+    const running = [...state.subagents.values()].filter((subagent) => subagent.session === session && !subagent.finished && !subagent.apart);
+    for (const subagent of running) {
+        subagent.apart = true;
+        used.push(...subagent.used);
+        subagent.used = [];
+    }
+    if (self !== undefined && !self.apart) {
+        self.used.push(...used);
+        return [];
+    }
+    return used.length === 0 ? [] : [{ sessionId: home(state, session, "").session, events: [], used }];
 };
 
 export const backgrounded = (state: GrokState, session: string, update: z.infer<typeof BackgroundedSchema>): void => {

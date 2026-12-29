@@ -9,7 +9,7 @@ import type {
 } from "@agentclientprotocol/sdk/unstable";
 import { acpSdk } from "./acp-sdk.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import { type AcpDialect, type ChildSession, type DialectReader, type Json, placeUpdate, type VendorQuestion } from "@intentic/acp-events/dialects";
+import { type AcpDialect, type ChildSession, type DialectFrames, type DialectReader, type Json, placeUpdate, type VendorQuestion } from "@intentic/acp-events/dialects";
 import { z } from "zod";
 import { decidePermission } from "./acp-permissions.js";
 import { recordOptions, type SessionOptions } from "@intentic/acp-events/model";
@@ -58,8 +58,14 @@ export interface SessionRouting extends SessionOptions {
     readonly dialect?: { readonly speaks: AcpDialect; readonly reader: DialectReader };
 }
 
-// Every bound turn hears that the dialect read something, with the frames for its own session.
-const deliver = (routing: SessionRouting, read: readonly { readonly sessionId: string; readonly events: readonly AgentEvent[] }[]): void => {
+// Every bound turn hears that the dialect read something, with the frames for its own session; what a session used is
+// kept for its turn's end, bound or not.
+const deliver = (routing: SessionRouting, read: readonly DialectFrames[]): void => {
+    for (const { sessionId, used = [] } of read) {
+        for (const usage of used) {
+            routing.usage.reported(sessionId, usage);
+        }
+    }
     for (const [sessionId, hooks] of routing.turns) {
         hooks.onFrames?.(read.flatMap((frames) => (frames.sessionId === sessionId ? frames.events : [])));
     }

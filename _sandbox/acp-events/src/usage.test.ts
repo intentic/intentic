@@ -2,8 +2,8 @@ import type { CumulativeUsage, SessionUpdate, Usage } from "@agentclientprotocol
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { type AnsweredPrompt, usageLedger } from "./usage.js";
 
-// What an ACP turn cost, from whichever of the three places its agent says it: per model call, on the prompt response, or
-// as the session's running total.
+// What an ACP turn cost, from whichever place its agent says it: per model call, per prompt in its own words, on the prompt
+// response, or as the session's running total.
 
 const frame = (inputTokens: number, outputTokens: number, cacheReadTokens = 0, cacheCreationTokens = 0): AgentEvent => ({ kind: "usage", inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens });
 const call = (usage: Usage): SessionUpdate => ({ sessionUpdate: "token_usage", usage });
@@ -71,9 +71,21 @@ describe("usage per model call", () => {
         expect(usage.taken("s-1", ended)).toBeUndefined();
     });
 
+    test("prompts an agent reports in its own words are summed, and give way to its calls", () => {
+        const usage = usageLedger();
+        usage.reported("s-1", { ...ran(1_000, 100), cachedReadTokens: 700 });
+        usage.reported("s-1", ran(50, 5));
+        expect(usage.taken("s-1", ended)).toEqual(frame(350, 105, 700));
+        usage.reported("s-1", ran(1_000, 100));
+        usage.heard("s-1", call(ran(100, 10)));
+        expect(usage.taken("s-1", ended)).toEqual(frame(100, 10));
+        expect(usage.taken("s-1", ended)).toBeUndefined();
+    });
+
     test("what reopening a session replays is not counted again", () => {
         const usage = usageLedger();
         usage.heard("s-1", call(ran(5_000, 500)));
+        usage.reported("s-1", ran(5_000, 500));
         usage.opened("s-1", "restored");
         usage.heard("s-1", call(ran(100, 10)));
         expect(usage.taken("s-1", ended)).toEqual(frame(100, 10));

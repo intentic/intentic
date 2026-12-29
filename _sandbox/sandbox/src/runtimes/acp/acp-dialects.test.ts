@@ -4,6 +4,7 @@ import { GROK_DIALECT, type Json } from "@intentic/acp-events/dialects";
 import { fixture } from "@intentic/acp-events/dialects/replay";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentRequest, ContainerCredential } from "../../agent/providers/agent-request.js";
+import { opt } from "../../opt.js";
 import { parkedCards } from "../../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { fakeAcpConnection } from "./__fixtures__/fake-acp-agent.js";
@@ -17,9 +18,9 @@ import type { AcpConnection } from "./acp-connection.js";
 
 const cards = parkedCards(memoryFleet().conversations);
 
-const request = (prompt: string): AgentRequest<ContainerCredential> => ({
+const request = (prompt: string, sessionId?: string): AgentRequest<ContainerCredential> => ({
     execution: unstubbed("execution", {}),
-    spec: { prompt, cwd: WORKSPACE_ROOT },
+    spec: { prompt, cwd: WORKSPACE_ROOT, ...opt("sessionId", sessionId) },
     policy: {},
     tools: {},
     credential: { kind: "container" },
@@ -27,10 +28,10 @@ const request = (prompt: string): AgentRequest<ContainerCredential> => ({
     signal: new AbortController().signal,
 });
 
-const run = async (connection: AcpConnection, onQuestion?: (event: Extract<AgentEvent, { kind: "question" }>) => void): Promise<AgentEvent[]> => {
+const run = async (connection: AcpConnection, onQuestion?: (event: Extract<AgentEvent, { kind: "question" }>) => void, sessionId?: string): Promise<AgentEvent[]> => {
     const agent = createAcpAgent({ acquire: async () => connection, drop: () => {} }, { inactivityMs: 10_000, maxTurnMs: 10_000 });
     const events: AgentEvent[] = [];
-    for await (const event of agent("replayed", { argv: ["replayed"], env: {} }, request("Fixture prompt"))) {
+    for await (const event of agent("replayed", { argv: ["replayed"], env: {} }, request("Fixture prompt", sessionId))) {
         events.push(event);
         if (event.kind === "question") {
             onQuestion?.(event);
@@ -45,6 +46,17 @@ test("Grok's subagent and its own calls land on the turn, under the call that sp
     expect(events).toContainEqual(expect.objectContaining({ kind: "tool_call", id: "subagent-1/call-2", parentToolUseId: "call-1", category: "execute" }));
     expect(events).toContainEqual(expect.objectContaining({ kind: "subagent_update", id: "call-1", status: "completed", summary: "4" }));
     expect(events.at(-1)).toEqual({ kind: "done" });
+});
+
+test("a Grok turn says what its prompt used, and one on a reopened session only its own", async () => {
+    const lines = fixture("grok-1.0.46-subagent-foreground.jsonl");
+    const usage = { kind: "usage" as const, inputTokens: 69_762 - 37_888, outputTokens: 529, cacheReadTokens: 37_888, cacheCreationTokens: 0 };
+    const started = await run(fakeAcpConnection(replayedAcpAgentApp(lines), { loadSession: false }, GROK_DIALECT));
+    expect(started.filter((event) => event.kind === "usage")).toEqual([usage]);
+    // Grok replays every earlier prompt's ending, its figure included, before it answers the load.
+    const history = fixture("grok-background-task.jsonl");
+    const reopened = await run(fakeAcpConnection(replayedAcpAgentApp(lines, [], history), { loadSession: true }, GROK_DIALECT), undefined, "session-1");
+    expect(reopened.filter((event) => event.kind === "usage")).toEqual([usage]);
 });
 
 test("a subagent's model calls are on the frame of the turn that spawned it", async () => {

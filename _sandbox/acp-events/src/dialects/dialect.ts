@@ -1,4 +1,4 @@
-import type { SessionNotification, ToolCall, ToolCallUpdate } from "@agentclientprotocol/sdk/unstable";
+import type { SessionNotification, ToolCall, ToolCallUpdate, Usage } from "@agentclientprotocol/sdk/unstable";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AskQuestion } from "@intentic/sandbox-contract/events/requests";
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
@@ -44,6 +44,9 @@ export interface VendorQuestion {
 export interface DialectFrames {
     readonly sessionId: string;
     readonly events: readonly AgentEvent[];
+    // What prompts of that session used, where the agent says it in a message of its own: for the connection's ledger
+    // (usage.ts `reported`), which puts it on the turn's one usage frame.
+    readonly used?: readonly Usage[];
 }
 
 // A session the agent opened for one of its subagents: its updates belong on its parent's turn, under the call that

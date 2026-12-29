@@ -13,15 +13,18 @@ import {
     resultFrames,
     spawned,
     taskCompleted,
+    turnCompleted,
 } from "./grok-state.js";
 import { FinishedSchema, GROK_SUBAGENT_STOP, ProgressSchema, SpawnedSchema } from "./grok-subagents.js";
 import { BackgroundedSchema, CompletedSchema, GROK_TASK_STOP } from "./grok-tasks.js";
+import { TurnCompletedSchema } from "./grok-turns.js";
 
 // xAI's Grok Build CLI (`grok agent stdio`). Written against 1.0.52, the engine store's pin (runtimes/grok-build), and
 // the 1.0.46–1.0.70 traffic Orca recorded (github.com/stablyai/orca at 5127e857010, src/main/acp/fixtures, MIT),
 // transcribed into this folder's fixtures. What it says beyond ACP:
 // - `_x.ai/session_notification` (and `_x.ai/session/update`): `{ sessionId, update }` with update kinds of its own:
-//   subagent_spawned/progress/finished, turn_completed, response_completed, retry_state.
+//   subagent_spawned/progress/finished, turn_completed (what the prompt used: grok-turns.ts), response_completed,
+//   retry_state.
 // - `_x.ai/task_backgrounded` / `_x.ai/task_completed`: a background task's life.
 // - `_x.ai/queue/changed`, `_x.ai/models/update`, `_x.ai/session/prompt_complete` and others: nothing a chat draws here.
 // - `_x.ai/ask_user_question`: its ask-user tool, a request (grok-questions.ts).
@@ -78,11 +81,8 @@ const envelopeFrames = (state: GrokState, { sessionId, update }: z.infer<typeof 
     if (completed.success) {
         return taskCompleted(state, sessionId, completed.data);
     }
-    const turn = z.looseObject({ sessionUpdate: z.literal("turn_completed") }).safeParse(update);
-    if (turn.success) {
-        state.wakes.delete(sessionId);
-    }
-    return [];
+    const turn = TurnCompletedSchema.safeParse(update);
+    return turn.success ? turnCompleted(state, sessionId, turn.data.usage) : [];
 };
 
 const grokReader = (): DialectReader => {

@@ -3,9 +3,10 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 
 /* WHAT AN ACP TURN COST, WHERE THE AGENT SAYS.
 
-   Agents say it in one of three places, by the age of the protocol they speak, and a turn is read from the first that
-   said anything (agentclientprotocol.com/rfds/token-usage, 2026-12-14):
+   Agents say it in one of four places, three of them by the age of the protocol they speak, and a turn is read from the
+   first that said anything (agentclientprotocol.com/rfds/token-usage, 2026-12-14):
    - `token_usage` updates, one per model call, sent only to a client that advertises `session.tokenUsage`. Their sum.
+   - A message of the agent's own as a prompt ends (Grok Build's `turn_completed`), which its dialect reads (dialects/).
    - `usage` on the prompt response, where the protocol had it before. Claude Code's and Codex's adapters send it only
      until a client advertises the above. The protocol called it the session's running totals, though some agents count
      the one turn: what this turn added is the difference from the last reading on the same session of the same process,
@@ -73,6 +74,8 @@ const usageTotals = (usage: Usage): Totals => {
 interface SessionUsage {
     // Its model calls' usage since the last frame.
     calls: Totals | undefined;
+    // Its prompts' usage since the last frame, as the agent's own messages say it.
+    prompts: Totals | undefined;
     // Its running total as last reported, and what that grew by since the last frame. Undefined until there is a reading
     // to count from.
     total: Totals | undefined;
@@ -95,6 +98,8 @@ export interface UsageLedger {
      * session, heard for the session that spawned it, whose running total already includes it.
      */
     readonly heard: (session: string, update: SessionUpdate, child?: boolean) => void;
+    /** What one whole prompt used, said in a message of the agent's own (dialects/dialect.ts `DialectFrames.used`). */
+    readonly reported: (session: string, usage: Usage) => void;
     /** The session's usage frame since the last one, as its turn ends however it does; undefined where it reported none. */
     readonly taken: (session: string, response: AnsweredPrompt | undefined) => AgentEvent | undefined;
     readonly forget: (session: string) => void;
@@ -103,7 +108,7 @@ export interface UsageLedger {
 export const usageLedger = (): UsageLedger => {
     const sessions = new Map<string, SessionUsage>();
     const of = (session: string): SessionUsage => {
-        const kept = sessions.get(session) ?? { calls: undefined, total: undefined, grown: undefined, answered: undefined, finer: false };
+        const kept = sessions.get(session) ?? { calls: undefined, prompts: undefined, total: undefined, grown: undefined, answered: undefined, finer: false };
         sessions.set(session, kept);
         return kept;
     };
@@ -115,6 +120,7 @@ export const usageLedger = (): UsageLedger => {
             } else {
                 // What a reopening replayed was used, and recorded, before it.
                 held.calls = undefined;
+                held.prompts = undefined;
                 held.grown = undefined;
             }
         },
@@ -137,10 +143,16 @@ export const usageLedger = (): UsageLedger => {
                 held.grown = plus(held.grown, added);
             }
         },
+        reported: (session, usage) => {
+            const held = of(session);
+            held.finer = true;
+            held.prompts = plus(held.prompts, usageTotals(usage));
+        },
         taken: (session, response) => {
             const held = of(session);
-            const { calls, grown } = held;
+            const { calls, prompts, grown } = held;
             held.calls = undefined;
+            held.prompts = undefined;
             held.grown = undefined;
             let answered: Totals | undefined;
             if (response?.usage != null) {
@@ -149,7 +161,7 @@ export const usageLedger = (): UsageLedger => {
                 held.answered = now;
                 held.finer = true;
             }
-            const used = calls ?? answered ?? (held.finer ? undefined : grown);
+            const used = calls ?? prompts ?? answered ?? (held.finer ? undefined : grown);
             return used === undefined
                 ? undefined
                 : { kind: "usage", inputTokens: used.input, outputTokens: used.output, cacheReadTokens: used.cacheRead, cacheCreationTokens: used.cacheWrite };
