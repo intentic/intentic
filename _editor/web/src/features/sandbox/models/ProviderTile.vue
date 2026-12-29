@@ -84,7 +84,7 @@ watch(
     <button
         v-tooltip.top="corner?.tip"
         type="button"
-        class="ui-row-select group relative flex aspect-square min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5"
+        class="ui-row-select group relative flex min-h-22 min-w-0 flex-col items-center justify-start gap-1 rounded-xl px-1 pt-2.5 pb-1.5"
         :class="{ 'ui-row-select-on': selected }"
         :aria-label="label"
         :aria-pressed="selected"
@@ -122,7 +122,7 @@ watch(
                 :class="line ? `opacity-0` : ``"
             />
         </span>
-        <!-- The line sits on the square's bottom edge, out of the flow: a sign-in starting must not grow the tile and shove the
+        <!-- The line sits on the tile's bottom edge, out of the flow: a sign-in starting must not grow the tile and shove the
              whole grid and the panel under it down, then up again when it landed. Its words fade in where they will stand, over the Free badge's place, which holds a tile's last line. -->
         <span
             class="absolute inset-x-2 bottom-1 h-4 truncate text-center text-[0.65rem] leading-4 transition-opacity"
