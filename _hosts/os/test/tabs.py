@@ -3,8 +3,10 @@
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import time
+import zlib
 
 
 def until(read):
@@ -16,14 +18,17 @@ def until(read):
     raise AssertionError(f"Timed out waiting for {read.__name__}")
 
 
-def window(title):
-    def windows(node):
+def windows():
+    def within(node):
         yield node
         for child in node["nodes"] + node["floating_nodes"]:
-            yield from windows(child)
+            yield from within(child)
 
-    tree = json.loads(subprocess.check_output(["swaymsg", "-r", "-t", "get_tree"]))
-    return next((w for w in windows(tree) if w["name"] == title), None)
+    return list(within(json.loads(subprocess.check_output(["swaymsg", "-r", "-t", "get_tree"]))))
+
+
+def window(title):
+    return next((w for w in windows() if w["name"] == title), None)
 
 
 def command(steps):
@@ -53,7 +58,7 @@ def check_box(x, width, top=80, title="Wide", surface=None):
 
 
 def check_picture(title, width, height):
-    """What the app shows in the window's place while a menu hangs over it (shell/places.rs `picture_of`)."""
+    """What the app shows in the window's place while a menu hangs over it (shell/picture.rs)."""
     one = window(title)["foreign_toplevel_identifier"]
     seen = None
 
@@ -69,6 +74,46 @@ def check_picture(title, width, height):
         until(whole)
     except AssertionError as error:
         raise AssertionError(f"Expected a picture of {title} alone, {width} {height}, and got {seen}") from error
+
+
+def check_corner(title, width, height, corner):
+    """A dialog is drawn over the window it is of (shell/picture.rs), whose picture is seen where the dialog leaves it free."""
+    one = window(title)["foreign_toplevel_identifier"]
+    seen = None
+
+    def open_there():
+        nonlocal seen
+        png = subprocess.check_output(["grim", "-t", "png", "-l", "0", "-T", one, "-"])
+        *size, _depth, kind = struct.unpack(">IIBB", png[16:26])
+        packed, at = b"", 8
+        while at < len(png):
+            length, chunk = struct.unpack(">I4s", png[at:at + 8])
+            packed += png[at + 8:at + 8 + length] if chunk == b"IDAT" else b""
+            at += length + 12
+        # Not packed, each row is as it is, after a byte that says so.
+        pixels, row = zlib.decompress(packed), size[0] * 4 + 1
+        at = [pixels[y * row + x * 4 + 1:][:4] for x, y in [(0, 0), (corner - 1, corner - 1), (corner, corner)]] if kind == 6 else None
+        seen = f"{size} pixels of kind {kind}, {at} at its corner"
+        return size == [width, height] and at == [bytes(4), bytes(4), b"\x00\xff\x00\xff"]
+
+    try:
+        until(open_there)
+    except AssertionError as error:
+        raise AssertionError(f"Expected {title} to be seen through at its corner, and got {seen}") from error
+
+
+def check_above(title, x, y, colour, others=()):
+    """The dialogs in sight are said the lowest first, by which their pictures are laid over one another (shell/picture.rs)."""
+
+    def above():
+        names = [w["name"] for w in windows() if w.get("visible") and w["name"] in (title, *others)]
+        pixel = subprocess.check_output(["grim", "-t", "ppm", "-g", f"{x},{y} 1x1", "-"])[-3:]
+        return names == [*others, title] and pixel == colour
+
+    try:
+        until(above)
+    except AssertionError as error:
+        raise AssertionError(f"Expected {title} to be seen at {x}, {y}, and to be said after {others}") from error
 
 
 def check_frame(title, x, y, width, height, room):
@@ -149,7 +194,29 @@ def check():
     check_frame("Shadowed", 0, 80, 1920, 1000, room=(1914, 997))
     bar = window("Shadowed")["deco_rect"]["height"]
     check_picture("Shadowed", 1914, 997 - bar)
-    command(f'[con_id={shadowed}] border none, move container to workspace "99:Out of sight"')
+    # A dialog of it is a window of its own, and stays over it whichever of them is pressed.
+    dialog = until(lambda: window("Dialog"))["id"]
+    command(f'[con_id={shadowed}] border none, resize set 1920 px 1000 px, move absolute position 0 px 80 px; '
+            f'[con_id={dialog}] mark --add intentic-over-{dialog}-{shadowed}, floating enable, border pixel 1, '
+            'move container to workspace "1", move absolute position 809 px 499 px')
+    check_above("Dialog", 960, 580, b"\x00\xff\x00")
+    check_corner("Dialog", 300, 160, corner=20)
+    check_picture("Shadowed", 1920, 1000)
+    click(100, "Shadowed")
+    check_above("Dialog", 960, 580, b"\x00\xff\x00")
+    click(960, "Dialog", y=580)
+    # Two of them are as they were moved there last, which nobody typed in since.
+    command(f'[con_id={small}] mark --replace intentic-over-{small}-{shadowed}, move container to workspace "1", '
+            "resize set 400 px 200 px, move absolute position 900 px 500 px")
+    check_above("Small", 960, 580, b"\x00\x00\xff", others=["Dialog"])
+    command(f'[con_id={dialog}] move container to workspace "99:Out of sight"')
+    command(f'[con_id={dialog}] move container to workspace "1", move absolute position 809 px 499 px')
+    check_above("Dialog", 960, 580, b"\x00\xff\x00", others=["Small"])
+    click(100, "Shadowed")
+    check_above("Dialog", 960, 580, b"\x00\xff\x00", others=["Small"])
+    command(f'[con_id={small}] mark --replace intentic-tab-{small}, move container to workspace "99:Out of sight"')
+    command(f'[con_id={dialog}] move container to workspace "99:Out of sight"')
+    command(f'[con_id={shadowed}] move container to workspace "99:Out of sight"')
     command(f'[con_id={small}] move container to workspace "1"')
 
     # The small window of a video stays above a tab that comes after it, and above one that is pressed.
@@ -172,7 +239,7 @@ default_border none
 default_floating_border none
 xwayland disable
 focus_follows_mouse no
-assign [title="^(Wide|Small|Shadowed)$"] workspace "99:Out of sight"
+assign [title="^(Wide|Small|Shadowed|Dialog)$"] workspace "99:Out of sight"
 """)
 with subprocess.Popen(["sway", "-c", config]) as sway:
     try:

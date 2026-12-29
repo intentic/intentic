@@ -24,6 +24,19 @@ static void cast_shadow(GtkWidget *widget, gpointer data) {
     gdk_window_set_shadow_width(gtk_widget_get_window(widget), SHADOW, SHADOW, SHADOW, SHADOW);
 }
 
+// A dialog with a corner that is no part of it, as the round ones of most are not.
+static const int CORNER = 20;
+
+static gboolean paint_dialog(GtkWidget *widget, cairo_t *cr, gpointer data) {
+    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+    cairo_set_source_rgb(cr, 0, 1, 0);
+    cairo_paint(cr);
+    cairo_rectangle(cr, 0, 0, CORNER, CORNER);
+    cairo_set_source_rgba(cr, 0, 0, 0, 0);
+    cairo_fill(cr);
+    return TRUE;
+}
+
 int main(int argc, char **argv) {
     gtk_init(&argc, &argv);
     // The browser under the native tab should receive clicks on the divider and the neighbouring panes.
@@ -62,5 +75,15 @@ int main(int argc, char **argv) {
     gtk_window_move(GTK_WINDOW(edge), 0, -40);
     g_signal_connect(edge, "draw", G_CALLBACK(paint_shadowed), NULL);
     gtk_widget_show(edge);
+
+    GtkWidget *dialog = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    gtk_window_set_title(GTK_WINDOW(dialog), "Dialog");
+    gtk_window_set_decorated(GTK_WINDOW(dialog), FALSE);
+    gtk_window_set_transient_for(GTK_WINDOW(dialog), GTK_WINDOW(shadowed));
+    gtk_window_set_default_size(GTK_WINDOW(dialog), 300, 160);
+    gtk_widget_set_app_paintable(dialog, TRUE);
+    gtk_widget_set_visual(dialog, gdk_screen_get_rgba_visual(gtk_widget_get_screen(dialog)));
+    g_signal_connect(dialog, "draw", G_CALLBACK(paint_dialog), NULL);
+    gtk_widget_show(dialog);
     gtk_main();
 }

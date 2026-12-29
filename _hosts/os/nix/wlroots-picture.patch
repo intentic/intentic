@@ -1,9 +1,26 @@
 A picture of a window (sway-picture.patch) is as large as what is drawn of it. A shadow that is a surface of its own is cut away
-whole, and was still counted.
+whole, and was still counted. And what a window leaves free is seen through in it: the round corners of a dialog were black, over
+whatever the app has under that (its shell/picture.rs). Who does not ask how much is seen through has black there as before.
 
+--- a/include/wlr/types/wlr_scene.h
++++ b/include/wlr/types/wlr_scene.h
+@@ -250,6 +250,8 @@
+ 		uint8_t dmabuf_feedback_debounce;
+ 		bool prev_scanout;
+ 
++		bool see_through; // INTENTIC OS: where nothing is drawn, rather than black
++
+ 		bool gamma_lut_changed;
+ 		struct wlr_gamma_control_v1 *gamma_lut;
+ 		struct wlr_color_transform *gamma_lut_color_transform;
 --- a/types/ext_image_capture_source_v1/scene.c
 +++ b/types/ext_image_capture_source_v1/scene.c
-@@ -36,6 +36,11 @@
+@@ -1,3 +1,4 @@
++#include <drm_fourcc.h>
+ #include <limits.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -36,6 +37,11 @@
  
  static void _get_scene_node_extents(struct wlr_scene_node *node, int lx, int ly,
  		int *x_min, int *y_min, int *x_max, int *y_max) {
@@ -15,7 +32,7 @@ whole, and was still counted.
  	switch (node->type) {
  	case WLR_SCENE_NODE_TREE:;
  		struct wlr_scene_tree *scene_tree = wlr_scene_tree_from_node(node);
-@@ -71,6 +76,10 @@
+@@ -71,6 +77,10 @@
  	*box = (struct wlr_box){ .x = INT_MAX, .y = INT_MAX };
  	int x_max = INT_MIN, y_max = INT_MIN;
  	_get_scene_node_extents(node, lx, ly, &box->x, &box->y, &x_max, &y_max);
@@ -26,3 +43,33 @@ whole, and was still counted.
  	box->width = x_max - box->x;
  	box->height = y_max - box->y;
  }
+@@ -313,6 +323,7 @@
+ 	source->backend.buffer_caps = WLR_BUFFER_CAP_DMABUF | WLR_BUFFER_CAP_SHM;
+ 
+ 	wlr_output_init(&source->output, &source->backend, &output_impl, event_loop, NULL);
++	source->output.render_format = DRM_FORMAT_ARGB8888;
+ 
+ 	size_t output_num = ++last_output_num;
+ 	char name[64];
+@@ -323,6 +334,8 @@
+ 
+ 	struct wlr_scene *scene = scene_node_get_root(node);
+ 	source->scene_output = wlr_scene_output_create(scene, &source->output);
++	// INTENTIC OS: what the window leaves free, at round corners say, is seen through.
++	source->scene_output->see_through = true;
+ 
+ 	source->node_destroy.notify = source_handle_node_destroy;
+ 	wl_signal_add(&node->events.destroy, &source->node_destroy);
+--- a/types/scene/wlr_scene.c
++++ b/types/scene/wlr_scene.c
+@@ -2578,8 +2578,9 @@
+ 
+ 	wlr_render_pass_add_rect(render_pass, &(struct wlr_render_rect_options){
+ 		.box = { .width = buffer->width, .height = buffer->height },
+-		.color = { .r = 0, .g = 0, .b = 0, .a = 1 },
++		.color = { .r = 0, .g = 0, .b = 0, .a = scene_output->see_through ? 0 : 1 },
+ 		.clip = &background,
++		.blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+ 	});
+ 	pixman_region32_fini(&background);
+ 

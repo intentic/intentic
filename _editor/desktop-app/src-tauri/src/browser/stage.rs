@@ -214,6 +214,13 @@ impl Stage {
         self.place.map(|place| place.folds(self.folded))
     }
 
+    /// The place of tab `id`, whoever draws there, where these `panes` are in front, each with its part of the width.
+    pub fn pane_of(&self, id: u32, panes: &[(u32, f64)]) -> Option<Place> {
+        let at = panes.iter().position(|(tab, _)| *tab == id)?;
+        let shares: Vec<f64> = panes.iter().map(|(_, share)| *share).collect();
+        self.place()?.panes(&shares).get(at).copied()
+    }
+
     /// Whether the bar over what is in front is away (fold.rs), which a page that comes up is laid by at once: the host says
     /// its place anew only once it has drawn itself so.
     pub fn folds(&mut self, folded: bool) {
@@ -456,6 +463,23 @@ mod tests {
         assert_eq!(page(stage, id).ask, [id]);
         assert!(stage.drew(id));
         assert_eq!(laid(&page(stage, id)), [(id, true)]);
+    }
+
+    #[test]
+    fn a_tab_has_its_pane_whoever_draws_there() {
+        let mut stage = stage();
+        let split = [(1, 2.0), (2, 1.0)];
+        stage.next(&[(1, Front::Program, 2.0), (2, Front::Page, 1.0)]);
+        let said = stage.next(&[(1, Front::Program, 2.0), (2, Front::Page, 1.0)]);
+        assert_eq!(stage.pane_of(1, &split), Some(said.programs[0].1));
+        // The host has a picture there now, and no window stands in it.
+        stage.said(Some(PLACE), Vec::new(), &[1, 2], &[1], &[], &[1, 2]);
+        assert!(stage
+            .next(&[(1, Front::Program, 2.0), (2, Front::Page, 1.0)])
+            .programs
+            .is_empty());
+        assert_eq!(stage.pane_of(1, &split), Some(said.programs[0].1));
+        assert_eq!(stage.pane_of(3, &split), None);
     }
 
     #[test]

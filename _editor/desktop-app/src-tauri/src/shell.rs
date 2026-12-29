@@ -193,8 +193,13 @@ impl crate::seams::Screen for Answers {
     }
 
     #[cfg(target_os = "linux")]
-    fn picture_of(&self, _app: &tauri::AppHandle, window: i64) -> Option<Vec<u8>> {
-        picture::of(window)
+    fn picture_of(
+        &self,
+        _app: &tauri::AppHandle,
+        window: i64,
+        room: Option<(i64, i64)>,
+    ) -> Option<Vec<u8>> {
+        picture::of(window, room)
     }
 
     fn resized(&self, app: &tauri::AppHandle) {

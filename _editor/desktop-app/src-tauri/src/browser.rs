@@ -709,6 +709,11 @@ fn entitle(app: &AppHandle, label: &str) {
     view::entitle(app, label, &title);
 }
 
+/// How wide window `label` is, by which what stands in its tabs is laid.
+fn across(app: &AppHandle, label: &str) -> f64 {
+    view::stood(app, label).map_or(0.0, |stood| f64::from(stood.size.0) / stood.scale.max(0.1))
+}
+
 /// Every page of `label`'s as it should stand: those in front built and drawn where the host leaves room, the others
 /// out of sight, one in the place of another only once it has something to show (browser/stage.rs). Webviews are made and
 /// moved on the main thread alone.
@@ -722,9 +727,7 @@ fn draw(app: &AppHandle, label: &str) {
         // A face the frame is not showing keeps its tabs, out of sight with it.
         let drawn = host.is_drawn();
         let folded = fold::of(&handle, &label).is_some_and(|stands| stands.away);
-        // What stands in a tab is laid by the size the window has.
-        let across = view::stood(&handle, &label)
-            .map_or(0.0, |stood| f64::from(stood.size.0) / stood.scale.max(0.1));
+        let across = across(&handle, &label);
         // Where a page with another account keeps things, which is never where the others do.
         let session_of = |tab: &Tab, session: &pages::Session| match (tab.account, session) {
             (Some(account), pages::Session::Kept(own)) => {
@@ -2523,17 +2526,23 @@ fn page_in_front(webview: &View) -> Option<View> {
 pub async fn browser_picture(webview: View, id: u32) -> Result<tauri::ipc::Response, String> {
     refused(&webview)?;
     let app = webview.app_handle();
-    let window = {
+    let across = across(app, webview.label());
+    let (window, room) = {
         let browser = app.state::<Browser>();
         let hosts = browser.hosts();
         let host = hosts.get(webview.label());
-        host.and_then(|host| host.tabs.get(id))
-            .map(|tab| tab.window)
+        let place = host.and_then(|host| host.stage.pane_of(id, &host.tabs.panes()));
+        let room = place.map(|place| place.over(across));
+        (
+            host.and_then(|host| host.tabs.get(id))
+                .map(|tab| tab.window),
+            room.map(|room| (room.width as i64, room.height as i64)),
+        )
     };
     let picture = match (window, view_of(app, id)) {
         (Some(Some(window)), _) => {
             let app = app.clone();
-            let taken = move || crate::seams::screen().picture_of(&app, window);
+            let taken = move || crate::seams::screen().picture_of(&app, window, room);
             tauri::async_runtime::spawn_blocking(taken)
                 .await
                 .unwrap_or_default()

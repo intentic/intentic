@@ -57,7 +57,7 @@ impl Rect {
     }
 
     /// One this large in the middle of it, or as large as it is.
-    fn middle(self, (width, height): (i64, i64)) -> Self {
+    pub fn middle(self, (width, height): (i64, i64)) -> Self {
         let (width, height) = (width.min(self.width), height.min(self.height));
         Rect {
             x: self.x + (self.width - width) / 2,
@@ -181,6 +181,16 @@ pub(super) fn called(window: &Value) -> String {
         .collect()
 }
 
+/// The window that `window`, a dialog, stands over, by its mark. Pure.
+pub(super) fn over(window: &Value) -> Option<i64> {
+    let id = window["id"].as_i64()?.to_string();
+    let marks = window["marks"].as_array()?.iter();
+    marks.filter_map(Value::as_str).find_map(|mark| {
+        let (own, of) = mark.strip_prefix(OVER)?.split_once('-')?;
+        (own == id).then(|| of.parse().ok()).flatten()
+    })
+}
+
 fn slug_of(window: &Value) -> Option<String> {
     sandbox_tier(window)?;
     window["sandbox_app_id"].as_str().map(str::to_string)
@@ -205,13 +215,9 @@ impl Programs {
         let pid = window["pid"].as_i64()?;
         let marks = window["marks"].as_array().into_iter().flatten();
         let marks: Vec<&str> = marks.filter_map(Value::as_str).collect();
-        let over = marks.iter().find_map(|mark| {
-            let (own, of) = mark.strip_prefix(OVER)?.split_once('-')?;
-            (own == id.to_string()).then(|| of.parse().ok()).flatten()
-        });
         let in_tab = marks.iter().find(|mark| mark.starts_with(IN_TAB));
         let floats = window["type"] == "floating_con";
-        let kind = match (over, in_tab) {
+        let kind = match (over(window), in_tab) {
             (Some(of), _) => Kind::OverWindow(of),
             // Every one of them floats by now, whatever it did as it opened.
             (None, Some(mark)) => Kind::Tab {

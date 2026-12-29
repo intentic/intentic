@@ -48,12 +48,7 @@ impl Frame {
     }
 
     pub fn of_png(bytes: &[u8]) -> Option<Self> {
-        let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
-        decoder.set_transformations(png::Transformations::normalize_to_color8());
-        let mut reader = decoder.read_info().ok()?;
-        let mut held = vec![0; reader.output_buffer_size()?];
-        let info = reader.next_frame(&mut held).ok()?;
-        held.truncate(info.buffer_size());
+        let (info, held) = unpacked(bytes, png::Transformations::normalize_to_color8())?;
         let rgb = match info.color_type {
             png::ColorType::Rgb => held,
             png::ColorType::Rgba => held
@@ -66,6 +61,13 @@ impl Frame {
             _ => return None,
         };
         Self::whole(info.width, info.height, rgb)
+    }
+
+    /// The size of a PNG and its pixels, four bytes each: the fourth is how little is seen through.
+    pub fn rgba_of_png(bytes: &[u8]) -> Option<((u32, u32), Vec<u8>)> {
+        let kept = png::Transformations::normalize_to_color8() | png::Transformations::ALPHA;
+        let (info, held) = unpacked(bytes, kept)?;
+        (info.color_type == png::ColorType::Rgba).then_some(((info.width, info.height), held))
     }
 
     /// Four bytes a pixel, as a page's canvas takes them.
@@ -116,6 +118,16 @@ impl Frame {
     pub fn png(&self) -> Result<Vec<u8>, String> {
         png_of((self.width, self.height), png::ColorType::Rgb, &self.rgb)
     }
+}
+
+fn unpacked(bytes: &[u8], kept: png::Transformations) -> Option<(png::OutputInfo, Vec<u8>)> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(kept);
+    let mut reader = decoder.read_info().ok()?;
+    let mut held = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut held).ok()?;
+    held.truncate(info.buffer_size());
+    Some((info, held))
 }
 
 /// Packed soon rather than small: somebody waits for each of these, who pressed a key or a sign on the bar.

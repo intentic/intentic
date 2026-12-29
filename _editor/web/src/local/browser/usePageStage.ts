@@ -90,7 +90,8 @@ const imageOf = async (picture: Promise<Blob | undefined>): Promise<ImageBitmap 
  *  app has it (its shell/programs.rs). */
 const middleOf = (size: number): string => `max(0px, round(down, 50% - ${size / 2}px, 1px))`;
 
-/** A page's picture is in the screen's pixels, and fills its place. A window's is as large as that is. */
+/** A page's picture is in the screen's pixels, and fills its place. A window's is as large as that is, or, with its dialogs over it,
+ *  as its place. */
 const draw = async (canvas: HTMLCanvasElement, image: ImageBitmap, isWindow: boolean): Promise<void> => {
     [canvas.width, canvas.height] = [image.width, image.height];
     [canvas.style.left, canvas.style.top] = isWindow ? [middleOf(image.width), middleOf(image.height)] : [``, ``];

@@ -261,8 +261,14 @@ pub trait Screen: Sync {
     fn keyboard_to(&self, _app: &AppHandle, _window: i64) {}
     /// The tab of one was closed: it is to end, or, `stays`, only to be out of sight.
     fn ends(&self, _app: &AppHandle, _window: i64, _stays: bool) {}
-    /// What one shows now, frame and all, as image bytes. Blocks.
-    fn picture_of(&self, _app: &AppHandle, _window: i64) -> Option<Vec<u8>> {
+    /// What one shows now, frame and dialogs and all, as image bytes: as large as it is, or as the `room` of its tab where
+    /// that is known. Blocks.
+    fn picture_of(
+        &self,
+        _app: &AppHandle,
+        _window: i64,
+        _room: Option<(i64, i64)>,
+    ) -> Option<Vec<u8>> {
         None
     }
 

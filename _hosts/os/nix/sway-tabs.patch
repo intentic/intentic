@@ -4,9 +4,12 @@ A client may commit a buffer larger than requested, e.g. Discord in a
 three-way split. Keep the requested box, center smaller surfaces and clip
 even client-side decorations. Menus and separate dialogs keep their normal rules.
 
-The small window of a video that plays on once its tab was left (shell/programs.rs)
-stays above all of these: whichever of them is pressed or put in a tab next would
-cover it otherwise.
+Dialogs stay above all of these, and the small window of a video that plays on once
+its tab was left (shell/programs.rs) above those too: whichever window is pressed or
+put in a tab next would cover them otherwise, and a dialog under its own window is out
+of reach. Among themselves they are as the list of them says, lowest first, also when
+moved without the keyboard: sway alone leaves those where they were on the screen, and
+the pictures of them are laid over one another by that list (shell/picture.rs).
 
 --- a/include/sway/tree/container.h
 +++ b/include/sway/tree/container.h
@@ -16,7 +19,7 @@ cover it otherwise.
  
 +bool container_is_intentic_tab(struct sway_container *con);
 +
-+void containers_raise_intentic_small(list_t *floating);
++void containers_raise_intentic(list_t *floating);
 +
  bool container_has_mark(struct sway_container *container, char *mark);
  
@@ -27,7 +30,7 @@ cover it otherwise.
  		arrange_container(floater, floater->current.width, floater->current.height,
  			true, ws->gaps_inner);
  	}
-+	containers_raise_intentic_small(ws->current.floating);
++	containers_raise_intentic(ws->current.floating);
  }
  
  static void arrange_workspace_tiling(struct sway_workspace *ws,
@@ -78,7 +81,7 @@ cover it otherwise.
  			if (container->view->using_csd) {
  				container->saved_border = container->pending.border;
  				container->pending.border = B_CSD;
-@@ -1607,6 +1607,28 @@
+@@ -1607,6 +1607,41 @@
  	ipc_event_window(con, "mark");
  }
  
@@ -95,11 +98,24 @@ cover it otherwise.
 +	return has_mark_of(con, "intentic-tab-");
 +}
 +
-+void containers_raise_intentic_small(list_t *floating) {
-+	for (int i = 0; i < floating->length; ++i) {
-+		struct sway_container *con = floating->items[i];
-+		if (has_mark_of(con, "intentic-small-")) {
-+			wlr_scene_node_raise_to_top(&con->scene_tree->node);
++// From the highest down, so that whatever is in its place already is left there.
++void containers_raise_intentic(list_t *floating) {
++	const char *kinds[] = { "intentic-small-", "intentic-over-" };
++	struct wlr_scene_node *above = NULL;
++	for (size_t kind = 0; kind < sizeof(kinds) / sizeof(kinds[0]); ++kind) {
++		for (int i = floating->length - 1; i >= 0; --i) {
++			struct sway_container *con = floating->items[i];
++			if (!has_mark_of(con, kinds[kind])) {
++				continue;
++			}
++			struct wlr_scene_node *node = &con->scene_tree->node;
++			// One that has just opened may not be among the others yet.
++			if (above != NULL && above->parent == node->parent) {
++				wlr_scene_node_place_below(node, above);
++			} else {
++				wlr_scene_node_raise_to_top(node);
++			}
++			above = node;
 +		}
 +	}
 +}
@@ -107,14 +123,14 @@ cover it otherwise.
  bool container_has_mark(struct sway_container *con, char *mark) {
  	for (int i = 0; i < con->marks->length; ++i) {
  		char *item = con->marks->items[i];
-@@ -1630,6 +1652,7 @@
- 		// for the transaction to go through. We won't be reconfiguring
- 		// surfaces
+@@ -1632,6 +1667,7 @@
  		wlr_scene_node_raise_to_top(&floater->scene_tree->node);
-+		containers_raise_intentic_small(floater->pending.workspace->floating);
  
  		list_move_to_end(floater->pending.workspace->floating, floater);
++		containers_raise_intentic(floater->pending.workspace->floating);
  		node_set_dirty(&floater->pending.workspace->node);
+ 	}
+ }
 --- a/sway/tree/view.c
 +++ b/sway/tree/view.c
 @@ -1050,13 +1050,20 @@
