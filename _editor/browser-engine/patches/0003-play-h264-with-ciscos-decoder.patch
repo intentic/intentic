@@ -39,7 +39,7 @@ index f12e6684c..57fa712e9 100644
 +  {
 +    # Say that H.264 plays only where that library is.
 +    'name': 'intentic_media_codecs',
-+  }
++  },
  ]
 diff --git a/patch/patches/intentic_ffmpeg_codecs.patch b/patch/patches/intentic_ffmpeg_codecs.patch
 new file mode 100644

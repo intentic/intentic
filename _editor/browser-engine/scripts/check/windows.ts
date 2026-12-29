@@ -545,6 +545,14 @@ let pressed = 0; addEventListener("click", () => pressed++);
 let typed = 0; addEventListener("keydown", () => typed++);</script>`);
 });
 
+/** A connection that is open until the page closes it. Nothing else is said over it. */
+site.on("upgrade", ({ headers }, socket) => {
+    const key = createHash("sha1").update(`${headers["sec-websocket-key"]}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${key}\r\n\r\n`);
+    socket.on("data", () => socket.end());
+    socket.on("error", () => {});
+});
+
 /** A page of `/words` as the engine prints it. */
 let printed = Buffer.alloc(0);
 // A site as old ones are: its https is there and says nothing. Never at a `.test` name, whose https no browser tries.
@@ -794,6 +802,10 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         await app.run(8, "history.replaceState(null, '', '/two')");
         await pause(300);
         return !app.words.slice(before).some(({ say, page, loading }) => say === "loading" && page === 8 && loading === true);
+    });
+    await check("a link a page puts in later is the one it wrote", async () => {
+        const put = "const box = document.createElement('div'); box.innerHTML = `<a href='?id=1&copy=gift'>Gift; copy</a> &#x;`;";
+        return (await app.run(8, `{ ${put} box.firstChild.getAttribute("href") + box.textContent }`)) === "?id=1&copy=giftGift; copy &#x;";
     });
     await check("a page's new tab is the app's to open", async () => {
         await app.run(8, "void window.open('/tab')");
@@ -1085,21 +1097,25 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         app.send({ do: "closePage", page: 39 });
         return behind === "hidden" && wide === AREA.width && agents === "visible true";
     });
+    const behind = Array.from({ length: 13 }, (_, one) => 40 + one);
+    const [busy = 0, linked = 0, ...rest] = behind;
+    // How far each one's clock gets in three seconds.
+    const clocks = async (): Promise<Map<number, number>> => {
+        const ticks = (): Promise<number[]> => Promise.all(behind.map(async (page) => Number(await app.run(page, "ticks"))));
+        const before = await ticks();
+        await pause(3000);
+        return new Map((await ticks()).map((now, one) => [behind[one] ?? 0, now - (before[one] ?? 0)]));
+    };
+    let goesOn = false;
     await check("a page long behind others rests, but one that holds a lock, and does what it is asked once it is woken", async () => {
-        const pages = Array.from({ length: 13 }, (_, one) => 40 + one);
-        const [busy = 0, ...rest] = pages;
-        await Promise.all(pages.map((page) => app.open(page, `${at}/ticks`)));
+        await Promise.all(behind.map((page) => app.open(page, `${at}/ticks`)));
         await app.run(busy, "void navigator.locks.request('open', { mode: 'shared' }, () => new Promise(() => {}))");
-        const ticks = (): Promise<number[]> => Promise.all(pages.map(async (page) => Number(await app.run(page, "ticks"))));
-        const isResting = async (): Promise<boolean> => {
-            const before = await ticks();
-            await pause(3000);
-            const [went = 0, ...others] = (await ticks()).map((now, one) => now - (before[one] ?? 0));
-            return went > 0 && others.includes(0);
-        };
+        await app.run(linked, "globalThis.socket = new WebSocket(`ws://${location.host}`); void 0");
         let rests = false;
         for (let tries = 0; tries < 10 && !rests; tries += 1) {
-            rests = await isResting();
+            const went = await clocks();
+            rests = went.get(busy) !== 0 && rest.some((page) => went.get(page) === 0);
+            goesOn = went.get(linked) !== 0;
         }
         // Again and again, as the app does: woken once, it soon rests anew.
         const wake = (): Promise<unknown> => Promise.all(rest.map((page) => app.ask(page, "Page.setWebLifecycleState", { state: "active" })));
@@ -1107,10 +1123,20 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         const waking = setInterval(() => void wake(), 4000);
         const woken = await Promise.all(rest.map((page) => app.run(page, "new Promise((done) => setTimeout(() => done(true), 1000))")));
         clearInterval(waking);
-        for (const page of pages) {
+        return rests && woken.every((is) => is === true);
+    });
+    await check("one with a connection open goes on, and rests once that is closed", async () => {
+        const isOpen = await app.run(linked, "socket.readyState === WebSocket.OPEN");
+        await app.run(linked, "socket.close()");
+        // The engine looks at it once a minute.
+        let rests = false;
+        for (let tries = 0; tries < 25 && !rests; tries += 1) {
+            rests = (await clocks()).get(linked) === 0;
+        }
+        for (const page of behind) {
             app.send({ do: "closePage", page });
         }
-        return rests && woken.every((is) => is === true);
+        return goesOn && isOpen === true && rests;
     });
     await check("the app may answer in a site's place, in a page and in a window it opened, and the site hears nothing", async () => {
         const [opened, judged] = [app.words.length, new Set<boolean | undefined>()];
@@ -1417,7 +1443,10 @@ const accounts = async (begins: () => App, at: string): Promise<void> => {
         const { promise, resolve: goOn } = Promise.withResolvers<void>();
         held.set("last.bin", promise);
         const file = join(home, "saved/last.bin");
-        const isSaid = (as: string) => (word: Word): boolean => word.say === "fetched" && word.path === file && word.state === as;
+        const isSaid =
+            (as: string) =>
+            (word: Word): boolean =>
+                word.say === "fetched" && word.path === file && word.state === as;
         await after.run(3, "void (location.href = '/slow/last.bin')");
         await after.until("it to be on its way", (word) => isSaid("going")(word) && (word.received ?? 0) > 0);
         after.send({ do: "closePage", page: 3 });

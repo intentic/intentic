@@ -1,0 +1,95 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: intentic <agent@intentic.dev>
+Date: Tue, 29 Dec 2026 11:20:00 +0000
+Subject: [PATCH] Read character references in links as HTML says
+
+Ours: innerHTML goes through Blink's fast parser, which is to leave to the ordinary one what it does not know. It takes only
+references that end in `;`, but looks for that `;` past where a reference can end, and does not say that it is in a link. So
+`<a href='?id=1&copy=gift'>Gift; copy</a>` led to `?id=1©=gift`, where every other browser goes to `?id=1&copy=gift`. `&#x;`
+is no reference either, and became a replacement character; a NUL next to an escape in a link should have, and did not.
+
+Delete this file once ScanHTMLCharacterReference() of html_document_parser_fastpath.cc passes the quote on by itself.
+---
+ patch/patch.cfg                               |  4 ++
+ .../intentic_fast_parser_references.patch     | 58 +++++++++++++++++++
+ 2 files changed, 62 insertions(+)
+ create mode 100644 patch/patches/intentic_fast_parser_references.patch
+
+diff --git a/patch/patch.cfg b/patch/patch.cfg
+index 5dabcb129..d151a6767 100644
+--- a/patch/patch.cfg
++++ b/patch/patch.cfg
+@@ -939,2 +939,6 @@ patches = [
+   },
++  {
++    # Blink's fast HTML parser reads `&copy=` in a link as the ordinary one does.
++    'name': 'intentic_fast_parser_references',
++  },
+ ]
+diff --git a/patch/patches/intentic_fast_parser_references.patch b/patch/patches/intentic_fast_parser_references.patch
+new file mode 100644
+index 000000000..ef400a08a
+--- /dev/null
++++ b/patch/patches/intentic_fast_parser_references.patch
+@@ -0,0 +1,58 @@
++diff --git third_party/blink/renderer/core/html/parser/html_document_parser_fastpath.cc third_party/blink/renderer/core/html/parser/html_document_parser_fastpath.cc
++index 79b28f9..6567211 100644
++--- third_party/blink/renderer/core/html/parser/html_document_parser_fastpath.cc
+++++ third_party/blink/renderer/core/html/parser/html_document_parser_fastpath.cc
++@@ -1166,7 +1166,7 @@ class HTMLFastPathParser {
++           return USpan{};
++         }
++         if (GetNext() == '&') {
++-          ScanHTMLCharacterReference(&uchar_buffer_);
+++          ScanHTMLCharacterReference(&uchar_buffer_, quote_char);
++         } else if (GetNext() == '\r') {
++           // Normalize "\r\n" to "\n" according to
++           // https://infra.spec.whatwg.org/#normalize-newlines.
++@@ -1177,6 +1177,11 @@ class HTMLFastPathParser {
++           }
++           uchar_buffer_.AddChar('\n');
++           ++pos_;
+++        } else if (GetNext() == '\0') [[unlikely]] {
+++          // Not text as it stands, see ScanAttrValue().
+++          return Fail(
+++              HtmlFastPathResult::kFailedParsingQuotedEscapedAttributeValue,
+++              USpan{});
++         } else {
++           // SAFETY: safe when pos_ != end_.
++           uchar_buffer_.AddChar(UNSAFE_BUFFERS(source_.data()[pos_]));
++@@ -1201,7 +1206,9 @@ class HTMLFastPathParser {
++     return uchar_buffer_;
++   }
++ 
++-  void ScanHTMLCharacterReference(UCharLiteralBufferType* out) {
+++  // `quote_char` is the quote an attribute value is in, and 0 in text.
+++  void ScanHTMLCharacterReference(UCharLiteralBufferType* out,
+++                                  UChar quote_char = 0) {
++     DCHECK_EQ(source_[pos_], '&');
++     ++pos_;
++     size_t start = pos_;
++@@ -1233,6 +1240,10 @@ class HTMLFastPathParser {
++     if (reference[0] == '#') {
++       UChar32 res = 0;
++       if (reference[1] == 'x' || reference[1] == 'X') {
+++        // Without a digit it is no reference, but text.
+++        if (reference.size() == kMinLength) {
+++          return Fail(HtmlFastPathResult::kFailedParsingCharacterReference);
+++        }
++         for (size_t i = 2; i < reference.size(); ++i) {
++           Char c = reference[i];
++           res *= 16;
++@@ -1289,7 +1300,9 @@ class HTMLFastPathParser {
++       SegmentedString input_segmented{input_string};
++       DecodedHTMLEntity entity;
++       bool not_enough_characters = false;
++-      if (!ConsumeHTMLEntity(input_segmented, entity, not_enough_characters) ||
+++      // Told of the quote, it leaves `&copy=` in an attribute value as it is.
+++      if (!ConsumeHTMLEntity(input_segmented, entity, not_enough_characters,
+++                             quote_char) ||
++           not_enough_characters) {
++         return Fail(HtmlFastPathResult::kFailedParsingCharacterReference);
++       }
+-- 
+2.47.3
+

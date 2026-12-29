@@ -1,0 +1,313 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: intentic <agent@intentic.dev>
+Date: Tue, 29 Dec 2026 11:20:00 +0000
+Subject: [PATCH] Start the GPU process again when its compositor is stuck
+
+Ours: Chromium's GPU watchdog looks at the GPU process's main thread alone. With the compositor's thread stuck by itself the
+process lives on, and every page of every window is black until the browser is started again. The watchdog's thread now looks
+at that one too, and ends the process where it ran nothing for a whole timeout while the main thread answered every time.
+Chromium starts a new one.
+
+Where it cannot tell it takes the compositor to be well: compositor_watch.h says when.
+
+Delete this file once GpuWatchdogThread watches VizCompositorThread.
+---
+ patch/patch.cfg                               |   4 +
+ patch/patches/intentic_compositor_watch.patch | 274 ++++++++++++++++++
+ 2 files changed, 278 insertions(+)
+ create mode 100644 patch/patches/intentic_compositor_watch.patch
+
+diff --git a/patch/patch.cfg b/patch/patch.cfg
+index 8a74a633e..8a0846662 100644
+--- a/patch/patch.cfg
++++ b/patch/patch.cfg
+@@ -947,2 +947,6 @@ patches = [
+   },
++  {
++    # A GPU process whose compositor thread is stuck ends, and a new one starts.
++    'name': 'intentic_compositor_watch',
++  },
+ ]
+diff --git a/patch/patches/intentic_compositor_watch.patch b/patch/patches/intentic_compositor_watch.patch
+new file mode 100644
+index 000000000..56d11ef6c
+--- /dev/null
++++ b/patch/patches/intentic_compositor_watch.patch
+@@ -0,0 +1,274 @@
++diff --git components/viz/service/main/BUILD.gn components/viz/service/main/BUILD.gn
++index f62d5e9..f2e3720 100644
++--- components/viz/service/main/BUILD.gn
+++++ components/viz/service/main/BUILD.gn
++@@ -13,6 +13,8 @@ source_set("main") {
++   defines = []
++ 
++   sources = [
+++    "compositor_watch.cc",
+++    "compositor_watch.h",
++     "viz_compositor_thread_runner.h",
++     "viz_compositor_thread_runner_impl.cc",
++     "viz_compositor_thread_runner_impl.h",
++diff --git components/viz/service/main/compositor_watch.cc components/viz/service/main/compositor_watch.cc
++new file mode 100644
++index 0000000..b821e9e
++--- /dev/null
+++++ components/viz/service/main/compositor_watch.cc
++@@ -0,0 +1,115 @@
+++// Copyright 2026 Intentic
+++// Use of this source code is governed by a BSD-style license that can be
+++// found in the LICENSE file.
+++
+++#include "components/viz/service/main/compositor_watch.h"
+++
+++#include <atomic>
+++#include <utility>
+++
+++#include "base/debug/debugger.h"
+++#include "base/functional/bind.h"
+++#include "base/functional/callback_helpers.h"
+++#include "base/logging.h"
+++#include "base/no_destructor.h"
+++#include "base/process/process.h"
+++#include "base/task/current_thread.h"
+++#include "base/task/task_observer.h"
+++#include "gpu/ipc/common/result_codes.h"
+++
+++namespace viz {
+++
+++namespace {
+++
+++// How many times in a timeout the main thread has to show that it runs.
+++constexpr int kLooks = 10;
+++
+++// Counts the tasks the compositor's thread has done. A process has one such
+++// thread, and this is never destroyed, so the thread need not let go of it.
+++class Done : public base::TaskObserver {
+++ public:
+++  static Done& Get() {
+++    static base::NoDestructor<Done> done;
+++    return *done;
+++  }
+++
+++  int count() const { return count_.load(std::memory_order_relaxed); }
+++
+++ private:
+++  void WillProcessTask(const base::PendingTask&, bool) override {}
+++  void DidProcessTask(const base::PendingTask&) override {
+++    count_.fetch_add(1, std::memory_order_relaxed);
+++  }
+++
+++  std::atomic<int> count_ = 0;
+++};
+++
+++}  // namespace
+++
+++CompositorWatch::CompositorWatch(
+++    base::TimeDelta timeout,
+++    scoped_refptr<base::SingleThreadTaskRunner> compositor,
+++    scoped_refptr<base::SingleThreadTaskRunner> main,
+++    base::OnceClosure end)
+++    : timeout_(timeout),
+++      compositor_(std::move(compositor)),
+++      main_(std::move(main)),
+++      end_(std::move(end)) {
+++  compositor_->PostTask(
+++      FROM_HERE, base::BindOnce([] {
+++        base::CurrentThread::Get()->AddTaskObserver(&Done::Get());
+++      }));
+++  Rest();
+++}
+++
+++CompositorWatch::~CompositorWatch() = default;
+++
+++void CompositorWatch::Rest() {
+++  looks_ = 0;
+++  answers_.InvalidateWeakPtrs();
+++  LookIn(timeout_);
+++}
+++
+++void CompositorWatch::LookIn(base::TimeDelta wait) {
+++  due_ = base::Time::Now() + wait;
+++  timer_.Start(FROM_HERE, wait, this, &CompositorWatch::Look);
+++}
+++
+++void CompositorWatch::Look() {
+++  const base::TimeDelta step = timeout_ / kLooks;
+++  if ((base::Time::Now() - due_).magnitude() > step ||
+++      (looks_ > 0 && (Done::Get().count() != done_ || !main_ran_))) {
+++    Rest();
+++    return;
+++  }
+++
+++  if (looks_ == kLooks) {
+++    if (base::debug::BeingDebugged()) {
+++      Rest();
+++    } else if (end_) {
+++      std::move(end_).Run();
+++    } else {
+++      LOG(ERROR) << "The compositor is stuck. Ending the GPU process.";
+++      base::Process::TerminateCurrentProcessImmediately(gpu::RESULT_CODE_HUNG);
+++    }
+++    return;
+++  }
+++
+++  if (looks_ == 0) {
+++    done_ = Done::Get().count();
+++    // Something to do for an idle thread. One that takes nothing any more has
+++    // ended, and is not stuck.
+++    if (!compositor_->PostTask(FROM_HERE, base::DoNothing())) {
+++      Rest();
+++      return;
+++    }
+++  }
+++  main_ran_ = false;
+++  main_->PostTaskAndReply(
+++      FROM_HERE, base::DoNothing(),
+++      base::BindOnce(&CompositorWatch::OnMainRan, answers_.GetWeakPtr()));
+++  ++looks_;
+++  LookIn(step);
+++}
+++
+++}  // namespace viz
++diff --git components/viz/service/main/compositor_watch.h components/viz/service/main/compositor_watch.h
++new file mode 100644
++index 0000000..5599866
++--- /dev/null
+++++ components/viz/service/main/compositor_watch.h
++@@ -0,0 +1,64 @@
+++// Copyright 2026 Intentic
+++// Use of this source code is governed by a BSD-style license that can be
+++// found in the LICENSE file.
+++
+++#ifndef COMPONENTS_VIZ_SERVICE_MAIN_COMPOSITOR_WATCH_H_
+++#define COMPONENTS_VIZ_SERVICE_MAIN_COMPOSITOR_WATCH_H_
+++
+++#include "base/functional/callback.h"
+++#include "base/memory/scoped_refptr.h"
+++#include "base/memory/weak_ptr.h"
+++#include "base/task/single_thread_task_runner.h"
+++#include "base/time/time.h"
+++#include "base/timer/timer.h"
+++
+++namespace viz {
+++
+++// Ends the GPU process where VizCompositorThread has run nothing for a whole
+++// timeout and the GPU main thread ran all the while. The GPU watchdog looks at
+++// the main thread alone, and with the compositor stuck every page stays black
+++// until the browser is started again.
+++//
+++// Lives on the watchdog's own thread, so there is one only where Chromium runs
+++// a watchdog. In doubt it takes the compositor to be well: a main thread that
+++// takes its time may be what the compositor waits for, and a look that comes
+++// too late or early tells of a suspended computer, a changed clock or a thread
+++// that was not let run.
+++class CompositorWatch {
+++ public:
+++  // `end` is only given by tests.
+++  CompositorWatch(base::TimeDelta timeout,
+++                  scoped_refptr<base::SingleThreadTaskRunner> compositor,
+++                  scoped_refptr<base::SingleThreadTaskRunner> main,
+++                  base::OnceClosure end = base::OnceClosure());
+++  CompositorWatch(const CompositorWatch&) = delete;
+++  CompositorWatch& operator=(const CompositorWatch&) = delete;
+++  ~CompositorWatch();
+++
+++ private:
+++  void Rest();
+++  void LookIn(base::TimeDelta wait);
+++  void Look();
+++  void OnMainRan() { main_ran_ = true; }
+++
+++  const base::TimeDelta timeout_;
+++  const scoped_refptr<base::SingleThreadTaskRunner> compositor_;
+++  const scoped_refptr<base::SingleThreadTaskRunner> main_;
+++  base::OnceClosure end_;
+++
+++  // The looks since the compositor was given something. None while at rest.
+++  int looks_ = 0;
+++  // How many tasks the compositor had done by then.
+++  int done_ = 0;
+++  // Whether the main thread ran what it was last given.
+++  bool main_ran_ = false;
+++  // By the clock on the wall, which goes on while the computer is suspended.
+++  base::Time due_;
+++  base::OneShotTimer timer_;
+++  // The answers that still count.
+++  base::WeakPtrFactory<CompositorWatch> answers_{this};
+++};
+++
+++}  // namespace viz
+++
+++#endif  // COMPONENTS_VIZ_SERVICE_MAIN_COMPOSITOR_WATCH_H_
++diff --git components/viz/service/main/viz_main_impl.cc components/viz/service/main/viz_main_impl.cc
++index 13224dc..515f452 100644
++--- components/viz/service/main/viz_main_impl.cc
+++++ components/viz/service/main/viz_main_impl.cc
++@@ -149,6 +149,9 @@ VizMainImpl::~VizMainImpl() {
++   // need to process commands from the host as it is shutting down.
++   receiver_.reset();
++ 
+++  // Before the thread it watches is torn down.
+++  compositor_watch_.Reset();
+++
++   // If the VizCompositorThread was started and owned by VizMainImpl, then this
++   // will block until the thread has been shutdown. All RootCompositorFrameSinks
++   // must be destroyed before now, otherwise the compositor thread will deadlock
++@@ -351,6 +354,13 @@ void VizMainImpl::CreateFrameSinkManagerInternal(
++ 
++   viz_compositor_thread_runner_->CreateFrameSinkManager(std::move(params),
++                                                         gpu_service_.get());
+++
+++  if (gpu::GpuWatchdogThread* watchdog = gpu_service_->watchdog_thread()) {
+++    compositor_watch_ = base::SequenceBound<CompositorWatch>(
+++        watchdog->task_runner(), watchdog->timeout(),
+++        base::WrapRefCounted(viz_compositor_thread_runner_->task_runner()),
+++        gpu_thread_task_runner_);
+++  }
++ }
++ 
++ void VizMainImpl::RequestBeginFrameForGpuService(bool toggle) {
++diff --git components/viz/service/main/viz_main_impl.h components/viz/service/main/viz_main_impl.h
++index 0146b89..0575b38 100644
++--- components/viz/service/main/viz_main_impl.h
+++++ components/viz/service/main/viz_main_impl.h
++@@ -12,12 +12,14 @@
++ #include "base/memory/unsafe_shared_memory_region.h"
++ #include "base/process/process_handle.h"
++ #include "base/task/single_thread_task_runner.h"
+++#include "base/threading/sequence_bound.h"
++ #include "base/threading/thread.h"
++ #include "build/build_config.h"
++ #include "components/discardable_memory/client/client_discardable_shared_memory_manager.h"
++ #include "components/viz/common/buildflags.h"
++ #include "components/viz/service/gl/gpu_log_message_manager.h"
++ #include "components/viz/service/gl/gpu_service_impl.h"
+++#include "components/viz/service/main/compositor_watch.h"
++ #include "components/viz/service/main/viz_compositor_thread_runner_impl.h"
++ #include "mojo/public/cpp/bindings/pending_receiver.h"
++ #include "mojo/public/cpp/bindings/pending_remote.h"
++@@ -216,6 +218,9 @@ class VizMainImpl : public mojom::VizMain {
++   // assumptions.
++   raw_ptr<VizCompositorThreadRunner> viz_compositor_thread_runner_ = nullptr;
++ 
+++  // Null where no GPU watchdog runs.
+++  base::SequenceBound<CompositorWatch> compositor_watch_;
+++
++   const scoped_refptr<base::SingleThreadTaskRunner> gpu_thread_task_runner_;
++ 
++   mojo::Receiver<mojom::VizMain> receiver_{this};
++diff --git gpu/ipc/service/gpu_watchdog_thread.h gpu/ipc/service/gpu_watchdog_thread.h
++index 60d936d..2604dad 100644
++--- gpu/ipc/service/gpu_watchdog_thread.h
+++++ gpu/ipc/service/gpu_watchdog_thread.h
++@@ -139,6 +139,8 @@ class GPU_IPC_SERVICE_EXPORT GpuWatchdogThread
++   // Continue the watchdog after a pause.
++   void ResumeWatchdog();
++ 
+++  base::TimeDelta timeout() const { return watchdog_timeout_; }
+++
++   // For gpu testing only. Return status for the watchdog tests
++   bool IsGpuHangDetectedForTesting();
++ 
+-- 
+2.47.3
+

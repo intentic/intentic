@@ -263,6 +263,11 @@ pub fn page_went() {
     }
 }
 
+/// The engine is about to end, and wants nothing of its own held by then.
+pub fn ends() {
+    drop(HELD.take());
+}
+
 /// The engine has ended, and writes nothing any more.
 pub fn ended() {
     sweep(&FORGOTTEN.take());

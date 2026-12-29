@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: intentic <agent@intentic.dev>
+Date: Tue, 29 Dec 2026 11:20:00 +0000
+Subject: [PATCH] Try localStorage again before throwing it away
+
+Ours: where the database of localStorage does not open, Chromium deletes what every site ever kept there and starts anew,
+even where it was only locked, or the disk busy. What is not damage is now tried again, four times within four seconds, and
+sites wait that long. After that, with damage, and in private windows, all is as it was. LevelDB tells of a missing file as
+of a busy disk, so a database with one is given up after those seconds and no longer at once.
+
+Delete this file once LocalStorageImpl::OnDatabaseOpened() tries again by itself.
+---
+ patch/patch.cfg                               |  4 ++
+ .../intentic_local_storage_retry.patch        | 50 +++++++++++++++++++
+ 2 files changed, 54 insertions(+)
+ create mode 100644 patch/patches/intentic_local_storage_retry.patch
+
+diff --git a/patch/patch.cfg b/patch/patch.cfg
+index 8a0846662..ab4b4bc0a 100644
+--- a/patch/patch.cfg
++++ b/patch/patch.cfg
+@@ -951,2 +951,6 @@ patches = [
+   },
++  {
++    # Try localStorage again before throwing every site's away.
++    'name': 'intentic_local_storage_retry',
++  },
+ ]
+diff --git a/patch/patches/intentic_local_storage_retry.patch b/patch/patches/intentic_local_storage_retry.patch
+new file mode 100644
+index 000000000..dd3c91c61
+--- /dev/null
++++ b/patch/patches/intentic_local_storage_retry.patch
+@@ -0,0 +1,50 @@
++diff --git components/services/storage/dom_storage/local_storage_impl.cc components/services/storage/dom_storage/local_storage_impl.cc
++index fbf2e60..e3531bd 100644
++--- components/services/storage/dom_storage/local_storage_impl.cc
+++++ components/services/storage/dom_storage/local_storage_impl.cc
++@@ -38,6 +38,11 @@
++ namespace storage {
++ namespace {
++ 
+++// How often a database that did not open is tried again before it is thrown
+++// away, and the first wait, which doubles each time: under four seconds in all.
+++constexpr int kOpenRetries = 4;
+++constexpr base::TimeDelta kFirstOpenRetryWait = base::Milliseconds(250);
+++
++ void IgnoreStatus(base::OnceClosure callback, DbStatus status) {
++   std::move(callback).Run();
++ }
++@@ -485,6 +490,20 @@ void LocalStorageImpl::OnDatabaseOpened(
++   }
++ 
++   if (!outcome.open_status.ok()) {
+++    // What is not told of as damage may pass: a lock still held, a busy disk.
+++    // Whoever waits for the database goes on waiting.
+++    if (!outcome.open_status.IsCorruption() && !in_memory_ &&
+++        !recovery_state_ && open_retries_ < kOpenRetries) {
+++      base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+++          FROM_HERE,
+++          base::BindOnce(&LocalStorageImpl::InitiateConnection,
+++                         weak_ptr_factory_.GetWeakPtr(),
+++                         /*in_memory_only=*/false,
+++                         /*destroy_existing_db_for_recovery=*/false),
+++          kFirstOpenRetryWait * (1 << open_retries_++));
+++      return;
+++    }
+++
++     // If we failed to open the database, try to delete and recreate the
++     // database, or ultimately fallback to an in-memory database.
++     DeleteAndRecreateDatabase(DomStorageRecoveryReason::kOpenFailure);
++diff --git components/services/storage/dom_storage/local_storage_impl.h components/services/storage/dom_storage/local_storage_impl.h
++index 803764e..18fbd45 100644
++--- components/services/storage/dom_storage/local_storage_impl.h
+++++ components/services/storage/dom_storage/local_storage_impl.h
++@@ -179,6 +179,8 @@ class LocalStorageImpl : public base::trace_event::MemoryDumpProvider,
++ 
++   // `database_` is null after failing to open repeatedly.
++   std::unique_ptr<AsyncDomStorageDatabase> database_;
+++  // How often opening it was tried again (`OnDatabaseOpened()`).
+++  int open_retries_ = 0;
++   bool tried_to_recreate_during_open_ = false;
++   bool in_memory_ = false;
++ 
+-- 
+2.47.3
+

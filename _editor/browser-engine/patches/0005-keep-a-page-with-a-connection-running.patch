@@ -1,0 +1,148 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: intentic <agent@intentic.dev>
+Date: Tue, 29 Dec 2026 11:20:00 +0000
+Subject: [PATCH] Keep a page with a connection open running
+
+Ours: Chromium freezes all but the pages last used (InfiniteTabsFreezing). A frozen page answers nobody, so the server at the
+other end of its WebSocket or WebTransport gives it up: a chat misses its messages. With such a connection or a WebRTC one
+open a page is not frozen, and once it is closed it is again, within a minute.
+
+Blink tells the browser of each connection already, for the back/forward cache, and freezing asks for that whenever it looks
+at a page. Of a WebSocket it tells only with DisconnectWebSocketOnBFCache off: HANGS_UP in window/src/main.rs.
+
+Delete this file once CannotFreezeReason (components/performance_manager) has a reason for each of the three.
+---
+ patch/patch.cfg                               |   4 +
+ .../intentic_freezing_connections.patch       | 109 ++++++++++++++++++
+ 2 files changed, 113 insertions(+)
+ create mode 100644 patch/patches/intentic_freezing_connections.patch
+
+diff --git a/patch/patch.cfg b/patch/patch.cfg
+index d151a6767..8a74a633e 100644
+--- a/patch/patch.cfg
++++ b/patch/patch.cfg
+@@ -943,2 +943,6 @@ patches = [
+   },
++  {
++    # A page with a WebSocket, WebTransport or WebRTC connection open is not frozen.
++    'name': 'intentic_freezing_connections',
++  },
+ ]
+diff --git a/patch/patches/intentic_freezing_connections.patch b/patch/patches/intentic_freezing_connections.patch
+new file mode 100644
+index 000000000..65ab7b5b9
+--- /dev/null
++++ b/patch/patches/intentic_freezing_connections.patch
+@@ -0,0 +1,109 @@
++diff --git components/performance_manager/freezing/freezing_policy.cc components/performance_manager/freezing/freezing_policy.cc
++index 407ceb2..bb8832a 100644
++--- components/performance_manager/freezing/freezing_policy.cc
+++++ components/performance_manager/freezing/freezing_policy.cc
++@@ -26,12 +26,15 @@
++ #include "components/performance_manager/public/freezing/cannot_freeze_reason.h"
++ #include "components/performance_manager/public/freezing/freezing.h"
++ #include "components/performance_manager/public/graph/graph.h"
+++#include "components/performance_manager/public/graph/graph_operations.h"
++ #include "components/performance_manager/public/graph/node_attached_data.h"
++ #include "components/performance_manager/public/graph/node_data_describer_registry.h"
++ #include "components/performance_manager/public/graph/page_node.h"
+++#include "components/performance_manager/public/render_frame_host_proxy.h"
++ #include "components/performance_manager/public/resource_attribution/origin_in_browsing_instance_context.h"
++ #include "components/performance_manager/public/resource_attribution/resource_contexts.h"
++ #include "components/performance_manager/public/resource_attribution/resource_types.h"
+++#include "content/public/browser/render_frame_host.h"
++ #include "content/public/common/url_constants.h"
++ #include "services/metrics/public/cpp/metrics_utils.h"
++ #include "services/metrics/public/cpp/ukm_builders.h"
++@@ -106,6 +109,14 @@ bool IsPageCapturingDisplay(const PageNode* page_node) {
++       ->IsCapturingDisplay();
++ }
++ 
+++bool HasOpenConnection(const PageNode* page_node) {
+++  return !GraphOperations::VisitFrameTreePreOrder(
+++      page_node, [](const FrameNode* frame_node) {
+++        const auto* host = frame_node->GetRenderFrameHostProxy().Get();
+++        return !host || !host->HasOpenConnection();
+++      });
+++}
+++
++ }  // namespace
++ 
++ struct FreezingPolicy::PageFreezingState
++@@ -482,6 +493,13 @@ void FreezingPolicy::UpdateFrozenState(
++       is_in_periodic_unfreeze = true;
++     }
++ 
+++    // A frozen page answers nobody, and its server gives the connection up. So
+++    // with one open every period is one for it to run in, and whether it still
+++    // is open is asked at the start and the end of each.
+++    if (HasOpenConnection(visited_page)) {
+++      is_in_periodic_unfreeze = true;
+++    }
+++
++     for (auto browsing_instance_id : GetBrowsingInstances(visited_page)) {
++       auto it = browsing_instance_states_.find(browsing_instance_id);
++       CHECK(it != browsing_instance_states_.end());
++diff --git content/browser/renderer_host/render_frame_host_impl.cc content/browser/renderer_host/render_frame_host_impl.cc
++index a345578..8aafea2 100644
++--- content/browser/renderer_host/render_frame_host_impl.cc
+++++ content/browser/renderer_host/render_frame_host_impl.cc
++@@ -6451,6 +6451,12 @@ RenderFrameHostImpl::GetBackForwardCacheDisablingFeatures() const {
++   return features;
++ }
++ 
+++bool RenderFrameHostImpl::HasOpenConnection() const {
+++  using enum blink::scheduler::WebSchedulerTrackedFeature;
+++  return GetBackForwardCacheDisablingFeatures().HasAny(
+++      {kWebSocket, kWebTransport, kWebRTC});
+++}
+++
++ RenderFrameHostImpl::BackForwardCacheBlockingDetails
++ RenderFrameHostImpl::GetBackForwardCacheBlockingDetails() const {
++   BackForwardCacheBlockingDetails combined_details_list =
++diff --git content/browser/renderer_host/render_frame_host_impl.h content/browser/renderer_host/render_frame_host_impl.h
++index d74c608..bf4357f 100644
++--- content/browser/renderer_host/render_frame_host_impl.h
+++++ content/browser/renderer_host/render_frame_host_impl.h
++@@ -1870,6 +1870,7 @@ class CONTENT_EXPORT RenderFrameHostImpl
++   // |browser_reported_bfcache_disabling_features_|.
++   BackForwardCacheDisablingFeatures GetBackForwardCacheDisablingFeatures()
++       const;
+++  bool HasOpenConnection() const override;
++   using BackForwardCacheBlockingDetails =
++       std::vector<blink::mojom::BlockingDetailsPtr>;
++   // Returns a vector of blocking details for |this|. This returns more
++diff --git content/public/browser/render_frame_host.h content/public/browser/render_frame_host.h
++index 39bd679..0185f66 100644
++--- content/public/browser/render_frame_host.h
+++++ content/public/browser/render_frame_host.h
++@@ -852,6 +852,10 @@ class CONTENT_EXPORT RenderFrameHost : public IPC::Listener {
++   // addition, its associated RenderWidgetHost has to be focused.
++   virtual bool IsFocused() = 0;
++ 
+++  // Whether the document, or a dedicated worker of it, has a WebSocket, a
+++  // WebTransport or a WebRTC connection open.
+++  virtual bool HasOpenConnection() const = 0;
+++
++   // Get the number of proxies to this frame, in all processes. Exposed for
++   // use by resource metrics.
++   virtual size_t GetProxyCount() = 0;
++diff --git third_party/blink/renderer/modules/webtransport/web_transport.cc third_party/blink/renderer/modules/webtransport/web_transport.cc
++index 8a9c06b..e2e147f 100644
++--- third_party/blink/renderer/modules/webtransport/web_transport.cc
+++++ third_party/blink/renderer/modules/webtransport/web_transport.cc
++@@ -2142,7 +2142,10 @@ void WebTransport::Init(const String& url_for_diagnostics,
++     // reset even if the `WebTransport` is disposed.
++     feature_handle_for_scheduler_ = scheduler->RegisterFeature(
++         SchedulingPolicy::Feature::kWebTransport,
++-        SchedulingPolicy{SchedulingPolicy::DisableAggressiveThrottling()});
+++        // The browser is told only of what disables BFCache, and has to know:
+++        // it does not freeze a page with a connection.
+++        SchedulingPolicy{SchedulingPolicy::DisableAggressiveThrottling(),
+++                         SchedulingPolicy::DisableBackForwardCache()});
++     scheduler->RegisterStickyFeature(
++         SchedulingPolicy::Feature::kWebTransportSticky,
++         SchedulingPolicy{SchedulingPolicy::DisableBackForwardCache()});
+-- 
+2.47.3
+

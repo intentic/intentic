@@ -1,0 +1,249 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: intentic <agent@intentic.dev>
+Date: Tue, 29 Dec 2026 11:20:00 +0000
+Subject: [PATCH] Wait for no other profile's extensions
+
+Ours: a page waits until the scripts that extensions add to pages are loaded, and Chromium has it wait for those of every
+open profile, for as long as they take. One extension stuck in one profile held pages up in all. Now a page waits for those
+of its own profile only, and for ten seconds at most.
+
+Delete this file once UserScriptListener::ShouldDelayRequest() asks for the profile.
+---
+ patch/patch.cfg                               |   4 +
+ patch/patches/intentic_user_script_wait.patch | 213 ++++++++++++++++++
+ 2 files changed, 217 insertions(+)
+ create mode 100644 patch/patches/intentic_user_script_wait.patch
+
+diff --git a/patch/patch.cfg b/patch/patch.cfg
+index ab4b4bc0a..9301d3040 100644
+--- a/patch/patch.cfg
++++ b/patch/patch.cfg
+@@ -955,2 +955,6 @@ patches = [
+   },
++  {
++    # A page waits for the scripts of its own profile's extensions, for 10 s at most.
++    'name': 'intentic_user_script_wait',
++  },
+ ]
+diff --git a/patch/patches/intentic_user_script_wait.patch b/patch/patches/intentic_user_script_wait.patch
+new file mode 100644
+index 000000000..44ef7a480
+--- /dev/null
++++ b/patch/patches/intentic_user_script_wait.patch
+@@ -0,0 +1,213 @@
++diff --git chrome/browser/extensions/user_script_listener.cc chrome/browser/extensions/user_script_listener.cc
++index 0acae0c..ac61594 100644
++--- chrome/browser/extensions/user_script_listener.cc
+++++ chrome/browser/extensions/user_script_listener.cc
++@@ -5,8 +5,10 @@
++ #include "chrome/browser/extensions/user_script_listener.h"
++ 
++ #include <memory>
+++#include <utility>
++ 
++ #include "base/functional/bind.h"
+++#include "base/timer/timer.h"
++ #include "chrome/browser/browser_process.h"
++ #include "chrome/browser/extensions/chrome_content_browser_client_extensions_part.h"
++ #include "chrome/browser/profiles/profile.h"
++@@ -14,6 +16,7 @@
++ #include "content/public/browser/navigation_handle.h"
++ #include "content/public/browser/navigation_throttle.h"
++ #include "content/public/browser/navigation_throttle_registry.h"
+++#include "content/public/browser/web_contents.h"
++ #include "extensions/browser/extension_system.h"
++ #include "extensions/browser/scripting_utils.h"
++ #include "extensions/browser/user_script_manager.h"
++@@ -29,6 +32,14 @@ using content::NavigationThrottle;
++ 
++ namespace extensions {
++ 
+++namespace {
+++
+++// How long the first held request of a profile waits for its user scripts. They
+++// take well under a second to load; past this, pages go on without them.
+++constexpr base::TimeDelta kLongestWait = base::Seconds(10);
+++
+++}  // namespace
+++
++ class UserScriptListener::Throttle : public NavigationThrottle {
++  public:
++   explicit Throttle(content::NavigationThrottleRegistry& registry)
++@@ -75,6 +86,10 @@ struct UserScriptListener::ProfileData {
++ 
++   // A list of URL patterns that have will have user scripts applied to them.
++   URLPatterns url_patterns;
+++
+++  // The requests that wait for the user scripts, and when they do no more.
+++  WeakThrottleList throttles;
+++  base::OneShotTimer longest_wait;
++ };
++ 
++ UserScriptListener::UserScriptListener() {
++@@ -98,12 +113,25 @@ UserScriptListener::UserScriptListener() {
++ 
++ void UserScriptListener::CreateAndAddNavigationThrottle(
++     content::NavigationThrottleRegistry& registry) {
++-  if (!ShouldDelayRequest(registry.GetNavigationHandle().GetURL())) {
+++  content::NavigationHandle& navigation = registry.GetNavigationHandle();
+++  // Extensions are the original profile's, whatever is off the record.
+++  content::BrowserContext* context =
+++      Profile::FromBrowserContext(
+++          navigation.GetWebContents()->GetBrowserContext())
+++          ->GetOriginalProfile();
+++  if (!ShouldDelayRequest(context, navigation.GetURL())) {
++     return;
++   }
++ 
++   auto throttle = std::make_unique<Throttle>(registry);
++-  throttles_.push_back(throttle->AsWeakPtr());
+++  ProfileData& data = profile_data_[context];
+++  data.throttles.push_back(throttle->AsWeakPtr());
+++  if (!data.longest_wait.IsRunning()) {
+++    data.longest_wait.Start(
+++        FROM_HERE, kLongestWait,
+++        base::BindOnce(&UserScriptListener::UserScriptsReady,
+++                       base::Unretained(this), context));
+++  }
++   registry.AddThrottle(std::move(throttle));
++ }
++ 
++@@ -128,69 +156,41 @@ void UserScriptListener::TriggerUserScriptsReadyForTesting(
++ 
++ UserScriptListener::~UserScriptListener() = default;
++ 
++-bool UserScriptListener::ShouldDelayRequest(const GURL& url) {
++-  // Note: we could delay only requests made by the profile who is causing the
++-  // delay, but it's a little more complicated to associate requests with the
++-  // right profile. Since this is a rare case, we'll just take the easy way
++-  // out.
++-  if (user_scripts_ready_) {
+++bool UserScriptListener::ShouldDelayRequest(content::BrowserContext* context,
+++                                            const GURL& url) {
+++  const auto it = profile_data_.find(context);
+++  if (it == profile_data_.end() || it->second.user_scripts_ready) {
++     return false;
++   }
++ 
++-  for (ProfileDataMap::const_iterator pt = profile_data_.begin();
++-       pt != profile_data_.end(); ++pt) {
++-    for (auto it = pt->second.url_patterns.begin();
++-         it != pt->second.url_patterns.end(); ++it) {
++-      if ((*it).MatchesURL(url)) {
++-        // One of the user scripts wants to inject into this request, but the
++-        // script isn't ready yet. Delay the request.
++-        return true;
++-      }
+++  for (const URLPattern& pattern : it->second.url_patterns) {
+++    if (pattern.MatchesURL(url)) {
+++      // One of the user scripts wants to inject into this request, but the
+++      // script isn't ready yet. Delay the request.
+++      return true;
++     }
++   }
++ 
++   return false;
++ }
++ 
++-void UserScriptListener::StartDelayedRequests() {
++-  WeakThrottleList::const_iterator it;
++-  for (it = throttles_.begin(); it != throttles_.end(); ++it) {
++-    if (it->get()) {
++-      (*it)->ResumeIfDeferred();
++-    }
++-  }
++-  throttles_.clear();
++-}
++-
++-void UserScriptListener::CheckIfAllUserScriptsReady() {
++-  bool was_ready = user_scripts_ready_;
++-
++-  user_scripts_ready_ = true;
++-  for (ProfileDataMap::const_iterator it = profile_data_.begin();
++-       it != profile_data_.end(); ++it) {
++-    if (!it->second.user_scripts_ready) {
++-      user_scripts_ready_ = false;
++-    }
++-  }
++-
++-  if (user_scripts_ready_ && !was_ready) {
++-    StartDelayedRequests();
++-  }
++-}
++-
++ void UserScriptListener::UserScriptsReady(content::BrowserContext* context) {
++   DCHECK(!context->IsOffTheRecord());
++ 
++-  profile_data_[context].user_scripts_ready = true;
++-  CheckIfAllUserScriptsReady();
+++  ProfileData& data = profile_data_[context];
+++  data.user_scripts_ready = true;
+++  data.longest_wait.Stop();
+++  for (const WeakThrottle& throttle : std::exchange(data.throttles, {})) {
+++    if (throttle) {
+++      throttle->ResumeIfDeferred();
+++    }
+++  }
++ }
++ 
++ void UserScriptListener::AppendNewURLPatterns(content::BrowserContext* context,
++                                               const URLPatterns& new_patterns) {
++   DCHECK(!context->IsOffTheRecord());
++ 
++-  user_scripts_ready_ = false;
++-
++   ProfileData& data = profile_data_[context];
++   data.user_scripts_ready = false;
++ 
++@@ -285,6 +285,7 @@ void UserScriptListener::OnExtensionUnloaded(
++ 
++ void UserScriptListener::OnShutdown(ExtensionRegistry* registry) {
++   extension_registry_observations_.RemoveObservation(registry);
+++  profile_data_.erase(registry->browser_context());
++ }
++ 
++ }  // namespace extensions
++diff --git chrome/browser/extensions/user_script_listener.h chrome/browser/extensions/user_script_listener.h
++index 18b712c..4199532 100644
++--- chrome/browser/extensions/user_script_listener.h
+++++ chrome/browser/extensions/user_script_listener.h
++@@ -66,14 +66,10 @@ class UserScriptListener : public ExtensionRegistryObserver,
++  private:
++   using URLPatterns = std::list<URLPattern>;
++ 
++-  bool ShouldDelayRequest(const GURL& url);
++-  void StartDelayedRequests();
+++  bool ShouldDelayRequest(content::BrowserContext* context, const GURL& url);
++ 
++-  // Update user_scripts_ready_ based on the status of all profiles. On a
++-  // transition from false to true, we resume all delayed requests.
++-  void CheckIfAllUserScriptsReady();
++-
++-  // Resume any requests that we delayed in order to wait for user scripts.
+++  // Resume any requests of this profile that we delayed in order to wait for
+++  // its user scripts.
++   void UserScriptsReady(content::BrowserContext* context);
++ 
++   // Clean up per-profile information related to the given profile.
++@@ -89,16 +85,12 @@ class UserScriptListener : public ExtensionRegistryObserver,
++   void ReplaceURLPatterns(content::BrowserContext* context,
++                           const URLPatterns& patterns);
++ 
++-  // True if all user scripts from all profiles are ready.
++-  bool user_scripts_ready_ = false;
++-
++-  // Stores a throttle per URL request that we have delayed.
+++  // Each profile stores a throttle per URL request that we have delayed.
++   class Throttle;
++   using WeakThrottle = base::WeakPtr<Throttle>;
++   using WeakThrottleList = base::circular_deque<WeakThrottle>;
++-  WeakThrottleList throttles_;
++ 
++-  // Per-profile bookkeeping so we know when all user scripts are ready.
+++  // Per-profile bookkeeping so we know when its user scripts are ready.
++   struct ProfileData;
++   using ProfileDataMap = std::map<content::BrowserContext*, ProfileData>;
++   ProfileDataMap profile_data_;
+-- 
+2.47.3
+

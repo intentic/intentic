@@ -173,8 +173,8 @@ const RESTS: &str = "InfiniteTabsFreezing:num_protected_tabs/8";
 
 /// Chromium hangs up a page's line to its site (WebSocket) as the page stops, for all that it goes on a minute later: of
 /// seven chats behind others five were cut off within 42 seconds (2026-12-29). Without it the line stays, and what came
-/// over it is read when the page is on again. It cannot answer its site meanwhile, so a page with such a line is best not
-/// stopped at all, which takes a patch of the engine.
+/// over it is read when the page is on again. An engine of ours does not stop a page with such a line at all
+/// (patches/0005), and hears of the line only with this off.
 const HANGS_UP: &str = "DisconnectWebSocketOnBFCache";
 
 wrap_browser_process_handler! {
@@ -408,6 +408,7 @@ fn main() -> std::process::ExitCode {
         on_ui(windows::end);
     });
     run_message_loop();
+    profiles::ends();
     shutdown();
     profiles::ended();
     exit(0)
