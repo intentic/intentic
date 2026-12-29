@@ -9,7 +9,7 @@ import { AUDIT_ROLL_BYTES, rollAudit } from "../device/audit.js";
 import { copyLeftovers, LEFTOVER_KEEP_MS } from "../device/tools/copy/copy-leftovers.js";
 import { BUILD_KEEP_MS, BUILDS_KEPT, buildsToPrune } from "../device/tools/programs/builds.js";
 import type { Finding, UpkeepEntry } from "./entry.js";
-import { trashDirOf, trashedAt } from "./trash.js";
+import { moveToTrash, trashDirOf, trashedAt } from "./trash.js";
 
 /* WHAT THIS AGENT KEEPS, AND FOR HOW LONG. Every store says its retention where it is kept (rule 5 of the 2026-10
    self-healing audit), and this is the one clock that enforces it on a device. */
@@ -18,18 +18,13 @@ import { trashDirOf, trashedAt } from "./trash.js";
 // folder to come looking. omen held 169 MB there from 2026-09-25 with no end.
 const TRASH_KEEP_MS = 30 * 24 * 60 * 60_000;
 
-// The trash entries past their keeping, oldest first, and the ones whose name carries no date, which are never guessed
-// at. Pure over the names.
-const expiredTrash = (names: readonly string[], now: number): { readonly expired: readonly string[]; readonly undated: readonly string[] } => {
-    const dated = names.map((name) => ({ name, at: trashedAt(name) }));
-    return {
-        expired: dated
-            .filter(({ at }) => at !== undefined && now - at >= TRASH_KEEP_MS)
-            .toSorted((a, b) => (a.at ?? 0) - (b.at ?? 0))
-            .map(({ name }) => name),
-        undated: dated.filter(({ at }) => at === undefined).map(({ name }) => name),
-    };
-};
+// The trash entries past their keeping, oldest first. Pure over the names.
+const expiredTrash = (names: readonly string[], now: number): readonly string[] =>
+    names
+        .map((name) => ({ name, at: trashedAt(name) }))
+        .filter(({ at }) => at !== undefined && now - at >= TRASH_KEEP_MS)
+        .toSorted((a, b) => (a.at ?? 0) - (b.at ?? 0))
+        .map(({ name }) => name);
 
 const trashPrune: UpkeepEntry = {
     id: "machine-trash",
@@ -39,17 +34,29 @@ const trashPrune: UpkeepEntry = {
     find: async ({ base, now }) => {
         const trash = trashDirOf(base);
         // no trash folder is an empty trash
-        const { expired, undated } = expiredTrash(await readdir(trash).catch((): string[] => []), now);
-        return [
-            ...expired.map((name): Finding => ({
-                what: join(trash, name),
-                act: async () => await rm(join(trash, name), { recursive: true, force: true }),
-            })),
-            ...undated.map((name): Finding => ({
-                what: join(trash, name),
-                why: "its name carries no date, so how long it has been there is not known",
-            })),
-        ];
+        return expiredTrash(await readdir(trash).catch((): string[] => []), now).map((name) => ({
+            what: join(trash, name),
+            act: async () => await rm(join(trash, name), { recursive: true, force: true }),
+        }));
+    },
+};
+
+/* WHAT WAS PUT IN THE TRASH BY HAND (2026-12-29): a folder a command moved there itself carries no stamp, so when it
+   went in is not known. It was left for good, and reported on every pass as something upkeep could not clear (rog,
+   `nav-scripts-2026-12-25`). It is given the stamp of the pass that first sees it instead, so its 30 days start then:
+   it is kept longer than it was owed, never shorter. */
+const trashStampMissing: UpkeepEntry = {
+    id: "machine-trash-undated",
+    kind: "trash",
+    action: "trash",
+    reason: "what was put in this agent's trash by hand, under a name with no date: it is dated today, and kept 30 days from now",
+    find: async ({ base, now }) => {
+        const trash = trashDirOf(base);
+        // no trash folder is an empty trash
+        const names = await readdir(trash).catch((): string[] => []);
+        return names
+            .filter((name) => trashedAt(name) === undefined)
+            .map((name) => ({ what: join(trash, name), act: async () => void (await moveToTrash(base, join(trash, name), now)) }));
     },
 };
 
@@ -228,4 +235,4 @@ const copyParts: UpkeepEntry = {
     find: async ({ base, now }) => (await copyLeftovers(base, now)).map(({ what, remove }) => ({ what, act: remove })),
 };
 
-export const RETENTION_ENTRIES: readonly UpkeepEntry[] = [trashPrune, auditRotate, shimParts, runLogs, pushedBuilds, incomingParts, copyParts];
+export const RETENTION_ENTRIES: readonly UpkeepEntry[] = [trashPrune, trashStampMissing, auditRotate, shimParts, runLogs, pushedBuilds, incomingParts, copyParts];

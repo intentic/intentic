@@ -159,15 +159,24 @@ test("the link-watch workaround's timer, unit, wants link and script all go to t
     expect(existsSync(join(units, "intentic-link-watch.timer"))).toBe(false);
 });
 
-test("the trash keeps what went in within 30 days and what carries no date, and deletes the rest", async () => {
+test("the trash keeps what went in within 30 days, dates what carries no date from now, and deletes the rest", async () => {
     const { context, lines } = home();
     const trash = join(context.base, "trash");
+    const entries = [entry(RETENTION_ENTRIES, "machine-trash"), entry(RETENTION_ENTRIES, "machine-trash-undated")];
+    const recent = `${trashStamp(NOW - 2 * DAY)}-sync`;
+    const dated = `${trashStamp(NOW)}-scripts-2026-08-01`;
     write(join(trash, `${trashStamp(NOW - 31 * DAY)}`, "notes.txt"));
-    write(join(trash, `${trashStamp(NOW - 2 * DAY)}-sync`, "big"));
-    write(join(trash, "by-hand", "kept"));
-    const items = await reconcile([entry(RETENTION_ENTRIES, "machine-trash")], context, { fix: true });
-    expect(items.map((item) => item.outcome)).toEqual(["fixed", "skipped"]);
-    expect(readdirSync(trash).toSorted()).toEqual([`${trashStamp(NOW - 2 * DAY)}-sync`, "by-hand"].toSorted());
+    write(join(trash, recent, "big"));
+    write(join(trash, "scripts-2026-08-01", "kept"));
+    expect((await reconcile(entries, context, { fix: true })).map((item) => item.outcome)).toEqual(["fixed", "fixed"]);
+    expect(readdirSync(trash).toSorted()).toEqual([recent, dated].toSorted());
+    expect(readFileSync(join(trash, dated, "kept"), "utf8")).toBe("x");
+    // Dated once: the next pass finds nothing, and its 30 days run from the pass that dated it.
+    expect(await reconcile(entries, context, { fix: true })).toEqual([]);
+    await reconcile(entries, { ...context, now: NOW + 29 * DAY }, { fix: true });
+    expect(readdirSync(trash)).toEqual([dated]);
+    await reconcile(entries, { ...context, now: NOW + 30 * DAY }, { fix: true });
+    expect(readdirSync(trash)).toEqual([]);
     expect(lines).toEqual([]);
 });
 
