@@ -1,0 +1,134 @@
+---
+import { DEMO_PATH, HOSTED_START_URL } from "@intentic/site-content/site";
+import AppIcon from "../components/AppIcon.astro";
+import Nav from "../components/Nav.astro";
+import BaseLayout from "../layouts/BaseLayout.astro";
+import "../components/playground/playground.css";
+
+const workflows = [
+    { id: "dashboard", icon: "spreadsheet", label: "Dashboard", title: "Build a dashboard", output: "dashboard.html" },
+    { id: "organize", icon: "folders", label: "Files", title: "Organize files", output: "organized.zip" },
+    { id: "website", icon: "globe", label: "Website", title: "Build a website", output: "index.html" },
+] as const;
+---
+
+<BaseLayout title="Intentic playground · Try without signing in" description="Turn a CSV into a dashboard, organize files or build a website in your browser. Preview and download the result without an account." localFiles>
+    <Nav />
+    <main class="playground mx-auto w-full max-w-(--shell-max) px-(--shell-gutter)">
+        <div class="play-heading flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <h1 class="text-display-2 font-semibold">Intentic playground</h1>
+                <p class="mt-2 text-muted">Run a prebuilt workflow without signing in.</p>
+            </div>
+            <p class="flex items-center gap-2 text-sm"><AppIcon name="lock" /> Your files stay on this device.</p>
+        </div>
+
+        <noscript>Enable JavaScript to run these workflows in your browser.</noscript>
+        <div class="frame overflow-hidden" id="workbench" hidden>
+            <div class="play-choices grid grid-cols-3" role="group" aria-label="Prebuilt workflows">
+                {workflows.map(({ id, icon, label, title }) => (
+                    <button type="button" class="flex items-center justify-center gap-2" aria-pressed={id === "dashboard"} aria-controls={id} aria-label={title}>
+                        <AppIcon name={icon} size={19} />
+                        <span class="hidden sm:inline">{title}</span>
+                        <span class="sm:hidden">{label}</span>
+                    </button>
+                ))}
+            </div>
+            {workflows.map(({ id, output, title }) => (
+                <section id={id} aria-label={title} class="play-task" hidden={id !== "dashboard"}>
+                    <div class="play-inputs">
+                        <div class="mb-5 flex items-center justify-between gap-2">
+                            <h2 class="text-lg font-medium">{id === "dashboard" ? "CSV data" : id === "organize" ? "Source files" : "Page details"}</h2>
+                            <button class="play-reset inline-flex items-center gap-1.5 text-sm text-link" type="button"><AppIcon name="undo" size={14} />Reset</button>
+                        </div>
+                        {id !== "website" && (
+                            <div class="play-drop">
+                                <AppIcon name={id === "dashboard" ? "spreadsheet" : "folder-open"} size={27} class="text-gold-bright" />
+                                <span class="text-sm text-muted">{id === "dashboard" ? "Drop a CSV here" : "Drop files or a folder"}</span>
+                                <div class="flex flex-wrap justify-center gap-2">
+                                    <button type="button" class="btn btn-sm" data-choose>{id === "dashboard" ? "Choose CSV" : "Choose files"}</button>
+                                    <input type="file" accept={id === "dashboard" ? ".csv,.tsv,text/csv,text/tab-separated-values" : undefined} multiple={id === "organize"} hidden />
+                                    {id === "organize" && <button type="button" class="btn btn-sm" data-folder>Choose folder</button>}
+                                    {id === "organize" && <input type="file" data-directory multiple hidden />}
+                                </div>
+                            </div>
+                        )}
+                        <div class="grid gap-4">
+                            {id === "dashboard" && (
+                                <>
+                                    <p class="play-source text-sm text-muted" data-source></p>
+                                    <label>Group by<select data-group></select></label>
+                                    <label>Measure<select data-measure></select></label>
+                                </>
+                            )}
+                            {id === "organize" && (
+                                <>
+                                    <p class="play-source text-sm text-muted" data-source></p>
+                                    <label>Organize by<select data-kind><option value="kind">File type</option><option value="extension">File extension</option></select></label>
+                                    <p class="text-sm text-muted">The ZIP contains copies. Originals stay in place.</p>
+                                </>
+                            )}
+                            {id === "website" && (
+                                <>
+                                    <label>Template<select data-template><option value="studio">Studio</option><option value="poster">Poster</option><option value="profile">Profile</option></select></label>
+                                    <label>Name<input data-name value="Fieldwork Studio" /></label>
+                                    <label>Headline<input data-headline value="Gardens for city spaces" /></label>
+                                    <label>Description<textarea data-description rows="3">We design rooftop gardens and pocket parks for streets, schools and homes in Bristol.</textarea></label>
+                                    <label>Contact email (optional)<input type="email" data-email value="hello@example.com" /></label>
+                                    <div data-writer hidden>
+                                        <label>On-device AI<input data-prompt placeholder="Make the headline playful" /></label>
+                                        <button class="btn btn-sm mt-2" type="button" data-suggest>Suggest a headline</button>
+                                        <div data-suggestion hidden>
+                                            <p class="my-2 text-sm"></p>
+                                            <button type="button" class="btn btn-sm" data-apply>Use headline</button>
+                                        </div>
+                                    </div>
+                                </>
+                            )}
+                        </div>
+                    </div>
+                    <div class="play-review">
+                        <div class="play-toolbar flex flex-wrap items-center justify-between gap-3">
+                            <h2 class="flex items-center gap-2 text-sm">
+                                <AppIcon name={id === "organize" ? "folders" : "code"} />
+                                <span class="font-mono">{output}</span>
+                            </h2>
+                            <span class="text-sm text-muted" data-state role="status"></span>
+                        </div>
+                        <p role="alert" data-problem hidden></p>
+                        {id === "organize" ? (
+                            <div class="play-files" tabindex="0" role="region" aria-label="Proposed file organization">
+                                <table>
+                                    <thead><tr><th>Original</th><th>In the ZIP</th></tr></thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                        ) : (
+                            <iframe title={id === "dashboard" ? "Interactive dashboard preview" : "Website preview"} sandbox={id === "dashboard" ? "allow-scripts" : ""} referrerpolicy="no-referrer"></iframe>
+                        )}
+                        <div class="play-actions flex flex-wrap items-center justify-between gap-3">
+                            <span class="text-sm text-muted" data-summary></span>
+                            <button class="btn btn-primary" type="button" data-save disabled>
+                                <AppIcon name="download" />{id === "organize" ? "Approve & download ZIP" : "Download HTML"}
+                            </button>
+                        </div>
+                    </div>
+                </section>
+            ))}
+        </div>
+
+        <div class="play-next flex flex-wrap items-center justify-between gap-4">
+            <a class="flex items-center gap-2 text-link hover:underline" href={`${DEMO_PATH}?mode=hero`} target="_blank" rel="noopener">
+                <AppIcon name="robot" size={18} />Explore the agent demo <AppIcon name="arrow-up-right" size={13} />
+            </a>
+            <div class="flex flex-wrap items-center gap-3">
+                <span class="text-sm text-muted">Run your own task with your AI plan.</span>
+                <a class="btn btn-sm" href={HOSTED_START_URL} target="_blank" rel="noopener">Start in your browser <AppIcon name="arrow-right" /></a>
+            </div>
+        </div>
+    </main>
+    <script>
+        import { startPlayground } from "../components/playground/playground";
+        startPlayground();
+    </script>
+</BaseLayout>

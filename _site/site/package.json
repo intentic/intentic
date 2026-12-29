@@ -26,6 +26,7 @@
         "@intentic/ui": "workspace:*",
         "@tailwindcss/vite": "catalog:",
         "astro": "catalog:",
+        "fflate": "catalog:",
         "sharp": "catalog:",
         "tailwindcss": "catalog:",
         "zod": "catalog:"

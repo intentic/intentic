@@ -9,7 +9,7 @@
      connect    where do I start? */
 import { faqGroups } from "@intentic/site-content/faq";
 import { landingContent } from "@intentic/site-content/landing";
-import { DEMO_PATH, HOSTED_START_LABEL, HOSTED_START_URL } from "@intentic/site-content/site";
+import { DEMO_PATH, HOSTED_START_LABEL, HOSTED_START_URL, PLAYGROUND_LABEL, PLAYGROUND_PATH } from "@intentic/site-content/site";
 import { buildSoftwareAppSchema } from "@intentic/site-content/structured-data";
 import BaseLayout from "../layouts/BaseLayout.astro";
 import { DESKTOP_DOWNLOADS_PAGE, desktopPlatforms } from "../lib/desktop-downloads";
@@ -144,6 +144,9 @@ const appSizes = "(min-width: 82rem) 1248px, (min-width: 48rem) calc(100vw - 4re
                             <DownloadCta primary menu />
                             <a class="btn btn-secondary btn-quiet" href={HOSTED_START_URL}>{HOSTED_START_LABEL}</a>
                         </div>
+                        <a class="mt-4 inline-flex items-center gap-2 text-base text-link hover:underline" href={PLAYGROUND_PATH}>
+                            <AppIcon name="play" size={14} />{PLAYGROUND_LABEL}
+                        </a>
                     </div>
 
                     {/* THE HERO IS THE APP, LIVE (landing/live-demo.ts): the demo runs in the frame and answers clicks. The poster
