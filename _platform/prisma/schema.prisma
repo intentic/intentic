@@ -602,6 +602,17 @@ model ModelCatalog {
     @@map("model_catalog")
 }
 
+/* When a scheduled job last ran, for one whose interval outlasts the api process: a release restarts the api dozens of
+ * times on a busy day, and a timer of hours held in memory never fires (job-run.ts). One row per job. */
+model JobRun {
+    job       String    @id
+    startedAt DateTime
+    // Null while it runs, and for good in a run its api was replaced under.
+    endedAt   DateTime?
+
+    @@map("job_run")
+}
+
 /* A deleted sandbox for as long as the delete can still be taken back: the identity is gone with the Sandbox row,
  * the disk is not. The machine is STOPPED rather than destroyed, so the app, its volume and the environment it was
  * built on are all still there to restore onto; the sweep hands `appName` to HostedCleanup once the window closes.

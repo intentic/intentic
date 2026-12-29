@@ -118,10 +118,12 @@ const repoOf = (ref: string): string => {
     return familiarRepo(colon > slash ? named.slice(0, colon) : named);
 };
 
-// The image a service runs, pinned: the registry digest of the repository the service names, else its image id (a
-// locally built image has none, and an image pulled under another name answers for a repository the service never named).
+// The image a service runs, pinned: a reference that names a digest already, as it is written; else the registry digest
+// of the repository the service names, else its image id (a locally built image has none, and an image pulled under
+// another name answers for a repository the service never named). Compose recreates a container whose reference reads
+// differently, so `postgres:18@sha256:…` pinned as `postgres@sha256:…` made every rollback restart the database.
 export const pinnedImage = (ref: string, imageId: string, repoDigests: readonly string[]): string =>
-    repoDigests.find((digest) => familiarRepo(digest.split("@")[0] ?? "") === repoOf(ref)) ?? imageId;
+    ref.includes("@sha256:") ? ref : (repoDigests.find((digest) => familiarRepo(digest.split("@")[0] ?? "") === repoOf(ref)) ?? imageId);
 
 // What one docker read printed, or nothing when it failed.
 const printed = async (docker: Docker, args: readonly string[], timeoutMs: number): Promise<string> => {

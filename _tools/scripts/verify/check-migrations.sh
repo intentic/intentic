@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Check migrations against <base ref> (default origin/${GITHUB_BASE_REF:-main}): existing files must remain byte-identical.
 # Reject new NOT NULL columns without defaults; for populated tables, add nullable, backfill, then constrain.
+# Reject a new drop, rename, retype or NOT NULL that does not say why the api before it can still serve (two apis overlap in a deploy).
 # With a database, replay the history and compare it to schema.prisma; without one, report that this check was skipped.
 # Migration names key deployed state, so repairs must be new migrations: edited, renamed or deleted applied files cannot repair it.
 set -euo pipefail
@@ -128,6 +129,34 @@ else
     done
     if [ "$failed" -eq 0 ]; then
         echo "  ✓ $fresh new migration(s), none adding a column a used database would have to invent a value for"
+    fi
+fi
+
+# A DEPLOY RUNS TWO APIS AT ONCE: the one before it goes on answering, on the migrated database, until the new one is
+# healthy. Prisma names every column it reads, so a column dropped under that api fails every query on its table.
+echo "==> new migrations leave the api before them able to serve"
+if [ -z "$MERGE_BASE" ]; then
+    echo "  ↓ skipped — with no predecessor commit, nothing here can be told apart from history."
+else
+    unsaid=0
+    for path in "$MIGRATIONS"/*/migration.sql; do
+        [ -f "$path" ] || continue
+        if git cat-file -e "$MERGE_BASE:$path" 2>/dev/null || grep -qiE '^--[[:space:]]*old api:[[:space:]]*[^[:space:]]' "$path"; then
+            continue
+        fi
+        while IFS= read -r line; do
+            [ -n "$line" ] || continue
+            echo "  ✗ $(name_of "$path") — $line" >&2
+            unsaid=1
+        done < <(sed 's/--.*//' "$path" | grep -iE 'DROP[[:space:]]+(COLUMN|TABLE)|RENAME[[:space:]]+(COLUMN|TO)|SET[[:space:]]+NOT[[:space:]]+NULL|ALTER[[:space:]]+COLUMN[[:space:]]+[^[:space:]]+[[:space:]]+(SET[[:space:]]+DATA[[:space:]]+)?TYPE' | sed 's/^[[:space:]]*//' || true)
+    done
+    if [ "$unsaid" -ne 0 ]; then
+        echo "      Do it in two releases: first the code stops using it (\`@ignore\` on the field in schema.prisma" >&2
+        echo "      keeps the column and drops it from the client), then this migration. Then say so in the file:" >&2
+        echo "      -- old api: <why the release before this one never touches it>" >&2
+        failed=1
+    else
+        echo "  ✓ nothing new takes away what the release before it reads, or each says why it may"
     fi
 fi
 

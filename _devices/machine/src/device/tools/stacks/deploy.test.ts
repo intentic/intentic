@@ -55,6 +55,9 @@ test("a service's image is pinned by the registry digest of the repository it na
     ] as const) {
         expect(pinnedImage(ref, "sha256:id", [...others, digest(repo)]), ref).toBe(digest(repo));
     }
+    // Pinned already: kept to the letter, or the rollback would recreate a container whose image never changed.
+    const written = `postgres:18-alpine@sha256:${"d".repeat(64)}`;
+    expect(pinnedImage(written, "sha256:id", [digest("postgres")])).toBe(written);
     // Built here, or pulled under another name.
     expect(pinnedImage("shop-web", "sha256:built", [])).toBe("sha256:built");
     expect(pinnedImage("ghcr.io/me/api:main", "sha256:api", others)).toBe("sha256:api");

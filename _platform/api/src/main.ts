@@ -124,42 +124,53 @@ switch (boot.kind) {
         break;
     }
 }
-const stopBrowsingCatalog = startBrowsingCatalog(prisma, config, logger);
-startHostedCleanup(prisma, config, logger);
-startRetention(prisma, config, logger);
-// Keeps warm hosted machines built ahead of demand, and drains them when the pool is off (hosted-pool.ts).
-startHostedPool(prisma, config, logger);
-// Ends builds whose builder never reported and destroys builders past their timeout (hosted-build.ts).
-startHostedBuilds(prisma, config, logger);
-// Closes the stretch of every stopped machine and stops a free machine whose owner's month is spent.
-startHostedMeter(prisma, config, logger);
-startHostedPlanChanges(prisma, config, logger);
-startHostedWakeAlarms(prisma, config, logger);
-// Holds the Discord bots sleeping hosted sandboxes' owners let it hold, and wakes a sandbox for a message to its bot
-// (sleep-watch-worker.ts); one replica at a time.
-const stopSleepWatches = startSleepWatches(prisma, config, logger);
-// Stops a free machine at full load for a whole window, on the provider's own meter (hosted-abuse.ts).
-startHostedAbuse(prisma, config, logger);
-// Watches the hosted lane against Fly and says so when they disagree; read-only (hosted-health.ts).
-startHostedHealth(prisma, config, logger);
-// Looks at every machine whose new image is on its day of probation and puts the earlier image back when it keeps failing (hosted-probation.ts).
-startHostedProbation(prisma, config, logger);
-// Provisions a sandbox end to end and waits for its daemon, off unless HOSTED_CANARY_MINUTES is set.
-startHostedCanary(prisma, config, logger);
-// Mails the operators the problems no sandbox of theirs has read (admin/operator-problems.ts).
-startOperatorProblems(prisma, config, logger);
+// The scheduled jobs, and what ends the two that hold something open. Not in an api that only answers (config.ts `api.jobs`).
+const startJobs = (): (() => Promise<void>) => {
+    const stopBrowsingCatalog = startBrowsingCatalog(prisma, config, logger);
+    startHostedCleanup(prisma, config, logger);
+    startRetention(prisma, config, logger);
+    // Keeps warm hosted machines built ahead of demand, and drains them when the pool is off (hosted-pool.ts).
+    startHostedPool(prisma, config, logger);
+    // Ends builds whose builder never reported and destroys builders past their timeout (hosted-build.ts).
+    startHostedBuilds(prisma, config, logger);
+    // Closes the stretch of every stopped machine and stops a free machine whose owner's month is spent.
+    startHostedMeter(prisma, config, logger);
+    startHostedPlanChanges(prisma, config, logger);
+    startHostedWakeAlarms(prisma, config, logger);
+    // Holds the Discord bots sleeping hosted sandboxes' owners let it hold, and wakes a sandbox for a message to its bot
+    // (sleep-watch-worker.ts); one replica at a time.
+    const stopSleepWatches = startSleepWatches(prisma, config, logger);
+    // Stops a free machine at full load for a whole window, on the provider's own meter (hosted-abuse.ts).
+    startHostedAbuse(prisma, config, logger);
+    // Watches the hosted lane against Fly and says so when they disagree; read-only (hosted-health.ts).
+    startHostedHealth(prisma, config, logger);
+    // Looks at every machine whose new image is on its day of probation and puts the earlier image back when it keeps failing (hosted-probation.ts).
+    startHostedProbation(prisma, config, logger);
+    // Provisions a sandbox end to end and waits for its daemon, off unless HOSTED_CANARY_MINUTES is set.
+    startHostedCanary(prisma, config, logger);
+    // Mails the operators the problems no sandbox of theirs has read (admin/operator-problems.ts).
+    startOperatorProblems(prisma, config, logger);
+    // Orders and renews the edge's certificate, off unless INGRESS_PLATFORM_TOKEN is set (edge-certificate.ts).
+    startEdgeCertificate(prisma, config, logger);
+    // Finds the DNS records of sandboxes' own domains and orders and renews their certificates (sandbox/domain/domain-sweep.ts).
+    startDomainSweep(prisma, config, logger);
+    // Mails the owner once when a setup run on their own computer failed and nobody was watching (setup-failure-email.ts).
+    startSetupFailureMail(prisma, config, logger);
+    // Mails an organisation's admins of requests that arrived just after their last mail (org/org-asks.ts).
+    startOrgAskMail(prisma, config, logger);
+    // Expires the wallet's cards past their life and cancels them at their rail, off unless a card rail is configured (card-lifecycle.ts).
+    startWalletCardSweep(prisma, config, logger);
+    return async () => {
+        stopBrowsingCatalog();
+        await stopSleepWatches();
+    };
+};
+const stopJobs = config.api.jobs ? startJobs() : undefined;
+if (stopJobs === undefined) {
+    logger.info(`API_JOBS is off: this process only answers requests`);
+}
 // Asks the edge whether it verifies hybrid grants with this platform's key, which decides the grants minted (edge-grants.ts).
 startEdgeGrantWatch(config, logger);
-// Orders and renews the edge's certificate, off unless INGRESS_PLATFORM_TOKEN is set (edge-certificate.ts).
-startEdgeCertificate(prisma, config, logger);
-// Finds the DNS records of sandboxes' own domains and orders and renews their certificates (sandbox/domain/domain-sweep.ts).
-startDomainSweep(prisma, config, logger);
-// Mails the owner once when a setup run on their own computer failed and nobody was watching (setup-failure-email.ts).
-startSetupFailureMail(prisma, config, logger);
-// Mails an organisation's admins of requests that arrived just after their last mail (org/org-asks.ts).
-startOrgAskMail(prisma, config, logger);
-// Expires the wallet's cards past their life and cancels them at their rail, off unless a card rail is configured (card-lifecycle.ts).
-startWalletCardSweep(prisma, config, logger);
 // Tells a machine's held wakes ask that its sandbox was asked for, whichever replica either landed on (wake-signals.ts).
 const wakeSignals = startWakeSignals({ config, prisma, logger });
 const { app } = createApp(config, prisma, logger, wakeSignals);
@@ -186,8 +197,7 @@ logger.info({ url: `${tls ? `https` : `http`}://localhost:${server.port}` }, `ap
 
 const shutdown = async () => {
     logger.info(`shutting down`);
-    stopBrowsingCatalog();
-    await stopSleepWatches();
+    await stopJobs?.();
     await wakeSignals.stop();
     // The requests in flight first, which read the database.
     await server.stop();

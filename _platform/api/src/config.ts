@@ -309,6 +309,9 @@ export const configSchema = z.object({
             // The one header the proxy in front sets to the caller's address; what sessions and the same-source caps
             // trust. Empty trusts nothing, so a self-hosted platform without a proxy records no addresses at all.
             trustedIpHeader: z.string().default(`cf-connecting-ip`),
+            // Off, this process answers requests and runs none of the scheduled jobs (main.ts): a second api beside one that
+            // runs them. The jobs' locks keep two processes apart while one runs, not from each keeping the interval.
+            jobs: z.stringbool().default(true),
             // The build this process is (API_BUILD), baked into the image by its Dockerfile and answered by /health so a
             // deploy can wait for the image it pushed. Never set by a deployment: a compose file naming it would blank it.
             build: z.string().default(`unreleased`),

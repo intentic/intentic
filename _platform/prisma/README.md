@@ -5,7 +5,7 @@ The platform's Postgres schema, its migration history and the generated client, 
 ## Rules
 
 - Migrations are append-only. `check-migrations.sh` fails on an edited migration, a new `NOT NULL` column without a `DEFAULT`, or a history that does not produce `schema.prisma`.
-- Old and new api builds overlap during a deploy, so drop a column only after the release that stopped using it.
+- Old and new api builds overlap during a deploy, so drop a column only after the release that stopped using it (`@ignore` it first). `check-migrations.sh` refuses a drop, rename, retype or `SET NOT NULL` without an `-- old api: <why>` line.
 - Some state lives only in SQL triggers, which `migrate diff` cannot see: they record deleted sandboxes and refuse deleting one bound to an organisation.
 - At boot the api dumps the database, migrates, and stops if the database differs from the schema ([restoring](../api/README.md#restoring-from-a-pre-migration-backup)).
 

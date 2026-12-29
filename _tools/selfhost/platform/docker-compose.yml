@@ -300,6 +300,8 @@ services:
             EMAIL_API_KEY: ${EMAIL_API_KEY:-}
             EMAIL_FROM: ${EMAIL_FROM:-}
             LOG_LEVEL: ${LOG_LEVEL:-}
+            # `off` for a second api beside this one: it answers requests and leaves the scheduled jobs to the first.
+            API_JOBS: ${API_JOBS:-}
             # OTLP traces (tracing.ts). Unset → no provider is registered and the overhead is zero.
             OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
             # The pre-migration backup (_platform/api/src/migration-backup.ts, which reads these itself because it runs

@@ -7,6 +7,7 @@ import { DaemonHealthReadingSchema } from "@intentic/sandbox-contract/schemas/sy
 import type { Logger } from "pino";
 import type { Config } from "../../config.js";
 import { mintSandbox } from "../mint-sandbox.js";
+import { runWhenDue } from "../../job-run.js";
 import { JOB_HOSTED_CANARY, runExclusive } from "../../jobs-lock.js";
 import { HostedAtCapacity, hostedCapacity } from "./hosted-capacity.js";
 import { destroyHosted, hostedEnabled, provisionHosted } from "./hosted.js";
@@ -308,16 +309,26 @@ const sweepHostedCanary = async (
     return result;
 };
 
-// Boot wiring (main.ts), off by default since every run spends money. First run is not at boot: a deploy restarts every
-// replica at once, and the canary has nothing useful to say about a platform still coming up.
+// How often each process looks whether a run is due.
+const DUE_LOOK_MS = 5 * 60_000;
+
+// Boot wiring (main.ts), off by default since every run spends money. When it last ran is kept in the database (job-run.ts),
+// since a release restarts the api more often than the canary runs. Not looked at in a process's first minutes: the canary
+// has nothing useful to say about a platform still coming up.
 export const startHostedCanary = (prisma: PrismaClient, config: Config, logger: Logger): void => {
     if (!hostedEnabled(config) || config.hosted.canaryMinutes === 0 || config.hosted.canaryEmail === ``) {
         return;
     }
     const everyMs = config.hosted.canaryMinutes * 60 * 1000;
-    setInterval(() => {
-        void runExclusive(config, JOB_HOSTED_CANARY, async () => {
+    const sweep = async (): Promise<void> => {
+        await runWhenDue(prisma, SOURCE, everyMs, async () => {
             await sweepHostedCanary(prisma, config, logger).catch((error: unknown) => logger.error({ err: error }, `hosted canary failed`));
-        }).catch((error: unknown) => logger.error({ err: error }, `hosted canary lock failed`));
-    }, everyMs);
+        });
+    };
+    setInterval(
+        () => {
+            void runExclusive(config, JOB_HOSTED_CANARY, sweep).catch((error: unknown) => logger.error({ err: error }, `hosted canary lock failed`));
+        },
+        Math.min(DUE_LOOK_MS, everyMs),
+    );
 };
