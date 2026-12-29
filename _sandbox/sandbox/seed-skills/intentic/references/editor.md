@@ -67,6 +67,9 @@ page by name.
 - **Code review**: an engine's own reviewer draws its findings as one card (Claude Code's
   `/code-review [low|medium|high|xhigh|max]`, Codex's `/review [branch <name> | commit <sha> | …]`). Each finding opens
   its file at the line, and **Fix** writes the ask into the composer. OpenCode's `/review` answers in prose.
+- **Follow-up session** (a card's or a chat's menu): a new chat whose composer opens on "As a follow-up to <name>,", in the
+  same role and project, for the reader to finish and send. It is an ordinary agent from the main line with a card of its
+  own, and it reads the other chat with `agents show <name>`. Offered on archived chats and on ones another machine ran.
 - **Fresh session on this work** (a card's menu: Code review, Test, Own ask): a new chat on that agent's work as it is
   now, without its conversation, so it judges the result rather than the reasoning. It hangs under the agent's card and
   its edits go back into that agent's work. Its findings reach the agent only through **Fix in the original**, which

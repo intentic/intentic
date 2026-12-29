@@ -44,15 +44,16 @@ const PROOF = process.env.INTENTIC_TURN_PROOF ?? "";
 const USAGE = `agents — every conversation in this workspace: look one up, or start and supervise a new one
 
 LOOK UP — reach for these instead of searching /history by hand
-  agents show <handle>                 ONE conversation, whole: what it was asked, where it got to, how it
-                                       ended, its branch and worktree, its per-repo delta and whether that
-                                       landed, the files it has in flight and who else is changing them, a
-                                       drift from the line it lands on, where its last long turn's time
-                                       went (the model, commands, memory waits, subagents, a person, the
-                                       sandbox itself), and where its record is. The HANDLE
-                                       is anything that names it — the id (\`fair-sage-ey2r\`), the branch
-                                       (\`agent/fair-sage-ey2r\`), an id prefix, words from its title, its
-                                       runtime session id or the first 8 hex of it, a terminal named for it
+  agents show <handle>                 ONE conversation, whole: what it was asked and the reply that closed
+                                       each request, with the sandbox's own turns named as such, how it ended,
+                                       its branch and worktree, its per-repo delta and whether that landed, the
+                                       files it has in flight and who else is changing them, a drift from the
+                                       line it lands on, where its last long turn's time went (the model,
+                                       commands, memory waits, subagents, a person, the sandbox itself), and
+                                       where its record is. The HANDLE is anything that names it — the id
+                                       (\`fair-sage-ey2r\`), the branch (\`agent/fair-sage-ey2r\`), an id prefix,
+                                       words from its title, its runtime session id or the first 8 hex of it,
+                                       a terminal named for it
                                        (\`agent-126a7bc4-%551\`), a session it ran in earlier, a run or turn
                                        id, or the id of an in-process subagent one of its turns started
                                        (\`a8afce09da420285a\`).
@@ -729,6 +730,42 @@ const nowLines = (now) => {
     return lines;
 };
 
+const indented = (text, by) => text.replaceAll("\n", `\n${by}`);
+
+// Each request with the reply that closed it, and the turns the sandbox opened named as its own (recall/fleet-turns.ts).
+const writeTurns = (agent) => {
+    const { turns, asked, lastSaid } = agent.digest;
+    if (turns === undefined) {
+        // Another sandbox's answer, from before it said turns.
+        for (const [index, text] of asked.entries()) {
+            process.stdout.write(`${index === 0 ? "asked:\n" : ""}  ${index + 1}. ${text}\n`);
+        }
+        if (lastSaid !== undefined) {
+            process.stdout.write(`last said:\n  ${lastSaid}\n`);
+        }
+        return;
+    }
+    for (const [index, turn] of turns.entries()) {
+        if (index === 0) {
+            process.stdout.write("asked, and the reply that closed it (#n is what --message takes):\n");
+        }
+        if (turn.skipped !== undefined) {
+            process.stdout.write(`  … ${turn.skipped} more ${plural(turn.skipped, "turn", "turns")}\n`);
+        }
+        const by = turn.sandbox !== undefined ? ` [the sandbox: ${turn.sandbox}]` : turn.from !== undefined ? ` [from ${turn.from}]` : "";
+        process.stdout.write(`  #${turn.at}${by} ${turn.asked}\n`);
+        for (const also of turn.also ?? []) {
+            process.stdout.write(`    + ${also}\n`);
+        }
+        const { reply } = turn;
+        if (reply !== undefined) {
+            const open = agent.running === true && index === turns.length - 1 ? " so far" : "";
+            const cut = reply.chars === undefined ? "" : ` (${reply.chars} characters: --message ${reply.at})`;
+            process.stdout.write(`    → #${reply.at}${open}${cut} ${indented(reply.text, "      ")}\n`);
+        }
+    }
+};
+
 // `answeredBy` is "parent" when this shell runs on a runner and its parent answered (runners/fleet/parent-fleet.ts): the
 // paths it names are that sandbox's, not this machine's, so the record is read through this command instead.
 const writeRecall = (agent, answeredBy) => {
@@ -786,12 +823,7 @@ const writeRecall = (agent, answeredBy) => {
     for (const [index, line] of nowLines(agent.now).entries()) {
         process.stdout.write(`${index === 0 ? "now:\n" : ""}  ${line}\n`);
     }
-    for (const [index, asked] of agent.digest.asked.entries()) {
-        process.stdout.write(`${index === 0 ? "asked:\n" : ""}  ${index + 1}. ${asked}\n`);
-    }
-    if (agent.digest.lastSaid !== undefined) {
-        process.stdout.write(`last said:\n  ${agent.digest.lastSaid}\n`);
-    }
+    writeTurns(agent);
     // What that closing said it left undone, as the sandbox sorted it, until a later turn or a person settles it.
     for (const [index, item] of (agent.leftOpen ?? []).entries()) {
         process.stdout.write(`${index === 0 ? "left open:\n" : ""}  - ${item}\n`);

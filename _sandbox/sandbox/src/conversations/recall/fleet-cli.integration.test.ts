@@ -41,7 +41,29 @@ describe("against a daemon", () => {
     let dir = "";
     // Asynchronously, since the stub answers from this same process: a synchronous spawn would wait on itself.
     const answers = {
-        "/fleet/fair-sage-ey2r": { agent: { id: "fair-sage-ey2r", status: "idle" } },
+        "/fleet/fair-sage-ey2r": {
+            agent: {
+                id: "fair-sage-ey2r",
+                status: "idle",
+                provider: "claude",
+                costUsd: 0,
+                inputTokens: 0,
+                outputTokens: 0,
+                createdAt: 0,
+                updatedAt: 0,
+                record: "/history/conversations/fair-sage-ey2r/transcript.jsonl.zst",
+                repoStates: [],
+                digest: {
+                    messages: 8,
+                    turns: [
+                        { at: 0, asked: "audit it", also: ["and the docs"], reply: { at: 4, text: "# Audit\nIt leaks…", chars: 5_008 } },
+                        { at: 6, asked: "Rebase onto the main line", sandbox: "land-conflict", skipped: 1, reply: { at: 7, text: "Rebased." } },
+                    ],
+                    asked: ["audit it"],
+                    lastSaid: "Rebased.",
+                },
+            },
+        },
         "/fleet": {
             agents: [
                 {
@@ -120,6 +142,24 @@ describe("against a daemon", () => {
             code: 1,
             out: "agents: `self` names the conversation this shell runs for, and this shell carries none (INTENTIC_TURN_OWNER is unset); name it by its id\n",
         });
+    });
+
+    test("`show` prints each request with the reply that closed it, and names the sandbox's own turns", async () => {
+        const { code, out } = await against({}, "show", "fair-sage-ey2r");
+        expect(code).toBe(0);
+        expect(out).toContain(
+            [
+                "asked, and the reply that closed it (#n is what --message takes):",
+                "  #0 audit it",
+                "    + and the docs",
+                "    → #4 (5008 characters: --message 4) # Audit",
+                "      It leaks…",
+                "  … 1 more turn",
+                "  #6 [the sandbox: land-conflict] Rebase onto the main line",
+                "    → #7 Rebased.",
+            ].join("\n"),
+        );
+        expect(out).not.toContain("last said:");
     });
 
     test("`--report` prints the last reply with words in it, whole", async () => {

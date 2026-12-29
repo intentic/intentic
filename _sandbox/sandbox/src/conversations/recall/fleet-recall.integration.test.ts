@@ -134,6 +134,40 @@ test("the digest keeps the opening prompts, the last word and the last notice, e
     expect(recall.repoStates).toEqual([{ repo: "root", base: "a".repeat(40), landed: false }]);
 });
 
+test("each request keeps the reply that closed it, and a turn the sandbox opened says what for", async () => {
+    const person = { kind: "person", email: "ada@acme.dev" } as const;
+    const deps = depsOver(ROSTER, {
+        "fair-sage-ey2r": [
+            { ...row("user", "audit it"), run: "r1", speaker: person },
+            { ...row("assistant", "Looking."), run: "r1" },
+            { ...row("user", "and the  docs"), run: "r1", speaker: person },
+            { ...row("user", "[sandbox: background job ended]"), run: "r1", speaker: { kind: "sandbox" } },
+            { ...row("assistant", `# Audit\n${"x".repeat(5_000)}`), run: "r1" },
+            { ...row("user", "Rebase onto the main line"), run: "r2", speaker: person, errand: "land-conflict" },
+            { ...row("assistant", "Rebased.\n\nClean."), run: "r2" },
+            { ...row("user", "what is left?"), run: "r3", speaker: { kind: "agent", conversationId: "clear-marsh-8c46" } },
+        ],
+    });
+    const { turns } = (await fleetRecall(deps, FAIR, HISTORY_ROOT, { diff: false })).digest;
+    // The errand is the sandbox's words although a person is named as sending it.
+    expect(turns.map(({ at, asked, sandbox, from, also, reply }) => ({ at, asked, sandbox, from, also, reply: reply?.at }))).toEqual([
+        { at: 0, asked: "audit it", sandbox: undefined, from: undefined, also: ["and the docs"], reply: 4 },
+        { at: 5, asked: "Rebase onto the main line", sandbox: "land-conflict", from: undefined, also: undefined, reply: 6 },
+        { at: 7, asked: "what is left?", sandbox: undefined, from: "clear-marsh-8c46", also: undefined, reply: undefined },
+    ]);
+    // A cut reply keeps its lines and says how long it is.
+    expect(turns[0]?.reply?.text).toBe(`# Audit\n${"x".repeat(791)}…`);
+    expect(turns[0]?.reply).toMatchObject({ chars: 5_008 });
+    expect(turns[1]?.reply).toEqual({ at: 6, text: "Rebased. Clean." });
+});
+
+test("a long record keeps the request that set the task and the newest, and counts what it left out", async () => {
+    const asks = Array.from({ length: 12 }, (_, index) => [row("user", `ask ${index}`), row("assistant", `answer ${index}`)]).flat();
+    const deps = depsOver(ROSTER, { "fair-sage-ey2r": asks });
+    const { turns } = (await fleetRecall(deps, FAIR, HISTORY_ROOT, { diff: false })).digest;
+    expect(turns.map(({ asked, skipped }) => [asked, skipped])).toEqual([["ask 0", undefined], ["ask 7", 6], ["ask 8", undefined], ["ask 9", undefined], ["ask 10", undefined], ["ask 11", undefined]]);
+});
+
 test("the transcript answers the last messages, and grep narrows before the limit does", async () => {
     const deps = depsOver(ROSTER, {
         "fair-sage-ey2r": [

@@ -9,6 +9,7 @@ import { diffStatOf } from "../land/change-modules.js";
 import { quoted, type QuotedLine } from "../../sessions/search/search-index.js";
 import { transcriptFile } from "../../sessions/transcript-record.js";
 import { type FleetNow, fleetNow } from "./fleet-now.js";
+import { type FleetTurn, fleetTurns } from "./fleet-turns.js";
 import { ROSTER } from "../actor/subagent-roster.js";
 import { stoppedUnlanded } from "./fleet-left-off.js";
 import { type FleetDriftRow, type FleetOverlap, type FleetRefusedBy, fleetDriftRow, fleetOverlapOf, fleetRefusedBy, TOUCHING_SHOWN } from "./fleet-overlap.js";
@@ -320,13 +321,15 @@ const repoStates = async (deps: FleetRecallDeps, entry: PersistedAgent, diff: bo
         }),
     );
 
-// The digest: opening prompts (the task), the last thing said (where it got to), and the last notice (how it ended),
-// each clamped. The full record is one flag away, `--transcript`.
+// The digest: what was asked and the reply that closed each request, and the last notice (how it ended), each clamped.
+// The full record is one flag away, `--transcript`.
 const DIGEST_CHARS = 240;
 const DIGEST_PROMPTS = 3;
 
 export interface FleetDigest {
     readonly messages: number;
+    readonly turns: readonly FleetTurn[];
+    // The opening prompts and the last thing said, for the `agents` of a runner or a contact from before `turns`.
     readonly asked: readonly string[];
     readonly lastSaid?: string;
     readonly lastNotice?: string;
@@ -359,6 +362,7 @@ const digestOf = (messages: readonly TranscriptRow[]): FleetDigest => {
         messages.filter((row) => row.role === role && keep(row)).flatMap((row) => (oneLine(row.text) === "" ? [] : [oneLine(row.text, DIGEST_CHARS)]));
     return {
         messages: messages.length,
+        turns: fleetTurns(messages),
         asked: spoken("user").slice(0, DIGEST_PROMPTS),
         ...present({
             lastSaid: spoken("assistant").at(-1),

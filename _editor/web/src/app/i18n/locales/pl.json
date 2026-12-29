@@ -491,7 +491,9 @@
             "bundleFailed": "Nie udało się zebrać pakietu diagnostycznego",
             "proceedFollows": "Idzie za Bezpiecznikami, dopóki nie ustawisz tu inaczej",
             "proceedApart": "Ustawione tylko dla tej rozmowy",
-            "copyName": "Kopiuj nazwę"
+            "copyName": "Kopiuj nazwę",
+            "followUp": "Sesja kontynuująca",
+            "followUpOpening": "W nawiązaniu do {name},"
         },
         "agentStatus": {
             "keptSeparate": "Trzymane osobno",

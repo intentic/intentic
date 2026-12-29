@@ -491,7 +491,9 @@
             "bundleFailed": "No se pudo reunir el paquete de depuración",
             "proceedFollows": "Sigue a Salvaguardas hasta que lo cambies aquí",
             "proceedApart": "Fijado solo para esta conversación",
-            "copyName": "Copiar nombre"
+            "copyName": "Copiar nombre",
+            "followUp": "Sesión de seguimiento",
+            "followUpOpening": "Como continuación de {name},"
         },
         "agentStatus": {
             "keptSeparate": "Se mantiene aparte",

@@ -14,6 +14,7 @@ const card = (over: Partial<FleetAgent> = {}): FleetAgent => fleetAgent(`a1`, { 
 const facts = (over: Partial<AgentMenuFacts> = {}): AgentMenuFacts => ({ here: true, canShip: true, may: () => true, ...over });
 const actions = () => ({
     land: jest.fn(),
+    followUp: jest.fn(),
     startFresh: jest.fn(),
     share: jest.fn(),
     copySessionName: jest.fn(),
@@ -72,6 +73,17 @@ it(`stays within a glance on the card with the most to offer`, () => {
     });
     expect(items.filter((item) => item.separator !== true).length).toBeLessThanOrEqual(10);
     expect(quickOf(items[0]!)!.length).toBeLessThanOrEqual(QUICK_MOST);
+});
+
+// 2026-12-29: `wheel-ewwg`, made on another machine, had no fresh session to offer and was the very chat to follow up.
+it(`offers a follow-up on work filed away or made elsewhere, where no fresh session can start`, () => {
+    const followUp = t(`agents.agentSessionMenu.followUp`);
+    for (const over of [{ archivedAt: 1 }, { runner: `omen` }, { status: `running` }] satisfies Partial<FleetAgent>[]) {
+        expect(labels(over, {})).toContain(followUp);
+    }
+    for (const [over, given] of [[{ status: `draft` }, {}], [{}, { here: false }], [{}, { computer: true }], [{}, { may: () => false }]] satisfies [Partial<FleetAgent>, Partial<AgentMenuFacts>][]) {
+        expect(labels(over, given)).not.toContain(followUp);
+    }
 });
 
 // The worktree a discard drops is the running turn's.

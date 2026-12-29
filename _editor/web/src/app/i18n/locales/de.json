@@ -491,7 +491,9 @@
             "bundleFailed": "Konnte das Debug-Paket nicht zusammenstellen",
             "proceedFollows": "Folgt den Leitplanken, bis es hier gesetzt wird",
             "proceedApart": "Nur für diese Unterhaltung gesetzt",
-            "copyName": "Name kopieren"
+            "copyName": "Name kopieren",
+            "followUp": "Folgesitzung",
+            "followUpOpening": "Als Fortsetzung von {name}:"
         },
         "agentStatus": {
             "keptSeparate": "Separat gehalten",

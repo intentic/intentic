@@ -491,7 +491,9 @@
             "bundleFailed": "Couldn't put the debug bundle together",
             "proceedFollows": "Follows Guardrails until set here",
             "proceedApart": "Set for this conversation alone",
-            "copyName": "Copy name"
+            "copyName": "Copy name",
+            "followUp": "Follow-up session",
+            "followUpOpening": "As a follow-up to {name},"
         },
         "agentStatus": {
             "keptSeparate": "Kept separate",

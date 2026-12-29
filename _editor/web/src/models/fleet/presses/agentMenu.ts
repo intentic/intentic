@@ -75,6 +75,8 @@ export interface AgentMenuFacts extends Omit<SettingsFacts, "may"> {
 /** What each row does. The shared ones every surface hands; the rest only where it draws what they open. */
 export interface AgentMenuActions {
     readonly land: (agent: FleetAgent, chosen: LandChoice) => void;
+    // A new chat that names this one as what it follows, its ask in the composer (followUp.ts).
+    readonly followUp: (agent: FleetAgent) => void;
     // A new chat on the agent's work without its conversation, its ask in the composer (freshSession.ts).
     readonly startFresh: (agent: FleetAgent, kind: FreshKind) => void;
     readonly share: (agent: FleetAgent) => void;
@@ -161,6 +163,13 @@ const landRows = (agent: FleetAgent, facts: AgentMenuFacts, act: AgentMenuAction
     // Its next turn lands it, so no surface asks for the press; here it is offered to a reader who wants it in now.
     return agent.landsWithNextTurn === true ? [{ ...land, hint: words.landsWithNextTurn }] : agent.status === `ready` ? [land] : [];
 };
+
+// The next request on the same subject, in a chat of its own. Beside the fresh session rather than among its kinds: those
+// need work with a copy here, and what is followed up is as often landed, filed away or made on another machine.
+const followRows = (agent: FleetAgent, facts: AgentMenuFacts, act: AgentMenuActions): MenuItem[] =>
+    !facts.here || facts.computer === true || unregistered(agent.status) || !facts.may(`agent.run`)
+        ? []
+        : [{ label: t(`agents.agentSessionMenu.followUp`), icon: `arrow-right`, command: () => act.followUp(agent) }];
 
 // A second look at the agent's work by a session that never read how it was made: one row, opening onto each kind there
 // is (a code review, a test pass, the reader's own ask, any added later), none of them first or required. Its work must
@@ -310,7 +319,7 @@ export const agentMenuItems = (agent: FleetAgent, facts: AgentMenuFacts, act: Ag
         quickRow(stripPresses(agent, facts, act, own)),
         [...(own.lead ?? []), ...viewRows(agent, facts, act), ...landRows(agent, facts, act)],
         [...goingRows(agent, facts, act), ...tellRows(agent, facts, act)],
-        [...freshRows(agent, facts, act), ...(own.place ?? []), ...ownerRows(agent, facts, act), ...settingsRows(agent, facts, act)],
+        [...followRows(agent, facts, act), ...freshRows(agent, facts, act), ...(own.place ?? []), ...ownerRows(agent, facts, act), ...settingsRows(agent, facts, act)],
         own.tail ?? [],
         discardRows(agent, facts, act),
     );

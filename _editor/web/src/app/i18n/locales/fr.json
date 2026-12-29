@@ -491,7 +491,9 @@
             "bundleFailed": "Impossible de préparer le paquet de débogage",
             "proceedFollows": "Suit les Garde-fous tant que ce n'est pas réglé ici",
             "proceedApart": "Réglé pour cette conversation seulement",
-            "copyName": "Copier le nom"
+            "copyName": "Copier le nom",
+            "followUp": "Session de suivi",
+            "followUpOpening": "Pour faire suite à {name},"
         },
         "agentStatus": {
             "keptSeparate": "Gardé à part",

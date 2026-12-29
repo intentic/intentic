@@ -14,6 +14,7 @@ import { useAgents } from "../useAgents";
 import { type AgentMenuActions, type AgentMenuFacts, copySessionName, type MenuRoute } from "./agentMenu";
 import { askConversationSettings } from "./conversationSettings";
 import { pressStopFamily } from "./familyStop";
+import { draftFollowUp } from "./followUp";
 import { pressSendBooked } from "./sendBooked";
 import { menuAccounts } from "./menuAccounts";
 
@@ -47,6 +48,7 @@ export const useAgentMenu = (anchor: () => Element | undefined) => {
     );
 
     const act: Omit<AgentMenuActions, `land`> = {
+        followUp: (agent) => draftFollowUp(agent),
         startFresh: (agent, kind) => void draftFreshSession(agent, kind),
         share: (agent) => void askConversationShare(agent.id, agent.title),
         copySessionName: (branch) => void copySessionName(branch, anchor()),
