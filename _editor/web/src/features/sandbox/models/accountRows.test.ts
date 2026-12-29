@@ -29,12 +29,11 @@ describe(`mayChangeAccount`, () => {
 
 describe(`connectWays`, () => {
     // Grok's three ways in: its own xAI account, Grok Build's sign-in, and SuperGrok under Claude Code.
-    const grok = (may: WayFacts[`may`], empty = true): WayFacts => ({
+    const grok = (may: WayFacts[`may`]): WayFacts => ({
         native: { name: `xAI account`, addable: true },
         doors: [{ door: `build`, name: `Grok Build sign-in` }],
         routed: `SuperGrok`,
         may,
-        empty,
     });
 
     it(`draws no translator way for someone who may only start a provider's own sign-in`, () => {
@@ -43,8 +42,15 @@ describe(`connectWays`, () => {
         expect(ways.some((way) => way.via === `routed`)).toBe(false);
     });
 
+    it(`leads with the provider's default sign-in, and names each so a menu of them can be read`, () => {
+        const ways = connectWays(grok({ native: true, routed: true }));
+        expect(ways.map((way) => way.name)).toEqual([`xAI account`, `Grok Build sign-in`, `SuperGrok`]);
+        // OpenCode holds the one xAI credential, so once it is in the next way leads.
+        expect(connectWays({ ...grok({ native: true, routed: true }), native: { name: `xAI account`, addable: false } })[0]?.variant).toBe(`build`);
+    });
+
     it(`draws nothing at all where the reader may start no sign-in`, () => {
         expect(connectWays(grok({ native: false, routed: false }))).toEqual([]);
-        expect(connectWays({ doors: [], routed: `ChatGPT subscription`, may: { native: true, routed: false }, empty: true })).toEqual([]);
+        expect(connectWays({ doors: [], routed: `ChatGPT subscription`, may: { native: true, routed: false } })).toEqual([]);
     });
 });

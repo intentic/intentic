@@ -2,7 +2,8 @@ import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { t } from "@intentic/ui/i18n";
 
 // WHAT A PROVIDER'S OWN PAGES WILL SAY that Intentic's words don't prepare for, said before the reader leaves for them.
-// Some sign-ins run through another product's door: Google's through Google Antigravity, Devin's through Windsurf. A
+// Some sign-ins run through another product's door: Google's through Google Antigravity, Devin's through Windsurf, and
+// Cursor's under the name it was given in November 2026, Grok Build. A
 // reader who pressed "Connect Google" and met a page naming a different app, then a warning to sign in only if they got
 // that app from Google Play, had every reason to stop (UX review 2026-10-18, F03, F09). Keyed by provider id and kept
 // editor-side: the copy is the reader's language, and the contract carries no per-provider prose to reuse.
@@ -34,6 +35,9 @@ export const connectTripNote = (provider: AgentProvider, flow: { readonly redire
             ],
             offerElsewhere: true,
         };
+    }
+    if (provider === `cursor`) {
+        return { signs: [{ shows: `Grok Build`, means: t(`sandbox.connectFlow.tripGrokBuildMeans`) }], offerElsewhere: false };
     }
     if (provider === `devin`) {
         const windsurf: ConnectTripSign = { shows: `Windsurf`, means: t(`sandbox.connectFlow.tripWindsurfMeans`) };

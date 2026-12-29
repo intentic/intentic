@@ -45,8 +45,15 @@ const besideNone: BesideOf = () => undefined;
 export const tileOf = (provider: AgentProvider, besideOf: BesideOf = besideNone): TileKey | undefined =>
     isVendorTile(provider) ? provider : (besideOf(provider) ?? (isEndpointProvider(provider) ? LOCAL_TILE : undefined));
 
-/** Free to connect: a free sign-in, or the machine the reader already owns. A label on the tile, never its position. */
-export const isFreeTile = (key: TileKey): boolean => key === LOCAL_TILE || isFreeProvider(key);
+/**
+ * How many tiles stand in a row where `fit` of them could: as many rows as that takes, filled evenly. Twelve tiles in room
+ * for ten are two rows of six, never ten and a leftover two (the owner, 2026-12-29), and a thirteenth makes seven and six.
+ */
+export const tilesPerRow = (count: number, fit: number): number => (count === 0 ? 1 : Math.ceil(count / Math.ceil(count / fit)));
+
+/** What a tile takes to connect: nothing, a plan the reader pays for, or a key billed by use. */
+export type TileTerms = `free` | `plan` | `key`;
+export const tileTerms = (key: TileKey): TileTerms => (key === LOCAL_TILE || isFreeProvider(key) ? `free` : isKeyOnlyProvider(key) ? `key` : `plan`);
 
 export interface TileFacts {
     // Accounts held (a provider), or models served and servers pointed at (Local models).
@@ -60,12 +67,12 @@ export interface TileFacts {
     readonly found: boolean;
 }
 
-export type TileTone = `muted` | `live` | `warning` | `danger`;
+export type TileTone = `live` | `danger`;
 
 /**
- * The one line under a tile's name: what is happening with it. A sign-in found on this computer is a corner badge. How many it holds
- * is the tile's top-right corner (tileCount), not this line. Not the price: "Free" is the tile's own label beside
- * its name (isFreeTile), so it stays said once the tile holds accounts.
+ * What is happening with a tile, which takes its one line under the name while it lasts. Otherwise that line says how many
+ * accounts the tile holds (tileCount), and on one that holds none what it takes to connect (tileTerms). A sign-in found on
+ * this computer is a corner badge.
  */
 export const tileLine = (facts: TileFacts): { readonly text: string; readonly tone: TileTone } | undefined => {
     if (facts.signingIn) {
@@ -77,7 +84,7 @@ export const tileLine = (facts: TileFacts): { readonly text: string; readonly to
     return undefined;
 };
 
-/** How many accounts or models the tile holds, when there is any; drawn as a number only, in the tile's top-right corner. */
+/** How many accounts or models the tile holds, when there is any; drawn as a number beside its standing's mark. */
 export const tileCount = (facts: TileFacts): number | undefined => (facts.count > 0 ? facts.count : undefined);
 
 /**

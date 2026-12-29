@@ -5651,9 +5651,9 @@
                 "requirementObject": "subskrypcję ChatGPT"
             },
             "cursor": {
-                "requirement": "Subskrypcja Cursor Pro",
-                "requirementNeeded": "subskrypcji Cursor Pro",
-                "requirementObject": "subskrypcję Cursor Pro"
+                "requirement": "Plan Cursor lub Grok Build",
+                "requirementNeeded": "planu Cursor lub Grok Build",
+                "requirementObject": "plan Cursor lub Grok Build"
             },
             "devin": {
                 "requirement": "Konto Devin",
@@ -6724,8 +6724,11 @@
             "verify": "{account}: zweryfikuj je na stronie dostawcy"
         },
         "providerGrid": {
-            "didntConnect": "Nie podłączono",
+            "didntConnect": "Błąd",
             "local": "Modele lokalne",
+            "localShort": "Lokalne",
+            "plan": "Plan",
+            "key": "Klucz API",
             "onThisComputer": "Na tym komputerze",
             "keyFound": "Znaleziono klucz API",
             "keyFoundHint": "Otwórz, by dodać",
@@ -6741,6 +6744,10 @@
         },
         "providerPanel": {
             "connectWay": "Podłącz: {way}",
+            "otherWays": "Inne logowania",
+            "addAccount": "Dodaj konto",
+            "addKey": "Dodaj klucz API",
+            "useKey": "Użyj klucza API",
             "otherLive": "Logowanie do {other} wciąż czeka. Podłączenie {provider} je zastąpi.",
             "showOther": "Pokaż {other}",
             "emptyFullAccess": "Jeszcze niepodłączone. To podłącza właściciel albo ktoś z pełnym dostępem."
@@ -6771,14 +6778,11 @@
             "showAll": "Pokaż wszystkie ({count})"
         },
         "apiKey": {
-            "offer": "Użyj zamiast tego klucza API {vendor}",
-            "offerAnother": "Dodaj kolejny klucz API {vendor}",
             "title": "Klucz API {vendor}",
             "cost": "Płatne za token u {vendor}, poza subskrypcją. Agenci zużywają dużo: ustaw limit wydatków.",
             "prices": "Cennik",
             "createKey": "Utwórz klucz",
             "field": "Klucz API {vendor}",
-            "placeholder": "Wklej klucz API {vendor}…",
             "add": "Dodaj klucz",
             "notAccepted": "{vendor} nie przyjął tego klucza: nie zwrócił dla niego żadnych modeli. Sprawdź klucz i spróbuj ponownie.",
             "couldntAdd": "Nie udało się dodać klucza {vendor}."
@@ -7895,7 +7899,7 @@
             "since": "od {when}",
             "said": "Podany powód",
             "verify": {
-                "line": "Wstrzymane do weryfikacji w Google",
+                "line": "Do zweryfikowania",
                 "opened": "Dokończ na stronie Google",
                 "asking": "Sprawdzanie w Google",
                 "notYet": "Jeszcze niezweryfikowane",
@@ -7932,7 +7936,6 @@
         },
         "aiAccountSection": {
             "account": "Konto {managedLabel}",
-            "addAnotherAccount": "Dodaj kolejne konto",
             "allowanceUsedUp": "Limit wyczerpany",
             "allowanceUsedUpReopens": "Wyczerpany do {when}",
             "poolUsedUp": "{pool}: limit wyczerpany",
@@ -7949,7 +7952,7 @@
             "outdatedMissing": "Do czasu aktualizacji te konta nie pokażą, czy mogą przyjąć turę: utracone logowanie lub miejsce albo wyczerpana lub wstrzymana pula wyglądają jak nieznane.",
             "sandboxOfflineAccountsCant": "Twój sandbox jest offline: jego kont nie da się stąd odczytać ani zmienić.",
             "showMoreAccounts": "Pokaż więcej kont ({collapsedCount})",
-            "signedOutReconnectTo": "Wylogowane, połącz ponownie, żeby dalej z niego korzystać.",
+            "signedOut": "Wylogowane",
             "turnsInOut": "{count} tura · {input} wejścia / {output} wyjścia | {count} tury · {input} wejścia / {output} wyjścia | {count} tur · {input} wejścia / {output} wyjścia",
             "underClaudeCode": "Grok w Claude Code",
             "verify": "Zweryfikuj",
@@ -8091,6 +8094,7 @@
             "tripGooglePlay": "ostrzeżenie o Google Play",
             "tripGooglePlayMeans": "można kontynuować",
             "tripWindsurfMeans": "firma stojąca za Devinem",
+            "tripGrokBuildMeans": "nowa nazwa Cursora",
             "tripDevinToken": "token uwierzytelniający dla Devin CLI",
             "tripDevinTokenMeans": "wklej ten",
             "tabOpening": "Otwieranie {destination}…",

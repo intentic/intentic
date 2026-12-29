@@ -5651,9 +5651,9 @@
                 "requirementObject": "Abonnement ChatGPT"
             },
             "cursor": {
-                "requirement": "abonnement Cursor Pro",
-                "requirementNeeded": "un abonnement Cursor Pro",
-                "requirementObject": "abonnement Cursor Pro"
+                "requirement": "forfait Cursor ou Grok Build",
+                "requirementNeeded": "un forfait Cursor ou Grok Build",
+                "requirementObject": "forfait Cursor ou Grok Build"
             },
             "devin": {
                 "requirement": "compte Devin",
@@ -6724,8 +6724,11 @@
             "verify": "{account} : effectuez la vérification sur la page du fournisseur"
         },
         "providerGrid": {
-            "didntConnect": "Connexion échouée",
+            "didntConnect": "Échec",
             "local": "Modèles locaux",
+            "localShort": "Local",
+            "plan": "Forfait",
+            "key": "Clé API",
             "onThisComputer": "Sur cet ordinateur",
             "keyFound": "Clé API trouvée",
             "keyFoundHint": "Ouvrez pour l'ajouter",
@@ -6741,12 +6744,16 @@
         },
         "providerPanel": {
             "connectWay": "Connecter {way}",
+            "otherWays": "Autres connexions",
+            "addAccount": "Ajouter un compte",
+            "addKey": "Ajouter une clé API",
+            "useKey": "Utiliser une clé API",
             "otherLive": "Votre connexion à {other} est toujours en attente. Connecter {provider} la remplace.",
             "showOther": "Afficher {other}",
             "emptyFullAccess": "Pas encore connecté. Celui-ci est connecté par le propriétaire ou une personne ayant l’accès complet."
         },
         "providerTile": {
-            "signingIn": "Connexion en cours…"
+            "signingIn": "Connexion…"
         },
         "hostServers": {
             "title": "{server} sur cet ordinateur",
@@ -6771,14 +6778,11 @@
             "showAll": "Tout afficher ({count})"
         },
         "apiKey": {
-            "offer": "Utiliser plutôt une clé API {vendor}",
-            "offerAnother": "Ajouter une autre clé API {vendor}",
             "title": "Clé API {vendor}",
             "cost": "Facturé au token par {vendor}, hors abonnement. Les agents consomment vite : fixez une limite.",
             "prices": "Tarifs",
             "createKey": "Créer une clé",
             "field": "Clé API {vendor}",
-            "placeholder": "Collez la clé API {vendor}…",
             "add": "Ajouter la clé",
             "notAccepted": "{vendor} n'a pas accepté cette clé : aucun modèle n'est listé pour elle. Vérifiez la clé et réessayez.",
             "couldntAdd": "Impossible d'ajouter la clé {vendor}."
@@ -8957,7 +8961,7 @@
             "since": "depuis {when}",
             "said": "Motif indiqué",
             "verify": {
-                "line": "En pause jusqu'à vérification Google",
+                "line": "À vérifier",
                 "opened": "Terminez sur la page de Google",
                 "asking": "Vérification auprès de Google",
                 "notYet": "Pas encore vérifié",
@@ -8994,7 +8998,6 @@
         },
         "aiAccountSection": {
             "account": "Compte {managedLabel}",
-            "addAnotherAccount": "Ajouter un autre compte",
             "allowanceUsedUp": "Quota épuisé",
             "allowanceUsedUpReopens": "Épuisé jusqu'à {when}",
             "poolUsedUp": "{pool} : quota épuisé",
@@ -9011,7 +9014,7 @@
             "outdatedMissing": "Tant qu'il n'est pas mis à jour, ces comptes ne peuvent pas dire s'ils peuvent prendre un tour : une connexion ou un siège perdu, ou un quota épuisé ou suspendu, apparaît comme inconnu.",
             "sandboxOfflineAccountsCant": "Votre sandbox est hors ligne : ses comptes ne peuvent être ni lus ni modifiés d'ici.",
             "showMoreAccounts": "Afficher {collapsedCount} comptes de plus",
-            "signedOutReconnectTo": "Déconnecté, reconnectez-vous pour continuer à l'utiliser.",
+            "signedOut": "Déconnecté",
             "turnsInOut": "{count} tour · {input} en entrée / {output} en sortie | {count} tours · {input} en entrée / {output} en sortie",
             "underClaudeCode": "Grok sous Claude Code",
             "verify": "Vérifier",
@@ -9153,6 +9156,7 @@
             "tripGooglePlay": "un avertissement Google Play",
             "tripGooglePlayMeans": "vous pouvez continuer",
             "tripWindsurfMeans": "l'entreprise derrière Devin",
+            "tripGrokBuildMeans": "le nouveau nom de Cursor",
             "tripDevinToken": "un jeton d'authentification pour Devin CLI",
             "tripDevinTokenMeans": "celui à coller",
             "tabOpening": "Ouverture de {destination}…",

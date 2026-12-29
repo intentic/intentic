@@ -111,12 +111,13 @@ export const usageLine = (usage: Pick<UsageAccount, `turns` | `costUsd` | `cache
 export const rowNote = (parts: readonly (string | undefined)[]): string | undefined =>
     parts.filter((part): part is string => part !== undefined && part !== ``).join(` · `) || undefined;
 
-/** One button that connects an account here. */
+/** One way to connect an account here. */
 export interface ConnectWay {
     readonly via: `native` | `routed`;
     readonly variant: string | undefined;
     readonly key: string;
-    readonly label: string;
+    // What it connects, told apart from the provider's other ways ("Grok Build sign-in").
+    readonly name: string;
 }
 
 export interface WayFacts {
@@ -128,14 +129,11 @@ export interface WayFacts {
     readonly routed?: string | undefined;
     // Which sign-ins the reader may start: the provider's own (`accounts.start`), the translator's (`translator.connect`).
     readonly may: { readonly native: boolean; readonly routed: boolean };
-    // Nothing connected here yet, which makes a lone way plain "Connect".
-    readonly empty: boolean;
 }
 
 /**
- * The ways in the reader may take, each a button. One for nearly every provider, named for what it connects only where
- * there are several (Grok's three, Kimi's two), since "Connect" twice would ask the reader to guess. A way the reader may
- * not start is not drawn at all: the sandbox would only refuse it.
+ * The ways in the reader may take, the provider's default one first: one for nearly every provider, three for Grok and two
+ * for Kimi. A way the reader may not start is left out: the sandbox would only refuse it.
  */
 export const connectWays = (facts: WayFacts): readonly ConnectWay[] => {
     const native = facts.may.native
@@ -145,16 +143,5 @@ export const connectWays = (facts: WayFacts): readonly ConnectWay[] => {
           ]
         : [];
     const routed = facts.may.routed && facts.routed !== undefined ? [{ via: `routed` as const, variant: undefined, name: facts.routed }] : [];
-    // Counted with Grok's default even once it is in, so the other buttons keep the names they had.
-    const several = (facts.may.native ? (facts.native === undefined ? 0 : 1) + facts.doors.length : 0) + routed.length > 1;
-    return [...native, ...routed].map((way) => ({
-        via: way.via,
-        variant: way.variant,
-        key: `${way.via}:${way.variant ?? ``}`,
-        label: several
-            ? t(`connect.providerPanel.connectWay`, { way: way.name })
-            : facts.empty
-              ? t(`ui.action.connect`)
-              : t(`sandbox.aiAccountSection.addAnotherAccount`),
-    }));
+    return [...native, ...routed].map((way) => ({ ...way, key: `${way.via}:${way.variant ?? ``}` }));
 };

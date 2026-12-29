@@ -1,5 +1,5 @@
-// An API key beside a provider's sign-in (ApiKeyOption.vue): one quiet line until asked for, the cost said before the
-// field, and a key the vendor lists no models for taken back out rather than left as a dead provider in the picker.
+// An API key pasted into a provider's card (ApiKeyForm.vue): the cost said before the field, a key that lands handed to the
+// page, and a key the vendor lists no models for taken back out rather than left as a dead provider in the picker.
 import "@intentic/testing/dom";
 import { defineComponent, h, nextTick, ref } from "vue";
 import { ui as recipes } from "@intentic/ui/recipes";
@@ -40,9 +40,9 @@ afterEach(() => {
     remove.mutateAsync.mockClear();
 });
 
-const mount = async (provider: string, onAdded?: (endpoint: string, label: string) => void, another = false): Promise<HTMLElement> => {
-    const { default: ApiKeyOption } = await import(`./ApiKeyOption.vue`);
-    return draw(ApiKeyOption, { provider, onAdded, another }, { plugins: [installI18n] });
+const mount = async (provider: string, props: { onAdded?: () => void; first?: boolean } = {}): Promise<HTMLElement> => {
+    const { default: ApiKeyForm } = await import(`./ApiKeyForm.vue`);
+    return draw(ApiKeyForm, { provider, ...props }, { plugins: [installI18n] });
 };
 
 const press = (host: HTMLElement, label: string): void => [...host.querySelectorAll(`button`)].find((button) => button.textContent?.includes(label))!.click();
@@ -51,9 +51,7 @@ const flush = async (): Promise<void> => {
     await nextTick();
 };
 
-const openWithKey = async (host: HTMLElement, key: string): Promise<void> => {
-    press(host, `Use an API key from Anthropic instead`);
-    await nextTick();
+const type = async (host: HTMLElement, key: string): Promise<void> => {
     const field = host.querySelector<HTMLInputElement>(`input[name="providerApiKey"]`)!;
     field.value = key;
     field.dispatchEvent(new Event(`input`));
@@ -62,8 +60,9 @@ const openWithKey = async (host: HTMLElement, key: string): Promise<void> => {
 
 it(`adds the key as an endpoint at the vendor's own address, and hands the page what it became`, async () => {
     const added = jest.fn();
-    const host = await mount(`claude`, added);
-    await openWithKey(host, `  sk-ant-test-123  `);
+    const host = await mount(`claude`, { onAdded: added });
+    expect(host.textContent).toContain(`Paid per token to Anthropic`);
+    await type(host, `  sk-ant-test-123  `);
     press(host, `Add key`);
     await flush();
     expect(add).toHaveBeenCalledWith({
@@ -72,14 +71,14 @@ it(`adds the key as an endpoint at the vendor's own address, and hands the page 
         config: { baseUrl: `https://api.anthropic.com`, protocol: `anthropic`, apiKey: `sk-ant-test-123` },
     });
     expect(added).toHaveBeenCalledWith(expect.any(String), `Anthropic`);
-    expect(host.querySelector(`input`), `the form stayed open after the key landed`).toBeNull();
+    expect(host.querySelector(`input`)?.value, `the key stayed in the field after it landed`).toBe(``);
 });
 
 it(`takes back a key the vendor lists no models for, and says so at the field`, async () => {
     answerState = `error`;
     const added = jest.fn();
-    const host = await mount(`claude`, added);
-    await openWithKey(host, `sk-ant-wrong`);
+    const host = await mount(`claude`, { onAdded: added });
+    await type(host, `sk-ant-wrong`);
     press(host, `Add key`);
     await flush();
     expect(remove.mutateAsync).toHaveBeenCalledWith(`anthropic`);
@@ -88,16 +87,10 @@ it(`takes back a key the vendor lists no models for, and says so at the field`, 
     expect(host.querySelector<HTMLInputElement>(`input[name="providerApiKey"]`)?.value, `the key to correct was cleared`).toBe(`sk-ant-wrong`);
 });
 
-it(`offers one more key on a card that holds one, and numbers the endpoint it becomes`, async () => {
+it(`numbers the endpoint a second key becomes`, async () => {
     held.value = [{ id: `anthropic`, status: { state: `active` } }];
-    const host = await mount(`claude`, undefined, true);
-    expect(host.textContent?.trim()).toBe(`Add another Anthropic API key`);
-    press(host, `Add another Anthropic API key`);
-    await nextTick();
-    const field = host.querySelector<HTMLInputElement>(`input[name="providerApiKey"]`)!;
-    field.value = `sk-ant-second`;
-    field.dispatchEvent(new Event(`input`));
-    await nextTick();
+    const host = await mount(`claude`);
+    await type(host, `sk-ant-second`);
     press(host, `Add key`);
     await flush();
     expect(add).toHaveBeenCalledWith(expect.objectContaining({ id: `anthropic-2`, config: expect.objectContaining({ apiKey: `sk-ant-second` }) }));
@@ -108,8 +101,9 @@ it.each([
     [`mistral`, `Mistral`, `https://api.mistral.ai/v1`, [`https://mistral.ai/pricing/`, `https://console.mistral.ai/api-keys`]],
 ] as const)(`opens %s on its first key with pricing and key creation, then uses the existing endpoint flow`, async (vendor, name, baseUrl, links) => {
     const added = jest.fn();
-    const host = await mount(vendor, added);
+    const host = await mount(vendor, { onAdded: added, first: true });
     expect(host.textContent).toContain(`Billed per token by ${name}`);
+    expect(host.textContent, `a form with nothing to go back to offered Cancel`).not.toContain(`Cancel`);
     expect([...host.querySelectorAll(`a`)].map((link) => link.href)).toEqual([...links]);
     const field = host.querySelector<HTMLInputElement>(`input[type="password"]`)!;
     field.value = `  fixture-key  `;
@@ -126,16 +120,10 @@ it.each([
     expect(field.value).toBe(``);
 });
 
-it(`folds additional DeepSeek keys until asked`, async () => {
-    const host = await mount(`deepseek`, undefined, true);
-    expect(host.querySelector(`input`)).toBeNull();
-    expect(host.textContent?.trim()).toBe(`Add another DeepSeek API key`);
-});
-
 it(`keeps the first DeepSeek field open for correction when the key lists no models`, async () => {
     answerState = `pending`;
     const added = jest.fn();
-    const host = await mount(`deepseek`, added);
+    const host = await mount(`deepseek`, { onAdded: added, first: true });
     const field = host.querySelector<HTMLInputElement>(`input[type="password"]`)!;
     field.value = `wrong-key`;
     field.dispatchEvent(new Event(`input`));

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { Button, Notice, Row, RowNote } from "@intentic/ui";
+import { Button, Notice, RowNote } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, inject } from "vue";
 import { KEY_SOURCE_LABELS, keysFoundFor, type TileKey } from "../providerGrid";
 import { FOUND_KEYS } from "../useFoundKeys";
+import ConnectionRow from "../rows/ConnectionRow.vue";
 
 // THE KEYS A LOOK FOUND ON THE OWNER'S COMPUTERS, offered in the card of the tile each belongs to (an Anthropic key under
 // Claude, a gateway's under Local models), one Add each. The look itself is the grid's Find API keys (SandboxModels.vue),
@@ -28,12 +29,15 @@ const failure = computed(() => {
         <RowNote v-if="failure" variant="block">
             <Notice :of="failure" size="sm" :dismiss-label="t(`ui.action.dismiss`)" @dismiss="found.dismissNotice()" />
         </RowNote>
-        <Row
+        <!-- Drawn as the row it becomes, not yet connected: its tier said here for the group this template cannot see. -->
+        <ConnectionRow
             v-for="key in rows"
             :key="key.id"
+            density="compact"
             icon="key"
+            state="missing"
             :title="t(`connect.connect.foundKeyTitle`, { provider: key.label })"
-            :description="t(`connect.connect.foundKeyFrom`, { source: KEY_SOURCE_LABELS[key.source], host: key.host, hint: key.hint })"
+            :note="t(`connect.connect.foundKeyFrom`, { source: KEY_SOURCE_LABELS[key.source], host: key.host, hint: key.hint })"
         >
             <template #control>
                 <Button
@@ -45,6 +49,6 @@ const failure = computed(() => {
                     @click="found.addKey(key)"
                 />
             </template>
-        </Row>
+        </ConnectionRow>
     </template>
 </template>

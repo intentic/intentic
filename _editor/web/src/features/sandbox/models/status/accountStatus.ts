@@ -153,7 +153,7 @@ const setupStatus = ({ account }: StatusFacts, { reason }: Blocked): AccountStat
 
 const signInStatus = ({ account, signedOut, presses }: StatusFacts, { reason }: Blocked): AccountStatus => {
     if (signedOut) {
-        return { line: t(`sandbox.aiAccountSection.signedOutReconnectTo`) };
+        return { line: t(`sandbox.aiAccountSection.signedOut`) };
     }
     if (fitsLine(reason)) {
         return { line: reason };

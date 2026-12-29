@@ -13,7 +13,7 @@ import { useSandboxQuery } from "../../../../client/sandbox/useSandboxQuery";
 import { rpcKey } from "../../../../lib/queryKeys";
 import { queryClient } from "../../../../lib/queryPersistence";
 import { useOperation } from "../../../../workbench/operations/operations";
-import ConnectionRow from "../../secrets/ConnectionRow.vue";
+import ConnectionRow from "../rows/ConnectionRow.vue";
 import { type SmallWindow, smallWindows } from "./smallWindows";
 
 // One source the Local models card already holds: a server the sandbox is pointed at, or a model it runs itself. For an

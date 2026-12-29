@@ -11,7 +11,7 @@ import type { HubTarget } from "@intentic/sandbox-contract/schemas/connection-hu
 import { Button, ContextMenu, Icon, Notice, type NoticeModel, RowGroup, RowNote, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
-import { computed, onUnmounted, ref, useTemplateRef } from "vue";
+import { computed, onUnmounted, ref, useTemplateRef, watch } from "vue";
 import { useAuth } from "../../../client/auth/useAuth";
 import { useAccess } from "../../../client/sandbox/access/useAccess";
 import { useTier } from "../../../client/sandbox/useTier";
@@ -28,8 +28,9 @@ import { type AccountFacts, accountFacts, accountState, routedAccountFacts } fro
 import { type AccountHeadroom, accountHeadroom } from "../../../models/providers/capacity/heardRunOut";
 import HubTakeOffer from "../../../parts/sandbox/HubTakeOffer.vue";
 import SandboxOutdatedNotice from "../../../parts/sandbox/SandboxOutdatedNotice.vue";
-import ConnectionRow from "../secrets/ConnectionRow.vue";
+import ConnectionRow from "./rows/ConnectionRow.vue";
 import EstatePicker from "../secrets/EstatePicker.vue";
+import ApiKeyForm from "./keys/ApiKeyForm.vue";
 import ProviderKeys from "./keys/ProviderKeys.vue";
 import AccessAsk from "../../../components/access/AccessAsk.vue";
 import type { SignInFailureKind } from "../../../models/conversations/run/signInOutcome";
@@ -40,18 +41,32 @@ import HeightGlide from "./HeightGlide.vue";
 import { forbidsSignIn, type LandedCard } from "./providerGrid";
 import { type AccountStatus, accountStatus } from "./status/accountStatus";
 import AccountWhyCard from "./status/AccountWhyCard.vue";
+import { menuUnder } from "./rows/menuUnder";
+import RowMore from "./rows/RowMore.vue";
 import { useAccountVerification } from "./useAccountVerification";
 import type { VerificationPhase } from "./verifications";
 import VerifyPress from "./VerifyPress.vue";
-import { type AccountReader, ambiguousLabels, connectorNote, connectWays, identityNote, mayChangeAccount, rowNote, usageLine } from "./accountRows";
+import {
+    type AccountReader,
+    ambiguousLabels,
+    type ConnectWay,
+    connectorNote,
+    connectWays,
+    identityNote,
+    mayChangeAccount,
+    rowNote,
+    usageLine,
+} from "./accountRows";
 
 // ONE PROVIDER, opened from its tile in Sandbox ▸ Models' grid: everything about it in one card. Its accounts (who each
-// one signs in as, what it is spending, what it needs, drop one), the one button that adds one, and the sign-in itself
-// while it runs, at the top of the list where that button was pressed. There is no other door to a provider's sign-in on
-// the page: the grid picks the provider, this panel connects it.
+// one signs in as, what it is spending, what it needs, drop one), the two buttons that add to it, an account and an API key,
+// and the sign-in or the key's form itself while it is open, at the top of the list where its button was pressed. There is
+// no other door to a provider's sign-in on the page: the grid picks the provider, this panel connects it.
 //
-// Empty, the card is the explanation and the Connect button, as an empty role list is its own Add button; once it holds
-// an account, adding another moves to the group's header, where every list in the app keeps its "add one".
+// Empty, the card is the explanation and the Connect button with a key as the alternative beside it, as an empty role list
+// is its own Add button; once it holds one, adding moves to the group's header, where every list in the app keeps its "add
+// one". The same two presses in the same two places under every provider that has them.
+// 2026-12-29: a key was a line of small print with a small glyph at the foot of the list, which read as a footnote to it.
 //
 // Two mechanisms draw the same: a provider's own account (Claude, Cursor, Grok's xAI, the minted ones) and a subscription
 // held by the bundled translator (ChatGPT, Kimi, Google, Grok under Claude Code). Which one is behind a row is the
@@ -182,18 +197,6 @@ const hubWant = computed(() => accountWant(provider));
 const hub = useConnectionHub(() => hubWant.value !== undefined);
 const hubTargets = computed(() => nativeAccounts.value.flatMap((account) => accountTarget(provider, account.id) ?? []));
 const hubFailure = computed(() => hub.saveFailure(hubTargets.value));
-// One computer takes the press at once; several are asked about in a menu under it.
-const saveMenu = useTemplateRef<InstanceType<typeof ContextMenu>>(`saveMenu`);
-const saveItems = ref<MenuItem[]>([]);
-const saveToHub = ({ target, machines }: { readonly target: HubTarget; readonly machines: readonly string[] }, event: Event): void => {
-    const [only] = machines;
-    if (machines.length === 1 && only !== undefined) {
-        void hub.save(target, only);
-        return;
-    }
-    saveItems.value = machines.map((machine) => ({ label: machine, command: () => void hub.save(target, machine) }));
-    saveMenu.value?.show(event);
-};
 
 interface AccountRow<T> {
     account: T;
@@ -306,6 +309,20 @@ const nativeView = ({ account, headroom, exhausted, state }: AccountRow<OauthAcc
         noteBusy: onHub?.busy,
     };
 };
+// What a row offers beside the one thing it needs: kept on the owner's computer for their other sandboxes, a press for
+// each computer that can take it, and taken off here.
+const moreOf = (row: AccountView): MenuItem[] => {
+    const { save, disconnect: takeOff } = row;
+    return [
+        ...(save?.machines ?? []).map((machine) => ({
+            label: saveLabel([machine]),
+            icon: `desktop`,
+            disabled: row.noteBusy === true,
+            command: () => void hub.save(save!.target, machine),
+        })),
+        ...(takeOff === undefined ? [] : [{ label: t(`ui.action.disconnect`), icon: `sign-out`, danger: true, command: takeOff }]),
+    ];
+};
 const nativeViews = computed<readonly AccountView[]>(() => rowsOf(nativeAccounts.value, accountFacts).map(nativeView));
 
 // A subscription is held by the translator, which only Full access signs in to or out of.
@@ -377,7 +394,7 @@ const shownRows = computed(() => (shouldCollapse.value && !expanded.value ? fold
 
 const providerName = computed(() => spec.value?.accountLabel ?? keyBeside(provider)?.label ?? provider);
 
-// What each way in is called, for the buttons that name it (accountRows.ts `connectWays`): Grok's three (its own xAI
+// What each way in is called, where a provider has several (accountRows.ts `connectWays`): Grok's three (its own xAI
 // account, Grok Build's sign-in, a SuperGrok subscription under Claude Code) and Kimi's two (Kimi CLI's sign-in, the
 // subscription).
 const ROUTED_NAME = computed(
@@ -412,9 +429,42 @@ const ways = computed(() =>
             : [],
         routed: keyed.value === undefined ? undefined : ROUTED_NAME.value[keyed.value],
         may: mayStart.value,
-        empty: rows.value.length === 0,
     }),
 );
+// Several ways are one Add account that asks which, and on an empty card the default one with the rest beside it.
+const waysMenu = useTemplateRef<InstanceType<typeof ContextMenu>>(`waysMenu`);
+const wayItems = ref<MenuItem[]>([]);
+const chooseWay = (from: readonly ConnectWay[], event: Event): void => {
+    wayItems.value = from.map((way) => ({ label: way.name, icon: `sign-in`, command: () => ask(way.via, way.variant) }));
+    waysMenu.value?.show(menuUnder(event));
+};
+const mainWay = computed(() => ways.value[0]);
+const otherWays = computed(() => ways.value.slice(1));
+const addAccount = (event: Event): void => {
+    const [only] = ways.value;
+    if (ways.value.length === 1 && only !== undefined) {
+        ask(only.via, only.variant);
+        return;
+    }
+    chooseWay(ways.value, event);
+};
+
+// A vendor's API key, the other way to pay for the same models: Full access's to add, and not over a sign-in under way.
+// A vendor with no sign-in opens on its first key's form, since that is its whole setup.
+const offersKey = computed(() => canShip.value && !signingInHere.value && keyBeside(provider) !== undefined);
+const firstKey = computed(() => isKeyOnlyProvider(provider) && !holdsAny.value);
+const keyAsked = ref(false);
+const keyForm = computed(() => offersKey.value && (keyAsked.value || firstKey.value));
+// A sign-in started from anywhere takes the form's place.
+watch(signingInHere, (now) => {
+    if (now) {
+        keyAsked.value = false;
+    }
+});
+const keyAdded = (endpoint: AgentProvider, label: string): void => {
+    keyAsked.value = false;
+    emit(`keyAdded`, endpoint, label);
+};
 
 // What the empty card says to a reader who may not connect this one: who can.
 const emptyLine = computed(() => t(`connect.providerPanel.emptyFullAccess`));
@@ -428,15 +478,25 @@ const otherName = computed(() => (otherLive === undefined ? `` : (providerSpec(o
 <template>
     <RowGroup :label="providerName">
         <!-- Adding one more is the list's own action, where every list keeps it; with nothing in the list, the card says it. -->
-        <template v-if="holdsAny && !signingInHere && ways.length > 0" #actions>
+        <template v-if="holdsAny && !signingInHere && (ways.length > 0 || offersKey)" #actions>
             <Button
-                v-for="way in ways"
-                :key="way.key"
+                v-if="ways.length > 0"
                 size="small"
                 tier="boring"
-                :label="way.label"
+                :label="t(`connect.providerPanel.addAccount`)"
                 :disabled="busy"
-                @click="ask(way.via, way.variant)"
+                :aria-haspopup="ways.length > 1 ? `menu` : undefined"
+                @click="addAccount"
+            >
+                <template #icon><Icon name="plus" /></template>
+            </Button>
+            <Button
+                v-if="offersKey"
+                size="small"
+                tier="boring"
+                :label="t(`connect.providerPanel.addKey`)"
+                :disabled="keyAsked"
+                @click="keyAsked = true"
             >
                 <template #icon><Icon name="plus" /></template>
             </Button>
@@ -470,6 +530,9 @@ const otherName = computed(() => (otherLive === undefined ? `` : (providerSpec(o
                 @chat="emit(`chat`)"
             />
         </HeightGlide>
+
+        <!-- Where the sign-in would stand, for the same reason: under the button that opened it. -->
+        <ApiKeyForm v-if="keyForm" :provider="provider" :first="firstKey" @added="keyAdded" @close="keyAsked = false" />
 
         <RowNote v-if="notice" variant="block">
             <Notice :of="notice" size="sm" :dismiss-label="t(`ui.action.dismiss`)" @dismiss="emit(`dismissNotice`)" />
@@ -508,8 +571,8 @@ const otherName = computed(() => (otherLive === undefined ? `` : (providerSpec(o
             :tone="row.state.kind === `blocked` && row.state.fix !== `wait` ? `warning` : row.status?.good ? `success` : `default`"
             :note="row.note"
             :note-busy="row.noteBusy"
-            :description="row.status?.line"
-            :description-busy="row.status?.busy"
+            :status="row.status?.line"
+            :status-busy="row.status?.busy"
             :activity="row.activity"
             :rename="row.rename"
             :headroom="row.headroom"
@@ -527,30 +590,10 @@ const otherName = computed(() => (otherLive === undefined ? `` : (providerSpec(o
                     :disabled="busy"
                     @click="ask(row.via, row.variant)"
                 />
-                <!-- Kept on the owner's computer for their other sandboxes: the one computer by name, or a pick when there are several. -->
-                <Button
-                    v-if="row.save"
-                    :label="saveLabel(row.save.machines)"
-                    size="small"
-                    tier="quiet"
-                    :disabled="row.noteBusy"
-                    :aria-haspopup="row.save.machines.length > 1 ? `menu` : undefined"
-                    @click="saveToHub(row.save, $event)"
-                >
-                    <template #icon><Icon name="desktop" /></template>
-                </Button>
-                <Button
-                    v-if="row.disconnect"
-                    :label="t(`ui.action.disconnect`)"
-                    size="small"
-                    tier="quiet"
-                    tone="danger"
-                    :loading="disconnecting.has(row.busy)"
-                    @click="row.disconnect()"
-                />
+                <RowMore v-if="row.save || row.disconnect" :items="moreOf(row)" :name="row.title" :busy="disconnecting.has(row.busy)" />
             </template>
         </ConnectionRow>
-        <ContextMenu ref="saveMenu" :model="saveItems" :min-width="8" />
+        <ContextMenu ref="waysMenu" :model="wayItems" :header="providerName" :min-width="11" />
 
         <RowNote
             v-if="shouldCollapse"
@@ -566,7 +609,7 @@ const otherName = computed(() => (otherLive === undefined ? `` : (providerSpec(o
 
         <!-- Nothing here yet: what connecting is like (before the press, since the press goes straight to the provider), and
              the button that does it; or, for a reader who may not connect it, who can and the press that asks them. -->
-        <RowNote v-if="!holdsAny && attempt === undefined && (!isKeyOnlyProvider(provider) || !canShip)" variant="block">
+        <RowNote v-if="!holdsAny && attempt === undefined && !keyForm" variant="block">
             <div class="flex flex-col items-start gap-4">
                 <div v-if="ways.length === 0 && !canShip" class="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted">
                     <span class="inline-flex min-w-0 items-center gap-2"><Icon name="lock" class="shrink-0" />{{ emptyLine }}</span>
@@ -577,25 +620,37 @@ const otherName = computed(() => (otherLive === undefined ? `` : (providerSpec(o
                 <Notice v-if="forbidden && ways.length > 0" tone="warning">{{ forbidden }}</Notice>
                 <!-- The plan is the sign-in's own first step, so it is asked beside the button, before anything starts. -->
                 <EstatePicker v-if="offersEstates" v-model="estate" :provider="provider" :label="t(`connect.connect.whichPlan`)" />
-                <div v-if="ways.length > 0 || hubWant" class="flex flex-wrap items-start gap-2">
+                <div v-if="mainWay || hubWant || offersKey" class="flex flex-wrap items-start gap-2">
                     <!-- Full size: on an empty card this is the one step the page is asking for, the start of a reader's first run. -->
                     <Button
-                        v-for="(way, index) in ways"
-                        :key="way.key"
-                        :tier="index === 0 ? `accent` : `boring`"
-                        :label="way.label"
+                        v-if="mainWay"
+                        tier="accent"
+                        :label="t(`connect.providerPanel.connectWay`, { way: providerName })"
                         :disabled="busy"
-                        @click="ask(way.via, way.variant)"
+                        @click="ask(mainWay.via, mainWay.variant)"
+                    >
+                        <template #icon><Icon name="sign-in" /></template>
+                    </Button>
+                    <Button
+                        v-if="otherWays.length > 0"
+                        tier="boring"
+                        :label="t(`connect.providerPanel.otherWays`)"
+                        :disabled="busy"
+                        aria-haspopup="menu"
+                        @click="chooseWay(otherWays, $event)"
                     >
                         <template #icon><Icon name="sign-in" /></template>
                     </Button>
                     <!-- Saved on the owner's computer from another of their sandboxes: the alternative to signing in here. -->
                     <HubTakeOffer v-if="hubWant" :want="hubWant" :disabled="busy" :small="false" />
+                    <Button v-if="offersKey" tier="boring" :label="t(`connect.providerPanel.useKey`)" :disabled="busy" @click="keyAsked = true">
+                        <template #icon><Icon name="key" /></template>
+                    </Button>
                 </div>
             </div>
         </RowNote>
 
-        <!-- The vendor's keys after the accounts, else the deliberate alternative to signing in, offered to Full access alone. -->
-        <ProviderKeys :provider="provider" :offer="canShip && !signingInHere" @added="(endpoint, label) => emit(`keyAdded`, endpoint, label)" />
+        <!-- The vendor's keys after the accounts, then any found on the owner's computers. -->
+        <ProviderKeys :provider="provider" :offer="canShip && !signingInHere" />
     </RowGroup>
 </template>

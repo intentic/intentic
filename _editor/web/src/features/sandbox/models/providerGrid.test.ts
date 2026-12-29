@@ -1,5 +1,5 @@
 import type { ProviderKey } from "@intentic/sandbox-contract/state/arrival";
-import { arrivalTile, keysFoundFor, keyTile, linkArrival, LOCAL_TILE, MODEL_TILES } from "./providerGrid";
+import { arrivalTile, keysFoundFor, keyTile, linkArrival, LOCAL_TILE, MODEL_TILES, tilesPerRow, tileTerms } from "./providerGrid";
 
 /* Sandbox ▸ Models' grid: every way in as a peer, opened onto one panel each. */
 
@@ -72,4 +72,28 @@ test.each([`deepseek`, `mistral`] as const)("%s has a key-only tile for links, c
     const found = key(`device-key`, { provider: vendor });
     expect(keysFoundFor([found], vendor)).toEqual([found]);
     expect(keysFoundFor([found], LOCAL_TILE)).toEqual([]);
+});
+
+// 2026-12-29: twelve tiles in room for ten were ten and a leftover two.
+test("tiles fill their rows evenly, whatever the width has room for", () => {
+    expect([4, 6, 12].map((fit) => tilesPerRow(12, fit))).toEqual([4, 6, 12]);
+    expect(tilesPerRow(12, 10)).toBe(6);
+    expect(tilesPerRow(13, 12)).toBe(7);
+    for (let count = 1; count <= 24; count += 1) {
+        for (const fit of [4, 6, 12]) {
+            const row = tilesPerRow(count, fit);
+            expect(row).toBeLessThanOrEqual(fit);
+            // As few rows as the width allows: evening them out never adds one.
+            expect(Math.ceil(count / row)).toBe(Math.ceil(count / fit));
+        }
+    }
+});
+
+test("a tile that holds nothing says what it takes to connect", () => {
+    expect([`claude`, `gemini`, `deepseek`, LOCAL_TILE].map((tile) => tileTerms(tile as (typeof MODEL_TILES)[number]))).toEqual([
+        `plan`,
+        `free`,
+        `key`,
+        `free`,
+    ]);
 });

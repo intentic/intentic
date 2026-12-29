@@ -5651,9 +5651,9 @@
                 "requirementObject": "ChatGPT subscription"
             },
             "cursor": {
-                "requirement": "Cursor Pro subscription",
-                "requirementNeeded": "Cursor Pro subscription",
-                "requirementObject": "Cursor Pro subscription"
+                "requirement": "Cursor or Grok Build plan",
+                "requirementNeeded": "Cursor or Grok Build plan",
+                "requirementObject": "Cursor or Grok Build plan"
             },
             "devin": {
                 "requirement": "Devin account",
@@ -6724,8 +6724,11 @@
             "verify": "{account}: verify it on the provider's page"
         },
         "providerGrid": {
-            "didntConnect": "Didn't connect",
+            "didntConnect": "Failed",
             "local": "Local models",
+            "localShort": "Local",
+            "plan": "Plan",
+            "key": "API key",
             "onThisComputer": "On this computer",
             "keyFound": "API key found",
             "keyFoundHint": "Open to add it",
@@ -6741,6 +6744,10 @@
         },
         "providerPanel": {
             "connectWay": "Connect {way}",
+            "otherWays": "Other sign-ins",
+            "addAccount": "Add account",
+            "addKey": "Add API key",
+            "useKey": "Use an API key",
             "otherLive": "Your {other} sign-in is still waiting. Connecting {provider} replaces it.",
             "showOther": "Show {other}",
             "emptyFullAccess": "Not connected yet. The owner or someone with Full access connects this one."
@@ -6771,14 +6778,11 @@
             "showAll": "Show all {count}"
         },
         "apiKey": {
-            "offer": "Use an API key from {vendor} instead",
-            "offerAnother": "Add another {vendor} API key",
             "title": "{vendor} API key",
             "cost": "Paid per token to {vendor}, apart from any plan. Agents spend fast: set a spending limit.",
             "prices": "Prices",
             "createKey": "Create a key",
             "field": "{vendor} API key",
-            "placeholder": "Paste the {vendor} API key…",
             "add": "Add key",
             "notAccepted": "{vendor} didn't accept this key: it listed no models for it. Check the key and try again.",
             "couldntAdd": "Couldn't add the {vendor} key."
@@ -8957,7 +8961,7 @@
             "since": "since {when}",
             "said": "Reason given",
             "verify": {
-                "line": "Paused until verified with Google",
+                "line": "Needs verifying",
                 "opened": "Finish on Google's page",
                 "asking": "Checking with Google",
                 "notYet": "Not verified yet",
@@ -8994,7 +8998,6 @@
         },
         "aiAccountSection": {
             "account": "{managedLabel} account",
-            "addAnotherAccount": "Add another account",
             "allowanceUsedUp": "Allowance used up",
             "allowanceUsedUpReopens": "Used up until {when}",
             "poolUsedUp": "{pool} used up",
@@ -9011,7 +9014,7 @@
             "outdatedMissing": "Until it updates, these accounts can't say whether they can take a turn: a lost sign-in or seat, or a spent or benched pool, shows as unknown.",
             "sandboxOfflineAccountsCant": "Your sandbox is offline: its accounts can't be read or changed from here.",
             "showMoreAccounts": "Show {collapsedCount} more accounts",
-            "signedOutReconnectTo": "Signed out, reconnect to keep using it.",
+            "signedOut": "Signed out",
             "turnsInOut": "{count} turn · {input} in / {output} out | {count} turns · {input} in / {output} out",
             "underClaudeCode": "Grok under Claude Code",
             "verify": "Verify",
@@ -9153,6 +9156,7 @@
             "tripGooglePlay": "a Google Play warning",
             "tripGooglePlayMeans": "fine to continue",
             "tripWindsurfMeans": "the company behind Devin",
+            "tripGrokBuildMeans": "Cursor's new name",
             "tripDevinToken": "an authentication token for Devin CLI",
             "tripDevinTokenMeans": "paste this one",
             "tabOpening": "Opening {destination}…",

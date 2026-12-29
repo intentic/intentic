@@ -5651,9 +5651,9 @@
                 "requirementObject": "ChatGPT-Abo"
             },
             "cursor": {
-                "requirement": "Cursor-Pro-Abo",
-                "requirementNeeded": "Cursor-Pro-Abo",
-                "requirementObject": "Cursor-Pro-Abo"
+                "requirement": "Cursor- oder Grok-Build-Abo",
+                "requirementNeeded": "Cursor- oder Grok-Build-Abo",
+                "requirementObject": "Cursor- oder Grok-Build-Abo"
             },
             "devin": {
                 "requirement": "Devin-Konto",
@@ -6724,8 +6724,11 @@
             "verify": "{account}: Auf der Seite des Anbieters bestätigen"
         },
         "providerGrid": {
-            "didntConnect": "Nicht verbunden",
+            "didntConnect": "Fehler",
             "local": "Lokale Modelle",
+            "localShort": "Lokal",
+            "plan": "Abo",
+            "key": "API-Key",
             "onThisComputer": "Auf diesem Computer",
             "keyFound": "API-Schlüssel gefunden",
             "keyFoundHint": "Öffnen zum Hinzufügen",
@@ -6741,12 +6744,16 @@
         },
         "providerPanel": {
             "connectWay": "{way} verbinden",
+            "otherWays": "Andere Anmeldungen",
+            "addAccount": "Konto hinzufügen",
+            "addKey": "API-Schlüssel hinzufügen",
+            "useKey": "API-Schlüssel verwenden",
             "otherLive": "Ihre Anmeldung bei {other} wartet noch. Das Verbinden von {provider} ersetzt sie.",
             "showOther": "{other} anzeigen",
             "emptyFullAccess": "Noch nicht verbunden. Dieses verbindet der Eigentümer oder jemand mit vollem Zugriff."
         },
         "providerTile": {
-            "signingIn": "Anmeldung läuft…"
+            "signingIn": "Anmeldung…"
         },
         "hostServers": {
             "title": "{server} auf diesem Computer",
@@ -6771,14 +6778,11 @@
             "showAll": "Alle {count} anzeigen"
         },
         "apiKey": {
-            "offer": "Stattdessen einen {vendor}-API-Schlüssel verwenden",
-            "offerAnother": "Weiteren {vendor}-API-Schlüssel hinzufügen",
             "title": "{vendor}-API-Schlüssel",
             "cost": "Pro Token von {vendor} berechnet, getrennt vom Abo. Agenten verbrauchen viel: Ausgabenlimit setzen.",
             "prices": "Preise",
             "createKey": "Schlüssel erstellen",
             "field": "{vendor}-API-Schlüssel",
-            "placeholder": "{vendor}-API-Schlüssel einfügen…",
             "add": "Schlüssel hinzufügen",
             "notAccepted": "{vendor} hat diesen Schlüssel nicht akzeptiert: Für ihn wurden keine Modelle aufgelistet. Prüfen Sie den Schlüssel und versuchen Sie es erneut.",
             "couldntAdd": "Der {vendor}-Schlüssel konnte nicht hinzugefügt werden."
@@ -8957,7 +8961,7 @@
             "since": "seit {when}",
             "said": "Angegebener Grund",
             "verify": {
-                "line": "Pausiert bis zur Google-Bestätigung",
+                "line": "Muss bestätigt werden",
                 "opened": "Auf der Google-Seite abschließen",
                 "asking": "Wird bei Google geprüft",
                 "notYet": "Noch nicht bestätigt",
@@ -8994,7 +8998,6 @@
         },
         "aiAccountSection": {
             "account": "{managedLabel}-Konto",
-            "addAnotherAccount": "Ein weiteres Konto hinzufügen",
             "allowanceUsedUp": "Kontingent aufgebraucht",
             "allowanceUsedUpReopens": "Aufgebraucht bis {when}",
             "poolUsedUp": "{pool} aufgebraucht",
@@ -9011,7 +9014,7 @@
             "outdatedMissing": "Bis zur Aktualisierung können diese Konten nicht anzeigen, ob sie einen Zug übernehmen können: eine verlorene Anmeldung oder Lizenz oder ein aufgebrauchtes oder gesperrtes Kontingent erscheint als unbekannt.",
             "sandboxOfflineAccountsCant": "Ihre Sandbox ist offline: ihre Konten lassen sich von hier aus nicht lesen oder ändern.",
             "showMoreAccounts": "{collapsedCount} weitere Konten zeigen",
-            "signedOutReconnectTo": "Abgemeldet, verbinden Sie neu, um es weiter zu nutzen.",
+            "signedOut": "Abgemeldet",
             "turnsInOut": "{count} Zug · {input} rein / {output} raus | {count} Züge · {input} rein / {output} raus",
             "underClaudeCode": "Grok unter Claude Code",
             "verify": "Bestätigen",
@@ -9153,6 +9156,7 @@
             "tripGooglePlay": "eine Google-Play-Warnung",
             "tripGooglePlayMeans": "einfach fortfahren",
             "tripWindsurfMeans": "das Unternehmen hinter Devin",
+            "tripGrokBuildMeans": "der neue Name von Cursor",
             "tripDevinToken": "ein Authentifizierungstoken für Devin CLI",
             "tripDevinTokenMeans": "dieses einfügen",
             "tabOpening": "{destination} wird geöffnet…",

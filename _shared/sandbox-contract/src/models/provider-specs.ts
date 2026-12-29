@@ -263,8 +263,11 @@ export const PROVIDER_SPECS = [
         accountLabel: "Cursor",
         destination: "Cursor",
         brand: "cursor",
+        // SpaceX bought Anysphere (2026-08-14) and renamed the Cursor app Grok Build (2026-11-30). The runtime is still its
+        // own: @cursor/sdk goes on shipping under its name with its own keys, and its models are not the `grok` provider's.
+        // Only the plan is sold under the new name, with Cursor's old plans running on for whoever holds one.
         // Requirement names the plan, not the account: a free Cursor sign-in works but cannot run a turn here.
-        access: { kind: "subscription", requirement: "Cursor Pro subscription", runs: "Cursor Agent" },
+        access: { kind: "subscription", requirement: "Cursor or Grok Build plan", runs: "Cursor Agent" },
         auth: { kind: "oauth" },
         planLimits: false,
         // There is no route to Cursor but its own SDK.

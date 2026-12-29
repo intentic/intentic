@@ -53,7 +53,7 @@ const REQUIREMENTS: ReadonlyMap<string, Forms> = new Map<string, Forms>([
         },
     ],
     [
-        `Cursor Pro subscription`,
+        `Cursor or Grok Build plan`,
         {
             name: () => t(`chat.providerWords.cursor.requirement`),
             needed: () => t(`chat.providerWords.cursor.requirementNeeded`),

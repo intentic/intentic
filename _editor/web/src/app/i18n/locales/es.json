@@ -5651,9 +5651,9 @@
                 "requirementObject": "suscripción a ChatGPT"
             },
             "cursor": {
-                "requirement": "Suscripción a Cursor Pro",
-                "requirementNeeded": "suscripción a Cursor Pro",
-                "requirementObject": "suscripción a Cursor Pro"
+                "requirement": "Plan de Cursor o Grok Build",
+                "requirementNeeded": "plan de Cursor o Grok Build",
+                "requirementObject": "plan de Cursor o Grok Build"
             },
             "devin": {
                 "requirement": "Cuenta de Devin",
@@ -6724,8 +6724,11 @@
             "verify": "{account}: verifícala en la página del proveedor"
         },
         "providerGrid": {
-            "didntConnect": "No se ha conectado",
+            "didntConnect": "Falló",
             "local": "Modelos locales",
+            "localShort": "Local",
+            "plan": "Plan",
+            "key": "Clave API",
             "onThisComputer": "En este ordenador",
             "keyFound": "Clave API encontrada",
             "keyFoundHint": "Ábrelo para añadirla",
@@ -6741,12 +6744,16 @@
         },
         "providerPanel": {
             "connectWay": "Conectar {way}",
+            "otherWays": "Otros inicios de sesión",
+            "addAccount": "Añadir cuenta",
+            "addKey": "Añadir clave de API",
+            "useKey": "Usar una clave de API",
             "otherLive": "Tu inicio de sesión en {other} sigue pendiente. Conectar {provider} lo sustituye.",
             "showOther": "Mostrar {other}",
             "emptyFullAccess": "Aún no está conectada. La conecta el propietario o alguien con acceso total."
         },
         "providerTile": {
-            "signingIn": "Iniciando sesión…"
+            "signingIn": "Entrando…"
         },
         "hostServers": {
             "title": "{server} en este equipo",
@@ -6771,14 +6778,11 @@
             "showAll": "Mostrar los {count}"
         },
         "apiKey": {
-            "offer": "Usar una clave de API de {vendor}",
-            "offerAnother": "Añadir otra clave de API de {vendor}",
             "title": "Clave de API de {vendor}",
             "cost": "{vendor} cobra por token, aparte de tu plan. Los agentes gastan rápido: pon un límite de gasto.",
             "prices": "Precios",
             "createKey": "Crear una clave",
             "field": "Clave de API de {vendor}",
-            "placeholder": "Pega la clave de API de {vendor}…",
             "add": "Añadir clave",
             "notAccepted": "{vendor} no aceptó esta clave: no listó ningún modelo para ella. Revisa la clave y vuelve a intentarlo.",
             "couldntAdd": "No se pudo añadir la clave de {vendor}."
@@ -8957,7 +8961,7 @@
             "since": "desde {when}",
             "said": "Motivo indicado",
             "verify": {
-                "line": "En pausa hasta verificarla en Google",
+                "line": "Falta verificarla",
                 "opened": "Termina en la página de Google",
                 "asking": "Comprobando con Google",
                 "notYet": "Aún sin verificar",
@@ -8994,7 +8998,6 @@
         },
         "aiAccountSection": {
             "account": "Cuenta de {managedLabel}",
-            "addAnotherAccount": "Añadir otra cuenta",
             "allowanceUsedUp": "Cuota agotada",
             "allowanceUsedUpReopens": "Agotada hasta {when}",
             "poolUsedUp": "{pool}: cuota agotada",
@@ -9011,7 +9014,7 @@
             "outdatedMissing": "Hasta que se actualice, estas cuentas no pueden indicar si pueden atender un turno: un inicio de sesión o puesto perdido, o un cupo agotado o en pausa, aparece como desconocido.",
             "sandboxOfflineAccountsCant": "Tu sandbox está desconectado: sus cuentas no se pueden leer ni cambiar desde aquí.",
             "showMoreAccounts": "Mostrar {collapsedCount} cuentas más",
-            "signedOutReconnectTo": "Sesión cerrada; vuelve a conectarla para seguir usándola.",
+            "signedOut": "Sesión cerrada",
             "turnsInOut": "{count} turno · {input} de entrada / {output} de salida | {count} turnos · {input} de entrada / {output} de salida",
             "underClaudeCode": "Grok en Claude Code",
             "verify": "Verificar",
@@ -9153,6 +9156,7 @@
             "tripGooglePlay": "un aviso sobre Google Play",
             "tripGooglePlayMeans": "puedes continuar",
             "tripWindsurfMeans": "la empresa detrás de Devin",
+            "tripGrokBuildMeans": "el nuevo nombre de Cursor",
             "tripDevinToken": "un token de autenticación para Devin CLI",
             "tripDevinTokenMeans": "pega este",
             "tabOpening": "Abriendo {destination}…",

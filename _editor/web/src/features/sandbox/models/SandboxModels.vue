@@ -170,6 +170,7 @@ const tileFacts = computed(() =>
                     line: accessKnown.value ? tileLine(facts) : undefined,
                     count: accessKnown.value ? tileCount(facts) : undefined,
                     standing: accessKnown.value ? standing : undefined,
+                    known: accessKnown.value,
                     found: accessKnown.value && facts.found && facts.count === 0,
                     keyFound: keysFoundFor(keyRows.value, tile).length > 0,
                 },
@@ -425,7 +426,7 @@ const keyNoticeUnplaced = computed(() =>
     keyNotice.value !== undefined && !keyRows.value.some((key) => key.id === failedKey.value) ? keyNotice.value : undefined,
 );
 
-// A key pasted beside a provider's sign-in (keys/ApiKeyOption.vue) lands as a row of the card it was pasted in, said there
+// A key pasted beside a provider's sign-in (keys/ApiKeyForm.vue) lands as a row of the card it was pasted in, said there
 // once the connection list names it (landedFor).
 const keyAdded = (endpoint: AgentProvider, vendor: string): void => {
     keyEndpointLabels.set(endpoint, t(`connect.apiKey.title`, { vendor }));

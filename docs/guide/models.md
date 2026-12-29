@@ -19,6 +19,8 @@ Connect the AI plans you already pay for, or a model you run yourself, and pick 
 
 The engine is the program that drives the model. The same model behaves differently under each.
 
+Cursor is now sold as Grok Build. Its sign-in, its models and its existing keys are still under **Cursor** here.
+
 ## Your own model
 
 On **Sandbox ▸ Models**, **Local models** runs one on the sandbox's processor, or connects Ollama or LM Studio on the sandbox's machine. For any other OpenAI-compatible model server, add a **Model endpoint**.

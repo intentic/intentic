@@ -1,25 +1,32 @@
 <script setup lang="ts">
 import { keyBeside } from "@intentic/sandbox-contract/models/key-providers";
 import { providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
-import { Icon, StatusBadge } from "@intentic/ui";
+import { Icon } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref, watch } from "vue";
+import { computed } from "vue";
 import ProviderLogo from "../../../parts/providers/ProviderLogo.vue";
 import type { ModelSourceStanding } from "./modelSources";
-import { isFreeTile, LOCAL_TILE, type TileKey, type TileTone } from "./providerGrid";
+import { LOCAL_TILE, type TileKey, tileTerms, type TileTone } from "./providerGrid";
 
-// One tile of Sandbox ▸ Models' grid: a provider's mark (or this machine's), its name, and a status line only while
-// something is happening with it. Pressing it opens its panel below the grid,
-// as a role's tile opens its editor; pressing the open one closes it.
+// One tile of Sandbox ▸ Models' grid, the same three lines whatever it holds: a provider's mark (or this machine's), its
+// name, and one line of standing. That line is how many accounts it holds with the worst any of them is in, on a tile that
+// holds none what it takes to connect one, and what is happening with it while something is. A tile that holds something
+// is inked in full, one that holds nothing is muted, so what is connected is seen before a word is read. Pressing it opens
+// its panel below the grid, as a role's tile opens its editor; pressing the open one closes it.
+// 2026-12-29: "Free" was a second line under some names only, its green dot the same as the one that says connected.
 
 const t = useT();
 
-const { tile, selected, line, standing, found, keyFound, controls } = defineProps<{
+const { tile, selected, line, count, standing, known, found, keyFound, controls } = defineProps<{
     tile: TileKey;
     selected: boolean;
     line: { readonly text: string; readonly tone: TileTone } | undefined;
-    // What its connections are in, drawn as a dot on the mark; nothing connected, no dot.
+    // How many accounts or models it holds; none, no number.
+    count: number | undefined;
+    // The worst its connections are in.
     standing: ModelSourceStanding | undefined;
+    // Whether the lists have landed: until then its last line says nothing rather than "not connected".
+    known: boolean;
     // The desktop app found it signed in on this computer.
     found: boolean;
     // Find API keys found a key for it on the owner's computers, offered in its panel.
@@ -30,7 +37,7 @@ const { tile, selected, line, standing, found, keyFound, controls } = defineProp
 const emit = defineEmits<{ select: [] }>();
 
 // The corner mark, and what it means, since a glyph alone does not say it. A sign-in found here outranks a key: a key is
-// never the default (keys/ApiKeyOption.vue), so the tile offers the plan first, and the panel holds both.
+// never the default (keys/ApiKeyForm.vue), so the tile offers the plan first, and the panel holds both.
 const corner = computed(() => {
     if (found) {
         return {
@@ -49,42 +56,39 @@ const corner = computed(() => {
     return undefined;
 });
 
-const name = computed(() => (tile === LOCAL_TILE ? t(`connect.providerGrid.local`) : (providerSpec(tile)?.accountLabel ?? keyBeside(tile)?.label ?? tile)));
-const free = computed(() => isFreeTile(tile));
-const label = computed(() => (free.value ? `${name.value} · ${t(`connect.connect.free`)}` : name.value));
+const TERMS = computed(() => ({ free: t(`connect.connect.free`), plan: t(`connect.providerGrid.plan`), key: t(`connect.providerGrid.key`) }));
+const terms = computed(() => TERMS.value[tileTerms(tile)]);
 
-// The same four tones a connection row draws, so the tile and the rows behind it agree on what a colour means.
-const DOT = {
-    attention: `bg-warning`,
-    blocked: `bg-danger`,
-    ready: `bg-success`,
-    waiting: `bg-content/30`,
-} as const satisfies Record<ModelSourceStanding, string>;
+// This machine's name is cut to the one word a tile has room for; assistive tech hears it whole.
+const vendor = computed(() => (tile === LOCAL_TILE ? undefined : (providerSpec(tile)?.accountLabel ?? keyBeside(tile)?.label ?? tile)));
+const name = computed(() => vendor.value ?? t(`connect.providerGrid.localShort`));
+const label = computed(() => {
+    const full = vendor.value ?? t(`connect.providerGrid.local`);
+    if (!known) {
+        return full;
+    }
+    const held = count === undefined ? terms.value : tile === LOCAL_TILE ? String(count) : t(`connect.modelSources.accounts`, { count }, count);
+    return `${full} · ${line?.text ?? held}`;
+});
 
-const LINE = {
-    muted: `text-subtle`,
-    live: `text-accent`,
-    warning: `text-warning`,
-    danger: `text-danger`,
-} as const satisfies Record<TileTone, string>;
+// The same tones a connection row draws, so the tile and the rows behind it agree on what a colour means. One that waits on
+// a person is told by its shape as well as its colour.
+const MARK = {
+    attention: { icon: `exclamation-triangle`, class: `text-warning` },
+    blocked: { icon: `exclamation-circle`, class: `text-danger` },
+    ready: { icon: undefined, class: `bg-success` },
+    waiting: { icon: undefined, class: `bg-content/30` },
+} as const satisfies Record<ModelSourceStanding, { readonly icon: string | undefined; readonly class: string }>;
+const mark = computed(() => (standing === undefined ? undefined : MARK[standing]));
 
-// The line last said, kept while it fades out, so its words do not vanish a frame before their fade.
-const shown = ref(line);
-watch(
-    () => line,
-    (next) => {
-        if (next !== undefined) {
-            shown.value = next;
-        }
-    },
-);
+const LINE = { live: `text-accent`, danger: `text-danger` } as const satisfies Record<TileTone, string>;
 </script>
 
 <template>
     <button
         v-tooltip.top="corner?.tip"
         type="button"
-        class="ui-row-select group relative flex min-h-22 min-w-0 flex-col items-center justify-start gap-1 rounded-xl px-1 pt-2.5 pb-1.5"
+        class="ui-row-select group relative flex min-w-0 flex-col items-center gap-1 rounded-xl px-0.5 pb-2 pt-2.5"
         :class="{ 'ui-row-select-on': selected }"
         :aria-label="label"
         :aria-pressed="selected"
@@ -98,37 +102,28 @@ watch(
         <!-- The mark itself, no plate: the provider's logo is what the tile is recognised by. It is a glyph drawn in
              `currentColor`, so the pick inks it in the accent like any glyph (`data-select-glyph`). -->
         <span
-            class="relative flex shrink-0 items-center justify-center px-1 py-0.5 text-3xl"
-            :class="selected ? `` : `text-muted group-hover:text-content`"
+            class="flex shrink-0 items-center justify-center py-0.5 text-3xl"
+            :class="selected ? `` : count === undefined ? `text-muted group-hover:text-content` : `text-content`"
             data-select-glyph
         >
             <Icon v-if="tile === LOCAL_TILE" name="cpu" />
             <ProviderLogo v-else :provider="tile" />
-            <span
-                v-if="standing"
-                class="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full ring-2 ring-canvas"
-                :class="DOT[standing]"
-                aria-hidden="true"
-            />
         </span>
-        <span class="flex w-full min-w-0 flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-center">
-            <span class="line-clamp-2 min-w-0 break-words text-xs font-medium leading-tight text-muted" data-select-title>{{ name }}</span>
-            <StatusBadge
-                v-if="free"
-                variant="success"
-                size="xs"
-                :label="t(`connect.connect.free`)"
-                class="w-full shrink-0 justify-center transition-opacity"
-                :class="line ? `opacity-0` : ``"
-            />
-        </span>
-        <!-- The line sits on the tile's bottom edge, out of the flow: a sign-in starting must not grow the tile and shove the
-             whole grid and the panel under it down, then up again when it landed. Its words fade in where they will stand, over the Free badge's place, which holds a tile's last line. -->
         <span
-            class="absolute inset-x-2 bottom-1 h-4 truncate text-center text-[0.65rem] leading-4 transition-opacity"
-            :class="[shown === undefined ? `` : LINE[shown.tone], line ? `opacity-100` : `opacity-0`]"
-            :aria-hidden="line === undefined"
-            >{{ shown?.text }}</span
+            class="max-w-full truncate text-xs font-medium leading-tight"
+            :class="count === undefined ? `text-muted` : `text-content`"
+            data-select-title
+            >{{ name }}</span
         >
+        <!-- Every tile keeps this line's height, said or not, so nothing moves as the lists land or a sign-in starts. -->
+        <span class="flex h-4 max-w-full items-center justify-center gap-1 text-2xs leading-4 text-subtle" data-tile-line>
+            <span v-if="line" class="truncate" :class="LINE[line.tone]">{{ line.text }}</span>
+            <template v-else-if="known && count !== undefined">
+                <Icon v-if="mark?.icon" :name="mark.icon" class="shrink-0" :class="mark.class" />
+                <span v-else-if="mark" class="size-2 shrink-0 rounded-full" :class="mark.class" />
+                <span class="tabular-nums text-muted">{{ count }}</span>
+            </template>
+            <span v-else-if="known" class="truncate">{{ terms }}</span>
+        </span>
     </button>
 </template>

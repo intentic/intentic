@@ -7,7 +7,7 @@ import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { useOperation } from "../../../workbench/operations/operations";
 import { useCapabilities } from "../../../models/capabilities/useCapabilities";
-import ConnectionRow from "../secrets/ConnectionRow.vue";
+import ConnectionRow from "./rows/ConnectionRow.vue";
 
 // The model servers already running on the computer that hosts this sandbox (Ollama, LM Studio, llama.cpp, vLLM), each
 // one press from being a model endpoint. This is where a GPU model comes from: the sandbox runs models on its CPU only,
