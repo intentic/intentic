@@ -3,7 +3,7 @@ import { checkoutInto, withCheckoutLock } from "../git-checkout.js";
 
 // A ctx that records every step checkoutInto takes, with the clone taking a moment, as a real one does: the window two
 // callers would interleave in.
-const recordingCtx = (): {
+const recordingCtx = (hooksOff?: "private" | "invitee"): {
     readonly ctx: CapabilityCtx;
     readonly steps: string[];
     readonly envs: (Readonly<Record<string, string>> | undefined)[];
@@ -24,6 +24,7 @@ const recordingCtx = (): {
                 return "";
             },
         },
+        repoHooksOff: async () => hooksOff,
     } as unknown as CapabilityCtx;
     return { ctx, steps, envs };
 };
@@ -59,6 +60,16 @@ test("a removal holding the checkout's lock makes a clone wait for it", async ()
     release();
     await Promise.all([held, clone]);
     expect(steps.slice(0, 3)).toEqual(["removal starts", "removal ends", "remove /x/.demo.cloning"]);
+});
+
+// A clone lands in the workspace, so a jailed turn could write a hook into it before the pinned ref is checked out.
+test("while a turn may run in the jail, neither the clone nor the checkout of its ref runs hooks", async () => {
+    const { ctx, steps } = recordingCtx("invitee");
+    await checkoutInto(ctx, "job", "/x", "demo", { url: "https://example.com/demo.git", ref: "abc123" });
+    expect(steps.filter((step) => step.startsWith("run "))).toEqual([
+        "run git -c core.hooksPath=/dev/null clone https://example.com/demo.git .demo.cloning",
+        "run git -c core.hooksPath=/dev/null checkout --detach -q abc123",
+    ]);
 });
 
 test("a token reaches the clone through its environment, never its command line", async () => {

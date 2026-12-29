@@ -10,6 +10,9 @@ holds none. A connector supplies its hooks and a `ChatSurface` (how to post, edi
 - A heard message is written to disk before the daemon is asked, and retried until the daemon takes it. Do not
   acknowledge a platform's message before `onKept` says it is safe.
 - Gateways reach the daemon only through the listener routes of their own provider.
+- Text of an answer the chat cannot take for now goes to the daemon's outbox, which delivers it later. A post that may have
+  arrived is never sent again.
+- A held connection that does not hear its service now says so (`hearing`), or its card goes on showing connected.
 - Duplicate keys, chat history and typing state live in memory and are lost on restart.
 - A hosted sandbox sleeps and its connections with it. A connector that should hear messages then must point the service
   at a wake URL (`ctx.api.sleep`).
@@ -21,6 +24,8 @@ holds none. A connector supplies its hooks and a `ChatSurface` (how to post, edi
 - [src/daemon.ts](src/daemon.ts): the client for the daemon's listener routes.
 - [src/chat-reply.ts](src/chat-reply.ts): the reply in Slack, Discord and Telegram.
 - [src/reply.ts](src/reply.ts): the answer sent once at the end, as WhatsApp does.
+- [src/post-or-keep.ts](src/post-or-keep.ts): posting an answer, or handing what is unsent to the daemon.
+- [src/post-failure.ts](src/post-failure.ts): what a failed post says about its message.
 - [src/durable/dispatch-spool.ts](src/durable/dispatch-spool.ts): keeping messages while the daemon is away.
 - [src/cards/](src/cards): a card's tools from its command line, its sign-in, and actions the owner approves.
 - [src/chunks.ts](src/chunks.ts): cutting long answers without breaking code blocks.

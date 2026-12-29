@@ -1,6 +1,7 @@
 import { isShared, SHARED_SCOPE, sameScope, workspaceView, type ViewScope } from "../../app/workspaceScope";
 import { commandRunOutcome } from "@intentic/sandbox-contract/policy/command-run";
 import type { PushRun, RepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
+import type { HooksSkipped } from "@intentic/sandbox-contract/schemas/git/push-refusal";
 import { sandboxRef, sandboxShallowRef, sandboxValue } from "@intentic/extension-api";
 import { computed, type Ref, watch } from "vue";
 import { type ActionFailure, actionBusyIn, actionFailuresIn, dismissFailure, filePushRefusal, type SyncTarget, syncAll } from "./useChanges";
@@ -53,6 +54,8 @@ export interface PendingPush {
 /** A push that went, and how many commits its remote had gained that came in on the way: files here moved with those. */
 export interface SentPush extends PendingPush {
     readonly pulledIn: number;
+    // Why a repository's pre-push hook did not run, so a push that went is not read as one the hook passed.
+    readonly hooksSkipped?: HooksSkipped | undefined;
 }
 
 // A refusal the user must answer; a pass is never phrased as a question.
@@ -164,11 +167,16 @@ const reopen = (): void => {
     fromMemory.value = true;
 };
 
-// What the pushes of `push` brought in, off their runs in the ledger (pushOperation.ts `sendPush`).
-const pulledInBy = (push: PendingPush): number =>
-    push.targets
-        .filter((target) => target.push)
-        .reduce((total, target) => total + (operationAt(PUSH_RUN(target.repo, push.view ?? SHARED_SCOPE))?.value?.broughtIn ?? 0), 0);
+// The settled runs of `push`, off the ledger (pushOperation.ts `sendPush`).
+const runsOf = (push: PendingPush): readonly PushRun[] =>
+    push.targets.filter((target) => target.push).flatMap((target) => operationAt(PUSH_RUN(target.repo, push.view ?? SHARED_SCOPE))?.value ?? []);
+const pulledInBy = (runs: readonly PushRun[]): number => runs.reduce((total, run) => total + (run.broughtIn ?? 0), 0);
+
+/** Why the first of these runs to skip its repository's pre-push hook did; undefined when none skipped one. */
+export const hooksSkippedIn = (runs: readonly PushRun[]): HooksSkipped | undefined => runs.find((run) => run.hooksSkipped !== undefined)?.hooksSkipped;
+/** The same as a sentence, for a tip. */
+export const hookSkippedWhy = (reason: HooksSkipped | undefined): string | undefined =>
+    reason === undefined ? undefined : t(`workspace.usePushFlow.hookSkippedWhy.${reason}`);
 
 // Back to rest, having sent what was asked; the note is the only thing left, and it expires on its own.
 const done = (push: PendingPush): void => {
@@ -180,7 +188,8 @@ const done = (push: PendingPush): void => {
     // about a push that has already gone.
     standing.value = undefined;
     fromMemory.value = false;
-    pushed.value = { ...push, pulledIn: pulledInBy(push) };
+    const runs = runsOf(push);
+    pushed.value = { ...push, pulledIn: pulledInBy(runs), hooksSkipped: hooksSkippedIn(runs) };
     clearTimeout(pushedTimer.value);
     pushedTimer.value = setTimeout(() => (pushed.value = undefined), PUSHED_NOTE_MS);
 };
@@ -454,7 +463,7 @@ export function usePushFlow() {
         pushedLine: computed(() => (pushed.value === undefined ? undefined : pushedWords(pushed.value))),
         // How many of the remote's commits came in before the push on the card was refused all the same: they are here now,
         // so what the hook or the remote says is about them too.
-        pulledIn: computed(() => refusedRuns.value.reduce((total, run) => total + (run.broughtIn ?? 0), 0)),
+        pulledIn: computed(() => pulledInBy(refusedRuns.value)),
         // Whether a push is in flight, sent here or followed; what the rail draws its spinner on.
         running: computed(() => pushGoing()),
         // The terminal of whichever run the moment is about; absent on a sandbox with no tmux wrapper, where a button

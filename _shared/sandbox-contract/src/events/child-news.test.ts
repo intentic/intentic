@@ -14,6 +14,7 @@ import {
     otherModelWords,
     questionWords,
     restartedWords,
+    stoppedChildrenWords,
     stoppedWords,
     waitingWords,
     workingWords,
@@ -68,6 +69,18 @@ describe("news about a subagent", () => {
         ] as const;
         const prompt = waitingWords(who, ["sub-a", "sub-b", "sub-c", "sub-d", "sub-e"], blockers);
         expect(childNewsOf(prompt)).toEqual({ kind: "waiting", from: who.child, title: who.title, blockers: [...blockers], sent: prompt });
+    });
+
+    // Read as news of the first subagent it names, it would hide the others.
+    it("reads several stopped by one restart, each on a line of its own, as no one subagent's news", () => {
+        const prompt = stoppedChildrenWords([stoppedWords(who, "the sandbox\nrestarted."), notStartedWords("sub-x7", "its seat was refused.")]);
+        expect(prompt.split("\n")).toEqual([
+            "The sandbox restarted, and 2 of your subagents did not carry on.",
+            "",
+            `- ${stoppedWords(who, "the sandbox restarted.")}`,
+            `- ${notStartedWords("sub-x7", "its seat was refused.")}`,
+        ]);
+        expect(childNewsOf(prompt)).toBeUndefined();
     });
 
     // 2026-12-15: a waiting subagent's news, composed in child-after.ts before it was composed here, drew as the owner's

@@ -77,7 +77,7 @@ import { justCommittedIn } from "../../../models/changes/justCommitted";
 import FixWithAgent from "../../../parts/fleet/FixWithAgent.vue";
 import GitFailureNotice from "./GitFailureNotice.vue";
 import BackupProblemNotices from "./backup/BackupProblemNotices.vue";
-import { usePushFlow } from "../../../models/changes/usePushFlow";
+import { hookSkippedWhy, hooksSkippedIn, usePushFlow } from "../../../models/changes/usePushFlow";
 import { useRepos } from "../../../models/workspace/tree/useRepos";
 import type { DiffPayload } from "@intentic/extension-api";
 import { EMPTY_MODULE_VIEW, moduleView, type ModuleGroup, type ModuleView } from "../../../models/workspace/changes/changeModules";
@@ -1105,7 +1105,9 @@ const heldTip = computed((): Tip | undefined => {
         : {
               title: t(`workspace.reviewPanel.whatHappened`),
               rows: [{ label: t(`workspace.reviewPanel.command`), value: held.question.command ?? `` }],
-              note: t(`workspace.reviewPanel.retriesWithHooks`, { verb: syncMeta.value?.label ?? words.value.push }),
+              note:
+                  hookSkippedWhy(hooksSkippedIn(held.runs)) ??
+                  t(`workspace.reviewPanel.retriesWithHooks`, { verb: syncMeta.value?.label ?? words.value.push }),
           };
 });
 

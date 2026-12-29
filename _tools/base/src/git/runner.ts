@@ -22,7 +22,8 @@ export const exec = promisify(execFile);
    too (sandbox conversations/worktrees/git-guard.ts): a hook it edited ran as root on the next checkpoint, version
    commit or ref update (reference-transaction runs on every one). So no hook runs and no fsmonitor starts, on the
    command line, which outranks every config file. The one exception is a commit a person presses, which asks for the
-   repository's hooks (RUN_REPO_HOOKS) where nothing jailed could have written them. */
+   repository's hooks (RUN_REPO_HOOKS) where nothing jailed could have written them. A git run in a terminal does not pass
+   through here: a push and an extension's checkout say GIT_HOOKS_OFF themselves by the same rule. */
 export const GIT_HOOKS_OFF = ["-c", "core.hooksPath=/dev/null"] as const;
 export const GIT_SAFETY_ARGS = ["-c", "core.fsmonitor=false", ...GIT_HOOKS_OFF] as const;
 // Merged into a call's env: that call runs the repository's own hooks. Read and dropped here, never handed to git.

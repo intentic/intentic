@@ -45,6 +45,7 @@ const firstPoll = async (connection: TelegramConnection, calls: readonly Called[
         () => undefined,
         () => undefined,
         () => undefined,
+        () => undefined,
     );
     const polled = () => calls.find(({ method, body }) => method === "getUpdates" && body["timeout"] !== 0)?.body;
     await waitFor(() => expect(polled()).not.toBeUndefined());

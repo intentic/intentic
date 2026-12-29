@@ -9,7 +9,8 @@ import { reviewBranchOf } from "./backup-review.js";
 // THE ONE WAY A BACKUP IS SENT. Every push the backup engine starts (backup-status.ts: the quiet moment, boot, after a
 // follow, a retry, the back-up rule's moment, Back up now, "it is not a secret") and every press of the Push button
 // while the sandbox runs hands-off comes through `sendBackup`: the registered gates first, then the push run
-// (ops/push-run.ts), so the repository's own pre-push hook runs and the push shows in its terminal and on the panel.
+// (ops/push-run.ts), so the repository's own pre-push hook runs, unless a jailed turn could have written it, and the push
+// shows in its terminal and on the panel.
 //
 // SEAMS for what builds on it:
 // - Gates (`BackupGate`): a check that may hold a push before it starts, such as the secret check. Registered with the

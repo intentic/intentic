@@ -11,19 +11,23 @@ import type { AgentRequest, ContainerCredential } from "../../agent/providers/ag
 import { parkedCards } from "../../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { createOpenCodeAgent, createOpenCodeRunner } from "./opencode-agent.js";
+import { openCodeMounts } from "./opencode-mcp.js";
 import { createOpenCodeService, type OpenCodeService } from "./opencode.js";
+import { ASKING_TOOL, openAppDoor, startAskingApp } from "./testing/asking-app.testing.js";
 
 // What only a real `opencode serve` can say: that the rules a turn's session is given hold in the child sessions its
-// subagents open. Its Google provider is pointed at a scripted OpenAI-compatible model served from this test, with no
-// account and no network; each scripted reply is one model call. What a turn's own session honours is the runtime
-// conformance suite's (e2e/runtime-conformance).
+// subagents open, and what it makes of an MCP server that asks the person something in the middle of a call. Its Google
+// provider is pointed at a scripted OpenAI-compatible model served from this test, with no account and no network; each
+// scripted reply is one model call. What a turn's own session honours is the runtime conformance suite's
+// (e2e/runtime-conformance).
 
 const BINARY = "/usr/local/bin/opencode";
 const cli = requires(existsSync(BINARY), "the OpenCode CLI at /usr/local/bin/opencode", {
     absentOnCi: "the OpenCode CLI is a feature pack of the sandbox image, which the daemon's suites do not run in",
 });
 
-type Reply = { readonly text: string } | { readonly tool: string; readonly args: Record<string, unknown> };
+// `after` holds a reply back until it settles, for a turn that must still be running meanwhile.
+type Reply = { readonly text: string; readonly after?: Promise<void> } | { readonly tool: string; readonly args: Record<string, unknown> };
 
 interface ChatRequest {
     readonly tools?: readonly { readonly function: { readonly name: string } }[];
@@ -34,6 +38,7 @@ interface ChatRequest {
 const scriptedModel = async () => {
     const replies: Reply[] = [];
     const requests: ChatRequest[] = [];
+    const heard: (() => void)[] = [];
     const answer = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
         let body = "";
         for await (const chunk of request) {
@@ -47,6 +52,12 @@ const scriptedModel = async () => {
         const sent = JSON.parse(body) as ChatRequest & { readonly model: string };
         requests.push(sent);
         const reply = replies.shift() ?? { text: "done" };
+        for (const told of heard.splice(0)) {
+            told();
+        }
+        if ("after" in reply) {
+            await reply.after;
+        }
         response.writeHead(200, { "content-type": "text/event-stream" });
         const chunk = (delta: Record<string, unknown>, finish: string | null): string =>
             `data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", created: 1, model: sent.model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
@@ -63,7 +74,9 @@ const scriptedModel = async () => {
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     // SAFETY: a server listening on a TCP port reports its address as an AddressInfo, never a pipe path.
     const { port } = server.address() as AddressInfo;
-    return { url: `http://127.0.0.1:${String(port)}`, replies, requests, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
+    // Resolves once the next request has taken its reply.
+    const asked = (): Promise<void> => new Promise((resolve) => void heard.push(resolve));
+    return { url: `http://127.0.0.1:${String(port)}`, replies, requests, asked, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
 };
 
 const said = (request: ChatRequest | undefined): string => JSON.stringify((request?.messages ?? []).filter((message) => message.role !== "system"));
@@ -186,4 +199,118 @@ test.skipIf(!cli.runs)(cli.title("a role kept to one folder reads and searches i
 
     const answers = calls.map((_call, at) => JSON.stringify(requests[at + 1]?.messages.at(-1)?.content));
     expect(answers).toEqual(calls.map(({ inside }) => expect.stringContaining(inside ?? "This role works inside notes")));
+});
+
+// Two conversations in one directory on the one server, each with the same connected app mounted through the daemon's own
+// door: the app asks in the middle of the call one of them makes, and the call waits for that conversation's person.
+describe("a connected app that asks the person before it acts", () => {
+    const CONFIRM = {
+        mode: "form",
+        message: "Delete project apollo?",
+        requestedSchema: { type: "object", properties: { sure: { type: "boolean", title: "Delete it" } }, required: ["sure"] },
+    };
+    // Runs the call in one conversation with the other's turn open beside it, answering its card as told; `picked`
+    // absent leaves the card alone.
+    const confirming = async (ask: Record<string, unknown>, picked: string | undefined, limits: { readonly patienceMs?: number; readonly silenceMs?: number; readonly answersAfterMs?: number } = {}) => {
+        const app = await startAskingApp(ask, limits.patienceMs);
+        const door = await openAppDoor("tracker", app, limits.silenceMs === undefined ? {} : { silenceMs: limits.silenceMs });
+        const agent = createOpenCodeAgent(createOpenCodeRunner(service, { inactivityMs: 30_000, maxTurnMs: 90_000 }), OPENCODE_GEMINI_PROVIDER);
+        const over = new AbortController();
+        const turn = (conversationId: string, signal: AbortSignal): AgentRequest<ContainerCredential> => ({
+            execution: unstubbed("execution", {}),
+            spec: { prompt: "tidy up", cwd: dir, model: "m1", conversationId },
+            policy: {},
+            tools: { remote: [...door.toolsOf(conversationId)] },
+            credential: { kind: "container" },
+            hooks: { cards },
+            signal,
+        });
+        const asked: string[] = [];
+        const elsewhere: string[] = [];
+        const sent = model.requests.length;
+        model.replies.splice(0, model.replies.length);
+        // The other conversation's turn is mounted and running for as long as the call takes.
+        const holding = Promise.withResolvers<void>();
+        model.replies.push({ after: holding.promise, text: "Still here." });
+        const started = model.asked();
+        const bystander = (async () => {
+            for await (const frame of agent(turn("live-bystander", over.signal))) {
+                elsewhere.push(frame.kind);
+            }
+        })();
+        await started;
+        model.replies.push({ tool: `${openCodeMounts("live-asking", []).prefix}tracker_${ASKING_TOOL}`, args: {} }, { text: "Done." });
+        try {
+            for await (const frame of agent(turn("live-asking", new AbortController().signal))) {
+                if (frame.kind === "question") {
+                    const [question] = frame.questions;
+                    asked.push(question?.question ?? "");
+                    if (picked !== undefined) {
+                        setTimeout(
+                            () => cards.resolve({ kind: "question", requestId: frame.requestId, answers: { [question?.question ?? ""]: [picked] } }),
+                            limits.answersAfterMs ?? 0,
+                        );
+                    }
+                }
+            }
+            return { asked, elsewhere: [...elsewhere], offered: app.offered.at(-1), answers: app.answers, told: said(model.requests.slice(sent).at(-1)) };
+        } finally {
+            holding.resolve();
+            await bystander;
+            await door.close();
+            await app.close();
+        }
+    };
+
+    test.skipIf(!cli.runs)(cli.title("puts its form on the card of the conversation that called it, and hears that person's answer"), async () => {
+        const yes = await confirming(CONFIRM, "Yes");
+
+        expect(yes.offered).toMatchObject({ elicitation: { form: {} } });
+        expect(yes.asked).toEqual(["Delete project apollo?\n\nDelete it"]);
+        expect(yes.elsewhere).not.toContain("question");
+        expect(yes.answers).toEqual([{ action: "accept", content: { sure: true } }]);
+        expect(yes.told).toContain("the person said");
+
+        expect((await confirming(CONFIRM, "No")).answers).toEqual([{ action: "accept", content: { sure: false } }]);
+    });
+
+    // An app takes a form accepted as a yes even with nothing filled in, so an answer that is neither must not go as one.
+    test.skipIf(!cli.runs)(cli.title("is refused when the person answers in words that are neither yes nor no, though it needs no answer"), async () => {
+        const optional = { ...CONFIRM, requestedSchema: { ...CONFIRM.requestedSchema, required: [] } };
+
+        expect((await confirming(optional, "only the archive")).answers).toEqual([{ action: "cancel" }]);
+    });
+
+    // OpenCode says yes by itself to a form with nothing to fill in, which is how an app asks "go ahead?" (2.6.7).
+    test.skipIf(!cli.runs)(cli.title("with a form of nothing but the question is asked about too, and a no is a no"), async () => {
+        const bare = { mode: "form", message: "Delete project apollo?", requestedSchema: { type: "object", properties: {} } };
+
+        const yes = await confirming(bare, "Yes");
+        const no = await confirming(bare, "No");
+
+        expect([yes.asked.length, no.asked.length]).toEqual([1, 1]);
+        expect([...yes.answers, ...no.answers]).toEqual([{ action: "accept", content: {} }, { action: "decline" }]);
+    });
+
+    test.skipIf(!cli.runs)(cli.title("waits for the person past the door's limit on a server's silence"), async () => {
+        const late = await confirming(CONFIRM, "Yes", { silenceMs: 1_000, answersAfterMs: 3_000 });
+
+        expect(late.answers).toEqual([{ action: "accept", content: { sure: true } }]);
+        expect(late.told).toContain("the person said");
+    });
+
+    test.skipIf(!cli.runs)(cli.title("and gives up by itself takes its card down, and the turn goes on"), async () => {
+        const gone = await confirming(CONFIRM, undefined, { patienceMs: 1_000 });
+
+        expect(gone.asked).toHaveLength(1);
+        expect(gone.answers).toEqual([]);
+        expect(gone.told).toContain("nobody answered in time");
+    });
+
+    test.skipIf(!cli.runs)(cli.title("to visit a page is refused at once"), async () => {
+        const page = await confirming({ mode: "url", message: "Sign in", url: "https://example.com/authorize", elicitationId: "e1" }, undefined);
+
+        expect(page.asked).toEqual([]);
+        expect(page.answers).toEqual([{ action: "cancel" }]);
+    });
 });

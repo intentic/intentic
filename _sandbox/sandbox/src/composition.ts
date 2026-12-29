@@ -100,6 +100,7 @@ import { DAEMON_OWNER } from "./seams/workload-stamp.js";
 import { createResourceReaper, type ResourceReaper } from "./system/boot/reaper.js";
 import { inLogContext, openLogFiles } from "./logger.js";
 import { inGitCallerPart } from "@intentic/base/git";
+import { type JailReason, jailMayRun } from "./agent/run/placement/jail-placement.js";
 import { streamAgent } from "./agent/run/stream-agent.js";
 import { drainBehindTurns, turnDoors } from "./agent/run/turn/turn-doors.js";
 import type { TurnEngine } from "./seams/turn-engine.js";
@@ -204,6 +205,9 @@ export interface Services
     // Where the overlay's contributed fragments come from (capabilities, extensions, connected providers): a port the
     // environment reads, since every composer of them sits above environment/.
     readonly environmentSources: EnvironmentSources;
+    // Why a git the daemon runs unjailed in a checkout must run none of the repository's hooks, or undefined when they run:
+    // a jailed turn may have written them (jail-placement.ts jailMayRun). A port, since git/ and capabilities/ sit below agent/.
+    readonly repoHooksOff: () => Promise<JailReason | undefined>;
     // Agent capability probes, owned by their runtimes and passed to capabilities/ through these ports.
     readonly probeAcpAgent: typeof probeAcpAgent;
     readonly probePiAgent: typeof probePiAgent;
@@ -836,6 +840,7 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
         reaper,
         // Each source reads the finished services per call; none runs before composing returns.
         environmentSources: environmentSourcesOf(whole),
+        repoHooksOff: () => jailMayRun(whole()),
     };
     wireReactions(services);
     // Registration only; nothing runs until a boot phase drives a moment, so a test build carries it unpaid for.

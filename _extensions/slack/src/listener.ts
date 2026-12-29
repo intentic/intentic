@@ -166,7 +166,7 @@ export const deliverToChannel = async (connections: ReadonlyMap<string, SlackCon
         (connection, chunk) => connection.web.chat.postMessage(thread === undefined ? { channel, text: chunk } : { channel, thread_ts: thread, text: chunk }),
         text,
         SLACK_MAX,
-        () => new GatewayRefusal("no Slack app is connected"),
+        () => new GatewayRefusal("no Slack app is connected", "unsent"),
     );
 };
 
@@ -415,6 +415,7 @@ export const createSlackListener = (
         rememberRequest(channel, message.ts, place);
         const deps = {
             connection,
+            unsent: ctx.unsent,
             log: ctx.log,
             detail: progressDetailOf(options.progressOf(connection)),
             style: statusStyleOf(options.styleOf?.(connection)),

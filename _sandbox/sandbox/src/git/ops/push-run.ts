@@ -1,5 +1,8 @@
+import { access, constants } from "node:fs/promises";
+import { resolve } from "node:path";
+import { defaultGit, GIT_HOOKS_OFF, RUN_REPO_HOOKS } from "@intentic/base/git";
 import type { PushRun } from "@intentic/sandbox-contract/schemas/git/git";
-import type { PushSentBy } from "@intentic/sandbox-contract/schemas/git/push-refusal";
+import type { HooksSkipped, PushSentBy } from "@intentic/sandbox-contract/schemas/git/push-refusal";
 import { type Audience, OPERATORS, peopleAudience } from "../../push/push-audience.js";
 import { shellQuote } from "@intentic/sandbox-run/quote";
 import type { Services } from "../../composition.js";
@@ -14,8 +17,10 @@ import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 import { type CatchUp, sendCatchingUp, type Stopped } from "./push-catch-up.js";
 
 // Started and answered at once, executed in the `job-push` terminal, polled for its verdict; the repository's own
-// pre-push hook is the only gate a push passes. One per repo (a second start for a running repo joins it), and pushes
-// across repos take turns in that session's queue; nothing is persisted or polled at rest — a run exists only while it runs.
+// pre-push hook is the only gate a push passes. That hook is a program kept in the repository, run by the push as root, so
+// none runs while a jailed turn could have written it (Services.repoHooksOff), and the run says so. One per repo (a second
+// start for a running repo joins it), and pushes across repos take turns in that session's queue; nothing is persisted or
+// polled at rest — a run exists only while it runs.
 // A push a person pressed that the remote refuses only for having newer commits brings them in and goes again within the
 // same run (push-catch-up.ts). It settles refused only where that needs a decision: a clash, uncommitted work in the way
 // (`stoppedBy`), or an agent mid-turn.
@@ -31,7 +36,7 @@ const PUSH_OUTPUT_BYTES = 24_000;
 // What this needs from the daemon, stated explicitly so a test stands up a handful of seams, not all of Services.
 // `workspace` is the rule runner's, not this module's: it decides from the command's cwd whether the run is building
 // the tree the review reads (rule-command.ts).
-export type PushRunDeps = Pick<Services, "logger" | "terminalRun" | "pushSender" | "activity" | "workspace">;
+export type PushRunDeps = Pick<Services, "logger" | "terminalRun" | "pushSender" | "activity" | "workspace" | "repoHooksOff">;
 
 export interface PushStartOptions {
     readonly branch?: string;
@@ -70,15 +75,38 @@ export interface PushRuns {
 const idle = (repo: string): PushRun => ({ status: "idle", repo, command: "", output: "" });
 
 // The line shown in the pane and named on the card, without git's own global flags (those are for status/index reads,
-// not readability here).
-const commandLine = (args: readonly string[]): string => ["git", ...args].map(shellQuote).join(" ");
+// not readability here) but for the one that skips the repository's hooks, since what ran is what it says.
+const commandLine = (args: readonly string[], hooksOff: boolean): string =>
+    ["git", ...(hooksOff ? GIT_HOOKS_OFF : []), ...args].map(shellQuote).join(" ");
+
+// What the pane says of a hook that was skipped, in English like everything git prints there.
+const HOOK_SKIPPED: Record<HooksSkipped, string> = {
+    private: "This repository's pre-push hook was skipped: conversations here can be private, and one could have written it.",
+    invitee: "This repository's pre-push hook was skipped: someone here is below Full access, and a conversation acting for them could have written it.",
+};
+
+// Whether the repository has a pre-push hook a push would run, wherever core.hooksPath keeps it. Asked without the pin
+// that answers /dev/null for it (RUN_REPO_HOOKS): naming a hook's path runs none.
+const hasPrePush = async (dir: string): Promise<boolean> => {
+    const { stdout } = await defaultGit(dir, ["rev-parse", "--git-path", "hooks/pre-push"], RUN_REPO_HOOKS);
+    return access(resolve(dir, stdout.trim()), constants.X_OK).then(
+        () => true,
+        () => false,
+    );
+};
 
 // Reason and refusedBy, only for an actual refusal: a killed push has no last word from git, and a passed one has
-// nothing to explain.
-const refusal = (run: RuleCommandRun): Pick<PushRun, "reason" | "refusedBy"> =>
-    run.status === "failed" && run.timedOut !== true
-        ? { reason: pushRefusalReason(run.output, "git refused the push"), refusedBy: pushRefusal(run.output, run.exitCode) }
-        : {};
+// nothing to explain. A refusal nothing else claims is read as the hook's; where none ran it is nobody's.
+const refusal = (run: RuleCommandRun, hooksSkipped: HooksSkipped | undefined): Pick<PushRun, "reason" | "refusedBy"> => {
+    if (run.status !== "failed" || run.timedOut === true) {
+        return {};
+    }
+    const refusedBy = pushRefusal(run.output, run.exitCode);
+    return {
+        reason: pushRefusalReason(run.output, "git refused the push"),
+        ...(refusedBy === "hook" && hooksSkipped !== undefined ? {} : { refusedBy }),
+    };
+};
 
 // A push somebody is waiting on, for the branch the remote moved: backing up by itself keeps to its own retries
 // (remote/backup), and a review branch does not get past its own newer commits by merging another's.
@@ -101,6 +129,7 @@ const announceSettled = (services: PushRunDeps, settled: PushRun, tell: Audience
             status: settled.status,
             exitCode: settled.exitCode,
             refusedBy: settled.refusedBy,
+            hooksSkipped: settled.hooksSkipped,
             durationMs: Date.now() - (settled.startedAt ?? Date.now()),
         },
         "push: settled",
@@ -137,6 +166,7 @@ export const daemonPushRuns = (whole: () => PushRunDeps & Pick<Services, "daemon
         get pushSender() { return whole().pushSender; },
         get activity() { return whole().activity; },
         get workspace() { return whole().workspace; },
+        get repoHooksOff() { return whole().repoHooksOff; },
     });
 
 // One go of a push in the `job-push` terminal.
@@ -156,6 +186,7 @@ const runPush = async (
         timeoutMs: PUSH_TIMEOUT_MS,
         session: PUSH_SESSION,
         window: "push",
+        note: running.hooksSkipped === undefined ? undefined : HOOK_SKIPPED[running.hooksSkipped],
         outputBytes: PUSH_OUTPUT_BYTES,
         onStarted: () => {
             logger.info(
@@ -210,7 +241,7 @@ export const createPushRuns = (
             ...present({ exitCode: run.exitCode, timedOut: run.timedOut }),
             finishedAt: Date.now(),
             output: run.output,
-            ...refusal(run),
+            ...refusal(run, running.hooksSkipped),
             ...stopped,
         });
 
@@ -258,7 +289,10 @@ export const createPushRuns = (
                 over();
                 return;
             }
-            const running: PushRun = { status: "running", repo, command: commandLine(plan.args), startedAt: Date.now(), output: "", ...sent };
+            const hooksOff = await services.repoHooksOff();
+            const skipped = opt("hooksSkipped", hooksOff !== undefined && (await hasPrePush(dir)) ? hooksOff : undefined);
+            const command = commandLine(plan.args, hooksOff !== undefined);
+            const running: PushRun = { status: "running", repo, command, startedAt: Date.now(), output: "", ...sent, ...skipped };
             const abort = new AbortController();
             controllers.set(repo, abort);
             publish(running);

@@ -1,7 +1,7 @@
 import { WORKSPACE_ROOT } from "@intentic/sandbox-contract";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
-import type { GatewayCtx } from "@intentic/connector-runtime";
+import { type GatewayCtx, GatewayRefusal, unsentReplies } from "@intentic/connector-runtime";
 import { contentOf, jidUser, timestampOf, unwrap } from "./content.js";
 import { addressesUs, createWhatsAppListener } from "./listener.js";
 import { fakeWhatsApp, SELF, SELF_LID } from "./testing.js";
@@ -13,19 +13,23 @@ const VEE_PHONE = `${VEE_DIGITS}@s.whatsapp.net`;
 const VEE_LID = `${"987654321"}@lid`;
 const GROUP = "1203630000000000@g.us";
 
-const fakeCtx = (): { ctx: GatewayCtx; dispatched: Record<string, unknown>[]; streamed: Record<string, unknown>[] } => {
+const fakeCtx = (): { ctx: GatewayCtx; dispatched: Record<string, unknown>[]; streamed: Record<string, unknown>[]; owed: object[] } => {
     const dispatched: Record<string, unknown>[] = [];
     const streamed: Record<string, unknown>[] = [];
+    const owed: object[] = [];
     return {
         dispatched,
         streamed,
+        owed,
         ctx: {
+            unsent: unsentReplies({ owe: async (handed) => void owed.push(handed) }),
             // The listener never reaches past its daemon client; any touch of the process api fails by name.
             api: unstubbed<GatewayCtx["api"]>("api", {}),
             log: { info: () => {}, warn: () => {}, error: () => {} },
             workspaceRoot: WORKSPACE_ROOT,
             daemon: {
                 state: async () => ({ automations: [], connectors: [] }),
+                owe: async () => {},
                 dispatch: async (message) => void dispatched.push(message as Record<string, unknown>),
                 dispatchStreaming: async (message, onFrame) => {
                     streamed.push(message as Record<string, unknown>);
@@ -139,6 +143,20 @@ test("a DM shows typing for the turn and sends the finished reply, unquoted", as
     // In a DM there is nothing to disambiguate, so the reply is not marked as a reply to anything.
     expect(h.calls[1]?.args).toEqual([dm, "on it", undefined]);
     expect(h.calls[2]?.args).toEqual([dm, "paused"]);
+    h.listener.stopAll();
+});
+
+test("an answer finished while WhatsApp is reconnecting is handed to the daemon to send later", async () => {
+    const h = harness();
+    const connection = {
+        ...h.connection,
+        sendText: async () => {
+            throw new GatewayRefusal("WhatsApp is not connected", "unsent");
+        },
+    };
+    const dm = "4915222222222@s.whatsapp.net";
+    h.listener.onMessage(connection, groupMessage({ key: { id: "DM2", remoteJid: dm, fromMe: false } }, { conversation: "hello?" }));
+    await waitFor(() => expect(h.owed).toMatchObject([{ channelId: dm, replies: [{ text: "on it" }] }]));
     h.listener.stopAll();
 });
 

@@ -67,6 +67,15 @@ test("the late seams answer once composing has returned", async () => {
     expect(services.reach.status()).toEqual({ state: "off" });
 });
 
+// What a push and an extension's checkout ask before running a hook that a jailed turn could have written.
+test("the repository's hooks go off with the house rule that jails turns, and come back with it", async () => {
+    expect(await services.repoHooksOff()).toBeUndefined();
+    await services.sealHouse.setMode("chooses");
+    expect(await services.repoHooksOff()).toBe("private");
+    await services.sealHouse.setMode("everyone");
+    expect(await services.repoHooksOff()).toBeUndefined();
+});
+
 // The target image's composer composes over read-only mounts of the running sandbox's volumes (compose-overlay.ts): a
 // log file opened there fails after composing returns, as an 'error' event that ends the process (2026-10-21).
 test("composed without log files, the services open none under the history root", async () => {

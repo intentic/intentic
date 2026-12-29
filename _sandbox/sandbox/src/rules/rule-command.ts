@@ -37,6 +37,8 @@ export interface RuleCommandRequest {
     // Tmux session/window for the run; watchability is the caller's call (terminalRun.visible).
     readonly session: string;
     readonly window: string;
+    // Said in the pane under the command's echo (terminal-run.ts); never part of the output.
+    readonly note?: string | undefined;
     // Bytes of trailing output kept for whoever quotes the result.
     readonly outputBytes: number;
     // The caller's own cancel, distinct from the timeout ceiling below.
@@ -51,7 +53,7 @@ export const runRuleCommand = async (deps: RuleCommandDeps, request: RuleCommand
     if (request.signal?.aborted === true) {
         return { status: "cancelled", output: "" };
     }
-    const { command, timeoutMs, cwd, session, window, outputBytes, signal, onStarted } = request;
+    const { command, timeoutMs, cwd, session, window, note, outputBytes, signal, onStarted } = request;
     const abort = new AbortController();
     let timedOut = false;
     let watchdog: NodeJS.Timeout | undefined;
@@ -72,7 +74,7 @@ export const runRuleCommand = async (deps: RuleCommandDeps, request: RuleCommand
     signal?.addEventListener("abort", relay, { once: true });
     const tail = (text: string): string => plainText(text).slice(-outputBytes);
     try {
-        const { code, output } = await terminalRun.tryRun(session, command, { cwd, window, signal: abort.signal, onStarted: started });
+        const { code, output } = await terminalRun.tryRun(session, command, { cwd, window, note, signal: abort.signal, onStarted: started });
         return { status: code === 0 ? "passed" : "failed", exitCode: code, output: tail(output) };
     } catch (cause) {
         // Not our abort: the command never ran, so `error`, not `failed`; nothing was learned to send someone to fix.

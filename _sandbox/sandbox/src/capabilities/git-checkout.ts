@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { keyedLock } from "@intentic/base/async";
-import { gitAuthHeader, gitHeaderEnv } from "@intentic/base/git";
+import { GIT_HOOKS_OFF, gitAuthHeader, gitHeaderEnv } from "@intentic/base/git";
 import { shellQuote } from "@intentic/sandbox-run/quote";
 import type { CapabilityCtx } from "./capability.js";
 import { type GitReader, gitReaderFor, type GitSource } from "./credentials/git-connection.js";
@@ -58,7 +58,9 @@ export interface CheckoutOptions {
 
 // Clones `url` into `<root>/<id>`: stage, optional detached checkout of a pinned ref (full clone; a shallow one can't
 // reach an arbitrary sha), optional validate, quiesce, swap. A failure leaves no debris; the previous checkout stays
-// live until the swap. A second call for the same checkout waits for the first to finish (withCheckoutLock).
+// live until the swap. A second call for the same checkout waits for the first to finish (withCheckoutLock). The staging
+// dir is in the workspace, where a jailed turn could put a hook into it between the clone and the checkout, so neither
+// runs hooks while one may be there (Services.repoHooksOff).
 export const checkoutInto = async (ctx: CapabilityCtx, session: string, root: string, id: string, options: CheckoutOptions): Promise<void> =>
     withCheckoutLock(root, id, async () => cloneAndSwap(ctx, session, root, id, options));
 
@@ -67,15 +69,16 @@ const cloneAndSwap = async (ctx: CapabilityCtx, session: string, root: string, i
     await ctx.files.mkdir(root);
     // A crashed earlier run may leave a stale staging dir; clear it before cloning.
     await ctx.files.remove(staging);
+    const git = ["git", ...((await ctx.repoHooksOff()) === undefined ? [] : GIT_HOOKS_OFF)].join(" ");
     try {
-        await ctx.terminalRun.run(session, `git clone ${shellQuote(options.url)} ${shellQuote(stagingName(id))}`, {
+        await ctx.terminalRun.run(session, `${git} clone ${shellQuote(options.url)} ${shellQuote(stagingName(id))}`, {
             cwd: root,
             window: "clone",
             // The token rides the environment, so it never lands in the URL, .git/config or the persisted pane log.
             ...(options.token !== undefined ? { env: gitHeaderEnv(gitAuthHeader(options.token)) } : {}),
         });
         if (options.ref !== undefined) {
-            await ctx.terminalRun.run(session, `git checkout --detach -q ${shellQuote(options.ref)}`, { cwd: staging, window: "checkout" });
+            await ctx.terminalRun.run(session, `${git} checkout --detach -q ${shellQuote(options.ref)}`, { cwd: staging, window: "checkout" });
         }
         await options.validate?.(staging);
     } catch (error) {

@@ -10,6 +10,7 @@ import { holdsChildren, recordedTargetOf, runnerOfParent } from "./land-target.j
 import type { LandStanding } from "./standing.js";
 import { conversationProfile, isIsolated, type PersistedAgent } from "../registry/agents-store.js";
 import { deliverWake } from "../../seams/wake-delivery.js";
+import { opt } from "../../opt.js";
 
 // What becomes of a child's work after its turn ends is its parent's news while the parent still supervises: the work
 // landed, or a land hit a conflict. A parent sequencing its next step on those found them by polling `agents show` and
@@ -43,15 +44,21 @@ const supervisorOf = (deps: ChildNewsDeps, childId: string): { readonly parent: 
 /**
  * Says news to a parent, live turn or not: `said` into its turn or as a turn of its own, `queued` behind a turn that takes
  * no words, `none` where it took nothing (archived, gone, refused). Never throws: it runs off the child's own turn, a land
- * or a reading, none of which may fail with it.
+ * or a reading, none of which may fail with it. `messageId` names news that must not be said twice: a parent that has it
+ * already answers with where it went the first time, and it can be taken back out of the queue under it.
  */
-export const wakeParent = async (deps: Omit<ChildNewsDeps, "conversations">, parent: string, prompt: string, source: string = SOURCE): Promise<"said" | "queued" | "none"> => {
+export const wakeParent = async (
+    deps: Omit<ChildNewsDeps, "conversations">,
+    parent: string,
+    prompt: string,
+    { source = SOURCE, messageId }: { readonly source?: string; readonly messageId?: string } = {},
+): Promise<"said" | "queued" | "none"> => {
     const entry = deps.agents.entry(parent);
     if (entry === undefined || entry.archivedAt !== undefined) {
         return "none";
     }
     try {
-        const receipt = await deliverWake({ turns: deps.turns }, { conversationId: parent, prompt, voice: "sandbox", source, profile: conversationProfile(entry) });
+        const receipt = await deliverWake({ turns: deps.turns }, { conversationId: parent, prompt, voice: "sandbox", source, profile: conversationProfile(entry), ...opt("messageId", messageId) });
         if ("invalid" in receipt || "why" in receipt) {
             deps.logger.info({ parent, receipt }, "child news: the parent took nothing");
             return "none";

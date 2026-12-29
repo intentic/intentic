@@ -3,7 +3,18 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import { z } from "zod";
 import { opt } from "../../opt.js";
 import { EXPIRED, FOREGROUND_COMMAND_MAX_MS, type TurnWatchdog, whenDue } from "../decorators/turn-watchdog.js";
-import { FORM_DISMISSED, FORM_UNRENDERABLE, formAnswer, formQuestions, type OpenCodeForm } from "./opencode-forms.js";
+import {
+    appServerOf,
+    FORM_DISMISSED,
+    FORM_UNANSWERED,
+    FORM_UNRENDERABLE,
+    formAnswer,
+    formLocation,
+    formQuestions,
+    isAppForm,
+    type OpenCodeForm,
+} from "./opencode-forms.js";
+import { mountedServer, type OpenCodeMounts } from "./opencode-mcp.js";
 import type { EventOf } from "./opencode-frames.js";
 import { sessionOf } from "./opencode-frames.js";
 import { retryHandover } from "./opencode-failures.js";
@@ -45,11 +56,16 @@ interface StandingForm {
     readonly type: "intentic.form";
     readonly form: OpenCodeForm;
 }
+// A form OpenCode is done with, answered or cancelled: whoever raised it no longer waits.
+interface SettledForm {
+    readonly type: "intentic.form-settled";
+    readonly formID: string;
+}
 // What the daemon puts on a turn's queue for itself, rather than OpenCode's events or the cards its judge raised.
-export type DaemonItem = Steer | Resumed | Wake | StandingForm;
+export type DaemonItem = Steer | Resumed | Wake | StandingForm | SettledForm;
 type QueueItem = OpenCodeEvent | RaisedFrame | DaemonItem;
 
-const DAEMON_ITEMS: ReadonlySet<string> = new Set(["intentic.steer", "intentic.resumed", "intentic.wake", "intentic.form"]);
+const DAEMON_ITEMS: ReadonlySet<string> = new Set(["intentic.steer", "intentic.resumed", "intentic.wake", "intentic.form", "intentic.form-settled"]);
 export const isDaemonItem = (item: QueueItem): item is DaemonItem => DAEMON_ITEMS.has(item.type);
 
 // What a read answers once the follow-up wait passed with nothing new.
@@ -130,6 +146,9 @@ export interface TurnReading {
     readonly clock: TurnWatchdog;
     // Who answers a form: a person on a question card; absent, every form is cancelled, since nobody would answer it.
     readonly person: Person | undefined;
+    // The MCP servers this turn mounted and the directory they are mounted in: a form one of them raises is this turn's to
+    // answer. Absent for a sealed turn, which mounts none.
+    readonly apps?: { readonly mounts: OpenCodeMounts; readonly directory: string };
     // The family's sessions, read back after a reopened stream.
     readonly members: () => ReadonlySet<string>;
     readonly signal: AbortSignal;
@@ -154,6 +173,9 @@ export interface TurnProgress {
     readonly delivered: Set<string>;
     // Forms put on a card and not yet answered.
     forms: number;
+    // Every form this turn has dealt with, by id, each with what takes its card down: a read-back finds one that is on a
+    // card already still standing.
+    readonly formsSeen: Map<string, AbortController>;
     // Each call's tool name, by call id, as its input began.
     readonly calls: Map<string, string>;
     // The foreground shell calls still running, by call id, each with the instant its own time limit runs out.
@@ -180,6 +202,7 @@ export const turnProgress = (): TurnProgress => ({
     sending: 0,
     delivered: new Set(),
     forms: 0,
+    formsSeen: new Map(),
     calls: new Map(),
     shellsRunning: new Map(),
     outside: new Map(),
@@ -318,41 +341,68 @@ export const sendSteer = async (reading: TurnReading, progress: TurnProgress, te
     }
 };
 
-// One form cancelled, with the words the model hears for it.
-const cancelForm = async (client: OpenCodeClient, form: OpenCodeForm, message: string): Promise<void> => {
-    await client.session.form.cancel({ sessionID: form.sessionID, formID: form.id, message });
+/** One form cancelled, with the words the model hears for it; `directory` is where an MCP server's was raised. */
+export const cancelForm = async (client: OpenCodeClient, form: OpenCodeForm, message: string, directory: string | undefined): Promise<void> => {
+    await client.session.form.cancel({ sessionID: form.sessionID, formID: form.id, message }, formLocation(form, directory));
 };
 
-// One form's reply on its wire: the answer, or, for a dismissed card, a cancellation saying so.
-const replyToForm = async (client: OpenCodeClient, form: OpenCodeForm, answer: ReturnType<typeof formAnswer>): Promise<void> => {
+// One form's reply on its wire: the answer, or, for a dismissed card, a cancellation saying so. An answer OpenCode refuses
+// (own words where only the form's choices count) leaves the form standing and its asker waiting, so it is cancelled.
+const replyToForm = async (
+    client: OpenCodeClient,
+    form: OpenCodeForm,
+    answer: ReturnType<typeof formAnswer>,
+    directory: string | undefined,
+): Promise<void> => {
     if (answer === undefined) {
-        await cancelForm(client, form, FORM_DISMISSED);
+        await cancelForm(client, form, FORM_DISMISSED, directory);
         return;
     }
-    await client.session.form.reply({ sessionID: form.sessionID, formID: form.id, answer });
+    try {
+        await client.session.form.reply({ sessionID: form.sessionID, formID: form.id, answer }, formLocation(form, directory));
+    } catch {
+        await cancelForm(client, form, FORM_UNANSWERED, directory);
+    }
+};
+
+/** The MCP server of this turn's own that raised a form, as the person knows it; undefined for every other form. */
+export const appAsking = (apps: TurnReading["apps"], form: OpenCodeForm): string | undefined => {
+    const server = appServerOf(form);
+    return apps === undefined || server === undefined ? undefined : mountedServer(apps.mounts, server);
 };
 
 /**
  * Puts a form on a question card and answers it from the card; the watchdog is held while the card waits on a person,
  * and the turn does not end with it open. A form no card can carry, or one raised where nobody answers cards, is
- * cancelled at once with a sentence saying it got no answer. A reply that fails leaves the form to OpenCode.
+ * cancelled at once with a sentence saying it got no answer. What an MCP server asks waits for a person however long the
+ * owner is away: it asks before doing something, and an answer picked for them (away-answers.ts takes the first choice)
+ * would be a yes nobody gave.
  */
 export const answerForm = (reading: TurnReading, progress: TurnProgress, form: OpenCodeForm): void => {
-    const questions = formQuestions(form);
+    if (progress.formsSeen.has(form.id)) {
+        return;
+    }
+    const over = new AbortController();
+    progress.formsSeen.set(form.id, over);
+    const directory = reading.apps?.directory;
+    const questions = formQuestions(form, appAsking(reading.apps, form));
     const { person } = reading;
     if (questions === undefined || person === undefined) {
         // a form that could not be cancelled is one OpenCode already settled
-        void cancelForm(reading.client, form, FORM_UNRENDERABLE).catch(() => {});
+        void cancelForm(reading.client, form, FORM_UNRENDERABLE, directory).catch(() => {});
         return;
     }
     progress.forms += 1;
     void (async () => {
         try {
             const reply = await person.ask(
-                { questions: questions.map((entry) => entry.question) },
+                { questions: questions.map((entry) => entry.question), consent: isAppForm(form), signal: over.signal },
                 { push: (frame) => reading.queue.push({ type: "intentic.frame", frame }), hold: reading.clock.hold },
             );
-            await replyToForm(reading.client, form, formAnswer(questions, reply));
+            // Settled at OpenCode while its card was up, so there is nothing left to answer.
+            if (over.signal.reason !== FORM_SETTLED) {
+                await replyToForm(reading.client, form, formAnswer(questions, reply), directory);
+            }
         } catch {
             // an unanswered form is the session's to give up on; the turn is not failed for it
         } finally {
@@ -360,6 +410,23 @@ export const answerForm = (reading: TurnReading, progress: TurnProgress, form: O
             reading.queue.push({ type: "intentic.wake" });
         }
     })();
+};
+
+// Why a card came down without its person: OpenCode was done with the form (its asker gave up, or another answered it).
+const FORM_SETTLED = "the form was settled without this card";
+
+/** Takes the card of a form OpenCode is done with down; one not seen yet never gets a card. */
+export const formSettled = (progress: TurnProgress, formID: string): void => {
+    const card = progress.formsSeen.get(formID) ?? new AbortController();
+    progress.formsSeen.set(formID, card);
+    card.abort(FORM_SETTLED);
+};
+
+/** The turn is over: a card still up comes down, and its form is cancelled rather than left to an asker still waiting. */
+export const closeForms = (progress: TurnProgress): void => {
+    for (const card of progress.formsSeen.values()) {
+        card.abort("the turn ended");
+    }
 };
 
 /* A SESSION THAT COMPACTS AGAIN BEFORE IT CAN DO ANYTHING IS STOPPED. OpenCode compacts a session as its context nears
@@ -510,11 +577,24 @@ const readEndings = async (reading: TurnReading, progress: TurnProgress): Promis
     }
 };
 
-// Forms the family's sessions raised while nobody heard, as the events that would have carried them.
+// Forms the family's sessions, and the MCP servers the turn mounted, raised while nobody heard, as the events that would
+// have carried them. One already on a card is still standing, and answerForm knows it.
 const readForms = async (reading: TurnReading): Promise<void> => {
     for (const session of reading.members()) {
         // forms that cannot be listed stay standing, which the session's own wait ends
         for (const form of await reading.client.session.form.list({ sessionID: session }).catch(() => [])) {
+            reading.queue.push({ type: "intentic.form", form });
+        }
+    }
+    const { apps } = reading;
+    if (apps === undefined) {
+        return;
+    }
+    // Every form of the directory, other conversations' among them; one that is nobody's went with its server, which its
+    // turn unmounted as it ended.
+    const listed = await reading.client.form.list({ location: { directory: apps.directory } }).catch(() => undefined);
+    for (const form of listed?.data ?? []) {
+        if (appAsking(apps, form) !== undefined) {
             reading.queue.push({ type: "intentic.form", form });
         }
     }

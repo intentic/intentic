@@ -91,6 +91,7 @@ export const runIteration = async (
     stop: AbortSignal,
 ): Promise<IterationOutcome | "archived"> => {
     const { conversationId } = turn;
+    await services.conversations.untilLetGo(conversationId);
     const started = services.turns.run(turn, continuing ? { continuing } : undefined);
     if (started === "archived") {
         return started;

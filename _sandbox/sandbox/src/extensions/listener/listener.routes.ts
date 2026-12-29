@@ -3,6 +3,7 @@ import {
     type ListenerDispatchFrame,
     type ListenerMessage,
     ListenerMessageSchema,
+    ListenerOwedSchema,
     type ListenerState,
     type ListenerStatus,
     ListenerStatusSchema,
@@ -22,13 +23,13 @@ import { listenerOwnership, listenerStateOf } from "./listener-state.js";
 import { setListenerStatus } from "../../capabilities/status/listener-status.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
 import { admitOnce } from "./dispatch-keys.js";
-import { channelAnswerSink } from "./listener-outbox.js";
+import { channelAnswerSink, oweUnsent } from "./listener-outbox.js";
 import { VisitorIdentityAskSchema, verifyVisitor } from "./visitor-identity.js";
 import { strangersOf } from "../../automations/fire/wake-source.js";
 
 // Control surface for an extension's listener gateway; the gateway holds the provider connection, not the daemon.
-// Six routes: /state (reconcile), /dispatch (inbound events, optional ndjson stream), failure/status reports, /stop
-// (a person in the channel stopping a turn the channel started), and /identity (who a stranger who signed in is, for a
+// Seven routes: /state (reconcile), /dispatch (inbound events, optional ndjson stream), failure/status reports, /stop
+// (a person in the channel stopping a turn the channel started), /owe (text of an answer the channel could not take), and /identity (who a stranger who signed in is, for a
 // listener strangers reach, visitor-identity.ts).
 // Each answers only the extension token of the extension that owns this provider's listener (listener-state.ts): /state
 // hands back connector credentials, and the others would let a stranger fake inbound messages that wake turns, or mark
@@ -38,6 +39,8 @@ import { strangersOf } from "../../automations/fire/wake-source.js";
 
 // A stop names a conversation and a person: a few hundred bytes, never more than this.
 const STOP_BODY_MAX = 4_096;
+// Text handed back is at most one answer, cut into messages.
+const OWED_BODY_MAX = 1_048_576;
 // An identity ask is a client id and one ID token.
 const IDENTITY_BODY_MAX = 16_384;
 
@@ -166,6 +169,17 @@ export const createListenerRoutes = (services: Services) => ({
         return c.json(answer);
     }),
 
+    // Messages of a live answer the channel could not take: on disk before this answers, then tried until it can.
+    owe: owned(services, async (c, provider) => {
+        const read = await readBoundedJson(c.req.raw, OWED_BODY_MAX);
+        const body = read.kind === "ok" ? ListenerOwedSchema.safeParse(read.value) : undefined;
+        if (body === undefined || !body.success) {
+            return c.json({ error: "invalid owe body" }, 400);
+        }
+        await oweUnsent(services, provider, body.data);
+        return c.json({ ok: true });
+    }),
+
     // (2026-11-26) Who a stranger who signed in is, as the sandbox knows them: a Google ID token verified against the
     // site's own client id, and whether that address is the owner's or a member's. Only for a listener anyone on the
     // internet reaches (its `strangers` declaration), and only to the extension that owns it.
@@ -205,6 +219,7 @@ export const listenerRawRoutes = defineRawRoutes((services: Services) => {
         "POST /listeners/{provider}/failure": listenerRoutes.failure,
         "POST /listeners/{provider}/status": listenerRoutes.status,
         "POST /listeners/{provider}/stop": listenerRoutes.stop,
+        "POST /listeners/{provider}/owe": listenerRoutes.owe,
         "POST /listeners/{provider}/identity": listenerRoutes.identity,
     };
 });

@@ -2,7 +2,7 @@
 import { Icon, type Tip, useDevice } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { usePushFlow } from "../../../../models/changes/usePushFlow";
+import { hookSkippedWhy, usePushFlow } from "../../../../models/changes/usePushFlow";
 
 // The push in flight, in the press bar's one reading line, in the place its button left: the run's clock, or what just
 // went out. `line` is the panel's words for either; `pressed` says its own press is spinning for this run, so the line
@@ -14,6 +14,8 @@ const { mobile } = useDevice();
 
 // What a push brought in on its way, drawn as the press beside it counts what comes in: the words would not fit this line.
 const pulledIn = computed(() => (pushFlow.running.value ? 0 : (pushFlow.pushed.value?.pulledIn ?? 0)));
+// Why no pre-push hook ran in what just went.
+const hooksSkipped = computed(() => (pushFlow.running.value ? undefined : pushFlow.pushed.value?.hooksSkipped));
 
 // The one fact the line has no room for: what is going out, spelled out on a phone, which has no hover. Undefined once
 // nothing is in flight.
@@ -31,7 +33,9 @@ const tip = computed((): Tip | undefined => {
     if (pushFlow.running.value) {
         return { title: t(`ui.status.sending`), rows: [{ label: t(`workspace.reviewPanel.toRemote`), value: pushFlow.pending.value?.what ?? `` }] };
     }
-    return pulledIn.value > 0 ? { title: pushFlow.pushedLine.value ?? `` } : undefined;
+    return pulledIn.value > 0 || hooksSkipped.value !== undefined
+        ? { title: pushFlow.pushedLine.value ?? ``, note: hookSkippedWhy(hooksSkipped.value) }
+        : undefined;
 });
 </script>
 
@@ -51,6 +55,7 @@ const tip = computed((): Tip | undefined => {
             <span class="min-w-0 truncate whitespace-nowrap" aria-hidden="true">{{ line }}</span>
             <span class="inline-flex shrink-0 items-center tabular-nums" aria-hidden="true"><Icon name="arrow-down" class="text-3xs" />{{ pulledIn }}</span>
         </template>
-        <span v-else class="min-w-0 flex-1 truncate whitespace-nowrap">{{ line }}</span>
+        <span v-else class="min-w-0 truncate whitespace-nowrap" :class="{ 'flex-1': hooksSkipped === undefined }">{{ line }}</span>
+        <span v-if="hooksSkipped !== undefined" class="shrink-0 whitespace-nowrap text-subtle">{{ t(`workspace.usePushFlow.hookSkipped`) }}</span>
     </span>
 </template>

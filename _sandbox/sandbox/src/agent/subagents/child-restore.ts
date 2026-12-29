@@ -11,6 +11,7 @@ import type { SubagentWait } from "@intentic/sandbox-contract/schemas/subagent-w
 import { restartedWords, stoppedWords } from "@intentic/sandbox-contract/events/child-news";
 import { childRecordOf, childRouting, taskLine } from "./child-spec.js";
 import { type ChildRecord, followAdopted, resumeHeldChild, rosterHandle, startUnread } from "./children.js";
+import { gatheredEndings, type TellEnding } from "./final-endings.js";
 import { labelOf } from "./child-gates.js";
 import { pauseChild, pausedOn } from "./paused-children.js";
 import { restoredFate, type SpawnedChild, specFromFile, UNREADABLE } from "./spawned-children.js";
@@ -28,9 +29,9 @@ const RESTARTED_SUMMARY = "The sandbox restarted during its turn: waiting to see
 const RESTARTED = "The sandbox restarted during its turn.";
 
 // Why a restored child whose turn did not come back stays stopped, as its row and its parent read it.
-const RESTART_CUT = "The sandbox restarted during its turn and did not pick the turn back up. Its work so far stays in its worktree: send it a message to carry on, or cancel it.";
+const RESTART_CUT = "The sandbox restarted during its turn and did not pick the turn back up. Its work so far stays in its worktree.";
 const restartCutPause = (failure: string): string =>
-    `${failure} The sandbox restarted before the re-run it had booked, so it is not coming back by itself: send it a message to carry on, or cancel it.`;
+    `${failure} The sandbox restarted before the re-run it had booked, so it is not coming back by itself.`;
 
 // A child's record as its file brings it back: nothing running yet, since a turn that resumes is adopted (adoptChildTurn).
 const restoredRecord = (entry: SpawnedChild): ChildRecord => {
@@ -150,17 +151,17 @@ export const spawnedChildrenInFlight = defineInFlight({
     },
 });
 
-// A child whose turn did not come back, settled as failed and said to its parent.
-const staysStopped = (services: Services, childId: string, parent: string, kid: ChildRecord, error: string): void => {
+// A child whose turn did not come back, settled as failed and told to its parent.
+const staysStopped = async (services: Services, childId: string, parent: string, kid: ChildRecord, error: string, tell: TellEnding): Promise<void> => {
     settleChild(services.conversations, childId, { status: "failed", report: kid.report ?? "", error });
     keepChild(services, childId);
-    void sayToParent(services, parent, stoppedWords({ child: childId, title: taskLine(kid.spec) }, error));
+    await tell(parent, { child: childId, words: stoppedWords({ child: childId, title: taskLine(kid.spec) }, error), of: kid.startedAt });
 };
 
 // One child a restart cut: its resumed turn is followed; one whose re-run the sandbox still has booked is paused, on the
 // same watch its turn's ending would have put it on, so the pause ends as failed if the re-run never comes; the rest stay
-// stopped, said on their rows and to a parent with a live turn. A held start is left for the second pass below.
-const settleCutChild = (services: Services, childId: string): void => {
+// stopped, said on their rows and to their parent. A held start is left for the second pass below.
+const settleCutChild = async (services: Services, childId: string, tell: TellEnding): Promise<void> => {
     const kid = services.conversations.holdings(CHILDREN).get(childId);
     const parent = parentOf(services.conversations, childId);
     if (kid === undefined || parent === undefined || kid.turn !== undefined || kid.startHold !== undefined) {
@@ -182,41 +183,51 @@ const settleCutChild = (services: Services, childId: string): void => {
     // Its brief never reached a model and nothing of it is booked: it spent nothing, so it goes again by itself, from its
     // task, rather than waiting for its parent to send it one (a child waiting for room when the restart came).
     if (wall === undefined && kid.briefRead !== true) {
-        void startAgain(services, childId, parent, kid);
+        await startAgain(services, childId, parent, kid, tell);
         return;
     }
-    staysStopped(services, childId, parent, kid, wall === undefined ? RESTART_CUT : restartCutPause(wall));
+    await staysStopped(services, childId, parent, kid, wall === undefined ? RESTART_CUT : restartCutPause(wall), tell);
 };
 
 // A child a restart cut before any model read its brief, started again on it; one that cannot start stays stopped.
-const startAgain = async (services: Services, childId: string, parent: string, kid: ChildRecord): Promise<void> => {
+const startAgain = async (services: Services, childId: string, parent: string, kid: ChildRecord, tell: TellEnding): Promise<void> => {
     const started = await startUnread(services, childId, parent, kid).catch((error: Error) => ({ ok: false as const, message: errorMessage(error) }));
     if (started.ok) {
         void sayToParent(services, parent, restartedWords({ child: childId, title: taskLine(kid.spec) }));
         return;
     }
-    staysStopped(services, childId, parent, kid, `${RESTART_CUT} ${started.message}`);
+    await staysStopped(services, childId, parent, kid, `${RESTART_CUT} ${started.message}`, tell);
 };
 
 /**
  * Once the turns a restart cut are running again: every child whose file says its turn was under way, paused or waiting
- * to start when the restart came (settleCutChild above), then each held start re-armed. Never throws for one child.
+ * to start when the restart came (settleCutChild above), then each held start re-armed. A parent hears which of its
+ * children did not carry on in one message, then of the held starts that could not be re-armed in another. One at rest is
+ * woken for it only where this boot resumes work, since its turn spends allowance too; one at work hears it either way.
+ * Never throws for one child.
  */
 export const cutChildrenInFlight = defineInFlight({
     name: "children a restart cut",
     claim: "roots",
     read: async (services: Pick<Services, "config" | "logger">) => (await childrenOnFile(services)).filter((entry) => entry.state !== "settled"),
-    recover: async (services: Services, left) => settleRestoredChildren(services, left.map((entry) => entry.id)),
+    recover: async (services: Services, left, resume) => settleRestoredChildren(services, left.map((entry) => entry.id), resume.resume),
 });
 
-const settleRestoredChildren = async (services: Services, cut: readonly string[]): Promise<void> => {
-    for (const childId of cut) {
-        try {
-            settleCutChild(services, childId);
-        } catch (error) {
-            services.logger.warn({ err: error, child: childId }, "subagents: a child a restart cut could not be settled");
-        }
-    }
+const settleRestoredChildren = async (services: Services, cut: readonly string[], wakes: boolean): Promise<void> => {
+    const cutEndings = gatheredEndings(services, wakes);
+    // Side by side, each up to its first wait in the order given: every resumed turn is adopted before any other child's
+    // start is let in.
+    await Promise.all(
+        cut.map((childId) =>
+            settleCutChild(services, childId, cutEndings.tell).catch((error: Error) => {
+                services.logger.warn({ err: error, child: childId }, "subagents: a child a restart cut could not be settled");
+            }),
+        ),
+    );
+    // Before the held starts below, each of which can take seconds to be let in: these children read as ended on file
+    // already, so a daemon going down before their parent is told would leave it untold.
+    await cutEndings.said();
+    const startEndings = gatheredEndings(services, wakes);
     // Adopt every resumed turn before releasing waits, so neither a parent's nor a provider's cap is undercounted.
     for (const childId of cut) {
         const kid = services.conversations.holdings(CHILDREN).get(childId);
@@ -224,9 +235,10 @@ const settleRestoredChildren = async (services: Services, cut: readonly string[]
             continue;
         }
         try {
-            await resumeHeldChild(services, childId, kid);
+            await resumeHeldChild(services, childId, kid, startEndings.tell);
         } catch (error) {
             services.logger.warn({ err: error, child: childId }, "subagents: a held child could not be re-armed after restart");
         }
     }
+    await startEndings.said();
 };

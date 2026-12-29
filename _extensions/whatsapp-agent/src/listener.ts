@@ -189,6 +189,8 @@ export const createAgentListener = (ctx: GatewayCtx, connections: () => Readonly
         await paintReply(ctx.daemon, payload, {
             surface: { send: (body) => send(connection, message.from, body) },
             maxChars: WHATSAPP_AGENT_MAX,
+            place: { channelId: connection.slotId },
+            unsent: ctx.unsent,
             onError: (error) => ctx.log.warn({ err: error }, "whatsapp-agent reply send failed"),
             settle: () => typing.stop(connection.slotId),
         });
@@ -208,7 +210,7 @@ export const createAgentListener = (ctx: GatewayCtx, connections: () => Readonly
             // The card the conversation lives in; with only one, that one, so a card replaced under a new id still answers.
             const connection = live.get(channelId) ?? (live.size === 1 ? [...live.values()][0] : undefined);
             if (connection === undefined) {
-                throw new GatewayRefusal(live.size === 0 ? "No WhatsApp agent is connected." : `No WhatsApp agent card is called ${channelId}.`);
+                throw new GatewayRefusal(live.size === 0 ? "No WhatsApp agent is connected." : `No WhatsApp agent card is called ${channelId}.`, live.size === 0 ? "unsent" : undefined);
             }
             await sendAll(connection, text);
         },

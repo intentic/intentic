@@ -29,8 +29,8 @@ export const questionWords = (childId: string, spec: ChildSpawnSpec, questions: 
 // A paused child's re-run is no longer coming: the sandbox gave it up or dropped it, or a person ran the turn themselves.
 export const noRerun = (ranElsewhere: boolean): string =>
     ranElsewhere
-        ? "Its turn was run again from its own chat rather than for you: read its chat for how that went, or send it again."
-        : "The sandbox did not run it again after all (the re-run was given up or dropped), so it is not coming back by itself: send it again, or give the task to another agent.";
+        ? "Its turn was run again from its own chat rather than for you."
+        : "The sandbox did not run it again after all (the re-run was given up or dropped), so it is not coming back by itself.";
 
 // What a child moved by its fallbacks is told as its turn there opens: why it moved, and its preserved work.
 export const carryOnWords = (from: ChildSpawnSpec, to: ChildSpawnSpec, failure: string): string =>

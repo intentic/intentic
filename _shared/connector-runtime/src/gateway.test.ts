@@ -1,4 +1,5 @@
-import { deliveryErrorResponse, GatewayRefusal, gatewayCadence } from "./gateway.js";
+import { defaultPhase, deliveryErrorResponse, gatewayCadence } from "./gateway.js";
+import { GatewayRefusal } from "./post-failure.js";
 
 test("delivery responses expose only deliberate refusals", () => {
     const refusal = "no Slack app is connected";
@@ -6,6 +7,15 @@ test("delivery responses expose only deliberate refusals", () => {
 
     const internal = new Error("request failed\n    at postMessage (/srv/connector/provider.ts:42:7)");
     expect(deliveryErrorResponse("slack", internal)).toBe("the slack connector could not deliver that message");
+});
+
+test("a held connection shows as connected only while it hears its service", () => {
+    const held = { holding: true, anyDesired: true, handle: "bot", hearing: true, connecting: false };
+    expect(defaultPhase(held)).toBe("ready");
+    expect(defaultPhase({ ...held, hearing: false })).toBe("connecting");
+    expect(defaultPhase({ ...held, handle: undefined, hearing: false })).toBe("disconnected");
+    expect(defaultPhase({ ...held, handle: undefined, hearing: false, connecting: true })).toBe("connecting");
+    expect(defaultPhase({ ...held, holding: false })).toBe("idle");
 });
 
 // Moves the clock, then lets what the timers started finish (bun's fake timers have no async advance).

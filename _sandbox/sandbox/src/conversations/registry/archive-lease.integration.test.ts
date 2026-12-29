@@ -4,8 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultGit } from "@intentic/base/git";
 import { IN_MEMORY } from "@intentic/base/sqlite";
+import { drainBehindTurns } from "../../agent/run/turn/turn-doors.js";
+import { retireIdleChildCheckouts } from "../../agent/subagents/checkouts/child-checkout-retirement.js";
+import { CHILDREN } from "../../agent/subagents/child-records.js";
+import { childRecordOf } from "../../agent/subagents/child-spec.js";
 import { ensureRootRepo } from "../../git/remote/root-repo.js";
 import { createLogger } from "../../logger.js";
+import { createDomainEvents } from "../../seams/domain-events.js";
 import { openConversationsDb } from "../../store/conversations-db.js";
 import { createPerfTracker } from "../../system/resources/perf.js";
 import { workspacePaths } from "../../workspace/workspace.js";
@@ -17,7 +22,7 @@ import { noIsolation } from "../worktrees/isolation.testing.js";
 import { createAgentWorktrees } from "../worktrees/worktrees.js";
 import { createFleet } from "./agents-registry.js";
 import { fleetStoreOver } from "./agents-registry.testing.js";
-import { archiveAgents, sweepAgedAgents } from "./archive.js";
+import { type AgentArchiveDeps, archiveAgents, CheckoutBusy, releaseCheckout, sweepAgedAgents, sweepHeldCheckouts } from "./archive.js";
 import { archiveOnPress } from "./archive-press.js";
 
 // An archive against the turns that start while it runs, on the real fleet and real checkouts: whichever takes the
@@ -202,5 +207,76 @@ describe("an archive and the turns that start while it runs", () => {
         letGo();
 
         expect((await sweeping).toSorted()).toEqual(["c1", "c2", "c3", "c4"]);
+    });
+});
+
+// Every other way a checkout is put away while its conversation stays on the board: the reclaim of what a quiet card
+// holds, the Storage card's press, and a settled child's.
+const PLACES: readonly (readonly [string, (deps: Omit<AgentArchiveDeps, "conversations"> & { readonly conversations: Fleet["conversations"] }) => Promise<unknown>])[] = [
+    ["the sweep of held checkouts", (deps) => sweepHeldCheckouts(deps, NOW, 3 * DAY, () => 0)],
+    ["a press on Free checkout", (deps) => releaseCheckout(deps, () => 0, "c1")],
+    ["the retirement of idle children", (deps) => retireIdleChildCheckouts(deps, { now: NOW, graceMs: DAY })],
+];
+type Fleet = Awaited<ReturnType<typeof fleetOf>>;
+
+describe.each(PLACES)("%s and the turns that start while it runs", (_name, putAway) => {
+    // One child whose last turn failed long ago, that turn's run unwound or not, and what is drained from its queue since.
+    const quietChild = async (unwound = true) => {
+        const fleet = await fleetOf("c1");
+        const { conversations } = fleet;
+        // SAFETY: the claim and the release read the run's id alone.
+        const run = { id: "run-1" } as LiveRun;
+        expect(claimRun(conversations, "c1", run)).toBe("claimed");
+        await beginTurn(conversations, turn("c1"), 3_000);
+        await conversations.send("c1", { kind: "frame", frame: { kind: "error", message: "refused" } }, 3_100).settled;
+        await conversations.send("c1", { kind: "settle" }, 3_200).settled;
+        if (unwound) {
+            freeRun(conversations, "c1", run);
+        }
+        conversations.holdings(CHILDREN).hold("p", "c1", childRecordOf({ prompt: "Fix the login bug", provider: "claude", model: "sonnet" }, 1), "c1");
+        const drains: string[] = [];
+        drainBehindTurns({ conversations, events: createDomainEvents(() => {}), turns: { drain: async (id) => void drains.push(id) } });
+        return { ...fleet, drains };
+    };
+
+    it("lets no turn begin while the checkout goes, and what was said meanwhile go out after it", async () => {
+        const { conversations, deps, standing, drains } = await quietChild();
+        const reached = Promise.withResolvers<void>();
+        const gate = Promise.withResolvers<void>();
+        const retire: typeof deps.agentWorktrees.retire = async (...asked) => {
+            reached.resolve();
+            await gate.promise;
+            await deps.agentWorktrees.retire(...asked);
+        };
+
+        const going = putAway({ ...deps, agentWorktrees: { ...deps.agentWorktrees, retire } });
+        await reached.promise;
+        expect(await beginTurn(conversations, turn("c1"), NOW)).toBe("busy");
+        expect(drains).toEqual([]);
+        gate.resolve();
+        await going;
+
+        expect(standing("c1")).toBe(false);
+        expect(drains).toEqual(["c1"]);
+        expect(await beginTurn(conversations, turn("c1"), NOW)).toBe("begun");
+    });
+
+    it("gives the conversation back when its checkout could not be put away", async () => {
+        const { conversations, deps, drains } = await quietChild();
+        const retire = async () => await Promise.reject(new Error("worktree busy"));
+
+        // The press says so to the person; the sweeps leave it for their next pass.
+        await putAway({ ...deps, agentWorktrees: { ...deps.agentWorktrees, retire } }).catch((error: unknown) => expect(error).toEqual(new Error("worktree busy")));
+
+        expect(drains).toEqual(["c1"]);
+        expect(await beginTurn(conversations, turn("c1"), NOW)).toBe("begun");
+    });
+
+    it("leaves a checkout whose last turn is still unwinding in it", async () => {
+        const { deps, standing } = await quietChild(false);
+
+        await putAway(deps).catch((error: unknown) => expect(error).toEqual(new CheckoutBusy("it is still stopping, archive it once it has stopped")));
+
+        expect(standing("c1")).toBe(true);
     });
 });

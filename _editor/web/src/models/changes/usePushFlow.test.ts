@@ -173,6 +173,23 @@ test(`a push that brought the remote's commits in on the way says how many`, asy
     expect(flow.pushed.value).toMatchObject({ what: `3 commits`, pulledIn: 4 });
 });
 
+// The sandbox runs no hook a restricted conversation could have written, so what went was not checked by it.
+test(`a push whose pre-push hook was skipped says so with its reason`, async () => {
+    const { flow, git } = await load();
+    git.syncAll.mockImplementationOnce(async () => {
+        const run: PushRun = { status: `passed`, repo: `intentic`, command: `git push origin main`, output: ``, exitCode: 0, hooksSkipped: `invitee` };
+        await runOperation(PUSH_RUN(`intentic`), {
+            what: `Pushing intentic`,
+            failed: () => ({ notice: { tone: `danger`, title: `` } }),
+            quiet: true,
+            task: async () => run,
+        });
+    });
+    flow.askSync(`Push`, `3 commits`, PUSH);
+    await flush();
+    expect(flow.pushed.value).toMatchObject({ what: `3 commits`, pulledIn: 0, hooksSkipped: `invitee` });
+});
+
 // A staged push names commits in one workspace, and offering to send them from another box is the most consequential
 // thing a new scope (a switch, or the workspace replaced under the same id) could carry over.
 test(`a new sandbox scope leaves nothing of a refused push to send, reprint or answer`, async () => {

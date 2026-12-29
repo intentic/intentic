@@ -33,6 +33,7 @@ import { doorJobSeed, tmuxRunEnabled } from "../../agent/tools/agent-terminals.j
 import type { PermissionAsk, SessionJudge, SessionJudges } from "./opencode-permissions.js";
 import { openCodeProse } from "./opencode-prose.js";
 import { isToolEvent, sessionNotice, sessionOf, stepTokens, tokensOf, toolCards, type TurnView, unreportedTokens } from "./opencode-frames.js";
+import { isAppForm } from "./opencode-forms.js";
 import { errorDetail, executionErrorFrame, type FailureTarget, isModelInvalid } from "./opencode-failures.js";
 import { mcpServersOf, mcpToolNameOf, openCodeMounts, type OpenCodeMounts } from "./opencode-mcp.js";
 import { openCodeSubagents } from "./opencode-subagents.js";
@@ -40,9 +41,12 @@ import { commandIn, commandsAt } from "./opencode-commands.js";
 import { handBack, leaveTurn, noticeVia } from "./shell/opencode-leftovers.js";
 import {
     answerForm,
+    appAsking,
     backgroundWaitOver,
+    closeForms,
     type DaemonItem,
     FOLLOW_UP_MS,
+    formSettled,
     type HandedOver,
     heardBefore,
     isDaemonItem,
@@ -151,8 +155,9 @@ export type OpenCodeRunner = (turn: OpenCodeTurn) => AsyncIterable<OpenCodeTurnE
 // A turn's session and the subagent sessions its subagent calls open beneath it, each naming its parent: a subagent's
 // work reaches the turn instead of being dropped as another session's, keeps the turn's watchdog fed, and answers to the
 // rules its parent does, since its asks carry its own session id. Also the background shells the family started, whose
-// endings are the turn's business though their events name no session.
-const sessionFamily = (root: string, judge: SessionJudge, judges: SessionJudges) => {
+// endings are the turn's business though their events name no session, as is a form an MCP server it mounted raises
+// (`apps`), which names one that is none.
+const sessionFamily = (root: string, judge: SessionJudge, judges: SessionJudges, apps: TurnReading["apps"]) => {
     const members = new Set<string>();
     const shells = new Set<string>();
     const join = (session: string): void => {
@@ -169,6 +174,9 @@ const sessionFamily = (root: string, judge: SessionJudge, judges: SessionJudges)
             }
             if (event.type === "session.created" && event.data.parentID !== undefined && members.has(event.data.parentID)) {
                 join(event.data.sessionID);
+            }
+            if (event.type === "form.created" && isAppForm(event.data.form)) {
+                return appAsking(apps, event.data.form) === undefined ? undefined : "own";
             }
             const session = sessionOf(event);
             if (session === undefined || !members.has(session)) {
@@ -292,7 +300,7 @@ const ownEnding = async (consumed: Consumed, item: OpenCodeEvent, label: string)
 };
 
 // What the daemon does for the items it queued for itself: a steer sent, a read-back started, a form found standing put
-// on a card; a wake only has the turn look again at whether it is done.
+// on a card, a settled one's card taken down; a wake only has the turn look again at whether it is done.
 const daemonItem = async (consumed: Consumed, progress: TurnProgress, item: DaemonItem): Promise<void> => {
     switch (item.type) {
         case "intentic.steer":
@@ -306,6 +314,9 @@ const daemonItem = async (consumed: Consumed, progress: TurnProgress, item: Daem
             return;
         case "intentic.form":
             answerForm(consumed.reading, progress, item.form);
+            return;
+        case "intentic.form-settled":
+            formSettled(progress, item.formID);
             return;
         case "intentic.wake":
             return;
@@ -523,11 +534,13 @@ async function* runOpenCodeTurn(
         detachRelay = attachRelay(turn, queue, clock);
         const judge = judgeOf(turn, sessionId, queue, clock);
         route = judge.shell;
-        const own = sessionFamily(sessionId, judge, openCode.judges);
+        // A sealed request mounts nothing, whatever its conversation's own turn has mounted.
+        const apps = turn.sealed === true ? undefined : { mounts, directory: turn.cwd };
+        const own = sessionFamily(sessionId, judge, openCode.judges, apps);
         family = own;
         // Listening starts before the prompt, so none of the session's events is missed; the stream itself is the
         // server's, open since it booted.
-        stopListening = listenFor(lease, own, queue);
+        stopListening = listenFor(lease, own, queue, apps);
         unmount = await openCode.mount(turn.cwd, turn.sealed === true ? [] : mcpServersOf(mounts));
         yield { type: "intentic.session", sessionId, created: session.created, ...opt("spent", session.spent) };
         const commands = turn.commands === true && turn.sealed !== true ? await commandsAt(c, turn.cwd) : [];
@@ -551,7 +564,7 @@ async function* runOpenCodeTurn(
         steering = pumpSteering(turn, queue);
         yield* consumeTurn({
             turn,
-            reading: { client: c, sessionId, queue, clock, person: turn.person, members: own.members, signal: turn.signal },
+            reading: { client: c, sessionId, queue, clock, person: turn.person, ...opt("apps", apps), members: own.members, signal: turn.signal },
             progress,
             family: own,
             handBack: () => handBack(route),
@@ -564,6 +577,7 @@ async function* runOpenCodeTurn(
         // A turn that ended any other way than settling still closes its steering, so a later message is the next turn.
         await steering?.close();
         stopListening();
+        closeForms(progress);
         detachRelay();
         await stopping;
         await leaveTurn(c, turn, family, { waited: progress.backgroundOver, route });
@@ -583,10 +597,16 @@ const attachRelay = (turn: OpenCodeTurn, queue: TurnQueue, clock: TurnWatchdog):
         guard: { gate: turn.gate, taint: turn.taint },
     }) ?? (() => {});
 
-// The turn's own reading of the server's one stream: its family's events, the stream's loss, and its reopening.
-const listenFor = (lease: OpenCodeLease, own: ReturnType<typeof sessionFamily>, queue: TurnQueue): (() => void) =>
+// The turn's own reading of the server's one stream: its family's events, the stream's loss, and its reopening. That an
+// MCP server's form is settled is heard whoever mounted it, since the event names the form and not the server.
+const listenFor = (lease: OpenCodeLease, own: ReturnType<typeof sessionFamily>, queue: TurnQueue, apps: TurnReading["apps"]): (() => void) =>
     lease.listen({
+        takes: (form) => appAsking(apps, form) !== undefined,
         event: (event) => {
+            if ((event.type === "form.replied" || event.type === "form.cancelled") && (isAppForm(event.data) || own.whose(event) !== undefined)) {
+                queue.push({ type: "intentic.form-settled", formID: event.data.id });
+                return;
+            }
             if (own.whose(event) !== undefined) {
                 queue.push(event);
             }

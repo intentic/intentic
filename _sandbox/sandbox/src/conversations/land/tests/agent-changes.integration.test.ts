@@ -8,6 +8,7 @@ import { discardPaths } from "../../../git/changes/changes-index.js";
 import { useCheckoutFeed } from "../../../git/feed/checkout-feed.js";
 import { type AgentArchiveDeps, sweepHeldCheckouts } from "../../registry/archive.js";
 import type { IsolatedAgent } from "../../registry/agents-store.js";
+import { memoryFleet } from "../../registry/agents-registry.testing.js";
 import { isolatedAgent } from "../../registry/agents-store.testing.js";
 import type { AgentWorktrees } from "../../worktrees/worktrees.js";
 import { agentRepoReview, presentInMain } from "../agent-changes.js";
@@ -180,7 +181,7 @@ test("a held ready checkout is reclaimed without losing review, land or the next
     await write(cwd, { "added.ts": "held work\n" });
     const deps = unstubbed<AgentArchiveDeps>("archive", {
         agents: unstubbed<AgentArchiveDeps["agents"]>("agents", { list: () => [card], get: (id) => (id === card.id ? card : undefined), entry: () => entry }),
-        conversations: unstubbed<AgentArchiveDeps["conversations"]>("conversations", { running: () => false, state: () => undefined }),
+        conversations: memoryFleet().conversations,
         turns: { stop: async () => ({ stopped: false }) },
         reaper: { reapConversation: async () => undefined },
         // A card that spawned nothing.

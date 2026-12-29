@@ -10,8 +10,8 @@ import { matching } from "../../../rules/rules.js";
 //
 // It goes through the backup engine (git/remote/backup/backup-status.ts `landed`), so the rule's push passes the same gates
 // every automatic push does and lands on the same status, then through the daemon's one push-run set (GitSlice.pushRuns):
-// the repository's own pre-push hook runs, the push shows in the push terminal and on the Back up panel, and a refusal
-// reaches the feed and the owner's devices as a pressed push's does. Never a force push. Hands-on, never a new branch on
+// the repository's own pre-push hook runs, unless a jailed turn could have written it, the push shows in the push terminal
+// and on the Back up panel, and a refusal reaches the feed and the owner's devices as a pressed push's does. Never a force push. Hands-on, never a new branch on
 // the remote: a repository whose checked-out branch tracks no upstream is left for the owner to publish once, by hand.
 // Hands-off, the engine publishes it, and sends whatever is ahead on its own besides (backup-schedule.ts). A remote
 // that moved ahead refuses the push; following the remote merges what it holds within minutes, and the push after that

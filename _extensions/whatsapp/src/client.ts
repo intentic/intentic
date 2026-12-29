@@ -1,6 +1,6 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type Backoff, createBackoff, serialLock, withTimeout } from "@intentic/base/async";
+import { type Backoff, createBackoff, serialLock, withDeadline } from "@intentic/base/async";
 import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
 // oxlint-disable-next-line import/no-named-as-default -- Baileys exports the factory in both forms.
 import makeWASocket, {
@@ -19,15 +19,16 @@ import makeWASocket, {
     type WAVersion,
 } from "baileys";
 import type { ListenerPairing } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
-import { type Logger, toWhatsAppText } from "@intentic/connector-runtime";
+import { GatewayRefusal, type Logger, toWhatsAppText } from "@intentic/connector-runtime";
 import { noteContactBook, recoverContactBook } from "./contact-book.js";
-import { bareJid, isGroupJid, jidUser } from "./content.js";
+import { bareJid, isGroupJid, jidUser, secondsOf } from "./content.js";
 import { fileContentOf, mediaNameOf, VOICE_MIME, voiceNoteOf } from "./media.js";
 import { awaitPairingAnswer } from "./pairing.js";
 import { createOlderMessages, type HistoryFetch, type OlderMessages } from "./phone-history.js";
 import { openWaStore, type WaStore } from "./store.js";
 import type { DirectoryEntry } from "./store-directory.js";
 import type { MessageRow } from "./store-messages.js";
+import { ignoredChat } from "./store-people.js";
 import { type ChatTarget, createStoreSync, recentOf, resolveChatIn, type Sender, senderOf, type StoreSync } from "./sync.js";
 import type { WaRawMessage } from "./types.js";
 
@@ -52,6 +53,10 @@ const VERSION_FETCH_MS = 10_000;
 const SEND_TIMEOUT_MS = 60_000;
 // After connecting, how long the contact-book recovery waits so it does not race the connection's own initial queries.
 const RECOVERY_DELAY_MS = 15_000;
+// What WhatsApp held while this device was away is handed on only this recent; older is context, not a question still open.
+const STALE_AFTER_MS = 24 * 60 * 60_000;
+// When this device was linked (ms), in the store's meta: nothing from before it is a message it missed.
+const LINKED_AT = "linked_at";
 // The store file inside the session dir: unlinking wipes that dir, and takes what the account told the device with it.
 const STORE_FILE = "intentic-store.db";
 
@@ -204,20 +209,29 @@ const phoneFromKeys = async (session: Session, lid: string): Promise<string | un
     return phone;
 };
 
+// The status an error of baileys' carries.
+const statusOf = (error: Error | undefined): number | undefined =>
+    // SAFETY: baileys ends a connection, and refuses a send, with Boom errors, which keep the status under
+    // output.statusCode; the optional chain reads anything else as no code.
+    (error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
+
 const liveSocket = (session: Session): Socket => {
     if (session.sock === undefined || session.phase !== "ready") {
-        throw new Error("WhatsApp is not connected: pair the device from the capability card first");
+        throw new GatewayRefusal("WhatsApp is not connected: pair the device from the capability card first", "unsent");
     }
     return session.sock;
 };
 
 const sendVia = (session: Session, jid: string, content: AnyMessageContent, extra?: MiscMessageGenerationOptions): Promise<void> =>
     session.sendLock(async () => {
-        const sent = await withTimeout(
-            liveSocket(session).sendMessage(jid, content, extra),
+        const sent = await withDeadline(
+            () => liveSocket(session).sendMessage(jid, content, extra),
             SEND_TIMEOUT_MS,
-            `WhatsApp did not confirm the message to ${jid} within ${SEND_TIMEOUT_MS / 1_000}s; it may still arrive`,
-        );
+            { message: `WhatsApp did not confirm the message to ${jid} within ${SEND_TIMEOUT_MS / 1_000}s; it may still arrive` },
+        ).catch((error: Error) => {
+            // Baileys refuses to write to a closed connection, so the message is still here.
+            throw statusOf(error) === Number(DisconnectReason.connectionClosed) ? new GatewayRefusal("WhatsApp is reconnecting", "unsent", { cause: error }) : error;
+        });
         // Kept so a retry request from the recipient's phone, minutes or hours later, can still be answered.
         if (sent !== undefined) {
             session.sync.messages([sent]);
@@ -285,6 +299,23 @@ const wireStore = (session: Session, socket: Socket): void => {
     });
 };
 
+// Of an `append` event, the messages this device missed while it was away: WhatsApp holds those and hands them over on the
+// next connect under that type, beside our own sends and channel posts. One already stored was heard before, so this is
+// read before the event is stored. A read that fails wakes nothing, and is logged.
+const missedOf = ({ store, options }: Session, messages: readonly WAMessage[]): WAMessage[] => {
+    try {
+        const since = Math.floor(Math.max(Date.now() - STALE_AFTER_MS, Number(store.meta(LINKED_AT) ?? 0)) / 1_000);
+        return messages.filter((message) => {
+            const { remoteJid: chat, id, fromMe } = message.key;
+            const theirs = typeof chat === "string" && typeof id === "string" && fromMe !== true && !ignoredChat(chat);
+            return theirs && secondsOf(message) >= since && store.message(id, chat) === undefined;
+        });
+    } catch (error) {
+        options.log.error({ err: error, capabilityId: options.capabilityId }, "whatsapp store: reading which messages were missed failed");
+        return [];
+    }
+};
+
 // `qr` signals the socket is ready to pair; a phone-number code is requested instead of ever rendering the QR. The code
 // is shown only once WhatsApp has not refused it; see pairing.ts for why baileys alone cannot say.
 const requestPairing = (session: Session, socket: Socket): void => {
@@ -329,10 +360,7 @@ const onOpen = (session: Session, socket: Socket): void => {
 };
 
 // The status code a close carries, or 0 when it carries none.
-const closeCodeOf = (update: Partial<ConnectionState>): number =>
-    // SAFETY: baileys ends a connection with Boom errors, which keep the status under output.statusCode; the optional
-    // chain reads anything else as no code.
-    (update.lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode ?? 0;
+const closeCodeOf = (update: Partial<ConnectionState>): number => statusOf(update.lastDisconnect?.error) ?? 0;
 
 const onClose = (session: Session, update: Partial<ConnectionState>): void => {
     if (session.closed) {
@@ -394,8 +422,18 @@ const startSocket = async (session: Session): Promise<void> => {
 
     // A save that failed leaves the session on disk behind the one in memory; the next update retries it.
     socket.ev.on("creds.update", () => void auth.saveCreds().catch((error: Error) => options.log.error({ err: error, capabilityId: options.capabilityId }, "whatsapp creds save failed")));
+    const missed = new WeakSet<WAMessage>();
+    // Registered ahead of wireStore, which stores the same event.
+    socket.ev.on("messages.upsert", ({ messages, type }) => {
+        if (type === "append") {
+            missedOf(session, messages).forEach((message) => missed.add(message));
+        }
+    });
     wireStore(session, socket);
     socket.ev.on("connection.update", (update) => {
+        if (update.isNewLogin === true) {
+            store.setMeta(LINKED_AT, String(Date.now()));
+        }
         if (update.qr !== undefined && !auth.state.creds.registered && !pairingRequested) {
             pairingRequested = true;
             requestPairing(session, socket);
@@ -407,13 +445,10 @@ const startSocket = async (session: Session): Promise<void> => {
         }
     });
     socket.ev.on("messages.upsert", ({ messages, type }) => {
-        // Every kind is stored (wireStore), but only `notify` is live traffic; the others must not trigger anything.
-        if (type !== "notify") {
-            return;
-        }
+        // Every kind is stored (wireStore), but only live traffic (`notify`) and what was missed may trigger anything.
         for (const message of messages) {
             const chat = message.key.remoteJid;
-            if (chat !== undefined && chat !== null && chat !== "status@broadcast") {
+            if ((type === "notify" || missed.has(message)) && chat !== undefined && chat !== null && chat !== "status@broadcast") {
                 options.onMessage(message);
             }
         }

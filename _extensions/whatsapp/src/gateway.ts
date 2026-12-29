@@ -24,7 +24,13 @@ export interface WhatsAppConnectorConfig {
 }
 
 // Connection the control surface acts through; with multiple paired numbers, sends go out on whichever connected first.
-const firstReady = (): WhatsAppConnection | undefined => [...whatsappConnections().values()].find((each) => each.phase() === "ready");
+const firstReady = (among = [...whatsappConnections().values()]): WhatsAppConnection | undefined => among.find((each) => each.phase() === "ready");
+
+// A delivery into a chat goes out on a number that is in it, and waits for that number rather than write from another.
+const readyFor = (chat: string): WhatsAppConnection | undefined => {
+    const inChat = [...whatsappConnections().values()].filter((each) => each.recent(chat, 1).length > 0);
+    return inChat.length === 0 ? firstReady() : firstReady(inChat);
+};
 
 void runConnectorGateway<WhatsAppConnectorConfig, WhatsAppConnection>({
     provider: "whatsapp",
@@ -106,11 +112,11 @@ void runConnectorGateway<WhatsAppConnectorConfig, WhatsAppConnection>({
                 }
                 return Object.keys(pairing).length > 0 ? { pairing } : {};
             },
-            // Daemon's outbound door for a chat conversation; uses the same first-ready pick as the CLI's /send.
+            // Daemon's outbound door for a chat conversation; outside a known chat, the same first-ready pick as the CLI's /send.
             deliver: async (channelId, text) => {
-                const connection = firstReady();
+                const connection = readyFor(channelId);
                 if (connection === undefined) {
-                    throw new GatewayRefusal("WhatsApp is not connected: pair the device from the capability card first.");
+                    throw new GatewayRefusal("WhatsApp is not connected: pair the device from the capability card first.", "unsent");
                 }
                 const target = await connection.resolveChat(channelId);
                 if (target.kind !== "jid") {
@@ -120,7 +126,7 @@ void runConnectorGateway<WhatsAppConnectorConfig, WhatsAppConnection>({
                 await deliverChunked([connection], (each, chunk) => each.sendText(jid, chunk), text, WHATSAPP_MAX, () => new GatewayRefusal("WhatsApp is not connected."));
             },
             // Loopback control surface the `whatsapp` CLI drives (routes.ts).
-            routes: createControlRoutes({ ready: firstReady, connections: whatsappConnections, mediaDir, log: ctx.log }),
+            routes: createControlRoutes({ ready: () => firstReady(), connections: whatsappConnections, mediaDir, log: ctx.log }),
             shutdown: (wired) => {
                 for (const id of wired.keys()) {
                     closeWhatsAppConnection(id);

@@ -3,6 +3,7 @@ import type { OpenCodeClient, OpenCodeEvent } from "@opencode/client";
 import { unstubbed } from "@intentic/testing";
 import { advanceTimersByTimeAsync, realYield } from "@intentic/testing/bun";
 import { type OpenCodeEvents, type OpenCodeListener, openEventStream } from "./opencode-events.js";
+import type { OpenCodeForm } from "./opencode-forms.js";
 import { eventSubscription } from "./testing/opencode-events.testing.js";
 
 // The server's one event stream, read once and fanned out. The server is a fake whose `event.subscribe` is a stream
@@ -80,13 +81,18 @@ interface Opened {
     error?: Error;
 }
 
-// Opens the stream against a fake server with `onEvent` and `ended` recorded; `opened` settles with the open.
+// Opens the stream against a fake server with `onEvent`, `ended` and `onUnclaimedForm` recorded; `opened` settles with the open.
 const opening = () => {
     const server = fakeServer();
     const seen: OpenCodeEvent[] = [];
     const ended: Error[] = [];
     const settled: Opened = {};
-    const opened = openEventStream(server.client, { onEvent: (event) => void seen.push(event), ended: (reason) => void ended.push(reason) }).then(
+    const unclaimed: { readonly id: string; readonly directory: string | undefined }[] = [];
+    const opened = openEventStream(server.client, {
+        onEvent: (event) => void seen.push(event),
+        ended: (reason) => void ended.push(reason),
+        onUnclaimedForm: ({ id }, directory) => void unclaimed.push({ id, directory }),
+    }).then(
         (events) => {
             settled.value = events;
             return events;
@@ -96,7 +102,7 @@ const opening = () => {
             throw error;
         },
     );
-    return { server, seen, ended, settled, opened };
+    return { server, seen, ended, unclaimed, settled, opened };
 };
 
 // Lets the fake stream and the reader drain every queued step: a macrotask turn runs after all their microtasks.
@@ -153,6 +159,41 @@ test("every event reaches onEvent and each listener in order, and one that stops
     expect(leaving.events).toEqual([ASKED]);
     expect(staying.events).toEqual([ASKED, IDLE]);
     expect(leaving.lost).toEqual([]);
+});
+
+// An MCP server's form names no session, so nobody can tell from the event alone that it is not theirs: it is handed to
+// one listener or to the service, never to them all.
+test("an app's form reaches the newest listener that takes it and no other, and one nobody takes is the service's", async () => {
+    const { server, unclaimed, events } = await connected();
+    const raisedBy = (app: string): OpenCodeEvent => ({
+        id: `evt_${app}`,
+        created: 1_791_493_690_100,
+        type: "form.created",
+        location: { directory: WORKSPACE_ROOT },
+        data: {
+            form: { id: `frm_${app}`, sessionID: "global", title: "asks", metadata: { server: app }, fields: [{ key: "sure", type: "boolean" }] },
+        },
+    });
+    const takes =
+        (app: string) =>
+        (form: OpenCodeForm): boolean =>
+            form.metadata?.["server"] === app;
+    const older = recorder();
+    const newer = recorder();
+    const other = recorder();
+    const plain = recorder();
+    events.listen({ ...older.listener, takes: takes("mine") });
+    events.listen({ ...newer.listener, takes: takes("mine") });
+    events.listen({ ...other.listener, takes: takes("theirs") });
+    events.listen(plain.listener);
+
+    server.send(raisedBy("mine"));
+    server.send(raisedBy("nobodys"));
+    await drain();
+
+    expect(newer.events).toEqual([raisedBy("mine")]);
+    expect([...older.events, ...other.events, ...plain.events]).toEqual([]);
+    expect(unclaimed).toEqual([{ id: "frm_nobodys", directory: WORKSPACE_ROOT }]);
 });
 
 // A turn waiting on its session's end would wait for ever on a stream that is gone; the service boots afresh on `ended`.

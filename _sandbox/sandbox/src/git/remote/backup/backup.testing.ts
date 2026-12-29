@@ -1,6 +1,7 @@
 import { chmod } from "node:fs/promises";
 import { join } from "node:path";
 import type { RepoBackup } from "@intentic/sandbox-contract/schemas/git/backup";
+import type { PushRun } from "@intentic/sandbox-contract/schemas/git/git";
 import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { shellQuote } from "@intentic/sandbox-run/quote";
 import { unstubbed } from "@intentic/testing";
@@ -21,7 +22,7 @@ const NEVER = 3_600_000;
 
 type Choice = Partial<Pick<SandboxSettings, "mode" | "backupDestination">>;
 
-export const backingUp = async (start: Choice = {}) => {
+export const backingUp = async (start: Choice = {}, hooksOff?: PushRun["hooksSkipped"]) => {
     const { origin, clone: main, theirs } = await published();
     let settings: Choice = { mode: "hands-off", ...start };
     let refsHeard: (repos: readonly string[]) => void = () => {};
@@ -31,7 +32,7 @@ export const backingUp = async (start: Choice = {}) => {
     const saved: (readonly string[])[] = [];
     const asked: PullRequestAsk[] = [];
     const pushes: string[] = [];
-    const runs = createPushRuns(pushServices().services);
+    const runs = createPushRuns(pushServices(hooksOff).services);
     runs.onSettled((run) => void pushes.push(`${run.command}: ${run.status}`));
     const choose = (next: Choice): void => {
         settings = { ...settings, ...next };

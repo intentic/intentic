@@ -22,6 +22,8 @@ export interface TerminalRunOptions {
     readonly cwd: string;
     // tmux window name (a safe slug); defaults to "run".
     readonly window?: string;
+    // A line under the command's echo in the pane, for what neither the command nor its output says.
+    readonly note?: string | undefined;
     // Extra env, forwarded onto the tmux window by name (`-e KEY`) so values never appear in argv or pane text.
     readonly env?: Readonly<Record<string, string>>;
     // Abort SIGTERMs the wrapper; its trap kills the tmux window, so the command dies with the caller.
@@ -53,8 +55,11 @@ export interface TerminalRunner {
 }
 
 // Echoes the command line to the pane's own tty (not stdout, so it's excluded from captured output), so a flow of quiet
-// commands doesn't leave a blank pane. Safe to print: secrets ride `env`, never the command string.
-const paneEcho = (command: string): string => `{ printf '\\033[1m$ %s\\033[0m\\n' ${shellQuote(command)} > /dev/tty; } 2>/dev/null; `;
+// commands doesn't leave a blank pane; a `note` goes under it. Safe to print: secrets ride `env`, never the command string.
+const paneEcho = (command: string, note: string | undefined): string => {
+    const said = note === undefined ? "" : ` printf '%s\\n' ${shellQuote(note)} > /dev/tty;`;
+    return `{ printf '\\033[1m$ %s\\033[0m\\n' ${shellQuote(command)} > /dev/tty;${said} } 2>/dev/null; `;
+};
 
 // execFile-shaped adapter over a session runner, for call sites that branch on the exit code; argv words are quoted
 // into one visible command line.
@@ -101,7 +106,7 @@ export const createTerminalRunner = (): TerminalRunner => {
                       [
                           ...Object.keys(forwarded).flatMap((key) => ["-e", key]),
                           session,
-                          `${paneEcho(command)}${command}`,
+                          `${paneEcho(command, options.note)}${command}`,
                           options.window ?? "run",
                       ],
                       {

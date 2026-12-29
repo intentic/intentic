@@ -100,6 +100,9 @@ export interface ConversationActors {
     // Holds the conversation against its own turns while a rewind restores files; refused (undefined) under a live turn
     // or another rewind.
     readonly withRewindLease: <T>(conversationId: string, fn: () => Promise<T>) => Promise<T | undefined>;
+    // Resolves once no rewind, nor a retire that took the same lease (retire-hold.ts), holds the conversation: for a turn no
+    // queue keeps (a loop's round, an automation's wake, one a parent sent its runner), which would be refused as busy.
+    readonly untilLetGo: (conversationId: string) => Promise<void>;
     // Lends the conversation's live turn its hard-cancel and steering seam, once its begin is granted; both go as the turn's
     // phase ends.
     readonly registerTurn: (conversationId: string, turn: ActiveTurn) => void;
@@ -388,6 +391,19 @@ export const createConversationActors = (books: ConversationBooks): Conversation
             } finally {
                 send(id, { kind: "rewind-released" });
             }
+        },
+        untilLetGo: async (id) => {
+            if (actors.get(id)?.state.phase.kind !== "rewinding") {
+                return;
+            }
+            const free = Promise.withResolvers<void>();
+            const unobserve = observing.observe((conversationId, _event, _before, after) => {
+                if (conversationId === id && after.phase.kind !== "rewinding") {
+                    free.resolve();
+                }
+            });
+            await free.promise;
+            unobserve();
         },
         registerTurn: (id, turn) => {
             actorOf(id).activeTurn = turn;

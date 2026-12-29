@@ -3,6 +3,7 @@ import {
     LISTENER_DISPATCH_KEY_HEADER,
     type ListenerDispatchFrame,
     type ListenerMessage,
+    type ListenerOwed,
     type ListenerState,
     type ListenerStatus,
     type ListenerStop,
@@ -15,7 +16,7 @@ import { chunksOf } from "@intentic/base/web-stream";
 import type { Logger } from "./log.js";
 
 // The gateway's client for the daemon's provider-scoped listener routes (app.ts / listener.routes.ts): the daemon holds
-// no provider connection itself, so every automation interaction rides these five routes, through the process's own
+// no provider connection itself, so every automation interaction rides these six routes, through the process's own
 // `api.daemon` (@intentic/extension-api/runtime), which presents the extension's token: the daemon answers them only for
 // the extension whose manifest declares this provider as its listener. Paths, shapes and the state feed's schema come
 // from the contract's listener-protocol, the same declaration the daemon serves from (the subpath, so a gateway loads no
@@ -64,6 +65,9 @@ export interface DaemonClient<TConfig> {
     readonly dispatchStreaming: (message: ListenerMessage, onFrame: (frame: ListenerDispatchFrame) => void, options?: DispatchOptions) => Promise<void>;
     // A person in the channel asking to stop the turn a conversation is running; the daemon decides whether they may.
     readonly stop: (stop: ListenerStop) => Promise<ListenerStopAnswer>;
+    // Hands over messages of an answer the chat could not take, for the daemon's outbox to deliver later. Rejects unless they
+    // are kept on disk: a daemon without the route (added 2026-12-29) answers 404.
+    readonly owe: (owed: ListenerOwed) => Promise<void>;
     // Reports never reject: a connector fires them and moves on, so a report the daemon did not take is logged here.
     readonly failure: (detail: string) => Promise<void>;
     readonly status: (snapshot: ListenerStatus) => Promise<void>;
@@ -152,6 +156,13 @@ export const createDaemonClient = <TConfig>(provider: string, daemon: DaemonDoor
             }
             // SAFETY: only the daemon answers this route, with the contract's ListenerStopAnswer.
             return (await res.json()) as ListenerStopAnswer;
+        },
+        owe: async (owed) => {
+            const res = await daemon.request(url("owe"), { method: "POST", headers: jsonHeaders, body: JSON.stringify(owed) });
+            if (!res.ok) {
+                throw await refusal(url("owe"), res, log);
+            }
+            await res.text();
         },
         failure: (detail) => report("failure", { detail }, { detail }),
         transcribe: async (wav, language) => {

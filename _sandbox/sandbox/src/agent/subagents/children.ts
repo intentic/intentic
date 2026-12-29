@@ -38,11 +38,9 @@ import { type SpawnableProvider, spawnableProviders, withChildEffort } from "./s
 import { type BudgetHeld, heldResult, moveGate, moveUndone, type Placed, releasedGate, startGate } from "./fan-out-budget.js";
 import {
     blockedMoveReporter,
-    markSubagentEndingReported,
     noteSpawnedChild,
     openSpawnedChild,
     type SpawnedChildBirth,
-    subagentEndingReported,
     type SubagentTurn,
     type SubagentWaitOptions,
 } from "./subagents.js";
@@ -50,6 +48,7 @@ import { childLandingWords, runnerParentWords, sayToParent, wakeParent } from ".
 import { runnerOfParent } from "../../conversations/land/land-target.js";
 import { pauseChild, pausedOn } from "./paused-children.js";
 import { FAN_OUT, type Lane, sameLane, siblingNewsWords } from "./fan-out-governor.js";
+import { finalEndings, type TellEnding } from "./final-endings.js";
 import { type ChildLookups, waitForWork, type WorkWaitOutcome } from "./waiting/work-wait.js";
 import { spokenBy } from "../../seams/turn-speaker.js";
 import type { ConversationTurn } from "../../seams/turn-starter.js";
@@ -584,12 +583,15 @@ const settleChildTurn = async (services: Services, childId: string, parent: stri
     }
     giveSeatBack();
     keepChild(services, childId);
-    // Its report was held back while it was to move (child-report.ts): the parent hears how it ended after all.
-    if (moving !== undefined && error !== undefined && !cancelled) {
-        const why = moving === "stayed" ? "none of its fallbacks could take it" : "it could not run here instead either";
-        void sayToParent(services, parent, stoppedWords({ child: childId, title: taskLine(kid.spec) }, `${why}. ${error}`));
-    }
     adoptNext(services, childId, parent, kid, turn);
+    // Its report was held back while it was to move (child-report.ts): the parent hears how it ended after all, unless a
+    // turn that started meanwhile has just taken the child on.
+    if (moving !== undefined && error !== undefined && !cancelled && kid.turn === undefined) {
+        const why = moving === "stayed" ? "none of its fallbacks could take it" : "it could not run here instead either";
+        const words = stoppedWords({ child: childId, title: taskLine(kid.spec) }, `${why}. ${error}`);
+        // A pause is no ending: only a parent at work hears of it, and its lapse is told as it comes (paused-children.ts).
+        void (rerun === undefined ? finalEndings(services)(parent, { child: childId, words, of: kid.startedAt }) : sayToParent(services, parent, words));
+    }
 };
 
 // A child whose refusal its fallbacks answer is moved before its turn settles: `moved` ends the settle there, `stayed`
@@ -892,6 +894,9 @@ interface ChildStart {
     // What the parent's turn had taken in as it asked (child-gates.ts parentTaint): the child's first turn starts tainted
     // by it. Kept in memory only, like the rest of a start, so a start a restart brings back starts clean.
     readonly outside?: string;
+    // How its parent hears that it never started; left out, at once (final-endings.ts). A start the boot put back says it
+    // the boot's way (resumeHeldChild).
+    readonly tell?: TellEnding;
 }
 
 // Files a start that waits as a child already, so `wait` parks on it and `send` says why it has not started: its record,
@@ -948,7 +953,7 @@ const holdOnLane = (services: Services, parent: ChildParent, start: GovernedStar
     fileWaiting(services, parent, start, "lane", { summary: `Held: ${hold.held}.`, waits: hold.waits });
     const giveUp = async (why: string): Promise<void> => {
         start.seat.release();
-        await abandonChildStart(services, parent.conversationId, start.id, why);
+        await abandonChildStart(services, parent.conversationId, start, why);
     };
     // Called off once off its lane (cancelRecord): ends killed, and its parent, answered already, hears nothing more.
     const cancelled = (): boolean => calledOff(services.conversations, start.id);
@@ -1019,10 +1024,10 @@ const waitForSeat = (
                     return false;
                 }
                 if (!started.ok) {
-                    await abandonChildStart(services, parent.conversationId, start.id, unspent(started.message));
+                    await abandonChildStart(services, parent.conversationId, start, unspent(started.message));
                 }
             } catch (error) {
-                await abandonChildStart(services, parent.conversationId, start.id, errorMessage(error));
+                await abandonChildStart(services, parent.conversationId, start, errorMessage(error));
             }
             return true;
         },
@@ -1140,7 +1145,7 @@ const waitAfter = (services: Services, parent: ChildParent, start: GovernedStart
                         : startChild(services, parent, { ...early, message, ...opt("outside", early.outside ?? outside) });
                 const started = await go.catch((error: Error) => ({ ok: false as const, message: errorMessage(error) }));
                 if (!started.ok) {
-                    await abandonChildStart(services, parent.conversationId, start.id, unspent(started.message));
+                    await abandonChildStart(services, parent.conversationId, start, unspent(started.message));
                 }
                 return started;
             },
@@ -1152,44 +1157,45 @@ const waitAfter = (services: Services, parent: ChildParent, start: GovernedStart
 
 const unspent = (why: string): string => `Not started, and nothing spent on it: ${why}`;
 
-// A held start that will not run: its waiting row ends failed with why, and a parent in its turn is told, unless its wait
-// already took the ending.
-const abandonChildStart = async (services: Services, parent: string, id: string, message: string): Promise<void> => {
+// A held start that will not run: its waiting row ends failed with why, and its parent is told, unless its wait already
+// took the ending: it never ran, so no report of its own says so.
+const abandonChildStart = async (services: Services, parent: string, { id, asked, tell }: Pick<ChildStart, "id" | "asked" | "tell">, message: string): Promise<void> => {
     settleChild(services.conversations, id, { status: "failed", report: "", error: message });
     closeUnstarted(services.conversations, id);
-    if (subagentEndingReported(services.conversations, id)) {
-        return;
-    }
-    if (await sayToParent(services, parent, notStartedWords(id, message))) {
-        markSubagentEndingReported(services.conversations, id);
-    }
+    await (tell ?? finalEndings(services))(parent, { child: id, words: notStartedWords({ child: id, title: taskLine(asked) }, message), of: "start" });
 };
 
 // What becomes of a held start once the owner answers: it starts on what they allowed, or ends failed. A parent still in
-// its turn hears what its wait cannot show it, a re-point.
+// its turn hears what its wait cannot show it, a re-point. A start they declined, or left unanswered as the parent's turn
+// ended, wakes no parent at rest: the no was the owner's, and the parent woken to ask again would put the same card up.
 const startAllowed = async (services: Services, parent: ChildParent, start: ChildStart, admission: Admission): Promise<void> => {
     try {
-        const started = admission.ok
-            ? await startOrAfter(services, parent, {
-                  ...start,
-                  spec: admission.run === undefined ? start.asked : withRun(start.asked, admission.run),
-                  ...opt("repointed", admission.run),
-              })
-            : admission;
+        if (!admission.ok) {
+            await abandonChildStart(services, parent.conversationId, { ...start, tell: finalEndings(services, false) }, admission.message);
+            return;
+        }
+        const started = await startOrAfter(services, parent, {
+            ...start,
+            spec: admission.run === undefined ? start.asked : withRun(start.asked, admission.run),
+            ...opt("repointed", admission.run),
+        });
         if (!started.ok) {
-            await abandonChildStart(services, parent.conversationId, start.id, started.message);
+            await abandonChildStart(services, parent.conversationId, start, started.message);
             return;
         }
         if (started.note !== undefined) {
             void sayToParent(services, parent.conversationId, allowedWords(start.id, started.note));
         }
     } catch (error) {
-        await abandonChildStart(services, parent.conversationId, start.id, errorMessage(error));
+        await abandonChildStart(services, parent.conversationId, start, errorMessage(error));
     }
 };
 
-/** Re-arms an accepted start after boot has adopted the turns that came back and counted their seats. */
-export const resumeHeldChild = async (services: Services, id: string, kid: ChildRecord): Promise<void> => {
+/**
+ * Re-arms an accepted start after boot has adopted the turns that came back and counted their seats. `tell` is how its
+ * parent hears of it should it never start (child-restore.ts).
+ */
+export const resumeHeldChild = async (services: Services, id: string, kid: ChildRecord, tell: TellEnding): Promise<void> => {
     const hold = kid.startHold;
     const parentId = parentOf(services.conversations, id);
     if (hold === undefined || parentId === undefined) {
@@ -1197,11 +1203,11 @@ export const resumeHeldChild = async (services: Services, id: string, kid: Child
     }
     const parent = { conversationId: parentId };
     // Its siblings go with it whatever held it last, so a start the owner allows later still waits for them.
-    const start = { id, depth: kid.depth, asked: kid.spec, spec: kid.spec, ...opt("after", kid.after) };
+    const start = { id, depth: kid.depth, asked: kid.spec, spec: kid.spec, tell, ...opt("after", kid.after) };
     if (hold.kind === "start") {
         const run = liveRunOf(services.conversations, parentId);
         if (run === undefined) {
-            await abandonChildStart(services, parentId, id, "The sandbox restarted before the owner allowed this start. Its parent's turn did not resume, so there is no live turn on which to raise its approval card. Send the child a message to carry on.");
+            await abandonChildStart(services, parentId, start, "The sandbox restarted before the owner allowed this start. Its parent's turn did not resume, so there is no live turn on which to raise its approval card.");
             return;
         }
         const approval = hold.requestId !== undefined && services.cards.conversationOf(hold.requestId) === parentId
@@ -1222,7 +1228,7 @@ export const resumeHeldChild = async (services: Services, id: string, kid: Child
     const seat = reservedSeat(services, parentId, turnBreaksOf(await services.sandboxSettings.get()).limit);
     const governed = await governedStart(services, parent, start, seat);
     if ("ok" in governed && !governed.ok) {
-        await abandonChildStart(services, parentId, id, governed.message);
+        await abandonChildStart(services, parentId, start, governed.message);
     } else if (!("ok" in governed)) {
         await startAllowedWithSeat(services, parent, { ...start, spec: governed.spec }, seat);
     }
@@ -1234,11 +1240,11 @@ const startAllowedWithSeat = async (services: Services, parent: ChildParent, sta
         const started = await startChild(services, parent, { ...start, seat });
         if (!started.ok) {
             seat.release();
-            await abandonChildStart(services, parent.conversationId, start.id, started.message);
+            await abandonChildStart(services, parent.conversationId, start, started.message);
         }
     } catch (error) {
         seat.release();
-        await abandonChildStart(services, parent.conversationId, start.id, errorMessage(error));
+        await abandonChildStart(services, parent.conversationId, start, errorMessage(error));
     }
 };
 

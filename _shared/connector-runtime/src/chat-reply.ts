@@ -1,6 +1,8 @@
 import type { ListenerDispatchFrame } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import { chunkMessage } from "./chunks.js";
+import type { ReplyPlace, UnsentReplies } from "./durable/unsent-replies.js";
 import type { Logger } from "./log.js";
+import { postOrKeep } from "./post-or-keep.js";
 import { trackTurnProgress, type TurnProgress } from "./progress.js";
 import type { CardView, ProgressDetail } from "./status-card.js";
 
@@ -65,7 +67,7 @@ export interface ReplyRegistry {
 }
 
 // One platform's half of a reply: where its messages go and how they look. Every call may throw; a failed one is
-// logged and the reply carries on.
+// logged and the reply carries on. A message of the reply that could not be posted is kept for later (post-or-keep.ts).
 export interface ChatSurface<TCard> {
     // The longest message the platform takes; a longer reply is cut into several.
     readonly maxChars: number;
@@ -75,6 +77,8 @@ export interface ChatSurface<TCard> {
     readonly format?: (text: string) => string;
     // Runs once before anything is posted in reply: open the thread replies go to, when one has to be opened.
     readonly prepare?: () => Promise<void>;
+    // Where `post` puts its messages now, as the gateway's /deliver names it: one that could not go is delivered there later.
+    readonly place: () => ReplyPlace;
     // One message of the reply; `mention` names the asker in it.
     readonly post: (text: string, options: { readonly mention: boolean }) => Promise<void>;
     readonly postCard: (view: CardView) => Promise<TCard>;
@@ -95,6 +99,7 @@ export interface ChatReplyDeps<TCard> {
     // The platform, as log lines name it.
     readonly provider: string;
     readonly surface: ChatSurface<TCard>;
+    readonly unsent: UnsentReplies;
     readonly log: Logger;
     readonly detail: ProgressDetail;
     readonly registry: ReplyRegistry;
@@ -216,12 +221,19 @@ export const createChatReply = <TCard>(deps: ChatReplyDeps<TCard>, target: ChatR
     const outcomes: Outcome[] = [];
     const views = new Map<string, RunView>();
 
-    const postText = async (text: string, mention: boolean): Promise<void> => {
+    // Answers whether the text is posted or safely kept: a message whose answer is neither did not end well.
+    const postText = async (text: string, mention: boolean): Promise<boolean> => {
         const formatted = surface.format?.(text) ?? text;
         const chunks = chunkMessage(formatted, surface.maxChars - (mention ? (surface.mentionCost ?? 0) : 0));
-        for (const [index, chunk] of chunks.entries()) {
-            await surface.post(chunk, { mention: index === 0 && mention });
+        const arrives = await postOrKeep(chunks, (chunk, index) => surface.post(chunk, { mention: index === 0 && mention }), {
+            place: surface.place(),
+            unsent: deps.unsent,
+            onError: (error) => log.warn({ err: error }, `${provider} reply: posting the reply failed`),
+        });
+        if (!arrives) {
+            outcomes.push("failed");
         }
+        return arrives;
     };
 
     // One automation's turn answering this message.
@@ -237,10 +249,12 @@ export const createChatReply = <TCard>(deps: ChatReplyDeps<TCard>, target: ChatR
         let headline: string | undefined;
         let posted = 0;
         let stoppedBy: string | undefined;
+        // Some of the answer was neither posted nor kept: its card says the message failed, beside the link to read it at.
+        let lost = false;
         // The conversation this turn runs in, registered for Stop and for steered messages.
         let registered: string | undefined;
         const view = (): CardView => ({
-            progress: progress.state(),
+            progress: lost ? { ...progress.state(), failed: "the answer could not be posted" } : progress.state(),
             now: timing.now(),
             detail: deps.detail === "quiet" ? "quiet" : "steps",
             headline,
@@ -282,7 +296,9 @@ export const createChatReply = <TCard>(deps: ChatReplyDeps<TCard>, target: ChatR
             const mention = final && timing.now() - (progress.state().openedAt ?? progress.state().startedAt) > timing.mentionAfterMs;
             posted += 1;
             void prepare();
-            void write("posting the reply", () => postText(text, mention));
+            void write("posting the reply", async () => {
+                lost = !(await postText(text, mention)) || lost;
+            });
         };
         // A finished block of the reply: a short line before the agent acts goes on the card; anything else, and the
         // last block of the turn, is posted.
@@ -376,7 +392,7 @@ export const createChatReply = <TCard>(deps: ChatReplyDeps<TCard>, target: ChatR
             }
             if (frame.failed !== undefined) {
                 void prepare();
-                void write("posting the failure", () => postText(`⚠️ ${frame.failed}`, false));
+                void write("posting the failure", async () => void (await postText(`⚠️ ${frame.failed}`, false)));
             }
             if (frame.end === true) {
                 finish();
@@ -424,6 +440,8 @@ export const createChatReply = <TCard>(deps: ChatReplyDeps<TCard>, target: ChatR
             if (clear !== undefined) {
                 void write("clearing typing", clear);
             }
+            // Whether the answer arrived is known only once it was posted.
+            await chain;
             if (outcomes.length === 0) {
                 // Nothing took the message: take back the mark that said someone would.
                 for (const message of marked.values()) {

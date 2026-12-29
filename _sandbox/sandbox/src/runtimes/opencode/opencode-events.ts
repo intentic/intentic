@@ -1,5 +1,6 @@
 import type { OpenCodeClient, OpenCodeEvent } from "@opencode/client";
 import { sleep, unlessAborted, within } from "@intentic/base/async";
+import { isAppForm, type OpenCodeForm } from "./opencode-forms.js";
 
 // One server's event stream, read once and handed to every listener. OpenCode 2 publishes a single stream for the whole
 // server, every directory and session on it, live only: what happens while nobody is subscribed is never sent again.
@@ -9,6 +10,9 @@ import { sleep, unlessAborted, within } from "@intentic/base/async";
 
 export interface OpenCodeListener {
     readonly event: (event: OpenCodeEvent) => void;
+    // Whether a form an MCP server raised is this listener's to answer. Such a form names no session (opencode-forms.ts), so
+    // it is handed to the one listener that takes it, the newest where a conversation has two, and no other hears of it.
+    readonly takes?: (form: OpenCodeForm) => boolean;
     // The stream is gone and with it every event from here on, so a turn waiting on its end would wait for ever.
     readonly lost: (reason: Error) => void;
     // The stream dropped and is open again: whatever was sent in between was never heard.
@@ -93,10 +97,11 @@ const REOPEN_BACKOFF_MS = 250;
 
 /**
  * Opens the server's event stream and resolves once the server has confirmed it (its first event), so nothing a turn
- * prompts afterwards can be missed. Each event goes to every listener; anything that ends the stream is reported to
- * the listeners then (`lost`) and to `ended`, which is how the service learns its server is no longer usable. A stream
- * that ends before the server confirmed it fails the open instead, at once and with its own error: the caller is still
- * booting, and an `ended` then would have it forget the very boot it is in the middle of.
+ * prompts afterwards can be missed. Each event goes to every listener (an MCP server's form to the one that takes it);
+ * anything that ends the stream is reported to the listeners then (`lost`) and to `ended`, which is how the service
+ * learns its server is no longer usable. A stream that ends before the server confirmed it fails the open instead, at
+ * once and with its own error: the caller is still booting, and an `ended` then would have it forget the very boot it is
+ * in the middle of.
  */
 export const openEventStream = async (
     client: OpenCodeClient,
@@ -107,6 +112,8 @@ export const openEventStream = async (
         readonly alive?: () => boolean;
         // The stream reopened after a drop, said after every listener heard it.
         readonly onResume?: () => void;
+        // A form an MCP server raised that no listener takes, with the directory it was raised in.
+        readonly onUnclaimedForm?: (form: OpenCodeForm, directory: string | undefined) => void;
     },
 ): Promise<OpenCodeEvents> => {
     const stop = new AbortController();
@@ -153,6 +160,16 @@ export const openEventStream = async (
     };
     const deliver = (event: OpenCodeEvent): void => {
         options.onEvent?.(event);
+        if (event.type === "form.created" && isAppForm(event.data.form)) {
+            const { form } = event.data;
+            const taker = [...listeners].findLast((listener) => listener.takes?.(form) === true);
+            if (taker === undefined) {
+                options.onUnclaimedForm?.(form, event.location?.directory);
+            } else {
+                taker.event(event);
+            }
+            return;
+        }
         for (const listener of listeners) {
             listener.event(event);
         }

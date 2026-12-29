@@ -12,6 +12,7 @@ The card is called **WhatsApp number**. It installs from the registry as `intent
 - An install runs no package install. The gateway and command must be bundled whole, including Baileys.
 - WhatsApp refuses a made-up operating system or a stale web version when linking.
 - WhatsApp sends contacts, chats and recent messages once, right after pairing. The gateway keeps them.
+- Messages sent while the device was offline are answered on reconnect, up to a day old. Synced history wakes nothing.
 - Sends go one at a time: parallel sends on one connection have misrouted messages.
 - Removing the card or changing its number unlinks the device and wipes the session.
 

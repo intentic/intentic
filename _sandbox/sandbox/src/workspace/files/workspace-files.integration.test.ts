@@ -1,5 +1,8 @@
+import { execFileSync } from "node:child_process";
+import { closeSync, constants, openSync } from "node:fs";
 import { chmod, chown, link, lstat, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { sleep } from "@intentic/base/async";
 import { diskTree } from "../disk-tree.testing.js";
 import { openWorkspaceFile, readWorkspaceFile, readWorkspaceFileWindow, writeWorkspaceFile } from "./workspace-files.js";
 
@@ -54,6 +57,20 @@ test("a read is undefined only for a missing path or a directory, and throws on 
     const dir = await diskTree({ "looped.md": { link: "looped.md" } });
     expect([await readWorkspaceFile(join(dir, "nope.md")), await readWorkspaceFile(dir), await readWorkspaceFileWindow(join(dir, "nope.md"))]).toEqual([undefined, undefined, undefined]);
     await expect(readWorkspaceFile(join(dir, "looped.md"))).rejects.toMatchObject({ code: "ELOOP" });
+});
+
+// Opened plainly, a pipe nobody writes to is waited on for good, and the wait holds one of the daemon's file threads.
+test("a named pipe, or a link to one, is answered at once as not there to read, by both reads", async () => {
+    const dir = await diskTree({ "linked.log": { link: "pipe.log" } });
+    const pipe = join(dir, "pipe.log");
+    execFileSync("mkfifo", [pipe]);
+    const reads = Promise.all([pipe, join(dir, "linked.log")].flatMap((path) => [readWorkspaceFile(path), readWorkspaceFileWindow(path)]));
+    try {
+        expect(await Promise.race([reads, sleep(2_000).then(() => "still waiting")])).toEqual([undefined, undefined, undefined, undefined]);
+    } finally {
+        // Lets go of a read that did wait: a writer that comes and goes, opened here since the waits may hold every thread.
+        closeSync(openSync(pipe, constants.O_RDWR | constants.O_NONBLOCK));
+    }
 });
 
 // The daemon's one write of a workspace file (an editor save, the environment overlay) is whole or not at all, and a

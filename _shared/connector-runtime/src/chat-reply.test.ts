@@ -2,7 +2,9 @@ import type { ListenerDispatchFrame } from "@intentic/sandbox-contract/protocol/
 import { waitFor } from "@intentic/testing/bun";
 import { type ChatSurface, createChatReply, LOST_NOTICE, type ReplyTiming } from "./chat-reply.js";
 import { runRegistry } from "./chat-runs.js";
+import { type UnsentReplies, unsentReplies } from "./durable/unsent-replies.js";
 import type { Logger } from "./log.js";
+import { GatewayRefusal } from "./post-failure.js";
 import { type CardView, statusCardOf } from "./status-card.js";
 
 // One addressed message's answer, against a surface that records what it was asked to do, in order: the lifecycle every
@@ -20,6 +22,12 @@ const FAST: ReplyTiming = {
 
 const quiet: Logger = { info: () => {}, warn: () => {}, error: () => {} };
 
+// A daemon that keeps whatever is handed back.
+const keeping = () => {
+    const kept: string[] = [];
+    return { kept, unsent: unsentReplies({ owe: async ({ replies }) => void kept.push(...replies.map(({ text }) => text)) }) };
+};
+
 const fakeSurface = () => {
     const log: string[] = [];
     const cards: CardView[] = [];
@@ -27,6 +35,7 @@ const fakeSurface = () => {
     let typingSaid = 0;
     const surface: ChatSurface<number> = {
         maxChars: 2_000,
+        place: () => ({ channelId: "c1", thread: "t1" }),
         prepare: async () => void log.push("prepare"),
         post: async (text, { mention }) => void log.push(`post${mention ? " @asker" : ""}: ${text}`),
         postCard: async (view) => {
@@ -58,8 +67,8 @@ const fakeSurface = () => {
 
 const frame = (over: Partial<ListenerDispatchFrame>): ListenerDispatchFrame => ({ automationId: "a", ...over });
 
-const replyTo = (fake: ReturnType<typeof fakeSurface>, runs = runRegistry(), message = { channelId: "c1", id: "m1" }, onTaken: () => void = () => {}) =>
-    createChatReply({ provider: "test", surface: fake.surface, log: quiet, detail: "steps", registry: runs, timing: FAST }, { message, place: "t1", onTaken });
+const replyTo = (fake: ReturnType<typeof fakeSurface>, runs = runRegistry(), message = { channelId: "c1", id: "m1" }, onTaken: () => void = () => {}, unsent: UnsentReplies = keeping().unsent) =>
+    createChatReply({ provider: "test", surface: fake.surface, unsent, log: quiet, detail: "steps", registry: runs, timing: FAST }, { message, place: "t1", onTaken });
 
 test("a quick answer posts no card, just the reply, and marks the message done", async () => {
     const fake = fakeSurface();
@@ -175,7 +184,7 @@ test("an answer after a long turn names the asker; one card setting turns cards 
     const fake = fakeSurface();
     let now = 0;
     const reply = createChatReply(
-        { provider: "test", surface: fake.surface, log: quiet, detail: "off", registry: runRegistry(), timing: { ...FAST, now: () => now } },
+        { provider: "test", surface: fake.surface, unsent: keeping().unsent, log: quiet, detail: "off", registry: runRegistry(), timing: { ...FAST, now: () => now } },
         { message: { channelId: "c1", id: "m1" }, place: "t1" },
     );
     reply.frame(frame({ opened: { conversationId: "conv-8" } }));
@@ -188,4 +197,54 @@ test("an answer after a long turn names the asker; one card setting turns cards 
     // With cards off, narration is posted as it comes; only the turn's last block names the asker.
     expect(fake.log.filter((line) => line.startsWith("post"))).toEqual(["post: Looking.", "post @asker: All done."]);
     expect(fake.log.some((line) => line.startsWith("card"))).toBe(false);
+});
+
+// A surface whose posts all fail so, everything else on it working.
+const failingWith = (error: Error) => {
+    const fake = fakeSurface();
+    const surface: ChatSurface<number> = {
+        ...fake.surface,
+        post: async () => {
+            throw error;
+        },
+    };
+    return { ...fake, surface };
+};
+
+const answer = async (fake: ReturnType<typeof fakeSurface>, unsent: UnsentReplies): Promise<void> => {
+    const reply = replyTo(fake, runRegistry(), { channelId: "c1", id: "m1" }, () => {}, unsent);
+    reply.frame(frame({ opened: { conversationId: "conv-10" } }));
+    reply.frame(frame({ delta: "The whole answer." }));
+    reply.frame(frame({ step: { id: "s1", tool: "Read", kind: "read", target: "a.ts", status: "done" } }));
+    await waitFor(() => expect(fake.lastCard()?.state).toBe("working"));
+    reply.frame(frame({ end: true }));
+    await reply.settle();
+};
+
+test("an answer the chat cannot take for now is kept by the daemon, and the message is done", async () => {
+    const fake = failingWith(new GatewayRefusal("no bot is connected", "unsent"));
+    const { kept, unsent } = keeping();
+    await answer(fake, unsent);
+    expect(kept).toEqual(["The whole answer."]);
+    expect(unsent.waiting({ channelId: "c1", thread: "t1" })).toBe(true);
+    expect(fake.marks("m1")).toContain("+done");
+    expect(fake.lastCard()?.state).toBe("done");
+});
+
+test("an answer neither posted nor kept leaves the message failed, not done, and so does its card", async () => {
+    const older: UnsentReplies = unsentReplies({
+        owe: async () => {
+            throw new Error("/listeners/test/owe returned 404");
+        },
+    });
+    for (const [error, unsent] of [
+        [new GatewayRefusal("no bot is connected", "unsent"), older],
+        [new GatewayRefusal("no answer in time", "unconfirmed"), keeping().unsent],
+        [Object.assign(new Error("blocked by the user"), { status: 403 }), keeping().unsent],
+    ] as const) {
+        const fake = failingWith(error);
+        await answer(fake, unsent);
+        expect(fake.marks("m1")).toEqual(["+heard", "+failed", "-heard"]);
+        expect(fake.lastCard()?.state).toBe("failed");
+    }
 });

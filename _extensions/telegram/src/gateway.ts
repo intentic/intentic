@@ -56,13 +56,16 @@ void runConnectorGateway<TelegramConnectorConfig, string>({
                         // the fatal mark blocks reopening until backoff expires.
                         ctx.log.error({ err: error, capabilityId: id }, "telegram poll stopped");
                         control.markFatal(config.botToken, error.message);
+                        control.changed();
                     },
                     (error, waitMs) => ctx.log.warn({ err: error, capabilityId: id, waitMs }, "telegram poll failed; retrying"),
+                    () => control.changed(),
                 );
                 return config.botToken;
             },
             close: (id, botToken) => closeTelegramConnection(botToken),
             alive: (id, botToken) => telegramConnection(botToken) !== undefined,
+            hearing: (id, botToken) => telegramConnection(botToken)?.hearing() === true,
             fatal: (error) => (error instanceof FatalTelegramError ? error.message : undefined),
             // Outbound door: a channel message posted through whichever connected bot accepts that chat, into the
             // conversation's reply chain when it lives in one.

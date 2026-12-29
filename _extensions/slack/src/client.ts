@@ -9,8 +9,43 @@ import { WebAPIPlatformError, WebClient } from "@slack/web-api";
 // since it sleeps when nobody uses it and a request at its wake URL wakes it. This file adds the pool, the identity
 // probe, and an actionable message for a failed start(); which mode a card's app is in is mode.ts's.
 
+// The SDK's client reconnects by itself, but tells nobody when it gives up: a reconnect Slack refuses for good is thrown
+// out of the client's own event handler (3.2.1). Every connect goes through `start`, so the refusal is heard here.
+class SlackSocket extends SocketModeClient {
+    // Whether Slack's events arrive now: Slack said hello on the current socket, and it is still open.
+    hearing = false;
+    // `hearing` turned.
+    onChange: () => void = () => undefined;
+    // A connect the client does not try again by itself.
+    onRefused: (error: unknown) => void = () => undefined;
+
+    constructor(appToken: string) {
+        super({ appToken });
+        // A `close` can also be an earlier socket's, which a refresh replaced, so what counts is the current one.
+        const look = (): void => {
+            const hearing = this.websocket?.isActive() === true;
+            if (hearing !== this.hearing) {
+                this.hearing = hearing;
+                this.onChange();
+            }
+        };
+        this.on("connected", look);
+        this.on("close", look);
+    }
+
+    // Never rejects: the client reads nothing of what a reconnect answers.
+    override async start(): ReturnType<SocketModeClient["start"]> {
+        try {
+            return await super.start();
+        } catch (error) {
+            this.onRefused(error);
+            return { ok: false };
+        }
+    }
+}
+
 // How Slack reaches one app: its socket, or the signing secret its Request URL's calls are checked against.
-export type SlackInbound = { readonly mode: "socket"; readonly socket: SocketModeClient } | { readonly mode: "http"; readonly signingSecret: string };
+export type SlackInbound = { readonly mode: "socket"; readonly socket: SlackSocket } | { readonly mode: "http"; readonly signingSecret: string };
 
 export interface SlackConnection {
     // The Slack card this connection serves (its capability id), which keys it in the pool.
@@ -21,6 +56,9 @@ export interface SlackConnection {
     readonly selfUserId: string;
     // (2026-12-28) What the app was granted, as Slack says it with auth.test's answer; undefined where it did not say.
     readonly scopes: readonly string[] | undefined;
+    // Whether Slack's events reach the sandbox now; false while the client reconnects. Slack calls a Request URL itself,
+    // so there is nothing to lose there.
+    readonly hearing: () => boolean;
 }
 
 // Keyed by the card's id.
@@ -46,23 +84,63 @@ export const openSlackConnection = async (id: string, botToken: string, opening:
         throw new FatalSlackError("Slack accepted the bot token but returned no bot user: reinstall the app to your workspace");
     }
     const inbound: SlackInbound = opening.mode === "http" ? { mode: "http", signingSecret: opening.signingSecret } : { mode: "socket", socket: await openSocket(opening.appToken) };
-    const connection: SlackConnection = { id, inbound, web, selfUserId, scopes: identity.response_metadata?.scopes };
+    const connection: SlackConnection = {
+        id,
+        inbound,
+        web,
+        selfUserId,
+        scopes: identity.response_metadata?.scopes,
+        hearing: () => inbound.mode === "http" || inbound.socket.hearing,
+    };
     connections.set(id, connection);
     return connection;
 };
 
-// Resolves on `connected`, rejects on a refused handshake; past this point the client reconnects itself, so this is the
-// only place to catch a bad app token.
-const openSocket = async (appToken: string): Promise<SocketModeClient> => {
-    const socket = new SocketModeClient({ appToken });
+// Resolves on `connected`, rejects on a refused handshake; past this point the client reconnects itself, and what becomes
+// of it is watchSlackConnection's to tell.
+const openSocket = async (appToken: string): Promise<SlackSocket> => {
+    const socket = new SlackSocket(appToken);
     try {
-        await socket.start();
+        await new Promise<void>((resolve, reject) => {
+            socket.onRefused = reject;
+            socket.once("connected", () => resolve());
+            void socket.start();
+        });
     } catch (error) {
         // the refused handshake is the failure to report; closing is only tidying up after it.
         await socket.disconnect().catch(() => undefined);
         throw authFailure(error, "appToken", "xapp-");
     }
     return socket;
+};
+
+export interface SlackConnectionNews {
+    // The connection stopped hearing Slack, or hears it again.
+    readonly onChange: () => void;
+    // Slack refused the reconnect for good; fires once, after the connection has already left the pool.
+    readonly onLost: (error: Error) => void;
+}
+
+// Tells what becomes of an open connection, until the gateway closes it. One in HTTP mode has nothing to tell.
+export const watchSlackConnection = (connection: SlackConnection, { onChange, onLost }: SlackConnectionNews): void => {
+    if (connection.inbound.mode === "http") {
+        return;
+    }
+    const { socket } = connection.inbound;
+    const held = (): boolean => connections.get(connection.id) === connection;
+    socket.onChange = () => {
+        if (held()) {
+            onChange();
+        }
+    };
+    socket.onRefused = (error) => {
+        // A refresh Slack refused leaves the socket it was to replace: still heard, and tried again once that one ends.
+        if (!held() || socket.hearing) {
+            return;
+        }
+        void closeSlackConnection(connection.id);
+        onLost(authFailure(error, "appToken", "xapp-"));
+    };
 };
 
 export const closeSlackConnection = async (id: string): Promise<void> => {

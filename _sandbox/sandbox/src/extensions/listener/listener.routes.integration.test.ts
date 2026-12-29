@@ -104,6 +104,7 @@ const appFor = (services: Services, wake: TurnStarter["stream"]): Hono => {
         .post("/listeners/:provider/dispatch", routes.dispatch)
         .post("/listeners/:provider/failure", routes.failure)
         .post("/listeners/:provider/status", routes.status)
+        .post("/listeners/:provider/owe", routes.owe)
         .post("/listeners/:provider/identity", routes.identity);
 };
 
@@ -145,6 +146,17 @@ test("dispatch refuses an oversized chunked body with 413, reading little past t
     expect(res.status).toBe(413);
     expect(pulled).toBeLessThan(PAYLOAD_MAX + 4 * 4096);
     expect(prompts).toEqual([]);
+});
+
+test("text a gateway could not post is kept in the outbox, for its own provider only", async () => {
+    const services = fakeServices();
+    const app = appFor(services, fakeWake([]));
+    const body = { channelId: "c1", replies: [{ id: "u1", text: "the answer" }] };
+    expect((await postJson(app, "/listeners/discord/owe", body, "slack-token")).status).toBe(403);
+    expect((await postJson(app, "/listeners/discord/owe", { channelId: "c1", replies: [] })).status).toBe(400);
+    expect(await owedReplies(services)).toEqual([]);
+    expect((await postJson(app, "/listeners/discord/owe", body)).status).toBe(200);
+    expect(await owedReplies(services)).toMatchObject([{ id: "u1", provider: "discord", channelId: "c1", text: "the answer" }]);
 });
 
 test("failure records an error run on the provider's listener automations", async () => {

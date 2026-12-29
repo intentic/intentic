@@ -2,7 +2,7 @@ import { ChangeRevisionSchema } from "./change-revision.js";
 import { GitRepoParamSchema } from "./git-view.js";
 import { z } from "zod";
 import { GitChangeSchema } from "./git-change.js";
-import { PushRefusalSchema, PushSentBySchema, PushStopSchema } from "./push-refusal.js";
+import { HooksSkippedSchema, PushRefusalSchema, PushSentBySchema, PushStopSchema } from "./push-refusal.js";
 import { AgentProviderSchema } from "../agent.js";
 import { LandConflictSchema, LandedMessageSchema, LandingExtensionsSchema } from "../agents.js";
 import { CommandRunSchema } from "../ci.js";
@@ -114,8 +114,9 @@ export const PushSchema = GitRepoParamSchema.extend({
         .optional()
         .describe("Which branch to push. Leave it out for the checked-out one. A branch with no upstream yet gets one set on this push."),
 });
-// A push runs this repo's pre-push hook (minutes of output); it streams like `CommandRunSchema`, never held open on the
-// request, since the browser's header deadline is seconds.
+// A push runs this repo's pre-push hook (minutes of output), unless a restricted conversation could have written it
+// (`hooksSkipped`); it streams like `CommandRunSchema`, never held open on the request, since the browser's header deadline
+// is seconds.
 export const PushRunSchema = CommandRunSchema.extend({
     repo: z.string().describe("The repository this run is about, the same id the routes take."),
     reason: z
@@ -123,7 +124,7 @@ export const PushRunSchema = CommandRunSchema.extend({
         .optional()
         .describe("Why not, in git's own words: the last verdict line, for a row that has room for one line. The whole tail is `output`."),
     refusedBy: PushRefusalSchema.optional().describe(
-        "Who refused a failed push: this repository's own pre-push hook (what it printed is about the code), the remote (pull first), or the transport (credentials, network: retry). Absent while it runs and for a push that went.",
+        "Who refused a failed push: this repository's own pre-push hook (what it printed is about the code), the remote (pull first), or the transport (credentials, network: retry). Absent while it runs, for a push that went, and where neither of the last two did and the hook was skipped.",
     ),
     sentBy: PushSentBySchema.optional().describe(
         "What sent it: `push`, a Push pressed in a review, whose presser is asked about a refusal; `backup`, backing up (the back-up rule by itself, or Back up now), whose own status reports a refusal and retries where it can. Absent from a sandbox too old to say.",
@@ -137,6 +138,9 @@ export const PushRunSchema = CommandRunSchema.extend({
             "How many commits the remote had gained that this push brought in before going again: a push pressed on a branch whose remote moved on does that by itself, and the files on disk moved with them. Absent when there were none.",
         ),
     stoppedBy: PushStopSchema.optional(),
+    hooksSkipped: HooksSkippedSchema.optional().describe(
+        "Why this repository's pre-push hook was skipped: a restricted conversation could have written it, and the push runs outside what holds one. `private`: conversations here can be private. `invitee`: someone here is below Full access. Absent when the hook ran, and for a repository that has none.",
+    ),
 });
 export type PushRun = z.infer<typeof PushRunSchema>;
 export const GitFileQuerySchema = GitRepoParamSchema.extend({ path: z.string().min(1).describe("The file to read, relative to the repository root.") });

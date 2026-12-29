@@ -60,18 +60,24 @@ export const jailDecision = async (asks: JailAsks, input: Pick<RoutedTurn, "agen
 type ReasonServices = Pick<Services, "sealHouse" | "orgPolicy" | "agents" | "ownerEmail" | "members" | "services" | "logger">;
 
 /**
- * Whether any turn here could run in the jail now: conversations can be private, or someone below Full access could
- * have one act for them. Read for what a jailed agent may have written, a repository's hooks above all (a person's
- * commit runs them only while this is false, git/attribution/panel-commit.ts). Unreadable reads as yes.
+ * Why any turn here could run in the jail now, or undefined when none could: conversations can be private, or someone
+ * below Full access could have one act for them. Read for what a jailed agent may have written, a repository's hooks
+ * above all: a person's commit (git/attribution/panel-commit.ts), a push (git/ops/push-run.ts) and an extension's checkout
+ * (capabilities/git-checkout.ts) run them only while this is undefined. Unreadable reads as yes.
  */
-export const jailMayRun = async (services: ReasonServices): Promise<boolean> => {
-    if (await sealJailWanted(services)) {
+export const jailMayRun = async (services: ReasonServices): Promise<JailReason | undefined> => {
+    const sealed = await sealJailWanted(services).catch((error: Error) => {
+        services.logger.warn({ err: error }, "jail: the house rule could not be read, so conversations here are taken as able to be private");
         return true;
+    });
+    if (sealed) {
+        return "private";
     }
-    return rosterHasInvitees({ ownerEmail: services.ownerEmail, members: services.members, services: services.services }).catch((error: Error) => {
+    const invitees = await rosterHasInvitees({ ownerEmail: services.ownerEmail, members: services.members, services: services.services }).catch((error: Error) => {
         services.logger.warn({ err: error }, "jail: the roster could not be read, so it is taken as holding someone below Full access");
         return true;
     });
+    return invitees ? "invitee" : undefined;
 };
 
 /**

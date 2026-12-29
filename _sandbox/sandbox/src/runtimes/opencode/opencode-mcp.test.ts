@@ -1,5 +1,5 @@
 import type { AgentTool } from "../../agent/tools/agent-tools.js";
-import { mcpServersOf, mcpToolNameOf, openCodeMounts, sessionToolRules } from "./opencode-mcp.js";
+import { mcpServersOf, mcpToolNameOf, mountedServer, openCodeMounts, sessionToolRules } from "./opencode-mcp.js";
 
 // How a turn's MCP servers are named, configured and shown on the one OpenCode server every conversation shares.
 
@@ -55,4 +55,13 @@ test("a mounted tool reads as the MCP call it is, and anything else passes throu
     expect(nameOf(`${prefix}web-archive_fetch`)).toBe("mcp__web-archive__fetch");
     expect(nameOf("bash")).toBe("bash");
     expect(nameOf(elsewhere)).toBe(elsewhere);
+});
+
+test("a mounted server is its own conversation's alone, and no turn's that mounts nothing", () => {
+    const mounts = openCodeMounts("chat-1", [CARD]);
+
+    expect(mountedServer(mounts, `${mounts.prefix}acme.billing`)).toBe("acme.billing");
+    expect(mountedServer(openCodeMounts("chat-2", [CARD]), `${mounts.prefix}acme.billing`)).toBeUndefined();
+    expect(mountedServer(openCodeMounts("chat-1", []), `${mounts.prefix}acme.billing`)).toBeUndefined();
+    expect(mountedServer(mounts, "acme.billing")).toBeUndefined();
 });

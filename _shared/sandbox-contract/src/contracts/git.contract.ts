@@ -522,7 +522,7 @@ export const gitContract = {
             path: "/git/{repo}/push",
             summary: "Start sending commits to the remote",
             description:
-                "Starts pushing the current branch, setting its upstream on first push, and answers at once: the push runs in a real terminal (it runs this repository's pre-push hook, which can be a whole suite), so watch it there and poll pushState for the verdict. A second start while one is going joins it rather than pushing twice.",
+                "Starts pushing the current branch, setting its upstream on first push, and answers at once: the push runs in a real terminal (it runs this repository's pre-push hook, which can be a whole suite, unless a restricted conversation could have written it), so watch it there and poll pushState for the verdict. A second start while one is going joins it rather than pushing twice.",
         })
         .input(PushSchema)
         .output(OkSchema),

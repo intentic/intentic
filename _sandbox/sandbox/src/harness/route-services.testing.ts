@@ -6,6 +6,7 @@ import { DEFAULT_SAFETY_POLICY } from "@intentic/sandbox-contract/policy/safety-
 import { portSlotsFromToken } from "@intentic/sandbox-contract/tunnel-ids";
 import { unstubbed } from "@intentic/testing";
 import { type ProvidersFakeOverrides, providersSliceFake } from "../agent/providers/providers-slice.testing.js";
+import { jailMayRun } from "../agent/run/placement/jail-placement.js";
 import { appStateSliceFake } from "../app-state/app-state-slice.testing.js";
 import { type AuthFakeOverrides, authSliceFake } from "../auth/auth-slice.testing.js";
 import { automationsSliceFake } from "../automations/automations-slice.testing.js";
@@ -266,6 +267,7 @@ export const services = (overrides: ServiceOverrides = {}): Services => {
         history: fakeHistory(),
         // The real fragment sources over the finished services, as composition.ts fills the port.
         environmentSources: environmentSourcesOf(context.self),
+        repoHooksOff: () => jailMayRun(context.self()),
         // The real probe, as composition.ts fills it: a suite adding an ACP agent spawns its command.
         probeAcpAgent,
         probePiAgent,

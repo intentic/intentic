@@ -22,6 +22,8 @@ export interface CapabilityCtx {
     readonly git: Services["git"];
     readonly files: Services["files"];
     readonly terminalRun: Services["terminalRun"];
+    // Whether a checkout made here runs the clone's own hooks (git-checkout.ts).
+    readonly repoHooksOff: Services["repoHooksOff"];
     // Tmux-riding managed processes (dockerd, local model servers), start/stop via the panel manager.
     readonly panels: ManagedProcesses;
     // Extension-declared background processes, supervised as daemon children (processes/service-processes.ts).
@@ -116,6 +118,7 @@ export const capabilityCtx = (services: Services): CapabilityCtx => {
         git: services.git,
         files: services.files,
         terminalRun: services.terminalRun,
+        repoHooksOff: services.repoHooksOff,
         panels: services.processes,
         serviceProcesses: services.serviceProcesses,
         capabilities: services.capabilities,

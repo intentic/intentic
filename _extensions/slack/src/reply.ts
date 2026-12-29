@@ -11,6 +11,7 @@ import {
     type ReplyRegistry,
     type ReplyTiming,
     statusCardOf,
+    type UnsentReplies,
 } from "@intentic/connector-runtime";
 import type { ChatStopStreamArguments } from "@slack/web-api";
 import { renderCard, type SlackBlock } from "./card.js";
@@ -62,6 +63,7 @@ export const statusStyleOf = (value: string | undefined): StatusStyle => (value 
 
 interface SlackReplyDeps {
     readonly connection: SlackConnection;
+    readonly unsent: UnsentReplies;
     readonly log: Logger;
     readonly detail: ProgressDetail;
     readonly style: StatusStyle;
@@ -214,6 +216,7 @@ export const createSlackReply = (deps: SlackReplyDeps, target: SlackReplyTarget)
     const surface: ChatSurface<Shown> = {
         maxChars: SLACK_MAX,
         format: withoutBroadcasts,
+        place: () => ({ channelId: channel, thread }),
         post: async (chunk, { mention }) => {
             const named = mention && askerId !== undefined;
             const open = streaming;
@@ -260,7 +263,7 @@ export const createSlackReply = (deps: SlackReplyDeps, target: SlackReplyTarget)
         },
     };
     return createChatReply(
-        { provider: "slack", surface, log: deps.log, detail: deps.detail, registry: deps.registry, timing: deps.timing ?? REPLY_TIMING },
+        { provider: "slack", surface, unsent: deps.unsent, log: deps.log, detail: deps.detail, registry: deps.registry, timing: deps.timing ?? REPLY_TIMING },
         { message: { channelId: channel, id: target.messageTs }, place: target.place, onTaken: target.onTaken },
     );
 };

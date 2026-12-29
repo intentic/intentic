@@ -16909,6 +16909,11 @@
         },
         "usePushFlow": {
             "pushedAndPulledIn": "Wypchnięto: {what} · {count} pobrany | Wypchnięto: {what} · {count} pobrane | Wypchnięto: {what} · {count} pobranych",
+            "hookSkipped": "hook pominięty",
+            "hookSkippedWhy": {
+                "private": "Hook pominięty: mógł go napisać agent, dopóki rozmowy mogą być prywatne",
+                "invitee": "Hook pominięty: mógł go napisać agent działający dla kogoś bez pełnego dostępu"
+            },
             "failed": "{verb} nie powiodło się",
             "reposRefusedEachRow": "Repozytoria, które to odrzuciły: {count}. Każdy wiersz mówi dlaczego."
         },

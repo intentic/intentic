@@ -89,3 +89,10 @@ export const mcpToolNameOf = (mounts: OpenCodeMounts): ((raw: string) => string)
         return server === undefined ? raw : `mcp__${server.name}__${rest.slice(server.key.length)}`;
     };
 };
+
+/**
+ * The server a turn mounted, by the name the rest of the daemon knows it under, from the name OpenCode has it as;
+ * undefined for another conversation's. A turn that mounts nothing has none, whatever its conversation's other turns hold.
+ */
+export const mountedServer = (mounts: OpenCodeMounts, mounted: string): string | undefined =>
+    mounts.tools.length > 0 && mounted.startsWith(mounts.prefix) ? mounted.slice(mounts.prefix.length) : undefined;

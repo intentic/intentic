@@ -54,11 +54,13 @@ const bodyOf = (response: Response): Promise<string> =>
     response.text().catch(() => "");
 
 // Why a gateway delivery failed, as the reply outbox (listener-outbox.ts) decides whether to try it again:
-// - `unreachable`: nothing took the request (no gateway running, the connection refused), so nothing was posted;
+// - `unreachable`: nothing took the request (no gateway running, the connection refused), or the gateway answered that the
+//   provider cannot be reached (a 503), so nothing was posted;
 // - `ambiguous`: the request went and no answer came back (a timeout, a connection cut mid-answer), so it may have posted;
+// - `unconfirmed`: the gateway answered that the provider never said whether it posted (a 504), so a try more is a guess;
 // - `failed`: the gateway answered that the provider refused or failed the post (a 502), which may pass;
 // - `refused`: the gateway cannot ever take it (a 4xx, a connector with no delivery), which will not.
-export type GatewayFailure = "unreachable" | "ambiguous" | "failed" | "refused";
+export type GatewayFailure = "unreachable" | "ambiguous" | "unconfirmed" | "failed" | "refused";
 
 export class GatewayDeliveryError extends Error {
     readonly failure: GatewayFailure;
@@ -95,16 +97,25 @@ const postToGateway = async (port: number, provider: string, body: ListenerDeliv
     }
 };
 
+// What a gateway's refusing status says of the post (connector-runtime's DELIVER_FAILED). A gateway from before 2026-12-29
+// answers every failure 502. Any 5xx is the provider failing this post, which may pass; anything else the gateway will
+// never take.
+export const gatewayFailureOf = (status: number): GatewayFailure => {
+    if (status === 503) {
+        return "unreachable";
+    }
+    if (status === 504) {
+        return "unconfirmed";
+    }
+    return status >= 500 ? "failed" : "refused";
+};
+
 // What a gateway's answer says of the post: where it went, or why it did not.
 const answerOf = async (provider: string, response: Response): Promise<GatewayDelivery> => {
     if (!response.ok) {
         // Body is the provider's own thrown message, put there by the shell; the most actionable text there is.
         const detail = (await bodyOf(response)).trim();
-        // A 5xx is the provider failing this post, which may pass; anything else the gateway will never take.
-        throw new GatewayDeliveryError(
-            detail !== "" ? detail : `the ${provider} gateway refused the message (${response.status})`,
-            response.status >= 500 ? "failed" : "refused",
-        );
+        throw new GatewayDeliveryError(detail !== "" ? detail : `the ${provider} gateway refused the message (${response.status})`, gatewayFailureOf(response.status));
     }
     return gatewayDeliveryOf(await bodyOf(response));
 };

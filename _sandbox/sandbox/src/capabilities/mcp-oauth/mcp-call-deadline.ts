@@ -5,7 +5,8 @@
 //    arrived, each piece that does starting it again. MCP names no length for a call, and a server that reports progress may
 //    rightly take longer than any figure chosen here. One that says nothing for as long as a device's longest call is given
 //    has most likely lost the call, and must not hold a turn for good: the agent then reads which server and which tool, and
-//    that it may still be at it, instead of an answer or as the end of the stream that had begun (mcp-waited-answer.ts);
+//    that it may still be at it, instead of an answer or as the end of the stream that had begun (mcp-waited-answer.ts).
+//    A server that has asked the person something is waiting on them, however long they take (mcp-person-asks.ts);
 // 2. the agent's MCP client, on the whole call, since that is the only limit the clients take: Claude Code's `timeout` is a
 //    hard one that progress does not extend. So it is a day, what a card waiting on a person is given
 //    (runtimes/daemon-tools/daemon-servers.ts CARD_WAIT_MS): far past any call still talking, so the door is the one that
@@ -26,9 +27,16 @@ export interface SilenceLimit {
     readonly stop: () => void;
 }
 
-export const silenceLimit = (ms: number): SilenceLimit => {
+/** `excused` says, once the time is up, whether the silence is somebody else's: the wait then starts again. */
+export const silenceLimit = (ms: number, excused: () => boolean): SilenceLimit => {
     const over = new AbortController();
-    const timer = setTimeout(() => over.abort(new Error(`nothing arrived for ${String(ms)} ms`)), ms);
+    const timer = setTimeout(() => {
+        if (excused()) {
+            timer.refresh();
+        } else {
+            over.abort(new Error(`nothing arrived for ${String(ms)} ms`));
+        }
+    }, ms);
     return {
         signal: over.signal,
         heard: () => {

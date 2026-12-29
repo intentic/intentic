@@ -29,9 +29,10 @@ export {
     type ConnectorEntry,
     type Delivered,
     type GatewayHooks,
-    GatewayRefusal,
     runConnectorGateway,
 } from "./gateway.js";
+export { GatewayRefusal, PartlyPosted } from "./post-failure.js";
+export { type UnsentReplies, unsentReplies } from "./durable/unsent-replies.js";
 export { chatRings, recentKeys, typingHeartbeat } from "./listener-memory.js";
 export { createLog, type Logger } from "./log.js";
 export { type MailHeader, mailHeadersOf, type MailReceiver, receivedFrom, receiverAt } from "./mail/received-mail.js";

@@ -1,6 +1,8 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { commit, pushTheirs, sh } from "../../git.testing.js";
-import { prePush } from "../../ops/push-run.testing.js";
+import { prePush, treePrePush } from "../../ops/push-run.testing.js";
 import { backingUp } from "./backup.testing.js";
 
 // The backup engine over real git: when it sends, what a refusal becomes, and what clears it. When a
@@ -67,6 +69,16 @@ test("a hook's refusal holds until a new commit; met again it keeps its since an
     expect((await h.backup.now()).repos[0]?.state).toBe("waiting");
     await h.settles({ state: "backed-up" });
     expect((await h.repo()).problem).toBeUndefined();
+});
+
+test("while a jailed turn could have written the hooks, backing up by itself runs none of them", async () => {
+    const h = await backingUp({}, "private");
+    await treePrePush(h.main, "touch ran; exit 1");
+    const head = await h.save({ "b.txt": "b\n" });
+    await h.settles({ state: "backed-up" });
+    expect(await h.remote()).toBe(head);
+    expect(h.runs.state("root")).toMatchObject({ status: "passed", sentBy: "backup", hooksSkipped: "private" });
+    expect(existsSync(join(h.main, "ran"))).toBe(false);
 });
 
 test("a gate holds the push as its problem until the person allows what it found; one that throws holds it too", async () => {

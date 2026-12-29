@@ -16,8 +16,10 @@ import { extensionGatewayUrlFile } from "@intentic/sandbox-contract/workspace-st
 import { createDaemonClient } from "./daemon.js";
 import { type DeliveryReceipts, deliveryReceipts } from "./durable/delivery-receipts.js";
 import { spoolDispatches } from "./durable/dispatch-spool.js";
+import { type UnsentReplies, unsentReplies } from "./durable/unsent-replies.js";
 import type { GatewayCtx } from "./context.js";
 import { createLog, type Logger } from "./log.js";
+import { GatewayRefusal, type PostFailure, postFailureOf } from "./post-failure.js";
 
 // The connector gateway shell: a baked extension's autoStart process that reconciles a connector's desired connections
 // against the daemon's listener state when something moves (gatewayCadence below), reports status, serves /health and the
@@ -99,21 +101,12 @@ export interface SlotView<THandle> {
     // Whether any connection is desired right now (whatsapp: none until a connector has a phone).
     readonly anyDesired: boolean;
     readonly handle: THandle | undefined;
+    // Whether the held connection hears its service now; false without one.
+    readonly hearing: boolean;
     readonly connecting: boolean;
 }
 
 export type CloseReason = "superseded" | "dead" | "shutdown";
-
-// Expose owner-facing refusal text while retaining other errors in logs.
-export class GatewayRefusal extends Error {
-    readonly response: string;
-
-    constructor(response: string) {
-        super(response);
-        this.name = "GatewayRefusal";
-        this.response = response;
-    }
-}
 
 export const deliveryErrorResponse = (provider: string, error: unknown): string =>
     error instanceof GatewayRefusal ? error.response : `the ${provider} connector could not deliver that message`;
@@ -135,6 +128,9 @@ export interface GatewayHooks<TConfig, THandle> {
     readonly close: (slotId: string, handle: THandle, reason: CloseReason) => void | Promise<void>;
     // Whether a held connection is still good; false lets a dead slot be reopened instead of trusted forever.
     readonly alive?: (slotId: string, handle: THandle) => boolean;
+    // Whether a held connection hears its service now; one that is finding its way back by itself says false and shows as
+    // connecting. The connector calls `changed` at each turn. Absent: a held connection counts as heard.
+    readonly hearing?: (slotId: string, handle: THandle) => boolean;
     // Maps an unfixable failure to the sentence the owner sees; undefined means transient, retry with no backoff.
     readonly fatal?: (error: unknown) => string | undefined;
     // The slot a connector capability's status row reads (default: its own id; discord: its bot token).
@@ -180,26 +176,36 @@ const readBody = async (req: IncomingMessage): Promise<string> => {
     return Buffer.concat(chunks).toString("utf8");
 };
 
-// Phase without a `phase` hook: idle if not holding, ready if a handle is held, connecting if an open is in
-// flight.
-const defaultPhase = <THandle>(view: SlotView<THandle>): ListenerGatewayPhase => {
+// Phase without a `phase` hook: idle if not holding, ready if a held handle hears its service, connecting if it does not
+// or if an open is in flight.
+export const defaultPhase = <THandle>(view: SlotView<THandle>): ListenerGatewayPhase => {
     if (!view.holding) {
         return "idle";
     }
     if (view.handle !== undefined) {
-        return "ready";
+        return view.hearing ? "ready" : "connecting";
     }
     return view.connecting ? "connecting" : "disconnected";
 };
 
-// The /deliver door: what it answers for a request body. A failed deliver answers 502 with the provider's bare sentence,
-// not the generic `error:`-prefixed line; a delivered one answers what the hook said about it, as JSON. A body naming
-// its reply's id posts that id once (delivery-receipts.ts).
-const deliverAnswer = async (
+// The status a failed deliver answers, which the daemon's outbox decides by (its listener-deliver.ts): a message that never
+// went is tried for its whole day, one that may have arrived is not tried again, any other failure a few times. A daemon
+// older than the first two reads each as the last.
+const DELIVER_FAILED = { unsent: 503, unconfirmed: 504, failed: 502, refused: 502 } as const satisfies Record<PostFailure, number>;
+
+export interface DeliverDeps {
+    readonly receipts: DeliveryReceipts;
+    readonly unsent: UnsentReplies;
+    readonly log: Logger;
+}
+
+// The /deliver door: what it answers for a request body. A failed deliver answers the provider's bare sentence, not the
+// generic `error:`-prefixed line; a delivered one answers what the hook said about it, as JSON. A body naming its
+// reply's id posts that id once (delivery-receipts.ts).
+export const deliverAnswer = async (
     provider: string,
     deliver: GatewayHooks<never, never>["deliver"],
-    receipts: DeliveryReceipts,
-    log: Logger,
+    { receipts, unsent, log }: DeliverDeps,
     raw: string,
 ): Promise<{ status: number; body: string; type: string }> => {
     const plain = (status: number, body: string) => ({ status, body, type: "text/plain" });
@@ -214,12 +220,13 @@ const deliverAnswer = async (
     const { channelId, text, thread, id } = body;
     try {
         const delivered: Delivered | void = await receipts.once(id, () => deliver(channelId, text, thread));
+        unsent.delivered(id);
         return { status: 200, body: JSON.stringify(delivered ?? {}), type: "application/json" };
     } catch (error) {
         if (!(error instanceof GatewayRefusal)) {
             log.error({ err: error }, "delivery failed");
         }
-        return plain(502, deliveryErrorResponse(provider, error));
+        return plain(DELIVER_FAILED[postFailureOf(error) ?? "failed"], deliveryErrorResponse(provider, error));
     }
 };
 
@@ -247,6 +254,7 @@ export const runConnectorGateway = async <TConfig extends { readonly provider: s
     const daemon = spoolDispatches(createDaemonClient<TConfig>(spec.provider, runtime.api.daemon, log), { dir: join(runtime.api.stateDir, "dispatch-spool"), log });
     // What /deliver posted by reply id, so the daemon's retry of a reply posts it once (delivery-receipts.ts).
     const receipts = deliveryReceipts(join(runtime.api.stateDir, "delivery-receipts.json"), log);
+    const unsent = unsentReplies(daemon);
 
     // Which connection each slot holds, and the config key it was built from (to detect a token edit as a change).
     const wired = new Map<string, { key: string; handle: THandle }>();
@@ -258,7 +266,7 @@ export const runConnectorGateway = async <TConfig extends { readonly provider: s
         cadence.settleIn(FATAL_RETRY_MS);
         void daemon.failure(detail);
     };
-    const hooks = spec.create({ api: runtime.api, daemon, workspaceRoot, log }, { markFatal, changed: () => void cadence.settle() });
+    const hooks = spec.create({ api: runtime.api, daemon, unsent, workspaceRoot, log }, { markFatal, changed: () => void cadence.settle() });
     let connectors: ReadonlyArray<ConnectorEntry<TConfig>> = [];
     let holding = false;
     let anyDesired = false;
@@ -337,11 +345,13 @@ export const runConnectorGateway = async <TConfig extends { readonly provider: s
         const connections = connectors.map((connector) => {
             const slotId = (hooks.slotIdOf ?? ((entry: ConnectorEntry<TConfig>): string => entry.id))(connector);
             const slot = wired.get(slotId);
+            // A held-but-dead connection reads as absent, so the phase reports disconnected, not a doomed slot.
+            const handle = slot !== undefined && alive(slotId, slot.handle) ? slot.handle : undefined;
             const view: SlotView<THandle> = {
                 holding,
                 anyDesired,
-                // A held-but-dead connection reads as absent, so the phase reports disconnected, not a doomed slot.
-                handle: slot !== undefined && alive(slotId, slot.handle) ? slot.handle : undefined,
+                handle,
+                hearing: handle !== undefined && (hooks.hearing?.(slotId, handle) ?? true),
                 connecting: connecting.has(slotId),
             };
             return {
@@ -379,7 +389,7 @@ export const runConnectorGateway = async <TConfig extends { readonly provider: s
                     return send("ok");
                 }
                 if (req.method === "POST" && path === "/deliver") {
-                    const answer = await deliverAnswer(spec.provider, hooks.deliver, receipts, log, await readBody(req));
+                    const answer = await deliverAnswer(spec.provider, hooks.deliver, { receipts, unsent, log }, await readBody(req));
                     return send(answer.body, answer.status, answer.type);
                 }
                 const handled = await hooks.routes?.(req, () => readBody(req));

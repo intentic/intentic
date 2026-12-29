@@ -447,6 +447,10 @@ test("a held card touched while its checkout is probed is left in place", async 
     expect(retire).toHaveBeenCalledTimes(0);
 });
 
+// A conversation nothing holds: the retire's lease is granted, and let go of.
+// SAFETY: the reclaim sends no event but the lease's two, whose replies this answers.
+const LEASED = (() => ({ reply: true, settled: Promise.resolve(true) })) as unknown as AgentArchiveDeps["conversations"]["send"];
+
 // The held reclaim's seams, every one a sweep can reach: a quiet `ready` card whose checkout stands, nothing running in
 // it unless a case says so.
 const heldDeps = (
@@ -478,6 +482,7 @@ const heldDeps = (
         }),
         conversations: unstubbed<AgentArchiveDeps["conversations"]>("conversations", {
             running: (id) => family?.turnRunning === true && id === family.child,
+            send: LEASED,
             state: () => undefined,
             // The roster, asked only whether the child is paused: it has no row here.
             holdings: () => unstubbed("holdings", { get: () => undefined }),

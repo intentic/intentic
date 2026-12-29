@@ -13,6 +13,7 @@ import type { TurnStarter } from "../../seams/turn-starter.js";
 import type { ResourceReaper } from "../../system/boot/reaper.js";
 import type { ConversationActors } from "../actor/conversation-actors.js";
 import { isBooked } from "../actor/conversation-queue.js";
+import { holdForRetire } from "../actor/retire-hold.js";
 import { childBusy } from "../actor/subagent-roster.js";
 import type { AgentsRegistry } from "./agents-registry.js";
 import { type IsolatedAgent, isIsolated, type PersistedAgent } from "./agents-store.js";
@@ -137,22 +138,10 @@ const cancelBookings = (deps: AgentArchiveDeps, id: string): void => {
     }
 };
 
-// Why an archive could not take the conversation, by what holds it.
-const heldBecause = (deps: AgentArchiveDeps, id: string): string => {
-    const phase = deps.conversations.state(id)?.phase;
-    if (phase?.kind === "closing" || (phase?.kind === "running" && phase.stopping !== undefined)) {
-        return "it is still stopping, archive it once it has stopped";
-    }
-    return phase?.kind === "rewinding" ? "something else is changing it right now, archive it once that is done" : "a turn started in it meanwhile";
-};
-
 // Retires each checkout before stamping the marker, so a mid-way failure leaves the agent on the board, worktree
 // intact. Retires run concurrently; the marker is still one persist and broadcast for the batch.
-// NO TURN UNDER A RETIRE (2026-12-29). A batch waits on repository locks, and a turn that began in one of its
-// conversations meanwhile lost its checkout. Each is asked for just before its own retire: `due`, where the caller's reason
-// may have passed, then the lease a rewind takes, which a conversation with a turn in it refuses and every `begin` is held
-// off by. It is kept until the conversation is filed and its shells are gone; words said meanwhile wait in its queue and go
-// out as it is let go, a person's bringing the conversation back.
+// Each is taken just before its own retire (retire-hold.ts), `due` asked again then, and kept until the conversation is
+// filed and its shells are gone; of the words said meanwhile, a person's bring the conversation back.
 export const archiveAgents = async (
     deps: AgentArchiveDeps,
     ids: readonly string[],
@@ -160,21 +149,15 @@ export const archiveAgents = async (
     due: (id: string) => boolean = () => true,
 ): Promise<AgentArchiveResult> => {
     const pending = [...new Set(ids)].filter((id) => deps.agents.entry(id) !== undefined);
-    const held = new Set<string>();
-    const letGo = (id: string): void => {
-        if (held.delete(id)) {
-            deps.conversations.send(id, { kind: "rewind-released" });
-        }
-    };
+    const held = new Map<string, () => void>();
     // Its refusal, or undefined once its checkout is gone.
     const retireOne = async (id: string): Promise<string | undefined> => {
         try {
-            const refusal = !due(id) ? "it was used again meanwhile" : deps.conversations.send(id, { kind: "rewind-leased" }).reply ? undefined : heldBecause(deps, id);
-            if (refusal !== undefined) {
-                deps.logger.info({ id, why: refusal }, "agents: not archived, its checkout stays");
-                return refusal;
+            const hold = holdForRetire(deps, id, () => due(id));
+            if ("refusal" in hold) {
+                return hold.refusal;
             }
-            held.add(id);
+            held.set(id, hold.letGo);
             // A message booked for later would go out by itself at its time, into a conversation it would find archived
             // and be refused there. Filing the conversation away says it is done with, so its bookings are cancelled, before
             // the checkout goes, so none fires into a checkout being retired. The aged sweep never reaches one (archivable).
@@ -186,7 +169,8 @@ export const archiveAgents = async (
             }
             return undefined;
         } catch (error) {
-            letGo(id);
+            held.get(id)?.();
+            held.delete(id);
             deps.logger.warn({ err: error, id }, "agents: archive skipped, worktree retire failed");
             return reasonOf(error);
         }
@@ -195,7 +179,7 @@ export const archiveAgents = async (
         // In the order the caller picked.
         return await fileAway(deps, pending, await mapBounded(pending, TEARDOWN_CONCURRENCY, retireOne), now);
     } finally {
-        [...held].forEach(letGo);
+        held.forEach((letGo) => letGo());
     }
 };
 
@@ -405,24 +389,29 @@ export const sweepQuietCheckouts = async (deps: AgentArchiveDeps, rule: Checkout
             continue;
         }
         // Earlier reclaims and the disk probe yield: somebody may have used this card since the pass began.
-        const current = boardCard(deps.agents, agent.id);
-        if (current === undefined || !rule.due(current) || deps.conversations.running(agent.id)) {
-            continue;
-        }
-        const working = stillWorking(deps, runningJobs, agent.id);
-        if (working !== undefined) {
-            deps.logger.info({ id: agent.id, why: working }, "agents: held checkout kept for now: work still runs in it");
-            continue;
-        }
-        if (rule.confirm !== undefined && !(await rule.confirm(entry))) {
+        const hold = holdForRetire(deps, agent.id, () => {
+            const current = boardCard(deps.agents, agent.id);
+            return current !== undefined && rule.due(current);
+        });
+        if ("refusal" in hold) {
             continue;
         }
         try {
+            const working = stillWorking(deps, runningJobs, agent.id);
+            if (working !== undefined) {
+                deps.logger.info({ id: agent.id, why: working }, "agents: held checkout kept for now: work still runs in it");
+                continue;
+            }
+            if (rule.confirm !== undefined && !(await rule.confirm(entry))) {
+                continue;
+            }
             await retireCheckout(deps, entry);
             reclaimed.push(agent.id);
             deps.logger.info({ id: agent.id }, "agents: reclaimed held conversation checkout and overlay; work kept on branch");
         } catch (error) {
             deps.logger.warn({ err: error, id: agent.id }, "agents: held checkout reclaim failed, left for the next sweep");
+        } finally {
+            hold.letGo();
         }
     }
     return reclaimed;
@@ -465,11 +454,19 @@ export const releaseCheckout = async (deps: AgentArchiveDeps, runningJobs: Runni
     if (refusal !== undefined || entry === undefined || !isIsolated(entry)) {
         throw new CheckoutBusy(refusal ?? "the conversation has no checkout of its own");
     }
-    if ((await deps.agentWorktrees.presence(id)) !== "present") {
-        return;
+    const hold = holdForRetire(deps, id);
+    if ("refusal" in hold) {
+        throw new CheckoutBusy(hold.refusal);
     }
-    await retireCheckout(deps, entry);
-    deps.logger.info({ id }, "agents: freed a conversation checkout and overlay on request; work kept on branch");
+    try {
+        if ((await deps.agentWorktrees.presence(id)) !== "present") {
+            return;
+        }
+        await retireCheckout(deps, entry);
+        deps.logger.info({ id }, "agents: freed a conversation checkout and overlay on request; work kept on branch");
+    } finally {
+        hold.letGo();
+    }
 };
 
 // A checkout's build output goes once its card has been settled this long (worktrees/build-outputs/build-outputs.ts says what and

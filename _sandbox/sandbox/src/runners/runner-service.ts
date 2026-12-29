@@ -162,6 +162,8 @@ export async function* runHeldTurn(services: Services, input: RunnerTurn): Async
         // What its checkout is promised stands until the turn's builds are measured in it (turn-growth.ts).
         const grown = holdTurnGrowth(turnGrowthDeps(services), input.conversationId);
         try {
+            // The reclaim of this runner's quiet checkouts may be putting this one away (runners/reclaim/runner-reclaim.ts).
+            await services.conversations.untilLetGo(input.conversationId);
             // The parent's own `begin` already judged who sent it; this mirror reopens for whatever the parent dispatched.
             await services.agents.clearArchived([input.conversationId]);
             yield* forParent(input, services.turns.stream(turn, signal));

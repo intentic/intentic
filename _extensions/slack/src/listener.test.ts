@@ -2,7 +2,7 @@ import { WORKSPACE_ROOT } from "@intentic/sandbox-contract";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
 import type { SlackConnection } from "./client.js";
-import { type GatewayCtx, type ListenerDispatchFrame, type ListenerStop, type ListenerStopAnswer, stopButtonId } from "@intentic/connector-runtime";
+import { type GatewayCtx, type ListenerDispatchFrame, type ListenerStop, type ListenerStopAnswer, stopButtonId, unsentReplies } from "@intentic/connector-runtime";
 import { STATUS_BLOCK_ID } from "./card.js";
 import { ACK_DEADLINE_MS, createSlackListener, type SlackEnvelope, type SlackMessage } from "./listener.js";
 
@@ -47,10 +47,12 @@ const fakeCtx = (
         ctx: {
             // The listener never reaches past its daemon client; any touch of the process api fails by name.
             api: unstubbed<GatewayCtx["api"]>("api", {}),
+            unsent: unsentReplies({ owe: async () => {} }),
             log: { info: () => {}, warn: () => {}, error: () => {} },
             workspaceRoot: WORKSPACE_ROOT,
             daemon: {
                 state: async () => ({ automations: [], connectors: [] }),
+                owe: async () => {},
                 dispatch: async (message) => void dispatched.push(message),
                 dispatchStreaming: async (message, onFrame) => {
                     streamed.push(message);

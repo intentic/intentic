@@ -201,6 +201,7 @@ export const createTelegramListener = (
         const { thread } = route;
         const deps: TelegramReplyDeps = {
             connection,
+            unsent: ctx.unsent,
             log: ctx.log,
             detail: progressDetailOf(options.progressOf?.(connection)),
             registry: runs,
@@ -304,7 +305,7 @@ export const createTelegramListener = (
                 },
                 tablesToCode(text),
                 TELEGRAM_MAX,
-                () => new GatewayRefusal("no Telegram bot is connected"),
+                () => new GatewayRefusal("no Telegram bot is connected", "unsent"),
             );
         },
         onUpdate: (connection, update) => {

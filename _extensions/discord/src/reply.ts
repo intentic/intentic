@@ -10,6 +10,7 @@ import {
     type ReplyRegistry,
     type ReplyTiming,
     tablesToCode,
+    type UnsentReplies,
 } from "@intentic/connector-runtime";
 import { renderCard } from "./card.js";
 import { addThreadMember, type DiscordRest, editMessage, type MessageBody, NO_PINGS, postMessage, react, startThread, typing, unreact } from "./discord-rest.js";
@@ -27,6 +28,7 @@ const EMOJI = { heard: "👀", done: "✅", failed: "❌", held: "✋", queued: 
 
 interface ReplyDeps {
     readonly rest: DiscordRest;
+    readonly unsent: UnsentReplies;
     readonly log: Logger;
     readonly detail: ProgressDetail;
     readonly registry: ReplyRegistry;
@@ -85,6 +87,7 @@ export const createMessageReply = (deps: ReplyDeps, target: ReplyTarget): ChatRe
         mentionCost: target.authorId.length + 5,
         format: tablesToCode,
         prepare,
+        place: () => (room === target.channelId ? { channelId: room } : { channelId: target.channelId, thread: room }),
         post: async (chunk, { mention }) => {
             const body: MessageBody = {
                 content: mention ? `<@${target.authorId}> ${chunk}` : chunk,
@@ -101,7 +104,7 @@ export const createMessageReply = (deps: ReplyDeps, target: ReplyTarget): ChatRe
         typing: { say: () => typing(rest, room), everyMs: timing.typingEveryMs },
     };
     return createChatReply(
-        { provider: "discord", surface, log, detail: deps.detail, registry: deps.registry, timing },
+        { provider: "discord", surface, unsent: deps.unsent, log, detail: deps.detail, registry: deps.registry, timing },
         { message: { channelId: target.channelId, id: target.messageId }, place: route.thread ?? route.room },
     );
 };

@@ -931,3 +931,17 @@ test.each([
     expect(daemon.turns).toHaveLength(1);
     expect(daemon.turns[0]?.sessionId).toBe(sessionId);
 });
+
+test("a wake on a conversation whose checkout is being put away starts once that is done, rather than failing", async () => {
+    const daemon = automationDaemon();
+    await daemon.save("front-door", { trigger: { kind: "event" } });
+    let firing: ReturnType<typeof daemon.fire> | undefined;
+    await daemon.services.conversations.withRewindLease("a-front-door-1", async () => {
+        firing = daemon.fire("front-door", { payload: "hi", conversationId: "a-front-door-1" });
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(daemon.prompts()).toEqual([]);
+    });
+    await firing;
+    expect(await daemon.lastRun("front-door")).toMatchObject({ outcome: "completed" });
+    expect(daemon.prompts()).toHaveLength(1);
+});

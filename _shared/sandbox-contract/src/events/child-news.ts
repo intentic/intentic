@@ -38,6 +38,11 @@ export const movedHereWords = (who: NewsSubject, runner: string, failure: string
 /** It ended without running again, and nothing will run it again by itself. */
 export const stoppedWords = (who: NewsSubject, why: string): string => `Your subagent ${named(who)} stays stopped: ${why}`;
 
+/** Several of a parent's subagents did not carry on after a restart: `each` is a sentence of this file about one of them.
+ *  It is no one subagent's news, so the parser below reads it as none and it draws as what the sandbox said. */
+export const stoppedChildrenWords = (each: readonly string[]): string =>
+    [`The sandbox restarted, and ${each.length} of your subagents did not carry on.`, "", ...each.map((words) => `- ${oneLine(words)}`)].join("\n");
+
 /** A restart cut it before any model read its brief, so it starts again by itself. */
 export const restartedWords = (who: NewsSubject): string =>
     `Your subagent ${named(who)} had not started when the sandbox restarted, so it starts again by itself, from its task: its report reaches you when it ends.`;

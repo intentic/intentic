@@ -514,6 +514,7 @@ export const runFire = async (
         // agent may flag.
         await services.blocks.taken(inputs ?? [], conversationId);
         moved = movesMarked(services.conversations, { conversationId, ladder: chosen.ladder, ran: pin });
+        await services.conversations.untilLetGo(conversationId);
         const run = services.turns.run(turn);
         if (run === "busy" || run === "archived") {
             failure = run === "busy" ? "A turn was already running on this conversation." : "The conversation is archived, and only a person reopens it.";

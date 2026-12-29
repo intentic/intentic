@@ -21,7 +21,7 @@ const IN_FLIGHT: readonly InFlight<Services>[] = [
     // The agent commands still running, and the ends of those the restart took down, before a turn resumes beside them.
     backgroundJobsInFlight,
     interruptedTurnsInFlight,
-    // Once the turns that came back are running: only a parent with a live turn hears what became of its child.
+    // Once the turns that came back are running, so a parent whose own turn did hears in it what became of its children.
     cutChildrenInFlight,
     scriptRunsInFlight,
     interruptedFiresInFlight,

@@ -5,12 +5,12 @@ import { rawRouteUrl } from "../raw/raw-routes.js";
 import { InputParametersSchema } from "./input-parameters.js";
 
 // Wire between the daemon and an extension's realtime-listener gateway (ext-discord, ext-slack, ext-telegram,
-// the whatsapp extension, ext-whatsapp-agent, ext-imap, ext-google-workspace, ext-microsoft-365): the five /listeners/:provider
-// routes (state, dispatch, failure, status, stop). Shared here so both ends compile against one declaration.
+// the whatsapp extension, ext-whatsapp-agent, ext-imap, ext-google-workspace, ext-microsoft-365): the six /listeners/:provider
+// routes (state, dispatch, failure, status, stop, owe). Shared here so both ends compile against one declaration.
 
-// The path of one of the five listener routes for a provider, built from RAW_ROUTES so the gateway and the daemon
+// The path of one of the six listener routes for a provider, built from RAW_ROUTES so the gateway and the daemon
 // cannot spell it two ways.
-export const listenerRouteUrl = (route: "state" | "dispatch" | "failure" | "status" | "stop", provider: string): string =>
+export const listenerRouteUrl = (route: "state" | "dispatch" | "failure" | "status" | "stop" | "owe", provider: string): string =>
     route === "state"
         ? rawRouteUrl("GET /listeners/{provider}/state", { provider })
         : rawRouteUrl(`POST /listeners/{provider}/${route}`, { provider });
@@ -172,6 +172,16 @@ export const LISTENER_DISPATCH_KEY_HEADER = "idempotency-key";
 // `deliver-id`: /deliver posts a given `id` once, so a retry after an answer that never came cannot post it twice.
 export const DELIVER_ID_FEATURE = "deliver-id";
 export type ListenerDeliver = z.infer<typeof ListenerDeliverSchema>;
+
+// The body of POST /listeners/<provider>/owe: messages of a live answer the channel could not take, handed to the daemon's
+// outbox (listener-outbox.ts) to come back through /deliver, each under its own `id`, in this order. A 200 means they are on
+// disk; an id kept already is not kept twice. Added 2026-12-29: an older daemon answers 404, and an older gateway never asks.
+export const ListenerOwedSchema = z.object({
+    channelId: z.string().min(1),
+    thread: z.string().min(1).optional(),
+    replies: z.array(z.object({ id: z.string().min(1).max(200), text: z.string().min(1) })).min(1),
+});
+export type ListenerOwed = z.infer<typeof ListenerOwedSchema>;
 
 // The body of POST /listeners/<provider>/stop: which conversation's running turn to stop, and who in the channel asked,
 // as the gateway vouches for them. The daemon lets them only if the automation's sender rules would let them talk to it

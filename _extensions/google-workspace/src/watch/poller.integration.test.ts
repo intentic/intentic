@@ -40,6 +40,7 @@ const listening = (dispatch: (message: ListenerMessage) => void = () => {}): Hea
         warned,
         ctx: {
             api: unstubbed<GatewayCtx["api"]>("api", { stateDir }),
+            unsent: unstubbed<GatewayCtx["unsent"]>("unsent", {}),
             daemon: unstubbed<DaemonClient<{ readonly provider: string }>>("daemon", {
                 dispatch: async (message: ListenerMessage) => {
                     dispatch(message);

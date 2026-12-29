@@ -42,7 +42,7 @@ const TOOL_EVENTS: ReadonlySet<string> = new Set([
 export const isToolEvent = (event: OpenCodeEvent): event is ToolEvent => TOOL_EVENTS.has(event.type);
 
 // The session an event is about, where it names one; most of OpenCode's do at `data.sessionID`, and a form it raises
-// names its session on the form itself.
+// names its session on the form itself. An MCP server's form names one that is no session (opencode-forms.ts isAppForm).
 export const sessionOf = (event: OpenCodeEvent): string | undefined => {
     if (event.type === "form.created") {
         return event.data.form.sessionID;

@@ -56,7 +56,7 @@ const commitFromPanel = async (
     services: Parameters<typeof commitAsPanel>[0] & Parameters<typeof jailMayRun>[0],
     commit: Parameters<typeof commitAsPanel>[1],
     git?: GitRunner,
-): Promise<boolean> => commitAsPanel(services, commit, (await jailMayRun(services)) ? "skip" : "run", git);
+): Promise<boolean> => commitAsPanel(services, commit, (await jailMayRun(services)) === undefined ? "run" : "skip", git);
 
 /**
  * Root's pointer to `repo`, moved in a commit of root's own after a person's commit inside it, where root declares it a

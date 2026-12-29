@@ -1,21 +1,22 @@
 import { createHash } from "node:crypto";
-import { cp, lstat, mkdir, open, readFile, realpath, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { cp, type FileHandle, lstat, mkdir, realpath, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { openWorkspaceFileRange } from "./workspace-files-download.js";
-import { errnoCode, isMissing, undefinedIfMissing } from "@intentic/base/errors";
+import { isMissing, undefinedIfMissing } from "@intentic/base/errors";
 import { writeFileAtomic } from "@intentic/base/fs";
 import { decodeUtf16Window, UTF16_PROBE, utf16ByBom } from "@intentic/base/utf16-text";
 import { isUtf8, trimUtf8Window } from "@intentic/base/utf8-text";
+import { readRegularFile, withRegularFile } from "../../store/plain-files/regular-file.js";
 import type { WorkspaceFilePresentSchema } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import type { z } from "zod";
 
-// A workspace file's text whole, for callers that bound their own read size; undefined only when missing or a
-// directory, and any other failure throws, so a read-modify-write never replaces content it could not read.
+// A workspace file's text whole, for callers that bound their own read size; undefined only when missing or not a file (a
+// directory, a named pipe), and any other failure throws, so a read-modify-write never replaces content it could not read.
 export const readWorkspaceFile = async (absPath: string): Promise<string | undefined> => {
     try {
-        return await readFile(absPath, "utf8");
+        return (await readRegularFile(absPath, {}))?.bytes.toString("utf8");
     } catch (error) {
-        if (isMissing(error) || errnoCode(error) === "EISDIR") {
+        if (isMissing(error)) {
             return undefined;
         }
         throw error;
@@ -32,41 +33,42 @@ const MAX_TEXT_BYTES = 4 * 1024 * 1024;
 // would write UTF-8, with U+FFFD where bytes failed to decode.
 export type WorkspaceFileWindow = Pick<z.infer<typeof WorkspaceFilePresentSchema>, "content" | "size" | "offset" | "bytes" | "lossy">;
 
-// Reads a window of a workspace file's text; undefined when missing. Path is already contained by resolveWithin.
-// A negative offset reads the file's tail (for following a growing log); limit is clamped to MAX_TEXT_BYTES regardless
-// of caller.
-export const readWorkspaceFileWindow = async (absPath: string, offset = 0, limit = MAX_TEXT_BYTES): Promise<WorkspaceFileWindow | undefined> => {
-    let handle;
-    try {
-        handle = await open(absPath, "r");
-        const { size } = await handle.stat();
-        const window = Math.min(Math.max(limit, 0), MAX_TEXT_BYTES);
-        const from = Math.min(offset < 0 ? Math.max(size + offset, 0) : offset, size);
-        // UTF-16 behind a BOM (Windows' desktop.ini) is text, not the NUL-riddled binary a UTF-8 decode makes of it.
-        const head = Buffer.alloc(2);
-        await handle.read(head, 0, 2, 0);
-        const utf16 = utf16ByBom(head);
-        if (utf16 !== undefined) {
-            const probe = Math.min(from, UTF16_PROBE);
-            const buffer = Buffer.alloc(Math.min(window, size - from) + probe);
-            const { bytesRead } = await handle.read(buffer, 0, buffer.length, from - probe);
-            return { ...decodeUtf16Window(buffer.subarray(0, bytesRead), probe, from, size, utf16), size, lossy: true };
-        }
-        // One byte before the window tells asked-mid-line from asked-at-line-start; excluded from the returned content.
-        const probe = from > 0 ? 1 : 0;
+// The window as the open file answers it, `size` being what its descriptor said.
+const windowIn = async (handle: FileHandle, size: number, offset: number, limit: number): Promise<WorkspaceFileWindow> => {
+    const window = Math.min(Math.max(limit, 0), MAX_TEXT_BYTES);
+    const from = Math.min(offset < 0 ? Math.max(size + offset, 0) : offset, size);
+    // UTF-16 behind a BOM (Windows' desktop.ini) is text, not the NUL-riddled binary a UTF-8 decode makes of it.
+    const head = Buffer.alloc(2);
+    await handle.read(head, 0, 2, 0);
+    const utf16 = utf16ByBom(head);
+    if (utf16 !== undefined) {
+        const probe = Math.min(from, UTF16_PROBE);
         const buffer = Buffer.alloc(Math.min(window, size - from) + probe);
         const { bytesRead } = await handle.read(buffer, 0, buffer.length, from - probe);
-        const slice = buffer.subarray(probe, bytesRead);
-        const atStart = probe === 0 || buffer[0] === 0x0a;
-        const { start, end } = trimUtf8Window(slice, atStart, from + slice.length >= size);
-        const read = { content: slice.toString("utf8", start, end), size, offset: from + start, bytes: end - start };
-        // Bytes that are not UTF-8 (Latin-1, Windows-1252) decode with U+FFFD in them, and a save would write those over
-        // the file's own bytes: lossy, the desktop folder server's rule too, so the editor opens it read-only.
-        return isUtf8(slice.subarray(start, end)) ? read : { ...read, lossy: true };
+        return { ...decodeUtf16Window(buffer.subarray(0, bytesRead), probe, from, size, utf16), size, lossy: true };
+    }
+    // One byte before the window tells asked-mid-line from asked-at-line-start; excluded from the returned content.
+    const probe = from > 0 ? 1 : 0;
+    const buffer = Buffer.alloc(Math.min(window, size - from) + probe);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, from - probe);
+    const slice = buffer.subarray(probe, bytesRead);
+    const atStart = probe === 0 || buffer[0] === 0x0a;
+    const { start, end } = trimUtf8Window(slice, atStart, from + slice.length >= size);
+    const read = { content: slice.toString("utf8", start, end), size, offset: from + start, bytes: end - start };
+    // Bytes that are not UTF-8 (Latin-1, Windows-1252) decode with U+FFFD in them, and a save would write those over
+    // the file's own bytes: lossy, the desktop folder server's rule too, so the editor opens it read-only.
+    return isUtf8(slice.subarray(start, end)) ? read : { ...read, lossy: true };
+};
+
+// Reads a window of a workspace file's text; undefined when missing or not a file: a named pipe is refused as it opens,
+// where a plain open waited for a writer and held one of the daemon's file threads. Path is already contained by
+// resolveWithin. A negative offset reads the file's tail (for following a growing log); limit is clamped to
+// MAX_TEXT_BYTES regardless of caller.
+export const readWorkspaceFileWindow = async (absPath: string, offset = 0, limit = MAX_TEXT_BYTES): Promise<WorkspaceFileWindow | undefined> => {
+    try {
+        return await withRegularFile(absPath, {}, (handle, { size }) => windowIn(handle, size, offset, limit));
     } catch {
         return undefined;
-    } finally {
-        await handle?.close();
     }
 };
 

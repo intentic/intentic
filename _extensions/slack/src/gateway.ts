@@ -1,5 +1,13 @@
 import { runConnectorGateway } from "@intentic/connector-runtime";
-import { closeSlackConnection, FatalSlackError, openSlackConnection, type SlackConnection, slackConnection, slackConnections } from "./client.js";
+import {
+    closeSlackConnection,
+    FatalSlackError,
+    openSlackConnection,
+    type SlackConnection,
+    slackConnection,
+    slackConnections,
+    watchSlackConnection,
+} from "./client.js";
 import { tellFilesUnreadable } from "./files-notice.js";
 import { createSlackHttpIntake, GATEWAY_EVENTS_PATH } from "./http.js";
 import { createSlackListener, deliverToChannel } from "./listener.js";
@@ -30,7 +38,7 @@ void runConnectorGateway<SlackConnectorConfig, string>({
     provider: "slack",
     // The backend finds the loopback here to hand on a call to the Request URL.
     publishGatewayUrl: true,
-    create: (ctx) => {
+    create: (ctx, control) => {
         const hosted = isHostedSandbox();
         // The connectors as the last reconcile read them, undefined before the first; a progress edit takes effect without
         // reconnecting.
@@ -62,13 +70,15 @@ void runConnectorGateway<SlackConnectorConfig, string>({
             deliver: (connection, envelope) => listener.onEvent(connection, envelope),
             log: ctx.log,
         });
+        // Every credential keys the connection: a rotated one, or a signing secret pasted to leave Socket Mode, reconnects.
+        const keyOf = (config: SlackConnectorConfig): string =>
+            [slackModeOf(config, hosted) ?? "none", config.botToken, config.appToken ?? "", config.signingSecret ?? ""].join("\u0000");
         return {
             desired: (entries) => {
                 connectors = entries;
                 return entries.filter(({ config }) => config.botToken !== "").map(({ id, config }) => [id, config] as const);
             },
-            // Every credential keys the connection: a rotated one, or a signing secret pasted to leave Socket Mode, reconnects.
-            keyOf: (config) => [slackModeOf(config, hosted) ?? "none", config.botToken, config.appToken ?? "", config.signingSecret ?? ""].join("\u0000"),
+            keyOf,
             open: async (id, config) => {
                 const mode = slackModeOf(config, hosted);
                 if (mode === undefined) {
@@ -91,6 +101,18 @@ void runConnectorGateway<SlackConnectorConfig, string>({
                 }
                 if (connection.inbound.mode === "socket") {
                     connection.inbound.socket.on("slack_event", (envelope) => listener.onEvent(connection, envelope));
+                    watchSlackConnection(connection, {
+                        onChange: () => control.changed(),
+                        onLost: (error) => {
+                            // The connection already left the pool (so `alive` reflects it); a fatal mark blocks
+                            // reopening until its backoff expires, anything else is opened again at once.
+                            ctx.log.error({ err: error, capabilityId: id }, "slack socket given up");
+                            if (error instanceof FatalSlackError) {
+                                control.markFatal(keyOf(config), error.message);
+                            }
+                            control.changed();
+                        },
+                    });
                 }
                 // An app set up before HTTP mode keeps answering while the sandbox is awake; its owner is told how to
                 // have it answer while it sleeps too.
@@ -101,6 +123,7 @@ void runConnectorGateway<SlackConnectorConfig, string>({
             },
             close: async (id) => closeSlackConnection(id),
             alive: (id) => slackConnection(id) !== undefined,
+            hearing: (id) => slackConnection(id)?.hearing() === true,
             fatal: (error) => (error instanceof FatalSlackError ? error.message : undefined),
             // Outbound door: a channel message posted through whichever connected app accepts that channel, into the
             // conversation's thread when it lives in one.

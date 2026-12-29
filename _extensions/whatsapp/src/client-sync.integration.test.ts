@@ -19,6 +19,7 @@ class FakeSocket {
     readonly user = { id: "4915100000001:5@s.whatsapp.net" };
     readonly fetchMessageHistory = jest.fn(async (..._asked: unknown[]) => "request-1");
     readonly resyncAppState = jest.fn(async (..._asked: unknown[]): Promise<void> => undefined);
+    readonly sendMessage = jest.fn(async (..._sent: unknown[]): Promise<undefined> => undefined);
     readonly end = jest.fn();
     constructor(readonly auth: baileys.AuthenticationState) {}
 }
@@ -51,14 +52,14 @@ const sessionDirWith = async (creds: { accountSyncCounter: number }): Promise<st
     return sessionDir;
 };
 
-const opened = async (sessionDir: string) => {
+const opened = async (sessionDir: string, onMessage: (message: WaRawMessage) => void = () => undefined) => {
     const log = { info: jest.fn(), warn: jest.fn(), error: jest.fn() } satisfies Logger;
     const connection = await openWhatsAppConnection({
         capabilityId: "wa-1",
         phoneNumber: "+49 151 0000001",
         sessionDir,
         log,
-        onMessage: () => undefined,
+        onMessage,
         onLoggedOut: () => undefined,
     });
     const socket = sockets.at(-1);
@@ -134,6 +135,72 @@ describe("older messages", () => {
         void connection.history(CHAT, 5);
         expect(socket.fetchMessageHistory).toHaveBeenCalledTimes(2);
         socket.ev.emit("messaging-history.set", { chats: [{ id: CHAT }], contacts: [], messages: [] });
+    });
+});
+
+describe("messages WhatsApp held while the device was away", () => {
+    const now = Math.floor(Date.now() / 1_000);
+    const HOUR = 60 * 60;
+    const hearing = async (sessionDir: string) => {
+        const woken: string[] = [];
+        const { socket } = await opened(sessionDir, ({ key }) => void woken.push(key.id ?? ""));
+        socket.ev.emit("connection.update", { connection: "open" });
+        return { socket, woken };
+    };
+    const held = (...messages: WaRawMessage[]) => ({ type: "append", messages });
+
+    it("are handed on, once, however often a restart brings them again", async () => {
+        const sessionDir = await sessionDirWith({ accountSyncCounter: 1 });
+        const before = await hearing(sessionDir);
+        before.socket.ev.emit("messages.upsert", { type: "notify", messages: [message("LIVE", now)] });
+        before.socket.ev.emit("messages.upsert", held(message("AWAY", now - HOUR), message("LIVE", now)));
+        before.socket.ev.emit("messages.upsert", held(message("AWAY", now - HOUR)));
+        expect(before.woken).toEqual(["LIVE", "AWAY"]);
+        closeWhatsAppConnection("wa-1");
+
+        const after = await hearing(sessionDir);
+        after.socket.ev.emit("messages.upsert", held(message("AWAY", now - HOUR), message("LATER", now)));
+        expect(after.woken).toEqual(["LATER"]);
+    });
+
+    it("wake nothing when they are our own, older than a day, a channel's post, or history", async () => {
+        const { socket, woken } = await hearing(await sessionDirWith({ accountSyncCounter: 1 }));
+        const own = message("OWN", now);
+        const post = message("POST", now);
+        socket.ev.emit(
+            "messages.upsert",
+            held({ ...own, key: { ...own.key, fromMe: true } }, message("OLD", now - 25 * HOUR), { ...post, key: { ...post.key, remoteJid: "1203630@newsletter" } }),
+        );
+        socket.ev.emit("messaging-history.set", { chats: [], contacts: [], messages: [message("SYNCED", now)] });
+        socket.ev.emit("messages.upsert", held(message("SYNCED", now)));
+        expect(woken).toEqual([]);
+    });
+
+    it("wake nothing from before the device was linked, also after a restart", async () => {
+        const sessionDir = await sessionDirWith({ accountSyncCounter: 0 });
+        const paired = await hearing(sessionDir);
+        paired.socket.ev.emit("connection.update", { isNewLogin: true });
+        paired.socket.ev.emit("messages.upsert", held(message("BEFORE", now - HOUR), message("SINCE", now + HOUR)));
+        expect(paired.woken).toEqual(["SINCE"]);
+        closeWhatsAppConnection("wa-1");
+
+        const after = await hearing(sessionDir);
+        after.socket.ev.emit("messages.upsert", held(message("BEFORE TOO", now - HOUR), message("AWAY", now + 2 * HOUR)));
+        expect(after.woken).toEqual(["AWAY"]);
+    });
+});
+
+describe("a send", () => {
+    // What a send that failed says of its message decides whether the daemon sends it again later.
+    it("that met a closed connection never went, and one that failed any other way does not say so", async () => {
+        const { connection, socket } = await opened(await sessionDirWith({ accountSyncCounter: 0 }));
+        await expect(connection.sendText(CHAT, "too early")).rejects.toMatchObject({ failure: "unsent" });
+        socket.ev.emit("connection.update", { connection: "open" });
+        // How baileys refuses a write to a socket that closed under it.
+        socket.sendMessage.mockRejectedValueOnce(Object.assign(new Error("Connection Closed"), { output: { statusCode: baileys.DisconnectReason.connectionClosed } }));
+        await expect(connection.sendText(CHAT, "too late")).rejects.toMatchObject({ failure: "unsent" });
+        socket.sendMessage.mockRejectedValueOnce(new Error("write failed"));
+        await expect(connection.sendText(CHAT, "who knows")).rejects.toThrow(new Error("write failed"));
     });
 });
 

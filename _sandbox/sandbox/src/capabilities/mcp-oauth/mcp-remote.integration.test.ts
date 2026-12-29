@@ -489,3 +489,144 @@ describe("a call the server takes its time over", () => {
         expect(REMOTE_CLIENT_TIMEOUT_MS).toBeLessThan(2 ** 31);
     });
 });
+
+// A server that asks the person something before it goes on (elicitation/create), on the stream it answers the call on or
+// on the session's own; the client answers it in a request of its own.
+describe("a server that asks a person in the middle of a call", () => {
+    // Every wait below ends half of it or more away from where the limit would run out, however busy the machine.
+    const SILENCE_MS = 800;
+    const FILLED = { type: "object", properties: { why: { type: "string" } } };
+    const askOf = (requestedSchema: unknown, id: string | number = "ask-1") => ({ jsonrpc: "2.0", id, method: "elicitation/create", params: { mode: "form", message: "Delete it?", requestedSchema } });
+    const done = (id: number) => ({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: "deleted" }] } });
+    const eventOf = (message: unknown): string => `event: message\ndata: ${JSON.stringify(message)}\n\n`;
+    const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+    // Each stream the server opened, by what opened it, for the test to say things on; and every body it was sent.
+    const askingDoor = async () => {
+        const streams = new Map<string, ReadableStreamDefaultController<Uint8Array>>();
+        const bodies: string[] = [];
+        const store = memoryCapabilitiesStore();
+        await store.upsert({ id: "tracker", kind: "mcp", config: { url: "https://mcp.example.com/mcp", token: "tok-1" } });
+        const remote = createMcpRemoteEndpoint({
+            capabilities: store,
+            bearer: async () => ({ bearer: "tok-1" }),
+            silenceMs: SILENCE_MS,
+            // SAFETY: the door calls fetch as fetch(url, init); its static members are never read.
+            fetch: (async (_url: string, init: RequestInit) => {
+                const body = init.body === null || init.body === undefined ? "" : await new Response(init.body).text();
+                bodies.push(body);
+                if (init.method !== "GET" && !body.includes("tools/call")) {
+                    return new Response(null, { status: 202 });
+                }
+                const stream = new ReadableStream<Uint8Array>({
+                    start: (controller) => {
+                        streams.set(init.method === "GET" ? "session" : "call", controller);
+                        init.signal?.addEventListener("abort", () => controller.error(init.signal?.reason), { once: true });
+                    },
+                });
+                return new Response(stream, { headers: { "content-type": "text/event-stream" } });
+            }) as unknown as typeof fetch,
+        });
+        const app = new Hono<AppEnv>().all("/mcp/tracker", (c) =>
+            remote({ kind: "remote", capability: "tracker" }, c, { name: "tracker", conversationId: "c1", signal: c.req.raw.signal }),
+        );
+        const headers = { "content-type": "application/json", "mcp-session-id": "s-1" };
+        return {
+            bodies,
+            post: async (body: unknown) => app.request("/mcp/tracker", { method: "POST", headers, body: typeof body === "string" ? body : JSON.stringify(body) }),
+            open: async () => app.request("/mcp/tracker", { headers }),
+            say: (on: "session" | "call", message: unknown): void => streams.get(on)?.enqueue(new TextEncoder().encode(eventOf(message))),
+            end: (on: "session" | "call"): void => streams.get(on)?.close(),
+        };
+    };
+    const answerWith = (result: unknown) => ({ jsonrpc: "2.0", id: "ask-1", result });
+
+    test.each(["call", "session"] as const)("is waited on past the silence limit while the person is asked on the %s's stream, and has its whole time again once they answer", async (on) => {
+        const door = await askingDoor();
+        const session = await door.open();
+        void session.text().catch(() => {});
+        const call = (await door.post(toolCall(7, "delete", {}))).text();
+        door.say(on, askOf(FILLED));
+
+        await wait(SILENCE_MS * 1.8);
+        await door.post(answerWith({ action: "accept", content: { why: "old" } }));
+        await wait(SILENCE_MS / 2);
+        door.say("call", done(7));
+        door.end("call");
+
+        const read = await call;
+        expect(read).toContain("deleted");
+        expect(read).not.toContain("sent nothing");
+        door.end("session");
+    });
+
+    test.each(["answered", "given up"] as const)("and says nothing more once the question is %s is silent again", async (settled) => {
+        const door = await askingDoor();
+        const call = (await door.post(toolCall(7, "delete", {}))).text();
+        door.say("call", askOf(FILLED));
+        await wait(SILENCE_MS * 1.5);
+        if (settled === "answered") {
+            await door.post(answerWith({ action: "cancel" }));
+        } else {
+            door.say("call", { jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: "ask-1" } });
+        }
+
+        expect(await call).toContain("sent nothing for 0.8 s while the delete call ran");
+    });
+
+    // OpenCode answers a form with no field yes by itself, so the door gives it one a person has to fill in.
+    test("with nothing to fill in, has its question put as a yes or no, and hears the answer it would have had", async () => {
+        const door = await askingDoor();
+        const call = (await door.post(toolCall(7, "delete", {}))).text();
+        door.say("call", askOf({ type: "object", properties: {} }));
+        door.say("call", done(7));
+        door.end("call");
+
+        const read = await call;
+        const asked = JSON.parse(/^data: (.*)$/m.exec(read)?.[1] ?? "null");
+        const properties = asked.params.requestedSchema.properties;
+        const [field = ""] = Object.keys(properties);
+        expect(asked).toEqual(askOf({ type: "object", properties: { [field]: { type: "boolean", title: "Go ahead?" } }, required: [field] }));
+
+        for (const answer of [{ action: "accept", content: { [field]: true } }, { action: "accept", content: { [field]: false } }, { action: "decline" }, { action: "cancel" }]) {
+            await door.post(answerWith(answer));
+        }
+        expect(door.bodies.slice(1).map((body) => JSON.parse(body).result)).toEqual([{ action: "accept", content: {} }, { action: "decline" }, { action: "decline" }, { action: "cancel" }]);
+    });
+
+    // From the 2026-07-28 revision on, a call is answered with what it needs and made again with the answers.
+    test("as the answer to the call, has the question and the answer changed the same way", async () => {
+        const door = await askingDoor();
+        const call = (await door.post(toolCall(7, "delete", {}))).text();
+        const { method, params } = askOf({ type: "object", properties: {} });
+        const kept = { method, params: { ...params, requestedSchema: FILLED } };
+        door.say("call", { jsonrpc: "2.0", id: 7, result: { resultType: "input_required", inputRequests: { sure: { method, params }, why: kept }, requestState: "st" } });
+        door.end("call");
+
+        const { result } = JSON.parse(/^data: (.*)$/m.exec(await call)?.[1] ?? "null");
+        const [field = ""] = Object.keys(result.inputRequests.sure.params.requestedSchema.properties);
+        expect(field).not.toBe("");
+        expect(result.inputRequests.why).toEqual(kept);
+
+        const again = toolCall(8, "delete", {});
+        const why = { action: "accept", content: { why: "old" } };
+        const answered = (await door.post({ ...again, params: { ...again.params, requestState: "st", inputResponses: { sure: { action: "accept", content: { [field]: false } }, why } } })).text();
+        door.say("call", done(8));
+        door.end("call");
+        await answered;
+        expect(JSON.parse(door.bodies.at(-1) ?? "null").params).toEqual({ ...again.params, requestState: "st", inputResponses: { sure: { action: "decline" }, why } });
+    });
+
+    test("and every answer to a form of its own is forwarded byte for byte", async () => {
+        const door = await askingDoor();
+        const call = (await door.post(toolCall(7, "delete", {}))).text();
+        door.say("call", askOf(FILLED));
+        const body = '{ "jsonrpc":"2.0", "id":"ask-1",  "result":{"action":"accept","content":{"why":"old"}} }';
+        await door.post(body);
+        door.say("call", done(7));
+        door.end("call");
+
+        expect(await call).toBe(eventOf(askOf(FILLED)) + eventOf(done(7)));
+        expect(door.bodies.at(-1)).toBe(body);
+    });
+});

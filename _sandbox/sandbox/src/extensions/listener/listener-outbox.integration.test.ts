@@ -7,7 +7,7 @@ import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
 import { opt } from "../../opt.js";
 import { setListenerStatus } from "../../capabilities/status/listener-status.js";
-import { deliverToListenerChannel, GatewayDeliveryError, gatewayDeliveryOf, type GatewayFailure } from "./listener-deliver.js";
+import { deliverToListenerChannel, GatewayDeliveryError, gatewayDeliveryOf, gatewayFailureOf, type GatewayFailure } from "./listener-deliver.js";
 import {
     backoffAfter,
     channelAnswerSink,
@@ -19,6 +19,7 @@ import {
     owedReplies,
     owedRepliesInFlight,
     oweToListenerChannel,
+    oweUnsent,
 } from "./listener-outbox.js";
 
 // The daemon's reply outbox: what no live stream carries to a gateway's channel is journalled first, tried, and tried
@@ -165,6 +166,51 @@ test("a try that may have posted is tried again only through a gateway that post
     expect(twice.calls).toHaveLength(2);
     expect(new Set(twice.calls.map((call) => call.id)).size).toBe(1);
     expect(await owedReplies(deduping.services)).toEqual([]);
+});
+
+// What a gateway could not post of a live answer comes back here, one message each, under ids the gateway gave them.
+test("what a gateway hands back is journalled in order and once, and tried for the whole day the channel stays away", async () => {
+    const { services } = freshDaemon();
+    const away = gateway(Array.from({ length: FAILED_TRIES_MAX + 2 }, () => "unreachable" as const));
+    const handed = { channelId: "C1", thread: "T1", replies: [{ id: "u1", text: "part one" }, { id: "u2", text: "part two" }] };
+    await oweUnsent(services, "telegram", handed, away.deliver);
+    // The gateway asked again because the first answer never reached it.
+    await oweUnsent(services, "telegram", handed, away.deliver);
+    for (let tries = 1; tries <= FAILED_TRIES_MAX + 2; tries += 1) {
+        await drainOwedReplies(services, away.deliver);
+        jest.setSystemTime(Date.now() + backoffAfter(tries) + 1);
+    }
+    expect(new Set(away.calls.map(({ id }) => id))).toEqual(new Set(["u1"]));
+    expect((await owedReplies(services)).map(({ id }) => id)).toEqual(["u1", "u2"]);
+
+    const back = gateway([]);
+    await drainOwedReplies(services, back.deliver);
+    expect(back.calls).toEqual([
+        { channelId: "C1", text: "part one", id: "u1" },
+        { channelId: "C1", text: "part two", id: "u2" },
+    ]);
+    expect(await owedReplies(services)).toEqual([]);
+});
+
+test("a try the gateway itself says may have posted is not tried again, whatever the gateway dedupes", async () => {
+    setListenerStatus("telegram-new", { connections: [], features: [DELIVER_ID_FEATURE] }, Date.now());
+    const { services, errors } = freshDaemon();
+    const { deliver, calls } = gateway(["unconfirmed"]);
+    await oweToListenerChannel(services, origin("telegram-new"), "maybe posted", deliver);
+    await drainOwedReplies(services, deliver);
+    expect(calls).toHaveLength(1);
+    expect(await owedReplies(services)).toEqual([]);
+    expect(errors()).toHaveLength(1);
+});
+
+test.each([
+    [503, "unreachable"],
+    [504, "unconfirmed"],
+    [502, "failed"],
+    [501, "failed"],
+    [400, "refused"],
+] as const)("a gateway answering %i means the post is %s", (status, failure) => {
+    expect(gatewayFailureOf(status)).toBe(failure);
 });
 
 test("a reply the gateway refuses is given up at once, and the activity feed says it never reached the channel", async () => {

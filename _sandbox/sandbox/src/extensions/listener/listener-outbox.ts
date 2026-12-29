@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { z } from "zod";
 import type { AgentOrigin } from "@intentic/sandbox-contract/schemas/agent";
-import { DELIVER_ID_FEATURE } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
+import { DELIVER_ID_FEATURE, type ListenerOwed } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import { errorMessage } from "@intentic/base/errors";
 import { listenerStatus } from "../../capabilities/status/listener-status.js";
 import type { Services } from "../../composition.js";
@@ -25,9 +25,10 @@ export type DeliverToGateway = (
 ) => ReturnType<typeof deliverThroughGateway>;
 
 // What the daemon owes a gateway's channel: an answer no live stream carried (a held wake released, a message replayed
-// after a restart), a held wake's decline, a need's ask. Each is journalled here before anything is posted, tried at
-// once, and tried again with backoff while the gateway is down or the provider fails it, until the gateway takes it,
-// it has been owed a day, or the gateway says it never will. A reply goes out under its own id, the same on every try,
+// after a restart), what a gateway could not post of a live one, a held wake's decline, a need's ask. Each is journalled
+// here before anything is posted, tried at once, and tried again with backoff while the gateway or the provider is out of
+// reach, or the provider fails it, until the gateway takes it, it has been owed a day, or the gateway says it never will,
+// or that the channel may have it. A reply goes out under its own id, the same on every try,
 // so a gateway that declares DELIVER_ID_FEATURE posts it once however often it is tried; to a gateway that does not, a
 // try that may have posted (no answer came back) is not tried again. Replies to one place (a channel, or a thread in
 // it) go in the order they were owed: a later one waits while an earlier one is still owed. Whatever is given up is
@@ -82,6 +83,8 @@ export const givenUpBecause = (failure: GatewayFailure, attempts: number, dedupe
             return undefined;
         case "ambiguous":
             return dedupes ? undefined : "the gateway never answered and may have posted it; it cannot tell a retry from a new message, so it was not sent again";
+        case "unconfirmed":
+            return "the channel never confirmed it and may have it, so it was not sent again";
         case "failed":
             return attempts >= FAILED_TRIES_MAX ? `the provider failed it ${attempts} times` : undefined;
         case "refused":
@@ -193,6 +196,32 @@ const drain = owedDrain("channel reply outbox: a pass failed, tried again shortl
 export const drainOwedReplies = (services: Services, deliver: DeliverToGateway = deliverThroughGateway): Promise<void> =>
     drain(services, (now) => drainPass(services, deliver, now));
 
+// Journals replies, each id once, before this answers, and starts trying them.
+const owe = async (services: Services, replies: readonly OwedReply[], deliver: DeliverToGateway): Promise<void> => {
+    let crowdedOut: OwedReply[] = [];
+    await outbox(services).update((entries) => {
+        const known = new Set(entries.map((entry) => entry.id));
+        const kept = [...entries, ...replies.filter((reply) => !known.has(reply.id))];
+        crowdedOut = kept.slice(0, Math.max(0, kept.length - OWED_MAX));
+        return kept.slice(-OWED_MAX);
+    });
+    for (const oldest of crowdedOut) {
+        gaveUp(services, oldest, `more than ${OWED_MAX} replies were owed at once, and it was the oldest`);
+    }
+    void drainOwedReplies(services, deliver);
+};
+
+// Owes back what a gateway could not post of a live answer, under the ids it named them by.
+export const oweUnsent = (services: Services, provider: string, owed: ListenerOwed, deliver: DeliverToGateway = deliverThroughGateway): Promise<void> => {
+    const now = Date.now();
+    const { channelId, thread, replies } = owed;
+    return owe(
+        services,
+        replies.map(({ id, text }) => ({ id, provider, channelId, ...opt("thread", thread), text, at: now, nextAt: now, attempts: 0 })),
+        deliver,
+    );
+};
+
 // Owes `text` to the channel (and thread) the origin names, journalled before this answers, and starts trying it. An
 // origin with no channel has nowhere to go. (2026-11-26) A Visitor chat's reply goes to its extension's gateway like any
 // other, which puts it in the outbox the visitor's browser drains; the daemon wrote that outbox itself until then.
@@ -216,16 +245,7 @@ export const oweToListenerChannel = async (
         nextAt: now,
         attempts: 0,
     };
-    let crowdedOut: OwedReply[] = [];
-    await outbox(services).update((entries) => {
-        const kept = [...entries, reply];
-        crowdedOut = kept.slice(0, Math.max(0, kept.length - OWED_MAX));
-        return kept.slice(-OWED_MAX);
-    });
-    for (const oldest of crowdedOut) {
-        gaveUp(services, oldest, `more than ${OWED_MAX} replies were owed at once, and it was the oldest`);
-    }
-    void drainOwedReplies(services, deliver);
+    await owe(services, [reply], deliver);
     return "owed";
 };
 

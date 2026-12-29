@@ -93,12 +93,15 @@ export interface TelegramConnection {
     // Bot's own id and @username: how the listener recognizes a mention or self-reply and ignores its own messages.
     readonly selfId: number;
     readonly username: string;
+    // Whether updates arrive now: false from a failed poll until the next good one.
+    readonly hearing: () => boolean;
     // Starts the poll loop; `onFatal` fires once, after the connection has already left the pool; `onRetry` on every
-    // failed poll the loop waits out, the only trace a bot that has stopped hearing anything leaves.
+    // failed poll the loop waits out; `onChange` when `hearing` turned.
     readonly listen: (
         onUpdate: (update: TelegramUpdate) => void,
         onFatal: (error: Error) => void,
         onRetry: (error: unknown, waitMs: number) => void,
+        onChange: () => void,
     ) => void;
 }
 
@@ -223,14 +226,23 @@ export const openTelegramConnection = async (botToken: string, options: OpenOpti
     // Aborts the in-flight poll on close, so it can't outlive its connection and collide with the next (409).
     const aborter = new AbortController();
     let closed = false;
+    // The calls above were answered, so the bot is heard until a poll says otherwise.
+    let hearing = true;
 
     const connection: TelegramConnection = {
         botToken,
         selfId: identity.id,
         username: identity.username,
+        hearing: () => hearing,
         call: (method, body) => callWith(botToken, method, body, undefined),
-        listen: (onUpdate, onFatal, onRetry) => {
+        listen: (onUpdate, onFatal, onRetry, onChange) => {
             const ladder = createBackoff({ floorMs: RETRY_MIN_MS, capMs: RETRY_MAX_MS });
+            const hears = (now: boolean): void => {
+                if (now !== hearing) {
+                    hearing = now;
+                    onChange();
+                }
+            };
             const loop = async (): Promise<void> => {
                 // allow(product-polling): getUpdates is a long poll, held open by Telegram until an update comes;
                 // the webhook needs a public address (taken only around a hosted sleep, wake.ts), and a sleep here is only error backoff.
@@ -240,14 +252,21 @@ export const openTelegramConnection = async (botToken: string, options: OpenOpti
                     if (closed) {
                         return;
                     }
+                    // After a failed poll the next asks to be answered at once: held, it would say the bot is heard again
+                    // only at the next message or the end of the hold.
+                    const holdS = hearing ? POLL_TIMEOUT_S : 0;
                     try {
                         const updates = await callWith<TelegramUpdate[]>(
                             botToken,
                             "getUpdates",
-                            { ...(offset === undefined ? {} : { offset }), timeout: POLL_TIMEOUT_S, allowed_updates: ALLOWED_UPDATES },
+                            { ...(offset === undefined ? {} : { offset }), timeout: holdS, allowed_updates: ALLOWED_UPDATES },
                             aborter.signal,
                         );
-                        ladder.reset();
+                        // Only a held poll proves the way clear: where just those fail, the waits keep growing.
+                        if (holdS > 0) {
+                            ladder.reset();
+                        }
+                        hears(true);
                         for (const update of updates) {
                             // Advances before handling: the offset acknowledges it, so a throwing listener isn't
                             // redelivered forever.
@@ -266,6 +285,7 @@ export const openTelegramConnection = async (botToken: string, options: OpenOpti
                             onFatal(new FatalTelegramError(fatal));
                             return;
                         }
+                        hears(false);
                         const rung = ladder.next();
                         const wait = error instanceof TelegramApiError ? (error.retryAfterMs ?? rung) : rung;
                         onRetry(error, wait);

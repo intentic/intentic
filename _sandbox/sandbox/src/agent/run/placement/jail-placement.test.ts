@@ -1,7 +1,7 @@
 import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
 import type { IsolationPlan } from "../../../conversations/worktrees/isolation.js";
 import { jailPlanOf } from "../../../conversations/worktrees/turn-sandbox.js";
-import { jailDecision, type JailReason } from "./jail-placement.js";
+import { jailDecision, jailMayRun, type JailReason } from "./jail-placement.js";
 
 // Pins the planning decision of the whole-workspace jail without a kernel: whether a turn is jailed, refused or placed as
 // before, and what the plan it gets holds. The sandbox the plan builds is pinned as an argv in turn-sandbox.test.ts.
@@ -43,4 +43,41 @@ test("a jailed plan is the turn's own plan fenced to the whole workspace: nothin
             fence: { folders: [""], hidden: [], sessions, gitPointers: [], whole: jail },
         });
     }
+});
+
+interface House {
+    readonly mode?: "everyone" | "chooses" | "private";
+    readonly sealed?: number;
+    readonly tiers?: readonly ("maintainer" | "collaborator" | "viewer")[];
+    readonly unreadable?: "house" | "roster";
+}
+
+const mayRun = async ({ mode, sealed = 0, tiers = [], unreadable }: House): Promise<JailReason | undefined> =>
+    jailMayRun({
+        sealHouse: { read: async () => (unreadable === "house" ? Promise.reject(new Error("unreadable")) : { mode, defaults: {} }) },
+        orgPolicy: { current: async () => undefined },
+        agents: { sealedCount: () => sealed },
+        ownerEmail: async () => "owner@example.com",
+        members: {
+            list: async () => (unreadable === "roster" ? Promise.reject(new Error("unreadable")) : tiers.map((tier) => ({ email: `${tier}@example.com`, tier }))),
+        },
+        services: { list: async () => [] },
+        logger: { warn: () => undefined },
+    } as unknown as Parameters<typeof jailMayRun>[0]);
+
+test("no turn may be jailed while everyone reads everything and everybody here has Full access", async () => {
+    expect(await mayRun({})).toBeUndefined();
+    expect(await mayRun({ mode: "everyone", tiers: ["maintainer"] })).toBeUndefined();
+});
+
+test("one may be while conversations can be private, while one still is, and while someone here is below Full access", async () => {
+    expect(await mayRun({ mode: "chooses" })).toBe("private");
+    expect(await mayRun({ mode: "private", tiers: ["viewer"] })).toBe("private");
+    expect(await mayRun({ sealed: 1 })).toBe("private");
+    expect(await mayRun({ tiers: ["maintainer", "collaborator"] })).toBe("invitee");
+});
+
+test("a house rule or a roster that cannot be read is taken as letting one be jailed", async () => {
+    expect(await mayRun({ unreadable: "house" })).toBe("private");
+    expect(await mayRun({ unreadable: "roster" })).toBe("invitee");
 });

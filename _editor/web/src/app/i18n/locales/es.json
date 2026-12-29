@@ -18037,6 +18037,11 @@
         },
         "usePushFlow": {
             "pushedAndPulledIn": "Push hecho de {what} · {count} traído | Push hecho de {what} · {count} traídos",
+            "hookSkipped": "hook omitido",
+            "hookSkippedWhy": {
+                "private": "Hook omitido: un agente pudo haberlo escrito mientras las conversaciones pueden ser privadas",
+                "invitee": "Hook omitido: un agente pudo haberlo escrito para alguien sin acceso total"
+            },
             "failed": "{verb} falló",
             "reposRefusedEachRow": "{count} repos lo rechazaron; cada fila dice por qué."
         },

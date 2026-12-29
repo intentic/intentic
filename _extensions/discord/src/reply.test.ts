@@ -1,4 +1,4 @@
-import { type ListenerDispatchFrame, type Logger, REPLY_TIMING, runRegistry } from "@intentic/connector-runtime";
+import { type ListenerDispatchFrame, type Logger, REPLY_TIMING, runRegistry, unsentReplies } from "@intentic/connector-runtime";
 import { waitFor } from "@intentic/testing/bun";
 import type { RequestData, RouteLike } from "discord.js";
 import type { DiscordRest, MessageBody } from "./discord-rest.js";
@@ -38,7 +38,7 @@ const quiet: Logger = { info: () => {}, warn: () => {}, error: () => {} };
 
 const replyTo = (discord: ReturnType<typeof fakeDiscord>, joined: string[] = []) => {
     const reply = createMessageReply(
-        { rest: discord.rest, log: quiet, detail: "steps", registry: runRegistry(), joined: (id) => joined.push(id), timing: { ...REPLY_TIMING, cardAfterMs: 0, editEveryMs: 0 } },
+        { rest: discord.rest, unsent: unsentReplies({ owe: async () => {} }), log: quiet, detail: "steps", registry: runRegistry(), joined: (id) => joined.push(id), timing: { ...REPLY_TIMING, cardAfterMs: 0, editEveryMs: 0 } },
         { messageId: "m1", channelId: "c1", authorId: "u1", route: mention },
     );
     return { settle: reply.settle, frame: (over: Partial<ListenerDispatchFrame>) => reply.frame({ automationId: "a", ...over }) };

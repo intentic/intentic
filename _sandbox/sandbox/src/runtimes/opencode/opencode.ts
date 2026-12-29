@@ -8,10 +8,12 @@ import { geminiProviderConfig, OPENCODE_LOCKDOWN_ENV, type OpenCodeConfig, type 
 import { BUILTIN_SKILLS_ROOT, loadedSkillsRoot } from "../../store/loaded-skills.js";
 import { createXaiCatalog, openCodeCredentials, readXaiUsage, removeCredentials } from "./opencode-credentials.js";
 import { type OpenCodeEvents, type OpenCodeListener, openEventStream } from "./opencode-events.js";
+import { FORM_UNRENDERABLE } from "./opencode-forms.js";
 import type { OpenCodeMcpServer } from "./opencode-mcp.js";
 import { mcpHolds } from "./mcp/opencode-mcp-holds.js";
 import { permissionAnswers, permissionAskOf, type SessionJudge, type SessionJudges } from "./opencode-permissions.js";
 import { type IdleStop, idleStop, type ServedServer, type SpawnServer, spawnOpencodeServe, waitForExit } from "./opencode-serve.js";
+import { cancelForm } from "./opencode-turn.js";
 import { shellHost } from "./shell/opencode-shell.js";
 import { skillTracker } from "./skills/opencode-skills.js";
 import { type OpenCodeRouteEntry, ROUTE_ID_PREFIX, routeLabelOf, routeProviderConfig, routeSignature } from "./hosted/opencode-routes.js";
@@ -296,6 +298,8 @@ export const createOpenCodeService = (
                 // A dropped stream is reopened only while this boot's server runs (a stopped one's stream is closed
                 // first, so it never asks).
                 alive: server.running,
+                // An MCP server asking somebody no turn here speaks for (its turn just ended) would wait for ever.
+                onUnclaimedForm: (form, directory) => void cancelForm(client, form, FORM_UNRENDERABLE, directory).catch(ignored),
                 // An ask raised while the stream was down was never heard: the judged sessions' standing asks are
                 // read back and answered.
                 onResume: asks.standing(client),

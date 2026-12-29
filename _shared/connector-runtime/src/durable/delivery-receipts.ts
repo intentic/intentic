@@ -3,11 +3,13 @@ import { readTextIfExists, writeFileAtomic } from "@intentic/base/fs";
 import { dirname } from "node:path";
 import type { Delivered } from "../gateway.js";
 import type { Logger } from "../log.js";
+import { GatewayRefusal, postFailureOf } from "../post-failure.js";
 
 // What the gateway's /deliver posted by reply id (the contract's ListenerDeliver `id`), kept on disk so the daemon's
 // outbox can retry a reply whose answer never reached it, a timeout, a restart of either side, without the channel
 // seeing it twice: a repeat of an id posted lately answers what the first post answered, and a repeat arriving while
-// the first is still posting waits for it. A post that failed keeps nothing, so its retry posts. What is not covered:
+// the first is still posting waits for it. A post that failed keeps nothing, so its retry posts; one that may
+// have arrived all the same is kept as that, and its repeat answers so without posting. What is not covered:
 // a gateway killed mid-post, between the provider taking the message and this file recording it.
 
 // Far past the daemon's own day of retrying one reply, and enough ids for a busy day.
@@ -17,6 +19,8 @@ const KEPT_MAX = 2_000;
 interface Receipt {
     readonly at: number;
     readonly delivered: Delivered;
+    // Why nobody knows whether it was posted.
+    readonly unconfirmed?: string;
 }
 
 export interface DeliveryReceipts {
@@ -73,12 +77,23 @@ export const deliveryReceipts = (file: string, log: Logger, now: () => number = 
                 const kept = await receipts();
                 const earlier = kept.get(id);
                 if (earlier !== undefined && now() - earlier.at <= KEPT_MS) {
+                    if (earlier.unconfirmed !== undefined) {
+                        throw new GatewayRefusal(earlier.unconfirmed, "unconfirmed");
+                    }
                     log.info({ id }, "a reply already posted was delivered again; answered without posting it twice");
                     return earlier.delivered;
                 }
-                const delivered = await post();
-                kept.set(id, { at: now(), delivered: delivered ?? {} });
-                write(kept);
+                const keep = (receipt: Omit<Receipt, "at">): void => {
+                    kept.set(id, { at: now(), ...receipt });
+                    write(kept);
+                };
+                const delivered = await post().catch((error: Error) => {
+                    if (postFailureOf(error) === "unconfirmed") {
+                        keep({ delivered: {}, unconfirmed: "The chat never confirmed this message, so it may have been posted already." });
+                    }
+                    throw error;
+                });
+                keep({ delivered: delivered ?? {} });
                 return delivered;
             })();
             posting.set(id, attempt);

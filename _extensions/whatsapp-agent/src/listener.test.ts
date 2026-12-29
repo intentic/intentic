@@ -1,5 +1,5 @@
 import { WORKSPACE_ROOT } from "@intentic/sandbox-contract";
-import type { GatewayCtx, ListenerMessage } from "@intentic/connector-runtime";
+import { type GatewayCtx, type ListenerMessage, unsentReplies } from "@intentic/connector-runtime";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
 import type { AgentApi, InboundMessage, UpdatesPage } from "./api.js";
@@ -43,10 +43,12 @@ const fakeCtx = (frames: Array<Record<string, unknown>> = [{ delta: "**Done**: d
     const streamed: ListenerMessage[] = [];
     const ctx: GatewayCtx = {
         api: unstubbed<GatewayCtx["api"]>("api", {}),
+        unsent: unsentReplies({ owe: async () => {} }),
         log: { info: () => {}, warn: () => {}, error: () => {} },
         workspaceRoot: WORKSPACE_ROOT,
         daemon: {
             state: async () => ({ automations: [], connectors: [] }),
+            owe: async () => {},
             dispatch: async () => {},
             dispatchStreaming: async (message, onFrame) => {
                 streamed.push(message);

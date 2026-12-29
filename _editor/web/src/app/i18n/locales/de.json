@@ -18037,6 +18037,11 @@
         },
         "usePushFlow": {
             "pushedAndPulledIn": "{what} gepusht · {count} geholt | {what} gepusht · {count} geholt",
+            "hookSkipped": "Hook übersprungen",
+            "hookSkippedWhy": {
+                "private": "Hook übersprungen: Ein Agent könnte ihn geschrieben haben, solange Unterhaltungen privat sein können",
+                "invitee": "Hook übersprungen: Ein Agent könnte ihn für jemanden ohne vollen Zugriff geschrieben haben"
+            },
             "failed": "{verb} fehlgeschlagen",
             "reposRefusedEachRow": "{count} Repos haben es abgelehnt, jede Zeile sagt warum."
         },

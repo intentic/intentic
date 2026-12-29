@@ -3,10 +3,11 @@ import { chmod } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { WORKSPACE_ROOT } from "@intentic/constants";
+import type { PushRun } from "@intentic/sandbox-contract/schemas/git/git";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
 import type { TerminalRunner } from "../../terminal/terminal-run.js";
-import { silentLogger, write } from "../git.testing.js";
+import { commit, sh, silentLogger, write } from "../git.testing.js";
 import type { PushRunDeps } from "./push-run.js";
 
 // What a push run is given in a suite: the real runner's contract (terminal-run.ts) without tmux, over real bash, and
@@ -43,8 +44,11 @@ const bashTerminal = (count: () => void): TerminalRunner => {
     });
 };
 
-/** A push run's services, with every away-notification sent (by title), every feed row (by type) and how many commands ran. */
-export const pushServices = () => {
+/**
+ * A push run's services, with every away-notification sent (by title), every feed row (by type) and how many commands ran.
+ * `hooksOff` is why no repository's hooks may run here, as the daemon answers it while a jailed turn could write them.
+ */
+export const pushServices = (hooksOff?: PushRun["hooksSkipped"]) => {
     const notified: string[] = [];
     const feed: string[] = [];
     let ran = 0;
@@ -60,6 +64,7 @@ export const pushServices = () => {
         activity: unstubbed<Services["activity"]>("activity", { append: async ({ type }) => void feed.push(type) }),
         // Tells the rule runner a build on the reviewed tree from one outside it: every checkout here is outside.
         workspace: unstubbed<Services["workspace"]>("workspace", { root: WORKSPACE_ROOT }),
+        repoHooksOff: async () => hooksOff,
     };
     return { services, notified, feed, ran: () => ran };
 };
@@ -68,4 +73,12 @@ export const pushServices = () => {
 export const prePush = async (dir: string, script: string): Promise<void> => {
     await write(dir, { ".git/hooks/pre-push": `#!/bin/sh\n${script}\n` });
     await chmod(join(dir, ".git", "hooks", "pre-push"), 0o755);
+};
+
+/** A pre-push hook kept in the tree, committed there and named by core.hooksPath, as a turn that lands an edit to it leaves it. */
+export const treePrePush = async (dir: string, script: string): Promise<void> => {
+    await write(dir, { ".husky/pre-push": `#!/bin/sh\n${script}\n` });
+    await chmod(join(dir, ".husky", "pre-push"), 0o755);
+    await sh(dir, "config", "core.hooksPath", ".husky");
+    await commit(dir, {}, "hooked");
 };

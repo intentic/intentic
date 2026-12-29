@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-// Who sent a push, who refused it, and what kept it from getting past the refusal by itself: the words a run (PushRunSchema
-// in git.ts) says them in.
+// Who sent a push, who refused it, why its hooks did not run, and what kept it from getting past the refusal by itself:
+// the words a run (PushRunSchema in git.ts) says them in.
 
 // Who said no to a push, read off git's own words (`pushRefusal`); the three answers ask three different things of the
 // owner.
@@ -15,6 +15,13 @@ export type PushRefusal = z.infer<typeof PushRefusalSchema>;
 // or a Back up now), whose own status reports a refusal and tries again where it can.
 export const PushSentBySchema = z.enum(["push", "backup"]);
 export type PushSentBy = z.infer<typeof PushSentBySchema>;
+
+// Why a push ran none of the repository's own hooks. A hook kept in the tree is a program whoever edits the tree writes,
+// and the push runs outside the environment a restricted conversation is held in, so none runs while there may be one.
+// private: conversations here can be private, which holds every one of them.
+// invitee: someone here is below Full access, which holds the conversations acting for them.
+export const HooksSkippedSchema = z.enum(["private", "invitee"]);
+export type HooksSkipped = z.infer<typeof HooksSkippedSchema>;
 
 // What kept a push from bringing in the commits its remote had gained, so it could not go again by itself: two things only
 // a person or an agent can settle, and asking the same again meets either once more.

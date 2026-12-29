@@ -1,4 +1,4 @@
-import { type ListenerDispatchFrame, type Logger, runRegistry } from "@intentic/connector-runtime";
+import { type ListenerDispatchFrame, type Logger, runRegistry, unsentReplies } from "@intentic/connector-runtime";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
 import { type ChatPostMessageArguments, type WebClient, WebAPIPlatformError } from "@slack/web-api";
@@ -93,6 +93,7 @@ const replyTo = (slack: ReturnType<typeof fakeSlack>, options: ReplyOptions = {}
     createSlackReply(
         {
             connection: slack.connection,
+            unsent: unsentReplies({ owe: async () => {} }),
             log: quiet,
             detail: "steps",
             style: options.style ?? "card",

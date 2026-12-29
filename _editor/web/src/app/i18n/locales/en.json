@@ -18037,6 +18037,11 @@
         },
         "usePushFlow": {
             "pushedAndPulledIn": "Pushed {what} · {count} pulled in | Pushed {what} · {count} pulled in",
+            "hookSkipped": "hook skipped",
+            "hookSkippedWhy": {
+                "private": "Hook skipped: an agent could have written it while conversations can be private",
+                "invitee": "Hook skipped: an agent could have written it for someone below Full access"
+            },
             "failed": "{verb} failed",
             "reposRefusedEachRow": "{count} repos refused it, each row says why."
         },

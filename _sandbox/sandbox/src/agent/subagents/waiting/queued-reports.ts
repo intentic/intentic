@@ -20,6 +20,9 @@ const QUEUED_REPORTS: Holding<QueuedReport> = { name: "queued child reports" };
 const reportPrefix = (child: string): string => `child-report-${encodeURIComponent(child)}:`;
 export const queuedChildReportId = (child: string): string => `${reportPrefix(child)}${randomUUID()}`;
 
+/** The same for an ending that can be said again, by this process or the next: `of` names which of the child's it is. */
+export const childReportId = (child: string, of: string | number): string => `${reportPrefix(child)}${of}`;
+
 /** Files a child's report as waiting in its parent's queue under `messageId`. */
 export const noteQueuedReport = (actors: Pick<ConversationActors, "holdings">, child: string, report: QueuedReport): void => {
     actors.holdings(QUEUED_REPORTS).hold(report.parent, child, report, child);
@@ -33,6 +36,10 @@ export const withdrawQueuedReport = (actors: Pick<ConversationActors, "holdings"
     const held = actors.holdings(QUEUED_REPORTS);
     const report = held.get(child);
     held.drop(child);
+    // Said together with other children's (final-endings.ts), which the parent has still to hear: it goes with the last.
+    if (report !== undefined && held.entries().some(([, other]) => other.messageId === report.messageId)) {
+        return false;
+    }
     const parent = report?.parent ?? actors.holdings(ROSTER).get(child)?.conversationId;
     if (parent === undefined) {
         return false;

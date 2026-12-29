@@ -18037,6 +18037,11 @@
         },
         "usePushFlow": {
             "pushedAndPulledIn": "{what} poussé(s) · {count} récupéré | {what} poussé(s) · {count} récupérés",
+            "hookSkipped": "hook ignoré",
+            "hookSkippedWhy": {
+                "private": "Hook ignoré : un agent a pu l'écrire tant que les conversations peuvent être privées",
+                "invitee": "Hook ignoré : un agent a pu l'écrire pour une personne sans accès complet"
+            },
             "failed": "{verb} a échoué",
             "reposRefusedEachRow": "{count} dépôts l'ont refusé, chaque ligne dit pourquoi."
         },

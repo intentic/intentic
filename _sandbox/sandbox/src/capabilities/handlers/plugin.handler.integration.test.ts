@@ -30,6 +30,7 @@ const tempCtx = (): { ctx: CapabilityCtx; root: string } => {
         files: { read: readWorkspaceFile, mkdir: makeWorkspaceDir, remove: removeWorkspacePath, move: moveWorkspacePath },
         git: { head: gitHead, fullHead: gitFullHead },
         terminalRun: createTerminalRunner(),
+        repoHooksOff: async () => undefined,
     } as unknown as CapabilityCtx;
     return { ctx, root };
 };

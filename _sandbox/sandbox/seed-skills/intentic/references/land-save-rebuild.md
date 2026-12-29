@@ -49,7 +49,9 @@ hands-off one, for everyone on it.
    git's words), this happens by itself after each land, and the owner's own edits are committed before the next agent
    starts. **Save changes** in a file's own editor is different: it writes that file to disk.
 4. **Back up / Push** sends the commits to the remote, by default as its own press, running the repository's pre-push
-   hook. CI checks what was pushed. With **Back up each saved version** on (**Push each commit** on Agent ▸ Finishing,
+   hook. The hook is skipped, and the push says so, while conversations here can be private or someone is below Full
+   access: an agent could have written it, and a push runs as root. Saving from Changes skips the commit hooks the same
+   way. CI checks what was pushed. With **Back up each saved version** on (**Push each commit** on Agent ▸ Finishing,
    under Save a version, which it needs), each version a land commits is pushed by itself, after the secret check
    (Hands-off, step 5). It never forces and pushes only a branch that already tracks a remote one. With **Keep up with
    the remote** on, what someone else pushed is merged in within minutes. The three switches together take a clean

@@ -292,3 +292,17 @@ test("a resumed loop already past a ceiling runs no round, and one near its spen
     expect(spent.record).toMatchObject({ state: "overspent", detail: expect.stringContaining("1.15") });
     expect(spent.turns).toHaveLength(1);
 });
+
+test("a round due while the conversation's checkout is being put away starts once that is done, rather than failing", async () => {
+    const services = loopDaemon(tempRoot());
+    const turns: AgentTurn[] = [];
+    const loop = await services.loops.start(loopOn("c1", ONE_TURN), 1);
+    let looping: ReturnType<typeof runLoop> | undefined;
+    await services.conversations.withRewindLease("c1", async () => {
+        looping = runLoop(drivenBy(services, saying(turns)), loop);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(turns).toEqual([]);
+    });
+    expect(await looping).toMatchObject({ state: "done", iterations: 1 });
+    expect(turns).toHaveLength(1);
+});

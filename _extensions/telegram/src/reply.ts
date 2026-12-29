@@ -11,6 +11,7 @@ import {
     type ReplyRegistry,
     type ReplyTiming,
     tablesToCode,
+    type UnsentReplies,
 } from "@intentic/connector-runtime";
 import { renderCard, type StopData } from "./card.js";
 import { TelegramApiError, type TelegramConnection } from "./client.js";
@@ -28,8 +29,8 @@ import type { TelegramRoute } from "./threads.js";
 export const TELEGRAM_MAX = declaredMessageLimit(new URL("../intentic-extension.json", import.meta.url), "telegram");
 // Telegram drops "typing…" after about five seconds.
 const TYPING_EVERY_MS = 4_000;
-// A 429 is Telegram asking us to slow down, not to stop: worth one patient retry, but not past this, since a late reply
-// is worse than none.
+// A 429 is Telegram asking us to slow down, not to stop: worth one patient retry, but not past this: an answer still
+// refused then waits in the daemon's outbox, and a card's edit is overtaken by the next.
 const RATE_LIMIT_MAX_WAIT_MS = 10_000;
 
 // Telegram lets a bot react only with emoji from a fixed list (no ✅ or ❌ among them), and only one at a time.
@@ -41,6 +42,7 @@ export type ShownReactions = Map<string, string>;
 
 export interface TelegramReplyDeps {
     readonly connection: TelegramConnection;
+    readonly unsent: UnsentReplies;
     readonly log: Logger;
     readonly detail: ProgressDetail;
     readonly registry: ReplyRegistry;
@@ -132,6 +134,7 @@ export const createTelegramReply = (deps: TelegramReplyDeps, target: TelegramRep
         maxChars: TELEGRAM_MAX,
         mentionCost: asker.name.length + 1,
         format: tablesToCode,
+        place: () => (route.thread === undefined ? { channelId: String(chatId) } : { channelId: String(chatId), thread: route.thread }),
         post: async (chunk, { mention }) => {
             const sent = await sendMarkdown(connection, to, chunk, mention ? asker : undefined);
             deps.posted(sent.message_id, chunk);
@@ -168,7 +171,7 @@ export const createTelegramReply = (deps: TelegramReplyDeps, target: TelegramRep
         },
     };
     return createChatReply(
-        { provider: "telegram", surface, log: deps.log, detail: deps.detail, registry: deps.registry, timing: deps.timing ?? REPLY_TIMING },
+        { provider: "telegram", surface, unsent: deps.unsent, log: deps.log, detail: deps.detail, registry: deps.registry, timing: deps.timing ?? REPLY_TIMING },
         { message: { channelId: String(chatId), id: String(target.messageId) }, place: target.place, onTaken: target.onTaken },
     );
 };

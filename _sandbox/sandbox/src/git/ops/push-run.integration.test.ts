@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { chmod, readFile, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { PushRun } from "@intentic/sandbox-contract/schemas/git/git";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
@@ -7,7 +7,7 @@ import { commit, newRepo, published, pushTheirs, sh, silentLogger, tempDir, writ
 import { createOriginFollow, type OriginFollowDeps } from "../remote/follow-origin.js";
 import type { CatchUp } from "./push-catch-up.js";
 import { createPushRuns, type PushRuns } from "./push-run.js";
-import { prePush, pushServices } from "./push-run.testing.js";
+import { prePush, pushServices, treePrePush } from "./push-run.testing.js";
 
 // Real git and hooks in a stand-in terminal (the real one would open tmux sessions): what this module decides about
 // visibility, settlement, refusal and whose queue a push waits in, with every kind of refusal produced by real git.
@@ -78,6 +78,69 @@ test("a push that does not go says who refused it and why, and tells whoever is 
     expect(ran()).toBe(2);
     expect(notified).toEqual(["Push failed", "Push failed", "Push couldn't run"]);
     expect(feed).toEqual(["git.push_refused", "git.push_refused", "git.push_refused"]);
+});
+
+/* A HOOK A JAILED TURN COULD HAVE WRITTEN (2026-12-29). A repository that keeps its hooks in the tree hands them to
+   whoever edits the tree, and the push that ran them is root's, outside the jail. */
+describe("while turns here may run in the jail", () => {
+    const hooked = async (script: string) => {
+        const at = await ahead();
+        await treePrePush(at.clone, script);
+        return at;
+    };
+
+    test.each(["private", "invitee"] as const)("a push (%s) runs none of the repository's hooks, and the run says so and why", async (why) => {
+        const { clone, origin } = await hooked("touch ran; exit 1");
+        const { services } = pushServices(why);
+        const runs = createPushRuns(services);
+        // Backing up by itself, and a Push pressed.
+        for (const sentBy of ["backup", "push"] as const) {
+            const head = await commit(clone, {}, sentBy);
+            await runs.start("app", clone, { sentBy });
+            expect(await settled(runs)).toMatchObject({ status: "passed", sentBy, hooksSkipped: why, command: "git -c core.hooksPath=/dev/null push origin main" });
+            expect(await sh(origin, "rev-parse", "main")).toBe(head);
+        }
+        expect(await stat(join(clone, "ran")).catch(() => "no hook ran")).toBe("no hook ran");
+    });
+
+    test("a push of a repository with no pre-push hook skipped nothing, and says nothing of it", async () => {
+        const plain = await ahead();
+        const { services } = pushServices("private");
+        const runs = createPushRuns(services);
+        await runs.start("app", plain.clone, {});
+        const run = await settled(runs);
+        expect([run.status, run.hooksSkipped]).toEqual(["passed", undefined]);
+    });
+
+    test("a push that did not go is never called the hook's refusal", async () => {
+        const { clone, origin } = await hooked("exit 1");
+        const { services } = pushServices("invitee");
+        const runs = createPushRuns(services);
+        await sh(clone, "push", "-q", "--no-verify", "origin", "main");
+        await commit(clone, {}, "mine");
+        await write(origin, { "hooks/pre-receive": "#!/bin/sh\necho 'not today' >&2\nexit 1\n" });
+        await chmod(join(origin, "hooks", "pre-receive"), 0o755);
+        await runs.start("app", clone, {});
+        expect(await settled(runs)).toMatchObject({ status: "failed", refusedBy: "remote", hooksSkipped: "invitee" });
+        // One git gave up on by itself, which reads as a hook's wherever one ran.
+        await sh(clone, "tag", "main");
+        await runs.start("app", clone, {});
+        const unsent = await settled(runs);
+        expect([unsent.status, unsent.refusedBy]).toEqual(["failed", undefined]);
+        expect(unsent.output).toContain("src refspec main matches more than one");
+    });
+});
+
+test("where no turn may run in the jail, a hook kept in the tree runs as before and its refusal stops the push", async () => {
+    const { clone, origin } = await ahead();
+    await treePrePush(clone, "exit 1");
+    const { services } = pushServices();
+    const runs = createPushRuns(services);
+    await runs.start("app", clone, {});
+    const run = await settled(runs);
+    expect(run).toMatchObject({ status: "failed", refusedBy: "hook", command: "git push origin main" });
+    expect(run.hooksSkipped).toBeUndefined();
+    expect(await tipOf(origin)).toBe("init");
 });
 
 // Bringing the remote's commits in as the daemon does (remote/follow-origin.ts), over the workspace that holds `clone`.

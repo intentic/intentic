@@ -85,7 +85,7 @@ const tellParent = async (services: Services, run: string, record: ScriptRun, st
         services.logger.info({ run, parent: record.parent }, "workflow run: a person stopped it, so its ending wakes nobody");
         return;
     }
-    await wakeParent(services, record.parent, endingWords(run, record), "workflows");
+    await wakeParent(services, record.parent, endingWords(run, record), { source: "workflows" });
 };
 
 // Runs a run's script to its end, then settles it: its calls still open stopped, its file written, its parent told.

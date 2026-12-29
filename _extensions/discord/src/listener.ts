@@ -9,6 +9,7 @@ import {
     type ListenerHistoryEntry,
     type ListenerMessage,
     type ListenerStop,
+    PartlyPosted,
     progressDetailOf,
     recentKeys,
     runRegistry,
@@ -104,8 +105,14 @@ export const restLookup =
 const messageUrl = (guildId: string | null, channelId: string, messageId: string): string =>
     `https://discord.com/channels/${guildId ?? "@me"}/${channelId}/${messageId}`;
 
-// Thrown inside a delivery attempt by a bot that cannot see the channel, so the next bot is tried.
+// Thrown inside a delivery attempt by a bot that cannot see the channel, or could not ask, so the next bot is tried.
 class NotHere extends Error {}
+
+// Where no bot got as far as posting, whatever failed the lookup, nothing went.
+const lookupFailed = (channelId: string, lookup: Error, last: unknown): Error =>
+    new Error(`no connected Discord bot could look up channel ${channelId}: ${lookup.message}`, {
+        cause: last instanceof NotHere ? new GatewayRefusal(lookup.message, "unsent", { cause: lookup }) : last,
+    });
 
 // The gateway's /deliver door: posts one message outside any live turn through the first bot that can see the channel
 // (subscribed order, matching inbound dedup), chunked at the same ceiling a streamed reply spills at. A bot whose
@@ -124,7 +131,7 @@ export const deliverToChannel = async (bots: Iterable<ChannelLookup>, channelId:
             async (lookup, chunk) => {
                 const channel = await channelOf(lookup).catch((error: unknown) => {
                     lookupFailure ??= error instanceof Error ? error : new Error(String(error));
-                    throw error;
+                    throw new NotHere();
                 });
                 if (channel === null) {
                     throw new NotHere();
@@ -138,12 +145,13 @@ export const deliverToChannel = async (bots: Iterable<ChannelLookup>, channelId:
         return first === undefined ? {} : { url: first };
     } catch (error) {
         if (lookupFailure !== undefined) {
-            throw new Error(`no connected Discord bot could look up channel ${channelId}: ${lookupFailure.message}`, { cause: error });
+            throw lookupFailed(channelId, lookupFailure, error);
         }
-        if (error instanceof DiscordAPIError) {
+        const refused = error instanceof PartlyPosted ? error.cause : error;
+        if (refused instanceof DiscordAPIError) {
             // Discord's own words (Missing Permissions, Unknown Channel) are what the owner can act on, and carry nothing
             // internal, so they pass the gateway's refusal filter instead of the generic sentence.
-            throw new GatewayRefusal(`Discord refused the message (HTTP ${error.status}): ${error.message}`);
+            throw new GatewayRefusal(`Discord refused the message (HTTP ${refused.status}): ${refused.message}`);
         }
         throw error instanceof NotHere ? new GatewayRefusal("no connected Discord bot can post in this channel") : error;
     }
@@ -245,7 +253,7 @@ export const createDiscordListener = (ctx: GatewayCtx, subscribed: Map<string, C
             return;
         }
         const reply = createMessageReply(
-            { rest: message.client.rest, log: ctx.log, detail: progressDetailOf(options.progressOf(message.client)), registry: runs, joined: joined.add },
+            { rest: message.client.rest, unsent: ctx.unsent, log: ctx.log, detail: progressDetailOf(options.progressOf(message.client)), registry: runs, joined: joined.add },
             { messageId: message.id, channelId: message.channelId, authorId: message.author.id, route },
         );
         try {

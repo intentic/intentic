@@ -178,6 +178,8 @@ export const createWhatsAppListener = (ctx: GatewayCtx, connections: () => Reado
             // Quotes the triggering message in a group reply; a DM reply doesn't need to point at anything.
             surface: { send: (body: string) => connection.sendText(chat, body, isGroupJid(chat) ? id : undefined) },
             maxChars: WHATSAPP_MAX,
+            place: { channelId: chat },
+            unsent: ctx.unsent,
             onError: (error) => ctx.log.warn({ err: error }, "whatsapp reply send failed"),
             settle: () => typing.stop(chat),
         });

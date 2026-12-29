@@ -226,6 +226,8 @@ export const RAW_ROUTES = {
     // A person in the channel pressing Stop on a turn that channel started; the handler asks the automation's own
     // sender rules whether that person may.
     "POST /listeners/{provider}/stop": { panel: false, control: "never" },
+    // (2026-12-29) Text of an answer the channel could not take, for the daemon's outbox to deliver later.
+    "POST /listeners/{provider}/owe": { panel: false, control: "never" },
     // (2026-11-26) Who a stranger who signed in is (a Google ID token verified against a site's own client id, and whether
     // that address is the owner's or a member's), for a listener anyone on the internet reaches: the extension that owns
     // it, declaring the route in `permissions.daemon`, checked in the handler too. The Visitor chat's.

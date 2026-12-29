@@ -27,6 +27,7 @@ const watching = async (answers: Parameters<typeof httpQueue>[0], refuse: (id: s
     const warned: string[] = [];
     const ctx: GatewayCtx = {
         api: unstubbed<GatewayCtx["api"]>("api", { stateDir: dir }),
+        unsent: unstubbed<GatewayCtx["unsent"]>("unsent", {}),
         daemon: unstubbed<GatewayCtx["daemon"]>("daemon", {
             dispatch: async (message: ListenerMessage) => {
                 if (refuse(message.id)) {

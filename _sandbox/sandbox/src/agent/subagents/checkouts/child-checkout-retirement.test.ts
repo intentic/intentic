@@ -33,7 +33,6 @@ const makeKid = (overrides: Partial<ChildRecord> = {}): ChildRecord =>
     }) as ChildRecord;
 
 const servicesFor = (ids: readonly string[], overrides: { readonly standing?: Record<string, string>; readonly running?: readonly string[] } = {}) => {
-    const actors = { holdings };
     for (const [index, id] of ids.entries()) {
         holdings(CHILDREN).hold("parent", id, makeKid());
         // SAFETY: this fixture supplies the roster fields used by the sweep; no turn methods are called.
@@ -46,6 +45,8 @@ const servicesFor = (ids: readonly string[], overrides: { readonly standing?: Re
         conversations: {
             holdings,
             running: (id: string) => overrides.running?.includes(id) ?? false,
+            // Nothing holds it: the retire's lease is granted.
+            send: () => ({ reply: true }),
             withLandLock: async <T>(_id: string, task: () => Promise<T>) => task(),
         },
         agents: {

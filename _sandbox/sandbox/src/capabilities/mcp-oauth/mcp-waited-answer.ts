@@ -69,14 +69,10 @@ const endedInWords = (body: ReadableStream<Uint8Array>, waited: WaitedCall, open
 };
 
 /**
- * The body to answer a tool call with, every message through `mask`. A JSON body is read whole here, so silence in it
+ * The body to answer a tool call with, every message through `change`. A JSON body is read whole here, so silence in it
  * rejects (`wentSilent`); an event stream goes out event by event, only whole ones, and ends in words if it goes silent.
  */
-export const waitedAnswer = async (
-    upstream: Response,
-    waited: WaitedCall,
-    mask: ((message: Json) => Promise<Json>) | undefined,
-): Promise<BodyInit | null> => {
+export const waitedAnswer = async (upstream: Response, waited: WaitedCall, change: (message: Json) => Promise<Json>): Promise<BodyInit | null> => {
     const { silence } = waited;
     silence.heard();
     if (upstream.body === null) {
@@ -98,7 +94,7 @@ export const waitedAnswer = async (
                 open.delete(JSON.stringify(one["id"]));
             }
         }
-        return mask === undefined ? message : mask(message);
+        return change(message);
     };
     const body = await changedAnswer(new Response(heard, { status: upstream.status, headers: upstream.headers }), passed);
     return body instanceof ReadableStream ? endedInWords(body, waited, open) : body;

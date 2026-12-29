@@ -4,6 +4,7 @@ import { runningJobsOf } from "../../tools/jobs/background-jobs.js";
 import { CHILDREN } from "../child-records.js";
 import { childBusy, ROSTER } from "../../../conversations/actor/subagent-roster.js";
 import type { PressureRelief } from "../../../system/resources/storage/disk-pressure.js";
+import { holdForRetire } from "../../../conversations/actor/retire-hold.js";
 import { boardCard } from "../../../conversations/registry/board-card.js";
 
 /** A child keeps its checkout warm for this long after its last turn, so a quick follow-up avoids a fresh checkout. */
@@ -61,7 +62,16 @@ const retireOne = async (services: RetirementServices, id: string): Promise<bool
         if (entry === undefined || composition === undefined || (await services.agentWorktrees.presence(id)) !== "present") {
             return false;
         }
-        await services.agentWorktrees.retire(id, composition.repos, entry.social.title?.text);
+        // The land lock holds off no turn, and the look at the disk yielded: one may have begun since.
+        const hold = holdForRetire(services, id, () => stillSafe(services, id));
+        if ("refusal" in hold) {
+            return false;
+        }
+        try {
+            await services.agentWorktrees.retire(id, composition.repos, entry.social.title?.text);
+        } finally {
+            hold.letGo();
+        }
         return true;
     });
 };

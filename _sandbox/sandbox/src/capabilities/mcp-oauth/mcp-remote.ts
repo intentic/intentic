@@ -6,7 +6,8 @@ import { forwardHeaders, REQUEST_REFRAMED, RESPONSE_REFRAMED } from "../../http/
 import type { CapabilitiesStore } from "../capabilities-store.js";
 import { createOpenCalls, credentialPrint, type OpenCall, type OpenCalls } from "../credentials/open-calls.js";
 import type { BearerOf } from "./mcp-renewal.js";
-import { REMOTE_SILENCE_MS, silenceLimit } from "./mcp-call-deadline.js";
+import { REMOTE_SILENCE_MS } from "./mcp-call-deadline.js";
+import { answeredYesOrNo, askedYesOrNo, type AskingSession, createAskingSessions } from "./mcp-person-asks.js";
 import { mcpSessionOf } from "./mcp-session.js";
 import { type CalledTool, failedCall, silentAnswers, type WaitedCall, waitedAnswer, wentSilent } from "./mcp-waited-answer.js";
 import { patientFetch } from "../../http/patient-fetch.js";
@@ -27,7 +28,8 @@ import { hasSecretReferences } from "../../secrets/secret-registry.js";
 // A tool call may run for as long as its server keeps talking (mcp-call-deadline.ts): it goes out with no limit but the
 // door's on silence, and is answered in words when that passes, as the last event of a stream that had begun
 // (mcp-waited-answer.ts). It holds the turn's watchdog from its first gate to the end of its answer, as every other
-// forwarded call does (turn-mounts.routes.ts held), or a loop's two minutes of silence would end the turn first.
+// forwarded call does (turn-mounts.routes.ts held), or a loop's two minutes of silence would end the turn first. A server
+// that asks the person something in the middle of a call is waited on for as long as they take (mcp-person-asks.ts).
 //
 // It is also where a `{{secret:…}}` reference in a tool call's arguments becomes its value, the one place every
 // runtime's call to the server passes (resolveCallSecrets): gated like a request to the server's host, so a secret whose
@@ -94,6 +96,7 @@ type RemoteTarget = { readonly kind: "remote"; readonly capability: string };
 
 export const createMcpRemoteEndpoint = (deps: RemoteDeps) => {
     const openCalls = deps.openCalls ?? createOpenCalls();
+    const asking = createAskingSessions();
     const stale = staleness(deps);
     openCalls.watch(stale);
     return async (target: RemoteTarget, c: Context<AppEnv>, call: MountCall): Promise<Response> => {
@@ -120,7 +123,8 @@ export const createMcpRemoteEndpoint = (deps: RemoteDeps) => {
         }
         try {
             const untilEnded = (letGo: () => void): void => void held.push(letGo);
-            const answer = await forward(deps, target, card.config.url, c, { ...call, signal: admitted.signal, untilEnded }, stale, opening);
+            const session = asking(JSON.stringify([call.conversationId, target.capability, c.req.header("mcp-session-id")]));
+            const answer = await forward(deps, target, card.config.url, c, { ...call, signal: admitted.signal, untilEnded, session }, stale, opening);
             return admitted.hold(answer);
         } catch (error) {
             admitted.release();
@@ -129,8 +133,9 @@ export const createMcpRemoteEndpoint = (deps: RemoteDeps) => {
     };
 };
 
-// `untilEnded` takes what to let go of once the answer has been read to its end, or will not be.
-type ForwardedCall = MountCall & { readonly untilEnded: (letGo: () => void) => void };
+// `untilEnded` takes what to let go of once the answer has been read to its end, or will not be; `session` is the client's
+// with this server.
+type ForwardedCall = MountCall & { readonly untilEnded: (letGo: () => void) => void; readonly session: AskingSession };
 
 const forward = async (
     deps: RemoteDeps,
@@ -157,7 +162,8 @@ const forward = async (
         if (read.kind !== "ok") {
             return refusal(c, call.name, `a request body is at most ${String(MCP_BODY_MAX / 1024 / 1024)} MiB`, 413);
         }
-        body = new Uint8Array(read.value);
+        body = answeredYesOrNo(new Uint8Array(read.value));
+        call.session.answered(body);
     }
     const calls = body === null ? [] : toolCallsIn(body);
     // A tool call is the one kind of request the turn waits on for long.
@@ -174,7 +180,7 @@ const forward = async (
     }
     // Counted from here, past the gates: a card may have waited on a person for longer than any server is given.
     const silenceMs = deps.silenceMs ?? REMOTE_SILENCE_MS;
-    const silence = calls.length === 0 ? undefined : silenceLimit(silenceMs);
+    const silence = calls.length === 0 ? undefined : call.session.silenceLimit(silenceMs);
     if (silence !== undefined) {
         call.untilEnded(silence.stop);
     }
@@ -192,7 +198,7 @@ const forward = async (
             : (deps.fetch ?? fetch)(url, { method, headers, body, redirect: "manual", signal });
     };
     try {
-        return await exchanged(deps, target, c, call.name, first.bearer, send, waited);
+        return await exchanged(deps, target, c, call, first.bearer, send, waited);
     } catch (error) {
         if (waited === undefined || !wentSilent(waited)) {
             throw error;
@@ -207,7 +213,7 @@ const exchanged = async (
     deps: RemoteDeps,
     target: RemoteTarget,
     c: Context<AppEnv>,
-    name: string,
+    { name, session }: ForwardedCall,
     bearer: string | undefined,
     send: (bearer: string | undefined) => Promise<Response>,
     waited: WaitedCall | undefined,
@@ -227,8 +233,11 @@ const exchanged = async (
     }
     const headers = forwardHeaders(upstream.headers, RESPONSE_REFRAMED);
     // Every message of the answer masked, a JSON body whole and an event stream event by event (http/rpc-answers.ts).
-    const body =
-        waited !== undefined ? await waitedAnswer(upstream, waited, deps.mask) : deps.mask === undefined ? upstream.body : await changedAnswer(upstream, deps.mask);
+    const change = async (message: Json): Promise<Json> => {
+        session.sent(message);
+        return askedYesOrNo(deps.mask === undefined ? message : await deps.mask(message));
+    };
+    const body = waited === undefined ? await changedAnswer(upstream, change) : await waitedAnswer(upstream, waited, change);
     return new Response(body, { status: upstream.status, headers });
 };
 

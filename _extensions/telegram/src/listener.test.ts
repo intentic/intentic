@@ -2,7 +2,7 @@ import { WORKSPACE_ROOT } from "@intentic/sandbox-contract";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
 import { TelegramApiError, type TelegramConnection, type TelegramMessage } from "./client.js";
-import { type GatewayCtx, REPLY_TIMING } from "@intentic/connector-runtime";
+import { type GatewayCtx, REPLY_TIMING, unsentReplies } from "@intentic/connector-runtime";
 import { createTelegramListener } from "./listener.js";
 
 const SELF_ID = 777;
@@ -13,6 +13,7 @@ const fakeConnection = (calls: { method: string; body: object }[]): TelegramConn
     botToken: "token",
     selfId: SELF_ID,
     username: SELF_NAME,
+    hearing: () => true,
     listen: () => {},
     call: async <T>(method: string, body?: object): Promise<T> => {
         calls.push({ method, body: body ?? {} });
@@ -20,19 +21,23 @@ const fakeConnection = (calls: { method: string; body: object }[]): TelegramConn
     },
 });
 
-const fakeCtx = (): { ctx: GatewayCtx; dispatched: Record<string, unknown>[]; streamed: Record<string, unknown>[] } => {
+const fakeCtx = (): { ctx: GatewayCtx; dispatched: Record<string, unknown>[]; streamed: Record<string, unknown>[]; owed: object[] } => {
     const dispatched: Record<string, unknown>[] = [];
     const streamed: Record<string, unknown>[] = [];
+    const owed: object[] = [];
     return {
         dispatched,
         streamed,
+        owed,
         ctx: {
+            unsent: unsentReplies({ owe: async (handed) => void owed.push(handed) }),
             // The listener never reaches past its daemon client; any touch of the process api fails by name.
             api: unstubbed<GatewayCtx["api"]>("api", {}),
             log: { info: () => {}, warn: () => {}, error: () => {} },
             workspaceRoot: WORKSPACE_ROOT,
             daemon: {
                 state: async () => ({ automations: [], connectors: [] }),
+                owe: async () => {},
                 dispatch: async (message) => void dispatched.push(message as Record<string, unknown>),
                 dispatchStreaming: async (message, onFrame) => {
                     streamed.push(message as Record<string, unknown>);
@@ -217,4 +222,36 @@ test("a card's Stop asks the daemon as the person who pressed it, and answers on
     expect(stops).toEqual([{ conversationId: "conv-1", author: { id: "43", name: "Bo" } }]);
     expect(answers()).toContainEqual({ callback_query_id: "q1", text: "That one has already finished." });
     running.resolve();
+});
+
+// Every sendMessage failing so, every other call taken: what the daemon was handed, and the reactions the message got.
+const answeredWhile = async (error: Error) => {
+    const calls: { method: string; body: object }[] = [];
+    const { ctx, owed } = fakeCtx();
+    const taken = fakeConnection(calls);
+    const connection: TelegramConnection = {
+        ...taken,
+        call: async <T>(method: string, body?: object): Promise<T> => {
+            if (method === "sendMessage") {
+                throw error;
+            }
+            return taken.call<T>(method, body);
+        },
+    };
+    createTelegramListener(ctx, () => new Map([["token", connection]])).onUpdate(connection, { update_id: 1, message: message({ text: `@${SELF_NAME} deploy?` }) });
+    const reactions = () => calls.filter(({ method }) => method === "setMessageReaction").map(({ body }) => (body as { reaction: { emoji: string }[] }).reaction[0]?.emoji);
+    await waitFor(() => expect(reactions().length).toBeGreaterThan(1));
+    return { owed, reactions: reactions() };
+};
+
+test("an answer Telegram could not be reached for is handed to the daemon for its thread, and the message is done", async () => {
+    const { owed, reactions } = await answeredWhile(new TypeError("fetch failed", { cause: Object.assign(new Error("getaddrinfo ENOTFOUND api.telegram.org"), { code: "ENOTFOUND" }) }));
+    expect(owed).toMatchObject([{ channelId: String(message({}).chat.id), thread: String(message({}).message_id), replies: [{ text: "on it" }] }]);
+    expect(reactions).toEqual(["👀", "👌"]);
+});
+
+test("an answer Telegram may have posted is not sent again, and the message is not marked done", async () => {
+    const { owed, reactions } = await answeredWhile(new TypeError("fetch failed", { cause: Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" }) }));
+    expect(owed).toEqual([]);
+    expect(reactions).toEqual(["👀", "😢"]);
 });
