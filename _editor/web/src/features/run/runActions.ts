@@ -13,10 +13,10 @@ import { operationAt, runOperation, useOperations } from "../../workbench/operat
 import type { RunItem, RunLane } from "./runLanes";
 import type { RunRow } from "./runRows";
 
-/* WHAT THE APPS VIEW'S ROWS PRESS, made once by the view and handed to every row: the computers' presses kept in the
-   operations ledger (useRunPresses), the sandbox's Run and Stop and their refusal, the one row open at a time and the
-   log it follows. One owner, so a refusal is said once at the top of the view however many rows could have caused it,
-   and opening a row closes the one open on another lane. A sandbox row's presses are its app's, under the key
+/* WHAT THE CARDS OF THE READER'S OWN APPS PRESS (own/OwnAppCard.vue), made once by the view: the computers' presses kept in
+   the operations ledger (useRunPresses), the sandbox's Run and Stop and their refusal, the one app in one place whose
+   details are open, and the log they follow. One owner, so a refusal is said once at the top of the view however many
+   cards could have caused it, and opening one's details closes another's. A sandbox app's presses are under the key
    its preview's tab reads (models/preview/previewPresses.ts): a Run pressed here holds that tab's Start too. */
 
 interface Live {
@@ -24,7 +24,7 @@ interface Live {
     readonly stop: (target: PreviewTarget) => Promise<void>;
 }
 
-// The row open now: its lane's place and its key there.
+// Whose details are open now: its lane's place and its key there.
 interface OpenRow {
     readonly place: string;
     readonly key: string;

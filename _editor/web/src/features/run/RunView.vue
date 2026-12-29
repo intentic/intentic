@@ -1,15 +1,14 @@
-<!-- THE APPS VIEW (the Run view until 2026-12-19, still at /ext/run so pins and links keep working): every app the
-     repositories declare, where it runs, and what can be started where. One lane per place an app runs, the sandbox
-     first and then each of the owner's computers, so a program running natively on another machine is in sight beside the
-     sandbox's own servers; the computers with nothing to list are a line each under them. With more than one place, what
-     fell over or runs on any of them leads the page, since that is what the tile's badge counted (runIndex.ts nowFirst). Beside the lanes, an index of
-     the places (runIndex.ts, `?show=`), once there is more than one. An app's window is its preview; its address, ports
-     and Share are the details its row opens to, and every port the sandbox listens on is behind the Ports action. The
-     repository picker at the top right narrows every lane to one repository, the open project to its own; a link from a
-     repository's row in the Workspace arrives picked. It narrows what repositories declare and never the programs with a
-     window installed in a place (apps/), which lead its lane as a dock: a pick is remembered across visits, so hiding
-     them behind one hid them for good. Get apps, beside the picker, puts the catalog in the lanes' place, and an app's
-     page in the catalog's, each with its own address (apps/appsRoute.ts). -->
+<!-- THE APPS VIEW (the Run view until 2026-12-19, still at /ext/run so pins and links keep working): every app there is to
+     open or start, as icons in one grid. First the apps of the reader's own repositories, on a pane of glass, one icon each
+     whichever machine it runs on (own/OwnApps.vue); then the programs installed in each place, the sandbox and then each of
+     the owner's computers (apps/AppDock.vue). Until 2026-12-29 it was a lane per place, icons over rows on each, and an app
+     was a row in up to three of them. Beside the page, an index of what needs somebody, what runs and the places
+     (runIndex.ts, `?show=`), once there is more than one place. An app's window is its preview; its address, ports and log
+     are the details its card holds, and every port the sandbox listens on is behind the Ports action. The repository picker
+     at the top right narrows the reader's own apps to one repository, the open project to its own; a link from a
+     repository's row in the Workspace arrives picked. It never narrows the installed programs: a pick is remembered across
+     visits, so hiding them behind one hid them for good. Get apps, beside the picker, puts the catalog in the page's place,
+     and an app's page in the catalog's, each with its own address (apps/appsRoute.ts). -->
 <script setup lang="ts">
 import { deviceOfPlace } from "@intentic/sandbox-contract/schemas/native-apps";
 import { RUN_TARGETS_FILE } from "@intentic/sandbox-contract/schemas/run-targets";
@@ -26,8 +25,7 @@ import {
     providePageBack,
     RepoPicker,
     type RepoPickerAll,
-    RowGroup,
-    SkeletonRows,
+    Section,
     SplitView,
     ui,
     useDevice,
@@ -46,17 +44,17 @@ import { useWorkspaceTabs } from "../../models/workspace/tabs/useWorkspaceTabs";
 import FixWithAgent from "../../parts/fleet/FixWithAgent.vue";
 import { sectionReachable } from "../../workbench/views/registry";
 import AppPage from "./apps/AppPage.vue";
+import AppDock from "./apps/AppDock.vue";
 import { APPS_ROUTE, useAppsRoute } from "./apps/appsRoute";
+import { blockWords, placeName } from "./apps/appWords";
 import GetApps from "./apps/GetApps.vue";
+import { ICON_GRID } from "./apps/iconGrid";
 import { appPlaceOfLane, placesWithApps } from "./apps/nativeApps";
 import { APP_PRESSES, APPS_STATE, useAppPresses, useNativeApps } from "./apps/useNativeApps";
 import { RUN_ACTIONS, useRunActions } from "./runActions";
+import OwnApps from "./own/OwnApps.vue";
 import { showOf } from "./runIndex";
-import RunBadge from "./RunBadge.vue";
-import RunItemRow from "./RunItemRow.vue";
-import RunLane from "./RunLane.vue";
 import { hiddenActive, narrowLanes, runningCount } from "./runLanes";
-import RunQuiet from "./RunQuiet.vue";
 import RunRail from "./RunRail.vue";
 import { SANDBOX } from "./runRows";
 import { useRunIndex } from "./useRunIndex";
@@ -69,7 +67,7 @@ const router = useRouter();
 
 // Mounted is shown: the live sandbox apps and the computers' lists are read while the view is up, and no longer.
 const visible = ref(true);
-// The programs with a window installed in each place: every place with one is a lane, for its dock.
+// The programs with a window installed in each place: every place with one is a lane, for them.
 const nativeApps = useNativeApps(visible);
 const docked = computed(() => new Set([...placesWithApps(nativeApps.state.value)].map((place) => deviceOfPlace(place) ?? SANDBOX)));
 const { declared, readError, readAgain, repos, live, lanes: allLanes } = useRunLanes(visible, undefined, docked);
@@ -91,10 +89,9 @@ const lanes = computed(() => narrowLanes(allLanes.value, picked.value, docked.va
 const hidden = computed(() => hiddenActive(allLanes.value, lanes.value));
 // Read: the files have answered (or failed to). Before that an empty view is only not known yet.
 const read = computed(() => declared.value !== undefined || readError.value !== undefined);
-// THE LANES ARE DRAWN ONCE, WHOLE. What stands over a lane's rows comes with other answers than the rows do (the dock of
-// what is installed there, the apps on its ports), and a second place brings the index over them all: each drawn as it
-// came, the rows moved down three times under the finger reaching for them (2026-12-26). A phone's: a wide window has
-// each as it comes, as ever.
+// THE PAGE IS DRAWN ONCE, WHOLE. Its parts come with different answers (what the files declare, what is installed, the
+// apps on the ports), and a second place brings the index over them all: each drawn as it came, what stood under it moved
+// down three times under the finger reaching for it (2026-12-26). A phone's: a wide window has each as it comes, as ever.
 const { mobile } = useDevice();
 const standing = useStanding(
     read,
@@ -102,8 +99,8 @@ const standing = useStanding(
 );
 
 // What the page shows of all that, and the column beside it that says so (useRunIndex.ts).
-const index = useRunIndex({ route, router, all: allLanes, lanes, picked, state: nativeApps.state, read: standing });
-const { scope, search, groups, shown, quiet, bare } = index;
+const index = useRunIndex({ route, router, all: allLanes, picked, state: nativeApps.state, read: standing });
+const { scope, search, at, own, installed, under, bare } = index;
 
 const repoOptions = computed<PickerOption[]>(() =>
     inProject.value.map(({ repo, declared: file }) => {
@@ -195,17 +192,20 @@ const more = computed((): ActionItem[] => {
     ];
 });
 
-// Nothing says how to run anything: no place at all, or, with a repository picked, nothing of it on any (the programs
-// installed in a place are drawn all the same). Said on the page of every place alone.
+// Nothing says how to run anything: no app and no program at all, or, with a repository picked, nothing of it (the
+// programs installed in a place are drawn all the same). Said on the page of everything alone.
 const nothing = computed(() => {
-    if (!standing.value || broken.value.length > 0 || index.scope.value.kind !== `all` || index.search.value.trim() !== ``) {
+    if (!standing.value || broken.value.length > 0 || scope.value.kind !== `all` || search.value.trim() !== ``) {
         return false;
     }
     const repo = picked.value;
-    return repo === undefined
-        ? lanes.value.length === 0
-        : !lanes.value.some((lane) => lane.idle.length + lane.runnable.length > 0 || lane.active.some((item) => item.repo === repo));
+    return repo === undefined ? own.value.length + installed.value.length === 0 : !own.value.some(({ spots }) => spots[0].item.repo === repo);
 });
+
+// Computers whose list could not be read, on the page that speaks for them: an app missing there is not one that is down.
+const unread = computed(() => under.value.flatMap(({ place, listError }) => (listError === undefined ? [] : [{ place, reason: listError }])));
+// Why the computer the page is about takes no run now, and where that is changed.
+const blocked = computed(() => under.value.find(({ place, block }) => place === at.value && block !== undefined));
 
 const makeRunnable = (): void => {
     if (picked.value !== undefined) {
@@ -271,6 +271,13 @@ const EXAMPLE = `{
                     <FixWithAgent :fix="runFileFix({ repo: entry.repo, reason: entry.error!, title: t(`run.view.fileUnreadable`) })" />
                 </template>
             </Notice>
+            <Notice v-for="{ place, reason } in unread" :key="place" tone="warning" size="sm">{{ t(`run.view.listFailed`, { device: place, reason }) }}</Notice>
+            <Notice v-if="blocked?.block !== undefined" tone="info" size="sm">
+                {{ placeName(blocked.place) }}: {{ blockWords(blocked.block) }}
+                <template v-if="blocked.block !== `offline`" #actions>
+                    <RouterLink :to="here(page.capabilities(blocked.place))" :class="ui.textButton()">{{ t(`run.view.openCard`) }}</RouterLink>
+                </template>
+            </Notice>
             <Notice v-if="actions.sandboxFailure.value !== undefined" tone="danger" size="sm">
                 {{ actions.sandboxFailure.value.text }}
                 <template v-if="actions.sandboxFailure.value.fix !== undefined" #actions><FixWithAgent :fix="actions.sandboxFailure.value.fix" /></template>
@@ -288,13 +295,15 @@ const EXAMPLE = `{
         <template #detail>
             <GetApps v-if="screen.kind === `catalog`" :state="nativeApps.state.value" :place="placeAsked" />
             <AppPage v-else-if="screen.kind === `app`" :state="nativeApps.state.value" :listing :wanted="placeAsked?.place" />
-            <!-- A container, for the rows' columns: they stand by the width the index leaves them, not the window's. -->
-            <div v-else class="@container flex flex-col gap-7">
-                <!-- A lane as RunLane draws one: its place named over its targets, each a line and its press. -->
-                <RowGroup v-if="!standing">
-                    <template #label><span class="skeleton inline-block h-2 w-24 align-middle" /></template>
-                    <SkeletonRows :rows="3" :lead="false" control />
-                </RowGroup>
+            <div v-else class="flex flex-col gap-8">
+                <Section v-if="!standing">
+                    <template #label><span class="skeleton inline-block h-2 w-32 align-middle" /></template>
+                    <div class="p-2.5" :class="ICON_GRID" aria-hidden="true">
+                        <span v-for="icon in 6" :key="icon" class="flex flex-col items-center gap-2 py-2">
+                            <span class="skeleton size-11 rounded-xl" /><span class="skeleton h-2 w-12" />
+                        </span>
+                    </div>
+                </Section>
                 <!-- Nothing says how to run it: an agent can work that out, or the file can be written by hand. -->
                 <EmptyState
                     v-if="nothing"
@@ -311,26 +320,25 @@ const EXAMPLE = `{
                 </EmptyState>
 
                 <template v-if="standing || !mobile">
-                    <RowGroup v-for="group in groups" :key="group.key" :label="group.label" :data-run-group="group.key">
-                        <template #info><RunBadge :badge="group.badge" /></template>
-                        <RunItemRow
-                            v-for="{ place, block, item } in group.items"
-                            :key="`${place}:${item.key}`"
-                            :place="place"
-                            :block="block"
-                            :item="item"
-                            :show-repo="picked === undefined"
-                            show-place
-                        />
-                    </RowGroup>
-                    <RunLane
-                        v-for="place in shown"
-                        :key="place.lane.place"
-                        :place="place"
-                        :show-repo="picked === undefined"
-                        :on="index.page.value"
+                    <OwnApps
+                        v-if="own.length > 0"
+                        :apps="own"
+                        :every="index.every.value"
+                        :at="at"
+                        :badge="index.badge.value"
+                        :show-repo="picked === undefined && inProject.length > 1"
+                        :fold="scope.kind === `all` && search.trim() === ``"
                     />
-                    <RunQuiet v-if="quiet.length > 0" :lanes="quiet" :show-repo="picked === undefined" />
+                    <template v-if="nativeApps.state.value !== undefined">
+                        <AppDock
+                            v-for="{ lane, dock } in installed"
+                            :key="lane.place"
+                            :items="dock"
+                            :lane="lane.place"
+                            :place="nativeApps.state.value.places.find((info) => info.place === appPlaceOfLane(lane.place))"
+                            :state="nativeApps.state.value"
+                        />
+                    </template>
                 </template>
 
                 <EmptyState v-if="bare !== undefined" size="page" class="py-10" :title="bare">

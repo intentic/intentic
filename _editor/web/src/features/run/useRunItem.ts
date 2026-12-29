@@ -10,8 +10,8 @@ import type { RunActions } from "./runActions";
 import type { RunItem } from "./runLanes";
 import { provenanceOf, SANDBOX } from "./runRows";
 
-/* WHAT ONE APP ON A LANE SAYS AND DOES, whichever way it is drawn: a line in three columns that opens in place
-   (RunItemRow.vue), or a phone's row with one press and a sheet of the rest (RunItemPhone.vue). */
+/* WHAT ONE APP SAYS AND DOES IN ONE PLACE, for the card its icon opens (own/OwnAppCard.vue): its state and how it runs
+   there, what can be done with it, and what its details hold. */
 
 export function useRunItem(at: { readonly place: () => string; readonly item: () => RunItem }, actions: RunActions) {
     const t = useT();
@@ -75,9 +75,6 @@ export function useRunItem(at: { readonly place: () => string; readonly item: ()
         ];
         return parts.join(` · `);
     });
-    // The line under the name: how it runs while it does, what it is otherwise.
-    const line = computed(() => facts.value ?? about.value);
-
     // Its state, leading the line: words and a tone.
     const state = computed((): { words: string; tone: Signal } | undefined => {
         if (job.value) {
@@ -166,20 +163,11 @@ export function useRunItem(at: { readonly place: () => string; readonly item: ()
     const command = computed(() => (inSandbox.value || job.value ? row.value?.command : row.value?.build));
     // A job at work is read in its terminal, and leaves what it printed when it ends.
     const logged = computed(() => !inSandbox.value && run.value !== undefined && !(job.value && item.value.state === `running`));
-    // The whole description, when the closed line said how it runs instead.
-    const fullAbout = computed(() => (facts.value === undefined ? undefined : about.value));
     // Its details while it runs here: the address its preview opens and Share hands out, and the ports it listens on.
     const address = computed(() => (item.value.state === `idle` ? undefined : live.value?.url));
     const ports = computed(() => (item.value.state === `idle` ? [] : (live.value?.servers.map((server) => server.port) ?? [])));
-    const opens = computed(
-        () =>
-            fullAbout.value !== undefined ||
-            command.value !== undefined ||
-            logged.value ||
-            address.value !== undefined ||
-            ports.value.length > 0 ||
-            (about.value?.length ?? 0) > 80,
-    );
+    // Whether its details hold anything.
+    const opens = computed(() => command.value !== undefined || logged.value || built.value !== undefined || address.value !== undefined || ports.value.length > 0);
 
     // Share goes through the one call site every app's Share does (models/runs/shareApp.ts), whose dialog says what happened.
     const share = (from: HTMLElement | undefined): Promise<void> => shareApp({ title: name.value, url: address.value, port: ports.value[0] }, from);
@@ -212,9 +200,8 @@ export function useRunItem(at: { readonly place: () => string; readonly item: ()
         name,
         state,
         built,
-        line,
+        facts,
         about,
-        fullAbout,
         up,
         again,
         sandboxBusy,

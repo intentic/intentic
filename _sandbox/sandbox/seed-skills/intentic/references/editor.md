@@ -19,7 +19,7 @@ while hands-off (**Accept** for Land, **Back up** for Push). The table is in
 | **Agents** | the board: every conversation as a card in the lanes **Attention**, **Active**, **Finished** (`agents-board.md`) |
 | **Workspace** | the file tree, and the Changes panel where work is committed (hands-off: **What changed**, there only while something needs a look) |
 | **Messages** | the sandbox's contacts and a thread with each (**Contacts**, its **Public card**) |
-| **Apps** (`/ext/run`) | every app the repositories declare and every server the sandbox runs, one lane for the sandbox and one per computer, each with Run, Stop, Preview, its address, Share and ports |
+| **Apps** (`/ext/run`) | every app the repositories declare and every server the sandbox runs, one icon each at the top; an icon's card has Run for each machine it can run on, and Stop, Preview, Screen, Share, its address, ports and log where it is up. Under them, the programs installed in the sandbox and on each computer |
 | **Inbox** (`/ext/inbox`) | problems found in the work, below |
 | **Asks** (`/ext/asks`) | everything waiting on a person's answer, below |
 | **Automations**, **Workflows** | what starts by itself (`automations-and-extensions.md`). Workflows is an extension that designs chains of steps |

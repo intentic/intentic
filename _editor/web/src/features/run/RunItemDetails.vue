@@ -1,9 +1,8 @@
-<!-- What a row on an Apps lane opens to: the whole description, in the sandbox its address, ports and Share, what it runs, and
-     on a computer the log of its run there, followed while open. -->
+<!-- What an app's card keeps behind Details for one place: in the sandbox its address and ports, what it runs, and on a
+     computer what its build was made from and the log of its run there, followed while open. -->
 <script setup lang="ts">
-import { Button, Icon, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, inject } from "vue";
+import { inject } from "vue";
 import FixWithAgent from "../../parts/fleet/FixWithAgent.vue";
 import { RUN_ACTIONS } from "./runActions";
 import type { RunItemView } from "./useRunItem";
@@ -13,25 +12,15 @@ const t = useT();
 const { of } = defineProps<{ of: RunItemView }>();
 
 const actions = inject(RUN_ACTIONS)!;
-// A phone shows these over the row's presses, Share among them.
-const { mobile } = useDevice();
-const { job, inSandbox, built, about, fullAbout, command, logged, address, ports, share, lines, failedFix } = of;
-// Under a phone's sheet the row's own line is out of sight, and was cut to one.
-const words = computed(() => (mobile.value ? about.value : fullAbout.value));
+const { job, inSandbox, built, command, logged, address, ports, lines, failedFix } = of;
 </script>
 
 <template>
     <div class="flex flex-col gap-2.5">
-        <p v-if="words !== undefined" class="text-xs text-muted">{{ words }}</p>
         <p v-if="built !== undefined" class="text-2xs text-subtle"><span v-tooltip="built.tip">{{ built.words }}</span></p>
         <div v-if="address !== undefined" class="flex flex-col gap-1">
             <span class="text-2xs text-subtle">{{ t(`run.view.address`) }}</span>
-            <div class="flex min-w-0 items-center gap-2">
-                <code class="min-w-0 flex-1 truncate font-mono text-2xs text-content">{{ address }}</code>
-                <Button v-if="!mobile" :label="t(`run.view.share`)" tier="quiet" size="small" @click="share($event.currentTarget)">
-                    <template #icon><Icon name="share" class="mr-1.5 text-2xs" /></template>
-                </Button>
-            </div>
+            <code class="truncate font-mono text-2xs text-content">{{ address }}</code>
         </div>
         <div v-if="ports.length > 0" class="flex flex-col gap-1">
             <span class="text-2xs text-subtle">{{ t(`run.view.ports`, {}, ports.length) }}</span>

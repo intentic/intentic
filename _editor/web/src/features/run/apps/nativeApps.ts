@@ -19,7 +19,7 @@ import { SANDBOX } from "../runRows";
 
 /* THE APPS VIEW'S PROGRAMS WITH A WINDOW, read: one GET /apps answer (AppsState) made into what each part of the view
    draws. Pure, so every rule here is a test, not a screenshot.
-   - A lane's dock: the apps installed in its place, and the installs on their way there.
+   - A place's dock (AppDock.vue): the apps installed there, and the installs on their way.
    - Get apps: the catalog's shelves, and how each listing would run in the place the tiles answer for.
    - An app's page: one row per place, with the ways it could run there, what is installed, and the job going there. */
 
@@ -55,7 +55,7 @@ export interface DockItem {
     readonly problem: string | undefined;
 }
 
-// A place's apps as its lane's dock draws them: what is installed there in the sources' order, then the installs on
+// A place's apps as its dock draws them: what is installed there in the sources' order, then the installs on
 // their way (a pending one greyed, with its ring), then those that failed (marked) until their source lets them go.
 export const dockOf = (state: AppsState, place: AppPlace): DockItem[] => {
     const jobs = state.jobs.filter((job) => job.place === place);

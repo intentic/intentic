@@ -19020,10 +19020,7 @@
             "offlineShort": "Schläft oder offline",
             "switchOffShort": "„Programme ausführen“ ist aus",
             "agentTooOldShort": "Sein Agent ist zu alt, um Programme auszuführen",
-            "runHere": "Hier ausführen…",
-            "runHereLabel": "Eine App auf {device} ausführen",
             "nothingHere": "Hier läuft gerade nichts.",
-            "waiting": "{count} App wartet darauf. | {count} Apps warten darauf.",
             "showMore": "{count} weitere anzeigen",
             "notDeclared": "In keiner run.json deklariert",
             "startedAgo": "gestartet {ago}",
@@ -19040,14 +19037,17 @@
             "allApps": "Alle Apps",
             "runsOn": "Läuft auf",
             "needsAttention": "Braucht Aufmerksamkeit",
-            "otherComputers": "Weitere Computer",
-            "elsewhere": "Für einen anderen Computer eingerichtet",
             "nothingRunning": "Nichts läuft",
             "nothingNeeds": "Nichts braucht Aufmerksamkeit",
             "noMatch": "Keine App hier passt zu „{query}“",
             "lookInGetApps": "In „Apps holen“ suchen",
             "show": "Was gezeigt wird",
-            "landsBehind": "{count} Landung im Rückstand | {count} Landungen im Rückstand"
+            "landsBehind": "{count} Landung im Rückstand | {count} Landungen im Rückstand",
+            "fromRepositories": "Aus Ihren Repositorys",
+            "runOnHeading": "Ausführen auf",
+            "runOnPlace": "Auf {place} ausführen",
+            "runInTheSandbox": "In der Sandbox ausführen",
+            "onPlaces": "auf {count} Rechner | auf {count} Rechnern"
         },
         "badge": {
             "failed": "{count} mit Fehler beendet | {count} mit Fehler beendet",
@@ -19149,7 +19149,9 @@
             "elsewhereAll": "Alle {count} zeigen",
             "inSandbox": "In {name}",
             "inSandboxSignedIn": "In {name}, mit Anmeldung und Einstellungen",
-            "copyHere": "Hierher kopieren"
+            "copyHere": "Hierher kopieren",
+            "installedInSandbox": "In der Sandbox installiert",
+            "installedOn": "Auf {place} installiert"
         }
     },
     "shareLinks": {

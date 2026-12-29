@@ -14,10 +14,10 @@ import { type RunRow, runRowsOf, runsAt, SANDBOX, undeclaredRow } from "./runRow
    - `idle`: what can be started there and is not running, a job that is done included. A computer target appears on the
      lane of the computer its file names, or on every computer when it names none, so a lane is not a copy of every other
      lane.
-   - `elsewhere`: the rest that could start on this computer, each set up for another one: listed on the computer's own
-     page (runIndex.ts), so picking a computer shows everything it can run.
-   - `runnable`: every computer target in scope, whatever computer it names, for the lane's own "Run…" choice: the way to
-     run one somewhere other than its default from the page of every place. */
+   - `elsewhere`: the rest that could start on this computer, each set up for another one: one more machine on that app's
+     card, and on the computer's own page everything it can run.
+   - `runnable`: every computer target in scope, whatever computer it names: what makes a computer with nothing on it a lane.
+   The page draws them turned about, an icon for each app with its places under it (own/ownApps.ts). */
 
 export type RunDevice = RunTargetsList[`devices`][number];
 

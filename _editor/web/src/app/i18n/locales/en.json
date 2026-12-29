@@ -19020,10 +19020,7 @@
             "offlineShort": "Asleep or offline",
             "switchOffShort": "\"Run programs\" is off",
             "agentTooOldShort": "Its agent is too old to run programs",
-            "runHere": "Run here…",
-            "runHereLabel": "Run an app on {device}",
             "nothingHere": "Nothing runs here right now.",
-            "waiting": "{count} app waits for it. | {count} apps wait for it.",
             "showMore": "Show {count} more",
             "notDeclared": "Not declared in any run.json",
             "startedAgo": "started {ago}",
@@ -19040,14 +19037,17 @@
             "allApps": "All apps",
             "runsOn": "Runs on",
             "needsAttention": "Needs attention",
-            "otherComputers": "Other computers",
-            "elsewhere": "Set up for another computer",
             "nothingRunning": "Nothing is running",
             "nothingNeeds": "Nothing needs attention",
             "noMatch": "No app here matches “{query}”",
             "lookInGetApps": "Look in Get apps",
             "show": "What to show",
-            "landsBehind": "{count} land behind | {count} lands behind"
+            "landsBehind": "{count} land behind | {count} lands behind",
+            "fromRepositories": "From your repositories",
+            "runOnHeading": "Run on",
+            "runOnPlace": "Run on {place}",
+            "runInTheSandbox": "Run in the sandbox",
+            "onPlaces": "on {count} machine | on {count} machines"
         },
         "badge": {
             "failed": "{count} stopped with an error | {count} stopped with an error",
@@ -19149,7 +19149,9 @@
             "elsewhereAll": "Show all {count}",
             "inSandbox": "In {name}",
             "inSandboxSignedIn": "In {name}, with its sign-in and settings",
-            "copyHere": "Copy it here"
+            "copyHere": "Copy it here",
+            "installedInSandbox": "Installed in the sandbox",
+            "installedOn": "Installed on {place}"
         }
     },
     "shareLinks": {

@@ -19020,10 +19020,7 @@
             "offlineShort": "En veille ou hors ligne",
             "switchOffShort": "« Exécuter des programmes » est désactivé",
             "agentTooOldShort": "Son agent est trop ancien pour exécuter des programmes",
-            "runHere": "Exécuter ici…",
-            "runHereLabel": "Exécuter une app sur {device}",
             "nothingHere": "Rien ne tourne ici pour le moment.",
-            "waiting": "{count} app l'attend. | {count} apps l'attendent.",
             "showMore": "Afficher {count} de plus",
             "notDeclared": "Déclaré dans aucun run.json",
             "startedAgo": "démarré {ago}",
@@ -19040,14 +19037,17 @@
             "allApps": "Toutes les apps",
             "runsOn": "S'exécute sur",
             "needsAttention": "Demande votre attention",
-            "otherComputers": "Autres ordinateurs",
-            "elsewhere": "Prévues pour un autre ordinateur",
             "nothingRunning": "Rien n'est en cours",
             "nothingNeeds": "Rien ne demande votre attention",
             "noMatch": "Aucune app ici ne correspond à « {query} »",
             "lookInGetApps": "Chercher dans Obtenir des apps",
             "show": "Quoi afficher",
-            "landsBehind": "{count} intégration de retard | {count} intégrations de retard"
+            "landsBehind": "{count} intégration de retard | {count} intégrations de retard",
+            "fromRepositories": "De vos dépôts",
+            "runOnHeading": "Lancer sur",
+            "runOnPlace": "Lancer sur {place}",
+            "runInTheSandbox": "Lancer dans le sandbox",
+            "onPlaces": "sur {count} machine | sur {count} machines"
         },
         "badge": {
             "failed": "{count} arrêté sur une erreur | {count} arrêtés sur une erreur",
@@ -19149,7 +19149,9 @@
             "elsewhereAll": "Afficher les {count}",
             "inSandbox": "Dans {name}",
             "inSandboxSignedIn": "Dans {name}, avec sa connexion et ses réglages",
-            "copyHere": "La copier ici"
+            "copyHere": "La copier ici",
+            "installedInSandbox": "Installées dans le sandbox",
+            "installedOn": "Installées sur {place}"
         }
     },
     "shareLinks": {

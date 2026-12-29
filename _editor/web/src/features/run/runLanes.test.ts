@@ -2,7 +2,6 @@ import type { DeviceRun, RepoRunTargets } from "@intentic/sandbox-contract/schem
 import { RunTargetsFileSchema, SANDBOX_JOB_DEVICE } from "@intentic/sandbox-contract/schemas/run-targets";
 import { appTargets, runnerPortTarget } from "../../models/preview/previewModel";
 import { hiddenActive, narrowLanes, type RunDevice, runLanesOf, runningCount } from "./runLanes";
-import { isQuiet } from "./runIndex";
 import { SANDBOX } from "./runRows";
 
 // The Apps view's lanes: the sandbox and each computer, what runs on each whoever started it, and what could start there.
@@ -185,7 +184,6 @@ test(`a job is on its computer's lane, asleep or not: at work, then what it came
     const [never, ...rest] = lanes(undefined);
     expect(rest).toEqual([]);
     expect([never!.place, never!.block, never!.idle.map((item) => [item.key, item.state])]).toEqual([`rog`, `offline`, [[`os/install`, `idle`]]]);
-    expect(isQuiet({ lane: never!, dock: [] })).toBe(false);
     expect(narrowLanes([never!], `os`).map((lane) => lane.place)).toEqual([`rog`]);
 
     const [working] = lanes({ ...ran({}), terminals: [{ repo: `os`, target: `install`, session: `job-run-os-install-rog` }] });

@@ -1,7 +1,7 @@
-<!-- THE INDEX beside the lanes: every app, what needs somebody, what runs, then each place apps run. A row's number is its
+<!-- THE INDEX beside the page: every app, what needs somebody, what runs, then each place apps run. A row's number is its
      part of the badge on the tile that led here, in the same chip, so the tile's number is followed to the row it is about;
      a point is about programs with a window, which that number leaves out (runIndex.ts). A way around the page, never a step
-     before it. Typing finds an app across every place. Too narrow for a column, it is one line of tabs over the lanes, the
+     before it. Typing finds an app across every place. Too narrow for a column, it is one line of tabs over the page, the
      same numbers on them, beside the same field; a phone has room for one of the two, the field while an app is looked
      for. -->
 <script setup lang="ts">

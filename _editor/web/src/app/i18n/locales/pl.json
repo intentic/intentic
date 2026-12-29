@@ -19020,10 +19020,7 @@
             "offlineShort": "Uśpiony lub offline",
             "switchOffShort": "„Uruchamianie programów” jest wyłączone",
             "agentTooOldShort": "Jego agent jest za stary, by uruchamiać programy",
-            "runHere": "Uruchom tutaj…",
-            "runHereLabel": "Uruchom aplikację na {device}",
             "nothingHere": "Nic tu teraz nie działa.",
-            "waiting": "{count} aplikacja na niego czeka. | {count} aplikacje na niego czekają. | {count} aplikacji na niego czeka.",
             "showMore": "Pokaż {count} więcej",
             "notDeclared": "Niezadeklarowany w żadnym run.json",
             "startedAgo": "uruchomiony {ago}",
@@ -19040,14 +19037,17 @@
             "allApps": "Wszystkie aplikacje",
             "runsOn": "Działa na",
             "needsAttention": "Wymaga uwagi",
-            "otherComputers": "Inne komputery",
-            "elsewhere": "Ustawione dla innego komputera",
             "nothingRunning": "Nic nie działa",
             "nothingNeeds": "Nic nie wymaga uwagi",
             "noMatch": "Żadna aplikacja tutaj nie pasuje do „{query}”",
             "lookInGetApps": "Szukaj w Pobierz aplikacje",
             "show": "Co pokazać",
-            "landsBehind": "{count} lądowanie w tyle | {count} lądowania w tyle | {count} lądowań w tyle"
+            "landsBehind": "{count} lądowanie w tyle | {count} lądowania w tyle | {count} lądowań w tyle",
+            "fromRepositories": "Z twoich repozytoriów",
+            "runOnHeading": "Uruchom na",
+            "runOnPlace": "Uruchom na {place}",
+            "runInTheSandbox": "Uruchom w sandboxie",
+            "onPlaces": "na {count} maszynie | na {count} maszynach | na {count} maszynach"
         },
         "badge": {
             "failed": "{count} zatrzymał się z błędem | {count} zatrzymały się z błędem | {count} zatrzymało się z błędem",
@@ -19149,7 +19149,9 @@
             "elsewhereAll": "Pokaż wszystkie ({count})",
             "inSandbox": "W {name}",
             "inSandboxSignedIn": "W {name}, razem z logowaniem i ustawieniami",
-            "copyHere": "Skopiuj tutaj"
+            "copyHere": "Skopiuj tutaj",
+            "installedInSandbox": "Zainstalowane w sandboxie",
+            "installedOn": "Zainstalowane na {place}"
         }
     },
     "shareLinks": {
