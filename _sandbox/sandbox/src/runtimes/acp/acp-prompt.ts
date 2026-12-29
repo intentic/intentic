@@ -1,8 +1,9 @@
 import { acpSdk } from "./acp-sdk.js";
 import { whenAborted, withDeadline } from "@intentic/base/async";
+import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentRequest } from "../../agent/providers/agent-request.js";
 import type { AcpConnection } from "./acp-connection.js";
-import { type IdleWait, type TurnTimeouts, type TurnWatchdog, watchedPull } from "../decorators/turn-watchdog.js";
+import { FOREGROUND_COMMAND_MAX_MS, type IdleWait, type TurnTimeouts, type TurnWatchdog, watchedPull } from "../decorators/turn-watchdog.js";
 
 // How long a stopped ACP phase waits for the agent to settle its prompt after session/cancel, which is only a notice.
 // 2026-11-17, the shinobi-society audit: a Devin helper told to stop at its 20s deadline never settled its prompt, and
@@ -61,6 +62,37 @@ export const cancelOnStop = (connection: AcpConnection, sessionId: string, signa
         wait.wake();
     });
     return { cancel, unwatch };
+};
+
+const OPEN_STATUSES: ReadonlySet<string> = new Set(["pending", "in_progress"]);
+
+// The phase's silence limit while a tool call is open: the agent runs most calls in its own process, and a build that
+// prints nothing is the agent working, not gone. ACP names no time limit for a call, so each frame read with one open
+// moves the silence window past the longest a foreground command may keep it still. An extension rather than a hold,
+// which would stop the turn's cap as well. `settled` once the prompt has answered: a call it never closed is over too.
+export const openToolCalls = (clock: Pick<TurnWatchdog, "extendPast" | "touch">) => {
+    const open = new Set<string>();
+    let over = false;
+    return {
+        see: (event: AgentEvent): void => {
+            // An update that names no status says nothing of whether the call is still running.
+            if ((event.kind === "tool_call" || event.kind === "tool_call_update") && event.status !== undefined) {
+                if (OPEN_STATUSES.has(event.status)) {
+                    open.add(event.id);
+                } else {
+                    open.delete(event.id);
+                }
+            }
+            if (!over && open.size > 0) {
+                clock.extendPast(Date.now() + FOREGROUND_COMMAND_MAX_MS);
+            }
+        },
+        settled: (): void => {
+            over = true;
+            // Back to the plain window from now, however far an open call had moved it.
+            clock.touch();
+        },
+    };
 };
 
 // A phase's pull over its queue: SETTLED once the prompt settles with nothing queued, EXPIRED on a watchdog or once a

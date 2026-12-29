@@ -4,7 +4,7 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import { unstubbed } from "@intentic/testing";
 import { advanceTimersByTimeAsync, realYield } from "@intentic/testing/bun";
 import type { Person } from "../../agent/person/person.js";
-import { EXPIRED, turnWatchdog } from "../decorators/turn-watchdog.js";
+import { EXPIRED, FOREGROUND_COMMAND_MAX_MS, turnWatchdog } from "../decorators/turn-watchdog.js";
 import { FORM_DISMISSED, FORM_UNRENDERABLE } from "./opencode-forms.js";
 import { type EventOf, type ToolEvent, toolCards } from "./opencode-frames.js";
 import {
@@ -12,7 +12,6 @@ import {
     BACKGROUND_WAIT_MS,
     backgroundWaitOver,
     FOLLOW_UP_MS,
-    FOREGROUND_SHELL_MAX_MS,
     HAND_BACK_MS,
     heardBefore,
     noteCall,
@@ -126,7 +125,7 @@ describe("a shell call", () => {
     test.each<[why: string, tool: string, input: Record<string, unknown>, held: number]>([
         ["for its own time limit", "shell", { command: "pnpm build", timeout: 600_000 }, 600_000],
         ["for the tool's default where it names none", "shell", { command: "make" }, 120_000],
-        ["for a bounded time where it asks for no limit", "shell", { command: "tail -f log", timeout: 0 }, FOREGROUND_SHELL_MAX_MS],
+        ["for a bounded time where it asks for no limit", "shell", { command: "tail -f log", timeout: 0 }, FOREGROUND_COMMAND_MAX_MS],
         ["not at all in the background", "shell", { command: "pnpm dev", background: true }, 0],
         ["not at all for another tool", "read", { path: "a.ts", timeout: 600_000 }, 0],
     ])("holds the silence window open %s", (_why, tool, input, held) => {

@@ -22,6 +22,7 @@ import {
     expiredFrame,
 } from "../decorators/turn-watchdog.js";
 import { answerVendorAsk } from "../decorators/vendor-ask.js";
+import { whenAborted } from "@intentic/base/async";
 import { withStderrTail } from "../../engines/failure-sentences.js";
 import { textPlanTurn, vendorTurn } from "../decorators/vendor-turn.js";
 import { type AcpConnection, type AcpConnections, releasingSession, type TurnHooks } from "./acp-connection.js";
@@ -32,7 +33,7 @@ import { sessionUpdateEvent } from "./acp-events.js";
 import { allowedBy, refusePermission } from "@intentic/acp-events/answers";
 import { callAskOf, decidePermission, type PermissionPhase, permissionCommand } from "./acp-permissions.js";
 import { acpTerminalShell, terminalProgram } from "./acp-terminal.js";
-import { type AcpTimeouts, cancelOnStop, phasePull, sealedWords } from "./acp-prompt.js";
+import { type AcpTimeouts, cancelOnStop, openToolCalls, phasePull, sealedWords } from "./acp-prompt.js";
 import { failureFrame, failureOf, openPhaseSession } from "./acp-session-setup.js";
 import { tmuxRunEnabled } from "../../agent/tools/agent-terminals.js";
 
@@ -98,6 +99,9 @@ interface PhaseTurn {
     readonly sink: { push: (event: AgentEvent) => void };
     // Who answers the turn's cards, one person for every phase of it; a card an agent left open is settled as it ends.
     readonly person: Person;
+    // Aborted when the turn is stopped or given up on: ends every command the daemon still runs for it, whichever phase
+    // started it, since an agent that answers a cancel need not have killed them.
+    readonly commands: AbortController;
 }
 
 // How a phase reads what the agent says: its updates into the queue (a child session's under the call that spawned it,
@@ -186,6 +190,7 @@ const bindPhase = (connection: AcpConnection, request: AgentRequest, session: st
                   terminal: {
                       session: tmuxSession,
                       cwd: request.spec.cwd,
+                      ended: turn.commands.signal,
                       onCreate: () => {
                           if (!terminalSurfaced) {
                               terminalSurfaced = true;
@@ -207,7 +212,10 @@ const bindPhase = (connection: AcpConnection, request: AgentRequest, session: st
                               throw new Error(answer.reason);
                           }
                           // Then run as every judged shell runs a line (acp-terminal.ts acpTerminalShell).
-                          return shell.prepare(create);
+                          const prepared = await shell.prepare(create);
+                          // Stopped while it was decided or prepared: it never starts.
+                          turn.commands.signal.throwIfAborted();
+                          return prepared;
                       },
                   },
               }
@@ -271,6 +279,7 @@ async function* runAcpTurn(
     // queue and clock are; what a tool did between phases waits in the relay.
     const detach = request.hooks.relay?.attach({ push: turn.sink.push, hold: clock.hold, guard: { gate: turn.gate, taint: turn.taint } });
     const { cancel, unwatch: unwatchAbort } = cancelOnStop(connection, session, request.signal, wait);
+    const calls = openToolCalls(clock);
     let settled = false;
     let response: PromptResponse | undefined;
     let failure: unknown;
@@ -284,6 +293,7 @@ async function* runAcpTurn(
         })
         .finally(() => {
             settled = true;
+            calls.settled();
             wait.wake();
         });
     // Settled once the prompt has answered and the agent owes the session no wake-up of its own (a background subagent
@@ -302,6 +312,7 @@ async function* runAcpTurn(
                 // its session and the connection ends the process only if none is left (acp-connection.ts); sessions
                 // die with it, and the next send self-heals.
                 cancel();
+                turn.commands.abort();
                 unbind();
                 connection.abandon(session);
                 yield* used();
@@ -310,6 +321,7 @@ async function* runAcpTurn(
                 }
                 return { sessionId: session, planText: held.text, errored: true };
             }
+            calls.see(next);
             yield next;
         }
         await promptPromise;
@@ -349,12 +361,17 @@ export const createAcpAgent = (connections: AcpConnections, timeouts: AcpTimeout
                 const sink = { push: (_event: AgentEvent) => {} };
                 // Ends with the turn, settling any form or approval card an agent that moved on left open.
                 const ended = new AbortController();
+                // Watched here rather than per phase, so a stop at the plan card ends what planning left running. Let go
+                // of with the turn: one that ended by itself leaves its commands to the agent.
+                const commands = new AbortController();
+                const unwatchStop = whenAborted(request.signal, () => commands.abort());
                 const phase = {
                     timeouts: withTurnCap(timeouts, request.spec),
                     gate,
                     taint,
                     sink,
                     person: personOfTurn(request, { signal: AbortSignal.any([request.signal, ended.signal]), keepsAlways: true }),
+                    commands,
                     model,
                     sessionMeta: launch.sessionMeta,
                 };
@@ -385,6 +402,7 @@ export const createAcpAgent = (connections: AcpConnections, timeouts: AcpTimeout
                         }),
                     );
                 } finally {
+                    unwatchStop();
                     ended.abort();
                 }
             },

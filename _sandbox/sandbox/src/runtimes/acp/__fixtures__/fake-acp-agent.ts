@@ -13,6 +13,7 @@ import {
     type SessionModeState,
     type SessionUpdate,
 } from "@agentclientprotocol/sdk/unstable";
+import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import { opt } from "../../../opt.js";
 import { type AcpDialect, plainReader } from "@intentic/acp-events/dialects";
@@ -71,6 +72,19 @@ const postureBehaviour = async (
         const answer = await ctx.request(methods.client.elicitation.create, { sessionId, mode: "form", message: "How should I ship it?", requestedSchema: SHIP_FORM });
         await say(`form:${JSON.stringify(answer)}`);
         return { stopReason: "end_turn" };
+    }
+    if (text.includes("leave-command")) {
+        // Starts a command and lets go of it neither here nor on a cancel, so what the prompt does next leaves it running.
+        await ctx.request(methods.client.terminal.create, { sessionId, command: "sleep 300" });
+    }
+    if (text.includes("quiet-tool")) {
+        // A call the agent runs in its own process and says nothing of until it is over, or ever (`unclosed`).
+        const update = (said: SessionUpdate): Promise<void> => ctx.notify(methods.client.session.update, { sessionId, update: said });
+        await update({ sessionUpdate: "tool_call", toolCallId: "build", kind: "execute", title: "pnpm build", status: "pending" });
+        if (!text.includes("unclosed")) {
+            await sleep(200);
+            await update({ sessionUpdate: "tool_call_update", toolCallId: "build", status: "completed" });
+        }
     }
     if (text.includes("ask-then-run")) {
         await ctx.request(methods.client.session.requestPermission, forcePush(sessionId));

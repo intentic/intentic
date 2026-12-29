@@ -39,6 +39,8 @@ export interface TurnHooks {
     readonly terminal?: {
         readonly session: string;
         readonly cwd: string;
+        // Aborted when the turn is stopped or given up on, which ends the commands it started (acp-terminal.ts).
+        readonly ended: AbortSignal;
         readonly onCreate: () => void;
         // The rulebook's word before the daemon runs a command for the agent: resolves to run it, throws the refusal.
         // The daemon executes terminal/create itself, so this is the one check between the agent and the shell. Resolves

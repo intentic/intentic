@@ -1,6 +1,8 @@
 import { type McpServer, methods, type NewSessionRequest } from "@agentclientprotocol/sdk/unstable";
 import { WORKSPACE_ROOT } from "@intentic/constants";
+import { type AcpDialect, plainReader } from "@intentic/acp-events/dialects";
 import { unstubbed } from "@intentic/testing";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentRequest, ContainerCredential, TurnPolicy, TurnSpec } from "../../agent/providers/agent-request.js";
 import { fakeAcpAgentApp, fakeAcpConnection } from "./__fixtures__/fake-acp-agent.js";
@@ -10,6 +12,7 @@ import type { AcpConnection } from "./acp-connection.js";
 import type { AcpLaunch, AcpSessionMeta } from "./acp-spawn.js";
 import { parkedCards } from "../../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
+import { FOREGROUND_COMMAND_MAX_MS } from "../decorators/turn-watchdog.js";
 import { createTurnRelay } from "../daemon-tools/turn-relay.js";
 import { PROXY_BEARER_ENV, PROXY_URL_ENV } from "./acp-mcp-proxy.js";
 
@@ -169,6 +172,43 @@ describe("an agent that stops answering", () => {
         expect(errorOf(switching)).toMatchObject({ message: expect.stringContaining("session/set_mode") });
         expect(said(switching)).toBe("");
         expect(base.alive()).toBe(false);
+    });
+});
+
+// A silent build in the agent's own process is the agent working: at the plain silence limit the turn ended as an outage,
+// which the daemon re-runs, and the command with it.
+describe("a tool call the agent runs without a word", () => {
+    test("is waited on past the silence limit, which is back once the call is over", async () => {
+        const timeouts = { inactivityMs: 100 };
+        const finished = await run(fake(), request("quiet-tool"), { timeouts });
+        expect(errorOf(finished)).toBeUndefined();
+        expect(said(finished)).toBe("Hi there");
+        expect(errorOf(await run(fake(), request("quiet-tool then stall"), { timeouts }))).toMatchObject({ code: "provider-outage" });
+    });
+
+    test("no longer counts once the prompt has answered, whatever else holds the turn open", async () => {
+        const waiting: AcpDialect = { id: "waiting", writtenAgainst: "this test", reader: () => ({ ...plainReader(), holding: () => true }) };
+        const connection = fakeAcpConnection(fakeAcpAgentApp(), { loadSession: false }, waiting);
+        const events = await run(connection, request("quiet-tool unclosed"), { timeouts: { inactivityMs: 100 } });
+        expect(said(events)).toBe("Hi there");
+        expect(errorOf(events)).toMatchObject({ code: "provider-outage" });
+    });
+
+    test.each([
+        ["the longer limit", 60 * 60_000, FOREGROUND_COMMAND_MAX_MS + 100, "provider-outage"],
+        ["the turn's cap, which goes on counting", 5 * 60_000, 5 * 60_000, "turn-cap"],
+    ])("that never ends is given up on at %s", async (_title, maxTurnMs, ms, code) => {
+        jest.useFakeTimers();
+        try {
+            let events: AgentEvent[] | undefined;
+            void run(fake(), request("quiet-tool unclosed stall"), { timeouts: { inactivityMs: 100, maxTurnMs } }).then((ended) => (events = ended));
+            await advanceTimersByTimeAsync(ms - 50);
+            expect(events).toBeUndefined();
+            await advanceTimersByTimeAsync(100);
+            expect(errorOf(events ?? [])).toMatchObject({ code });
+        } finally {
+            jest.useRealTimers();
+        }
     });
 });
 

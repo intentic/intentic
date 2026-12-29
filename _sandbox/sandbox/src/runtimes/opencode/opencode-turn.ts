@@ -2,7 +2,7 @@ import type { OpenCodeClient, OpenCodeEvent } from "@opencode/client";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { z } from "zod";
 import { opt } from "../../opt.js";
-import { EXPIRED, type TurnWatchdog, whenDue } from "../decorators/turn-watchdog.js";
+import { EXPIRED, FOREGROUND_COMMAND_MAX_MS, type TurnWatchdog, whenDue } from "../decorators/turn-watchdog.js";
 import { FORM_DISMISSED, FORM_UNRENDERABLE, formAnswer, formQuestions, type OpenCodeForm } from "./opencode-forms.js";
 import type { EventOf } from "./opencode-frames.js";
 import { sessionOf } from "./opencode-frames.js";
@@ -122,9 +122,6 @@ export const HAND_BACK_MS = 15_000;
 // OpenCode's shell tool, and its own time limit on a foreground command when the call names none (2.0.26).
 const SHELL_TOOL = "shell";
 const SHELL_DEFAULT_TIMEOUT_MS = 120_000;
-// The longest a foreground command keeps the turn's silence clock still, whatever time limit the call asked for (0
-// asks for none): a command still silent past this is read as stuck, as any silence is.
-export const FOREGROUND_SHELL_MAX_MS = 20 * 60_000;
 
 export interface TurnReading {
     readonly client: OpenCodeClient;
@@ -234,7 +231,7 @@ export const noteExecution = (progress: TurnProgress, event: OpenCodeEvent, own:
 
 /**
  * A shell call, for the silence clock: a foreground command blocks its call, saying nothing until it ends, so while one
- * runs the silence window is held past the command's own time limit (bounded by FOREGROUND_SHELL_MAX_MS). Every event
+ * runs the silence window is held past the command's own time limit (bounded by FOREGROUND_COMMAND_MAX_MS). Every event
  * the turn reads restarts the window, so the hold is put back after each, until the call's own ending lets it go. A
  * background command returns at once and needs nothing here.
  */
@@ -244,7 +241,7 @@ export const noteCall = (progress: TurnProgress, event: OpenCodeEvent, clock: Tu
     } else if (event.type === "session.tool.called" && progress.calls.get(event.data.id) === SHELL_TOOL) {
         const call = ShellCallSchema.parse(event.data.input);
         if (call.background !== true) {
-            progress.shellsRunning.set(event.data.id, now + Math.min(shellLimitOf(call.timeout), FOREGROUND_SHELL_MAX_MS));
+            progress.shellsRunning.set(event.data.id, now + Math.min(shellLimitOf(call.timeout), FOREGROUND_COMMAND_MAX_MS));
         }
     } else if (event.type === "session.tool.success" || event.type === "session.tool.failed") {
         progress.shellsRunning.delete(event.data.id);
@@ -293,7 +290,7 @@ const shellLimitOf = (timeout: number | undefined): number => {
     if (timeout === undefined) {
         return SHELL_DEFAULT_TIMEOUT_MS;
     }
-    return timeout > 0 ? timeout : FOREGROUND_SHELL_MAX_MS;
+    return timeout > 0 ? timeout : FOREGROUND_COMMAND_MAX_MS;
 };
 
 /** A steer the session took in, or dropped: it no longer holds the turn open. */

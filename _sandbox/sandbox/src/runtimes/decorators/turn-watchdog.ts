@@ -23,6 +23,10 @@ export interface TurnTimeouts {
 // Two minutes of silence is a stuck turn; half an hour is the backstop even for one that keeps dribbling events.
 export const DEFAULT_TURN_TIMEOUTS: TurnTimeouts = { inactivityMs: 120_000, maxTurnMs: 30 * 60_000 };
 
+// The longest a running command keeps the turn's silence clock still, whatever time limit its call asked for (0 asks for
+// none) or where the vendor names none: a command still silent past this is read as stuck, as any silence is.
+export const FOREGROUND_COMMAND_MAX_MS = 20 * 60_000;
+
 /** The loop's timeouts with the turn's own cap (TurnSpec.turnCapMs) in place of the default, for the turn's conversation. */
 export const withTurnCap = (timeouts: TurnTimeouts, { turnCapMs, conversationId }: TurnLimits): TurnTimeouts => ({
     ...timeouts,

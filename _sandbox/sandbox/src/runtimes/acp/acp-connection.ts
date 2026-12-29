@@ -172,7 +172,7 @@ const serveTerminals = (app: ClientApp, terminals: AcpTerminals, terminalContext
             const context = terminalContext(params.sessionId);
             const prepared = await context.admit(params);
             context.onCreate();
-            return { terminalId: terminals.create(context.session, context.cwd, params, prepared) };
+            return { terminalId: terminals.create(context, params, prepared) };
         })
         .onRequest(acpSdk().methods.client.terminal.output, ({ params }) => {
             const response = terminals.output(params.terminalId);

@@ -1,6 +1,7 @@
 import type { CreateTerminalRequest, TerminalExitStatus, TerminalOutputResponse } from "@agentclientprotocol/sdk/unstable";
 import { basename } from "node:path";
 import type { TerminalRunner } from "../../terminal/terminal-run.js";
+import { whenAborted } from "@intentic/base/async";
 import { shellQuote } from "@intentic/sandbox-run/quote";
 import type { AgentRequest } from "../../agent/providers/agent-request.js";
 import { createShellLines } from "../decorators/shell-line.js";
@@ -86,9 +87,17 @@ const stop = (handle: Handle): void => {
     }
 };
 
+// The turn a terminal belongs to: the tmux session and folder it runs in, and the signal that ends it with the turn. One
+// process serves many conversations, so a turn's end reaches its own handles by this and no others.
+export interface TerminalTurn {
+    readonly session: string;
+    readonly cwd: string;
+    readonly ended: AbortSignal;
+}
+
 export interface AcpTerminals {
     // `prepared`, the line the one command runner made of it, runs in place of the agent's own words.
-    readonly create: (session: string, cwd: string, request: CreateTerminalRequest, prepared: PreparedTerminal) => string;
+    readonly create: (turn: TerminalTurn, request: CreateTerminalRequest, prepared: PreparedTerminal) => string;
     readonly output: (terminalId: string) => TerminalOutputResponse | undefined;
     readonly waitForExit: (terminalId: string) => Promise<TerminalExitStatus> | undefined;
     readonly kill: (terminalId: string) => boolean;
@@ -124,7 +133,7 @@ export const createAcpTerminals = (runner: TerminalRunner): AcpTerminals => {
     let next = 0;
 
     return {
-        create: (session, cwd, request, prepared) => {
+        create: ({ session, cwd, ended }, request, prepared) => {
             const id = `acpterm-${(next += 1)}`;
             const controller = new AbortController();
             const done = runner
@@ -148,6 +157,7 @@ export const createAcpTerminals = (runner: TerminalRunner): AcpTerminals => {
                 );
             const handle: Handle = { output: "", exit: undefined, killed: false, limit: request.outputByteLimit ?? undefined, controller, done };
             handles.set(id, handle);
+            void done.then(whenAborted(ended, () => stop(handle)));
             return id;
         },
         output: (terminalId) => {
