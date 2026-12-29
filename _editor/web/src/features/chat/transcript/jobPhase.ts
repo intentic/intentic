@@ -1,4 +1,6 @@
+import type { TranscriptBackgroundJob, TranscriptJobNews } from "@intentic/sandbox-contract/events/transcript";
 import type { AgentJob } from "@intentic/sandbox-contract/schemas/agents";
+import type { ChatMessage } from "../../../models/conversations/transcript/transcript";
 
 // A job the card no longer carries (a daemon restart forgets them) is `untracked`: nothing is claimed about how it went.
 
@@ -54,3 +56,15 @@ export const portsLine = (ports: readonly number[]): string => ports.map((port) 
 /** The conversation's jobs still running, oldest first. */
 export const runningJobs = (jobs: readonly AgentJob[] | undefined): readonly AgentJob[] =>
     (jobs ?? []).filter((job) => job.endedAt === undefined).toSorted((left, right) => left.startedAt - right.startedAt);
+
+// `51s` or `3m`, as the news words it (base's briefDuration).
+const elapsedMs = (elapsed: string): number => Number.parseInt(elapsed, 10) * (elapsed.endsWith(`m`) ? 60_000 : 1000);
+
+/** The job a row is about: the one it marks the start of, or the one its news names where that start is not on the page
+ *  (noticeLayout.ts jobGroupsOf), whose command nobody can say. */
+export const jobOfRow = ({ backgroundJob, jobNews, openedAt = 0 }: ChatMessage): TranscriptBackgroundJob | undefined =>
+    jobNews === undefined ? backgroundJob : { id: jobNews.job, label: jobNews.label, command: ``, startedAt: openedAt - elapsedMs(jobNews.elapsed) };
+
+/** What was said of a job while it ran, oldest first: the news grouped at its row, or the row's own. */
+export const newsOnRow = (row: ChatMessage, grouped: readonly ChatMessage[] = [row]): readonly TranscriptJobNews[] =>
+    grouped.flatMap(({ jobNews }) => (jobNews === undefined ? [] : [jobNews]));

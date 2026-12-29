@@ -2,6 +2,7 @@ import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
 import { agentWordsRow, childReportPrompt, peerMessagePrompt } from "@intentic/sandbox-contract/events/agent-words";
 import { TURN_CHECKS_SOURCE } from "@intentic/sandbox-contract/events/agent-ui";
+import { asJobNews, jobNewsPrompt } from "@intentic/sandbox-contract/events/arrivals/job-news";
 import { asSandboxWords, sandboxNotePrompt, sandboxTaskPrompt } from "@intentic/sandbox-contract/events/arrivals/sandbox-words";
 import { LAND_FIX_OPENING } from "@intentic/sandbox-contract/events/land-breakage";
 import { LAND_CONFLICT_OPENING } from "@intentic/sandbox-contract/events/land-conflict";
@@ -404,7 +405,7 @@ it(`keeps a running job a row counting up, and folds it onto the spine once it e
     const job: AgentJob = { id: `job-1`, label: `Run the e2e suite`, session: `agent-1`, startedAt: NOW - 65_000 };
     roster.value = { jobs: [job] };
     const { element, press } = draw(row);
-    expect(element.textContent).toContain(`Running in the background · 1m 5s`);
+    expect(element.textContent).toContain(`Running · 1m 5s`);
     jest.advanceTimersByTime(60_000);
     await nextTick();
     expect(element.textContent).toContain(`2m 5s`);
@@ -416,6 +417,35 @@ it(`keeps a running job a row counting up, and folds it onto the spine once it e
     expect(element.textContent).toContain(`Failed (exit 2) after 1m 5s`);
 });
 
+it(`opens a job to its command and what it printed, the newest news open and the rest a line each`, async () => {
+    roster.value = {};
+    const row: ChatMessage = { id: 7, role: `notice`, text: `Background job`, backgroundJob: { id: `job-1`, label: `Build the kernel`, command: `cd /work && make -j8`, startedAt: NOW - 65_000 } };
+    const said = (id: number, elapsed: string, line: string, skipped = 0): ChatMessage => ({
+        id,
+        ...asJobNews({
+            role: `user`,
+            text: jobNewsPrompt({ job: `job-1`, label: `Build the kernel`, elapsed, printed: { lines: [line], skipped, file: `/tmp/out` } }),
+            speaker: { kind: `sandbox` },
+            sentAt: NOW,
+        }),
+    });
+    const news = [said(8, `40s`, `fetching sources`), said(9, `3m`, `CC init/main.o`, 57)];
+    const { element, press } = draw(row, {}, { arrivals: news });
+    await press(element.querySelector(`button.chat-spine-wash`)!);
+    expect(shownText(element)).not.toContain(`make -j8`);
+    await press(element.querySelector(`.chat-meta button[aria-expanded]`)!);
+    expect(shownText(element)).toContain(`make -j8`);
+    expect(spaced(element)).toContain(`After 3m 58 lines … 57 earlier lines CC init/main.o`);
+    expect(shownText(element)).not.toContain(`fetching sources`);
+    await press(element.querySelector(`[data-job-news] button`)!);
+    expect(shownText(element)).toContain(`fetching sources`);
+
+    // With the job's start off the page its news stands for it, by its name and never by the words the agent was sent.
+    const alone = draw(news[0]!);
+    await alone.press(alone.element.querySelector(`button.chat-spine-wash`)!);
+    expect(shownText(alone.element)).toContain(`Build the kernel`);
+    expect(shownText(alone.element)).not.toContain(`[sandbox:`);
+});
 describe(`an armed watch's row`, () => {
     const ROW: ChatMessage = { id: 8, role: `notice`, text: `Watching for CI run 316, checked every 60s.`, noticeWait: `watch`, noticeWaitId: `watch-2`, noticeAction: `watchStop` };
     const armed = (id: string): AgentWatch => ({ id, note: id, intervalSeconds: 60, deadlineAt: NOW + 90 * 60_000 });

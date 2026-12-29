@@ -12,6 +12,7 @@ import ChatForkLine from "../../transcript/ChatForkLine.vue";
 import ChatFreshLine from "../../transcript/ChatFreshLine.vue";
 import ChatMessageView from "../../transcript/ChatMessageView.vue";
 import ChatJobRow from "../../transcript/ChatJobRow.vue";
+import { jobOfRow, newsOnRow } from "../../transcript/jobPhase";
 import ChatStepGroup from "../../transcript/steps/ChatStepGroup.vue";
 import { useStepGroups } from "../../transcript/steps/useStepGroups";
 import ChatTranscriptSkeleton from "../../transcript/ChatTranscriptSkeleton.vue";
@@ -326,7 +327,13 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
                         >
                             <template #default="{ inspect }">
                                 <template v-for="member in stepGroups.heads.get(message.id)!.members" :key="member.id">
-                                    <ChatJobRow v-if="member.backgroundJob" :job="member.backgroundJob" unfolded @inspect="inspect" />
+                                    <ChatJobRow
+                                        v-if="jobOfRow(member)"
+                                        :job="jobOfRow(member)!"
+                                        :news="newsOnRow(member, notices.groups.get(member.id)?.rows)"
+                                        unfolded
+                                        @inspect="inspect"
+                                    />
                                     <ChatMessageView
                                         v-else
                                         :message="member"

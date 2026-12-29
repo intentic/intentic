@@ -1,6 +1,7 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { TranscriptRow, TranscriptTool, TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import { childReportPrompt, peerMessagePrompt, unspokenPromptRow } from "@intentic/sandbox-contract/events/agent-words";
+import { jobNewsPrompt } from "@intentic/sandbox-contract/events/arrivals/job-news";
 import { landedWords, movedHereWords, restartedWords, stoppedWords, waitingWords } from "@intentic/sandbox-contract/events/child-news";
 import { watchWakePrompt, watchWakeRow } from "@intentic/sandbox-contract/events/watch-wake";
 import { RESUME_NOTES, resumeDisclosure, resumeNoticeRow } from "@intentic/sandbox-contract/events/resume";
@@ -22,6 +23,14 @@ import { SPECIMEN_PAGES_TURN } from "./specimenPages";
 export const SPECIMEN_CHAT_ID = `cnv_transcript_specimen`;
 
 // A runner's refusal word for word as runner-dispatch.ts says it, the one that sent four subagents home on 2026-11-26.
+// How the e2e suite was going, as the sandbox told the agent while it worked on: stored as the prompts they were, drawn on
+// the job's own row (job-news.ts asJobNews).
+const suiteNews = (elapsed: string, lines: readonly string[], skipped = 0): TranscriptRow => ({
+    role: `user`,
+    text: jobNewsPrompt({ job: SOFT_E2E_JOB, label: `Run the web e2e suite`, elapsed, printed: { lines, skipped, file: `/tmp/intentic-run-8f2c/out` } }),
+    speaker: { kind: `sandbox` },
+    sentAt: Date.now() - 15 * 60_000,
+});
 const OMEN_TOO_OLD = `Preparing the runner's workspace failed: the runner "omen" runs an older build (0.0.0), whose sync can lose a turn's uncommitted work, so nothing was sent there. Update it (Devices, its Update button), or move this conversation here to go on in this sandbox.`;
 const SPECIMEN_SESSION = `ses_01j9specimen`;
 
@@ -377,6 +386,22 @@ const messages: TranscriptRow[] = [
         tools: [subagent, ...repeatedReads, failedBash],
         todos: todos(1, 1),
     },
+    suiteNews(`41s`, [`> web@2.4.0 e2e`, `> playwright test --project=chromium --reporter=line`, ``, `Running 148 tests using 4 workers`]),
+    { role: `assistant`, text: ``, tools: [read] },
+    suiteNews(
+        `3m`,
+        [
+            `2026-12-29T14:32:07Z INFO  dev server ready on http://127.0.0.1:4173 in 812ms`,
+            `[chromium] › checkout/annual.spec.ts:41:5 › shows the yearly price first`,
+            `[chromium] › checkout/annual.spec.ts:58:5 › keeps the coupon through a plan change`,
+            `WARN  retry #1 for "restores a deleted project" (timeout 30000ms exceeded)`,
+            `  1) [chromium] › projects/restore.spec.ts:22:5 › restores a deleted project`,
+            `    Error: expect(locator).toHaveText("Restored") failed`,
+            `      at /work/web/e2e/projects/restore.spec.ts:31:44`,
+            `  63 passed, 1 failed (2.8m)`,
+        ],
+        57,
+    ),
     ...sliceFleet(Date.now() - 3 * HOUR),
     // A long run with nothing to say yet, compacting its context between rows of thought and calls: each compaction is
     // counted on the turn's receipt rather than drawn where it stands, so the rows around it stand as one band.
@@ -975,7 +1000,14 @@ const messages: TranscriptRow[] = [
     {
         role: `user`,
         errand: `ci-fix`,
-        text: `The CI pipeline for the workspace repo "intentic" failed on branch main. Investigate and fix it.\n\nFailed jobs: install-scripts.`,
+        text: `The CI pipeline for the workspace repo "intentic" failed on branch main. Investigate and fix it.\n\nFailed jobs: install-scripts.\n\n--- what failed ---\n[install-scripts] scripts/install.sh: line 88: syntax error near unexpected token \`fi'\nscripts/install.sh: line 88: \`   fi'\nERROR: process exited with code 2`,
+    },
+    // News of a job whose own row is not in this turn, as a page of the record that begins under it holds: it stands for the job.
+    {
+        role: `user`,
+        text: jobNewsPrompt({ job: `job_paged_out`, label: `Start building the kernel and base, detached`, elapsed: `3m`, waiting: `npx create-thing`, printed: { lines: [`the app: 1.491.0, the newest release`, `81 Intel processors, 8789730 bytes`, `linux-7.3.11.tar.xz`, `microcode`], skipped: 0, file: `/tmp/out` } }),
+        speaker: { kind: `sandbox` },
+        sentAt: Date.now() - 51 * 60_000,
     },
     {
         ...watchWakeRow(
@@ -1116,6 +1148,12 @@ const messages: TranscriptRow[] = [
         text: "Capacity is back on claude: the account Work can serve again (it was spent). Your child `sub-kite-2m9d` on claude is failed or paused: send it a follow-up, or cancel a booked re-run and spawn again, rather than waiting for the re-run's own time.",
         speaker: { kind: `sandbox`, source: `capacity` },
         sentAt: Date.now() - 44 * 60_000,
+    },
+    {
+        role: `user`,
+        text: "Fan-out `Check the picks scored 3` (run `wfr-16258588-f933`) finished: 11 agent calls, 2 failed.\n\nWhat it returned:\n```json\n[\n  { \"pick\": \"t3code\", \"score\": 3, \"kept\": true },\n  { \"pick\": \"openbot\", \"score\": 1, \"kept\": false }\n]\n```\n\nIts workers' changes reached your checkout the way any subagent's do. What it returned is its workers' own account: check what matters before you build on it.",
+        speaker: { kind: `sandbox` },
+        sentAt: Date.now() - 43 * 60_000,
     },
     {
         role: `assistant`,

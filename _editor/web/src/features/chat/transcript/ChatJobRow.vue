@@ -2,7 +2,7 @@
 import type { IconName, TooltipValue } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { formatClock } from "@intentic/ui/format";
-import type { TranscriptBackgroundJob } from "@intentic/sandbox-contract/events/transcript";
+import type { TranscriptBackgroundJob, TranscriptJobNews } from "@intentic/sandbox-contract/events/transcript";
 import { computed, inject, ref, useTemplateRef } from "vue";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { usePaneView } from "../../../models/conversations/panel/useChat-view";
@@ -14,9 +14,12 @@ import { useAudience } from "../../../app/useAudience";
 import { plainToolWords } from "../../../lib/toolWords/toolWords";
 import { useToolCalls } from "../../../models/conversations/tools/useToolCalls";
 import ChatSpineNode from "./asides/ChatSpineNode.vue";
+import ChatJobBody from "./ChatJobBody.vue";
 import { TRANSCRIPT_HOLD } from "./useStickToBottom";
 
 // The row a background job's start left, drawn with the job's live state off the conversation's card (AgentSummary.jobs).
+// It is the job's one row: how it was going, as the sandbox told the agent at each stage, opens under it with its command
+// (ChatJobBody) rather than standing between the agent's own rows.
 // While it runs it is a row, since what it is doing is still news. Once it is over it is a step the agent took, like the
 // call that started it, and with tool calls hidden it folds onto the spine as that call did (ChatTurnAsides): a dotted
 // band, pressed open into this same row. Only the drawing folds; the transcript row and its job are left as they are.
@@ -25,6 +28,8 @@ const t = useT();
 
 const props = defineProps<{
     job: TranscriptBackgroundJob;
+    // What was said of it while it ran, oldest first (jobPhase.ts newsOnRow).
+    news?: readonly TranscriptJobNews[];
     // An adjacent group owns the one disclosure for all its jobs.
     unfolded?: boolean;
 }>();
@@ -98,10 +103,17 @@ const status = computed(() => {
 // The pane the command runs in, while there is one to watch; a published page has no door to it.
 const terminal = computed(() => (phase.value.kind === `running` && surface.watchTerminal !== undefined ? phase.value.session : undefined));
 
-const commandOpen = ref(false);
-const toggleCommand = (): void => {
-    commandOpen.value = !commandOpen.value;
-    if (commandOpen.value) {
+const news = computed(() => props.news ?? []);
+const bodyOpen = ref(false);
+const bodyTip = computed(() => {
+    if (news.value.length === 0) {
+        return bodyOpen.value ? t(`chat.chatJobRow.hideCommand`) : t(`chat.chatJobRow.showCommand`);
+    }
+    return bodyOpen.value ? t(`chat.chatJobRow.hideOutput`) : t(`chat.chatJobRow.showOutput`);
+});
+const toggleBody = (): void => {
+    bodyOpen.value = !bodyOpen.value;
+    if (bodyOpen.value) {
         emit(`inspect`);
     }
 };
@@ -144,16 +156,18 @@ const tip = computed((): TooltipValue => ({ title: shownLabel.value, note: statu
             <!-- A META ROW (chat.css `.chat-meta`), the same as a notice: the state's glyph in the mark box on the column's edge, the
                  label on the hang. What sets it apart is the glyph still moving, not a box drawn round it. -->
             <div class="chat-meta flex max-w-full min-w-0 items-center gap-2 self-start py-0.5 text-2xs text-muted max-md:min-h-9 max-md:py-0">
-                <!-- The label doubles as the command's fold, as a tool card's name does. -->
+                <!-- The label doubles as the fold of the command and what it printed, as a tool card's name does. -->
                 <button
                     type="button"
                     class="flex min-w-0 items-center gap-2 self-stretch transition-colors hover:text-content"
-                    :aria-expanded="commandOpen"
-                    v-tooltip.top="commandOpen ? t(`chat.chatJobRow.hideCommand`) : t(`chat.chatJobRow.showCommand`)"
-                    @click="toggleCommand"
+                    :aria-expanded="bodyOpen"
+                    v-tooltip.top="bodyTip"
+                    @click="toggleBody"
                 >
                     <span class="chat-mark"><Icon :name="glyph.name" :spin="glyph.spin" class="text-xs" :class="glyph.tone" /></span>
                     <span class="truncate">{{ shownLabel }}</span>
+                    <!-- Only where output waits behind the row: a command alone is no reason to cut the name shorter. -->
+                    <Icon v-if="news.length > 0" name="chevron-down" class="shrink-0 text-3xs text-subtle transition" :class="bodyOpen && `rotate-180`" aria-hidden="true" />
                 </button>
                 <span class="shrink-0 tabular-nums" :class="phase.kind === `failed` ? `text-danger` : `text-subtle`">{{ status }}</span>
                 <button
@@ -167,10 +181,7 @@ const tip = computed((): TooltipValue => ({ title: shownLabel.value, note: statu
                     <Icon name="desktop" class="text-2xs" />
                 </button>
             </div>
-            <div v-if="commandOpen" class="chat-inset ml-[calc(var(--chat-edge)+var(--chat-hang))] flex gap-1.5 px-2.5 py-1.5 font-mono text-2xs text-muted">
-                <span class="shrink-0 select-none text-subtle">$</span>
-                <span class="min-w-0 whitespace-pre-wrap">{{ job.command }}</span>
-            </div>
+            <ChatJobBody v-if="bodyOpen" :command="job.command" :news="news" />
         </template>
     </div>
 </template>

@@ -4270,7 +4270,7 @@
             "hideJobs": "{count} Hintergrundaufgaben einklappen",
             "jobs": "{count} Hintergrundaufgaben",
             "leftForYou": "Für dich laufen gelassen auf {ports} · {elapsed}",
-            "running": "Läuft im Hintergrund · {elapsed}",
+            "running": "Läuft · {elapsed}",
             "showCommand": "Befehl anzeigen",
             "showJob": "Hintergrundjob anzeigen",
             "showJobs": "{count} Hintergrundaufgaben anzeigen",
@@ -4278,7 +4278,13 @@
             "stoppedByTurn": "Beim Ende des Durchgangs gestoppt, nach {elapsed}",
             "stoppedByYou": "Von dir gestoppt nach {elapsed}",
             "stopping": "Wird gestoppt…",
-            "untracked": "Hintergrundjob · gestartet {clock}"
+            "untracked": "Hintergrundjob · gestartet {clock}",
+            "showOutput": "Befehl und Ausgabe anzeigen",
+            "hideOutput": "Befehl und Ausgabe ausblenden",
+            "after": "Nach {elapsed}",
+            "earlierLines": "… {count} frühere Zeile | … {count} frühere Zeilen",
+            "nothingPrinted": "Noch keine Ausgabe",
+            "waitsForInput": "Wartet auf Eingabe: {program} liest vom Terminal"
         },
         "chatJobsReadout": {
             "explain": "Diese laufen nach dem Ende des Durchgangs weiter. Einer, auf den der Chat wartet, weckt ihn, wenn er endet; ein für dich laufen gelassener Server weckt nichts.",

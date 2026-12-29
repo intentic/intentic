@@ -12,6 +12,7 @@ import {
     TranscriptAgentWordsSchema,
     TranscriptChildNewsSchema,
     TranscriptEditorContextSchema,
+    TranscriptJobNewsSchema,
     TranscriptNeedWakeSchema,
     TranscriptWatchWakeSchema,
 } from "./prompt-origins.js";
@@ -414,6 +415,9 @@ export const TranscriptRowSchema = z.object({
     ),
     childNews: TranscriptChildNewsSchema.optional().describe(
         "What the sandbox told this conversation about one of its subagents (a move, a stop, a message that did not go), and the prompt it came as.",
+    ),
+    jobNews: TranscriptJobNewsSchema.optional().describe(
+        "How a background job of this turn was going, as the sandbox told the agent. Set by a reader (job-news.ts asJobNews), never by the record.",
     ),
     backgroundJob: TranscriptBackgroundJobSchema.optional().describe("The background job this row marks the start of."),
     // Not a card: a page parks nothing, it is part of what the agent said. On the bubble whose tool call showed it.

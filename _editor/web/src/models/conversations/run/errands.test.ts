@@ -2,7 +2,7 @@ import { LAND_FIX_OPENING } from "@intentic/sandbox-contract/events/land-breakag
 import { RESUME_NOTES, withResumeNote } from "@intentic/sandbox-contract/events/resume";
 import { TurnErrandSchema } from "@intentic/sandbox-contract/schemas/speaker";
 import { VERIFY_NUDGE_OPENING } from "@intentic/sandbox-contract/events/verify-nudge";
-import { type Errand, errandLine, errands, errandOf } from "./errands";
+import { type Errand, errandBody, errandLine, errands, errandOf } from "./errands";
 
 /* Errand classification keeps app-generated prose out of user turns. */
 
@@ -96,6 +96,15 @@ it(`reads a CI fix's words from before they were named, and says the jobs they n
     // A row naming no jobs keeps the errand's own words.
     const nudge = { ...user(`Carry on from where you left off.`), errand: `ci-fix-nudge` as const };
     expect(errandLine(errandOf(nudge)!, nudge)).toEqual({ label: errands().ciFix.label, detail: errands().ciFix.detail });
+});
+
+// A log read as prose runs its lines together, and one that printed a fence of its own must not end the block early.
+it(`reads a prompt as markdown, its evidence as a log`, () => {
+    const failed = user(`Fix it.\n\n--- what failed ---\nError: a\n\`\`\`\nError: b`);
+    expect(errandBody(failed)).toBe(`Fix it.\n\n**What failed**\n\n\`\`\`\`log\nError: a\n\`\`\`\nError: b\n\`\`\`\``);
+    const step = user(`Do it.\n\n--- the owner step your last turn ended on ---\nPlug \`omen\` in.`);
+    expect(errandBody(step)).toBe(`Do it.\n\n**The owner step your last turn ended on**\n\nPlug \`omen\` in.`);
+    expect(errandBody(user(`Capacity is back.`))).toBe(`Capacity is back.`);
 });
 
 // Every kind the sandbox can name has its entry, or a row naming it would read as the owner's words after all.

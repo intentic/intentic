@@ -1,4 +1,5 @@
 import { agentWordsRow, childReportPrompt } from "@intentic/sandbox-contract/events/agent-words";
+import { asJobNews, jobNewsPrompt } from "@intentic/sandbox-contract/events/arrivals/job-news";
 import { childNewsRow, movedHereWords } from "@intentic/sandbox-contract/events/child-news";
 import { noticeCode } from "@intentic/sandbox-contract/events/sandbox-notice";
 import { noticeLayoutOf, type NoticeLayoutContext } from "./noticeLayout";
@@ -37,6 +38,16 @@ const report = (id: number, title: string, failed = false): ChatMessage => ({
 const news = (id: number, title: string): ChatMessage => ({
     id,
     ...childNewsRow(movedHereWords({ child: `sub-${id}`, title }, `omen`, `Preparing the runner's workspace failed.`))!,
+});
+const started = (id: number, job: string): ChatMessage => ({
+    id,
+    role: `notice`,
+    text: `Background job: ${job}`,
+    backgroundJob: { id: job, label: job, command: `pnpm ${job}`, startedAt: 0 },
+});
+const going = (id: number, job: string): ChatMessage => ({
+    id,
+    ...asJobNews({ role: `user`, text: jobNewsPrompt({ job, label: job, elapsed: `3m` }), speaker: { kind: `sandbox` } }),
 });
 const watching = (id: number): ChatMessage => ({
     id,
@@ -130,6 +141,22 @@ describe(`noticeLayoutOf`, () => {
         const answered = layout(rows, { incidentFolded: new Set([4]) });
         expect(answered.folded.has(2)).toBe(false);
         expect(answered.receipts.get(1)?.rows.map((row) => row.id)).toEqual([3]);
+    });
+
+    // 2026-12-29: a long build said "From the sandbox · [sandbox: background job a982c301-…" at every update.
+    it(`draws what was said of a job on the job's own row, or at the first of it where that row is not here`, () => {
+        const told = layout([prompt(1), started(2, `build`), started(3, `e2e`), answer(4), going(5, `build`), answer(6), going(7, `e2e`), going(8, `build`)]);
+        expect([...told.folded]).toEqual([5, 8, 7]);
+        expect(told.groups.get(2)?.rows.map((row) => row.id)).toEqual([5, 8]);
+        expect(told.groups.get(3)?.rows.map((row) => row.id)).toEqual([7]);
+        expect(told.receipts.size).toBe(0);
+        const paged = layout([going(1, `build`), answer(2), going(3, `build`)]);
+        expect(paged.groups.get(1)?.rows.map((row) => row.id)).toEqual([1, 3]);
+        expect([...paged.folded]).toEqual([3]);
+        // Not drawn where it stands, so it neither splits a fleet's card nor takes a turn's ending from its failure.
+        const between = layout([prompt(1), started(2, `build`), report(3, `Slice A`), going(4, `build`), report(5, `Slice B`), limit(6), going(7, `build`)]);
+        expect(between.groups.get(3)?.rows.map((row) => row.id)).toEqual([3, 5]);
+        expect(between.tiers.get(6)).toBe(`strip`);
     });
 
     it(`hands back the same receipt while its turn did not change`, () => {

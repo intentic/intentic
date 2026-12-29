@@ -151,6 +151,28 @@ export const errands = (): ReturnType<typeof errandTable> => current().table;
 export const errandLine = (errand: Errand, message: ChatMessage): { readonly label: string; readonly detail: string } =>
     errand.lineOf?.(withoutResumeNote(message.text.trim())) ?? { label: errand.label, detail: errand.detail };
 
+// What a prompt puts under a `--- what failed ---` line is evidence, a job's log as it was printed (the Pipelines
+// extension's ci-fix.ts), and the last thing in it. Any other such line heads more prose.
+const HEADED = /^--- (.+) ---\n/mu;
+const LOG_HEADED = /^what failed/u;
+const FENCES = /`{3,}/gu;
+
+/** An errand's prompt as markdown, which is how the sandbox writes one: its evidence as a log block, since read as prose a
+ *  log's lines run together. */
+export const errandBody = (message: ChatMessage): string => {
+    const text = message.text.trim();
+    const headed = HEADED.exec(text);
+    const title = headed?.[1];
+    if (headed === null || title === undefined) {
+        return text;
+    }
+    const under = text.slice(headed.index + headed[0].length);
+    // Longer than any fence the log itself printed.
+    const fence = `\``.repeat(Math.max(2, ...[...under.matchAll(FENCES)].map(([run]) => run.length)) + 1);
+    const shown = LOG_HEADED.test(title) ? `${fence}log\n${under}\n${fence}` : under;
+    return `${text.slice(0, headed.index)}**${title.charAt(0).toLocaleUpperCase()}${title.slice(1)}**\n\n${shown}`;
+};
+
 // Which errand a message is, if any: the one its row names, else, for a row recorded before rows named it, the one its
 // prompt opens with, else any other words the sandbox spoke. Reads through withoutResumeNote, since a daemon-restarted
 // turn carries the same errand's prompt behind an explanatory note; a note standing alone is a plain continuation.

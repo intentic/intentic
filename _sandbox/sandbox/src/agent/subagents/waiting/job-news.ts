@@ -1,6 +1,7 @@
 import { briefDuration } from "@intentic/base/format";
 import { CLEANERS, cleanLines, type SecretValue, secretValues } from "@intentic/output-cleaners/cleaners";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
+import { type JobNewsFields, jobNewsPrompt } from "@intentic/sandbox-contract/events/arrivals/job-news";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
 import type { ConversationEvent } from "../../../conversations/actor/conversation-decide.js";
@@ -167,15 +168,15 @@ const lastWithin = (lines: readonly string[]): readonly string[] => {
     return kept;
 };
 
-/** The body of one piece of news: what was printed since `read` started, its last lines within NEWS_BYTES. */
-const newsBody = (job: BackgroundJob, read: OutputRead, clean: (lines: readonly string[], command: string) => readonly string[]): string => {
+/** What one piece of news carries: what was printed since `read` started, its last lines within NEWS_BYTES. */
+const printedOf = (job: BackgroundJob, read: OutputRead, clean: (lines: readonly string[], command: string) => readonly string[]): NonNullable<JobNewsFields["printed"]> => {
+    const file = jobOutputPath(job);
     if (read.bytes === 0) {
-        return "(no new output)";
+        return { lines: [], skipped: 0, file };
     }
     const lines = clean([...read.last.map(shownLine), ...(read.unfinished === undefined ? [] : [read.unfinished])], job.command);
     const kept = lastWithin(lines);
-    const earlier = read.lines - kept.length;
-    return [...(earlier > 0 ? [`… ${String(earlier)} earlier new lines in ${jobOutputPath(job)}`] : []), ...kept].join("\n");
+    return { lines: kept, skipped: Math.max(0, read.lines - kept.length), file };
 };
 
 /* ---- one job's news ---- */
@@ -253,17 +254,20 @@ export const jobNewsOf = (deps: JobNewsDeps, job: BackgroundJob, now: number): J
         return look !== undefined && look.path === mark.path && look.offset > mark.offset ? look : mark;
     };
     const say = (at: number, forced: boolean): boolean | undefined => {
-        const header = `[sandbox: background job ${jobHandle(actors, job)} ("${job.label}") still running after ${briefDuration(Math.round((at - job.startedAt) / 1000))}; automatic progress, not the user's words]`;
-        const waiting = jobInputWait(job);
-        const prompt = waiting === undefined ? [] : [`(waiting for input: ${waiting.program} is blocked reading its terminal, and nothing in your turn can type into it)`];
+        const news: JobNewsFields = {
+            job: jobHandle(actors, job),
+            label: job.label,
+            elapsed: briefDuration(Math.round((at - job.startedAt) / 1000)),
+            waiting: jobInputWait(job)?.program,
+        };
         if (!readable(job.dir)) {
-            return forced ? steerTurn(actors, job.conversationId, { text: [header, ...prompt].join("\n"), voice: "sandbox" }) : undefined;
+            return forced ? steerTurn(actors, job.conversationId, { text: jobNewsPrompt(news), voice: "sandbox" }) : undefined;
         }
         const read = readOutputOn(job.dir, readFrom(), { last: NEWS_LINES });
         if (read.bytes === 0 && !forced) {
             return undefined;
         }
-        const said = steerTurn(actors, job.conversationId, { text: [header, newsBody(job, read, clean), ...prompt].join("\n"), voice: "sandbox" });
+        const said = steerTurn(actors, job.conversationId, { text: jobNewsPrompt({ ...news, printed: printedOf(job, read, clean) }), voice: "sandbox" });
         if (said) {
             mark = read.mark;
             const look = outputLookOf(actors, job);

@@ -1,7 +1,7 @@
 import { holdsRequest } from "@intentic/sandbox-contract/events/transcript";
 import type { AgentJob } from "@intentic/sandbox-contract/schemas/agents";
 import { allowedAsStep, type ChatMessage, type ChatTurn } from "../../../../models/conversations/transcript/transcript";
-import { jobPhase } from "../jobPhase";
+import { jobOfRow, jobPhase } from "../jobPhase";
 
 // A STEP GROUP: rows that, with tool calls hidden, would each fold to a band of their own, standing as ONE band. A
 // background job's start splits the agent's row, so a run of steps used to read job, calls, job, calls: four bands
@@ -27,8 +27,8 @@ export interface StepGroups {
 
 const hasRun = (message: ChatMessage): boolean => (message.tools?.length ?? 0) > 0 || (message.thinking ?? ``) !== ``;
 
-// A job start with no context of its own to show.
-const isJob = (message: ChatMessage): boolean => message.role === `notice` && message.backgroundJob !== undefined && !message.notes?.length;
+// A job's row with no context of its own to show.
+const isJob = (message: ChatMessage): boolean => message.role === `notice` && jobOfRow(message) !== undefined && !message.notes?.length;
 
 // An agent row that draws nothing but its run: no words, checklist, card, page, review or note beside it. A call allowed
 // on a card draws that card no longer (allowedAsStep), so its row is one.
@@ -112,7 +112,7 @@ export const stepGroupsOf = (
 export const stepsFold = (group: StepGroup, live: readonly AgentJob[] | undefined, showToolCalls: boolean): boolean =>
     !showToolCalls &&
     group.members.every((member) => {
-        const job = member.backgroundJob;
+        const job = jobOfRow(member);
         return job === undefined || jobPhase(live?.find((entry) => entry.id === job.id)).kind !== `running`;
     });
 

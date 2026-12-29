@@ -105,6 +105,19 @@ export const TranscriptChildNewsSchema = z.object({
 });
 export type TranscriptChildNews = z.infer<typeof TranscriptChildNewsSchema>;
 
+// How a background job is going, said to the agent while its turn runs (arrivals/job-news.ts). The record keeps it as the
+// prompt it was; a reader draws it on the job's own row, never as a row of words between the agent's.
+export const TranscriptJobNewsSchema = z.object({
+    job: z.string().describe("The job's id, which its own row (`backgroundJob`) carries too."),
+    label: z.string().describe("What the job is called, as its own row says it."),
+    elapsed: z.string().describe("How long it had run, already worded ('51s', '3m')."),
+    output: z.string().optional().describe("What it printed since the news before, its last lines; absent when it printed nothing."),
+    skipped: z.number().int().optional().describe("New lines printed before `output` that it leaves out."),
+    waiting: z.string().optional().describe("The program blocked reading its terminal, where the job sits at a prompt."),
+    sent: z.string().describe("The whole prompt the model received."),
+});
+export type TranscriptJobNews = z.infer<typeof TranscriptJobNewsSchema>;
+
 // What a user row says the person was looking at when they sent it (the composer's "Viewing" chip): the file and the
 // selected lines, never the selected text, which rode that one prompt and is not worth keeping on every copy of the row.
 export const TranscriptEditorContextSchema = z.object({

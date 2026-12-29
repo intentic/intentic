@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { MarkdownParts, ui, useDevice } from "@intentic/ui";
+import { Markdown, MarkdownParts, ui, useDevice } from "@intentic/ui";
 import { formatClock, formatDateTime } from "@intentic/ui/format";
 import { copyCodeFromEvent } from "@intentic/ui/markdown";
 import { basename } from "@intentic/ui/path";
@@ -7,7 +7,7 @@ import { REQUEST_FIELDS } from "@intentic/sandbox-contract/events/transcript";
 import { computed, defineAsyncComponent, nextTick, reactive, ref, useTemplateRef, watch } from "vue";
 import { loadChunk } from "@intentic/ui/chunk";
 import { attachmentPreview } from "../drafts/attachmentPreviews";
-import { errandLine, errandOf } from "../../../models/conversations/run/errands";
+import { errandBody, errandLine, errandOf } from "../../../models/conversations/run/errands";
 import { allowedAsStep, changedNothing, type ChatMessage, type ChecklistView, continuationKind, foldsIntoTurn } from "../../../models/conversations/transcript/transcript";
 import { pinPrompt } from "./promptPins";
 import { pressProse } from "./prosePress";
@@ -30,6 +30,7 @@ import { CARDS } from "./cards/cardComponents";
 import ChatAskStub from "../panel/asks/ChatAskStub.vue";
 import { useAskDock } from "../panel/asks/askDock";
 import ChatJobRow from "./ChatJobRow.vue";
+import { jobOfRow, newsOnRow } from "./jobPhase";
 import ChatAsideLane from "./asides/ChatAsideLane.vue";
 import ChatNotes from "./asides/ChatNotes.vue";
 import ChatTodoList from "./ChatTodoList.vue";
@@ -71,7 +72,8 @@ const props = defineProps<{
     steps?: MergedSteps | undefined;
     // How a notice row is drawn (noticeLayout.ts); a row drawn outside a pane's layout is a plain line.
     noticeTier?: NoticeTier | undefined;
-    // The reports, or news about subagents, that arrived back to back with this one, drawn as one here (noticeLayout.ts ArrivalGroup).
+    // The rows drawn as one here (noticeLayout.ts ArrivalGroup): the reports, or news about subagents, that arrived back to
+    // back with this one, or what was said of the background job this row is about.
     arrivals?: readonly ChatMessage[] | undefined;
 }>();
 
@@ -85,6 +87,9 @@ const contextOnDivider = computed(() => isFreshStart(props.message) && !maker.va
 const notes = computed(() => (props.opening || contextOnDivider.value ? undefined : props.message.notes?.length ? props.message.notes : undefined));
 const bubbled = computed(() => props.message.role === `user` && errand.value === undefined);
 const notesOpen = ref(false);
+
+// The background job this row is about: its start, or its news where the start is not on the page.
+const job = computed(() => (props.message.role === `notice` ? jobOfRow(props.message) : undefined));
 
 // A one-line row of the meta lane; an arrival's card, news on the owner's edge and a turn's failure strip are drawn on
 // their own, which a run of lines does not close up around.
@@ -391,7 +396,7 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
         <!-- One line on the mark's own bar, worded as the trailer a FOLDED errand leaves on the prompt above it, so a
              turn nobody typed reads the same whichever way it landed. -->
         <ChatAsideLane v-if="errand" :icon="errand.icon" :label="errand.label" :tip="t(`chat.chatMessageView.showPrompt`)">
-            <span class="min-w-0 truncate text-2xs text-subtle">↳ {{ errandSays?.label }} · {{ errandSays?.detail }}</span>
+            <span class="chat-mark-caption min-w-0 truncate text-2xs text-subtle">↳ {{ errandSays?.label }} · {{ errandSays?.detail }}</span>
             <button
                 v-if="errandSubject !== undefined"
                 type="button"
@@ -403,8 +408,9 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
                 {{ errandSubject.label }}
             </button>
             <template #material>
-                <!-- Uncapped: the lane's material around it is the capped scroll box. -->
-                <pre class="chat-inset px-2.5 py-1.5 text-2xs leading-relaxed whitespace-pre-wrap">{{ message.text }}</pre>
+                <!-- The prompt whole, as the markdown it is. Uncapped: the lane's material around it is the scroll box, and
+                     the only one (`.chat-sent-prose`). -->
+                <Markdown :source="errandBody(message)" class="chat-inset chat-markdown chat-markdown-compact chat-sent-prose px-3 py-2" />
             </template>
         </ChatAsideLane>
         <!-- Tiled, the column may take the strip a prompt leaves free on its left: that is where the tiles stand. -->
@@ -500,8 +506,9 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
                 <Icon name="pencil" class="text-2xs" />
             </button>
         </div>
-        <!-- A background job's start: its own row, since what matters about it (running, done, failed) is still changing. -->
-        <ChatJobRow v-else-if="message.role === 'notice' && message.backgroundJob" :job="message.backgroundJob" />
+        <!-- A background job: its own row, since what matters about it (running, done, failed) is still changing. What the
+             sandbox told the agent about it while it ran opens under it. -->
+        <ChatJobRow v-else-if="job" :job="job" :news="newsOnRow(message, arrivals)" />
         <!-- A low-memory hold: one line for a turn the sandbox kept, nothing for words the queue holds. -->
         <NoticeMemory v-else-if="isMemoryHold(message)" :message="message" />
         <!-- Something the agent asked a person for: a card of its own, drawn from the need's live state, which outlives the turn. -->

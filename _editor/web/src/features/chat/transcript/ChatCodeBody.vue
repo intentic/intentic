@@ -14,11 +14,14 @@ const {
     lang,
     firstLine,
     bare = false,
+    wrap = false,
 } = defineProps<{
     code: string;
     lang?: string | undefined;
     firstLine?: number | undefined;
     bare?: boolean;
+    // A log's lines are read, not aligned: they wrap to the column instead of running off it.
+    wrap?: boolean;
 }>();
 
 const { highlightSliced } = useHighlighter();
@@ -57,9 +60,9 @@ watch(
 
 <template>
     <ChatFoldClamp :lines="lineCount" :class="bare ? '' : 'chat-code-box ml-[var(--chat-hang)]'">
-        <div class="chat-code">
+        <div class="chat-code" :class="{ 'chat-code-wrap': wrap }">
             <div v-if="gutter" class="chat-code-gutter" aria-hidden="true">{{ gutter }}</div>
-            <div class="flex-none">
+            <div :class="wrap ? `min-w-0 flex-1` : `flex-none`">
                 <div v-if="html" v-html="html"></div>
                 <pre v-else class="shiki"><code>{{ code }}</code></pre>
             </div>

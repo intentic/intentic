@@ -8,7 +8,7 @@ import { useAudience } from "../../../../app/useAudience";
 import { useToolCalls } from "../../../../models/conversations/tools/useToolCalls";
 import { kindRows, summarizeRun, WASH_CAP } from "../../tools/toolRun";
 import ChatSpineNode from "../asides/ChatSpineNode.vue";
-import { jobPhase } from "../jobPhase";
+import { jobOfRow, jobPhase } from "../jobPhase";
 import { TRANSCRIPT_HOLD } from "../useStickToBottom";
 import type { StepGroup } from "./stepGroups";
 
@@ -30,7 +30,7 @@ const t = useT();
 const { maker } = useAudience();
 const { showToolCalls } = useToolCalls();
 
-const jobs = computed(() => props.group.members.flatMap((member) => (member.backgroundJob === undefined ? [] : [member.backgroundJob])));
+const jobs = computed(() => props.group.members.flatMap((member) => jobOfRow(member) ?? []));
 // Every row whose run the band stands for, the tail's included.
 const runs = computed(() => [...props.group.members, ...(props.group.tail === undefined ? [] : [props.group.tail])].filter((row) => row.role === `assistant`));
 const tools = computed((): readonly TranscriptTool[] => runs.value.flatMap((row) => row.tools ?? []));

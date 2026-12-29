@@ -4270,7 +4270,7 @@
             "hideJobs": "Contraer {count} tareas en segundo plano",
             "jobs": "{count} tareas en segundo plano",
             "leftForYou": "Dejado en marcha para ti en {ports} · {elapsed}",
-            "running": "En segundo plano · {elapsed}",
+            "running": "En marcha · {elapsed}",
             "showCommand": "Mostrar comando",
             "showJob": "Mostrar la tarea en segundo plano",
             "showJobs": "Mostrar {count} tareas en segundo plano",
@@ -4278,7 +4278,13 @@
             "stoppedByTurn": "Detenido al terminar el turno, tras {elapsed}",
             "stoppedByYou": "Detenido por ti tras {elapsed}",
             "stopping": "Deteniendo…",
-            "untracked": "Tarea en segundo plano · iniciada a las {clock}"
+            "untracked": "Tarea en segundo plano · iniciada a las {clock}",
+            "showOutput": "Mostrar comando y salida",
+            "hideOutput": "Ocultar comando y salida",
+            "after": "Tras {elapsed}",
+            "earlierLines": "… {count} línea anterior | … {count} líneas anteriores",
+            "nothingPrinted": "Todavía no hay salida",
+            "waitsForInput": "Espera una entrada: {program} está leyendo su terminal"
         },
         "chatJobsReadout": {
             "explain": "Siguen en marcha cuando termina el turno. Uno que el chat espera lo despierta al terminar; un servidor dejado en marcha para ti no despierta nada.",

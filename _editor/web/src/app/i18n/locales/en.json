@@ -4270,7 +4270,7 @@
             "hideJobs": "Fold {count} background jobs",
             "jobs": "{count} background jobs",
             "leftForYou": "Left running for you on {ports} · {elapsed}",
-            "running": "Running in the background · {elapsed}",
+            "running": "Running · {elapsed}",
             "showCommand": "Show command",
             "showJob": "Show the background job",
             "showJobs": "Show {count} background jobs",
@@ -4278,7 +4278,13 @@
             "stoppedByTurn": "Stopped when the turn ended, after {elapsed}",
             "stoppedByYou": "Stopped by you after {elapsed}",
             "stopping": "Stopping…",
-            "untracked": "Background job · started {clock}"
+            "untracked": "Background job · started {clock}",
+            "showOutput": "Show command and output",
+            "hideOutput": "Hide command and output",
+            "after": "After {elapsed}",
+            "earlierLines": "… {count} earlier line | … {count} earlier lines",
+            "nothingPrinted": "Nothing printed yet",
+            "waitsForInput": "Waiting for input: {program} is reading its terminal"
         },
         "chatJobsReadout": {
             "explain": "These keep going after the turn ends. One the chat waits on wakes it when it exits; a server left running for you wakes nothing.",

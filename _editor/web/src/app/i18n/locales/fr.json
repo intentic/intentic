@@ -4270,7 +4270,7 @@
             "hideJobs": "Replier {count} tâches en arrière-plan",
             "jobs": "{count} tâches en arrière-plan",
             "leftForYou": "Laissé en marche pour toi sur {ports} · {elapsed}",
-            "running": "En arrière-plan · {elapsed}",
+            "running": "En cours · {elapsed}",
             "showCommand": "Afficher la commande",
             "showJob": "Afficher la tâche en arrière-plan",
             "showJobs": "Afficher {count} tâches en arrière-plan",
@@ -4278,7 +4278,13 @@
             "stoppedByTurn": "Arrêté à la fin du tour, après {elapsed}",
             "stoppedByYou": "Arrêté par toi après {elapsed}",
             "stopping": "Arrêt en cours…",
-            "untracked": "Tâche en arrière-plan · lancée à {clock}"
+            "untracked": "Tâche en arrière-plan · lancée à {clock}",
+            "showOutput": "Afficher la commande et la sortie",
+            "hideOutput": "Masquer la commande et la sortie",
+            "after": "Après {elapsed}",
+            "earlierLines": "… {count} ligne précédente | … {count} lignes précédentes",
+            "nothingPrinted": "Aucune sortie pour l'instant",
+            "waitsForInput": "En attente d'une saisie : {program} lit son terminal"
         },
         "chatJobsReadout": {
             "explain": "Ils continuent après la fin du tour. Celui que le chat attend le réveille à sa fin ; un serveur laissé en marche pour toi ne réveille rien.",

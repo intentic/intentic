@@ -20,6 +20,9 @@ import { isTimeSpent, sameTimeSpent, type TimeSpent, timeSpentOf } from "./turnT
    - Where a long turn's time went (a `timeSpent` row) is not one of those events: the receipt draws it as its own
      split, and counts it nowhere (2026-12-14).
 
+   - How a background job is going, said to the agent while its turn runs, is drawn on that job's own row (ChatJobRow.vue):
+     a long build says it every few minutes, and each was a row of raw words between the agent's (2026-12-29).
+
    Needs, background jobs, memory holds and a fresh start keep their own components, and this leaves them alone. */
 
 /** How a notice row that stays in the column is drawn. */
@@ -57,7 +60,8 @@ export const NO_EVENTS: TurnReceipt = {
     time: undefined,
 };
 
-/** Reports, or news about subagents, that arrived back to back: drawn as one at the first. */
+/** Rows drawn as one, at one row: reports, or news about subagents, that arrived back to back, at the first of them; what
+ *  a background job's news said, at the job's own row. */
 export interface ArrivalGroup {
     readonly rows: readonly ChatMessage[];
 }
@@ -69,7 +73,7 @@ export interface NoticeLayout {
     readonly folded: ReadonlySet<number>;
     // Each turn's receipt, by the turn's id; a turn whose notices all stay in the column has none.
     readonly receipts: ReadonlyMap<number, TurnReceipt>;
-    // Each group of reports, by the id of the row it is drawn at.
+    // Each group, by the id of the row it is drawn at.
     readonly groups: ReadonlyMap<number, ArrivalGroup>;
 }
 
@@ -94,6 +98,7 @@ const LAND_CODES: ReadonlySet<string> = new Set([`landed`, `landHeld`, `landConf
 const drawnElsewhere = (row: ChatMessage): boolean =>
     row.need !== undefined ||
     row.backgroundJob !== undefined ||
+    row.jobNews !== undefined ||
     row.noticeAction === `sendAnyway` ||
     row.noticeAction === `sandboxMemory` ||
     row.noticeCode?.code === `freshStart` ||
@@ -119,7 +124,7 @@ const placed = (row: ChatMessage, context: NoticeLayoutContext): boolean =>
 // The row a turn ended on, quiet notices and folded rows stepped over: a failure stands as the ending only if it is this.
 const lastWord = (rows: readonly ChatMessage[], context: NoticeLayoutContext): ChatMessage | undefined =>
     rows.findLast((row) => {
-        if (context.incidentFolded.has(row.id) || (row.role === `notice` && row.text === `` && row.need === undefined && row.backgroundJob === undefined)) {
+        if (context.incidentFolded.has(row.id) || row.jobNews !== undefined || (row.role === `notice` && row.text === `` && row.need === undefined && row.backgroundJob === undefined)) {
             return false;
         }
         return (
@@ -159,9 +164,14 @@ const receiptOf = (turn: ChatTurn, onReceipt: readonly ChatMessage[]): TurnRecei
     };
 };
 
+// A group with the id of the row it is drawn at.
+interface PlacedGroup extends ArrivalGroup {
+    readonly at: number;
+}
+
 // Reports that arrive with nothing drawn between them share a card: a fleet reporting while the agent was busy. News
 // about subagents does the same among itself: one cause stopping four subagents is one block, not four.
-const groupsOf = (rows: readonly ChatMessage[], drawn: (row: ChatMessage) => boolean): ArrivalGroup[] => {
+const groupsOf = (rows: readonly ChatMessage[], drawn: (row: ChatMessage) => boolean): PlacedGroup[] => {
     const groups: ChatMessage[][] = [];
     let open: { readonly family: `report` | `news`; readonly rows: ChatMessage[] } | undefined;
     for (const row of rows) {
@@ -177,14 +187,34 @@ const groupsOf = (rows: readonly ChatMessage[], drawn: (row: ChatMessage) => boo
             open = undefined;
         }
     }
-    return groups.filter((group) => group.length > 1).map((group) => ({ rows: group }));
+    return groups.filter((group) => group.length > 1).map((group) => ({ at: group[0]!.id, rows: group }));
+};
+
+// What was said of each job, at the job's own row: the news only ever comes in the turn that started it. Where that row is
+// not among these (a page of the record that begins under it), at the first of the news, which stands for it.
+const jobGroupsOf = (rows: readonly ChatMessage[]): PlacedGroup[] => {
+    const started = new Map(rows.flatMap((row) => (row.backgroundJob === undefined ? [] : [[row.backgroundJob.id, row.id] as const])));
+    const groups = new Map<string, { readonly at: number; readonly rows: ChatMessage[] }>();
+    for (const row of rows) {
+        const job = row.jobNews?.job;
+        if (job === undefined) {
+            continue;
+        }
+        const group = groups.get(job);
+        if (group === undefined) {
+            groups.set(job, { at: started.get(job) ?? row.id, rows: [row] });
+        } else {
+            group.rows.push(row);
+        }
+    }
+    return [...groups.values()];
 };
 
 interface TurnLayout {
     readonly tiers: ReadonlyMap<number, NoticeTier>;
     readonly folded: readonly number[];
     readonly receipt: TurnReceipt | undefined;
-    readonly groups: readonly ArrivalGroup[];
+    readonly groups: readonly PlacedGroup[];
 }
 
 const turnLayout = (turn: ChatTurn, context: NoticeLayoutContext, latest: boolean): TurnLayout => {
@@ -204,12 +234,20 @@ const turnLayout = (turn: ChatTurn, context: NoticeLayoutContext, latest: boolea
         }
     }
     const folded = new Set(onReceipt.map((row) => row.id));
-    const groups = groupsOf(turn.messages, (row) => !folded.has(row.id) && !context.incidentFolded.has(row.id) && !(row.role === `notice` && row.text === ``));
-    for (const group of groups) {
-        for (const row of group.rows.slice(1)) {
-            folded.add(row.id);
+    const fold = (groups: readonly PlacedGroup[]): void => {
+        for (const { at, rows } of groups) {
+            for (const row of rows) {
+                if (row.id !== at) {
+                    folded.add(row.id);
+                }
+            }
         }
-    }
+    };
+    const jobs = jobGroupsOf(turn.messages);
+    fold(jobs);
+    const arrivals = groupsOf(turn.messages, (row) => !folded.has(row.id) && !context.incidentFolded.has(row.id) && !(row.role === `notice` && row.text === ``));
+    fold(arrivals);
+    const groups = [...jobs, ...arrivals];
     return { tiers, folded: [...folded], receipt: onReceipt.length === 0 ? undefined : receiptOf(turn, onReceipt), groups };
 };
 
@@ -245,9 +283,8 @@ export const noticeLayoutOf = (turns: readonly ChatTurn[], context: NoticeLayout
             receipts.set(turn.id, sameReceipt(was, layout.receipt) ? was : layout.receipt);
         }
         for (const group of layout.groups) {
-            const head = group.rows[0]!.id;
-            const was = previous.groups.get(head);
-            groups.set(head, was !== undefined && sameRows(was.rows, group.rows) ? was : group);
+            const was = previous.groups.get(group.at);
+            groups.set(group.at, was !== undefined && sameRows(was.rows, group.rows) ? was : group);
         }
     });
     if (tiers.size === 0 && folded.size === 0 && receipts.size === 0 && groups.size === 0) {

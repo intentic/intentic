@@ -790,6 +790,13 @@
 .chat-mark-open .chat-mark-lane {
     border-radius: 9999px;
 }
+/* The line said beside the mark sticks with it, so it takes the pane's ground: unseen above its material, legible over it.
+   Spread rather than padded, so opening moves nothing. */
+.chat-mark-open .chat-mark-caption {
+    border-radius: 0.25rem;
+    background-color: var(--color-card);
+    box-shadow: 0 0 0 0.25rem var(--color-card);
+}
 /* HOW WHAT A MARK STANDS FOR ARRIVES (the Transition in ChatTurnAsides): at its full height at once, its words fading in
    as they settle the last few pixels down, and gone at once when shut. Folding the height (grid rows 0fr to 1fr) laid
    the transcript out again every frame, on a thread a live turn keeps busy, and every frame of it moved the
@@ -888,6 +895,19 @@
     border-bottom: 0;
 }
 
+/* WHAT THE SANDBOX SENT THE AGENT, read in the lane's material (ChatMessageView). Its code and tables wrap: a box that scrolls
+   may not stand in a shut material (`.chat-mark-material` above). */
+.chat-sent-prose {
+    --prose-size: var(--text-2xs);
+}
+.chat-sent-prose :is(pre, table) {
+    overflow: visible;
+}
+.chat-sent-prose :is(pre, pre code) {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
 /* A TOOL'S OUTPUT, FOLDED (ChatFoldClamp.vue): its first lines, fading out, with a press under it for the rest. The fold
    is the horizontal scroller too, so code keeps its indentation; the font is set here so the fold's height, counted in
    lines, matches the lines inside it. */
@@ -935,6 +955,14 @@
 .chat-code .shiki,
 .chat-code .shiki code {
     white-space: pre;
+}
+.chat-code-wrap {
+    width: auto;
+}
+.chat-code-wrap .shiki,
+.chat-code-wrap .shiki code {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
 }
 .chat-code .shiki {
     margin: 0;

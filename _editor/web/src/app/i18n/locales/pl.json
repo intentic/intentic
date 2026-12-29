@@ -4270,7 +4270,7 @@
             "hideJobs": "Zwiń zadania w tle ({count})",
             "jobs": "Zadania w tle: {count}",
             "leftForYou": "Zostawione dla ciebie na {ports} · {elapsed}",
-            "running": "W tle · {elapsed}",
+            "running": "Działa · {elapsed}",
             "showCommand": "Pokaż polecenie",
             "showJob": "Pokaż zadanie w tle",
             "showJobs": "Pokaż zadania w tle ({count})",
@@ -4278,7 +4278,13 @@
             "stoppedByTurn": "Zatrzymane po zakończeniu tury, po {elapsed}",
             "stoppedByYou": "Zatrzymane przez ciebie po {elapsed}",
             "stopping": "Zatrzymywanie…",
-            "untracked": "Zadanie w tle · uruchomione {clock}"
+            "untracked": "Zadanie w tle · uruchomione {clock}",
+            "showOutput": "Pokaż polecenie i wynik",
+            "hideOutput": "Ukryj polecenie i wynik",
+            "after": "Po {elapsed}",
+            "earlierLines": "… {count} wcześniejszy wiersz | … {count} wcześniejsze wiersze | … {count} wcześniejszych wierszy",
+            "nothingPrinted": "Na razie nic nie wypisano",
+            "waitsForInput": "Czeka na dane: {program} czyta z terminala"
         },
         "chatJobsReadout": {
             "explain": "Działają dalej po zakończeniu tury. Zadanie, na które czat czeka, budzi go, gdy się zakończy; serwer zostawiony dla ciebie niczego nie budzi.",
