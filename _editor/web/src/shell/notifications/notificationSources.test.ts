@@ -1,7 +1,11 @@
 //
 // Needs jsdom: this file's import chain reaches the app's theme, which touches the document as it loads.
 import "@intentic/testing/dom";
-import { type UploadState, uploadHeadline, uploadPhase } from "./notificationSources";
+import { advanceTimersByTimeAsync, stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
+import { effectScope } from "vue";
+import { platformHealth } from "../../lib/platform/platformHealth";
+import { useNotifications } from "../../workbench/notifications/notifications";
+import { holdOutageNotices, type UploadState, uploadHeadline, uploadPhase } from "./notificationSources";
 
 describe(`the card for files dropped into the workspace`, () => {
     const idle: UploadState = {
@@ -43,5 +47,66 @@ describe(`the card for files dropped into the workspace`, () => {
     it(`counts files the scan could not read as failed ones, so the finish does not claim everything landed`, () => {
         const state = { ...idle, count: 10, done: 10, finished: true, unreadable: 2 };
         expect(uploadPhase(state)).toBe(`partial`);
+    });
+});
+
+describe(`the desktop app's card for Intentic not answering`, () => {
+    const scope = effectScope();
+    const { notifications } = useNotifications();
+    const up = (): boolean => notifications.value.some((card) => card.id === `this-computer`);
+    const probe = jest.fn<() => Promise<Response>>();
+
+    beforeAll(() => {
+        Object.assign(window, { __INTENTIC_DESKTOP__: { version: `1.0.0`, installId: `i`, update: null, machineFace: true } });
+        scope.run(holdOutageNotices);
+    });
+    beforeEach(() => {
+        jest.useFakeTimers();
+        stubGlobal(`fetch`, probe);
+        platformHealth.noteStatus(200);
+    });
+    afterEach(() => {
+        platformHealth.noteStatus(200);
+        jest.useRealTimers();
+        unstubAllGlobals();
+    });
+    afterAll(() => {
+        scope.stop();
+        Reflect.deleteProperty(window, `__INTENTIC_DESKTOP__`);
+    });
+
+    it(`stays away while a release replaces the api, however the reader's calls fail meanwhile`, async () => {
+        probe.mockImplementation(async () => new Response(null, { status: 200 }));
+        platformHealth.noteStatus(502);
+        await advanceTimersByTimeAsync(12_000);
+        platformHealth.noteUnreachable();
+        expect([platformHealth.down.value, up()]).toEqual([true, false]);
+        await advanceTimersByTimeAsync(3_000);
+        expect([platformHealth.down.value, up()]).toEqual([false, false]);
+    });
+
+    it(`comes up once the outage has lasted, and leaves with the first answer`, async () => {
+        probe.mockImplementation(async () => new Response(null, { status: 530 }));
+        platformHealth.noteStatus(530);
+        await advanceTimersByTimeAsync(44_000);
+        expect(up()).toBe(false);
+        await advanceTimersByTimeAsync(1_000);
+        expect(up()).toBe(true);
+        platformHealth.noteStatus(200);
+        expect(up()).toBe(false);
+    });
+
+    it(`stays put away for the outage it was dismissed in, and only that one`, async () => {
+        probe.mockImplementation(async () => new Response(null, { status: 530 }));
+        platformHealth.noteStatus(530);
+        await advanceTimersByTimeAsync(45_000);
+        notifications.value.find((card) => card.id === `this-computer`)?.dismiss?.();
+        await advanceTimersByTimeAsync(30_000);
+        expect([platformHealth.lasting.value, up()]).toEqual([true, false]);
+        platformHealth.noteStatus(200);
+        await advanceTimersByTimeAsync(1_000);
+        platformHealth.noteStatus(530);
+        await advanceTimersByTimeAsync(45_000);
+        expect(up()).toBe(true);
     });
 });

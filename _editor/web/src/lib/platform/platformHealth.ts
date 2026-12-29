@@ -21,6 +21,9 @@ type PlatformHealthState = `unknown` | `up` | `down`;
 const PROBE_EVERY_MS = 15_000;
 // A probe the platform never answers is cut here and counted as down.
 const PROBE_TIMEOUT_MS = 8_000;
+// How long an outage runs before it is worth a card over the work (`lasting`). A release replaces the api's container,
+// which leaves it unanswering for 5 to 30 seconds, dozens of times on a busy day; a card for each of those was noise.
+const LASTING_AFTER_MS = 45_000;
 
 /** The statuses a dead platform is served as: 500, and 502 through 599. 501 and everything below are answers. */
 export const isOutageStatus = (status: number): boolean => status === 500 || (status >= 502 && status <= 599);
@@ -29,6 +32,8 @@ const state = ref<PlatformHealthState>(`unknown`);
 const down = computed(() => state.value === `down`);
 // When the current outage began (ms); undefined while up.
 const downSince = ref<number | undefined>(undefined);
+// A call still failed LASTING_AFTER_MS into the outage: said by a failure, never by the time alone.
+const lasting = ref(false);
 const recovered = new Set<() => void>();
 let nextProbe: ReturnType<typeof setTimeout> | undefined;
 
@@ -36,6 +41,7 @@ const markUp = (): void => {
     const wasDown = down.value;
     state.value = `up`;
     downSince.value = undefined;
+    lasting.value = false;
     clearTimeout(nextProbe);
     nextProbe = undefined;
     if (wasDown) {
@@ -49,6 +55,7 @@ const markUp = (): void => {
 const markDown = (): void => {
     state.value = `down`;
     downSince.value ??= Date.now();
+    lasting.value ||= Date.now() - downSince.value >= LASTING_AFTER_MS;
     // allow(product-polling): retry while the platform is down (and at once on the browser's `online`): an up platform is heard from the editor's own calls
     nextProbe ??= setTimeout(() => {
         nextProbe = undefined;
@@ -73,6 +80,8 @@ export const platformHealth = {
     state: readonly(state),
     down,
     downSince: readonly(downSince),
+    /** Down for long enough to interrupt someone over, unlike a release's few seconds. */
+    lasting: readonly(lasting),
     /** An answer the platform gave: its HTTP status. */
     noteStatus,
     /** A call the platform could not answer at all: a network error, a timeout. */

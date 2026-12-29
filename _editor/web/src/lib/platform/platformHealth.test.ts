@@ -44,6 +44,20 @@ it(`asks again every 15 seconds while down, one question at a time, and tells th
     expect([probe.mock.calls.length, recovered.mock.calls.length]).toEqual([2, 1]);
 });
 
+it(`calls an outage lasting only once a call still fails 45 seconds into it, and starts over after an answer`, async () => {
+    const { platformHealth } = await load();
+    probe.mockImplementation(answer(502));
+    platformHealth.noteStatus(502);
+    await advanceTimersByTimeAsync(44_000);
+    expect([platformHealth.down.value, platformHealth.lasting.value]).toEqual([true, false]);
+    await advanceTimersByTimeAsync(1_000);
+    expect(platformHealth.lasting.value).toBe(true);
+    platformHealth.noteStatus(200);
+    expect(platformHealth.lasting.value).toBe(false);
+    platformHealth.noteStatus(502);
+    expect([platformHealth.down.value, platformHealth.lasting.value]).toEqual([true, false]);
+});
+
 it(`stops asking once a call of the editor's own is answered`, async () => {
     const { platformHealth } = await load();
     platformHealth.noteUnreachable();

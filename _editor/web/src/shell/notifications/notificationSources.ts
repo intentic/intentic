@@ -183,7 +183,8 @@ const holdTransportNotice = (activeSandboxId: Readonly<Ref<string | undefined>>)
 
 // The platform stopped answering while this window is open in the desktop app on a computer that runs sandboxes of its
 // own (app/environments/thisComputer.ts): those still open, with every view built in, without Intentic. Offered only
-// where the app can open them, and not over a window already open in direct mode, whose own card carries the offer.
+// where the app can open them, once the outage has lasted (platformHealth.ts `lasting`; the rail's offline tile says a
+// shorter one), and not over a window already open in direct mode, whose own card carries the offer.
 // Dismissible when the active sandbox itself is still answering (so a reader working on remote sandboxes can put it
 // away for this outage), and kept standing when the open sandbox is down too.
 const thisComputerCard = (input: {
@@ -207,7 +208,7 @@ const thisComputerCard = (input: {
 
 // Intentic itself not answering: the window open on a sandbox directly (features/sandbox/recovery/directMode.ts), and the
 // way to this computer's own sandboxes where the desktop app can open them.
-const holdOutageNotices = (): void => {
+export const holdOutageNotices = (): void => {
     // Open on a sandbox without the platform (features/sandbox/recovery/directMode.ts): what still works and what waits,
     // until the next session check the platform answers takes the window back.
     const { refresh: checkSession } = useAuth();
@@ -244,9 +245,12 @@ const holdOutageNotices = (): void => {
     const offered = thisComputer.length > 0;
     const thisComputerDismissedAt = ref<number | undefined>(undefined);
     hold(`this-computer`, () => {
+        if (!platformHealth.lasting.value) {
+            return undefined;
+        }
+        const platform = diagnosisEvidence.value?.platform ?? `down`;
         const diagnosisDown = diagnosisEvidence.value?.platform === `down`;
         const downSince = platformHealth.downSince.value;
-        const platform = diagnosisEvidence.value?.platform ?? (platformHealth.down.value ? (`down` as const) : undefined);
         if (!diagnosisDown && downSince !== undefined && thisComputerDismissedAt.value === downSince) {
             return undefined;
         }
