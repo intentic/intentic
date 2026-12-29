@@ -5,17 +5,20 @@ import type { Filing } from "@intentic/sandbox-contract/schemas/filing";
 import { implement } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
 import { callerEditFence, callerFence } from "../auth/caller-fence.js";
+import { savePlacement } from "../compliance/save-placement.js";
+import type { SettingsSaver } from "../compliance/save-settings.js";
 import type { Services } from "../composition.js";
 import { refusedWith } from "../http/refusal.js";
 import { DOWNLOADS_FOLDER, folderOfPath } from "../workspace/downloads/landing.js";
 import { resolveWorkspacePath } from "../workspace/files/workspace-files-paths.js";
 import { fenceOpens } from "../workspace/layout/workspace-fence.js";
+import { withFilingPlaced } from "./filing-jobs.js";
 import { isPcFile } from "./pc/pc-desk.js";
 
 // `downloads.*` past the list itself (sends/downloads.routes.ts): where files that arrive go. Each caller is told of the
 // folders they may see, and moves files between those they may change.
 
-export type FilingRoutesDeps = Pick<Services, "filing" | "workspace" | "history">;
+export type FilingRoutesDeps = Pick<Services, "filing" | "history"> & SettingsSaver;
 
 // Where nothing off the web goes, though a person may edit there by hand: the sandbox's own state, and a repository's insides.
 const CLOSED: ReadonlySet<string> = new Set([STATE_DIR, ".git"]);
@@ -26,7 +29,8 @@ const answered = <T>(asked: Promise<T>): Promise<T> =>
         throw refusedWith(503, errorMessage(error));
     });
 
-export const createFilingRoutes = ({ filing, workspace, history }: FilingRoutesDeps) => {
+export const createFilingRoutes = (services: FilingRoutesDeps) => {
+    const { filing, workspace, history } = services;
     const i = implement(downloadsContract).$context<OrpcContext>();
 
     const mayWrite = (context: OrpcContext, path: string): void => {
@@ -62,7 +66,12 @@ export const createFilingRoutes = ({ filing, workspace, history }: FilingRoutesD
 
     return {
         filing: i.filing.handler(({ context }) => seenBy(context)),
-        setFiling: i.setFiling.handler(({ input, context }) => told(context, filing.set(input))),
+        setFiling: i.setFiling.handler(async ({ input, context }) => {
+            if (input.on === true) {
+                await savePlacement(services, withFilingPlaced);
+            }
+            return told(context, filing.set(input));
+        }),
         setFolder: i.setFolder.handler(async ({ input, context }) => {
             if (!(await filing.setFolder({ ...input, path: await folderFor(context, input.path) }))) {
                 throw refusedWith(404, "There is no such folder.");
@@ -79,7 +88,10 @@ export const createFilingRoutes = ({ filing, workspace, history }: FilingRoutesD
             history.notifyUserWrite();
             return moved;
         }),
-        tryFiling: i.tryFiling.handler(({ context }) => told(context, filing.tryOut())),
+        tryFiling: i.tryFiling.handler(async ({ context }) => {
+            await savePlacement(services, withFilingPlaced);
+            return told(context, filing.tryOut());
+        }),
         fileSuggested: i.fileSuggested.handler(async ({ context }) => {
             mayWrite(context, DOWNLOADS_FOLDER);
             const fence = callerEditFence(context.actor.reach);

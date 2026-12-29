@@ -11924,7 +11924,7 @@
             },
             "fileDownloads": {
                 "label": "Porządkowanie pobranych",
-                "blurb": "Do którego folderu pasuje pobrany plik, albo do żadnego. Robi to tylko model decyzyjny w tym sandboksie, więc nic o Twoich plikach go nie opuszcza."
+                "blurb": "Do którego folderu pasuje pobrany plik, albo do żadnego: po nazwie, stronie i pierwszych słowach."
             },
             "folderLines": {
                 "label": "Sugestie folderów",
@@ -19879,12 +19879,14 @@
             "notNow": "Nie teraz",
             "offer": "Ułóż je tam, gdzie pasują",
             "tryIt": "Wypróbuj",
+            "use": "Użyj {label}",
             "moveSure": "Przenieś {count} do właściwego folderu | Przenieś {count} do właściwych folderów | Przenieś {count} do właściwych folderów",
             "newFolders": "Zaproponuj foldery",
             "newNone": "Żaden nowy folder tu nie pasuje",
             "files": "{count} plik | {count} pliki | {count} plików",
             "make": "Utwórz",
             "settings": "Porządkowanie",
+            "change": "Zmień",
             "title": "Porządkowanie pobranych",
             "switch": "Porządkuj to, co przychodzi",
             "folders": "Do czego jest każdy folder",

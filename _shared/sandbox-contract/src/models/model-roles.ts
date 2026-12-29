@@ -34,15 +34,11 @@ export interface ModelRoleSpec {
     // The kinds of model that can do it; absent is a model that writes text, which is most jobs. A setup is shared, so its
     // models of any other kind are stepped over (model-pins.ts jobPins).
     readonly accepts?: readonly ModelKind[];
-    // Done by a model this sandbox serves itself and no other, whatever its setup names: what it reads is not to leave the
-    // machine (model-pins.ts jobPins).
-    readonly own?: true;
 }
 
 const TEXT_ONLY: readonly ModelKind[] = ["text"];
 // One question with a fixed list of answers: a decision model answers it in one pass, a text model by naming one.
 const DECIDES: readonly ModelKind[] = ["decisions", "text"];
-const DECIDES_ALONE: readonly ModelKind[] = ["decisions"];
 
 // Ids are wire-stable (`AgentTurn.job`, `runRole`); order is the settings page's: one-shot helpers first, then whole sessions,
 // then the enabled extensions' jobs.
@@ -137,16 +133,17 @@ export const CORE_MODEL_ROLES = [
         accepts: DECIDES,
     },
     {
-        // Reads each file's name, site and first words as it arrives (the daemon's filing/), so it is never put to a model
-        // somewhere else: with no decision model of this sandbox's own, files stay in Downloads.
+        // Reads each file's name, site and first words as it arrives (the daemon's filing/), and only once a person turned it
+        // on. A decision model of this sandbox's own is asked first, as for any job that takes one, and keeps those here; the
+        // next model is asked where it did not answer, never where it was not sure. Until 2026-12-29 no other model could do it, which held no
+        // better: SWE-2 filed 26 of 31 files that had a folder and d1 2B 22, neither one wrongly.
         id: "file-downloads",
         label: "Filing downloads",
-        blurb: "Which folder a downloaded file belongs in, or none. Only a decision model on this sandbox does it, so nothing about your files leaves it.",
+        blurb: "Which folder a downloaded file belongs in, or none, from its name, its site and its first words.",
         kind: "helper",
         icon: "folder-open",
         setup: "low",
-        accepts: DECIDES_ALONE,
-        own: true,
+        accepts: DECIDES,
     },
     {
         // Asked only by a person's press in Downloads, since the names it reads go to its provider: a line on what each folder
@@ -222,9 +219,6 @@ export const coreModelRole = (id: string): ModelRoleSpec | undefined => CORE_MOD
 
 /** The kinds of model a job takes: its own row's, else text, which every extension's job runs on. */
 export const jobAccepts = (id: ModelRole): readonly ModelKind[] => coreModelRole(id)?.accepts ?? TEXT_ONLY;
-
-/** Whether a job runs on a model this sandbox serves itself and on no other. */
-export const jobStaysHere = (id: ModelRole): boolean => coreModelRole(id)?.own === true;
 
 // A string, not the table's enum (2026-11-26): an extension's job is named by its declaration, which the contract cannot
 // list. A run naming a job nobody declares opens on the caller's own model, as a run naming none does.
@@ -320,7 +314,7 @@ export const contributedModelRole = (declared: ModelRoleContribution, extension:
 
 /** The sandbox's own jobs as served. */
 export const coreModelRoleEntries = (): ModelRoleEntry[] =>
-    CORE_MODEL_ROLES.map(({ accepts, own: _own, ...role }: ModelRoleSpec) => ({ ...role, ...(accepts === undefined ? {} : { accepts: [...accepts] }), enabled: true }));
+    CORE_MODEL_ROLES.map(({ accepts, ...role }: ModelRoleSpec) => ({ ...role, ...(accepts === undefined ? {} : { accepts: [...accepts] }), enabled: true }));
 
 // (2026-11-26) The six jobs this table held for extensions until they declared them in their manifests
 // (`contributes.modelRoles`), as the table had them, by the extension that now declares each. Frozen, and read only where

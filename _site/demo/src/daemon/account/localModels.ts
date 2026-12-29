@@ -35,6 +35,9 @@ const row = (id: string, model: string, status: CapabilityStatus): CapabilitySum
     secrets: [],
 });
 
+// The states whose downloads the decision model has judged already (sends/filing.ts), so it is here.
+const FILED_BY_ITS_OWN: ReadonlySet<string> = new Set([`trying`, `tried`, `filing`]);
+
 /** The ones set up before this page was opened. */
 export const demoLocalModels = (): CapabilitySummary[] => {
     switch (asked) {
@@ -47,7 +50,7 @@ export const demoLocalModels = (): CapabilitySummary[] => {
         case `failed`:
             return [row(`localmodel-coding`, CODING, STOPPED), row(`localmodel-decisions`, DECIDER, SERVING)];
         default:
-            return [];
+            return FILED_BY_ITS_OWN.has(demoState(`downloads`) ?? ``) ? [row(`localmodel-decisions`, DECIDER, SERVING)] : [];
     }
 };
 

@@ -27,6 +27,8 @@ export const DEMO_SETTINGS: SandboxHandlerOutput<`settings`, `get`> = {
         "commit-message": `low`,
         "session-title": `low`,
         "handoff-summary": `low`,
+        "file-downloads": `low`,
+        "folder-lines": `low`,
         "pipeline-fix": `high`,
         "deployment-fix": `high`,
         "refactor-run": `high`,

@@ -169,7 +169,7 @@ const remove = ({ path }: DownloadedFile): Promise<void> =>
                 v-if="isOffered && filing"
                 :filing="filing"
                 :getting="getting"
-                :try-it="() => act(tryIt)"
+                :try-it="(own) => act(() => tryIt(own))"
                 :turn-on="() => act(() => turn(true))"
                 @dismiss="act(dismiss)"
                 @folders="emit(`filing`)"

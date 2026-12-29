@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { keyedLock } from "@intentic/base/async";
+import { mapPool } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { FILING_TRIED, type FiledDownload, type Filing, type FilingRule, type FilingTrial, type NewFolder } from "@intentic/sandbox-contract/schemas/filing";
 import type { DownloadedFile, DownloadOrigin } from "@intentic/sandbox-contract/schemas/sends";
 import type { Logger } from "pino";
-import type { DecisionAnswer } from "../engines/decision.js";
 import type { RoleAsk } from "../engines/role-answer.js";
 import { opt } from "../opt.js";
 import { onRuntimeChange, publishRuntimeChange } from "../seams/runtime-feed.js";
@@ -29,14 +28,14 @@ import {
 import { isProgram } from "./file-kinds.js";
 import type { FilingStore, StoredFiling, StoredRule } from "./filing-store.js";
 import { askedOf, isPublished, placesIn, type PlaceFolder } from "./folders.js";
-import { filingAsk, filingRequest, type JudgedFile, type Verdict, verdictOf } from "./judge.js";
+import { filingAsk, filingRequest, type JudgedFile, type Verdict } from "./judge.js";
 import { openingOf } from "./opening.js";
 import { createPcDesk, isPcFile, type PcDesk, type PcFile } from "./pc/pc-desk.js";
 import { folderRenamed, learned, ruleFor, ruleKeyOf } from "./rules.js";
 import { linesAsk, newFoldersAsk } from "./words.js";
 
 /* DOWNLOADS FILED WHERE THEY BELONG (2026-12-29). A file that arrives is moved once, as it lands: to where the last such file was
-   put, else where this sandbox's own decision model is sure it goes. Everything short of sure is a suggestion or nothing, a
+   put, else where the model of the job `file-downloads` is sure it goes. Everything short of sure is a suggestion or nothing, a
    file somebody has seen is never moved again but by a person, and any failure here is a file in `downloads/`.
 
    What only suggests, however sure: a folder whose files are published, one that goes to a repository's remote until its owner
@@ -48,15 +47,22 @@ const PATIENCE_MS = 12_000;
 const ANSWER_MS = 90_000;
 const PLACES_MS = 30_000;
 const MODEL_MS = 60 * 60_000;
+// How many files a try-out asks about at once, where a provider answers: a sandbox's own model takes one.
+const TRIED_AT_ONCE = 4;
 // Nothing this big goes into a repository by itself: every copy of it carries the file for good.
 const REPO_FILE_BYTES = 50 * 1024 * 1024;
 
 export interface FilingModels {
     /** This sandbox's own decision model as it stands, or the one to get. */
     readonly state: () => Promise<Filing["model"]>;
+    /** Whether that model is being downloaded now: somebody chose it, so until it is here no other is asked in its place. */
+    readonly isComing: () => Promise<boolean>;
     /** Starts it where it is asleep; answers at once. */
     readonly wake: () => void;
-    readonly decide: (ask: RoleAsk<DecisionAnswer>, signal: AbortSignal) => Promise<DecisionAnswer>;
+    /** The models `decide` asks, in order, or would once filing is on. */
+    readonly runsOn: (on: boolean) => Promise<Filing["runsOn"]>;
+    /** Asks the job's models, in their order, which folder a file belongs in. */
+    readonly decide: (ask: RoleAsk<Verdict | undefined>, signal: AbortSignal) => Promise<Verdict | undefined>;
     /** Whether a model that writes text is there to ask. */
     readonly writes: () => Promise<boolean>;
     readonly write: <T>(ask: RoleAsk<T>) => Promise<T>;
@@ -132,12 +138,8 @@ export const createFiling = ({ root, store, models, logger, patienceMs = PATIENC
         changed();
     };
 
-    // One question at a time: the model's server answers one, and a second in its queue would spend its own time waiting.
-    const inTurn = keyedLock<"decision">();
-    const judged = async (file: JudgedFile, folders: readonly PlaceFolder[], signal: AbortSignal): Promise<Verdict | undefined> => {
-        const request = filingRequest(file, folders);
-        return verdictOf(await inTurn("decision", () => models.decide(filingAsk(request), signal)));
-    };
+    const judged = (file: JudgedFile, folders: readonly PlaceFolder[], signal: AbortSignal): Promise<Verdict | undefined> =>
+        models.decide(filingAsk(filingRequest(file, folders)), signal);
 
     // Whether a file of that size may go into that folder with nobody asked.
     const mayMoveInto = (asks: PlaceFolder["asks"], isAllowed: boolean, size: number): boolean =>
@@ -155,7 +157,7 @@ export const createFiling = ({ root, store, models, logger, patienceMs = PATIENC
             return rule.folder === DOWNLOADS_FOLDER ? {} : placingOf({ folder: rule.folder, sure: true }, mayMoveInto(asks, true, file.size));
         }
         const folders = await places();
-        if (folders.length === 0) {
+        if (folders.length === 0 || (await models.isComing())) {
             return {};
         }
         const verdict = await judged({ name: file.name, from: file.from, page: file.page, opening: await openingOf(file, { signal }) }, folders, signal);
@@ -225,7 +227,7 @@ export const createFiling = ({ root, store, models, logger, patienceMs = PATIENC
     // A try-out started with the press that gets the model waits for its download, which is minutes long.
     const modelHere = async (): Promise<void> => {
         const { promise: come, resolve, reject } = Promise.withResolvers<void>();
-        const look = async (): Promise<void> => ((await models.state()).state === "loading" ? undefined : resolve());
+        const look = async (): Promise<void> => ((await models.isComing()) ? undefined : resolve());
         const unhear = onRuntimeChange((domains) => {
             if (domains.includes("local-models") || domains.includes("capabilities")) {
                 look().catch(reject);
@@ -260,11 +262,30 @@ export const createFiling = ({ root, store, models, logger, patienceMs = PATIENC
         tell("running");
         try {
             await modelHere();
-            for (const { path, file, name, size = 0, from, page } of files) {
-                const placing = await placingFor({ file, name, size, from, page }, AbortSignal.timeout(ANSWER_MS));
+            const atOnce = (await models.state()).state === "missing" ? TRIED_AT_ONCE : 1;
+            // One file nobody answered for stays where it is. Where that is every file so far, there is no model to try.
+            let answered = 0;
+            const failures: unknown[] = [];
+            await mapPool(files, atOnce, async ({ path, file, name, size = 0, from, page }) => {
+                if (answered === 0 && failures.length >= TRIED_AT_ONCE) {
+                    return;
+                }
+                const placing = await placingFor({ file, name, size, from, page }, AbortSignal.timeout(ANSWER_MS)).then(
+                    (one) => {
+                        answered += isProgram(name) ? 0 : 1;
+                        return one;
+                    },
+                    (error: unknown): Placing => {
+                        failures.push(error);
+                        return {};
+                    },
+                );
                 placings.push(placing);
                 await suggest(path, suggestionOnly(placing));
                 tell("running");
+            });
+            if (answered === 0 && failures.length > 0) {
+                throw failures[0];
             }
             tell("done");
         } catch (error) {
@@ -297,11 +318,13 @@ export const createFiling = ({ root, store, models, logger, patienceMs = PATIENC
         coming: () => void readied().catch(() => undefined),
         place,
         state: async () => {
-            const [said, model, folders, writes] = await Promise.all([store.read(), models.state(), places(), models.writes()]);
+            const said = await store.read();
+            const [model, runsOn, folders, writes] = await Promise.all([models.state(), models.runsOn(said.on), places(), models.writes()]);
             return {
                 on: said.on,
                 dismissed: said.dismissed === true,
                 model,
+                runsOn,
                 folders: folders.map(({ exts: _exts, ...folder }) => folder),
                 rules: said.rules.map(wireRule),
                 writes,

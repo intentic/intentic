@@ -5,13 +5,14 @@ import { Button, Icon, Meter, ui } from "@intentic/ui";
 import { formatBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
+import { filingModel } from "../../../models/downloads/useFiling";
 
 const { filing, getting, tryIt, turnOn } = defineProps<{
     filing: Filing;
     /** How far the model's download is, while it is on its way. */
     getting: string | undefined;
     // Handed in rather than emitted, for their buttons to stay pressed until they are done.
-    tryIt: () => Promise<void>;
+    tryIt: (own: boolean) => Promise<void>;
     turnOn: () => Promise<void>;
 }>();
 const emit = defineEmits<{ dismiss: []; folders: [] }>();
@@ -29,6 +30,8 @@ const rest = computed(() => {
         .filter((part) => part !== ``)
         .join(` · `);
 });
+// A model that could do it now, where this sandbox's own would have to be downloaded.
+const other = computed(() => (filing.model.state === `missing` && filing.runsOn[0] !== undefined ? filingModel(filing.runsOn[0]) : undefined));
 const model = computed(() =>
     t(filing.model.state === `missing` ? `downloads.filing.modelToGet` : `downloads.filing.modelHere`, {
         label: filing.model.label,
@@ -68,15 +71,21 @@ const model = computed(() =>
                 <Button tier="quiet" size="small" class="ml-auto" :label="t(`downloads.filing.notNow`)" @click="emit(`dismiss`)" />
             </div>
         </template>
-        <div v-else class="flex items-center gap-2">
-            <div class="min-w-0 flex-1">
-                <p class="text-xs text-content">{{ t(`downloads.filing.offer`) }}</p>
-                <p class="text-2xs" :class="trial?.error ? `text-danger` : `text-muted`">{{ trial?.error ?? model }}</p>
+        <template v-else>
+            <div class="flex items-center gap-2">
+                <div class="min-w-0 flex-1">
+                    <p class="text-xs text-content">{{ t(`downloads.filing.offer`) }}</p>
+                    <p class="text-2xs" :class="trial?.error ? `text-danger` : `text-muted`">{{ trial?.error ?? model }}</p>
+                </div>
+                <Button v-if="other === undefined" tier="accent" size="small" :label="t(`downloads.filing.tryIt`)" @click="tryIt(true)" />
+                <button type="button" :class="ui.iconButton({ size: `sm`, round: true })" :aria-label="t(`downloads.filing.notNow`)" @click="emit(`dismiss`)">
+                    <Icon name="times" class="text-2xs" />
+                </button>
             </div>
-            <Button tier="accent" size="small" :label="t(`downloads.filing.tryIt`)" @click="tryIt" />
-            <button type="button" :class="ui.iconButton({ size: `sm`, round: true })" :aria-label="t(`downloads.filing.notNow`)" @click="emit(`dismiss`)">
-                <Icon name="times" class="text-2xs" />
-            </button>
-        </div>
+            <div v-if="other !== undefined" class="flex flex-wrap items-center gap-1">
+                <Button tier="accent" size="small" :label="t(`downloads.filing.tryIt`)" @click="tryIt(true)" />
+                <Button tier="quiet" size="small" :label="t(`downloads.filing.use`, { label: other })" @click="tryIt(false)" />
+            </div>
+        </template>
     </section>
 </template>

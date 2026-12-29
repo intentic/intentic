@@ -405,10 +405,13 @@ const servesOllama = (endpoint: CapabilitySummary): boolean => endpoint.kind ===
 // The decision model a local entry runs, when that is what it runs: it answers typed questions and is never chatted with.
 const decisionModelOf = (row: CapabilitySummary) => (row.kind === `localmodel` ? localDecisionModel(String(row.config[`model`] ?? ``)) : undefined);
 
-/** Whether a decision model of this sandbox's own is here, on its way, or yet to be got. */
-export const localModelState = (): `missing` | `loading` | `ready` => {
+/** This sandbox's own decision model: whether it is here, on its way, or yet to be got, and what it is on once here. */
+export const localDecider = (): { readonly state: `missing` | `loading` | `ready`; readonly runsOn: readonly { provider: string; model: string }[] } => {
     const row = connections().find((one) => decisionModelOf(one) !== undefined);
-    return row === undefined ? `missing` : row.status.state === `active` ? `ready` : `loading`;
+    if (row?.status.state !== `active`) {
+        return { state: row === undefined ? `missing` : `loading`, runsOn: [] };
+    }
+    return { state: `ready`, runsOn: [{ provider: endpointProvider(row.id), model: String(row.config[`model`]) }] };
 };
 
 /** The connection already pointed at the laptop's Ollama, if one is: what the host-servers scan names beside it. */

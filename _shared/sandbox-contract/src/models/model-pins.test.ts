@@ -111,6 +111,8 @@ describe(`a job and the kinds of model it takes`, () => {
         [`never a hosted one nobody placed`, `subagent-sizing`, [HAIKU], HOSTED, [HAIKU]],
         [`a hosted one where it was placed`, `subagent-sizing`, [HAIKU, DECIDES], HOSTED, [HAIKU, DECIDES]],
         [`a setup that places it keeps its own order`, `subagent-sizing`, [HAIKU, INSTALLED], LOCAL, [HAIKU, INSTALLED]],
+        [`filing downloads goes by its setup like the others`, `file-downloads`, [HAIKU], LOCAL, [INSTALLED, HAIKU]],
+        [`and is done by a model that writes where there is no other`, `file-downloads`, [HAIKU], HOSTED, [HAIKU]],
         [`every other job steps over it`, `commit-message`, [INSTALLED, HAIKU], LOCAL, [HAIKU]],
         // It rules on words written to mislead it, where a decision model was right 10 times in 16 (2026-12-22).
         [`the safety judge takes none`, `safety-judge`, [HAIKU], LOCAL, [HAIKU]],
@@ -125,20 +127,5 @@ describe(`a job and the kinds of model it takes`, () => {
         // Codex's models under another loop have no picture tool, nor has another provider's model on Codex's.
         expect(pinKinds([CODEX], { ...pin(`codex:gpt-5.6`), harness: `claude-code` })).toEqual([`text`]);
         expect(pinKinds([], { ...pin(`kimi:kimi-k3`), harness: `codex` })).toEqual([`text`]);
-    });
-});
-
-describe(`a job that stays on this machine`, () => {
-    const here = { provider: `endpoint/d1`, ready: true, models: [], installed: true, produces: { "d1-2B": [`decisions`] } } as const;
-    const away = { provider: `endpoint/router`, ready: true, models: [], produces: { "gpt-decide": [`decisions`] } } as const;
-    const text = { provider: `claude`, ready: true, models: [`haiku`] } as const;
-    const elsewhere = { provider: `endpoint/router`, model: `gpt-decide` } as const;
-
-    it(`runs on the sandbox's own decision model, whatever its setup names first`, () => {
-        expect(jobPins(`file-downloads`, [elsewhere, { provider: `claude`, model: `haiku` }], [here, away, text])).toEqual([{ provider: `endpoint/d1`, model: `d1-2B` }]);
-    });
-
-    it(`has nothing to run on where the sandbox serves none`, () => {
-        expect(jobPins(`file-downloads`, [elsewhere, { provider: `claude`, model: `haiku` }], [away, text])).toEqual([]);
     });
 });

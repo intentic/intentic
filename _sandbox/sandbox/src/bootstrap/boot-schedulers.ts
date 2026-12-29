@@ -60,7 +60,7 @@ import { startGpuWatch } from "../hosts/gpu/gpu-watch.js";
 import { batchMatters, gitMatters } from "../workspace/watch/batch-relevance.js";
 import { subscribeRepoChanges } from "../workspace/watch/repo-watch.js";
 import { announceUnwatchedWrite, subscribeUnwatchedWrites, subscribeWorkspaceChanges } from "../workspace/watch/workspace-watch.js";
-import { onRuntimeChange } from "../seams/runtime-feed.js";
+import { onRuntimeChange, publishRuntimeChange } from "../seams/runtime-feed.js";
 import { projectDirOf } from "../system/project-dir.js";
 import { startMemoryKillFollower } from "../agent/tools/jobs/memory-kills.js";
 import { countLandsForRuns } from "../hosts/runs/run-builds.js";
@@ -475,6 +475,8 @@ export const startBootSchedulers = ({ role, services, config, logger, shutdown, 
     shutdown.push(startLandedExtensions(services));
     // And under the owner's guardrails, their yes to every extension waiting for one (extensions/unasked-extensions.ts).
     shutdown.push(startUnaskedExtensions(services, () => liveTurnConversations(services.conversations).map((run) => run.conversationId)));
+    // What files the downloads is on the model ladder, and is named where they are listed (filing/filing-jobs.ts).
+    shutdown.push(onSettingsFileChange(services.sandboxSettings, () => publishRuntimeChange("downloads")));
     shutdown.push(services.events.subscribe("run.started", (started) => adoptChildTurn(services, started)));
     startContainerFeeds({ role, services, logger, shutdown });
     startLinks({ role, services, logger, shutdown });

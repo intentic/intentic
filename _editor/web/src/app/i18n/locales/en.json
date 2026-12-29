@@ -13063,7 +13063,7 @@
             },
             "fileDownloads": {
                 "label": "Filing downloads",
-                "blurb": "Which folder a downloaded file belongs in, or none. Only a decision model on this sandbox does it, so nothing about your files leaves it."
+                "blurb": "Which folder a downloaded file belongs in, or none, from its name, its site and its first words."
             },
             "folderLines": {
                 "label": "Folder suggestions",
@@ -19879,12 +19879,14 @@
             "notNow": "Not now",
             "offer": "File these where they belong",
             "tryIt": "Try it",
+            "use": "Use {label}",
             "moveSure": "Move {count} to its folder | Move {count} to their folders",
             "newFolders": "Suggest folders",
             "newNone": "No new folder fits these",
             "files": "{count} file | {count} files",
             "make": "Make it",
             "settings": "Filing",
+            "change": "Change",
             "title": "Filing downloads",
             "switch": "File what arrives",
             "folders": "What each folder is for",

@@ -1,14 +1,10 @@
 import { settingsContract } from "@intentic/sandbox-contract/contracts/settings.contract";
 import { roleSetupId, withOwnJobPlaced } from "@intentic/sandbox-contract/models/model-setups";
-import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { implement, ORPCError } from "@orpc/server";
 import { servedModelRoles } from "../capabilities/extension-inventory/declared-roles.js";
 import type { OrpcContext } from "../app-env.js";
-import { noteAudit } from "../audit/audit-http.js";
-import { settingsDiff } from "../audit/settings-diff.js";
-import { settingsPinRefusal } from "../compliance/org-pins.js";
+import { savePlacement } from "../compliance/save-placement.js";
 import type { Services } from "../composition.js";
-import { opt } from "../opt.js";
 import { callingExtensionIdentity } from "../extensions/runtime/calling-extension.js";
 
 /* AN EXTENSION ARRANGING A JOB IT DECLARES ITSELF (2026-12-21, POST /settings/model-roles/own). Where a job sits on the
@@ -32,19 +28,11 @@ export const createOwnJobRoutes = (services: Services) => {
             if (!own(input.job) || (input.beside !== undefined && !own(input.beside))) {
                 throw new ORPCError("FORBIDDEN", { message: "an extension arranges only the jobs it declares itself" });
             }
-            const placed = (settings: SandboxSettings) => opt("roleSetups", withOwnJobPlaced(settings, roles, input.job, input.beside));
-            let after = await services.sandboxSettings.get();
-            if (placed(after).roleSetups !== undefined) {
-                const pinned = await settingsPinRefusal(services.orgPolicy, { ...after, ...placed(after) });
-                if (pinned !== undefined) {
-                    throw new ORPCError("FORBIDDEN", { message: pinned.error, data: pinned });
-                }
-                const write = await services.sandboxSettings.patch(placed);
-                after = write.after;
-                noteAudit({ details: { changed: settingsDiff(write.before, after) } });
+            const { settings, moved } = await savePlacement(services, (now) => withOwnJobPlaced(now, roles, input.job, input.beside));
+            if (moved) {
                 services.logger.info({ extension: identity, job: input.job, beside: input.beside }, "an extension arranged one of its own jobs on the model ladder");
             }
-            const on = roleSetupId(after, input.job, roles.find((role) => role.id === input.job)?.setup);
+            const on = roleSetupId(settings, input.job, roles.find((role) => role.id === input.job)?.setup);
             return on === undefined ? {} : { on };
         }),
     };

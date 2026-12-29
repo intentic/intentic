@@ -16,8 +16,8 @@ interface SealedDecisionAsk {
     readonly provider: AgentProvider;
     readonly model: string;
     readonly decision: DecisionRequest;
-    // Whether to wait for this sandbox's own model to load where it was not running. The job is short of time and another
-    // model of its setup can answer now, so only the last one is waited for; either way it is started for the next ask.
+    // Whether to wait for this sandbox's own model to load where it was not running. Most jobs are short of time and another
+    // model of their setup can answer now, so only the last one is waited for; either way it is started for the next ask.
     readonly waitForLoad: boolean;
     readonly conversationId?: string | undefined;
     readonly signal: AbortSignal;

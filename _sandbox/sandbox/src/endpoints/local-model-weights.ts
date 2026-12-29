@@ -111,6 +111,9 @@ const fetches = new Map<string, Transfer>();
 /** Bytes moved so far for this destination, or nothing when no transfer is open on it. */
 export const weightsProgress = (destination: string): Progress | undefined => fetches.get(destination)?.progress;
 
+/** Whether a transfer is open on this destination, before its first chunk too. One that failed or was stopped is not. */
+export const weightsComing = (destination: string): boolean => fetches.has(destination);
+
 /** Stops the transfer on this destination, leaving the part file so the next attempt resumes from it. */
 export const abortWeights = (destination: string): void => {
     fetches.get(destination)?.abort.abort();
@@ -197,7 +200,7 @@ export const localModelPrefetchStatus = async (root: string): Promise<LocalModel
         return { model: LOCAL_MODEL_INSTANT.id, state: "held", receivedBytes: size, totalBytes: size };
     }
     // Between the call and the first chunk there is a transfer with no progress yet; idle would read as "never started".
-    if (fetches.has(destination)) {
+    if (weightsComing(destination)) {
         return { model: LOCAL_MODEL_INSTANT.id, state: "downloading", receivedBytes: 0, totalBytes: 0 };
     }
     if (prefetchFailure !== undefined) {

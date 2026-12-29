@@ -52,6 +52,7 @@ const harness = (initial: Partial<SandboxSettings> = {}) => {
         roles: unstubbed<Services["roles"]>("roles", { list: async () => [] }),
         extensionBackend: unstubbed<Services["extensionBackend"]>("extensionBackend", { verifyExtensionToken: (presented) => GRANTS.get(presented) }),
         orgPolicy: unstubbed<Services["orgPolicy"]>("orgPolicy", { current: async () => undefined }),
+        audit: unstubbed<Services["audit"]>("audit", { adoptSettings: async () => {} }),
         sandboxSettings,
         logger: unstubbed<Services["logger"]>("logger", { info: () => {}, warn: () => {} }),
     });

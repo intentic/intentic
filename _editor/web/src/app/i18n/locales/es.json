@@ -13063,7 +13063,7 @@
             },
             "fileDownloads": {
                 "label": "Ordenar descargas",
-                "blurb": "A qué carpeta va un archivo descargado, o a ninguna. Solo lo hace un modelo de decisión en este sandbox, así que nada sobre tus archivos sale de él."
+                "blurb": "A qué carpeta va un archivo descargado, o a ninguna, según su nombre, su sitio y sus primeras palabras."
             },
             "folderLines": {
                 "label": "Sugerencias de carpetas",
@@ -19879,12 +19879,14 @@
             "notNow": "Ahora no",
             "offer": "Llevar estos a su carpeta",
             "tryIt": "Probar",
+            "use": "Usar {label}",
             "moveSure": "Mover {count} a su carpeta | Mover {count} a sus carpetas",
             "newFolders": "Sugerir carpetas",
             "newNone": "Ninguna carpeta nueva encaja",
             "files": "{count} archivo | {count} archivos",
             "make": "Crear",
             "settings": "Orden",
+            "change": "Cambiar",
             "title": "Ordenar descargas",
             "switch": "Ordenar lo que llega",
             "folders": "Para qué es cada carpeta",

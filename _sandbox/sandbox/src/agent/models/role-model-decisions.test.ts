@@ -25,7 +25,7 @@ const write = jest.fn<(model: string) => Promise<string>>();
 jest.doMock("../run/sealed/sealed-request.js", () => ({
     runSealedRequest: (_services: unknown, request: { model: string }) => write(request.model),
 }));
-const { askRoleModel, presetListsNow, roleModelIsSet, textPins } = await import("./role-model.js");
+const { askRoleModel, presetListsNow, roleModelIsSet, roleModels, textPins } = await import("./role-model.js");
 
 const D1 = "/cache/models/d1-2B-Q4_K_M.gguf";
 const LLAMA: ModelPin = { provider: "endpoint/llama", model: "llama" };
@@ -46,7 +46,7 @@ const services = (role: ModelRole, pins: readonly ModelPin[], cards: readonly Ca
         privacyShield: privacySliceFake().privacyShield,
         providerReadiness: async () => Object.fromEntries(NATIVE_PROVIDERS.map((provider) => [provider, false])) as Awaited<ReturnType<Services["providerReadiness"]>>,
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", {
-            get: async () => setupsFromRoleLists({ [role]: [...pins] }) as Awaited<ReturnType<Services["sandboxSettings"]["get"]>>,
+            get: async () => setupsFromRoleLists({ [role]: [...pins] }, [{ id: role, setup: "low" }]) as Awaited<ReturnType<Services["sandboxSettings"]["get"]>>,
         }),
         capabilities: unstubbed<Services["capabilities"]>("capabilities", {
             list: async () => [...cards],
@@ -118,6 +118,24 @@ test("the only model of the job is waited for while it loads", async () => {
     const answer = await asking(services("subagent-sizing", [DECIDER]));
     expect(answer.value).toBe("heavy");
     expect(decide).toHaveBeenCalledTimes(2);
+});
+
+test("one put to sleep is waited for ahead of the next model by a job nobody waits on", async () => {
+    decide.mockRejectedValueOnce(new DecisionServerAsleepError("the server is not answering"));
+    const patient: RoleAsk<string> = { ...ASK, decision: { ...ASK.decision!, patienceMs: 60_000, waitsForLoad: true } };
+    const answer = await asking(services("file-downloads", [LLAMA]), patient, "file-downloads");
+    expect(answer).toMatchObject({ value: "heavy", choice: DECIDER, skipped: [] });
+    expect(write).not.toHaveBeenCalled();
+    wake.mockResolvedValue(false);
+    decide.mockRejectedValueOnce(new DecisionServerAsleepError("the server is not answering"));
+    expect(await asking(services("file-downloads", [LLAMA]), patient, "file-downloads")).toMatchObject({ value: "light", choice: LLAMA });
+});
+
+test("the models a job would be put to are named in the order it asks them, and none where it is off", async () => {
+    const from = services("file-downloads", [LLAMA]);
+    expect(await roleModels(from, "file-downloads", { kind: "pins", pins: [{ provider: "claude", model: "haiku" }, LLAMA] })).toEqual([DECIDER, LLAMA]);
+    expect(await roleModels(from, "folder-lines", { kind: "pins", pins: [DECIDER, LLAMA] })).toEqual([LLAMA]);
+    expect(await roleModels(from, "file-downloads", { kind: "pins", pins: [] })).toEqual([]);
 });
 
 test("a slow one is given its share of the time where another model is left, and all of it where none is", async () => {

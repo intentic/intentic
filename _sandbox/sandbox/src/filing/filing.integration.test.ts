@@ -131,9 +131,18 @@ test("a file worked on in its folder is still listed as the one that arrived", a
     expect((await landedFiles(root)).files).toMatchObject([{ path: "downloads/plan.xlsx", from: web("a.com") }]);
 });
 
+test("while this sandbox's own model is downloaded no other judges in its place, and one that stopped coming holds nothing up", async () => {
+    const comes = { is: false };
+    const { land, asked } = await bench({ "a.pdf": sure("health"), "b.pdf": sure("health") }, { own: "loading", comes });
+    expect(await land("a.pdf", web("a.com"))).toBe("downloads/a.pdf");
+    expect(asked).toEqual([]);
+    comes.is = true;
+    expect(await land("b.pdf", web("a.com"))).toBe("health/b.pdf");
+});
+
 test("a try-out begun with the press that gets the model starts once the model is here", async () => {
     const comes = { is: false };
-    const { filing, land, asked, settled } = await bench({ "a.pdf": sure("money/invoices") }, { on: false, comes });
+    const { filing, land, asked, settled } = await bench({ "a.pdf": sure("money/invoices") }, { on: false, own: "loading", comes });
     await land("a.pdf", web("a.com"));
     await filing.tryOut();
     publishRuntimeChange("local-models");
@@ -161,6 +170,35 @@ test("the try-out judges what is there and moves none of it until somebody says 
     expect(await filing.fileSuggested(() => true)).toBe(1);
     expect(await pathExists(join(root, "money/invoices/a.pdf"))).toBe(true);
     expect((await filing.state()).rules).toEqual([]);
+});
+
+describe("a try-out with a provider's model", () => {
+    const failing = (): Promise<DecisionAnswer> => {
+        const failed = Promise.reject<DecisionAnswer>(new Error("busy"));
+        failed.catch(() => undefined);
+        return failed;
+    };
+
+    test("goes on past a file nobody answered for", async () => {
+        const { filing, land, settled } = await bench({ "a.pdf": failing(), "b.pdf": sure("health") }, { on: false, own: "missing" });
+        await land("a.pdf", web("a.com"));
+        await land("b.pdf", web("a.com"));
+        await filing.tryOut();
+        await settled(async () => (await filing.state()).trial?.state === "done");
+        expect((await filing.state()).trial).toMatchObject({ of: 2, looked: 2, filed: [{ folder: "health", count: 1 }], left: 1 });
+    });
+
+    test("stops where no model answers at all, installers aside", async () => {
+        const names = ["a.pdf", "b.pdf", "c.pdf", "d.pdf", "e.pdf", "f.pdf", "g.pdf", "h.pdf", "i.pdf"];
+        const { filing, land, asked, settled } = await bench(Object.fromEntries(names.map((name) => [name, failing()])), { on: false, own: "missing" });
+        for (const name of [...names, "Setup.exe"]) {
+            await land(name, web("a.com"));
+        }
+        await filing.tryOut();
+        await settled(async () => (await filing.state()).trial?.state === "failed");
+        expect((await filing.state()).trial?.error).toBe("busy");
+        expect(asked.length).toBeLessThan(names.length);
+    });
 });
 
 test("lines and new folders come from the model that writes, and a line somebody wrote is kept", async () => {

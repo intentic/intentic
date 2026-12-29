@@ -13063,7 +13063,7 @@
             },
             "fileDownloads": {
                 "label": "Classer les téléchargements",
-                "blurb": "Dans quel dossier va un fichier téléchargé, ou aucun. Seul un modèle de décision sur ce sandbox s'en charge, donc rien sur vos fichiers n'en sort."
+                "blurb": "Dans quel dossier va un fichier téléchargé, ou aucun, d'après son nom, son site et ses premiers mots."
             },
             "folderLines": {
                 "label": "Suggestions de dossiers",
@@ -19879,12 +19879,14 @@
             "notNow": "Pas maintenant",
             "offer": "Ranger ces fichiers à leur place",
             "tryIt": "Essayer",
+            "use": "Utiliser {label}",
             "moveSure": "Déplacer {count} dans son dossier | Déplacer {count} dans leurs dossiers",
             "newFolders": "Suggérer des dossiers",
             "newNone": "Aucun nouveau dossier ne convient",
             "files": "{count} fichier | {count} fichiers",
             "make": "Créer",
             "settings": "Classement",
+            "change": "Changer",
             "title": "Classer les téléchargements",
             "switch": "Classer ce qui arrive",
             "folders": "À quoi sert chaque dossier",

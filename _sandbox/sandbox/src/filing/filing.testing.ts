@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { DownloadOrigin } from "@intentic/sandbox-contract/schemas/sends";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import type { DecisionAnswer } from "../engines/decision.js";
-import { readRoleAnswer, type RoleAsk } from "../engines/role-answer.js";
+import { readRoleAnswer } from "../engines/role-answer.js";
 import { silentLogger } from "../git/git.testing.js";
 import { landedFiles } from "../sends/downloads-list.js";
 import { diskTree } from "../workspace/disk-tree.testing.js";
@@ -17,7 +17,17 @@ import { createFiling, type FilingModels } from "./filing.js";
 export const web = (host: string): DownloadOrigin => ({ kind: "web", host });
 type Answers = Readonly<Record<string, DecisionAnswer | Promise<DecisionAnswer>>>;
 
-export const bench = async (answers: Answers, { on = true, reply = "", patienceMs = 30_000, comes }: { readonly on?: boolean; readonly reply?: string; readonly patienceMs?: number; readonly comes?: { is: boolean } } = {}) => {
+interface Bench {
+    readonly on?: boolean;
+    readonly reply?: string;
+    readonly patienceMs?: number;
+    /** This sandbox's own decision model; `missing` is a job done by the others. */
+    readonly own?: Awaited<ReturnType<FilingModels["state"]>>["state"];
+    /** Whether its download has come, which a test sets as it goes. */
+    readonly comes?: { is: boolean };
+}
+
+export const bench = async (answers: Answers, { on = true, reply = "", patienceMs = 30_000, own = "ready", comes = { is: true } }: Bench = {}) => {
     const root = await diskTree({
         "money/invoices/2026-10.pdf": "october",
         "health/blood.pdf": "x",
@@ -26,12 +36,14 @@ export const bench = async (answers: Answers, { on = true, reply = "", patienceM
     });
     const asked: string[] = [];
     const models: FilingModels = {
-        state: async () => ({ id: "d1", label: "d1 2B", bytes: 1, state: comes?.is === false ? "loading" : "ready" }),
+        state: async () => ({ id: "d1", label: "d1 2B", bytes: 1, state: own }),
+        isComing: async () => !comes.is,
         wake: () => undefined,
-        decide: async ({ decision }: RoleAsk<DecisionAnswer>) => {
+        runsOn: async () => [{ provider: "endpoint/d1", model: "d1" }],
+        decide: async ({ decision }) => {
             const name = /^FILE: (.*)$/mu.exec(decision!.request.state)![1]!;
             asked.push(name);
-            return answers[name] ?? { choice: "downloads", probability: 0.9 };
+            return decision!.read({ folder: await (answers[name] ?? { choice: "downloads", probability: 0.9 }) });
         },
         writes: async () => true,
         write: async (ask) => readRoleAnswer(ask.answer, reply),

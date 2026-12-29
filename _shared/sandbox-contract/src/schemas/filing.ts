@@ -1,8 +1,10 @@
 import { z } from "zod";
+import { ModelPinSchema } from "./agent.js";
 
 // FILING WHAT ARRIVES (2026-12-29): a downloaded file goes to the workspace folder it belongs in instead of `downloads/`, where
-// this sandbox's own decision model is sure of one. Where it is only fairly sure the file stays in `downloads/` with the
-// folder suggested; otherwise it stays there and nothing is said. A file moves by itself once, as it arrives, and never again.
+// the model of the job `file-downloads` (model-roles.ts) is sure of one. Where it is only fairly sure the file stays in
+// `downloads/` with the folder suggested; otherwise it stays there and nothing is said. A file moves by itself once, as it
+// arrives, and never again.
 
 // What a folder is for, in one line. The one thing that decides how well this works: on 54 files with the answers written
 // beforehand, d1 2B filed 23 of the 31 that had a folder with these lines, and 5 without, with none filed wrongly either
@@ -52,7 +54,10 @@ export const FilingSchema = z.object({
     dismissed: z.boolean().describe("The person put the offer away."),
     model: z
         .object({ id: z.string(), label: z.string(), bytes: z.number().int().positive(), state: z.enum(["missing", "loading", "ready"]) })
-        .describe("The decision model of this sandbox's own that does it, or the one to get where it has none."),
+        .describe("This sandbox's own decision model, which is asked first, or the one to get where it has none."),
+    runsOn: z
+        .array(ModelPinSchema.pick({ provider: true, model: true }))
+        .describe("The models the job `file-downloads` asks, in order, or would once filing is turned on. Empty is none, and then this sandbox's own is there to get."),
     folders: z.array(FilingFolderSchema).describe("The folders a file can go to, those with a line first."),
     rules: z.array(FilingRuleSchema).describe("What was learned from files the person moved, newest first."),
     writes: z.boolean().describe("A model that writes text is connected, so lines and new folders can be suggested."),

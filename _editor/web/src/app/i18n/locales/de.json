@@ -13063,7 +13063,7 @@
             },
             "fileDownloads": {
                 "label": "Downloads einsortieren",
-                "blurb": "In welchen Ordner eine heruntergeladene Datei gehört, oder in keinen. Das macht nur ein Entscheidungsmodell auf dieser Sandbox, daher verlässt sie nichts über Ihre Dateien."
+                "blurb": "In welchen Ordner eine heruntergeladene Datei gehört, oder in keinen: nach ihrem Namen, ihrer Website und ihren ersten Worten."
             },
             "folderLines": {
                 "label": "Ordnervorschläge",
@@ -19879,12 +19879,14 @@
             "notNow": "Nicht jetzt",
             "offer": "Diese dort einsortieren, wo sie hingehören",
             "tryIt": "Ausprobieren",
+            "use": "{label} verwenden",
             "moveSure": "{count} in den passenden Ordner verschieben | {count} in ihre Ordner verschieben",
             "newFolders": "Ordner vorschlagen",
             "newNone": "Kein neuer Ordner passt dazu",
             "files": "{count} Datei | {count} Dateien",
             "make": "Anlegen",
             "settings": "Einsortieren",
+            "change": "Ändern",
             "title": "Downloads einsortieren",
             "switch": "Ankommendes einsortieren",
             "folders": "Wofür jeder Ordner da ist",

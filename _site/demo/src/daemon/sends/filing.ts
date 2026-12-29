@@ -4,7 +4,7 @@ import { LOCAL_DECISION_MODELS } from "@intentic/sandbox-contract/models/endpoin
 import { deskEdition } from "../../mode";
 import { demoState } from "../../states";
 import { DEMO_DAEMON_ORIGIN } from "../../transport";
-import { localModelState } from "../account/capabilities";
+import { localDecider } from "../account/capabilities";
 import type { Doors } from "../doors";
 import { pushRuntime } from "../runtimePush";
 import { exists } from "../workspace/edits";
@@ -103,8 +103,10 @@ const now = (): Filing => ({
         id: LOCAL_DECISION_MODELS[0]!.id,
         label: LOCAL_DECISION_MODELS[0]!.label,
         bytes: LOCAL_DECISION_MODELS[0]!.weightsBytes,
-        state: filesArrived && asked !== `offer` && asked !== `pc` ? `ready` : localModelState(),
+        state: localDecider().state,
     },
+    // The ladder's Low, of which only the second is connected here (account/settings.ts).
+    runsOn: [...localDecider().runsOn, { provider: `claude`, model: `claude-haiku-4-5-20251001` }],
     folders: FOLDERS.filter(({ path }) => exists(path) && (deskEdition || path !== `public`))
         .map((folder) => ({ ...folder, ...said.get(folder.path) }))
         .toSorted((a, b) => Number(a.line === undefined) - Number(b.line === undefined)),
@@ -154,16 +156,21 @@ export const filingDoors = {
     tryFiling: () => {
         const paths = loose();
         trial = looked([], paths.length);
-        paths.forEach((path, at) =>
-            setTimeout(
-                () => {
-                    guess(path);
-                    trial = looked(paths.slice(0, at + 1), paths.length);
-                    pushRuntime(`downloads`);
-                },
-                LOOKS_MS * (at + 1),
-            ),
-        );
+        const look = (at: number): void => {
+            const path = paths[at];
+            if (path === undefined) {
+                return;
+            }
+            // The press that gets the model begins this too, and it looks at nothing until the model is here.
+            const isHere = localDecider().state !== `loading`;
+            if (isHere) {
+                guess(path);
+                trial = looked(paths.slice(0, at + 1), paths.length);
+                pushRuntime(`downloads`);
+            }
+            setTimeout(() => look(isHere ? at + 1 : at), LOOKS_MS);
+        };
+        setTimeout(() => look(0), LOOKS_MS);
         return moved();
     },
     fileSuggested: () => {

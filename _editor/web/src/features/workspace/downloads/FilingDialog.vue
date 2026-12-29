@@ -5,13 +5,16 @@ import { Button, Icon, Modal, Row, RowGroup, ToggleSwitch, ui } from "@intentic/
 import { formatBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
-import { DOWNLOADS, ruleFiles, useFiling } from "../../../models/downloads/useFiling";
+import { RouterLink } from "vue-router";
+import { here, page } from "../../../lib/routes/links";
+import { DOWNLOADS, filingModels, ruleFiles, useFiling } from "../../../models/downloads/useFiling";
 import FilingFolderRow from "./FilingFolderRow.vue";
 
 const open = defineModel<boolean>("open", { required: true });
 
 const t = useT();
 const { filing, getting, modelFailure, turn, setFolder, forget, writeLines } = useFiling(open);
+const jobs = here(page.sandboxSettings(`agent`, { query: { section: `jobs`, job: `file-downloads` } }));
 const failed = ref<string>();
 const act = async (work: () => Promise<unknown>): Promise<void> => {
     failed.value = undefined;
@@ -28,14 +31,19 @@ const write = async (): Promise<void> => {
     isWriting.value = false;
 };
 
-const status = computed(() => {
-    if (filing.value === undefined || filing.value.model.state === `ready`) {
+// What it runs on, or what turning it on downloads where nothing connected can do it.
+const model = computed(() => {
+    if (filing.value === undefined) {
         return undefined;
     }
-    const { label, bytes } = filing.value.model;
-    return getting.value === undefined
-        ? t(`downloads.filing.modelToGet`, { label, size: formatBytes(bytes) })
-        : [t(`downloads.filing.getting`, { label }), getting.value].filter((part) => part !== ``).join(` · `);
+    const { label, bytes, state } = filing.value.model;
+    if (getting.value !== undefined) {
+        return [t(`downloads.filing.getting`, { label }), getting.value].filter((part) => part !== ``).join(` · `);
+    }
+    if (filing.value.runsOn.length > 0) {
+        return filingModels(filing.value.runsOn);
+    }
+    return state === `missing` ? t(`downloads.filing.modelToGet`, { label, size: formatBytes(bytes) }) : t(`sandbox.agentModels.noModelsYet`);
 });
 const isMissingLines = computed(() => filing.value?.folders.some(({ line }) => line === undefined) === true);
 </script>
@@ -44,9 +52,14 @@ const isMissingLines = computed(() => filing.value?.folders.some(({ line }) => l
     <Modal v-model:open="open" :header="t(`downloads.filing.title`)">
         <div v-if="filing" class="flex flex-col gap-5">
             <RowGroup>
-                <Row as="label" :title="t(`downloads.filing.switch`)" :description="status">
+                <Row as="label" :title="t(`downloads.filing.switch`)">
                     <template #control>
                         <ToggleSwitch :model-value="filing.on" :aria-label="t(`downloads.filing.switch`)" @update:model-value="act(() => turn($event))" />
+                    </template>
+                </Row>
+                <Row :title="t(`shared.model`)" :description="model">
+                    <template #control>
+                        <Button :as="RouterLink" :to="jobs" tier="quiet" size="small" :label="t(`downloads.filing.change`)" @click="open = false" />
                     </template>
                 </Row>
             </RowGroup>

@@ -1,8 +1,9 @@
 import { charsOfTokens } from "@intentic/base/format";
 import { LOCAL_DECISION_WINDOW } from "@intentic/sandbox-contract/models/endpoints/local-decision-models";
 import { FILING_CHOICES } from "@intentic/sandbox-contract/schemas/filing";
+import { readRoleAnswer, UnusableAnswerError } from "../engines/role-answer.js";
 import type { PlaceFolder } from "./folders.js";
-import { filingRequest, verdictOf } from "./judge.js";
+import { filingAsk, filingRequest, verdictOf } from "./judge.js";
 
 const folder = (path: string, line?: string, holds: string[] = []): PlaceFolder => ({
     path,
@@ -41,4 +42,37 @@ test.each([
     [{ choice: "downloads", probability: 0.99 }, undefined],
 ])("%o comes to %o", (answer, verdict) => {
     expect(verdictOf(answer)).toEqual(verdict);
+});
+
+describe("a model that writes", () => {
+    const ask = filingAsk(
+        filingRequest({ name: "FV_12.pdf", from: { kind: "web", host: "moj.orange.pl" } }, [folder("money/invoices", "Bills I have to pay."), folder("health"), folder("work/site")]),
+    );
+
+    test("is put the same folders by number, and the file as what was said of it", () => {
+        expect(ask.prompt).toMatch(/^0\. None of the other folders/mu);
+        expect(ask.prompt).toContain("\n1. money/invoices - Bills I have to pay.\n2. health\n3. work/site\n");
+        expect(ask.prompt).toContain("\nFILE: FV_12.pdf\nFROM: moj.orange.pl\n");
+    });
+
+    test.each([
+        ["1 SURE", { folder: "money/invoices", sure: true }],
+        ["**1** sure.", { folder: "money/invoices", sure: true }],
+        ["3", { folder: "work/site", sure: false }],
+        ["3 surely not", { folder: "work/site", sure: false }],
+        ["0", undefined],
+        ["0 SURE", undefined],
+    ])("answers %o, which comes to %o", (reply, verdict) => {
+        expect(readRoleAnswer(ask.answer, reply)).toEqual(verdict);
+    });
+
+    test.each(["4 SURE", "money/invoices", "", "12"])("answers %o, which is no answer and goes to the next model", (reply) => {
+        expect(() => readRoleAnswer(ask.answer, reply)).toThrow(UnusableAnswerError);
+    });
+
+    test("and a decision model that is not sure has answered, so no other is asked", () => {
+        expect(ask.decision?.read({ folder: { choice: "health", probability: 0.3 } })).toBeUndefined();
+        expect(ask.decision?.read({ folder: { choice: "health", probability: 0.9 } })).toEqual({ folder: "health", sure: true });
+        expect(() => ask.decision?.read({})).toThrow(UnusableAnswerError);
+    });
 });

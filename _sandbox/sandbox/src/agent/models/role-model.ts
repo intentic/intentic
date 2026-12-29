@@ -145,6 +145,16 @@ export const roleModelIsSet = async (services: Services, role: ModelRole): Promi
     return jobPins(role, ladderPins(ladder, sources), sources).length > 0;
 };
 
+/** The models a job on this ladder would be put to, in order, on accounts that are here; empty where there are none. */
+export const roleModels = async (services: Services, role: ModelRole, ladder: SetupLadder): Promise<readonly ModelPin[]> => {
+    if (ladderIsEmpty(ladder)) {
+        return [];
+    }
+    const sources = await modelSources(services);
+    const pinned = jobPins(role, ladderPins(ladder, sources), sources);
+    return readyChain(await withNamedAccounts(services, sources, pinned), pinned);
+};
+
 // A model that was asked and refused, with the reason it gave; carried up because a fully spent chain is a message only
 // this walk can report.
 export interface RoleModelRefusal {
@@ -274,7 +284,7 @@ const askRung = (
 };
 
 // The same rung put the ask's typed questions, where it is a decision model or a text model that is one too. `last` is
-// the only one waited for past the ask's patience, and past its own load.
+// the only one waited for past the ask's patience, and past its own load unless the ask waits for that.
 const decideOnRung = async <T>(
     services: Services,
     execution: AgentExecutionContext,
@@ -292,7 +302,7 @@ const decideOnRung = async <T>(
             provider: pin.provider,
             model: pin.model,
             decision: decision.request,
-            waitForLoad: options.last,
+            waitForLoad: options.last || decision.waitsForLoad === true,
             ...opt("conversationId", options.conversationId),
             signal: patience === undefined ? signal : clock.signal,
         });

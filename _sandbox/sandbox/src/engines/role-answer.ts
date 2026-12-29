@@ -25,6 +25,9 @@ export interface RoleDecision<T> {
     // The most a decision model may take where another model is left to ask, for a job somebody waits on: a slow one must
     // not spend the deadline the next needs. Absent waits as long as the job does.
     readonly patienceMs?: number;
+    // Set by a job nobody waits on: a model of this sandbox's that was asleep is waited for, within `patienceMs`, where any
+    // other job goes on to the next model while it starts.
+    readonly waitsForLoad?: true;
     readonly read: (answers: DecisionAnswers) => T;
 }
 
