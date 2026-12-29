@@ -339,4 +339,29 @@ describe("startSshTunnel and the pool", () => {
 
         await pool.stopAll();
     });
+
+    // Setting a sandbox up again retires its old sync token at once. A listener kept because the base had not moved went on
+    // presenting the retired one, and the sandbox refused every stream until the agent restarted (rog, 2026-12-29).
+    it("rebinds a pairing set up again, so later streams present its new token", async () => {
+        stubGlobal("WebSocket", FakeSocket);
+        const pool = createTunnelPool(() => {});
+        const port = syncSshPort(target.sandboxId);
+        const presented = async (): Promise<string | undefined> => {
+            const before = FakeSocket.last;
+            const ssh = connect(port, "127.0.0.1");
+            open.push(ssh);
+            await until(() => FakeSocket.last !== before);
+            return FakeSocket.last?.options?.headers?.["x-intentic-sync"];
+        };
+
+        try {
+            await pool.reconcile([target]);
+            expect(await presented()).toBe("ist_secret");
+
+            await pool.reconcile([{ ...target, syncToken: "ist_renewed" }]);
+            expect(await presented()).toBe("ist_renewed");
+        } finally {
+            await pool.stopAll();
+        }
+    });
 });

@@ -287,9 +287,9 @@ export const startSshTunnel = async (
 // once. A watcher loop abandoned for a stall (mirror.ts) has its pool stopped, and may come back from its stuck step
 // still mid-pass; it must not take a sandbox's port again from the loop that replaced it.
 export const createTunnelPool = (log: Log, signal?: AbortSignal, onLoopbackFailed?: (sandboxId: string) => void) => {
-    // The base each live listener was bound for, beside its stop: a listener closes over the address it dials, so
-    // the pool must remember what it was told.
-    const running = new Map<string, { readonly base: string; readonly stop: () => Promise<void> }>();
+    // The base and token each live listener was bound for, beside its stop: a listener closes over both, so the pool
+    // must remember what it was told.
+    const running = new Map<string, Pick<TunnelTarget, "base" | "syncToken"> & { readonly stop: () => Promise<void> }>();
     // Read through a call: a bind awaited in between may land after the pool was retired.
     const retired = (): boolean => signal?.aborted === true;
     return {
@@ -308,18 +308,23 @@ export const createTunnelPool = (log: Log, signal?: AbortSignal, onLoopbackFaile
             }
             for (const target of targets) {
                 const held = running.get(target.sandboxId);
-                if (held?.base === target.base) {
+                if (held?.base === target.base && held.syncToken === target.syncToken) {
                     continue;
                 }
                 // A moved base needs a rebind: bridgeConnection captures the target, so a listener bound before a
-                // promotion
-                // would keep dialing the old address. Drops live connections, but Mutagen redials within seconds
+                // promotion would keep dialing the old address. So does a new token (2026-12-29): a sandbox set up
+                // again kept its old listener, which presented the token that setup had just retired, and no stream
+                // opened until the agent restarted. Drops live connections, but Mutagen redials within seconds
                 // regardless.
                 if (held !== undefined) {
                     running.delete(target.sandboxId);
                     // The old listener must release the port first.
                     await held.stop();
-                    log(`  sync transport for ${target.sandboxId} moving to ${target.base}`);
+                    log(
+                        held.base === target.base
+                            ? `  sync transport for ${target.sandboxId} taking up its new sync token`
+                            : `  sync transport for ${target.sandboxId} moving to ${target.base}`,
+                    );
                 }
                 // ditto: a bind per pairing, serialized on purpose
                 const stop = await startSshTunnel(target, log, onLoopbackFailed);
@@ -328,7 +333,7 @@ export const createTunnelPool = (log: Log, signal?: AbortSignal, onLoopbackFaile
                     return;
                 }
                 if (stop !== undefined) {
-                    running.set(target.sandboxId, { base: target.base, stop });
+                    running.set(target.sandboxId, { base: target.base, syncToken: target.syncToken, stop });
                     log(`  sync transport for ${target.sandboxId} listening on 127.0.0.1:${syncSshPort(target.sandboxId)}`);
                 }
             }
