@@ -14,8 +14,8 @@
 { system ? "x86_64-linux", app ? "" }:
 let
   pkgs = import (fetchTarball {
-    url = "https://github.com/NixOS/nixpkgs/archive/1e69be93f90631933f1b6cb823bc985c152d2575.tar.gz";
-    sha256 = "1l2gfhv0j1fcfld8yclkp2qcq177v03li37rljv1gww4gyz4zk0w";
+    url = "https://github.com/NixOS/nixpkgs/archive/08188e72276848880a783b2a36619fe3766f3173.tar.gz";
+    sha256 = "05hb68adgdddsb2vdy62pfarwnpq1rxnibb9xc0j46jwbx7rfaj7";
   }) { inherit system; config.allowUnsupportedSystem = true; config.allowUnfree = true; };
   inherit (pkgs) lib;
   static = pkgs.pkgsStatic;
@@ -212,6 +212,18 @@ rec {
       });
       # A locked screen says that it is one.
       swaylock = pkgs.swaylock.overrideAttrs (old: { patches = (old.patches or [ ]) ++ [ ./swaylock-pin-field.patch ]; });
+      # A paired device could overflow the stack of 5.87 (CVE-2026-85218), which Nixpkgs still has. Take this away once its
+      # own is as new: https://github.com/NixOS/nixpkgs/pull/591835
+      bluez = pkgs.bluez.overrideAttrs (old: {
+        version = "5.88";
+        # One of its patches is in this version already, the other is for its tools, and one of those is gone.
+        patches = [ ];
+        postInstall = builtins.replaceStrings [ "install -Dm755 attrib/gatttool $out/bin/gatttool" ] [ "" ] old.postInstall;
+        src = pkgs.fetchurl {
+          url = "mirror://kernel/linux/bluetooth/bluez-5.88.tar.xz";
+          sha256 = "6952c39eb5f8b0ee712cc50ab3bcff03be17c410dd97ca640f4849d9a1653ba3";
+        };
+      });
     };
   };
 

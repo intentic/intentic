@@ -14,7 +14,7 @@ let
   # Sound: PipeWire without ffmpeg, which it only used to play files from a terminal, and without AAC for headphones,
   # which then take LDAC, aptX, LC3, Opus or SBC. Only what is named with it here is built again; a name bound here goes
   # before the one in `pkgs`, also below `with pkgs`.
-  pipewire = pkgs.pipewire.overrideAttrs (was: {
+  pipewire = (pkgs.pipewire.override { inherit (pkgs) bluez; }).overrideAttrs (was: {
     buildInputs = lib.filter (p: !lib.elem (lib.getName p) [ "ffmpeg-headless" "fdk-aac" ]) was.buildInputs;
     mesonFlags = was.mesonFlags ++ map (o: lib.mesonEnable o false) [ "ffmpeg" "pw-cat-ffmpeg" "bluez5-codec-aac" "installed_tests" "docs" "man" ];
     outputs = lib.subtractLists [ "doc" "man" "installedTests" ] was.outputs;
@@ -136,7 +136,7 @@ let
     ignoreCollisions = true;
   };
 in
-pkgs.runCommand "intentic-os-desktop" { passthru = { inherit app engine fonts programs; }; } ''
+pkgs.runCommand "intentic-os-desktop" { passthru = { inherit app engine fonts programs; inherit (pkgs) bluez; }; } ''
   mkdir -p $out/bin
   for p in ${lib.concatStringsSep " " (map (p: "${lib.getBin p}") programs)}; do
     for f in $p/bin/* $p/libexec/*; do

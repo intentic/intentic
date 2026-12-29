@@ -23,8 +23,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 work=${OS_WORK:-$HOME/.cache/intentic-os}
 mkdir -p "$work"
 work=$(cd "$work" && pwd)
-linux=7.3.10
-linux_sha256=42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+linux=7.3.11
+linux_sha256=8113b22d40f3b971283e134e5c666b3ad7f3874d9c1e9bbc0356ca3ff6cfc65e
 
 # ---- the desktop app, which is what the desktop edition shows: OS_APP, or the newest release. It is not named in this
 # folder like the other downloads: that is the app of the day somebody last edited it, and a PC built from this folder on
