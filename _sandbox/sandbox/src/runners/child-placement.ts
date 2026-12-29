@@ -65,8 +65,10 @@ export type ChildPlacementVerdict =
 // What every refusal offers first: the spawn without a machine, which places it wherever it can run.
 const LEAVE_IT_OUT = "leave `on` out and it is placed where it can run";
 
-// Free slots at or below which the best runner's room is contested: a light child keeps them for a heavy sibling.
-const CONTESTED_SLOTS = 2;
+// Free slots at or below which the best runner's room is contested: a light child keeps them for a heavy sibling. The last
+// third, two at least: a runner reads busy from three quarters full and is then no better off than a busy sandbox, so two
+// of the twelve an eight-core machine holds would never be asked about.
+const contestedSlots = (slots: number): number => Math.max(2, slots / 3);
 
 /** The runners known to lack what this sandbox's environment provides, by id, each with what (environment/nix/nix-runner-gap.ts lackingRunners). */
 export type LackingRunners = ReadonlyMap<string, string>;
@@ -163,14 +165,14 @@ const diskRefusals = (fleet: ChildFleet): string => {
 
 /**
  * Whether the room a child would take is contested: this sandbox is busy but not full, so a light child still runs here,
- * and the runner it would go to has no more than CONTESTED_SLOTS slots left. Only then is its weight worth asking.
+ * and the runner it would go to has no more than contestedSlots left. Only then is its weight worth asking.
  */
 export const roomContested = (ask: ChildPlacementAsk, fleet: ChildFleet | undefined, lacking: LackingRunners = NOTHING_LACKING): boolean => {
     if (ask.on !== undefined || ask.shieldHolds || !ask.travels || fleet === undefined || fleet.here.standing !== "busy") {
         return false;
     }
     const pick = fleetPick(fleet, passedOver(ask, lacking));
-    return pick !== undefined && pick.load.slots - pick.load.agents <= CONTESTED_SLOTS;
+    return pick !== undefined && pick.load.slots - pick.load.agents <= contestedSlots(pick.load.slots);
 };
 
 // Why a child nobody placed stays here when the fleet had no runner for it: the runner it would have gone to but for

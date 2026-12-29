@@ -28,7 +28,7 @@ import { parentNixForTest } from "../environment/nix/nix-runner-gap.js";
 // each case is a moment they would recognise: a box filling up, a quiet machine across the room, a suggestion that
 // would only have traded one busy machine for another.
 
-// An eight-core, 32 GiB machine with nothing running: six slots, plenty of memory, quiet CPUs.
+// An eight-core, 32 GiB machine with nothing running: twelve slots, plenty of memory, quiet CPUs.
 const idle = (overrides: Partial<RunnerFacts> = {}): RunnerFacts => ({
     cpus: 8,
     memoryMb: 32_768,

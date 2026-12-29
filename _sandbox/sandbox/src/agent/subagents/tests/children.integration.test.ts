@@ -295,13 +295,14 @@ describe("what a child is", () => {
 });
 
 describe("placing a child on the fleet", () => {
-    const rig = { id: "rig", online: true };
+    // Twelve slots, a third of them taken, beside one with nothing running.
+    const rig = { id: "rig", online: true, inFlight: 4 };
     const roomier = { id: "other", online: true, cpus: 32 };
     it.each<[string, NonNullable<Parameters<typeof spawnServices>[1]>, Partial<ChildSpawnSpec>, string | undefined]>([
         ["a ready runner, with nobody asking", [rig], {}, "rig"],
         ["the runner with the most room", [rig, roomier], {}, "other"],
         ["the machine the caller named over a roomier one", [rig, roomier], { on: "rig" }, "rig"],
-        ["this sandbox when every machine is full", [{ ...rig, inFlight: 6 }], {}, undefined],
+        ["this sandbox when every machine is full", [{ ...rig, inFlight: 12 }], {}, undefined],
         ["this sandbox when `here` is asked for", [rig], { on: "here" }, undefined],
         // A runner's sign-ins are this sandbox's (runners/sign-ins/reach.ts), whichever loop reads them.
         ["a runner on its provider's own loop", [rig], { provider: "codex" }, "rig"],

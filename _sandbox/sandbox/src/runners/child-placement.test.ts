@@ -14,7 +14,7 @@ const ask = (over: Partial<ChildPlacementAsk> = {}): ChildPlacementAsk => ({
     ...over,
 });
 
-// An eight-core machine with nothing running: six slots, plenty of memory, quiet CPUs.
+// An eight-core machine with nothing running: twelve slots, plenty of memory, quiet CPUs.
 const quiet = (overrides: Partial<RunnerFacts> = {}): RunnerFacts => ({
     cpus: 8,
     memoryMb: 32_768,
@@ -91,8 +91,8 @@ describe("a child nobody placed", () => {
         for (const at of [
             fleet(CALM_HERE, ["omen", quiet()]),
             fleet(BUSY_HERE, ["omen", quiet({ load: 1 })]),
-            // Six slots, six agents: as full as this sandbox.
-            fleet(FULL_HERE, ["omen", quiet(), 6]),
+            // Twelve slots, twelve agents: as full as this sandbox.
+            fleet(FULL_HERE, ["omen", quiet(), 12]),
             fleet(BUSY_HERE, ["omen", WANTS_DISK]),
         ]) {
             expect(unplaced(at)).toMatchObject({ kind: "here" });
@@ -118,7 +118,7 @@ describe("a child nobody placed", () => {
         expect(place(fleet(BUSY_HERE, ["omen", BARE]))).toMatchObject({ kind: "here", note: expect.stringContaining("intentic.rust and fd") });
         expect(place(fleet(BUSY_HERE, ["omen", BARE], ["rig", rig, 2]))).toMatchObject({ kind: "runner", runner: "rig" });
         // Its contested room is not what keeps a light child here: it is no candidate at all.
-        expect(roomContested(ask({ on: undefined }), fleet(BUSY_HERE, ["omen", BARE, 4]), LACKING)).toBe(false);
+        expect(roomContested(ask({ on: undefined }), fleet(BUSY_HERE, ["omen", BARE, 8]), LACKING)).toBe(false);
     });
 
     // 2026-12-28: placed on a runner without `turn-policy`, refused there as its turn was sent, and gone on here, which ended
@@ -128,7 +128,7 @@ describe("a child nobody placed", () => {
         const place = (at: ChildFleet) => unplaced(at, { outdated });
         expect(place(fleet(BUSY_HERE, ["omen", quiet()]))).toEqual({ kind: "here", note: expect.stringContaining("omen had more room, but it runs an older build (1.485.0)") });
         expect(place(fleet(BUSY_HERE, ["omen", quiet()], ["rig", quiet(), 2]))).toMatchObject({ kind: "runner", runner: "rig" });
-        expect(roomContested(ask({ on: undefined, outdated }), fleet(BUSY_HERE, ["omen", quiet(), 4]))).toBe(false);
+        expect(roomContested(ask({ on: undefined, outdated }), fleet(BUSY_HERE, ["omen", quiet(), 8]))).toBe(false);
     });
 
     it("holds a runner back only on what is known to be missing there", () => {
@@ -149,13 +149,16 @@ describe("a child nobody placed", () => {
 });
 
 describe("contested runner room", () => {
-    // Six slots, four taken: two left, the last ones a light child should leave to a heavy sibling.
-    const tight = fleet(BUSY_HERE, ["omen", quiet(), 4]);
+    // Twelve slots, eight taken: four left, the last ones a light child should leave to a heavy sibling.
+    const tight = fleet(BUSY_HERE, ["omen", quiet(), 8]);
 
     it("is contested only while this sandbox is busy, not full, and the runner it would take is nearly out of slots", () => {
         expect(roomContested(ask({ on: undefined }), tight)).toBe(true);
         expect(roomContested(ask({ on: undefined }), fleet(BUSY_HERE, ["omen", quiet()]))).toBe(false);
-        expect(roomContested(ask({ on: undefined }), fleet(FULL_HERE, ["omen", quiet(), 4]))).toBe(false);
+        expect(roomContested(ask({ on: undefined }), fleet(FULL_HERE, ["omen", quiet(), 8]))).toBe(false);
+        // A small one, four slots by its memory, keeps its last two.
+        const small = quiet({ memoryLimitMb: 3_072 });
+        expect([1, 2].map((agents) => roomContested(ask({ on: undefined }), fleet(BUSY_HERE, ["omen", small, agents])))).toEqual([false, true]);
         expect(roomContested(ask(), tight)).toBe(false);
     });
 
