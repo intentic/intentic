@@ -81,6 +81,14 @@ test("unbinding an older registration preserves the replacement turn's permissio
     expect(said).toEqual(["permission:deny"]);
 });
 
+// Claude Code's and Codex's adapters report each model call's tokens only to a client that says it takes them.
+test("an agent is told its usage per model call is read, and it is counted with no turn bound", async () => {
+    const connection = await acquire();
+    const session = await openSession(connection);
+    const response = await connection.agent.request(methods.agent.session.prompt, { sessionId: session, prompt: [{ type: "text", text: "meter" }] });
+    expect(connection.usage.taken(session, response)).toMatchObject({ inputTokens: 100, outputTokens: 100, cacheReadTokens: 700, cacheCreationTokens: 200 });
+});
+
 // One warm process serves every conversation on the agent, so a turn that timed out must not take the others' turns down
 // with it: the process ends only once no turn is left on it.
 test("a session given up on mid-turn is refused what it asks, and the process lives while another turn is on it", async () => {

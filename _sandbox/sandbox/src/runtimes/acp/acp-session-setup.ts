@@ -124,6 +124,7 @@ async function* sessionFor(
             return undefined;
         }
         connection.sessions.add(sessionId);
+        connection.usage.opened(sessionId, "restored");
         return sessionId;
     }
     const created = await step("open", "while starting a session (session/new)", async () =>
@@ -136,6 +137,7 @@ async function* sessionFor(
     recordOptions(connection, created.sessionId, created.configOptions);
     recordModes(connection.modes, created.sessionId, created.modes);
     connection.sessions.add(created.sessionId);
+    connection.usage.opened(created.sessionId, "new");
     yield { kind: "session", sessionId: created.sessionId };
     return created.sessionId;
 }

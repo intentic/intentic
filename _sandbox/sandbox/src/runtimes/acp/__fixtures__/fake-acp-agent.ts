@@ -16,6 +16,7 @@ import {
 import { z } from "zod";
 import { opt } from "../../../opt.js";
 import { type AcpDialect, plainReader } from "@intentic/acp-events/dialects";
+import { usageLedger } from "@intentic/acp-events/usage";
 import { type AcpConnection, childStopper, releaseSession } from "../acp-connection.js";
 import type { AcpSessionMeta } from "../acp-spawn.js";
 import { routeSessions, type SessionRouting } from "../acp-routing.js";
@@ -148,6 +149,9 @@ export const fakeAcpAgentApp = (
         }
         return offered.length === 0 ? undefined : offered;
     };
+    // Whether the client takes token usage per model call: until one does, Claude Code's and Codex's adapters put it on the
+    // prompt's answer instead, as `meter` does here.
+    let perCall = false;
     // Stalled prompts by session, each answered `cancelled` once its session is cancelled, as the protocol asks.
     const stalled = new Map<string, () => void>();
     const fail = (method: "load" | "new" | "prompt"): void => {
@@ -156,10 +160,10 @@ export const fakeAcpAgentApp = (
         }
     };
     return agent({ name: "fake-acp" })
-        .onRequest(methods.agent.initialize, () => ({
-            protocolVersion: 1,
-            agentCapabilities: { loadSession: false },
-        }))
+        .onRequest(methods.agent.initialize, ({ params }) => {
+            perCall = params.clientCapabilities?.session?.tokenUsage != null;
+            return { protocolVersion: 1, agentCapabilities: { loadSession: false } };
+        })
         .onRequest(methods.agent.session.load, () => {
             fail("load");
             return {};
@@ -208,6 +212,13 @@ export const fakeAcpAgentApp = (
             fail("prompt");
             const text = params.prompt.map((block) => (block.type === "text" ? block.text : "")).join("");
             const push = (update: SessionUpdate): Promise<void> => ctx.notify(methods.client.session.update, { sessionId: params.sessionId, update });
+            const metered = text.includes("meter");
+            if (metered && perCall) {
+                await push({
+                    sessionUpdate: "token_usage",
+                    usage: { totalTokens: 1_100, inputTokens: 1_000, outputTokens: 100, cachedReadTokens: 700, cachedWriteTokens: 200 },
+                });
+            }
             const answered = await postureBehaviour(text, params.sessionId, ctx, { mode, thought, options });
             if (answered !== undefined) {
                 return answered;
@@ -255,7 +266,7 @@ export const fakeAcpAgentApp = (
                 sessionUpdate: "agent_message_chunk",
                 content: { type: "text", text: model === undefined ? "Hi there" : `Hi there from ${model}` },
             });
-            return { stopReason: "end_turn" };
+            return { stopReason: "end_turn", ...(metered && !perCall ? { usage: { totalTokens: 2, inputTokens: 1, outputTokens: 1 } } : {}) };
         });
 };
 
@@ -269,6 +280,7 @@ export const fakeAcpConnection = (app: AgentApp, capabilities: AgentCapabilities
         models: new Map(),
         thoughts: new Map(),
         modes: new Map(),
+        usage: usageLedger(),
         ...opt("dialect", dialect === undefined ? undefined : { speaks: dialect, reader }),
     };
     const { turns, abandoned } = routing;
@@ -287,7 +299,7 @@ export const fakeAcpConnection = (app: AgentApp, capabilities: AgentCapabilities
         })
         .connect(app);
     // The agent answers nothing else before this; what a test sends next is read after it.
-    void conn.agent.request(methods.agent.initialize, { protocolVersion: PROTOCOL_VERSION });
+    void conn.agent.request(methods.agent.initialize, { protocolVersion: PROTOCOL_VERSION, clientCapabilities: { session: { tokenUsage: {} } } });
     const connection: AcpConnection = {
         agent: conn.agent,
         capabilities,
@@ -297,6 +309,7 @@ export const fakeAcpConnection = (app: AgentApp, capabilities: AgentCapabilities
         models: routing.models,
         thoughts: routing.thoughts,
         modes: routing.modes,
+        usage: routing.usage,
         terminalExit: () => undefined,
         bindTurn: (sessionId, hooks) => {
             abandoned.delete(sessionId);

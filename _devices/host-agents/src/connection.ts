@@ -18,6 +18,7 @@ import {
 import { CANCELLED } from "@intentic/acp-events/answers";
 import { recordOptions, type SessionModels } from "@intentic/acp-events/model";
 import { noteMode, type SessionModes } from "@intentic/acp-events/modes";
+import { type UsageLedger, usageLedger } from "@intentic/acp-events/usage";
 import { withTimeout } from "@intentic/base/async";
 import { webStream } from "@intentic/base/web-stream";
 import { z } from "zod";
@@ -53,6 +54,8 @@ export interface HarnessConnection {
     readonly models: Map<string, SessionModels>;
     readonly thoughts: Map<string, SessionModels>;
     readonly modes: Map<string, SessionModes>;
+    // What each session has used, from its updates as they arrive and its turns' answers.
+    readonly usage: UsageLedger;
     // Routes one session's traffic to a turn; the returned function lets go of it.
     readonly bindTurn: (sessionId: string, hooks: TurnHooks) => () => void;
     readonly kill: () => void;
@@ -76,12 +79,14 @@ const tailOf = (child: ChildProcess): (() => string) => {
 };
 
 // No file or terminal methods: the agent reads, writes and runs on this computer itself, as it does in the reader's own
-// terminal. `auth.terminal` lets an agent whose sign-in is a command of its own name it.
+// terminal. `auth.terminal` lets an agent whose sign-in is a command of its own name it. Token usage per model call goes
+// only to a client that asks for it here.
 const CLIENT_CAPABILITIES: ClientCapabilities = {
     fs: { readTextFile: false, writeTextFile: false },
     terminal: false,
     elicitation: { form: {} },
     auth: { terminal: true },
+    session: { tokenUsage: {} },
 };
 
 const connect = async (host: PlaceHost, launch: HarnessLaunch, cwd: string, log: (line: string) => void, gone: (connection: HarnessConnection) => void): Promise<HarnessConnection> => {
@@ -96,6 +101,7 @@ const connect = async (host: PlaceHost, launch: HarnessLaunch, cwd: string, log:
     const models = new Map<string, SessionModels>();
     const thoughts = new Map<string, SessionModels>();
     const modes = new Map<string, SessionModes>();
+    const usage = usageLedger();
     let dead = false;
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -136,6 +142,8 @@ const connect = async (host: PlaceHost, launch: HarnessLaunch, cwd: string, log:
             if (params.update.sessionUpdate === `current_mode_update`) {
                 noteMode(modes, params.sessionId, params.update.currentModeId);
             }
+            // Heard with no turn bound too: an agent may report what it used between them.
+            usage.heard(params.sessionId, params.update);
             turns.get(params.sessionId)?.onUpdate(params);
         })
         // With no turn bound, nobody is there to ask: the call is not run.
@@ -172,6 +180,7 @@ const connect = async (host: PlaceHost, launch: HarnessLaunch, cwd: string, log:
         models,
         thoughts,
         modes,
+        usage,
         bindTurn: (sessionId, hooks) => {
             turns.set(sessionId, hooks);
             clearTimeout(idleTimer);

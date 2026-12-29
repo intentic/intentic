@@ -32,7 +32,6 @@ import { sessionUpdateEvent } from "./acp-events.js";
 import { allowedBy, refusePermission } from "@intentic/acp-events/answers";
 import { callAskOf, decidePermission, type PermissionPhase, permissionCommand } from "./acp-permissions.js";
 import { acpTerminalShell, terminalProgram } from "./acp-terminal.js";
-import { promptUsage } from "@intentic/acp-events/usage";
 import { type AcpTimeouts, cancelOnStop, phasePull, sealedWords } from "./acp-prompt.js";
 import { failureFrame, failureOf, openPhaseSession } from "./acp-session-setup.js";
 import { tmuxRunEnabled } from "../../agent/tools/agent-terminals.js";
@@ -290,6 +289,11 @@ async function* runAcpTurn(
     // Settled once the prompt has answered and the agent owes the session no wake-up of its own (a background subagent
     // still running, or one that said it will report back): what the wake says lands on this turn, not on no turn. The
     // watchdog still bounds the wait; a stop's grace still ends it.
+    // What the turn used, said however it ends: the model calls of a prompt that failed or was stopped were paid for too.
+    const used = (): AgentEvent[] => {
+        const frame = connection.usage.taken(session, response);
+        return frame === undefined ? [] : [frame];
+    };
     const pull = phasePull(queue, () => settled && !connection.reader.holding(session), { clock, wait, signal: request.signal, graceMs: turn.timeouts.abortGraceMs });
     try {
         for (let next = await pull(); next !== SETTLED; next = await pull()) {
@@ -300,6 +304,7 @@ async function* runAcpTurn(
                 cancel();
                 unbind();
                 connection.abandon(session);
+                yield* used();
                 if (!request.signal.aborted) {
                     yield expiredFrame(clock, (why) => `ACP agent timed out: ${why}. It was stopped; send again to retry.`);
                 }
@@ -308,10 +313,7 @@ async function* runAcpTurn(
             yield next;
         }
         await promptPromise;
-        const used = promptUsage(connection, session, response);
-        if (used !== undefined) {
-            yield used;
-        }
+        yield* used();
         const failed = settledFailure(response, failure, connection.stderrTail);
         if (failed !== undefined) {
             yield failureFrame(failed, failure);

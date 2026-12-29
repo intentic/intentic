@@ -8,6 +8,7 @@ import type { Services } from "../../composition.js";
 import type { TerminalRunner } from "../../terminal/terminal-run.js";
 import type { SessionModels } from "@intentic/acp-events/model";
 import type { SessionModes } from "@intentic/acp-events/modes";
+import { type UsageLedger, usageLedger } from "@intentic/acp-events/usage";
 import { type AcpDialect, type ChildStop, type DialectReader, dialectOf, type Json, plainReader } from "@intentic/acp-events/dialects";
 import { routeSessions, type SessionRouting, type TurnHooks } from "./acp-routing.js";
 import { type AcpTerminals, createAcpTerminals } from "./acp-terminal.js";
@@ -49,6 +50,8 @@ export interface AcpConnection {
     readonly thoughts: Map<string, SessionModels>;
     // Each session's modes (acp-events modes.ts), from session/new and session/load, kept current by current_mode_update.
     readonly modes: Map<string, SessionModes>;
+    // What each session has used (acp-events usage.ts), from its updates as they arrive and its turns' answers.
+    readonly usage: UsageLedger;
     // Routes one session's updates/permissions to a turn and returns the unbind; marks the connection busy.
     readonly bindTurn: (sessionId: string, hooks: TurnHooks) => () => void;
     // How a terminal this connection ran exited (acp-terminal.ts), for a tool call that embeds it and says no code.
@@ -103,7 +106,7 @@ const endMethod = (capabilities: AgentCapabilities) =>
 // What `release` does, shared with the in-process fixture: forget the session's recorded state, then end it in the agent.
 // A refusal is only said: a session that never ends costs idle CPU, not correctness.
 export const releaseSession = (
-    connection: Pick<AcpConnection, "agent" | "capabilities" | "alive" | "sessions" | "models" | "thoughts" | "modes">,
+    connection: Pick<AcpConnection, "agent" | "capabilities" | "alive" | "sessions" | "models" | "thoughts" | "modes" | "usage">,
     sessionId: string,
     refused: (reason: string) => void,
 ): void => {
@@ -111,6 +114,7 @@ export const releaseSession = (
     connection.models.delete(sessionId);
     connection.thoughts.delete(sessionId);
     connection.modes.delete(sessionId);
+    connection.usage.forget(sessionId);
     const method = endMethod(connection.capabilities);
     if (method !== undefined && connection.alive()) {
         connection.agent.request(method, { sessionId }).then(
@@ -326,6 +330,7 @@ const connect = async (
         models: new Map(),
         thoughts: new Map(),
         modes: new Map(),
+        usage: usageLedger(),
         ...opt("dialect", dialect === undefined ? undefined : { speaks: dialect, reader }),
     };
     const { turns, abandoned } = routing;
@@ -373,11 +378,13 @@ const connect = async (
             protocolVersion: acpSdk().PROTOCOL_VERSION,
             // fs declined: no unsaved editor buffers here. terminal is advertised only where the tmux wrapper
             // exists. Form elicitation parks on the question card (acp-elicitation.ts); URL elicitation would send
-            // a person off to a page no card can follow, so it is not offered.
+            // a person off to a page no card can follow, so it is not offered. Token usage per model call goes only
+            // to a client that asks for it here.
             clientCapabilities: {
                 fs: { readTextFile: false, writeTextFile: false },
                 terminal: terminalRun.visible,
                 elicitation: { form: {} },
+                session: { tokenUsage: {} },
             },
         }),
         INIT_TIMEOUT_MS,
@@ -403,6 +410,7 @@ const connect = async (
         models: routing.models,
         thoughts: routing.thoughts,
         modes: routing.modes,
+        usage: routing.usage,
         terminalExit: terminals.exitCode,
         bindTurn: (sessionId, hooks) => {
             abandoned.delete(sessionId);

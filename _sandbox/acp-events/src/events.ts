@@ -170,7 +170,8 @@ export const sessionUpdateEvent = (update: SessionUpdate, cwd: string, reading: 
                     ...opt("hint", command.input?.hint ?? undefined),
                 })),
             };
-        // user_message_chunk, current_mode/config_option/session_info, plan_update/plan_removed: no UI mapping.
+        // user_message_chunk, current_mode/config_option/session_info, plan_update/plan_removed: no UI mapping. What a
+        // turn used (token_usage) is said once, as it ends (usage.ts).
         default:
             return undefined;
     }

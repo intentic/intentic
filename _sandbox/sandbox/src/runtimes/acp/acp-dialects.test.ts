@@ -47,6 +47,18 @@ test("Grok's subagent and its own calls land on the turn, under the call that sp
     expect(events.at(-1)).toEqual({ kind: "done" });
 });
 
+test("a subagent's model calls are on the frame of the turn that spawned it", async () => {
+    const recorded = fixture("grok-1.0.46-subagent-foreground.jsonl");
+    const answer = recorded.findIndex((line) => line.direction === "in" && line.message.method === undefined && line.message.id !== undefined);
+    const used = (sessionId: string, inputTokens: number): (typeof recorded)[number] => ({
+        ...recorded[answer]!,
+        message: { method: "session/update", params: { sessionId, update: { sessionUpdate: "token_usage", usage: { totalTokens: inputTokens + 1, inputTokens, outputTokens: 1 } } } },
+    });
+    const lines = [...recorded.slice(0, answer), used("subagent-1", 40), used("session-1", 2), ...recorded.slice(answer)];
+    const events = await run(fakeAcpConnection(replayedAcpAgentApp(lines), { loadSession: false }, GROK_DIALECT));
+    expect(events.filter((event) => event.kind === "usage")).toEqual([expect.objectContaining({ inputTokens: 42, outputTokens: 2 })]);
+});
+
 test("Grok's ask-user request parks on the question card, and the person's pick goes back as Grok's own card sent it", async () => {
     const answers: Json[] = [];
     const lines = fixture("grok-ask-user-question.jsonl");

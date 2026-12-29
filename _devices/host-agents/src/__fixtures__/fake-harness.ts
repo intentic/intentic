@@ -74,6 +74,9 @@ interface Sessions {
     readonly servers: Map<string, readonly McpServer[]>;
     // Turns waiting for words to be said into them.
     readonly listening: Map<string, (words: string) => void>;
+    // Whether the client takes token usage per model call: until one does, Claude Code's and Codex's adapters put it on
+    // the prompt's answer instead.
+    perCall: boolean;
 }
 
 // A call of a tool as a harness makes one, on the first server its session was told of: `browse <tool> <arguments>`.
@@ -190,12 +193,17 @@ const answerPrompt = async (sessions: Sessions, params: PromptRequest, client: A
         return { stopReason: `end_turn` };
     }
     await say(`Hi there`);
-    return { stopReason: `end_turn`, usage: { inputTokens: 12, outputTokens: 3, totalTokens: 15 } };
+    if (!sessions.perCall) {
+        return { stopReason: `end_turn`, usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } };
+    }
+    await push({ sessionUpdate: `token_usage`, usage: { inputTokens: 30, outputTokens: 2, totalTokens: 32, cachedReadTokens: 20 } });
+    await push({ sessionUpdate: `token_usage`, usage: { inputTokens: 2, outputTokens: 1, totalTokens: 3 } });
+    return { stopReason: `end_turn` };
 };
 
 const serve = (): void => {
     let nextSession = 0;
-    const sessions: Sessions = { mode: new Map(), model: new Map(), cancelled: new Map(), servers: new Map(), listening: new Map() };
+    const sessions: Sessions = { mode: new Map(), model: new Map(), cancelled: new Map(), servers: new Map(), listening: new Map(), perCall: false };
     const stateOf = (sessionId: string) => ({
         modes: { currentModeId: sessions.mode.get(sessionId) ?? OPENS_IN, availableModes: MODES },
         configOptions: [
@@ -221,17 +229,20 @@ const serve = (): void => {
         }
     };
     agent({ name: `fake-harness` })
-        .onRequest(methods.agent.initialize, () => ({
-            protocolVersion: 1,
-            agentCapabilities: {
-                loadSession: true,
-                mcpCapabilities: { http: true },
-                sessionCapabilities: { resume: {}, close: {} },
-                auth: { logout: {} },
-            },
-            authMethods: authMethods(),
-            ...(args.has(`--steers`) ? { _meta: { steering: { supported: true } } } : {}),
-        }))
+        .onRequest(methods.agent.initialize, ({ params }) => {
+            sessions.perCall = params.clientCapabilities?.session?.tokenUsage != null;
+            return {
+                protocolVersion: 1,
+                agentCapabilities: {
+                    loadSession: true,
+                    mcpCapabilities: { http: true },
+                    sessionCapabilities: { resume: {}, close: {} },
+                    auth: { logout: {} },
+                },
+                authMethods: authMethods(),
+                ...(args.has(`--steers`) ? { _meta: { steering: { supported: true } } } : {}),
+            };
+        })
         .onRequest(STEER, SteerSchema, ({ params }) => {
             const heard = sessions.listening.get(params.sessionId);
             sessions.listening.delete(params.sessionId);

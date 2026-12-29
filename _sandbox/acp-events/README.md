@@ -6,7 +6,7 @@ It does no work of its own: starting the agent, the turn loop and answering perm
 
 ## Rules
 
-- Every function is pure. The one exception is `proseBlocks`, which keeps state for one turn.
+- Every function is pure, with two exceptions: `proseBlocks` keeps state for one turn, and `usageLedger` for one agent process.
 - Paths are read by the style of the turn's folder, not of the machine the code runs on, so a WSL harness reads correctly from Windows.
 - What one vendor's agent says beyond the protocol goes in its own file under `src/dialects`, naming the CLI version it was read from. Dialects must produce frames the chat already draws.
 
@@ -15,6 +15,7 @@ It does no work of its own: starting the agent, the turn loop and answering perm
 - [src/events.ts](src/events.ts): one `session/update` to at most one event.
 - [src/tool-cards.ts](src/tool-cards.ts): the tool card every runtime builds.
 - [src/modes.ts](src/modes.ts): an agent's modes and which one a turn maps to.
+- [src/usage.ts](src/usage.ts): what a turn's tokens were, from each place an agent may report them.
 - [src/dialects/dialect.ts](src/dialects/dialect.ts): the hooks a dialect may fill.
 - [src/dialects/replay.testing.ts](src/dialects/replay.testing.ts): replays recorded traffic through a dialect.
 

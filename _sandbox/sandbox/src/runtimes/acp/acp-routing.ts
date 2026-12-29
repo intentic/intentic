@@ -14,6 +14,7 @@ import { z } from "zod";
 import { decidePermission } from "./acp-permissions.js";
 import { recordOptions, type SessionOptions } from "@intentic/acp-events/model";
 import { noteMode, type SessionModes } from "@intentic/acp-events/modes";
+import type { UsageLedger } from "@intentic/acp-events/usage";
 import type { PreparedTerminal } from "./acp-terminal.js";
 
 // How a connection hands each session's traffic to the turn bound to it, kept apart from the process that carries it
@@ -51,6 +52,7 @@ export interface SessionRouting extends SessionOptions {
     readonly turns: Map<string, TurnHooks>;
     readonly abandoned: Set<string>;
     readonly modes: Map<string, SessionModes>;
+    readonly usage: UsageLedger;
     // What the agent says beyond the protocol (acp-events dialects): absent, plain ACP, and an extension the agent sends
     // is dropped, or refused as an unknown method, as before.
     readonly dialect?: { readonly speaks: AcpDialect; readonly reader: DialectReader };
@@ -77,7 +79,8 @@ export const routeSessions = (app: ClientApp, routing: SessionRouting): ClientAp
         // its request at once. An update the agent sent just before answering the prompt must land before the turn
         // reads the prompt as settled, so it has the fewest hops to go.
         .onNotification(acpSdk().methods.client.session.update, ({ params }) => {
-            // Kept here rather than in a turn: an agent may restate its options or mode between turns, with none bound.
+            // Kept here rather than in a turn: an agent may restate its options or mode, or report what it used, between
+            // turns, with none bound.
             if (params.update.sessionUpdate === "config_option_update") {
                 recordOptions(routing, params.sessionId, params.update.configOptions);
             }
@@ -85,10 +88,12 @@ export const routeSessions = (app: ClientApp, routing: SessionRouting): ClientAp
                 noteMode(routing.modes, params.sessionId, params.update.currentModeId);
             }
             if (routing.dialect === undefined) {
+                routing.usage.heard(params.sessionId, params.update);
                 routing.turns.get(params.sessionId)?.onUpdate(params);
                 return;
             }
             const placed = placeUpdate(routing.dialect.reader, params);
+            routing.usage.heard(placed.sessionId, params.update, placed.child !== undefined);
             const hooks = routing.turns.get(placed.sessionId);
             hooks?.onUpdate(params, placed.child);
             if (placed.extra.length > 0) {

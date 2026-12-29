@@ -92,6 +92,16 @@ describe("the turn's model", () => {
     });
 });
 
+// The model calls of a prompt that failed or was given up on were paid for as much as a finished one's.
+test.each([
+    ["ends", "meter hello"],
+    ["fails", "meter explode"],
+    ["is given up on", "meter deaf"],
+])("a prompt that %s says once what its model calls used", async (_title, prompt) => {
+    const events = await run(fake(), request(prompt), { timeouts: prompt.includes("deaf") ? { inactivityMs: 50 } : {} });
+    expect(events.filter((event) => event.kind === "usage")).toEqual([{ kind: "usage", inputTokens: 100, outputTokens: 100, cacheReadTokens: 700, cacheCreationTokens: 200 }]);
+});
+
 test.each([
     ["refuse this", "The agent refused this request."],
     ["explode now", "the agent exploded"],

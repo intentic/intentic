@@ -5,7 +5,6 @@ import { messageBlocks, proseBlocks } from "@intentic/acp-events/prose";
 import { offeredChoice, recordOptions, thoughtFor } from "@intentic/acp-events/model";
 import { noteMode, planModeOf, recordModes } from "@intentic/acp-events/modes";
 import { sessionMissing } from "@intentic/acp-events/session-missing";
-import { promptUsage } from "@intentic/acp-events/usage";
 import { sleep } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
@@ -97,6 +96,7 @@ const sessionFor = async (connection: HarnessConnection, ask: TurnAsk, publish: 
                 recordModes(connection.modes, kept, resumed.modes);
                 recordOptions(connection, kept, resumed.configOptions);
                 sessions.add(kept);
+                connection.usage.opened(kept, `restored`);
                 return kept;
             }
             if (capabilities.loadSession === true) {
@@ -104,6 +104,7 @@ const sessionFor = async (connection: HarnessConnection, ask: TurnAsk, publish: 
                 recordModes(connection.modes, kept, loaded.modes);
                 recordOptions(connection, kept, loaded.configOptions);
                 sessions.add(kept);
+                connection.usage.opened(kept, `restored`);
                 return kept;
             }
         } catch (error) {
@@ -121,6 +122,7 @@ const sessionFor = async (connection: HarnessConnection, ask: TurnAsk, publish: 
     recordModes(connection.modes, opened.sessionId, opened.modes);
     recordOptions(connection, opened.sessionId, opened.configOptions);
     sessions.add(opened.sessionId);
+    connection.usage.opened(opened.sessionId, `new`);
     return opened.sessionId;
 };
 
@@ -366,19 +368,24 @@ export const runTurn = async (connection: HarnessConnection, ask: TurnAsk, run: 
     if (ask.signal.aborted) {
         cancel();
     }
-    try {
-        const response = await prompted(connection, sessionId, ask);
-        if (response === undefined) {
-            return { sessionId, ending: `stopped` };
-        }
-        const used = promptUsage(connection, sessionId, response);
+    // What the turn used, said however it ends: the model calls of a prompt that failed or was stopped were paid for too.
+    const publishUsage = (response: PromptResponse | undefined): void => {
+        const used = connection.usage.taken(sessionId, response);
         if (used !== undefined) {
             publish(used);
+        }
+    };
+    try {
+        const response = await prompted(connection, sessionId, ask);
+        publishUsage(response);
+        if (response === undefined) {
+            return { sessionId, ending: `stopped` };
         }
         // An agent whose plan was sent back may end its turn there and then, as its own prompt does in a terminal.
         const cut = ask.signal.aborted || (response.stopReason === `cancelled` && !planKept);
         return { sessionId, ending: cut ? `stopped` : `settled` };
     } catch (error) {
+        publishUsage(undefined);
         return ask.signal.aborted ? { sessionId, ending: `stopped` } : refused(error, connection, sessionId, publish);
     } finally {
         over = true;

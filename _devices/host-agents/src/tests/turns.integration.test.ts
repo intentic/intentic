@@ -29,7 +29,7 @@ describe(`a turn on this computer`, () => {
         expect(said(watched.rows)).toBe(`Hi there`);
         expect(watched.facts.map((fact) => fact.kind)).toEqual(expect.arrayContaining([`session`, `init`, `usage`]));
 
-        expect(await card(`otter-k7mq`)).toMatchObject({ id: `otter-k7mq`, title: `Hello there`, status: `idle`, provider: `claude`, turns: 1, inputTokens: 12 });
+        expect(await card(`otter-k7mq`)).toMatchObject({ id: `otter-k7mq`, title: `Hello there`, status: `idle`, provider: `claude`, turns: 1, inputTokens: 12, outputTokens: 3 });
         const page = await at.agents.proceduresFor(at.folder).agents.transcript?.({ id: `otter-k7mq` }, CALL);
         expect(page?.messages.map((row) => row.role)).toEqual([`user`, `assistant`]);
         // Every row says which run made it and has an id of its own, live and on the record alike: how a window that
