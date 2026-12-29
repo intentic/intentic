@@ -2,7 +2,7 @@ import { WORKSPACE_ROOT } from "@intentic/constants";
 import { REPLAY_ENV, REPLAY_SECRET_ENV } from "@intentic/sandbox-run";
 import { inspectSchema } from "@puristic/env/index.js";
 import { configSchema, CONTAINER_SECRET_ENV } from "../env.config.js";
-import { containerKeyEnv, sealConfigSecrets, startedEnv } from "./sealed-env.js";
+import { containerKeyEnv, sealConfigSecrets, sealedSecretValues, startedEnv } from "./sealed-env.js";
 
 const keys = { claudeCodeOauthToken: "oauth-value", anthropicApiKey: "", openaiApiKey: "openai-value" };
 
@@ -22,6 +22,7 @@ test("sealing removes every secret name and keeps the rest, hands each runtime i
     const started = startedEnv(env);
     expect(started["PATH"]).toBe("/usr/bin");
     expect(started["SANDBOX_GRANT"]).toMatch(/^(?!ig1\.payload\.sig$).+/u);
-    // Blank was never given: it stays absent rather than reading as sealed.
+    // Blank was never given: it stays absent rather than reading as sealed, and is nothing to mask.
     expect(started["CONNECT_TOKEN"]).toBeUndefined();
+    expect(sealedSecretValues().toSorted()).toEqual(["ig1.payload.sig", "o", "r"]);
 });

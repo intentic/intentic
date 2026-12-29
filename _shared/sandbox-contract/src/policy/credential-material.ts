@@ -73,6 +73,10 @@ export const CREDENTIAL_ISSUERS: readonly CredentialIssuer[] = [
     { prefix: "SG.", body: String.raw`[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}` },
     // A JWT: three base64url segments, the first two of which decode from `{"` and so always begin `eyJ` and `ey`.
     { prefix: "eyJ", body: String.raw`[A-Za-z0-9_-]{9,}\.ey[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]*` },
+    // A sandbox's reachability grant (protocol/ingress-contract.ts), either version: whoever holds it can take the sandbox's
+    // public address, for as long as the sandbox exists. Its payload is JSON, so it always begins `eyJ`.
+    { prefix: "ig1.", body: String.raw`eyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}` },
+    { prefix: "ig2.", body: String.raw`eyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}` },
 ];
 export const CREDENTIAL_ISSUER_PREFIXES: readonly string[] = CREDENTIAL_ISSUERS.map(({ prefix }) => prefix);
 

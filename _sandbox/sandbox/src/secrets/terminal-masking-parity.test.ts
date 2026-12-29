@@ -1,5 +1,8 @@
+import { generateKeyPairSync } from "node:crypto";
 import * as terminal from "@intentic/output-cleaners/cleaners";
 import { CREDENTIAL_ISSUER_PREFIXES, CREDENTIAL_ISSUERS, maskCredentialMaterial } from "@intentic/sandbox-contract/policy/credential-material";
+import { hybridSigningKeyOf, newHybridSigningKey } from "@intentic/sandbox-contract/policy/platform-tokens/hybrid-token";
+import { mintReachabilityGrant, mintReachabilityGrantPq } from "@intentic/sandbox-contract/protocol/ingress-contract";
 import { SECRET_REFERENCE } from "@intentic/sandbox-contract/schemas/needs";
 import { SECRET_MASK_MIN } from "@intentic/sandbox-contract/schemas/secrets";
 import { capabilitySecretsDocument } from "../capabilities/credentials/secret-vault.js";
@@ -23,6 +26,23 @@ test("the terminal's {{secret:name}} pattern is the contract's, and parses the r
 test("the terminal and the contract know the same issuers, with the same bodies", () => {
     expect(terminal.CREDENTIAL_ISSUER_PREFIXES).toEqual(CREDENTIAL_ISSUER_PREFIXES);
     expect(terminal.CREDENTIAL_ISSUERS).toEqual(CREDENTIAL_ISSUERS);
+});
+
+// Minted as the platform mints them, so a grant that changes its shape fails here rather than reaching a conversation.
+test.each<[string, () => string]>([
+    [
+        "ig1",
+        () => mintReachabilityGrant(generateKeyPairSync("ed25519", { privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } }).privateKey, "82789f4106b4", Date.now()),
+    ],
+    ["ig2", () => mintReachabilityGrantPq(hybridSigningKeyOf(newHybridSigningKey()), "82789f4106b4", Date.now())],
+])("a sandbox's %s grant masks in the terminal and the tools, whatever names it", (version, mint) => {
+    const grant = mint();
+    expect(grant.startsWith(`${version}.`)).toBe(true);
+    const environ = `SANDBOX_NAME=intentic\nSANDBOX_GRANT=${grant}\nINGRESS_URL=https://edge.test`;
+    const masked = "SANDBOX_NAME=intentic\nSANDBOX_GRANT=***\nINGRESS_URL=https://edge.test";
+    expect(terminal.redactText(environ)).toBe(masked);
+    expect(maskCredentialMaterial(environ)).toBe(masked);
+    expect(terminal.redactText(JSON.stringify({ grant }))).toBe('{"grant":"***"}');
 });
 
 test("the terminal reads every store the registry resolves, at the paths the daemon's own documents name", () => {

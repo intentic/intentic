@@ -3,6 +3,7 @@ import { errnoCode } from "@intentic/base/errors";
 import { contextualEntries, maskValues, multilineParts, SECRET_VALUE_MIN } from "@intentic/output-cleaners/cleaners";
 import { classifyCommand } from "@intentic/sandbox-contract/policy/command-classes";
 import { maskCredentialMaterial } from "@intentic/sandbox-contract/policy/credential-material";
+import { sealedSecretValues } from "../../seams/sealed-env.js";
 import { type NamedSecret, secretReference, surfaceForms } from "../../secrets/secret-registry.js";
 import { type Json, restoreStrings } from "../../privacy/gateway/protocols/walk.js";
 
@@ -23,7 +24,7 @@ export interface MaskTarget {
     readonly contextual?: boolean;
 }
 
-const buildTargets = (secrets: readonly NamedSecret[]): readonly MaskTarget[] => {
+const buildTargets = (secrets: readonly NamedSecret[], sealed: readonly string[]): readonly MaskTarget[] => {
     const byTarget = new Map<string, MaskTarget>();
     const add = (target: string, replacement: string): void => {
         const trimmed = target.trim();
@@ -40,11 +41,20 @@ const buildTargets = (secrets: readonly NamedSecret[]): readonly MaskTarget[] =>
             add(part, LINE_MASK);
         }
     }
+    // The container's own keys, after the stored ones, so a value kept in both still reads as its reference: these stand
+    // for nothing a command could spend.
+    for (const value of sealed) {
+        for (const form of surfaceForms(value)) {
+            add(form, LINE_MASK);
+        }
+    }
     const short = contextualEntries(secrets, MIN_LENGTH, secretReference);
     return [...byTarget.values(), ...short].toSorted((a, b) => b.target.length - a.target.length);
 };
 
-let built: { readonly secrets: readonly Pick<NamedSecret, "name" | "value">[]; readonly targets: readonly MaskTarget[] } | undefined;
+let built:
+    | { readonly secrets: readonly Pick<NamedSecret, "name" | "value">[]; readonly sealed: readonly string[]; readonly targets: readonly MaskTarget[] }
+    | undefined;
 
 // Masks to the reference in every surface form (escaped, encoded), not just raw. A multi-line credential's lines are
 // also registered, but to the anonymous mask, since the reference would otherwise resolve to N copies. Longest first.
@@ -52,13 +62,15 @@ let built: { readonly secrets: readonly Pick<NamedSecret, "name" | "value">[]; r
 // which maskValues keeps its search by.
 export const maskTargets = (secrets: readonly NamedSecret[]): readonly MaskTarget[] => {
     const last = built;
+    const sealed = sealedSecretValues();
     const same =
         last !== undefined &&
+        last.sealed === sealed &&
         last.secrets.length === secrets.length &&
         secrets.every(({ name, value }, at) => name === last.secrets[at]?.name && value === last.secrets[at]?.value);
     // Its own copy of what it was built from: held by reference, a list its owner added a secret to would be compared with
     // itself, and the new secret would reach the model.
-    built = same ? last : { secrets: secrets.map(({ name, value }) => ({ name, value })), targets: buildTargets(secrets) };
+    built = same ? last : { secrets: secrets.map(({ name, value }) => ({ name, value })), sealed, targets: buildTargets(secrets, sealed) };
     return built.targets;
 };
 

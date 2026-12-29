@@ -1,5 +1,6 @@
 import type { HookInput, HookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
-import type { NamedSecret } from "../../secrets/secret-registry.js";
+import { resetSealedEnvForTests, sealConfigSecrets } from "../../seams/sealed-env.js";
+import { type NamedSecret, secretReference } from "../../secrets/secret-registry.js";
 import { WITHHELD, maskDeep, maskTargets, redactionHooks, unmaskableSecrets } from "./agent-redaction.js";
 
 // Masking must not depend on which tool fetched the value (it used to be Bash-only); a value masks to
@@ -99,6 +100,28 @@ test("the same secrets are answered with the same list, and one added, rotated o
     expect(shown()).toBe("first-value-1234 {{secret:second}} {{secret:first}}");
     secrets[0] = named("renamed", "rotated-value-99");
     expect(shown()).toBe("first-value-1234 {{secret:second}} {{secret:renamed}}");
+});
+
+// A key the container was started with is nobody's stored secret: masked for good, under no name a command could spend.
+test("a key the container was started with is masked in any tool's result, and one also stored keeps its reference", async () => {
+    const stored = "kept-in-both-places-1234";
+    const result = { stdout: "GRANT=grant/of+this-sandbox and grant%2Fof%2Bthis-sandbox, KEY=kept-in-both-places-1234, short=abc" };
+    const masked = (secrets: readonly NamedSecret[]) => maskDeep(result, maskTargets(secrets));
+    const secrets = [named("own", stored)];
+    const before = masked(secrets);
+    expect(before).toEqual({ stdout: result.stdout.replace(stored, secretReference("own")) });
+    sealConfigSecrets(
+        { secretEnv: ["SANDBOX_GRANT", "OPENAI_API_KEY", "HOST_PAIR_TOKEN"], keys: { claudeCodeOauthToken: "", anthropicApiKey: "", openaiApiKey: "" } },
+        { SANDBOX_GRANT: "grant/of+this-sandbox", OPENAI_API_KEY: stored, HOST_PAIR_TOKEN: "abc" },
+    );
+    try {
+        const shown = { stdout: `GRANT=*** and ***, KEY=${secretReference("own")}, short=abc` };
+        expect(masked(secrets)).toEqual(shown);
+        expect(await fire(async () => secrets, result)).toEqual({ hookSpecificOutput: { hookEventName: "PostToolUse", updatedToolOutput: shown } });
+    } finally {
+        resetSealedEnvForTests();
+    }
+    expect(masked(secrets)).toEqual(before);
 });
 
 test("only the names of values too short to mask everywhere are reported", () => {

@@ -26,6 +26,12 @@ let held: ContainerKeys = NO_KEYS;
 // for the grant, and reading the sealed one told every sandbox since 2026-10-06 that its setup predated public addresses.
 let sealedNames: ReadonlySet<string> = new Set();
 
+// The sealed values themselves, for masking alone (agent/tools/agent-redaction.ts): a process that is no child of this one
+// still holds them where a tool can read them (this daemon's own /proc environ, `docker inspect` on the computer), and one
+// agent's look at the first put the grant in its conversation on 2026-12-26. Kept under no name, and never in the secret
+// registry, since a name there is one a secret reference can spend.
+let sealedValues: readonly string[] = [];
+
 // What a sealed variable reads as in `startedEnv`: present, and not the value.
 const SEALED = "(sealed)";
 
@@ -50,6 +56,7 @@ export const sealConfigSecrets = (input: SealInput, env: NodeJS.ProcessEnv = pro
         codex: present({ OPENAI_API_KEY: input.keys.openaiApiKey }),
     };
     sealedNames = new Set(input.secretEnv.filter((name) => (env[name] ?? "").trim() !== ""));
+    sealedValues = [...new Set([...sealedNames].map((name) => (env[name] ?? "").trim()))];
     for (const name of input.secretEnv) {
         delete env[name];
     }
@@ -67,8 +74,12 @@ export const startedEnv = (env: NodeJS.ProcessEnv = process.env): Readonly<Recor
 /** The container's fallback key for one runtime, as the env that runtime reads it from; empty when none was given. */
 export const containerKeyEnv = (runtime: keyof ContainerKeys): Readonly<Record<string, string>> => held[runtime];
 
+/** Every secret the container was started with, to mask wherever it turns up in what an agent reads; never to use. */
+export const sealedSecretValues = (): readonly string[] => sealedValues;
+
 /** Test-only: forget what a previous seal kept. */
 export const resetSealedEnvForTests = (): void => {
     held = NO_KEYS;
     sealedNames = new Set();
+    sealedValues = [];
 };

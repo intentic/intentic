@@ -305,7 +305,7 @@ test("redact: a bare issued token is masked wherever it stands", () => {
 });
 
 test("redact: a bare issuer prefix in prose is not a token", () => {
-    const prose = ["the sk- prefix marks an OpenAI key", "ghp_ tokens expire", "see task-sk-runner-config-file-name"];
+    const prose = ["the sk- prefix marks an OpenAI key", "ghp_ tokens expire", "see task-sk-runner-config-file-name", "SANDBOX_GRANT=ig1.payload.sig"];
     expect(redacted(prose)).toEqual(prose);
 });
 
