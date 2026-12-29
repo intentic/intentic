@@ -53,6 +53,8 @@ export interface PageCheck {
     // Base64 PNG of the top of the page.
     readonly png: string;
     readonly width: number;
+    // Horizontal overflow of the whole page. A table with its own scrollbar fits.
+    readonly overflowX: number;
     // What the page needs to show without scrolling, at this width.
     readonly contentHeight: number;
     readonly capturedHeight: number;
@@ -133,18 +135,23 @@ const resizeFrame = (page: Page, px: number): Promise<number> =>
     }, px);
 
 // The page's own box inside its frame, not the frame's: a short page in a tall frame is still short.
-const measuredInFrame = async (page: Page): Promise<number> => {
+const measuredInFrame = async (page: Page): Promise<{ height: number; overflowX: number }> => {
+    const empty = { height: 0, overflowX: 0 };
     const inner = page.frames().find((frame) => frame !== page.mainFrame());
     if (inner === undefined) {
-        return 0;
+        return empty;
     }
     return inner
         .evaluate(() => {
             const body = document.body;
-            return Math.ceil(Math.max(document.documentElement.getBoundingClientRect().height, body === null ? 0 : body.getBoundingClientRect().bottom));
+            const root = document.documentElement;
+            return {
+                height: Math.ceil(Math.max(root.getBoundingClientRect().height, body === null ? 0 : body.getBoundingClientRect().bottom)),
+                overflowX: Math.max(0, root.scrollWidth - root.clientWidth),
+            };
         })
         // a frame that cannot be read measures as nothing, which the tool's note then says.
-        .catch(() => 0);
+        .catch(() => empty);
 };
 
 // The browser reports this deferred resize delivery as an error although the next frame delivers it. The page's bridge may
@@ -192,7 +199,8 @@ const laidOut = async (browser: Browser, html: string, { width, appearance, cap 
             .catch(() => undefined);
         const settled = await settledReport(page, 0, SETTLE_MS);
         // A page that never said its height is measured in its frame directly.
-        const contentHeight = settled.height > 0 ? settled.height : await measuredInFrame(page);
+        const measured = await measuredInFrame(page);
+        const contentHeight = settled.height > 0 ? settled.height : measured.height;
         // Made taller for a moment: a page whose height follows its frame's grows with it, and the chat cannot fit it.
         const held = Math.min(cap, Math.max(32, contentHeight));
         const grown = await settledReport(page, await resizeFrame(page, held + PROBE_PX), PROBE_MS);
@@ -209,7 +217,7 @@ const laidOut = async (browser: Browser, html: string, { width, appearance, cap 
         if (dropped > 0) {
             messages.push({ level: "info", text: `(${dropped} more console messages not shown)` });
         }
-        return { ok: true, check: { png: png.toString("base64"), width, contentHeight, capturedHeight, followsFrame, messages, errors } };
+        return { ok: true, check: { png: png.toString("base64"), width, overflowX: measured.overflowX, contentHeight, capturedHeight, followsFrame, messages, errors } };
     } finally {
         // the check has its answer; a context that fails to close dies with the browser.
         await context.close().catch(() => undefined);

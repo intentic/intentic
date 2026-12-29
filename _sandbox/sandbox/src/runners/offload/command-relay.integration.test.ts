@@ -222,6 +222,17 @@ test("an output whose pieces the drop cut comes back whole, read on from the pie
     expect(second.calls()[0]).toMatch(/^attachCommand:\d+$/u);
 });
 
+test("losing the first frame and the runner's record does not authorize another run", async () => {
+    const { root, ref } = repoWith("run-relay-early");
+    const { hub, dial } = parent();
+    const restarted = await runnerAt(commandsFor(root));
+    const first = await runnerAt(commandsFor(root), { dieAt: () => true, redial: () => dial(restarted.client) });
+    dial(first.client);
+    const frames = await relayed(hub, first.client, lineOf("run-relay-early", ref, "echo done"));
+    expect(restarted.calls()[0]).toBe("attachCommand:0");
+    expect(exitOf(frames)).toMatchObject({ code: 1, ran: true, failure: expect.stringContaining("may have run") });
+});
+
 test("a runner that restarted while the link was down ends the run there, saying so after what came before the drop", async () => {
     const { root, ref } = repoWith("run-relay-003");
     const { hub, dial } = parent();

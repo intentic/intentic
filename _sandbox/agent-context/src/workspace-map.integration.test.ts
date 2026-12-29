@@ -175,6 +175,42 @@ test("an opened area lists at most a dozen children and counts the rest out loud
     expect(note).toContain("… and 8 more in app");
 });
 
+test("the current package survives both the child limit and a crowded note", async () => {
+    const root = await scaffold({
+        ".git/HEAD": "",
+        "packages/z-small/package.json": pkg("z-small"),
+        ...Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`packages/large-${"x".repeat(90)}-${i}/package.json`, pkg("large")])),
+        ...Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`other-${i}/a.ts`, ""])),
+    });
+    const input = { root, cwd: join(root, "packages/z-small") };
+    const shelf = workspaceMapOf(input)?.areas.find((area) => area.name === "packages");
+    expect(shelf?.children).toHaveLength(12);
+    expect(shelf?.children.find((child) => child.here)?.name).toBe("packages/z-small");
+    const note = workspaceMapNote(input);
+    expect(note).toMatch(/packages\/z-small +1 file .*← you are here/);
+    expect(note?.length).toBeLessThanOrEqual(1_400);
+    const listed = note?.match(/^ +packages\//gm)?.length ?? 0;
+    expect(note).toContain(`… and ${21 - listed} more in packages`);
+});
+
+test("a long sibling list cannot crowd out a nested project or overflow the budget", async () => {
+    const root = await scaffold({
+        "shop/.git/HEAD": "",
+        "shop/api/a.ts": "",
+        "shop/web/b.ts": "",
+        ...Object.fromEntries(Array.from({ length: 80 }, (_, i) => [`another-project-under-this-root-${i}/a.ts`, ""])),
+    });
+    const note = workspaceMapNote({ root, cwd: join(root, "shop/api") });
+    expect(note).toMatch(/api +1 file .*← you are here/);
+    expect(note).toContain("80");
+    expect(note?.length).toBeLessThanOrEqual(1_400);
+});
+
+test("a bounded walk labels partial file counts", async () => {
+    const root = await scaffold({ "app/main.ts": "", "app/a/b/c/d/e/deep.ts": "", "notes/readme.md": "" });
+    expect(workspaceMapNote({ root, cwd: root })).toMatch(/app +1\+ files/);
+});
+
 test("a purpose is read from whatever manifest the ecosystem uses, and a README when there is none", async () => {
     const root = await scaffold({
         ".git/HEAD": "ref: refs/heads/main\n",

@@ -45,7 +45,7 @@ interface Daemon {
 
 // The daemon's routes: `why` names why the runner cannot take the line, and `frames` answers a run, relayed as SSE.
 // Anything else on this port is not a run: a port watcher's `GET /` finds every new listener.
-const daemon = async (frames: (input: RunnerCommand, cancelled: Promise<void>) => AsyncIterable<OffloadFrame>, why?: string): Promise<Daemon> => {
+const daemon = async (frames: (input: RunnerCommand, cancelled: Promise<void>) => AsyncIterable<OffloadFrame> | undefined, why?: string): Promise<Daemon> => {
     const targets: Daemon["targets"] = [];
     const asked: RunnerCommand[] = [];
     let cancel: () => void = () => undefined;
@@ -64,8 +64,13 @@ const daemon = async (frames: (input: RunnerCommand, cancelled: Promise<void>) =
         } else if (req.method === "POST" && url.pathname === "/offload/runs") {
             const input = JSON.parse(body) as RunnerCommand;
             asked.push(input);
+            const stream = frames(input, cancelled);
+            if (stream === undefined) {
+                res.destroy();
+                return;
+            }
             res.writeHead(200, { "content-type": "text/event-stream" });
-            for await (const frame of frames(input, cancelled)) {
+            for await (const frame of stream) {
                 res.write(`event: message\ndata: ${JSON.stringify(frame)}\n\n`);
             }
             res.end();
@@ -151,6 +156,44 @@ test.each<[string, string | undefined, readonly string[], string]>([
     const ran = await offloadRun(root, port, ["--to", "r1", ...args, "--here", "echo queued && ", "--", "bash", "-c", "echo local; exit 3"]);
     expect(ran).toMatchObject({ code: 3, stdout: "queued\nlocal\n", stderr: expect.stringContaining(says) });
     expect(asked).toEqual([]);
+});
+
+test("a disconnect after dispatch, before the first response byte, leaves the result unknown", async () => {
+    const root = repo();
+    const { port, asked } = await daemon(() => undefined);
+    const ran = await offloadRun(root, port, ["--to", "r1", "--", "touch", "ran-here"]);
+    expect(asked).toHaveLength(1);
+    expect(ran).toMatchObject({ code: 1, stderr: expect.stringContaining("not run again") });
+    expect(existsSync(join(root, "ran-here"))).toBe(false);
+});
+
+test("a broken stream after remote output cannot replay the command locally", async () => {
+    const root = repo();
+    const { port } = await daemon(async function* () {
+        yield { kind: "output", stream: "stdout", text: "already running\n" };
+    });
+    const ran = await offloadRun(root, port, ["--to", "r1", "--", "touch", "ran-here"]);
+    expect(ran).toMatchObject({ code: 1, stdout: "already running\n", stderr: expect.stringContaining("not run again") });
+    expect(existsSync(join(root, "ran-here"))).toBe(false);
+    expect(git(root, "for-each-ref", OFFLOAD_REF_PREFIX)).toBe("");
+});
+
+test("an explicit refusal after a status still allows local fallback", async () => {
+    const { port } = await daemon(async function* () {
+        yield { kind: "status", text: "checking for room" };
+        yield { kind: "refused", why: "no room" };
+    });
+    const ran = await offloadRun(repo(), port, ["--to", "r1", "--", "echo", "local"]);
+    expect(ran).toMatchObject({ code: 0, stdout: "local\n", stderr: expect.stringContaining("no room") });
+});
+
+test("a missing remote result stays uncertain in the command's last line", async () => {
+    const { port } = await daemon(async function* () {
+        yield { kind: "exit", code: 1, ran: true, files: {}, failure: "The command may have run." };
+    });
+    const ran = await offloadRun(repo(), port, ["--to", "r1", "--", "echo", "local"]);
+    expect(ran).toMatchObject({ code: 1, stdout: "" });
+    expect(ran.stderr.trim().endsWith("The command may have run.")).toBe(true);
 });
 
 test("stopped before its line started there, ends stopped and runs nothing here either", async () => {

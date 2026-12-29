@@ -136,7 +136,9 @@ const lastPipelineOf = (command, depth = 0) => {
             return lastPipelineOf(words[flag + 1], depth + 1);
         }
     }
-    return { stages: stages.length, filters: new Set(stages.flatMap((words, index) => (index > 0 && FILTERS.has(programOf(words)) ? [index] : []))) };
+    const first = stages[0] ?? [];
+    const search = FILTERS.has(programOf(first)) || (first[0] === "git" && first[1] === "grep");
+    return { stages: stages.length, search, filters: new Set(stages.flatMap((words, index) => (index > 0 && FILTERS.has(programOf(words)) ? [index] : []))) };
 };
 
 // 128 + SIGPIPE: a writer cut off by the reader closing early (`| head`), which is the reader's choice, not a failure.
@@ -147,48 +149,40 @@ const statusesOf = (pipeline) => {
     return statuses.length >= 2 && statuses.every((status) => /^\d+$/.test(status)) ? statuses : undefined;
 };
 
-// The stages known to be filters, when the statuses are this command's last pipeline's.
-const filtersFor = (statuses, command) => {
-    const read = lastPipelineOf(command);
-    return read.stages === statuses.length ? read.filters : new Set();
-};
-
-// Whether the exit code says nothing about the check: 0, or a last-stage filter's 1 (it matched nothing).
-const exitSaysNothing = (exitCode, statuses, filters) => exitCode === "0" || (exitCode === "1" && statuses.at(-1) === "1" && filters.has(statuses.length - 1));
-
-// The last pipeline's statuses when a stage before the last failed while the exit code says nothing of it, else
-// undefined. A filter's 1 before the last stage is not a failure.
-export const maskedFailure = (exitCode, pipeline, command = "") => {
+// A leading search owns its status even when it found nothing. Keep it in the ledger, but
+// distinguish it from an error. A later filter's 1 says nothing about the command it read.
+const pipelineDetail = (exitCode, pipeline, command) => {
     const statuses = statusesOf(pipeline);
     if (statuses === undefined) {
         return undefined;
     }
-    const filters = filtersFor(statuses, command);
-    const failed = statuses.slice(0, -1).some((status, index) => status !== "0" && status !== SIGPIPE_STATUS && !(status === "1" && filters.has(index)));
-    return failed && exitSaysNothing(exitCode, statuses, filters) ? statuses.join(" ") : undefined;
-};
-
-// The statuses when the exit code is 1 only because the last stage is a filter that matched nothing, every stage before
-// it fine, else undefined.
-const filterMissed = (exitCode, pipeline, command) => {
-    const statuses = statusesOf(pipeline);
-    if (exitCode !== "1" || statuses === undefined || maskedFailure(exitCode, pipeline, command) !== undefined) {
+    const read = lastPipelineOf(command);
+    const aligned = read.stages === statuses.length;
+    const missed = (status, index) => aligned && status === "1" && read.filters.has(index);
+    const last = statuses.length - 1;
+    if (exitCode !== "0" && !(exitCode === "1" && missed(statuses[last], last))) {
         return undefined;
     }
-    return exitSaysNothing(exitCode, statuses, filtersFor(statuses, command)) ? statuses.join(" ") : undefined;
+    const failed = (status, index) => status !== "0" && status !== SIGPIPE_STATUS && !missed(status, index);
+    const codes = statuses.join(" ");
+    if (statuses.slice(0, last).some(failed)) {
+        const empty = aligned && read.search && statuses[0] === "1" && !statuses.some((status, index) => index > 0 && failed(status, index));
+        return { codes, masked: true, reason: empty ? "the search matched nothing" : "an earlier stage failed" };
+    }
+    return exitCode === "1" ? { codes, masked: false, reason: "the filter matched nothing" } : undefined;
 };
 
-// The footer's exit clause, and whether it says more than the exit code alone (so it is worth a line of its own even
-// when nothing was trimmed): an earlier stage that failed, or a last-stage filter that matched nothing.
-export const exitClause = (exitCode, pipeline, command) => {
-    const masked = maskedFailure(exitCode, pipeline, command);
-    if (masked !== undefined) {
-        return { exit: `exit ${exitCode} (pipeline: ${masked} — an earlier stage failed)`, telling: true };
-    }
-    const missed = filterMissed(exitCode, pipeline, command);
-    return missed === undefined
+export const maskedFailure = (exitCode, pipeline, command = "") => {
+    const detail = pipelineDetail(exitCode, pipeline, command);
+    return detail?.masked ? detail.codes : undefined;
+};
+
+// A pipeline detail earns a footer even when nothing was trimmed.
+export const exitClause = (exitCode, pipeline, command = "") => {
+    const detail = pipelineDetail(exitCode, pipeline, command);
+    return detail === undefined
         ? { exit: `exit ${exitCode}`, telling: false }
-        : { exit: `exit ${exitCode} (pipeline: ${missed} — the filter matched nothing)`, telling: true };
+        : { exit: `exit ${exitCode} (pipeline: ${detail.codes} — ${detail.reason})`, telling: true };
 };
 
 // ripgrep's -r is --replace, not grep's recursive flag: in a cluster like `-rn` it rewrites every match to "n".

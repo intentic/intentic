@@ -47,6 +47,7 @@ export interface MapArea {
     // The area's path relative to the project root, a real path, so it can be used rather than only read.
     readonly name: string;
     readonly files: number;
+    readonly partial?: boolean;
     // The two commonest file extensions, without dots, a language hint that needs no language table.
     readonly kinds: readonly string[];
     // What the directory's own files say it is for. Empty when they say nothing; never invented.
@@ -223,22 +224,26 @@ const purposeOf = (dir: string): string => {
 
 // File count and top extensions from one bounded walk. The count is a SIGNAL, not an inventory, good enough to tell a
 // core area from a scratch folder without being exact.
-const measure = (dir: string, tree: Tree): { files: number; kinds: string[] } => {
+const measure = (dir: string, tree: Tree): Pick<MapArea, "files" | "kinds" | "partial"> => {
     const extensions = new Map<string, number>();
     let files = 0;
     let visited = 0;
+    let partial = false;
     const walk = (current: string, depth: number): void => {
         if (depth > MAX_AREA_DEPTH || visited >= MAX_AREA_ENTRIES) {
+            partial = true;
             return;
         }
         let entries;
         try {
             entries = readdirSync(current, { withFileTypes: true });
         } catch {
+            partial = true;
             return;
         }
         for (const entry of entries) {
             if (visited >= MAX_AREA_ENTRIES) {
+                partial = true;
                 return;
             }
             visited += 1;
@@ -267,7 +272,7 @@ const measure = (dir: string, tree: Tree): { files: number; kinds: string[] } =>
         .toSorted((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
         .slice(0, 2)
         .map(([ext]) => ext);
-    return { files, kinds };
+    return { files, kinds, partial };
 };
 
 // Nearest git boundary at or above the starting folder, floored at the workspace root: the run's actual project, not
@@ -360,8 +365,7 @@ export const workspaceMapOf = ({ root, cwd }: WorkspaceMapInput): WorkspaceMap |
     const isHere = (name: string): boolean => cwdRel === name || cwdRel.startsWith(`${name}/`);
     // A package inside a shelf is never itself expanded: one level of zoom is the point.
     const asArea = (name: string, dir: string, packages: number, children: readonly MapArea[]): MapArea => {
-        const { files, kinds } = measure(dir, tree);
-        return { name, files, kinds, purpose: purposeOf(dir), here: isHere(name), packages, children, childrenOmitted: 0 };
+        return { name, ...measure(dir, tree), purpose: purposeOf(dir), here: isHere(name), packages, children, childrenOmitted: 0 };
     };
     // One area's children, measured and ranked like the top level. Lazy on purpose: walking every package of every
     // shelf just to print an unread number is exactly what this note argues against.
@@ -369,7 +373,12 @@ export const workspaceMapOf = ({ root, cwd }: WorkspaceMapInput): WorkspaceMap |
         const ranked = entries
             .map((entry) => asArea(`${parent}/${entry.name}`, entry.dir, packagesIn(entry.dir, tree).length, []))
             .toSorted((left, right) => right.files - left.files || left.name.localeCompare(right.name));
-        return { children: ranked.slice(0, MAX_EXPANDED), childrenOmitted: Math.max(0, ranked.length - MAX_EXPANDED) };
+        const here = ranked.find((child) => child.here);
+        const children = ranked.slice(0, MAX_EXPANDED);
+        if (here !== undefined && !children.includes(here)) {
+            children[MAX_EXPANDED - 1] = here;
+        }
+        return { children, childrenOmitted: ranked.length - children.length };
     };
     const base = found.map((area) => ({ ...area, measured: asArea(area.name, area.dir, area.packages.length, []) }));
     // Two ways an area gets opened: the one the run stands in, or — standing nowhere, which turned out to be nearly
@@ -404,7 +413,7 @@ export const workspaceMapOf = ({ root, cwd }: WorkspaceMapInput): WorkspaceMap |
 };
 
 const sizeOf = (area: MapArea): string =>
-    `${area.files} file${area.files === 1 ? "" : "s"}${area.kinds.length > 0 ? ` · ${area.kinds.join(", ")}` : ""}${area.packages > 0 ? ` · ${area.packages} packages` : ""}`;
+    `${area.files}${area.partial ? "+" : ""} file${area.files === 1 && !area.partial ? "" : "s"}${area.kinds.length > 0 ? ` · ${area.kinds.join(", ")}` : ""}${area.packages > 0 ? ` · ${area.packages} packages` : ""}`;
 
 const areaLine = (area: MapArea, width: number, indent: string): string =>
     `${indent}${area.name.padEnd(width - indent.length)}  ${sizeOf(area)}${area.here && area.children.length === 0 ? "  ← you are here" : ""}`;
@@ -423,7 +432,7 @@ const areaBlock = (area: MapArea, width: number, silent: ReadonlySet<string>): s
 
 // Rendered to fit: purpose lines of the smallest areas shed first (a name and size still locate one), then whole small
 // areas; what's dropped is always counted, never silent.
-const render = (map: WorkspaceMap, exactPaths: string): string => {
+const render = (map: WorkspaceMap, exactPaths: string): string | undefined => {
     const project = map.project === "" ? "the workspace" : `\`${map.project}\``;
     const all = map.areas.flatMap((area) => [area, ...area.children]);
     // Size column starts past the longest name at its own indent; an expanded package's extra 4-space indent counts
@@ -439,35 +448,49 @@ const render = (map: WorkspaceMap, exactPaths: string): string => {
         "",
         map.cwd === map.project ? `You are at the top of ${project}.` : `You are here: \`${map.cwd}\``,
         "",
-        `${project}, ${map.areas.length} area${map.areas.length === 1 ? "" : "s"}${map.omitted > 0 ? `, plus ${map.omitted} smaller ones not listed` : ""}`,
+        `${project}, ${map.areas.length + map.omitted} areas`,
     ];
-    const tail = map.siblings.length > 0 ? ["", `Also under the workspace root: ${map.siblings.map((name) => `${name}/`).join(", ")}`] : [];
-    // Purposes are dropped from the smallest areas up, so the shed always costs the least-consulted line first.
-    const byFilesAsc = all.toSorted((left, right) => left.files - right.files).map((area) => area.name);
-    for (let muted = 0; muted <= byFilesAsc.length; muted += 1) {
-        const silent = new Set(byFilesAsc.slice(0, muted));
-        const note = [...head, ...map.areas.flatMap((area) => areaBlock(area, width, silent)), ...tail].join("\n");
+    let tail = map.siblings.length > 0 ? ["", `Also under the workspace root: ${map.siblings.map((name) => `${name}/`).join(", ")}`] : [];
+    const areas = new Map(map.areas.map((area) => [area.name, area]));
+    const silent = new Set<string>();
+    const formatted = (): string => {
+        const omitted = map.omitted + map.areas.length - areas.size;
+        const lines = [...areas.values()].flatMap((area) => areaBlock(area, width, silent));
+        return [...head, ...lines, ...(omitted > 0 ? [`  … and ${omitted} more`] : []), ...tail].join("\n");
+    };
+    let note = formatted();
+    if (note.length > MAX_NOTE_CHARS && tail.length > 0) {
+        tail = ["", `Also under the workspace root: ${map.siblings.length} other folders`];
+        note = formatted();
+    }
+    const smallest = all.toSorted((left, right) => left.files - right.files);
+    for (const area of smallest) {
         if (note.length <= MAX_NOTE_CHARS) {
             return note;
         }
+        if (area.purpose !== "") {
+            silent.add(area.name);
+            note = formatted();
+        }
     }
-    // Purposes are already gone and names alone still overflow: keep the head, keep what fits, count the rest.
-    const silent = new Set(byFilesAsc);
-    const lines: string[] = [];
-    let used = [...head, ...tail].join("\n").length;
-    let dropped = 0;
-    for (const area of map.areas) {
-        const block = areaBlock(area, width, silent);
-        const cost = block.reduce((sum, line) => sum + line.length + 1, 0);
-        if (used + cost > MAX_NOTE_CHARS) {
-            dropped += 1;
+    // Trim an expansion one package at a time. Never drop the run's own area or package.
+    for (const area of smallest) {
+        if (note.length <= MAX_NOTE_CHARS) {
+            return note;
+        }
+        if (area.here) {
             continue;
         }
-        used += cost;
-        lines.push(...block);
+        if (!areas.delete(area.name)) {
+            const parent = [...areas.values()].find((entry) => entry.children.includes(area));
+            if (parent !== undefined) {
+                const children = parent.children.filter((child) => child !== area);
+                areas.set(parent.name, { ...parent, children, childrenOmitted: parent.childrenOmitted + 1 });
+            }
+        }
+        note = formatted();
     }
-    const total = map.omitted + dropped;
-    return [...head, ...lines, ...(total > 0 ? [`  … and ${total} more`] : []), ...tail].join("\n");
+    return areas.size > 0 && note.length <= MAX_NOTE_CHARS ? note : undefined;
 };
 
 // Cached per project directory to collapse a burst of conversations opening together. Short TTL, not

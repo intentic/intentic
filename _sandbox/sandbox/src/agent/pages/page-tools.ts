@@ -140,6 +140,7 @@ export const carriedNotes = (carried: CarriedPage): string[] => [
 const checkNotes = (check: PageCheck): string[] => [
     `Laid out at ${check.width}px wide: ${check.contentHeight}px tall${check.contentHeight > check.capturedHeight ? ` (the picture shows the top ${check.capturedHeight}px)` : ""}.`,
     ...(check.contentHeight < 24 ? ["The rendered page is almost empty."] : []),
+    ...(check.overflowX > 0 ? [`The page extends ${check.overflowX}px beyond the frame horizontally.`] : []),
     ...(check.followsFrame
         ? [
               "Its height follows its frame's rather than its content's (100vh, or height:100% on html or body), so the chat cannot fit the frame to it.",

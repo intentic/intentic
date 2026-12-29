@@ -55,10 +55,10 @@ type Reattached = { readonly end: OffloadFrame } | { readonly client: RunnerClie
 
 const status = (text: string): OffloadFrame => ({ kind: "status", text });
 
-// How a run the runner no longer gives ends: sent back to run here when none of it came (`refused`), else an exit.
+// The first frame can be lost too. Only an explicit refusal or ran:false permits local replay.
 const ending = (context: CommandRelayContext, runId: string, received: number, why: string, code = 1): OffloadFrame => {
     context.logger.warn({ runner: context.runnerId, runId, received, why }, "offload: the run was lost with its link");
-    return received === 0 ? { kind: "refused", why } : { kind: "exit", code, ran: true, files: {}, failure: why };
+    return { kind: "exit", code, ran: true, files: {}, failure: why };
 };
 
 // The runner's frames of the run after the first `after`, or why not: it holds no such run (`gone`), or the socket did not
@@ -118,7 +118,7 @@ async function* reattach(context: CommandRelayContext, previous: RunnerClient, r
                     runId,
                     received,
                     received === 0
-                        ? `the command never reached ${name}: the link dropped as it was sent`
+                        ? `${name} has no record of ${runId}. The link dropped before its first reply. The command may have run.`
                         : `${name}'s runner restarted while the link was down and no longer holds this run: the command was cut short there, and what it did after the drop does not come back`,
                 ),
             };
@@ -177,7 +177,7 @@ const openRun = async (context: CommandRelayContext, client: RunnerClient, comma
 
 /**
  * The run's frames from `client`, as the runner sends them, then, whenever the stream dies short of the exit, from
- * wherever the runner reads on; a run the runner no longer gives ends in an exit (or a refusal, before any of it came)
+ * wherever the runner reads on; a run the runner no longer gives ends in an exit
  * saying why. On a runner without `held-commands` the stream is the run: its failure is thrown, as before.
  */
 export async function* relayCommand(context: CommandRelayContext, client: RunnerClient, command: RunnerCommand): AsyncGenerator<OffloadFrame> {

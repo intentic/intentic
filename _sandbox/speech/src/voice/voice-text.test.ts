@@ -73,6 +73,15 @@ describe("sentencesOf", () => {
 });
 
 describe("spokenFallback", () => {
+    test("reads neither an unfinished code sample nor the examples inside a longer fence", () => {
+        const partial = "Build stopped.\n\n```sh\necho unfinished";
+        expect(spokenFallback(partial, "en")).toBe("Build stopped.");
+        expect(speakableMarkdown(partial, "en")).toBe("Build stopped. Code, 1 line.");
+        const nested = "Before.\n````md\n```sh\necho hidden\n```\n~~~\n```` trailing text\n`````\t\nAfter.";
+        expect(spokenFallback(nested, "en")).toBe("Before. After.");
+        expect(speakableMarkdown(nested, "en")).toBe("Before. Code, 5 lines. After.");
+    });
+
     test("keeps how the reply opens and the question it ends on, and nothing a listener cannot use", () => {
         const said = spokenFallback(REPLY, "en");
         expect(said.startsWith("Done. The login form now rejects an empty password")).toBe(true);

@@ -74,7 +74,8 @@ export const speakableInline = (line: string): string =>
         .replaceAll(/\s+/gu, " ")
         .trim();
 
-const FENCE = /^\s{0,3}(```|~~~)/u;
+const FENCE = /^ {0,3}(`{3,}|~{3,})/u;
+const CLOSING_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/u;
 const TABLE_ROW = /^\s*\|.*\|\s*$/u;
 const TABLE_RULE = /^\s*\|?\s*:?-{2,}/u;
 const LIST_MARK = /^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/u;
@@ -87,12 +88,14 @@ const closed = (text: string): string => (text === "" || /[.!?…:;]$/u.test(tex
 const RULE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/u;
 
 // A fence runs to its closing fence (or the end, unclosed); a table to its last row.
-const fenceEnd = (lines: readonly string[], index: number): number => {
-    let end = index + 1;
-    while (end < lines.length && !FENCE.test(lines[end]!)) {
-        end += 1;
+const fenceEnd = (lines: readonly string[], index: number, opener: string): number => {
+    for (let end = index + 1; end < lines.length; end += 1) {
+        const close = CLOSING_FENCE.exec(lines[end]!)?.[1];
+        if (close !== undefined && close.startsWith(opener)) {
+            return end;
+        }
     }
-    return end;
+    return lines.length;
 };
 const tableEnd = (lines: readonly string[], index: number): number => {
     let end = index;
@@ -114,16 +117,24 @@ interface UnitRead {
     readonly next: number;
 }
 
-const unitAt = (lines: readonly string[], index: number, phrases: Phrases): UnitRead => {
+const unitAt = (lines: readonly string[], index: number, phrases: Phrases, brief: boolean): UnitRead => {
     const line = lines[index]!;
-    if (FENCE.test(line)) {
-        const end = fenceEnd(lines, index);
-        return { unit: { text: phrases.code(Math.max(1, end - index - 1)), whole: true }, next: end + 1 };
+    const opener = FENCE.exec(line)?.[1];
+    if (opener !== undefined) {
+        const end = fenceEnd(lines, index, opener);
+        const unit = brief ? undefined : { text: phrases.code(Math.max(1, end - index - 1)), whole: true };
+        return { unit, next: end + 1 };
     }
     if (TABLE_ROW.test(line)) {
         const end = tableEnd(lines, index);
+        if (brief) {
+            return { unit: undefined, next: end + 1 };
+        }
         const rows = lines.slice(index, end + 1).filter((row) => !TABLE_RULE.test(row)).length - 1;
         return { unit: { text: phrases.table(Math.max(1, rows)), whole: true }, next: end + 1 };
+    }
+    if (brief && (HEADING.test(line) || LIST_MARK.test(line))) {
+        return { unit: undefined, next: index + 1 };
     }
     const words = RULE.test(line) ? "" : speakableInline(line.replace(HEADING, "").replace(QUOTE, "").replace(LIST_MARK, ""));
     if (words === "") {
@@ -133,8 +144,8 @@ const unitAt = (lines: readonly string[], index: number, phrases: Phrases): Unit
     return { unit: { text: words, whole: HEADING.test(line) || LIST_MARK.test(line) }, next: index + 1 };
 };
 
-/** A written reply as words to read aloud whole, in its language: code and tables announced, never spelled out. */
-export const speakableMarkdown = (markdown: string, language: string): string => {
+// Both reading modes follow the same fences, including when a reply ends halfway through a block.
+const spokenText = (markdown: string, language: string, brief: boolean): string => {
     const phrases = phrasesFor(language);
     const lines = markdown.split(/\r?\n/u);
     const spoken: string[] = [];
@@ -146,7 +157,7 @@ export const speakableMarkdown = (markdown: string, language: string): string =>
         }
     };
     for (let index = 0; index < lines.length; ) {
-        const { unit, next } = unitAt(lines, index, phrases);
+        const { unit, next } = unitAt(lines, index, phrases, brief);
         index = next;
         if (unit === undefined || unit.whole) {
             flush();
@@ -160,6 +171,9 @@ export const speakableMarkdown = (markdown: string, language: string): string =>
     flush();
     return spoken.join(" ");
 };
+
+/** A written reply as words to read aloud whole, in its language: code and tables announced, never spelled out. */
+export const speakableMarkdown = (markdown: string, language: string): string => spokenText(markdown, language, false);
 
 // How long a sentence may run before it is cut at a comma: a local voice speaks one sentence before the next is made,
 // so a very long one is a long silence before anything is heard.
@@ -214,14 +228,7 @@ const wordCount = (text: string): number => text.split(/\s+/u).filter((word) => 
 
 /** A reply as a few spoken sentences, without a model: how it opens, and what it asks. */
 export const spokenFallback = (markdown: string, language: string): string => {
-    // Code and tables are what a listener can least use: dropped here, not announced.
-    const prose = markdown
-        .replaceAll(/^\s{0,3}(```|~~~)[\s\S]*?^\s{0,3}\1\s*$/gmu, "")
-        .split(/\r?\n/u)
-        // Headings name parts of a page the listener cannot see, and a list's items are its detail.
-        .filter((line) => !TABLE_ROW.test(line) && !HEADING.test(line) && !LIST_MARK.test(line))
-        .join("\n");
-    const sentences = sentencesOf(speakableMarkdown(prose, language));
+    const sentences = sentencesOf(spokenText(markdown, language, true));
     const kept: string[] = [];
     let words = 0;
     for (const sentence of sentences) {

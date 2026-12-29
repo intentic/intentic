@@ -134,8 +134,20 @@ export const agreedChecks = (adopted: Readonly<Record<string, string>>, declarat
     if (agreedTo === undefined) {
         return runs.map(() => false);
     }
-    const prints = new Set(standing(agreedTo).map(checkFingerprint));
-    return declaration.checks.map((check, index) => runs[index] === true && prints.has(checkFingerprint(check)));
+    // Each occurrence runs a command. An extra copy needs its own approval too.
+    const remaining = new Map<string, number>();
+    for (const print of standing(agreedTo).map(checkFingerprint)) {
+        remaining.set(print, (remaining.get(print) ?? 0) + 1);
+    }
+    return declaration.checks.map((check) => {
+        const print = checkFingerprint(check);
+        const count = remaining.get(print) ?? 0;
+        if (count === 0) {
+            return false;
+        }
+        remaining.set(print, count - 1);
+        return true;
+    });
 };
 
 /** Whether everything a repository declares now is something the owner said yes to, as it stands or check by check in

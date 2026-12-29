@@ -38,6 +38,12 @@ describe.skipIf(!chromium.runs)(chromium.title("checkPage"), () => {
         expect(check.errors.some((error) => error.includes("ResizeObserver"))).toBe(false);
     }, 60_000);
 
+    it("measures overflow beyond the picture but ignores a table's own scrollbar", async () => {
+        const wide = '<div style="width:960px;height:80px">wide</div>';
+        expect((await checked(wide)).overflowX).toBe(240);
+        expect((await checked(`<div style="overflow:auto">${wide}</div>`)).overflowX).toBe(0);
+    });
+
     it("says when a page's height follows its frame rather than its content, and what a rejected promise threw", async () => {
         const check = await checked(`<style>body{height:100vh;box-sizing:border-box;padding:16px}</style><p>fills</p><script>Promise.reject("nope")</script>`);
         expect(check.followsFrame).toBe(true);

@@ -216,7 +216,7 @@ const token = () => {
 };
 
 // One daemon call; `onChunk` streams the body, otherwise it is read whole. Resolves with the status and the body read.
-const call = (method, path, body, onChunk) =>
+const call = (method, path, body, onChunk, onSent) =>
     new Promise((resolve, reject) => {
         const secret = token();
         if (secret === undefined) {
@@ -238,11 +238,11 @@ const call = (method, path, body, onChunk) =>
             },
             (response) => {
                 let text = "";
-                response.on("data", (chunk) => {
+                response.setEncoding("utf8").on("data", (chunk) => {
                     if (onChunk === undefined) {
-                        text += chunk.toString("utf8");
+                        text += chunk;
                     } else {
-                        onChunk(chunk.toString("utf8"));
+                        onChunk(chunk);
                     }
                 });
                 response.on("end", () => resolve({ status: response.statusCode ?? 0, text }));
@@ -250,6 +250,9 @@ const call = (method, path, body, onChunk) =>
             },
         );
         req.on("error", reject);
+        if (onSent !== undefined) {
+            req.once("finish", onSent);
+        }
         if (payload !== undefined) {
             req.write(payload);
         }
@@ -574,6 +577,7 @@ const main = async () => {
     let buffer = "";
     let exit;
     let refused;
+    let sent = false;
     const onFrame = (frame) => {
         if (frame.kind === "status") {
             say(`[${target.name}] ${frame.text}`);
@@ -626,12 +630,17 @@ const main = async () => {
                     }
                 }
             },
+            () => {
+                sent = true;
+            },
         );
         if (answer.status !== 200 && exit === undefined && refused === undefined) {
             refused = `the daemon answered ${answer.status}`;
         }
     } catch (error) {
-        refused ??= exit === undefined ? `the daemon could not be reached (${error.message})` : undefined;
+        if (!sent) {
+            refused ??= `the daemon could not be reached (${error.message})`;
+        }
     }
     dropRef();
     const brought = files.finish();
@@ -639,7 +648,12 @@ const main = async () => {
         if (stopped) {
             process.exit(143);
         }
-        runHere(refused ?? `${target.name} ended the run without an exit`);
+        // Once the request left this machine a dropped reply can hide a completed command.
+        if (sent && refused === undefined) {
+            say(`lost the result from ${target.name} for ${runId}. The command may have run there and was not run again here.`);
+            process.exit(1);
+        }
+        runHere(refused);
         return;
     }
     // A stop before the line started there (waiting for a tree, fetching the snapshot) ends it, not runs it here.
@@ -655,13 +669,13 @@ const main = async () => {
         runHere(`${target.name}'s own queue stayed full`);
         return;
     }
-    if (exit.failure !== undefined) {
-        say(`${target.name}: ${exit.failure}`);
-    }
     bringBack(toplevel, exit);
     sayOutputs(brought, exit, outputs.paths, target.name);
-    // Said last too, where a reader of the end of the output looks: paths in it name the runner's copy, not this tree.
-    say(`that ran on ${target.name}, not here (exit ${exit.code}); paths in its output are the runner's copy of this tree`);
+    if (exit.failure !== undefined) {
+        say(`${target.name} (exit ${exit.code}): ${exit.failure}`);
+    } else {
+        say(`that ran on ${target.name}, not here (exit ${exit.code}); paths in its output are the runner's copy of this tree`);
+    }
     process.exit(exit.code);
 };
 

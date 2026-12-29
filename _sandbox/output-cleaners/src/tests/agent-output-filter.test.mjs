@@ -131,6 +131,15 @@ describe("filterOutput", () => {
         expect(maskedFailure("0", "0 1 0", "cargo test | grep x | head; echo done")).toBe("0 1 0");
     });
 
+    it("distinguishes an empty leading search from a failed stage without changing pipeline statuses", () => {
+        for (const command of ["cd repo && rg -n 'x|y' src | head", "grep -r TODO dir | tail", "git grep x | head"]) {
+            expect(run("", { command, pipeline: "1 0" })).toBe("--- [exit 0 (pipeline: 1 0 — the search matched nothing), 1s]\n");
+        }
+        expect(run("", { command: "rg x missing | head", pipeline: "2 0" })).toContain("an earlier stage failed");
+        expect(run("", { command: "rg x | sort | head", pipeline: "1 1 0" })).toContain("an earlier stage failed");
+        expect(run("", { command: "rg x | head; echo done", pipeline: "1 0" })).toContain("an earlier stage failed");
+    });
+
     it("keeps the masked-failure line even when the guard hands back the raw capture", () => {
         const { out, stages } = filtered("a\na\na\n", { command: "cat flags.txt | cat", pipeline: "1 0" });
         expect(out).toBe("a\na\na\n--- [exit 0 (pipeline: 1 0 — an earlier stage failed), 1s]\n");

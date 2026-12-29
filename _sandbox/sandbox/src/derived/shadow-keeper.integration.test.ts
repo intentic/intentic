@@ -167,6 +167,29 @@ describe("the boot sweep", () => {
         expect(await first.sweep()).toMatchObject({ queued: 1 });
     });
 
+    test("a rejection belongs to the revision fileq saw, even when a repair lands during conversion", async () => {
+        await put("invoice.pdf", "partial");
+        corrupt.add("invoice.pdf");
+        keeper = createShadowKeeper({
+            root,
+            enabled: async () => true,
+            logger: quiet,
+            exec: async (...args) => {
+                try {
+                    return await fakeFileq(...args);
+                } catch (error) {
+                    await put("invoice.pdf", "complete document");
+                    corrupt.clear();
+                    throw error;
+                }
+            },
+        });
+        await keeper.sweep();
+        await keeper.sweep();
+        expect(derived).toEqual(["invoice.pdf", "invoice.pdf"]);
+        expect(shadowExists("invoice.pdf")).toBe(true);
+    });
+
     test("no fileq on PATH: it says so and stops", async () => {
         await put("docs/terms.pdf");
         keeper = createShadowKeeper({

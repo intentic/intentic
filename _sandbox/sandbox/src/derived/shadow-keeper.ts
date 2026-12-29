@@ -173,7 +173,8 @@ export const createShadowKeeper = (deps: ShadowKeeperDeps): ShadowKeeper => {
     let stopped = false;
     // relPath → the stat fileq refused it at; not asked again until the file changes.
     const refused = new Map<string, string>();
-    const queue = new Set<string>();
+    // Keep the revision from the freshness check. A save may finish during conversion.
+    const queue = new Map<string, string>();
     let draining: Promise<void> | undefined;
     const pendingChanges = new Set<string>();
     let settling: Promise<void> | undefined;
@@ -185,20 +186,23 @@ export const createShadowKeeper = (deps: ShadowKeeperDeps): ShadowKeeper => {
     let current: AbortController | undefined;
 
     // Whether a document's shadow must be rendered (again): the whole hash-free freshness test.
-    const needsRender = async (relPath: string): Promise<boolean> => {
+    const collectStale = async (relPath: string, stale: Map<string, string>): Promise<void> => {
         const source = await statOf(join(deps.root, relPath));
         if (source === undefined || !source.isFile() || source.size > maxBytes || refused.get(relPath) === statKey(source)) {
-            return false;
+            return;
         }
         const head = await readHead(sidecarPathFor(deps.root, relPath));
         if (head === undefined) {
-            return true;
+            stale.set(relPath, statKey(source));
+            return;
         }
         const front = parseSidecarFront(head);
         const stamp = stamps[documentFormatOf(relPath) ?? ""];
         const restamped = stamp !== undefined && front.deriver !== stamp;
         const shallow = (ocrCapOf(front.notes) ?? Number.POSITIVE_INFINITY) < KEEPER_OCR_PAGES;
-        return restamped || shallow || !sourceUnchanged(front, sourceStatOf(source));
+        if (restamped || shallow || !sourceUnchanged(front, sourceStatOf(source))) {
+            stale.set(relPath, statKey(source));
+        }
     };
 
     // The shadow file, and a folder of shadows when what went was a folder of documents.
@@ -208,12 +212,12 @@ export const createShadowKeeper = (deps: ShadowKeeperDeps): ShadowKeeper => {
     };
 
     // One batch through fileq; a file it refused is remembered so it is not asked again until it changes.
-    const renderBatch = async (batch: readonly string[]): Promise<void> => {
+    const renderBatch = async (batch: ReadonlyMap<string, string>): Promise<void> => {
         const controller = new AbortController();
         current = controller;
         let printed: string;
         try {
-            printed = await deriveBatch({ exec, root: deps.root, env: childEnv, logger: deps.logger, signal: controller.signal }, batch);
+            printed = await deriveBatch({ exec, root: deps.root, env: childEnv, logger: deps.logger, signal: controller.signal }, [...batch.keys()]);
         } finally {
             current = undefined;
         }
@@ -221,24 +225,28 @@ export const createShadowKeeper = (deps: ShadowKeeperDeps): ShadowKeeper => {
             if (outcome.kind !== "skipped" || outcome.relPath === undefined || outcome.reason === "missing") {
                 continue;
             }
-            const source = await statOf(join(deps.root, outcome.relPath));
-            if (source !== undefined) {
-                refused.set(outcome.relPath, statKey(source));
+            const revision = batch.get(outcome.relPath);
+            if (revision !== undefined) {
+                refused.set(outcome.relPath, revision);
             }
         }
     };
 
     const drain = async (): Promise<void> => {
         while (queue.size > 0 && !stopped && (await deps.enabled())) {
-            const batch = [...queue].slice(0, BATCH);
-            for (const relPath of batch) {
+            const batch = new Map<string, string>();
+            for (const [relPath, revision] of queue) {
+                batch.set(relPath, revision);
                 queue.delete(relPath);
+                if (batch.size === BATCH) {
+                    break;
+                }
             }
             try {
                 await renderBatch(batch);
             } catch (error) {
                 if (!isMissingBinary(error)) {
-                    deps.logger.warn({ err: error, files: batch.length }, "shadow keeper: a batch's outcome could not be recorded; its files are tried again when they change");
+                    deps.logger.warn({ err: error, files: batch.size }, "shadow keeper: a batch's outcome could not be recorded; its files are tried again when they change");
                     continue;
                 }
                 deps.logger.warn({ err: error }, "shadow keeper: fileq is not on PATH, so no document gets a shadow in the background");
@@ -248,9 +256,9 @@ export const createShadowKeeper = (deps: ShadowKeeperDeps): ShadowKeeper => {
         queue.clear();
     };
 
-    const enqueue = (relPaths: readonly string[]): Promise<void> => {
-        for (const relPath of relPaths) {
-            queue.add(relPath);
+    const enqueue = (stale: ReadonlyMap<string, string>): Promise<void> => {
+        for (const [relPath, revision] of stale) {
+            queue.set(relPath, revision);
         }
         draining ??= drain().finally(() => {
             draining = undefined;
@@ -313,17 +321,17 @@ export const createShadowKeeper = (deps: ShadowKeeperDeps): ShadowKeeper => {
             );
             return { state: "too-many", documents: documents.length, queued: 0, removed };
         }
-        const stale: string[] = [];
+        const stale = new Map<string, string>();
         for (const relPath of documents) {
-            if (!stopped && (await needsRender(relPath))) {
-                stale.push(relPath);
+            if (!stopped) {
+                await collectStale(relPath, stale);
             }
         }
-        deps.logger.info({ documents: documents.length, stale: stale.length, removed }, "shadow keeper: swept the workspace's documents");
+        deps.logger.info({ documents: documents.length, stale: stale.size, removed }, "shadow keeper: swept the workspace's documents");
         await enqueue(stale);
         // Switched off while it rendered, it left work undone, which switching back on sweeps for again.
         const state = stopped ? "stopped" : (await deps.enabled()) ? "done" : "off";
-        return { state, documents: documents.length, queued: stale.length, removed };
+        return { state, documents: documents.length, queued: stale.size, removed };
     };
 
     const settleChanges = async (): Promise<void> => {
@@ -332,13 +340,15 @@ export const createShadowKeeper = (deps: ShadowKeeperDeps): ShadowKeeper => {
         if (!(await deps.enabled())) {
             return;
         }
-        const render: string[] = [];
+        const render = new Map<string, string>();
         for (const relPath of paths) {
             const presence = await presenceOf(join(deps.root, relPath));
             if (presence.gone) {
+                refused.delete(relPath);
+                queue.delete(relPath);
                 await removeShadow(relPath);
-            } else if (presence.isFile && documentFormatOf(relPath) !== undefined && (await needsRender(relPath))) {
-                render.push(relPath);
+            } else if (presence.isFile && documentFormatOf(relPath) !== undefined) {
+                await collectStale(relPath, render);
             }
         }
         await enqueue(render);
