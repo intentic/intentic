@@ -297,10 +297,10 @@ mod tests {
     fn a_sandboxes_files_keep_it_until_it_is_folded_there_in_whichever_folder() {
         let mut folds = Folds::default();
         let files = |folder: &str| page(1, &format!("/floating/files{folder}"), Drawn::App);
-        assert_eq!(folds.of(&files("/notes"), false, false), Some(false));
+        assert_eq!(is_away(&folds, &files("/notes")), Some(false));
         say(&mut folds, &files("/notes"), true);
-        assert_eq!(folds.of(&files("/Invoices/2026"), false, false), Some(true));
-        assert_eq!(folds.of(&files(""), false, false), Some(true));
+        assert_eq!(is_away(&folds, &files("/Invoices/2026")), Some(true));
+        assert_eq!(is_away(&folds, &files("")), Some(true));
     }
 
     #[test]
