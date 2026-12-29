@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { chmod, mkdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathExists } from "@intentic/base/fs";
+import { defaultGit } from "@intentic/base/git";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { AT_REST_KEY_FILE_ENV } from "@intentic/sandbox-contract/schemas/data-protection";
 import { uuidv7 } from "@intentic/sandbox-contract/s2s";
@@ -70,6 +71,22 @@ test("a workspace round-trips: content, nesting, modes and symlinks all survive"
     // No .git here, so this whole tree lands as the single bundle:files row.
     expect(report.applied.map((entry) => entry.id)).toEqual(["bundle:files"]);
     expect(report.refused).toEqual([]);
+});
+
+// The manifest carries the definition sandbox.toml is written from, so what that leaves out this does too.
+test("the definition inside a bundle holds no token from a repository's remote or a connection's address", async () => {
+    const source = await makeRoots();
+    const repo = join(source.work, "app");
+    await mkdir(repo);
+    await defaultGit(repo, ["init", "-b", "main"]);
+    await defaultGit(repo, ["remote", "add", "origin", "https://deploy:leak-remote@github.com/acme/app.git"]);
+    const search: Capability = { id: "search", kind: "mcp", config: { url: "https://mcp.example.com/mcp?apiKey=leak-query" } };
+    const held = await spoolBundle(bundleOf(source, false, { capabilities: memoryCapabilitiesStore([search]) }), source.history, BUNDLE_LIMIT);
+    await dropSpool(held.spool);
+    const { definition } = held.index.manifest;
+    expect(definition.repositories.map(({ remote }) => remote)).toEqual(["https://github.com/acme/app.git"]);
+    expect(definition.capabilities).toEqual([{ id: "search", kind: "mcp", config: { url: "https://mcp.example.com/mcp" } }]);
+    expect(JSON.stringify(held.index.manifest)).not.toMatch(/leak-/);
 });
 
 // One sandbox holding a file of every class, and which exports each travels in.

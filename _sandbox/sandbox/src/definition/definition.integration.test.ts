@@ -14,6 +14,7 @@ import { memoryCapabilitiesStore } from "../capabilities/capabilities-slice.test
 import { testConfig } from "../env.config.testing.js";
 import { workspacePaths } from "../workspace/workspace.js";
 import { createArrivals } from "../portability/arrival.js";
+import { createDefinitions } from "./apply-definition.js";
 import { deriveDefinition, emitDefinitionToml } from "./definition.js";
 import { rootExcludes } from "../workspace/layout/git-layout.js";
 import { ROOT_BASELINE_CONFIG, ROOT_FRESH_CONFIG } from "../git/remote/root-repo.js";
@@ -173,6 +174,79 @@ test("derive reads the live stores: remotes become references, a credential neve
     expect(emitDefinitionToml(definition, omitted)).not.toMatch(/ghp_live_0011223344556677|held-value/);
     // The unpublished workspace leads: it decides whether the sandbox's own content travels at all.
     expect(omitted.map((entry) => entry.subject)).toEqual(["The workspace itself", "Repository scratch"]);
+});
+
+// Invented tokens, one for each place an owner can have put one outside the vault.
+const LEAKS = /leak/i;
+
+const sandboxHoldingTokens = async (): Promise<Services> => {
+    const source = await makeRoots();
+    await makeRepo(source.work, "app", "https://deploy:leak-remote@git.example.com:8443/acme/app.git");
+    await makeRepo(source.work, "named", "https://leak-as-user@github.com/acme/named.git");
+    await makeRepo(source.work, "over-ssh", "git@github.com:acme/over-ssh.git");
+    await makeRepo(source.work, "ssh-url", "ssh://git@github.com/acme/ssh-url.git");
+    await makeWorkspaceRepo(source.work);
+    await defaultGit(source.work, ["remote", "add", "origin", "https://x-access-token:leak-workspace@github.com/acme/workspace.git"]);
+    return servicesFor(source, {
+        capabilities: memoryCapabilitiesStore([
+            {
+                id: "gateway",
+                kind: "endpoint",
+                config: {
+                    baseUrl: "https://me:leak-endpoint@llm.example.com/v1",
+                    protocol: "openai",
+                    apiKey: "leak-key",
+                    headers: "anthropic-beta: tools-2026\nX-Portkey-Auth: leak-header\n# X-Old: leak-comment\nleak-loose-line",
+                },
+            } as Capability,
+            { id: "plain", kind: "endpoint", config: { baseUrl: "http://10.0.0.5:11434", protocol: "openai", headers: "User-Agent: acme" } } as Capability,
+            { id: "search", kind: "mcp", config: { url: "https://mcp.example.com/mcp?searchApiKey=leak-query&features=docs,web" } } as Capability,
+        ]),
+    });
+};
+
+test("a token in a remote, an address or an extra header stays out of the definition, and what went is listed with the host to sign in to", async () => {
+    const { definition, omitted } = await deriveDefinition(await sandboxHoldingTokens());
+    const toml = emitDefinitionToml(definition, omitted);
+    expect(toml).not.toMatch(LEAKS);
+    expect(definition.workspace).toEqual({ remote: "https://github.com/acme/workspace.git", ref: "main" });
+    expect(definition.repositories.map(({ id, remote }) => [id, remote])).toEqual([
+        ["app", "https://git.example.com:8443/acme/app.git"],
+        ["named", "https://github.com/acme/named.git"],
+        ["over-ssh", "git@github.com:acme/over-ssh.git"],
+        ["ssh-url", "ssh://git@github.com/acme/ssh-url.git"],
+    ]);
+    expect(definition.capabilities).toEqual([
+        { id: "gateway", kind: "endpoint", config: { baseUrl: "https://llm.example.com/v1", protocol: "openai", headers: "anthropic-beta: tools-2026" } },
+        { id: "plain", kind: "endpoint", config: { baseUrl: "http://10.0.0.5:11434", protocol: "openai", headers: "User-Agent: acme" } },
+        { id: "search", kind: "mcp", config: { url: "https://mcp.example.com/mcp?features=docs,web" } },
+    ]);
+    expect(omitted).toEqual([
+        { subject: "The workspace itself", detail: expect.stringContaining("Sign in to github.com") },
+        { subject: "Repository app", detail: expect.stringContaining("Sign in to git.example.com:8443") },
+        { subject: "Repository named", detail: expect.stringContaining("Sign in to github.com") },
+        { subject: "Connection gateway", detail: expect.stringMatching(/X-Portkey-Auth.*baseUrl/) },
+        { subject: "Connection search", detail: expect.stringContaining("url") },
+    ]);
+});
+
+test("a definition made without its tokens still arrives, and compares clean with one exported before they were left out", async () => {
+    const source = await sandboxHoldingTokens();
+    const { toml } = await createDefinitions(source).derive();
+    const target = servicesFor(await makeRoots());
+    const arrivals = createArrivals(target);
+    const plan = await arrivals.plan(streamOf(toml), LIMIT);
+    const connections = plan.items.filter((item) => item.group === "capability").map((item) => item.id);
+    const report = await arrivals.apply({ token: plan.token, items: connections, includeSecrets: false });
+    expect(report.failed).toEqual([]);
+    expect(report.applied.map((entry) => entry.id)).toEqual(["capability:gateway", "capability:plain", "capability:search"]);
+    expect((await target.capabilities.get("search"))?.config).toEqual({ url: "https://mcp.example.com/mcp?features=docs,web" });
+
+    const before = toml
+        .replace("https://git.example.com:8443", "https://deploy:leak-remote@git.example.com:8443")
+        .replace("mcp?features", "mcp?searchApiKey=leak-query&features");
+    expect(before).toMatch(LEAKS);
+    expect((await createDefinitions(source).diff(before)).differences).toEqual([]);
 });
 
 test("the base is named exactly when the runner read its digest, and by its tag alone when it could not", async () => {

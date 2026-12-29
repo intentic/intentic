@@ -13,6 +13,7 @@ import { composeEnvironment } from "../environment/overlay.js";
 import { repoGitDir } from "../workspace/layout/git-layout.js";
 import { isValidRepoId } from "../workspace/layout/repo-discovery.js";
 import { definedSettings, definitionDiff, deriveDefinition, emitDefinitionToml, parseDefinitionToml } from "./definition.js";
+import { withoutTokens } from "./definition-tokens.js";
 import { type AdoptionDocuments, adoptWorkspaceRemote, workspaceIsPristine, workspaceRemoteUrl } from "./workspace-repo.js";
 
 // Parser and apply loop for sandbox.toml, one of the arrival pipeline's four sources. Apply re-derives its checklist
@@ -221,7 +222,8 @@ export const createDefinitions = (services: Services): Definitions => ({
         return { toml: emitDefinitionToml(definition, omitted), omitted };
     },
     diff: async (toml) => {
-        const target = parseDefinitionToml(toml);
+        // A file exported before its tokens were left out is compared as it would be written now.
+        const { definition: target } = withoutTokens(parseDefinitionToml(toml));
         const { definition: current } = await deriveDefinition(services);
         return { differences: definitionDiff(current, target) };
     },

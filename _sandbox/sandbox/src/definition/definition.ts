@@ -27,6 +27,7 @@ import { remoteState } from "../git/remote/remote.js";
 import { discoverRepos } from "../workspace/layout/repo-discovery.js";
 import { opt, present } from "../opt.js";
 import { stateRelPath } from "../state-paths.js";
+import { withoutTokens } from "./definition-tokens.js";
 
 // Derives a sandbox's declarable shape from its live manifests, emits it as sandbox.toml, and parses it back for
 // apply/diff (apply-definition.ts writes it). Never stored: every export reads the same stores the sandbox runs on.
@@ -280,8 +281,8 @@ export const deriveDefinition = async (services: Services): Promise<{ definition
     const secrets = [...new Set((await services.secretRegistry()).map((secret) => secret.name))].toSorted();
     const settings = settledSettings((await services.sandboxSettings.get()) as unknown as Record<string, unknown>);
     const name = services.config.sandbox.name;
-    return {
-        definition: SandboxDefinitionSchema.parse({
+    const bare = withoutTokens(
+        SandboxDefinitionSchema.parse({
             schemaVersion: 1,
             ...(name === "" ? {} : { name }),
             environment: {
@@ -294,8 +295,8 @@ export const deriveDefinition = async (services: Services): Promise<{ definition
             secrets,
             settings,
         }),
-        omitted,
-    };
+    );
+    return { definition: bare.definition, omitted: [...omitted, ...bare.omitted] };
 };
 
 // Settings that name this sandbox's own place among the owner's machines, so a runner never takes them: `offload`

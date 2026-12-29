@@ -13,7 +13,7 @@ import { SandboxSettingsSchema } from "../schemas/settings.js";
 export const DefinitionRepositorySchema = z.strictObject({
     // Workspace-relative repo id ("intentic", "clients/foo"), the same id the wire {repo} routes use.
     id: z.string().min(1),
-    // The clone URL, verbatim from the source repo's own remote.
+    // The clone URL of the source repo's own remote, less any sign-in inside it.
     remote: z.string().min(1),
     // The branch to check out; absent means the remote's default.
     ref: z.string().optional(),
@@ -23,7 +23,7 @@ export type DefinitionRepository = z.infer<typeof DefinitionRepositorySchema>;
 // The /work git repo, by reference: tracks the owner's authored content (notes, skills, roles, automations, designs,
 // approvals). With a remote it's referenceable like any repo; without one it's omitted, not invented.
 export const DefinitionWorkspaceSchema = z.strictObject({
-    // The clone URL, verbatim from the workspace repo's own remote.
+    // The clone URL of the workspace repo's own remote, less any sign-in inside it.
     remote: z.string().min(1),
     // The branch to check out; absent means the remote's default.
     ref: z.string().optional(),
