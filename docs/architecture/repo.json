@@ -462,6 +462,7 @@
             "oneLiner": "intentic as an app on Windows and Linux.",
             "tasks": [
                 "intentic-browser",
+                "browser-backup",
                 "browser-accounts",
                 "browser-direction"
             ],
@@ -990,6 +991,7 @@
                 "intentic-os-parts",
                 "intentic-os",
                 "intentic-browser",
+                "browser-backup",
                 "intentic-os-games",
                 "intentic-os-recovery",
                 "screenshots"

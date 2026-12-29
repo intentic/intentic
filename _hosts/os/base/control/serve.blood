@@ -88,12 +88,18 @@ priv fn serve_one(c: i32, owner: bool) needs { Kernel, std.sys.Env } {
 
 /// Asked for by the owner's account, the key goes to the machine's own screen and not into the answer: a program that
 /// runs as the owner, or somebody far away who drives one, does not get to read it.
-priv fn show_key(key: str) -> Reply needs { Kernel } {
+pub fn show_key(key: str) -> Reply needs { Kernel } {
     if exists("/run/user/$OWNER/sway.sock") { return show_key_beside_session(key) }
     let tty = open("/dev/tty1", O_WRONLY | O_NOCTTY, 0) catch { std.os.Errno { .. } => return Reply.Refused { why: "this machine has no screen to show it on" } }
     defer close(tty)
-    show(tty, "\n\n  This disk's recovery key. Write it down and keep it away from the machine:\n\n    $key\n\n")
+    show(tty, "\n\n  ${what_it_opens()}\n\n    $key\n\n")
     Reply.Done
+}
+
+priv fn what_it_opens() -> str needs { Kernel } {
+    if recovery_key().is_some() { "This disk's recovery key. If this PC can no longer open the disk, only this\n  key will. It opens the browser's backups too. Write it down and keep it away\n  from the PC:" } else {
+        "The recovery key of the browser's backups. On another PC, only this key opens\n  them. Write it down and keep it away from the PC:"
+    }
 }
 
 /// How long the key stays when nobody presses Enter.
@@ -110,17 +116,38 @@ priv fn show_key_beside_session(key: str) -> Reply needs { Kernel } {
     setsid()
     dup_to(tty, 3) catch { std.os.Errno { .. } => exit(1) }
     close_from(4)
-    show(3, "\x1b[2J\x1b[H\n  This disk's recovery key. If this PC can no longer open the disk, only this\n  key will. Write it down and keep it away from the PC:\n\n    $key\n\n  Press Enter once it is written down.")
-    switch_terminal(3, 2)
+    show(3, "\x1b[2J\x1b[H\n  ${what_it_opens()}\n\n    $key\n\n  Press Enter once it is written down.")
+    let cards = leave_session(3)
     if ready_within(3, KEY_FOR_MS) { let _ = hear_line(3); note_key_on_paper() }
     show(3, "\x1b[2J\x1b[3J\x1b[H")
-    switch_terminal(3, 1)
+    back_to_session(3, cards)
     exit(0)
     Reply.Done
 }
 
 /// The session lets go of the screen and takes it back by itself, as it does for the keys that switch terminals.
 priv fn switch_terminal(tty: i32, to: u64) needs { Kernel } { let _ = ioctl(tty, 0x5606, to) catch { std.os.Errno { .. } => 0i64 } }
+
+/// Shows terminal 2 in place of the session, and has the graphics cards until `back_to_session`. One that nobody has goes to
+/// the first program that opens it, whoever that is, and the session's screen would stay dark for as long as that one runs.
+pub fn leave_session(tty: i32) -> Vec<i32> needs { Kernel } {
+    switch_terminal(tty, 2)
+    let until = now_ms() + 3000
+    while !(read_text("/sys/class/tty/tty0/active") ?? "").starts_with("tty2") {
+        if now_ms() > until { return [] }
+        sleep_ms(2)
+    }
+    // VT_WAITACTIVE: over once the terminal's own picture is on the screen, which it would not get from a card that is taken.
+    let _ = ioctl(tty, 0x5607, 2) catch { std.os.Errno { .. } => 0i64 }
+    let cards: Vec<i32> = []
+    for name in list_dir("/dev/dri") { if name.starts_with("card") { cards.push(open("/dev/dri/$name", O_RDWR, 0) catch { std.os.Errno { .. } => continue }) } }
+    cards
+}
+
+pub fn back_to_session(tty: i32, cards: Vec<i32>) needs { Kernel } {
+    for c in cards { close(c) }
+    switch_terminal(tty, 1)
+}
 
 priv fn send(c: i32, r: Reply) needs { Kernel } { let _ = try write_all(c, "${reply_text(r)}\n") }
 

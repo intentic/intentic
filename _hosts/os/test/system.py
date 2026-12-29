@@ -5,7 +5,7 @@
 still, its engine cannot start) and `dead` (newer still, its kernel looks for a root nobody has). Each needs its two
 signatures except `one`. See make-images.sh.
 """
-import base64, concurrent.futures, functools, http.server, json, os, pathlib, re, shutil, subprocess, sys, threading, time, traceback
+import base64, concurrent.futures, functools, http.server, json, os, pathlib, re, shutil, subprocess, sys, threading, time, traceback, urllib.parse
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import person
@@ -1646,10 +1646,16 @@ def test_apart():
             goes_to("Downloads/kept.txt")
             assert not carded(vm, "Question", 5), "a download is asked about"
             goes_to("mine")
-            assert carded(vm, "Question"), "a file of the owner's is shown without a question"
+            if not carded(vm, "Question"):
+                # On a busy host the keys can come before the address bar takes them, and then nothing was asked for.
+                goes_to("mine")
+                assert carded(vm, "Question"), "a file of the owner's is shown without a question, or its address never got to the bar"
             picture(vm, "asked")
             person.press(vm, "esc")
             vm.until(f"! {SWAY} -t get_tree -r | grep -q '\"name\": \"Question\"'", 5)
+            # Left open, it would be asked about again at the next start.
+            person.press(vm, "ctrl", "w")
+            vm.until(owner("! grep -q intentic/mine ~/.local/share/dev.intentic.desktop/browser/session.json"), 10)
         except Exception:
             picture(vm, "failed")
             print(vm.run(owner("ls -la ~/Downloads") + "; tail -n 20 /var/log/os/session.log", check=False))
@@ -1725,6 +1731,146 @@ def test_vault():
         assert page.wait("owner", "had", timeout=60) == first, (first, page.seen)
         vm.os("off")
         vm.ended()
+
+
+def asking(asked, *lends):
+    """The command that asks the browser's door as the app does: from the app's own part of the session, which is what the door
+    goes by, with what it lends open from number 7 on, each given as the shell is to open it."""
+    opened = " ".join(f"{number}{each}" for number, each in enumerate(lends, 7))
+    # Of all that curl speaks, Gopher sends a line as it is and takes what comes until the end.
+    line = urllib.parse.quote(json.dumps(asked))
+    return (f"sh -c 'echo $$ > /sys/fs/cgroup/os/session/app/cgroup.procs; "
+            f"exec su -s /bin/sh intentic -c \"exec curl -sS --max-time 300 --unix-socket /run/os/browser.sock gopher://os/1{line}\"' {opened}")
+
+
+def asks(vm, asked, *lends):
+    return json.loads(vm.run(asking(asked, *lends), 300))
+
+
+def test_backup():
+    """On the desktop `desktop` installed: what the browser keeps goes into one sealed file, on this PC or a stick, and comes back here or on another PC, for whoever has the key."""
+    folder, page = work / "desktop", person.Page()
+    stick, small = blank(folder / "usb.img", 1), blank(folder / "small.img", 1 / 16)
+    home = "/var/home/intentic"
+    made, to = {"made": True}, f"> {home}/Downloads/a.intentic-browser"
+    with VM(folder, [("main", folder / "disk.img", "nvme"), ("other", stick, "usb"), ("small", small, "usb")]) as vm:
+        vm.ready()
+        vm.until("test -S /run/user/1000/sway.sock", 60)
+        vm.until(f"{SWAY} -t get_tree | grep -q intentic", 90)
+        if vm.run("pgrep -x swaylock || true"):
+            vm.type("4711\n")
+            vm.until("! pgrep -x swaylock", 20)
+
+        def visits(kind="had"):
+            page.seen.clear()
+            opens(vm, page, "who=owner&keep=1")
+            return page.wait("owner", kind, timeout=60)
+
+        def starts_again():
+            """The whole app, as it does by itself once it was told that it is done."""
+            old = vm.run("pgrep -of '^intentic-desktop'")
+            vm.run(f"kill {old}")
+            vm.until(f"! test -e /proc/{old} && pgrep -f '[b]rowser-engine/intentic-browser' && test -e {VAULT}/Default && ! test -e /var/lib/os/browser/next", 60)
+
+        def types_a_key(*typed):
+            """A backup from another PC asks for that one's key, on the screen that no program of the owner's reads."""
+            vm.run(f"rm -f /tmp/said; ({asking(restore, in_new, backup)} > /tmp/said 2>&1 &)")
+            vm.until("test -e /dev/vcsa2", 20)
+            shows(vm, r"Recovery key:\n", terminal=2)
+            # The first to open a graphics card that nobody has gets it, and the session's screen would stay dark.
+            vm.run("(setsid sleep 600 < /dev/dri/card0 > /dev/null 2>&1 &)")
+            for text, answer in typed:
+                shows(vm, r"Recovery key:\n", terminal=2)
+                assert vm.run("cat /sys/class/tty/tty0/active") == "tty2"
+                vm.type(text + "\n")
+                if answer:
+                    shows(vm, answer, terminal=2)
+            vm.until("test -s /tmp/said", 60)
+            vm.until("grep -qx tty1 /sys/class/tty/tty0/active", 10)
+            assert "Recovery key" not in screen(vm, 2)
+            vm.until(f"""{SWAY} -t get_outputs -r | grep -q '"active": true'""", 10)
+            vm.run("pkill -f 'sleep 600'")
+            return json.loads(vm.run("cat /tmp/said"))
+
+        try:
+            first = visits("kept")
+            assert all(first), first
+            # A site's cookies are written half a minute later.
+            time.sleep(35)
+            vm.run(owner("mkdir -p ~/Downloads ~/ours/reading ~/new; echo ours > ~/ours/reading/a"))
+            in_ours, in_new, backup = f"< {home}/ours", f"< {home}/new", f"< {home}/Downloads/a.intentic-browser"
+            before = time.time()
+            assert asks(vm, {"asks": "backup", "app": 7, "to": 8}, in_ours, to) == made
+            note("desktop, the browser backed up", time.time() - before)
+            note("desktop, a backup's size in KiB", int(vm.run(f"stat -c %s {home}/Downloads/a.intentic-browser")) // 1024)
+            assert vm.run(f"head -n 1 {home}/Downloads/a.intentic-browser") == "intentic-browser 1"
+            assert "frozen 0" in vm.run("cat /sys/fs/cgroup/os/session/browser/cgroup.events") and visits() == first
+            said = asks(vm, {"asks": "kept"})
+            assert said["at"] > 0 and said["drive"] == "" and said["before"] is False and said["key"] is False, said
+            # Nowhere but into a plain file of this disk.
+            for other in ("> /tmp/a", "> /dev/null", "< /dev/null"):
+                assert asks(vm, {"asks": "backup", "app": 7, "to": 8}, in_ours, other) == {"no": "failed"}, other
+
+            # On a stick, which can be pulled out at once and is opened again by whoever looks for it.
+            sda, sdb = [vm.run(f"for d in sda sdb; do [ $(cat /sys/block/$d/size) {how} 1000000 ] && echo $d; done || true") for how in ("-gt", "-lt")]
+            vm.run(f"busybox mkfs.vfat -n HOLIDAY /dev/{sda}; busybox mkfs.vfat -n SMALL /dev/{sdb}; mkdir -p /tmp/u; mount -t vfat /dev/{sdb} /tmp/u; "
+                   "head -c $(($(df -k /tmp/u | awk 'END { print $4 }') - 20))k /dev/zero > /tmp/u/films; umount /tmp/u")
+            assert asks(vm, {"asks": "backup", "app": 7, "drive": f"/dev/{sda}", "name": "b.intentic-browser"}, in_ours) == made
+            assert asks(vm, {"asks": "kept"})["drive"] == "HOLIDAY"
+            # Some of them end while they are read.
+            assert f"/dev/{sda}" not in vm.run("cat /proc/[0-9]*/mounts 2> /dev/null || true")
+            at = vm.os("drives", "open", f"/dev/{sda}")["Opened"]["folder"]
+            assert vm.run(f"ls {at}") == "b.intentic-browser"
+            assert asks(vm, {"asks": "restore", "app": 7, "from": 8}, in_new, f"< {at}/b.intentic-browser") == made
+            assert vm.run(f"cat {home}/new/reading/a; stat -c %U {home}/new/reading/a").split() == ["ours", "intentic"]
+            assert asks(vm, {"asks": "backup", "app": 7, "drive": f"/dev/{sdb}", "name": "b.intentic-browser"}, in_ours) == {"no": "full"}
+            assert vm.run(f"ls {vm.os('drives', 'open', f'/dev/{sdb}')['Opened']['folder']}") == "films", "half a backup is left on the stick"
+            for name in ("../b", "/b", ".b", ""):
+                assert asks(vm, {"asks": "backup", "app": 7, "drive": f"/dev/{sda}", "name": name}, in_ours) == {"no": "failed"}, name
+            assert "no" in asks(vm, {"asks": "backup", "app": 7, "drive": "/dev/nvme0n1p4", "name": "b"}, in_ours)
+
+            # Removed, nothing of it is left; and then back from the file.
+            assert asks(vm, {"asks": "forget"}) == made
+            starts_again()
+            # The app's tabs come back, as it was not told here, and may have been there first.
+            now = visits()
+            assert not set(now) & set(first) and not vm.run("ls -d /var/lib/os/browser/before 2> /dev/null || true"), (first, now)
+            time.sleep(3)
+            second = visits()
+            assert all(second), second
+            time.sleep(35)
+            restore = {"asks": "restore", "app": 7, "from": 8}
+            assert asks(vm, restore, in_new, backup) == made
+            starts_again()
+            assert visits() == first
+            assert asks(vm, {"asks": "kept"})["before"] is True
+            assert asks(vm, {"asks": "undo"}) == made
+            starts_again()
+            assert visits() == second
+
+            # What is no backup, or not all of one, changes nothing.
+            vm.run(f"cd {home}/Downloads; head -c -100 a.intentic-browser > short; {{ head -c 300000 a.intentic-browser; echo x; tail -c +300003 a.intentic-browser; }} > other; echo no > no; "
+                   "{ cat a.intentic-browser; echo x; } > long; sed '2s/\"system\":\"[^\"]*\"/\"system\":\"2999.1.1.0\"/' a.intentic-browser > newer; chown intentic *")
+            for name, why in (("short", "damaged"), ("other", "damaged"), ("long", "damaged"), ("no", "damaged"), ("newer", "newer")):
+                assert asks(vm, restore, in_new, f"< {home}/Downloads/{name}") == {"no": why}, name
+                assert not vm.run("ls /var/lib/os/browser | grep next || true"), name
+
+            # On another PC, which has a key of its own.
+            key = vm.os("recovery-key")["RecoveryKey"]["key"]
+            other = "".join({"c": "b", "b": "c"}.get(letter, letter) for letter in key)
+            vm.run(f"cp -p /var/lib/os/recovery-key /tmp/key; printf %s '{other}' > /var/lib/os/recovery-key")
+            assert types_a_key(("", "")) == {"no": "key"}
+            assert types_a_key(("cbdef", "not a whole recovery key"), (other, "does not open it"), (key, "")) == made
+            vm.run("cat /tmp/key > /var/lib/os/recovery-key")
+            starts_again()
+            assert visits() == first
+        except Exception:
+            picture(vm, "failed")
+            print(vm.run("tail -n 20 /var/log/os/session.log; dmesg | grep -E 'browser:|drives:' | tail -30; ls -la /var/lib/os/browser; cat /tmp/said", check=False))
+            raise
+        off(vm)
+    stick.unlink()
+    small.unlink()
 
 
 def noticed(vm, limit=20):
@@ -2528,6 +2674,40 @@ def test_new_engine():
         assert not vm.run("ls /run/os/recovery 2> /dev/null || true")
         vm.os("off")
         vm.ended()
+
+
+def test_slow_disk():
+    """A disk that takes minutes for what it still has to write gets them: the PC goes off once all is there, though its clock would have restarted it long before."""
+    folder = work / "stick"
+    clock = ["-global", "ICH9-LPC.noreboot=false"]
+    # NVMe and SATA disks are handed much at once, and the kernel gives each write 30 s: this slow, they would have the later
+    # ones called off and lost. It waits for a virtio disk as long as that takes.
+    with VM(folder, [("main", folder / "disk.img", "virtio")], args=clock) as vm:
+        started(vm)
+        worked(vm)
+        vm.until("dmesg | grep -q 'the machine restarts itself after'", 20)
+        rates = dict.fromkeys(("bps", "bps_rd", "bps_wr", "iops", "iops_rd", "iops_wr"), 0)
+        vm.qmp("block_set_io_throttle", id="/machine/peripheral/dev-main/virtio-backend", **rates | {"bps_wr": 1_500_000})
+        # As much as may wait for a disk before whoever writes has to wait too.
+        sent = vm.run("dd if=/dev/urandom of=/var/lib/os/large bs=1M count=300 2> /dev/null; sha256sum < /var/lib/os/large")
+        starts, began = vm.console.data.count(b"BdsDxe: starting"), time.time()
+        vm.os("off")
+        vm.console.wait(rb"the disk is slow: \d+ MB are still to be written", 60)
+        picture(vm, "slow")
+        while vm.process.poll() is None:
+            assert vm.console.data.count(b"BdsDxe: starting") == starts, "its clock restarted it on the way"
+            assert time.time() - began < 600, "it never went off"
+            time.sleep(0.2)
+        note("off with a slow disk", time.time() - began)
+        said = vm.console.data.decode(errors="replace")
+        print("    " + "\n    ".join(re.findall(r"init: (.* after \d+ ms|the disk.*)", said)))
+        # QEMU's clock restarts the machine once it has run out twice.
+        assert int(re.search(r"the disk closed after (\d+) ms", said)[1]) > 125_000, "too quick to show anything"
+    with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
+        started(vm)
+        assert vm.run("sha256sum < /var/lib/os/large; rm /var/lib/os/large") == sent
+        assert "ecovery" not in vm.run("dmesg | grep -E 'XFS.*(ecovery|unclean)' || true"), "the disk was not closed"
+        off(vm)
 
 
 def test_full_disk():

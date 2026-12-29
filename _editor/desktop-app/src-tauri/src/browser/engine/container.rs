@@ -105,7 +105,8 @@ fn said(from: &mut impl BufRead) -> io::Result<Said> {
     }
 }
 
-fn ask(what: &impl Serialize) -> io::Result<BufReader<UnixStream>> {
+/// Asks the system, which answers a line at a time.
+pub(super) fn ask(what: &impl Serialize) -> io::Result<BufReader<UnixStream>> {
     let mut line = serde_json::to_vec(what)?;
     line.push(b'\n');
     let mut system = UnixStream::connect(SERVICE)?;

@@ -4,7 +4,7 @@ Use the browser built into the desktop app and Intentic OS to keep websites, wor
 
 ![One address bar opens websites, sandboxes and apps into one strip of tabs.](intentic-browser/tabs.svg)
 
-On Intentic OS it is the whole screen.
+On Intentic OS it is the whole screen, and you can [back it up](browser-backup.md).
 
 Press **+** to open anything. Drag a tab out for a window, or onto another for up to three side by side. See [two accounts on one site](browser-accounts.md).
 
@@ -32,7 +32,7 @@ Right-click ▸ **Hide this on this site** removes what you click next; the shie
 
 ## Let an agent use a site
 
-![A sandbox agent reaches a website only through your site permission. Pause stops all agents and Activity records their actions.](intentic-browser/agents.svg)
+![A sandbox agent reaches a website only through your site permission.](intentic-browser/agents.svg)
 
 Connect a sandbox with the address bar's robot. Choose **Off**, **Read**, or **Read and act** for each site. Agents work in their own tabs, never in private windows or Intentic's pages.
 

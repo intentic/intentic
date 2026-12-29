@@ -555,6 +555,52 @@
         "checking": "Checking…",
         "checkForUpdates": "Check for updates",
         "rollBack": "Roll back",
+        "browser": {
+            "title": "Browser backup",
+            "never": "Never",
+            "inDownloads": "{when}, in Downloads",
+            "onDrive": "{when}, on {drive}",
+            "backUp": "Back up",
+            "downloads": "Downloads",
+            "restore": "Restore…",
+            "doing": {
+                "backUp": "Backing up…",
+                "restore": "Restoring…"
+            },
+            "opensWith": "Only this PC's recovery key opens it.",
+            "looking": "Looking for backups…",
+            "none": "No backup in Downloads or on a drive that is plugged in.",
+            "aPc": "PC",
+            "before": "Before the restore",
+            "undo": "Undo the restore",
+            "data": "Browser data on this PC",
+            "remove": "Remove…",
+            "confirm": {
+                "restoreTitle": "Restore this backup?",
+                "restore": "It replaces the sign-ins, tabs and history of the browser on this PC. You can undo this for a week.",
+                "restoreOk": "Restore",
+                "undoTitle": "Undo the restore?",
+                "undo": "The browser goes back to the sign-ins, tabs and history it had before.",
+                "undoOk": "Undo",
+                "removeTitle": "Remove browser data from this PC?",
+                "remove": "This deletes every sign-in, tab and history entry of the browser here. Only a backup brings them back.",
+                "removeOk": "Remove"
+            },
+            "failed": {
+                "backUp": "The backup wasn't made.",
+                "restore": "The backup wasn't restored.",
+                "undo": "The restore wasn't undone.",
+                "remove": "The browser data wasn't removed."
+            },
+            "why": {
+                "busy": "Another backup is running.",
+                "damaged": "The file is damaged.",
+                "drive": "This drive can't be written to.",
+                "full": "There isn't enough room.",
+                "key": "The recovery key wasn't entered.",
+                "newer": "It comes from a newer Intentic OS. Update this PC first."
+            }
+        },
         "recovery": {
             "key": "Recovery key",
             "keyNotKept": "Not written down yet",

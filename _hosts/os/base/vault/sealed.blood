@@ -1,0 +1,101 @@
+/// A backup of what the browser keeps: one file, good for nothing without the recovery key of the PC that made it. That is
+/// what lets it lie on a stick, or go through somebody else's hands to another PC.
+///
+///     intentic-browser 1
+///     {"from":"ThinkPad X1","at":1798540800000,"system":"2026.12.29.1200","salt":"…"}
+///     pieces of at most 64 KiB, each behind four bytes that say how long it is
+///
+/// Every piece is sealed for its place, for this very label, and for whether it is the last (AES-256-GCM). One that was
+/// changed, moved, left out or put in from another backup does not open, and nor does a file that lost its end.
+namespace base
+
+const VAULT_FIRST: str = "intentic-browser 1\n"
+
+/// What the file says of itself for all to read. It is believed once a piece has opened with it.
+@derive(std.Json) pub struct Label {
+    /// The PC it was made on, by its model, or empty.
+    pub from: str
+    pub at: u64
+    /// The system it was made with: one before it may not know what a newer browser wrote.
+    pub system: str
+    pub salt: str
+}
+
+pub const VAULT_PIECE: u64 = 65536
+/// The bytes a piece grows by.
+const SEAL: u64 = 16
+/// The bit of a length that says that nothing comes after.
+const LAST: u64 = 1 << 31
+/// More than any label is long.
+pub const LABEL_ROOM: u64 = 4096
+
+/// What opens one backup, and nothing else.
+pub struct Sealer { key: std.crypto.AesGcmKey, label: Vec<u8> }
+
+/// How a backup begins.
+pub fn label_text(l: Label) -> str { "$VAULT_FIRST${std.json.encode(l)}\n" }
+
+/// The label at the start of a file, and how many bytes it takes. `None` for any other file.
+pub fn label_of(start: [u8]) -> Option<(Label, u64)> {
+    let first = VAULT_FIRST.len()
+    if start.len <= first || start[0..first] != std.bytes.of_str(VAULT_FIRST) { return .None }
+    let end = first
+    while end < start.len && start[end] != '\n' { end += 1 }
+    if end == start.len { return .None }
+    let text = std.text.from_utf8_slice(start[first..end]) catch { std.Malformed { .. } => return .None }
+    let l = std.json.decode<Label>(text) catch { std.json.Bad { .. } => return .None }
+    .Some((l, end + 1))
+}
+
+/// The key of one backup, out of a recovery key and the salt of its label. `label` is that as it stands in the file.
+pub fn sealer(paper: str, salt: str, label: [u8]) -> Option<Sealer> {
+    let secret = std.crypto.hkdf_sha256_extract(unb64(salt), std.bytes.of_str(paper))
+    let key = std.crypto.hkdf_sha256_expand(secret, "intentic browser backup 1", 32) catch { std.crypto.HkdfError.OutputTooLong => return .None }
+    let made = std.crypto.AesGcmKey.new(key) catch { _ => return .None }
+    .Some(Sealer { key: made, label: copied(std.crypto.sha256(label)) })
+}
+
+/// No two pieces of a backup have the same one, and no two backups the same key.
+priv fn nonce_of(place: u64, last: bool) -> Vec<u8> {
+    let b = zeros(12)
+    put_be64(mut b, 0, place)
+    b[11] = if last { 1 } else { 0 }
+    b
+}
+
+/// The piece at `place`, as it goes into the file.
+pub fn sealed_piece(s: Sealer, place: u64, last: bool, plain: [u8]) -> std.bytes.Bytes {
+    let head: [u8; 4] = [0; 4]
+    put_be32(mut head, 0, plain.len + SEAL | (if last { LAST } else { 0 }))
+    let out = std.bytes.Bytes.with_capacity(plain.len + SEAL + 4)
+    out.push_bytes(head)
+    s.key.seal(nonce_of(place, last), s.label, plain, mut out) catch { _ => out.clear() }
+    out
+}
+
+/// What the four bytes before a piece say: its length, and whether it is the last. `None` when no piece is that long.
+pub fn piece_head(head: [u8]) -> Option<(u64, bool)> {
+    let n = be32(head, 0).to_u64()
+    let size = n & (LAST - 1)
+    if size < SEAL || size > VAULT_PIECE + SEAL { return .None }
+    .Some((size, n & LAST != 0))
+}
+
+/// The piece at `place`, opened. `None` when it is not that.
+pub fn opened_piece(s: Sealer, place: u64, last: bool, sealed: [u8]) -> Option<std.bytes.Bytes> {
+    let out = std.bytes.Bytes.with_capacity(sealed.len)
+    s.key.open(nonce_of(place, last), s.label, sealed, mut out) catch { _ => return .None }
+    .Some(out)
+}
+
+/// Whether system `a` came after system `b`. Both are numbers with dots between them.
+pub fn is_newer(a: str, b: str) -> bool {
+    let (x, y) = (parts_of(a, "."), parts_of(b, "."))
+    for i in 0..x.len() {
+        let (m, n) = (number_or_0(x[i]), if i < y.len() { number_or_0(y[i]) } else { 0 })
+        if m != n { return m > n }
+    }
+    false
+}
+
+priv fn number_or_0(s: str) -> u64 { std.num.parse_u64(s) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 } }

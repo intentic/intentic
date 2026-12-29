@@ -2,6 +2,7 @@ import { IntenticOsSettingsSectionSchema, type IntenticOsSettingsSection } from 
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { loadBluetooth } from "../device/intenticOs/bluetooth";
 import { loadBrightness } from "../device/intenticOs/brightness";
+import { loadBrowserKept } from "../device/intenticOs/browserBackup";
 import { loadClock } from "../device/intenticOs/clock";
 import { loadDrives } from "../device/intenticOs/drives/drives";
 import { loadGames } from "../device/intenticOs/games";
@@ -82,7 +83,7 @@ export const LOAD: Readonly<Record<SettingsSection, () => Promise<unknown>>> = {
     usage: () => loadUsage(),
     games: loadGames,
     drives: loadDrives,
-    system: loadOs,
+    system: () => Promise.all([loadOs(), loadBrowserKept()]),
 };
 
 // The setting whose absence hides a section: ic says there is no screen on the server edition, so there is nothing to

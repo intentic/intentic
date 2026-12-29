@@ -555,6 +555,52 @@
         "checking": "Comprobando…",
         "checkForUpdates": "Buscar actualizaciones",
         "rollBack": "Volver atrás",
+        "browser": {
+            "title": "Copia de seguridad del navegador",
+            "never": "Nunca",
+            "inDownloads": "{when}, en Descargas",
+            "onDrive": "{when}, en {drive}",
+            "backUp": "Hacer copia",
+            "downloads": "Descargas",
+            "restore": "Restaurar…",
+            "doing": {
+                "backUp": "Haciendo la copia…",
+                "restore": "Restaurando…"
+            },
+            "opensWith": "Solo la clave de recuperación de este PC la abre.",
+            "looking": "Buscando copias…",
+            "none": "No hay ninguna copia en Descargas ni en una unidad conectada.",
+            "aPc": "PC",
+            "before": "Antes de restaurar",
+            "undo": "Deshacer la restauración",
+            "data": "Datos del navegador en este PC",
+            "remove": "Eliminar…",
+            "confirm": {
+                "restoreTitle": "¿Restaurar esta copia?",
+                "restore": "Sustituye las sesiones, las pestañas y el historial del navegador en este PC. Puedes deshacerlo durante una semana.",
+                "restoreOk": "Restaurar",
+                "undoTitle": "¿Deshacer la restauración?",
+                "undo": "El navegador recupera las sesiones, las pestañas y el historial que tenía antes.",
+                "undoOk": "Deshacer",
+                "removeTitle": "¿Eliminar los datos del navegador de este PC?",
+                "remove": "Borra aquí todas las sesiones, las pestañas y el historial del navegador. Solo una copia los recupera.",
+                "removeOk": "Eliminar"
+            },
+            "failed": {
+                "backUp": "No se hizo la copia.",
+                "restore": "No se restauró la copia.",
+                "undo": "No se deshizo la restauración.",
+                "remove": "No se eliminaron los datos del navegador."
+            },
+            "why": {
+                "busy": "Hay otra copia en curso.",
+                "damaged": "El archivo está dañado.",
+                "drive": "No se puede escribir en esta unidad.",
+                "full": "No hay espacio suficiente.",
+                "key": "No se introdujo la clave de recuperación.",
+                "newer": "Es de un Intentic OS más reciente. Actualiza primero este PC."
+            }
+        },
         "recovery": {
             "key": "Clave de recuperación",
             "keyNotKept": "Aún sin anotar",

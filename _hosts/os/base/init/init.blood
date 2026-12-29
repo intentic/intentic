@@ -230,6 +230,7 @@ priv fn write_state(me: Init) needs { Kernel } {
 /// Ends the machine's run: containers first and in good order, then the services, then the disk.
 priv fn stop(mut me: Init, how: Stop) needs { Kernel } {
     say("init", "stopping")
+    let began = now_ms()
     note_how_it_went()
     // The next start is held to the sandboxes that ran now.
     if exists("/usr/bin/ic") && service_up("engine") {
@@ -246,6 +247,7 @@ priv fn stop(mut me: Init, how: Stop) needs { Kernel } {
             sleep_ms(2)
         }
     }
+    let at = took("the sandboxes noted", began)
     // The engine stops its containers when asked to end. Everything else keeps running meanwhile, so they
     // still have a network to say goodbye on.
     for name in ["engine", "containerd"] {
@@ -255,6 +257,7 @@ priv fn stop(mut me: Init, how: Stop) needs { Kernel } {
             while reap() is .Some((pid, _)) { forget(mut me, pid) }
             sleep_ms(5)
         }
+        at = took("$name stopped", at)
     }
     let _ = try_put("/sys/fs/cgroup/work/cgroup.kill", "1")
     for r in me.running { if r.pidfd >= 0 { pidfd_kill(r.pidfd, SIGTERM) } }
@@ -266,12 +269,40 @@ priv fn stop(mut me: Init, how: Stop) needs { Kernel } {
     kill(-1, SIGKILL)
     // It holds the disk as everything mounted does.
     close(me.room)
-    close_data()
-    let _ = Kernel.w6(162, 0, 0, 0, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 }
+    at = took("everything ended", at)
+    close_disk()
+    let _ = took("the disk closed", at)
     let command: u64 = match how { .Off => 0x4321fedc, .Restart => 0x01234567 }
     let _ = Kernel.w6(169, 0xfee1dead, 672274793, command, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 }
     while true { sleep_ms(1000) }
 }
+
+/// Says how long a part of the stop took, in the kernel's log and in no file: the disk is on its way out. One that took long
+/// is on the console too. Answers the time now.
+priv fn took(what: str, since: u64) -> u64 needs { Kernel } {
+    let now = now_ms()
+    let said = "$what after ${now - since} ms"
+    if now - since > 1000 { warn("init", said) } else { say("init", said) }
+    now
+}
+
+/// Closes the data in a process of its own, while this one sees to it that a slow disk gets the time it needs, and tells
+/// whoever waits for the screen to go dark. One that writes nothing any more is left as it is.
+priv fn close_disk() needs { Kernel } {
+    let f = fork_into(-1, 0) catch { std.os.Errno { .. } => { close_data(); return () } }
+    if f.pid == 0 { close_data(); exit(0) }
+    if !ready_within(f.pidfd, SLOW_MS) {
+        let left = 0u64
+        for l in (read_text("/proc/meminfo") ?? "").lines() { if l.starts_with("Dirty:") || l.starts_with("Writeback:") { left += std.num.parse_u64(words(l.clone())[1]) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 } } }
+        warn("init", "the disk is slow: ${left / 1024} MB are still to be written")
+        let tty = open("/dev/tty1", O_WRONLY | O_NOCTTY, 0) catch { std.os.Errno { .. } => -1 }
+        show(tty, "\x1b[2J\x1b[H\n  Still saving to the disk. Leave the PC on; it turns off by itself.\n")
+    }
+    if !wound_until(f.pidfd) { warn("init", "the disk writes nothing any more: stopping without it") }
+}
+
+/// A stop that takes longer than this is told of.
+const SLOW_MS: u64 = 5000
 
 priv fn forget(mut me: Init, pid: i32) needs { Kernel } {
     for i in 0..me.running.len() {

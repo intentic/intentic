@@ -555,6 +555,52 @@
         "checking": "Vérification…",
         "checkForUpdates": "Rechercher des mises à jour",
         "rollBack": "Revenir en arrière",
+        "browser": {
+            "title": "Sauvegarde du navigateur",
+            "never": "Jamais",
+            "inDownloads": "{when}, dans Téléchargements",
+            "onDrive": "{when}, sur {drive}",
+            "backUp": "Sauvegarder",
+            "downloads": "Téléchargements",
+            "restore": "Restaurer…",
+            "doing": {
+                "backUp": "Sauvegarde en cours…",
+                "restore": "Restauration en cours…"
+            },
+            "opensWith": "Seule la clé de récupération de ce PC l’ouvre.",
+            "looking": "Recherche de sauvegardes…",
+            "none": "Aucune sauvegarde dans Téléchargements ni sur un disque branché.",
+            "aPc": "PC",
+            "before": "Avant la restauration",
+            "undo": "Annuler la restauration",
+            "data": "Données du navigateur sur ce PC",
+            "remove": "Supprimer…",
+            "confirm": {
+                "restoreTitle": "Restaurer cette sauvegarde ?",
+                "restore": "Elle remplace les connexions, les onglets et l’historique du navigateur sur ce PC. Vous pouvez annuler pendant une semaine.",
+                "restoreOk": "Restaurer",
+                "undoTitle": "Annuler la restauration ?",
+                "undo": "Le navigateur retrouve les connexions, les onglets et l’historique d’avant.",
+                "undoOk": "Annuler la restauration",
+                "removeTitle": "Supprimer les données du navigateur de ce PC ?",
+                "remove": "Toutes les connexions, les onglets et l’historique du navigateur sont supprimés ici. Seule une sauvegarde les ramène.",
+                "removeOk": "Supprimer"
+            },
+            "failed": {
+                "backUp": "La sauvegarde n’a pas été faite.",
+                "restore": "La sauvegarde n’a pas été restaurée.",
+                "undo": "La restauration n’a pas été annulée.",
+                "remove": "Les données du navigateur n’ont pas été supprimées."
+            },
+            "why": {
+                "busy": "Une autre sauvegarde est en cours.",
+                "damaged": "Le fichier est endommagé.",
+                "drive": "Impossible d’écrire sur ce disque.",
+                "full": "Il n’y a pas assez de place.",
+                "key": "La clé de récupération n’a pas été saisie.",
+                "newer": "Elle vient d’un Intentic OS plus récent. Mettez d’abord ce PC à jour."
+            }
+        },
         "recovery": {
             "key": "Clé de récupération",
             "keyNotKept": "Pas encore notée",

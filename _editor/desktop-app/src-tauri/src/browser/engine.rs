@@ -38,6 +38,7 @@ mod sheets;
 mod supply;
 mod tells;
 mod usage;
+pub mod vault;
 pub mod window;
 
 pub use page::{stop_fetch, Kind, FILES};

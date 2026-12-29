@@ -5,6 +5,8 @@ namespace base
 
 const SECRET: str = "/var/lib/os/chip-secret"
 const RECOVERY: str = "/var/lib/os/recovery-key"
+/// What opens the backups of a PC whose disk has no key.
+const BACKUPS: str = "/var/lib/os/backup-key"
 /// There once somebody said that they wrote it down.
 const ON_PAPER: str = "/var/lib/os/recovery-key-on-paper"
 /// There while the disk waits for somebody to type what opens it.
@@ -170,6 +172,18 @@ pub fn note_key_on_paper() needs { Kernel } { let _ = try save_file(ON_PAPER, ""
 pub fn key_on_paper() -> bool needs { Kernel } { exists(ON_PAPER) }
 
 pub fn recovery_key() -> Option<str> needs { Kernel } { read_text(RECOVERY) }
+
+/// Whether there is a key for backups alone. The disk's is shown with what is said of the disk.
+pub fn has_backup_key() -> bool needs { Kernel } { recovery_key().is_none() && exists(BACKUPS) }
+
+/// The key for paper: the disk's own, or where that is open to all, one for what leaves this PC (vault/vault.blood).
+pub fn paper_key() -> Option<str> needs { Kernel } {
+    if recovery_key() is .Some(key) { return .Some(key) }
+    if read_text(BACKUPS) is .Some(key) { return .Some(key) }
+    let key = recovery_text(random(32))
+    save_file(BACKUPS, key, 0o600) catch { std.os.Errno { .. } => return .None }
+    .Some(key)
+}
 
 /// What guards the data, in a word: `chip`, `passphrase`, `recovery` when only the paper key opens it, or `nothing`.
 pub fn guarded_by(disk: str) -> str needs { Kernel } {

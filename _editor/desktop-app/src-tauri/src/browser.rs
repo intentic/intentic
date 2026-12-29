@@ -332,6 +332,9 @@ impl Browser {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700))?;
         }
+        // A backup that came back is what it reads from here on (engine/vault.rs).
+        #[cfg(target_os = "linux")]
+        engine::vault::settle(&folder);
         let base = app.state::<crate::state::AppState>().app_url();
         let profile = folder.join("profile");
         let accounts = accounts::Accounts::load(folder.join("accounts.json"), &profile);

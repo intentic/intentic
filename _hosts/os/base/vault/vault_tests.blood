@@ -1,0 +1,65 @@
+namespace base
+
+const PAPER: str = "cbdefghi-jklnrtuv-cbdefghi-jklnrtuv-cbdefghi-jklnrtuv-cbdefghi-jklnrtuv"
+
+priv fn a_label() -> Label { Label { from: "ThinkPad X1", at: 1798540800000, system: "2026.12.29.1200", salt: b64(zeros(32)) } }
+
+priv fn sealed_with(paper: str, l: Label, place: u64, last: bool, plain: [u8]) -> Vec<u8> {
+    let .Some(s) = sealer(paper, l.salt, std.bytes.of_str(label_text(l))) else { return [] }
+    copied(sealed_piece(s, place, last, plain).view_of())
+}
+
+priv fn opened_with(paper: str, l: Label, place: u64, last: bool, sealed: [u8]) -> Option<str> {
+    let s = sealer(paper, l.salt, std.bytes.of_str(label_text(l)))?
+    let plain = opened_piece(s, place, last, sealed)?
+    .Some(plain.to_str() ?? "")
+}
+
+test "a backup says whose it is, and no other file is taken for one" {
+    let text = label_text(a_label())
+    let .Some((l, size)) = label_of(std.bytes.of_str("${text}more")) else { assert false; return () }
+    assert l.from == "ThinkPad X1" && l.at == 1798540800000 && l.system == "2026.12.29.1200" && size == text.len()
+    for other in ["", "intentic-browser 1", "intentic-browser 1\n", text.replace("browser 1", "browser 2"), "intentic-browser 1\n{}\n", "intentic-browser 1\n{\"from\":", text.trim()] {
+        assert label_of(std.bytes.of_str(other)) is .None
+    }
+}
+
+test "a piece opens in its own place of its own backup, with the right key" {
+    let l = a_label()
+    let sealed = sealed_with(PAPER, l, 3, false, std.bytes.of_str("a sign-in"))
+    assert piece_head(sealed) == .Some((25, false))
+    let body = sealed[4..sealed.len()]
+    assert opened_with(PAPER, l, 3, false, body) == .Some("a sign-in")
+    assert opened_with(PAPER, l, 4, false, body) is .None && opened_with(PAPER, l, 3, true, body) is .None
+    let turned = copied(body)
+    turned[2] = turned[2] ^ 1
+    assert opened_with(PAPER, l, 3, false, turned) is .None && opened_with(PAPER, l, 3, false, body[0..body.len - 1]) is .None
+    assert opened_with(PAPER.replace("v", "c"), l, 3, false, body) is .None
+    let (other, salted) = (a_label(), a_label())
+    other.from = "Another"
+    salted.salt = b64([1u8 for _ in 0..32])
+    assert opened_with(PAPER, other, 3, false, body) is .None && opened_with(PAPER, salted, 3, false, body) is .None
+}
+
+test "a piece says how long it is, and that it is the last" {
+    assert piece_head(sealed_with(PAPER, a_label(), 0, true, [])) == .Some((16, true))
+    assert piece_head(sealed_with(PAPER, a_label(), 0, false, zeros(VAULT_PIECE))) == .Some((VAULT_PIECE + 16, false))
+    for wrong in [[0u8, 0, 0, 15], [0u8, 1, 0, 17], [0x7fu8, 255, 255, 255]] { assert piece_head(wrong) is .None }
+}
+
+test "which system came first" {
+    for (a, b) in [("2026.12.29.2", "2026.12.29.1"), ("2026.12.29.10", "2026.12.29.9"), ("2027.1.1.1", "2026.12.29.2359"), ("2026.12.29.1", "2026.12.29")] {
+        assert is_newer(a, b) && !is_newer(b, a) && !is_newer(a, a)
+    }
+}
+
+test "what can be fetched again is not in a backup, and what is this PC's own stays here" {
+    for name in ["Cache", "Code Cache", "GPUCache", "Crashpad", "BrowserMetrics"] { assert is_left_out(name, false) && is_left_out(name, true) }
+    for name in ["workspace", "app", "files", "WidevineCdm"] { assert is_left_out(name, true) && !is_left_out(name, false) }
+    for name in ["Default", "Local State", "web", "account-1", "Cookies", "Login Data", "IndexedDB", "Service Worker", "CacheStorage"] { assert !is_left_out(name, true) && !is_left_out(name, false) }
+}
+
+test "a backup on a drive has a plain name" {
+    assert is_plain_name("Browser 2026-12-29 14.05.intentic-browser")
+    for name in ["", ".", "..", ".hidden", "a/b", "../a", "a\nb", "a\\b", "a:b", "a*"] { assert !is_plain_name(name) }
+}

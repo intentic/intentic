@@ -13,7 +13,7 @@ test "what may be asked of the engine" {
         ("POST /v1.51/containers/a/attach?stream=1", "talk"), ("POST /v1.51/containers/a/start", "pass"), ("POST /v1.51/containers/a/start?", "pass")
         ("POST /v1.51/containers/a/wait?condition=next-exit", "pass"), ("POST /v1.51/containers/a/update", "pass"), ("PUT /v1.51/containers/a/archive?path=%2F", "pass")
         ("POST /v1.51/build?t=a", "pass"), ("POST /session", "talk"), ("POST /grpc", "talk"), ("POST /v1.51/images/create?fromImage=a", "pass")
-        ("POST /v1.51/images/localhost:5000/a/b/push?tag=1", "pass"), ("POST /v1.51/images/a/tag?repo=b", "pass"), ("POST /v1.51/volumes/create", "volume")
+        ("POST /v1.51/images/localhost:5000/a/b/push?tag=1", "pass"), ("POST /v1.51/images/a/tag?repo=b", "pass"), ("POST /v1.51/images/a%40sha256:0a/tag?repo=b", "pass"), ("POST /v1.51/volumes/create", "volume")
         ("POST /v1.51/networks/create", "pass"), ("POST /v1.51/networks/a/connect", "pass"), ("POST /v1.51/volumes/prune", "pass")
     ] {
         let words = asked.split(" ")
@@ -25,7 +25,7 @@ test "what only the system asks of it, and what is written so that it could be m
     for asked in [
         "POST /v1.51/plugins/pull", "POST /v1.51/plugins/a/enable", "POST /v1.51/swarm/init", "POST /v1.51/services/create", "POST /v1.51/secrets/create"
         "POST /v1.51/containers/a/start?checkpoint=b", "POST /v1.51/containers/a/start?check%70oint=b", "POST /v1.51/containers/a/checkpoints"
-        "POST /v1.51/containers/%63reate", "POST /v1.51//containers/create", "POST /v1.51/x/../containers/create", "POST /v1.51/containers/create/"
+        "POST /v1.51/containers/%63reate", "POST /v1.51/containers/%2540/start", "POST /v1.51/containers/%2e%2e/start", "POST /v1.51//containers/create", "POST /v1.51/x/../containers/create", "POST /v1.51/containers/create/"
         "POST /x/containers/create", "POST /v1.51/v1.51/containers/create", "POST /v1.51/images//push", "POST /v1.51/Containers/create"
         "PATCH /v1.51/containers/a", "OPTIONS /v1.51/containers/create", "post /v1.51/containers/create", "POST http://a/containers/create"
         "GET /v1.51/containers/a/attach/ws"
@@ -45,6 +45,9 @@ test "a container as every program asks for one" {
         r#""DeviceRequests":[{"Driver":"","Count":-1,"DeviceIDs":null,"Capabilities":[["gpu"]],"Options":{}}]"#, r#""DeviceCgroupRules":["c 13:* rw"]"#
         r#""Mounts":[{"Type":"volume","Source":"a","Target":"/a","VolumeOptions":{"NoCopy":true}},{"Type":"bind","Source":"/run/intentic/pc-downloads","Target":"/b","BindOptions":{"Propagation":"rprivate"}},{"Type":"tmpfs","Target":"/c"}]"#
         r#""LogConfig":{"Type":"local","Config":{"max-size":"1m"}},"Memory":1,"MaskedPaths":null,"RestartPolicy":{"Name":"always","MaximumRetryCount":0},"Isolation":"""#
+        // As scripts put paths together. The engine takes the dots out before it goes there.
+        r#""Binds":["/var/home/intentic/a/./b:/a","/var/home/intentic//a/:/b","/var/home/intentic/a/../b:/c","/var/home/intentic/.:/d"]"#, r#""Umask":63"#
+        r#""Mounts":[{"Type":"bind","Source":"/var/home/intentic/a/../../intentic/./b","Target":"/a"}]"#
         r#""SecurityOpt":["no-new-privileges"]"#, r#""SecurityOpt":["seccomp={}"]"#
         r#""Runtime":"kata","Privileged":true,"MaskedPaths":[],"CapAdd":["SYS_MODULE"],"SecurityOpt":["seccomp=unconfined"]"#
     ] {
@@ -64,6 +67,8 @@ test "a container that would be root on this machine" {
         r#""LogConfig":{"Type":"gelf","Config":{"gelf-address":"udp://a"}}"#, r#""Devices":[{"PathOnHost":"/dev/nvme0n1","PathInContainer":"/a","CgroupPermissions":"r"}]"#
         r#""Devices":[{"PathOnHost":"/dev"}]"#, r#""Devices":[{"PathOnHost":"/dev/dri/renderD1/../../sda"}]"#, r#""DeviceCgroupRules":["a *:* rwm"]"#, r#""DeviceCgroupRules":["b 259:* r"]"#
         r#""Binds":["/:/h"]"#, r#""Binds":["/var:/h"]"#, r#""Binds":["/var/home:/h"]"#, r#""Binds":["/var/home/intentic/../..:/h"]"#, r#""Binds":["/var/home/intentic2:/h"]"#
+        r#""Binds":["/var/home/intentic/../intentic2:/h"]"#, r#""Binds":["/var/home/intentic/a/../../../lib:/h"]"#, r#""Binds":["/../etc:/h"]"#, r#""Binds":["/var/./home//:/h"]"#
+        r#""Binds":["/var/home/intentic/../../run/./docker.sock:/h"]"#, r#""Binds":["/run/user/1000/intentic/..:/h"]"#
         r#""Binds":["/var/run/docker.sock:/var/run/docker.sock"]"#, r#""Binds":["/var/home/intentic/a:/a:rshared"]"#, r#""Binds":["/run/user/1000:/a"]"#, r#""Binds":["/var/lib/docker:/a:ro"]"#
         r#""Mounts":[{"Type":"bind","Source":"/etc","Target":"/a"}]"#, r#""Mounts":[{"Type":"npipe","Source":"/etc","Target":"/a"}]"#, r#""Mounts":[{"Type":"bind","source":"/etc","Target":"/a"}]"#
         r#""Mounts":[{"Type":"volume","Target":"/a","VolumeOptions":{"DriverConfig":{"Name":"local","Options":{"type":"none","o":"bind","device":"/"}}}}]"#

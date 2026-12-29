@@ -37,4 +37,4 @@ After a new container engine, connect each sandbox again from its page. It finds
 
 Put its disk into another PC. The recovery key opens it: Intentic OS asks for it once, and any Linux opens it too.
 
-A disk that dies takes everything with it but what was elsewhere: repositories online, and a sandbox you [copied](copy-sandbox.md) to another computer.
+A disk that dies takes everything with it but what was elsewhere: repositories online, a sandbox you [copied](copy-sandbox.md), a [browser backup](browser-backup.md).

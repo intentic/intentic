@@ -39,7 +39,8 @@ const TALKS: str = " containers/*/attach exec/*/start session grpc "
 /// What `method` on `target` is, `target` being the address with what follows its `?`.
 pub fn ask_of(method: str, target: str) -> Ask {
     let end = target.find("?") catch { NotFound { .. } => target.len() }
-    let path = target[0..end].clone()
+    // The one sign that a client writes so and that means nothing in an address: an image named by its hash has it.
+    let path = target[0..end].clone().replace("%40", "@")
     if !path.starts_with("/") { return Ask.Refuse { why: "the address of a request begins with /" } }
     if method == "GET" || method == "HEAD" || method == "DELETE" {
         return if path.ends_with("/attach/ws") { Ask.Refuse { why: "attach over a web socket is not offered here" } } else { Ask.Pass }
@@ -164,7 +165,7 @@ const SHARE_FIELDS: str = "
     BlkioWeight BlkioWeightDevice BlkioDeviceReadBps BlkioDeviceWriteBps BlkioDeviceReadIOps BlkioDeviceWriteIOps CpuPeriod
     CpuQuota CpuRealtimePeriod CpuRealtimeRuntime CpusetCpus CpusetMems DeviceRequests KernelMemory KernelMemoryTCP
     MemoryReservation MemorySwap MemorySwappiness OomKillDisable PidsLimit Ulimits CpuCount CpuPercent IOMaximumIOps
-    IOMaximumBandwidth Init "
+    IOMaximumBandwidth Init Umask "
 
 /// Why this container is not made. `None` when it may be.
 pub fn container_refused(body: str) -> Option<str> {
@@ -278,12 +279,22 @@ priv fn is_number(s: str) -> bool {
 /// where it says.
 pub fn lent_folders() -> Vec<str> { [OWNER_HOME, "/home/intentic", "/run/user/$OWNER/intentic", "/run/intentic"] }
 
+/// A path that begins with `/`, without its dots and double slashes. The engine writes it so before it goes there, by the
+/// text alone (Go's `path.Clean`), and what is looked at here has to be what it opens.
+priv fn plain_path(path: str) -> str {
+    let steps: Vec<str> = []
+    for s in path.split("/") {
+        if s == "" || s == "." { continue }
+        if s == ".." { let _ = try steps.pop(); continue }
+        steps.push(s.clone())
+    }
+    "/${std.text.join(steps, "/")}"
+}
+
 /// Why this folder of the machine is not given to a container.
 priv fn path_refused(path: str) -> Option<str> {
-    if path.ends_with("/docker.sock") { return .Some("$PC_STAYS: with the engine itself (docker.sock) a container could start any other") }
-    let clean = if path.len() > 1 && path.ends_with("/") { path[0..path.len() - 1].clone() } else { path.clone() }
-    let steps = parts_of(clean[1..clean.len()].clone(), "/")
-    for s in steps { if s == "" || s == "." || s == ".." { return .Some("$PC_STAYS: write the folder $path without dots and double slashes") } }
+    let clean = plain_path(path)
+    if clean.ends_with("/docker.sock") { return .Some("$PC_STAYS: with the engine itself (docker.sock) a container could start any other") }
     for folder in lent_folders() { if clean == folder || clean.starts_with("$folder/") { return .None } }
     .Some("$PC_STAYS: $path is not in your home folder, and only what is there can be given to a container")
 }

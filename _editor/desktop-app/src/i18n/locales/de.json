@@ -555,6 +555,52 @@
         "checking": "Wird geprüft…",
         "checkForUpdates": "Nach Updates suchen",
         "rollBack": "Zurücksetzen",
+        "browser": {
+            "title": "Browser-Backup",
+            "never": "Noch nie",
+            "inDownloads": "{when}, in Downloads",
+            "onDrive": "{when}, auf {drive}",
+            "backUp": "Sichern",
+            "downloads": "Downloads",
+            "restore": "Wiederherstellen…",
+            "doing": {
+                "backUp": "Wird gesichert…",
+                "restore": "Wird wiederhergestellt…"
+            },
+            "opensWith": "Nur der Wiederherstellungsschlüssel dieses PCs öffnet es.",
+            "looking": "Backups werden gesucht…",
+            "none": "Kein Backup in Downloads oder auf einem angeschlossenen Laufwerk.",
+            "aPc": "PC",
+            "before": "Vor der Wiederherstellung",
+            "undo": "Wiederherstellung rückgängig machen",
+            "data": "Browserdaten auf diesem PC",
+            "remove": "Entfernen…",
+            "confirm": {
+                "restoreTitle": "Dieses Backup wiederherstellen?",
+                "restore": "Es ersetzt die Anmeldungen, Tabs und den Verlauf des Browsers auf diesem PC. Du kannst das eine Woche lang rückgängig machen.",
+                "restoreOk": "Wiederherstellen",
+                "undoTitle": "Wiederherstellung rückgängig machen?",
+                "undo": "Der Browser bekommt die Anmeldungen, Tabs und den Verlauf von vorher zurück.",
+                "undoOk": "Rückgängig machen",
+                "removeTitle": "Browserdaten von diesem PC entfernen?",
+                "remove": "Das löscht hier alle Anmeldungen, Tabs und den Verlauf des Browsers. Nur ein Backup bringt sie zurück.",
+                "removeOk": "Entfernen"
+            },
+            "failed": {
+                "backUp": "Das Backup wurde nicht erstellt.",
+                "restore": "Das Backup wurde nicht wiederhergestellt.",
+                "undo": "Die Wiederherstellung wurde nicht rückgängig gemacht.",
+                "remove": "Die Browserdaten wurden nicht entfernt."
+            },
+            "why": {
+                "busy": "Ein anderes Backup läuft gerade.",
+                "damaged": "Die Datei ist beschädigt.",
+                "drive": "Auf dieses Laufwerk kann nicht geschrieben werden.",
+                "full": "Der Platz reicht nicht.",
+                "key": "Der Wiederherstellungsschlüssel wurde nicht eingegeben.",
+                "newer": "Es stammt von einem neueren Intentic OS. Aktualisiere zuerst diesen PC."
+            }
+        },
         "recovery": {
             "key": "Wiederherstellungsschlüssel",
             "keyNotKept": "Noch nicht notiert",

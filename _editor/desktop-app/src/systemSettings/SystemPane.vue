@@ -37,11 +37,12 @@ import {
     waitingVersionOf,
 } from "../device/intenticOs/systemCard";
 import { ownTerminal, ownTerminalSet, systemSettingsLeads } from "../osSettings";
+import BrowserBackup from "./BrowserBackup.vue";
 
 // THE SYSTEM: the version this computer runs, its boot's health, and one step with it (look for an update, download the
 // one found, restart into the one that waits), whichever comes next. While a change runs, its lines; after, how it ended.
 // Under it the quieter choices: which versions this computer gets, the one before, how sandboxes are kept apart, and a
-// terminal on the computer itself, off until the owner turns it on. Last, what helps on the day it will not start: the
+// terminal on the computer itself, off until the owner turns it on; then the browser's backup. Last, what helps on the day it will not start: the
 // disk's recovery key, and the menu that repairs it.
 
 const t = useT();
@@ -256,6 +257,8 @@ onMounted(() => void readTerminal());
                 </template>
             </Row>
         </RowGroup>
+
+        <BrowserBackup />
 
         <!-- A system older than the recovery menu says nothing of the key, and has neither. -->
         <RowGroup v-if="status.keyOnPaper !== undefined">

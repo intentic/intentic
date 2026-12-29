@@ -269,6 +269,43 @@ pub fn open_drive(device: str) -> str needs { Kernel } fails { No } {
     fail No { why: "$device is not a USB drive or memory card plugged into this machine" }
 }
 
+/// Where a drive is while this writes a file onto it: seen by the process that does, and by no other.
+const WRITTEN_AT: str = "$ROOMS/drive"
+
+/// Makes a file on a drive, to write it. A drive that is open to read is closed first. The process that asks sees the files
+/// in a way of its own from then on, until it ends.
+pub fn new_file_on(device: str, name: str) -> i32 needs { Kernel } fails { No } {
+    for d in move drives() {
+        if d.device != device { continue }
+        let options = match d.filesystem { "vfat" | "exfat" | "ntfs3" => read_options(d.filesystem), "ext4" | "xfs" | "btrfs" => "", _ => fail No { why: "drive" } }
+        if d.readOnly { fail No { why: "drive" } }
+        if d.mountedAt != "" { unmount_idle(d.mountedAt) catch { std.os.Errno { .. } => fail No { why: "busy" } }; let _ = try rmdir(d.mountedAt) }
+        return try {
+            unshare(CLONE_NEWNS)?
+            make_rooms()?
+            mkdir(WRITTEN_AT, 0o755)?
+            mount(device, WRITTEN_AT, d.filesystem, MS_NOSUID | MS_NODEV | MS_NOEXEC, options)?
+            open("$WRITTEN_AT/$name", O_WRONLY | O_CREAT | O_EXCL, 0o644)?
+        } catch { std.os.Errno { code } => { warn("drives", "nothing can be written on $device: ${errno_text(code)}"); let_drive_go(""); fail No { why: if code == ENOSPC { "full" } else { "drive" } } } }
+    }
+    fail No { why: "drive" }
+}
+
+/// Closes the drive again, so that it can be pulled out, without a file that did not get finished.
+pub fn let_drive_go(unfinished: str) needs { Kernel } {
+    if unfinished != "" { let _ = try unlink("$WRITTEN_AT/$unfinished") }
+    for _ in 0..50 {
+        if (try unmount_idle(WRITTEN_AT)) is .Ok(_) { return () }
+        sleep_ms(20)
+    }
+}
+
+/// What a drive calls itself.
+pub fn label_on(device: str) -> str needs { Kernel } {
+    for d in drives() { if d.device == device { return if d.label != "" { d.label.clone() } else { d.model.clone() } } }
+    ""
+}
+
 /// A folder's name for a drive: its label without what a path cannot hold, or its device's name.
 pub fn folder_for(label: str, node: str) -> str {
     let name = label.replace("/", "-").trim()

@@ -247,6 +247,7 @@ const COMMANDS: &[&str] = &[
     "os_reboot",
     "os_reboot_to_recovery",
     "os_show_recovery_key",
+    "os_browser_backup",
     "os_shutdown",
     "os_channel",
     "os_lock_status",

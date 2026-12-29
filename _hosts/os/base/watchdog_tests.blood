@@ -1,0 +1,10 @@
+namespace base
+
+test "a disk that is written to is told from one that is stuck" {
+    let before = " 259       0 nvme0n1 100 0 2000 30 50 0 4096 70 1 100 100\n 253       0 dm-0 100 0 2000 30 50 0 4000 70 0 100 100\n"
+    assert sectors_written(before) == 8096
+    assert sectors_written(before.replace("0 4096 70 1", "0 4104 90 2")) == 8104
+    // The time it has been busy grows on a stuck one too.
+    assert sectors_written(before.replace("70 1 100 100", "70 1 900 900")) == 8096
+    assert sectors_written("") == 0 && sectors_written("a line\n") == 0
+}

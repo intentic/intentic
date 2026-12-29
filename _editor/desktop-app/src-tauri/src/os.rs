@@ -504,6 +504,50 @@ pub async fn os_show_recovery_key() -> Result<(), String> {
     .map_err(|error| error.to_string())?
 }
 
+/// What the browser keeps, backed up, brought back or removed (browser/engine/vault.rs `Asks`). The system does it, since
+/// nobody else can read it. Null on a computer that is not Intentic OS.
+#[tauri::command]
+pub async fn os_browser_backup(app: AppHandle, asks: Value) -> Result<Value, String> {
+    #[cfg(target_os = "linux")]
+    if crate::browser::engine::container::is_wanted() {
+        use crate::browser::engine::vault;
+        let asks: vault::Asks = serde_json::from_value(asks).map_err(|error| error.to_string())?;
+        let places = places(asks.looks()).await;
+        return vault::answer(app, asks, places).await;
+    }
+    let _ = (app, asks);
+    Ok(Value::Null)
+}
+
+/// The drives plugged in, as places for a backup of the browser, and open to read if `opened`.
+#[cfg(target_os = "linux")]
+async fn places(opened: bool) -> Vec<crate::browser::engine::vault::Place> {
+    use crate::os_settings::{os_drive_files, os_drives_list};
+    /// The file systems the system writes one on (_hosts/os/base/disk/drives.blood).
+    const WRITABLE: [&str; 6] = ["btrfs", "exfat", "ext4", "ntfs3", "vfat", "xfs"];
+    let seen = os_drives_list().await.ok().flatten();
+    let mut places = Vec::new();
+    for drive in seen.map(|seen| seen.drives).unwrap_or_default() {
+        let files = if opened {
+            os_drive_files(drive.device.clone(), None).await.ok()
+        } else {
+            None
+        };
+        let kind = drive.filesystem.as_deref().unwrap_or_default();
+        let is_writable = !drive.read_only && WRITABLE.contains(&kind);
+        let said = [drive.label, drive.model].into_iter().flatten();
+        let mut said = said.map(|name| name.trim().to_string());
+        let name = said.find(|name| !name.is_empty());
+        places.push(crate::browser::engine::vault::Place {
+            name: name.unwrap_or_else(|| drive.device.clone()),
+            device: drive.device,
+            is_writable,
+            at: files.map(|files| files.mounted_at.into()),
+        });
+    }
+    places
+}
+
 /// `ic os shutdown`: turn this computer off, as orderly as a restart; every sandbox picks its turns up at the next start.
 #[tauri::command]
 pub async fn os_shutdown(app: AppHandle) -> Result<RunEnd, String> {

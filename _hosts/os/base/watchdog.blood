@@ -20,10 +20,43 @@ pub fn watchdog_service() needs { Kernel } {
     // WDIOC_SETTIMEOUT
     let _ = ioctl_buf(fd, 0xc0045706, mut word) catch { std.os.Errno { .. } => 0i64 }
     say("watchdog", "the machine restarts itself after ${PATIENCE_S} s without a sign of life")
-    let sign: [u8; 1] = [0; 1]
-    // Never closed: a stop ends this process like every other, and one that gets stuck on the way is restarted too.
+    // Never closed: a stop ends this process like every other, and the clock runs on. PID 1 has it from then on.
     while true {
-        let _ = try write(fd, sign)
+        wind(fd)
         sleep_ms(PATIENCE_S * 1000 / 4)
     }
+}
+
+priv fn wind(clock: i32) needs { Kernel } {
+    let sign: [u8; 1] = [0; 1]
+    let _ = try write(clock, sign)
+}
+
+/// Waits until `work`, a process, has ended, and winds the clock meanwhile, for as long as the disks still get something
+/// written. A disk with much to write may take longer than the clock has patience, and to restart the machine then is to
+/// cut it off. False once nothing was written for that long.
+pub fn wound_until(work: i32) -> bool needs { Kernel } {
+    // Whoever had it was killed a moment ago, and there is one such clock or none.
+    let clock: i32 = -1
+    let until = now_ms() + 1000
+    while clock < 0 && exists(WATCHDOG) && now_ms() < until { clock = open(WATCHDOG, O_WRONLY, 0) catch { std.os.Errno { .. } => { sleep_ms(5); -1i32 } } }
+    defer close(clock)
+    let (written, since) = (0u64, now_ms())
+    while !ready_within(work, 1000) {
+        let now = sectors_written(read_text("/proc/diskstats") ?? "")
+        if now != written { written = now; since = now_ms() }
+        if now_ms() - since > PATIENCE_S * 1000 { return false }
+        wind(clock)
+    }
+    true
+}
+
+/// What every disk together has been given, out of the kernel's list of them.
+pub fn sectors_written(list: str) -> u64 {
+    let all: u64 = 0
+    for l in list.lines() {
+        let w = words(l.clone())
+        if w.len() > 9 { all += std.num.parse_u64(w[9]) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 } }
+    }
+    all
 }

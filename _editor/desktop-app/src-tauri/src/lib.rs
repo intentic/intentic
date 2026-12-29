@@ -382,6 +382,7 @@ pub fn run() {
             os::os_reboot,
             os::os_reboot_to_recovery,
             os::os_show_recovery_key,
+            os::os_browser_backup,
             os::os_shutdown,
             os::os_channel,
             shell::lock::os_lock_status,

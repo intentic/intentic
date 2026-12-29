@@ -23,13 +23,13 @@ namespace base
 pub const BROWSER_SOCKET: str = "/run/os/browser.sock"
 
 /// The account (../image/root/etc/passwd).
-const BROWSER: u64 = 83
+pub const BROWSER: u64 = 83
 
 /// Where it keeps everything. Root's, so nobody can put another in its place.
-const VAULT: str = "/var/lib/os/browser"
+pub const VAULT: str = "/var/lib/os/browser"
 
 /// Where what the browser gets is put together, in a view of the files that only it has.
-const ROOMS: str = "/run/os/rooms"
+pub const ROOMS: str = "/run/os/rooms"
 
 /// Where the container has its folder of the session.
 const INSIDE: str = "/run/session"
@@ -70,6 +70,7 @@ struct Wanted {
 
 pub fn browser_service() needs { Kernel } {
     let _ = try mkdir(ROOMS, 0o755)
+    tidy_vault()
     let at = door(BROWSER_SOCKET, 0o660, OWNER) catch { std.os.Errno { code } => { warn("browser", errno_text(code)); return () } }
     answer_each(at, "browser", { c => { let _ = try serve_app(c) } })
 }
@@ -81,9 +82,9 @@ priv fn serve_app(c: i32) needs { Kernel } fails { std.os.Errno } {
     read_timeout(c, 5000)?
     let text = read_line_of(c, 1 << 20)?
     let .Some(asked) = strict_json(text) else { say_to_app(c, "no", "not a request this system knows")?; return () }
-    if member(asked, "asks") is .Text { is } && is == "widevine" {
-        write_all(c, if exists("$VAULT/profile/$WIDEVINE") { "{\"there\":true}\n" } else { "{\"there\":false}\n" })?
-        return ()
+    if member(asked, "asks") is .Text { is } {
+        if is == "widevine" { write_all(c, if exists("$VAULT/profile/$WIDEVINE") { "{\"there\":true}\n" } else { "{\"there\":false}\n" })?; return () }
+        if vault_answers(c, opened(pid)?, is, asked) { return () }
     }
     let .Some(wanted) = wanted_of(asked) else { say_to_app(c, "no", "not a request this system knows")?; return () }
     let done: Result<u64, std.os.Errno> = try { run_browser(c, pid, wanted)? }
@@ -109,12 +110,12 @@ priv fn read_line_of(c: i32, longest: u64) -> str needs { Kernel } fails { std.o
 }
 
 /// The value of a member; `Null` when it is not there.
-priv fn member(v: Js, name: str) -> Js {
+pub fn member(v: Js, name: str) -> Js {
     if v is .Object { of } { for m in of { if m.name == name { return m.value.clone() } } }
     Js.Null
 }
 
-priv fn descriptor_of(v: Js) -> Option<u64> {
+pub fn descriptor_of(v: Js) -> Option<u64> {
     if v is .Number { text } { return .Some(std.num.parse_u64(text) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }) }
     .None
 }
@@ -156,7 +157,8 @@ priv fn is_told(name: str, value: str) -> bool {
 priv fn run_browser(c: i32, pid: u64, w: Wanted) -> u64 needs { Kernel } fails { std.os.Errno } {
     // The disk is there by now: the app is on it.
     for d in [VAULT, "$VAULT/h264"] { let _ = try mkdir(d, 0o700) }
-    let app = Kernel.w6(434, pid, 0, 0, 0, 0, 0)?.to_i32()
+    settle_vault() catch { std.os.Errno { code } => warn("browser", "its folders could not change places: ${errno_text(code)}") }
+    let app = opened(pid)?
     let theirs = users_of_the_other()?
     let wire = lent_by(app, w.wire)?
     let session = shared(lent_by(app, w.session)?, theirs, 2 | 4)?
@@ -194,17 +196,20 @@ priv fn run_browser(c: i32, pid: u64, w: Wanted) -> u64 needs { Kernel } fails {
 }
 
 /// Gives up being root for the browser's account, which may open the graphics cards and the cameras.
-priv fn as_browser() needs { Kernel } fails { std.os.Errno } {
+pub fn as_browser() needs { Kernel } fails { std.os.Errno } {
     prctl(38, 1, 0)?
     become(BROWSER, BROWSER, [39, 105])?
     chdir("/")?
 }
 
+/// A process, by something that stays this one's and no other's.
+priv fn opened(pid: u64) -> i32 needs { Kernel } fails { std.os.Errno } { Kernel.w6(434, pid, 0, 0, 0, 0, 0)?.to_i32() }
+
 /// What the app has open under this number. It waits for its answer meanwhile, and closes nothing.
-priv fn lent_by(app: i32, number: u64) -> i32 needs { Kernel } fails { std.os.Errno } { Kernel.w6(438, app.to_u64(), number, 0, 0, 0, 0)?.to_i32() }
+pub fn lent_by(app: i32, number: u64) -> i32 needs { Kernel } fails { std.os.Errno } { Kernel.w6(438, app.to_u64(), number, 0, 0, 0, 0)?.to_i32() }
 
 /// Users as a folder of the owner's has them, for the browser: the one is the other.
-priv fn users_of_the_other() -> i32 needs { Kernel } fails { std.os.Errno } {
+pub fn users_of_the_other() -> i32 needs { Kernel } fails { std.os.Errno } {
     let f = fork_into(-1, 0x10000000)?
     if f.pid == 0 { while true { sleep_ms(1000) } }
     let made: Result<i32, std.os.Errno> = try {
@@ -219,7 +224,7 @@ priv fn users_of_the_other() -> i32 needs { Kernel } fails { std.os.Errno } {
 
 /// A folder of the owner's as one of the browser's, to be put somewhere. `how` is 1 for reading alone, and 2, 4 and 8 for no
 /// set-user bits, no devices and no programs in it.
-priv fn shared(folder: i32, users: i32, how: u64) -> i32 needs { Kernel } fails { std.os.Errno } {
+pub fn shared(folder: i32, users: i32, how: u64) -> i32 needs { Kernel } fails { std.os.Errno } {
     let copy = Kernel.p2(428, folder.to_u64(), z(""), 1 | O_CLOEXEC | 0x1000, 0, 0, 0)?.to_i32()
     let set: [u8; 32] = [0; 32]
     put64(mut set, 0, how | 0x100000)
@@ -229,13 +234,13 @@ priv fn shared(folder: i32, users: i32, how: u64) -> i32 needs { Kernel } fails 
     copy
 }
 
-priv fn put_mount(what: i32, at: str) needs { Kernel } fails { std.os.Errno } {
+pub fn put_mount(what: i32, at: str) needs { Kernel } fails { std.os.Errno } {
     mkdir(at, 0o755)?
     let _ = Kernel.p2p4(429, what.to_u64(), z(""), AT_FDCWD, z(at), 4)?
 }
 
 /// An empty place that nobody else sees, in a process that has a view of the files of its own.
-priv fn make_rooms() needs { Kernel } fails { std.os.Errno } {
+pub fn make_rooms() needs { Kernel } fails { std.os.Errno } {
     mount("none", "/", "", MS_REC | MS_PRIVATE, "")?
     mount("tmpfs", ROOMS, "tmpfs", MS_NOSUID | MS_NODEV, "mode=755,size=1m")?
 }
@@ -272,7 +277,7 @@ priv fn move_in(was: Option<i32>) needs { Kernel } fails { std.os.Errno } {
     rename(new, "$VAULT/profile")?
 }
 
-priv fn ran_as_root(path: str, argv: Vec<str>) -> u64 needs { Kernel } fails { std.os.Errno } {
+pub fn ran_as_root(path: str, argv: Vec<str>) -> u64 needs { Kernel } fails { std.os.Errno } {
     let f = fork_into(-1, 0)?
     if f.pid == 0 {
         let _ = try exec(path, argv, ["PATH=/usr/bin"])

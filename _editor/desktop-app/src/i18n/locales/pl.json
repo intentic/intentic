@@ -555,6 +555,52 @@
         "checking": "Sprawdzanie…",
         "checkForUpdates": "Sprawdź aktualizacje",
         "rollBack": "Wróć do poprzedniej",
+        "browser": {
+            "title": "Kopia zapasowa przeglądarki",
+            "never": "Nigdy",
+            "inDownloads": "{when}, w Pobranych",
+            "onDrive": "{when}, na {drive}",
+            "backUp": "Zrób kopię",
+            "downloads": "Pobrane",
+            "restore": "Przywróć…",
+            "doing": {
+                "backUp": "Tworzenie kopii…",
+                "restore": "Przywracanie…"
+            },
+            "opensWith": "Otwiera ją tylko klucz odzyskiwania tego komputera.",
+            "looking": "Szukanie kopii…",
+            "none": "Nie ma kopii w Pobranych ani na podłączonym dysku.",
+            "aPc": "Komputer",
+            "before": "Sprzed przywrócenia",
+            "undo": "Cofnij przywrócenie",
+            "data": "Dane przeglądarki na tym komputerze",
+            "remove": "Usuń…",
+            "confirm": {
+                "restoreTitle": "Przywrócić tę kopię?",
+                "restore": "Zastąpi zalogowania, karty i historię przeglądarki na tym komputerze. Przez tydzień możesz to cofnąć.",
+                "restoreOk": "Przywróć",
+                "undoTitle": "Cofnąć przywrócenie?",
+                "undo": "Przeglądarka odzyska zalogowania, karty i historię sprzed przywrócenia.",
+                "undoOk": "Cofnij",
+                "removeTitle": "Usunąć dane przeglądarki z tego komputera?",
+                "remove": "Usunie to stąd wszystkie zalogowania, karty i historię przeglądarki. Przywróci je tylko kopia zapasowa.",
+                "removeOk": "Usuń"
+            },
+            "failed": {
+                "backUp": "Kopia nie powstała.",
+                "restore": "Kopia nie została przywrócona.",
+                "undo": "Przywrócenie nie zostało cofnięte.",
+                "remove": "Dane przeglądarki nie zostały usunięte."
+            },
+            "why": {
+                "busy": "Trwa inna kopia.",
+                "damaged": "Plik jest uszkodzony.",
+                "drive": "Na tym dysku nie da się zapisać.",
+                "full": "Brakuje miejsca.",
+                "key": "Nie podano klucza odzyskiwania.",
+                "newer": "Pochodzi z nowszego Intentic OS. Najpierw zaktualizuj ten komputer."
+            }
+        },
         "recovery": {
             "key": "Klucz odzyskiwania",
             "keyNotKept": "Jeszcze niezapisany",
