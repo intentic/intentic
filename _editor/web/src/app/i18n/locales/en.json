@@ -17107,7 +17107,6 @@
             "nearLimit": "Near a limit"
         },
         "os": {
-            "shortcut": "Super+{number}",
             "update": "An update is ready",
             "offline": "Offline",
             "wired": "Wired network",

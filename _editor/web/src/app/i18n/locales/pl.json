@@ -16025,7 +16025,6 @@
             "nearLimit": "Blisko limitu"
         },
         "os": {
-            "shortcut": "Super+{number}",
             "update": "Aktualizacja jest gotowa",
             "offline": "Offline",
             "wired": "Sieć przewodowa",

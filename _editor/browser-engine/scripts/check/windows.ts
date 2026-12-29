@@ -144,7 +144,7 @@ class App {
                 done(code);
             }),
         );
-        this.wire.on("data", (more: Buffer) => this.take(more));
+        this.wire.on("data", (came: Buffer) => this.take(came));
         this.wire.on("error", () => {});
     }
 
@@ -967,8 +967,8 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         app.send({ do: "page", window: WINDOW, page: 40, profile: "web", ground: 0xffffffff });
         app.send({ do: "go", page: 40, url });
         await app.until("its page", (word) => word.page === 40 && word.say === "loading" && word.loading === false);
-        const has = (say: string, at?: string): boolean =>
-            app.words.some((word) => word.page === 40 && word.say === say && (at === undefined || word.url === at));
+        const has = (say: string, address?: string): boolean =>
+            app.words.some((word) => word.page === 40 && word.say === say && (address === undefined || word.url === address));
         const [came, broke] = [has("address", url), has("failed")];
         app.send({ do: "closePage", page: 40 });
         return came && !broke;
@@ -1024,10 +1024,10 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         return (await app.run(9, "document.body.textContent")) === "a file" && status === 403 && app.called.length === called;
     });
     await check("a site's page is never on the app's address", async () => {
-        const asked = await app.run(8, `fetch("${OWN}/files/local").then(() => "read", () => "refused")`);
+        const fate = await app.run(8, `fetch("${OWN}/files/local").then(() => "read", () => "refused")`);
         await app.run(8, `void (location.href = "${OWN}/files/local")`);
         await pause(500);
-        return asked === "refused" && (await app.run(8, "location.pathname")) === "/two";
+        return fate === "refused" && (await app.run(8, "location.pathname")) === "/two";
     });
     await check("a page that crashes is told to the app, and takes no other along", async () => {
         // allow(silent-catch): never answers, for the page it was sent to is gone.

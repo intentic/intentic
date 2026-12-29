@@ -13,8 +13,8 @@ export const MIN_BEYOND_PX = 112;
 /** Dragged lower than this, it folds. */
 export const FOLD_BELOW_PX = MIN_BEYOND_PX / 2;
 /** The most of the board it takes: by itself, and by hand. */
-export const FIT_SHARE = 0.6;
-export const MAX_SHARE = 0.8;
+const FIT_SHARE = 0.6;
+const MAX_SHARE = 0.8;
 
 const floored = (px: number): number => Math.round(Math.max(MIN_BEYOND_PX, px));
 
