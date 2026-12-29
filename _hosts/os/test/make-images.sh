@@ -32,6 +32,8 @@ cp -f "$STUCK_ROUTER" "$out/tools/router"
 cp -f "$TEST_PAD" "$out/tools/pad"
 # The address a virtual machine reaches system.py's server by.
 export OS_REPOSITORY=http://10.0.2.2:18780
+# The one channel laid out there, whichever a release is being made for (.github/workflows/os-release.yml sets OS_CHANNEL).
+export OS_CHANNEL=stable
 make() { # name version parts
   OS_VERSION=$2 PARTS=$3 "$here/../image/assemble.sh" "$out/$1"
   sign "$out/$1"
@@ -43,7 +45,7 @@ channel() { # name image
 }
 want=" ${2:-one two bad dead} "
 case $want in *" one "*) make one 2026.12.1.0 "$PARTS" ;; esac
-case $want in *" two "*) make two 2026.12.2.0 "$PARTS"; channel stable two ;; esac
+case $want in *" two "*) make two 2026.12.2.0 "$PARTS"; channel "$OS_CHANNEL" two ;; esac
 # The desktop edition, which wants the desktop's inputs (../build.sh with OS_EDITION=desktop).
 case $want in *" desktop "*) OS_EDITION=desktop make desktop 2026.12.1.0 "$PARTS" ;; esac
 case $want in *" desktop-two "*) OS_EDITION=desktop make desktop-two 2026.12.2.0 "$PARTS" ;; esac

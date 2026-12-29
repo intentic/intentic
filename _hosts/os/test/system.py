@@ -3048,7 +3048,8 @@ def test_bad():
 
 def test_dead():
     """So is one that does not start at all."""
-    failing("dead", 120)
+    # 52 s as a rule, most of it the kernel waiting for a root that is on no disk. On a hosted runner one took 93 s.
+    failing("dead", 240)
 
 
 tests = {k[5:]: v for k, v in list(globals().items()) if k.startswith("test_")}

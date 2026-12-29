@@ -67,4 +67,7 @@ jobs:
 
       - name: What the machines said
         if: failure()
-        run: tail -n 100 "$OS_WORK"/vm/*/console.log || true
+        # And where the processors of one that failed stood: at f000:fff0 is one that was never woken.
+        run: |
+          tail -n 100 "$OS_WORK"/vm/*/console.log || true
+          grep -HE '^(CPU#|[RE]IP=|CS =)' "$OS_WORK"/vm/*/processors.log || true

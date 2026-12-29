@@ -5,8 +5,9 @@ The PC is made like a laptop somebody hands over: one NVMe disk with a Windows o
 security chip, a watchdog, and a firmware that keeps its own order of what it starts. <images> is what make-images.sh
 made. The driver is the real one, over SSH, and is told nothing it would not know of a real PC.
 
-An overloaded machine can lose the signal that starts a virtual processor, and OVMF waits for that processor for ever:
-"BdsDxe: starting" is then the console's last line, and `info registers -a` shows a processor at f000:fff0. Run it again.
+An overloaded machine can lose the signal that starts a virtual processor, and an OVMF without the patches of
+../nix/default.nix waits for that processor for ever: "BdsDxe: starting" is then the console's last line, and
+`info registers -a` shows a processor at f000:fff0. Take $OVMF from there.
 """
 import contextlib, json, os, pathlib, re, shutil, subprocess, sys, threading, time
 

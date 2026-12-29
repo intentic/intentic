@@ -262,6 +262,17 @@ rec {
   stuckRouter = static.runCommandCC "intentic-os-stuck-router" { } "$CC -static -Wall -Werror -O2 -o $out ${../test/router.c}";
   testPad = static.runCommandCC "intentic-os-test-pad" { } "$CC -static -Wall -Werror -O2 -o $out ${../test/pad.c}";
 
+  # What a virtual machine starts with. KVM drops the signal that wakes a processor which is in system management mode just
+  # then, and 202611 waits for that processor for ever: on a busy host some starts end at "BdsDxe: starting". These three send
+  # the signal again. They go once nixpkgs has an edk2 that was released with them (all are on its main since 2026-12).
+  ovmf = pkgs.OVMFFull.overrideAttrs (was: {
+    patches = (was.patches or [ ]) ++ map (each: pkgs.fetchpatch { url = "https://github.com/tianocore/edk2/commit/${each.commit}.patch"; inherit (each) hash; }) [
+      { commit = "e49e1842c32f2020ac3ef3c5ccec6b3cf9510728"; hash = "sha256-ocus2WoGuzDHj51FEsaTrUyHLzyZ0DYsWMjgXI/4wYo="; }
+      { commit = "48a80b65d667973c2f3dd4fe7e5b07757a4588d1"; hash = "sha256-RkuujsylxhZxe04PdNVansjUdgYXyPeUOxeieK/8Ies="; }
+      { commit = "60c71ec6935d309e7fb85b0ec2342cc44046840a"; hash = "sha256-xUGjtz1Xvryg+WOGqvO4Ri7HG68205e3rO6wWfuOfvk="; }
+    ];
+  });
+
   firmware = "${pkgs.linux-firmware}/lib/firmware";
 
   microcode = pkgs.runCommand "microcode" { nativeBuildInputs = [ pkgs.cpio ]; } ''
@@ -305,7 +316,7 @@ rec {
     export WPA_CLI=${static.wpa_supplicant}/bin/wpa_cli STUCK_ROUTER=${stuckRouter} TEST_PAD=${testPad} VIRT_FW_VARS=${pkgs.python3Packages.virt-firmware}/bin/virt-fw-vars
     # How an image made for testing is reached over a network (../test/on-a-pc.sh).
     export DROPBEAR=${static.dropbear}
-    export QEMU=${pkgs.qemu_kvm}/bin/qemu-system-x86_64 OVMF=${pkgs.OVMFFull.fd}/FV
+    export QEMU=${pkgs.qemu_kvm}/bin/qemu-system-x86_64 OVMF=${ovmf.fd}/FV
     export SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt
   '';
 }
