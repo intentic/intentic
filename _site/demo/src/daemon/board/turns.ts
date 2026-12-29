@@ -3,7 +3,7 @@ import type { SandboxHandlerInput, SandboxHandlerOutput } from "@intentic/sandbo
 import { isHomeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { Frames, refuse } from "@intentic/contract-serve";
 import { CONTINUE_MOVED_ON } from "@intentic/sandbox-contract/models/board/chat-situation";
-import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import { type AgentSummary, leftOpenForYou, leftOpenInMessage } from "@intentic/sandbox-contract/schemas/agents";
 import { offerOf } from "@intentic/sandbox-contract/schemas/chat-state";
 import { homeStoryOf } from "../../fixture/home/recording";
 import { transcriptFor } from "../../fixture/transcripts";
@@ -25,13 +25,25 @@ const runKey = (conversationId: string, sandbox: HomeSandbox): string => (isHome
 
 // A turn that played to its end leaves its card finished, as the daemon's registry does: the chat reads what it offers off
 // the card, so a card left running went on offering a Stop over a turn that had answered.
-const settled = (conversationId: string): void => {
-    patchAgent(conversationId, { status: `idle`, activity: undefined, updatedAt: Date.now() });
+const settled = (conversationId: string, prompt: string): void => {
+    amendAgent(conversationId, ({ leftOpen, ...card }) => {
+        const sent = leftOpenInMessage(prompt, leftOpen?.items ?? []);
+        const items = leftOpen?.items.filter(({ id }) => !sent.has(id)) ?? [];
+        const remaining = leftOpen === undefined || items.length === 0 ? undefined : { ...leftOpen, items };
+        return {
+            ...card,
+            status: `idle`,
+            activity: undefined,
+            updatedAt: Date.now(),
+            leftOpen: remaining,
+            attention: { ...card.attention, leftOpen: leftOpenForYou(remaining).length > 0 },
+        };
+    });
 };
 
 // What hears a turn: a home conversation's is its sandbox's own home card (homeCards.ts), sent out whenever it moves, and
 // any other's is the one card on the board.
-const cardWatch = (conversationId: string, sandbox: HomeSandbox): ((event: AgentEvent) => void) =>
+const cardWatch = (conversationId: string, sandbox: HomeSandbox, prompt = ``): ((event: AgentEvent) => void) =>
     homeRecording && isHomeConversationId(conversationId)
         ? (event) => {
               if (followHomeTurn(sandbox, event, Date.now())) {
@@ -40,7 +52,7 @@ const cardWatch = (conversationId: string, sandbox: HomeSandbox): ((event: Agent
           }
         : (event) => {
               if (event.kind === `done`) {
-                  settled(conversationId);
+                  settled(conversationId, prompt);
               }
           };
 
@@ -121,7 +133,7 @@ export const startTurn = (input: SandboxHandlerInput<`agent`, `run`>, sandbox: H
     const key = runKey(conversationId, sandbox);
     runs.get(key)?.stop();
     startsRun(conversationId);
-    const run = visitorRun(conversationId, prompt, Date.now(), cardWatch(conversationId, sandbox), input.messageId ?? crypto.randomUUID());
+    const run = visitorRun(conversationId, prompt, Date.now(), cardWatch(conversationId, sandbox, prompt), input.messageId ?? crypto.randomUUID());
     runs.set(key, run);
     if (card !== undefined) {
         before.set(run.id, card);

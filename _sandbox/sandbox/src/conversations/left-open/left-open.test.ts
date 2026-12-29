@@ -349,7 +349,8 @@ describe("what the reader has answered", () => {
 
         test("is told from one it gives an answer to, and from one it does not mention", async () => {
             const { ask } = await read("none", `${ADD.text}\n→ Done.\n\n${sent()}`, { items: [ADD, SECRET] });
-            expect(ask?.earlier).toEqual([ADD, SECRET]);
+            expect(ask?.earlier).toEqual([SECRET]);
+            expect(ask?.answers).toEqual([{ text: ADD.text, words: "Done." }]);
             expect(ask?.said).toContain("→ Done.");
             expect((await read([{ kept: 1 }], sent(ADD.text), { items: [ADD, SECRET] })).texts).toEqual([SECRET.text]);
         });
@@ -366,6 +367,133 @@ describe("what the reader has answered", () => {
         expect(twice.leftOpenAnswered).toHaveLength(12);
         expect(twice.leftOpenAnswered?.at(-1)).toEqual({ text: "Offer 19" });
         expect(twice.leftOpenAnswered?.filter(({ text }) => text === "Offer 19")).toHaveLength(1);
+    });
+});
+
+describe("the next list after a reply", () => {
+    const pin = item("Move the demo site's pinned extension version", "work");
+    const stacks = item("Start each stack description with what the stack is", "work");
+    const earlier = (...items: LeftOpenItem[]) => conversationEntry({ leftOpen: { run: "r1", at: 1, items } });
+    const wanted = (...items: LeftOpenItem[]) => ["Do this too:", ...items.map(({ text }) => `- ${text}`)].join("\n");
+
+    test("kale-3zjv: three fixes taken up cannot be kept by number or copied beside new bugs", async () => {
+        const fixes = ["Fix geek metrics", "Reduce docker calls", "Fix the traffic helper"].map((text) => item(text, "work"));
+        const { deps, asked, recorded, held } = harness(earlier(...fixes), [
+            { kept: 1 },
+            { kept: 2 },
+            { kept: 3 },
+            { kind: "work", text: fixes[0]!.text },
+            { kind: "yesno", text: "Shall I fix the 502 error message and the leftover Steam picture after the sandbox falls asleep?" },
+            { kind: "work", text: "The unfixed 502 error shown when opening an app while the sandbox wakes." },
+            { kind: "work", text: "The unfixed leftover Steam picture that stays on screen after the sandbox falls asleep." },
+        ]);
+        await onRunSettled(
+            deps,
+            settledOf("All three fixes are written. Shall I fix the 502 and the leftover picture?", {
+                said: `Reopen Steam\n→ You do it.\n\n${wanted(...fixes)}`,
+            }),
+        );
+        expect(asked[0]?.earlier).toEqual([]);
+        expect(recorded[0]?.items.map(({ text }) => text)).toEqual([
+            "Shall I fix the 502 error message and the leftover Steam picture after the sandbox falls asleep?",
+        ]);
+        expect(held().leftOpenAnswered).toEqual(fixes.map(({ text }) => ({ text, pick: "do" })));
+    });
+
+    test("seal-c5q2: a Done reply and two requested changes leave no release reminder or duplicate", async () => {
+        const reload = item("Reload the editor", "owner");
+        const { deps, recorded, held } = harness(earlier(reload, pin, stacks), [
+            { kind: "owner", text: reload.text },
+            { kind: "work", text: pin.text },
+            { kind: "work", text: "Build and deploy the public demo site so the new Deployments view appears there, since it has not been started." },
+        ]);
+        await onRunSettled(
+            deps,
+            settledOf("Both are done. The demo site updates after its next build and deploy.", {
+                said: `${reload.text}\n→ Done.\n\n${wanted(pin, stacks)}`,
+            }),
+        );
+        expect(recorded).toEqual([undefined]);
+        expect(held().leftOpenAnswered?.map(({ text }) => text)).toEqual([reload.text, pin.text, stacks.text]);
+    });
+
+    test("cub-yg9z: the last offer taken can lead to a different offer in plain prose", async () => {
+        const usage = item("Read Grok token usage", "work");
+        const price = item("Read Grok dollar cost", "work");
+        const { deps, recorded } = harness(earlier(usage), [{ kind: "work", text: price.text }]);
+        await onRunSettled(deps, settledOf("Token usage is shown. Cost could be added from the same summary.", { said: wanted(usage) }));
+        expect(recorded[0]?.items).toEqual([price]);
+    });
+
+    test("a new question on the same subject does not reopen the work that led to it", async () => {
+        const usage = item("Read Grok token usage", "work");
+        const price = "Should I read Grok dollar cost?";
+        const { deps, recorded } = harness(earlier(usage), [
+            { kind: "work", text: usage.text },
+            { kind: "yesno", text: price },
+        ]);
+        await onRunSettled(deps, settledOf(`Token usage is shown. ${price}`, { said: wanted(usage) }));
+        expect(recorded[0]?.items.map(({ text }) => text)).toEqual([price]);
+    });
+
+    test("a fresh request for a key still gets its masked field even when filed as a plain errand", async () => {
+        const text = "Provide the API key for staging";
+        const { deps, recorded } = harness(conversationEntry({ leftOpenAnswered: [{ text, pick: "done" }] }), [{ kind: "owner", text }]);
+        await onRunSettled(deps, settledOf("## Still open\n- Staging has no credentials."));
+        expect(recorded[0]?.items[0]?.secret).toBe(true);
+    });
+
+    test("only the chosen rows go, and the untouched ones follow new work even if listed first", async () => {
+        const fresh = item("Add a screenshot", "work");
+        const { deps, asked, recorded } = harness(earlier(stacks, pin), [{ kept: 1 }, { kind: "work", text: fresh.text }]);
+        await onRunSettled(
+            deps,
+            settledOf("Pinned it. I can add a screenshot.", { said: `Zrób też to:\n- ${pin.text} → only on staging\n\nWhat about the rest?` }),
+        );
+        expect(asked[0]?.earlier).toEqual([stacks]);
+        expect(asked[0]?.answers).toEqual([{ text: pin.text, pick: "do", words: "only on staging" }]);
+        expect(recorded[0]?.items).toEqual([fresh, stacks]);
+    });
+
+    test("does not mistake another list, a mere mention or a longer offer for a selection", async () => {
+        const longer = item(`${pin.text} and run the tests`, "work");
+        const { deps, asked, recorded } = harness(earlier(pin, stacks, longer), undefined);
+        await onRunSettled(deps, settledOf("Done.", { said: `For later:\n- ${pin.text}\n\n${wanted(longer)}\n\nWhat about '${stacks.text}'?` }));
+        expect(asked[0]?.earlier).toEqual([pin, stacks]);
+        expect(recorded[0]?.items).toEqual([pin, stacks]);
+    });
+
+    test("an actual failed attempt can return, even without a sorter", async () => {
+        for (const sorted of [undefined, [{ kind: "work", text: pin.text }]] satisfies (Sorted | undefined)[]) {
+            const { deps, recorded } = harness(earlier(pin), sorted);
+            await onRunSettled(deps, settledOf(`## Still open\n- ${pin.text}`, { said: wanted(pin) }));
+            expect(recorded[0]?.items.map(({ text }) => text)).toEqual([pin.text]);
+        }
+    });
+
+    test("a fresh question survives a repeated Done errand, even when it has a new explanation", async () => {
+        const remove = "Delete the test secret on the Secrets page";
+        const { deps, recorded } = harness(conversationEntry({ leftOpenAnswered: [{ text: remove, pick: "done" }] }), [
+            { kind: "owner", text: "Remove the test secret on the Secrets page, since only a person can delete it." },
+            { kind: "yesno", text: "Should I rotate the other key?" },
+        ]);
+        await onRunSettled(deps, settledOf("That closes the secret. Should I rotate the other key?"));
+        expect(recorded[0]?.items.map(({ text }) => text)).toEqual(["Should I rotate the other key?"]);
+    });
+
+    test("mirror-ja45: old questions copied beside a fresh request after a typed answer stay off the list", async () => {
+        const who = item("Is that the right first user?", "owner", "yes-no");
+        const start = item("Should I start with sleep, lid, lock and wake-up?", "owner", "yes-no");
+        const { deps, recorded } = harness(earlier(who, start), [
+            { kind: "yesno", text: who.text },
+            { kind: "yesno", text: start.text },
+            { kind: "ask", text: "Which licence should the release use?" },
+        ]);
+        await onRunSettled(
+            deps,
+            settledOf("Sleep, lock and wake-up are built. Which licence should the release use?", { said: "Go for all of it." }),
+        );
+        expect(recorded[0]?.items.map(({ text }) => text)).toEqual(["Which licence should the release use?"]);
     });
 });
 

@@ -1,3 +1,4 @@
+import { withoutResumeNote } from "@intentic/sandbox-contract/events/resume";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { spokenByPerson } from "@intentic/sandbox-contract/schemas/speaker";
 import type { DomainEventMap } from "../../../../seams/domain-events.js";
@@ -49,7 +50,14 @@ type Asked = Pick<TurnInput, "actor" | "speaker" | "errand" | "prompt">;
 const saidIn = (input: Asked, rows: readonly TranscriptRow[]): string | undefined => {
     const own = ({ speaker, errand }: Pick<Asked, "speaker" | "errand"> | Pick<TranscriptRow, "speaker" | "errand">): boolean => spokenByPerson(speaker) && errand === undefined;
     const written = rows.filter((row) => row.role === "user" && own(row)).map(({ text }) => text);
-    const words = (written.length === 0 && own(input) ? [input.prompt] : written).join("\n\n").trim();
+    // A resumed turn can receive a second message. Its original answer still belongs first, without the restart note.
+    if (own(input)) {
+        const opening = withoutResumeNote(input.prompt);
+        if (written.length === 0 || (opening !== input.prompt && rows[0]?.role === "notice")) {
+            written.unshift(opening);
+        }
+    }
+    const words = written.join("\n\n").trim();
     return words === "" ? undefined : words;
 };
 

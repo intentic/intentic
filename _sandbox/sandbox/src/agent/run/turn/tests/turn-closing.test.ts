@@ -1,4 +1,5 @@
 import { MAIN_MOVED_SOURCE } from "@intentic/sandbox-contract/events/agent-ui";
+import { CONTINUATION_NOTE, RESUME_NOTES, withResumeNote } from "@intentic/sandbox-contract/events/resume";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { TURN_CHECKS_SOURCE } from "../../turn-checks.js";
 import { closingOf, settledOf } from "../settle/turn-closing.js";
@@ -38,6 +39,14 @@ describe("what people wrote to a turn", () => {
 
     test("is what it was sent with, where the sandbox sent it again and drew no message", () => {
         expect(written({ speaker: PERSON, prompt: "Yes" }, [row("Done.", { role: "assistant" })])).toBe("Yes");
+    });
+
+    test("keeps the original reply ahead of a steer on restart, without treating the restart or Continue note as an answer", () => {
+        const prompt = withResumeNote("Do this too:\n- Fix the meters", RESUME_NOTES.restart);
+        expect(written({ speaker: PERSON, prompt }, [notice("restart"), row("And the helper", { speaker: PERSON })])).toBe(
+            "Do this too:\n- Fix the meters\n\nAnd the helper",
+        );
+        expect(written({ speaker: PERSON, prompt: CONTINUATION_NOTE }, [notice("continued")])).toBeUndefined();
     });
 
     test("is nothing where only the sandbox or the app wrote", () => {

@@ -61,8 +61,7 @@ export const useLeftSending = (reads: () => boolean, answeredHere: () => void) =
 
     // What a send takes off the record, before the message goes: from then on a turn streams here, and nothing is held
     // (useLeftOpen). What is skipped goes whatever becomes of the message. An offer taken up stays on it, since the next
-    // closing says whether it was done, and so does a question whose answer is only written into the message box (`written`),
-    // until that is sent.
+    // closing reads the selection from the message that actually ran. A question drafted into the box (`written`) waits too.
     const spend = (from: readonly GivenAnswer[], written: boolean): { readonly text: string; readonly files: readonly PendingAttachment[] } => {
         const text = answersMessage(from) ?? ``;
         const sent = from.filter(({ answer }) => isAnswered(answer));
@@ -131,7 +130,11 @@ export const useLeftSending = (reads: () => boolean, answeredHere: () => void) =
             return doLabel(t(`chat.chatLeftOpen.doAll`));
         }
         const count = Math.max(answered.value.length, 1);
-        return onlySkips.value ? t(`chat.chatLeftOpen.skipCount`, { count }) : sendLabel(t(`chat.chatLeftOpen.send`, { count }, count));
+        if (onlySkips.value) {
+            return t(`chat.chatLeftOpen.skipCount`, { count });
+        }
+        // Offers aren't part of the question counter beside this press.
+        return sendLabel(answered.value.some(({ item }) => isOffer(item)) ? t(`ui.action.send`) : t(`chat.chatLeftOpen.send`, { count }, count));
     });
 
     return {

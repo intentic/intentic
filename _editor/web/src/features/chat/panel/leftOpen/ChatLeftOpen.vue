@@ -41,8 +41,9 @@ const { id, run, forYou, couldDo, items, asks, given, answered, takesAll, sendWo
 
 const only = computed(() => (items.value.length === 1 ? items.value[0] : undefined));
 const waiting = computed(() => given.value.filter(({ item, answer }) => !isOffer(item) && !isAnswered(answer)).map(({ item }) => item));
-/** The question or the offer the line reads now; none once every question has its answer. */
-const current = computed((): LeftOpenItem | undefined => only.value ?? (asks.value ? waiting.value[0] : couldDo.value[0]));
+const unpicked = computed(() => given.value.filter(({ item, answer }) => isOffer(item) && !isAnswered(answer)).map(({ item }) => item));
+/** A question still waiting, or the first offer until the reader has made a selection. */
+const current = computed((): LeftOpenItem | undefined => only.value ?? (takesAll.value ? couldDo.value[0] : waiting.value[0]));
 // Which question this is of those asked; with them all answered, the last.
 const at = computed(() => (current.value === undefined || !asks.value ? forYou.value.length : forYou.value.indexOf(current.value) + 1));
 
@@ -56,9 +57,18 @@ const brief = ({ pick, words, secret, files = [] }: LeftAnswer): string =>
 const line = computed(() => {
     const item = current.value;
     if (item === undefined) {
-        // What was said, for a last look before it goes.
-        const said = given.value.filter(({ item: one }) => !isOffer(one)).map(({ answer }) => brief(answer));
-        return { kind: t(`chat.chatLeftOpen.allAnswered`), title: said.join(` · `), prose: false };
+        // Summarise what Send will take, even after the list closes. An offer already picked is no longer a suggestion.
+        const said = answered.value.map(({ item: one, answer }) => {
+            if (!isOffer(one)) {
+                return brief(answer);
+            }
+            return `${pickWord(answer.pick ?? `do`)} · ${one.text}`;
+        });
+        // The count also includes live cards, answered separately. Never call those answered by this message.
+        const picked = couldDo.value.length - unpicked.value.length;
+        const all = asks.value && picked === 0 && props.needs.total.value === forYou.value.length;
+        const prose = picked === 1 && answered.value.every(({ answer }) => answer.words === `` && !answer.files?.length);
+        return { kind: all ? t(`chat.chatLeftOpen.allAnswered`) : undefined, title: said.join(` · `), prose };
     }
     return { kind: oneKind(item), title: item.text, prose: asks.value || only.value !== undefined };
 });
@@ -169,12 +179,12 @@ const { staged } = usePaneView();
     >
         <!-- What it could also do goes in the same message, so it is offered before that is sent. In its place, why one of the
              answers could not be stored, with nothing sent. -->
-        <template v-if="(secrets.notice.value && !masks) || (current === undefined && couldDo.length > 0)" #detail>
+        <template v-if="(secrets.notice.value && !masks) || (asks && current === undefined && unpicked.length > 0)" #detail>
             <Notice v-if="secrets.notice.value" :of="secrets.notice.value" />
             <button v-else type="button" :class="ui.textButton({ tone: `quiet`, size: `xs`, flush: true }, `flex max-w-full`)" @click="listed = true">
                 <span class="shrink-0">{{ t(`chat.chatLeftOpen.couldAlso`) }}</span>
-                <span class="min-w-0 truncate">{{ couldDo[0]?.text }}</span>
-                <span v-if="couldDo.length > 1" class="shrink-0 tabular-nums">+{{ couldDo.length - 1 }}</span>
+                <span class="min-w-0 truncate">{{ unpicked[0]?.text }}</span>
+                <span v-if="unpicked.length > 1" class="shrink-0 tabular-nums">+{{ unpicked.length - 1 }}</span>
                 <Icon name="chevron-right" class="shrink-0 text-3xs" />
             </button>
         </template>

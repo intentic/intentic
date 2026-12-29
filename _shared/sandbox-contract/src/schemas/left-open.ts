@@ -73,6 +73,43 @@ export type LeftOpenAnswer = z.infer<typeof LeftOpenAnswerSchema>;
 // What the message a card's answers go out in says under an item left without one (`chat.chatLeftOpen.noAnswerYet`), in each
 // language the editor speaks: the sandbox reads that message back, and these words are the card's, not the person's.
 export const LEFT_OPEN_NO_ANSWER: readonly string[] = ["No answer yet.", "Noch keine Antwort.", "Aún sin respuesta.", "Pas encore de réponse.", "Jeszcze bez odpowiedzi."];
+// The heading over the exact offer rows the composer sends (chat.chatLeftOpen.doWith).
+export const LEFT_OPEN_DO_WITH: readonly string[] = ["Do this too:", "Erledige auch das:", "Haz también esto:", "Fais aussi ceci :", "Zrób też to:"];
+
+// A draft can be edited and a scheduled message withdrawn. Only a turn that ran takes up the offers. Match whole
+// rows (leftAnswers.ts), longest first since an offer can itself contain an arrow. A mention is not a selection.
+export const leftOpenInMessage = (said: string, items: readonly LeftOpenItem[]): ReadonlyMap<string, LeftOpenAnswer> => {
+    const sent = new Map<string, LeftOpenAnswer>();
+    if (items.length === 0) {
+        return sent;
+    }
+    const offers = items.filter(({ kind }) => kind !== "owner" && kind !== "rollout").sort((a, b) => b.text.length - a.text.length);
+    let listing = false;
+    let previous = "";
+    for (const line of said.split(/\r?\n/u)) {
+        if (listing && line.startsWith("- ")) {
+            const row = line.slice(2);
+            const offer = offers.find(({ text }) => row === text || row.startsWith(`${text} → `));
+            if (offer !== undefined) {
+                const words = row.slice(offer.text.length + " → ".length).trim();
+                sent.set(offer.id, words === "" ? { pick: "do" } : { pick: "do", words });
+            }
+        } else {
+            // A note on a selected task can wrap onto more lines. A blank line ends the list.
+            listing = LEFT_OPEN_DO_WITH.includes(line) || (listing && line.trim() !== "");
+            if (line.startsWith("→ ")) {
+                const words = line.slice(2).trim();
+                const ask = items.find(({ kind, text, card }) => kind === "owner" && card === undefined && text === previous);
+                if (ask !== undefined && words !== "" && !LEFT_OPEN_NO_ANSWER.includes(words)) {
+                    sent.set(ask.id, { words });
+                }
+            }
+        }
+        previous = line;
+    }
+    return sent;
+};
+
 // A person's answer to what a turn left open, "not needed" among them.
 export const AgentSetAsideLeftOpenSchema = z.object({
     id: z.string().min(1).describe("Which conversation."),

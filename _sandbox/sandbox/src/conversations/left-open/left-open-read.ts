@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { oneLine } from "@intentic/base/one-line";
-import { LEFT_OPEN_NO_ANSWER } from "@intentic/sandbox-contract/schemas/agents";
+import { LEFT_OPEN_NO_ANSWER, leftOpenInMessage, type LeftOpenItem } from "@intentic/sandbox-contract/schemas/agents";
 
 /* THE PART OF A CLOSING THAT SAYS SOMETHING WAS LEFT UNDONE OR ASKS THE READER SOMETHING, read without a model. It gates
    the `left-open` job (a turn whose closing names nothing open and asks nothing, with nothing open before it, asks no
@@ -152,7 +152,11 @@ const SHIPS_ASKED = new RegExp(
     String.raw`^(?:(?:should|shall|can|may|could) (?:i|we)|(?:do you |would you )?(?:want|like) me to|ok(?:ay)?(?: for me)? to)(?: now)? ${STEP}(?: (?:and|or) ${STEP})*(?: (?:it|this|these|them|all of it|(?:the|this|my) (?:work|changes?|branch|fix(?:es)?)))?(?: now| already)?\s*\?$`,
     `iu`,
 );
+// A release reminder worded as an offer after the change was made (seal-c5q2). A separate build task or an
+// instruction to deploy in a particular order is still work.
+const BUILD_AND_SHIP = /^build and (?:re)?deploy (?:the |our )?[\w -]+ (?:site|app|image|build|bundle) so [^.!?]+[.!]?$/iu;
 const SHIPS = [
+    BUILD_AND_SHIP,
     new RegExp(String.raw`^${STEP}(?:$|\s*,|\s+(?:and|or|the|it|this|these|those|your|all|changes?|[\w-]+['’]s)\b)`, `iu`),
     /^(?:rebuild|restart|update)(?:ing)? (?:(?:and|or) \w+ )?(?:the |your )?(?:sandbox|daemon|editor|app|image)(?:$| (?:so|to|for)\b)/iu,
     /^(?:nothing|none of (?:it|this)|it|this|all of (?:it|this))\b.{0,20}\b(?:committed|landed|landing|deployed|pushed|merged|released)\b/iu,
@@ -285,10 +289,22 @@ const sameWord = (one: string, other: string): boolean => {
     return short === long || (short.length >= STEM && long.length - short.length <= ENDING && long.startsWith(short));
 };
 
+// A retelling can add why the reader must do it ("Remove the old key, since only a person can delete it").
+const actionWords = (text: string): string[] =>
+    wordsOf(text.replace(/, (?:since|because) only (?:you|a person) can .+$/iu, "").replaceAll(/\bremove\b/giu, "delete"));
+
 /** Whether a line put to a person already says everything another one does: "Can I restart rog now?" names "Restart rog". */
 export const namedBy = (asked: string, text: string): boolean => {
-    const [known, words] = [wordsOf(asked), wordsOf(text)];
-    return words.length > 0 && words.every((word) => known.some((one) => sameWord(one, word)));
+    const known = actionWords(asked);
+    const includes = (words: string[]): boolean => words.length > 0 && words.every((word) => known.some((one) => sameWord(one, word)));
+    if (includes(actionWords(text))) {
+        return true;
+    }
+    // A single "Shall I fix A and B?" can come with two descriptions of the unfixed bugs (kale-3zjv). Require
+    // the whole name of the bug, not just a shared word like "error", before dropping the extra offer.
+    const bug = /^(?:the )?unfixed (.+?)(?: (?:shown |seen )?(?:when|while|after|that) .+)?$/iu.exec(text)?.[1];
+    const subject = bug === undefined ? [] : wordsOf(bug);
+    return known.includes("fix") && subject.length >= 2 && includes(subject);
 };
 
 /** Whether two lines are about one thing: half the words of the shorter are in the other. Loose, for what must not be missed. */
@@ -300,10 +316,14 @@ export const sameMatter = (one: string, other: string): boolean => {
 // An item the card's own message quotes with no answer under it (web leftAnswers.ts `asked`).
 const UNANSWERED = new RegExp(String.raw`^(.+)\n→ (?:${LEFT_OPEN_NO_ANSWER.map((words) => words.replaceAll(".", String.raw`\.`)).join("|")})$`, "gmu");
 
-/** A person's message as the items its card sent back unanswered, and what they said themselves; undefined where that is nothing. */
-export const readBack = (said: string): { readonly unanswered: readonly string[]; readonly words: string | undefined } => {
+/** The rows the message took up, those explicitly passed over and the words to show the sorter. */
+export const readBack = (said: string, items: readonly LeftOpenItem[]) => {
     const words = said.replaceAll(UNANSWERED, "").trim();
-    return { unanswered: [...said.matchAll(UNANSWERED)].map((match) => match[1] ?? ""), words: words === "" ? undefined : words };
+    return {
+        sent: leftOpenInMessage(said, items),
+        unanswered: [...said.matchAll(UNANSWERED)].map((match) => match[1] ?? ""),
+        words: words === "" ? undefined : words,
+    };
 };
 
 /** An item's id: the same words name the same item, so a later turn re-listing it keeps what was set aside apart. */

@@ -1,6 +1,6 @@
 import "@intentic/testing/dom";
 import { readdirSync, readFileSync } from "node:fs";
-import { LEFT_OPEN_NO_ANSWER, type LeftOpenItem } from "@intentic/sandbox-contract/schemas/agents";
+import { LEFT_OPEN_DO_WITH, LEFT_OPEN_NO_ANSWER, leftOpenInMessage, type LeftOpenItem } from "@intentic/sandbox-contract/schemas/agents";
 import { questionFiles } from "../../drafts/questionDraft";
 import { answersMessage, forgetLeftAnswers, isAnswered, leftAnswer, leftFilesAt, picksOf, setLeftAnswer } from "./leftAnswers";
 
@@ -63,9 +63,27 @@ it(`says which question it leaves unanswered, names no offer left alone, and say
     expect(answersMessage([{ item: DROP, answer: none }, skipped])).toBeUndefined();
 });
 
+it(`reads a sent selection back across a multiline note, stopping before skips and the reader's own list`, () => {
+    const next: LeftOpenItem = { id: `w2`, kind: `work`, text: `${DOCS.text} → Examples` };
+    const skipped: LeftOpenItem = { id: `w3`, kind: `work`, text: `Add a screenshot` };
+    const message = answersMessage([
+        { item: DROP, answer: { pick: `yes`, words: `` } },
+        { item: SIGN, answer: { pick: undefined, words: `` } },
+        { item: DOCS, answer: { pick: `do`, words: `Keep it short.\nOne sentence.` } },
+        { item: next, answer: { pick: `do`, words: `` } },
+        { item: skipped, answer: { pick: `skip`, words: `` } },
+    ]);
+    const sent = leftOpenInMessage(`${message}\n\nFor later:\n- ${skipped.text}`, [DROP, SIGN, DOCS, next, skipped]);
+    expect([...sent.keys()]).toEqual([DROP.id, DOCS.id, next.id]);
+    expect(sent.get(next.id)).toEqual({ pick: `do` });
+});
+
 // The sandbox reads the message back, and tells an item with no answer by these words (its left-open-read.ts readBack).
-it(`says an item has no answer in words the sandbox knows, in every language`, () => {
+it(`marks unanswered questions and selected work in words the sandbox knows, in every language`, () => {
     const locales = new URL(`../../../../app/i18n/locales/`, import.meta.url);
-    const said = readdirSync(locales).map((file): string => JSON.parse(readFileSync(new URL(file, locales), `utf8`)).chat.chatLeftOpen.noAnswerYet);
-    expect(said.toSorted()).toEqual(LEFT_OPEN_NO_ANSWER.toSorted());
+    const words = readdirSync(locales).map(
+        (file): { noAnswerYet: string; doWith: string } => JSON.parse(readFileSync(new URL(file, locales), `utf8`)).chat.chatLeftOpen,
+    );
+    expect(words.map(({ noAnswerYet }) => noAnswerYet).toSorted()).toEqual(LEFT_OPEN_NO_ANSWER.toSorted());
+    expect(words.map(({ doWith }) => doWith).toSorted()).toEqual(LEFT_OPEN_DO_WITH.map((heading) => `${heading}\n{items}`).toSorted());
 });

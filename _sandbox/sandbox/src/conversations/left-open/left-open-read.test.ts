@@ -130,6 +130,7 @@ describe("leftOpenLines", () => {
 // Items sorted from this workspace's closings of 2026-12-21 and 22.
 describe("onlyShips", () => {
     test.each([
+        "Build and deploy the public demo site so the new view appears there.",
         "Commit changes",
         "Commit and deploy the documentation changes",
         "landing, commit, rebuild, deploy",
@@ -146,6 +147,8 @@ describe("onlyShips", () => {
     });
 
     test.each([
+        "Build and deploy the public demo site before the new image",
+        "Build a new demo site and deploy it",
         "Commit box still shows the old subject",
         "Push button does nothing on a detached checkout",
         "Land strip hides its button on touch",
@@ -248,6 +251,7 @@ test("a conversation is named by its handle", () => {
 
 describe("namedBy", () => {
     test.each([
+        ["Delete the test secret on the Secrets page", "Remove the test secret on the Secrets page, since only a person can delete it."],
         ["Should the old column be dropped?", "Drop the old column"],
         ["Can I cancel last night's nightly run (51927016070)?", "Cancel last night's nightly run 51927016070"],
         ["Czy mam usunąć starą kolumnę?", "Usunąć starą kolumnę"],
@@ -258,6 +262,8 @@ describe("namedBy", () => {
     test.each([
         ["Should the old column be dropped?", "Drop the old column and its index"],
         ["Which variant should it use: A, B or C?", "Fix the seam on Workspace"],
+        ["Shall I fix the upload error?", "The unfixed error shown when signing in."],
+        ["Shall I fix the upload error?", "The unfixed upload error on another server."],
         ["Can I do it?", "Do it for all"],
     ])("%s does not name %s", (asked, text) => {
         expect(namedBy(asked, text)).toBe(false);

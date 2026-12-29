@@ -170,11 +170,22 @@ describe(`offers alone`, () => {
         await pick(PROGRESS, `Skip`);
         expect(sent()).toEqual([]);
         expect(listedButton(`Do all`)).toBeUndefined();
-        await pressListed(`Send 2 answers`);
+        await pressListed(`Send`);
         expect(sent()).toEqual([`Do this too:\n- ${EXCEL.text}\n\nNot needed:\n- ${PROGRESS.text}`]);
         expect(aside()).toEqual([[`w2`]]);
         // With how it was answered, so the next closing that mentions it does not offer it again.
         expect(answered()).toEqual([{ w2: { pick: `skip`, words: `` } }]);
+    });
+
+    it(`shows the actual selection after closing the list, even if it wasn't the first offer`, async () => {
+        const { words, open, pick, press, sent } = draw([EXCEL, PROGRESS]);
+        await open();
+        await pick(PROGRESS, `Do it`);
+        await open();
+        expect(words()).toContain(`Do it · Show progress`);
+        expect(words()).not.toContain(EXCEL.text);
+        await press(`Send`);
+        expect(sent()).toEqual([`Do this too:\n- ${PROGRESS.text}`]);
     });
 
     it(`start no turn when every one picked is turned down`, async () => {
@@ -194,7 +205,7 @@ describe(`offers alone`, () => {
         field!.value = `only the big ones`;
         field!.dispatchEvent(new Event(`input`));
         await nextTick();
-        await pressListed(`Send answer`);
+        await pressListed(`Send`);
         expect(sent()).toEqual([`Do this too:\n- ${EXCEL.text} → only the big ones`]);
     });
 
@@ -290,7 +301,7 @@ describe(`with something asked`, () => {
         expect(listedButton(`Send answer`)?.disabled).toBe(true);
         await pick(DROP, `No`);
         await pick(EXCEL, `Do it`);
-        await pressListed(`Send 2 answers`);
+        await pressListed(`Send`);
         expect(sent()).toEqual([`${DROP.text}\n→ No.\n\n${SIGN.text}\n→ No answer yet.\n\nDo this too:\n- ${EXCEL.text}`]);
         expect(aside()).toEqual([[`q1`]]);
         expect([DROP, EXCEL].some((item) => isAnswered(leftAnswer(`c1`, item)))).toBe(false);
@@ -320,6 +331,23 @@ describe(`with something asked`, () => {
         expect(button(`Send answer`)?.disabled).toBe(false);
         await press(/^Could also do/u);
         expect(listed()).toContain(PROGRESS.text);
+    });
+
+    it(`offers only untouched work beside a summary of the answers about to go out`, async () => {
+        const { words, open, pick, press, sent } = draw([DROP, EXCEL, PROGRESS]);
+        await press(`Yes`);
+        await open();
+        await pick(EXCEL, `Do it`);
+        await open();
+        expect(words()).toContain(`Yes · Do it · Stream the Excel export`);
+        expect(words()).not.toContain(`All answered`);
+        expect(words()).toMatch(/Could also do\s*Show progress/u);
+        await open();
+        await pick(PROGRESS, `Skip`);
+        await open();
+        expect(words()).not.toContain(`Could also do`);
+        await press(`Send`);
+        expect(sent()).toEqual([`${DROP.text}\n→ Yes.\n\nDo this too:\n- ${EXCEL.text}\n\nNot needed:\n- ${PROGRESS.text}`]);
     });
 
     // A message takes the turn, and the answers given so far were lost with the questions: until 2026-12-28 still with one
