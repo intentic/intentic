@@ -8,9 +8,11 @@ import { SANDBOX } from "./runRows";
    - The page opens on every place, and the index narrows it: what runs anywhere, what needs somebody, or one place. It
      is never a step before the page, and a later visit does not reopen on it: "is anything running?" answered for one
      computer alone would be wrong without saying so.
-   - A row's number is how many apps are there, those waiting for a computer that is asleep included, and its point says the most urgent thing among them: red where
-     something fell over, amber where an installer asks, green where something runs. No point is nothing running, so a
-     computer that is merely online never looks like one that is busy. */
+   - A row's number is the rail tile's own (runBadge.ts), for its part of the lanes: what fell over, else what runs. How many
+     apps are there was the number until 2026-12-28, and "25" led nobody anywhere while the tile's "1" was nowhere on the page.
+   - A row's point is about the programs with a window, which the tile does not count: red where one's last open or install
+     failed, amber where an installer asks, green where one is open and nothing on the row says a number. No mark is nothing
+     going on, so a computer that is merely online never looks like one that is busy. */
 
 // One place with everything on it: its lane, and the programs installed there.
 export interface RunPlace {
@@ -48,20 +50,15 @@ const programNeeds = (item: DockItem): boolean => item.problem !== undefined || 
 
 export type PointTone = `danger` | `warning` | `success`;
 
-export interface Tally {
-    readonly count: number;
-    readonly tone: PointTone | undefined;
-}
-
-export const tallyOf = ({ lane, dock }: RunPlace): Tally => {
-    const count = lane.active.length + lane.idle.length + dock.length;
-    if (lane.active.some(itemNeeds) || dock.some((item) => item.problem !== undefined)) {
-        return { count, tone: `danger` };
+// The most urgent thing the programs of a place say.
+export const pointOf = ({ dock }: Pick<RunPlace, `dock`>): PointTone | undefined => {
+    if (dock.some((item) => item.problem !== undefined)) {
+        return `danger`;
     }
     if (dock.some(asks)) {
-        return { count, tone: `warning` };
+        return `warning`;
     }
-    return { count, tone: lane.active.some(itemRuns) || dock.some((item) => item.running) ? `success` : undefined };
+    return dock.some((item) => item.running) ? `success` : undefined;
 };
 
 const keep = (place: RunPlace, runs: (item: RunItem) => boolean, programs: (item: DockItem) => boolean): RunPlace => ({
@@ -102,27 +99,27 @@ export interface NowItem {
     readonly item: RunItem;
 }
 
-// THE PAGE OF EVERY PLACE OPENS ON WHAT ITS TILE COUNTS (2026-12-28). The rail's badge (runBadge.ts) is the failures and the
-// programs up on every lane, and one of them on the third computer down was under everything that could be started before
-// it, with nothing at the top of the page to say so. So they lead it together, the most urgent first, and are on no lane
-// under it: one row each. The sandbox with nothing left has no card; a computer like that is a line (isQuiet). A page of
-// one place needs none of it, since what runs there already leads its lane.
-export const nowFirst = (places: readonly RunPlace[]): { readonly now: readonly NowItem[]; readonly places: readonly RunPlace[] } => {
-    if (places.length < 2) {
-        return { now: [], places };
-    }
+// THE PAGE OPENS ON WHAT ITS TILE COUNTS (2026-12-28). The rail's badge is the failures and the programs up on every lane,
+// and one of them on the third computer down was under everything that could be started before it, with nothing at the top
+// to say so. So they lead the page, under the names their rows have in the index, and are on no lane below: one row each.
+// The sandbox with nothing left has no card, nor has a computer, unless the page keeps it as a line (`computers`, isQuiet).
+export interface Led {
+    readonly needs: readonly NowItem[];
+    readonly running: readonly NowItem[];
+    readonly places: readonly RunPlace[];
+}
+export const nowFirst = (places: readonly RunPlace[], computers: boolean): Led => {
+    const now = places
+        .flatMap(({ lane }) => lane.active.map((item): NowItem => ({ place: lane.place, block: lane.block, item })))
+        .toSorted((left, right) => byState(left.item, right.item));
     return {
-        now: places
-            .flatMap(({ lane }) => lane.active.map((item): NowItem => ({ place: lane.place, block: lane.block, item })))
-            .toSorted((left, right) => byState(left.item, right.item)),
+        needs: now.filter(({ item }) => itemNeeds(item)),
+        running: now.filter(({ item }) => !itemNeeds(item)),
         places: places
             .map((place): RunPlace => ({ ...place, lane: { ...place.lane, active: [] } }))
-            .filter((place) => place.lane.place !== SANDBOX || holds(place)),
+            .filter((place) => holds(place) || (computers && place.lane.place !== SANDBOX)),
     };
 };
-
-// How many apps a view lists: what its row in the index counts.
-export const countOf = (places: readonly RunPlace[]): number => places.reduce((sum, place) => sum + tallyOf(place).count, 0);
 
 // A computer with nothing to press beside the others: one line among those like it, rather than a card saying so. What
 // waits for one that takes no run now is a count on that line, unless it runs from here and can be pressed all the same.

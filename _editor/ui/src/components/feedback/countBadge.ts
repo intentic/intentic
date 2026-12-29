@@ -7,7 +7,7 @@ import type { IconName } from "../../icons/iconSets.js";
 //
 // THE PLATE SAYS SOMETHING WAITS FOR A PERSON. How many a list holds is a plain number beside its name, never this: a tab
 // takes the plate only for an option with a `tone` (SegmentedControl.vue). `neutral` is a tile's inventory, whose corner
-// has no word for a plain number to stand beside.
+// has no word for a plain number to stand beside, and the same chip where the page it opens leads to what it counted.
 
 export type CountBadgeTone = "neutral" | "info" | "warning" | "danger";
 

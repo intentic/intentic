@@ -1,6 +1,7 @@
 import type { AppJob, InstalledApp } from "@intentic/sandbox-contract/schemas/native-apps";
 import type { DockItem } from "./apps/nativeApps";
-import { isQuiet, nowFirst, type RunPlace, type RunScope, scopeOf, showOf, tallyOf, viewOf } from "./runIndex";
+import { failedBadgeOf, goingBadgeOf, runBadgeOf } from "./runBadge";
+import { isQuiet, nowFirst, pointOf, type RunPlace, type RunScope, scopeOf, showOf, viewOf } from "./runIndex";
 import type { RunItem, RunState } from "./runLanes";
 import { type RunRow, SANDBOX } from "./runRows";
 
@@ -72,32 +73,50 @@ test.each<[string, RunScope, string, unknown[]]>([
     expect(names(viewOf(PLACES, scope, query))).toEqual(listed);
 });
 
-test(`the page of every place opens on what runs or fell over anywhere, the most urgent first, and lists it nowhere else`, () => {
-    const { now, places } = nowFirst(PLACES);
-    expect(now.map(({ place: at, item: { row: app } }) => [at, app?.name])).toEqual([
-        [`rog`, `server`],
-        [`rog`, `client`],
-        [SANDBOX, `web`],
+const led = (items: readonly { place: string; item: RunItem }[]): unknown[] => items.map(({ place: at, item: { row: app } }) => [at, app?.name]);
+
+test(`the page opens on what fell over and what runs anywhere, and lists it nowhere else`, () => {
+    const { needs, running, places } = nowFirst(PLACES, true);
+    expect([led(needs), led(running)]).toEqual([
+        [[`rog`, `server`]],
+        [
+            [`rog`, `client`],
+            [SANDBOX, `web`],
+        ],
     ]);
     expect(names(places)).toEqual([[SANDBOX, `Firefox`, `GIMP`, `check`], [`rog`], [`omen`]]);
-    // A computer with nothing left is a line among those like it.
+    // A computer with nothing left is a line among those like it; on a page with no such lines it is not there.
     expect(places.map(isQuiet)).toEqual([false, true, true]);
+    expect(names(nowFirst(PLACES, false).places)).toEqual([[SANDBOX, `Firefox`, `GIMP`, `check`]]);
+    // The sandbox with nothing left to list has no card either way.
+    expect(names(nowFirst([place(SANDBOX, [item(`web`, `running`)]), place(`omen`, [], [item(`check`)])], true).places)).toEqual([[`omen`, `check`]]);
 });
 
-test(`the sandbox with nothing left to list has no card, and a page of one place keeps its own order`, () => {
-    const busy = [place(SANDBOX, [item(`web`, `running`)]), place(`omen`, [], [item(`check`)])];
-    expect(names(nowFirst(busy).places)).toEqual([[`omen`, `check`]]);
-    const alone = busy.slice(0, 1);
-    expect(nowFirst(alone)).toEqual({ now: [], places: alone });
-});
-
-test(`a place points at the most urgent thing on it: a failure, then a question, then what runs`, () => {
-    expect(PLACES.map(tallyOf)).toEqual([
-        { count: 4, tone: `success` },
-        { count: 2, tone: `danger` },
-        { count: 0, tone: undefined },
+test(`every number is a part of the tile's, and is how many rows it leads to`, () => {
+    const lanes = [...PLACES.map(({ lane }) => lane), place(`z440`, [item(`site`, `running`), item(`feed`, `unknown`)]).lane];
+    const chip = (badge: ReturnType<typeof runBadgeOf>) => [badge?.count, badge?.tone];
+    const { needs, running } = nowFirst(
+        lanes.map((lane) => ({ lane, dock: [] })),
+        true,
+    );
+    expect([chip(failedBadgeOf(lanes)), chip(goingBadgeOf(lanes))]).toEqual([
+        [needs.length, `danger`],
+        [running.length, `neutral`],
     ]);
+    // The tile leads with the failure; so does the place it is on, and the others say what runs there.
+    expect(chip(runBadgeOf(lanes))).toEqual([1, `danger`]);
+    expect(lanes.map((lane) => chip(runBadgeOf([lane])))).toEqual([
+        [1, `neutral`],
+        [1, `danger`],
+        [undefined, undefined],
+        [2, `neutral`],
+    ]);
+});
+
+test(`a place's point is about its programs: one that failed, then one that asks, then one that is open`, () => {
     // SAFETY: a stub, only its phase is read here.
     const asking = program(`Steam`, { job: { phase: `waiting` } as AppJob });
-    expect(tallyOf(place(`rog`, [item(`web`, `running`)], [], [asking])).tone).toBe(`warning`);
+    const broken = program(`Krita`, { problem: `It would not open` });
+    expect(PLACES.map(pointOf)).toEqual([`success`, undefined, undefined]);
+    expect([pointOf({ dock: [program(`GIMP`, { running: true }), asking] }), pointOf({ dock: [asking, broken] })]).toEqual([`warning`, `danger`]);
 });

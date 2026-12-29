@@ -10,6 +10,8 @@ import AppDock from "./apps/AppDock.vue";
 import { blockWords, placeGlyph, placeName } from "./apps/appWords";
 import { appPlaceOfLane } from "./apps/nativeApps";
 import { APPS_STATE } from "./apps/useNativeApps";
+import RunBadge from "./RunBadge.vue";
+import { runBadgeOf } from "./runBadge";
 import RunHere from "./RunHere.vue";
 import type { RunPlace } from "./runIndex";
 import RunItemRow from "./RunItemRow.vue";
@@ -28,6 +30,8 @@ const { place, showRepo, on } = defineProps<{
 }>();
 
 const lane = computed(() => place.lane);
+// The number its row in the index has, while what it counts is on this card. A search's answer is a part of that.
+const badge = computed(() => (on === `part` ? undefined : runBadgeOf([lane.value])));
 
 const apps = inject(APPS_STATE, undefined);
 const appsState = computed(() => apps?.value);
@@ -57,8 +61,9 @@ const onlyElsewhere = computed(() => empty.value && elsewhere.value.length > 0);
             <template #label>
                 <span class="inline-flex items-center gap-2"><Icon :name="placeGlyph(lane.place, appsState)" class="text-muted" />{{ placeName(lane.place) }}</span>
             </template>
-            <template v-if="lane.block !== undefined || onlyElsewhere" #info>
-                <span class="ml-2 min-w-0 truncate text-2xs" :class="toneInk(lane.block === undefined || lane.block === `offline` ? `neutral` : `warning`)">
+            <template v-if="badge !== undefined || lane.block !== undefined || onlyElsewhere" #info>
+                <RunBadge :badge="badge" />
+                <span v-if="lane.block !== undefined || onlyElsewhere" class="ml-2 min-w-0 truncate text-2xs" :class="toneInk(lane.block === undefined || lane.block === `offline` ? `neutral` : `warning`)">
                     {{ lane.block === undefined ? t(`run.view.elsewhere`) : blockWords(lane.block) }}
                 </span>
             </template>

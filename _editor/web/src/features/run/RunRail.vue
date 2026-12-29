@@ -1,19 +1,21 @@
-<!-- THE INDEX beside the lanes: every app, what runs, what needs somebody, then each place apps run, with how many are
-     there and a point for the most urgent of them (runIndex.ts). A way around the page, never a step before it. Typing
-     finds an app across every place. Too narrow for a column, it is one line of tabs over the lanes, the counts on them of
-     what runs and what needs somebody, beside the same field; a phone has room for one of the two, the field while an app
-     is looked for. -->
+<!-- THE INDEX beside the lanes: every app, what needs somebody, what runs, then each place apps run. A row's number is its
+     part of the badge on the tile that led here, in the same chip, so the tile's number is followed to the row it is about;
+     a point is about programs with a window, which that number leaves out (runIndex.ts). A way around the page, never a step
+     before it. Typing finds an app across every place. Too narrow for a column, it is one line of tabs over the lanes, the
+     same numbers on them, beside the same field; a phone has room for one of the two, the field while an app is looked
+     for. -->
 <script setup lang="ts">
 import { Button, Icon, type NavGroup, NavRail, Row, SearchBar, SegmentedControl, toneDot, ui, useCompact, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, ref } from "vue";
+import RunBadge from "./RunBadge.vue";
 import type { PointTone, RunScope } from "./runIndex";
 import type { IndexEntry } from "./useRunIndex";
 
 const t = useT();
 
 const { whole, places, scope } = defineProps<{
-    /** Everything, what runs, what needs somebody. */
+    /** Everything, what needs somebody, what runs. */
     whole: readonly IndexEntry[];
     places: readonly IndexEntry[];
     /** The entry the page shows now, by its key. */
@@ -37,15 +39,20 @@ const go = (entry: IndexEntry): void => {
 
 const pointWords = (tone: PointTone): string => (tone === `success` ? t(`run.view.running`) : t(`run.view.needsAttention`));
 
-// The same index as tabs. Everything and a place say no count there: the lanes under them are the count.
+// The same index as tabs: a plain number for what runs, a plate in its tone for what needs somebody, and the attention mark
+// where that is a program, which has no number.
 const tabs = computed(() =>
-    [...whole, ...places].map((entry) => ({
-        value: entry.key,
-        label: entry.label,
-        ...(entry.scope.kind === `running` || entry.scope.kind === `needs` ? { badge: entry.count } : {}),
-        // What runs is an inventory; what needs somebody wears the plate, in the point's own tone.
-        ...(entry.tone === `danger` || entry.tone === `warning` ? { tone: entry.tone } : {}),
-    })),
+    [...whole, ...places].map((entry) => {
+        const { badge, point } = entry;
+        const base = { value: entry.key, label: entry.label };
+        if (badge?.tone === `danger`) {
+            return { ...base, badge: badge.count, tone: `danger` as const };
+        }
+        if (point === `danger` || point === `warning`) {
+            return { ...base, mark: `exclamation-circle` as const, tone: point };
+        }
+        return { ...base, badge: badge?.count };
+    }),
 );
 const picked = computed({
     get: () => scope,
@@ -95,7 +102,7 @@ const leave = (): void => {
                 as="button"
                 density="dense"
                 class="rounded-md"
-                :class="entry.blocked === undefined ? `` : `opacity-60`"
+                :class="entry.blocked === undefined ? `` : `*:first:opacity-60`"
                 :icon="entry.icon"
                 :title="entry.label"
                 :selected="!searching && entry.key === scope"
@@ -103,14 +110,14 @@ const leave = (): void => {
                 @click="go(entry)"
             >
                 <template #meta>
-                    <span class="flex items-center gap-1.5">
+                    <span class="flex items-center gap-2">
                         <span
-                            v-if="entry.tone !== undefined"
-                            :class="toneDot(entry.tone, `size-1.5 rounded-full`)"
+                            v-if="entry.point !== undefined"
+                            :class="toneDot(entry.point, `size-1.5 rounded-full`)"
                             role="img"
-                            :aria-label="pointWords(entry.tone)"
+                            :aria-label="pointWords(entry.point)"
                         />
-                        <template v-if="entry.count > 0">{{ entry.count }}</template>
+                        <RunBadge :badge="entry.badge" />
                     </span>
                 </template>
             </Row>
