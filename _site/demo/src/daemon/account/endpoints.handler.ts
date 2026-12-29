@@ -1,6 +1,7 @@
 import type { EndpointToolCalls, ToolCallCheck } from "@intentic/sandbox-contract/contracts/endpoints.contract";
-import { demoLocalModelFit, demoStartPrefetch } from "../../fixture/sandbox";
-import { endpointBalance, endpointLargerWindow, endpointModels, ollamaConnection } from "./capabilities";
+import { demoStartPrefetch } from "../../fixture/sandbox";
+import { capabilityList, endpointBalance, endpointLargerWindow, endpointModels, ollamaConnection } from "./capabilities";
+import { deleteDemoWeights, demoFit, demoServesModels } from "./localModels";
 import type { Doors } from "../doors";
 
 // Each model's tool-call test as the daemon keeps it: the open-weights pair splits (gpt-oss writes its call out in its
@@ -39,19 +40,21 @@ export const endpointsDoors = {
         pressedAt.set(`${id}/${model}`, Date.now());
         return demoToolCalls(id);
     },
-    // What the connect view's local lane draws: a 32 GB laptop with nothing downloaded yet.
-    localModelFit: () => demoLocalModelFit(),
+    // What the Local models card draws: a 32 GB laptop with nothing downloaded yet, unless the address asks for more.
+    localModelFit: () => demoFit(capabilityList().capabilities),
     // Nothing is really fetched here; the press flips the fixture so the lane draws the state it has the most to say
     // about — a transfer under way, with the Stop that declines it.
     localModelPrefetch: ({ action }) => demoStartPrefetch(action === `start`),
-    // Nothing is on disk here to delete: the press answers with the lane as it already was, the instant model's
-    // transfer stopped.
-    localModelDelete: () => {
+    localModelDelete: ({ model }) => {
         demoStartPrefetch(false);
-        return demoLocalModelFit();
+        deleteDemoWeights(model);
+        return demoFit(capabilityList().capabilities);
     },
     // Ollama on the laptop, serving two models: offered until a connection points at it, which the scan then names.
     hostServers: () => {
+        if (!demoServesModels) {
+            return { servers: [] };
+        }
         const capability = ollamaConnection();
         const server = { kind: `ollama` as const, label: `Ollama`, baseUrl: `http://host.docker.internal:11434/v1`, models: [`qwen3:32b`, `llama3.2:latest`] };
         return { servers: [capability === undefined ? server : { ...server, capability }] };

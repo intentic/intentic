@@ -469,8 +469,15 @@ export const CapabilityStatusSchema = z.object({
         .describe(
             "True while something under way will move this on its own: a start, a download, a pairing code waiting to be typed. Absent when only a person can move it, or a pushed change will say when it moved.",
         ),
+    progress: z
+        .object({ received: z.number().int().nonnegative(), total: z.number().int().positive() })
+        .optional()
+        .describe("How far a download under way is, in bytes. Absent when nothing is downloading, or its size is not known yet."),
 });
 export type CapabilityStatus = z.infer<typeof CapabilityStatusSchema>;
+// What a local model's status `code` can say, for a page that says it in words of its own: put away while nobody used it
+// and back with the next message, stopped by itself, or refused because the sandbox has not the memory.
+export const LOCAL_MODEL_CODES = { asleep: "asleep", stopped: "stopped", memory: "memory" } as const;
 // The list row: manifest entry plus live status, secrets never returned. `secrets` names which config keys hold a
 // credential without carrying it, since `config` alone can't distinguish a blank field from one already holding a value
 // the browser isn't shown.

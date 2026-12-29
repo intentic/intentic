@@ -156,18 +156,18 @@ is a default, though, and a model chosen for the turn wins.
   draws, or an image model on a connection (OpenRouter, any OpenAI-compatible server), used only while the rung holds it
   because each picture is paid for. Records ▸ Usage shows **Cost by job**.
 - **Speech** is no job. Dictation and spoken replies run on models of this sandbox, downloaded on first use and listed
-  (and deleted) under Sandbox ▸ Models ▸ **Local models** ▸ **Voice**. A connection's speech or transcription model, or
+  (and deleted) under Sandbox ▸ Models ▸ **Local models** ▸ **Memory and downloads** (Advanced). A connection's speech or transcription model, or
   ElevenLabs, Cartesia or Deepgram with a stored key, is chosen in Agent ▸ Tools ▸ **Speech providers**. This sandbox
   does it instead when that fails, or when the privacy shield would mask what is sent. The wake word never leaves it.
   **Spoken replies** is the job that writes the short text to be spoken.
 - A **decision model** answers a question by picking one of the answers it is given, with how sure it is, and writes
-  nothing, so no chat and no run can use one. Sandbox ▸ Models ▸ **Local models** recommends one model for coding and one
-  for decisions (d1 2B) that this machine has room for, run on its processor side by side. **Add model** (Advanced) has
-  the others, d3 nano among them. **New chat routing**, **Subagent
-  sizing** and **Loop verdicts** ask it first, wherever they are placed, and their chips say so ("d1 2B first"). An
-  answer it is unsure of goes to the next model on the rung. On **Loop verdicts** it can only send a loop on, never end
-  it. It never picks an account, and **Safety judge** never asks one. A decision model an endpoint serves (Ollama, LM
-  Studio, OpenRouter) is added to a rung by hand.
+  nothing, so no chat and no run can use one. Sandbox ▸ Models ▸ **Local models** offers one model for **Chats and
+  coding** and one for **Quick decisions** (d1 2B) that this machine has room for, run on its processor side by side.
+  **Add model** (Advanced) has the others, d3 nano among them. **New chat routing**, **Subagent sizing** and **Loop
+  verdicts** ask it first, wherever they are placed, and their chips say so ("d1 2B first"). An answer it is unsure of
+  goes to the next model on the rung. On **Loop verdicts** it can only send a loop on, never end it. It never picks an
+  account, and **Safety judge** never asks one. A decision model an endpoint serves (Ollama, LM Studio, OpenRouter) is
+  added to a rung by hand.
 - What is connected at all is Sandbox ▸ Models: every account, subscription, local model and endpoint, and what needs a
   person (sign in again, verify, an admin's seat). Connecting is the owner's: send them there. A static key (Cursor,
   Devin, Z.ai, Meta, an endpoint) and a connector card can be kept in the **connections hub** on the owner's computer

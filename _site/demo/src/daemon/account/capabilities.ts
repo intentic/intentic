@@ -18,6 +18,7 @@ import { derivedModelId } from "@intentic/sandbox-contract/models/endpoints/wind
 import type { SandboxHandlerOutput } from "@intentic/sandbox-contract/protocol/procedure-types";
 import { demoCapabilities } from "../../fixture/sandbox";
 import { demoMode } from "../../mode";
+import { demoDownloadBegun, demoLocalModels, watchDemoDownload } from "./localModels";
 import { forgetConnection, vaultConnection } from "./secrets";
 import { pushRuntime } from "../runtimePush";
 
@@ -35,7 +36,7 @@ const OFFICE_GPU: CapabilitySummary = {
 };
 
 let held: CapabilitySummary[] | undefined;
-const connections = (): CapabilitySummary[] => (held ??= [...demoCapabilities(), ...(demoMode.id === `full` ? [OFFICE_GPU] : [])]);
+const connections = (): CapabilitySummary[] => (held ??= [...demoCapabilities(), ...demoLocalModels(), ...(demoMode.id === `full` ? [OFFICE_GPU] : [])]);
 
 // What the workspace asks for, from what is checked out: the shop's web app ships PostHog and deploys to Cloudflare.
 const RECOMMENDED: CapabilityRecommendation[] = [
@@ -117,6 +118,8 @@ const statusAfterApply = (capability: Capability): CapabilityStatus => {
             return { state: `pending`, detail: `click Connect and scan the code with that phone's camera` };
         case `webext`:
             return { state: `pending`, detail: `click Connect and install the extension in that browser` };
+        case `localmodel`:
+            return demoDownloadBegun(capability.config.model);
         default:
             return { state: `active` };
     }
@@ -153,6 +156,19 @@ const APPLY_STEP_MS = 500;
 // Puts a row in the manifest, replacing one with the same id.
 const write = (row: CapabilitySummary, replacing: boolean): void => {
     held = replacing ? connections().map((candidate) => (candidate.id === row.id ? row : candidate)) : [...connections(), row];
+    if (row.kind === `localmodel` && row.status.settling === true) {
+        watchDemoDownload(String(row.config[`model`]), (status) => tellStatus(row.id, status));
+    }
+};
+
+// A row's status moved by itself; false once the row is gone.
+const tellStatus = (id: string, status: CapabilityStatus): boolean => {
+    if (!connections().some((row) => row.id === id)) {
+        return false;
+    }
+    held = connections().map((row): CapabilitySummary => (row.id === id ? { ...row, status } : row));
+    pushRuntime(`capabilities`);
+    return true;
 };
 
 /** POST /capabilities: streams the apply a line at a time, stores the connection once it succeeded, and answers a step

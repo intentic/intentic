@@ -6,13 +6,14 @@ import type { LargerWindow } from "@intentic/sandbox-contract/contracts/endpoint
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
-import { nextTick } from "vue";
+import { nextTick, ref } from "vue";
 import { fakeSandboxRpc } from "../../../../testing/sandboxRpcFake";
 import { mounting } from "../../../../testing/mounting";
+import { PAGE_DETAIL } from "../../../../parts/sandbox/detailLevel";
 
 const draw = mounting();
 
-jest.doMock(`vue-router`, () => ({ RouterLink: { template: `<a><slot /></a>` } }));
+jest.doMock(`vue-router`, () => ({ RouterLink: { template: `<a><slot /></a>` }, useRouter: () => ({ push: jest.fn() }) }));
 
 // The sandbox on screen, with a daemon that answers the one call the press makes. No daemon is reachable here, so the
 // server's list is never fetched: the row reads what the editor's cache already holds for it, as it does on a page
@@ -41,7 +42,8 @@ const LLAMA = row(`llama3.2:latest`, 4_096, 131_072);
 const QWEN = row(`qwen3:32b`, 4_096, 40_960);
 
 const made: string[] = [];
-const mounted = (models: readonly Model[], ownServer = true): HTMLElement => {
+const SIMPLE = { key: PAGE_DETAIL, value: { level: ref(`simple`), land: () => undefined } };
+const mounted = (models: readonly Model[], { simple = false }: { simple?: boolean } = {}): HTMLElement => {
     queryClient.setQueryData<LargerWindow[`catalog`]>(KEY, { models: [...models], default: models[0]?.id ?? `` });
     return draw(OwnServerRow, {
                 provider: `endpoint/ollama`,
@@ -49,9 +51,9 @@ const mounted = (models: readonly Model[], ownServer = true): HTMLElement => {
                 state: `connected`,
                 note: `Your own server`,
                 manage: `/manage`,
-                ownServer,
+                ownServer: true,
                 onMade: (provider: string) => made.push(provider),
-            }, { plugins: [(app) => app.use(PrimeVue), (app) => app.use(VueQueryPlugin, { queryClient })] });
+            }, { provides: simple ? [SIMPLE] : [], plugins: [(app) => app.use(PrimeVue), (app) => app.use(VueQueryPlugin, { queryClient })] });
 };
 
 const rung = (el: HTMLElement, model: string, tokens: number): HTMLButtonElement | null =>
@@ -103,4 +105,29 @@ it(`says what the server answered under the model when the copy could not be mad
     // Nothing was made, so the rung is still there to press.
     expect(rung(el, `llama3.2:latest`, 32_768)).not.toBeNull();
     expect(made).toEqual([]);
+});
+
+// Simple names no window: its one press copies each model that has none, at the size a chat takes, or at the most the
+// model was trained for where that is less.
+it(`gives every model that cannot chat the room in one press, passing over one that has a copy`, async () => {
+    const llamaCopy = row(`llama3.2:latest-intentic-64k`, 65_536, 131_072);
+    const mistral = row(`mistral:7b`, 4_096, 131_072);
+    const mistralCopy = row(`mistral:7b-intentic-64k`, 65_536, 131_072);
+    const qwenCopy = row(`qwen3:32b-intentic-40k`, 40_960, 40_960);
+    largerWindow.mockImplementationOnce(async () => ({ model: mistralCopy.id, catalog: { models: [LLAMA, llamaCopy, mistral, mistralCopy, QWEN], default: LLAMA.id } }));
+    largerWindow.mockImplementationOnce(async () => ({ model: qwenCopy.id, catalog: { models: [LLAMA, llamaCopy, mistral, mistralCopy, QWEN, qwenCopy], default: LLAMA.id } }));
+    const el = mounted([LLAMA, llamaCopy, mistral, QWEN], { simple: true });
+    expect(el.querySelector(`[data-larger-windows]`)).toBeNull();
+
+    [...el.querySelectorAll(`button`)].find((button) => button.textContent?.trim() === `Give them more room`)!.click();
+    for (let i = 0; i < 4; i += 1) {
+        await settle();
+    }
+
+    expect(largerWindow.mock.calls.map(([ask]) => ask)).toEqual([
+        { id: `ollama`, model: `mistral:7b`, tokens: 65_536 },
+        { id: `ollama`, model: `qwen3:32b`, tokens: 40_960 },
+    ]);
+    expect(el.textContent).toContain(`qwen3:32b-intentic-40k`);
+    expect(el.textContent).not.toContain(`Give them more room`);
 });

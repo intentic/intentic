@@ -6647,8 +6647,6 @@
             "foundSignedIn": "Auf diesem Computer angemeldet. Verbinden Sie es hier mit einem Klick im Browser; dort bleiben Sie ebenfalls angemeldet.",
             "foundConnectHint": "Mit einem Klick verbinden",
             "free": "Kostenlos",
-            "landed": "Verbunden. Dieser Workspace kann jetzt Züge ausführen.",
-            "landedIn": "{provider} mit „{sandbox}“ verbunden. Chats in dieser Sandbox können es jetzt nutzen.",
             "startChatting": "Eine Unterhaltung beginnen",
             "whichPlan": "Welchen Tarif nutzt dieses Konto?"
         },
@@ -6664,60 +6662,57 @@
         },
         "localModelLane": {
             "answersIn": "antwortet in {seconds} s",
-            "chatsNeedMemory": "Chats brauchen ein {window}-Fenster: {memory} mehr freier Speicher",
-            "chatsNeedWindow": "Chats brauchen ein {window}-Fenster",
-            "coding": "Programmieren",
+            "chatsNeedMemory": "Reicht hier nicht für einen Chat: Es fehlen {memory} freier Speicher.",
+            "chatsNeedWindow": "Reicht nicht für einen Chat: Es ist zu klein eingestellt.",
             "couldntRemove": "{label} konnte nicht entfernt werden.",
             "couldntStart": "{label} konnte nicht gestartet werden.",
-            "decisions": "Entscheidungen",
             "delete": "Löschen",
             "deleteBody": "Gibt {size} auf der Festplatte dieser Sandbox frei. Ein späterer Start lädt es erneut herunter.",
             "deleteDownload": "Download löschen",
             "deleteHeader": "Heruntergeladenes {label} löschen?",
-            "forCoding": "Empfohlen zum Programmieren",
-            "forDecisions": "Empfohlen für Entscheidungen",
             "freeBelow": "Kostenlos unter {revenue} Jahresumsatz",
             "jobChats": "Chats",
             "jobQuick": "Kleine Aufgaben",
-            "leftover": "{label}: {size} heruntergeladen, nicht in Gebrauch",
             "loading": "{label} wurde hinzugefügt und wird geladen",
             "measuring": "Es wird ermittelt, was diese Maschine ausführen kann…",
             "memory": "Arbeitsspeicher",
             "memoryFree": "{free} frei",
             "memoryOf": "von {memory}",
-            "memoryWhileRunning": "Speicher im Betrieb",
-            "needsRebuild": "Dieses Image enthält llama-server noch nicht. Bauen Sie die Sandbox unter „Umgebung“ auf der Sandbox-Seite neu und kommen Sie dann zurück.",
-            "nothingFits": "Kein Modell zum Programmieren passt in {memory}. Geben Sie der Sandbox mehr Speicher oder verbinden Sie ein Konto.",
-            "nothingRunsWhole": "Kein Modell zum Programmieren passt in die hier freien {free}. Geben Sie Speicher frei, erweitern Sie die Sandbox oder verbinden Sie ein Konto.",
+            "needsRebuild": "Diese Sandbox muss neu gebaut werden, bevor sie Modelle ausführen kann.",
             "openSettings": "Modelleinstellungen",
             "ready": "Bereit",
             "remove": "Entfernen",
             "removeBody": "Es läuft hier nicht mehr, und sein Download von {size} wird gelöscht. Wer es wieder startet, lädt es erneut herunter.",
             "removeHeader": "{label} entfernen?",
-            "removeModel": "{label} entfernen",
             "removed": "{label} ist entfernt",
             "removing": "{label} wird entfernt",
-            "startModel": "{label} starten",
             "starting": "{label} wird gestartet",
             "statusFailed": "Nicht gestartet",
-            "useForQuickJobs": "Für Commit-Nachrichten und Titel auswählen"
+            "statusStopped": "Gestoppt",
+            "useForQuickJobs": "Für Commit-Nachrichten und Titel auswählen",
+            "chats": "Chats und Programmieren",
+            "quickDecisions": "Schnelle Entscheidungen",
+            "decisionsHint": "Trifft kleine Entscheidungen, ohne deinen Tarif zu nutzen",
+            "asleep": "Schläft bis zur Nutzung",
+            "downloading": "Lädt {percent} %",
+            "noRoom": "Braucht mehr als die {free} freien Speicher hier",
+            "whyMemory": "Diese Sandbox hat dafür nicht genug freien Speicher."
         },
         "localModels": {
-            "here": "In dieser Sandbox",
-            "onServer": "Auf einem Server",
             "addModel": "Modell hinzufügen",
             "addServer": "Server hinzufügen",
-            "sandbox": "Diese Sandbox",
-            "gpu": "Deine GPU",
-            "serverTitle": "Größere Modelle, schneller, auf deiner eigenen GPU",
-            "foundHere": "Wird auf dem Computer dieser Sandbox von selbst gefunden",
-            "anyAddress": "Oder jede OpenAI-kompatible Adresse",
             "explainer": {
-                "title": "Kostenlose Modelle auf der CPU dieser Sandbox",
-                "lane": "Ein Chat braucht ein {window}-Fenster",
-                "quick": "Commit-Nachrichten und Chat-Titel",
-                "private": "Nichts verlässt diesen Rechner, auch offline",
-                "cpuOnly": "Nur CPU: für eine GPU einen Server hinzufügen"
+                "title": "KI, die direkt hier läuft",
+                "account": "Ein Konto",
+                "local": "Lokal",
+                "costAccount": "Tarif oder API-Schlüssel",
+                "costLocal": "Kostenlos",
+                "wordsAccount": "Chats gehen an den Anbieter",
+                "wordsLocal": "Chats bleiben hier",
+                "netAccount": "Braucht Internet",
+                "netLocal": "Funktioniert offline",
+                "speedAccount": "Schnell",
+                "speedLocal": "Langsamer"
             }
         },
         "modelSources": {
@@ -6769,15 +6764,18 @@
             "signingIn": "Anmeldung…"
         },
         "hostServers": {
-            "title": "{server} auf diesem Computer",
-            "running": "läuft, noch nicht hinzugefügt",
-            "noModels": "Läuft, noch keine Modelle geladen",
-            "modelsAndMore": "{models} und {count} weitere",
-            "use": "Verwenden",
             "adding": "{server} wird als Modell-Endpunkt hinzugefügt",
             "couldntAdd": "{server} konnte nicht hinzugefügt werden.",
-            "noneTitle": "Ollama oder LM Studio",
-            "noneNote": "läuft nicht auf diesem Computer"
+            "found": "Auf diesem Computer · {count} Modell | Auf diesem Computer · {count} Modelle",
+            "foundEmpty": "Auf diesem Computer · noch keine Modelle",
+            "onThisComputer": "Auf diesem Computer",
+            "graphicsCard": "Deine Grafikkarte nutzen",
+            "stepInstall": "Installiere eines davon und lade ein Modell",
+            "stepTurnOn": "Erlaube dieser Sandbox den Zugriff",
+            "onLinux": "{program} unter Linux",
+            "look": "Danach suchen",
+            "lookedNone": "Noch nichts gefunden",
+            "disconnecting": "{server} wird getrennt"
         },
         "largerWindow": {
             "why": "{count} Modell hat hier ein Fenster, das für eine Agenten-Runde zu klein ist: Ollama gibt einem Modell 4k, wenn nichts anderes eingestellt ist. | {count} Modelle haben hier ein Fenster, das für eine Agenten-Runde zu klein ist: Ollama gibt einem Modell 4k, wenn nichts anderes eingestellt ist.",
@@ -6788,7 +6786,9 @@
             "making": "Kopie von {model} mit {size}-Fenster wird erstellt",
             "couldntMake": "Die Kopie von {model} mit {size}-Fenster konnte nicht erstellt werden.",
             "copies": "Erstellt: {copies}. Wähle sie in der Modellliste eines Chats. | Erstellt: {copies}. Wähle eine davon in der Modellliste eines Chats.",
-            "showAll": "Alle {count} anzeigen"
+            "showAll": "Alle {count} anzeigen",
+            "tooLittleRoom": "{count} Modell reicht noch nicht für einen Chat: Ollama gibt ihm zu wenig Platz. | {count} Modelle reichen noch nicht für einen Chat: Ollama gibt ihnen zu wenig Platz.",
+            "giveRoom": "Mehr Platz geben | Mehr Platz geben"
         },
         "apiKey": {
             "title": "{vendor}-API-Schlüssel",
@@ -6816,7 +6816,8 @@
         "landed": {
             "title": "{provider} verbunden",
             "refreshedTitle": "{provider} erneut angemeldet",
-            "closeTab": "Sie können den {destination}-Tab schließen."
+            "closeTab": "Sie können den {destination}-Tab schließen.",
+            "readyTitle": "{provider} ist bereit"
         },
         "preflight": {
             "runs": "Führt {runs} aus",
@@ -6830,7 +6831,6 @@
             "staysHere": "Bleibt in dieser Sandbox, nie auf der Plattform"
         },
         "speechModels": {
-            "group": "Stimme",
             "settings": "Stimmeinstellungen",
             "use": {
                 "dictation": "Diktat",
@@ -6840,10 +6840,20 @@
             "languages": "{count} Sprache | {count} Sprachen",
             "otherLanguages": "alle anderen Sprachen",
             "whenUsed": "wird bei der ersten Nutzung heruntergeladen",
-            "percent": "{percent} %",
             "failed": "Nicht heruntergeladen",
             "builtIn": "Mitgeliefert",
             "deleteBody": "Gibt {size} auf der Festplatte dieser Sandbox frei. Bei der nächsten Nutzung wird es erneut heruntergeladen."
+        },
+        "localStorage": {
+            "explainer": {
+                "lane": "Ein Chat braucht ein {window}-Fenster",
+                "quick": "Commit-Nachrichten und Chat-Titel",
+                "cpuOnly": "Nur CPU: für eine GPU einen Server hinzufügen",
+                "title": "Längere Chats brauchen mehr Speicher"
+            },
+            "title": "Speicher und Downloads",
+            "inUse": "Belegt",
+            "notInUse": "Nicht in Verwendung"
         }
     },
     "desktop": {

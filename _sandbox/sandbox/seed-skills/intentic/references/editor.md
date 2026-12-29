@@ -147,7 +147,7 @@ Advanced side opens Advanced for that visit. Simple is the few answers most owne
 | Page | Simple | Advanced adds |
 |---|---|---|
 | **Overview** | the three answers: **How it runs** (hands-on or hands-off), **Guardrails** (Comfort or Secure), **Connections** (count, what needs a look), and a card for any problem: a full disk, a version gap, a backup | its share of the machine, sleep, GPU, network fence, details (Sandbox URL), plan, storage, the version and **Update** card, Remove |
-| **Models** | every account, subscription, local model and endpoint it can run on, local models' Start | **Find API keys**, adding a model or server by hand |
+| **Models** | every account, subscription, local model and endpoint it can run on, local models' Download | **Find API keys**, adding a model or server by hand, the memory and downloads local models take |
 | **Agent** | **From your answers**: finished work, when a turn breaks, agents' questions, when you're away, each linking to what decides it | the tabs **Jobs** (the model ladder), **Instructions** (memory, system prompt, skills), **Tools**, **Finishing** |
 | **Environment** | what is installed, **Copy from another sandbox** (opens a page of its own, `/sandbox/copy`, for apps, accounts, files and settings from another sandbox of the owner's; the row shows how far a copy is and what it left to do), each engine's version with Update | the **Recipe**, **Copy from a file or another assistant**, version sources, **Back to**, **Copy on your computer** (conversations and settings into the synced folder's `.intentic`; off until switched on), **Export** |
 | **Secrets** | every secret and keyring, and an open secret's value, group and where it is stored | **Asking about secrets**, and when each secret asks first |

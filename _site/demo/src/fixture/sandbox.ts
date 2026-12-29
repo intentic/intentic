@@ -209,6 +209,7 @@ const DEMO_RUNTIME_BYTES = 1_000_000_000;
 const DEMO_BUDGET_BYTES = Math.round(DEMO_MEMORY_BYTES * 0.8);
 // The room a model may take at full speed: what the offers are sized against, as the daemon sizes them.
 const DEMO_FULL_SPEED_BYTES = 24 * 1024 * 1024 * 1024;
+const DEMO_SHORT_BYTES = 4 * 1024 * 1024 * 1024;
 const demoTotal = (weightsBytes: number, tokens: number): number => weightsBytes + tokens * LOCAL_MODEL_KV_BYTES_PER_TOKEN + DEMO_RUNTIME_BYTES;
 
 // Flipped by the connect view's own prefetch press: the demo has no download, but "started, halfway" is the state the
@@ -219,14 +220,16 @@ export const demoStartPrefetch = (start: boolean): LocalModelFitResponse["prefet
     return demoLocalModelFit().prefetch;
 };
 
-export const demoLocalModelFit = (): LocalModelFitResponse => {
+/** `short` is the same laptop with nearly all of its memory taken: room for a decision model and none for a chat. */
+export const demoLocalModelFit = ({ short = false }: { short?: boolean } = {}): LocalModelFitResponse => {
     const instant = LOCAL_MODELS.find((choice) => choice.tier === `instant`)!;
-    const best = LOCAL_MODELS.findLast((choice) => choice.tier === `work` && demoTotal(choice.weightsBytes, 65_536) <= DEMO_FULL_SPEED_BYTES)!;
+    const room = short ? DEMO_SHORT_BYTES : DEMO_FULL_SPEED_BYTES;
+    const best = LOCAL_MODELS.findLast((choice) => choice.tier === `work` && demoTotal(choice.weightsBytes, 65_536) <= room);
     return {
         memoryBytes: DEMO_MEMORY_BYTES,
         memoryCapped: false,
         budgetBytes: DEMO_BUDGET_BYTES,
-        fullSpeedBytes: DEMO_FULL_SPEED_BYTES,
+        fullSpeedBytes: room,
         serverReady: true,
         options: LOCAL_MODELS.map((choice) => ({
             model: choice.id,
@@ -238,10 +241,10 @@ export const demoLocalModelFit = (): LocalModelFitResponse => {
                 tokens,
                 totalBytes: demoTotal(choice.weightsBytes, tokens),
                 fits: demoTotal(choice.weightsBytes, tokens) <= DEMO_BUDGET_BYTES,
-                fullSpeed: demoTotal(choice.weightsBytes, tokens) <= DEMO_FULL_SPEED_BYTES,
+                fullSpeed: demoTotal(choice.weightsBytes, tokens) <= room,
             })),
         })),
-        best: { model: best.id, context: `65536` },
+        ...(best === undefined ? {} : { best: { model: best.id, context: `65536` } }),
         decisions: LOCAL_DECISION_MODELS.map((choice) => {
             const totalBytes = demoTotal(choice.weightsBytes, LOCAL_DECISION_WINDOW);
             return {
@@ -251,7 +254,7 @@ export const demoLocalModelFit = (): LocalModelFitResponse => {
                 held: false,
                 totalBytes,
                 fits: totalBytes <= DEMO_BUDGET_BYTES,
-                fullSpeed: totalBytes <= DEMO_FULL_SPEED_BYTES,
+                fullSpeed: totalBytes <= room,
                 licence: choice.licence,
             };
         }),

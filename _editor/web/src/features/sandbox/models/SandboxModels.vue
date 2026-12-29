@@ -36,7 +36,6 @@ import {
     keysFoundFor,
     keyTile,
     type LandedCard,
-    landedLine,
     linkArrival,
     LOCAL_TILE,
     MODEL_TILES,
@@ -315,23 +314,20 @@ const dismissAccountsNotice = (): void => {
     error.value = null;
 };
 
-// LANDING: a state, not a redirect. The panel of what connected says so, naming the sandbox it went to (landedLine), with
-// the one next move.
+// LANDING: a state, not a redirect. The panel of what connected says so (ConnectLanded.vue), with the one next move.
 const landed = ref<AgentProvider | undefined>(undefined);
-// An endpoint made from a key is named as one ("Anthropic API key"); any other as the picker names it.
+// An endpoint made from a key is named as one ("Anthropic API key"), a local model by its model; any other as the picker names it.
 const keyEndpointLabels = new Map<AgentProvider, string>();
 const landedLabel = (provider: AgentProvider): string =>
     providerSpec(provider)?.accountLabel ??
     keyEndpointLabels.get(provider) ??
     endpointProviders.value.find((endpoint) => endpoint.id === provider)?.label ??
     provider;
-const landedFor = (tile: TileKey): string | undefined =>
-    landed.value === undefined || tileOf(landed.value, keyPanelFor) !== tile
-        ? undefined
-        : landedLine(landedLabel(landed.value), activeSandbox.value?.name);
 // What a sign-in's landing said about itself (who, replaced or new, a tab opened for it); none for a key or a local model.
 const arrival = ref<{ readonly who?: string; readonly refreshed: boolean; readonly tab: boolean } | undefined>(undefined);
-// The provider panel's own arrival (ConnectLanded.vue): what connected, who, and which tab is now free to close.
+// The local model that just began to serve: it is ready, where everything else that lands was connected.
+const localReady = ref<AgentProvider | undefined>(undefined);
+// The panel's own arrival (ConnectLanded.vue): what connected, who, and which tab is now free to close.
 const landedCardFor = (tile: TileKey): LandedCard | undefined => {
     const provider = landed.value;
     if (provider === undefined || tileOf(provider, keyPanelFor) !== tile) {
@@ -340,6 +336,7 @@ const landedCardFor = (tile: TileKey): LandedCard | undefined => {
     const facts = arrival.value;
     return {
         label: landedLabel(provider),
+        ready: localReady.value === provider,
         who: facts?.who,
         refreshed: facts?.refreshed,
         tab: facts?.tab === true ? providerSpec(provider)?.destination : undefined,
@@ -359,21 +356,23 @@ watch(() => signInLanded.value?.at, () => {
 
 // Fires when the model is actually serving, not when its manifest entry was written: the picker reads endpoints from
 // the connection list fetched on arrival, which has never heard of this one.
-const onLocalReady = (provider: string): void => {
+const onLocalReady = (provider: string, label: string): void => {
+    keyEndpointLabels.set(provider, label);
+    localReady.value = provider;
     landed.value = provider;
     arrival.value = undefined;
 };
 
-// Points the next conversation at what was just connected and goes there: the errand ends in a chat, not on a settings
-// page. Shown on Home in its chat's place (lib/routes/homeDetour.ts), that chat is the one it was opened from: back to it,
+// Points the next conversation at what was just connected (or at the local model whose row asked) and goes there: the
+// errand ends in a chat, not on a settings page. Shown on Home in its chat's place (lib/routes/homeDetour.ts), that chat is the one it was opened from: back to it,
 // pointed at what just connected if it had nothing to send with, its draft still in the box.
 const homeView = inject(HOME_VIEW_HOST, undefined);
 const chatLabel = computed(() => (homeView === undefined ? undefined : t(`home.view.continueInChat`)));
 // The model is read after this provider's catalog has answered with the new sign-in: the list read before it (or none
 // at all, on a new sandbox) defaults to the compile-time floor's head, and stored here as the reader's pick that put
 // every chat on Claude Opus 5 from the first one on. The reader's own remembered family wins over the daemon default.
-const startChatting = async (): Promise<void> => {
-    const provider = landed.value;
+const startChatting = async (named?: AgentProvider): Promise<void> => {
+    const provider = named ?? landed.value;
     if (provider !== undefined) {
         await loadProviderModels(provider);
     }
@@ -510,7 +509,7 @@ watch([accessKnown, () => route.query[`provider`]], settleArrival);
                 <LocalModelsPanel
                     v-if="selected === LOCAL_TILE"
                     :fit="fit"
-                    :landed="landedFor(LOCAL_TILE)"
+                    :landed="landedCardFor(LOCAL_TILE)"
                     :chat-label="chatLabel"
                     @ready="onLocalReady"
                     @chat="startChatting"

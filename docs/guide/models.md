@@ -23,13 +23,13 @@ Cursor is now sold as Grok Build. Its sign-in, its models and its existing keys 
 
 ## Your own model
 
-On **Sandbox ▸ Models**, **Local models** runs one on the sandbox's processor, or connects Ollama or LM Studio on the sandbox's machine. For any other OpenAI-compatible model server, add a **Model endpoint**.
+On **Sandbox ▸ Models**, **Local models** runs one on the sandbox's processor, or connects Ollama or LM Studio on its machine, which can use a graphics card. For any other OpenAI-compatible model server, add a **Model endpoint**.
 
-The same panel offers a **decision model**: a small one for quick choices, such as a new conversation's model, or [where a download goes](downloads.md).
+**Quick decisions** there is a decision model: a small one for choices such as [where a download goes](downloads.md).
 
 ## Speech and pictures
 
-Dictation and spoken replies run on the sandbox. **Local models ▸ Voice** lists those models and deletes their downloads. For a provider's model, connect OpenRouter or another OpenAI-compatible model server and pick it under **Sandbox ▸ Agent ▸ Tools ▸ Speech providers** (**Advanced**). The wake word is always heard on the sandbox.
+Dictation and spoken replies run on the sandbox. **Local models ▸ Memory and downloads** (**Advanced**) lists those models and deletes their downloads. For a provider's model, connect OpenRouter or another OpenAI-compatible model server and pick it under **Sandbox ▸ Agent ▸ Tools ▸ Speech providers** (**Advanced**). The wake word is always heard on the sandbox.
 
 An image model on such a connection draws for your agents once it is on the **Images** job's rung.
 

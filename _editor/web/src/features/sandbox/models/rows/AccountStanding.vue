@@ -42,6 +42,9 @@ const ink = computed(() => (tone === `warning` ? `text-warning` : tone === `succ
             </template>
             <slot name="why" />
         </InfoHint>
-        <span v-else-if="words" class="min-w-0 truncate" :class="ink" v-tooltip.overflow="words">{{ words }}</span>
+        <template v-else-if="words">
+            <span class="min-w-0 truncate" :class="ink" v-tooltip.overflow="words">{{ words }}</span>
+            <Icon v-if="busy" name="spinner" spin class="shrink-0 text-subtle" />
+        </template>
     </span>
 </template>

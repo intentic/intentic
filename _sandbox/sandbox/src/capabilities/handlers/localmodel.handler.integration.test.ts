@@ -21,7 +21,9 @@ jest.doMock("node:child_process", async () => {
     return { ...actual, execFile: Object.assign(execFile, { [promisify.custom]: async () => ({ stdout: "", stderr: "" }) }) };
 });
 
-const { localModelHandler } = await import("./localmodel.handler.js");
+const { localModelHandler, unloadIdleLocalModels } = await import("./localmodel.handler.js");
+const { localModelPort } = await import("../../endpoints/local-model.js");
+const { spawn } = childProcessOriginal;
 
 const MODEL_URL = "https://models.test/weights/tiny.gguf";
 const CHUNK = 512 * 1024;
@@ -151,6 +153,7 @@ test("apply returns while the weights are still arriving, and the entry reports 
         const status = await statusOf(ctx, "held-open");
         expect(status.state).toBe("pending");
         expect(status.detail).toMatch(/downloading .* \/ .*GB/);
+        expect(status.progress).toEqual({ received: CHUNK, total: WEIGHTS.byteLength });
     }, SETTLES);
 
     release();
@@ -273,6 +276,32 @@ test("the server is started with the window the entry chose, and a quantized cac
     // `--ctx-size 0` means "read it from the model": the one value every entry figure can't survive.
     expect(command).not.toContain("--ctx-size 0");
 
+    unstubAllGlobals();
+    await rm(root, { recursive: true, force: true });
+});
+
+// Half an hour without a question puts a model away, and the next one brings it back: read as a failure, it had people
+// removing a model that worked.
+test("a model unloaded for want of use is asleep, one that stopped by itself is not", async () => {
+    const root = await workspace();
+    const { ctx, panels } = context(root);
+    stubFetch(wholeFile);
+    await drain("dozes", ctx);
+    await waitFor(() => expect(panels.start).toHaveBeenCalledTimes(1), SETTLES);
+    await waitFor(async () => expect(await statusOf(ctx, "dozes")).toMatchObject({ state: "error", code: "stopped" }), SETTLES);
+
+    const server = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)", "--", "--port", String(localModelPort("dozes"))], { argv0: "llama-server" });
+    try {
+        const config = { model: "custom", url: MODEL_URL, context: LOCAL_MODEL_WINDOW_DEFAULT };
+        const serving = { ...ctx, panels: { ...ctx.panels, running: () => true }, capabilities: { list: async () => [{ id: "dozes", kind: "localmodel", config }] } } as unknown as CapabilityCtx;
+        await waitFor(async () => expect(await unloadIdleLocalModels(serving, 1)).toEqual(["dozes"]), SETTLES);
+        expect(await statusOf(ctx, "dozes")).toMatchObject({ state: "inactive", code: "asleep" });
+    } finally {
+        server.kill();
+    }
+
+    await drain("dozes", ctx);
+    await waitFor(async () => expect(await statusOf(ctx, "dozes")).toMatchObject({ state: "error", code: "stopped" }), SETTLES);
     unstubAllGlobals();
     await rm(root, { recursive: true, force: true });
 });

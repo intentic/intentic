@@ -6647,8 +6647,6 @@
             "foundSignedIn": "Zalogowano na tym komputerze. Połącz tutaj jednym kliknięciem w przeglądarce; tam też logowanie pozostaje bez zmian.",
             "foundConnectHint": "Połącz jednym kliknięciem",
             "free": "Za darmo",
-            "landed": "Połączono. Ta przestrzeń robocza może już uruchamiać tury.",
-            "landedIn": "Połączono {provider} z sandboxem „{sandbox}”. Czaty w tym sandboxie mogą już z tego korzystać.",
             "startChatting": "Zacznij rozmowę",
             "whichPlan": "Na jakim planie jest to konto?"
         },
@@ -6664,60 +6662,57 @@
         },
         "localModelLane": {
             "answersIn": "odpowiada w {seconds} s",
-            "chatsNeedMemory": "Czaty potrzebują okna {window}: o {memory} więcej wolnej pamięci",
-            "chatsNeedWindow": "Czaty potrzebują okna {window}",
-            "coding": "Kodowanie",
+            "chatsNeedMemory": "Nie poprowadzi tu czatu: brakuje {memory} wolnej pamięci.",
+            "chatsNeedWindow": "Nie poprowadzi czatu: ma za małe ustawienie.",
             "couldntRemove": "Nie udało się usunąć {label}.",
             "couldntStart": "Nie udało się uruchomić {label}.",
-            "decisions": "Decyzje",
             "delete": "Usuń",
             "deleteBody": "Zwalnia {size} na dysku tego sandboxa. Uruchomienie go później pobierze go jeszcze raz.",
             "deleteDownload": "Usuń pobrany plik",
             "deleteHeader": "Usunąć pobrany {label}?",
-            "forCoding": "Polecany do kodowania",
-            "forDecisions": "Polecany do decyzji",
             "freeBelow": "Za darmo do {revenue} rocznego przychodu",
             "jobChats": "Czaty",
             "jobQuick": "Drobne zadania",
-            "leftover": "{label}: pobrano {size}, nieużywany",
             "loading": "{label} dodany, trwa wczytywanie",
             "measuring": "Sprawdzanie, co ta maszyna może uruchomić…",
             "memory": "Pamięć",
             "memoryFree": "{free} wolne",
             "memoryOf": "z {memory}",
-            "memoryWhileRunning": "Pamięć podczas pracy",
-            "needsRebuild": "Ten obraz nie zawiera jeszcze llama-server. Przebuduj sandbox z sekcji Środowisko na stronie Sandbox i wróć tutaj.",
-            "nothingFits": "Żaden model do kodowania nie mieści się w {memory}. Daj sandboxowi więcej pamięci albo zamiast tego podłącz konto.",
-            "nothingRunsWhole": "Żaden model do kodowania nie mieści się tu w {free} wolnej pamięci. Zwolnij trochę pamięci, daj sandboxowi więcej albo zamiast tego połącz konto.",
+            "needsRebuild": "Ten sandbox trzeba przebudować, zanim uruchomi modele.",
             "openSettings": "Ustawienia modelu",
             "ready": "Gotowy",
             "remove": "Usuń",
             "removeBody": "Przestanie tu działać, a pobrane {size} zostanie usunięte. Ponowne uruchomienie pobierze go jeszcze raz.",
             "removeHeader": "Usunąć {label}?",
-            "removeModel": "Usuń {label}",
             "removed": "{label} usunięty",
             "removing": "Usuwanie {label}",
-            "startModel": "Uruchom {label}",
             "starting": "Uruchamianie {label}",
             "statusFailed": "Nie uruchomił się",
-            "useForQuickJobs": "Wybierz go do opisów commitów i tytułów"
+            "statusStopped": "Zatrzymany",
+            "useForQuickJobs": "Wybierz go do opisów commitów i tytułów",
+            "chats": "Czaty i programowanie",
+            "quickDecisions": "Szybkie decyzje",
+            "decisionsHint": "Podejmuje drobne decyzje bez zużywania twojego planu",
+            "asleep": "Uśpiony do czasu użycia",
+            "downloading": "Pobieranie {percent}%",
+            "noRoom": "Potrzebuje więcej niż {free} wolnej pamięci",
+            "whyMemory": "Ten sandbox nie ma na to dość wolnej pamięci."
         },
         "localModels": {
-            "here": "W tym sandboksie",
-            "onServer": "Na serwerze",
             "addModel": "Dodaj model",
             "addServer": "Dodaj serwer",
-            "sandbox": "Ten sandbox",
-            "gpu": "Twoje GPU",
-            "serverTitle": "Większe modele, szybciej, na twoim własnym GPU",
-            "foundHere": "Wykrywany sam na komputerze, na którym działa ten sandbox",
-            "anyAddress": "Albo dowolny adres zgodny z OpenAI",
             "explainer": {
-                "title": "Darmowe modele na CPU tego sandboksa",
-                "lane": "Czat potrzebuje okna {window}",
-                "quick": "opisy commitów i tytuły czatów",
-                "private": "Nic nie opuszcza tej maszyny, działa też offline",
-                "cpuOnly": "Tylko CPU: do GPU dodaj serwer"
+                "title": "AI, które działa właśnie tutaj",
+                "account": "Konto",
+                "local": "Lokalnie",
+                "costAccount": "Plan lub klucz API",
+                "costLocal": "Za darmo",
+                "wordsAccount": "Czaty trafiają do dostawcy",
+                "wordsLocal": "Czaty zostają tutaj",
+                "netAccount": "Wymaga internetu",
+                "netLocal": "Działa offline",
+                "speedAccount": "Szybko",
+                "speedLocal": "Wolniej"
             }
         },
         "modelSources": {
@@ -6769,15 +6764,18 @@
             "signingIn": "Logowanie…"
         },
         "hostServers": {
-            "title": "{server} na tym komputerze",
-            "running": "działa, jeszcze nie dodany",
-            "noModels": "Działa, nie ma jeszcze pobranych modeli",
-            "modelsAndMore": "{models} i {count} więcej",
-            "use": "Użyj",
             "adding": "Dodawanie {server} jako punktu końcowego modelu",
             "couldntAdd": "Nie udało się dodać {server}.",
-            "noneTitle": "Ollama albo LM Studio",
-            "noneNote": "nie działa na tym komputerze"
+            "found": "Na tym komputerze · {count} model | Na tym komputerze · {count} modele | Na tym komputerze · {count} modeli",
+            "foundEmpty": "Na tym komputerze · jeszcze bez modeli",
+            "onThisComputer": "Na tym komputerze",
+            "graphicsCard": "Użyj swojej karty graficznej",
+            "stepInstall": "Zainstaluj jeden z nich i pobierz model",
+            "stepTurnOn": "Pozwól temu sandboksowi się połączyć",
+            "onLinux": "{program} na Linuksie",
+            "look": "Poszukaj",
+            "lookedNone": "Na razie nic nie znaleziono",
+            "disconnecting": "Odłączanie {server}"
         },
         "largerWindow": {
             "why": "{count} model ma tu okno za małe na turę agenta: Ollama daje modelowi 4k, jeśli nie ustawiono inaczej. | {count} modele mają tu okno za małe na turę agenta: Ollama daje modelowi 4k, jeśli nie ustawiono inaczej. | {count} modeli ma tu okno za małe na turę agenta: Ollama daje modelowi 4k, jeśli nie ustawiono inaczej.",
@@ -6788,7 +6786,9 @@
             "making": "Tworzenie kopii {model} z oknem {size}",
             "couldntMake": "Nie udało się utworzyć kopii {model} z oknem {size}.",
             "copies": "Utworzono: {copies}. Wybierz ją na liście modeli czatu. | Utworzono: {copies}. Wybierz jedną z nich na liście modeli czatu. | Utworzono: {copies}. Wybierz jedną z nich na liście modeli czatu.",
-            "showAll": "Pokaż wszystkie ({count})"
+            "showAll": "Pokaż wszystkie ({count})",
+            "tooLittleRoom": "{count} model nie poprowadzi jeszcze czatu: Ollama daje mu za mało miejsca. | {count} modele nie poprowadzą jeszcze czatu: Ollama daje im za mało miejsca. | {count} modeli nie poprowadzi jeszcze czatu: Ollama daje im za mało miejsca.",
+            "giveRoom": "Daj mu więcej miejsca | Daj im więcej miejsca | Daj im więcej miejsca"
         },
         "apiKey": {
             "title": "Klucz API {vendor}",
@@ -6816,7 +6816,8 @@
         "landed": {
             "title": "Połączono {provider}",
             "refreshedTitle": "{provider} zalogowano ponownie",
-            "closeTab": "Możesz zamknąć kartę {destination}."
+            "closeTab": "Możesz zamknąć kartę {destination}.",
+            "readyTitle": "{provider} jest gotowy"
         },
         "preflight": {
             "runs": "Uruchamia {runs}",
@@ -6830,7 +6831,6 @@
             "staysHere": "Zostaje w tym sandboksie, nigdy na platformie"
         },
         "speechModels": {
-            "group": "Głos",
             "settings": "Ustawienia głosu",
             "use": {
                 "dictation": "Dyktowanie",
@@ -6840,10 +6840,20 @@
             "languages": "{count} język | {count} języki | {count} języków",
             "otherLanguages": "wszystkie pozostałe języki",
             "whenUsed": "pobiera się przy pierwszym użyciu",
-            "percent": "{percent}%",
             "failed": "Nie pobrano",
             "builtIn": "Wbudowany",
             "deleteBody": "Zwalnia {size} na dysku tego sandboxa. Przy następnym użyciu pobierze się jeszcze raz."
+        },
+        "localStorage": {
+            "explainer": {
+                "lane": "Czat potrzebuje okna {window}",
+                "quick": "opisy commitów i tytuły czatów",
+                "cpuOnly": "Tylko CPU: do GPU dodaj serwer",
+                "title": "Dłuższe czaty zajmują więcej pamięci"
+            },
+            "title": "Pamięć i pobrane pliki",
+            "inUse": "Zajęte",
+            "notInUse": "Nieużywany"
         }
     },
     "desktop": {

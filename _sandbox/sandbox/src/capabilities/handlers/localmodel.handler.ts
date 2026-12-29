@@ -4,7 +4,7 @@ import { availableParallelism } from "node:os";
 import { basename } from "node:path";
 import { sleep } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
-import type { Capability, LocalModelConfig } from "@intentic/sandbox-contract/schemas/capabilities";
+import { type Capability, LOCAL_MODEL_CODES, type LocalModelConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import { packFragment } from "../../image/packs.js";
 import { opt } from "../../opt.js";
 import { decisionMsOf, measureDecisions } from "../../endpoints/decisions/decision-speed.js";
@@ -57,7 +57,9 @@ const servingOf = (config: LocalModelConfig): Serving => ({ slot: isDecisionEntr
 // This handler's own ledgers, keyed by ENTRY, unlike the weights cache's, which are keyed by destination path: one
 // download can be what several entries are waiting on, while a job, a failure and a serving slot belong to an entry.
 const jobs = new Map<string, { readonly what: string; readonly abort: AbortController }>();
-const failures = new Map<string, string>();
+const failures = new Map<string, { readonly message: string; readonly code?: string }>();
+// Unloaded by idle-unload and not started since: the next turn that asks brings it back, so it is asleep, not broken.
+const asleep = new Set<string>();
 const selected = new Map<Slot, string>();
 let serverSwitch = Promise.resolve();
 
@@ -79,6 +81,8 @@ export const serverCommand = (path: string, port: number, { slot, window }: Serv
 // Fits at all, the one figure a start is refused on (local-model-fit.ts): the sandbox's memory, less what the other
 // slot's model holds, which this start does not free. The connect view's offers are held to full speed as well, so it
 // never offers what this refuses.
+class NotEnoughMemory extends Error {}
+
 const admitModel = async (path: string, { slot, window }: Serving): Promise<void> => {
     const [weightsBytes, budget, held] = await Promise.all([fileSize(path), localModelBudget(), heldByLocalModels()]);
     const estimated = estimatedModelMemory(weightsBytes, window);
@@ -86,7 +90,7 @@ const admitModel = async (path: string, { slot, window }: Serving): Promise<void
     // Zero is a budget nobody could measure, which admits anything; a measured one stays above it however full it is.
     const left = budget.budgetBytes <= 0 ? 0 : Math.max(1, budget.budgetBytes - beside);
     if (!fitsBudget(left, weightsBytes, window)) {
-        throw new Error(
+        throw new NotEnoughMemory(
             `model start refused before it could exhaust the sandbox: ${gb(estimated)} estimated for weights + ${localModelWindowLabel(window)} KV cache, but the sandbox's memory allows ${gb(left)}. Reduce the conversation window or choose smaller weights.`,
         );
     }
@@ -130,6 +134,7 @@ const serverHealthy = async (port: number): Promise<boolean> =>
 
 const startServer = async (ctx: CapabilityCtx, id: string, path: string, serving: Serving): Promise<void> => {
     const key = localModelPanelKey(id);
+    asleep.delete(id);
     // Stop-then-start, not a no-op: the panel can't say which weights or window the running process has.
     await ctx.panels.stop(key);
     await ctx.panels.start(key, { command: serverCommand(path, localModelPort(id), serving), cwd: ctx.workspace.root });
@@ -235,7 +240,7 @@ const startInBackground = (ctx: CapabilityCtx, id: string, source: LocalModelSou
                 return;
             }
             const message = errorMessage(error);
-            failures.set(id, message);
+            failures.set(id, { message, ...(error instanceof NotEnoughMemory ? { code: LOCAL_MODEL_CODES.memory } : {}) });
             ctx.logger.warn(`localmodel ${id}: ${message}`);
         })
         .finally(() => {
@@ -329,12 +334,13 @@ export const localModelHandler: CapabilityHandler = {
                 state: "pending",
                 detail: inFlight.total > 0 ? `downloading ${gb(inFlight.received)} / ${gb(inFlight.total)}` : "downloading",
                 settling: true,
+                ...(inFlight.total > 0 ? { progress: { received: Math.min(inFlight.received, inFlight.total), total: inFlight.total } } : {}),
             };
         }
         // What the background job would have thrown, if the add were still listening.
         const failure = failures.get(id);
         if (failure !== undefined) {
-            return { state: "error", detail: failure };
+            return { state: "error", detail: failure.message, ...opt("code", failure.code) };
         }
         if (await llamaServerMissing()) {
             return { state: "pending", detail: "rebuild required" };
@@ -359,7 +365,10 @@ export const localModelHandler: CapabilityHandler = {
         if (!held) {
             return { state: "pending", detail: "weights not downloaded, press Update to fetch them" };
         }
-        return { state: "error", detail: "llama-server not running, press Update to start it" };
+        if (asleep.has(id)) {
+            return { state: "inactive", detail: "unloaded while nobody used it, the next message to it loads it again", code: LOCAL_MODEL_CODES.asleep };
+        }
+        return { state: "error", detail: "llama-server not running, press Update to start it", code: LOCAL_MODEL_CODES.stopped };
     },
     // Weights and any part file stay, janitor's to clean; the catalog entry goes, so a re-added name doesn't inherit a
     // stale list. The job always stops; the download only if no other entry shares its file.
@@ -371,6 +380,7 @@ export const localModelHandler: CapabilityHandler = {
         jobs.get(id)?.abort.abort();
         stopWatching(id);
         failures.delete(id);
+        asleep.delete(id);
         await ctx.panels.stop(localModelPanelKey(id));
         await ctx.endpointModels.forget(id);
         const source = localModelSource(config as LocalModelConfig);
@@ -432,6 +442,7 @@ export const unloadIdleLocalModels = async (ctx: CapabilityCtx, idleMs: number):
             // The watcher first: it polls /health, and a stop it did not expect reads to it as a load that failed.
             stopWatching(id);
             await ctx.panels.stop(localModelPanelKey(id));
+            asleep.add(id);
             ctx.logger.info(`localmodel ${id}: unloaded after ${Math.round(idleMs / 60_000)} idle minutes, it reloads on the next turn that asks`);
         }),
     );

@@ -23,9 +23,13 @@ const { landing, chatLabel } = defineProps<{
 const emit = defineEmits<{ chat: [] }>();
 
 const { mobile } = useDevice();
-const title = computed(() =>
-    landing.refreshed ? t(`connect.landed.refreshedTitle`, { provider: landing.label }) : t(`connect.landed.title`, { provider: landing.label }),
-);
+const title = computed(() => {
+    const provider = landing.label;
+    if (landing.ready === true) {
+        return t(`connect.landed.readyTitle`, { provider });
+    }
+    return landing.refreshed ? t(`connect.landed.refreshedTitle`, { provider }) : t(`connect.landed.title`, { provider });
+});
 const tabLine = computed(() => (landing.tab === undefined ? undefined : t(`connect.landed.closeTab`, { destination: landing.tab })));
 </script>
 

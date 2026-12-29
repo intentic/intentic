@@ -10,6 +10,9 @@ import AccountStanding from "./AccountStanding.vue";
 // provider or mechanism is behind it: a mark in `Row`'s own `#lead` column, the name, a dimmed note beside it, where it
 // stands at the row's end (AccountStanding), then its presses. `state` drives only the mark, never the layout.
 //
+// A local model's row carries a second line of facts of its own (`#facts`: which model, how big), which a phone starts with
+// where it stands; and a name that cannot say what it is for answers with a card (`#hint`, Row.vue).
+//
 // ONE LINE A ROW, so a spent account is as tall as a serving one and Claude's list as Google's. A phone has no room for
 // that line: there the standing and the note go under the name on every row that has either, which the group's own rule
 // answers by standing the whole list at its taller height (row.ts `useRowLines`). Never a height of this row's own.
@@ -87,7 +90,7 @@ const GLYPH = {
 
 <template>
     <!-- A warning row takes the tint's fill only: the hairline under it is the group's, so it keeps the group's colour. -->
-    <Row :class="tone === `warning` ? toneFill(`warning`) : ``" :one-line="description === undefined">
+    <Row :class="tone === `warning` ? toneFill(`warning`) : ``" :title="$slots[`hint`] ? title : undefined" :one-line="description === undefined">
         <!-- One column as wide as the tier's mark, so every dot and glyph centres on the same line and every name starts at the same x. -->
         <template #lead="{ mark: size }">
             <span class="flex shrink-0 items-center justify-center" :style="{ width: basePx(size) }">
@@ -126,14 +129,32 @@ const GLYPH = {
                 </span>
             </span>
         </template>
+        <template v-if="$slots[`hint`]" #hint><slot name="hint" /></template>
         <!-- Starts where the name's text does (past the rename box's border and padding), so the two lines read as one block. -->
-        <template v-if="description || (under && (stands || note))" #description>
+        <template v-if="description || $slots[`facts`] || (under && (stands || note))" #description>
             <span v-if="description" class="truncate-hover block min-h-[1lh] px-[calc(0.25rem+1px)]" v-tooltip.overflow="description">{{
                 description
             }}</span>
+            <!-- Facts are a line of text, so a phone breaks it where text breaks and not between boxes. -->
+            <span v-else-if="$slots[`facts`]" class="block min-h-[1lh] px-[calc(0.25rem+1px)]">
+                <template v-if="stands && under">
+                    <AccountStanding
+                        :status="status"
+                        :busy="statusBusy"
+                        :tone="tone"
+                        :headroom="headroom"
+                        :activity="activity"
+                        class="inline-flex! max-w-full align-bottom"
+                    >
+                        <template v-if="$slots[`why`]" #why><slot name="why" /></template>
+                    </AccountStanding>
+                    <span class="text-subtle" aria-hidden="true"> · </span>
+                </template>
+                <slot name="facts" />
+            </span>
             <span v-else class="flex min-h-[1lh] min-w-0 items-center gap-1.5 px-[calc(0.25rem+1px)]">
                 <AccountStanding
-                    v-if="stands"
+                    v-if="stands && under"
                     :status="status"
                     :busy="statusBusy"
                     :tone="tone"
@@ -143,8 +164,8 @@ const GLYPH = {
                 >
                     <template v-if="$slots[`why`]" #why><slot name="why" /></template>
                 </AccountStanding>
-                <span v-if="stands && note" class="text-subtle" aria-hidden="true">·</span>
-                <span v-if="note" class="flex min-w-0 items-center gap-1 text-subtle">
+                <span v-if="stands && under && note" class="text-subtle" aria-hidden="true">·</span>
+                <span v-if="note && under" class="flex min-w-0 items-center gap-1 text-subtle">
                     <Icon v-if="noteBusy" name="spinner" spin class="shrink-0" /><span class="min-w-0 truncate">{{ note }}</span>
                 </span>
             </span>

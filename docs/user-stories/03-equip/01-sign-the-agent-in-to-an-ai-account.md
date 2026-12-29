@@ -28,7 +28,9 @@ Afterwards the grid is also the overview: a tile's count and dot say what it hol
 - [ ] A sign-in left unfinished shows above the composer with Finish sign-in, which returns to the page with that provider's panel open, and Cancel, which ends it from there
 - [ ] A sign-in that fails to start, expires or is refused names the provider and the reason, on the screen and above the composer, with Try again and Dismiss
 - [ ] A provider sold under several plans asks which one before its sign-in starts
-- [ ] The Local models panel names a model this machine can actually hold, says what it will download and what it will hold while running, and says plainly where a small one is not good enough
+- [ ] The Local models panel opens on what a local model would do for me (chats and coding, quick decisions), each with one model this machine can actually hold, the size of its download and one press
+- [ ] A local model's row then says where it stands in a word or two: how far its download is, ready, asleep until used, or stopped with a way to try again
+- [ ] What local models take of the machine's memory and disk, and the way to give it back, is one switch away under Advanced
 - [ ] Connecting ends on this screen saying so, with one press that starts a conversation on what I just connected
 - [ ] Every account and key is a row of the same height under every provider, whatever it has to say
 - [ ] A provider's panel names who each account signed in as and lets one be dropped; a tile whose accounts need me opens by itself on arrival

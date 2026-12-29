@@ -136,14 +136,9 @@ export interface LandedCard {
     readonly who?: string | undefined;
     readonly refreshed?: boolean | undefined;
     readonly tab?: string | undefined;
+    // A local model that finished loading: ready, not connected.
+    readonly ready?: boolean | undefined;
 }
-
-// The banner once a sign-in lands: what was connected, and to which sandbox. What a reader connects lives in that one
-// sandbox, not on the account: a new user connected ChatGPT in a second sandbox, removed it, and lost the connection.
-export const landedLine = (label: string, sandboxName: string | undefined): string =>
-    sandboxName === undefined || sandboxName === ``
-        ? t(`connect.connect.landed`)
-        : t(`connect.connect.landedIn`, { provider: label, sandbox: sandboxName });
 
 /**
  * The providers the desktop app found signed in on this computer (`?found=`) that this sandbox does not hold yet, in grid

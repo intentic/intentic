@@ -168,6 +168,12 @@ export const DEMO_STATES = {
         what: `copying from the account's other sandbox: where its plan or its copy stands (any value but too-old adds that sandbox)`,
         at: `daemon/copies/copies.handler.ts`,
     },
+    local: {
+        key: `intentic.demo.local`,
+        values: [`downloading`, `ready`, `asleep`, `failed`, `tight`, `card`],
+        what: `the models this sandbox runs itself (settings/models, Local): one on its way, both serving with an old download left over, one put away while unused, one that stopped, a machine with no memory for a chat model, or none and no Ollama found on the computer`,
+        at: `daemon/account/localModels.ts`,
+    },
     open: {
         key: `intentic.demo.open`,
         values: [`ask`],

@@ -1,10 +1,10 @@
 import type { SpeechModelInfo, SpeechModelUse } from "@intentic/sandbox-contract/schemas/speech";
-import type { IconName, StatusVariant } from "@intentic/ui";
+import { formatBytes, type IconName } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import { languageName } from "../../../../models/messages/directory";
 
-// What a row of the Voice group says (SpeechModelRows.vue): what the model is for, in which languages, and where its
-// download stands.
+// What a row of a speech model says (SpeechModelRows.vue): what the model is for, in which languages, and how big it is or
+// where its download stands.
 
 export const USE_ICON: Record<SpeechModelUse, IconName> = { dictation: `microphone`, speakers: `users`, voice: `volume-up` };
 
@@ -23,20 +23,21 @@ const languagesOf = ({ use, languages }: SpeechModelInfo): string | undefined =>
 
 /** The line under a model's name. */
 export const speechModelLine = (model: SpeechModelInfo): string =>
-    [t(`connect.speechModels.use.${model.use}`), languagesOf(model), model.state === `absent` ? t(`connect.speechModels.whenUsed`) : undefined]
+    [
+        t(`connect.speechModels.use.${model.use}`),
+        languagesOf(model),
+        model.builtIn === true ? t(`connect.speechModels.builtIn`) : model.state === `absent` ? t(`connect.speechModels.whenUsed`) : undefined,
+    ]
         .filter((part) => part !== undefined)
         .join(` · `);
 
-/** Where its download stands, as a tag; nothing for one that is simply here, or not here yet. */
-export const speechModelStatus = (model: SpeechModelInfo): { readonly variant: StatusVariant; readonly label: string; readonly icon?: IconName } | undefined => {
+/** The figure at its row's end: its size, unless its download has something to say first. */
+export const speechModelStatus = (model: SpeechModelInfo): { readonly status: string; readonly statusBusy?: boolean; readonly tone?: `warning` } => {
     if (model.state === `downloading`) {
         const percent = Math.floor(((model.received ?? 0) / Math.max(1, model.bytes)) * 100);
-        return { variant: `info`, label: t(`connect.speechModels.percent`, { percent }), icon: `spinner` };
+        return { status: t(`connect.localModelLane.downloading`, { percent }), statusBusy: true };
     }
-    if (model.state === `failed`) {
-        return { variant: `danger`, label: t(`connect.speechModels.failed`) };
-    }
-    return model.builtIn === true ? { variant: `neutral`, label: t(`connect.speechModels.builtIn`) } : undefined;
+    return model.state === `failed` ? { status: t(`connect.speechModels.failed`), tone: `warning` } : { status: formatBytes(model.bytes) };
 };
 
 /** Whether there is anything of it to give back. */
