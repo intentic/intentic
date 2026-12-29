@@ -2,6 +2,7 @@ import {
     type Automation,
     type AutomationApproval,
     type AutomationCatalog,
+    type AutomationRun,
     type AutomationSummary,
     BUILT_IN_WATCH_KINDS,
     isUrlSource,
@@ -51,6 +52,17 @@ const firesBefore = (now: number, hour: number, minute: number, count: number, w
     return fires;
 };
 
+// What grow-on-x came to, newest first: [days ago, hour, how it ended].
+const GROWN: readonly (readonly [number, number, Pick<AutomationRun, `outcome` | `detail` | `said`>])[] = [
+    [1, 19, { outcome: `completed`, said: `Published nothing; followed 2 shop owners (@northwind_co, @tinytoolshop) and found no unanswered questions about acme. Replies 0/12, follows 8/10 today.` }],
+    [1, 16, { outcome: `completed`, said: `Nothing published or followed: no unanswered questions, and nobody new who sells online.` }],
+    [1, 13, { outcome: `completed`, said: `Answered @lena_makes on whether acme prints packing slips, with a link to the docs; followed her back.` }],
+    [1, 10, { outcome: `completed`, said: `Published nothing; followed @papercrane_shop and @oakandash.` }],
+    [2, 19, { outcome: `completed`, said: `No unanswered questions.` }],
+    [2, 16, { outcome: `completed`, said: `No unanswered questions.` }],
+    [2, 13, { outcome: `completed`, said: `Answered 3 questions about bulk discounts from the docs.` }],
+];
+
 const seed = (now: number): AutomationSummary[] => [
     {
         id: `nightly-audit`,
@@ -77,7 +89,7 @@ const seed = (now: number): AutomationSummary[] => [
                 ? {
                       at: at + 41_000,
                       outcome: `completed` as const,
-                      detail: index === 0 ? `3 advisories, 2 patched` : `1 advisory, patched`,
+                      said: index === 0 ? `3 advisories, 2 patched` : `1 advisory, patched`,
                       conversationId: index === 0 ? `cnv_dep_audit` : `cnv_dep_audit_prev`,
                   }
                 : { at: at + 12_000, outcome: `skipped` as const, detail: `guard exited 1, no high advisories` },
@@ -97,12 +109,12 @@ const seed = (now: number): AutomationSummary[] => [
             ...firesBefore(now, 14, 0, 3, WEEKDAYS).map((at, index) =>
                 index === 0
                     ? { at: at + 52_000, outcome: `error` as const, detail: `the GitHub token was refused (401)` }
-                    : { at: at + 47_000, outcome: `completed` as const, detail: `9 labelled, 2 closed as duplicates`, conversationId: `cnv_triage_pm` },
+                    : { at: at + 47_000, outcome: `completed` as const, said: `9 labelled, 2 closed as duplicates`, conversationId: `cnv_triage_pm` },
             ),
             ...firesBefore(now, 9, 0, 3, WEEKDAYS).map((at) => ({
                 at: at + 31_000,
                 outcome: `completed` as const,
-                detail: `4 labelled`,
+                said: `4 labelled`,
                 conversationId: `cnv_triage_am`,
             })),
         ].toSorted((a, b) => b.at - a.at),
@@ -120,8 +132,9 @@ const seed = (now: number): AutomationSummary[] => [
         runs: Array.from({ length: 8 }, (_, index) => ({
             at: Math.floor(now / minutes(10)) * minutes(10) - minutes(10 * index),
             outcome: index === 5 ? (`completed` as const) : (`skipped` as const),
-            detail: index === 5 ? `healthz timed out for 40s, recovered on its own` : `guard exited 1, healthy`,
-            ...(index === 5 ? { conversationId: `cnv_uptime_blip` } : {}),
+            ...(index === 5
+                ? { said: `healthz timed out for 40s, recovered on its own`, conversationId: `cnv_uptime_blip` }
+                : { detail: `guard exited 1, healthy` }),
         })),
     },
     {
@@ -155,8 +168,8 @@ const seed = (now: number): AutomationSummary[] => [
         allowedTools: [`Read`, `Grep`, `Bash(git log:*)`],
         enabled: true,
         runs: [
-            { at: now - minutes(52), outcome: `completed`, detail: `replied in #eng-alerts`, conversationId: `cnv_discord_reply` },
-            { at: now - hours(20), outcome: `completed`, detail: `replied in #eng-alerts`, conversationId: `cnv_discord_reply_prev` },
+            { at: now - minutes(52), outcome: `completed`, said: `replied in #eng-alerts`, conversationId: `cnv_discord_reply` },
+            { at: now - hours(20), outcome: `completed`, said: `replied in #eng-alerts`, conversationId: `cnv_discord_reply_prev` },
         ],
     },
     {
@@ -167,7 +180,7 @@ const seed = (now: number): AutomationSummary[] => [
         setup: `medium`,
         senders: { rules: [{ label: `Suppliers`, ids: [`billing@northwind.example`] }], others: `ignore` },
         enabled: true,
-        runs: [{ at: now - hours(6), outcome: `completed`, detail: `filed one invoice` }],
+        runs: [{ at: now - hours(6), outcome: `completed`, said: `filed one invoice` }],
     },
     {
         id: `visitor-chat`,
@@ -185,7 +198,7 @@ const seed = (now: number): AutomationSummary[] => [
         },
         requireApproval: true,
         enabled: true,
-        runs: [{ at: now - hours(4), outcome: `completed`, detail: `answered 2 messages`, conversationId: `cnv_visitor_chat_visitor` }],
+        runs: [{ at: now - hours(4), outcome: `completed`, said: `answered 2 messages`, conversationId: `cnv_visitor_chat_visitor` }],
     },
     {
         id: `docs-after-land`,
@@ -195,7 +208,7 @@ const seed = (now: number): AutomationSummary[] => [
         chore: true,
         enabled: true,
         runs: [
-            { at: now - hours(2), outcome: `completed`, detail: `README route table updated`, conversationId: `cnv_docs_drift` },
+            { at: now - hours(2), outcome: `completed`, said: `README route table updated`, conversationId: `cnv_docs_drift` },
             { at: now - hours(9), outcome: `interrupted`, detail: `the daemon restarted mid-wake` },
         ],
     },
@@ -228,7 +241,7 @@ const seed = (now: number): AutomationSummary[] => [
         prompt: `Stripe's status page changed.`,
         enabled: true,
         nextRun: now + minutes(41),
-        runs: [{ at: now - hours(30), outcome: `completed`, detail: `Saw: All systems operational. Told 2 device(s).` }],
+        runs: [{ at: now - hours(30), outcome: `completed`, detail: `Saw: All systems operational. Told 2 devices.` }],
         watch: {
             armedAt: now - hours(24 * 9),
             checkedAt: now - minutes(19),
@@ -282,7 +295,7 @@ const seed = (now: number): AutomationSummary[] => [
         runs: firesBefore(now, 8, 0, 3, [2]).map((at, index) => ({
             at: at + 34_000,
             outcome: `completed` as const,
-            detail: index === 0 ? `draft saved, 3 changes` : `draft saved, 2 changes`,
+            said: index === 0 ? `draft saved, 3 changes` : `draft saved, 2 changes`,
             conversationId: `cnv_newsletter_${index}`,
         })),
     },
@@ -306,9 +319,30 @@ const seed = (now: number): AutomationSummary[] => [
                       conversationId: `cnv_changelog_fail_${index}`,
                   }
                 : index === 3
-                  ? { at: at + 25_000, outcome: `completed` as const, detail: `posted about saved carts`, conversationId: `cnv_changelog_ok` }
+                  ? { at: at + 25_000, outcome: `completed` as const, said: `posted about saved carts`, conversationId: `cnv_changelog_ok` }
                   : { at: at + 4_000, outcome: `skipped` as const, detail: `guard exited 1, nothing customer-facing landed` },
         ),
+    },
+    {
+        // As an agent sets one up for other agents, which is what most real ones are: a prompt that points at a file, a check
+        // that prints the next agent's brief, and a result only its conversations' last words hold.
+        id: `grow-on-x`,
+        trigger: { kind: `schedule`, cron: `23 10,13,16,19 * * *` },
+        actsAs: `owen-growth`,
+        note: `Growth: answer questions about acme on X, and follow back the shop owners who follow us`,
+        guard: `node marketing/bin/grow.mjs gate`,
+        prompt: `Read /work/marketing/jobs/grow.md and follow it. In short: run \`node /work/marketing/bin/grow.mjs next\` and do exactly what it prints until it prints DONE. Act on X only through browser_run_code_unsafe (browser server, account "x") with the filename it gives. Never send direct messages. If a step fails twice, stop and say what it printed. End with one line: what was published and followed, or why nothing was.`,
+        setup: `medium`,
+        enabled: true,
+        nextRun: nextAt(now, 19, 23),
+        runs: GROWN.map(([daysAgo, hour, run]) => ({ at: firedAt(now, daysAgo, hour, 26), conversationId: `cnv_grow_${daysAgo}_${hour}`, ...run })),
+        watch: {
+            armedAt: now - hours(24 * 9),
+            checkedAt: firedAt(now, 1, 19, 23),
+            changedAt: firedAt(now, 1, 19, 23),
+            firedAt: firedAt(now, 1, 19, 23),
+            value: `job grow · pass 1798485780081\nreplies today 0/12 · follows today 6/10\nStart with: node /work/marketing/bin/grow.mjs next`,
+        },
     },
     {
         id: `reply-to-mentions`,

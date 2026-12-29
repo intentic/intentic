@@ -18,6 +18,7 @@ import { opt, present } from "../../opt.js";
 import { TITLE_MAX } from "../../seams/conversation-title.js";
 import { tellConversation } from "../watch/assistant-target.js";
 import { endedInstead } from "../watch/automation-end.js";
+import { runWords } from "../run-words.js";
 import { notifyOwner, outsideWakeOf, type TargetOutcome } from "../watch/fire-targets.js";
 import { conditionOutside } from "../watch/watch-condition.js";
 import { checkFireCondition, clearJournalled, journalledFire } from "../durable/fire-admission.js";
@@ -323,6 +324,8 @@ export const runFire = async (
     let journalled = admissionEntry?.id ?? resumedConversationId;
     // Gives back the mark of a turn its ladder's next rung is about to carry (wake-fallback.ts movesMarked).
     let moved: (() => void) | undefined;
+    // Stops listening for how its turn closed.
+    let unhear: (() => void) | undefined;
     try {
         // Past its end date it does nothing but end: switched off, and whoever it was for told. A held wake already
         // released by a person is theirs to have, so a replay goes ahead.
@@ -448,6 +451,7 @@ export const runFire = async (
         let failure: string | undefined;
         let refusal: WakeRefusal | undefined;
         let runtimeSessionId: string | undefined;
+        let closing = "";
         // A rung naming its own account (ModelPinSchema `account`) runs on it, the ladder having stepped over it were it gone
         // or spent. Else, on a list of the automation's own, its account rides only if every entry agrees on provider,
         // meaningless elsewhere; else the sandbox's pick decides.
@@ -517,6 +521,10 @@ export const runFire = async (
         } else {
             announceOpened(services, stream, conversationId);
             const progress = turnProgressReader();
+            // Its settle is announced in the breath its frames end, so what it closed on is heard by the time they are read.
+            unhear = services.events.subscribe("run.settled", (settled) => {
+                closing = settled.run === run.id ? settled.closing : closing;
+            });
             // Every frame from the first (taken before the run's first await), ending once the turn is on the record.
             for await (const event of run.frames()) {
                 if (event.kind === "session") {
@@ -537,7 +545,12 @@ export const runFire = async (
         const ending = await wakeEnding(services, { conversationId, ladder: chosen.ladder, ran: pin }, failure, refusal);
         moved();
         // Conversation id rides on the run record so a wake that reached a turn is openable with no runtime session.
-        await services.automations.recordRun(automation.id, { at: Date.now(), ...ending.run, conversationId });
+        await services.automations.recordRun(automation.id, {
+            at: Date.now(),
+            ...ending.run,
+            ...opt("said", ending.run.outcome === "completed" ? runWords(closing) : undefined),
+            conversationId,
+        });
         // Read after recording so this fire's own outcome is part of the streak the guard weighs. A wake the sandbox
         // carries on by itself has not failed yet, so it never disables its automation.
         const quarantined = ending.failed ? await quarantineIfSpinning(services, automation.id) : undefined;
@@ -559,6 +572,7 @@ export const runFire = async (
         return opt("sessionId", runtimeSessionId);
     } finally {
         moved?.();
+        unhear?.();
         // Flush the final buffered text (the deltas after the last rate-limited edit). No-op if nothing streamed.
         stream?.end();
         // Clears the journal entry regardless of outcome; only a fire with no end state leaves one, for the boot pass.

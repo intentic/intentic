@@ -1,13 +1,21 @@
-<!-- What the woken agent is told: one document that is read and written in the same place, in the same type. There is no edit
-     to start and no Save to press; it writes itself a moment after the typing stops. -->
+<!-- What the woken agent is told, one line until it is opened: it is written by agents and for them far more often than a
+     person reads it. Opened, one document read and written in the same place, in the same type. There is no edit to start and
+     no Save to press; it writes itself a moment after the typing stops. -->
 <script setup lang="ts">
 import type { AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
-import { CopyButton, Icon, MarkdownDocument, Section, ui, useDevice, useTrimmedDraft } from "@intentic/extension-ui";
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { CopyButton, DisclosureRow, MarkdownDocument, useDevice, useTrimmedDraft } from "@intentic/extension-ui";
+import { computed, nextTick, ref } from "vue";
 import { useAutomationPatch } from "../properties/useAutomationPatch";
+import { firstLineOf } from "../shelves/grouping";
 import { t } from "../i18n.js";
 
 const props = defineProps<{ automation: AutomationSummary }>();
+
+// One that has done nothing yet is read for what it will do; from its first run on, for what it did.
+const open = ref(props.automation.runs.length === 0);
+
+// Shut, its first line, whose markdown nothing renders there.
+const peek = computed(() => firstLineOf(props.automation.prompt).replaceAll(/[`*]|^#+\s/gu, ``));
 
 // The text on screen, and what the document measures "unsaved" against; there again on return while it is not saved.
 const { draft, stored: onDisk } = useTrimmedDraft(() => props.automation.prompt, `automations.instructions.${props.automation.id}`);
@@ -21,32 +29,10 @@ const save = async (text: string): Promise<void> => {
     await patch((stored) => ({ ...stored, prompt: text.trim() }));
 };
 
-// Folded to a screenful, so a long prompt never buries what comes after it; measured, not guessed from its length, since a
-// short prompt with a list can stand taller than a long paragraph. Writing in it unfolds it: the caret is never under a fade.
-const box = ref<HTMLElement | null>(null);
-// The last lines dissolve into whatever ground the section sits on, in every look.
-const FADE = { maskImage: `linear-gradient(to bottom, black calc(100% - 4rem), transparent)` };
-const unfolded = ref(false);
-const overflowing = ref(false);
-const measure = (): void => {
-    const element = box.value;
-    // Unfolded, nothing overflows, so the last folded reading stands until it folds again.
-    if (element === null || unfolded.value) {
-        return;
-    }
-    overflowing.value = element.scrollHeight > element.clientHeight + 1;
-};
-onMounted(measure);
-watch([() => props.automation.prompt, unfolded], () => void nextTick(measure));
-const unfoldToWrite = (): void => {
-    if (overflowing.value) {
-        unfolded.value = true;
-    }
-};
-
 // A phone writes markdown as its source (the kit's choice for reliable touch editing), which reads far worse than the
 // rendered document. So there it reads rendered, and a tap on the text puts the source under the finger, caret placed;
 // leaving it renders it again. A pointer has the rendered surface that takes a caret, so it is always live.
+const box = ref<HTMLElement | null>(null);
 const { mobile } = useDevice();
 const touching = ref(false);
 const editable = computed(() => !mobile.value || touching.value);
@@ -57,7 +43,6 @@ const touchToWrite = (event: MouseEvent): void => {
         return;
     }
     touching.value = true;
-    unfoldToWrite();
     void nextTick(() => box.value?.querySelector(`textarea`)?.focus());
 };
 const leaveTouch = (event: FocusEvent): void => {
@@ -71,17 +56,12 @@ const leaveTouch = (event: FocusEvent): void => {
 </script>
 
 <template>
-    <Section :label="t(`instructionsSection.instructions`)">
-        <template #actions>
+    <DisclosureRow v-model:open="open" :title="t(`instructionsSection.instructions`)" :description="open ? undefined : peek">
+        <template v-if="open" #control>
             <CopyButton :text="automation.prompt" :aria-label="t(`instructionsSection.copy`)" />
         </template>
-
-        <!-- A hover wash says it can be written in, as a value in the column beside does. The wash sits on this wrapper and
-             the fade on the document inside it, so a hovered fold stays one clean rectangle. -->
-        <div class="-mx-2 rounded-md px-2 py-1 transition-colors hover:bg-content/5" @focusin="unfoldToWrite" @focusout="leaveTouch" @click="touchToWrite">
-            <!-- Folded by masking the document itself rather than painting a gradient over it: a painted fade has to guess the
-                 ground's colour, and on a drawer, a hover wash or another look it guessed wrong and read as a smudged slab. -->
-            <div ref="box" class="overflow-hidden" :class="unfolded ? `` : `max-h-56`" :style="overflowing && !unfolded ? FADE : undefined">
+        <template #below>
+            <div ref="box" @focusout="leaveTouch" @click="touchToWrite">
                 <MarkdownDocument
                     v-model="draft"
                     :editable="editable"
@@ -95,17 +75,6 @@ const leaveTouch = (event: FocusEvent): void => {
                     <template v-if="error" #note><span class="text-danger">{{ error }}</span></template>
                 </MarkdownDocument>
             </div>
-        </div>
-        <button
-            v-if="overflowing || unfolded"
-            type="button"
-            :class="ui.textButton({ size: `xs`, tone: `quiet` })"
-            class="mt-1"
-            :aria-expanded="unfolded"
-            @click="unfolded = !unfolded"
-        >
-            {{ unfolded ? t(`instructionsSection.showLess`) : t(`instructionsSection.showAll`) }}
-            <Icon :name="unfolded ? `chevron-up` : `chevron-down`" />
-        </button>
-    </Section>
+        </template>
+    </DisclosureRow>
 </template>

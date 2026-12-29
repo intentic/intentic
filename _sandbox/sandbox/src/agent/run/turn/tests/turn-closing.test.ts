@@ -45,3 +45,9 @@ describe("what people wrote to a turn", () => {
         expect(written({ speaker: PERSON, errand: "ci-fix", prompt: "Fix main" }, [row("Fix main", { speaker: PERSON, errand: "ci-fix" })])).toBeUndefined();
     });
 });
+
+test("a turn that ran a tool is told apart from one that only answered", () => {
+    const worked = (rows: TranscriptRow[]) => settledOf({ conversationId: "c1", prompt: "" }, rows, ENDED).worked;
+    expect(worked([said("Nothing left to do.")])).toBeUndefined();
+    expect(worked([{ ...said("Looking."), tools: [{ id: "t1", name: "Bash", category: "execute", status: "completed" }] }, said("Done.")])).toBe(true);
+});

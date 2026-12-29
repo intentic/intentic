@@ -186,6 +186,26 @@ export const consecutiveFailures = (runs: readonly AutomationRun[]): number => {
     return failures;
 };
 
+/**
+ * The runs with the newest of that conversation's saying what it came to, by reference where nothing changes. One the
+ * sandbox had carried on has now ended, so it reads as completed rather than for ever as on its way; one already completed
+ * takes a later turn's words only where that turn `worked` (ran a tool), since a late report that opens a turn of its own is
+ * mostly answered with "nothing left to do", which is no news of the run.
+ */
+export const withWords = (runs: readonly AutomationRun[], conversationId: string, said: string, { worked }: { readonly worked: boolean }): readonly AutomationRun[] => {
+    const at = runs.findIndex((run) => run.conversationId === conversationId);
+    const run = runs[at];
+    if (run === undefined || run.said === said) {
+        return runs;
+    }
+    if (run.outcome === "carried") {
+        // Why it had been refused is over with it; the conversation keeps that.
+        const { detail: _refused, ...rest } = run;
+        return runs.with(at, { ...rest, outcome: "completed", said });
+    }
+    return run.outcome === "completed" && (worked || run.said === undefined) ? runs.with(at, { ...run, said }) : runs;
+};
+
 export interface AutomationsStore {
     readonly list: () => Promise<AutomationRecord[]>;
     readonly get: (id: string) => Promise<AutomationRecord | undefined>;
@@ -203,6 +223,9 @@ export interface AutomationsStore {
     readonly remove: (id: string) => Promise<boolean>;
     // Prepend a run (newest first), capped at RUNS_KEPT. A run for a just-removed automation is dropped.
     readonly recordRun: (id: string, run: AutomationRun) => Promise<void>;
+    // What the newest run on that conversation came to, from a later turn there than the one it was recorded with
+    // (`withWords`). Writes nothing where no run of it stands to be told.
+    readonly recordWords: (id: string, conversationId: string, said: string, turn: { readonly worked: boolean }) => Promise<void>;
     // Replace what a watch's check saw last, given what it saw before (nothing, when that was recorded for a check the
     // automation no longer runs); dropped for an automation no longer there. The value is cut to WATCH_VALUE_MAX here,
     // so no caller can grow the file, and the state is stamped with the check it belongs to.
@@ -394,6 +417,13 @@ const automationFiles = (path: string, runsPath: string, watchPath: string): Omi
                 return;
             }
             await ledger.update((runs) => ({ ...runs, [id]: [run, ...(runs[id] ?? [])].slice(0, RUNS_KEPT) }));
+        },
+        recordWords: async (id, conversationId, said, turn) => {
+            await ledger.update((runs) => {
+                const mine = runs[id] ?? [];
+                const next = withWords(mine, conversationId, said, turn);
+                return next === mine ? runs : { ...runs, [id]: [...next] };
+            });
         },
         recordWatch: async (id, next) => {
             const automation = (await file.read()).find((record) => record.id === id);

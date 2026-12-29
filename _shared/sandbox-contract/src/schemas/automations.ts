@@ -569,7 +569,11 @@ export const AutomationRunSchema = z.object({
     // model or booked to go again at the reset (its detail says which). Not a failure: 2026-11-25, these were recorded as
     // `error`, painted red and counted toward switching the automation off, against automationFailureLimit's own word
     outcome: z.enum(["completed", "skipped", "error", "interrupted", "carried"]),
+    // Why it ended as it did, in the sandbox's words: what the check answered, what failed, whom a notification reached.
     detail: z.string().optional(),
+    // (2026-12-29) What it came to, in its own agent's words: the opening of the last message it closed on, as plain text
+    // (automations/run-words.ts). Absent for a run that started no agent, and for one whose agent said nothing.
+    said: z.string().optional(),
     // Absent only for a run skipped before a conversation was needed.
     conversationId: z.string().optional(),
 });

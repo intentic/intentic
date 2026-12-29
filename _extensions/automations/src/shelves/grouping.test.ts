@@ -61,11 +61,11 @@ it(`counts as failing a last run that failed, or one the sandbox itself switched
 });
 
 it.each<[string, string, string]>([
-    [`Marketing: one post on X`, `Marketing`, `one post on X`],
+    [`Marketing: one post on X`, `Marketing`, `One post on X`],
     // A role's label often carries its owner's name beside the role the notes open with.
-    [`growth — answers mentions`, `Owen · Growth`, `answers mentions`],
+    [`growth — answers mentions`, `Owen · Growth`, `Answers mentions`],
     [`Marketing: one post on X`, `Other`, `Marketing: one post on X`],
-    [`C++ (nightly): build`, `C++ (nightly)`, `build`],
+    [`C++ (nightly): build`, `C++ (nightly)`, `Build`],
     [`Releases:v2 notes`, `Releases`, `Releases:v2 notes`],
     [` `, `Other`, `First line.`],
 ])(`says "%s" under %s as "%s"`, (note, shelf, gist) => {

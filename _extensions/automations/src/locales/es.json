@@ -149,7 +149,7 @@
         "conditionGuard": "Comando",
         "conditionUrl": "Página web",
         "conditionCaption": {
-            "none": "No se comprueba nada: todas las activaciones siguen adelante.",
+            "none": "Sin comprobación: se ejecuta siempre.",
             "guard": "Primero se ejecuta un comando de shell en el espacio de trabajo. El código 0 permite continuar y su salida acompaña a la activación; cualquier otro resultado se registra como omitido. $AUTOMATION_STATE indica un archivo que puede conservar entre ejecuciones y $AUTOMATION_LAST contiene la salida de la última comprobación correcta.",
             "url": "El texto de una página web o la parte que selecciona un patrón."
         },
@@ -228,7 +228,6 @@
         "rotateToken": "Rotar el token",
         "runNow": "Ejecutar {id} ahora",
         "runNow2": "Ejecutar ahora",
-        "runs": "Ejecuciones",
         "save": "Guardar",
         "sureEverySenderWired": "¿Seguro? A cada emisor conectado a esta URL hay que darle la nueva.",
         "urlShownToMaintainers": "Su URL se muestra a los responsables y al propietario.",
@@ -266,8 +265,6 @@
         "watches": "Vigila",
         "continues": "Continúa «{conversation}»",
         "notifiesYou": "Te avisa",
-        "lastSaw": "Último resultado",
-        "lastSawSince": "Último resultado, sin cambios desde {when}",
         "checkedAt": "Comprobado {at}",
         "roleMissing": "Rol eliminado",
         "roleMissingNote": "{ids} ya no existe, así que sus ejecuciones no tienen herramientas ni cuentas. Elige otro rol.",
@@ -412,12 +409,7 @@
         "pageMatching": "{url}, coincidencias con {select}",
         "checked": "Comprobado {when}",
         "notChecked": "Aún sin comprobar",
-        "saw": "ha detectado {value}",
-        "waiting": "esperando: {detail}",
-        "fired": "activado {when}",
-        "ends": "termina {date}",
-        "ended": "terminó {date}",
-        "stopsAfterFirst": "se detiene tras la primera activación"
+        "since": "Desde {date}"
     },
     "automationRail": {
         "all": "Todas las automatizaciones",
@@ -432,18 +424,16 @@
         "lastRunFailed": "La última ejecución falló",
         "openRun": "Abrir ejecución",
         "switchBackOn": "El sandbox dejó de ejecutarla. Corrige lo que la hace fallar y vuelve a activarla.",
-        "switchedOff": "Desactivada tras fallar {count} vez seguida | Desactivada tras fallar {count} veces seguidas"
+        "switchedOff": "Desactivada tras fallar {count} vez seguida | Desactivada tras fallar {count} veces seguidas",
+        "now": "Ahora",
+        "did": "Lo que ha hecho",
+        "how": "Cómo funciona"
     },
     "runHistory": {
-        "carriedOnCount": "{count} continuada | {count} continuadas",
-        "cutOffCount": "{count} interrumpida | {count} interrumpidas",
-        "failedCount": "{count} fallida | {count} fallidas",
         "firstAt": "La primera: {at}",
         "inARow": "{count} seguidas",
-        "ranCount": "{count} completada | {count} completadas",
         "showAll": "Mostrar las {count} ejecuciones",
-        "showFewer": "Mostrar menos",
-        "skippedCount": "{count} omitida | {count} omitidas"
+        "showFewer": "Mostrar menos"
     },
     "automationLabels": {
         "group": "Grupo",
@@ -540,9 +530,7 @@
     "instructionsSection": {
         "copy": "Copiar instrucciones",
         "empty": "Las instrucciones no pueden estar vacías.",
-        "instructions": "Instrucciones",
-        "showAll": "Mostrar todo",
-        "showLess": "Mostrar menos"
+        "instructions": "Instrucciones"
     },
     "checkSection": {
         "check": "Comprobación",
@@ -550,7 +538,8 @@
         "hint": "Un comando de shell que se ejecuta antes. Salida 0 continúa; cualquier otra omite la ejecución. En blanco elimina la comprobación.",
         "keys": "Intro guarda, Esc lo restaura.",
         "saved": "Guardado",
-        "saving": "Guardando…"
+        "saving": "Guardando…",
+        "lastAnswer": "Última respuesta, {when}"
     },
     "automationEditor": {
         "allSettings": "Todos los ajustes",
@@ -676,5 +665,9 @@
             "spam": "Spam",
             "harmful": "Dañino"
         }
+    },
+    "purposeLine": {
+        "change": "Cambiar propósito: {now}",
+        "purpose": "Para qué sirve"
     }
 }

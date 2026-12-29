@@ -149,7 +149,7 @@
         "conditionGuard": "Commande",
         "conditionUrl": "Page web",
         "conditionCaption": {
-            "none": "Rien n'est vérifié : chaque déclenchement a lieu.",
+            "none": "Aucune vérification : elle s'exécute à chaque fois.",
             "guard": "Une commande shell exécutée d'abord dans l'espace de travail. Le code de sortie 0 laisse passer, et ce qu'elle affiche accompagne le réveil ; tout autre code est enregistré comme ignoré. $AUTOMATION_STATE désigne un fichier qu'elle peut conserver d'une exécution à l'autre, et $AUTOMATION_LAST contient ce qu'elle a affiché la dernière fois qu'elle a réussi.",
             "url": "Le texte d'une page web, ou la partie qu'un motif en extrait."
         },
@@ -228,7 +228,6 @@
         "rotateToken": "Faire tourner le jeton",
         "runNow": "Lancer {id} maintenant",
         "runNow2": "Lancer maintenant",
-        "runs": "Exécutions",
         "save": "Enregistrer",
         "sureEverySenderWired": "Sûr ? Chaque émetteur branché sur cette URL devra recevoir la nouvelle.",
         "urlShownToMaintainers": "Son URL est montrée aux mainteneurs et au propriétaire.",
@@ -266,8 +265,6 @@
         "watches": "Surveille",
         "continues": "Poursuit « {conversation} »",
         "notifiesYou": "Vous notifie",
-        "lastSaw": "Dernière valeur vue",
-        "lastSawSince": "Dernière valeur vue, inchangée depuis {when}",
         "checkedAt": "Vérifiée {at}",
         "roleMissing": "Rôle disparu",
         "roleMissingNote": "{ids} n'existe plus, donc ses réveils tournent sans outils ni comptes. Choisissez un autre rôle.",
@@ -412,12 +409,7 @@
         "pageMatching": "{url}, correspondant à {select}",
         "checked": "Vérifié {when}",
         "notChecked": "Pas encore vérifié",
-        "saw": "a vu {value}",
-        "waiting": "en attente : {detail}",
-        "fired": "déclenchée {when}",
-        "ends": "se termine le {date}",
-        "ended": "terminée le {date}",
-        "stopsAfterFirst": "s'arrête après le premier déclenchement"
+        "since": "Depuis le {date}"
     },
     "automationRail": {
         "all": "Toutes les automatisations",
@@ -432,18 +424,16 @@
         "lastRunFailed": "La dernière exécution a échoué",
         "openRun": "Ouvrir l'exécution",
         "switchBackOn": "Le sandbox ne l'exécute plus. Corrigez ce qui la fait échouer, puis réactivez-la.",
-        "switchedOff": "Désactivée après {count} échec de suite | Désactivée après {count} échecs de suite"
+        "switchedOff": "Désactivée après {count} échec de suite | Désactivée après {count} échecs de suite",
+        "now": "Maintenant",
+        "did": "Ce qu'elle a fait",
+        "how": "Comment elle fonctionne"
     },
     "runHistory": {
-        "carriedOnCount": "{count} poursuivie | {count} poursuivies",
-        "cutOffCount": "{count} interrompue | {count} interrompues",
-        "failedCount": "{count} en échec | {count} en échec",
         "firstAt": "La première : {at}",
         "inARow": "{count} de suite",
-        "ranCount": "{count} exécutée | {count} exécutées",
         "showAll": "Afficher les {count} exécutions",
-        "showFewer": "Afficher moins",
-        "skippedCount": "{count} ignorée | {count} ignorées"
+        "showFewer": "Afficher moins"
     },
     "automationLabels": {
         "group": "Groupe",
@@ -540,9 +530,7 @@
     "instructionsSection": {
         "copy": "Copier les instructions",
         "empty": "Les instructions ne peuvent pas être vides.",
-        "instructions": "Instructions",
-        "showAll": "Tout afficher",
-        "showLess": "Afficher moins"
+        "instructions": "Instructions"
     },
     "checkSection": {
         "check": "Vérification",
@@ -550,7 +538,8 @@
         "hint": "Une commande shell lancée d'abord. Sortie 0 continue, toute autre saute l'exécution. Vide retire la vérification.",
         "keys": "Entrée enregistre, Échap rétablit.",
         "saved": "Enregistré",
-        "saving": "Enregistrement…"
+        "saving": "Enregistrement…",
+        "lastAnswer": "Dernière réponse, {when}"
     },
     "automationEditor": {
         "allSettings": "Tous les réglages",
@@ -676,5 +665,9 @@
             "spam": "Spam",
             "harmful": "Nuisible"
         }
+    },
+    "purposeLine": {
+        "change": "Changer d'objectif : {now}",
+        "purpose": "À quoi elle sert"
     }
 }

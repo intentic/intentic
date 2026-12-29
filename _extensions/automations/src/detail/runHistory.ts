@@ -1,7 +1,7 @@
 import type { AutomationRun } from "@intentic/sandbox-contract/schemas/automations";
 import { t } from "../i18n.js";
 
-// The run ledger as somebody reads it: a run that ended the same way for the same reason as the one before it is the
+// The run ledger as somebody reads it: what each run came to, and a run that says just what the one before it said is the
 // same news, so consecutive repeats are one entry with a count. Twelve nights of "guard found nothing", or one error
 // five times over, would otherwise push everything else out of view.
 
@@ -19,7 +19,10 @@ export const outcomeVerb = (outcome: AutomationRun[`outcome`]): string =>
 
 export interface RunEntry {
     readonly outcome: AutomationRun[`outcome`];
-    readonly detail: string | undefined;
+    // What it came to: its agent's closing words, or whom a notification reached. Undefined for one that says nothing of itself.
+    readonly words: string | undefined;
+    // Why it did not get that far, in the sandbox's words.
+    readonly reason: string | undefined;
     // The newest run of the entry: when it was, and the conversation a press opens.
     readonly newest: AutomationRun;
     readonly oldestAt: number;
@@ -31,20 +34,26 @@ export const runEntries = (runs: readonly AutomationRun[]): RunEntry[] => {
     const entries: RunEntry[] = [];
     for (const run of runs) {
         const last = entries.at(-1);
-        // A completed run's detail is its result ("3 advisories, 2 patched"), never a repeat worth folding.
-        if (last !== undefined && run.outcome !== `completed` && last.outcome === run.outcome && last.detail === run.detail) {
+        const words = run.said ?? (run.outcome === `completed` ? run.detail : undefined);
+        const reason = run.outcome === `completed` ? undefined : run.detail;
+        if (last !== undefined && last.outcome === run.outcome && last.words === words && last.reason === reason) {
             entries[entries.length - 1] = { ...last, oldestAt: run.at, count: last.count + 1 };
         } else {
-            entries.push({ outcome: run.outcome, detail: run.detail, newest: run, oldestAt: run.at, count: 1 });
+            entries.push({ outcome: run.outcome, words, reason, newest: run, oldestAt: run.at, count: 1 });
         }
     }
     return entries;
 };
 
-// How many of each, worst first: the order anyone scanning a history wants it said in. An outcome with none is left out.
-const ORDER: readonly AutomationRun[`outcome`][] = [`error`, `interrupted`, `carried`, `completed`, `skipped`];
-export const runTally = (runs: readonly AutomationRun[]): { outcome: AutomationRun[`outcome`]; count: number }[] =>
-    ORDER.map((outcome) => ({ outcome, count: runs.filter((run) => run.outcome === outcome).length })).filter((entry) => entry.count > 0);
+/**
+ * The runs the page has not said yet, under what it says over them: the failure its strip opens with, as often as it
+ * repeated, and the runs of a watch that found just what it still waits for.
+ */
+export const unsaidRuns = (runs: readonly AutomationRun[], failure: AutomationRun | undefined, standing: string | undefined): readonly AutomationRun[] => {
+    const from = failure === undefined ? 0 : runs.findIndex(({ outcome, detail }) => outcome !== `error` || detail !== failure.detail);
+    const after = from === -1 ? [] : runs.slice(from);
+    return standing === undefined ? after : after.filter(({ outcome, detail }) => outcome !== `skipped` || detail !== standing);
+};
 
 // How many of the newest runs failed in a row, for the callout over a failing automation: one failure is a blip, five
 // in a row is a job that has stopped working. A run the sandbox carried on by itself is passed over, as the daemon's

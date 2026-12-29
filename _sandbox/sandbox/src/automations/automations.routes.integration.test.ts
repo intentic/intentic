@@ -22,7 +22,8 @@ import { moveOwnListsOntoRungs } from "./automation-save.js";
 import { savedAutomation } from "./automation-daemon.testing.js";
 import { fileAutomationsStore } from "./automations-store.js";
 import { installWatchKinds } from "./watch/watch-kinds.testing.js";
-import { toolActor } from "../auth/actor.js";
+import { personActor, toolActor } from "../auth/actor.js";
+import { conversationEntry } from "../conversations/registry/agents-store.testing.js";
 
 const context: OrpcContext = { headers: new Headers(), method: "POST", url: "/automations", actor: toolActor("loopback") };
 
@@ -67,7 +68,8 @@ const page = async ({ settings = {}, over = {} }: { readonly settings?: Partial<
         // Straight into the manifest, past every refusal.
         store: (id: string, extra: Partial<Automation> = {}) => services.automations.upsert({ id, trigger: NIGHTLY, prompt: `wake:${id}`, enabled: true, ...extra }),
         stored: (id: string) => savedAutomation(services, id),
-        row: async (id: string) => (await call(routes.list, undefined, { context })).automations.find((entry) => entry.id === id),
+        row: async (id: string, as: OrpcContext["actor"] = context.actor) =>
+            (await call(routes.list, undefined, { context: { ...context, actor: as } })).automations.find((entry) => entry.id === id),
         switched: (id: string, enabled: boolean) => call(routes.setEnabled, { id, enabled }, { context }),
         run: (id: string) => call(routes.run, { id }, { context }),
         remove: (id: string) => call(routes.remove, { id }, { context }),
@@ -330,4 +332,19 @@ test("a save from the revision the list gave is written; one from an older revis
     // Naming none is taken over whatever is stored, as every save before revisions was.
     await save("nightly", { prompt: "whole" });
     expect(await stored("nightly")).toMatchObject({ prompt: "whole", enabled: true });
+});
+
+// What a run came to is its conversation's own words; how it ended is the automation's.
+test("a run's words go to who may read its conversation, and to no member fenced off it", async () => {
+    const { store, row, services } = await page({
+        over: {
+            agents: unstubbed<Services["agents"]>("agents", { entry: (id) => (id === "a-nightly-1" ? conversationEntry({ id, identity: { origin: { automationId: "nightly", provider: "schedule" } } }) : undefined) }),
+        },
+    });
+    await store("nightly");
+    const run = { at: 1, outcome: "completed" as const, conversationId: "a-nightly-1" };
+    await services.automations.recordRun("nightly", { ...run, said: "Paid Northwind 4,200 EUR." });
+    expect((await row("nightly"))?.runs).toEqual([{ ...run, said: "Paid Northwind 4,200 EUR." }]);
+    const fenced = personActor({ email: "sam@example.com", tier: "writer", areas: ["docs"], methods: ["google"] });
+    expect((await row("nightly", fenced))?.runs).toEqual([run]);
 });

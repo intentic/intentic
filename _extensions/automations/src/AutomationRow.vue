@@ -18,7 +18,7 @@ import { scheduleBadge } from "./detail/scheduleWords";
 import AutomationEditor from "./AutomationEditor.vue";
 import RunStrip from "./RunStrip.vue";
 import { isSpent, useReaderZone, useSandboxZone, useTargetNames } from "./useAutomations";
-import { isWatch, sourceLabel, watchLine } from "./watch";
+import { sourceLabel, standingOf } from "./watch";
 import { useServices } from "./service/useServices";
 import { useRoleReach } from "./role/useRoleReach";
 import { answersCard } from "./senderSummary";
@@ -128,15 +128,13 @@ const OUTCOME_CLASS: Record<AutomationRun[`outcome`], string> = {
     interrupted: `text-subtle`,
     carried: `text-subtle`,
 };
-const runTooltip = (run: AutomationRun): string => `${formatDateTime(run.at)}${run.detail !== undefined ? `, ${run.detail}` : ``}`;
+const runTooltip = (run: AutomationRun): string => [formatDateTime(run.at), run.said ?? run.detail].filter((part) => part !== undefined).join(`, `);
 
 const nextLabel = computed<string | undefined>(() => (props.automation.nextRun !== undefined ? nextIn(props.automation.nextRun) : undefined));
 
-// WHERE A WATCH STANDS: what its check saw last and when, what retires it. A quiet check (nothing moved) is not a run,
-// so a watch that has only ever waited has no history to show; this line is what says it is alive.
-const watched = computed<string | undefined>(() => watchLine(props.automation));
-// A watch's row is scanned for where it stands; a guarded chore's for what it does, so its line waits in the drawer.
-const leadsWithWatch = computed(() => watched.value !== undefined && isWatch(props.automation));
+// A watch's row is scanned for where the thing it watches stands (watch.ts); any other's for what it does. A quiet check
+// (nothing moved) is not a run, so a watch that has only ever waited says when it last looked in place of its last run.
+const line = computed<string>(() => standingOf(props.automation)?.text ?? props.gist);
 const checkedAt = computed<number | undefined>(() => props.automation.watch?.checkedAt);
 
 // What a passing check sets off, the page's second axis (axes/axesWords.ts), said on the row only when it is not the
@@ -256,10 +254,10 @@ const { mobile } = useDevice();
                 <span class="shrink-0">{{ triggerLabel }}</span>
                 <span v-if="targetPhrase" class="min-w-0 truncate">· {{ targetPhrase }}</span>
                 <!-- A hairline, not a middle dot: the trigger phrase is itself dot-separated, so one more dot would just extend that list. -->
-                <!-- A watch's line says where it stands, which is what its row is scanned for; the prompt is in the drawer. -->
-                <span class="hidden min-w-0 flex-1 items-center gap-2 truncate text-subtle @xl:flex" aria-hidden="true">
+                <!-- Gone while the row is open, which says it whole right below. -->
+                <span v-if="!expanded" class="hidden min-w-0 flex-1 items-center gap-2 truncate text-subtle @xl:flex" aria-hidden="true">
                     <span class="h-2.5 w-px shrink-0 bg-line-strong"></span>
-                    <span class="min-w-0 truncate">{{ leadsWithWatch ? watched : gist }}</span>
+                    <span class="min-w-0 truncate">{{ line }}</span>
                 </span>
             </span>
         </template>
@@ -356,7 +354,7 @@ const { mobile } = useDevice();
             />
         </template>
 
-        <!-- The prose half, on demand: what this automation actually says and does, then what it has done. -->
+        <!-- The prose half, on demand: what this automation is for, what it has done, and how it works. -->
         <template #below>
             <!-- Not a dialog, same reasoning as the acceptance rows: a modal hides the list you're comparing against. -->
             <AutomationEditor
@@ -373,6 +371,7 @@ const { mobile } = useDevice();
                 v-else
                 :listener-sources="listenerSources"
                 :automation="automation"
+                :gist="gist"
                 :trigger-label="triggerLabel"
                 :target-phrase="targetPhrase"
                 :spent="spent"

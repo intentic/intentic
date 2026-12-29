@@ -149,7 +149,7 @@
         "conditionGuard": "Polecenie",
         "conditionUrl": "Strona WWW",
         "conditionCaption": {
-            "none": "Nic nie jest sprawdzane: każde uruchomienie idzie dalej.",
+            "none": "Bez sprawdzania: uruchamia się za każdym razem.",
             "guard": "Polecenie powłoki uruchamiane najpierw w przestrzeni roboczej. Kod wyjścia 0 przepuszcza, a to, co wypisze, trafia do pobudki; każdy inny jest zapisywany jako pominięcie. $AUTOMATION_STATE wskazuje plik, który może przechowywać między przebiegami, a $AUTOMATION_LAST zawiera to, co wypisało, gdy ostatnio przepuściło.",
             "url": "Tekst jednej strony WWW albo ta jego część, którą wskaże wzorzec."
         },
@@ -229,7 +229,6 @@
         "rotateToken": "Wymień token",
         "runNow": "Uruchom {id} teraz",
         "runNow2": "Uruchom teraz",
-        "runs": "Przebiegi",
         "save": "Zapisz",
         "sureEverySenderWired": "Na pewno? Każdemu nadawcy podpiętemu pod ten adres trzeba będzie podać nowy.",
         "urlShownToMaintainers": "Jej adres jest pokazywany opiekunom i właścicielowi.",
@@ -266,8 +265,6 @@
         "watches": "Obserwuje",
         "continues": "Kontynuuje „{conversation}”",
         "notifiesYou": "Powiadamia cię",
-        "lastSaw": "Co ostatnio zobaczyła",
-        "lastSawSince": "Co ostatnio zobaczyła, bez zmian od {when}",
         "checkedAt": "Sprawdzono {at}",
         "roleMissing": "Rola usunięta",
         "roleMissingNote": "{ids} już nie istnieje, więc jej uruchomienia nie mają żadnych narzędzi ani kont. Wybierz inną rolę.",
@@ -412,12 +409,7 @@
         "pageMatching": "{url}, pasujące do {select}",
         "checked": "Sprawdzono {when}",
         "notChecked": "Jeszcze nie sprawdzono",
-        "saw": "widzi {value}",
-        "waiting": "czeka: {detail}",
-        "fired": "uruchomiona {when}",
-        "ends": "kończy się {date}",
-        "ended": "skończyła się {date}",
-        "stopsAfterFirst": "wyłączy się po pierwszym uruchomieniu"
+        "since": "Od {date}"
     },
     "automationRail": {
         "all": "Wszystkie automatyzacje",
@@ -432,18 +424,16 @@
         "lastRunFailed": "Ostatnie uruchomienie nie powiodło się",
         "openRun": "Otwórz uruchomienie",
         "switchBackOn": "Sandbox przestał ją uruchamiać. Napraw przyczynę błędów, a potem włącz ją ponownie.",
-        "switchedOff": "Wyłączona po {count} nieudanym uruchomieniu z rzędu | Wyłączona po {count} nieudanych uruchomieniach z rzędu | Wyłączona po {count} nieudanych uruchomieniach z rzędu"
+        "switchedOff": "Wyłączona po {count} nieudanym uruchomieniu z rzędu | Wyłączona po {count} nieudanych uruchomieniach z rzędu | Wyłączona po {count} nieudanych uruchomieniach z rzędu",
+        "now": "Teraz",
+        "did": "Co zrobiła",
+        "how": "Jak działa"
     },
     "runHistory": {
-        "carriedOnCount": "{count} kontynuowane | {count} kontynuowane | {count} kontynuowanych",
-        "cutOffCount": "{count} przerwane | {count} przerwane | {count} przerwanych",
-        "failedCount": "{count} nieudane | {count} nieudane | {count} nieudanych",
         "firstAt": "Pierwsze: {at}",
         "inARow": "{count} z rzędu",
-        "ranCount": "{count} wykonane | {count} wykonane | {count} wykonanych",
         "showAll": "Pokaż wszystkie uruchomienia ({count})",
-        "showFewer": "Pokaż mniej",
-        "skippedCount": "{count} pominięte | {count} pominięte | {count} pominiętych"
+        "showFewer": "Pokaż mniej"
     },
     "automationLabels": {
         "group": "Grupa",
@@ -540,9 +530,7 @@
     "instructionsSection": {
         "copy": "Kopiuj instrukcje",
         "empty": "Instrukcje nie mogą być puste.",
-        "instructions": "Instrukcje",
-        "showAll": "Pokaż całość",
-        "showLess": "Pokaż mniej"
+        "instructions": "Instrukcje"
     },
     "checkSection": {
         "check": "Sprawdzenie",
@@ -550,7 +538,8 @@
         "hint": "Polecenie powłoki uruchamiane najpierw. Kod 0 idzie dalej, każdy inny pomija uruchomienie. Puste usuwa sprawdzenie.",
         "keys": "Enter zapisuje, Esc przywraca.",
         "saved": "Zapisano",
-        "saving": "Zapisywanie…"
+        "saving": "Zapisywanie…",
+        "lastAnswer": "Ostatnia odpowiedź, {when}"
     },
     "automationEditor": {
         "allSettings": "Wszystkie ustawienia",
@@ -676,5 +665,9 @@
             "spam": "Spam",
             "harmful": "Szkodliwe"
         }
+    },
+    "purposeLine": {
+        "change": "Zmień cel: {now}",
+        "purpose": "Do czego służy"
     }
 }

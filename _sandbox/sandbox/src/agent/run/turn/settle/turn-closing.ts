@@ -67,6 +67,7 @@ export const settledOf = (
     ...opt("said", saidIn(input, rows)),
     failure: ended.failure,
     closing: closingOf(rows),
+    ...opt("worked", rows.some((row) => (row.tools?.length ?? 0) > 0) ? true : undefined),
     ...opt("stopped", ended.stopped ? true : undefined),
     ...opt("rerun", ended.rerun),
 });

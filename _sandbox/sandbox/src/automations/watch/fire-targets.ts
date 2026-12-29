@@ -118,7 +118,7 @@ export const notifyOwner = async (services: Services, automation: AutomationReco
     const saw = value === undefined || value === "" ? "" : `Saw: ${value.split("\n")[0]?.slice(0, 300) ?? ""}. `;
     return {
         ok: true,
-        detail: `${saw}${delivery.delivered === 0 ? "No device is subscribed to notifications, so nobody was told: turn them on in Settings." : `Told ${delivery.delivered} device(s).`}`,
+        detail: `${saw}${delivery.delivered === 0 ? "No device is subscribed to notifications, so nobody was told: turn them on in Settings." : `Told ${delivery.delivered} ${delivery.delivered === 1 ? "device" : "devices"}.`}`,
     };
 };
 

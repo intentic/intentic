@@ -36,6 +36,8 @@ export interface DomainEventMap {
         readonly stopped?: true;
         // Its last top-level prose; empty when it said nothing.
         readonly closing: string;
+        // Set when it ran a tool of any kind; absent for one that only answered in words, as most late reports are.
+        readonly worked?: true;
         // Present when its failure booked a re-run of this same turn, which the sandbox fires by itself: `at`, in epoch
         // seconds, where the moment is known.
         readonly rerun?: { readonly at?: number | undefined };

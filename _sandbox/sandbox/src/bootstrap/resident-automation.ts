@@ -20,6 +20,7 @@ import { onCiMappingChange } from "../ci/mapping-changes.js";
 import { oneMoreAfter } from "../seams/gates/while-holds.js";
 import { inBackground } from "../system/background-git.js";
 import { moveOwnListsOntoRungs } from "../automations/automation-save.js";
+import { catchUpRunWords, keepRunWords } from "../automations/run-words.js";
 import { moveRoleListsOntoSetups } from "../roles/role-setup.js";
 import { onMachineWoke } from "../seams/sleep/machine-woke.js";
 import type { BootPhase } from "./boot-phase.js";
@@ -46,6 +47,11 @@ const startAutomations = ({ services, shutdown }: Resident): void => {
     void inBackground("roles", () => moveRoleListsOntoSetups(services, () => servedModelRoles(services))).catch((error: Error) =>
         services.logger.warn({ err: error }, "roles: their own models were not moved onto model setups this start"),
     );
+    // (2026-12-29) What each run came to, in its agent's words, for the runs that ended without them (automations/run-words.ts).
+    void inBackground("automations", () => catchUpRunWords(services)).catch((error: Error) =>
+        services.logger.warn({ err: error }, "automations: past runs were not told what they came to this start"),
+    );
+    shutdown.push(services.events.subscribe("run.settled", (settled) => keepRunWords(services, settled)));
     shutdown.push(services.events.subscribe("run.settled", scheduler.nudge));
     shutdown.push(services.automations.onSaved(scheduler.nudge));
 };

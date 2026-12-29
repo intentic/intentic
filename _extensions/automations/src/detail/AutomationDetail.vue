@@ -1,22 +1,28 @@
-<!-- One automation opened, as a document beside its settings: what needs you first, then what it is told and what it checks, what it has done, and its settings as a column of values that are each where they are changed. -->
+<!-- One automation opened: what needs you first, then what it is for and what it did, in its agents' own words, beside its
+     settings, each a value where it is changed. How it works comes last and shut: the prompt and the check are written by
+     agents for agents, and filled the page over a history that said only "ran" (2026-12-29). -->
 <script setup lang="ts">
 import type { AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
-import { Button, formatDateTime, Icon, Section, toneFill, toneInk, useDevice } from "@intentic/extension-ui";
+import { Button, formatDateTime, formatDayMonthTime, Icon, RowGroup, Section, toneFill, toneInk, useDevice } from "@intentic/extension-ui";
 import { computed } from "vue";
 import type { AvailableSource } from "../catalog";
 import { since } from "../cronSchedule";
 import { host } from "../host";
 import AutomationProperties from "../properties/AutomationProperties.vue";
 import AutomationHooks from "./AutomationHooks.vue";
-import CheckSection from "./CheckSection.vue";
-import InstructionsSection from "./InstructionsSection.vue";
+import CheckRow from "./CheckRow.vue";
+import InstructionsRow from "./InstructionsRow.vue";
+import PurposeLine from "./PurposeLine.vue";
 import RunHistory from "./RunHistory.vue";
-import { failureStreak, runTally } from "./runHistory";
+import { failureStreak, unsaidRuns } from "./runHistory";
 import { switchedOffForFailing } from "../shelves/grouping";
+import { standingOf } from "../watch";
 import { t } from "../i18n.js";
 
 const props = defineProps<{
     automation: AutomationSummary;
+    // What it does, as its row says it (grouping.ts gistOf).
+    gist: string;
     // What fires it, in the row's own words, for a trigger that is not a clock.
     triggerLabel: string;
     // Where a fire goes when it is not a new agent ("Continues …", "Notifies you"); undefined for a new agent.
@@ -51,22 +57,10 @@ const openFailure = (): void => {
     }
 };
 
-const tally = computed(() => runTally(props.automation.runs));
-const TALLY_INK = {
-    error: toneInk(`danger`),
-    interrupted: `text-muted`,
-    carried: `text-muted`,
-    completed: `text-muted`,
-    skipped: `text-subtle`,
-} as const;
-const tallyWord = (outcome: keyof typeof TALLY_INK, count: number): string =>
-    ({
-        error: t(`runHistory.failedCount`, { count }, count),
-        interrupted: t(`runHistory.cutOffCount`, { count }, count),
-        carried: t(`runHistory.carriedOnCount`, { count }, count),
-        completed: t(`runHistory.ranCount`, { count }, count),
-        skipped: t(`runHistory.skippedCount`, { count }, count),
-    })[outcome];
+// Its note is what it is for; one without is known by its instructions' first line, which is a press away below.
+const purpose = computed(() => ((props.automation.note ?? ``).trim() === `` ? undefined : props.gist));
+const standing = computed(() => standingOf(props.automation));
+const history = computed(() => unsaidRuns(props.automation.runs, failure.value, standing.value?.text));
 </script>
 
 <template>
@@ -87,30 +81,36 @@ const tallyWord = (outcome: keyof typeof TALLY_INK, count: number): string =>
             </Button>
         </div>
 
-        <!-- Settings beside the document with room, above it without: the column is what a reader scans, the document what they read. -->
+        <!-- Settings beside the document with room, under it without: what it did is what a row is opened for. -->
         <div class="flex flex-col gap-6 @3xl:flex-row @3xl:gap-8">
+            <div class="flex min-w-0 flex-1 flex-col gap-6">
+                <PurposeLine v-if="purpose" :automation="automation" :purpose="purpose" />
+                <Section v-if="standing" :label="t(`automationDetail.now`)">
+                    <p class="text-sm leading-relaxed break-words text-content">{{ standing.text }}</p>
+                    <p v-if="standing.checkedAt !== undefined" class="text-xs text-subtle">
+                        <template v-if="standing.since !== undefined">{{ t(`watch.since`, { date: formatDayMonthTime(standing.since) }) }} · </template
+                        >{{ t(`watch.checked`, { when: since(standing.checkedAt) }) }}
+                    </p>
+                </Section>
+                <!-- One that never ran says so, unless where it stands says it already. -->
+                <Section v-if="history.length > 0 || (automation.runs.length === 0 && standing === undefined)" :label="t(`automationDetail.did`)">
+                    <RunHistory :runs="history" />
+                </Section>
+                <AutomationHooks :automation="automation" @install="emit(`install`)" />
+                <RowGroup :label="t(`automationDetail.how`)">
+                    <InstructionsRow :automation="automation" />
+                    <CheckRow :automation="automation" />
+                </RowGroup>
+            </div>
+
             <AutomationProperties
                 :automation="automation"
                 :trigger-label="triggerLabel"
                 :target-phrase="targetPhrase"
                 :spent="spent"
                 :listener-sources="listenerSources"
-                class="@3xl:order-last @3xl:w-1/3 @3xl:shrink-0 @3xl:border-l border-line-subtle @3xl:pl-6"
+                class="@3xl:w-1/3 @3xl:shrink-0 @3xl:border-l border-line-subtle @3xl:pl-6"
             />
-
-            <div class="flex min-w-0 flex-1 flex-col gap-6">
-                <InstructionsSection :automation="automation" />
-                <CheckSection :automation="automation" />
-                <AutomationHooks :automation="automation" @install="emit(`install`)" />
-                <Section :label="t(`automationRow.runs`)">
-                    <template v-if="tally.length > 0" #info>
-                        <span class="flex flex-wrap gap-x-2 text-2xs normal-case tracking-normal">
-                            <span v-for="entry in tally" :key="entry.outcome" :class="TALLY_INK[entry.outcome]">{{ tallyWord(entry.outcome, entry.count) }}</span>
-                        </span>
-                    </template>
-                    <RunHistory :runs="automation.runs" />
-                </Section>
-            </div>
         </div>
 
         <!-- The presses with no value of their own to sit on. -->

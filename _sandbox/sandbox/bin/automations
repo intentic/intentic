@@ -233,7 +233,7 @@ const list = async () => {
 };
 
 const latestDetail = (run) => {
-    const lines = (run?.detail ?? "").trim().split("\n");
+    const lines = (run?.said ?? run?.detail ?? "").trim().split("\n");
     return lines.length <= 1 && (lines[0] ?? "").length <= 140 ? [] : ["newest run said:", ...lines.map((line) => `  ${line}`)];
 };
 
@@ -266,7 +266,7 @@ const show = async (id) => {
                   .slice(0, 10)
                   .map(
                       (run) =>
-                          `  ${new Date(run.at).toISOString()} ${run.outcome}${run.detail === undefined ? "" : ` — ${firstLine(run.detail, 140)}`}`,
+                          `  ${new Date(run.at).toISOString()} ${run.outcome}${(run.said ?? run.detail) === undefined ? "" : ` — ${firstLine(run.said ?? run.detail, 140)}`}`,
                   )),
         // The newest run's words whole, when they run past a line: a failed check's error is what fixing it starts from.
         ...latestDetail(automation.runs[0]),

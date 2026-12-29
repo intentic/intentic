@@ -83,6 +83,9 @@ export const shelvesOf = (automations: readonly AutomationSummary[], words: Shel
         .toSorted((left, right) => Number(left.kind === `other`) - Number(right.kind === `other`) || left.label.localeCompare(right.label));
 };
 
+/** The first line with anything on it, standing for a longer text. */
+export const firstLineOf = (text: string): string => text.split(`\n`).find((line) => line.trim() !== ``)?.trim() ?? ``;
+
 // What a row says under its name: its own one-line note, else the prompt's first line. A note that opens by naming the
 // shelf it already sits on ("Marketing: replies on X" under Marketing, "Growth: …" under "Owen · Growth") drops that,
 // since the heading above it just said so.
@@ -93,7 +96,8 @@ export const gistOf = (automation: Pick<AutomationSummary, `note` | `prompt`>, s
         const lead = LEAD.exec(note);
         const named = lead?.[1]?.trim().toLocaleLowerCase();
         const sitsOn = named !== undefined && named !== `` && shelfLabel?.toLocaleLowerCase().includes(named) === true;
-        return sitsOn ? (lead?.[2] ?? note) : note;
+        const rest = sitsOn ? lead?.[2] : undefined;
+        return rest === undefined ? note : rest.charAt(0).toLocaleUpperCase() + rest.slice(1);
     }
-    return automation.prompt.split(`\n`).find((line) => line.trim() !== ``)?.trim() ?? ``;
+    return firstLineOf(automation.prompt);
 };

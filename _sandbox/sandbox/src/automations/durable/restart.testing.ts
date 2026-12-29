@@ -110,6 +110,7 @@ export const daemonOn = (root: string, wake: TurnStarter["stream"], crashAt: Cra
         setEnabled: (id, enabled) => alive("setEnabled", () => store.setEnabled(id, enabled)),
         remove: (id) => alive("remove", () => store.remove(id)),
         recordRun: (id, run) => alive("recordRun", () => store.recordRun(id, run)),
+        recordWords: (...words) => alive("recordWords", () => store.recordWords(...words)),
         recordWatch: (id, next) => alive("recordWatch", () => store.recordWatch(id, next)),
         onSaved: (listener) => store.onSaved(listener),
     };

@@ -1,6 +1,6 @@
 import { type ArchivedConversation, liveThread, type ThreadSession, type ThreadSessionsStore } from "../sessions/thread-sessions.js";
 import type { AutomationsSlice } from "./automations-slice.js";
-import { announcingSaves, type AutomationRecord, automationRevision, type AutomationsStore, manifestEntry, switchedTo } from "./automations-store.js";
+import { announcingSaves, type AutomationRecord, automationRevision, type AutomationsStore, manifestEntry, switchedTo, withWords } from "./automations-store.js";
 import { holdsAt } from "../store/record-revision.js";
 
 // The automations slice as route suites stand it up (harness/route-services.testing.ts). Not part of the build.
@@ -47,6 +47,12 @@ export const memoryAutomationsStore = (initial: AutomationRecord[] = []): Automa
             const record = automations.find((automation) => automation.id === id);
             if (record !== undefined) {
                 record.runs = [run, ...record.runs];
+            }
+        },
+        recordWords: async (id, conversationId, said, turn) => {
+            const record = automations.find((automation) => automation.id === id);
+            if (record !== undefined) {
+                record.runs = [...withWords(record.runs, conversationId, said, turn)];
             }
         },
         recordWatch: async (id, next) => {

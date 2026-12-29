@@ -149,7 +149,7 @@
         "conditionGuard": "Command",
         "conditionUrl": "Web page",
         "conditionCaption": {
-            "none": "Nothing is checked: every fire goes ahead.",
+            "none": "No check: it runs every time.",
             "guard": "A shell command run in the workspace first. Exit 0 goes ahead, and what it prints goes with the wake; anything else is recorded as skipped. $AUTOMATION_STATE names a file it may keep between runs, and $AUTOMATION_LAST holds what it printed when it last passed.",
             "url": "One web page's text, or the part of it a pattern picks out."
         },
@@ -228,7 +228,6 @@
         "rotateToken": "Rotate token",
         "runNow": "Run {id} now",
         "runNow2": "Run now",
-        "runs": "Runs",
         "save": "Save",
         "sureEverySenderWired": "Sure? Every sender wired to this URL has to be handed the new one.",
         "urlShownToMaintainers": "Its URL is shown to maintainers and the owner.",
@@ -266,8 +265,6 @@
         "watches": "Watches",
         "continues": "Continues “{conversation}”",
         "notifiesYou": "Notifies you",
-        "lastSaw": "What it saw last",
-        "lastSawSince": "What it saw last, unchanged since {when}",
         "checkedAt": "Checked {at}",
         "roleMissing": "Role gone",
         "roleMissingNote": "{ids} no longer exists, so its wakes run with no tools and no accounts. Pick another role.",
@@ -412,12 +409,7 @@
         "pageMatching": "{url}, matching {select}",
         "checked": "Checked {when}",
         "notChecked": "Not checked yet",
-        "saw": "saw {value}",
-        "waiting": "waiting: {detail}",
-        "fired": "fired {when}",
-        "ends": "ends {date}",
-        "ended": "ended {date}",
-        "stopsAfterFirst": "stops after the first fire"
+        "since": "Since {date}"
     },
     "automationRail": {
         "all": "All automations",
@@ -432,18 +424,16 @@
         "lastRunFailed": "Last run failed",
         "openRun": "Open run",
         "switchBackOn": "The sandbox stopped running it. Fix what it fails on, then switch it back on.",
-        "switchedOff": "Switched off after failing {count} time in a row | Switched off after failing {count} times in a row"
+        "switchedOff": "Switched off after failing {count} time in a row | Switched off after failing {count} times in a row",
+        "now": "Now",
+        "did": "What it did",
+        "how": "How it works"
     },
     "runHistory": {
-        "carriedOnCount": "{count} carried on | {count} carried on",
-        "cutOffCount": "{count} cut off | {count} cut off",
-        "failedCount": "{count} failed | {count} failed",
         "firstAt": "First at {at}",
         "inARow": "{count} consecutive",
-        "ranCount": "{count} ran | {count} ran",
         "showAll": "Show all {count} runs",
-        "showFewer": "Show fewer",
-        "skippedCount": "{count} skipped | {count} skipped"
+        "showFewer": "Show fewer"
     },
     "automationLabels": {
         "group": "Group",
@@ -540,9 +530,7 @@
     "instructionsSection": {
         "copy": "Copy instructions",
         "empty": "Instructions can't be empty.",
-        "instructions": "Instructions",
-        "showAll": "Show all",
-        "showLess": "Show less"
+        "instructions": "Instructions"
     },
     "checkSection": {
         "check": "Check",
@@ -550,7 +538,8 @@
         "hint": "A shell command run first. Exit 0 goes ahead, anything else skips the run. Blank removes the check.",
         "keys": "Enter saves, Esc puts it back.",
         "saved": "Saved",
-        "saving": "Saving…"
+        "saving": "Saving…",
+        "lastAnswer": "Last answer, {when}"
     },
     "automationEditor": {
         "allSettings": "All settings",
@@ -676,5 +665,9 @@
             "spam": "Spam",
             "harmful": "Harmful"
         }
+    },
+    "purposeLine": {
+        "change": "Change purpose: {now}",
+        "purpose": "What it is for"
     }
 }

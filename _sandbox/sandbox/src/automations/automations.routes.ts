@@ -1,12 +1,14 @@
-import { type Automation, AutomationSchema, type AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
+import { type Automation, type AutomationRun, AutomationSchema, type AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
 import type { AutomationConflict } from "@intentic/sandbox-contract/schemas/automation-revisions";
 import { automationsContract } from "@intentic/sandbox-contract/contracts/automations.contract";
 import type { Zone } from "@intentic/sandbox-contract/time/zone";
 import { implement, ORPCError } from "@orpc/server";
 import { doorChange, listedDoorToken } from "../auth/tokens/door-tokens.js";
 import { keyedDoorProviders } from "../extensions/backend/public-door-keys.js";
+import type { Reach } from "../auth/actor.js";
 import { operatorHere } from "../auth/operator.js";
 import { requireMaintainer } from "../auth/owner-gates.js";
+import { conversationReader, registryProvenance } from "../auth/scope/conversation-reader.js";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 import { offeredCatalog } from "./catalog.js";
@@ -69,13 +71,21 @@ const listed = async (
     return door === "automation" ? { ...summary, webhookToken: token } : { ...summary, ingestKey: token };
 };
 
+// What a run came to is its conversation's words, so they go only to who may read that conversation, as a held wake does
+// (held-wakes-shown.ts); that it ran, and how it ended, is the automation's own.
+const wordsFor = (services: Pick<Services, "agents">, caller: Reach): ((run: AutomationRun) => AutomationRun) => {
+    const reads = conversationReader(caller, registryProvenance(services.agents));
+    return ({ said, ...run }) => (said !== undefined && reads(run.conversationId) ? { ...run, said } : run);
+};
+
 // Every automation as listed. One read of the clock, the doors and the settings for the whole list, so every row's
 // countdown is measured against the same clock.
-const listedAll = async (services: Services, operator: boolean): Promise<AutomationSummary[]> => {
+const listedAll = async (services: Services, operator: boolean, caller: Reach): Promise<AutomationSummary[]> => {
+    const heard = wordsFor(services, caller);
     const sandbox = await sandboxZone(services);
     const keyed = await keyedDoorProviders(services);
     const settings = await services.sandboxSettings.get();
-    return await Promise.all((await services.automations.list()).map((automation) => listed(services, automation, operator, sandbox, keyed, settings)));
+    return await Promise.all((await services.automations.list()).map((automation) => listed(services, { ...automation, runs: automation.runs.map(heard) }, operator, sandbox, keyed, settings)));
 };
 
 // The owner's yes, then the release it lets out, journalled as a queued fire before the hold is taken out
@@ -93,7 +103,7 @@ const savedAt = (services: Services, automation: Automation, by: string | undefi
 export const createAutomationsRoutes = (services: Services) => {
     const i = implement(automationsContract).$context<OrpcContext>();
     return {
-        list: i.list.handler(async ({ context }) => ({ automations: await listedAll(services, operatorHere(services, context)) })),
+        list: i.list.handler(async ({ context }) => ({ automations: await listedAll(services, operatorHere(services, context), context.actor.reach) })),
         catalog: i.catalog.handler(async () => await offeredCatalog(services, services.config.sandbox.vm)),
         check: i.check.handler(async ({ input }) => {
             const problem = await watchSourceProblem(services, input.source);

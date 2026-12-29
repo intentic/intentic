@@ -1,10 +1,8 @@
 import { type AutomationSummary, isUrlSource, type WatchKind, type WatchSource, watchSentence } from "@intentic/sandbox-contract/schemas/automations";
-import { formatDateTime } from "@intentic/extension-ui/format";
-import { since } from "./cronSchedule";
+import { firstLineOf } from "./shelves/grouping";
 import { t } from "./i18n.js";
 
-// How a watch reads in the list: what it looks at, and one line on where it stands. The daemon words its own run
-// details; these are the screen's words for the same facts, in the reader's language.
+// How a watch reads on the page: what it looks at, and where that stands.
 
 /**
  * The source in a few words: a page's address, or a contributed kind's own sentence ("npm bun@>=1.4.3", "GitHub releases
@@ -21,53 +19,31 @@ export const sourceLabel = (source: WatchSource, kinds: readonly WatchKind[]): s
     );
 };
 
-// What a check saw can be a release's name and its address on two lines, or a whole page; the line keeps the first.
-const firstLine = (text: string): string => text.split(`\n`)[0]?.trim() ?? ``;
-
-type Watched = Pick<AutomationSummary, `watch` | `expiresAt` | `until` | `fireOn` | `source` | `target`>;
-
-/**
- * Whether this automation is a watch, something a person asked to hear about when it happens, rather than a chore that
- * happens to have a guard: the daemon's own reading (scheduler.ts `isWatch`), plus an end date or a target that is not
- * a new agent, which only a watch is given. Its row leads with where it stands instead of with its prompt.
- */
-export const isWatch = (automation: Watched): boolean =>
-    automation.source !== undefined ||
-    automation.fireOn === `change` ||
-    automation.until === `first-fire` ||
-    automation.expiresAt !== undefined ||
-    // An extension's own clock (`kind: extension`) is that extension's chore, not something a person waits to hear of.
-    (automation.target !== undefined && automation.target.kind !== `agent` && automation.target.kind !== `extension`);
+/** Where a ready-made check stands: what it sees or still waits for, since when that has held, and when it last looked. */
+export interface Standing {
+    readonly text: string;
+    readonly since?: number;
+    readonly checkedAt?: number;
+}
 
 /**
- * One line on where a watch stands: "Checked 2h ago · saw bun@1.4.2 · fired 5m ago · ends 12 Oct, 09:00". A failing
- * check's own sentence wins over an older value, since `waiting` is what the LAST check said. A source never checked
- * says so; a guard never checked says nothing, since a chore's guard is not news until it has run. Undefined for an
- * automation with nothing to say here.
+ * Where the thing an automation watches stands now, which its row leads with instead of its prompt. A ready-made check
+ * answers in words for a reader: a version, a page's text, what it is still waiting for. A guard's printout is a script's
+ * brief for the agent it wakes ("job x-grow · pass 1798485780081"), so it is no standing and stays with the check
+ * (detail/CheckRow.vue). A failing check's own sentence wins over an older value, since `waiting` is what the LAST one said.
  */
-export const watchLine = (automation: Watched, now = Date.now()): string | undefined => {
-    const { watch } = automation;
-    const seen = watch?.value === undefined ? `` : firstLine(watch.value);
-    const parts = [
-        ...(watch !== undefined
-            ? [t(`watch.checked`, { when: since(watch.checkedAt) })]
-            : automation.source !== undefined
-              ? [t(`watch.notChecked`)]
-              : []),
-        ...(watch?.waiting !== undefined
-            ? [t(`watch.waiting`, { detail: firstLine(watch.waiting) })]
-            : seen !== ``
-              ? [t(`watch.saw`, { value: seen })]
-              : []),
-        ...(watch?.firedAt !== undefined ? [t(`watch.fired`, { when: since(watch.firedAt) })] : []),
-        ...(automation.expiresAt === undefined
-            ? []
-            : [
-                  automation.expiresAt <= now
-                      ? t(`watch.ended`, { date: formatDateTime(automation.expiresAt) })
-                      : t(`watch.ends`, { date: formatDateTime(automation.expiresAt) }),
-              ]),
-        ...(automation.until === `first-fire` ? [t(`watch.stopsAfterFirst`)] : []),
-    ];
-    return parts.length === 0 ? undefined : parts.join(` · `);
+export const standingOf = ({ source, watch }: Pick<AutomationSummary, `source` | `watch`>): Standing | undefined => {
+    if (source === undefined) {
+        return undefined;
+    }
+    if (watch === undefined) {
+        return { text: t(`watch.notChecked`) };
+    }
+    const { waiting, value, changedAt, checkedAt } = watch;
+    // A release's name and its address come on two lines, or a whole page: the first is what it stands at.
+    const text = firstLineOf(waiting ?? value ?? ``);
+    if (text === ``) {
+        return undefined;
+    }
+    return waiting === undefined && changedAt !== undefined ? { text, since: changedAt, checkedAt } : { text, checkedAt };
 };

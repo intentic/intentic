@@ -1,19 +1,25 @@
-<!-- What decides whether a fire goes ahead: the command it runs first, always written where it is read, or the check the sandbox
-     makes itself; and under either, what it saw last. Typing in the command moves nothing around it. -->
+<!-- What decides whether a fire goes ahead, one line until it is opened: the command it runs first, or the check the sandbox
+     makes itself. Opened, the command is written where it is read and typing in it moves nothing around it; under either is
+     its last answer whole, which is the woken agent's to read and so nowhere else on the page. -->
 <script setup lang="ts">
 import type { Automation, AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
-import { CodeField, CopyButton, formatDateTime, Section } from "@intentic/extension-ui";
+import { CodeField, CopyButton, DisclosureRow } from "@intentic/extension-ui";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useAutomationPatch } from "../properties/useAutomationPatch";
 import { useWatchKinds } from "../catalog";
-import { sourceLabel, watchLine } from "../watch";
+import { since } from "../cronSchedule";
+import { firstLineOf } from "../shelves/grouping";
+import { sourceLabel } from "../watch";
 import { t } from "../i18n.js";
 
 const props = defineProps<{ automation: AutomationSummary }>();
 
-const watched = computed(() => watchLine(props.automation));
+const open = ref(false);
 const kinds = useWatchKinds();
 const stored = computed(() => props.automation.guard ?? ``);
+const checks = computed(() => (props.automation.source === undefined ? firstLineOf(stored.value) : sourceLabel(props.automation.source, kinds.value)));
+// Why it held back when it did, else what it passed with.
+const answer = computed(() => (props.automation.watch?.waiting ?? props.automation.watch?.value ?? ``).trim());
 
 // The command on screen: seeded from what is stored, and following a change made elsewhere only while it holds nothing of
 // the reader's own. A ready-made check (a package, a release, a page) is a choice of kind and target, which the full editor
@@ -89,41 +95,40 @@ const foot = computed<{ text: string; tone: string } | undefined>(() => {
 </script>
 
 <template>
-    <Section :label="t(`checkSection.check`)">
-        <template v-if="automation.guard" #actions>
+    <DisclosureRow v-model:open="open" :title="t(`checkSection.check`)">
+        <template v-if="!open" #description>
+            <code v-if="automation.guard" class="font-mono">{{ checks }}</code>
+            <template v-else>{{ checks || t(`automationFields.conditionCaption.none`) }}</template>
+        </template>
+        <template v-if="open && automation.guard" #control>
             <CopyButton :text="automation.guard" :aria-label="t(`checkSection.copy`)" />
         </template>
 
-        <div class="flex flex-col gap-1.5">
-            <span v-if="automation.source" class="text-sm text-content">{{ sourceLabel(automation.source, kinds) }}</span>
-            <template v-else>
-                <!-- The block a command is read in, with a caret: the same ground and rim as a code block at rest, the field's
-                     own rim colour under a pointer or a caret. -->
-                <CodeField
-                    v-model="draft"
-                    class="rounded-md border border-line bg-canvas transition-colors hover:border-line-strong focus-within:border-line-strong"
-                    lang="bash"
-                    rows="1"
-                    :placeholder="t(`automationFields.conditionCaption.none`)"
-                    :aria-label="t(`checkSection.check`)"
-                    @blur="save"
-                    @keydown.enter="enter"
-                    @keydown.esc="revert"
-                />
-                <p v-if="foot" class="text-xs break-words" :class="foot.tone">{{ foot.text }}</p>
-            </template>
+        <template #below>
+            <div class="flex flex-col gap-1.5">
+                <span v-if="automation.source" class="text-sm text-content">{{ checks }}</span>
+                <template v-else>
+                    <!-- The block a command is read in, with a caret: the same ground and rim as a code block at rest, the field's
+                         own rim colour under a pointer or a caret. -->
+                    <CodeField
+                        v-model="draft"
+                        class="rounded-md border border-line bg-canvas transition-colors hover:border-line-strong focus-within:border-line-strong"
+                        lang="bash"
+                        rows="1"
+                        :placeholder="t(`automationFields.conditionCaption.none`)"
+                        :aria-label="t(`checkSection.check`)"
+                        @blur="save"
+                        @keydown.enter="enter"
+                        @keydown.esc="revert"
+                    />
+                    <p v-if="foot" class="text-xs break-words" :class="foot.tone">{{ foot.text }}</p>
+                </template>
 
-            <span v-if="watched" class="text-xs text-subtle">{{ watched }}</span>
-            <template v-if="automation.watch?.value">
-                <span class="mt-1 text-xs text-subtle">{{
-                    automation.watch.changedAt === undefined
-                        ? t(`automationRow.lastSaw`)
-                        : t(`automationRow.lastSawSince`, { when: formatDateTime(automation.watch.changedAt) })
-                }}</span>
-                <pre class="max-h-32 overflow-auto rounded-md bg-canvas px-2 py-1.5 font-mono text-2xs break-words whitespace-pre-wrap text-muted">{{
-                    automation.watch.value
-                }}</pre>
-            </template>
-        </div>
-    </Section>
+                <template v-if="automation.watch && answer !== ``">
+                    <span class="mt-2 text-xs text-subtle">{{ t(`checkSection.lastAnswer`, { when: since(automation.watch.checkedAt) }) }}</span>
+                    <pre class="max-h-32 overflow-auto font-mono text-2xs break-words whitespace-pre-wrap text-muted">{{ answer }}</pre>
+                </template>
+            </div>
+        </template>
+    </DisclosureRow>
 </template>
