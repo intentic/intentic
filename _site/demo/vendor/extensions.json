@@ -9,7 +9,7 @@
     },
     "intentic.deployments": {
         "repo": "intentic/extension-deployments",
-        "sha": "b99a0543c3958164fa308257e17fa2fa2b2b90f6"
+        "sha": "c45aa05ed370ed09ad927b93dc8846f5ae56ab14"
     },
     "intentic.issues": {
         "repo": "intentic/extension-issues",
