@@ -11,8 +11,10 @@ LABEL org.opencontainers.image.source=https://github.com/intentic/intentic
 # Tools required by jobs and integration tests, including real tmux/procps/bwrap behavior and fileq/privacy document rendering.
 # Keep the slim Node base plus explicit packages instead of the full image's unused toolchains.
 # Install Docker CLI/buildx from the same apt source as the sandbox Docker pack, avoiding per-job installation.
+# sshd is for the daemon's tests, which start their own (it needs /run/sshd); the host keys its package mints are dropped, since
+# an image must not hand one key to everybody.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl jq git python3 make g++ ripgrep openssh-client tmux zip unzip procps zstd bubblewrap \
+    && apt-get install -y --no-install-recommends ca-certificates curl jq git python3 make g++ ripgrep openssh-client openssh-server tmux zip unzip procps zstd bubblewrap \
         poppler-utils fonts-dejavu-core python3-pil \
     && install -m 0755 -d /etc/apt/keyrings \
     && curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc \
@@ -20,6 +22,7 @@ RUN apt-get update \
     && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian trixie stable" > /etc/apt/sources.list.d/docker.list \
     && apt-get update \
     && apt-get install -y --no-install-recommends docker-ce-cli docker-buildx-plugin \
+    && mkdir -p /run/sshd && rm -f /etc/ssh/ssh_host_* \
     && rm -rf /var/lib/apt/lists/*
 
 # Browser jobs must not need apt's mirrors after the image is built: a missing route left an empty
@@ -107,7 +110,7 @@ RUN curl -fsSL https://get.pnpm.io/install.sh | env PNPM_VERSION=12.30.1 SHELL=/
 # Fail the image build, not some pipeline three days later, if any of the baked tooling is missing.
 RUN node --version && pnpm --version && git --version && docker --version && docker buildx version \
     && bun --version && jq --version && rg --version && tmux -V && python3 --version && make --version | head -1 && g++ --version | head -1 \
-    && command -v ssh-keygen && command -v zip && command -v unzip && command -v tar && command -v gzip && command -v zstdcat \
+    && command -v ssh-keygen && test -x /usr/sbin/sshd && test -d /run/sshd && command -v zip && command -v unzip && command -v tar && command -v gzip && command -v zstdcat \
     && pdftoppm -v && test -f /opt/privacy-models/pp-ocrv6/rec/inference.onnx \
     && test -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf && python3 -c 'import PIL' \
     && ruff --version && pyright --version
