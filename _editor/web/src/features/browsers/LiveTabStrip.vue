@@ -9,9 +9,10 @@
      menu, whose rows the caller gives; and a tab is dragged along its own window's run to a new place, or, where the
      caller has somewhere to put it (`carrier`), off the strip. What stood over its page can be folded into the tab in front
      (`folded`), which has an arrow then. TABS SIDE BY SIDE STAND HERE AS ONE (`split`): one shape with
-     a segment for each, lifted together, each pressed, closed and pulled out by itself. The seam between two holds them:
-     dragged it moves them all, double-clicked it lets them go. A tab held over another (`joins`) comes to stand as one with
-     it, and is drawn so before it is let go. What a tab IS stays the caller's: this draws, it decides nothing. -->
+     a segment for each, lifted together, each pressed, closed and pulled out by itself, and the selected one of them on the
+     kit's plate. The seam between two holds them: dragged it moves them all, double-clicked it lets them go. A tab held over
+     another (`joins`) comes to stand as one with it, and is drawn so before it is let go. What a tab IS stays the caller's:
+     this draws, it decides nothing. -->
 <script setup lang="ts">
 import { ContextMenu, Icon, SandboxLogo, type TooltipValue, ui, useDevice, vMiddleclick } from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
@@ -279,6 +280,14 @@ watch(
 );
 // What is in front, one tab or a few side by side.
 const front = computed(() => new Set(unitOf(tabs, activeId).map((tab) => tab.id)));
+// Where the selected tab, squeezed, gives up its glyph: for its name, and by itself for good. On the plate it has the glyph back
+// once the name is gone too, or the plate would have nothing on it.
+const glyphGoes = (tab: StripTab): string => {
+    if (tab.id !== activeId || !tab.closable) {
+        return ``;
+    }
+    return front.value.size > 1 ? `@max-[5.5rem]:@min-[4.5rem]:hidden` : `@max-[5.5rem]:hidden`;
+};
 // Where the lifted shape is: under what would be in front, let go now.
 const lift = computed(() => {
     const ids = unitOf(drawn.value, activeId).map((tab) => tab.id);
@@ -398,11 +407,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                             <!-- Squeezed, a tab gives up what a browser's does: the selected one its glyph and then its title, keeping
                                  its close; the rest their title, keeping the glyph that still says what each is. -->
                             <!-- The site's own icon, inline from the sandbox: drawing it asks nothing of the site. -->
-                            <span
-                                v-if="item.tab.favicon !== undefined"
-                                class="relative size-4 shrink-0"
-                                :class="item.tab.id === activeId && item.tab.closable ? '@max-[5.5rem]:hidden' : ''"
-                            >
+                            <span v-if="item.tab.favicon !== undefined" class="relative size-4 shrink-0" :class="glyphGoes(item.tab)">
                                 <img
                                     :src="item.tab.favicon"
                                     alt=""
@@ -421,7 +426,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                             <span
                                 v-else-if="item.tab.place !== undefined && item.tab.spin !== true"
                                 class="flex size-4 shrink-0 items-center justify-center overflow-hidden rounded-sm text-3xs"
-                                :class="item.tab.id === activeId && item.tab.closable ? '@max-[5.5rem]:hidden' : ''"
+                                :class="glyphGoes(item.tab)"
                             >
                                 <SandboxLogo :image="item.tab.place.image" :name="item.tab.place.name" />
                             </span>
@@ -430,11 +435,11 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                                 :name="item.tab.icon"
                                 :spin="item.tab.spin === true"
                                 class="shrink-0 text-2xs"
-                                :class="[item.tab.tint, item.tab.id === activeId && item.tab.closable ? '@max-[5.5rem]:hidden' : '']"
+                                :class="[item.tab.tint, glyphGoes(item.tab)]"
                             />
                             <!-- Never given up: it says which of two tabs of one site this is. -->
                             <AccountMark v-if="item.tab.account" :account="item.tab.account" class="-ml-1" />
-                            <span class="min-w-0 flex-1 truncate @max-[4.5rem]:hidden">{{ item.tab.label }}</span>
+                            <span data-select-title class="min-w-0 flex-1 truncate @max-[4.5rem]:hidden">{{ item.tab.label }}</span>
                             <span v-if="item.tab.account" class="sr-only">, {{ item.tab.account.name }}</span>
                             <span v-if="item.tab.kind" class="sr-only">, {{ item.tab.kind }}</span>
                             <span
@@ -570,9 +575,10 @@ const hoverOf = (tab: StripTab): TooltipValue => {
 </template>
 
 <style scoped>
-/* PSEUDO-ELEMENTS, SIBLING STATE AND TRANSITION CLASSES, which no utility on the template can reach: the plate under tabs
-   that stand as one, the hairline between tabs that steps aside for whichever one is in front or under the pointer (read off
-   the NEXT tab through `:has()`), and the classes Vue's TransitionGroup puts on a tab as it grows in and folds away. */
+/* PSEUDO-ELEMENTS, SIBLING STATE AND TRANSITION CLASSES, which no utility on the template can reach: the tray under tabs
+   that stand as one and the plate under the selected one of them, the hairline between tabs that steps aside for whichever one
+   is in front or under the pointer (read off the NEXT tab through `:has()`), and the classes Vue's TransitionGroup puts on a tab
+   as it grows in and folds away. */
 .browser-tab {
     max-width: var(--tab-most, 12rem);
     --tab-start: var(--radius-lg);
@@ -605,8 +611,8 @@ const hoverOf = (tab: StripTab): TooltipValue => {
     background: color-mix(in srgb, var(--color-card) 55%, transparent);
 }
 
-/* Behind, the ones that stand as one are on a plate of their own, clear of the strip's foot, which only what is in front runs
-   into. */
+/* Behind, the ones that stand as one are on a faint tray of their own, clear of the strip's foot, which only what is in front
+   runs into. Fainter than the plate below, or a pair behind reads as on screen too. */
 .browser-tab[data-unit] {
     isolation: isolate;
 }
@@ -617,7 +623,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
     z-index: -1;
     inset: 0.1875rem 0;
     border-radius: calc(var(--tab-start) - 2px) calc(var(--tab-end) - 2px) calc(var(--tab-end) - 2px) calc(var(--tab-start) - 2px);
-    background: color-mix(in srgb, var(--color-content) 6%, transparent);
+    background: color-mix(in srgb, var(--color-content) 3.5%, transparent);
     pointer-events: none;
 }
 
@@ -627,6 +633,25 @@ const hoverOf = (tab: StripTab): TooltipValue => {
 
 .browser-tab[data-unit="last"][data-front="false"]::after {
     right: 0.1875rem;
+}
+
+/* THE ONE THE ADDRESS BAR IS ABOUT, of those in front side by side (2026-12-29): on the plate every pick in the app stands on
+   (utilities.css), inside the shape that lifts them all. So the strip has three steps: lifted and on the plate is in use, lifted
+   is on screen beside it, neither is not on screen. The plate is laid twice, since once is too faint on a tab. Until then a line
+   in the accent ran over its page, which the owner found loud and raw. */
+.browser-tab[data-unit][data-selected="true"]:not([data-joining])::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0.25rem 0.25rem 0.1875rem;
+    border-radius: calc(var(--radius-lg) - 0.25rem);
+    background: var(--ui-plate), var(--ui-plate);
+    box-shadow: var(--ui-plate-shadow);
+    pointer-events: none;
+}
+
+.browser-tab[data-unit][data-selected="true"] [data-select-title] {
+    font-weight: 500;
 }
 
 /* The seam between two runs (the pins and the web pages, one window's pages and the next's): a full-height hairline on
@@ -656,11 +681,14 @@ const hoverOf = (tab: StripTab): TooltipValue => {
 }
 
 /* The hairline after a tab steps aside for what is in front and the one under the pointer, on either side of it, and after the
-   last tab of a run, where a seam or the + follows. Between two that stand as one it always is. */
+   last tab of a run, where a seam or the + follows. Between two that stand as one it always is, but for beside the plate, whose
+   edge is there already. */
 .browser-tab:not([data-unit="first"], [data-unit="middle"]):is([data-front="true"], :hover) .tab-rule,
 .browser-tab:not([data-unit="first"], [data-unit="middle"]):has(+ .browser-tab:is([data-front="true"], :hover)) .tab-rule,
 .browser-tab:not(:has(+ .browser-tab)) .tab-rule,
-.browser-tab:has(+ [data-seam="true"]) .tab-rule {
+.browser-tab:has(+ [data-seam="true"]) .tab-rule,
+.browser-tab[data-unit][data-selected="true"] .tab-rule,
+.browser-tab:has(+ .browser-tab[data-unit][data-selected="true"]) .tab-rule {
     display: none;
 }
 

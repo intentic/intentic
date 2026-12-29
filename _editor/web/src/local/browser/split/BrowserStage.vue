@@ -1,7 +1,7 @@
 <!-- WHERE WHAT IS IN FRONT IS SHOWN, under the browser's bars: one tab, or two or three side by side (splitLayout.ts), each in
      a place of its own (BrowserPane.vue) with their pages laid over it by the app (usePageStage.ts). Between two of them is
-     what they are drawn wider and narrower by, and let go by (SplitDivider.vue). A line over the one the address bar is about says which that is; it is drawn on
-     the foot of the bar above, so nothing here has another size for being one of a few.
+     what they are drawn wider and narrower by, and let go by (SplitDivider.vue). Nothing here says which of them the address bar
+     is about: its tab does, on the strip (LiveTabStrip.vue).
      A tab dragged here from the strip is shown the half of a place it would stand in, and so is one held over another's there,
      and what the + (opener/) or the history is about to open beside the one in front. -->
 <script setup lang="ts">
@@ -163,9 +163,6 @@ defineExpose({ landing, focusFind });
 </script>
 
 <template>
-    <div v-if="tabs.length > 1" class="pointer-events-none relative z-10 h-0" aria-hidden="true">
-        <span class="split-front absolute bottom-0 h-0.5 bg-primary-500" :style="styles[activeAt]"></span>
-    </div>
     <div ref="stage" class="relative min-h-0 flex-1 overflow-hidden" :class="tabs.length === 0 ? `bg-canvas` : ``">
         <BrowserPane
             v-for="(tab, at) in tabs"
@@ -224,12 +221,6 @@ defineExpose({ landing, focusFind });
 </template>
 
 <style scoped>
-.split-front {
-    transition:
-        left 160ms var(--ease-smooth),
-        width 160ms var(--ease-smooth);
-}
-
 /* Over to the other side it goes there, rather than be gone and come again. */
 .split-landing {
     transition:
