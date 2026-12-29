@@ -89,7 +89,7 @@ import java.util.UUID
  * board's layout can be looked at without signing in to anything:
  * `adb shell am start -n dev.intentic.app.debug/dev.intentic.app.PreviewBoard`. The core itself stays signed out, so nothing here reaches
  * the network, and the next real Session event puts the app back where the core says it is. `--es link passkey` (or
- * `addPasskey`) shows the banner of a sandbox that asks for a passkey, `--es link live` no banner at all.
+ * `addPasskey`) shows the banner of a sandbox that asks for a passkey, `--es link lost` a link that is down.
  * `--es web http://127.0.0.1:47148/demo` points the shell's web tabs at a demo copy of the web editor, as PreviewWeb
  * does. `--ez away true` lights the board's moon: the owner said they were leaving an hour ago (redesign area 3b). `--es theme
  * light` (or `dark`, `system`) wears that look for this process, as PreviewLook does, so a cold start can be timed in
@@ -438,13 +438,13 @@ class PreviewBoard : Activity() {
         return Outcome.Sent(OutcomeSentInner(agent = id, queued = false))
     }
 
-    // `--es link passkey` or `addPasskey`: the banner of a sandbox that wants one; `live`, no banner, as the approved
-    // mock draws the board; anything else, a reconnecting link.
+    // `--es link passkey` or `addPasskey`: the banner of a sandbox that wants one; `lost`, a link that is down; anything
+    // else, a live one with no banner, as the approved mock draws the board.
     private fun link(asked: String?): LinkState = when (asked) {
         "passkey" -> LinkState.PasskeyRequired(LinkStatePasskeyRequiredInner(enrolled = true))
         "addPasskey" -> LinkState.PasskeyRequired(LinkStatePasskeyRequiredInner(enrolled = false))
-        "live" -> LinkState.Live
-        else -> LinkState.Reconnecting(LinkStateReconnectingInner(retryInMs = 4_000u))
+        "lost" -> LinkState.Reconnecting(LinkStateReconnectingInner(retryInMs = 4_000u))
+        else -> LinkState.Live
     }
 
     private companion object {

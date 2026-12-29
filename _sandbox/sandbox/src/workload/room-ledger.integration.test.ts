@@ -117,6 +117,20 @@ test("of two gates claiming the last room at once, one starts and the other is h
     expect((await waiting).verdict).toBe("run");
 });
 
+test("the snapshot says what the others on the pool hold as the computer's daemon answered, and nothing where no ledger is asked", async () => {
+    const computer = computerOf();
+    const first = gateOf(computer.door("sandbox-one"));
+    const second = gateOf(computer.door("sandbox-two"));
+    running.add(101);
+    expect((await first.admit(build(101))).verdict).toBe("run");
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    // Work small enough to start here is what asks the ledger; the build next door is then in the answer.
+    await second.admit(build(202, 256));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect((await second.snapshot()).neighbours).toMatchObject({ heldBytes: 6 * GIB, sandboxes: 1 });
+    expect(await gateOf(undefined).snapshot()).not.toHaveProperty("neighbours");
+});
+
 test("a gate that stops renewing (its sandbox stopped, or its link went) holds nothing once its entry expires", async () => {
     const computer = computerOf();
     const first = gateOf(computer.door("sandbox-one"));

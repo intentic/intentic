@@ -15,11 +15,12 @@ import {
     STALL_PERCENT,
     STALL_SUSTAINED_PERCENT,
 } from "@intentic/constants/memory-room";
+import { opt } from "../opt.js";
 import { type Activity, activityCell, anyActive, whileActive } from "../seams/gates/activity.js";
 import { type AgentRoom, type Lease, type LeaseSource, agentRoomOf, leasedTurn, leaseFor, leaseWords, ON_TIME_LEASE_GRACE_MS, steadyHostOf } from "./leases/agent-leases.js";
 import type { RoomClaim } from "@intentic/sandbox-contract/schemas/room-ledger";
 import { othersGrowthOf } from "./readings/others-growth.js";
-import { createRoomLedger, type LedgerDoor, type OwnShare, type PoolOf, type RoomLedger } from "./readings/room-ledger.js";
+import { createRoomLedger, type LedgerDoor, type Neighbours, type OwnShare, type PoolOf, type RoomLedger } from "./readings/room-ledger.js";
 import { createReadings, readMemoryReading, type ReadReading, RECENT_MS, REUSE_MS } from "./readings/room-readings.js";
 import { createHolds, heldOff, holdFor, type HoldLedger, type Holds, type Lane, runningWork, type ShortEnding, type Taken } from "./room-wait-queue.js";
 import type { WorkloadClass } from "./workload-class.js";
@@ -144,6 +145,9 @@ export interface BudgetSnapshot {
     readonly stallSustainedLimitPercent: number;
     // The agent turns holding leases and how many more fit now (agent-leases.ts); absent until leases are handed over.
     readonly agents?: AgentRoom;
+    // What the other sandboxes on this memory pool hold, by the last answer of the computer's daemon (readings/room-ledger.ts);
+    // absent while no ledger answers. The gate's own words never name it, so the resource series is where it shows.
+    readonly neighbours?: Neighbours;
 }
 
 export interface AdmitRequest {
@@ -470,7 +474,7 @@ export const createResourceBudget = ({
         supersede(reservations, held === undefined ? undefined : new Set(held.agents.keys()), forget);
         const snapshot = snapshotFrom(taken, localHeld(taken));
         const agents = agentRoomOf(held, freeBytesOf(taken.reading), snapshot.reservedBytes);
-        return agents === undefined ? snapshot : { ...snapshot, agents };
+        return { ...snapshot, ...opt("agents", agents), ...opt("neighbours", ledger?.neighbours()) };
     };
 
     // What one more of the request holds: `costBytes` where that is not its class's price (an agent turn's envelope).
