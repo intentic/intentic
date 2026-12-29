@@ -75,7 +75,7 @@ const NARRATION = /^intentic: /;
 // its choice of when to restart both gone (rog, 2026-12-24). A sentence missing here costs nothing: the gate's own mark
 // (dev-rebuild-log.ts) says the restart too, and so does the daemon going quiet.
 const SWAP_LINE =
-    /^intentic: (?:pre-flighting |skipping the state-conversion pre-flight|backed up |recreating the sandbox |the agents' turns this restart cuts|waiting for the sandbox daemon|sandbox is live on |the previous sandbox container was restored)/;
+    /^intentic: (?:pre-flighting |skipping the state-conversion pre-flight|backed up |recreating the sandbox |copying the new release's files |updating the running sandbox |putting the new release's files |restarting the sandbox's |the agents' turns this restart cuts|waiting for the sandbox daemon|sandbox is live on |the previous sandbox container was restored)/;
 // The prepare script's last word: the only marker for the gap between the compile ending and docker's first line.
 const TREES_READY = /image trees ready in/;
 // BuildKit's own step counter — the one honest fraction anything in this build reports.

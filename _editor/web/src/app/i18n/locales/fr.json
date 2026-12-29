@@ -11115,6 +11115,19 @@
             "stale": "Cette sandbox a été sauvegardée pour la dernière fois {ago}.",
             "openBackups": "Ouvrir les sauvegardes de {name}"
         },
+        "environmentHardware": {
+            "group": "Matériel nécessaire",
+            "gpu": "GPU",
+            "memory": "Mémoire",
+            "processor": "Processeur",
+            "any": "Peu importe",
+            "atLeast": "Au moins {gb} Go",
+            "x64": "Intel ou AMD",
+            "arm64": "ARM",
+            "notHere": "Absent de cet ordinateur",
+            "saving": "Enregistrement du matériel nécessaire",
+            "couldNotSave": "Impossible d'enregistrer le matériel nécessaire."
+        },
         "stateCopyCard": {
             "group": "Copie sur votre ordinateur",
             "what": "Conversations et réglages",
@@ -14092,6 +14105,7 @@
             "accessApiTokens": "clé API, jeton d'accès, CLI, automatisation, scripts, MCP, CI",
             "accessSignedInBrowsers": "sessions, se déconnecter, déconnexion, appareils, révoquer",
             "environmentExport": "déménager, sauvegarde, télécharger, migrer, paquet, partir",
+            "environmentHardware": "configuration requise, carte graphique, RAM, CPU, architecture, quel ordinateur peut le faire tourner",
             "environmentStateCopy": "copier les conversations, transcriptions, copie locale, dossier .intentic, sur mon ordinateur",
             "rolesNewChats": "routage, attribution automatique, rôle par défaut, identité",
             "messagesCard": "profil, avatar, visage, adresse, à propos de moi",

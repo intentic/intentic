@@ -58,6 +58,9 @@ const READY_BUDGET: Duration = Duration::from_secs(120);
 /// healthy boot; rolling it back would undo work that was about to succeed.
 const JOURNAL_BUDGET: Duration = Duration::from_secs(600);
 
+/// How far back netd counts its restarts, as a sentence ends on it.
+const TEN_MINUTES: &str = "in the last ten minutes";
+
 /// What netd says of the daemon it runs: whether Node is `up`, `starting` or `restarting`, and how many times netd
 /// restarted it in the last ten minutes.
 #[derive(Debug, PartialEq)]
@@ -106,7 +109,20 @@ pub fn crash_loop(vitals: &NodeVitals) -> Option<String> {
 /// before its vitals file: netd binds no port until its daemon names them, so that container has no vitals to give, and
 /// netd's log line is the only count of its restarts. The last ten minutes, as netd's own count is.
 pub fn crash_loop_in_logs(container: &str) -> Option<String> {
-    crashes_in(&docker::stderr_since(container, "10m")?)
+    crashes_in(&docker::stderr_since(container, "10m")?, TEN_MINUTES)
+}
+
+/// The crash loop `container`'s daemon is in, as a wait asks each round: `node` is what netd just said of it.
+///
+/// A container made for the new version holds no other's crashes. One an update restarted in place (`since`, in
+/// docker's spelling) still holds those before it, in netd's count, its vitals file and the container's log alike, the
+/// update's own kill of the daemon among them: only the log from then on is the new version's.
+fn loop_of(container: &str, node: Option<&NodeVitals>, since: Option<&str>) -> Option<String> {
+    match (since, node) {
+        (Some(at), _) => crashes_in(&docker::stderr_since(container, at)?, "since the update"),
+        (None, Some(node)) => crash_loop(node),
+        (None, None) => crash_loop_in_logs(container),
+    }
 }
 
 /// How many times a stretch of netd's log says it restarted the daemon, and the error the daemon printed in the run
@@ -132,19 +148,18 @@ fn restarts_in(log: &str) -> (usize, Option<String>) {
     (restarts.len(), error)
 }
 
-/// The crash loop in a stretch of netd's log, with the error the daemon printed before its last restart. Pure.
-fn crashes_in(log: &str) -> Option<String> {
+/// The crash loop in a stretch of netd's log (`stretch`, as a sentence ends on it), with the error the daemon printed
+/// before its last restart. Pure.
+fn crashes_in(log: &str, stretch: &str) -> Option<String> {
     let (count, error) = restarts_in(log);
     if count < CRASH_LOOP_RESTARTS as usize {
         return None;
     }
     Some(match error {
         Some(error) => {
-            format!(
-                "netd restarted it {count} times in the last ten minutes, each time after {error}"
-            )
+            format!("netd restarted it {count} times {stretch}, each time after {error}")
         }
-        None => format!("netd restarted it {count} times in the last ten minutes"),
+        None => format!("netd restarted it {count} times {stretch}"),
     })
 }
 
@@ -198,18 +213,19 @@ impl Silent {
 /// minutes, since netd holds each read for half a minute before its 503. `/health` is read only once netd says Node is
 /// up, the earliest it can answer anyway, or where no netd answers.
 pub fn first_answer(container: &str) -> std::result::Result<String, Silent> {
+    answer_of(container, None)
+}
+
+/// [`first_answer`], of a daemon restarted in place `since` then (see `loop_of`).
+fn answer_of(container: &str, since: Option<&str>) -> std::result::Result<String, Silent> {
     let started = crate::sandbox::now_ms();
     let clock = Instant::now();
     let mut failed_reads = 0;
     // allow(product-polling): the daemon's /health inside the container answers nobody but an asker; asked every two seconds, with its crash loop and boot failure read each round, bounded by ANSWER_BUDGET.
     while failed_reads < ANSWER_READS && clock.elapsed() < ANSWER_BUDGET {
         let node = vitals(container);
-        let looping = match &node {
-            Some(node) => crash_loop(node),
-            None => crash_loop_in_logs(container),
-        };
-        if let Some(looping) = looping {
-            return Err(Silent::Crashing(looping));
+        if let Some(why) = loop_of(container, node.as_ref(), since) {
+            return Err(Silent::Crashing(why));
         }
         if node.as_ref().is_none_or(|node| node.node == "up") {
             if let Some(answer) = docker::exec_capture(
@@ -233,7 +249,17 @@ pub fn first_answer(container: &str) -> std::result::Result<String, Silent> {
 /// Returns the first answer, which the readiness wait reads too (see [`wait_ready`]); the new version's failure in
 /// its own words, with its logs saved, when there is none.
 pub fn wait_answering(container: &str, log: &Log, remedy: &str) -> Result<String> {
-    let silent = match first_answer(container) {
+    answering(container, None, log, remedy)
+}
+
+/// [`wait_answering`] and then [`wait_ready`], for a daemon an update restarted in place `since` then (see `loop_of`).
+pub fn wait_restarted(container: &str, since: &str, log: &Log) -> Result<()> {
+    let answered = answering(container, Some(since), log, "")?;
+    ready(container, Some(since), &answered)
+}
+
+fn answering(container: &str, since: Option<&str>, log: &Log, remedy: &str) -> Result<String> {
+    let silent = match answer_of(container, since) {
         Ok(answer) => return Ok(answer),
         Err(silent) => silent,
     };
@@ -261,6 +287,10 @@ pub fn wait_answering(container: &str, log: &Log, remedy: &str) -> Result<String
 /// One answer makes it a hard gate: a state journal reported open (see [`Readiness`]). A journal still open
 /// when the budget runs out is the Err a caller rolls back on. `answered` is what `wait_answering` got back.
 pub fn wait_ready(container: &str, answered: &str) -> Result<()> {
+    ready(container, None, answered)
+}
+
+fn ready(container: &str, since: Option<&str>, answered: &str) -> Result<()> {
     let mut readiness = Readiness::default();
     // A daemon that opened its journal and fell over before the first read below would otherwise answer
     // nothing, and pass for one too old to report anything.
@@ -275,8 +305,11 @@ pub fn wait_ready(container: &str, answered: &str) -> Result<()> {
         // A daemon that answered once and then fell over is not one that is ready: while netd says Node is down, the
         // wait holds (silence would read as an old daemon that reports nothing), and a crash loop ends it.
         let node = vitals(container);
-        if let Some(looping) = node.as_ref().and_then(crash_loop) {
-            crashing = Some(looping);
+        if let Some(why) = node
+            .as_ref()
+            .and_then(|one| loop_of(container, Some(one), since))
+        {
+            crashing = Some(why);
             break;
         }
         let down = node.as_ref().is_some_and(|node| node.node != "up");
@@ -525,7 +558,7 @@ mod tests {
     #[test]
     fn netds_log_of_three_restarts_is_a_crash_loop_named_by_the_error_it_dies_on() {
         assert_eq!(
-            crashes_in(LOOPING).as_deref(),
+            crashes_in(LOOPING, TEN_MINUTES).as_deref(),
             Some("netd restarted it 3 times in the last ten minutes, each time after Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'ssh2' imported from /opt/sandbox/dist/capabilities/credentials/ssh-keys.js")
         );
         // Two restarts is not yet a loop.
@@ -533,14 +566,14 @@ mod tests {
             .rsplit_once("2026-10-06T22:33:04")
             .map(|(before, _)| before)
             .unwrap();
-        assert_eq!(crashes_in(two), None);
+        assert_eq!(crashes_in(two, TEN_MINUTES), None);
         // A crash that printed no error line is still counted.
         let bare = format!("{NETD_RESTARTING}\n{NETD_RESTARTING}\n{NETD_RESTARTING}\n");
         assert_eq!(
-            crashes_in(&bare).as_deref(),
+            crashes_in(&bare, TEN_MINUTES).as_deref(),
             Some("netd restarted it 3 times in the last ten minutes")
         );
-        assert_eq!(crashes_in(""), None);
+        assert_eq!(crashes_in("", TEN_MINUTES), None);
     }
 
     #[test]

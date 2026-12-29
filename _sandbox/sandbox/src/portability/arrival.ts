@@ -16,6 +16,7 @@ import {
 import type { Services } from "../composition.js";
 import { automationsDocument } from "../automations/automations-store.js";
 import { composeEnvironment } from "../environment/overlay.js";
+import { hardwareHere } from "../hosts/hardware-here.js";
 import { applyDefinitionItems, definitionActions, definitionItems } from "../definition/apply-definition.js";
 import { ArrivalFormatError, ArrivalStaleError } from "../arrival-error.js";
 import { BUNDLE_MANIFEST_ENTRY } from "./bundle.js";
@@ -170,7 +171,7 @@ export const createArrivals = (services: Services): Arrivals => {
                 // A definition carries secret names, never a value, so there's nothing for the second consent to gate.
                 carriesSecrets: false,
                 refused: [],
-                needsAction: definitionActions(held.definition),
+                needsAction: definitionActions(held.definition, await hardwareHere(services)),
             };
         }
         if (held.kind === "bundle") {
@@ -241,7 +242,7 @@ export const createArrivals = (services: Services): Arrivals => {
             pending = undefined;
             const chosen = new Set(input.items);
             if (held.kind === "definition") {
-                return applyDefinitionItems(services, held.definition, (item) => chosen.has(item.id), { automations: automationsDocument });
+                return applyDefinitionItems(services, held.definition, (item) => chosen.has(item.id), { automations: automationsDocument }, await hardwareHere(services));
             }
             if (held.kind === "assistant") {
                 return applyAssistantSetup(services, held.setup, { items: input.items, includeSecrets: input.includeSecrets });

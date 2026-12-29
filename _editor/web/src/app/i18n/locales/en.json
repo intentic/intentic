@@ -11115,6 +11115,19 @@
             "stale": "This sandbox was last backed up {ago}.",
             "openBackups": "Open {name}'s backups"
         },
+        "environmentHardware": {
+            "group": "Hardware it needs",
+            "gpu": "GPU",
+            "memory": "Memory",
+            "processor": "Processor",
+            "any": "Any",
+            "atLeast": "At least {gb} GB",
+            "x64": "Intel or AMD",
+            "arm64": "ARM",
+            "notHere": "Not on this computer",
+            "saving": "Saving the hardware it needs",
+            "couldNotSave": "Could not save the hardware it needs."
+        },
         "stateCopyCard": {
             "group": "Copy on your computer",
             "what": "Conversations and settings",
@@ -14092,6 +14105,7 @@
             "accessApiTokens": "api key, access token, cli, automation, scripts, mcp, ci",
             "accessSignedInBrowsers": "sessions, sign out, log out, devices, revoke",
             "environmentExport": "move out, backup, download, migrate, bundle, leave",
+            "environmentHardware": "hardware requirements, graphics card, RAM, CPU, architecture, which computer can run it",
             "environmentStateCopy": "copy conversations, transcripts, local copy, .intentic folder, keep on my computer",
             "rolesNewChats": "routing, auto assign, default role, identity",
             "messagesCard": "profile, avatar, face, address, about me",

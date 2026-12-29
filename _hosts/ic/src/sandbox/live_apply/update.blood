@@ -24,6 +24,11 @@
 ///
 /// The probation watch then judges the update as it judges a swap. There is no parked container to put back: its way
 /// back is a rollback onto the pin the update left, which recreates the container from the previous build.
+///
+/// A build from a checkout (`ic sandbox dev`) goes in the same way. The container of such a sandbox has the checkout's
+/// compiled trees mounted over the image's copies of them, which the build has just compiled again: those mounts stay,
+/// and what lies around them is replaced. The daemon's restart then runs both. A mounted tree that was deleted and made
+/// again by the build is still the deleted one in the container, until a restart of the container mounts it afresh.
 namespace ic.sandbox.live_apply
 
 /// How long the daemon netd restarts may take to start again before the wait gives up on it.
@@ -56,6 +61,9 @@ pub struct Ask {
     /// The run line the release answered, and the whole line a recreate would run.
     new_line: Vec<str>
     argv: Vec<str>
+    /// The checkout's trees a sandbox built from one mounts over the image's (`source:/dest[:options]`); empty for a
+    /// published release.
+    checkout: Vec<str> = []
 }
 
 /// An update ready to go into the container: decided, and the new release's paths staged inside it.
@@ -77,6 +85,8 @@ pub struct Ready {
 pub enum Untaken {
     /// The previous release's paths are back and its daemon runs: why the new one was given up on.
     Restored { why: str },
+    /// The previous release's paths are back whole, and its daemon does not come up on them either.
+    Silent { why: str },
     /// The previous release's paths could not be put back: the container holds part of each, and only a recreate from
     /// the build it left puts every file right.
     Broken { why: str },
@@ -103,7 +113,8 @@ pub fn prepare(ask: Ask, request: ic.contract.RunRequest, log: ic.logfile.Log) -
     let env = env_entries(container)?
     let mounts = container_mounts(container)
     let labels = container_labels(container)
-    let .Some(protected) = mounted_paths(container) else { fail ic.Fail { said: "its mounts could not be read" } }
+    let .Some(table) = mount_table(container) else { fail ic.Fail { said: "its mounts could not be read" } }
+    let points = ic.sandbox.live_apply.whiteout.mount_points(table)
     let facts = ic.sandbox.live_apply.update_decide.Facts {
         running,
         new,
@@ -117,7 +128,8 @@ pub fn prepare(ask: Ask, request: ic.contract.RunRequest, log: ic.logfile.Log) -
         container_env: env,
         container_mounts: mounts,
         container_labels: labels,
-        protected,
+        protected: ic.sandbox.live_apply.whiteout.Protected.new(points),
+        own: mounted_trees(container, ask.checkout)?,
     }
     let plan = match ic.sandbox.live_apply.update_decide.qualify(facts) {
         .Recreate { why } => fail ic.Fail { said: why },
@@ -125,6 +137,7 @@ pub fn prepare(ask: Ask, request: ic.contract.RunRequest, log: ic.logfile.Log) -
     }
     log.section("live update: the paths replaced")
     log.line(std.text.join(plan.roots, " "))
+    if plan.kept.len() > 0 { log.line("around the checkout's own trees: ${std.text.join(plan.kept, " ")}") }
     if lacking_tools(container) is .Some(why) { fail ic.Fail { said: why } }
     if (exec_text(container, "command -v pgrep") ?? "").trim().len() == 0 {
         fail ic.Fail { said: "the sandbox image lacks pgrep to find its daemon with" }
@@ -146,7 +159,14 @@ pub fn prepare(ask: Ask, request: ic.contract.RunRequest, log: ic.logfile.Log) -
     }
     // From here on what was staged goes with a refusal.
     errdefer unstage(container, stage)
+    if moved_tree(container, stage, [one.clone() for one in facts.own if plan.kept.contains(one.at)])? is .Some(path) {
+        fail ic.Fail { said: "the new build has another folder where the checkout's $path is mounted, and only a new container mounts it there" }
+    }
     let restart = restart_needed(container, stage, facts.new, plan.roots)?
+    let deleted = ic.sandbox.live_apply.whiteout.deleted_points(table)
+    if restart is .Daemon && plan.kept.find({ path => deleted.contains(path) }) is .Some(path) {
+        restart = .Container { why: "the checkout made $path anew, which only a start mounts again" }
+    }
     Ready {
         plan,
         restart,
@@ -188,6 +208,47 @@ priv fn led_elsewhere(container: str, roots: Vec<str>) -> Option<str> needs { ic
         fail ic.Fail { said: "the sandbox did not answer a command run in it" }
     }
     for line in said.lines() { if line.trim().len() > 0 { return .Some(line.trim()) } }
+    .None
+}
+
+/// Runs `each` on every path in the container's shell, as `$$p`, and answers the line it prints for each.
+priv fn for_each(container: str, paths: Vec<str>, each: str) -> Vec<str> needs { ic.docker.Cli } fails { ic.Fail } {
+    let args = exec_args(container, false, ["sh", "-c", "for p; do $each; done", "sh"])
+    args.append_cloned(paths)
+    let lines = (ic.docker.try_capture(args) ?? "").lines()
+    if lines.len() != paths.len() { fail ic.Fail { said: "the sandbox did not answer a command run in it" } }
+    lines
+}
+
+/// The checkout's trees, with where each mount is in the container.
+priv fn mounted_trees(container: str, specs: Vec<str>) -> Vec<ic.sandbox.live_apply.update_decide.Own>
+    needs { ic.docker.Cli } fails { ic.Fail }
+{
+    let asked = ic.sandbox.live_apply.update_decide.destinations(specs)
+    if asked.is_empty() { return [] }
+    let said = for_each(container, asked, LEADS_TO)?
+    let own: Vec<ic.sandbox.live_apply.update_decide.Own> = []
+    for i in 0..asked.len() {
+        let (at, link): (str, Option<str>) = match (try said[i].split_once("\t")) {
+            .Ok(cut) => (cut.before.clone(), if cut.after.len() > 0 { .Some(cut.after.clone()) } else { .None }),
+            .Err(_) => (said[i].clone(), .None),
+        }
+        own.push(ic.sandbox.live_apply.update_decide.Own { asked: asked[i].clone(), at, link })
+    }
+    own
+}
+
+/// Where `$$p` leads, and past a tab the first link on the way there (none: nothing).
+const LEADS_TO: str = r#"q="$p"; l=; while [ -n "${q%/*}" ]; do if [ -L "$q" ]; then l="$q"; fi; q="${q%/*}"; done; printf '%s\t%s\n' "$(realpath -m -- "$p")" "$l""#
+
+/// The first of the checkout's trees that the new build keeps elsewhere than the running one, where its mount would be
+/// over nothing: pnpm names a package's folder by what it depends on.
+priv fn moved_tree(container: str, stage: str, own: Vec<ic.sandbox.live_apply.update_decide.Own>) -> Option<str>
+    needs { ic.docker.Cli } fails { ic.Fail }
+{
+    if own.is_empty() { return .None }
+    let staged = for_each(container, ["$stage${one.asked}" for one in own], r#"realpath -m -- "$p""#)?
+    for i in 0..own.len() { if staged[i] != "$stage${own[i].at}" { return .Some(own[i].asked.clone()) } }
     .None
 }
 
@@ -363,27 +424,33 @@ priv fn wait_up(container: str, how: Restart, frozen: Option<u64>, log: ic.logfi
             std.sys.Clock.sleep(std.time.seconds(1))
         }
     }
-    let answered = ic.health.wait_answering(container, log, "")?
-    ic.health.wait_ready(container, answered)?
+    // The container's own clock, which its log is stamped by: the crashes before this are not the new daemon's.
+    let since = (exec_text(container, "date +%s.%N") ?? "").trim()
+    let from = if since.is_empty() { "${ic.util.now_ms() / 1000}" } else { "$since" }
+    ic.health.wait_restarted(container, from, log)?
 }
 
 /// Puts the build the container ran before back, the same way the new one went in (staged, then switched while the
-/// daemon is frozen), with the marker and the applied record as they were, and restarts onto it.
-priv fn put_back(ready: Ready, commit: Commit, log: ic.logfile.Log)
-    needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+/// daemon is frozen), with the marker and the applied record as they were, and restarts onto it. `after` is what the
+/// new build was given up on for, which a failure here goes on from.
+priv fn put_back(ready: Ready, commit: Commit, after: str, log: ic.logfile.Log)
+    needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { Untaken }
 {
     let container = commit.container.clone()
     let stage = new_stage()
-    stage_paths(container, ready.running_id, stage, ready.plan.roots, log)?
+    try { stage_paths(container, ready.running_id, stage, ready.plan.roots, log)? } catch {
+        e => fail .Broken { why: "$after; and going back: ${e.said}" },
+    }
     let before: Option<str> = if ready.previous_marker is .Some(text) { .Some(text.trim()) } else { .None }
     let script = ic.sandbox.live_apply.update_decide.switch_script(
         stage,
         ready.plan.roots,
+        ready.plan.kept,
         marker_json(ready, commit, "switching"),
         before,
     )
     let (said, stopped) = switch_over(container, script, log)
-    if stopped is .Some(why) { fail ic.Fail { said: why } }
+    if stopped is .Some(why) { fail .Broken { why: "$after; and going back: $why" } }
     if ready.previous_applied is .Some(applied) {
         let _ = (try ic.sandbox.live_apply.applied.write(commit.slug, applied)).is_ok()
     } else {
@@ -392,8 +459,8 @@ priv fn put_back(ready: Ready, commit: Commit, log: ic.logfile.Log)
     let frozen = ic.sandbox.live_apply.update_decide.frozen_daemon(said)
     restart(container, ready.restart, frozen, log)
     try { wait_up(container, ready.restart, frozen, log)? } catch {
-        e => fail ic.Fail {
-            said: "the previous release's files are back, but its daemon does not come up either: ${e.said}",
+        e => fail .Silent {
+            why: "$after; and going back: the previous release's files are back, but its daemon does not come up either: ${e.said}",
         },
     }
 }
@@ -408,6 +475,7 @@ pub fn carry_out(ready: Ready, commit: Commit, log: ic.logfile.Log)
     let script = ic.sandbox.live_apply.update_decide.switch_script(
         ready.stage,
         ready.plan.roots,
+        ready.plan.kept,
         marker_json(ready, commit, "switching"),
         .Some(marker_json(ready, commit, "done")),
     )
@@ -415,10 +483,10 @@ pub fn carry_out(ready: Ready, commit: Commit, log: ic.logfile.Log)
     let frozen = ic.sandbox.live_apply.update_decide.frozen_daemon(said)
     if stopped is .Some(why) {
         ic.ui.Screen.warn("putting the new files in place stopped ($why); putting the previous release's back…")
-        if (try put_back(ready, commit, log)) is .Err(back) {
+        if (try put_back(ready, commit, why, log)) is .Err(back) {
             // The script froze the daemon and nothing has restarted it: one that runs again can still be reached.
-            if frozen is .Some(pid) { signal(container, "-CONT", pid) }
-            fail .Broken { why: "$why; and going back: ${back.said}" }
+            if back is .Broken { .. } && frozen is .Some(pid) { signal(container, "-CONT", pid) }
+            fail back.clone()
         }
         fail .Restored { why: "putting its files in place failed: $why" }
     }
@@ -446,9 +514,7 @@ pub fn carry_out(ready: Ready, commit: Commit, log: ic.logfile.Log)
     log.section("container logs ($container)")
     ic.docker.logs_into(container, "500", log)
     ic.ui.Screen.warn("the new release did not come up; putting the previous release's files back…")
-    if (try put_back(ready, commit, log)) is .Err(back) {
-        fail .Broken { why: "${down.said}; and going back: ${back.said}" }
-    }
+    put_back(ready, commit, down.said, log)?
     fail .Restored { why: down.said }
 }
 

@@ -23,7 +23,7 @@ fn Mode.name(mode: Mode) -> str {
         .Rebuild { .. } => "rebuild",
         .Update { .. } => "update",
         .Rollback { .. } => "rollback",
-        .Dev => "dev",
+        .Dev { .. } => "dev",
         .Reshape { .. } => "reshape",
     }
 }
@@ -132,7 +132,7 @@ fn intent_of(mode: Mode, channel: str, from: Option<str>, to: Option<str>) -> (i
             .Rebuild,
             "`ic sandbox rebuild`: the approved environment ${hash[..std.num.min(hash.len(), 12)]} on $next.",
         ),
-        .Dev => (.Rebuild, "`ic sandbox dev`: rebuilt from a checkout, leaving $left."),
+        .Dev { .. } => (.Rebuild, "`ic sandbox dev`: rebuilt from a checkout, leaving $left."),
         .Reshape { ask } => (.Reshape, "`ic sandbox reshape`: recreated on $left with ${asked(ask)}."),
     }
 }

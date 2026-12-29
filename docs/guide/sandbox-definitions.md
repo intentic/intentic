@@ -30,11 +30,13 @@ sandboxes create <name> --on <computer> --definition ./team.sandbox.toml
 | Names of secrets | Secret values |
 | Extra tools you approved | Work you have not pushed |
 | Settings you changed | |
+| Hardware it needs: a GPU, memory, processor type | |
 
 ## Good to know
 
 - A password or key inside a repository's or server's address is left out, and so are extra headers of a model endpoint that may hold one. The end of the file lists each, so you can sign in or enter it again.
 - Nothing that acts on its own arrives switched on. Tool changes wait for your yes, automations and workspace extensions arrive off.
 - To carry your notes, skills and automations too, press **Publish** on the **Not published** row. It pushes your workspace to a private repository. The copy arrives only in a fresh, empty workspace.
+- Hardware needs are set on the same page, under **Hardware it needs**. A new sandbox from the file is refused on a computer known to lack them, and a runner without them gets no work.
 - An unknown line in the file is an error, so a typo can't pass unnoticed.
 - To carry apps, files and sign-ins too, [copy from the other sandbox](copy-sandbox.md) or [move it](move-sandbox.md).

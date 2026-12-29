@@ -8,8 +8,8 @@ use serde_json::{json, Value};
 use super::applied::{self, Applied};
 use super::decide::Image;
 use super::update_decide::{
-    believed_moves, frozen_daemon, last_mark, qualify, switch_script, Facts, Plan, Route,
-    DAEMON_PID, MARKER_PATH, STAGE_PREFIX,
+    believed_moves, destinations, frozen_daemon, last_mark, qualify, switch_script, Facts, Own,
+    Plan, Route, DAEMON_PID, MARKER_PATH, STAGE_PREFIX,
 };
 use super::whiteout::{self, Protected};
 use super::{check_tools, env_entries, exec_args, export, inspect_image};
@@ -47,7 +47,12 @@ container it has, when update_decide.rs says it can:
    with the sandbox on the version it had, and says why.
 
 The probation watch then judges the update as it judges a swap. There is no parked container to put back: its way back
-is a rollback onto the pin the update left, which recreates the container from the previous build. */
+is a rollback onto the pin the update left, which recreates the container from the previous build.
+
+A build from a checkout (`ic sandbox dev`) goes in the same way. The container of such a sandbox has the checkout's
+compiled trees mounted over the image's copies of them, which the build has just compiled again: those mounts stay, and
+what lies around them is replaced. The daemon's restart then runs both. A mounted tree that was deleted and made again by
+the build is still the deleted one in the container, until a restart of the container mounts it afresh. */
 
 /// How long the daemon netd restarts may take to start again before the wait gives up on it.
 const DAEMON_START: Duration = Duration::from_secs(90);
@@ -87,6 +92,9 @@ pub(crate) struct Ask<'a> {
     /// The run line the release answered (`run_command`), and the whole line a recreate would run.
     pub new_line: &'a [String],
     pub argv: &'a [String],
+    /// The checkout's trees a sandbox built from one mounts over the image's (`source:/dest[:options]`); empty for a
+    /// published release.
+    pub checkout: &'a [String],
     pub log: &'a Log,
 }
 
@@ -108,6 +116,8 @@ pub(crate) struct Ready {
 pub(crate) enum Failed {
     /// The previous release's paths are back and its daemon runs: why the new one was given up on.
     Restored(String),
+    /// The previous release's paths are back whole, and its daemon does not come up on them either.
+    Silent(String),
     /// The previous release's paths could not be put back: the container holds part of each, and only a recreate from
     /// the build it left puts every file right.
     Broken(String),
@@ -132,6 +142,101 @@ fn container_labels(container: &str) -> BTreeMap<String, String> {
 
 fn exec_text(container: &str, script: &str) -> Option<String> {
     docker::try_capture(&exec_args(container, false, &["sh", "-c", script]))
+}
+
+/// Runs `each` on every path in the container's shell, as `$p`, and answers the line it prints for each.
+fn for_each(
+    container: &str,
+    paths: &[String],
+    each: &str,
+) -> std::result::Result<Vec<String>, String> {
+    let script = format!("for p; do {each}; done");
+    let mut args = exec_args(container, false, &["sh", "-c", &script, "sh"]);
+    args.extend(paths.iter().map(String::as_str));
+    let lines: Vec<String> = docker::try_capture(&args)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect();
+    if lines.len() != paths.len() {
+        return Err("the sandbox did not answer a command run in it".to_string());
+    }
+    Ok(lines)
+}
+
+/// The checkout's trees, with where each mount is in the container.
+fn mounted_trees(container: &str, specs: &[String]) -> std::result::Result<Vec<Own>, String> {
+    let asked = destinations(specs.iter().map(String::as_str));
+    if asked.is_empty() {
+        return Ok(Vec::new());
+    }
+    let said = for_each(container, &asked, LEADS_TO)?;
+    Ok(asked
+        .into_iter()
+        .zip(said)
+        .map(|(asked, said)| {
+            let (at, link) = said.split_once('\t').unwrap_or((&said, ""));
+            Own {
+                asked,
+                at: at.to_string(),
+                link: (!link.is_empty()).then(|| link.to_string()),
+            }
+        })
+        .collect())
+}
+
+/// Where `$p` leads, and past a tab the first link on the way there (none: nothing).
+const LEADS_TO: &str = r#"q="$p"; l=; while [ -n "${q%/*}" ]; do if [ -L "$q" ]; then l="$q"; fi; q="${q%/*}"; done; printf '%s\t%s\n' "$(realpath -m -- "$p")" "$l""#;
+
+/// The first of the checkout's trees that the new build keeps elsewhere than the running one, where its mount would be
+/// over nothing: pnpm names a package's folder by what it depends on.
+fn moved_tree(
+    container: &str,
+    stage: &str,
+    own: &[&Own],
+) -> std::result::Result<Option<String>, String> {
+    if own.is_empty() {
+        return Ok(None);
+    }
+    let paths: Vec<String> = own
+        .iter()
+        .map(|one| format!("{stage}{}", one.asked))
+        .collect();
+    let staged = for_each(container, &paths, "realpath -m -- \"$p\"")?;
+    Ok(own
+        .iter()
+        .zip(staged)
+        .find(|(one, staged)| *staged != format!("{stage}{}", one.at))
+        .map(|(one, _)| one.asked.clone()))
+}
+
+/// How the staged release is started: as its own files ask (`restart_needed`), and with the container when a tree of the
+/// checkout has to be mounted again. Err is why it cannot go in after all.
+fn restart_for(
+    container: &str,
+    stage: &str,
+    new: &Image,
+    plan: &Plan,
+    own: &[Own],
+    mountinfo: &str,
+) -> std::result::Result<Restart, String> {
+    let kept: Vec<&Own> = own
+        .iter()
+        .filter(|one| plan.kept.contains(&one.at))
+        .collect();
+    if let Some(path) = moved_tree(container, stage, &kept)? {
+        return Err(format!(
+            "the new build has another folder where the checkout's {path} is mounted, and only a new container mounts it there"
+        ));
+    }
+    let restart = restart_needed(container, stage, new, &plan.roots)?;
+    let deleted = whiteout::deleted_points(mountinfo);
+    Ok(match plan.kept.iter().find(|path| deleted.contains(path)) {
+        Some(path) if restart == Restart::Daemon => Restart::Container(format!(
+            "the checkout made {path} anew, which only a start mounts again"
+        )),
+        _ => restart,
+    })
 }
 
 /// Decides, and when the update can go in, stages the new release's paths inside the container. Err is why the
@@ -176,6 +281,7 @@ pub(crate) fn prepare(ask: &Ask) -> std::result::Result<Ready, String> {
             .iter()
             .map(String::as_str),
     );
+    let own = mounted_trees(container, ask.checkout)?;
     let plan = match qualify(&Facts {
         running: &running,
         new: &new,
@@ -190,12 +296,19 @@ pub(crate) fn prepare(ask: &Ask) -> std::result::Result<Ready, String> {
         container_mounts: &mounts,
         container_labels: &labels,
         protected: &protected,
+        own: &own,
     }) {
         Route::Recreate(why) => return Err(why),
         Route::Live(plan) => plan,
     };
     ask.log.section("live update: the paths replaced");
     ask.log.line(&plan.roots.join(" "));
+    if !plan.kept.is_empty() {
+        ask.log.line(&format!(
+            "around the checkout's own trees: {}",
+            plan.kept.join(" ")
+        ));
+    }
     check_tools(container)?;
     if exec_text(container, "command -v pgrep").is_none_or(|said| said.trim().is_empty()) {
         return Err("the sandbox image lacks pgrep to find its daemon with".to_string());
@@ -221,7 +334,7 @@ pub(crate) fn prepare(ask: &Ask) -> std::result::Result<Ready, String> {
     ui::stage(UpdateStage::Check, "copying the new release's files into the sandbox beside the ones it runs (it keeps running meanwhile)…");
     stage_paths(container, &new.id, &stage, &plan.roots, ask.log)
         .map_err(|why| format!("the new release's files could not be unpacked beside it: {why}"))?;
-    let restart = match restart_needed(container, &stage, &new, &plan.roots) {
+    let restart = match restart_for(container, &stage, &new, &plan, &own, &mountinfo) {
         Ok(restart) => restart,
         Err(why) => {
             unstage(container, &stage);
@@ -550,13 +663,19 @@ fn wait_up(
             }
         }
     }
-    let answered = health::wait_answering(container, log, "")?;
-    health::wait_ready(container, &answered)
+    // The container's own clock, which its log is stamped by: the crashes before this are not the new daemon's.
+    let since = exec_text(container, "date +%s.%N")
+        .map(|said| said.trim().to_string())
+        .filter(|said| !said.is_empty())
+        .unwrap_or_else(|| (crate::sandbox::now_ms() / 1000).to_string());
+    health::wait_restarted(container, &since, log)
 }
 
 /// Puts the build the container ran before back, the same way the new one went in (staged, then switched while the
-/// daemon is frozen), with the marker and the applied record as they were, and restarts onto it.
-fn put_back(ready: &Ready, commit: &Commit) -> std::result::Result<(), String> {
+/// daemon is frozen), with the marker and the applied record as they were, and restarts onto it. `after` is what the new
+/// build was given up on for, which a failure here goes on from.
+fn put_back(ready: &Ready, commit: &Commit, after: &str) -> std::result::Result<(), Failed> {
+    let broken = |why: String| Failed::Broken(format!("{after}; and going back: {why}"));
     let container = commit.container;
     let stage = format!("{STAGE_PREFIX}{}", now_ms());
     stage_paths(
@@ -565,15 +684,17 @@ fn put_back(ready: &Ready, commit: &Commit) -> std::result::Result<(), String> {
         &stage,
         &ready.plan.roots,
         commit.log,
-    )?;
+    )
+    .map_err(broken)?;
     let script = switch_script(
         &stage,
         &ready.plan.roots,
+        &ready.plan.kept,
         &marker_json(ready, commit, "switching"),
         ready.previous_marker.as_deref().map(str::trim),
     );
     let (said, done) = switch(container, &script, commit.log);
-    done?;
+    done.map_err(broken)?;
     match &ready.previous_applied {
         Some(before) => {
             let _ = applied::write(commit.slug, before);
@@ -583,10 +704,10 @@ fn put_back(ready: &Ready, commit: &Commit) -> std::result::Result<(), String> {
     let frozen = frozen_daemon(&said);
     restart(container, &ready.restart, frozen, commit.log);
     wait_up(container, &ready.restart, frozen, commit.log).map_err(|err| {
-        format!(
-            "the previous release's files are back, but its daemon does not come up either: {}",
+        Failed::Silent(format!(
+            "{after}; and going back: the previous release's files are back, but its daemon does not come up either: {}",
             err.0
-        )
+        ))
     })
 }
 
@@ -601,6 +722,7 @@ pub(crate) fn carry_out(ready: &Ready, commit: &Commit) -> std::result::Result<(
     let script = switch_script(
         &ready.stage,
         &ready.plan.roots,
+        &ready.plan.kept,
         &marker_json(ready, commit, "switching"),
         Some(&marker_json(ready, commit, "done")),
     );
@@ -610,10 +732,10 @@ pub(crate) fn carry_out(ready: &Ready, commit: &Commit) -> std::result::Result<(
         ui::warn(&format!(
             "putting the new files in place stopped ({why}); putting the previous release's back…"
         ));
-        return Err(match put_back(ready, commit) {
-            Ok(()) => Failed::Restored(format!("putting its files in place failed: {why}")),
-            Err(back) => Failed::Broken(format!("{why}; and going back: {back}")),
-        });
+        put_back(ready, commit, &why)?;
+        return Err(Failed::Restored(format!(
+            "putting its files in place failed: {why}"
+        )));
     }
     let record = Applied {
         container: docker::inspect(container, "{{.Id}}")
@@ -650,10 +772,8 @@ pub(crate) fn carry_out(ready: &Ready, commit: &Commit) -> std::result::Result<(
         commit.log.section(&format!("container logs ({container})"));
         docker::logs_into(container, "500", commit.log);
         ui::warn("the new release did not come up; putting the previous release's files back…");
-        return Err(match put_back(ready, commit) {
-            Ok(()) => Failed::Restored(why),
-            Err(back) => Failed::Broken(format!("{why}; and going back: {back}")),
-        });
+        put_back(ready, commit, &why)?;
+        return Err(Failed::Restored(why));
     }
     Ok(())
 }

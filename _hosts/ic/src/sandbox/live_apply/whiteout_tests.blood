@@ -109,6 +109,12 @@ test "mountinfo names every mount but the root" {
     assert mount_points(table) == ["/proc", "/work", "/etc/hosts", "/mnt/with space"]
 }
 
+test "a mount whose folder was deleted on the host is named" {
+    let table = r#"4 1 8:1 /x/dist /opt/sandbox/dist rw - ext4 /dev/sda1 rw
+5 1 8:1 /x/netd//deleted /opt/sandbox/net\040d rw - ext4 /dev/sda1 rw"#
+    assert deleted_points(table) == ["/opt/sandbox/net d"]
+}
+
 test "an escape past one byte is left as it is written" {
     assert mount_points(r"5 1 8:1 /x /mnt/\477 rw - ext4 /dev/sda1 rw").len() == 1
     assert mount_points(r"5 1 8:1 /x /mnt/end\04 rw - ext4 /dev/sda1 rw") == [r"/mnt/end\04"]

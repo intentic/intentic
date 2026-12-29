@@ -83,6 +83,9 @@ const STATE_FILES = [
     { path: ".intentic/config/environment.custom.Dockerfile", invalidates: ["environment"], portability: "carry", versioned: true },
     { path: ".intentic/config/environment.Dockerfile", invalidates: ["environment"], portability: "carry", versioned: true },
     { path: ".intentic/config/environment.d/", invalidates: ["environment"], portability: "carry", versioned: true },
+    // What a computer must have to run this environment (schemas/hardware-needs.ts). `runners` too: each one's drift line and
+    // its share of the work are measured against it when the list is read (sandbox src/runners/runner-gap.ts).
+    { path: ".intentic/config/environment.hardware.json", invalidates: ["environment", "runners"], portability: "carry", versioned: true },
     // `environment nix`'s declaration, an untracked `path:` flake that carries; a Rust toolchain in it adds the rust-cache pack.
     // Untracked, so no pull brings it to a runner: the parent sends it over their link (sandbox runners/runner-nix.ts).
     { path: ".intentic/config/nix/", invalidates: ["environment"], portability: "carry", authored: true, outsideWriter: "bin/environment-nix.mjs" },

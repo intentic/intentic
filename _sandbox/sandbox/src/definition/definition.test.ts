@@ -15,6 +15,7 @@ const definition: SandboxDefinition = {
         baseImage: "ghcr.io/intentic/sandbox:stable",
         // Backslashes and double quotes must survive the multi-line literal block verbatim.
         dockerfile: 'RUN apt-get update \\\n  && apt-get install -y ffmpeg\nENV GREETING="hello world"\n',
+        hardware: { gpu: true, memoryMb: 32_768, processor: "x64" },
     },
     workspace: { remote: "https://github.com/example/workspace.git", ref: "main" },
     repositories: [
@@ -32,6 +33,7 @@ test.each<[string, SandboxDefinition, Parameters<typeof emitDefinitionToml>[1]]>
     ["every section", definition, []],
     ["what the export left out, as comments", definition, NOTES],
     ["a dockerfile the literal block cannot hold", { ...definition, environment: { dockerfile: "RUN echo '''tricky'''\n" } }, []],
+    ["only the hardware it needs", { ...definition, environment: { hardware: { processor: "arm64" } } }, []],
     ["a dockerfile without a final newline", { ...definition, environment: { dockerfile: "RUN true" } }, []],
 ])("emit then parse is the identity, and emitting again gives the same bytes: %s", (_what, given, notes) => {
     const emitted = emitDefinitionToml(given, notes);
@@ -47,6 +49,8 @@ test.each([
     ['schemaVersion = 1\n[[capabilities]]\nid = "x"\nkind = "warp-drive"\nconfig = { }\n', /capabilities/],
     // A key the schema would strip is named instead of dropped in silence.
     ["schemaVersion = 1\nsurprise = true\n", /surprise/],
+    // Hardware this build cannot check is refused, never read as met.
+    ["schemaVersion = 1\n[environment.hardware]\ntpu = true\n", /tpu/],
     ['schemaVersion = 1\n[workspace]\nremote = "https://example.com/workspace.git"\nbranch = "release"\n', /branch/],
     [
         'schemaVersion = 1\n[[capabilities]]\nid = "linear"\nkind = "mcp"\nconfig = { url = "https://mcp.example.com", typo = true }\n',
@@ -186,4 +190,17 @@ test("the owner's yeses are not part of any definition, and the file they sit in
     // The policy file is carried as the owner wrote it, and says what it does not hold.
     const safety = DEFINITION_WORKSPACE.find((entry) => entry.path === ".intentic/config/safety.md");
     expect(safety?.note).toContain("lines allowed with Always");
+});
+
+test("the hardware asked for drifts by what it comes to, not by how it is written", () => {
+    const { hardware: _dropped, ...rest } = definition.environment;
+    const asksNothing: SandboxDefinition = { ...definition, environment: rest };
+    expect(definitionDiff(definition, asksNothing)).toEqual([
+        {
+            subject: "Hardware needs",
+            detail: "The definition asks a computer for nothing in particular; this sandbox asks for a GPU, 32 GB of memory and an Intel or AMD processor (x64).",
+        },
+    ]);
+    expect(definitionDiff(asksNothing, { ...asksNothing, environment: { ...rest, hardware: { gpu: false } } })).toEqual([]);
+    expect(emitDefinitionToml({ ...asksNothing, environment: { ...rest, hardware: { gpu: false } } })).not.toContain("environment.hardware");
 });

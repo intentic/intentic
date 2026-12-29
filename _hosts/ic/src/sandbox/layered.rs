@@ -111,18 +111,11 @@ fn tools_and_top(
     }
 }
 
-/// The base's labels a build FROM its tools stage carries: all but the two that describe that stage.
-fn carried(labels: BTreeMap<String, String>) -> BTreeMap<String, String> {
-    labels
-        .into_iter()
-        .filter(|(key, _)| key != TOOLS_LABEL && key != IMAGE_TOP_LABEL)
-        .collect()
-}
-
 /// The layered build for `overlay` on `base`, when `base` says how, its tools image is here (pulled when `pull`) and the
 /// recipe is worth it ([`worth_layering`], with `previous` the image the sandbox runs now); None for the classic build.
 /// The labels returned are the base's own, to carry onto the build: FROM `tools` it inherits none of the ones the whole
-/// image was given at build time.
+/// image was given at build time, and the two that name its stages are what tells an update that it can go into the
+/// running container (live_apply/update_decide.rs).
 pub(crate) fn plan(
     overlay: &str,
     base: &str,
@@ -157,7 +150,7 @@ pub(crate) fn plan(
         ));
         return None;
     }
-    Some((layered, carried(labels)))
+    Some((layered, labels))
 }
 
 /// The layered build of `overlay` on `base` with exactly its first `below` steps under the replay, whatever the recipe
@@ -179,7 +172,7 @@ pub(crate) fn plan_below(
         return None;
     }
     let layered = split(overlay, &tools, &top, Some(below))?;
-    Some((layered, carried(labels)))
+    Some((layered, labels))
 }
 
 /// How the build `running` (an image id) was laid out on `base`, for a live apply of `overlay` to build the same way:

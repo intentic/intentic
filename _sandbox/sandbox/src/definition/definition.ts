@@ -9,6 +9,7 @@ import {
     type SandboxDefinition,
     SandboxDefinitionSchema,
 } from "@intentic/sandbox-contract/state/definition";
+import { askedHardware, type HardwareNeeds } from "@intentic/sandbox-contract/schemas/hardware-needs";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { DEV_VERSION, isNewer } from "@intentic/sandbox-contract/state/versions";
 import { SETTINGS_HISTORY } from "@intentic/sandbox-contract/schemas/settings-history";
@@ -22,6 +23,7 @@ import { version } from "../version.js";
 import { contributionRegistry, type ResolvedContribution } from "../capabilities/contributions.js";
 import { mixedConfigOf, openConfigOf } from "../capabilities/credentials/secret-fields.js";
 import type { Services } from "../composition.js";
+import { hardwareWords, readHardwareNeeds } from "../environment/hardware/hardware-needs.js";
 import { baseImageOf, customPath, pinnedBase } from "../environment/overlay.js";
 import { remoteState } from "../git/remote/remote.js";
 import { discoverRepos } from "../workspace/layout/repo-discovery.js";
@@ -73,6 +75,7 @@ export const unreadableDefinition = (text: string, problem: string, running: str
 export const DEFINITION_SOURCES: readonly string[] = [
     ".intentic/config/capabilities.json",
     ".intentic/config/environment.custom.Dockerfile",
+    stateRelPath(".intentic/config/environment.hardware.json"),
     ".intentic/config/settings.json",
 ];
 
@@ -280,6 +283,7 @@ export const deriveDefinition = async (services: Services): Promise<{ definition
     }
     const secrets = [...new Set((await services.secretRegistry()).map((secret) => secret.name))].toSorted();
     const settings = settledSettings((await services.sandboxSettings.get()) as unknown as Record<string, unknown>);
+    const hardware = await readHardwareNeeds(services.workspace.root);
     const name = services.config.sandbox.name;
     const bare = withoutTokens(
         SandboxDefinitionSchema.parse({
@@ -288,6 +292,7 @@ export const deriveDefinition = async (services: Services): Promise<{ definition
             environment: {
                 baseImage: pinnedBase(baseImageOf(services.config.sandbox.baseImage, services.config.sandbox.image), services.config.sandbox.baseDigest),
                 ...(custom === "" ? {} : { dockerfile: `${custom}\n` }),
+                ...opt("hardware", hardware),
             },
             ...(workspace === undefined ? {} : { workspace }),
             repositories,
@@ -392,6 +397,15 @@ export const emitDefinitionToml = (definition: SandboxDefinition, omitted: reado
             lines.push(`dockerfile = ${tomlBlock(environment.dockerfile)}`);
         }
     }
+    const hardware = Object.entries(askedHardware(environment.hardware) ?? {}).toSorted(byName);
+    if (hardware.length > 0) {
+        lines.push(
+            "",
+            "# What a computer must have to run it, whichever it is: gpu, memoryMb (in all, 32768 for 32 GB), processor (x64, arm64).",
+            "[environment.hardware]",
+            ...hardware.map(([key, value]) => `${tomlKey(key)} = ${tomlValue(value)}`),
+        );
+    }
     const settings = Object.entries(definition.settings)
         .filter(([, value]) => value !== undefined)
         .toSorted(([left], [right]) => left.localeCompare(right));
@@ -492,6 +506,16 @@ export const parseDefinitionToml = (text: string): SandboxDefinition => {
     return parsed.data;
 };
 
+/** What a definition's environment asks of a computer; undefined for nothing, and for a file the new sandbox will refuse. */
+export const definitionHardware = (text: string): HardwareNeeds | undefined => {
+    try {
+        return askedHardware(parseDefinitionToml(text).environment.hardware);
+    } catch {
+        // the sandbox it is for reads it itself, and says there what is wrong with it.
+        return undefined;
+    }
+};
+
 // One line per difference between a definition and this sandbox's derived one; pure over two definitions.
 
 const shortValue = (value: unknown): string => {
@@ -539,6 +563,10 @@ export const definitionDiff = (current: SandboxDefinition, target: SandboxDefini
                       ? "The definition carries an overlay section; this sandbox has none."
                       : "The overlay section differs from the definition's.",
         });
+    }
+    const [askedHere, askedThere] = [current, target].map((side) => hardwareWords(askedHardware(side.environment.hardware)) || "nothing in particular");
+    if (askedHere !== askedThere) {
+        differences.push({ subject: "Hardware needs", detail: `The definition asks a computer for ${askedThere}; this sandbox asks for ${askedHere}.` });
     }
     // Checked first: an absent [workspace] against a published one is real drift, not agreement by omission.
     const [here, there] = [current.workspace, target.workspace];

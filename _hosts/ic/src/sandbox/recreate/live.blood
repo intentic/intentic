@@ -55,32 +55,43 @@ fn update_live(
         .Ok(_) => {},
         .Err(.Restored { why }) => {
             rewind_record(slug, subject.saved)
-            given_up(subject, told, why, log)
+            given_up(run.mode, subject, told, why, log)
+            let (new, again) = if run.mode is .Dev { .. } {
+                ("build", "pnpm rebuild:sandbox $slug --recreate")
+            } else {
+                ("release", "ic sandbox update $slug --recreate")
+            }
             fail ic.Fail {
                 said: ic.ui.explain(
-                    "$slug is back on the version it ran: the new release did not take.",
-                    .Some(why),
-                    .Some(
-                        "read the log: ${log.path}. To recreate the sandbox from the new release instead: ic sandbox update $slug --recreate",
-                    ),
+                    "$slug is back on the version it ran: the new $new did not take.",
+                    .Some(why.clone()),
+                    .Some("read the log: ${log.path}. To recreate the sandbox from the new $new instead: $again"),
                 ),
             }
         },
-        .Err(.Broken { why }) => fail put_right(subject, told, why, log),
+        // Both builds run the checkout's compiled trees, so a container made from the earlier one would fail as well.
+        .Err(.Silent { why }) if run.mode is .Dev { .. } => {
+            rewind_record(slug, subject.saved)
+            given_up(run.mode, subject, told, why, log)
+            fail ic.Fail { said: "the new build did not come up.${restored_line(.Down { why }, true, slug)}" }
+        },
+        .Err(.Silent { why }) => fail put_right(run.mode, subject, told, why, log),
+        .Err(.Broken { why }) => fail put_right(run.mode, subject, told, why, log),
     }
-    let until = ic.sandbox.probation.until_now()
+    // As after a swap ([[replace]]): the dogfood loop keeps no way back by itself.
+    let until: Option<u64> = if run.mode is .Dev { .. } { .None } else { ic.sandbox.probation.until_now() }
     settle_taken(subject, told, until)?
     ic.sandbox.outcome.write(subject.container, updated(run.mode, told, log, .None))
-    say_live(subject, target, line, ready.restart, until, log)
+    say_live(run.mode, subject, target, line, ready.restart, until, log)
 }
 
 /// Tells the sandbox that the update was given up on.
-priv fn given_up(subject: Subject, swapping: Swapping, why: str, log: ic.logfile.Log) needs { ic.Device } {
+priv fn given_up(mode: Mode, subject: Subject, swapping: Swapping, why: str, log: ic.logfile.Log) needs { ic.Device } {
     ic.sandbox.outcome.write(
         subject.container,
         ic.sandbox.outcome.Outcome {
             result: .Restored,
-            verb: "update",
+            verb: mode.name(),
             from: swapping.swap.from.clone(),
             to: swapping.swap.to.clone(),
             reason: .Some(why.clone()),
@@ -91,14 +102,16 @@ priv fn given_up(subject: Subject, swapping: Swapping, why: str, log: ic.logfile
 
 /// The container is part old and part new: only one made from the build it left puts every file right, the way the
 /// probation watch goes back. Answers what the person is told.
-priv fn put_right(subject: Subject, swapping: Swapping, why: str, log: ic.logfile.Log) -> ic.Fail needs { ic.Device } {
+priv fn put_right(mode: Mode, subject: Subject, swapping: Swapping, why: str, log: ic.logfile.Log) -> ic.Fail
+    needs { ic.Device }
+{
     let slug = subject.slug.clone()
     let back = try go_back(slug, swapping)
     if (try ic.record.read(slug)) is .Ok(after) {
         let remembered = ic.record.ChannelRecord { rolled_back_from: swapping.swap.to.clone(), ..after.clone() }
         let _ = (try ic.record.write(slug, remembered)).is_ok()
     }
-    given_up(subject, swapping, why, log)
+    given_up(mode, subject, swapping, why, log)
     let done = if back is .Ok(_) { "recreated" } else { "to be recreated" }
     let next = match back {
         .Ok(_) => "read the log: ${log.path}",
@@ -119,6 +132,7 @@ priv fn go_back(slug: str, swapping: Swapping) needs { ic.Device } fails { ic.Fa
 }
 
 priv fn say_live(
+    mode: Mode,
     subject: Subject,
     target: Target,
     line: Line,
@@ -127,13 +141,18 @@ priv fn say_live(
     log: ic.logfile.Log,
 ) needs { ic.Device } {
     let slug = subject.slug.clone()
-    ic.ui.Screen.done("sandbox updated to ${target.image} (channel ${subject.channel}).")
+    let dev = mode is .Dev { .. }
+    ic.ui.Screen.done(if dev {
+        "sandbox is live on ${target.image} — docker logs -f ${subject.container}"
+    } else {
+        "sandbox updated to ${target.image} (channel ${subject.channel})."
+    })
     ic.ui.Screen.plain(match how {
         .Daemon => "          Put into the running sandbox and only its daemon restarted: the container, its terminals and what runs apart from the daemon kept running.",
         .Container { why } => "          Put into the running sandbox, whose container restarted ($why): nothing was recreated.",
     })
     let footnotes: Vec<(str, str)> = []
-    if line.previous is .Some(_) { footnotes.push(way_back_line(slug)) }
+    if !dev && line.previous is .Some(_) { footnotes.push(way_back_line(slug)) }
     if until is .Some(at) {
         let left = ic.sandbox.probation.remaining(at, ic.util.now_ms())
         ic.ui.Screen.plain(

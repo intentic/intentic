@@ -381,6 +381,9 @@ export const RunnerFactsSchema = z.object({
     // The GPUs a program there can use (passed through to the container), by name and memory; empty where there is none,
     // absent from a runner that predates the question. What a heavy command that needs one is placed by.
     gpus: z.array(z.object({ name: z.string(), memoryMb: z.number().int().nonnegative() })).optional(),
+    // (2026-12-29) The processor its programs are built for, as Node names it (`x64`, `arm64`). Absent from a runner that
+    // predates the question, which is then held back by nothing the environment says of it (schemas/hardware-needs.ts).
+    processor: z.string().optional(),
     // (2026-12-15) The attributes the Nix profile its turns have on PATH was built from (`environment nix`, as its current
     // generation carries them); empty where it has none. Absent from a runner that predates the question, whose profile is
     // then unknown. Its parent places no work there automatically while it lacks one of its own (sandbox src/environment/nix/nix-runner-gap.ts).

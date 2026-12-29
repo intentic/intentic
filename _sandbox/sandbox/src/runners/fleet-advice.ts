@@ -23,8 +23,8 @@ import { hostRoomFrom } from "../hosts/host-room.js";
 import { opt } from "../opt.js";
 import { refreshRunnerFacts } from "./fleet-facts.js";
 import { runnerDraining } from "./fleet/runner-drain.js";
-import { lackingRunners, parentNixPackages } from "../environment/nix/nix-runner-gap.js";
 import { budgetFigures, type HereFacts, hereFacts, onHost } from "./machine-facts.js";
+import { runnersLacking } from "./runner-gap.js";
 import { runnerSlots } from "./runner-scheduler.js";
 import { signInLends, unreachedOn } from "./sign-ins/reach.js";
 
@@ -422,8 +422,7 @@ export const placeCommand = async (deps: FleetReadDeps, ask: CommandAsk): Promis
         return {};
     }
     const runners = await readRunners(deps, { refresh: true });
-    // A runner without this sandbox's Nix packages would not find the line's tools (environment/nix/nix-runner-gap.ts).
-    const lacking = lackingRunners(await parentNixPackages(), runners);
+    const lacking = await runnersLacking(deps.workspace.root, runners);
     const fitting = runners
         .filter((runner) => runner.online && runner.facts !== undefined && !lacking.has(runner.id) && fitsNeeds(runner.facts, ask.needs, "now"))
         // A heavy command carries no model and no sign-in, so nothing but a machine's room decides whether it may go there.
@@ -452,7 +451,7 @@ export const fleetPressure = async (deps: FleetReadDeps): Promise<FleetPressure 
         return undefined;
     }
     const runners = await readRunners(deps, { refresh: false });
-    const lacking = lackingRunners(await parentNixPackages(), runners);
+    const lacking = await runnersLacking(deps.workspace.root, runners);
     const roomy = runners
         .filter((runner) => runner.online && runner.facts !== undefined && !lacking.has(runner.id) && machineLoad(runner.facts, runner.agents).standing === "calm")
         .map((runner) => runner.name);
@@ -464,11 +463,11 @@ export const fleetPressure = async (deps: FleetReadDeps): Promise<FleetPressure 
  * one to start on instead of here. The same answer for every draft, so every composer open at once shares one read.
  */
 export const fleetState = async (deps: FleetAdviceDeps): Promise<FleetAdvice> => {
-    const [settings, here, runners, parentNix] = await Promise.all([deps.sandboxSettings.get(), readHere(deps), readRunners(deps, { refresh: true }), parentNixPackages()]);
+    const [settings, here, runners] = await Promise.all([deps.sandboxSettings.get(), readHere(deps), readRunners(deps, { refresh: true })]);
     const mode = settings.offload.sessions;
     const machines = runners.map((runner) => fleetMachine(runner, ANY_SESSION));
-    // Never suggested while it lacks this sandbox's Nix packages: a session started there would not find its tools.
-    const lacking = lackingRunners(parentNix, runners);
+    // Never suggested while it lacks something of this sandbox's environment: a session started there would not find it.
+    const lacking = await runnersLacking(deps.workspace.root, runners);
     // A press is offered only where the computer under this sandbox says what memory it has, so its answer can say what
     // that computer got back, and only while it would get something back (hosts/reclaim/host-reclaim.ts).
     const reclaim = here.host !== undefined && (await deps.hostReclaim.offered());

@@ -67,6 +67,20 @@ pub fn mount_points(mountinfo: str) -> Vec<str> {
     points
 }
 
+/// The mount points in a `/proc/self/mountinfo` whose folder on the host has been deleted since it was mounted, and
+/// maybe made again: the mount goes on showing the deleted one until the container starts again. The fourth field, the
+/// folder mounted, says so.
+pub fn deleted_points(mountinfo: str) -> Vec<str> {
+    let points: Vec<str> = []
+    for line in mountinfo.lines() {
+        let fields = line.split(" ")
+        if fields.get_view(3) is .Some(source) && source.ends_with("//deleted") && fields.get_view(4) is .Some(field) {
+            points.push(unescaped(field))
+        }
+    }
+    points
+}
+
 priv fn unescaped(text: str) -> str {
     let bytes = std.bytes.of_str(text)
     let out: Vec<u8> = []

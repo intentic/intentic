@@ -6,7 +6,10 @@ import type { Services } from "../composition.js";
 import { answerResponse, type CliAnswer, cliBody } from "../http/cli-answer.js";
 import { z } from "zod";
 import { manageDeviceSandbox,heldHostDevices } from "../hosts/device-reports.js";
+import { hostSummaries } from "../hosts/host-peer.js";
 import { hostRunningSelf } from "../hosts/self-host.js";
+import { definitionHardware } from "../definition/definition.js";
+import { deviceHardware, lackingHardware } from "../environment/hardware/hardware-needs.js";
 import { hostRunningSandbox } from "@intentic/sandbox-contract/schemas/devices";
 import { fleetList, fleetProvision, fleetRemove } from "./fleet-client.js";
 import { createSandboxThroughFleet, listFleet, removeSandboxThroughFleet } from "./fleet-gate.js";
@@ -139,6 +142,10 @@ const createSandboxesRoutes = (services: Services) => {
                 : { rule: "ask", source: "posture" },
         provision: (token: string, ask: { name: string; definition?: string }) => fleetProvision(services.config, token, ask),
         devices: () => reachableDevices(services),
+        lacks: async (machineId: string, definition: string) => {
+            const facts = (await hostSummaries(services)).find((host) => host.id === machineId)?.facts;
+            return facts === undefined ? undefined : lackingHardware(definitionHardware(definition), deviceHardware(facts));
+        },
         runFlow: (id: string, flow: Parameters<typeof manageDeviceSandbox>[2]) => manageDeviceSandbox(services, id, flow),
         remove: (token: string, sandboxId: string) => fleetRemove(services.config, token, sandboxId),
         runsOn: async (slug: string) => hostRunningSandbox(await heldHostDevices(services), slug),

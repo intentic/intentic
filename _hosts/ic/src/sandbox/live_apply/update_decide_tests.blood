@@ -140,6 +140,38 @@ test "a path mounted from outside is recreated" {
     assert refusal(Facts { protected: above, ..world() }).contains("is mounted")
 }
 
+const STORE: str = "/opt/sandbox/node_modules/.pnpm/@intentic+base@1/node_modules/@intentic/base"
+
+/// The checkout's trees a dev sandbox mounts, one of them through a package's link into pnpm's store.
+priv fn trees() -> Vec<Own> {
+    [
+        Own { asked: "/opt/sandbox/dist", at: "/opt/sandbox/dist" },
+        Own {
+            asked: "/opt/sandbox/node_modules/@intentic/base/dist",
+            at: "$STORE/dist",
+            link: .Some("/opt/sandbox/node_modules/@intentic/base"),
+        },
+    ]
+}
+
+test "the checkouts own trees stay mounted and anything else mounted in a root is recreated" {
+    let mounted: Vec<str> = ["/work", "/history", "/opt/sandbox/dist", "/opt/sandbox/dist/cache", "$STORE/dist"]
+    let dev = Facts { protected: ic.sandbox.live_apply.whiteout.Protected.new(mounted), own: trees(), ..world() }
+    let .Live { plan } = qualify(dev) else {
+        assert false
+        return
+    }
+    assert plan.kept == ["/opt/sandbox/dist", "/opt/sandbox/node_modules/@intentic/base", "$STORE/dist"]
+    assert plan.roots.contains("/opt/sandbox")
+    mounted.push("/opt/sandbox/theirs")
+    let theirs = ic.sandbox.live_apply.whiteout.Protected.new(mounted)
+    assert refusal(Facts { protected: theirs, own: trees(), ..world() }).contains("/opt/sandbox is mounted")
+    // A tree that is the whole root has nothing around it to replace.
+    let whole = ic.sandbox.live_apply.whiteout.Protected.new(["/opt/sandbox"])
+    let own: Vec<Own> = [Own { asked: "/opt/sandbox", at: "/opt/sandbox" }]
+    assert refusal(Facts { protected: whole, own, ..world() }).contains("/opt/sandbox is mounted")
+}
+
 test "roots are the union with nothing under another" {
     assert roots(["/opt/sandbox/", "/opt/sandbox/netd", "/etc/gitattributes"], ["/opt/sandbox", "/opt/new-tree", "relative"])
         == ["/etc/gitattributes", "/opt/new-tree", "/opt/sandbox"]
@@ -169,6 +201,7 @@ test "the switch over marks first freezes the daemon replaces each root and mark
     let script = switch_script(
         "/.intentic-live-update.1",
         ["/opt/sandbox", "/usr/local/bin/intentic"],
+        [],
         r#"{"state":"switching"}"#,
         .Some(r#"{"state":"done"}"#),
     )
@@ -187,7 +220,27 @@ test "the switch over marks first freezes the daemon replaces each root and mark
     ])
     // The caller restarts the daemon.
     assert !script.contains("kill -KILL")
-    assert switch_script("/s", ["/opt/sandbox"], "{}", .None).contains("rm -f -- '/var/lib/intentic/live-update.json'")
+    assert switch_script("/s", ["/opt/sandbox"], [], "{}", .None).contains("rm -f -- '/var/lib/intentic/live-update.json'")
+}
+
+test "a root with the checkouts trees in it is replaced around them" {
+    let kept: Vec<str> = ["/opt/sandbox/dist", "/opt/sandbox/lib/a*b/dist", "/opt/sandbox/netd"]
+    let script = switch_script("/s", ["/opt/sandbox", "/opt/sandbox-2"], kept, "{}", .None)
+    assert ic.sandbox.live_apply.commit.in_order(script, [
+        "kill -STOP",
+        "@intentic-update placing /opt/sandbox'",
+        "find '/opt/sandbox' -mindepth 1 -maxdepth 1 ! -name 'lib' ! -name 'dist' ! -name 'netd' -exec rm -rf --one-file-system -- {} +",
+        r"find '/opt/sandbox/lib' -mindepth 1 -maxdepth 1 ! -name 'a\*b' -exec",
+        "find '/opt/sandbox/lib/a*b' -mindepth 1 -maxdepth 1 ! -name 'dist' -exec",
+        "rm -rf --one-file-system -- '/s/opt/sandbox/dist'",
+        "rm -rf --one-file-system -- '/s/opt/sandbox/lib/a*b/dist'",
+        "rm -rf --one-file-system -- '/s/opt/sandbox/netd'",
+        "if [ -d '/s/opt/sandbox' ]; then cp -a -l -- '/s/opt/sandbox'/. '/opt/sandbox'/; fi",
+        // A root that only starts with the same words has nothing in it to keep.
+        "@intentic-update placing /opt/sandbox-2",
+        "rm -rf --one-file-system -- '/opt/sandbox-2'",
+    ])
+    assert !script.contains("rm -rf --one-file-system -- '/opt/sandbox'\n")
 }
 
 test "the switch overs output says which daemon it froze and how far it got" {

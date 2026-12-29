@@ -27,6 +27,8 @@ const summaryServices = (input: {
     facts?: Record<string, unknown>;
 }): Services =>
     ({
+        // Nothing is there, so the environment asks for no hardware.
+        workspace: { root: "/nowhere" },
         config: {
             sandbox: { image: "", baseImage: input.parentBase ?? "", baseDigest: input.parentDigest ?? "", channel: "", environmentHash: input.parentOverlayHash ?? "" },
         },

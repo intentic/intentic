@@ -8,6 +8,7 @@ import {
     RunnerHelloSchema,
     type RunnerSummary,
 } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
+import type { HardwareNeeds } from "@intentic/sandbox-contract/schemas/hardware-needs";
 import { buildParity, type SandboxBuild } from "@intentic/sandbox-contract/state/sandbox-build";
 import type { ContractRouterClient } from "@orpc/contract";
 import { z } from "zod";
@@ -20,6 +21,7 @@ import { createPeerRoutes } from "../peers/peer-routes.js";
 import type { PeerStore } from "../peers/peer-store.js";
 import { parseDefinitionToml, settingsDefinition, settingsDrift } from "../definition/definition.js";
 import { refreshRunnerFacts } from "./fleet-facts.js";
+import { hardwareDriftLine, readHardwareNeeds } from "../environment/hardware/hardware-needs.js";
 import { nixDriftLine, type ParentNix, parentNixPackages } from "../environment/nix/nix-runner-gap.js";
 import { runnerEnrollmentsDocument, runnerPairConsumedDocument } from "../peers/enrollment.js";
 import { pushRunnerPresentation } from "./naming/runner-label.js";
@@ -94,12 +96,13 @@ const announcedBuild = (announced: RunnerAnnounced | undefined): SandboxBuild | 
 
 // One line per environment/settings difference. Overlay drift needs a rebuild and is surfaced, not enforced; settings are
 // sent by themselves (runner-rules.ts), so a line of theirs stands only for a runner that has not taken them. A Nix profile that
-// lacks this sandbox's packages, by the runner's last facts, is enforced too: no work nobody placed goes there while it
-// does (environment/nix/nix-runner-gap.ts). A bad claim costs its own line, not the list; undefined means never connected.
+// lacks this sandbox's packages, or a computer without its hardware, by the runner's last facts, is enforced too: no work
+// nobody placed goes there while it does (runner-gap.ts). A bad claim costs its own line, not the list; undefined means never connected.
 const runnerDriftLines = (
     parentBuild: SandboxBuild,
     parent: Awaited<ReturnType<typeof settingsDefinition>>,
     parentNix: ParentNix,
+    hardware: HardwareNeeds | undefined,
     announced: RunnerAnnounced | undefined,
     facts: RunnerFacts | undefined,
 ): NeedsAction[] | undefined => {
@@ -123,6 +126,10 @@ const runnerDriftLines = (
     const nix = nixDriftLine(parentNix, facts);
     if (nix !== undefined) {
         lines.push(nix);
+    }
+    const lack = hardwareDriftLine(hardware, facts);
+    if (lack !== undefined) {
+        lines.push(lack);
     }
     if (announced.capabilities?.includes("parent-rules") !== true) {
         lines.push({
@@ -149,10 +156,10 @@ export const runnerSummaries = async (services: Services): Promise<RunnerSummary
     }
     // Read once for the whole list, so every row's badge and drift lines are measured against the same build.
     const parentBuild = runningBuild(services.config.sandbox);
-    const [parent, parentNix] = await Promise.all([settingsDefinition(services), parentNixPackages()]);
+    const [parent, parentNix, hardware] = await Promise.all([settingsDefinition(services), parentNixPackages(), readHardwareNeeds(services.workspace.root)]);
     return runners.map((runner) => {
         const state = services.runnerHub.state(runner.id);
-        const drift = runnerDriftLines(parentBuild, parent, parentNix, state.announced, state.facts);
+        const drift = runnerDriftLines(parentBuild, parent, parentNix, hardware, state.announced, state.facts);
         return {
             id: runner.id,
             ...opt("label", runner.label),

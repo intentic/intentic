@@ -61,13 +61,13 @@ Node.js v24.21.0
 const SSH2: str = "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'ssh2' imported from /opt/sandbox/dist/capabilities/credentials/ssh-keys.js"
 
 test "netds log of three restarts is a crash loop named by the error it dies on" {
-    assert crashes_in(LOOPING) == .Some("netd restarted it 3 times in the last ten minutes, each time after $SSH2")
+    assert crashes_in(LOOPING, TEN_MINUTES) == .Some("netd restarted it 3 times in the last ten minutes, each time after $SSH2")
     // Two restarts is not yet a loop.
-    assert crashes_in(LOOPING[..LOOPING.find("2026-10-06T22:33:04")?]) is .None
+    assert crashes_in(LOOPING[..LOOPING.find("2026-10-06T22:33:04")?], TEN_MINUTES) is .None
     // A crash that printed no error line is still counted.
     let bare = "$NETD_RESTARTING\n$NETD_RESTARTING\n$NETD_RESTARTING\n"
-    assert crashes_in(bare) == .Some("netd restarted it 3 times in the last ten minutes")
-    assert crashes_in("") is .None
+    assert crashes_in(bare, TEN_MINUTES) == .Some("netd restarted it 3 times in the last ten minutes")
+    assert crashes_in("", TEN_MINUTES) is .None
 }
 
 test "a crash loop netds vitals told of names the error its log holds" {
@@ -182,6 +182,30 @@ test "the first answer comes once netd says node is up and a recorded boot failu
         bounded.Script.on("docker exec c curl -sf -m 5", bounded.said(r#"{"node":"restarting","restarts":1}"#))
         bounded.Script.on_copy("docker cp", "{\"at\":5000,\"error\":\"SQLITE_CORRUPT\\nmore\"}")
         assert (try first_answer("c")).err() == .Some(.Failed { error: "SQLITE_CORRUPT" })
+    }
+}
+
+test "a daemon restarted in place is judged by the crashes since then alone" {
+    // The container's netd still counts the crashes of the version before, and says Node is down while the new one starts.
+    let before = r#"{"node":"restarting","restarts":3}"#
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let log = ic.fake.log()?
+        defer log.close()
+        bounded.Script.on("docker exec c curl -sf -m 5", bounded.said(before))
+        bounded.Script.on("docker logs --since 1798584120.5 c", bounded.said(""))
+        bounded.Script.on("docker cp", bounded.refused(1, "Could not find the file /history/boot-failure.json"))
+        bounded.Script.on("docker exec c curl -sf -m 5", bounded.said(UP))
+        bounded.Script.on("docker exec c curl -sf -m 35", bounded.said(r#"{"ready":true}"#))
+        wait_restarted("c", "1798584120.5", log)?
+    }
+    // Three of its own since then are a loop, whatever netd says of Node this moment.
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let log = ic.fake.log()?
+        defer log.close()
+        bounded.Script.on("docker exec c curl -sf -m 5", bounded.said(UP))
+        bounded.Script.on("docker logs --since 1798584120.5 c", bounded.Captured { code: .Some(0), stderr: LOOPING })
+        let said = (try wait_restarted("c", "1798584120.5", log)).err().get()?.said
+        assert said.starts_with("the new version's daemon keeps crashing: netd restarted it 3 times since the update, each time after $SSH2")
     }
 }
 

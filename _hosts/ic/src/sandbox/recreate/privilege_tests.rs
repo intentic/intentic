@@ -118,7 +118,7 @@ fn nor_does_the_recipe_a_release_composes_from_what_is_on_the_volume() {
 #[test]
 fn a_dev_rebuild_brings_none_either() {
     let world = lab(PLANTED, PLANTED, DEV_TAG);
-    checked(Mode::Dev);
+    checked(Mode::Dev { recreate: false });
     assert_eq!(
         built(&world).as_deref(),
         Some(rewrite_from(HELD, DEV_TAG).as_str())
@@ -151,7 +151,11 @@ fn nor_does_a_restart_in_another_shape() {
 
 #[test]
 fn a_recipe_that_cannot_be_read_ends_the_run_before_anything_is_built() {
-    for mode in [an_update(), Mode::Dev, Mode::Reshape(Ask::default())] {
+    for mode in [
+        an_update(),
+        Mode::Dev { recreate: false },
+        Mode::Reshape(Ask::default()),
+    ] {
         let world = lab(PLANTED, PLANTED, STABLE);
         world.docker.refused(
             &format!("cp intentic-sandbox-lab:{APPROVED_FILE}"),

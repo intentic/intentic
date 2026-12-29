@@ -34,10 +34,14 @@ fn inspect_image(reference: str) -> Option<ic.sandbox.live_apply.decide.Image> n
     ic.sandbox.live_apply.decide.Image.from_inspect(first)
 }
 
-/// The paths of `container` that something is mounted on, off its own mount table; `.None` when it could not be read.
+/// The container's own mount table (`/proc/self/mountinfo`); `.None` when it could not be read.
+fn mount_table(container: str) -> Option<str> needs { ic.docker.Cli } {
+    ic.docker.try_capture(exec_args(container, false, ["cat", "/proc/self/mountinfo"]))
+}
+
+/// The paths of `container` that something is mounted on; `.None` when its mount table could not be read.
 fn mounted_paths(container: str) -> Option<ic.sandbox.live_apply.whiteout.Protected> needs { ic.docker.Cli } {
-    let table = ic.docker.try_capture(exec_args(container, false, ["cat", "/proc/self/mountinfo"]))?
-    let points = ic.sandbox.live_apply.whiteout.mount_points(table)
+    let points = ic.sandbox.live_apply.whiteout.mount_points(mount_table(container)?)
     .Some(ic.sandbox.live_apply.whiteout.Protected.new(points))
 }
 

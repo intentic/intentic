@@ -17,7 +17,9 @@
 ///   update itself moves, the rollback target, the base's digest and the release channel, which the new daemon reads
 ///   from the marker instead ([[MOVED_ENV]], sandbox-contract LIVE_UPDATE_PATH);
 /// - no shape saved for the next restart, which only a new container takes;
-/// - none of the paths mounted from outside the container.
+/// - none of the paths mounted from outside the container, but for the checkout's own compiled trees, which a sandbox
+///   built from a checkout mounts over the image's copy of them (dev-mounts.mjs): the build and the mounts come from the
+///   same checkout, so those stay as they are and everything around them is replaced ([[Plan.kept]]).
 ///
 /// Anything else is recreated as before, and the reason is said.
 namespace ic.sandbox.live_apply.update_decide
@@ -43,10 +45,25 @@ pub const STAGE_PREFIX: str = "/.intentic-live-update."
 /// Shell lines setting `netd` to netd's pid and `node` to the daemon it runs (empty when there is none).
 pub const DAEMON_PID: str = r#"netd="$(pgrep -o -x intentic-netd || true)"; node=""; if [ -n "$netd" ]; then node="$(pgrep -P "$netd" -f 'dist/main[.]js' | head -n 1 || true)"; fi"#
 
-/// The paths a live update replaces whole, with the run-line values it moves.
+/// A tree of the checkout mounted over the image's copy of it.
+@derive(Eq, Show)
+pub struct Own {
+    /// Where the run line mounts it.
+    asked: str
+    /// Where that is in the container, the links on the way followed: a package's folder is a link into pnpm's store.
+    at: str
+    /// The first link on the way, when there is one. It stays in its place through the switch-over: a `docker cp` into the
+    /// container (ic's own progress file goes in by one, every few seconds) has Docker make every folder something is
+    /// mounted at that it cannot find, and with the link gone for a moment it made a folder where the link goes.
+    link: Option<str> = .None
+}
+
+/// The paths a live update replaces, with the run-line values it moves.
 @derive(Eq, Show)
 pub struct Plan {
     roots: Vec<str>
+    /// The checkout's own trees mounted under a root ([[Own.at]]), left alone with the folders and links that lead to them.
+    kept: Vec<str> = []
     /// Each moved value's new value, in the order of the names, and what the container was created with (`.None`:
     /// unset).
     moved: Vec<(str, str)> = []
@@ -85,6 +102,8 @@ pub struct Facts {
     /// In the order of the names.
     container_labels: Vec<(str, str)>
     protected: ic.sandbox.live_apply.whiteout.Protected
+    /// The checkout's trees this run's line mounts; none but for a sandbox built from a checkout.
+    own: Vec<Own> = []
 }
 
 priv fn label(image: ic.sandbox.live_apply.decide.Image, name: str) -> Option<str> {
@@ -139,8 +158,13 @@ fn run_labels(argv: [str]) -> Vec<(str, str)> {
 /// Where each `-v` of a docker run argv is mounted in the container. A Windows source (`C:\…:/dest`) has a drive letter
 /// before its first colon.
 fn run_mounts(argv: [str]) -> Vec<str> {
+    destinations(option_values(argv, ["-v", "--volume"]))
+}
+
+/// Where each mount (`source:/dest[:options]`) goes in the container.
+pub fn destinations(specs: [str]) -> Vec<str> {
     let mounts: Vec<str> = []
-    for spec in option_values(argv, ["-v", "--volume"]) {
+    for spec in specs {
         let parts = spec.split(":")
         let at = if parts.len() > 0 && parts[0].len() == 1 { 2u64 } else { 1u64 }
         if parts.get_view(at) is .Some(dest) && dest.starts_with("/") { mounts.push(without_slash(dest)) }
@@ -261,12 +285,25 @@ priv fn plan(facts: Facts) -> Plan fails { ic.Fail } {
         }
         if !is_plain(root) { fail recreate("the per-commit stage names $root, which is no plain path") }
         let relative = root[1..].clone()
-        if facts.protected.covers(relative) || facts.protected.under(relative).len() > 0 {
-            fail recreate("$root is mounted from outside the container here, so the image's copy is not what the sandbox runs")
+        if facts.protected.covers(relative) { fail mounted_over(root) }
+        for one in facts.protected.under(relative) {
+            let path = "/$one"
+            // Something mounted inside one of the checkout's trees stays with the tree.
+            if facts.own.any({ own => lies_under(path, own.at) }) { continue }
+            let .Some(own) = facts.own.find({ own => own.at == path }) else { fail mounted_over(root) }
+            if own.link is .Some(link) && lies_under(link, root) { plan.kept.push(link.clone()) }
+            plan.kept.push(path)
         }
     }
     plan
 }
+
+priv fn mounted_over(root: str) -> ic.Fail {
+    recreate("$root is mounted from outside the container here, so the image's copy is not what the sandbox runs")
+}
+
+/// Whether `path` lies strictly under `dir`.
+priv fn lies_under(path: str, dir: str) -> bool { path.starts_with("$dir/") }
 
 /// The names two environments do not give the same value, in their order.
 priv fn changed_names(was: [(str, str)], now: [(str, str)]) -> Vec<str> {
@@ -284,9 +321,10 @@ priv fn sq(text: str) -> str { ic.sandbox.live_apply.commit.sq(text) }
 /// The switch-over, as one script run inside the container: the marker saying it is under way, the daemon frozen
 /// (`kill -STOP`, so it loads nothing from a tree half replaced), each root removed and the staged copy linked into its
 /// place (`cp -al`: names only, the bytes were unpacked beside it), the staging directory removed, and the marker
-/// written done. It leaves the daemon frozen: the caller restarts it. `begun` and `done` are the marker's two contents; a
-/// `.None` `done` removes the marker (going back to a container no update touched).
-pub fn switch_script(stage: str, roots: [str], begun: str, done: Option<str>) -> str {
+/// written done. A root with something in `kept` is replaced around it ([[around]]). It leaves the daemon frozen: the
+/// caller restarts it. `begun` and `done` are the marker's two contents; a `.None` `done` removes the marker (going back
+/// to a container no update touched).
+pub fn switch_script(stage: str, roots: [str], kept: [str], begun: str, done: Option<str>) -> str {
     let tmp = sq("$MARKER_PATH.tmp")
     let marker = sq(MARKER_PATH)
     let lines: Vec<str> = [
@@ -304,6 +342,11 @@ pub fn switch_script(stage: str, roots: [str], begun: str, done: Option<str>) ->
         let staged = sq("$stage$root")
         let parent = if (try root.rfind("/")) is .Ok(at) && at > 0 { root[..at].clone() } else { "/" }
         lines.push("echo ${sq("$MARK placing $root")}")
+        let inside = [one.clone() for one in kept if lies_under(one, root)]
+        if inside.len() > 0 {
+            lines.append_move(around(stage, root, inside))
+            continue
+        }
         lines.push("rm -rf --one-file-system -- ${sq(root)}")
         lines.push("if [ -e $staged ] || [ -L $staged ]; then mkdir -p -- ${sq(parent)} && cp -a -l -- $staged ${sq(root)}; fi")
     }
@@ -316,6 +359,52 @@ pub fn switch_script(stage: str, roots: [str], begun: str, done: Option<str>) ->
     }
     lines.push("echo ${sq("$MARK done")}")
     "${std.text.join(lines, "\n")}\n"
+}
+
+/// Replaces `root` around what is mounted in it (`inside`, absolute paths): a mount cannot be removed or moved from in
+/// here, nor the folders that lead to it. Each of those folders is emptied of everything else, and the staged copy, less
+/// its own copy of what is mounted, is linked into what is left, which also gives the folders its modes and owners.
+priv fn around(stage: str, root: str, inside: [str]) -> Vec<str> {
+    let folders = on_the_way(root, inside)
+    let lines: Vec<str> = []
+    for folder in folders {
+        let spared: Vec<str> = []
+        for paths in [folders[..], inside] {
+            for path in paths {
+                let .Ok(name) = try path.strip_prefix("$folder/") else { continue }
+                if !name.contains("/") { spared.push("! -name ${sq(literally(name))} ") }
+            }
+        }
+        lines.push(
+            "find ${sq(folder)} -mindepth 1 -maxdepth 1 ${std.text.join(spared, "")}-exec rm -rf --one-file-system -- {} +",
+        )
+    }
+    for path in inside { lines.push("rm -rf --one-file-system -- ${sq("$stage$path")}") }
+    let staged = sq("$stage$root")
+    lines.push("if [ -d $staged ]; then cp -a -l -- $staged/. ${sq(root)}/; fi")
+    lines
+}
+
+/// The folders from `root` down to each of `inside`, each once and before what lies in it.
+fn on_the_way(root: str, inside: [str]) -> Vec<str> {
+    let folders: Vec<str> = [root.clone()]
+    for path in inside {
+        let from = root.len() + 1
+        while (try path.find_from("/", from)) is .Ok(at) {
+            folders.push(path[..at].clone())
+            from = at + 1
+        }
+    }
+    folders.sort()
+    folders.dedup()
+    folders
+}
+
+/// A name as a `find -name` pattern that matches it alone.
+priv fn literally(name: str) -> str {
+    let out = name.replace("\\", "\\\\")
+    for mark in ["*", "?", "["] { out = out.replace(mark, "\\$mark") }
+    out
 }
 
 /// The daemon pid the switch-over froze, off its first line.

@@ -58,7 +58,9 @@ struct ImageTop {
 }
 
 /// What a layered build builds, how many of the recipe's steps went to either side of the replay, and the base's own
-/// labels, to carry onto the build: FROM `tools` it inherits none of the ones the whole image was given at build time.
+/// labels, to carry onto the build: FROM `tools` it inherits none of the ones the whole image was given at build time,
+/// and the two that name its stages are what tells an update that it can go into the running container
+/// ([[ic.sandbox.live_apply.update_decide]]).
 @derive(Eq, Show)
 pub struct Layered {
     dockerfile: str
@@ -110,15 +112,6 @@ fn tools_and_top(base: str, labels: [(str, str)], log: ic.logfile.Log) -> Option
     }
 }
 
-/// The base's labels a build FROM its tools stage carries: all but the two that describe that stage.
-fn carried(labels: [(str, str)]) -> Vec<(str, str)> {
-    let kept: Vec<(str, str)> = []
-    for (name, value) in labels {
-        if name != TOOLS_LABEL && name != IMAGE_TOP_LABEL { kept.push((name.clone(), value.clone())) }
-    }
-    kept
-}
-
 priv fn not_here(tools: str, base: str, log: ic.logfile.Log) needs { std.sys.Clock, std.sys.Fs } {
     log.line("$tools, the tools image $base names, is not here: building FROM the whole image")
 }
@@ -151,7 +144,7 @@ pub fn plan(overlay: str, base: str, previous: Option<str>, pull: bool, log: ic.
         log.line("building FROM the whole image: the recipe's last build ($said bytes) is lighter than replaying $base's per-commit stage ($top_bytes bytes)")
         return .None
     }
-    .Some(Layered { labels: carried(labels), ..built })
+    .Some(Layered { labels, ..built })
 }
 
 /// The layered build of `overlay` on `base` with exactly its first `below` steps under the replay, whatever the recipe
@@ -168,7 +161,7 @@ pub fn plan_below(overlay: str, base: str, below: u64, log: ic.logfile.Log) -> O
         return .None
     }
     let built = split(overlay, tools, top, .Some(below))?
-    .Some(Layered { labels: carried(labels), ..built })
+    .Some(Layered { labels, ..built })
 }
 
 /// How the build `running` (an image id) was laid out on `base`, for a live apply of `overlay` to build the same way:

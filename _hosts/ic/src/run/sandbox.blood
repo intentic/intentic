@@ -18,8 +18,8 @@ fn sandbox(verb: ic.commands.Sandbox) needs { ic.Device } fails { ic.Fail } {
             let mode = ic.sandbox.recreate.Mode.Rollback { to: to.clone() }
             ic.sandbox.recreate.run(mode, perhaps(slug)?, preflight(skip_preflight))?
         },
-        .Dev { slug, skip_preflight, .. } =>
-            ic.sandbox.recreate.run(.Dev, perhaps(slug)?, preflight(skip_preflight))?,
+        .Dev { slug, skip_preflight, recreate, .. } =>
+            ic.sandbox.recreate.run(.Dev { recreate }, perhaps(slug)?, preflight(skip_preflight))?,
         .Watch { slug, json } => ic.sandbox.probation.run(perhaps(slug)?, json)?,
         .Swaps { json } => ic.sandbox.swaps.run(json)?,
         .Versions { slug, json } => ic.sandbox.versions.run(perhaps(slug)?, json)?,

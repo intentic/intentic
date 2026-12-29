@@ -13,8 +13,10 @@ import {
     devSwapWhenIdle,
     environmentContentsNow,
     environmentNow,
+    hardwareNow,
     rebuildWhenIdle,
     rejectProposal,
+    setHardware,
 } from "./environment";
 import {
     forgetRunner,
@@ -56,6 +58,8 @@ export const environmentDoors = {
     cancelRebuildWhenIdle: () => cancelRebuildWhenIdle(),
     devSwapWhenIdle: ({ host }) => devSwapWhenIdle(host),
     cancelDevSwapWhenIdle: () => cancelDevSwapWhenIdle(),
+    hardware: () => ({ hardware: hardwareNow() }),
+    setHardware: (needs) => setHardware(needs),
 } satisfies Doors<`environment`>;
 
 // Moving out and moving in: exports that pack while the list watches, sandbox.toml derived from what is here, and a plan

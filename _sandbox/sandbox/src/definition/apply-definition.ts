@@ -5,14 +5,16 @@ import { errorMessage } from "@intentic/base/errors";
 import type { ArrivalItem, ArrivalReport } from "@intentic/sandbox-contract/state/arrival";
 import type { DefinitionDiff, DefinitionExport, SandboxDefinition } from "@intentic/sandbox-contract/state/definition";
 import type { NeedsAction } from "@intentic/sandbox-contract/policy/needs-action";
+import { askedHardware, type MachineHardware } from "@intentic/sandbox-contract/schemas/hardware-needs";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import type { Services } from "../composition.js";
 import { syncEndpointCompat } from "../endpoints/endpoint-translator.js";
 import { draftsDir } from "../environment/environment.js";
+import { hardwareWords, lackingHardware, readHardwareNeeds, writeHardwareNeeds } from "../environment/hardware/hardware-needs.js";
 import { composeEnvironment } from "../environment/overlay.js";
 import { repoGitDir } from "../workspace/layout/git-layout.js";
 import { isValidRepoId } from "../workspace/layout/repo-discovery.js";
-import { definedSettings, definitionDiff, deriveDefinition, emitDefinitionToml, parseDefinitionToml } from "./definition.js";
+import { canon, definedSettings, definitionDiff, deriveDefinition, emitDefinitionToml, parseDefinitionToml } from "./definition.js";
 import { withoutTokens } from "./definition-tokens.js";
 import { type AdoptionDocuments, adoptWorkspaceRemote, workspaceIsPristine, workspaceRemoteUrl } from "./workspace-repo.js";
 
@@ -70,6 +72,19 @@ export const definitionItems = async (services: Services, definition: SandboxDef
             applicable: true,
         }));
     }
+    const hardware = askedHardware(definition.environment.hardware);
+    if (hardware !== undefined) {
+        const here = await readHardwareNeeds(services.workspace.root);
+        const own = here !== undefined && canon(here) !== canon(hardware);
+        items.push(row({
+            id: "hardware",
+            group: "environment",
+            label: "Hardware needs",
+            detail: `${hardwareWords(hardware)}; work is only placed on machines that have it`,
+            applicable: !own,
+            ...(own ? { reason: `this sandbox already asks a computer for ${hardwareWords(here)}` } : {}),
+        }));
+    }
     for (const capability of definition.capabilities) {
         const exists = (await services.capabilities.get(capability.id)) !== undefined;
         items.push(row({
@@ -95,9 +110,16 @@ export const definitionItems = async (services: Services, definition: SandboxDef
 };
 
 // What no apply can do for the owner, stated at preview time and again on the report: a checklist that looks complete
-// is worse than one that visibly isn't.
-export const definitionActions = (definition: SandboxDefinition): NeedsAction[] => {
+// is worse than one that visibly isn't. `here` is what this sandbox has to work with (hosts/hardware-here.ts).
+export const definitionActions = (definition: SandboxDefinition, here: MachineHardware): NeedsAction[] => {
     const actions: NeedsAction[] = [];
+    const lacking = lackingHardware(askedHardware(definition.environment.hardware), here);
+    if (lacking !== undefined) {
+        actions.push({
+            subject: "Hardware this sandbox does not have",
+            detail: `The environment needs ${lacking}. Everything still lands, but what uses that hardware will not work here: give this sandbox more of its computer, move it to one that has it, or add one as a runner.`,
+        });
+    }
     // Generic, since the tree isn't fetched yet to know what specifically got switched off; the report names the
     // specifics.
     if (definition.workspace !== undefined) {
@@ -129,12 +151,14 @@ export const definitionActions = (definition: SandboxDefinition): NeedsAction[] 
 
 // Exported apart from the arrival surface: the boot chain's definitionSeed applies everything applicable with no browser
 // involved, using the same report shape either caller renders or logs. `documents` are the stores' documents a workspace
-// arrival reads its staged files through, handed in by callers above the stores that own them.
+// arrival reads its staged files through, handed in by callers above the stores that own them, as `here` is by callers above
+// the hardware it is read from.
 export const applyDefinitionItems = async (
     services: Services,
     definition: SandboxDefinition,
     pick: (item: ArrivalItem) => boolean,
     documents: AdoptionDocuments,
+    here: MachineHardware,
 ): Promise<ArrivalReport> => {
     const items = await definitionItems(services, definition);
     const applied: ArrivalReport["applied"] = [];
@@ -143,7 +167,7 @@ export const applyDefinitionItems = async (
     const gated: NeedsAction[] = [];
     // Whether the environment item will already park this overlay as a proposal: if so, a workspace carrying the
     // identical custom section must not park a second copy, or the composed proposal installs it twice.
-    const overlayHandledBySection = items.some((item) => item.group === "environment" && item.applicable && pick(item));
+    const overlayHandledBySection = items.some((item) => item.id === "environment" && item.applicable && pick(item));
     let touchedCapabilities = false;
     for (const item of items) {
         if (!item.applicable || !pick(item)) {
@@ -170,6 +194,8 @@ export const applyDefinitionItems = async (
                     ...(repo.ref === undefined ? {} : { branch: repo.ref }),
                     separateGitDir: repoGitDir(services.config.historyRoot, repo.id),
                 });
+            } else if (item.id === "hardware") {
+                await writeHardwareNeeds(services.workspace.root, definition.environment.hardware ?? {});
             } else if (item.group === "environment") {
                 // Draft path, not the approved custom section; composeEnvironment folds it into the proposal to review.
                 await services.files.write(join(draftsDir(services), "definition.Dockerfile"), `${dockerfileOf(definition)}\n`);
@@ -196,7 +222,7 @@ export const applyDefinitionItems = async (
     }
     services.history.notifyUserWrite();
     // `refused` stays empty: a definition is parsed in full or rejected outright, no partial middle case.
-    return { applied, failed, refused: [], needsAction: [...definitionActions(definition), ...gated] };
+    return { applied, failed, refused: [], needsAction: [...definitionActions(definition, here), ...gated] };
 };
 
 // Replaces settings rather than merging beside them: a runner's parent is its whole authority, so keys it no longer

@@ -37,6 +37,8 @@ together: `src/x.blood` has its `src/x.rs`.
 
 - [src/main.blood](src/main.blood): how a command line becomes a command.
 - [src/sandbox/recreate.blood](src/sandbox/recreate.blood): every image swap (update, rollback, rebuild, reshape).
+- [src/sandbox/live_apply/update.blood](src/sandbox/live_apply/update.blood): a new version of Intentic's own code, put into
+  the running container.
 - [src/sandbox/probation.blood](src/sandbox/probation.blood): rolls a failing new version back.
 - [src/sandbox/fix.blood](src/sandbox/fix.blood): `ic sandbox fix` and `doctor`.
 - [src/sandbox/side.blood](src/sandbox/side.blood): which side of a computer keeps a sandbox.

@@ -10,6 +10,7 @@ import {
     EnvironmentSchema,
     NixCoverageSchema,
 } from "../schemas/environment.js";
+import { HardwareNeedsSchema } from "../schemas/hardware-needs.js";
 
 // The sandbox's own image: the overlay an agent proposed and the owner approved, what is installed, and the rebuilds
 // that wait for the agents. Every write answers the environment after it.
@@ -81,6 +82,28 @@ export const environmentContract = {
                 "Removes its approved step, its pending proposal, or both. An approved step leaves the running sandbox at the next rebuild, and a copy an agent's branch still carries does not bring it back.",
         })
         .input(EnvironmentRemoveSchema)
+        .output(EnvironmentSchema),
+    // `environment hardware`'s read, for an agent's shell, which the whole environment is not served to.
+    hardware: procedure
+        .meta({ agent: true })
+        .route({
+            method: "GET",
+            path: "/environment/hardware",
+            summary: "What hardware this environment needs",
+            description: "What a computer must have to run it, and which of that this sandbox does not have where it runs now. Its needs are empty where nothing is asked for.",
+        })
+        .output(EnvironmentSchema.pick({ hardware: true })),
+    // Withholds work from machines and builds nothing, so an agent that finds out what the environment needs may say so.
+    setHardware: procedure
+        .meta({ agent: true })
+        .route({
+            method: "PUT",
+            path: "/environment/hardware",
+            summary: "Say what hardware this environment needs",
+            description:
+                "Replaces what is said now: a GPU, the least memory a computer has in all, the processor type its programs are built for. A runner known to lack any of it is given no work by itself and is refused when named. An empty body asks for nothing in particular.",
+        })
+        .input(HardwareNeedsSchema)
         .output(EnvironmentSchema),
     rebuildWhenIdle: procedure
         .meta({ agent: "managed" })

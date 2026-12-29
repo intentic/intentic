@@ -2,6 +2,7 @@ import { z } from "zod";
 import { NeedsActionSchema } from "../policy/needs-action.js";
 import { CapabilitySchema } from "../schemas/capabilities.js";
 import { givenFields } from "../schemas/given-fields.js";
+import { HardwareNeedsSchema } from "../schemas/hardware-needs.js";
 import { SandboxSettingsSchema } from "../schemas/settings.js";
 
 // A definition is the reproducible half of a sandbox: repos as remotes, connections as shapes, the overlay as source
@@ -35,6 +36,8 @@ export const DefinitionEnvironmentSchema = z.strictObject({
     baseImage: z.string().optional(),
     // The owner-approved overlay source, not the composed file or approval hash; consent doesn't travel with it.
     dockerfile: z.string().optional(),
+    // What a computer must have to run it (hardware-needs.ts); absent asks for nothing in particular.
+    hardware: HardwareNeedsSchema.optional(),
 });
 export type DefinitionEnvironment = z.infer<typeof DefinitionEnvironmentSchema>;
 

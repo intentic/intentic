@@ -90,6 +90,7 @@ test("a machine is measured by its own budget and pressure, with its load over i
     );
     expect(facts).toEqual({
         cpus: 8,
+        processor: process.arch,
         memoryMb: 65_536,
         freeDiskMb: 10_240,
         load: 0.5,
@@ -158,7 +159,7 @@ test("what a machine cannot measure is left out, never reported as zero", async 
     const refuse = async () => {
         throw new Error("no PSI on this kernel");
     };
-    expect(await machineFacts(WORKSPACE_ROOT, machine({ pressure: refuse, nix: refuse }))).toEqual({ cpus: 4, memoryMb: 8_192, freeDiskMb: 0, load: 0.25, memoryStall: 0, gpus: [] });
+    expect(await machineFacts(WORKSPACE_ROOT, machine({ pressure: refuse, nix: refuse }))).toEqual({ cpus: 4, processor: process.arch, memoryMb: 8_192, freeDiskMb: 0, load: 0.25, memoryStall: 0, gpus: [] });
     // A machine with no Nix profile says so with an empty list and empty digest: a parent whose turns rely on one must
     // hear "none" from it, apart from the silence of a runner that predates the question (environment/nix/nix-runner-gap.ts).
     const none = await machineFacts(WORKSPACE_ROOT, machine({ nix: async () => undefined }));

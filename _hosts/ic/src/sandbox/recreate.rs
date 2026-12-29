@@ -49,7 +49,10 @@ pub enum Mode {
     Rollback {
         to: Option<String>,
     },
-    Dev,
+    /// The image a checkout built. `recreate` is as for an update.
+    Dev {
+        recreate: bool,
+    },
     Reshape(Ask),
 }
 
@@ -112,7 +115,7 @@ impl Mode {
             Mode::Rebuild { .. } => "rebuild",
             Mode::Update { .. } => "update",
             Mode::Rollback { .. } => "rollback",
-            Mode::Dev => "dev",
+            Mode::Dev { .. } => "dev",
             Mode::Reshape(_) => "reshape",
         }
     }
@@ -617,7 +620,7 @@ fn recreate(
                 .and_then(|applied| applied.hash.clone())
                 .or_else(|| docker::container_env_value(&container, "SANDBOX_ENVIRONMENT_HASH"));
         }
-        Mode::Dev => {
+        Mode::Dev { .. } => {
             if !docker::image_exists(DEV_TAG) {
                 bail!("image {DEV_TAG} not found — run 'pnpm build:sandbox' first.");
             }
@@ -638,7 +641,7 @@ fn recreate(
             // where a dev swap legitimately hands back a bare image is a sandbox that has nothing approved,
             // and it should look different on screen from one that kept its environment.
             if approved.is_empty() && env_hash.is_none() {
-                ui::stage(UpdateStage::Download, &format!("no approved environment recipe on this sandbox — recreating it from {DEV_TAG} alone."));
+                ui::stage(UpdateStage::Download, &format!("no approved environment recipe on this sandbox — {DEV_TAG} goes in as it is."));
             }
         }
     }
@@ -730,7 +733,7 @@ fn recreate(
                 )?;
             }
         }
-        Mode::Dev => {
+        Mode::Dev { .. } => {
             target_image = DEV_TAG.to_string();
             base_image = DEV_TAG.to_string();
             if !overlay.is_empty() {
@@ -827,7 +830,7 @@ fn recreate(
     /* THE SWAP GATE: a checkout rebuild started from the Sandbox page may be told to hold its restart here, with every
     image built and the container not yet touched (swap_gate). Before the pre-flight, so a long hold is followed by a
     check of the data as it is when the restart is let through, not as it was when the build finished. */
-    if reach == Reach::Applied && matches!(mode, Mode::Dev) {
+    if reach == Reach::Applied && matches!(mode, Mode::Dev { .. }) {
         let gate = std::env::var(SWAP_GATE_ENV)
             .ok()
             .filter(|raw| !raw.is_empty())
@@ -859,7 +862,7 @@ fn recreate(
                 Mode::Rollback { .. } | Mode::Reshape(_) => {
                     crate::sandbox::preflight::IfBroken::Warn
                 }
-                Mode::Update { .. } | Mode::Rebuild { .. } | Mode::Dev => {
+                Mode::Update { .. } | Mode::Rebuild { .. } | Mode::Dev { .. } => {
                     crate::sandbox::preflight::IfBroken::Stop
                 }
             },
@@ -1159,13 +1162,19 @@ fn recreate(
     // this sandbox was stopped would otherwise refuse the replacement after the old one is parked.
     crate::sandbox::ensure_network(&slug)?;
 
-    /* AN UPDATE THAT CHANGES ONLY THE IMAGE'S PER-COMMIT STAGE GOES INTO THE RUNNING CONTAINER (live_apply/update.rs): its
-    paths are staged inside it here, while it still runs untouched, and everything above (the build of record, the
-    pre-flight, the pins) stands as for a swap. Anything else, or `--recreate`, recreates it below, with the reason said. */
+    /* AN UPDATE THAT CHANGES ONLY THE IMAGE'S PER-COMMIT STAGE GOES INTO THE RUNNING CONTAINER (live_apply/update.rs), a
+    published one and a checkout's own build alike: its paths are staged inside it here, while it still runs untouched,
+    and everything above (the build of record, the pre-flight, the pins) stands as for a swap. Anything else, or
+    `--recreate`, recreates it below, with the reason said. */
+    let (this, checkout) = match &mode {
+        Mode::Dev { .. } => ("build", dev_mounts()),
+        _ => ("update", Vec::new()),
+    };
     let live = match &mode {
         Mode::Update {
             recreate: false, ..
-        } => {
+        }
+        | Mode::Dev { recreate: false } => {
             let ask = live_update::Ask {
                 slug: &slug,
                 container: &container,
@@ -1180,13 +1189,14 @@ fn recreate(
                 seeds: &seeds,
                 new_line: &contract_argv,
                 argv: &argv,
+                checkout: &checkout,
                 log: &log,
             };
             match live_update::prepare(&ask) {
                 Ok(ready) => Some(ready),
                 Err(why) => {
                     ui::note(&format!(
-                        "this update recreates the sandbox rather than going into the running one: {why}."
+                        "this {this} recreates the sandbox rather than going into the running one: {why}."
                     ));
                     None
                 }
@@ -1205,6 +1215,7 @@ fn recreate(
         staged::image_version(&target_image)
     };
     let left_reach = health::reach_state(&container);
+    keep_checkout_build(&target_image, &slug, &log);
 
     if live.is_some() {
         ui::stage(
@@ -1305,6 +1316,7 @@ fn recreate(
         return update_live(
             ready,
             &Live {
+                mode: &mode,
                 slug: &slug,
                 container: &container,
                 channel: &channel,
@@ -1356,7 +1368,7 @@ fn recreate(
             let restored = restore_parked(&container, &parked, &slug, &saved, &swap, &why, &log);
             bail!(
                 "{said}{}",
-                restored_line(&restored, matches!(mode, Mode::Dev), &slug)
+                restored_line(&restored, matches!(mode, Mode::Dev { .. }), &slug)
             );
         }
     }
@@ -1373,7 +1385,7 @@ fn recreate(
     // count it as a second container of the service and might keep it in place of this one (compose.rs). Going back
     // is still there, through the pin the swap recorded.
     let keep_until =
-        (probation > 0 && !matches!(mode, Mode::Dev) && !compose::owns(&compose_labels))
+        (probation > 0 && !matches!(mode, Mode::Dev { .. }) && !compose::owns(&compose_labels))
             .then(|| now_ms() + probation);
     let settled = ChannelRecord {
         swap: keep_until.map(|until| Swap {
@@ -1441,7 +1453,7 @@ fn recreate(
         Mode::Rollback { .. } => ui::done(&format!(
             "sandbox rolled back to {target_image} — run rollback again to return."
         )),
-        Mode::Dev => ui::done(&format!(
+        Mode::Dev { .. } => ui::done(&format!(
             "sandbox is live on {target_image} — docker logs -f {container}"
         )),
         // What is IN FORCE, read back off the container rather than echoed from the ask: the contract may have
@@ -1663,6 +1675,7 @@ fn stopped_anyway(container: &str) -> bool {
 
 /// What an update put into the running container needs to finish (`update_live`).
 struct Live<'a> {
+    mode: &'a Mode,
     slug: &'a str,
     container: &'a str,
     channel: &'a str,
@@ -1685,6 +1698,7 @@ fn update_live(
     live: &Live,
     heartbeat: &mut probation::Heartbeat,
 ) -> Result<()> {
+    let dev = matches!(live.mode, Mode::Dev { .. });
     let Live {
         slug,
         container,
@@ -1708,7 +1722,7 @@ fn update_live(
             container,
             &Outcome {
                 result: kind,
-                verb: "update",
+                verb: live.mode.name(),
                 from: swap.from.as_deref(),
                 to: swap.to.as_deref(),
                 reason: Some(why),
@@ -1723,19 +1737,34 @@ fn update_live(
             heartbeat.stop();
             rewind_record(slug, live.saved);
             given_up(Kind::Restored, &why);
+            let (new, again) = if dev {
+                ("build", format!("pnpm rebuild:sandbox {slug} --recreate"))
+            } else {
+                ("release", format!("ic sandbox update {slug} --recreate"))
+            };
             bail!(
                 "{}",
                 ui::explain(
-                    &format!("{slug} is back on the version it ran: the new release did not take."),
+                    &format!("{slug} is back on the version it ran: the new {new} did not take."),
                     Some(&why),
                     Some(&format!(
-                        "read the log: {}. To recreate the sandbox from the new release instead: ic sandbox update {slug} --recreate",
+                        "read the log: {}. To recreate the sandbox from the new {new} instead: {again}",
                         log.path.display()
                     )),
                 )
             );
         }
-        Err(live_update::Failed::Broken(why)) => {
+        // Both builds run the checkout's compiled trees, so a container made from the earlier one would fail as well.
+        Err(live_update::Failed::Silent(why)) if dev => {
+            heartbeat.stop();
+            rewind_record(slug, live.saved);
+            given_up(Kind::Restored, &why);
+            bail!(
+                "the new build did not come up.{}",
+                restored_line(&Restored::Down(why), true, slug)
+            );
+        }
+        Err(live_update::Failed::Silent(why) | live_update::Failed::Broken(why)) => {
             heartbeat.stop();
             // Part old and part new: only a container made from the build it left puts every file right, the way the
             // probation watch goes back.
@@ -1786,7 +1815,8 @@ fn update_live(
     staged::withdraw(container);
     heartbeat.stop();
     let probation_ms = probation::probation_ms();
-    let until = (probation_ms > 0).then(|| now_ms() + probation_ms);
+    // As after a swap: the dogfood loop keeps no way back by itself.
+    let until = (probation_ms > 0 && !dev).then(|| now_ms() + probation_ms);
     let settled = ChannelRecord {
         swap: until.map(|until| Swap {
             phase: Phase::Probation,
@@ -1805,7 +1835,7 @@ fn update_live(
         container,
         &Outcome {
             result: Kind::Updated,
-            verb: "update",
+            verb: live.mode.name(),
             from: swap.from.as_deref(),
             to: swap.to.as_deref(),
             reason: None,
@@ -1813,15 +1843,17 @@ fn update_live(
             keep_until: None,
         },
     );
-    ui::done(&format!(
-        "sandbox updated to {target_image} (channel {channel})."
-    ));
+    ui::done(&if dev {
+        format!("sandbox is live on {target_image} — docker logs -f {container}")
+    } else {
+        format!("sandbox updated to {target_image} (channel {channel}).")
+    });
     ui::plain(&match &ready.restart {
         live_update::Restart::Daemon => "          Put into the running sandbox and only its daemon restarted: the container, its terminals and what runs apart from the daemon kept running.".to_string(),
         live_update::Restart::Container(why) => format!("          Put into the running sandbox, whose container restarted ({why}): nothing was recreated."),
     });
     let mut footnotes: Vec<(String, String)> = Vec::new();
-    if live.has_previous {
+    if live.has_previous && !dev {
         ui::plain(&format!(
             "          Roll back with: ic sandbox rollback {slug}"
         ));
@@ -2479,6 +2511,21 @@ fn keep_running_build(tag: &str, slug: &str, log: &Log) -> Result<()> {
     Ok(())
 }
 
+/// The same for a sandbox that runs the checkout's image itself, with no recipe on it: its tag is built onto by
+/// `pnpm build:sandbox`, which ic has no part in, so the build is pinned as the sandbox moves onto it. Without it the next
+/// `ic sandbox dev` could not read what the container was given apart from its image, nor compare the two builds.
+fn keep_checkout_build(target_image: &str, slug: &str, log: &Log) {
+    if target_image != DEV_TAG {
+        return;
+    }
+    let Some(id) = docker::image_id(DEV_TAG) else {
+        return;
+    };
+    let pin = rollback_env_tag(slug, &id);
+    log.section(&format!("docker tag {id} {pin}"));
+    docker::quiet(&["tag", &id, &pin]);
+}
+
 /// Whether a sandbox whose base could not be named (`identity::running_base` said None) already runs what the channel's
 /// tag names now (`pulled`): it runs that very image, or an image its layers show is built on it. Anything short of that
 /// proof is NOT current. It used to fall back to "the pull moved nothing", which is no statement about the container at
@@ -2826,7 +2873,7 @@ fn intent_of(mode: &Mode, channel: &str, from: Option<&str>, to: Option<&str>) -
                 hash.get(..12).unwrap_or(hash)
             ),
         ),
-        Mode::Dev => (
+        Mode::Dev { .. } => (
             Action::Rebuild,
             format!("`ic sandbox dev`: rebuilt from a checkout, leaving {from}."),
         ),

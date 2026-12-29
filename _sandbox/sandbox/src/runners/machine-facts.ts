@@ -239,6 +239,7 @@ const measured = async (
         ...budgetFigures(snapshot),
         ...opt("cpuPressure", pressure?.cpu?.some),
         gpus,
+        processor: process.arch,
         ...opt("nixPackages", nix?.nixPackages),
         ...opt("nixDeclarationHash", nix?.nixDeclarationHash),
     };

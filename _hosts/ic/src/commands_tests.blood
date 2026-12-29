@@ -71,6 +71,15 @@ test "the slug is optional exactly where one sandbox can be inferred" {
     }
 }
 
+test "a checkout's build goes into the running sandbox unless recreating is asked for" {
+    provide { std.sys.Env.Test } {
+        let plain = verb("dev abc123")
+        assert plain is .Some(.Dev { recreate: false, .. })
+        let asked = verb("dev abc123 --recreate")
+        assert asked is .Some(.Dev { recreate: true, .. })
+    }
+}
+
 test "update takes a channel by name and refuses a bare one" {
     provide { std.sys.Env.Test } {
         let onto: Option<str> = .Some("core-stable")

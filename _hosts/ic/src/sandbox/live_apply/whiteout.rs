@@ -88,6 +88,21 @@ pub fn mount_points(mountinfo: &str) -> Vec<String> {
         .collect()
 }
 
+/// The mount points in a `/proc/self/mountinfo` whose folder on the host has been deleted since it was mounted, and maybe
+/// made again: the mount goes on showing the deleted one until the container starts again. The fourth field, the folder
+/// mounted, says so. Pure.
+pub fn deleted_points(mountinfo: &str) -> Vec<String> {
+    mountinfo
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split(' ').skip(3);
+            let source = fields.next()?;
+            let point = fields.next()?;
+            source.ends_with("//deleted").then(|| unescape_octal(point))
+        })
+        .collect()
+}
+
 fn unescape_octal(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -428,6 +443,12 @@ mod tests {
         assert_eq!(point(r"/mnt/\477"), [r"/mnt/\477"]);
         assert_eq!(point(r"/mnt/end\04"), [r"/mnt/end\04"]);
         assert_eq!(point(r"/mnt/\303\251"), ["/mnt/\u{e9}"]);
+    }
+
+    #[test]
+    fn a_mount_whose_folder_was_deleted_on_the_host_is_named() {
+        let table = "4 1 8:1 /x/dist /opt/sandbox/dist rw - ext4 /dev/sda1 rw\n5 1 8:1 /x/netd//deleted /opt/sandbox/net\\040d rw - ext4 /dev/sda1 rw";
+        assert_eq!(deleted_points(table), ["/opt/sandbox/net d"]);
     }
 
     #[test]

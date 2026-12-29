@@ -42,6 +42,7 @@ const fake = (
                     yield* lines;
         },
         remove: async () => ok({ name: "trashed", recoverableUntil: "2026-10-22T19:00:00.000Z" }),
+        lacks: async () => undefined,
         runsOn: async () => undefined,
         selfUrl: () => "https://sandbox-82789f4106b4.sbx.test",
         ...over,
@@ -243,4 +244,20 @@ describe("removing a sandbox", () => {
         expect(JSON.parse(twins.body)).toMatchObject({ error: { type: "ambiguous", message: expect.stringContaining("sbx-a, sbx-b") } });
         expect(h.frames).toHaveLength(0);
     });
+});
+
+it("asks nobody about a sandbox whose environment needs what that computer lacks", async () => {
+    const asked: string[] = [];
+    const { deps, provision, flows } = fake({
+        lacks: async (machineId, definition) => {
+            asked.push(`${machineId}: ${definition}`);
+            return "a GPU";
+        },
+    });
+    const answer = await createSandboxThroughFleet(deps, ask({ definition: "schemaVersion = 1" }));
+    expect(answer.status).toBe(409);
+    expect(answer.body).toContain("radarsu-rog lacks hardware that definition's environment needs: a GPU.");
+    expect(asked).toEqual(["radarsu-rog: schemaVersion = 1"]);
+    expect(provision).not.toHaveBeenCalled();
+    expect(flows).toEqual([]);
 });

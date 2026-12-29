@@ -36,6 +36,8 @@ export interface FleetGateDeps extends AskDeps {
     readonly provision: (token: string, ask: { name: string; definition?: string }) => Promise<CliAnswer>;
     /** The machines this sandbox can reach, and which of them runs this sandbox (undefined when unread, not "none"). */
     readonly devices: () => Promise<{ readonly ids: readonly string[]; readonly self: string | undefined }>;
+    /** Which hardware a definition's environment asks for the machine is known to lack, in words; undefined when none. */
+    readonly lacks: (machineId: string, definition: string) => Promise<string | undefined>;
     readonly runFlow: (id: string, flow: DeviceSandboxFlow) => AsyncGenerator<DeviceFlowLine>;
     /** Moves one of the account's sandboxes to its trash, by the id the list names. */
     readonly remove: (token: string, sandboxId: string) => Promise<CliAnswer>;
@@ -188,6 +190,11 @@ export const createSandboxThroughFleet = async (deps: FleetGateDeps, ask: Create
     const machine = await machineFor(deps, ask.on);
     if (!("id" in machine)) {
         return machine;
+    }
+    // Before the card, so nobody is asked to agree to a sandbox whose environment cannot run where it would be made.
+    const lacking = ask.definition === undefined ? undefined : await deps.lacks(machine.id, ask.definition);
+    if (lacking !== undefined) {
+        return refusalAnswer(409, "lacks_hardware", `${machine.id} lacks hardware that definition's environment needs: ${lacking}. Name a computer that has it with --on.`);
     }
     const refused = await askOwner(deps, ask, { ...createCard(ask, machine.id), rule: () => deps.createRule(ask.conversationId) });
     if (refused !== undefined) {

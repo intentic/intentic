@@ -65,6 +65,7 @@ import { copyJobsDocument } from "../copies/engine/target/job-store.js";
 import { definitionDocument } from "../definition/definition.js";
 import { enginePolicyDocument } from "../engines/engine-policy.js";
 import { engineStateDocument } from "../engines/engine-store.js";
+import { hardwareNeedsDocument } from "../environment/hardware/hardware-needs.js";
 import { runtimeInstallsDocument } from "../environment/runtime-installs.js";
 import { extensionFiresDocument } from "../extensions/backend/extension-fires.js";
 import { extensionSettingsDocument } from "../extensions/extension-settings.js";
@@ -249,6 +250,9 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     extensionSecretsDocument,
     extensionHoldsDocument,
     extensionDevDocument,
+];
+
+const documentsPart2 = (): readonly DocumentSpec[] => [
     extensionEnablementDocument,
     dismissalsDocument,
     ciDocument,
@@ -261,12 +265,10 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     definitionDocument,
     enginePolicyDocument,
     engineStateDocument,
+    hardwareNeedsDocument,
     runtimeInstallsDocument,
     extensionFiresDocument,
     extensionSettingsDocument,
-];
-
-const documentsPart2 = (): readonly DocumentSpec[] => [
     extensionUpdatePolicyDocument,
     extensionUpdatesDocument,
     extensionUsageDocument,
@@ -300,6 +302,9 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     hostEnrollmentsDocument,
     hostPairConsumedDocument,
     phoneEnrollmentsDocument,
+];
+
+const documentsPart3 = (): readonly DocumentSpec[] => [
     phonePairConsumedDocument,
     runnerEnrollmentsDocument,
     runnerPairConsumedDocument,
@@ -331,9 +336,6 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     s2sListingDocument,
     s2sMirrorsDocument,
     identityAttestationsDocument,
-];
-
-const documentsPart3 = (): readonly DocumentSpec[] => [
     identityDomainsDocument,
     sandboxIdentityDocument,
     s2sOutboxDocument,
@@ -352,6 +354,9 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     secretProgramGuardsDocument,
     secretMarksDocument,
     secretNotesDocument,
+];
+
+const documentsPart4 = (): readonly DocumentSpec[] => [
     sandboxSecretsDocument,
     secretUsesDocument,
     threadSessionsDocument,
@@ -404,6 +409,7 @@ export const stateDocuments = (): readonly DocumentSpec[] => [
     ...documentsPart1(),
     ...documentsPart2(),
     ...documentsPart3(),
+    ...documentsPart4(),
 ];
 
 // By id, not by the order modules happened to load in: the plan must not depend on an import graph.

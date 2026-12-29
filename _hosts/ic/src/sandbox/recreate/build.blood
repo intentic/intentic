@@ -226,6 +226,17 @@ priv fn keep_running_build(tag: str, slug: str, log: ic.logfile.Log) needs { ic.
     ic.docker.quiet(["tag", "$named", "$pin"])
 }
 
+/// The same for a sandbox that runs the checkout's image itself, with no recipe on it: its tag is built onto by
+/// `pnpm build:sandbox`, which ic has no part in, so the build is pinned as the sandbox moves onto it. Without it the
+/// next `ic sandbox dev` could not read what the container was given apart from its image, nor compare the two builds.
+fn keep_checkout_build(target: Target, slug: str, log: ic.logfile.Log) needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } {
+    if target.image != DEV_TAG { return }
+    let .Some(id) = ic.docker.image_id(DEV_TAG) else { return }
+    let pin = rollback_env_tag(slug, id)
+    log.section("docker tag $id $pin")
+    ic.docker.quiet(["tag", "$id", "$pin"])
+}
+
 /// Whether one of a sandbox's containers (`running`, each its image id, or `.None` when it does not exist) runs the
 /// build `named`.
 fn runs_build(named: str, running: [Option<str>]) -> bool { running.any({ image => image == .Some(named.clone()) }) }

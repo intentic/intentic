@@ -44,6 +44,9 @@ const READY_BUDGET: std.time.Duration = std.time.seconds(120)
 /// rolling it back would undo work that was about to succeed.
 const JOURNAL_BUDGET: std.time.Duration = std.time.seconds(600)
 
+/// How far back netd counts its restarts, as a sentence ends on it.
+const TEN_MINUTES: str = "in the last ten minutes"
+
 /// What netd says of the daemon it runs: whether Node is `up`, `starting` or `restarting`, and how many times netd
 /// restarted it in the last ten minutes.
 @derive(Eq, Show)
@@ -81,7 +84,17 @@ pub fn crash_loop(vitals: NodeVitals) -> Option<str> {
 /// before its vitals file: netd binds no port until its daemon names them, so that container has no vitals to give, and
 /// netd's log line is the only count of its restarts. The last ten minutes, as netd's own count is.
 pub fn crash_loop_in_logs(container: str) -> Option<str> needs { ic.docker.Cli } {
-    crashes_in(ic.docker.stderr_since(container, "10m")?)
+    crashes_in(ic.docker.stderr_since(container, "10m")?, TEN_MINUTES)
+}
+
+/// The crash loop `container`'s daemon is in, as a wait asks each round: `node` is what netd just said of it.
+///
+/// A container made for the new version holds no other's crashes. One an update restarted in place (`since`, in docker's
+/// spelling) still holds those before it, in netd's count, its vitals file and the container's log alike, the update's
+/// own kill of the daemon among them: only the log from then on is the new version's.
+priv fn loop_of(container: str, node: Option<NodeVitals>, since: Option<str>) -> Option<str> needs { ic.docker.Cli } {
+    if since is .Some(at) { return crashes_in(ic.docker.stderr_since(container, at)?, "since the update") }
+    if node is .Some(one) { crash_loop(one) } else { crash_loop_in_logs(container) }
 }
 
 /// How many times a stretch of netd's log says it restarted the daemon, and the error the daemon printed in the run
@@ -103,11 +116,12 @@ fn restarts_in(log: str) -> (u64, Option<str>) {
     (count, error)
 }
 
-/// The crash loop in a stretch of netd's log, with the error the daemon printed before its last restart.
-fn crashes_in(log: str) -> Option<str> {
+/// The crash loop in a stretch of netd's log (`stretch`, as a sentence ends on it), with the error the daemon printed
+/// before its last restart.
+fn crashes_in(log: str, stretch: str) -> Option<str> {
     let (count, error) = restarts_in(log)
     if count < CRASH_LOOP_RESTARTS { return .None }
-    let said = "netd restarted it $count times in the last ten minutes"
+    let said = "netd restarted it $count times $stretch"
     .Some(if error is .Some(why) { "$said, each time after $why" } else { said })
 }
 
@@ -154,6 +168,13 @@ pub fn Silent.describe(silent: Silent) -> str {
 /// holds each read for half a minute before its 503. `/health` is read only once netd says Node is up, the earliest it
 /// can answer anyway, or where no netd answers.
 pub fn first_answer(container: str) -> str needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { Silent } {
+    answer_of(container, .None)?
+}
+
+/// [[first_answer]], of a daemon restarted in place `since` then ([[loop_of]]).
+priv fn answer_of(container: str, since: Option<str>) -> str
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { Silent }
+{
     let started = ic.util.now_ms()
     let begun = std.sys.Clock.now()
     let failed_reads = 0u64
@@ -161,8 +182,7 @@ pub fn first_answer(container: str) -> str needs { ic.docker.Cli, std.sys.Clock,
     // seconds, with its crash loop and boot failure read each round, bounded by ANSWER_BUDGET.
     while failed_reads < ANSWER_READS && std.sys.Clock.now() - begun < ANSWER_BUDGET.ns.to_u64() {
         let node = vitals(container)
-        let looping = if node is .Some(one) { crash_loop(one) } else { crash_loop_in_logs(container) }
-        if looping is .Some(why) { fail .Crashing { looping: why } }
+        if loop_of(container, node, since) is .Some(why) { fail .Crashing { looping: why } }
         if node is .None || node is .Some(NodeVitals { node: "up", .. }) {
             let answer = ic.docker.exec_capture(container, ["curl", "-sf", "-m", WAIT_READ_SECS, HEALTH_URL])
             if answer is .Some(text) { return text }
@@ -181,7 +201,21 @@ pub fn first_answer(container: str) -> str needs { ic.docker.Cli, std.sys.Clock,
 pub fn wait_answering(container: str, log: ic.logfile.Log, remedy: str) -> str
     needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
 {
-    try { first_answer(container)? } catch {
+    answering(container, .None, log, remedy)?
+}
+
+/// [[wait_answering]] and then [[wait_ready]], for a daemon an update restarted in place `since` then ([[loop_of]]).
+pub fn wait_restarted(container: str, since: str, log: ic.logfile.Log)
+    needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    let answered = answering(container, .Some(since.clone()), log, "")?
+    ready(container, .Some(since.clone()), answered)?
+}
+
+priv fn answering(container: str, since: Option<str>, log: ic.logfile.Log, remedy: str) -> str
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    try { answer_of(container, since)? } catch {
         silent => {
             log.section("container logs ($container)")
             ic.docker.logs_into(container, "500", log)
@@ -205,6 +239,12 @@ pub fn wait_answering(container: str, log: ic.logfile.Log, remedy: str) -> str
 /// One answer makes it a hard gate: a state journal reported open ([[Readiness]]). A journal still open when the budget
 /// runs out is the failure a caller rolls back on. `answered` is what [[wait_answering]] got back.
 pub fn wait_ready(container: str, answered: str) needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock } fails { ic.Fail } {
+    ready(container, .None, answered)?
+}
+
+priv fn ready(container: str, since: Option<str>, answered: str)
+    needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock } fails { ic.Fail }
+{
     let readiness = Readiness {}
     // A daemon that opened its journal and fell over before the first read below would otherwise answer nothing, and
     // pass for one too old to report anything.
@@ -219,8 +259,8 @@ pub fn wait_ready(container: str, answered: str) needs { ic.docker.Cli, ic.ui.Sc
         let node = vitals(container)
         let down = false
         if node is .Some(one) {
-            if crash_loop(one) is .Some(looping) {
-                fail ic.Fail { said: "the new version's daemon keeps crashing: $looping." }
+            if loop_of(container, node, since) is .Some(why) {
+                fail ic.Fail { said: "the new version's daemon keeps crashing: $why." }
             }
             down = one.node != "up"
         }

@@ -53,6 +53,7 @@ fn install(run: Run, subject: Subject, target: Target, line: Line, log: ic.logfi
     } else {
         ic.sandbox.staged.image_version(target.image)
     }
+    keep_checkout_build(target, slug, log)
     // The tunnel the new version is held to.
     let left_reach = ic.health.reach_state(container)
     ic.ui.Screen.stage(
@@ -97,13 +98,18 @@ struct Swapping {
     restart: Option<str>
 }
 
-/// AN UPDATE THAT CHANGES ONLY THE IMAGE'S PER-COMMIT STAGE GOES INTO THE RUNNING CONTAINER: its paths are staged inside
-/// it here, while it still runs untouched, and everything before this (the build of record, the pre-flight, the pins)
-/// stands as for a swap. Anything else, or `--recreate`, recreates it, with the reason said.
+/// AN UPDATE THAT CHANGES ONLY THE IMAGE'S PER-COMMIT STAGE GOES INTO THE RUNNING CONTAINER, a published one and a
+/// checkout's own build alike: its paths are staged inside it here, while it still runs untouched, and everything before
+/// this (the build of record, the pre-flight, the pins) stands as for a swap. Anything else, or `--recreate`, recreates
+/// it, with the reason said.
 priv fn live_update(run: Run, subject: Subject, target: Target, line: Line, argv: [str], log: ic.logfile.Log)
     -> Option<ic.sandbox.live_apply.Ready> needs { ic.Device }
 {
-    if !(run.mode is .Update { recreate: false, .. }) { return .None }
+    let checkout: Vec<str> = match run.mode {
+        .Update { recreate: false, .. } => [],
+        .Dev { recreate: false } => dev_mounts(),
+        _ => return .None,
+    }
     let ask = ic.sandbox.live_apply.Ask {
         slug: subject.slug.clone(),
         container: subject.container.clone(),
@@ -117,11 +123,13 @@ priv fn live_update(run: Run, subject: Subject, target: Target, line: Line, argv
         seeds: line.seeds.clone(),
         new_line: line.asked.clone(),
         argv: argv.to_vec(),
+        checkout,
     }
     match move (try ic.sandbox.live_apply.prepare(ask, line.request, log)) {
         .Ok(ready) => .Some(ready),
         .Err(e) => {
-            ic.ui.Screen.note("this update recreates the sandbox rather than going into the running one: ${e.said}.")
+            let this = if run.mode is .Dev { .. } { "build" } else { "update" }
+            ic.ui.Screen.note("this $this recreates the sandbox rather than going into the running one: ${e.said}.")
             .None
         },
     }
@@ -196,14 +204,14 @@ fn replace(
         },
         .Failed { why, said } => {
             let restored = restore_parked(slug, subject.saved, swapping.swap, why, log)
-            fail ic.Fail { said: "$said${restored_line(restored, run.mode is .Dev, slug)}" }
+            fail ic.Fail { said: "$said${restored_line(restored, run.mode is .Dev { .. }, slug)}" }
         },
     }
     // PROBATION: the previous version stays parked and ready, and `ic sandbox watch` goes back to it by itself if this
     // one keeps failing. The dogfood loop swaps many times a day onto builds its developer is watching, so it keeps
     // none. Nor does a sandbox Compose runs: a parked container still carries Compose's labels, and Compose's next `up`
     // would count it as a second container of the service. Going back is still there, through the pin.
-    let keep_until: Option<u64> = if run.mode is .Dev || line.composed { .None } else { ic.sandbox.probation.until_now() }
+    let keep_until: Option<u64> = if run.mode is .Dev { .. } || line.composed { .None } else { ic.sandbox.probation.until_now() }
     settle_taken(subject, swapping, keep_until)?
     ic.sandbox.outcome.write(subject.container, updated(run.mode, swapping, log, keep_until))
     say_taken(run, subject, target, line, keep_until, log)

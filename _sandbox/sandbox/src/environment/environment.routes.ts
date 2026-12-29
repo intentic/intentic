@@ -8,7 +8,10 @@ import type { OrpcContext } from "../app-env.js";
 import type { RebuildWhenIdle } from "../hosts/idle/rebuild-when-idle.js";
 import { createDevSwapWhenIdle, type DevSwapWhenIdle } from "../hosts/idle/dev-swap-when-idle.js";
 import { runDeviceCommand } from "../hosts/device-commands.js";
+import { type EnvironmentHardware, hardwareLacks } from "@intentic/sandbox-contract/schemas/hardware-needs";
 import { readEnvironmentContents } from "./contents.js";
+import { hardwareHere } from "../hosts/hardware-here.js";
+import { readHardwareNeeds, writeHardwareNeeds } from "./hardware/hardware-needs.js";
 import { liveApplyAgainst, liveApplyOf } from "./live/live-apply.js";
 import { migratableBlocks, parseKept, readNixCoverage } from "./nix/nix-coverage.js";
 import { nixKeptPath, nixProfileState } from "./nix/nix-profile.js";
@@ -45,7 +48,7 @@ const environmentReader =
             nix,
             migration: await nixMigrationOf(services, environment.custom?.content, nix !== undefined),
         });
-        const [liveApply, { nix, migration }, checkout] = await Promise.all([
+        const [liveApply, { nix, migration }, checkout, hardware] = await Promise.all([
             // Whether the approved overlay waiting for a rebuild could go in without a restart (live/live-apply.ts).
             liveApplyAgainst(services, environment.approved),
             nixProfileState().then(migrationOf),
@@ -56,6 +59,7 @@ const environmentReader =
                       services.logger.warn({ err: error }, "environment: the checkout this sandbox was built from could not be compared with it");
                       return undefined;
                   }),
+            hardwareOf(services),
         ]);
         return {
             ...environment,
@@ -63,11 +67,18 @@ const environmentReader =
             ...opt("liveApply", liveApply),
             ...opt("nixProfile", nix),
             ...opt("nixMigration", migration),
+            hardware,
             ...opt("rebuildWhenIdle", waiter.state()),
             ...opt("devSwapWhenIdle", swapWaiter.state()),
             ...(localImage === undefined ? {} : { localImage: { ...localImage, ...opt("checkout", checkout) } }),
         };
     };
+
+// What the environment needs of a computer, and which of it this sandbox does not have where it runs now.
+const hardwareOf = async (services: Services): Promise<EnvironmentHardware> => {
+    const needs = await readHardwareNeeds(services.workspace.root);
+    return { needs: needs ?? {}, lacks: needs === undefined ? [] : hardwareLacks(needs, await hardwareHere(services)) };
+};
 
 // The card's "Move to Nix" offer: the approved blocks that could leave the image, where there is a store to take them.
 // Read off the section's text and one mount table, no probe, since GET /environment is polled.
@@ -198,6 +209,13 @@ export const createEnvironmentRoutes = (services: Services) => {
         devSwapWhenIdle: i.devSwapWhenIdle.handler(async ({ input, context }) => {
             await ensureMaintainer(services, context.headers);
             await swapWaiter.ask({ ...input, askedBy: await callerEmail(services, context.headers) });
+            return environmentNow();
+        }),
+        hardware: i.hardware.handler(async () => ({ hardware: await hardwareOf(services) })),
+        // Who may is the route's floor and its `agent` reach: it withholds work from machines and builds nothing.
+        setHardware: i.setHardware.handler(async ({ input }) => {
+            await writeHardwareNeeds(services.workspace.root, input);
+            services.history.notifyUserWrite();
             return environmentNow();
         }),
         // Stops waiting; the hold itself is left for the page's next choice.

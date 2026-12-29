@@ -13,8 +13,8 @@ import { suggestionFor } from "./fleet-advice.js";
    headroom. The refusals point back at leaving `on` out, never at pinning `"here"`: on 2026-11-09, 46 of 114 spawns
    named "here", whole fan-outs at a time, after a refusal had taught their parent that pinning was the way through.
 
-   A runner known to lack what this sandbox's environment provides (`lacking`, environment/nix/nix-runner-gap.ts: its Nix profile
-   without this sandbox's packages) is no machine for either: the fleet passes over it, and a child named onto it is
+   A runner known to lack what this sandbox's environment provides (`lacking`, runner-gap.ts: its Nix profile
+   without this sandbox's packages, or its computer without the hardware) is no machine for either: the fleet passes over it, and a child named onto it is
    refused with what it lacks, rather than started there to meet `command not found` (shinobi-society, 2026-12-14).
 
    So is a runner too old for a child's turn (`outdated`), until 2026-12-28 found out only as the turn was sent: the child
@@ -70,7 +70,7 @@ const LEAVE_IT_OUT = "leave `on` out and it is placed where it can run";
 // of the twelve an eight-core machine holds would never be asked about.
 const contestedSlots = (slots: number): number => Math.max(2, slots / 3);
 
-/** The runners known to lack what this sandbox's environment provides, by id, each with what (environment/nix/nix-runner-gap.ts lackingRunners). */
+/** The runners known to lack what this sandbox's environment provides, by id, each with what (runner-gap.ts). */
 export type LackingRunners = ReadonlyMap<string, string>;
 const NOTHING_LACKING: LackingRunners = new Map();
 
@@ -109,7 +109,7 @@ const unmet = (ask: ChildPlacementAsk, runner: string, runners: readonly RunnerS
     }
     const lack = lacking.get(summary.id);
     if (lack !== undefined) {
-        return `The runner "${runner}" ${lack}: a child there would not find their tools. ${capitalised(LEAVE_IT_OUT)}, or spawn it there again once that runner has them.`;
+        return `The runner "${runner}" ${lack}: a child there would not find what it needs. ${capitalised(LEAVE_IT_OUT)}, or spawn it there again once that runner has it.`;
     }
     if (ask.shieldHolds) {
         return (

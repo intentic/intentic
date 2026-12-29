@@ -327,7 +327,10 @@ priv fn sandbox_spec() -> ic.cli.Spec {
             Measure what each sandbox's volumes hold, for `ic sandbox list --json` (started by the listing in the
             background when its last measurement is old; not for people to run)
             """, []).unlisted(),
-        ic.cli.command("dev", "Swap onto the locally-built intentic-sandbox:dev image (the dogfood loop)", [
+        ic.cli.command("dev", """
+            Swap onto the locally-built intentic-sandbox:dev image (the dogfood loop); a build that changes only
+            Intentic's own code goes into the running container
+            """, [
             ic.cli.operand("slug", "The sandbox to swap (omit when this device runs exactly one)"),
             ic.cli.flag("skip_preflight", """
                 Swap without first running the target image's state conversions against read-only mounts of /work and
@@ -336,6 +339,10 @@ priv fn sandbox_spec() -> ic.cli.Spec {
             ic.cli.flag("no_resume", """
                 Leave the agents' turns this restart cuts for you instead of having the sandbox pick them up again
                 once it is back (and withdraw an earlier restart's ask that is still standing)
+                """),
+            ic.cli.flag("recreate", """
+                Recreate the container even when the build could go into the running sandbox, as `ic sandbox update
+                --recreate` does
                 """),
         ]),
         ic.cli.command("reshape", """

@@ -54,7 +54,7 @@ pub enum Sandbox {
     Code { slug: Option<str>, lan: bool, minutes: u64, json: bool },
     Attention { json: bool },
     MeasureUsage,
-    Dev { slug: Option<str>, skip_preflight: bool, no_resume: bool },
+    Dev { slug: Option<str>, skip_preflight: bool, no_resume: bool, recreate: bool },
     Reshape {
         slug: str,
         memory: Option<str>,
@@ -202,7 +202,12 @@ pub fn Sandbox.read(m: ic.cli.Matches, at: u64) -> Sandbox fails { Unread } {
         },
         "attention" => .Attention { json: m.on("json") },
         "measure-usage" => .MeasureUsage,
-        "dev" => .Dev { slug: m.text("slug"), skip_preflight: m.on("skip_preflight"), no_resume: m.on("no_resume") },
+        "dev" => .Dev {
+            slug: m.text("slug"),
+            skip_preflight: m.on("skip_preflight"),
+            no_resume: m.on("no_resume"),
+            recreate: m.on("recreate"),
+        },
         "reshape" => .Reshape {
             slug: m.must("slug"),
             memory: m.text("memory"),

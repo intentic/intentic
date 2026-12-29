@@ -16,7 +16,8 @@ pub enum Mode {
     Rebuild { hash: str },
     /// `to` names an older kept build or a release version; `.None` is the version left last.
     Rollback { to: Option<str> },
-    Dev,
+    /// The image a checkout built. `recreate` is as for an update.
+    Dev { recreate: bool },
     /// The sandbox's own image again, in the shape `ask` comes to.
     Reshape { ask: ic.shape.Ask },
 }
@@ -166,7 +167,7 @@ priv fn keeps(slug: str) -> bool needs { ic.Device } {
 /// cutover are all still ahead. The swap gate is before the pre-flight, so a long hold is followed by a check of the
 /// data as it is when the restart is let through, not as it was when the build finished.
 priv fn last_no(run: Run, subject: Subject, target: Target, log: ic.logfile.Log) needs { ic.Device } fails { ic.Fail } {
-    if run.mode is .Dev { hold_at_swap_gate() }
+    if run.mode is .Dev { .. } { hold_at_swap_gate() }
     if run.preflight is .Skip {
         ic.ui.Screen.stage(.Check, "skipping the state-conversion pre-flight (--skip-preflight).")
         return

@@ -5,6 +5,7 @@ import { useRoute } from "vue-router";
 import { useEnvironment } from "../../../models/sandbox/environment/useEnvironment";
 import EnginesCard from "./EnginesCard.vue";
 import EnvironmentCard from "./EnvironmentCard.vue";
+import EnvironmentHardware from "./EnvironmentHardware.vue";
 import EnvironmentOverlayOutline from "./EnvironmentOverlayOutline.vue";
 import CopyDoor from "../../../parts/copies/CopyDoor.vue";
 import ExportCard from "../access/ExportCard.vue";
@@ -19,12 +20,13 @@ import { usePageDetail } from "../../../parts/sandbox/pageDetail";
 // under what the sandbox has, the list it adds to, and not at the foot, a screen of engines further down.
 //
 // One Simple | Advanced switch for the page (parts/sandbox/pageDetail.ts): Simple is what the sandbox has and what waits
-// for a yes, and each engine's version with its update; Advanced adds the recipe itself, where each engine takes its
-// versions from and the way back, the copy of its conversations a computer may keep, and moving the sandbox out. A
-// link to the Publish row ("no repository to push this work to") lands on the way out, so it opens Advanced for the visit.
+// for a yes, and each engine's version with its update; Advanced adds the recipe itself, the hardware it needs (in Simple
+// too once this computer lacks some), where each engine takes its versions from and the way back, the copy of its
+// conversations a computer may keep, and moving the sandbox out. A link to the Publish row ("no repository to push this
+// work to") lands on the way out, so it opens Advanced for the visit.
 
 const t = useT();
-const detail = usePageDetail(`environment`, () => t(`sandbox.words.environment`), [`environment-state-copy`, `environment-export`]);
+const detail = usePageDetail(`environment`, () => t(`sandbox.words.environment`), [`environment-hardware`, `environment-state-copy`, `environment-export`]);
 const { advanced, level } = detail;
 const route = useRoute();
 watch(
@@ -37,7 +39,7 @@ watch(
     { immediate: true },
 );
 
-const { proposal, pending, applied, loaded, nixProfile } = useEnvironment();
+const { state, proposal, pending, applied, loaded, nixProfile } = useEnvironment();
 const empty = computed(() => !proposal.value && !pending.value && !applied.value && !nixProfile.value);
 </script>
 
@@ -64,6 +66,8 @@ const empty = computed(() => !proposal.value && !pending.value && !applied.value
                 </div>
             </template>
         </Await>
+
+        <EnvironmentHardware v-if="advanced || state?.hardware?.lacks.length" />
 
         <CopyDoor :advanced="advanced" />
 

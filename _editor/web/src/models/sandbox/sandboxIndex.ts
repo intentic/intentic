@@ -284,8 +284,14 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
     // entry cannot name. The page's own words (sandbox.search.pages.models) find it.
 
     // Environment: the overlay card is the page itself (it shares the page's name and is drawn only once there is an
-    // overlay), so its cards here are the engines, the copy a computer keeps, then taking the sandbox
-    // out.
+    // overlay), so its cards here are the hardware it needs, the engines, the copy a computer keeps, then taking the
+    // sandbox out.
+    {
+        id: `environment-hardware`,
+        slug: `environment`,
+        title: () => t(`sandbox.environmentHardware.group`),
+        terms: () => [t(`sandbox.environmentHardware.memory`), t(`sandbox.environmentHardware.processor`), t(`sandbox.search.environmentHardware`)],
+    },
     {
         id: `environment-engines`,
         slug: `environment`,

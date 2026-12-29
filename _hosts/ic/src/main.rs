@@ -1265,7 +1265,8 @@ enum SandboxCommand {
     /// when its last measurement is old; not for people to run)
     #[command(hide = true)]
     MeasureUsage,
-    /// Swap onto the locally-built intentic-sandbox:dev image (the dogfood loop)
+    /// Swap onto the locally-built intentic-sandbox:dev image (the dogfood loop); a build that changes only Intentic's own
+    /// code goes into the running container
     Dev {
         /// The sandbox to swap (omit when this device runs exactly one)
         slug: Option<String>,
@@ -1277,6 +1278,10 @@ enum SandboxCommand {
         /// it is back (and withdraw an earlier restart's ask that is still standing)
         #[arg(long = "no-resume")]
         no_resume: bool,
+        /// Recreate the container even when the build could go into the running sandbox, as `ic sandbox update --recreate`
+        /// does
+        #[arg(long)]
+        recreate: bool,
     },
     /// Change a sandbox's share of this device, or its privileges. Memory, CPUs and swap are changed in the
     /// running sandbox at once, with no restart (a memory cap below what it uses now restarts it instead, saying
@@ -1951,9 +1956,10 @@ fn execute(mut cli: Cli) -> i32 {
                 slug,
                 skip_preflight,
                 no_resume,
+                recreate,
             } => resumed(no_resume, || {
                 sandbox::recreate::run(
-                    sandbox::recreate::Mode::Dev,
+                    sandbox::recreate::Mode::Dev { recreate },
                     slug,
                     preflight(skip_preflight),
                 )

@@ -156,6 +156,8 @@ describe("the fleet as one reading", () => {
             // SAFETY: the reading touches only `pinged` of a device's state.
             hostHub: unstubbed<FleetReadDeps["hostHub"]>("hostHub", { state: (door: string) => ({ pinged: beats[door] }) as never }),
             conversations: unstubbed<FleetReadDeps["conversations"]>("conversations", { inFlightByRunner: () => new Map(), activeTurnCount: () => running }),
+            // Where what the environment asks of a computer is kept: nothing is, in a workspace that is not there.
+            workspace: unstubbed<FleetReadDeps["workspace"]>("workspace", { root: "/nowhere" }),
         });
     afterEach(() => {
         measureHereForTest(undefined);

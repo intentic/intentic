@@ -216,7 +216,9 @@ test "a heavy recipe is planned in layers with the bases labels and a light one 
         a_machine(true, "[]")
         let built = plan(RUNNING, BASE, .Some("run"), false, log).get()?
         assert (built.below, built.above) == (3, 0)
-        assert built.labels == [("maintainer", "us")]
+        // The labels that name the base's stages too: a build without them could never be updated in place.
+        assert built.labels == labels_of(BASE)
+        assert built.labels.any({ one => one.0 == TOOLS_LABEL }) && built.labels.any({ one => one.0 == IMAGE_TOP_LABEL })
         assert plan(RUNNING, BASE, .Some("light"), false, log) is .None
         assert plan(RUNNING, BASE, .None, false, log) is .None
         assert ic.files.text("/ic.log").get()?.contains("the recipe's last build (10 bytes) is lighter than replaying $BASE's per-commit stage (40 bytes)")

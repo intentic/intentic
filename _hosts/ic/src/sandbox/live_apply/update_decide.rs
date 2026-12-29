@@ -25,7 +25,9 @@ nothing else a recreate would change has changed:
   update itself moves, the rollback target, the base's digest and the release channel, which the new daemon reads from
   the marker instead (`MOVED_ENV`, sandbox-contract LIVE_UPDATE_PATH);
 - no shape saved for the next restart, which only a new container takes;
-- none of the paths mounted from outside the container.
+- none of the paths mounted from outside the container, but for the checkout's own compiled trees, which a sandbox built
+  from a checkout mounts over the image's copy of them (dev-mounts.mjs): the build and the mounts come from the same
+  checkout, so those stay as they are and everything around them is replaced (`Plan::kept`).
 
 Anything else is recreated as before, and the reason is said. */
 
@@ -52,10 +54,25 @@ pub const STAGE_PREFIX: &str = "/.intentic-live-update.";
 /// Shell lines setting `netd` to netd's pid and `node` to the daemon it runs (empty when there is none).
 pub const DAEMON_PID: &str = "netd=\"$(pgrep -o -x intentic-netd || true)\"; node=\"\"; if [ -n \"$netd\" ]; then node=\"$(pgrep -P \"$netd\" -f 'dist/main[.]js' | head -n 1 || true)\"; fi";
 
-/// The paths a live update replaces whole, with the run-line values it moves.
+/// A tree of the checkout mounted over the image's copy of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Own {
+    /// Where the run line mounts it.
+    pub asked: String,
+    /// Where that is in the container, the links on the way followed: a package's folder is a link into pnpm's store.
+    pub at: String,
+    /// The first link on the way, when there is one. It stays in its place through the switch-over: a `docker cp` into the
+    /// container (ic's own progress file goes in by one, every few seconds) has Docker make every folder something is
+    /// mounted at that it cannot find, and with the link gone for a moment it made a folder where the link goes.
+    pub link: Option<String>,
+}
+
+/// The paths a live update replaces, with the run-line values it moves.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
     pub roots: Vec<String>,
+    /// The checkout's own trees mounted under a root (`Own::at`), left alone with the folders and links that lead to them.
+    pub kept: Vec<String>,
     /// Each moved value's new value, and what the container was created with (None: unset).
     pub moved: BTreeMap<String, String>,
     pub was: BTreeMap<String, Option<String>>,
@@ -91,6 +108,8 @@ pub struct Facts<'a> {
     pub container_mounts: &'a [String],
     pub container_labels: &'a BTreeMap<String, String>,
     pub protected: &'a Protected,
+    /// The checkout's trees this run's line mounts; none but for a sandbox built from a checkout.
+    pub own: &'a [Own],
 }
 
 fn label<'a>(image: &'a Image, name: &str) -> Option<&'a str> {
@@ -164,10 +183,15 @@ pub fn run_labels(argv: &[String]) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// Where each `-v` of a docker run argv is mounted in the container. A Windows source (`C:\…:/dest`) has a drive
-/// letter before its first colon. Pure.
+/// Where each `-v` of a docker run argv is mounted in the container. Pure.
 pub fn run_mounts(argv: &[String]) -> Vec<String> {
-    option_values(argv, &["-v", "--volume"])
+    destinations(option_values(argv, &["-v", "--volume"]))
+}
+
+/// Where each mount (`source:/dest[:options]`) goes in the container. A Windows source (`C:\…:/dest`) has a drive
+/// letter before its first colon. Pure.
+pub fn destinations<'a>(specs: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    specs
         .into_iter()
         .filter_map(|spec| {
             let parts: Vec<&str> = spec.split(':').collect();
@@ -342,6 +366,7 @@ pub fn qualify(facts: &Facts) -> Route {
         }
     }
     let roots = roots(&was_top, &now_top);
+    let mut kept = Vec::new();
     for root in &roots {
         // Never a top-level directory whole (image-top.mjs refuses those too): tools and a recipe write there as well.
         if root.matches('/').count() < 2 {
@@ -350,21 +375,59 @@ pub fn qualify(facts: &Facts) -> Route {
             ));
         }
         let relative = root.trim_start_matches('/');
-        if facts.protected.covers(relative) || !facts.protected.under(relative).is_empty() {
-            return Route::Recreate(format!(
+        let mounted_over = || {
+            Route::Recreate(format!(
                 "{root} is mounted from outside the container here, so the image's copy is not what the sandbox runs"
-            ));
+            ))
+        };
+        if facts.protected.covers(relative) {
+            return mounted_over();
+        }
+        for one in facts.protected.under(relative) {
+            let path = format!("/{one}");
+            // Something mounted inside one of the checkout's trees stays with the tree.
+            if facts.own.iter().any(|own| lies_under(&path, &own.at)) {
+                continue;
+            }
+            let Some(own) = facts.own.iter().find(|own| own.at == path) else {
+                return mounted_over();
+            };
+            kept.extend(
+                own.link
+                    .iter()
+                    .filter(|link| lies_under(link, root))
+                    .cloned(),
+            );
+            kept.push(path);
         }
     }
-    Route::Live(Plan { roots, moved, was })
+    Route::Live(Plan {
+        roots,
+        kept,
+        moved,
+        was,
+    })
+}
+
+/// Whether `path` lies strictly under `dir`.
+fn lies_under(path: &str, dir: &str) -> bool {
+    path.strip_prefix(dir)
+        .is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// The switch-over, as one script run inside the container: the marker saying it is under way, the daemon frozen
 /// (`kill -STOP`, so it loads nothing from a tree half replaced), each root removed and the staged copy linked into its
 /// place (`cp -al`: names only, the bytes were unpacked beside it), the staging directory removed, and the marker written
-/// done. It leaves the daemon frozen: the caller restarts it. `begun` and `done` are the marker's two contents; a None
-/// `done` removes the marker (going back to a container no update touched). Pure.
-pub fn switch_script(stage: &str, roots: &[String], begun: &str, done: Option<&str>) -> String {
+/// done. A root with something in `kept` is replaced around it (`around`). It leaves the daemon frozen: the caller
+/// restarts it. `begun` and `done` are the marker's two contents; a None `done` removes the marker (going back to a
+/// container no update touched). Pure.
+pub fn switch_script(
+    stage: &str,
+    roots: &[String],
+    kept: &[String],
+    begun: &str,
+    done: Option<&str>,
+) -> String {
     let tmp = format!("{MARKER_PATH}.tmp");
     let dir = MARKER_PATH.rsplit_once('/').map_or("/", |(dir, _)| dir);
     let mut lines = vec![
@@ -382,6 +445,15 @@ pub fn switch_script(stage: &str, roots: &[String], begun: &str, done: Option<&s
         let staged = format!("{stage}{root}");
         let parent = root.rsplit_once('/').map_or("/", |(parent, _)| parent);
         lines.push(format!("echo {}", sq(&format!("{MARK} placing {root}"))));
+        let inside: Vec<&str> = kept
+            .iter()
+            .map(String::as_str)
+            .filter(|path| lies_under(path, root))
+            .collect();
+        if !inside.is_empty() {
+            lines.extend(around(stage, root, &inside));
+            continue;
+        }
         lines.push(format!("rm -rf --one-file-system -- {}", sq(root)));
         lines.push(format!(
             "if [ -e {s} ] || [ -L {s} ]; then mkdir -p -- {p} && cp -a -l -- {s} {r}; fi",
@@ -402,6 +474,67 @@ pub fn switch_script(stage: &str, roots: &[String], begun: &str, done: Option<&s
     let mut script = lines.join("\n");
     script.push('\n');
     script
+}
+
+/// Replaces `root` around what is mounted in it (`inside`, absolute paths): a mount cannot be removed or moved from in
+/// here, nor the folders that lead to it. Each of those folders is emptied of everything else, and the staged copy, less
+/// its own copy of what is mounted, is linked into what is left, which also gives the folders its modes and owners.
+fn around(stage: &str, root: &str, inside: &[&str]) -> Vec<String> {
+    let folders = on_the_way(root, inside);
+    let mut lines = Vec::new();
+    for folder in &folders {
+        let spared: String = folders
+            .iter()
+            .chain(inside)
+            .filter_map(|path| path.strip_prefix(folder)?.strip_prefix('/'))
+            .filter(|name| !name.contains('/'))
+            .map(|name| format!("! -name {} ", sq(&literally(name))))
+            .collect();
+        lines.push(format!(
+            "find {} -mindepth 1 -maxdepth 1 {spared}-exec rm -rf --one-file-system -- {{}} +",
+            sq(folder)
+        ));
+    }
+    for path in inside {
+        lines.push(format!(
+            "rm -rf --one-file-system -- {}",
+            sq(&format!("{stage}{path}"))
+        ));
+    }
+    let staged = sq(&format!("{stage}{root}"));
+    lines.push(format!(
+        "if [ -d {staged} ]; then cp -a -l -- {staged}/. {}/; fi",
+        sq(root)
+    ));
+    lines
+}
+
+/// The folders from `root` down to each of `inside`, each once and before what lies in it.
+fn on_the_way<'a>(root: &'a str, inside: &[&'a str]) -> Vec<&'a str> {
+    let mut folders = vec![root];
+    for path in inside {
+        let below = root.len() + 1;
+        folders.extend(
+            path[below..]
+                .match_indices('/')
+                .map(|(at, _)| &path[..below + at]),
+        );
+    }
+    folders.sort_unstable();
+    folders.dedup();
+    folders
+}
+
+/// A name as a `find -name` pattern that matches it alone.
+fn literally(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for c in name.chars() {
+        if matches!(c, '\\' | '*' | '?' | '[') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// The daemon pid the switch-over froze, off its first line. Pure.
@@ -605,6 +738,7 @@ mod tests {
             container_mounts: &world.mounts,
             container_labels: &world.labels,
             protected: &world.protected,
+            own: &[],
         };
         adjust(&mut facts);
         qualify(&facts)
@@ -770,6 +904,48 @@ mod tests {
     }
 
     #[test]
+    fn the_checkouts_own_trees_stay_mounted_and_anything_else_mounted_in_a_root_is_recreated() {
+        const STORE: &str =
+            "/opt/sandbox/node_modules/.pnpm/@intentic+base@1/node_modules/@intentic/base/dist";
+        const LINK: &str = "/opt/sandbox/node_modules/@intentic/base";
+        let tree = |asked: &str, at: &str| Own {
+            asked: asked.to_string(),
+            at: at.to_string(),
+            link: (asked != at).then(|| LINK.to_string()),
+        };
+        let trees = [
+            tree("/opt/sandbox/dist", "/opt/sandbox/dist"),
+            tree("/opt/sandbox/node_modules/@intentic/base/dist", STORE),
+        ];
+        let mut mounted = vec![
+            "/work",
+            "/history",
+            "/opt/sandbox/dist",
+            "/opt/sandbox/dist/cache",
+            STORE,
+        ];
+        let mut dev = world();
+        dev.protected = Protected::new(mounted.iter().copied());
+        match route(&dev, |facts| facts.own = &trees) {
+            Route::Live(plan) => assert_eq!(plan.kept, ["/opt/sandbox/dist", LINK, STORE]),
+            Route::Recreate(why) => panic!("{why}"),
+        }
+        mounted.push("/opt/sandbox/theirs");
+        dev.protected = Protected::new(mounted.iter().copied());
+        refused(
+            route(&dev, |facts| facts.own = &trees),
+            "/opt/sandbox is mounted",
+        );
+        // A tree that is the whole root has nothing around it to replace.
+        dev.protected = Protected::new(["/opt/sandbox"]);
+        let whole = [tree("/opt/sandbox", "/opt/sandbox")];
+        refused(
+            route(&dev, |facts| facts.own = &whole),
+            "/opt/sandbox is mounted",
+        );
+    }
+
+    #[test]
     fn roots_are_the_union_with_nothing_under_another() {
         assert_eq!(
             roots(
@@ -821,15 +997,56 @@ mod tests {
         );
     }
 
+    fn in_order(script: &str, steps: &[&str]) {
+        let mut from = 0;
+        for step in steps {
+            let at = script[from..]
+                .find(step)
+                .unwrap_or_else(|| panic!("{step} not after {from} in\n{script}"));
+            from += at + step.len();
+        }
+    }
+
+    #[test]
+    fn a_root_with_the_checkouts_trees_in_it_is_replaced_around_them() {
+        let script = switch_script(
+            "/s",
+            &strings(&["/opt/sandbox", "/opt/sandbox-2"]),
+            &strings(&[
+                "/opt/sandbox/dist",
+                "/opt/sandbox/lib/a*b/dist",
+                "/opt/sandbox/netd",
+            ]),
+            "{}",
+            None,
+        );
+        in_order(&script, &[
+            "kill -STOP",
+            "@intentic-update placing /opt/sandbox'",
+            "find '/opt/sandbox' -mindepth 1 -maxdepth 1 ! -name 'lib' ! -name 'dist' ! -name 'netd' -exec rm -rf --one-file-system -- {} +",
+            r"find '/opt/sandbox/lib' -mindepth 1 -maxdepth 1 ! -name 'a\*b' -exec",
+            "find '/opt/sandbox/lib/a*b' -mindepth 1 -maxdepth 1 ! -name 'dist' -exec",
+            "rm -rf --one-file-system -- '/s/opt/sandbox/dist'",
+            "rm -rf --one-file-system -- '/s/opt/sandbox/lib/a*b/dist'",
+            "rm -rf --one-file-system -- '/s/opt/sandbox/netd'",
+            "if [ -d '/s/opt/sandbox' ]; then cp -a -l -- '/s/opt/sandbox'/. '/opt/sandbox'/; fi",
+            // A root that only starts with the same words has nothing in it to keep.
+            "@intentic-update placing /opt/sandbox-2",
+            "rm -rf --one-file-system -- '/opt/sandbox-2'",
+        ]);
+        assert!(!script.contains("rm -rf --one-file-system -- '/opt/sandbox'\n"));
+    }
+
     #[test]
     fn the_switch_over_marks_first_freezes_the_daemon_replaces_each_root_and_marks_done_last() {
         let script = switch_script(
             "/.intentic-live-update.1",
             &strings(&["/opt/sandbox", "/usr/local/bin/intentic"]),
+            &[],
             r#"{"state":"switching"}"#,
             Some(r#"{"state":"done"}"#),
         );
-        let order = [
+        in_order(&script, &[
             "set -eu",
             r#"printf '%s\n' '{"state":"switching"}' > '/var/lib/intentic/live-update.json.tmp'"#,
             "kill -STOP",
@@ -841,19 +1058,12 @@ mod tests {
             r#"printf '%s\n' '{"state":"done"}'"#,
             "mv -f '/var/lib/intentic/live-update.json.tmp' '/var/lib/intentic/live-update.json'",
             "@intentic-update done",
-        ];
-        let mut from = 0;
-        for step in order {
-            let at = script[from..]
-                .find(step)
-                .unwrap_or_else(|| panic!("{step} not after {from} in\n{script}"));
-            from += at + step.len();
-        }
+        ]);
         assert!(
             !script.contains("kill -KILL"),
             "the caller restarts the daemon"
         );
-        let back = switch_script("/s", &strings(&["/opt/sandbox"]), "{}", None);
+        let back = switch_script("/s", &strings(&["/opt/sandbox"]), &[], "{}", None);
         assert!(
             back.contains("rm -f -- '/var/lib/intentic/live-update.json'"),
             "{back}"

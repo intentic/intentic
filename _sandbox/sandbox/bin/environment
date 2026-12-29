@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
 import { install, list, remove } from "./environment-apps.mjs";
+import { hardwareCommand } from "./environment-hardware.mjs";
 import { nixCommand } from "./environment-nix.mjs";
 import { retireCommand } from "./environment-retire.mjs";
 import { die, EXIT_OPEN, parseArgs, raise, WAIT_HELP } from "./needs-cli.mjs";
@@ -70,6 +71,10 @@ const USAGE = `environment — put a tool the task needs into the sandbox image
   environment nix add|remove <attr>… | switch | rollback | list | generations | clean
                           CLIs and toolchains from nixpkgs in this sandbox's own Nix profile: on PATH at once, kept
                           across image updates, no approval and no rebuild (\`environment nix --help\`).
+  environment hardware [gpu] [memory=<size>] [processor=x64|arm64] | --clear
+                          what a computer must have to run this environment, replacing what was said before; with no
+                          words, what is said now and whether this sandbox has it. No work goes to a runner known to lack
+                          it, and a sandbox.toml carries it.
   environment retire --check [<block>…]
                           what each hand-written block of the image gives (commands, variables) and whether the Nix
                           profile gives it too. Files nothing.
@@ -173,6 +178,9 @@ const main = async () => {
     }
     if (command === "nix") {
         return nixCommand(args, mainConfig());
+    }
+    if (command === "hardware") {
+        return hardwareCommand(args);
     }
     if (command === "retire") {
         return retireCommand(args, mainConfig());

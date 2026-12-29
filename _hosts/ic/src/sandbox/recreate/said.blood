@@ -29,7 +29,7 @@ fn say_taken(run: Run, subject: Subject, target: Target, line: Line, keep_until:
         .Rollback { .. } => ic.ui.Screen.done(
             "sandbox rolled back to ${target.image} — run rollback again to return.",
         ),
-        .Dev => ic.ui.Screen.done("sandbox is live on ${target.image} — docker logs -f $container"),
+        .Dev { .. } => ic.ui.Screen.done("sandbox is live on ${target.image} — docker logs -f $container"),
         // What is IN FORCE, read back off the container rather than echoed from the ask: the contract may have bounded a
         // cap to the machine, and a host without the runtime may have dropped the GPU.
         .Reshape { .. } => ic.ui.Screen.done(

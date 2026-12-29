@@ -7,15 +7,14 @@ import {
     type ChildPlacementAsk,
     type ChildPlacementVerdict,
     type ChildWeight,
-    type LackingRunners,
     type OutdatedRunner,
     placeChild,
     roomContested,
 } from "../../runners/child-placement.js";
 import { ANY_SESSION, fleetMachine, type PendingWork, readHere, readRunners } from "../../runners/fleet-advice.js";
-import { lackingRunners, parentNixPackages } from "../../environment/nix/nix-runner-gap.js";
 import { runnerUpdateHeldUp } from "../../runners/fleet/runner-updating.js";
 import { tooOldForChild } from "../../runners/runner-dispatch.js";
+import { runnersLacking } from "../../runners/runner-gap.js";
 import { freshRunnerSummaries } from "../../runners/runner-peer.js";
 import { signInLends, unreachedOn } from "../../runners/sign-ins/reach.js";
 import type { ChildSpawnSpec } from "./children.js";
@@ -106,16 +105,13 @@ const childFleet = async (services: Services, ask: ChildPlacementAsk, runners: r
     return { here, machines: readings.flatMap((reading) => (ask.older?.has(reading.id) === true ? [] : [fleetMachine(reading, ANY_SESSION)])) };
 };
 
-// The runners known to lack what this sandbox's environment provides, by their facts just refreshed (environment/nix/nix-runner-gap.ts).
-const lackingOf = async (runners: readonly RunnerSummary[]): Promise<LackingRunners> => lackingRunners(await parentNixPackages(), runners);
-
 /** Why a spawn cannot run where it asked, said before it takes a seat; undefined when it can (always, when unplaced). */
 export const childPlacementRefusal = async (services: Services, spec: ChildSpawnSpec): Promise<string | undefined> => {
     if (spec.on === undefined || spec.on === "here") {
         return undefined;
     }
     const runners = await freshRunnerSummaries(services);
-    const verdict = placeChild(await askOf(services, spec), runners, undefined, await lackingOf(runners));
+    const verdict = placeChild(await askOf(services, spec), runners, undefined, await runnersLacking(services.workspace.root, runners));
     return verdict.kind === "refused" ? verdict.message : undefined;
 };
 
@@ -128,14 +124,14 @@ export const placeStartingChild = async (services: Services, spec: ChildSpawnSpe
     if (ask.on !== undefined) {
         // A machine the parent named is not the fleet's to weigh; it is checked again here, since a runner may have gone.
         const runners = await freshRunnerSummaries(services);
-        return placeChild(ask, runners, undefined, await lackingOf(runners));
+        return placeChild(ask, runners, undefined, await runnersLacking(services.workspace.root, runners));
     }
     let weight: ChildWeight | undefined;
     for (;;) {
         const sized = weight;
         const verdict = await oneAtATime(async () => {
             const runners = await freshRunnerSummaries(services);
-            const [fleet, lacking] = await Promise.all([childFleet(services, ask, runners), lackingOf(runners)]);
+            const [fleet, lacking] = await Promise.all([childFleet(services, ask, runners), runnersLacking(services.workspace.root, runners)]);
             const weighed = { ...ask, weight: sized };
             if (sized === undefined && roomContested(weighed, fleet, lacking)) {
                 return undefined;

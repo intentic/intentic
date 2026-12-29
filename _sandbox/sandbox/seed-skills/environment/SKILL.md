@@ -198,6 +198,19 @@ then end your turn. Under the owner's guardrails the rebuild starts by itself on
 the editor. Sooner, or otherwise, it is the owner's **Rebuild** on the Environment card: say so. If the computer running the sandbox has an Intentic agent of
 1.444.0 or older, that rebuild is refused until it is updated, since it would detach the store.
 
+## Hardware it needs: `environment hardware`
+
+What no image can carry: a GPU, the least memory a computer has in all, the processor type.
+
+```sh
+environment hardware                               # what is asked for now, and what this sandbox lacks of it
+environment hardware gpu memory=32G processor=x64   # replaces what was asked for
+environment hardware --clear
+```
+
+A runner known to lack any of it is given no work, and `sandboxes create --definition` is refused on such a computer. It is
+kept in `.intentic/config/environment.hardware.json`, travels in a sandbox.toml, and needs no approval or rebuild.
+
 ## How to propose
 
 A plain runtime install usually needs NO proposal from you: the daemon records image-scoped installs, watches

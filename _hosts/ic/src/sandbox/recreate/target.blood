@@ -41,7 +41,7 @@ fn target_of(
         },
         .Rollback { to } => chosen_rollback(subject, to, log)?,
         .Reshape { .. } => chosen_reshape(subject)?,
-        .Dev => chosen_dev(subject, log)?,
+        .Dev { .. } => chosen_dev(subject, log)?,
     }
     let base_image = checked_base(run.mode, subject, chosen)?
     let target = built(run, subject, chosen, base_image, news, log)?
@@ -373,7 +373,7 @@ priv fn chosen_dev(subject: Subject, log: ic.logfile.Log) -> Chosen needs { ic.D
     if approved.len() == 0 && env_hash is .None {
         ic.ui.Screen.stage(
             .Download,
-            "no approved environment recipe on this sandbox — recreating it from $DEV_TAG alone.",
+            "no approved environment recipe on this sandbox — $DEV_TAG goes in as it is.",
         )
     }
     Chosen { overlay: overlay.content.clone(), env_hash, registry_image: subject.registry_image.clone() }
@@ -442,7 +442,7 @@ priv fn built(
                 build_recipe(target.image, slug, chosen.overlay, fresh, target.base_image, log, .Decide)?
             }
         },
-        .Dev => {
+        .Dev { .. } => {
             target.image = DEV_TAG.clone()
             target.base_image = DEV_TAG.clone()
             if has_recipe {

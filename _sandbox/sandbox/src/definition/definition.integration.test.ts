@@ -148,6 +148,7 @@ test("derive reads the live stores: remotes become references, a credential neve
     await makeRepo(source.work, "scratch");
     await mkdir(join(source.work, ".intentic/config"), { recursive: true });
     await writeFile(join(source.work, ".intentic/config/environment.custom.Dockerfile"), "RUN apt-get install -y ffmpeg\n");
+    await writeFile(join(source.work, ".intentic/config/environment.hardware.json"), JSON.stringify({ gpu: true }));
 
     const { definition, omitted } = await deriveDefinition(
         servicesFor(source, {
@@ -169,7 +170,7 @@ test("derive reads the live stores: remotes become references, a credential neve
         secrets: ["OPENAI_API_KEY"],
         // Only the settings that differ from their defaults.
         settings: { workspaceMap: false },
-        environment: { dockerfile: "RUN apt-get install -y ffmpeg\n" },
+        environment: { dockerfile: "RUN apt-get install -y ffmpeg\n", hardware: { gpu: true } },
     });
     expect(emitDefinitionToml(definition, omitted)).not.toMatch(/ghp_live_0011223344556677|held-value/);
     // The unpublished workspace leads: it decides whether the sandbox's own content travels at all.
@@ -281,6 +282,9 @@ test("plan → apply lands every piece through the native paths, and a re-plan m
         "RUN apt-get install -y ffmpeg",
         "'''",
         "",
+        "[environment.hardware]",
+        "memoryMb = 1",
+        "",
         "[settings]",
         "workspaceMap = true",
         "",
@@ -300,6 +304,7 @@ test("plan → apply lands every piece through the native paths, and a re-plan m
     expect(plan.items.map((item) => [item.id, item.applicable])).toEqual([
         ["repo:app", true],
         ["environment", true],
+        ["hardware", true],
         ["capability:linear", true],
         ["settings", true],
     ]);
@@ -311,7 +316,7 @@ test("plan → apply lands every piece through the native paths, and a re-plan m
 
     const report = await arrivals.apply({ token: plan.token, items: plan.items.map((item) => item.id), includeSecrets: false });
     expect(report.failed).toEqual([]);
-    expect(report.applied.map((entry) => entry.id)).toEqual(["repo:app", "environment", "capability:linear", "settings"]);
+    expect(report.applied.map((entry) => entry.id)).toEqual(["repo:app", "environment", "hardware", "capability:linear", "settings"]);
 
     // Checkout uses the daemon's shape: its real git dir lives under history, not work.
     expect(await readFile(join(target.work, "app/README.md"), "utf8")).toBe("# app\n");
@@ -320,6 +325,7 @@ test("plan → apply lands every piece through the native paths, and a re-plan m
     // The overlay lands as a draft for the approval gate, not as an approved custom section.
     expect(await readFile(join(target.work, ".intentic/config/environment.d/definition.Dockerfile"), "utf8")).toBe("RUN apt-get install -y ffmpeg\n");
     expect(existsSync(join(target.work, ".intentic/config/environment.custom.Dockerfile"))).toBe(false);
+    expect(JSON.parse(await readFile(join(target.work, ".intentic/config/environment.hardware.json"), "utf8"))).toEqual({ memoryMb: 1 });
     // A landed capability is the manifest entry only, unauthenticated; settings merge over the defaults.
     expect((await targetServices.capabilities.get("linear"))?.kind).toBe("mcp");
     expect((await sandboxSettings.get()).workspaceMap).toBe(true);
@@ -521,4 +527,17 @@ test("publishing pushes the workspace and names its remote; a push that fails le
     expect(await publishWorkspace(publisher, { remote: bare })).toEqual({ remote: bare, branch: "main", created: false });
     expect((await defaultGit(bare, ["rev-parse", "main"])).stdout).toBe((await defaultGit(work, ["rev-parse", "HEAD"])).stdout);
     await expect(publishWorkspace(publisher, { remote: bare })).rejects.toThrow(/already published/);
+});
+
+test("hardware this sandbox does not have is said before anything lands, and what it already asks for is not replaced", async () => {
+    const target = await makeRoots();
+    const arrivals = createArrivals(servicesFor(target));
+    const elsewhere = process.arch === "arm64" ? "x64" : "arm64";
+    const toml = `schemaVersion = 1\n[environment.hardware]\nprocessor = "${elsewhere}"\n`;
+    const plan = await arrivals.plan(streamOf(toml), LIMIT);
+    expect(plan.needsAction).toEqual([{ subject: "Hardware this sandbox does not have", detail: expect.stringContaining(`(${elsewhere})`) }]);
+
+    await mkdir(join(target.work, ".intentic/config"), { recursive: true });
+    await writeFile(join(target.work, ".intentic/config/environment.hardware.json"), JSON.stringify({ gpu: true }));
+    expect((await arrivals.plan(streamOf(toml), LIMIT)).items).toMatchObject([{ id: "hardware", applicable: false, reason: "this sandbox already asks a computer for a GPU" }]);
 });

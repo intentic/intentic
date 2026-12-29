@@ -17,6 +17,11 @@ it.each([
     `pre-flighting the state conversions of intentic-sandbox-dev-env-box:56efb36f2e47 on this sandbox's data (read-only)…`,
     `backed up box's state before the swap (snapshot 479bdfba).`,
     `recreating the sandbox from intentic-sandbox-dev-env-box:56efb36f2e47…`,
+    // A build that goes into the running sandbox instead of replacing its container (live_apply/update).
+    `copying the new release's files into the sandbox beside the ones it runs (it keeps running meanwhile)…`,
+    `updating the running sandbox to intentic-sandbox-dev-env-box:56efb36f2e47…`,
+    `putting the new release's files in place…`,
+    `restarting the sandbox's daemon onto the new release…`,
     `the agents' turns this restart cuts are picked up again once the sandbox is back.`,
     `waiting for the sandbox daemon to come up…`,
     `sandbox is live on intentic-sandbox-dev-env-box:56efb36f2e47 — docker logs -f intentic-sandbox-box`,

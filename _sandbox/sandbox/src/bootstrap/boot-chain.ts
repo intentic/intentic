@@ -22,6 +22,7 @@ import { moveDesiredStateSecrets } from "../secrets/desired-state-secrets.js";
 import { projectDirOf } from "../system/project-dir.js";
 import { restoreAuthorizedKeys } from "../hosts/enrollment/file-access.js";
 import { automationsDocument } from "../automations/automations-store.js";
+import { hardwareHere } from "../hosts/hardware-here.js";
 import { applyDefinitionItems } from "../definition/apply-definition.js";
 import { settlePendingVersions } from "../conversations/land/version-landed.js";
 import { sweepArrivals } from "../portability/bundle-arrival.js";
@@ -125,7 +126,7 @@ const seedDefinition = async ({ config, logger, services, runnerEnv }: BootRun):
     const definition = parseDefinitionToml(Buffer.from(config.sandbox.definitionSeed, "base64").toString("utf8"));
     // A runner has no owner to reconnect a capability or fill a secret, and its repos arrive through the parent's git sync.
     const pick = runnerEnv !== undefined ? (item: ArrivalItem): boolean => item.group === "settings" : (): boolean => true;
-    const report = await applyDefinitionItems(services, definition, pick, { automations: automationsDocument });
+    const report = await applyDefinitionItems(services, definition, pick, { automations: automationsDocument }, await hardwareHere(services));
     logger.info({ report }, "sandbox definition seeded; its needsAction list is the owner's arrival checklist");
 };
 

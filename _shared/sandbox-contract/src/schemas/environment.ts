@@ -1,5 +1,6 @@
 // environment: the overlay Dockerfile extending the sandbox image
 import { z } from "zod";
+import { EnvironmentHardwareSchema } from "./hardware-needs.js";
 import { AutoUpdateHoldSchema } from "./updates.js";
 // The approved overlay is daemon-composed (pinned FROM + capability fragments + the owner-approved custom section) from its
 // inputs on every read. Status is derived, never stored:
@@ -349,6 +350,9 @@ export const EnvironmentSchema = z.object({
     // name) and those an agent recorded as staying (`environment retire --keep`). Present only where this sandbox has a
     // Nix store to move them into and at least one block qualifies: the card's "Move to Nix" offer.
     nixMigration: z.object({ blocks: z.array(z.string()).min(1) }).optional(),
+    // (2026-12-29) What a computer must have to run this environment, and which of it the one this sandbox is on lacks.
+    // Said even where nothing is asked for; absent from a daemon too old to be told.
+    hardware: EnvironmentHardwareSchema.optional(),
 });
 export type Environment = z.infer<typeof EnvironmentSchema>;
 export const EnvironmentApproveSchema = z.object({ hash: z.string().min(1) });

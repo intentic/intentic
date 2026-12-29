@@ -5,6 +5,7 @@ import type {
     EnvironmentRebuildWait,
     EnvironmentRuntimeDecision,
 } from "@intentic/sandbox-contract/schemas/environment";
+import { type EnvironmentHardware, hardwareLacks, type HardwareNeeds } from "@intentic/sandbox-contract/schemas/hardware-needs";
 import { refuse } from "@intentic/contract-serve";
 import { meetEnvironmentNeed } from "../../fixture/needs";
 import { demoEnvironment, demoEnvironmentContents } from "../../fixture/sandbox";
@@ -34,6 +35,8 @@ interface EnvironmentState {
     // A tool approved on its own chat card (fixture/needs.ts): its steps join the approved overlay, and go in with the next
     // apply or rebuild, which meets the card.
     tool: { name: string; steps: string; built: boolean } | undefined;
+    // What the environment needs of a computer, as last said on the page.
+    hardware: HardwareNeeds;
 }
 const state: EnvironmentState = {
     approved: false,
@@ -44,7 +47,11 @@ const state: EnvironmentState = {
     rebuild: undefined,
     devSwap: undefined,
     tool: undefined,
+    hardware: { memoryMb: 16_384 },
 };
+
+// Ada's PC as this sandbox has it (fixture/devices.ts): 32 GB of memory, and no GPU let in.
+const DEMO_COMPUTER = { gpus: 0, memoryMb: 32_768, processor: `x64` };
 
 // The proposal the fixture's agent wrote, read once: approving or rejecting it takes it off the fixture's answer.
 const offered = demoEnvironment({ proposal: true }).proposal;
@@ -72,6 +79,14 @@ const withTool = (approved: Environment[`approved`]): Environment[`approved`] =>
         ? approved
         : { content: `${approved.content}\n# ---- ${state.tool.name} ----\n${state.tool.steps}\n`, hash: `${approved.hash}+${state.tool.name}` };
 
+export const hardwareNow = (): EnvironmentHardware => ({ needs: state.hardware, lacks: hardwareLacks(state.hardware, DEMO_COMPUTER) });
+
+/** What a computer must have, said anew: the whole list replaces the one before. */
+export const setHardware = (needs: HardwareNeeds): Environment => {
+    state.hardware = needs;
+    return environmentNow();
+};
+
 export const environmentNow = (): Environment => {
     const base = demoEnvironment({ proposal: proposalShown() });
     const decided = state.approved && offered !== undefined ? offered : base.approved;
@@ -88,6 +103,7 @@ export const environmentNow = (): Environment => {
         rebuildWhenIdle: state.rebuild,
         devSwapWhenIdle: state.devSwap,
         waitsForAgents: true,
+        hardware: hardwareNow(),
         // The blocks Nix could carry instead, which the card offers to move once no proposal waits on the owner.
         nixMigration: { blocks: [`postgresql-client`, `imagemagick`] },
         // A sandbox built from its checkout under `?checkout=`: the image the checkout built, and the checkout.
