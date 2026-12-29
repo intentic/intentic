@@ -15,8 +15,9 @@
 # of how it is used is new, to nearly all. A change of our own finds nearly all.
 #
 # `speed` then runs what passes `check` by turns with the newest published engine. A slowdown it proves on the same Chromium
-# is ours, and stops the engine. One that comes with another Chromium is a warning, for that one has security fixes, and
-# whatever goes wrong with the measuring is no more than that either.
+# is ours, and stops the engine, unless whoever started the run by hand said it may be slower. One that comes with another
+# Chromium is a warning, for that one has security fixes, and whatever goes wrong with the measuring is no more than that
+# either.
 #
 # What passes both is published, in the one release `browser-engine`: an archive of each engine, and newest.json, which
 # names the newest with its size and its hash. From there the desktop app's next version takes it
@@ -29,6 +30,11 @@ on:
     # 04:40 UTC: Chrome's releases come out in the American afternoon.
     - cron: "40 4 * * *"
   workflow_dispatch:
+    inputs:
+      slower:
+        description: Publish it though it is slower than the published one, for a slowdown we chose
+        type: boolean
+        default: false
 
 # One at a time: two would build the same version.
 concurrency:
@@ -307,7 +313,9 @@ jobs:
       - name: Is it slower by our own doing
         id: gate
         if: ${{ !cancelled() }}
-        run: node _editor/browser-engine/scripts/speed/gate.ts /tmp/speed/speed.json /tmp/speed/published
+        env:
+          ACCEPTED: ${{ inputs.slower && 'yes' || '' }}
+        run: node _editor/browser-engine/scripts/speed/gate.ts /tmp/speed/speed.json /tmp/speed/published ${ACCEPTED:+--accepted}
       - uses: ./.github/actions/upload-artifact-retry
         if: ${{ !cancelled() }}
         with:

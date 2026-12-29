@@ -1,5 +1,5 @@
 import "@intentic/testing/dom";
-import { Small, type Turn } from "./small.js";
+import { SETTLES_MS, Small, type Turn } from "./small.js";
 
 /* The test's page has no picture-in-picture: this is one, as far as it is asked about here. */
 
@@ -31,7 +31,6 @@ const small = () => {
     const said: Turn[] = [];
     return { said, small: new Small((turn) => said.push(turn)) };
 };
-const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 250));
 
 beforeAll(() => {
     Object.defineProperties(document, {
@@ -42,8 +41,12 @@ beforeAll(() => {
     });
 });
 beforeEach(() => {
+    jest.useFakeTimers();
     inWindow = null;
     document.body.replaceChildren();
+});
+afterEach(() => {
+    jest.useRealTimers();
 });
 
 it(`puts a film there and takes it back as its page is in sight again`, async () => {
@@ -53,7 +56,7 @@ it(`puts a film there and takes it back as its page is in sight again`, async ()
     await one.out(watched);
     expect(inWindow).toBe(watched);
     await one.back();
-    await settled();
+    jest.advanceTimersByTime(SETTLES_MS);
     expect(said).toEqual([`out`, `in`]);
 });
 
@@ -76,7 +79,8 @@ it(`tells one the person closed from one they went back to`, async () => {
         one.knows(watched);
         await one.out(watched);
         leaves();
-        await settled();
+        expect(said).toEqual([`out`]);
+        jest.advanceTimersByTime(SETTLES_MS);
         expect(said).toEqual([`out`, turn]);
     }
 });

@@ -9,7 +9,7 @@ export type Turn = `out` | `back` | `closed` | `in`;
 const WIDE = 200;
 const HIGH = 110;
 /** Closing it stops the film, and going back to its page does not; which it was is seen a moment after. */
-const SETTLES_MS = 200;
+export const SETTLES_MS = 200;
 
 const isWatched = (film: HTMLVideoElement): boolean => {
     const { width, height, top, bottom, left, right } = film.getBoundingClientRect();

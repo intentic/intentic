@@ -28,14 +28,14 @@ Five idle minutes, a closed lid or a short power press locks the screen, not the
 
 ![An update fills the spare system slot. After restart, checks keep the new slot or return to the old one; your data stays untouched.](intentic-os/updates.svg)
 
-Updates download daily but start after restart. The new system must start the engine, previous sandboxes and screen; otherwise the old version returns. Use **System settings ▸ System ▸ Roll back** to go back yourself.
+Updates download daily and start with the next restart. If anything does not come up, the old version returns. Use **System settings ▸ System ▸ Roll back** to go back yourself.
 
-Your files, sandboxes and settings live apart from both system slots. [Recovery](intentic-os-recovery.md) can put the system back without touching them.
+Your files, sandboxes and settings live apart from both slots. [Recovery](intentic-os-recovery.md) leaves them alone.
 
 ## Good to know
 
 - **PrtSc** takes [screenshots and recordings](screenshots.md); Bluetooth devices pair in **System settings**.
-- On a Wi-Fi that asks you to sign in, that page opens by itself and closes once you are online. To notice it, the PC asks `intentic.dev` for a page each time it joins a network.
+- A Wi-Fi's sign-in page opens by itself: on each network the PC asks `intentic.dev` for a page.
 - **System settings ▸ Usage** shows what uses the PC. The figures stay there.
-- A TPM 2.0 chip opens the encrypted disk itself. Without one, choose a passphrase; with neither, the disk is not encrypted. Keep the recovery key elsewhere.
+- A TPM 2.0 chip opens the encrypted disk. Without one, choose a passphrase, or the disk is not encrypted.
 - NVIDIA cards work from the GTX 16 and RTX 20 on, also for [games](intentic-os-games.md). Give one to a sandbox with `ic os trust <sandbox>` and **GPU access** in its Docker capability. It then has the card and no Docker.

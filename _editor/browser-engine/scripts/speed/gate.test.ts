@@ -26,6 +26,14 @@ test("a slowdown the run proves on the same Chromium holds the engine back", () 
     expect(says).not.toContain("Memory");
 });
 
+test("a slowdown somebody chose is published, and still said", () => {
+    const sides = { a: side(OURS), b: side(OURS), figures: { memory: found(MARGIN + 0.03, 0.01) } };
+    const { isHeld, level, says } = decide(true, sides, true);
+    expect([isHeld, level]).toEqual([false, "warning"]);
+    expect(says).toContain("+5.0%");
+    expect(decide(true, sides).isHeld).toBe(true);
+});
+
 test("the same with another Chromium is published with a warning, for it has security fixes", () => {
     const { isHeld, level, says } = decided(OURS, NEXT, found(MARGIN + 0.03, 0.02));
     expect([isHeld, level]).toEqual([false, "warning"]);

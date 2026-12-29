@@ -1,9 +1,10 @@
 // MAY AN ENGINE THAT PASSED ITS CHECK BE PUBLISHED, by how fast it is? For browser-engine.yml, after compare.ts put the
 // published engine (A) against the new one (B):
 //
-//   node scripts/speed/gate.ts <compare.ts's JSON> <the published engine's folder>
+//   node scripts/speed/gate.ts <compare.ts's JSON> <the published engine's folder> [--accepted]
 //
-// On the same Chromium the difference is ours, and a slowdown the run proves stops it. Another Chromium has fixes for what
+// On the same Chromium the difference is ours, and a slowdown the run proves stops it, unless it was chosen (`--accepted`,
+// which is for whoever starts the workflow by hand to say): a patch may be worth its memory. Another Chromium has fixes for what
 // sites can break in by, and is worth more than its speed: it is published with a warning. So is one that nothing could be
 // said of, for want of an engine to compare it with or because the measuring broke.
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
@@ -25,7 +26,7 @@ export interface Decision {
     readonly says: string;
 }
 
-export const decide = (isPublished: boolean, result: Pick<Result, "a" | "b" | "figures"> | undefined): Decision => {
+export const decide = (isPublished: boolean, result: Pick<Result, "a" | "b" | "figures"> | undefined, isAccepted = false): Decision => {
     if (!isPublished) {
         return { isHeld: false, level: "notice", says: "No engine is published yet, so there is none to compare the speed of this one with." };
     }
@@ -45,6 +46,13 @@ export const decide = (isPublished: boolean, result: Pick<Result, "a" | "b" | "f
         return { isHeld: false, level: "notice", says: `No slowdown is proven against the published engine (Chromium ${a.chromium}).` };
     }
     const list = slower.join("; ");
+    if (isAccepted) {
+        return {
+            isHeld: false,
+            level: "warning",
+            says: `This engine is slower than the published one, which was accepted, so it is published. ${list}`,
+        };
+    }
     return a.chromium === b.chromium
         ? {
               isHeld: true,
@@ -58,9 +66,9 @@ export const decide = (isPublished: boolean, result: Pick<Result, "a" | "b" | "f
           };
 };
 
-const main = ([json = "", published = ""]: readonly string[]): void => {
+const main = ([json = "", published = "", accepted]: readonly string[]): void => {
     const result = existsSync(json) ? (JSON.parse(readFileSync(json, "utf8")) as Result) : undefined;
-    const { isHeld, level, says } = decide(existsSync(published), result);
+    const { isHeld, level, says } = decide(existsSync(published), result, accepted === "--accepted");
     console.log(`::${level}::${says}`);
     const { GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary } = process.env;
     if (output !== undefined) {

@@ -10,8 +10,10 @@ const HASHED = /__(?=[\w-]*[A-Z\d])[\w-]{5,}$/;
 /** Letters and digits thrown together, as nobody writes them: `a8-Fk2_4q`; and not `col-md-12`. */
 const THROWN = /^(?=(?:\D*\d){2})(?=.*[a-z])[a-z0-9_-]{5,}$/i;
 const WORDY = /^[a-z]+(?:[-_]+[a-z]+)*[-_]?\d{0,2}$/i;
+/** Nobody writes a longer one, and what is looked at stays short whatever a page puts there. */
+const MAX_NAME = 60;
 export const isGiven = (name: string): boolean =>
-    name.length > 1 && !MADE_UP.test(name) && !HASHED.test(name) && (WORDY.test(name) || !THROWN.test(name));
+    name.length > 1 && name.length <= MAX_NAME && !MADE_UP.test(name) && !HASHED.test(name) && (WORDY.test(name) || !THROWN.test(name));
 
 /** What a site says of a thing for itself or for a screen reader, which outlives how it looks. */
 const SAID = [`data-testid`, `data-test`, `data-qa`, `data-component`, `aria-label`, `name`, `title`, `role`] as const;
