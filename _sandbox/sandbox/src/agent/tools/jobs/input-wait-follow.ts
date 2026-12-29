@@ -1,9 +1,8 @@
-import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { outsideLogContext } from "../../../logger.js";
 import { type InputWait, inputWaitOf, type RunStillness, type RunToSample, sampleRuns, stillnessAfter } from "./input-wait.js";
 import { jobRunnerPids } from "./job-processes.js";
-import { writeRunFile } from "./run-files.js";
+import { removeRunFile, runDirThere, runFileThere, writeRunFile } from "./run-files.js";
 
 // The runs the daemon is watching for an input wait (input-wait.ts says how one is told), by capture dir: every agent
 // command still in its pane (agent-terminals.ts follows a foreground call until it returns) and every background job
@@ -70,7 +69,7 @@ const same = (left: InputWait | undefined, right: InputWait | undefined): boolea
 const mark = (dir: string, wait: InputWait | undefined): void => {
     try {
         if (wait === undefined) {
-            rmSync(join(dir, INPUT_WAIT_FILE), { force: true });
+            removeRunFile(dir, INPUT_WAIT_FILE);
         } else {
             writeRunFile(dir, INPUT_WAIT_FILE, `${wait.program} (pid ${String(wait.pid)})\n`);
         }
@@ -154,7 +153,7 @@ export const lookAtRuns = async (procRoot = "/proc", now: number = Date.now()): 
         const due = [...followed].filter(([, entry]) => lookDue(entry, now));
         // A run that has finished or whose dir was swept waits on nobody; its followers let go in their own time.
         const live = due.filter(([dir, entry]) => {
-            const over = existsSync(join(dir, "status")) || !existsSync(dir);
+            const over = runFileThere(dir, "status") || !runDirThere(dir);
             if (over) {
                 settle(dir, entry, undefined);
             }

@@ -42,7 +42,7 @@ const quiet = async (procedure: string): Promise<unknown> => QUIET[procedure] ??
 const rpc = jest.fn(async (procedure: string, _input?: unknown): Promise<unknown> => quiet(procedure));
 jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: namedSandboxRpc((procedure, input) => rpc(procedure, input)) }));
 
-const invite = { create: jest.fn(), list: jest.fn(), setTier: jest.fn(), resend: jest.fn() };
+const invite = { create: jest.fn(), list: jest.fn(), setTier: jest.fn(), resend: jest.fn(), revoke: jest.fn() };
 jest.doMock(`../../../lib/useApi`, () => ({ apiClient: { invite } }));
 jest.doMock(`../../../client/auth/useAuth`, () => ({ useAuth: () => ({ user: ref({ email: `owner@example.com` }) }) }));
 const role = ref<MemberTier>(`owner`);
@@ -279,6 +279,31 @@ describe(`an invite`, () => {
         unmount();
         await mount();
         expect(shown()).toContain(`https://localhost:47145/invite/tok`);
+    });
+});
+
+describe(`taking somebody's access away`, () => {
+    const remove = async (answer: object): Promise<void> => {
+        await openMember(`maintainer`);
+        invite.revoke.mockResolvedValue({ members: [] });
+        rpc.mockImplementation(async (procedure: string) => (procedure === `members.revoke` ? { members: [], ...answer } : answerRoster(procedure)));
+        buttonLabelled(`Remove`)?.click();
+        await settle();
+        buttonLabelled(`Remove access`)?.click();
+        await settle();
+        expect(invite.revoke).toHaveBeenCalledWith({ sandboxId: `s1`, email: `guest@example.com` });
+    };
+
+    it(`says what ended with it, and first which computers still let in may be theirs`, async () => {
+        await remove({ ended: { unnamed: [`old-laptop`], computers: [`guest-pc`], stopped: [`c1`, `c2`] } });
+        expect(shown()).toContain(`may be theirs: old-laptop`);
+        expect(shown()).toContain(`Disconnected: guest-pc. Stopped 2 chats`);
+    });
+
+    it(`says nothing where nothing did, as a sandbox from before it answers`, async () => {
+        await remove({});
+        expect(shown()).not.toContain(`Disconnected`);
+        expect(shown()).not.toContain(`may be theirs`);
     });
 });
 

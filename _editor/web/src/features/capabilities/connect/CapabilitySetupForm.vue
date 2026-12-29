@@ -80,7 +80,7 @@ const emit = defineEmits<{ notice: [NoticeModel | null]; dismiss: []; cancel: []
 // Stable for the page's life: each is one ref the page created once, so taking them out of the composable keeps them live.
 const { name, nameEdited, savedName, namePreview, nameHeld, nameProblem, values, attempted, shaking, pasteNotes, advancedOpen } = form;
 const { probeResult, finishName, finishField, onFieldInput, onFieldPaste, fieldAlarm, fieldQuiet, fieldChecked, fieldUrlFix, applyUrlFix } = form;
-const { fieldConfSummary, fieldPlaceholder, mainFields, advancedFields, versionToken, formSummary } = form;
+const { fieldConfSummary, fieldPlaceholder, fieldHeld, forgetHeld, mainFields, advancedFields, versionToken, formSummary } = form;
 const { auditable, updateFrom, submitLabel, changed, unsaved, liveEffects } = form;
 const { probing, canProbe, runProbe, failure: probeFailure } = probe;
 const { submit, submitting, run, locking, failedHere, refused, meter } = saving;
@@ -97,10 +97,12 @@ const fieldRow = (field: CapabilityField) => ({
     urlFix: fieldUrlFix(field),
     note: pasteNotes[field.key],
     summary: fieldConfSummary(field),
+    held: fieldHeld(field),
     onEdited: () => onFieldInput(field),
     onPasted: (event: ClipboardEvent) => onFieldPaste(field, event),
     onLeft: () => finishField(field),
     onFix: () => applyUrlFix(field),
+    onForget: () => forgetHeld(field),
 });
 
 // A card with a press of its own (a pairing, Allow) shows the by-hand Connect only once that way is taken.

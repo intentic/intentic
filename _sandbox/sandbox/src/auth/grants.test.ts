@@ -38,6 +38,13 @@ test.each<[string, string, string, string, string, Actor]>([
     expect(await admit({ [header]: "" }, openMethod, openPath)).toBeUndefined();
 });
 
+test("a sync token says what its computer was paired for, so what it is told can turn on it", async () => {
+    for (const files of ["sync", "mirror"] as const) {
+        const verifySync: GrantSources["verifySync"] = async () => ({ kind: "enrolled", id: "laptop", card: "", files });
+        expect(await admit({ "x-intentic-sync": "ist_laptop" }, "GET", "/ports", { verifySync })).toEqual({ admitted: true, actor: { kind: "tool", tool: "computer", reach: OWNER_REACH, files } });
+    }
+});
+
 // A store the daemon cannot read says nothing about the token: a 401 would send its holder off to re-pair or replace a
 // credential that was never withdrawn, so the answer is the retryable 503 the peer doors give.
 test("an unreadable sync or control store answers as unavailable, never as unauthorized", async () => {

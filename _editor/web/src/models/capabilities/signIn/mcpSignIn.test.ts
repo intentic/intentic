@@ -33,12 +33,18 @@ it(`asks about an address once it settles, and answers only for the address the 
         const asked: string[] = [];
         const address = ref(`https://mcp.linear.app/m`);
         const { result, stop } = inSetup(() =>
-            useMcpAuth(() => address.value, {
-                check: async (url) => {
-                    asked.push(url);
-                    return OAUTH;
+            useMcpAuth(
+                () => address.value,
+                () => `linear`,
+                {
+                    check: async ({ url, keeping }) => {
+                        // Which connection the form edits: its address may have been shown without the key in it.
+                        expect(keeping).toBe(`linear`);
+                        asked.push(url);
+                        return OAUTH;
+                    },
                 },
-            }),
+            ),
         );
         jest.advanceTimersByTime(300);
         address.value = `https://mcp.linear.app/mcp`;

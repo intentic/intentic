@@ -67,7 +67,7 @@ test("strict threshold; only text changes, with original retention and accounted
     expect(output.content[1]).toBe(image);
     expect(output.content[2]).toBe(resource);
     expect(output.isError).toBe(true);
-    const path = join(opts.logsDir, "raw-output", "mcp-test.log");
+    const path = join(opts.logsDir, "raw-output", "mcp-conversation-test.log");
     expect(readFileSync(path, "utf8")).toBe(long);
     expect(textOf(output)).toContain(`full: retrieve-output ${path} [pattern]`);
     expect(textOf(output)).toContain("line 0:");
@@ -114,7 +114,7 @@ test("snapshots keep refs at both ends and name browser_find", () => {
     expect(output).toContain("[ref=e1799]");
     expect(output).not.toContain("[ref=e900]");
     expect(output).toContain("browser_find");
-    expect(readFileSync(join(opts.logsDir, "raw-output", "mcp-test.log"), "utf8")).toBe(tree);
+    expect(readFileSync(join(opts.logsDir, "raw-output", "mcp-conversation-test.log"), "utf8")).toBe(tree);
 });
 
 test("omitted errors survive; failed storage leaves the original", () => {
@@ -141,7 +141,7 @@ test("a secret is masked before the result is cut and its original kept", async 
     const output = await hooked("mcp__diagnostics__logs", result(`${long}\nprivate-credential-value`), opts, async () => [{ name: "test", value: "private-credential-value", source: "sandbox" }]);
     expect(JSON.stringify(output)).toContain("retrieve-output");
     expect(JSON.stringify(output)).not.toContain("private-credential-value");
-    expect(readFileSync(join(opts.logsDir, "raw-output", "mcp-test.log"), "utf8")).toBe(`${long}\n` + `{{` + `secret:test}}`);
+    expect(readFileSync(join(opts.logsDir, "raw-output", "mcp-conversation-test.log"), "utf8")).toBe(`${long}\n` + `{{` + `secret:test}}`);
 });
 
 test("the HTTP door cleans a device's result, unless the turn's own hook will", async () => {
@@ -155,7 +155,7 @@ test("MCP retention saves a complete original beyond the shell per-file ceiling"
     const original = `start\n${"x".repeat(2_100_000)}\nend`;
     const output = cleanMcpResult("mcp__diagnostics__logs", result(original), opts);
     expect(textOf(output)).toContain("retrieve-output");
-    expect(readFileSync(join(opts.logsDir, "raw-output", "mcp-test.log"), "utf8")).toBe(original);
+    expect(readFileSync(join(opts.logsDir, "raw-output", "mcp-conversation-test.log"), "utf8")).toBe(original);
 });
 
 /* WHAT THE CLI WOULD NOT HAND ITS HOOK. Claude Code sizes an MCP result inside the call, before PostToolUse: one over its
@@ -177,7 +177,7 @@ test.each([{ arm: "cleaned", holdout: 0 }, { arm: "held out", holdout: 1 }])(
         expect(readFileSync(path, "utf8")).toBe(deviceOutput);
         // It may seal the result as outside content, but cuts nothing again: no second copy kept, no second row counted.
         expect(JSON.stringify(await hooked("mcp__devices__run_command", cut, opts))).toContain(`chars cut · full: retrieve-output ${path} [pattern]`);
-        expect(readdirSync(join(opts.logsDir, "raw-output"))).toEqual(["mcp-test.log"]);
+        expect(readdirSync(join(opts.logsDir, "raw-output"))).toEqual(["mcp-conversation-test.log"]);
         expect(readFileSync(join(opts.logsDir, "filter-stats.jsonl"), "utf8").trim().split("\n")).toHaveLength(1);
     },
 );
@@ -198,7 +198,7 @@ test("the held-out arm, a cleaner set without the cap and cleaners off still com
         const opts = { ...options(), ...arm };
         const shown = textOf(cleanMcpResult("mcp__devices__run_command", result(deviceOutput), opts));
         expect(shown.length).toBeLessThanOrEqual(MCP_RESULT_CHARS);
-        expect(shown).toContain(`full: retrieve-output ${join(opts.logsDir, "raw-output", "mcp-test.log")} [pattern]`);
-        expect(readFileSync(join(opts.logsDir, "raw-output", "mcp-test.log"), "utf8")).toBe(deviceOutput);
+        expect(shown).toContain(`full: retrieve-output ${join(opts.logsDir, "raw-output", "mcp-conversation-test.log")} [pattern]`);
+        expect(readFileSync(join(opts.logsDir, "raw-output", "mcp-conversation-test.log"), "utf8")).toBe(deviceOutput);
     }
 });

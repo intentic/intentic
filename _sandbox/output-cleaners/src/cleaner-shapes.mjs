@@ -42,6 +42,16 @@ export const multilineParts = (value) => {
     return [...lines, ...entries.flatMap((entry) => entry.split("\n"))];
 };
 
+// [name, value] for every string a vault file holds, each named `<id>/<field>`. A field that holds more than a secret (a
+// server's address, a block of headers) is kept beside the secrets in it, each as `<field>/<place>`: those are its values
+// here, since the rest of it is what a reader has to see, and is all over ordinary output. Shared by the terminal and the
+// daemon's registry.
+export const vaultValues = (vault) =>
+    Object.entries(vault).flatMap(([id, row]) => {
+        const fields = row === null || typeof row !== "object" ? [] : Object.entries(row).filter(([, value]) => typeof value === "string");
+        return fields.filter(([field]) => !fields.some(([part]) => part.startsWith(`${field}/`))).map(([field, value]) => [`${id}/${field}`, value]);
+    });
+
 // A command line as the shell splits it, for the stages that read what a command ran (test-digest.mjs).
 
 // Words that open a compound command, a group or a negation: a line holding one is not split here.

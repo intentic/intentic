@@ -4,16 +4,20 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { ListenerDeliverSchema } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import type { AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import { unstubbed } from "@intentic/testing";
 import { type RestartResume, restartResume } from "../../agent/run/turn/recovery/restart-resume-policy.js";
 import type { Services } from "../../composition.js";
+import { liveRunOf } from "../../conversations/actor/conversation-holdings.js";
+import type { PersistedAgent } from "../../conversations/registry/agents-store.js";
 import type { TurnStarter } from "../../seams/turn-starter.js";
 import { drivenBy } from "../../seams/turn-starter.testing.js";
-import type { JournalledFire } from "../../store/journals/turn-journal.js";
+import type { TranscriptAgent } from "../../sessions/agent-transcript.js";
+import { fileTranscriptRecord } from "../../sessions/transcript-record.js";
 import { automationServices } from "../automation-daemon.testing.js";
 import { fileAutomationsStore } from "../automations-store.js";
-import { automationInboxesInFlight, interruptedFiresInFlight, recoverCutFires } from "../fire-resume.js";
+import { automationInboxesInFlight, cutFiresOf, interruptedFiresInFlight, recoverCutFires } from "../fire-resume.js";
 import { settingsResume } from "../../agent/run/turn/recovery/cut-turns.testing.js";
 import { recoverKinds } from "../../seams/restart/in-flight.testing.js";
 
@@ -27,6 +31,16 @@ export interface TestDaemon {
     readonly crash: () => void;
     // What reached the `webchat` channel's gateway (`/deliver`): an answer no live stream carried, as the visitor gets it.
     readonly delivered: () => readonly { readonly channelId: string; readonly text: string }[];
+    // A conversation's record as it is on disk.
+    readonly rows: (conversationId: string) => Promise<readonly TranscriptRow[]>;
+}
+
+// What a daemon does besides its wakes: `takesSteers`, whether a running turn takes words said into it (drawn as its own
+// rows, as the real door draws them), which none does unless a suite asks; `registry`, the conversations on its record.
+interface DaemonTraits {
+    readonly crashAt?: CrashPoint;
+    readonly takesSteers?: boolean;
+    readonly registry?: readonly PersistedAgent[];
 }
 
 // The chat channel's gateway, as the extension that owns a listener runs one: a manifest baked where the inventory reads
@@ -88,7 +102,7 @@ const never = new Promise<never>(() => undefined);
 // Where a test kills the daemon mid-step: before or after a manifest write, answering true for the call to die at.
 export type CrashPoint = (method: keyof Services["automations"], phase: "before" | "after") => boolean;
 
-export const daemonOn = (root: string, wake: TurnStarter["stream"], crashAt: CrashPoint = () => false): TestDaemon => {
+export const daemonOn = (root: string, wake: TurnStarter["stream"], { crashAt = () => false, takesSteers = false, registry = [] }: DaemonTraits = {}): TestDaemon => {
     let crashed = false;
     const gateway = chatGateway(root);
     const store = fileAutomationsStore(join(root, "automations.json"), join(root, "automation-runs.json"));
@@ -114,20 +128,37 @@ export const daemonOn = (root: string, wake: TurnStarter["stream"], crashAt: Cra
         recordWatch: (id, next) => alive("recordWatch", () => store.recordWatch(id, next)),
         onSaved: (listener) => store.onSaved(listener),
     };
+    const record = fileTranscriptRecord(join(root, "history"));
     const services = automationServices({
         root,
+        registry,
         // The one extension installed is the chat's, whose gateway takes the answers no live stream carried.
         extensionsDir: gateway.extensionsDir,
         over: {
             automations,
+            // The real record, so what a boot writes of a cut run is there to be read, by a test and by the next boot.
+            transcripts: unstubbed<Services["transcripts"]>("transcripts", {
+                append: (agent: TranscriptAgent, rows: readonly TranscriptRow[]) => record.append(agent.id, rows),
+                count: (agent: TranscriptAgent) => record.count(agent.id),
+                page: (agent: TranscriptAgent, window = {}) => record.window(agent.id, window),
+                read: (agent: TranscriptAgent) => record.read(agent.id),
+            }),
             serviceProcesses: unstubbed<Services["serviceProcesses"]>("serviceProcesses", { listeningPortOf: async () => gateway.port() }),
         },
     });
     const driven = drivenBy(services, wake);
-    // A message steered into a running turn is refused, so it waits for a fire of its own like one the turn cannot take.
-    const refusingSteers = unstubbed<Services>("services", { ...driven, turns: { ...driven.turns, steer: async () => false } });
+    // A message steered into a running turn that takes none waits for a fire of its own.
+    const steer: TurnStarter["steer"] = async (conversationId, { text }) => {
+        const live = liveRunOf(driven.conversations, conversationId);
+        if (!takesSteers || live === undefined || live.done) {
+            return false;
+        }
+        live.push({ kind: "steer", text, sentAt: Date.now(), voice: "sandbox" });
+        return true;
+    };
     return {
-        services: refusingSteers,
+        services: unstubbed<Services>("services", { ...driven, turns: { ...driven.turns, steer } }),
+        rows: (conversationId) => record.read(conversationId),
         crash: () => {
             crashed = true;
         },
@@ -138,8 +169,7 @@ export const daemonOn = (root: string, wake: TurnStarter["stream"], crashAt: Cra
 // The boot's recovery of the fires a restart cut (fire-resume.ts, interruptedFiresInFlight), over what the journal holds
 // now, at a clock of the suite's own; with no answer given, the setting's alone decides.
 export const resumeInterruptedFires = async (services: Services, now: number = Date.now(), policy?: RestartResume): Promise<void> => {
-    const left = (await services.turnJournal.list()).filter((entry): entry is JournalledFire => entry.kind === "automation");
-    await recoverCutFires(services, left, policy ?? (await settingsResume(services)), now);
+    await recoverCutFires(services, cutFiresOf(await services.turnJournal.list()), policy ?? (await settingsResume(services)), now);
 };
 
 // The boot's automation kinds, read and recovered in the order bootstrap/restart/in-flight-kinds.ts lists them, under a policy that
@@ -153,6 +183,16 @@ export const hangingWake =
     async function* (input) {
         turns.push(input);
         yield { kind: "session", sessionId: `sess-${turns.length}` };
+        await never;
+    };
+
+// A turn that says `words` and then never ends.
+export const dyingWake =
+    (turns: AgentTurn[], words: string): TurnStarter["stream"] =>
+    async function* (input) {
+        turns.push(input);
+        yield { kind: "session", sessionId: `sess-${turns.length}` };
+        yield { kind: "delta", text: words };
         await never;
     };
 

@@ -15,6 +15,7 @@ import { type MintedProvider, type MintedVariant, mintedVariant, providerSpec, t
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
+import { publicAddress } from "../../../endpoints/address-credentials.js";
 import { anthropicSignIn, isDeepSeek, isMistral, parseHeaders, unversionedBase, versionedBase } from "../../../endpoints/endpoint-config.js";
 import { endpointModelId } from "../../../endpoints/endpoint-translator.js";
 import { type ModelEndpoint, modelEndpoint, type ModelEndpointDeps } from "../../../endpoints/model-endpoints.js";
@@ -383,7 +384,7 @@ const notServing = ({ id, config, managed }: ModelEndpoint): RouteRefusal => ({
     message:
         managed
             ? `${id} isn't serving yet, its model may still be downloading or loading. Check its card on the Connections page.`
-            : `${id} has published no models, check the server is running at ${config.baseUrl} and has a model loaded.`,
+            : `${id} has published no models, check the server is running at ${publicAddress(config.baseUrl)} and has a model loaded.`,
 });
 
 const resolveEndpointRoute = async (services: RouteDeps, provider: AgentProvider, id: string, loop: AgentLoop, pick: string | undefined): Promise<RouteResult> => {

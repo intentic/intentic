@@ -6,7 +6,9 @@ import { openDocument } from "../../store/open-document.js";
 // index the manifest is subject to, so reading or grepping the manifest never surfaces a credential. Not a barrier
 // against a shell: the daemon and agent already share a root container.
 
-// id -> {config key -> value}; an entry with no credentials keeps no row, not an empty object.
+// id -> {config key -> value}; an entry with no credentials keeps no row, not an empty object. A key with more than a
+// credential in it (an address, a block of headers) is kept whole and has each one again under `<key>/<place>`, empty
+// where it says nothing secret (secret-fields.ts `vaultRowOf`).
 const SecretValuesSchema = z.record(z.string(), z.string());
 export type SecretVaultContents = Record<string, z.infer<typeof SecretValuesSchema>>;
 

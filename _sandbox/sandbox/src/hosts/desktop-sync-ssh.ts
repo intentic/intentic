@@ -5,9 +5,11 @@ import { undefinedIfMissing } from "@intentic/base/errors";
 import { type Pump, pumpTcpWebSocket } from "@intentic/base/ws-tcp-pump";
 import { upgradeWebSocket, type WebSocketLike } from "@hono/node-server";
 import { SshHostKeySchema } from "@intentic/sandbox-contract/schemas/devices";
+import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import type { WSContext } from "hono/ws";
 import type { WebSocket } from "ws";
 import type { Services } from "../composition.js";
+import { fileDigestOf, type Install, keyMaterialOf } from "./enrollment/install-records.js";
 
 // Desktop sync's SSH transport: a WebSocket on this daemon's own HTTPS surface, not a separate tunnel, carrying the
 // byte stream to the container's sshd. Guarded by the sync token (a grant, checked before this handler) and by sshd
@@ -47,10 +49,41 @@ const STREAM_PING_MS = 30_000;
 // Whether a stream is dead at its next ping: it has been pinged, and nothing (a frame or a pong) came after that ping.
 export const streamSilent = (heardAt: number, lastPingAt: number | undefined): boolean => lastPingAt !== undefined && heardAt < lastPingAt;
 
+/* A STREAM LASTS AS LONG AS WHAT LET IT IN (2026-12-29). The token is asked for once, as the stream opens, and sshd likewise
+   asks its key once: a computer whose access was taken back kept the shell it had open for as long as it liked. Every write
+   of the records looks at the open ones (file-access.ts `installRules`). One stays while the key it was let in by still
+   opens as much, so a computer that enrolls again, whose token is new, keeps the stream it has. */
+interface OpenStream {
+    // sha256 of the token it was opened with, or of the one its key's grant has since been given.
+    digest: string;
+    readonly end: () => void;
+}
+const streams = new Set<OpenStream>();
+
+const grantOf = (installs: readonly Install[], digest: string): Install["files"] => installs.find((held) => fileDigestOf(held) === digest)?.files;
+
+/** Closes the streams whose grant `next` no longer holds, or holds for the ports alone where it held the files. */
+export const endStreams = (current: readonly Install[], next: readonly Install[]): void => {
+    for (const stream of streams) {
+        const was = grantOf(current, stream.digest);
+        if (was === undefined) {
+            continue;
+        }
+        const held = next.find(({ files }) => files !== undefined && keyMaterialOf(files.key) === keyMaterialOf(was.key));
+        if (held === undefined || (was.mode === "sync" && held.files?.mode !== "sync")) {
+            stream.end();
+        } else {
+            stream.digest = fileDigestOf(held) ?? stream.digest;
+        }
+    }
+};
+
 // The sync token rides the x-intentic-sync header (a Node client can set one), so this route skips the query-ticket
 // machinery the terminal socket needs for a browser's header-less upgrade.
-export const createSyncSshRoute = (services: Pick<Services, "logger">) =>
-    upgradeWebSocket(() => {
+export const createSyncSshRoute = (services: Pick<Services, "hosts" | "logger">, port: number = SSHD_PORT) =>
+    upgradeWebSocket((c) => {
+        const digest = sha256Hex(c.req.header("x-intentic-sync") ?? "");
+        let stream: OpenStream | undefined;
         let socket: Socket | undefined;
         let pump: Pump | undefined;
         let pinger: NodeJS.Timeout | undefined;
@@ -65,6 +98,10 @@ export const createSyncSshRoute = (services: Pick<Services, "logger">) =>
             pinger = undefined;
             pump?.stop();
             pump = undefined;
+            if (stream !== undefined) {
+                streams.delete(stream);
+                stream = undefined;
+            }
             if (counted) {
                 counted = false;
                 active -= 1;
@@ -81,6 +118,19 @@ export const createSyncSshRoute = (services: Pick<Services, "logger">) =>
                 }
                 active += 1;
                 counted = true;
+                const end = (): void => {
+                    services.logger.info("sync ssh stream: the access it was let in on was taken back; closing it");
+                    ws.close(1008, "this computer's access was taken back");
+                    cleanup();
+                };
+                stream = { digest, end };
+                streams.add(stream);
+                // Taken back between the token being asked for and this: no write is coming that would look at it again.
+                void services.hosts.records().then(({ unreadable, value }) => {
+                    if (!unreadable && stream !== undefined && grantOf(value, stream.digest) === undefined) {
+                        end();
+                    }
+                });
 
                 // `.raw` is the real `ws` socket; WebSocketLike only types a subset, needed here for bufferedAmount.
                 const raw = ws.raw as unknown as WebSocket;
@@ -100,7 +150,7 @@ export const createSyncSshRoute = (services: Pick<Services, "logger">) =>
                     raw.ping();
                 }, STREAM_PING_MS);
                 pinger.unref?.();
-                const tcp = connect(SSHD_PORT, SSHD_HOST);
+                const tcp = connect(port, SSHD_HOST);
                 socket = tcp;
                 // Both directions through the pump the machine's end runs too (@intentic/base/ws-tcp-pump): binary frames
                 // only, and backpressure each way, pausing this `ws` socket while sshd is slow to take its bytes.

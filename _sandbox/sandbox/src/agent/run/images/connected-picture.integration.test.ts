@@ -6,7 +6,7 @@ import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities
 import { unstubbed } from "@intentic/testing";
 import type { AsIsRequest, SealedRequest } from "../../../privacy/privacy-shield.js";
 import { type ConnectedPictureDeps, drawOnConnection } from "./connected-picture.js";
-import { IMAGEGEN } from "./picture-file.js";
+import { IMAGEGEN } from "../../../browser/cast/media-shelf.js";
 import type { PictureAsk } from "./picture-job.js";
 
 // One picture asked of a connection's image model, against a server that is a function: what each kind of server is sent,

@@ -6,7 +6,7 @@ import {
     MemberEmailSchema,
     MemberGrantInputSchema,
     MemberSelfSchema,
-    MembersListSchema,
+    MembersChangedSchema,
     MembersRosterSchema,
 } from "../schemas/members.js";
 import { OkSchema } from "../schemas/shared.js";
@@ -37,20 +37,21 @@ export const membersContract = {
             path: "/members",
             summary: "Give somebody access, or change what they have",
             description:
-                "Writes one person's whole row and answers the roster after it. The tier sent must be the one the access makes. Their open connections close, so the next one is held to the new access. Name the revision you read their row at, and a row changed since by somebody else is refused with how it now stands instead of being written over.",
+                "Writes one person's whole row and answers the roster after it. The tier sent must be the one the access makes. Their open connections close, so the next one is held to the new access; where it is a lower tier, so does what they no longer hold: a computer they paired for more, and their agents' running turns, named in the answer. Name the revision you read their row at, and a row changed since by somebody else is refused with how it now stands instead of being written over.",
         })
         .input(MemberGrantInputSchema)
-        .output(MembersListSchema)
+        .output(MembersChangedSchema)
         .errors({ CONFLICT: { status: 409, message: "their access changed since it was read", data: MemberConflictSchema } }),
     revoke: roster
         .route({
             method: "DELETE",
             path: "/members",
             summary: "Take somebody's access back",
-            description: "Removes the person from the roster, closes what they had open, and answers the roster after it.",
+            description:
+                "Removes the person from the roster, closes what they had open, cuts off the computers they paired, stops the turns running for them, and answers the roster after it with what was ended.",
         })
         .input(MemberEmailSchema)
-        .output(MembersListSchema),
+        .output(MembersChangedSchema),
     self: own
         .route({
             method: "GET",

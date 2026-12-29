@@ -3061,6 +3061,8 @@
             "invalidTokens": "Saisissez un nombre entier de tokens ({min}–{max}).",
             "invalidUrl": "Saisissez une URL valide (p. ex. https://…).",
             "keepStored": "•••• déjà défini, vide le conserve",
+            "headersSet": "Définis : {names}",
+            "addressKeyKept": "Sa clé est enregistrée et n'est pas affichée. Une adresse avec une nouvelle clé la remplace.",
             "nameNoLatin": "Ce nom ne contient aucune lettre latine ni aucun chiffre utilisable. Essayez un nom romanisé.",
             "nameRequired": "Le nom est obligatoire.",
             "saveChanges": "Enregistrer les modifications"
@@ -7833,6 +7835,9 @@
             "commandPolicy": "Politique de sécurité : {what}",
             "hookSet": "Hooks Claude Code",
             "hookCount": "{count} hook | {count} hooks",
+            "serverSet": "Serveurs MCP du projet",
+            "hooksAndServers": "Hooks et serveurs MCP",
+            "serverCount": "{count} serveur | {count} serveurs",
             "stack": "{stack} sur {device}",
             "secretCount": "{count} secret | {count} secrets",
             "secretNames": "Secrets autorisés",
@@ -10882,6 +10887,9 @@
             "clearingRecordFailed": "L'accès est révoqué sur le sandbox, mais la suppression de son enregistrement a échoué.",
             "invitingWhom": "Invitation de {email}",
             "revokingWhom": "Révocation de l'accès de {email}",
+            "endedUnnamed": "Encore connectés, et peut-être à cette personne : {names}. Si c'est le cas, retirez-les dans Appareils.",
+            "endedComputers": "Déconnecté : {names}.",
+            "endedChats": "{count} conversation qui travaillait pour cette personne a été arrêtée. | {count} conversations qui travaillaient pour cette personne ont été arrêtées.",
             "signingOthersOut": "Déconnexion des autres navigateurs",
             "people": "Personnes",
             "addPerson": "Ajouter une personne",
@@ -18053,7 +18061,7 @@
         },
         "usePushFlow": {
             "pushedAndPulledIn": "{what} poussé(s) · {count} récupéré | {what} poussé(s) · {count} récupérés",
-            "hookSkipped": "hook ignoré",
+            "pushedHookSkipped": "Poussé sans hook",
             "hookSkippedWhy": {
                 "private": "Hook ignoré : un agent a pu l'écrire tant que les conversations peuvent être privées",
                 "invitee": "Hook ignoré : un agent a pu l'écrire pour une personne sans accès complet"

@@ -1,20 +1,23 @@
-import { readlink } from "node:fs/promises";
+import { readlink, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { HookCallbackMatcher, HookEvent } from "@anthropic-ai/claude-agent-sdk";
+import { HISTORY_ROOT } from "@intentic/constants";
 import { type Fence, fenceAllows, fenceReaches, isSandboxPath } from "@intentic/sandbox-contract/policy/fence-paths";
 import { z } from "zod";
 import { EDIT_TOOL_NAMES, editedPath } from "../rules/edit-tools.js";
 import { DEPENDENCY_DIRS, inWorktree, MAIN_MOUNT, type WorktreeMapping } from "../workload/worktree-paths.js";
 import type { TurnRole } from "./roles.js";
+import { type CopyLook, type CopyPlaces, copyAt } from "./workspace-copies.js";
 
 // Enforces a turn's fence and its `sandbox` scope as a PreToolUse hook, the point a path is a fact, not an
 // intention; it doesn't stop a shell, which computes its own paths (that's what `shell` gates). Hooks fire under
-// bypassPermissions, the only layer left for an unattended turn. Only paths inside the workspace are judged.
+// bypassPermissions, the only layer left for an unattended turn. Outside the workspace only the places that hold it again
+// are judged (workspace-copies.ts), and those only for a role with folders.
 //
 // 2026-12-29: until then a path was judged by its text, read from the workspace's root, and a search with no path not at
-// all, so a role kept to one folder read the others: by `../finance` from the folder it started in, through a link, and
-// with one Grep that named no path.
+// all, so a role kept to one folder read the others: by `../finance` from the folder it started in, through a link, with
+// one Grep that named no path, and in another conversation's checkout on the history volume.
 
 // Tools that search or list a folder, and cover the one they run in when they name none.
 const SEARCH_TOOL_NAMES = ["Glob", "Grep", "LS"] as const;
@@ -35,6 +38,8 @@ export interface RoleScope {
     readonly root?: string;
     // The turn's own checkout, for one that has it: the root above is this on the daemon's disk, where links are read.
     readonly checkout?: WorktreeMapping;
+    // Where else the machine holds the workspace, and what of it this turn was handed; absent, the history volume alone.
+    readonly copies?: CopyPlaces;
     // The turn's resolved fence: the role's own folders already narrowed by the one its starter holds. Undefined is the
     // whole workspace; an EMPTY list is a real fence that admits nothing, which is why this is not a plain array.
     readonly fence: Fence;
@@ -44,7 +49,11 @@ export interface RoleScope {
 
 // Scope a role asks for; undefined when it asks for nothing, so an unconfigured workspace pays for no hook.
 // A conversation a fenced person opened is bounded here even when its role names no folder at all.
-export const roleScopeOf = (role: TurnRole, cwd: string, place: Pick<RoleScope, "start" | "root" | "checkout"> = {}): RoleScope | undefined => {
+export const roleScopeOf = (
+    role: TurnRole,
+    cwd: string,
+    place: Pick<RoleScope, "start" | "root" | "checkout" | "copies"> = {},
+): RoleScope | undefined => {
     if (role.fence === undefined && role.powers.sandbox) {
         return undefined;
     }
@@ -60,6 +69,8 @@ export interface FileCall {
     readonly cwd?: string | undefined;
     // What it touches, when the runtime reads that better than the input's own fields say it.
     readonly paths?: readonly string[] | undefined;
+    // The runtime's session it was made in, whose own saved outputs it may read; as its terminal's session is named from.
+    readonly session?: string | undefined;
 }
 
 // A glob's first segment with one of these names no folder; `(group)` and `@scope` alone are ordinary folder names.
@@ -114,6 +125,7 @@ const readingsOf = (path: string, from: string): ReadonlySet<string> => {
 const namesOf = (scope: RoleScope): string[] =>
     [scope.cwd, scope.root, scope.checkout?.root, scope.checkout?.worktree, MAIN_MOUNT].filter((name) => name !== undefined);
 
+// By the text alone: `..` is left for whoever follows the path (landing below).
 const isInside = (folder: string, path: string): boolean => path === folder || path.startsWith(folder.endsWith("/") ? folder : `${folder}/`);
 
 // The path from a root to a target, or undefined when it lies outside it. Judged by segment: a first segment of `..`
@@ -138,6 +150,24 @@ const onDisk = (scope: RoleScope, path: string): string =>
     isInside(MAIN_MOUNT, path)
         ? join(scope.root ?? scope.checkout?.root ?? scope.cwd, path.slice(MAIN_MOUNT.length))
         : inWorktree(path, scope.checkout);
+
+const copiesOf = (scope: RoleScope): CopyPlaces => scope.copies ?? { history: HISTORY_ROOT };
+
+// The roots that are themselves links, and where each leads: a hosted machine keeps /work and /history on its one volume
+// (docker-entrypoint.sh), where every file of theirs has a second full path.
+const linkedRoots = async (scope: RoleScope): Promise<readonly { readonly root: string; readonly real: string }[]> => {
+    const { history, auth } = copiesOf(scope);
+    const roots = [...namesOf(scope), history, ...(auth === undefined ? [] : [auth])].filter((root) => root !== "");
+    // a root that is not there is only its own name
+    const found = await Promise.all(roots.map(async (root) => ({ root, real: await realpath(root).catch(() => root) })));
+    return found.filter(({ root, real }) => real !== root);
+};
+
+// A path under where a root leads, by the root's own name.
+const byRoot = async (scope: RoleScope, path: string): Promise<string> => {
+    const under = (await linkedRoots(scope)).find(({ real }) => isInside(real, path));
+    return under === undefined ? path : `${under.root}${path.slice(under.real.length)}`;
+};
 
 // As many as Linux follows before it gives up on a path (ELOOP).
 const MAX_LINKS = 40;
@@ -175,8 +205,9 @@ const landing = async (scope: RoleScope, path: string, followed = 0): Promise<st
     return at;
 };
 
-// Another name for any folder of the machine, by a process's own root or working folder: no folder of the role's needs it.
-const PROCESS_FOLDER = /^\/proc\/.+\/(?:root|cwd)(?:\/|$)/u;
+// Another name for any file of the machine, by a process's own root, working folder or open files: no folder of the role's
+// needs it.
+const PROCESS_FOLDER = /^\/proc\/.+\/(?:root|cwd|fd)(?:\/|$)/u;
 
 // What one reading of a path comes to: `spelled` and `landed` are workspace-relative, "" being the whole workspace.
 interface Place {
@@ -184,25 +215,65 @@ interface Place {
     readonly landed: string;
 }
 
-// The place a path names, "unjudged" outside the workspace. A path spelled outside it is not followed: the links from there
-// are the daemon's own (a session's saved output, a skill's folder), and what they show is not this setting's question.
-const placeOf = async (scope: RoleScope, tool: string, path: string): Promise<Place | "unjudged"> => {
-    const whole = { spelled: "", landed: "" };
+// A path outside the workspace that shows it again, as the refusal names it.
+interface Copy {
+    readonly copy: string;
+}
+
+const WHOLE: Place = { spelled: "", landed: "" };
+
+// Where the daemon links a runtime's skills in its home folder to (store/skills/claude-skills.ts).
+const SKILL_FOLDERS = [".agents", ".claude"];
+
+// The place a path spelled outside the workspace names: the workspace or a place that holds it again, where it is one or
+// its links lead to one. A skill is neither: what it shows is not this setting's question, any more than the rest of the
+// machine is.
+const outsidePlace = async (scope: RoleScope, look: CopyLook, path: string): Promise<Place | Copy | "unjudged"> => {
     const folded = resolve(path);
-    if (PROCESS_FOLDER.test(folded)) {
-        return whole;
+    const linked = await linkedRoots(scope);
+    // A search from above the workspace covers it.
+    const covers = (end: string): boolean =>
+        look.search && [...namesOf(scope), ...linked.map(({ real }) => real)].some((name) => isInside(end, name));
+    if (covers(folded)) {
+        return WHOLE;
     }
-    const spelled = workspaceRelative(scope, folded);
-    const end = spelled === undefined ? folded : await landing(scope, path);
-    if (end === undefined) {
-        return whole;
+    const at = copyAt(copiesOf(scope), folded, look);
+    if (at !== undefined) {
+        return at === "own" ? "unjudged" : { copy: folded };
+    }
+    const end = await byRoot(scope, (await landing(scope, path)) ?? folded);
+    if (covers(end)) {
+        return WHOLE;
     }
     const landed = workspaceRelative(scope, end);
     if (landed !== undefined) {
-        return { spelled: spelled ?? landed, landed };
+        return fenceAllows(SKILL_FOLDERS, landed) ? "unjudged" : { spelled: landed, landed };
     }
-    // A search from above the workspace covers it.
-    return SEARCH_TOOLS.has(tool) && namesOf(scope).some((name) => isInside(end, name)) ? whole : "unjudged";
+    return copyAt(copiesOf(scope), end, look) === "other" ? { copy: `${folded} (a link to ${end})` } : "unjudged";
+};
+
+// The place a path names, "unjudged" where the setting has nothing to say.
+const placeOf = async (scope: RoleScope, look: CopyLook, named: string): Promise<Place | Copy | "unjudged"> => {
+    const path = await byRoot(scope, named);
+    const folded = resolve(path);
+    if (PROCESS_FOLDER.test(folded)) {
+        return WHOLE;
+    }
+    const spelled = workspaceRelative(scope, folded);
+    if (spelled === undefined) {
+        return outsidePlace(scope, look, path);
+    }
+    const leads = await landing(scope, path);
+    if (leads === undefined) {
+        return WHOLE;
+    }
+    const end = await byRoot(scope, leads);
+    const landed = workspaceRelative(scope, end);
+    if (landed !== undefined) {
+        return { spelled, landed };
+    }
+    const outside = await outsidePlace(scope, look, end);
+    return typeof outside === "object" && "copy" in outside ? { copy: `${spelled} (a link to ${outside.copy})` } : outside;
 };
 
 // Whether a path is inside a dependency tree the fence's folders resolve through from above.
@@ -246,7 +317,10 @@ const folderRefusal = (scope: RoleScope, tool: string): string => {
     return `This role works inside ${folders.join(", ")}, that path is outside it.${search}`;
 };
 
-const placeRefusal = async (scope: RoleScope, tool: string, place: Place): Promise<string | undefined> => {
+const placeRefusal = async (scope: RoleScope, tool: string, place: Place | Copy): Promise<string | undefined> => {
+    if ("copy" in place) {
+        return `${place.copy}: ${folderRefusal(scope, tool)}`;
+    }
     const { spelled, landed } = place;
     const said = `${landed === "" ? "the whole workspace" : spelled === landed ? spelled : `${spelled} (a link to ${landed})`}: `;
     if (!scope.sandbox && WRITE_TOOLS.has(tool) && (isSandboxPath(spelled) || isSandboxPath(landed))) {
@@ -264,8 +338,9 @@ const sandboxRefusal = (scope: RoleScope, tool: string, path: string): string | 
 /**
  * The fence's answer for one call, whatever runtime made it: the refusal sentence when a file tool points at a path the
  * role may not touch, else undefined. One function for the Claude Code hook below and for every other runtime's gate
- * (runtimes/daemon-tools/policy-gate.ts), so a role's folders bind the same way on every loop. Only paths inside the
- * workspace are judged, each from the folder the call runs in and by where it lands once its links are followed.
+ * (runtimes/daemon-tools/policy-gate.ts), so a role's folders bind the same way on every loop. A path is judged from the
+ * folder the call runs in and by where it lands once its links are followed: inside the workspace, or in a place that holds
+ * it again.
  */
 export const scopeRefusal = async (scope: RoleScope, call: FileCall): Promise<string | undefined> => {
     if (!FENCED_TOOLS.includes(call.tool)) {
@@ -281,7 +356,7 @@ export const scopeRefusal = async (scope: RoleScope, call: FileCall): Promise<st
             continue;
         }
         for (const reading of readingsOf(path, from)) {
-            const place = await placeOf(scope, call.tool, reading);
+            const place = await placeOf(scope, { search: SEARCH_TOOLS.has(call.tool), session: call.session }, reading);
             const refused = place === "unjudged" ? undefined : await placeRefusal(scope, call.tool, place);
             if (refused !== undefined) {
                 return refused;
@@ -290,6 +365,16 @@ export const scopeRefusal = async (scope: RoleScope, call: FileCall): Promise<st
     }
     return undefined;
 };
+
+// The refusal of one file, asked by its absolute path.
+export type FileRefusal = (path: string) => Promise<string | undefined>;
+
+/**
+ * The fence for a tool of the daemon's own that is handed a file's path (a page shown from a file, a picture drawn after
+ * another): the refusal the runtime's Read or Write of that file would get. Absent where no folders bound the turn.
+ */
+export const fileRefusalOf = (scope: RoleScope | undefined, tool: "Read" | "Write"): FileRefusal | undefined =>
+    scope?.fence === undefined ? undefined : (path) => scopeRefusal(scope, { tool, input: {}, paths: [path] });
 
 export const roleScopeHooks = (scope: RoleScope): Partial<Record<HookEvent, HookCallbackMatcher[]>> => ({
     PreToolUse: [
@@ -300,7 +385,12 @@ export const roleScopeHooks = (scope: RoleScope): Partial<Record<HookEvent, Hook
                     if (input.hook_event_name !== "PreToolUse") {
                         return {};
                     }
-                    const reason = await scopeRefusal(scope, { tool: input.tool_name, input: input.tool_input, cwd: input.cwd });
+                    const reason = await scopeRefusal(scope, {
+                        tool: input.tool_name,
+                        input: input.tool_input,
+                        cwd: input.cwd,
+                        session: input.session_id,
+                    });
                     return reason === undefined
                         ? {}
                         : { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } };

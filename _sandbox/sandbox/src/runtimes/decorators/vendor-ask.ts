@@ -1,4 +1,4 @@
-import { isAbsolute, resolve } from "node:path";
+import { resolve } from "node:path";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { z } from "zod";
 import { EventQueue } from "../../agent/run/event-queue.js";
@@ -44,18 +44,11 @@ export const askProgramOf = (input: VendorToolInput, fallback?: string | null): 
 
 /**
  * Where the asked command runs: the directory the vendor's tool input names, read against `base` when relative, else
- * `base`. Undefined leaves the gate on the turn's own cwd, which it already carries.
+ * `base`. Undefined leaves the gate on the turn's own cwd, which it already carries and reads a relative one against.
  */
 export const askCwdOf = (input: VendorToolInput, base?: string): string | undefined => {
     const named = input.cwd ?? input.workdir ?? input.dir_path ?? input.directory;
-    if (named === undefined) {
-        return base;
-    }
-    if (isAbsolute(named)) {
-        return named;
-    }
-    // A relative directory means something only against the one the vendor runs in; without it, the turn's own is safer.
-    return base === undefined ? undefined : resolve(base, named);
+    return named === undefined || base === undefined ? (named ?? base) : resolve(base, named);
 };
 
 export interface VendorAsk {
@@ -63,7 +56,7 @@ export interface VendorAsk {
     readonly tool: string;
     // What the classifier reads; an ask with none is never consulted.
     readonly program: string | undefined;
-    // Where the command runs, when the ask says; the gate falls back to the turn's cwd.
+    // Where the command runs, when the ask says; the gate falls back to the turn's cwd, and reads a relative one against it.
     readonly cwd?: string | undefined;
     // Whether the vendor offered a way to say no. Without one a consult could raise a card whose no nobody can enforce.
     readonly canRefuse: boolean;

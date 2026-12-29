@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { constants, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { insideRel } from "@intentic/base/contained";
 import { parseJsonOr } from "@intentic/base/json";
@@ -79,9 +79,11 @@ export interface WorkspaceMap {
 
 const posix = (path: string): string => path.split(sep).join("/");
 
+// Opened without waiting (which changes nothing about how a regular file reads): this runs on the daemon's one thread, and
+// a named pipe left at one of these names would otherwise hold it until something wrote to it. Read so, it is empty.
 const readIfPresent = (path: string): string | undefined => {
     try {
-        return readFileSync(path, "utf8");
+        return readFileSync(path, { encoding: "utf8", flag: constants.O_RDONLY | constants.O_NONBLOCK });
     } catch {
         return undefined;
     }

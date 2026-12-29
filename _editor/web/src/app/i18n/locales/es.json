@@ -3061,6 +3061,8 @@
             "invalidTokens": "Introduce un número entero de tokens ({min}–{max}).",
             "invalidUrl": "Introduce una URL válida (p. ej. https://…).",
             "keepStored": "•••• ya definido, vacío lo conserva",
+            "headersSet": "Definidas: {names}",
+            "addressKeyKept": "Su clave está guardada y no se muestra. Una dirección con una clave nueva la sustituye.",
             "nameNoLatin": "Este nombre no tiene letras latinas ni dígitos que usar. Prueba con un nombre romanizado.",
             "nameRequired": "El nombre es obligatorio.",
             "saveChanges": "Guardar cambios"
@@ -7833,6 +7835,9 @@
             "commandPolicy": "Política de seguridad: {what}",
             "hookSet": "Hooks de Claude Code",
             "hookCount": "{count} hook | {count} hooks",
+            "serverSet": "Servidores MCP del proyecto",
+            "hooksAndServers": "Hooks y servidores MCP",
+            "serverCount": "{count} servidor | {count} servidores",
             "stack": "{stack} en {device}",
             "secretCount": "{count} secreto | {count} secretos",
             "secretNames": "Secretos permitidos",
@@ -10882,6 +10887,9 @@
             "clearingRecordFailed": "El acceso ya no existe en el sandbox, pero no se pudo borrar el registro.",
             "invitingWhom": "Invitando a {email}",
             "revokingWhom": "Retirando el acceso a {email}",
+            "endedUnnamed": "Siguen conectados y pueden ser suyos: {names}. Si lo son, quítalos en Dispositivos.",
+            "endedComputers": "Desconectado: {names}.",
+            "endedChats": "Se detuvo {count} chat que trabajaba para esa persona. | Se detuvieron {count} chats que trabajaban para esa persona.",
             "signingOthersOut": "Cerrando la sesión en los demás navegadores",
             "people": "Personas",
             "addPerson": "Añadir persona",
@@ -18053,7 +18061,7 @@
         },
         "usePushFlow": {
             "pushedAndPulledIn": "Push hecho de {what} · {count} traído | Push hecho de {what} · {count} traídos",
-            "hookSkipped": "hook omitido",
+            "pushedHookSkipped": "Push sin hook",
             "hookSkippedWhy": {
                 "private": "Hook omitido: un agente pudo haberlo escrito mientras las conversaciones pueden ser privadas",
                 "invitee": "Hook omitido: un agente pudo haberlo escrito para alguien sin acceso total"

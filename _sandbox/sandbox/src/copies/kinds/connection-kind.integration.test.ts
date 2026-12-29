@@ -31,6 +31,7 @@ const quiet: ServiceOverrides = {
     probeAcpAgent: async () => {
         throw new Error("shop-agent: command not found");
     },
+    endpointModels: { models: async () => ({ models: [], default: "" }), voices: async () => [], forget: async () => {} },
 };
 
 const holding = async (...entries: readonly Capability[]): Promise<TestSandbox> => {
@@ -101,6 +102,36 @@ test("without credentials the card arrives empty and says so, and one that is he
     const kept = await carry(source, { kind: connectionKind(other.services), at: other }, "connection:fly", { credentials: false });
     expect(kept.placed.next).toBe(undefined);
     expect(await other.services.capabilities.get("fly")).toEqual(FLY("ours"));
+});
+
+// (2026-12-29) Extra headers and an address counted as the card's shape, so a key typed into either went with keys left out.
+test("a key typed into an address or an extra header stays behind with the others", async () => {
+    const gateway = (headers: string, password: string): Capability => ({
+        id: "gw",
+        kind: "endpoint",
+        config: { baseUrl: `https://shop:${password}@llm.shop.test/v1`, protocol: "openai", headers },
+    });
+    const theirs = gateway("X-Title: Shop\nX-Auth: header-theirs", "address-theirs");
+    const ours = gateway("X-Title: Shop\nX-Auth: header-ours", "address-ours");
+    const [from, to, other] = [await holding(theirs), await holding(), await holding(ours)];
+    const source = connectionKind(from.services);
+    expect(await itemOf(source, "connection:gw")).toMatchObject({ credentials: true });
+    const { packed, placed } = await carry(source, { kind: connectionKind(to.services), at: to }, "connection:gw", { credentials: false });
+    expect(JSON.stringify(packed.document)).not.toContain("theirs");
+    expect(placed.next).toEqual({ kind: "add-credential" });
+    expect(await to.services.capabilities.get("gw")).toEqual({
+        id: "gw",
+        kind: "endpoint",
+        config: { baseUrl: "https://llm.shop.test/v1", protocol: "openai", headers: "X-Title: Shop" },
+    });
+
+    const kept = await carry(source, { kind: connectionKind(other.services), at: other }, "connection:gw", { credentials: false });
+    expect(kept.placed.next).toBe(undefined);
+    expect(await other.services.capabilities.get("gw")).toEqual(ours);
+    // With keys it goes whole.
+    const whole = await carry(source, { kind: connectionKind(other.services), at: other }, "connection:gw");
+    expect(whole.placed.next).toBe(undefined);
+    expect(await other.services.capabilities.get("gw")).toEqual(theirs);
 });
 
 test("a sign-in its provider renews is made again here, and never sent to an address it was not made for", async () => {

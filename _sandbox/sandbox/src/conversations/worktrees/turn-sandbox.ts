@@ -4,7 +4,6 @@ import { mkdir, rm, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { randomBytes } from "node:crypto";
 import { STATE_DIR } from "@intentic/constants";
 import { MIRRORED_DIRS } from "@intentic/constants/mirror-roots";
 import { ROOM_SOCKET } from "@intentic/constants/memory-room";
@@ -25,6 +24,7 @@ import { type GitGuard, gitGuardOf, guardArgs, NO_GIT_GUARD } from "../../git/ja
 import type { FencedPlacement, IsolationAnchor, IsolationPlan } from "./isolation.js";
 import { currentBoot, prepareLayer, probeOverlay } from "./layers/overlay-layers.js";
 import { layerDirOf, siblingTargets } from "./mount-table.js";
+import { newSandboxDir, sandboxDirReleased } from "./sandbox-dirs.js";
 
 // Fence turns with unprivileged bubblewrap (no capabilities/user namespaces), private PID/proc and an allowlisted filesystem.
 // System paths are read-only with sensitive files masked; /work is writable but .git and folders outside the fence are hidden.
@@ -496,11 +496,14 @@ export const sandboxAvailable = (scratch: string): Promise<boolean> =>
 // Starts a fenced turn's sandbox and answers once it is up. Rejects on any failure with the sandbox torn down: a
 // fenced turn never runs in half of one.
 export const startSandboxAnchor = async (plan: FencedPlan, sources: SandboxSources = defaultSources()): Promise<IsolationAnchor> => {
-    const layout = sandboxLayout(join(plan.overlays, `sandbox-${randomBytes(4).toString("hex")}`));
+    const layout = sandboxLayout(newSandboxDir(plan.overlays));
     let teardownTask: Promise<void> | undefined;
     const teardown = (): Promise<void> => {
+        // Once nobody reads there any more: a job that ended with the sandbox has its code and output in it.
         // best effort, after a start that already failed; what stays behind is disk under the overlays.
-        teardownTask ??= rm(layout.dir, { recursive: true, force: true }).catch(() => undefined);
+        teardownTask ??= sandboxDirReleased(layout.dir)
+            .then(() => rm(layout.dir, { recursive: true, force: true }))
+            .catch(() => undefined);
         return teardownTask;
     };
     await mkdir(layout.tmp, { recursive: true, mode: 0o700 });

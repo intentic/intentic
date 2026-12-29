@@ -2,6 +2,7 @@ import { isVaulted } from "@intentic/sandbox-contract/policy/capability-secrets"
 import { makes } from "@intentic/sandbox-contract/models/endpoints/model-kinds";
 import type { EndpointConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import { opt } from "../../opt.js";
+import { headerNames, publicAddress } from "../../endpoints/address-credentials.js";
 import type { EndpointModels } from "../../endpoints/endpoint-catalog.js";
 import type { CapabilityHandler } from "../capability.js";
 
@@ -27,17 +28,20 @@ const servedWords = ({ models, others = [] }: EndpointModels): string | undefine
 // and status are the same probe, deliberately not fatal: the server being down yet is ordinary, so the config is stored
 // either way. The model count is the useful signal, not "connected".
 export const endpointHandler: CapabilityHandler = {
-    // The one rotatable credential; the header beside it is routing metadata the owner must read, not a secret.
+    // The one rotatable credential; a header beside it can hold another, which its form replaces with the rest of them.
     secret: (config) => ((config as EndpointConfig).apiKey !== undefined ? "apiKey" : undefined),
-    // URL and protocol travel as-is (what the entry renders, what a user checks on failure); headers and the Reasoning
-    // field travel too; the key becomes hasSecret, and its last four characters where it is long enough to spare them
-    // (the row a provider's card draws for it reads "API key ··a3f9").
+    // URL and protocol travel (what the entry renders, what a user checks on failure), the URL without a sign-in or key in
+    // it; the Reasoning field travels too; the headers become hasHeaders and their names, since an Authorization among them
+    // signs in as the key does; the key becomes hasSecret, and its last four characters where it is long enough to spare
+    // them (the row a provider's card draws for it reads "API key ··a3f9").
     echo: (config) => {
         const endpoint = config as EndpointConfig;
+        const names = headerNames(endpoint.headers ?? "");
         return {
-            baseUrl: endpoint.baseUrl,
+            baseUrl: publicAddress(endpoint.baseUrl),
             protocol: endpoint.protocol,
-            ...(endpoint.headers !== undefined ? { headers: endpoint.headers } : {}),
+            ...((endpoint.headers ?? "").trim() === "" ? {} : { hasHeaders: true }),
+            ...(names.length === 0 ? {} : { headerNames: names.join(", ") }),
             // The Reasoning field's text as it was typed, so the form shows back exactly what it holds.
             ...opt("reasoning", endpoint.reasoning),
             // The harness override's text likewise; left out it would be vaulted as a credential, and no turn could read it.

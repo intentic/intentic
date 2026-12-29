@@ -10,6 +10,7 @@ import { ATTACHMENTS_DIR } from "@intentic/sandbox-contract/state/workspace-stat
 import { SHOWN_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { z } from "zod";
 import type { Services } from "../../composition.js";
+import { holdForRetire } from "../../conversations/actor/retire-hold.js";
 import { forgetConversations } from "../../conversations/registry/archive.js";
 import { attachmentDirs, folderOf } from "../../sessions/conversation-purge.js";
 import { recordBlobNames } from "../../sessions/record/record-blob-names.js";
@@ -271,15 +272,26 @@ export const conversationsKind = (deps: ConversationsKindDeps): CopyKind => {
         },
         undo: async (_id, undo) => {
             const landed = (await pairsIn(join(UndoSchema.parse(undo).keep, "landed"))) ?? [];
-            const untouched = await Promise.all(
-                landed.map(async ([as, bytes]) =>
-                    !deps.conversations.running(as) && (await sizeOf(as)) === Number(bytes) ? deps.agents.entry(as) : undefined,
-                ),
-            );
-            const gone = untouched.filter((entry) => entry !== undefined);
-            // One gone on with here is somebody's now, and stays.
-            logger.info({ gone: gone.length, stay: landed.length - gone.length }, "copies: taking conversations out again");
-            await forgetConversations(deps, gone);
+            const held = new Map<string, () => void>();
+            try {
+                // Read once no turn can begin in it: one gone on with here is somebody's now, and stays.
+                for (const [as, bytes] of landed) {
+                    const hold = holdForRetire(deps, as, () => deps.agents.entry(as) !== undefined, true);
+                    if ("refusal" in hold) {
+                        continue;
+                    }
+                    held.set(as, hold.letGo);
+                    if ((await sizeOf(as)) !== Number(bytes)) {
+                        hold.letGo();
+                        held.delete(as);
+                    }
+                }
+                const gone = [...held.keys()].flatMap((as) => deps.agents.entry(as) ?? []);
+                logger.info({ gone: gone.length, stay: landed.length - gone.length }, "copies: taking conversations out again");
+                await forgetConversations(deps, gone);
+            } finally {
+                held.forEach((letGo) => letGo());
+            }
         },
     };
 };

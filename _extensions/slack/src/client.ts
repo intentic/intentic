@@ -1,5 +1,5 @@
 import { errorMessage } from "@intentic/base/errors";
-import { SocketModeClient } from "@slack/socket-mode";
+import { SocketModeClient, UnrecoverableSocketModeStartError } from "@slack/socket-mode";
 import { WebAPIPlatformError, WebClient } from "@slack/web-api";
 
 // One Web API client per configured Slack app, and how Slack reaches it, alive while the daemon reports an enabled
@@ -159,14 +159,34 @@ export const closeSlackConnection = async (id: string): Promise<void> => {
 // answer rather than the SDK's sentence around it; socket.start() throws the same error for apps.connections.open.
 export const slackErrorCode = (error: Error): string | undefined => (error instanceof WebAPIPlatformError ? error.data.error : undefined);
 
-// Slack's dead-credential codes are always fatal (user_removed_from_team is one Socket Mode also gives up on); anything
-// else is a transient failure to retry.
-const FATAL_CODES = new Set(["invalid_auth", "not_authed", "account_inactive", "token_revoked", "token_expired", "team_disabled", "user_removed_from_team"]);
+// What Slack answers a credential that only a new one can replace: revoked, expired, or a token of another kind pasted in
+// its field. Anything else but `missing_scope` is a transient failure to retry.
+const FATAL_CODES = new Set([
+    "invalid_auth",
+    "not_authed",
+    "account_inactive",
+    "token_revoked",
+    "token_expired",
+    "team_disabled",
+    "user_removed_from_team",
+    "not_allowed_token_type",
+]);
+
+// The client gives up on the codes of its own list and asks again forever for any other, so a revoked token was never
+// said, and on a first connect held up every card behind it. The codes only the owner can end join that list, which the
+// client reads at each refusal (3.2.1); the tests hold it to that.
+Object.assign(UnrecoverableSocketModeStartError, Object.fromEntries([...FATAL_CODES, "missing_scope"].map((code) => [code, code])));
 
 export const authFailure = (error: unknown, field: string, prefix: string): Error => {
     const code = error instanceof Error ? slackErrorCode(error) : undefined;
     if (code !== undefined && FATAL_CODES.has(code)) {
         return new FatalSlackError(`Slack rejected the ${field} (${code}): paste a fresh ${prefix} token on the Slack capability`);
+    }
+    // An app-level token carries its own scope, which reinstalling the app does not give it.
+    if (code === "missing_scope" && field === "appToken") {
+        return new FatalSlackError(
+            `The appToken is missing the connections:write scope (${code}): generate an app-level token with it and paste it on the Slack capability`,
+        );
     }
     if (code === "missing_scope") {
         return new FatalSlackError(`The Slack app is missing a required scope: reinstall it with the scopes the capability card lists (${errorMessage(error)})`);

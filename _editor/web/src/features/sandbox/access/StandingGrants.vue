@@ -4,6 +4,7 @@
      keeps what it mounted; the next use runs without it. -->
 <script setup lang="ts">
 import { extensionIdOf } from "@intentic/extension-manifest";
+import { saysServer } from "@intentic/sandbox-contract/schemas/approvals";
 import type { StandingGrant } from "@intentic/sandbox-contract/schemas/standing-grants";
 import { Button, DisclosureRow, type IconName, Notice, Row, RowGroup, RowNote, timeAgo } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
@@ -34,11 +35,11 @@ const { user } = useAuth();
 interface Kind {
     readonly icon: IconName;
     // Its words; without any, a yes is called what it names.
-    readonly says?: (named: Readonly<Record<`what` | `stack` | `device` | `who` | `when`, string | undefined>>) => string;
+    readonly says?: (named: Readonly<Record<`what` | `stack` | `device` | `who` | `when`, string | undefined>>, covers: readonly string[]) => string;
     // The ones that reach furthest (every request, a secret anywhere) wear the warning hue; the rest name one thing.
     readonly wide?: true;
     // Of a yes to many: how many, at the row's end, and what the list of them in its drawer is called.
-    readonly count?: (count: number) => string;
+    readonly count?: (covers: readonly string[]) => string;
     readonly covers?: () => string;
     readonly mono?: true;
 }
@@ -54,14 +55,25 @@ const KINDS = new Map<string, Kind>([
     [`rule`, { icon: `shield`, says: (named) => t(`needs.grants.rule`, named) }],
     [`release`, { icon: `lock`, says: (named) => t(`needs.grants.release`, named) }],
     [`command-policy`, { icon: `shield`, says: (named) => t(`needs.grants.commandPolicy`, named) }],
-    [`hook-set`, { icon: `wrench`, says: () => t(`needs.grants.hookSet`), count: (count) => t(`needs.grants.hookCount`, { count }) }],
-    [`extension`, { icon: `box`, count: (count) => t(`needs.grants.powerCount`, { count }), covers: () => t(`needs.grants.extensionPowers`) }],
+    [
+        `hook-set`,
+        {
+            icon: `wrench`,
+            says: (_, covers) => (!covers.some(saysServer) ? t(`needs.grants.hookSet`) : covers.every(saysServer) ? t(`needs.grants.serverSet`) : t(`needs.grants.hooksAndServers`)),
+            count: (covers) => {
+                const servers = covers.filter(saysServer).length;
+                const hooks = covers.length - servers;
+                return line(hooks === 0 ? undefined : t(`needs.grants.hookCount`, { count: hooks }), servers === 0 ? undefined : t(`needs.grants.serverCount`, { count: servers }));
+            },
+        },
+    ],
+    [`extension`, { icon: `box`, count: ({ length: count }) => t(`needs.grants.powerCount`, { count }), covers: () => t(`needs.grants.extensionPowers`) }],
     [
         `stack`,
         {
             icon: `key`,
             says: (named) => t(`needs.grants.stack`, named),
-            count: (count) => t(`needs.grants.secretCount`, { count }),
+            count: ({ length: count }) => t(`needs.grants.secretCount`, { count }),
             covers: () => t(`needs.grants.secretNames`),
             mono: true,
         },
@@ -92,9 +104,9 @@ const itemOf = (yes: StandingGrant) => {
         yes,
         kind,
         covers,
-        label: kind.says?.({ what, stack: yes.stack, device: yes.device, who, when }) ?? what ?? yes.kind,
+        label: kind.says?.({ what, stack: yes.stack, device: yes.device, who, when }, covers) ?? what ?? yes.kind,
         // How much it reaches and since when, at the row's end; who allowed it, and for what, is in its drawer.
-        meta: line(covers.length === 0 ? undefined : kind.count?.(covers.length), when),
+        meta: line(covers.length === 0 ? undefined : kind.count?.(covers), when),
         allowed: line(yes.repo, who === undefined ? undefined : t(`needs.grants.allowedBy`, { who, when })),
         runs: covers.some(isAgentRunsPower) ? runsOf(yes) : undefined,
     };

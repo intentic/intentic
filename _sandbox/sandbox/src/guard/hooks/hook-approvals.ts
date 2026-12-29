@@ -16,11 +16,12 @@ import { at, mapValue } from "../../store/evolution/conversions.js";
 import { defineDocument } from "../../store/evolution/documents.js";
 import { openDocument } from "../../store/open-document.js";
 import type { ModuleReader } from "./plugin-modules.js";
-import { type HookPlace, type HookSet, settingsHookSet } from "./settings-hooks.js";
+import { type HookPlace, type HookSet, type ProjectSet, settingsHookSet } from "./settings-hooks.js";
 import { GUARDRAILS_APPROVER } from "@intentic/sandbox-contract/schemas/standing-grants";
 
-/* The owner's yes to a set of Claude Code hooks (settings-hooks.ts), pinned by its digest in the ledger (grants/grants.ts),
- * and the sets turns found still waiting for one, kept here. A set changed in any way is another digest, unapproved. */
+/* The owner's yes to a set of Claude Code hooks and project MCP servers (settings-hooks.ts), pinned by its digest in the
+ * ledger (grants/grants.ts), and the sets turns found still waiting for one, kept here. A set changed in any way is another
+ * digest, unapproved. */
 
 const StoredRequestSchema = z.object({
     seenAt: z.number(),
@@ -103,9 +104,11 @@ const requestApproval = async (historyRoot: string, set: HookSet, conversationId
 };
 
 export interface HookGate {
-    // Hooks exist and this exact set is not approved: the turn runs with every hook off.
+    // Hooks exist the owner has not approved in this form: the turn runs with every hook off.
     readonly held: boolean;
-    readonly set: HookSet | undefined;
+    // The project's MCP servers are there and may not start: not approved in this form, or not for this turn's role.
+    readonly serversHeld: boolean;
+    readonly set: ProjectSet | undefined;
 }
 
 // The owner's guardrails approving a set a turn found (`capabilities.extensions` allowed):
@@ -116,6 +119,9 @@ const approveUnasked = async (historyRoot: string, digest: string, now: number):
     (await requestsOf(historyRoot).read()).requests[digest]?.dismissed !== true && (await approveHookSet(historyRoot, digest, now, GUARDRAILS_APPROVER).catch(() => false));
 
 // `unasked`: the owner's guardrails answer for the set in place of the owner's press (capabilities.extensions allowed).
+// `commandsOff`: the turn's role may run no command, so no project server starts in it whatever was approved, and nothing is
+// asked for on its account. Hooks approved before the servers beside them were there keep running while those wait: the file
+// that declares servers is one an agent may write, and it must not switch the owner's hooks off.
 export const gateSettingsHooks = async (
     historyRoot: string,
     place: HookPlace,
@@ -123,13 +129,23 @@ export const gateSettingsHooks = async (
     readModule: ModuleReader,
     now = Date.now(),
     unasked = false,
+    commandsOff = false,
 ): Promise<HookGate> => {
     const set = await settingsHookSet(place);
-    if (set === undefined || (await approved(historyRoot, set.digest))) {
-        return { held: false, set };
+    if (set === undefined) {
+        return { held: false, serversHeld: false, set };
+    }
+    const barred = commandsOff && set.servers.length > 0;
+    if (await approved(historyRoot, set.digest)) {
+        return { held: false, serversHeld: barred, set };
+    }
+    const hooksStand = set.hooksDigest === undefined || (set.hooksDigest !== set.digest && (await approved(historyRoot, set.hooksDigest)));
+    if (barred && hooksStand) {
+        return { held: false, serversHeld: true, set };
     }
     await requestApproval(historyRoot, set, conversationId, readModule, now);
-    return { held: !(unasked && (await approveUnasked(historyRoot, set.digest, now))), set };
+    const yes = unasked && (await approveUnasked(historyRoot, set.digest, now));
+    return { held: !yes && !hooksStand, serversHeld: barred || (!yes && set.servers.length > 0), set };
 };
 
 // A set read by something other than Claude Code's own gate (a repository's checkout hooks, conversations/worktrees/
@@ -150,6 +166,12 @@ export const hookSetApproved = async (historyRoot: string, set: HookSet, convers
 export const HOOKS_HELD_NOTE: TurnNote = {
     title: "Workspace hooks are off this turn",
     text: "Claude Code's settings or skills here (.claude/ or ~/.claude/), or a plugin this turn loads, declare hooks or a hooks module the owner has not approved in their current form, so this turn runs with every hook switched off. The owner approves them under Approvals, and they run from the turn after that.",
+};
+
+// As above, for a turn that starts without the project's MCP servers.
+export const SERVERS_HELD_NOTE: TurnNote = {
+    title: "Project MCP servers are off this turn",
+    text: "A .mcp.json in this folder or one above it declares MCP servers the owner has not approved in their current form, so this turn starts with only the sandbox's own MCP servers. The owner approves them under Approvals, and they start from the turn after that.",
 };
 
 // The owner's list: unanswered sets newest first, dismissed ones after them, none the ledger already approves.

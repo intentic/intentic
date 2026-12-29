@@ -13,13 +13,17 @@ import type { PageToolsDeps } from "./page-tools.js";
  */
 export const readAppModule = async (
     app: { readonly module: string; readonly needs?: readonly unknown[] | undefined },
-    deps: Pick<PageToolsDeps, "cwd" | "placement">,
+    deps: Pick<PageToolsDeps, "cwd" | "placement" | "refusal">,
 ): Promise<{ readonly app: FiledApp } | { readonly refused: string }> => {
     const needs = AppNeedsSchema.safeParse(app.needs ?? []);
     if (!needs.success) {
         return { refused: `what the app needs is not said right: ${z.prettifyError(needs.error)}` };
     }
     const path = isAbsolute(app.module) ? app.module : resolve(deps.cwd, app.module);
+    const withheld = await deps.refusal?.(path);
+    if (withheld !== undefined) {
+        return { refused: withheld };
+    }
     const read = await withRegularFile(inWorktree(path, deps.placement), {}, async (handle, info) =>
         info.size > APP_MODULE_MAX_BYTES ? { tooLarge: info.size } : { bytes: await handle.readFile() },
     ).catch(undefinedIfMissing);

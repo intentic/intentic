@@ -25,12 +25,15 @@ export interface PolicyCall {
     // The program the call runs, when the runtime already knows it; otherwise read off the input of a shell or script
     // tool (programOf below).
     readonly program?: string | undefined;
-    // Where it runs, when the runtime says per call; otherwise read off the input, else the gate's own. The role's folders
-    // read a path from here too, else from the folder the turn starts in.
+    // Where the runtime is as it makes the call: a folder the input names is read against it, else it is where the call
+    // runs, and the role's folders read a path from here too. Absent, the gate's own, or the folder the turn starts in.
     readonly cwd?: string | undefined;
     // The files a call touches, when the runtime already knows them (a Codex patch names several); otherwise read off
     // the input's path field, a search's pattern, or the folder it runs in (roles/role-scope.ts pathsOf).
     readonly paths?: readonly string[] | undefined;
+    // The runtime's session, as its terminal is named from it (sandbox-contract ids/session-names.ts): what that terminal
+    // printed is the turn's own to read back, whatever its role's folders.
+    readonly session?: string | undefined;
 }
 
 // `hold` is not a verdict of its own: a call the rules hold parks inside `consult` on a card (its frames pushed to the
@@ -178,7 +181,8 @@ const gateVerdict = async (
     }
     const release = turn.hold?.();
     try {
-        const where = current.cwd ?? askCwdOf(VendorToolInputSchema.parse(current.input));
+        // The folder the call itself names, before the one its runtime is in.
+        const where = askCwdOf(VendorToolInputSchema.parse(current.input), current.cwd);
         const outcome = await consultWith(gate, run.program, run.subject, turn.push, { cwd: where });
         return outcome.allow ? allowed(outcome, rewritten) : { decision: "deny", reason: outcome.reason };
     } catch (error) {

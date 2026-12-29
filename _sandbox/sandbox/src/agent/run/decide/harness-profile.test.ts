@@ -124,6 +124,7 @@ const FACTS: AdmittedTurnFacts = {
     mapNote: MAP,
     landingChecksNote: LANDING_CHECKS_NOTE,
     sessionStore: `${ROOT}/sessions`,
+    copies: { history: "/nowhere/history", auth: "/nowhere/auth" },
 };
 
 const LOCAL: HarnessProfileFacts = { endpoint: { baseUrl: "http://host.docker.internal:11434/v1" }, window: 65_536 };

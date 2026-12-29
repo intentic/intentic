@@ -56,6 +56,7 @@ export const HISTORY_DOCUMENT_FILES: readonly StateFile[] = [
     { path: "identity/seal-house.json", portability: "identity", note: "The house rule for private conversations is set again on the target, and each person answers their own default there." },
     { path: "identity/services.json", portability: "identity", note: "Write the services again on the target's Access page; automations that run as one are skipped until it exists there." },
     { path: "inputs.jsonl", portability: "carry" },
+    { path: "jailed-jobs/", portability: "derived" },
     { path: "kept-jobs/", portability: "derived" },
     { path: "links/linked-children.json", portability: "carry" },
     { path: "listener-reply-outbox.json", portability: "carry" },

@@ -10,6 +10,9 @@ export type Redactor = (text: string, values?: readonly SecretValue[]) => string
 // What of a multi-line value masks on its own: each line, and each entry's value where it reads as a dotenv.
 export const multilineParts: (value: string) => string[];
 
+// [`<id>/<field>`, value] for every string a vault file holds; a field kept in parts (`<field>/<place>`) by those alone.
+export const vaultValues: (vault: Readonly<Record<string, unknown>>) => (readonly [name: string, value: string])[];
+
 // One word of a command line: as written (quotes kept) and as the shell reads it.
 export interface ShellWord {
     readonly raw: string;

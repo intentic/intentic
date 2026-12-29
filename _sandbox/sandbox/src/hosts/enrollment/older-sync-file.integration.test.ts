@@ -28,6 +28,9 @@ const world = () => {
         hosts: filePeerStore(history, HOST_PEER.store),
         logger: unstubbed<Services["logger"]>("logger", {}),
         config: { ...testConfig, historyRoot: history },
+        // Nobody is named by a grant made here, so neither is asked (paired-by.integration.test.ts).
+        ownerEmail: async () => undefined,
+        members: unstubbed<Services["members"]>("members", {}),
     };
     return {
         services,
@@ -80,9 +83,9 @@ test("folds each sync enrollment into the device of the same computer and enviro
     expect(await ids()).toEqual(["rog", "omen", "files:ROG-Ubuntu", "files:never-said"]);
     // Nobody pairs again: every token opens what it opened before.
     expect(await Promise.all(["ist_ROG", "ist_ROG-Ubuntu", "ist_never-said"].map(verify))).toEqual([
-        { kind: "enrolled", id: "rog", card: "rog" },
-        { kind: "enrolled", id: "files:ROG-Ubuntu", card: "" },
-        { kind: "enrolled", id: "files:never-said", card: "" },
+        { kind: "enrolled", id: "rog", card: "rog", files: "sync" },
+        { kind: "enrolled", id: "files:ROG-Ubuntu", card: "", files: "mirror" },
+        { kind: "enrolled", id: "files:never-said", card: "", files: "mirror" },
     ]);
     expect(await hosts.verify("iht_rog")).toEqual({ kind: "enrolled", id: "rog", card: "rog" });
     expect((await fileInstalls(services)).map(({ sync }) => [sync.machine, sync.mode, sync.environment])).toEqual([
@@ -149,11 +152,26 @@ test("what an older release enrolled, revoked or rotated meanwhile is what the r
 
     await boot();
     expect(await ids()).toEqual(["rog", "files:laptop"]);
-    expect(await verify("ist_rotated")).toEqual({ kind: "enrolled", id: "rog", card: "rog" });
+    expect(await verify("ist_rotated")).toEqual({ kind: "enrolled", id: "rog", card: "rog", files: "sync" });
     expect(await verify(device?.token ?? "")).toEqual({ kind: "unknown" });
     expect((await hosts.verify(device?.token ?? "")).kind).toBe("enrolled");
     expect((await verify("ist_laptop")).kind).toBe("enrolled");
     expect(await boot()).toEqual([]);
+});
+
+// The older file never says who paired a computer, and is read at every start: a grant that is still the one it holds keeps its
+// person, and one an older release made in its place is nobody's to name.
+test("who paired a computer outlives every start, until an older release enrolls it again", async () => {
+    const { boot, hosts, older, services } = world();
+    const named = async () => (await hosts.records()).value.map(({ files }) => files?.mintedBy);
+    await hosts.enroll(hosts.mintPairing("rog").token, () => ({ machineId: ROG, files: { key: "ssh-ed25519 AAAArog ROG", mode: "sync", mintedBy: "ada@example.com" } }));
+    await grantFiles(services, { key: "ssh-ed25519 AAAAomen omen", mode: "mirror", mintedBy: "cole@example.com" }, {});
+    expect(await boot()).toEqual([]);
+    expect(await named()).toEqual(["ada@example.com", "cole@example.com"]);
+    const [rog, omen] = await older.read();
+    await older.write([rog ?? {}, { ...omen, tokenDigest: sha256Hex("ist_rotated") }]);
+    await boot();
+    expect(await named()).toEqual(["ada@example.com", undefined]);
 });
 
 // The file is written first: a daemon that died between the two writes comes back to what the second was about to say.

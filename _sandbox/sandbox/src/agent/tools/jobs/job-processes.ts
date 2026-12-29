@@ -29,14 +29,20 @@ const outermost = async (procRoot: string, pids: readonly number[]): Promise<num
 /**
  * The pid leading each job dir's pane, for the dirs that have one running; the rest are absent. A dir in `known`, what an
  * earlier look found, is asked of that one process first: a runner keeps its pid and its argv for life, and no other
- * process has that argv, so only a dir whose runner is not there costs a read of every process.
+ * process has that argv, so only a dir whose runner is not there costs a read of every process. An argv is anyone's to
+ * wear, so a dir in a jail is asked of `isTheirs` as well: whether a process naming it is one of that jail's (jailed/jail.ts).
  */
-export const jobRunnerPids = async (dirs: readonly string[], procRoot = "/proc", known: ReadonlyMap<string, number> = new Map()): Promise<Map<string, number>> => {
+export const jobRunnerPids = async (
+    dirs: readonly string[],
+    procRoot = "/proc",
+    known: ReadonlyMap<string, number> = new Map(),
+    isTheirs: (dir: string, pid: number) => Promise<boolean> = async () => true,
+): Promise<Map<string, number>> => {
     const wanted = new Map<string, string>();
     const found = new Map<string, number>();
     for (const dir of dirs) {
         const pid = known.get(dir);
-        if (pid !== undefined && (await procFile(join(procRoot, String(pid), "cmdline"))) === runnerArgv(dir)) {
+        if (pid !== undefined && (await procFile(join(procRoot, String(pid), "cmdline"))) === runnerArgv(dir) && (await isTheirs(dir, pid))) {
             found.set(dir, pid);
         } else {
             wanted.set(runnerArgv(dir), dir);
@@ -49,7 +55,7 @@ export const jobRunnerPids = async (dirs: readonly string[], procRoot = "/proc",
     for (const pid of await pidsOf(procRoot)) {
         const argv = await procFile(join(procRoot, String(pid), "cmdline"));
         const dir = wanted.get(argv);
-        if (dir !== undefined) {
+        if (dir !== undefined && (await isTheirs(dir, pid))) {
             matches.set(dir, [...(matches.get(dir) ?? []), pid]);
         }
     }

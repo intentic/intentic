@@ -16,11 +16,14 @@ test("every yes comes back with what it covers, newest first, and by conversatio
     await grants.give({ kind: "release", conversationId: "conv-2", what: "reddit-work", at: 200, by: "bob@acme.dev" });
     await grants.give({ kind: "rule", conversationId: "conv-1", ...rule, at: 300, by });
     await grants.give({ kind: "hook-set", what: "digest", hooks: [{ source: "project", event: "PreToolUse", matcher: "Bash", type: "command", run: "./guard.sh" }], at: 400 });
+    const server = { source: "project" as const, declaredIn: "$CLAUDE_PROJECT_DIR/.mcp.json", event: "McpServer", matcher: "db", type: "stdio", run: "node ./db.js" };
+    await grants.give({ kind: "hook-set", what: "servers", hooks: [server], at: 500 });
     // The owner's own, listed on their page alone (browser/tools/apps/screen-browser.routes.ts).
     await grants.give({ kind: "screen-browser", access: { paused: false, sites: [{ site: "github.com", addedAt: "2026-12-08T00:00:00.000Z" }] } });
 
     const listed = await standingGrants(depsOver(grants), everyone);
     expect(listed.grants?.map(({ id: _id, ...grant }) => grant)).toEqual([
+        { kind: "hook-set", what: "servers", covers: ["MCP server db: node ./db.js"], at: 500 },
         { kind: "hook-set", what: "digest", covers: ["PreToolUse (Bash): ./guard.sh"], at: 400 },
         { kind: "rule", conversationId: "conv-1", ...rule, at: 300, by },
         { kind: "release", conversationId: "conv-2", what: "reddit-work", at: 200, by: "bob@acme.dev" },
@@ -33,7 +36,10 @@ test("every yes comes back with what it covers, newest first, and by conversatio
             { ...none, conversationId: "conv-1", secrets: ["vendor/token"], rules: [{ capability: "github", rule: rule.what, said: rule.said }], by, updatedAt: 300 },
             { ...none, conversationId: "conv-2", releases: [{ subject: "reddit-work", approvedBy: "bob@acme.dev", at: 200 }] },
         ],
-        ownerWide: [{ kind: "hook-set", digest: "digest", hooks: ["PreToolUse (Bash): ./guard.sh"], at: 400 }],
+        ownerWide: [
+            { kind: "hook-set", digest: "servers", hooks: ["MCP server db: node ./db.js"], at: 500 },
+            { kind: "hook-set", digest: "digest", hooks: ["PreToolUse (Bash): ./guard.sh"], at: 400 },
+        ],
         stacks: [],
         unreadable: [],
     });

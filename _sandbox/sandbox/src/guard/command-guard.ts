@@ -23,9 +23,12 @@ import type { ClassifiedInstall } from "../environment/runtime-installs.js";
 import type { ProjectInstallGate } from "../agent/providers/project-installs.js";
 import { type AskDeps, askInStream, askPerson, type Judged, type PersonAsk, type Question } from "./ask-person.js";
 import type { NeedAnswer } from "@intentic/sandbox-contract/schemas/needs";
+import { QUEUED_WHERE_MAX } from "@intentic/sandbox-contract/schemas/queued-need";
 import type { Asked } from "./ask-words.js";
 import { cardRun } from "./card-offers.js";
 import { commandWords, programAsk } from "./command-cards.js";
+import { commandFolder } from "./command-folder.js";
+import { clip } from "./queue/queued-asks.js";
 
 // Second layer under the admission floor (guard/actions.ts sessionStart): what an already-running session's commands
 // may do. Four tiers run in `consult`: triage, an un-waivable hard rule, a judge, then a person; only the last
@@ -63,7 +66,7 @@ export interface CommandGuardOptions {
     // until it settles.
     readonly held?: (AskDeps & { readonly conversationId: string }) | undefined;
     readonly budgetMs?: number | undefined;
-    // Where the command will run, so a credential-shaped path can be resolved and checked rather than assumed.
+    // The turn's folder: where a command runs whose call names no other, and a script always (guard/command-folder.ts).
     readonly cwd?: string;
     // Whether that cwd is the conversation's OWN copy, which only an isolated turn has. Absent reads as a tree shared
     // with the owner, so a caller that doesn't know gets the guard rather than a hole.
@@ -129,7 +132,8 @@ export const vendorSubject = (toolName: string): GuardSubject => ({ toolName, di
 // Cursor's agent message). Refuse, do not, and hand `reason` back to the model as the refusal.
 export type GuardOutcome = { readonly allow: true; readonly context?: string } | { readonly allow: false; readonly reason: string };
 
-// Where one command runs, when the runtime says so per command rather than once per turn.
+// Where one command runs, when the runtime says so per command rather than once per turn. A relative folder is read
+// against the turn's.
 export interface CommandWhere {
     readonly cwd?: string | undefined;
 }
@@ -258,21 +262,30 @@ const askerFor = (options: CommandGuardOptions, arrivedAt: number): PersonAsker 
     };
 };
 
+// One command and the folder it runs in: what a yes to it is a yes to.
+interface Held {
+    readonly program: string;
+    readonly subject: GuardSubject;
+    readonly folder: string | undefined;
+}
+
+// 2026-12-29: a yes was kept by the text alone, so `npm publish` allowed in one package published another with no card.
+const heldKey = ({ program, subject, folder }: Held): string => JSON.stringify([subject.toolName, program, folder ?? null]);
+
 // What the judge is told beside the program.
-const judgeFacts = (options: CommandGuardOptions, subject: GuardSubject, classes: readonly CommandClass[]): JudgeFacts => ({
+const judgeFacts = (options: CommandGuardOptions, { subject, folder }: Held, classes: readonly CommandClass[]): JudgeFacts => ({
     consequences: classes.map((commandClass) => COMMAND_CLASS_LABELS[commandClass]),
     // Nobody watching right now, a steer included, so the judge knows an ask waits for the owner.
     unattended: nobodyWatching(options),
     language: subject.language,
-    ...opt("cwd", options.cwd),
+    ...opt("cwd", folder),
     ...opt("outsideSource", options.taint.source()),
     ...opt("machine", options.machine),
 });
 
 // The question as its card. Its title is the judge's own sentence; the hard rule instead titles its named consequence.
 const commandCard = (
-    program: string,
-    subject: GuardSubject,
+    { program, subject, folder }: Held,
     matches: readonly CommandMatch[],
     { hard, sentence, line }: { readonly hard: CommandClass | undefined; readonly sentence: string; readonly line: string | undefined },
 ): Question["card"] => ({
@@ -280,7 +293,7 @@ const commandCard = (
     toolName: subject.toolName,
     title: hard === undefined ? sentence : `This ${subject.noun} would ${COMMAND_CLASS_LABELS[hard]}`,
     displayName: subject.displayName,
-    program: programAsk(program, subject, matches, hard),
+    program: { ...programAsk(program, subject, matches, hard), ...opt("cwd", folder === undefined ? undefined : clip(folder, QUEUED_WHERE_MAX)) },
     ...opt("explain", hard === undefined ? undefined : sentence),
     // Label is the exact line to add, so nobody accepts a rule unread; shown only when there is one to remember, and never
     // under the hard rule, which no line can waive: pressing it would only write a line that changes nothing, and the next
@@ -289,17 +302,17 @@ const commandCard = (
 });
 
 export const createCommandGuard = (options: CommandGuardOptions): CommandGuard => {
-    // Programs the user has already said yes to this turn, keyed by exact text so a yes means only this command.
+    // What the user has already said yes to this turn, by `heldKey`, so a yes means only this command in this folder.
     const granted = new Set<string>();
     // Whether a push of the sandbox's own repositories is refused, read once: the mode and the placement are the turn's,
     // fixed as it was planned.
     const pushScope = { push: options.handsOff === true && options.ownCheckout === true };
     // Fact-check for secrets.access; re-read every command since a watched file's contents can change mid-turn.
-    const context: CommandContext = {
+    const contextIn = (folder: string | undefined): CommandContext => ({
         locus: SANDBOX,
         ...(options.ownCheckout === true ? { ownCheckout: true } : {}),
-        holdsSecret: createCredentialOracle(options.cwd),
-    };
+        holdsSecret: createCredentialOracle(folder),
+    });
 
     const record = (entry: Omit<SafetyLogEntry, "at">, at: number): void => {
         options.log?.({ at, ...entry });
@@ -313,7 +326,7 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
 
     // Tier 0, a shell command's installs: an image install is recorded, a project install decided by where it writes
     // and the owner's setting. Undefined lets the command on to the safety tiers with nothing to say; a refusal stops it.
-    async function* installTier(program: string, subject: GuardSubject, where: CommandWhere | undefined, ask: PersonAsker): AsyncGenerator<AgentEvent, GuardOutcome | undefined> {
+    async function* installTier({ program, subject, folder }: Held, ask: PersonAsker): AsyncGenerator<AgentEvent, GuardOutcome | undefined> {
         const installs = options.installs;
         if (subject.language !== "bash" || installs === undefined) {
             return undefined;
@@ -324,7 +337,7 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
         if (images.length > 0) {
             options.onImageInstall?.(images, command);
         }
-        const projects = rule.projectInstallsOf(program, where?.cwd ?? options.cwd ?? installs.root);
+        const projects = rule.projectInstallsOf(program, folder ?? installs.root);
         if (projects.length === 0) {
             return undefined;
         }
@@ -338,7 +351,8 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
     }
 
     // Tiers 2 and 3, run where nothing stands for the command already: the judge, then what the owner is asked.
-    const judged = async (program: string, subject: GuardSubject, matches: readonly CommandMatch[], hard: CommandClass | undefined): Promise<Judged> => {
+    const judged = async (held: Held, matches: readonly CommandMatch[], hard: CommandClass | undefined): Promise<Judged> => {
+        const { program } = held;
         const classes = matches.map((match) => match.commandClass);
         const at = Date.now();
         // Tier 2: a judge that gives no verdict, unset or unreachable, asks (enforced only at `on`), and `off` never asks
@@ -346,7 +360,7 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
         const verdict: SafetyVerdict =
             options.judging === "off"
                 ? { decision: "allow", sentence: JUDGE_OFF }
-                : await judgedOrAsked(() => askJudge(program, judgeFacts(options, subject, classes)), options.signal);
+                : await judgedOrAsked(() => askJudge(program, judgeFacts(options, held, classes)), options.signal);
         // What's enforced, not what was said: only `on` obeys the verdict; `off` and `watch` never do.
         const enforced = options.judging === "on" ? verdict.decision : "allow";
         // The hard rule can only make a verdict stricter, never looser: allow becomes ask, refuse stays refuse.
@@ -367,7 +381,7 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
             return { refuse: `${verdict.sentence} Refused by your owner's safety policy.` };
         }
         // Checked after the judge, not before, so the log still records what would have happened.
-        if (granted.has(program)) {
+        if (granted.has(heldKey(held))) {
             record({ ...entry, outcome: "allowed", answer: "allowed" }, at);
             return { run: true };
         }
@@ -378,7 +392,7 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
         }
         const line = hard === undefined && options.answered !== undefined ? verdict.policyLine : undefined;
         return {
-            card: commandCard(program, subject, matches, { hard, sentence: verdict.sentence, line }),
+            card: commandCard(held, matches, { hard, sentence: verdict.sentence, line }),
             ...opt("keeps", line === undefined ? undefined : { keeps: "policy-line" as const, line }),
             // The row its answer amends.
             loggedAt: at,
@@ -386,9 +400,9 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
         };
     };
 
-    async function* safetyTiers(program: string, subject: GuardSubject, ask: PersonAsker): AsyncGenerator<AgentEvent, GuardOutcome> {
+    async function* safetyTiers(held: Held, context: CommandContext, ask: PersonAsker): AsyncGenerator<AgentEvent, GuardOutcome> {
         // Matched, not merely classified, so the fired fragments are in hand if this ends on a card.
-        const matches = matchCommand(program, context);
+        const matches = matchCommand(held.program, context);
         // Tier 1: nothing matched, nothing to judge; the overwhelming majority of commands stop here for free.
         if (matches.length === 0) {
             return ALLOWED;
@@ -398,16 +412,16 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
         const hard = hardRuled(matches);
         const asked = yield* ask({
             gate: "command",
-            key: JSON.stringify([subject.toolName, program]),
-            words: commandWords(program, subject),
+            key: heldKey(held),
+            words: commandWords(held.program, held.subject, held.folder),
             standing: hard === undefined ? "any" : "mark",
-            judge: () => judged(program, subject, matches, hard),
+            judge: () => judged(held, matches, hard),
         });
         if (!asked.yes) {
             return { allow: false, reason: asked.text };
         }
         if (asked.by === "card") {
-            granted.add(program);
+            granted.add(heldKey(held));
         }
         return ALLOWED;
     }
@@ -416,18 +430,21 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
         enforcing: true,
         async *consult(program, subject, where) {
             const ask = askerFor(options, Date.now());
+            const folder = commandFolder(program, subject, where, options.cwd);
+            const held: Held = { program, subject, folder };
+            const context = contextIn(folder);
             // A walk of a shared root, a change to the shared stash or a kill of everything running is refused before any
             // policy or person is asked, since it costs the other conversations here (safety/shared-sandbox-refusals.ts).
             // So is a push from a hands-off sandbox's own checkout, which would send work nobody accepted yet.
-            const shared = subject.language === "bash" ? sharedSandboxOutcome(program, where?.cwd ?? options.cwd, pushScope) : undefined;
+            const shared = subject.language === "bash" ? sharedSandboxOutcome(program, folder, pushScope) : undefined;
             if (shared !== undefined) {
                 return shared;
             }
-            const installed = (await outboundOutcome(options, program)) ?? mainLineOutcome(context, program) ?? (yield* installTier(program, subject, where, ask));
+            const installed = (await outboundOutcome(options, program)) ?? mainLineOutcome(context, program) ?? (yield* installTier(held, ask));
             if (installed?.allow === false) {
                 return installed;
             }
-            const safety = yield* safetyTiers(program, subject, ask);
+            const safety = yield* safetyTiers(held, context, ask);
             // The install's note rides an allowed command; a command the safety tiers refused is refused whatever it
             // installs.
             return safety.allow && installed?.allow === true && installed.context !== undefined ? installed : safety;

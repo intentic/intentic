@@ -7,14 +7,17 @@ import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import { z } from "zod";
 import { opt } from "../../opt.js";
 import { undefinedIfCliSeesNothing } from "./frontmatter-hooks.js";
-import { canonical, type HookPlace, type HookSet, projectSettingsRows, scriptsNamed } from "./settings-hooks.js";
+import { canonical, uniqueScripts } from "./named-scripts.js";
+import { cursorProjectServers } from "./project-servers.js";
+import { type HookPlace, type HookSet, projectSettingsRows, scriptsNamed } from "./settings-hooks.js";
 
-/* THE HOOKS CURSOR LOADS WITH A PROJECT'S SETTINGS (settingSources "project", runtimes/cursor/cursor-agent.ts): the
- * project's own .cursor/hooks.json, and the Claude Code settings Cursor reads beside it, .claude/settings.json and
- * .claude/settings.local.json, all from the turn's working directory. Cursor runs each one itself, outside the daemon's
- * gate, so they are held to the rule Claude Code's are (settings-hooks.ts, hook-approvals.ts): they load only once the
- * owner approves that exact set, pinned by a digest over every declaration and the bytes of every script one names by an
- * existing path, in the same ledger and under the same cards. Its own key leads the digest, so the Claude files read here
+/* WHAT CURSOR RUNS WITH A PROJECT'S SETTINGS (settingSources "project", runtimes/cursor/cursor-agent.ts): the hooks of the
+ * project's own .cursor/hooks.json and of the Claude Code settings Cursor reads beside it, .claude/settings.json and
+ * .claude/settings.local.json, all from the turn's working directory, and the MCP servers of .cursor/mcp.json
+ * (project-servers.ts). Cursor runs each one itself, outside the daemon's gate, so they are held to the rule Claude Code's
+ * are (settings-hooks.ts, hook-approvals.ts): they load only once the owner approves that exact set, pinned by a digest
+ * over every declaration and the bytes of every script one names by an existing path, in the same ledger and under the same
+ * cards. Its own key leads the digest, so the Claude files read here
  * are a separate approval from the set Claude Code loads, which reads another set of files. Read over-wide rather than
  * short: Cursor reads its hooks.json as JSON with comments stripped and the Claude files as strict JSON, so each file is
  * read both ways, and one that reads neither way is pinned by its bytes, since a later Cursor might read it. */
@@ -100,10 +103,10 @@ const cursorRows = (hooks: JsonValue): SettingsHook[] => {
 const unreadRows = (rel: string, file: FileHooks): SettingsHook[] =>
     file.unread === undefined ? [] : [{ source: "project", declaredIn: spelledIn(rel), event: "*", type: "unknown", run: `${rel}, which could not be read as JSON (sha256 ${file.unread})` }];
 
-/** The hooks Cursor would load from the project at `place`, and the digest an approval pins; undefined when it declares none. */
-export const cursorProjectHookSet = async (place: HookPlace): Promise<HookSet | undefined> => {
+/** What Cursor would run from the project at `place`, and the digest an approval pins; undefined when it declares nothing. */
+export const cursorProjectHookSet = async (place: HookPlace): Promise<(HookSet & { readonly servers: readonly string[] }) | undefined> => {
     const read = (rel: string): Promise<FileHooks> => hooksOf(place.readable(join(place.cwd, rel)));
-    const [cursor, settings, local] = await Promise.all([read(CURSOR_FILE), read(CLAUDE_SETTINGS), read(CLAUDE_LOCAL)]);
+    const [cursor, settings, local, servers] = await Promise.all([read(CURSOR_FILE), read(CLAUDE_SETTINGS), read(CLAUDE_LOCAL), cursorProjectServers(place)]);
     const hooks = [
         ...cursor.hooks.flatMap(cursorRows),
         ...unreadRows(CURSOR_FILE, cursor),
@@ -111,21 +114,29 @@ export const cursorProjectHookSet = async (place: HookPlace): Promise<HookSet | 
         ...unreadRows(CLAUDE_SETTINGS, settings),
         ...local.hooks.flatMap((declared) => projectSettingsRows(declared, place, join(place.cwd, CLAUDE_LOCAL))),
         ...unreadRows(CLAUDE_LOCAL, local),
+        ...servers.rows,
     ];
     if (hooks.length === 0) {
         return undefined;
     }
     const found = await Promise.all([scriptsNamed(cursor.hooks.map(scanned), place, true), scriptsNamed([...settings.hooks, ...local.hooks].map(scanned), place)]);
-    const scripts = [...new Map(found.flat().map((script) => [script.path, script])).values()].toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    const scripts = uniqueScripts([...found.flat(), ...servers.scripts]);
     const declared = { cursorProject: [cursor, settings, local].map((file, index) => [[CURSOR_FILE, CLAUDE_SETTINGS, CLAUDE_LOCAL][index], file.hooks, file.unread ?? null]) };
+    // The servers only where there are some, so a project without them keeps the digest its hooks were approved under.
     const digest = createHash("sha256")
-        .update(JSON.stringify(canonical({ ...declared, scripts: scripts.map((script) => [script.path, script.sha256]) })))
+        .update(JSON.stringify(canonical({ ...declared, ...opt("servers", servers.digest), scripts: scripts.map((script) => [script.path, script.sha256]) })))
         .digest("hex");
-    return { digest, hooks, scripts, plugins: [], marketplaces: [] };
+    return { digest, hooks, scripts, plugins: [], marketplaces: [], servers: servers.names };
 };
 
 // Said to the model and shown on the message, so neither reads the missing project rules, skills and servers as broken.
 export const CURSOR_HOOKS_HELD_NOTE: TurnNote = {
-    title: "Project hooks are off this turn",
-    text: "This project's .cursor/hooks.json, .claude/settings.json or .claude/settings.local.json declares hooks the owner has not approved in their current form. Cursor loads a project's hooks only with the rest of its project settings, so this turn runs without the project's settings: no project rules or AGENTS.md, skills or MCP servers from it. The owner approves the hooks under Approvals, and the project's settings load from the turn after that.",
+    title: "Project settings are off this turn",
+    text: "This project's .cursor/hooks.json, .claude/settings.json or .claude/settings.local.json declares hooks, or its .cursor/mcp.json declares MCP servers, that the owner has not approved in their current form. Cursor loads them only with the rest of a project's settings, so this turn runs without the project's settings: no project rules or AGENTS.md, skills or MCP servers from it. The owner approves them under Approvals, and the project's settings load from the turn after that.",
+};
+
+// The same for a role that may run no command, where no approval would change it.
+export const CURSOR_SERVERS_OFF_NOTE: TurnNote = {
+    title: "Project settings are off this turn",
+    text: "This project's .cursor/mcp.json declares MCP servers, and the role this turn acts as may not run commands. Cursor starts them only with the rest of a project's settings, so this turn runs without the project's settings: no project rules or AGENTS.md, skills or MCP servers from it.",
 };

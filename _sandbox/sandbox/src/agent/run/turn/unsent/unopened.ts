@@ -1,4 +1,5 @@
 import type { Services } from "../../../../composition.js";
+import { holdForRetire } from "../../../../conversations/actor/retire-hold.js";
 import type { PersistedAgent } from "../../../../conversations/registry/agents-store.js";
 import { forgetConversations } from "../../../../conversations/registry/archive.js";
 import { feedHeadSha, statusPaths } from "../../../../git/changes/changes.js";
@@ -59,11 +60,24 @@ export const unopened = async (services: Services, conversationId: string): Prom
     return (await services.transcripts.count({ id: conversationId })) === 0 && (await untouchedCheckout(services, entry)) ? entry : undefined;
 };
 
-/** Forgets the conversation `unopened` named: its checkout, with whatever still runs in it (a shell, a dev server), then its record. */
-export const forgetUnopened = async (services: Services, entry: PersistedAgent): Promise<void> => {
-    if (entry.placement.kind === "worktree" && entry.placement.repos.length > 0) {
-        await services.reaper.reapConversation(entry.id, { force: true });
-        await services.agentWorktrees.remove(entry.id, entry.placement.repos);
+/**
+ * Forgets the conversation `unopened` named: its checkout, with whatever still runs in it (a shell, a dev server), then its
+ * record. False where a turn began in it since that reading, and it stays. Held but not as `deleting`: its sender's next
+ * message waits for the lock this runs under (turn-admission.ts) and opens the conversation afresh.
+ */
+export const forgetUnopened = async (services: Services, entry: PersistedAgent): Promise<boolean> => {
+    const hold = holdForRetire(services, entry.id, () => services.agents.entry(entry.id)?.totals.turns === 0);
+    if ("refusal" in hold) {
+        return false;
     }
-    await forgetConversations(services, [entry]);
+    try {
+        if (entry.placement.kind === "worktree" && entry.placement.repos.length > 0) {
+            await services.reaper.reapConversation(entry.id, { force: true });
+            await services.agentWorktrees.remove(entry.id, entry.placement.repos);
+        }
+        await forgetConversations(services, [entry]);
+        return true;
+    } finally {
+        hold.letGo();
+    }
 };

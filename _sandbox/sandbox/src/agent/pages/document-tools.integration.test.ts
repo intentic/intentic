@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
@@ -6,7 +6,9 @@ import { APP_MODULE_MAX_BYTES } from "@intentic/sandbox-contract/text/app-module
 import { readApp } from "@intentic/sandbox-contract/text/document-app";
 import { type DocumentPart, DocumentPartSchema, readDocument } from "@intentic/sandbox-contract/text/typed-document";
 import { z } from "zod";
+import { fileRefusalOf } from "../../roles/role-scope.js";
 import { PARTS_DESCRIPTION, showDocumentTool } from "./document-tools.js";
+import type { PageToolsDeps } from "./page-tools.js";
 
 // The tool as the agent calls it, without a model: what reaches the chat, what is filed, and what the agent is told back.
 
@@ -23,7 +25,7 @@ describe("a document the agent shows", () => {
     });
     afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-    const show = (args: Record<string, unknown>) =>
+    const show = (args: Record<string, unknown>, over: Partial<PageToolsDeps> = {}) =>
         (
             showDocumentTool({
                 workspaceRoot: root,
@@ -37,6 +39,7 @@ describe("a document the agent shows", () => {
                 },
                 signal: new AbortController().signal,
                 mediaKey: `${root}-page-media.key`,
+                ...over,
             }) as unknown as { handler: Handler }
         ).handler(args, {});
     const page = () => {
@@ -46,6 +49,26 @@ describe("a document the agent shows", () => {
         }
         return { ...last.page, html: readFileSync(join(root, last.page.path), "utf8") };
     };
+
+    // 2026-12-29: a file that was not a document was quoted back in the refusal, and one that was, shown.
+    it("is not made from a file outside the folders of the turn's role", async () => {
+        const refusal = fileRefusalOf({ cwd: root, fence: ["support"], sandbox: true }, "Read");
+        mkdirSync(join(root, "support"));
+        const parts = JSON.stringify({ parts: [{ kind: "text", markdown: "ours" }] });
+        writeFileSync(join(root, "support/doc.json"), parts);
+        writeFileSync(join(root, "doc.json"), parts);
+        writeFileSync(join(root, "pay.md"), "the pay is 10");
+        writeFileSync(join(root, "app.wasm"), "the module");
+        const withheld = [{ path: "doc.json" }, { path: "pay.md" }, { parts: [{ kind: "text", markdown: "x" }], app: { module: "app.wasm" } }];
+        for (const args of withheld) {
+            const { isError, content } = await show({ title: "T", ...args }, { refusal });
+            expect(isError).toBe(true);
+            expect(content[0]?.text).toContain("This role works inside support");
+            expect(content[0]?.text).not.toContain("the pay is");
+        }
+        expect(pushed).toEqual([]);
+        expect((await show({ title: "T", path: "support/doc.json" }, { refusal })).isError).toBeUndefined();
+    });
 
     it("is filed as its parts and as a plain copy of them, and redrawn in its place", async () => {
         const parts: DocumentPart[] = [

@@ -4,6 +4,7 @@ import type { CredentialGate } from "@intentic/sandbox-contract/schemas/secrets"
 import type { SandboxSettings, SystemPromptMode } from "@intentic/sandbox-contract/schemas/settings";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import { envSuffix } from "@intentic/sandbox-contract/policy/capability-env";
+import { handedDirsOf } from "../../../conversations/worktrees/isolation.js";
 import { jsExecutionPlanOf } from "../../../execution/js-runtime.js";
 import { roleScopeOf } from "../../../roles/role-scope.js";
 import { type TurnRole, roleCliEnv, roleDisallowedTools, roleNote, roleWithheldAccounts, unattendedAccountsNote } from "../../../roles/roles.js";
@@ -330,7 +331,16 @@ export const honoured = (
             // start folder goes along, since that is where the turn runs and what a relative path is read from.
             ...opt(
                 "roleScope",
-                roleScopeOf(role, context.effectiveCwd, { root: facts.root, ...opt("start", startPath), ...opt("checkout", base.spec.isolation?.plan) }),
+                roleScopeOf(role, context.effectiveCwd, {
+                    root: facts.root,
+                    ...opt("start", startPath),
+                    ...opt("checkout", base.spec.isolation?.plan),
+                    copies: {
+                        ...facts.copies,
+                        ...opt("conversationId", base.spec.conversationId),
+                        handed: handedDirsOf(base.spec.isolation?.anchor),
+                    },
+                }),
             ),
             ...(access.denied.length > 0 ? { disallowedTools: access.denied } : {}),
             ...honouredPolicy(base, capabilities),

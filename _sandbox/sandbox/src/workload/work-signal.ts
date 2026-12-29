@@ -10,8 +10,8 @@ import type { QuietReading } from "../system/quiet-watch.js";
 // registration is broken (ic: sandbox/fix/chain.rs), and a restart cuts every turn in flight. ic reads this file
 // through `docker exec` first, and while work runs it asks for a yes instead of restarting by itself. The count keeps
 // the name ic reads, `liveTurns`, and since 2026-10-05 counts everything a restart would cut (bootstrap/working-now.ts,
-// purpose "restart": turns, lands, running subagents, workflows' steps), as an update and a device rebuild wait for:
-// the keeper's restart cuts a land as surely as theirs does. On /run, never on
+// purpose "restart": turns, background commands an agent waits on, lands, running subagents, workflows' steps), as an
+// update and a device rebuild wait for: the keeper's restart cuts a land as surely as theirs does. On /run, never on
 // /health: /health answers the public address too, and whether anyone is working here right now is nobody else's
 // business.
 export const WORK_SIGNAL_PATH = "/run/intentic/work.json";

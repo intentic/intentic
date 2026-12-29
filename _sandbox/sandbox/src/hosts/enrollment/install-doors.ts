@@ -17,12 +17,13 @@ import { grantFiles, identityLearned, isValidAuthorizedKey } from "./file-access
 import { revokeSuperseded } from "../host-dedupe.js";
 import { nameOf, otherSyncHolder } from "./install-records.js";
 import { syncFileProblem } from "./older-sync-file.js";
+import { pairedByProblem } from "./paired-by.js";
 
 /* THE TWO DOORS AN AGENT ENROLLS THROUGH, both onto its install's one record (install-records.ts), each redeemed with a one-time
    pairing the handler checks itself. */
 
-type Files = Pick<FileGrant, "key" | "mode">;
-type Doors = Pick<Services, "auth" | "config" | "hosts" | "hostHub" | "logger" | "orgPolicy" | "syncPairings">;
+type Files = Pick<FileGrant, "key" | "mode" | "mintedBy">;
+type Doors = Pick<Services, "auth" | "config" | "hosts" | "hostHub" | "logger" | "members" | "orgPolicy" | "ownerEmail" | "syncPairings">;
 
 // Facts about a computer and one public key.
 const SAID_BYTES = 256 * 1024;
@@ -34,6 +35,12 @@ const saidBy = async (c: Context<AppEnv>): Promise<PeerEnrollmentRequest> => {
     const sent = await readBoundedJson(c.req.raw, SAID_BYTES);
     const raw = sent.kind === "ok" ? sent.value : undefined;
     return PeerEnrollmentRequestSchema.safeParse(raw).data ?? SyncEnrollmentRequestSchema.pick({ key: true }).safeParse(raw).data ?? {};
+};
+
+// What a pairing is good for from this key: nothing once whoever minted it does not hold that access any more (paired-by.ts).
+const pairedFor = async (services: Doors, pair: string, key: string): Promise<Omit<Files, "key"> | undefined> => {
+    const paired = services.syncPairings.pairedFor(pair, key.trim());
+    return paired === undefined || (await pairedByProblem(services, paired)) !== undefined ? undefined : paired;
 };
 
 // Why these files are not granted, asked before any pairing is spent, so the same one can be presented again: a key sshd
@@ -96,9 +103,9 @@ const redeemed = async (
     { key, ...said }: PeerEnrollmentRequest,
     expired: string,
 ): Promise<Response> => {
-    const { hosts, syncPairings, logger } = services;
-    const mode = key === undefined ? undefined : syncPairings.modeFor(pair, key.trim());
-    const files = key === undefined || mode === undefined ? undefined : { key: key.trim(), mode };
+    const { hosts, logger } = services;
+    const paired = key === undefined ? undefined : await pairedFor(services, pair, key);
+    const files = key === undefined || paired === undefined ? undefined : { ...paired, key: key.trim() };
     const refused = files === undefined ? undefined : await refusal(c, services, files, said);
     if (refused !== undefined) {
         return refused;
@@ -130,13 +137,14 @@ const redeemed = async (
 export const enrollKey = async (c: Context<AppEnv>, services: Doors): Promise<Response> => {
     const pair = c.req.header("x-intentic-pair");
     const { key, ...said } = await saidBy(c);
-    const mode = pair === undefined ? undefined : services.syncPairings.modeFor(pair, key?.trim() ?? "");
-    if (mode === undefined) {
+    const paired = pair === undefined ? undefined : await pairedFor(services, pair, key ?? "");
+    const person = personOfRequest(c)?.email;
+    if (paired === undefined) {
         const denied = await ownerDenied(services, c);
         if (denied !== undefined) {
             return denied;
         }
-        const held = orgTerminalRefusal(await services.orgPolicy.current(), personOfRequest(c)?.email);
+        const held = orgTerminalRefusal(await services.orgPolicy.current(), person);
         if (held !== undefined) {
             return c.json({ error: held }, 403);
         }
@@ -144,7 +152,7 @@ export const enrollKey = async (c: Context<AppEnv>, services: Doors): Promise<Re
     if (key === undefined) {
         return c.json({ error: "invalid key" }, 400);
     }
-    const files: Files = { key: key.trim(), mode: mode ?? "sync" };
+    const files: Files = { ...(paired ?? { mode: "sync", ...opt("mintedBy", person?.toLowerCase()) }), key: key.trim() };
     return unavailableIfUnreadable(c, async () => {
         const refused = await refusal(c, services, files, said);
         if (refused !== undefined) {

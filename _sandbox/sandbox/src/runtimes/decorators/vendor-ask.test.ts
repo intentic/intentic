@@ -45,8 +45,8 @@ test("the directory is the one the input names, read against the base when relat
     expect(where({ workdir: "video" }, "/srv/repo")).toBe("/srv/repo/video");
     expect(where({ dir_path: "/elsewhere" })).toBe("/elsewhere");
     expect(where({}, "/srv/repo")).toBe("/srv/repo");
-    // Relative to nothing known: the gate's own cwd is safer than a guess.
-    expect(where({ directory: "video" })).toBeUndefined();
+    // Relative to nothing known here: left as it is for the gate, which reads it against the turn's own.
+    expect(where({ directory: "video" })).toBe("video");
 });
 
 test("a lasting yes is given only where no rule is watching; an enforcing gate answers for this call alone, told where it runs", async () => {

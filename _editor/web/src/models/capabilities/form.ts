@@ -152,6 +152,43 @@ export const fieldRefusal = (
 export const placeholderFor = (field: CapabilityField, value: string | undefined, stored: StoredSecrets): string | undefined =>
     keepsSecret(field, value, stored) ? t(`capabilities.form.keepStored`) : field.placeholder;
 
+// What the sandbox tells of an endpoint's extra headers, whose values it never sends: that it has some, and their names.
+const toldHeaders = (field: CapabilityField, values: FormValues): string | undefined =>
+    field.key === `headers` && values[`hasHeaders`] === `on` ? (values[`headerNames`] ?? ``) : undefined;
+
+/** Takes an endpoint's stored headers away with the next save: `buildConfig` sends them empty. */
+export const forgetHeaders = (values: FormValues): void => {
+    values[`hasHeaders`] = `off`;
+};
+
+/** What a field holds that its box does not show, and whether a press can take it away. */
+export interface HeldBeside {
+    readonly text: string;
+    readonly forget: boolean;
+}
+
+const hostOf = (value: string | undefined): string | undefined => URL.parse(value ?? ``)?.host || undefined;
+
+/**
+ * An endpoint's headers by name while its box is left to keep them; and an address that was sent without the key in it
+ * (`live` is the connection as sent), while it still names the server the sandbox keeps that key for.
+ */
+export const heldBeside = (
+    field: CapabilityField,
+    values: FormValues,
+    stored: StoredSecrets,
+    live: Record<string, string | number | boolean | undefined> | undefined,
+): HeldBeside | undefined => {
+    const names = keepsSecret(field, values[field.key], stored) ? toldHeaders(field, values) : undefined;
+    if (names !== undefined) {
+        return { text: names === `` ? `` : t(`capabilities.form.headersSet`, { names }), forget: true };
+    }
+    const host = field.secret !== true && stored.has(field.key) ? hostOf(values[field.key]) : undefined;
+    return host === undefined || host !== hostOf(String(live?.[field.key] ?? ``))
+        ? undefined
+        : { text: t(`capabilities.form.addressKeyKept`), forget: false };
+};
+
 // The green check, shown only for fields with a rule that can genuinely vouch for the value (sha,
 // URL, port); free text earns none.
 export const fieldVerified = (field: CapabilityField, value: string | undefined): boolean => {
@@ -189,7 +226,9 @@ export const advancedLabel = (entry: CapabilityCatalogEntry): string =>
 // Whether the fold opens on arrival: only when it holds a value other than its default, so an edit never hides what
 // it's set to.
 export const foldHoldsChoice = (entry: CapabilityCatalogEntry, values: FormValues): boolean =>
-    entry.fields.some((field) => field.advanced === true && (values[field.key] ?? ``) !== defaultAnswer(field));
+    entry.fields.some(
+        (field) => field.advanced === true && ((values[field.key] ?? ``) !== defaultAnswer(field) || toldHeaders(field, values) !== undefined),
+    );
 
 // Whether what refuses a submit sits in the fold, which then has to open: a refusal the reader cannot see is a form
 // that looks broken.
@@ -363,6 +402,10 @@ export const buildConfig = (entry: CapabilityCatalogEntry, values: FormValues, s
             return VAULTED;
         }
         const value = submittedValue(field, values[field.key]);
+        // Said as empty, since the sandbox keeps headers an edit does not mention.
+        if (value.length === 0 && field.key === `headers` && values[`hasHeaders`] === `off`) {
+            return ``;
+        }
         return value.length > 0 ? value : undefined;
     }, values);
 

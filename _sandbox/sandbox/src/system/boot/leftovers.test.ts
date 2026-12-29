@@ -132,3 +132,8 @@ test("an untagged session's pane shields a stamped process for a day, not for ev
     // The sandbox's own and tagged sessions shield whatever its age.
     expect(leftoverProcesses(old, policy({ panePids: new Set([601]) }))).toEqual([]);
 });
+
+test("a process spared for itself shields nothing under it, where a pane shields all it started", () => {
+    const scanned = [...tree("conv-1"), { pid: 103, ppid: 100, pgrp: 7, owner: "conv-1" }];
+    expect(leftoverProcesses(scanned, policy({ spared: new Set([100]), panePids: new Set([101]) })).map((entry) => entry.pid)).toEqual([103]);
+});

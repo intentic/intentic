@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import type { ContentBlock, CreateTerminalRequest, PromptResponse, RequestPermissionRequest, SessionNotification } from "@agentclientprotocol/sdk/unstable";
 import { acpSdk } from "./acp-sdk.js";
 import { ACP, type AgentCapabilities } from "@intentic/sandbox-contract/models/agent-runtimes";
@@ -61,16 +62,18 @@ const EMULATED_PLAN: Pick<AgentCapabilities, "permissions" | "editChecks"> = { p
 const normalizedProgram = (program: string): string => program.trim().replaceAll(/\s+/g, " ");
 
 // The commands a permission let through this phase, each counted once: the agent asks about a call, then runs it through
-// terminal/create, and the rulebook already answered the ask, so the create it announced is not asked about again.
-const admittedPrograms = () => {
+// terminal/create, and the rulebook already answered the ask, so the create it announced is not asked about again. In the
+// folder it was asked about alone, `cwd` where either names none: the answer was for that one.
+const admittedPrograms = (cwd: string) => {
     const counts = new Map<string, number>();
+    const keyOf = (program: string, folder: string | null | undefined): string => JSON.stringify([normalizedProgram(program), resolve(cwd, folder ?? "")]);
     return {
-        add: (program: string): void => {
-            const key = normalizedProgram(program);
+        add: (program: string, folder: string | undefined): void => {
+            const key = keyOf(program, folder);
             counts.set(key, (counts.get(key) ?? 0) + 1);
         },
-        take: (program: string): boolean => {
-            const key = normalizedProgram(program);
+        take: (program: string, folder: string | null | undefined): boolean => {
+            const key = keyOf(program, folder);
             const count = counts.get(key) ?? 0;
             if (count === 0) {
                 return false;
@@ -153,9 +156,9 @@ const bindPhase = (connection: AcpConnection, request: AgentRequest, session: st
     // already refused.
     const approve =
         turn.phase === "execute" && request.policy.permissionMode === "default"
-            ? (ask: RequestPermissionRequest) => person.approve(callAskOf(ask, request.spec.cwd), { push })
+            ? (ask: RequestPermissionRequest) => person.approve(callAskOf(ask, { cwd: request.spec.cwd, enforcing: turn.gate.enforcing }), { push })
             : undefined;
-    const admitted = admittedPrograms();
+    const admitted = admittedPrograms(request.spec.cwd);
     const { onUpdate, onFrames } = phaseReading(connection, request, turn.captureText, { queue, held, wake: wait.wake });
     // terminal/create runs in the conversation's own tmux session; the first one surfaces it in the panel.
     const tmuxSession = agentSessionName(session);
@@ -174,7 +177,7 @@ const bindPhase = (connection: AcpConnection, request: AgentRequest, session: st
                 const answer = await decidePermission(permissionRequest, turn.phase, request.signal.aborted, turn.gate, push, approve);
                 const command = permissionCommand(permissionRequest);
                 if (command !== undefined && allowedBy(permissionRequest, answer)) {
-                    admitted.add(command);
+                    admitted.add(command.program, command.folder);
                 }
                 return answer;
             } finally {
@@ -202,7 +205,7 @@ const bindPhase = (connection: AcpConnection, request: AgentRequest, session: st
                       // agent asked about this very command already answered it.
                       admit: async (create: CreateTerminalRequest) => {
                           const program = terminalProgram(create);
-                          const answer = admitted.take(program)
+                          const answer = admitted.take(program, create.cwd)
                               ? { allow: true as const }
                               : await answerVendorAsk(
                                     { gate: turn.gate, push, hold: clock.hold },
@@ -370,7 +373,7 @@ export const createAcpAgent = (connections: AcpConnections, timeouts: AcpTimeout
                     gate,
                     taint,
                     sink,
-                    person: personOfTurn(request, { signal: AbortSignal.any([request.signal, ended.signal]), keepsAlways: true }),
+                    person: personOfTurn(request, { signal: AbortSignal.any([request.signal, ended.signal]), keepsAlways: !gate.enforcing }),
                     commands,
                     model,
                     sessionMeta: launch.sessionMeta,

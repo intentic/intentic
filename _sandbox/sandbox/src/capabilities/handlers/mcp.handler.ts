@@ -1,5 +1,6 @@
 import type { CapabilityStatus, McpConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import { opt } from "../../opt.js";
+import { publicAddress } from "../../endpoints/address-credentials.js";
 import type { CapabilityCtx, CapabilityHandler } from "../capability.js";
 import { mcpBearerOf, mcpSessionOf } from "../mcp-oauth/mcp-session.js";
 
@@ -49,9 +50,11 @@ const signedInStatus = async (ctx: CapabilityCtx, id: string, url: string, serve
 // (mcp-oauth/mcp-session.ts); either way the one credential, and never echoed.
 export const mcpHandler: CapabilityHandler = {
     secret: (config) => ((config as McpConfig).token !== undefined ? "token" : undefined),
-    // A sign-in says where and as whom, and what it was granted, none of which is the credential itself.
+    // A sign-in says where and as whom, and what it was granted, none of which is the credential itself; the address goes
+    // without the key some servers take in it.
     echo: (config) => {
-        const { url, token } = config as McpConfig;
+        const { token, ...at } = config as McpConfig;
+        const url = publicAddress(at.url);
         const session = mcpSessionOf(token);
         if (session === undefined) {
             return { url, hasToken: token !== undefined };
@@ -70,7 +73,7 @@ export const mcpHandler: CapabilityHandler = {
                 throw new Error(`${needs.server ?? "This server"} asks you to sign in first: press Sign in on the form, then save.`);
             }
         }
-        yield { kind: "log", message: `Registered MCP server ${url}, the agent can call it next turn.` };
+        yield { kind: "log", message: `Registered MCP server ${publicAddress(url)}, the agent can call it next turn.` };
     },
     status: async (ctx, id, config) => {
         const { url, token } = config as McpConfig;

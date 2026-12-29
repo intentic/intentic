@@ -203,6 +203,9 @@ export interface MembersStore {
     // while their row is still at that revision (store/record-revision.ts), checked in the same update as the write.
     add(email: string, grant: MemberGrant, base?: string): Promise<void>;
     remove(email: string): Promise<void>;
+    // Throws ManifestUnreadableError over a roster this build cannot read, which `list` reads as nobody: for whoever is about
+    // to take something away because somebody is not on it. Absent, the roster can always be read.
+    requireReadable?(): Promise<void>;
 }
 
 // Folders ride on any row, since where a person may look is a question independent of what they may do there — except
@@ -283,6 +286,12 @@ export const fileMembersStore = (path: string, profiles?: { readonly list: () =>
         const named = await profiles?.list();
         return named === undefined ? (row) => row : (row) => heldRow(row, named);
     };
+    const requireReadable = async (): Promise<void> => {
+        const roster = await file.state();
+        if (roster.unreadable) {
+            throw new ManifestUnreadableError(path, roster.detail);
+        }
+    };
     return {
         list: async () => {
             const [{ members }, read] = await Promise.all([file.read(), reader()]);
@@ -299,15 +308,13 @@ export const fileMembersStore = (path: string, profiles?: { readonly list: () =>
         remove: async (email) => {
             // Over a roster this build cannot read, a removal would find nobody to remove, write nothing and answer as if
             // done, and the person would be back the moment the file was fixed: refused like a grant.
-            const roster = await file.state();
-            if (roster.unreadable) {
-                throw new ManifestUnreadableError(path, roster.detail);
-            }
+            await requireReadable();
             await file.update((current) => {
                 const kept = current.members.filter((member) => member.email !== email);
                 return kept.length === current.members.length ? current : { members: kept };
             });
         },
+        requireReadable,
     };
 };
 

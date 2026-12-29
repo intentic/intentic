@@ -1,4 +1,3 @@
-import { statSync } from "node:fs";
 import { sleep } from "@intentic/base/async";
 import { opt } from "../../../opt.js";
 import { type BackgroundJob, type Holders, jobCommandLine, jobFinished, jobHandle, jobOutputPath, JOBS, OUTPUT_TAIL_BYTES } from "./background-jobs.js";
@@ -47,7 +46,7 @@ export interface JobReport {
 // When the capture last grew; the start when it never printed, undefined once the tmp sweep took it.
 const capturedAt = (job: BackgroundJob): number | undefined => {
     try {
-        return Math.max(job.startedAt, statSync(jobOutputPath(job)).mtimeMs);
+        return Math.max(job.startedAt, readRunFile(job.dir, OUTPUT_FILE, 0).mtimeMs);
     } catch {
         // a capture the tmp sweep already took has no silence to measure.
         return undefined;

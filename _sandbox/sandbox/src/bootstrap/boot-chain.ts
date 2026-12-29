@@ -30,7 +30,9 @@ import { sweepStaleExports } from "../portability/exports.js";
 import { killStaleManagedSessions } from "../processes/managed-processes.js";
 import { killOrphanServiceProcesses } from "../processes/service-processes.js";
 import { restorableJobSessions } from "../agent/tools/jobs/background-jobs.js";
-import { sweepEarlierGenerations } from "../system/boot/generation-sweep.js";
+import { sparedJails } from "../agent/tools/jobs/jailed/jailed-jobs.js";
+import { type SparedJail, sweepEarlierGenerations } from "../system/boot/generation-sweep.js";
+import type { ScannedProcess } from "../system/resources/process-scan.js";
 import { panePids } from "../terminal/terminal-session.js";
 import { prepareTmuxServer, TERMINAL_PATH_FILE } from "../terminal/tmux-server.js";
 import type { RunnerModeEnv } from "../runners/runner-mode.js";
@@ -62,7 +64,7 @@ interface BootChainStep extends OrderedStep {
 // and the terminal of every job an agent kept running for the person (2026-10-05: they were killed at every restart,
 // though keeping them is the point of `keep`); the tmux server is container-wide, so they are the container owner's to
 // sweep. Then what an earlier daemon run left running outside tmux (system/boot/generation-sweep.ts).
-const sweepStaleSessions = async ({ logger, services }: BootRun): Promise<void> => {
+const sweepStaleSessions = async ({ logger, role, services }: BootRun): Promise<void> => {
     // A server that outlived the last daemon (or that netd started) still hands every new pane netd's sockets.
     await prepareTmuxServer(logger, { SSH_AUTH_SOCK: services.sshAgent.owner }, TERMINAL_PATH_FILE);
     // Terminals closed inside their undo's grace when the last daemon stopped (terminal/ending/terminal-close.ts):
@@ -105,7 +107,14 @@ const sweepStaleSessions = async ({ logger, services }: BootRun): Promise<void> 
         logger.warn({ err: error }, "boot: orphaned extension gateways could not all be ended; a restore may meet a duplicate connection"),
     );
     // After the sessions above, so what tmux still holds is exactly what this boot adopted.
-    await sweepEarlierGenerations({ logger, panePids: async () => new Set((await panePids()).keys()) });
+    // A jail's jobs are on a tmux server of its own, so the jails that still hold one are named to it: none by a daemon that
+    // will not take them back (jobs-in-flight.ts jailedJobsInFlight).
+    const jails = (scanned: readonly ScannedProcess[]): Promise<readonly SparedJail[]> =>
+        sparedJails(services.config.historyRoot, scanned).catch((error: unknown) => {
+            logger.warn({ err: error }, "boot: the background jobs left in jails could not be read, so every jail of an earlier run is ended");
+            return [];
+        });
+    await sweepEarlierGenerations({ logger, panePids: async () => new Set((await panePids()).keys()), ...(role.roots ? { jails } : {}) });
 };
 
 // Guarded by a workspace that arrived empty, so a replayed env can never run over real work.
@@ -167,7 +176,7 @@ const vaultLooseSecrets = async ({ logger, services }: BootRun): Promise<void> =
             logger.warn({ err: error }, "capability credentials: could not be moved out of the manifest, they stay readable to the agent");
             return [];
         }),
-        // Unlike the manifest this file is tracked, so an unswept secret would be committed, not just readable.
+        // Tracked, as the manifest is, so an unswept secret would be committed, not just readable.
         services.vaultExtensionSettingSecrets().catch((error: unknown) => {
             logger.warn({ err: error }, "extension setting secrets: could not be moved out of the tracked file, they stay readable to the agent");
             return [];

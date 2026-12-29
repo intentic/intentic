@@ -20,7 +20,7 @@ import { reconcileListenerProcesses, startAutoStartProcesses } from "../extensio
 import { enabledExtensions } from "./extension-inventory/installed-extensions.js";
 import { type CapabilityCtx, capabilityCtx } from "./capability.js";
 import { echoConfig, secretField } from "./summary.js";
-import { secretFieldsOf } from "./credentials/secret-fields.js";
+import { secretFieldsOf, withKeptAddress } from "./credentials/secret-fields.js";
 import { createSecretStash, type SecretStash, spendStashed, StashRefusal, unstash } from "./credentials/secret-stash.js";
 import { generateSshKey, keyComment } from "./credentials/ssh-keys.js";
 import { createFormCredentialRoutes } from "./credentials/form-credentials.routes.js";
@@ -85,20 +85,36 @@ const repointCapabilityReferences = async (services: Services, ctx: CapabilityCt
     }
 };
 
+// (2026-12-29) An endpoint's headers are kept by the marker like a key, and taken away as empty. A page opened before they
+// were a secret was sent none and mentions none: they stay on the same server, or its save would sign the endpoint out.
+const withKeptHeaders = (input: Capability, stored: Capability | undefined): Capability => {
+    if (input.kind !== "endpoint") {
+        return input;
+    }
+    const { headers: sent, ...config } = input.config;
+    const unsaid =
+        stored?.kind === "endpoint" && URL.parse(stored.config.baseUrl)?.host === URL.parse(config.baseUrl)?.host ? stored.config.headers : undefined;
+    const headers = sent ?? unsaid;
+    return { ...input, config: { ...config, ...opt("headers", headers === "" ? undefined : headers) } };
+};
+
 // Resolves the markers a form sends where a credential goes, before apply runs: VAULTED back to the stored value (the
 // edit form never sees existing secrets), and a stashed one to the key the sandbox generated for the form (its private
-// half never crossed the wire). A marker with nothing behind it is refused, not passed through, so it can't land in a
-// real config file. A stashed key is only looked at here: the add spends its token once the entry is written.
-const withKeptSecrets = async (services: Services, stash: SecretStash, input: Capability): Promise<Capability> => {
+// half never crossed the wire). An address comes without the key in it, as the form was shown it, and gets it back. A
+// marker with nothing behind it is refused, not passed through, so it can't land in a real config file. A stashed key is
+// only looked at here: the add spends its token once the entry is written.
+const withKeptSecrets = async (services: Services, stash: SecretStash, sent: Capability): Promise<Capability> => {
+    const generated = generatedSecrets(stash, sent);
+    const there = await services.capabilities.get(sent.id);
+    // A different kind stored under the same id is not this connection; its config is not the secret being kept.
+    const stored = there?.kind === sent.kind ? there : undefined;
+    const input = withKeptAddress(withKeptHeaders(sent, stored), stored?.config ?? {});
     const config = input.config as Record<string, unknown>;
     const kept = Object.keys(config).filter((key) => isVaulted(config[key]));
-    const generated = generatedSecrets(stash, input);
     if (kept.length === 0 && Object.keys(generated).length === 0) {
         return input;
     }
-    const stored = kept.length === 0 ? undefined : await services.capabilities.get(input.id);
-    // A different kind stored under the same id is not this connection; its config is not the secret being kept.
-    const storedConfig = (stored?.kind === input.kind ? stored.config : {}) as Record<string, unknown>;
+    const storedConfig = (stored?.config ?? {}) as Record<string, unknown>;
     const missing = kept.filter((key) => typeof storedConfig[key] !== "string" || isVaulted(storedConfig[key]));
     if (missing.length > 0) {
         throw new ORPCError("BAD_REQUEST", {

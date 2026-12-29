@@ -64,11 +64,19 @@ export const sameLoop = (profile: RoutingProfile, harness: AgentHarness): boolea
    the next turn finds its session minted on the account it names (switch-account.ts carriesSession). One made during a
    turn stands beside the record until a turn begins (standing-pick.ts), so the turn that takes it names an account the
    session was not minted on, and would have opened a fresh one for the very same pick. */
-const carriedByPick = ({ profile, pick }: { readonly profile: RoutingProfile; readonly pick?: RoutingProfile | undefined }, routing: RoutingIntent): boolean =>
+interface RoutedEntry {
+    readonly profile: RoutingProfile;
+    readonly pick?: RoutingProfile | undefined;
+}
+const carriedByPick = ({ profile, pick }: RoutedEntry, routing: RoutingIntent): boolean =>
     pick?.account !== undefined &&
     pick.provider === profile.provider &&
     sameLoop(profile, pick.harness) &&
     routingFor({ ...profile, account: pick.account }, routing).continues;
+
+// Whether a turn so routed runs on what the conversation's session was minted on, or takes that session along with a pick.
+const onItsMinter = (entry: RoutedEntry, routing: RoutingIntent): boolean =>
+    routingFor(entry.profile, routing).continues || carriedByPick(entry, routing);
 
 /**
  * The provider session a turn continues, decided here and nowhere else: on a conversation the daemon holds, its own
@@ -92,7 +100,17 @@ export const sessionFor = (
     if (entry === undefined) {
         return routing.sessionId;
     }
-    return routing.startFresh !== true && (routingFor(entry.profile, routing).continues || carriedByPick(entry, routing))
-        ? services.conversations.sessionIdOf(routing.conversationId)
-        : undefined;
+    return routing.startFresh !== true && onItsMinter(entry, routing) ? services.conversations.sessionIdOf(routing.conversationId) : undefined;
+};
+
+/**
+ * The session a run the restart cut had reached, for the turn that goes on from it: the run's own word (`sessionId`, off
+ * its journal row), since the entry may never have been given it, and only where that turn runs on what minted it.
+ */
+export const cutSessionFor = (
+    services: Pick<Services, "agents">,
+    routing: RoutingIntent & { readonly conversationId: string; readonly sessionId: string },
+): string | undefined => {
+    const entry = services.agents.entry(routing.conversationId);
+    return entry === undefined || onItsMinter(entry, routing) ? routing.sessionId : undefined;
 };

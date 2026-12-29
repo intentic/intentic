@@ -1,6 +1,7 @@
 import type { PreToolUseHookInput, SyncHookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { DEFAULT_SAFETY_POLICY, type SafetyLogEntry } from "@intentic/sandbox-contract/policy/safety-policy";
+import { QUEUED_WHERE_MAX } from "@intentic/sandbox-contract/schemas/queued-need";
 import { permissionAnswered } from "../conversations/asks/ask-calls.js";
 import { parkedCards } from "../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../conversations/registry/agents-registry.testing.js";
@@ -55,8 +56,8 @@ const turnGate = (options: Partial<CommandGuardOptions> = {}) => {
     if (callback === undefined) {
         throw new Error("the gate wired no PreToolUse hook for Bash");
     }
-    const run = async (command: string): Promise<SyncHookJSONOutput> => {
-        const input: PreToolUseHookInput = { session_id: "s", transcript_path: "", cwd: "", hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, tool_use_id: "t" };
+    const run = async (command: string, cwd = ""): Promise<SyncHookJSONOutput> => {
+        const input: PreToolUseHookInput = { session_id: "s", transcript_path: "", cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, tool_use_id: "t" };
         const out = await callback(input, undefined, { signal: new AbortController().signal });
         if ("async" in out) {
             throw new Error("the gate answered a PreToolUse hook asynchronously");
@@ -212,4 +213,43 @@ test("the same command again waits on the same card and goes on the owner's yes,
     // The yes stands for the rest of the turn.
     expect(await gate.run(FORCE_PUSH)).toEqual({});
     expect(h.raised()).toHaveLength(1);
+});
+
+// What the card at `index` says would run.
+const programShown = async (index = 0) => {
+    const card = await raisedCard(h, index);
+    return "program" in card ? card.program : undefined;
+};
+
+// 2026-12-29: the ask was keyed by the text alone, so the yes to `npm publish` in one package was taken by another's.
+test("a yes nobody waited for is taken only in the folder it was given for, which its card and its wake name", async () => {
+    const publish = "npm publish";
+    const answer = (requestId: string) => h.reply({ kind: "permission", requestId, decision: "once" });
+    // Three turns, each with a gate of its own.
+    const turn = (folder: string) => turnGate({ budgetMs: 0, cwd: "/srv" }).run(publish, folder);
+    await turn("/srv/a");
+    expect(await programShown()).toMatchObject({ text: publish, cwd: "/srv/a" });
+    h.turnEnds();
+    await answer((await raisedCard(h)).requestId);
+    expect(h.woken).toEqual([{ conversationId: ASKED_IN, prompt: expect.stringContaining("the same tool, exactly the same text and the same folder, /srv/a.") }]);
+    h.turnStarts();
+    expect(reasonOf(await turn("/srv/b"))).toContain("Still waiting for the owner");
+    expect((await programShown(1))?.cwd).toBe("/srv/b");
+    expect(await turn("/srv/a/")).toEqual({});
+});
+
+test("a gate told no folder says none", async () => {
+    await turnGate({ budgetMs: 0 }).run(FORCE_PUSH);
+    expect(await programShown()).not.toHaveProperty("cwd");
+    h.turnEnds();
+    await h.reply({ kind: "permission", requestId: (await raisedCard(h)).requestId, decision: "once" });
+    expect(h.woken).toEqual([{ conversationId: ASKED_IN, prompt: expect.stringContaining("the same tool and exactly the same text.") }]);
+});
+
+test("a folder longer than a card keeps is clipped on it and still tells its yes apart", async () => {
+    const long = `/${"d".repeat(QUEUED_WHERE_MAX)}`;
+    const gate = turnGate({ budgetMs: 0 });
+    await gate.run(FORCE_PUSH, `${long}a`);
+    await gate.run(FORCE_PUSH, `${long}b`);
+    expect((await programShown(1))?.cwd).toHaveLength(QUEUED_WHERE_MAX);
 });

@@ -14,7 +14,7 @@ const logger = { info: () => undefined, warn: () => undefined };
 const START = Date.parse("2026-12-23T10:00:00Z");
 
 let activity: QuietActivity;
-const quiet: QuietActivity = { working: [], people: [], screenApp: false, terminalAt: 0, dueAt: 0 };
+const quiet: QuietActivity = { working: [], jobs: [], people: [], screenApp: false, terminalAt: 0, dueAt: 0 };
 let stop = (): void => undefined;
 
 beforeEach(() => {

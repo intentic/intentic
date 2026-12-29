@@ -1,3 +1,5 @@
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -329,4 +331,22 @@ test("a purpose is its first sentence, without markup, cut at a clause rather th
         intro: "Run several agents side by side, each on its own worktree.",
         long: "One private box per project where the code and its coding agents live",
     });
+});
+
+// The map is read on the daemon's one thread, where a wait for a writer stops everything the sandbox does.
+test("named pipes where the files it reads belong hold nothing, and are not waited on", async () => {
+    const root = await scaffold({ ".git/HEAD": "ref: refs/heads/main\n", "server/a.py": "", "client/a.tsx": "", "client/b.tsx": "" });
+    const pipes = [join(root, ".gitignore"), join(root, "server", "README.md"), join(root, "client", "package.json")];
+    execFileSync("mkfifo", pipes);
+    // A plain open of one would never return, so in the end this opens each to write, which lets it go, and says it had to.
+    const released = join(await scaffold({}), "released");
+    const release = spawn("sh", ["-c", 'sleep 10; : > "$0"; while :; do for pipe; do : 3<>"$pipe"; done; sleep 0.1; done', released, ...pipes], { stdio: "ignore" });
+    try {
+        const map = workspaceMapOf({ root, cwd: root });
+        expect(existsSync(released)).toBe(false);
+        expect(named(map)).toEqual(["client", "server"]);
+        expect(map?.areas.map((area) => area.purpose)).toEqual(["", ""]);
+    } finally {
+        release.kill();
+    }
 });

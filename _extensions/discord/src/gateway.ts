@@ -1,8 +1,16 @@
 import { errorMessage } from "@intentic/base/errors";
 import { parseJsonOr } from "@intentic/base/json";
-import { type GatewayHooks, runConnectorGateway } from "@intentic/connector-runtime";
+import { defaultPhase, type GatewayHooks, runConnectorGateway } from "@intentic/connector-runtime";
 import { type Client, REST } from "discord.js";
-import { type DiscordConnectorConfig, discordGatewayState, ensureDiscordClient, releaseDiscordClient } from "./client.js";
+import {
+    type DiscordConnectorConfig,
+    discordGatewayState,
+    discordHearing,
+    ensureDiscordClient,
+    liveDiscordClient,
+    releaseDiscordClient,
+    watchDiscordClient,
+} from "./client.js";
 import { type ChannelLookup, clientLookup, createDiscordListener, deliverToChannel, restLookup } from "./listener.js";
 import { heardReplay } from "./replay.js";
 import { activeVoiceSession, joinVoice, leaveVoice, sayInVoice, stopSpeaking, stopVoice, voiceStatus } from "./voice.js";
@@ -55,9 +63,11 @@ const voiceRoutes =
 void runConnectorGateway<DiscordConnectorConfig, Client>({
     provider: "discord",
     publishGatewayUrl: true,
-    create: (ctx) => {
+    create: (ctx, control) => {
         // Listener's live view of connected bots, keyed by token; two capabilities sharing a token share one client.
         const subscribed = new Map<string, Client>();
+        // What ends the watch on each of them, by the same token.
+        const watches = new Map<string, () => void>();
         // The voice control surface reads the first connector's config; multi-bot voice is a ponytail.
         let connectors: ReadonlyArray<{ id: string; config: DiscordConnectorConfig }> = [];
         // How much of the agent's work a bot's threads show, from the connector whose token that bot logged in with.
@@ -98,6 +108,19 @@ void runConnectorGateway<DiscordConnectorConfig, Client>({
                     client.on("messageCreate", listener.onMessage);
                     client.on("interactionCreate", listener.onInteraction);
                     client.on("guildCreate", listener.onGuildJoin);
+                    watches.set(
+                        token,
+                        watchDiscordClient(client, {
+                            onChange: () => control.changed(),
+                            onLost: (error) => {
+                                // The client is no longer the token's live one (so `alive` reflects it), and the fatal
+                                // mark blocks a new one until its backoff expires.
+                                ctx.log.error({ err: error }, "discord connection ended for good");
+                                control.markFatal(token, error.message);
+                                control.changed();
+                            },
+                        }),
+                    );
                     const connections = connectors.filter(({ config }) => config.botToken === token).map(({ id }) => id);
                     void replay.connected(client, connections);
                     return client;
@@ -110,12 +133,17 @@ void runConnectorGateway<DiscordConnectorConfig, Client>({
                 client.off("messageCreate", listener.onMessage);
                 client.off("interactionCreate", listener.onInteraction);
                 client.off("guildCreate", listener.onGuildJoin);
+                watches.get(token)?.();
+                watches.delete(token);
                 subscribed.delete(token);
                 releaseDiscordClient(token, "listener");
             },
             // Every login failure is fatal; only fixable portal-side, and client.ts already phrases it actionably.
             fatal: (error) => errorMessage(error),
-            phase: (connector) => discordGatewayState(connector.config.botToken),
+            alive: (token, client) => liveDiscordClient(token) === client,
+            hearing: (_token, client) => discordHearing(client),
+            // A client the runtime does not hold may still be up for a voice session, or be connecting: the pool knows.
+            phase: (connector, view) => (view.handle === undefined ? discordGatewayState(connector.config.botToken) : defaultPhase(view)),
             statusExtras: () => {
                 const voice = activeVoiceSession();
                 return voice !== undefined ? { voice } : {};

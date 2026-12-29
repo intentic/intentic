@@ -31,6 +31,7 @@ import { conversationProfile, worktreeOf } from "../conversations/registry/agent
 import { childActor, supervisorOf } from "../auth/principal.js";
 import { opt } from "../opt.js";
 import { passwordWakeOf } from "../needs/password-wake.js";
+import { reviewJailedJobs } from "../agent/tools/jobs/jailed/jailed-jobs.js";
 import { startWatchers } from "../agent/verification/watchers.js";
 import { backupDestinationWiring } from "./backup-wiring.js";
 import { createOriginFollow, type OriginFollowDeps } from "../git/remote/follow-origin.js";
@@ -425,6 +426,11 @@ export const startBootSchedulers = ({ role, services, config, logger, shutdown, 
     // judged and handed to a watch by the turn's own close (agent/run/placement/turn-close.ts), which needs this bound. A
     // wake stopped before it fired lets the land its close skipped run after all (wake-held-land.ts).
     shutdown.push(inBackground("watchers", () => startWatchers(services, landWhenWakeGoes(services))));
+
+    // A background job in a jail keeps what its conversation could reach as it started, so the jail goes once that is less:
+    // as somebody's access is revoked, and as the turn it belonged to settles (agent/tools/jobs/jailed/jailed-jobs.ts).
+    shutdown.push(services.events.subscribe("access.revoked", () => reviewJailedJobs(services)));
+    shutdown.push(services.events.subscribe("run.settled", () => reviewJailedJobs(services)));
 
     const childReports = wireChildReports(services, logger, shutdown);
     // A conversation its runner's build cannot take a turn of, and no update helped, goes on here (loops/leave-outdated-runner.ts).

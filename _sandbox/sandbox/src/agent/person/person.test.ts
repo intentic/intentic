@@ -163,6 +163,21 @@ describe("a tool call", () => {
         }
     });
 
+    // An ACP agent's card files under the call's own title, which says too little of what a yes to it may cover.
+    test("allowed for good covers what the ask says it does, which its button names", async () => {
+        const { pushed, via, person, answer } = turnWith();
+        const publish = (folder: string): CallAsk => ({ toolName: "Publish", lasting: { key: `"npm publish" in ${folder}`, label: `this exact command in ${folder}` } });
+        const first = person.approve(publish("/srv/a"), via);
+        expect(pushed[0]).toMatchObject({ toolName: "Publish", alwaysLabel: "Don't ask again for this exact command in /srv/a" });
+        answer({ kind: "permission", decision: "always" });
+        await first;
+        expect(await person.approve(publish("/srv/a"), via)).toEqual({ allow: true, always: true });
+        const elsewhere = person.approve(publish("/srv/b"), via);
+        expect(pushed.filter((event) => event.kind === "permission")).toHaveLength(2);
+        answer({ kind: "permission", decision: "once" });
+        expect(await elsewhere).toEqual({ allow: true, always: false });
+    });
+
     // Kept among the conversation's grants, so it outlasts the turn and is taken back under Access.
     test("allowed for good is the conversation's, kept under who pressed it, until it is taken back", async () => {
         const kept = new Map<string, string | undefined>();

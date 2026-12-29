@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, constants, existsSync, openSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,7 +8,6 @@ import { promisify } from "node:util";
 import { gzipSync } from "node:zlib";
 import sharp from "sharp";
 import { pack } from "tar-stream";
-import { sleep } from "@intentic/base/async";
 import { STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
 import { createApp } from "../app.js";
 import { testConfig } from "../env.config.testing.js";
@@ -16,6 +15,7 @@ import { clientFor, errorCode, proven } from "../harness/route-client.testing.js
 import { fakeHistory, tempWorkspace } from "../harness/route-fakes.testing.js";
 import { services } from "../harness/route-services.testing.js";
 import { diskTree } from "./disk-tree.testing.js";
+import { makePipe, unlessWaitingOn } from "./named-pipe.testing.js";
 import { UnknownArchiveError } from "./files/archive/workspace-extract.js";
 import { createWorkspaceTrash } from "./files/trash/workspace-trash.js";
 import { MAX_RAW_BYTES } from "./files/workspace-files-download.js";
@@ -101,8 +101,7 @@ test("an archive answers like the folder it holds, nothing writes into one, and 
 
 test("workspace.file reads the window asked for, answers a missing file or a named pipe as absent, and refuses one outside", async () => {
     const workspace = await workspaceWith({ "app/big.log": "one\ntwo\ntail\n" });
-    const pipe = join(workspace.root, "app/pipe.log");
-    await promisify(execFile)("mkfifo", [pipe]);
+    const pipe = makePipe(join(workspace.root, "app/pipe.log"));
     const client = clientFor(appOver(workspace));
     expect(await client.workspace.file({ path: "app/big.log", offset: -5, limit: 64 })).toEqual({
         present: true,
@@ -115,12 +114,7 @@ test("workspace.file reads the window asked for, answers a missing file or a nam
         shared: true,
     });
     expect(await client.workspace.file({ path: "app/nope.ts" })).toEqual({ present: false, path: "app/nope.ts" });
-    try {
-        expect(await Promise.race([client.workspace.file({ path: "app/pipe.log" }), sleep(2_000)])).toEqual({ present: false, path: "app/pipe.log" });
-    } finally {
-        // Lets go of a read that did wait for a writer.
-        closeSync(openSync(pipe, constants.O_RDWR | constants.O_NONBLOCK));
-    }
+    expect(await unlessWaitingOn([pipe], client.workspace.file({ path: "app/pipe.log" }))).toEqual({ present: false, path: "app/pipe.log" });
     expect(await errorCode(client.workspace.file({ path: "../../etc/passwd" }))).toBe("BAD_REQUEST");
 });
 

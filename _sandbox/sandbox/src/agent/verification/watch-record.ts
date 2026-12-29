@@ -1,3 +1,4 @@
+import { dirname } from "node:path";
 import { briefDuration } from "@intentic/base/format";
 import { wrapOutsideContent } from "@intentic/base/outside-text";
 import { isHomeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
@@ -108,6 +109,8 @@ export const checkOptions = (spec: HeldSpec): CheckOptions => ({
     env: spec.env,
     owner: spec.conversationId,
     ...(spec.placement === undefined ? {} : { placement: spec.placement }),
+    // The signal of a job's watch is its status file, which stands in the job's dir (background-adoption.ts).
+    ...(spec.signalPath === undefined ? {} : { job: dirname(spec.signalPath) }),
 });
 
 // How many checks in a row may fail to run before the watch counts as one that never will.

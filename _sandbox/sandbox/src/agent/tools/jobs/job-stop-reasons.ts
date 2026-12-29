@@ -1,9 +1,7 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
 import { JOBS, jobFinished, stopBackgroundJob } from "./background-jobs.js";
 import { OUTPUT_FILE, STOP_REASON_FILE } from "./job-files.js";
-import { appendRunFile, writeRunFile } from "./run-files.js";
+import { appendRunFile, runFileThere, writeRunFile } from "./run-files.js";
 
 /* WHY A JOB WAS STOPPED (2026-11-17, the shinobi-society audit). Claude Code's CLI stops a background command by itself
    at its own time limit (about two hours) or when memory runs short, and the job then ended on a bare exit 143, the code
@@ -37,7 +35,7 @@ export const cliStopSentence = (ranMs: number, summary?: string): string => {
 
 /** Written once per job, first reason wins; its output says it once too, so a tail read of it explains the 143. */
 export const markJobStopped = (dir: string, sentence: string): boolean => {
-    if (existsSync(join(dir, STOP_REASON_FILE))) {
+    if (runFileThere(dir, STOP_REASON_FILE)) {
         return false;
     }
     try {

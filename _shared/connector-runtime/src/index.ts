@@ -27,6 +27,7 @@ export type { GatewayCtx } from "./context.js";
 export { createDaemonClient, type DaemonClient, type Speech } from "./daemon.js";
 export {
     type ConnectorEntry,
+    defaultPhase,
     type Delivered,
     type GatewayHooks,
     runConnectorGateway,

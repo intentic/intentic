@@ -1,3 +1,4 @@
+import { refuseDeleting } from "../../conversations/agent-lookups.js";
 import { withOpeningSeal } from "../../conversations/seal/seal-birth.js";
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { agentContract } from "@intentic/sandbox-contract/contracts/agent.contract";
@@ -93,9 +94,10 @@ const ownedBy = (services: Pick<Services, "agents">, context: OrpcContext, conve
 // What a write into a conversation asks besides: a home-only member writes into their own home and nothing else
 // (home-conversation.ts refuseUnlessHome). Reading a run, and answering a card, stay with `ownedBy`: the sessions their
 // home started are theirs to watch, and a permission one of them waits on is their consent to give.
-export const drivenBy = (services: Pick<Services, "agents" | "auth">, context: OrpcContext, conversationId: string): void => {
+export const drivenBy = (services: Pick<Services, "agents" | "auth" | "conversations">, context: OrpcContext, conversationId: string): void => {
     ownedBy(services, context, conversationId);
     refuseUnlessHome(services, context, conversationId);
+    refuseDeleting(services, [conversationId]);
 };
 
 // A change to waiting words asks as well that they are the caller's to stop once said (home-role.ts); no ids names every one.

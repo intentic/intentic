@@ -3061,6 +3061,8 @@
             "invalidTokens": "Enter a whole number of tokens ({min}–{max}).",
             "invalidUrl": "Enter a valid URL (e.g. https://…).",
             "keepStored": "•••• already set, blank keeps it",
+            "headersSet": "Set: {names}",
+            "addressKeyKept": "Its key is stored and not shown. An address with a new key replaces it.",
             "nameNoLatin": "This name has no Latin letters or digits to use. Try a romanised name.",
             "nameRequired": "Name is required.",
             "saveChanges": "Save changes"
@@ -7833,6 +7835,9 @@
             "commandPolicy": "Safety policy: {what}",
             "hookSet": "Claude Code hooks",
             "hookCount": "{count} hook | {count} hooks",
+            "serverSet": "Project MCP servers",
+            "hooksAndServers": "Hooks and MCP servers",
+            "serverCount": "{count} server | {count} servers",
             "stack": "{stack} on {device}",
             "secretCount": "{count} secret | {count} secrets",
             "secretNames": "Allowed secrets",
@@ -10882,6 +10887,9 @@
             "clearingRecordFailed": "Access is gone on the sandbox, but clearing the record failed.",
             "invitingWhom": "Inviting {email}",
             "revokingWhom": "Taking access away from {email}",
+            "endedUnnamed": "Still connected, and may be theirs: {names}. Remove those that are in Devices.",
+            "endedComputers": "Disconnected: {names}.",
+            "endedChats": "Stopped {count} chat that was working for them. | Stopped {count} chats that were working for them.",
             "signingOthersOut": "Signing other browsers out",
             "people": "People",
             "addPerson": "Add person",
@@ -18053,7 +18061,7 @@
         },
         "usePushFlow": {
             "pushedAndPulledIn": "Pushed {what} · {count} pulled in | Pushed {what} · {count} pulled in",
-            "hookSkipped": "hook skipped",
+            "pushedHookSkipped": "Pushed, hook skipped",
             "hookSkippedWhy": {
                 "private": "Hook skipped: an agent could have written it while conversations can be private",
                 "invitee": "Hook skipped: an agent could have written it for someone below Full access"

@@ -45,6 +45,7 @@ import {
     type EntryBefore,
     freshRuntime,
     type HeldRecord,
+    isDeleting,
     NO_USAGE,
     pricedBy,
     type RunningPhase,
@@ -150,6 +151,9 @@ export type ConversationEvent =
     | { readonly kind: "frame"; readonly frame: AgentEvent }
     // A stop or a dismissal, recorded the instant it lands, ahead of the seconds-long unwind.
     | { readonly kind: "stop"; readonly ending: StopEnding }
+    // A boot found the turn stopped, its unwind cut by the restart (cut-turns.ts): its card reads as stopped, as it would
+    // have, rather than as cut short.
+    | { readonly kind: "cut-stopped" }
     // What the settling turn showed of its own work, read off its tool calls; the settle files it on the card.
     | { readonly kind: "proof-noted"; readonly proof: TurnProof }
     // Where the settling turn's work went besides its branch, read as it closes; the settle files it, undefined included.
@@ -164,7 +168,8 @@ export type ConversationEvent =
     | { readonly kind: "resume-abandoned"; readonly reason: string }
     | { readonly kind: "land-leased" }
     | { readonly kind: "land-released" }
-    | { readonly kind: "rewind-leased" }
+    // `deleting`: for a conversation being deleted for good (conversation-state.ts RewindingPhase).
+    | { readonly kind: "rewind-leased"; readonly deleting?: true }
     | { readonly kind: "rewind-released" }
     // A rewind restored files the session no longer describes; the next turn opens a fresh thread.
     | { readonly kind: "session-cleared" }
@@ -286,7 +291,8 @@ export type ConversationEffect =
     | { readonly kind: "journal-cleared" }
     | { readonly kind: "entry-settled"; readonly flush: SettleFlush }
     | { readonly kind: "entry-abandoned"; readonly failure: string | undefined }
-    // A cancel ended a turn the card still read as coming back: it is filed as stopped, as a cancelled live turn is.
+    // A cancel ended a turn the card still read as coming back, or a boot found the turn stopped: it is filed as stopped, as
+    // a cancelled live turn is.
     | { readonly kind: "entry-stopped" }
     // The settled turn was turned away at the door, its words handed back: its refusal keeps `over`, the ending its
     // `begin` replaced, and it is not counted as a turn (turn-failure.ts turnedAwayEntry).
@@ -491,7 +497,7 @@ const onFrame = (state: ConversationState, frame: AgentEvent, now: number): Deci
 
 // The prompt is filed under the session the conversation resumes at once, else held for the frame that mints one.
 const onBegin = (state: ConversationState, turn: BeginTurn, now: number, entry: PersistedAgent | undefined): Decision<BeginOutcome> => {
-    if (refusesArchived(entry)) {
+    if (refusesArchived(entry) || isDeleting(state)) {
         return unchanged(state, "archived");
     }
     if (state.phase.kind !== "idle" && state.phase.kind !== "starting") {
@@ -530,18 +536,35 @@ const onBegin = (state: ConversationState, turn: BeginTurn, now: number, entry: 
     };
 };
 
+// The run's journal row with the stop on it. Only its own: an earlier run's may still stand while that run's record is
+// written, under a turn no journal holds. A turn called back unsent keeps its row as it was: its words go back to the
+// queue, and a boot in between sends them again.
+const stoppedRow = ({ journal, phase }: ConversationState, ending: StopEnding): ConversationState["journal"] => {
+    const run = journal?.entry.run;
+    return ending === "unsent" || journal === undefined || run === undefined || phase.kind !== "running" || phase.run !== journal.run
+        ? journal
+        : { ...journal, entry: { ...journal.entry, run: { ...run, stopped: true } } };
+};
+
 // Nothing running means nothing to say; marking a settled conversation would leak `stopping` onto its next turn. Every
 // parked card goes here, since a `resolved` frame may never make it out of a dying stream. What waits is held for
-// everyone, so a stopped agent does not start again on its own.
+// everyone, so a stopped agent does not start again on its own. The stop is on the run's journal row from here, ahead of
+// an unwind that takes up to half a minute: held in memory alone, a restart within it ran the stopped turn again
+// (2026-12-29).
 const onStop = (state: ConversationState, ending: StopEnding): Decision<undefined> => {
     const running = runningPhase(state);
     if (running === undefined || running.stopping !== undefined) {
         return unchanged(state, undefined);
     }
     const queue = hold(state.queue, "stopped");
+    const journal = stoppedRow(state, ending);
     return {
-        state: { ...state, phase: { ...running, stopping: ending, parked: [] }, queue },
-        effects: [...queueWrites(state.queue, queue), ...BROADCAST],
+        state: { ...state, phase: { ...running, stopping: ending, parked: [] }, queue, journal },
+        effects: [
+            ...(journal === undefined || journal === state.journal || !journal.written ? [] : [{ kind: "journal-written", entry: journal.entry } as const]),
+            ...queueWrites(state.queue, queue),
+            ...BROADCAST,
+        ],
         reply: undefined,
     };
 };
@@ -628,11 +651,15 @@ const onAbandon = (state: ConversationState, reason: string, entry: PersistedAge
 };
 
 // Held until the `begin` that writes it with the turn's entry; once that has happened, every newer version is written,
-// a next run's included: the row is the conversation's, and the newest run is the one a restart resumes.
-const onJournalled = (state: ConversationState, run: string, entry: JournalledTurn): Decision<undefined> =>
-    state.journal?.written === true
+// a next run's included: the row is the conversation's, and the newest run is the one a restart resumes. A stop on the
+// run stays through its later versions, which its turn files knowing nothing of the stop.
+const onJournalled = (state: ConversationState, run: string, filed: JournalledTurn): Decision<undefined> => {
+    const stopped = state.journal?.run === run && state.journal.entry.run?.stopped === true;
+    const entry = stopped && filed.run !== undefined ? { ...filed, run: { ...filed.run, stopped: true as const } } : filed;
+    return state.journal?.written === true
         ? { state: { ...state, journal: { run, entry, written: true } }, effects: [{ kind: "journal-written", entry }], reply: undefined }
         : unchanged({ ...state, journal: { run, entry, written: false } }, undefined);
+};
 
 // A record never written has nothing to delete. One another run filed since is that run's: a run ends (and a next one
 // may start) before its transcript is down and its clear arrives, and the row is keyed by the conversation, so taking
@@ -705,6 +732,8 @@ const HANDLERS: { readonly [K in ConversationEvent["kind"]]: Handler<K> } = {
     unjournalled: (state, event) => onUnjournalled(state, event.run),
     frame: (state, event, now) => onFrame(state, event.frame, now),
     stop: (state, event) => onStop(state, event.ending),
+    "cut-stopped": (state) =>
+        state.phase.kind === "running" ? unchanged(state, undefined) : { state, effects: [{ kind: "entry-stopped" }, { kind: "persist" }, ...BROADCAST], reply: undefined },
     "proof-noted": (state, event) => unchanged({ ...state, turn: { ...state.turn, proof: event.proof } }, undefined),
     "reach-noted": (state, event) => unchanged({ ...state, turn: { ...state.turn, reach: event.reach } }, undefined),
     settle: (state, event, _now, entry) => onSettle(state, entry, event.keepsEnding === true),
@@ -712,7 +741,7 @@ const HANDLERS: { readonly [K in ConversationEvent["kind"]]: Handler<K> } = {
     "resume-abandoned": (state, event, _now, entry) => onAbandon(state, event.reason, entry),
     "land-leased": (state, _event, now) => onLandLeased(state, now),
     "land-released": onLandReleased,
-    "rewind-leased": onRewindLeased,
+    "rewind-leased": (state, event) => onRewindLeased(state, event.deleting),
     "rewind-released": onRewindReleased,
     "session-cleared": (state, _event, _now, entry) => onSessionCleared(state, entry),
     "turn-held": (state, event, now) => onHeld(state, event.held, now),

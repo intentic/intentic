@@ -1,7 +1,8 @@
 import type { CapabilityCatalogEntry } from "@intentic/capability-catalog";
+import type { CapabilityField } from "@intentic/extension-manifest";
 import type { ForticlientConnection } from "@intentic/sandbox-contract/schemas/vpn";
 import { VAULTED } from "@intentic/sandbox-contract/policy/capability-secrets";
-import { buildConfig, cleanName, fieldError, fieldInvalid, fieldMissing, foldHoldsChoice, forticlientAnswers, formComplete, keepsSecret, nameError, refusedInFold, seedValues, shownFields } from "./form";
+import { buildConfig, cleanName, fieldError, fieldInvalid, fieldMissing, foldHoldsChoice, forticlientAnswers, formComplete, heldBeside, keepsSecret, nameError, refusedInFold, seedValues, shownFields } from "./form";
 
 // What the form refuses, what it starts as, and what survives into the config.
 
@@ -189,6 +190,21 @@ test(`lets a stored credential be kept, and sends the marker rather than a hole`
 
     // A key the connection does not hold is not kept; an optional credential left blank stays absent.
     expect(buildConfig(entry, { server: `vpn.acme.dev`, password: `` }, new Set())).toEqual({ server: `vpn.acme.dev` });
+});
+
+// An address that had a key in it is shown without it: the box is not all there is, and the line under it says so while the
+// address still names the server the key is for.
+test(`says an address's key is kept while it stays on that server`, () => {
+    const url: CapabilityField = { key: `url`, label: `Server URL` };
+    const live = { url: `https://mcp.acme.dev/mcp` };
+    const stored = new Set([`url`]);
+    expect(heldBeside(url, live, stored, live)?.text).toContain(`key`);
+    expect(heldBeside(url, { url: `https://mcp.acme.dev/v2` }, stored, live)?.forget).toBe(false);
+    expect(heldBeside(url, { url: `https://mcp.other.dev/mcp` }, stored, live)).toBeUndefined();
+    expect(heldBeside(url, { url: `https://` }, stored, live)).toBeUndefined();
+    expect(heldBeside(url, live, new Set(), live)).toBeUndefined();
+    // The address itself is sent as it stands: the daemon has the key.
+    expect(buildConfig(tile([url]), live, stored)).toEqual(live);
 });
 
 // Import fills the form and blanks every secret first, since FortiClient-encrypted credentials cannot

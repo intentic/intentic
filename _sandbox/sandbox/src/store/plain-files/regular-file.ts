@@ -16,28 +16,56 @@ export interface RegularFileOptions {
     readonly roots?: readonly string[];
 }
 
-// `use`'s answer for the regular file at `path`, or undefined when it is not one (a directory, a pipe, a device) or lies
-// outside `roots`. Failing to open it throws as open does (ENOENT for a missing file, ELOOP for a refused link).
-export const withRegularFile = async <T>(
-    path: string,
-    { follow = true, roots }: RegularFileOptions,
-    use: (handle: FileHandle, info: Stats) => Promise<T>,
-): Promise<T | undefined> => {
-    const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | (follow ? 0 : constants.O_NOFOLLOW));
-    try {
-        const info = await handle.stat();
-        if (!info.isFile()) {
+interface OpenedRegularFile {
+    readonly handle: FileHandle;
+    readonly info: Stats;
+}
+
+// What the descriptor says of the file, or undefined when it is no regular file or lies outside `roots`.
+const regularInfo = async (handle: FileHandle, roots: readonly string[] | undefined): Promise<Stats | undefined> => {
+    const info = await handle.stat();
+    if (!info.isFile()) {
+        return undefined;
+    }
+    if (roots !== undefined) {
+        const opened = await realpath(`/proc/self/fd/${String(handle.fd)}`);
+        if (!roots.some((root) => isInside(root, opened))) {
             return undefined;
         }
-        if (roots !== undefined) {
-            const opened = await realpath(`/proc/self/fd/${String(handle.fd)}`);
-            if (!roots.some((root) => isInside(root, opened))) {
-                return undefined;
-            }
-        }
-        return await use(handle, info);
+    }
+    return info;
+};
+
+// The regular file at `path`, open, for a reader that outlives one call (a stream): the handle is the caller's to close.
+// Undefined when it is not one (a directory, a pipe, a device) or lies outside `roots`. Failing to open it throws as open
+// does (ENOENT for a missing file, ELOOP for a refused link).
+export const openRegularFile = async (path: string, { follow = true, roots }: RegularFileOptions): Promise<OpenedRegularFile | undefined> => {
+    const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | (follow ? 0 : constants.O_NOFOLLOW));
+    let info: Stats | undefined;
+    try {
+        info = await regularInfo(handle, roots);
     } finally {
-        await handle.close();
+        if (info === undefined) {
+            await handle.close();
+        }
+    }
+    return info === undefined ? undefined : { handle, info };
+};
+
+// `use`'s answer for the regular file at `path`, closed after it; undefined, or a throw, as `openRegularFile` says.
+export const withRegularFile = async <T>(
+    path: string,
+    options: RegularFileOptions,
+    use: (handle: FileHandle, info: Stats) => Promise<T>,
+): Promise<T | undefined> => {
+    const opened = await openRegularFile(path, options);
+    if (opened === undefined) {
+        return undefined;
+    }
+    try {
+        return await use(opened.handle, opened.info);
+    } finally {
+        await opened.handle.close();
     }
 };
 

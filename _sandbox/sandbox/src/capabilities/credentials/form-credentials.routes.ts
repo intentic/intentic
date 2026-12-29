@@ -23,11 +23,16 @@ export const createFormCredentialRoutes = (
     const i = implement(capabilitiesContract).$context<OrpcContext>();
     // Sign-ins forms started (device-sign-in.ts), whose tokens wait in that stash for the add, as a generated key does.
     const signIns = createDeviceSignIns(stash);
+    // An MCP server's address as it is stored: the form editing it was shown it without the key it may hold.
+    const wholeAddress = async (url: string, keeping: string | undefined): Promise<string> => {
+        const kept = keeping === undefined ? undefined : await keep({ id: keeping, kind: "mcp", config: { url } });
+        return kept?.kind === "mcp" ? kept.config.url : url;
+    };
     return {
         certificateRequest: i.certificateRequest.handler(async ({ input }) => certificateRequestFor(await contributionRegistry(services), stash, input)),
         deviceSignIn: i.deviceSignIn.handler(async ({ input }) => signIns.start(await contributionRegistry(services), await keep(input))),
         deviceSignInWait: i.deviceSignInWait.handler(({ input }) => signIns.wait(input.flow)),
         // An MCP server's OAuth sign-in: its finished session waits in this stash for the add, as a generated key does.
-        ...createMcpSignInRoutes(services.mcpSignIns, stash),
+        ...createMcpSignInRoutes(services.mcpSignIns, stash, wholeAddress),
     };
 };

@@ -331,8 +331,16 @@ test("the enrollment-minted sync token reads /ports, files its own machine repor
         body: JSON.stringify(report),
     });
     expect(filed.status).toBe(200);
-    // The same token reaches the workspace's change signal; an ask naming no epoch of this run is answered at once.
-    const changes = await withToken("/system/sync/changes?after=0&epoch=another-run");
+    // Paired for the ports alone, it is told nothing of the files; a computer that syncs them reaches the workspace's change
+    // signal, and an ask naming no epoch of this run is answered at once.
+    expect((await withToken("/system/sync/changes?after=0&epoch=another-run")).status).toBe(403);
+    const files = await app.request("/system/authorized-key", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-intentic-pair": svc.syncPairings.mint("sync").token },
+        body: JSON.stringify({ key: "ssh-ed25519 AAAAB desktop" }),
+    });
+    const { syncToken: filesToken } = (await files.json()) as { syncToken: string };
+    const changes = await app.request("/system/sync/changes?after=0&epoch=another-run", { headers: { "x-intentic-sync": filesToken } });
     expect(changes.status).toBe(200);
     // No scheduler runs here to read the setting, so the copy of the sandbox's own state is said neither way.
     expect(await changes.json()).toEqual({ epoch: expect.any(String), generation: expect.any(Number), stateCopy: {} });

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import type { Automation } from "@intentic/sandbox-contract/schemas/automations";
-import type { ListenerMessage } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
+import { type ListenerMessage, ListenerMessageSchema } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import { repoRoot } from "@intentic/constants/node";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import type { Services } from "../composition.js";
@@ -115,6 +115,42 @@ test("a batch over the payload cap keeps its newest whole lines, and a supersede
     expect(fired[0]?.payload).toBe(`${longLine("mid")}\n${longLine("new")}`);
     expect(fired[0]?.payload.length).toBeLessThanOrEqual(PAYLOAD_MAX);
     expect(fired[0]?.stream).toBe(newest);
+});
+
+// In a very busy chat the messages waiting behind a running turn outgrow what one wake is handed. The newest are kept, and
+// the ones left out used to go with no trace: not in the log, not in what the agent reads (2026-12-29).
+test("messages too many for one wake leave the oldest out, and the agent reads how many, from when to when", async () => {
+    const at = (n: number): string => new Date(Date.UTC(2026, 6, 3, 0, n)).toISOString();
+    const lines = Array.from({ length: 40 }, (_, n) => messageLine(message({ id: `m${n}`, content: "x".repeat(4_000), timestamp: at(n) })));
+    const fired: string[] = [];
+    const left: unknown[] = [];
+    const batcher = createMessageBatcher(async (payload) => void fired.push(payload), () => {}, 5, { leftOut: (gone) => void left.push(gone) });
+    for (const line of lines) {
+        batcher.push(line, context());
+    }
+    await eventually(() => expect(fired).toHaveLength(1));
+    const payload = fired[0] ?? "";
+    expect(payload.length).toBeLessThanOrEqual(PAYLOAD_MAX);
+    const [oldest = "", ...rest] = payload.split("\n");
+    const count = lines.length - rest.length - 1;
+    const gone = { count, first: at(0), last: at(count - 1) };
+    expect(count).toBeGreaterThan(20);
+    // Said on the oldest message it was handed, which is otherwise that message as it came; every other is untouched.
+    expect(JSON.parse(oldest)).toEqual({ earlierMessagesLeftOut: gone, ...JSON.parse(lines[count] ?? "{}") });
+    expect(rest).toEqual(lines.slice(count + 1));
+    expect(left).toEqual([gone]);
+});
+
+test("messages that fit are handed over as they came, with nothing said of any left out", async () => {
+    const lines = ["m1", "m2"].map((id) => messageLine(message({ id })));
+    const fired: string[] = [];
+    const left: unknown[] = [];
+    const batcher = createMessageBatcher(async (payload) => void fired.push(payload), () => {}, 5, { leftOut: (gone) => void left.push(gone) });
+    for (const line of lines) {
+        batcher.push(line, context());
+    }
+    await eventually(() => expect(fired).toEqual([lines.join("\n")]));
+    expect(left).toEqual([]);
 });
 
 // Routing: which automations a message wakes, and what the woken agent is handed.
@@ -275,7 +311,7 @@ interface Steered {
 
 // The desk above with its turns held open, and the live turn's door for mid-run words replaced: what was steered, and
 // whether the turn takes it.
-const midTurn = async (takes: boolean, extra: Partial<Automation> = {}) => {
+const midTurn = async (takes: boolean, extra: Partial<Automation> = {}, steering: (services: Services) => Promise<void> = async () => {}) => {
     const daemon = await listening(extra);
     const held = heldTurns();
     const steers: Steered[] = [];
@@ -286,6 +322,7 @@ const midTurn = async (takes: boolean, extra: Partial<Automation> = {}) => {
             ...driven.turns,
             steer: async (conversationId, steer) => {
                 steers.push({ conversationId, text: steer.text, ...opt("outside", steer.outside) });
+                await steering(driven);
                 return takes;
             },
         },
@@ -323,6 +360,28 @@ test("a message the running turn does not take waits, and fires on the same conv
     await eventually(() => expect(desk.turns).toHaveLength(2));
     expect(desk.turns[1]?.conversationId).toBe(desk.turns[0]?.conversationId);
     expect(desk.turns[1]?.prompt).toContain("one more");
+});
+
+// Written down before it is handed over, since the turn may have read it by the time the answer is back; taken off again
+// where the turn turns it away, as it then waits for a fire of its own.
+test.each([
+    [true, ["first", "one more"]],
+    [false, ["first"]],
+])("the running fire's row holds a message on its way into the turn, and keeps it only where the turn takes it (takes: %p)", async (takes, kept) => {
+    const words = async (services: Services): Promise<string[]> => {
+        const [row] = await services.turnJournal.list();
+        const payload = row?.kind === "automation" ? (row.payload ?? "") : "";
+        return payload.split("\n").map((line) => ListenerMessageSchema.parse(JSON.parse(line)).content);
+    };
+    const onItsWay: string[][] = [];
+    const desk = await midTurn(takes, {}, async (services) => void onItsWay.push(await words(services)));
+    await desk.say({ content: "first" });
+    await eventually(() => expect(desk.turns).toHaveLength(1));
+    await desk.say({ id: "m2", content: "one more" });
+    await eventually(() => expect(onItsWay).toEqual([["first", "one more"]]));
+    await eventually(async () => expect(await words(desk.services)).toEqual(kept));
+    desk.releaseAll();
+    await automationIdle("desk", desk.services);
 });
 
 test("a sender whose rule needs a person's release is never steered into a running turn; their message is held instead", async () => {

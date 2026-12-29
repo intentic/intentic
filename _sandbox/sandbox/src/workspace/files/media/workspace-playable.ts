@@ -1,9 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, open, readdir, rename, rm, stat, symlink } from "node:fs/promises";
+import { mkdir, readdir, rename, rm, stat, symlink } from "node:fs/promises";
 import { extname, join } from "node:path";
 import sharp from "sharp";
 import { serialLock, SingleFlight, within } from "@intentic/base/async";
 import { statePath } from "../../../state-paths.js";
+import { withRegularFile } from "../../../store/plain-files/regular-file.js";
 import { contentTypeForPath } from "../workspace-files-download.js";
 import { isVideo, mediaTool, videoToolsPresent } from "./workspace-video.js";
 
@@ -234,16 +235,12 @@ const byMagick =
 // isn't a TIFF never reaches it under a TIFF's name (an SVG renamed .tif would otherwise be drawn as one).
 const TIFF_SIGNATURES: ReadonlySet<string> = new Set(["49492a00", "4d4d002a", "49492b00", "4d4d002b"]);
 
-const isTiff = async (target: string): Promise<boolean> => {
-    const file = await open(target);
-    try {
+const isTiff = async (target: string): Promise<boolean> =>
+    (await withRegularFile(target, {}, async (file) => {
         const head = Buffer.alloc(4);
         const { bytesRead } = await file.read(head, 0, head.length, 0);
         return bytesRead === head.length && TIFF_SIGNATURES.has(head.toString("hex"));
-    } finally {
-        await file.close();
-    }
-};
+    })) ?? false;
 
 // sharp renders in the daemon's own memory and on libuv's threads, which every file read shares: one at a time.
 const inSharpTurn = serialLock();
@@ -346,9 +343,10 @@ export const playableMedia = async (
     if (rendering === undefined) {
         return undefined;
     }
-    // a file gone since the route sized it is nothing to render, which undefined says
+    // a file gone since the route sized it is nothing to render, which undefined says; nor is a named pipe, which every
+    // tool here would wait on until its time is up
     const version = await stat(target).catch(() => undefined);
-    if (version === undefined) {
+    if (version?.isFile() !== true) {
         return undefined;
     }
     // Which file and which version of it: an edit moves size or mtime, so a rendition never outlives what it was made from.

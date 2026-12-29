@@ -259,6 +259,57 @@ test("capabilities.add keeps a credential the sender never saw, and refuses to k
     expect(await addFailureOf(client, { id: "fresh", kind: "vpn", config: { provider: "wireguard", config: VAULTED } })).toBe("BAD_REQUEST");
 });
 
+// (2026-12-29) Extra headers and an address were sent to the form whole, a key among them. The form now gets neither, so an
+// edit says what it keeps, and what it does not say is not lost.
+test("an endpoint's headers are kept unless the edit replaces or removes them, and a form that knows nothing of them loses none", async () => {
+    const headers = "X-Tenant: acme\nAuthorization: Bearer hdr-Zk8Wq3Lm9Tn5";
+    const config = { baseUrl: "https://acme:pwd-Rt6Yb1Nc8Xe3@llm.example.com/v1", protocol: "openai" as const };
+    const store = memoryCapabilitiesStore([{ id: "gw", kind: "endpoint", config: { ...config, headers } }]);
+    const endpointModels = { ...services().endpointModels, models: async () => ({ models: [], default: "" }) };
+    const client = clientFor(createApp(services({ workspace: tempWorkspace([]), capabilities: store, endpointModels })));
+    const listed = (await client.capabilities.list()).capabilities.find((entry) => entry.id === "gw");
+    expect(listed?.config).toEqual({
+        baseUrl: "https://llm.example.com/v1",
+        protocol: "openai",
+        hasSecret: false,
+        hasHeaders: true,
+        headerNames: "X-Tenant, Authorization",
+    });
+    expect(listed?.secrets.toSorted()).toEqual(["baseUrl", "headers"]);
+
+    const edited = async (change: Record<string, string>): Promise<unknown> => {
+        const typed = { baseUrl: "https://llm.example.com/v1", protocol: "openai" as const, ...change };
+        await collect(await client.capabilities.add({ id: "gw", kind: "endpoint", config: typed }));
+        return (await store.get("gw"))?.config;
+    };
+    expect(await edited({ headers: VAULTED, apiKey: "ollama" })).toEqual({ ...config, apiKey: "ollama", headers });
+    // A page opened before the update sends what it was given: no headers, and none mentioned.
+    expect(await edited({})).toEqual({ ...config, headers });
+    expect(await edited({ headers: "X-Tenant: other" })).toEqual({ ...config, headers: "X-Tenant: other" });
+    expect(await edited({ headers: "" })).toEqual(config);
+});
+
+test("a key in a server's address is kept while the edit stays on that server, and goes to no other", async () => {
+    const url = "https://mcp.example.com/mcp?key=adr-7Hd2Kf9Lp4Vs";
+    const store = memoryCapabilitiesStore([{ id: "search", kind: "mcp", config: { url } }]);
+    const asked: string[] = [];
+    const check = async (address: string) => {
+        asked.push(address);
+        return { auth: "open" as const };
+    };
+    const mcpSignIns = { ...services().mcpSignIns, check };
+    const client = clientFor(createApp(services({ workspace: tempWorkspace([]), capabilities: store, mcpSignIns })));
+    const edited = async (to: string): Promise<unknown> => {
+        await collect(await client.capabilities.add({ id: "search", kind: "mcp", config: { url: to } }));
+        return (await store.get("search"))?.config;
+    };
+    expect(await edited("https://mcp.example.com/mcp")).toEqual({ url });
+    // The form asks what the server wants of the address it was shown, and is answered for the one that is stored.
+    await client.capabilities.mcpAuth({ url: "https://mcp.example.com/mcp", keeping: "search" });
+    expect(asked).toEqual([url, url]);
+    expect(await edited("https://mcp.other.example/mcp")).toEqual({ url: "https://mcp.other.example/mcp" });
+});
+
 // The key the sandbox makes for an ssh form, over the wire: the answer is the public half and a token, never the private
 // half; the add trades the token for the key once; the list shows the public half again and withholds the rest.
 test("capabilities.sshKey answers a public key and a one-time token, which one add trades for the private half", async () => {

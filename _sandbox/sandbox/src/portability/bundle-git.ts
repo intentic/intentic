@@ -6,7 +6,7 @@ import { pathExists } from "@intentic/base/fs";
 import { defaultGit } from "@intentic/base/git";
 import { holdsCredentialToken } from "@intentic/sandbox-contract/policy/credential-material";
 import type { BundleManifest } from "@intentic/sandbox-contract/state/definition";
-import { publicAddress } from "../definition/definition-tokens.js";
+import { publicAddress } from "../endpoints/address-credentials.js";
 import { repoGitDir } from "../workspace/layout/git-layout.js";
 
 // A git dir as a bundle without secrets carries it. Git keeps a sign-in wherever it writes an address down: its config

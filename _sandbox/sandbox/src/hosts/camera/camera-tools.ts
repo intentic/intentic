@@ -11,6 +11,7 @@ import sharp from "sharp";
 import { z } from "zod";
 import { sdk } from "../../engines/claude-sdk.js";
 import { opt } from "../../opt.js";
+import type { FileRefusal } from "../../roles/role-scope.js";
 import { type CameraBroker, CameraRefused } from "./camera-broker.js";
 import type { ReaderBy } from "../remote/sensor-stream.js";
 import type { WatchBy, WatchingSessions } from "./watching.js";
@@ -35,6 +36,8 @@ export interface CameraToolDeps {
     // The computers this turn may see through: granted to it, with an agent that advertises `camera`.
     readonly devices: readonly string[];
     readonly conversationId: string | undefined;
+    // Why the turn's role may not write a file; absent where it may write them all.
+    readonly refusal?: FileRefusal | undefined;
 }
 
 // The longest side of the picture handed to the model: past it a model scales it down itself, at the turn's cost.
@@ -177,6 +180,10 @@ const snapshot = async (deps: CameraToolDeps, input: z.infer<z.ZodObject<typeof 
     const saveTo = input.save === undefined ? undefined : savePath(deps, input.save);
     if (input.save !== undefined && saveTo === undefined) {
         return refused(`"${input.save}" is outside the workspace: name a path inside ${deps.workspaceRoot}.`);
+    }
+    const withheld = saveTo === undefined ? undefined : await deps.refusal?.(saveTo);
+    if (withheld !== undefined) {
+        return refused(withheld);
     }
     const taken = await refusable(input.camera, () => deps.broker.snapshot(input.camera, { ...opt("width", input.width), ...opt("height", input.height) }, byOf(deps.conversationId)));
     if ("content" in taken) {

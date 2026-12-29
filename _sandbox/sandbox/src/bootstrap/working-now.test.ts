@@ -1,11 +1,13 @@
 import { type WorkSnapshot, workOf } from "./working-now.js";
 
 // What each moment waits for, read off one snapshot holding one of everything. The differences between purposes are the
-// contract: a restart is cut by a turn, a land, a running subagent, a workflow's step and an extension's held work;
+// contract: a restart is cut by a turn, a background command an agent waits on, a land, a running subagent, a workflow's
+// step and an extension's held work;
 // stopping the machine strands a parked subagent and an armed watch besides.
 
 const everything: WorkSnapshot = {
     turns: ["fix the login"],
+    jobs: ["build the site (background command)"],
     lands: ["ship the docs"],
     subagents: [
         { status: "running", name: "search the tree" },
@@ -19,9 +21,10 @@ const everything: WorkSnapshot = {
     holds: ["acme.maintenance: code-health probes"],
 };
 
-test("a restart waits for turns, lands, running subagents, workflows and held work, not for what survives it", () => {
+test("a restart waits for turns, awaited commands, lands, running subagents, workflows and held work, not for what survives it", () => {
     expect(workOf(everything, "restart")).toEqual([
         { kind: "turn", name: "fix the login" },
+        { kind: "job", name: "build the site (background command)" },
         { kind: "land", name: "ship the docs" },
         { kind: "subagent", name: "search the tree" },
         { kind: "workflow", name: "nightly review" },
@@ -32,6 +35,7 @@ test("a restart waits for turns, lands, running subagents, workflows and held wo
 test("idle-stop waits for all of that, and for parked subagents and armed watches only this daemon moves on", () => {
     expect(workOf(everything, "idle-stop")).toEqual([
         { kind: "turn", name: "fix the login" },
+        { kind: "job", name: "build the site (background command)" },
         { kind: "land", name: "ship the docs" },
         { kind: "subagent", name: "search the tree" },
         { kind: "parked-subagent", name: "write the tests" },

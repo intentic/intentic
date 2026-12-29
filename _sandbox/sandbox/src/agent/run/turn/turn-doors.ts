@@ -137,7 +137,11 @@ export const turnDoors = (services: () => Services, body: TurnStarter["stream"])
         resume: (conversationId, routing, pressed) => fireHeldResume(services(), conversationId, routing, pressed),
         run: (sent, options) => {
             const daemon = services();
-            const run = startTurnRun(daemon, body, sent, { ...conversationRun(daemon, sent, options), journalled: options?.journalled === true });
+            const run = startTurnRun(daemon, body, sent, {
+                ...conversationRun(daemon, sent, options),
+                journalled: options?.journalled === true,
+                logged: options?.logged === true,
+            });
             if (run === "archived") {
                 daemon.logger.info({ conversationId: sent.conversationId }, "run not started: the conversation is archived, and only a person reopens it");
             }

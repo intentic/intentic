@@ -2,7 +2,8 @@ import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, extname, isAbsolute, join } from "node:path";
 import { realInside } from "@intentic/base/contained";
 import { WEBEXT_MEDIA_MAX_BYTES } from "@intentic/sandbox-contract/protocol/doors/webext-links";
-import { placeArtifact } from "./browser-artifacts.js";
+import { ATTACHMENTS_DIR } from "@intentic/sandbox-contract/state/workspace-state";
+import { BROWSER_OUTPUT_REL, placeArtifact } from "./browser-artifacts.js";
 import { stateRelPath } from "../../state-paths.js";
 
 // The artifacts shelf as the owner's own browser reaches it (the extension's `save_media` and `upload_file`):
@@ -12,8 +13,18 @@ import { stateRelPath } from "../../state-paths.js";
 
 // Where a browser's saved media lands, relative to the workspace root.
 export const CHROME_MEDIA_REL = stateRelPath(".intentic/records/artifacts/", "chrome");
+// The folder every picture a model made is filed in (agent/run/images/picture-file.ts), relative to the workspace root.
+export const IMAGEGEN = stateRelPath(".intentic/records/artifacts/", "imagegen");
 // The only tree a file may leave for a website from, relative to the workspace root.
 const SHELF_REL = stateRelPath(".intentic/records/artifacts/");
+
+// Where a chat's own pictures and recordings are, outside every role's folders: drawn here, taken by a browser, or attached
+// by a person.
+const CHAT_MEDIA = [IMAGEGEN, BROWSER_OUTPUT_REL, CHROME_MEDIA_REL, ATTACHMENTS_DIR];
+
+/** Whether a file is one of a chat's own, its links followed: a role kept to its folders still shows it, and draws after it. */
+export const isChatMedia = async (root: string, file: string): Promise<boolean> =>
+    (await Promise.all(CHAT_MEDIA.map((folder) => realInside(join(root, folder), file)))).some((real) => real !== undefined);
 
 // What a file's bytes say it is, as the extension sniffed them, to the extension it is stored under. A type not listed
 // is stored as `.bin` rather than refused: the agent asked for that file, and the name only has to be honest.

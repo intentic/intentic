@@ -85,6 +85,7 @@ const board = async (count: number): Promise<Board> => {
             queued: () => NO_QUEUE,
             // The archive holds each conversation against its own turns while its checkout goes.
             send: conversations.send,
+            state: conversations.state,
         }),
         reaper: { reapConversation: async (id) => void reaped.push(id) },
         turnJournal: { list: async () => journal },

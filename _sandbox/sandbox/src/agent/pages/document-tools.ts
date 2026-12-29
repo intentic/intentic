@@ -11,7 +11,7 @@ import { documentHtml, filedDocument } from "./document-html.js";
 import { carryPage } from "./page-assets.js";
 import { SHOW_DOCUMENT_TOOL } from "./page-names.js";
 import { PageNotFoundError, publishPage } from "./page-store.js";
-import { carriedNotes, type PageToolsDeps, readShownFile } from "./page-tools.js";
+import { carriedNotes, type PageToolsDeps, readShownFile, withheldFrom } from "./page-tools.js";
 
 // THE AGENT'S WAY TO ANSWER WITH PARTS (`show_document`): figures, charts, tables and words said as data, which the
 // reader's app draws with its own controls, in the chat and in a tab of its own. It is filed as a page is, so a redraw, a
@@ -111,6 +111,7 @@ export const showDocumentTool = (deps: PageToolsDeps) =>
                 baseDir: given.baseDir,
                 roots: [deps.workspaceRoot, ...(deps.placement === undefined ? [] : [deps.placement.worktree]), "/tmp"],
                 mapPath: (path) => inWorktree(path, deps.placement),
+                withheld: withheldFrom(deps),
             });
             try {
                 const page = await publishPage({

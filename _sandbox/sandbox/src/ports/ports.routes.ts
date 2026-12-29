@@ -10,6 +10,7 @@ import { implement, ORPCError } from "@orpc/server";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 import { publicAddressOf } from "../env.config.js";
+import { isPortsAlone } from "../auth/actor.js";
 import { createPreviewGuardRoutes } from "./preview-guard.routes.js";
 import type { BridgeHeads } from "../git/remote/bridge-heads.js";
 import type { PortClaim } from "../agent/tools/jobs/port-owners.js";
@@ -51,8 +52,9 @@ export const createPortsRoutes = (services: PortsRoutesDeps) => {
             const extensionProcesses = await extensionProcessIndex(services).catch(() => new Map());
             const serviceSessions = new Map(services.serviceProcesses.list().flatMap(({ leader, key }) => (leader === undefined ? [] : [[leader, key] as const])));
             const attribution = { workspaceRoot: services.workspace.root, extensionProcesses, serviceSessions };
-            // Only a desktop-sync caller follows the sandbox's git; the editor's and an agent's lists stay as they were.
-            const heads = services.bridgeHeads !== undefined && sync ? { bridgeHeads: await services.bridgeHeads.list() } : {};
+            // Only a desktop-sync caller follows the sandbox's git; the editor's and an agent's lists stay as they were. A
+            // computer paired for ports alone follows none, and is told no repository's branches.
+            const heads = services.bridgeHeads !== undefined && sync && !isPortsAlone(context.actor) ? { bridgeHeads: await services.bridgeHeads.list() } : {};
             return {
                 ...heads,
                 ports: preferredListeners(listeners)

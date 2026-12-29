@@ -1,12 +1,11 @@
 import type { AgentStatus, AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { parentOfActor } from "../../auth/principal.js";
 import type { ConversationActors } from "../actor/conversation-actors.js";
-import { type AgentArchiveDeps, forgetConversations } from "./archive.js";
-import { isIsolated, type PersistedAgent } from "./agents-store.js";
+import { type AgentArchiveDeps, deleteForGood } from "./archive.js";
 
 // TRANSCRIPT RETENTION (2026-10-13): settings.retention.transcriptDays. Unlike agentRetentionDays, which only puts a
 // finished card away, this DELETES: a conversation whose last message is older than the window goes the way the
-// archive's Empty takes it (archive.ts purgeArchived, then forgetConversations): its checkout and branch, its rows in
+// archive's Empty takes it (archive.ts deleteForGood): its checkout and branch, its rows in
 // conversations.db, its unit on the history volume (the record, the system prompt, a fenced conversation's own
 // sessions), the runtime session files and the transcript backup (sessions/conversation-purge.ts), its pages and the
 // uploads only it named, and its rows in the phrase index. Nothing is left in its place: a tombstone would have to
@@ -64,27 +63,16 @@ export const agedConversations = (deps: TranscriptRetentionDeps, now: number, ma
 
 // Deletes the aged conversations for good; returns what went.
 export const deleteAgedConversations = async (deps: TranscriptRetentionDeps, now: number, maxAgeMs: number): Promise<TranscriptRetentionResult> => {
-    const removed: PersistedAgent[] = [];
-    let failed = 0;
-    for (const id of agedConversations(deps, now, maxAgeMs)) {
-        const entry = deps.agents.entry(id);
-        if (entry === undefined) {
-            continue;
-        }
-        try {
+    const { gone, kept } = await deleteForGood(deps, agedConversations(deps, now, maxAgeMs), {
+        // Used, reopened or written to since the list was made: it is not past its keeping any more.
+        due: (id) => {
+            const agent = deps.agents.get(id);
+            return agent !== undefined && now - agent.updatedAt >= maxAgeMs && idle(deps, agent);
+        },
+        quiet: async (id) => {
             await deps.turnEngine?.cancelWatchersFor(id);
             await deps.reaper?.reapConversation(id, { force: true });
-            if (isIsolated(entry)) {
-                await deps.agentWorktrees.remove(id, entry.placement.repos);
-            }
-            removed.push(entry);
-        } catch (error) {
-            failed += 1;
-            deps.logger.warn({ err: error, id }, "retention: a conversation past its keeping was not deleted, its checkout could not be removed");
-        }
-    }
-    if (removed.length > 0) {
-        await forgetConversations(deps, removed);
-    }
-    return { deleted: removed.map((entry) => entry.id), failed };
+        },
+    });
+    return { deleted: gone, failed: kept.filter((one) => "error" in one).length };
 };

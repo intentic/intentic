@@ -559,7 +559,8 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
                     "What its turns run as, in JSON: profile (strong, standard or lean) for every model, and models keyed by exact model id for single ones. " +
                     "Empty leaves it to the sandbox: Lean for a server on your own machine or network, Standard otherwise.",
             },
-            { key: "headers", label: "Extra headers (Name: value per line)", optional: true, advanced: true, multiline: true },
+            // Secret as a whole: a gateway's own sign-in is typed here, under whatever name it gives that header.
+            { key: "headers", label: "Extra headers (Name: value per line)", secret: true, optional: true, advanced: true, multiline: true },
             // What the models' chat templates accept, as JSON (sandbox-contract schemas/endpoint-reasoning.ts): read by the
             // composer's effort control and by every turn, which refuses an effort a model does not list.
             {

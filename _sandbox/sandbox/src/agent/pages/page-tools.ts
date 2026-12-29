@@ -15,6 +15,8 @@ import { showDocumentTool } from "./document-tools.js";
 import { ASK_PAGE_TOOL, SHOW_PAGE_TOOL } from "./page-names.js";
 import { PageNotFoundError, publishPage } from "./page-store.js";
 import { insideRel } from "@intentic/base/contained";
+import type { FileRefusal } from "../../roles/role-scope.js";
+import { isChatMedia } from "../../browser/cast/media-shelf.js";
 
 // The agent's way to answer with a page rather than prose: `show_page` draws one inline in the chat, `ask_page` draws one
 // as a card and waits for what the page sends back. Both read the page (written inline, or a file the agent built),
@@ -73,6 +75,8 @@ export interface PageToolsDeps {
     readonly answered?: (answered: boolean) => Promise<void>;
     // The key file a page's media manifest is signed under (page-media.ts `pageMediaKeyPath`).
     readonly mediaKey: string;
+    // Why the turn's role may not read a file, asked of every file a page is made from; absent where it may read them all.
+    readonly refusal?: FileRefusal | undefined;
 }
 
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
@@ -81,9 +85,13 @@ const text = (value: string): Content => ({ type: "text", text: value });
 /** A file the agent names to show what is in it: its text as it is now, and the folder its own references are read from. */
 export const readShownFile = async (
     path: string,
-    deps: Pick<PageToolsDeps, "cwd" | "placement">,
+    deps: Pick<PageToolsDeps, "cwd" | "placement" | "refusal">,
 ): Promise<{ readonly text: string; readonly baseDir: string; readonly agentPath: string } | { readonly refused: string }> => {
     const agentPath = isAbsolute(path) ? path : resolve(deps.cwd, path);
+    const withheld = await deps.refusal?.(agentPath);
+    if (withheld !== undefined) {
+        return { refused: withheld };
+    }
     const file = inWorktree(agentPath, deps.placement);
     // Its type, its size and its text asked of one descriptor, so a name swapped in between cannot pass the checks for
     // another file.
@@ -115,6 +123,13 @@ const sourceOf = async (args: PageArgs, deps: PageToolsDeps): Promise<{ html: st
     const source = insideRel(agentRoot, read.agentPath);
     return { html: read.text, baseDir: read.baseDir, ...(source === undefined ? {} : { source }) };
 };
+
+/** Whether the turn's role keeps a file from the page that names it; absent where it keeps none. */
+export const withheldFrom = ({
+    workspaceRoot,
+    refusal,
+}: Pick<PageToolsDeps, "workspaceRoot" | "refusal">): ((file: string) => Promise<boolean>) | undefined =>
+    refusal === undefined ? undefined : async (file) => (await refusal(file)) !== undefined && !(await isChatMedia(workspaceRoot, file));
 
 // What carrying left out, said so the agent fixes it now rather than the reader finding a hole.
 export const carriedNotes = (carried: CarriedPage): string[] => [
@@ -168,6 +183,7 @@ const preparePage = async (
         roots: [...mediaRoots, "/tmp"],
         mediaRoots,
         mapPath: (path) => inWorktree(path, deps.placement),
+        withheld: withheldFrom(deps),
     });
     const notes = carriedNotes(carried);
     let measured: number | undefined;

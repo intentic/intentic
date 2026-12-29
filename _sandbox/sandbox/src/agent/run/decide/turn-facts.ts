@@ -7,6 +7,8 @@ import type { Rule, SandboxSettings } from "@intentic/sandbox-contract/schemas/s
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import type { Services } from "../../../composition.js";
 import { readRolePrompt } from "../../../roles/role-kit.js";
+import type { CopyPlaces } from "../../../roles/workspace-copies.js";
+import { authRootOf } from "../../../state-paths.js";
 import type { ShortMemory } from "@intentic/constants/memory-room";
 import type { Grants } from "../../../grants/grants.js";
 import type { ServiceabilityDeps } from "../../../usage/serviceability/serviceability.js";
@@ -130,6 +132,8 @@ export interface AdmittedTurnFacts {
     // What checks the work (nothing here, CI after a push); present only on a turn that owes it.
     readonly landingChecksNote: TurnNote | undefined;
     readonly sessionStore: string;
+    // The machine's other places that hold the workspace's files, which a role kept to folders is kept out of too.
+    readonly copies: Pick<CopyPlaces, "history" | "auth">;
     // Whether its turns proceed without asking (decide/proceed.ts): its own answer, an ancestor's, or the guardrails'.
     readonly proceed?: boolean;
     // The owner's guardrail posture as the turn was planned, which its guidance says.
@@ -516,6 +520,7 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
         landingChecksNote,
         ...treeReads(context, premise),
         sessionStore: services.agentWorktrees.sessionStore(entry),
+        copies: { history: services.config.historyRoot, auth: authRootOf(services.config) },
         proceed: proceedsWithoutAsking(guardrails.questions, entry, (id) => services.agents.entry(id)),
         ...opt("posture", guardrails.posture),
         editorPresence: awayEditorPresence(services),

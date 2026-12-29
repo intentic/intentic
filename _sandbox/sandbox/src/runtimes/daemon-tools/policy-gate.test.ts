@@ -79,6 +79,16 @@ describe("consultPolicy", () => {
         expect([holds, released]).toEqual([1, 1]);
     });
 
+    // A runtime's hook says where its session is; the call may say it runs elsewhere.
+    test("the folder the call names wins over the one the runtime is in", async () => {
+        const asked: Asked[] = [];
+        const turn = turnWith(gateAnswering({ allow: true }, asked));
+        for (const input of [{ command: "npm publish", workdir: "/work/b" }, { command: "npm publish", workdir: "sub" }, { command: "npm publish" }]) {
+            await consultPolicy(turn, { tool: "Bash", input, cwd: "/work/a" });
+        }
+        expect(asked.map((entry) => entry.cwd)).toEqual(["/work/b", "/work/a/sub", "/work/a"]);
+    });
+
     test("a rewrite is judged as the call that will run, and comes back as the new input", async () => {
         const asked: Asked[] = [];
         const turn = turnWith(gateAnswering({ allow: true }, asked), {
@@ -181,6 +191,17 @@ describe("the role's limits, on every runtime's gate", () => {
             decision: "deny",
             reason: expect.stringContaining("sandbox's own configuration"),
         });
+    });
+
+    // 2026-12-29: outside the workspace nothing was judged, another conversation's checkout and transcript included.
+    test("what the machine keeps of other conversations is refused, and what this one's terminal printed is not", async () => {
+        const turn = turnWith(allowAll, { scope: { ...scope, copies: { history: "/history", auth: "/auth", conversationId: "c1" } } });
+        const read = (file_path: string) => consultPolicy(turn, { tool: "Read", input: { file_path }, session: "0a1b2c3d-1111" });
+        const refused = { decision: "deny" as const, reason: expect.stringContaining("This role works inside notes") };
+        expect(await read("/history/worktrees/c2/notes/a.md")).toEqual(refused);
+        expect(await read("/auth/codex/sessions/1.jsonl")).toEqual(refused);
+        expect(await read("/history/logs/raw-output/agent-99999999-%1.log")).toEqual(refused);
+        expect(await read("/history/logs/raw-output/agent-0a1b2c3d-%1.log")).toEqual({ decision: "allow" });
     });
 
     // 2026-12-29: every path was read from the workspace's root, while the turn runs in the folder its role starts in, so a

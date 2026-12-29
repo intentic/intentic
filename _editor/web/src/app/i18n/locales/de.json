@@ -3061,6 +3061,8 @@
             "invalidTokens": "Geben Sie eine ganze Zahl an Tokens ein ({min}–{max}).",
             "invalidUrl": "Geben Sie eine gültige URL ein (z. B. https://…).",
             "keepStored": "•••• gesetzt, leer bleibt es so",
+            "headersSet": "Gesetzt: {names}",
+            "addressKeyKept": "Der Schlüssel darin ist gespeichert und wird nicht angezeigt. Eine Adresse mit neuem Schlüssel ersetzt ihn.",
             "nameNoLatin": "Dieser Name enthält keine lateinischen Buchstaben oder Ziffern. Versuchen Sie eine latinisierte Schreibweise.",
             "nameRequired": "Name ist erforderlich.",
             "saveChanges": "Änderungen speichern"
@@ -7833,6 +7835,9 @@
             "commandPolicy": "Sicherheitsrichtlinie: {what}",
             "hookSet": "Claude Code Hooks",
             "hookCount": "{count} Hook | {count} Hooks",
+            "serverSet": "MCP-Server des Projekts",
+            "hooksAndServers": "Hooks und MCP-Server",
+            "serverCount": "{count} Server | {count} Server",
             "stack": "{stack} auf {device}",
             "secretCount": "{count} Secret | {count} Secrets",
             "secretNames": "Erlaubte Secrets",
@@ -10882,6 +10887,9 @@
             "clearingRecordFailed": "Der Zugriff auf der Sandbox ist entzogen, aber der Eintrag ließ sich nicht löschen.",
             "invitingWhom": "{email} wird eingeladen",
             "revokingWhom": "{email} wird der Zugriff entzogen",
+            "endedUnnamed": "Noch verbunden und vielleicht von dieser Person: {names}. Entfernen Sie diese gegebenenfalls unter Geräte.",
+            "endedComputers": "Getrennt: {names}.",
+            "endedChats": "{count} Chat gestoppt, der für diese Person arbeitete. | {count} Chats gestoppt, die für diese Person arbeiteten.",
             "signingOthersOut": "Andere Browser werden abgemeldet",
             "people": "Personen",
             "addPerson": "Person hinzufügen",
@@ -18053,7 +18061,7 @@
         },
         "usePushFlow": {
             "pushedAndPulledIn": "{what} gepusht · {count} geholt | {what} gepusht · {count} geholt",
-            "hookSkipped": "Hook übersprungen",
+            "pushedHookSkipped": "Ohne Hook gepusht",
             "hookSkippedWhy": {
                 "private": "Hook übersprungen: Ein Agent könnte ihn geschrieben haben, solange Unterhaltungen privat sein können",
                 "invitee": "Hook übersprungen: Ein Agent könnte ihn für jemanden ohne vollen Zugriff geschrieben haben"

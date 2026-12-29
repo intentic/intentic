@@ -5,8 +5,9 @@ import { defineDocument } from "../store/evolution/documents.js";
 import type { IdListStore } from "../store/plain-files/id-list-file.js";
 import { openIdList } from "../store/open-document.js";
 import { stateRelPath } from "../state-paths.js";
+import { opt } from "../opt.js";
 import type { ResolvedContribution } from "./contributions.js";
-import { partitionSecretValues } from "./credentials/secret-fields.js";
+import { partitionSecretValues, saidOf, vaultRowOf, withKeptAddress, withMarkers, withVaulted } from "./credentials/secret-fields.js";
 import type { SecretVault } from "./credentials/secret-vault.js";
 
 // Sandbox-owned manifest of active capabilities, readable/editable by the owner's shell (outside the file-route
@@ -115,44 +116,59 @@ export const capabilitiesDocument = defineDocument({
 export const fileCapabilitiesStore = (path: string, onInvalid?: (id: string, reason: string) => void): CapabilitiesStore =>
     openIdList(capabilitiesDocument, path, onInvalid);
 
+// A credential the tracked manifest held in clear, by the connection's id and what each was (`saidOf`): said to the owner,
+// since the repository's history keeps it whatever is moved now.
+export interface ExposedCredential {
+    readonly id: string;
+    readonly held: readonly string[];
+}
+
+export interface VaultingEvents {
+    readonly onUnvaultable?: (id: string, fields: readonly string[]) => void;
+    // Told between the vault's write and the manifest's: a sweep cut there is told of again rather than never.
+    readonly onExposed?: (exposed: ExposedCredential) => Promise<void>;
+}
+
+// The one way an entry is written in two halves, the vault's first: cut in between, the manifest still holds what it held.
+const storeSplit = async (
+    inner: CapabilitiesStore,
+    vault: SecretVault,
+    connectors: ReadonlyMap<string, ResolvedContribution>,
+    capability: Capability,
+    { onUnvaultable, onVaulted }: Pick<VaultingEvents, "onUnvaultable"> & { readonly onVaulted?: () => Promise<void> },
+): Promise<void> => {
+    const stored = await vault.get(capability.id);
+    // An unrehydrated read's address comes without its key, as a field of it comes as the marker.
+    const entry = withKeptAddress(capability, stored);
+    const { values, unvaultable } = partitionSecretValues(entry, connectors);
+    if (unvaultable.length > 0) {
+        onUnvaultable?.(entry.id, unvaultable);
+    }
+    // A write from an unrehydrated read would vault the marker over the real value; stored wins over the marker.
+    const merged = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value === VAULTED ? (stored[key] ?? value) : value]));
+    await vault.set(entry.id, vaultRowOf(entry.kind, merged));
+    await onVaulted?.();
+    await inner.upsert(withMarkers(entry, merged));
+};
+
 // Decorator, not a file-store change: the manifest keeps a connection's shape, the vault keeps its credential values.
 // Reads rehydrate so every caller gets a whole Capability; writes go to the vault first, orphaning at worst.
-const hydrate = (capability: Capability, values: Record<string, string>): Capability =>
-    Object.keys(values).length === 0 ? capability : ({ ...capability, config: { ...capability.config, ...values } } as Capability);
-
 export const withSecretVault = (
     inner: CapabilitiesStore,
     vault: SecretVault,
     connectors: () => Promise<ReadonlyMap<string, ResolvedContribution>>,
-    onUnvaultable?: (id: string, fields: readonly string[]) => void,
+    onUnvaultable?: VaultingEvents["onUnvaultable"],
 ): CapabilitiesStore => {
     return {
         list: async () => {
             const [entries, resolved] = await Promise.all([inner.list(), vault.all()]);
-            return entries.map((entry) => hydrate(entry, resolved[entry.id] ?? {}));
+            return entries.map((entry) => withVaulted(entry, resolved[entry.id] ?? {}));
         },
         get: async (id) => {
             const entry = await inner.get(id);
-            return entry === undefined ? undefined : hydrate(entry, await vault.get(id));
+            return entry === undefined ? undefined : withVaulted(entry, await vault.get(id));
         },
-        upsert: async (capability) => {
-            const { values, unvaultable } = partitionSecretValues(capability, await connectors());
-            if (unvaultable.length > 0) {
-                onUnvaultable?.(capability.id, unvaultable);
-            }
-            // A write from an unrehydrated read would vault the marker over the real value; stored wins over the
-            // marker.
-            const stored = await vault.get(capability.id);
-            const merged = Object.fromEntries(
-                Object.entries(values).map(([key, value]) => [key, value === VAULTED ? (stored[key] ?? value) : value]),
-            );
-            await vault.set(capability.id, merged);
-            const config = { ...(capability.config as Record<string, unknown>) };
-            for (const key of Object.keys(merged)) {
-                config[key] = VAULTED;
-            }
-            await inner.upsert({ ...capability, config } as Capability);
-        },
+        upsert: async (capability) => storeSplit(inner, vault, await connectors(), capability, { ...opt("onUnvaultable", onUnvaultable) }),
         remove: async (id) => {
             const removed = await inner.remove(id);
             await vault.remove(id);
@@ -161,24 +177,29 @@ export const withSecretVault = (
     };
 };
 
-// Moves any raw credential an entry holds (pasted back, restored) into the vault; writes nothing when every field is the marker.
+// Moves any raw credential an entry holds (pasted back, restored, or written by a build that did not know it for one) into
+// the vault; writes nothing when every field is the marker.
 export const vaultManifestSecrets = async (
     inner: CapabilitiesStore,
     vault: SecretVault,
     connectors: () => Promise<ReadonlyMap<string, ResolvedContribution>>,
-    onUnvaultable?: (id: string, fields: readonly string[]) => void,
+    { onUnvaultable, onExposed }: VaultingEvents = {},
 ): Promise<readonly string[]> => {
     const resolved = await connectors();
-    const store = withSecretVault(inner, vault, async () => resolved, onUnvaultable);
     const moved: string[] = [];
     // Raw manifest, deliberately: the decorated read rehydrates, hiding whether an entry ever left the file.
     for (const entry of await inner.list()) {
         const { values } = partitionSecretValues(entry, resolved);
-        if (Object.values(values).every((value) => value === VAULTED)) {
+        const loose = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== VAULTED));
+        if (Object.keys(loose).length === 0) {
             continue;
         }
-        // hydrate favors the vault over the manifest; a value already in both means the vault's copy is what's in use.
-        await store.upsert(hydrate(entry, await vault.get(entry.id)));
+        const held = saidOf(entry.kind, loose);
+        // The vault is favored over the manifest; a value already in both means the vault's copy is what's in use.
+        await storeSplit(inner, vault, resolved, withVaulted(entry, await vault.get(entry.id)), {
+            ...opt("onUnvaultable", onUnvaultable),
+            onVaulted: async () => (held.length === 0 ? undefined : onExposed?.({ id: entry.id, held })),
+        });
         moved.push(entry.id);
     }
     return moved;

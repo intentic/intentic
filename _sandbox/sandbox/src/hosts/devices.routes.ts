@@ -156,7 +156,7 @@ export const createDeviceSystemRoutes = (services: Services) => {
         // /system/sync/pair applies to the one-liner it enrolls with (auth/owner-gates.ts).
         runDeviceCommand: i.runDeviceCommand.handler(async ({ input, context }) => {
             await requireMaintainer(services, context.headers, "only a sandbox maintainer can act on connected devices");
-            return await runDeviceCommand(services, input);
+            return await runDeviceCommand(services, input, context.identity?.email);
         }),
         // Updates or restarts the agent on a connected device; maintainer-floored, since this replaces the binary
         // everything else on that machine runs through.

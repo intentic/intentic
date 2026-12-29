@@ -91,6 +91,9 @@ export interface ReaperDeps {
     // Every live tmux pane's root pid, and every holder outside tmux (a dev preview): the kept listing to find leftovers
     // by, a fresh one before any is signalled (terminal-session.ts).
     readonly panePids: (read?: TmuxRead) => Promise<Map<number, string>>;
+    // The processes of background jobs in jails, whose tmux servers the listing above never reaches (2026-12-29): each job's
+    // runner, with the terminal it is in, and the servers those are on. Absent, no jail holds one.
+    readonly jailedJobs?: () => Promise<JailedJobShields>;
     // The sessions as tmux lists them; the daemon's listing, kept between tmux's own changes, by default.
     readonly tmux?: TmuxListing;
     // Fires when tmux says a session, pane or attached client changed; the daemon's watch by default (tmux-watch.ts).
@@ -108,6 +111,11 @@ export interface ReaperDeps {
     readonly onWorkBegan?: (listener: (owner: string) => void) => () => void;
     readonly logger: Logger;
     readonly browserUnderPressure?: () => Promise<boolean>;
+}
+
+export interface JailedJobShields {
+    readonly panes: ReadonlyMap<number, string>;
+    readonly servers: ReadonlySet<number>;
 }
 
 export interface ResourceReaper {
@@ -214,7 +222,8 @@ interface ReapableSessions {
     readonly handMade: string[];
 }
 
-// A holder in the pane listing that is no tmux session's pane (a dev preview): its idle stop rides the pass.
+// A holder in the pane listing that is no tmux session's pane: a dev preview, whose idle stop rides the pass, or a jailed
+// job, whose jail the pass ends once its conversation may reach less (composition.ts jailedJobs).
 const holdsOutsideTmux = (panes: ReadonlyMap<number, string>, sessions: readonly AgentSessionState[]): boolean => {
     const names = new Set(sessions.map((session) => session.name));
     return [...panes.values()].some((name) => !names.has(name));
@@ -319,13 +328,19 @@ export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
         return reclaimed;
     };
 
+    // Everything that holds a process open now: the panes tmux lists, each holder outside it, and the jailed jobs.
+    const holders = async (read: TmuxRead): Promise<{ readonly panes: Map<number, string>; readonly spared: ReadonlySet<number> }> => {
+        const [listed, jailed] = await Promise.all([deps.panePids(read), deps.jailedJobs?.()]);
+        return { panes: new Map([...listed, ...(jailed?.panes ?? [])]), spared: jailed?.servers ?? new Set() };
+    };
+
     const sweepProcesses = async (now: number, sessions: readonly AgentSessionState[]): Promise<PassLeft> => {
         if (group === undefined || process.platform !== "linux") {
             return NOTHING_LEFT;
         }
-        let panes: Map<number, string>;
+        let held: Awaited<ReturnType<typeof holders>>;
         try {
-            panes = await deps.panePids("current");
+            held = await holders("current");
         } catch (error) {
             // Unknown panes are not "no panes": every process under a live terminal would lose its exemption.
             logger.warn({ err: error }, "reaper: could not list terminal panes, skipping the process sweep this pass");
@@ -342,7 +357,7 @@ export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
             ownerKnown: (owner: string) => forced(owner, now) || deps.ownerKnown(owner),
             selfPid: process.pid,
         };
-        const { leftovers, dueAt } = await leftoversBy(scanned, panes, sessions, policy, now);
+        const { leftovers, dueAt } = await leftoversBy(scanned, held.panes, sessions, { ...policy, spared: held.spared }, now);
         const seen = new Set(leftovers.map((entry) => entry.pid));
         for (const pid of unownedSince.keys()) {
             if (!seen.has(pid)) {
@@ -358,8 +373,10 @@ export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
             }
         }
         const due = leftovers.filter((leftover) => now - (unownedSince.get(leftover.pid)?.since ?? now) >= PROCESS_GRACE_MS);
-        const still = async (): Promise<ReadonlySet<number>> =>
-            new Set((await leftoversBy(scanned, await deps.panePids("fresh"), sessions, policy, now)).leftovers.map((entry) => entry.pid));
+        const still = async (): Promise<ReadonlySet<number>> => {
+            const { panes, spared } = await holders("fresh");
+            return new Set((await leftoversBy(scanned, panes, sessions, { ...policy, spared }, now)).leftovers.map((entry) => entry.pid));
+        };
         const reclaimed = await reclaim(due, still);
         if (reclaimed.length > 0) {
             logger.info(
@@ -367,7 +384,7 @@ export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
                 "reaper: reclaimed processes whose conversation had stopped",
             );
         }
-        return bothLeft(processesLeft(scanned, group), { held: unownedSince.size > 0 || holdsOutsideTmux(panes, sessions), dueAt });
+        return bothLeft(processesLeft(scanned, group), { held: unownedSince.size > 0 || holdsOutsideTmux(held.panes, sessions), dueAt });
     };
 
     // The agent sessions and the hand-made ones whose clocks are up among these.

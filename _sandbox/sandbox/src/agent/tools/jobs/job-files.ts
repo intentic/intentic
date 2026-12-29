@@ -1,16 +1,18 @@
-import { existsSync, readdirSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sleep } from "@intentic/base/async";
 import { pathExists } from "@intentic/base/fs";
 import { endWholeSession } from "../../../seams/session-processes.js";
 import { jobRunnerPids } from "./job-processes.js";
-import { appendRunFile, renameRunFile, writeRunFile } from "./run-files.js";
+import { appendRunFile, renameRunFile, runDirThere, runFileThere, writeRunFile } from "./run-files.js";
 
 // The files bin/tmux-run and the daemon keep in an agent run's capture dir, and the boot pass over the ones a restart cut.
 
 // Published by atomic rename by bin/tmux-run once the command has exited; its existence is completion.
 export const STATUS_FILE = "status";
+// The most of a status file that is ever read: an exit code, or one of the daemon's own words for an end.
+export const STATUS_BYTES = 64;
 // The pane's combined output, tee'd as it runs.
 export const OUTPUT_FILE = "out";
 // Written by bin/tmux-run before it touches tmux; its absence once the turn is gone means the command never ran.
@@ -20,7 +22,7 @@ const SHOWN_FILE = "shown";
 // The status body of a job whose command never ran, which no exit code can be.
 export const NEVER_RAN = "never-ran";
 // The status body of a run a restart took down mid-command, which left no exit code to read.
-const LOST = "lost";
+export const LOST = "lost";
 // The job itself, rewritten whole as it is named and adopted, so a restarted daemon can take it back.
 export const JOB_FILE = "job.json";
 // Why its command ended, when it was killed for memory: the kill's one sentence (system/resources/memory-kill-words.ts,
@@ -42,15 +44,26 @@ const RUN_DIR_PREFIX = "intentic-run-";
  * `npm exec` that had died with the container: re-armed for two and a half more hours, to wake a conversation whose
  * work had already landed. A runner still alive (the daemon restarted, the panes did not) is left to run.
  */
-export const settleLostRuns = async (root: string = tmpdir(), procRoot = "/proc"): Promise<readonly string[]> => {
-    const unfinished = readdirSync(root, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory() && entry.name.startsWith(RUN_DIR_PREFIX))
-        .map((entry) => join(root, entry.name))
-        .filter((dir) => existsSync(join(dir, JOB_FILE)) && !existsSync(join(dir, STATUS_FILE)));
-    if (unfinished.length === 0) {
-        return [];
-    }
-    return endRunnerless(unfinished, await jobRunnerPids(unfinished, procRoot), "\n--- intentic: the sandbox restarted while this ran, and the command did not survive the restart\n");
+export const settleLostRuns = async (root: string = tmpdir(), procRoot = "/proc"): Promise<readonly string[]> =>
+    settleLost(
+        readdirSync(root, { withFileTypes: true })
+            .filter((entry) => entry.isDirectory() && entry.name.startsWith(RUN_DIR_PREFIX))
+            .map((entry) => join(root, entry.name))
+            .filter((dir) => runFileThere(dir, JOB_FILE)),
+        procRoot,
+    );
+
+/**
+ * The same for the job dirs named, for the jobs of jailed turns (2026-12-29): their dirs are in their jails' temp dirs on
+ * the history volume and not in the daemon's own, so a restart that took one down wrote nothing for it, and its watch
+ * waited out its six hours. They are named by the daemon's own records and never looked for in a jail, whose dirs are the
+ * agent's to fill; an end is all that is written there, through no link (run-files.ts).
+ */
+export const settleLost = async (dirs: readonly string[], procRoot = "/proc"): Promise<readonly string[]> => {
+    const unfinished = dirs.filter((dir) => runDirThere(dir) && !runFileThere(dir, STATUS_FILE));
+    return unfinished.length === 0
+        ? []
+        : endRunnerless(unfinished, await jobRunnerPids(unfinished, procRoot), "\n--- intentic: the sandbox restarted while this ran, and the command did not survive the restart\n");
 };
 
 /* RUNS THE DAEMON CARRIES ITSELF (2026-11-17, the shinobi-society audit). A job the daemon runs in its own process (a
@@ -67,9 +80,9 @@ export const holdDaemonRun = (dir: string): (() => void) => {
 
 // Writes the end of every run in `dirs` with no runner in `alive`, which none is left to publish; answers those dirs.
 const endRunnerless = (dirs: readonly string[], alive: ReadonlyMap<string, number>, why: string): readonly string[] => {
-    const lost = dirs.filter((dir) => !alive.has(dir) && !DAEMON_HELD.has(dir) && !existsSync(join(dir, STATUS_FILE)));
+    const lost = dirs.filter((dir) => !alive.has(dir) && !DAEMON_HELD.has(dir) && !runFileThere(dir, STATUS_FILE));
     for (const dir of lost) {
-        const started = existsSync(join(dir, COMMAND_FILE)) || existsSync(join(dir, OUTPUT_FILE));
+        const started = runFileThere(dir, COMMAND_FILE) || runFileThere(dir, OUTPUT_FILE);
         try {
             appendRunFile(dir, OUTPUT_FILE, started ? why : "--- intentic: this command never reached a terminal, so it never ran\n");
             writeRunFile(dir, `${STATUS_FILE}.part`, `${started ? LOST : NEVER_RAN}\n`);
@@ -95,8 +108,7 @@ let runners: ReadonlyMap<string, number> = new Map();
    too: every unfinished job past its grace whose runner is gone has its end written, as boot writes it. Never throws. */
 export const settleRunnerlessJobs = async (jobs: readonly { readonly dir: string; readonly startedAt: number }[], now = Date.now(), procRoot = "/proc"): Promise<readonly string[]> => {
     try {
-        const finished = await Promise.all(jobs.map((job) => pathExists(join(job.dir, STATUS_FILE))));
-        const due = jobs.filter((job, index) => now - job.startedAt >= RUNNER_GRACE_MS && finished[index] === false).map((job) => job.dir);
+        const due = jobs.filter((job) => now - job.startedAt >= RUNNER_GRACE_MS && !runFileThere(job.dir, STATUS_FILE)).map((job) => job.dir);
         runners = await jobRunnerPids(due, procRoot, runners);
         return endRunnerless(due, runners, "\n--- intentic: this command's terminal went away without it publishing an exit, so it is no longer running\n");
     } catch {

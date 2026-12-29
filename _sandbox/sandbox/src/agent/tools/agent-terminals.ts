@@ -31,6 +31,7 @@ import {
     openBackgroundJob,
     stopBackgroundJob,
 } from "./jobs/background-jobs.js";
+import { jobJailOf } from "./jobs/jailed/jail.js";
 import { followRun } from "./jobs/input-wait-follow.js";
 import { endedHint, endsAtPersonPrompt, stillRunningHint, type TerminalHandoff, terminalHandoff } from "../../terminal/terminal-handoff.js";
 import { writeAgentFile } from "./pane/command-file.js";
@@ -418,10 +419,10 @@ const taskStopHook = (jobs: BackgroundJobSeed): HookCallbackMatcher => ({
 // dir, at the same path the daemon writes it (handoffDirOf); every other turn reads the daemon's.
 export const runRootFor = (isolation: TurnPlacement | undefined): string => handoffDirOf(isolation?.anchor) ?? tmpdir();
 
-// A background job's seed, with its dir made where the turn can see it (runRootFor).
-const jobSeedFor = (jobs: BackgroundJobSeed, isolation: TurnPlacement | undefined): BackgroundJobSeed => {
+// A background job's seed, with its dir made where the turn can see it (runRootFor), and the jail the turn runs in.
+const jobSeedFor = (jobs: BackgroundJobSeed | undefined, isolation: TurnPlacement | undefined): BackgroundJobSeed | undefined => {
     const tmp = handoffDirOf(isolation?.anchor);
-    return tmp === undefined ? jobs : { ...jobs, tmp };
+    return tmp === undefined || jobs === undefined ? jobs : { ...jobs, tmp, ...opt("jail", jobJailOf(isolation?.anchor, isolation?.access)) };
 };
 
 // What a pane's line runs through before the command: the hop into an anchored turn's namespace, since the shared tmux
@@ -502,12 +503,13 @@ export const bashTmuxHooks = ({
     isolation,
     owner,
     secrets,
-    jobs,
+    jobs: turnJobs,
     onForeground,
     maxTimeoutMs = BASH_MAX_TIMEOUT_MS,
     ...heavySources
 }: BashHookOptions = {}): Partial<Record<HookEvent, HookCallbackMatcher[]>> => {
     const envFlags = envKeyFlags(envKeys);
+    const jobs = jobSeedFor(turnJobs, isolation);
     // Only a turn that can file a job keeps its foreground calls to look at.
     const foreground = jobs === undefined ? undefined : new Map<string, ForegroundCall>();
     return {
@@ -556,7 +558,7 @@ export const bashTmuxHooks = ({
                         const job =
                             jobs === undefined || tool.run_in_background !== true
                                 ? undefined
-                                : await startJob(jobSeedFor(jobs, isolation), { command, session, description: tool.description, toolUseId: input.tool_use_id });
+                                : await startJob(jobs, { command, session, description: tool.description, toolUseId: input.tool_use_id });
                         // THE COMMAND TRAVELS BY FILE. `pkill -f` and `pgrep -f` match every process's whole command
                         // line, so a pattern that sat in any wrapper's argv (the CLI's shell, tmux-run, the pane's
                         // shell) killed the agent's own call. Written to files, it is in no argv at all: the CLI runs

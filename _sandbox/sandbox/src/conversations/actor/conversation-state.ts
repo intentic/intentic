@@ -59,8 +59,15 @@ export interface RunningPhase {
     readonly stopping: StopEnding | undefined;
 }
 
-// The turn mutex's two holders: a turn, or a rewind restoring files, never both; `idle` is neither.
-export type ConversationPhase = { readonly kind: "idle" } | { readonly kind: "rewinding" } | StartingPhase | RunningPhase | ClosingPhase;
+// Held against its own turns while none runs: a rewind restoring files, or a checkout being put away (retire-hold.ts).
+// `deleting`: the conversation is being deleted for good, so whoever comes is refused rather than kept waiting.
+export interface RewindingPhase {
+    readonly kind: "rewinding";
+    readonly deleting?: true;
+}
+
+// The turn mutex's two holders: a turn, or a rewind, never both; `idle` is neither.
+export type ConversationPhase = { readonly kind: "idle" } | RewindingPhase | StartingPhase | RunningPhase | ClosingPhase;
 
 // What a turn spent, folded into the entry once at the settle rather than per frame.
 export interface TurnUsage {
@@ -322,6 +329,9 @@ export const claimedRun = (state: ConversationState): string | undefined => (sta
 /** Whether a turn is in flight: claimed, begun, or settled with its run still unwinding. */
 export const turnInFlight = (state: ConversationState | undefined): boolean =>
     state !== undefined && state.phase.kind !== "idle" && state.phase.kind !== "rewinding";
+
+/** Whether the conversation is being deleted for good right now. */
+export const isDeleting = (state: ConversationState | undefined): boolean => state?.phase.kind === "rewinding" && state.phase.deleting === true;
 
 /** Whether nothing holds the conversation that could still change its work: at rest, or a settled turn's run unwinding. */
 export const resting = (state: ConversationState): boolean => state.phase.kind === "idle" || state.phase.kind === "closing";

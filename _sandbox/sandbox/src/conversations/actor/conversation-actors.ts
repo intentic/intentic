@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { keyedLock } from "@intentic/base/async";
 import type { ActiveTurn } from "../../agent/checkpoints/agent-steering.js";
 import type { JournalledTurn } from "../../store/journals/turn-journal.js";
@@ -6,9 +7,9 @@ import type { PersistedAgent, PriorEnding } from "../registry/agents-store.js";
 import type { ResumeRouting } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { HeldTurn } from "../../agent/run/turn/holds/held-turn.js";
 import { type BeginTurn, type ConversationEffect, type ConversationEvent, decide, type ReplyOf, type SettleFlush } from "./conversation-decide.js";
-import { createHoldingsIndex, type Holding, type Holdings, type Share, STEER_HEARD, turnsArrive } from "./conversation-holdings.js";
+import { createHoldingsIndex, type Holding, type Holdings, LET_GO_WAITS, type Share, STEER_HEARD, turnsArrive } from "./conversation-holdings.js";
 import { type Booking, bookingOfItem, holdOf, NO_QUEUE, type TurnQueue, waitingOf } from "./conversation-queue.js";
-import { type ConversationState, type HeldRecord, idleConversation, turnInFlight, writing } from "./conversation-state.js";
+import { type ConversationState, type HeldRecord, idleConversation, isDeleting, turnInFlight, writing } from "./conversation-state.js";
 import { refusesArchived } from "./decide/holder-decide.js";
 import type { StoredLimitHold } from "./limit-hold.js";
 
@@ -79,6 +80,8 @@ export interface ConversationActors {
     readonly picked: (held: HeldTurn) => ResumeRouting | undefined;
     // Whether a turn would be refused as archived (refusesArchived), asked before a run is made for it.
     readonly archived: (conversationId: string) => boolean;
+    // Being deleted for good right now (retire-hold.ts): nobody's words reach it, and nothing reopens it.
+    readonly deleting: (conversationId: string) => boolean;
     // Narrower than `running`: a park or a chosen ending already counts as quiet enough to rebase under.
     readonly writing: (conversationId: string) => boolean;
     // Whether a land lease is shown right now; what a second land press is refused against.
@@ -361,6 +364,7 @@ export const createConversationActors = (books: ConversationBooks): Conversation
         running,
         picked: books.picked,
         archived: archivedIn(books),
+        deleting: (id) => isDeleting(actors.get(id)?.state),
         writing: (id) => {
             const actor = actors.get(id);
             return actor !== undefined && writing(actor.state);
@@ -393,16 +397,22 @@ export const createConversationActors = (books: ConversationBooks): Conversation
             }
         },
         untilLetGo: async (id) => {
-            if (actors.get(id)?.state.phase.kind !== "rewinding") {
+            // One being deleted is not waited out: what comes for it is refused.
+            const waits = (state: ConversationState | undefined): boolean => state?.phase.kind === "rewinding" && !isDeleting(state);
+            if (!waits(actors.get(id)?.state)) {
                 return;
             }
             const free = Promise.withResolvers<void>();
             const unobserve = observing.observe((conversationId, _event, _before, after) => {
-                if (conversationId === id && after.phase.kind !== "rewinding") {
+                if (conversationId === id && !waits(after)) {
                     free.resolve();
                 }
             });
+            // A dispose lets go too, with no event to hear.
+            const wait = randomUUID();
+            holdings.holdings(LET_GO_WAITS).hold(id, wait, free.resolve);
             await free.promise;
+            holdings.holdings(LET_GO_WAITS).drop(wait);
             unobserve();
         },
         registerTurn: (id, turn) => {

@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { ParkedCards } from "../../conversations/actor/parked-cards.js";
-import { pageTools } from "./page-tools.js";
+import { fileRefusalOf } from "../../roles/role-scope.js";
+import { type PageToolsDeps, pageTools } from "./page-tools.js";
 
 // The two tools as the agent calls them, without a model: what reaches the chat (the frames pushed), what is filed, and
 // what the agent is told back.
@@ -30,7 +31,7 @@ describe("the page tools", () => {
     });
     afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-    const tools = (cards: Pick<ParkedCards, "create"> = answering({ kind: "page_ask", cancelled: true })) =>
+    const tools = (cards: Pick<ParkedCards, "create"> = answering({ kind: "page_ask", cancelled: true }), over: Partial<PageToolsDeps> = {}) =>
         pageTools({
             workspaceRoot: root,
             cwd: root,
@@ -40,6 +41,7 @@ describe("the page tools", () => {
             signal: new AbortController().signal,
             // Beside the workspace in this test; the daemon keeps it under its own history root.
             mediaKey: `${root}-page-media.key`,
+            ...over,
         });
 
     it("shows a page written inline, files it, and tells the agent how to redraw it", async () => {
@@ -82,5 +84,66 @@ describe("the page tools", () => {
 
         const dismissed = await handlerOf(tools(), "ask_page")({ title: "Pick one", html: "<button>B</button>" }, {});
         expect(dismissed.content[0]?.text).toContain("dismissed");
+    });
+
+    // 2026-12-29: the daemon read these for the turn with no regard to its role, so a role kept to `support` was shown any
+    // file of the workspace as a page, its picture handed back by `check`.
+    describe("for a role kept to its folders", () => {
+        const DOT = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+        const WITHHELD = "This role works inside support, that path is outside it.";
+        const put = (path: string, content: string | Buffer): void => {
+            mkdirSync(join(root, path, ".."), { recursive: true });
+            writeFileSync(join(root, path), content);
+        };
+        const held = (name: string): Handler =>
+            handlerOf(
+                tools(undefined, {
+                    cwd: join(root, "support"),
+                    refusal: fileRefusalOf({ cwd: root, start: join(root, "support"), fence: ["support"], sandbox: true }, "Read"),
+                }),
+                name,
+            );
+        const shown = (): string => readFileSync(join(root, (pushed.at(-1) as Extract<AgentEvent, { kind: "page" }>).page.path), "utf8");
+
+        it.each(["show_page", "ask_page"])("%s refuses a page from a file outside them", async (tool) => {
+            put("finance/pay.html", "<p>the pay</p>");
+            put("support/a.html", "<p>ours</p>");
+            for (const path of ["../finance/pay.html", join(root, "finance/pay.html")]) {
+                const refused = await held(tool)({ title: "Pay", path }, {});
+                expect(refused).toMatchObject({ isError: true, content: [{ text: expect.stringContaining(WITHHELD) }] });
+            }
+            expect(pushed).toEqual([]);
+            expect((await held(tool)({ title: "Ours", path: "a.html" }, {})).isError).toBeUndefined();
+        });
+
+        it("carries a file the page names from inside them, and none from outside", async () => {
+            put("finance/pay.css", ".pay { color: red }");
+            put("finance/chart.png", DOT);
+            put("support/ours.css", ".ours { color: green }");
+            put("finance/take.mp4", Buffer.from("\0\0\0\x18ftypisom\0\0\x02\0isommp41", "latin1"));
+            const html = `<link rel="stylesheet" href="../finance/pay.css"><link rel="stylesheet" href="ours.css"><img src="${join(root, "finance/chart.png")}"><video src="../finance/take.mp4"></video>`;
+            const said = (await held("show_page")({ title: "Mixed", html }, {})).content[0]?.text;
+            expect(said).toContain("missing from the page: ../finance/pay.css");
+            expect(said).toContain("../finance/take.mp4 (outside the folders your role works in)");
+            expect(shown()).toContain(".ours");
+            expect(shown()).not.toContain(".pay");
+            expect(shown()).not.toContain("data:image/png");
+        });
+
+        it("still carries a picture drawn for the chat, though not through a link from there", async () => {
+            const drawn = ".intentic/records/artifacts/imagegen";
+            put(`${drawn}/fox.png`, DOT);
+            put("finance/chart.png", DOT);
+            symlinkSync(join(root, "finance/chart.png"), join(root, drawn, "link.png"));
+            const said = (
+                await held("show_page")(
+                    { title: "Fox", html: `<img src="${join(root, drawn, "fox.png")}"><img src="${join(root, drawn, "link.png")}">` },
+                    {},
+                )
+            ).content[0]?.text;
+            expect(shown()).toContain("data:image/png");
+            expect(said).toContain("link.png");
+            expect(said).not.toContain("fox.png");
+        });
     });
 });

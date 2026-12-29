@@ -6,6 +6,7 @@ import { type Capability, deviceScopesOn } from "@intentic/sandbox-contract/sche
 import { stubEnv } from "@intentic/testing/bun";
 import { fileInstalls, grantFiles } from "../../hosts/enrollment/file-access.js";
 import { fileStandingKeys } from "../../hosts/enrollment/standing-keys.js";
+import { authorizedKeyLine } from "../../hosts/mirror/mirror-key.js";
 import { report, steps } from "../../hosts/os-usage/usage.testing.js";
 import { fileUsageStore } from "../../hosts/os-usage/usage-store.js";
 import { HOST_PEER } from "../../hosts/host-peer.js";
@@ -203,7 +204,7 @@ test("removing a card revokes the desktop-sync keys of the computers it held, an
     await deviceHandler.remove?.(ctx, "rog", {});
 
     expect((await fileInstalls({ hosts })).map(({ sync }) => sync.machine)).toEqual(["rogue"]);
-    expect(readFileSync(join(home, ".ssh", "authorized_keys"), "utf8")).toBe("ssh-ed25519 AAAArogue rogue\n");
+    expect(readFileSync(join(home, ".ssh", "authorized_keys"), "utf8")).toBe(`${authorizedKeyLine({ key: "ssh-ed25519 AAAArogue rogue", mode: "mirror" })}\n`);
 });
 
 // (2026-12-25) What a computer connects with after its system was installed anew is the card's: it goes by the card's name

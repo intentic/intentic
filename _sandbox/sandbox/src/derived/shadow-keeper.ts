@@ -1,5 +1,5 @@
 import type { BigIntStats, Dirent } from "node:fs";
-import { lstat, open, readdir, rm, stat } from "node:fs/promises";
+import { lstat, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Delayer } from "@intentic/base/async";
 import { isMissing, undefinedIfMissing } from "@intentic/base/errors";
@@ -11,6 +11,7 @@ import { IGNORED_DIRS, isAgentWorktreePath, isBrowserProfilePath, isReferencePat
 import type { Logger } from "pino";
 import { z } from "zod";
 import { onPath } from "../image/on-path.js";
+import { withRegularFile } from "../store/plain-files/regular-file.js";
 import { defaultExec, FILEQ_MAX_BUFFER, isMissingBinary, runFailure, stdoutOf, withFileqSlot, type ExecFn } from "./fileq.js";
 
 // Maintain searchable document shadows at boot and on debounced file changes; stale means size/mtime, deriver stamp or OCR page cap differs.
@@ -90,20 +91,13 @@ const presenceOf = async (path: string): Promise<{ readonly gone: boolean; reado
     }
 };
 
-// The shadow's front matter, read without its body; undefined when there is no shadow.
-const readHead = async (path: string): Promise<string | undefined> => {
-    const handle = await open(path, "r").catch(undefinedIfMissing);
-    if (handle === undefined) {
-        return undefined;
-    }
-    try {
+// The shadow's front matter, read without its body; undefined when there is no shadow, or something else has its name.
+const readHead = (path: string): Promise<string | undefined> =>
+    withRegularFile(path, {}, async (handle) => {
         const buffer = Buffer.alloc(HEAD_BYTES);
         const { bytesRead } = await handle.read(buffer, 0, HEAD_BYTES, 0);
         return buffer.subarray(0, bytesRead).toString("utf8");
-    } finally {
-        await handle.close();
-    }
-};
+    }).catch(undefinedIfMissing);
 
 const listDir = (dir: string): Promise<Dirent[]> => readdir(dir, { withFileTypes: true }).catch((): Dirent[] => []);
 

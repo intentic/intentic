@@ -301,6 +301,7 @@ test("a fan-out's long result is cut like a report, its whole kept behind a hand
         const long = z.object({ outcome: z.literal("finished"), result: z.string() }).parse(await call("wait", { target: "wfr-1" }));
         expect(long.result.length).toBeLessThan(12_000);
         const kept = /full: retrieve-output (\S+)/u.exec(long.result)?.[1] ?? "";
+        expect(kept).toStartWith(join(logsDir, "raw-output/mcp-parent-"));
         expect(readFileSync(kept, "utf8").trim()).toBe(JSON.stringify({ findings }));
         expect(await call("wait", { target: "wfr-1" })).toMatchObject({ result: { findings: [] } });
     } finally {

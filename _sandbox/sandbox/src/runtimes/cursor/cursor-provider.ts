@@ -63,9 +63,9 @@ export const createCursorSlice = (input: {
 // (cursor-usage.ts).
 export type CursorPlanDeps = DoorToolsDeps & ServiceabilityDeps & Pick<Services, "cursorAgent" | "cursorHooks" | "cursorModels" | "cursorStore" | "privacyShield" | "guardrails">;
 
-// The project's own hooks (.cursor/hooks.json and the Claude settings Cursor reads beside it) that the owner has not
-// approved in this form keep the project's settings off the turn, as an unapproved set switches a Claude Code turn's hooks
-// off; guardrails that allow extensions approve the set unasked.
+// The project's own hooks (.cursor/hooks.json and the Claude settings Cursor reads beside it) and MCP servers
+// (.cursor/mcp.json) that the owner has not approved in this form keep the project's settings off the turn, as an unapproved
+// set switches a Claude Code turn's hooks off; guardrails that allow extensions approve the set unasked.
 const projectHookGate = (services: CursorPlanDeps, input: AgentTurn, context: TurnContext) =>
     withCursorHookGate(
         services.config.historyRoot,

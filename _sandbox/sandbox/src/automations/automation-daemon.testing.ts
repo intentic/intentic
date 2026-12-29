@@ -85,7 +85,13 @@ export const automationServices = ({
         files: unstubbed<Services["files"]>("files", { read: readWorkspaceFile }),
         scheduleCoverage: fileScheduleCoverageStore(join(root, "automation-schedule.json")),
         turnJournal: sqliteTurnJournal(openConversationsDb(conversationsDbPath(root))),
-        transcripts: unstubbed<Services["transcripts"]>("transcripts", { read: async () => [], append: async () => {} }),
+        // An empty record, whatever is added to it: a cut run is looked for there before its fire is run again.
+        transcripts: unstubbed<Services["transcripts"]>("transcripts", {
+            read: async () => [],
+            append: async () => {},
+            page: async () => ({ rows: [], from: 0, more: false }),
+            count: async () => 0,
+        }),
         activity: unstubbed<Services["activity"]>("activity", { append: async () => {}, list: async () => [] }),
         pushSender: recordingPushes().pushSender,
         workspace: unstubbed<Services["workspace"]>("workspace", { root }),

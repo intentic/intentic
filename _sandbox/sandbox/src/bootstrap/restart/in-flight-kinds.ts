@@ -2,7 +2,7 @@ import type { Logger } from "pino";
 import { cutChildrenInFlight, spawnedChildrenInFlight } from "../../agent/subagents/child-restore.js";
 import { scriptRunsInFlight } from "../../agent/subagents/workflows/script-runs.js";
 import { interruptedTurnsInFlight } from "../../agent/run/turn/recovery/cut-turns.js";
-import { backgroundJobsInFlight, keptJobsInFlight } from "../../agent/tools/jobs/jobs-in-flight.js";
+import { backgroundJobsInFlight, jailedJobsInFlight, keptJobsInFlight } from "../../agent/tools/jobs/jobs-in-flight.js";
 import { watchesInFlight } from "../../agent/verification/watchers.js";
 import { automationInboxesInFlight, interruptedFiresInFlight } from "../../automations/fire-resume.js";
 import type { Services } from "../../composition.js";
@@ -20,6 +20,7 @@ const IN_FLIGHT: readonly InFlight<Services>[] = [
     spawnedChildrenInFlight,
     // The agent commands still running, and the ends of those the restart took down, before a turn resumes beside them.
     backgroundJobsInFlight,
+    jailedJobsInFlight,
     interruptedTurnsInFlight,
     // Once the turns that came back are running, so a parent whose own turn did hears in it what became of its children.
     cutChildrenInFlight,

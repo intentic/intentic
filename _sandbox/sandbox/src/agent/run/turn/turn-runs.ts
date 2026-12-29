@@ -316,8 +316,11 @@ export interface RunOptions extends RecordPorts {
     // The run a restart cut while it waited on a person, carried on as itself (turn-resume.ts, rehydrateParkedTurn): its
     // id, its start, and the rows it had drawn, which stand in for `opening`. Absent, the run is a new one.
     readonly continues?: { readonly id: string; readonly startedAt: number; readonly rows: readonly TranscriptRow[] };
-    // Opens the log a journalled run's rows are written to as they are drawn (sessions/run-log.ts), what a boot after a
-    // death mid-turn records the turn from.
+    // The turn journal does not hold it, but its starter's own does, and records it at boot (DetachedRunOptions): it keeps a
+    // log as a journalled run does.
+    readonly logged?: boolean;
+    // Opens the log such a run's rows are written to as they are drawn (sessions/run-log.ts), what a boot after a death
+    // mid-turn records the turn from.
     readonly log?: (head: RunLogHead) => RunLog;
     // Side-channel prep that must precede the provider; its failure may cost persistence, never the turn itself.
     readonly before?: Promise<unknown>;
@@ -392,7 +395,7 @@ export function startTurnRun(
     deps: RunDeps,
     turnFn: TurnStarter["stream"],
     sent: ConversationTurn,
-    { observer, journalled = false, opening, continues, transcript, artifacts, log: openLog, before, route, attempts = 0, holdTurnedAway }: RunOptions = {},
+    { observer, journalled = false, logged = false, opening, continues, transcript, artifacts, log: openLog, before, route, attempts = 0, holdTurnedAway }: RunOptions = {},
 ): TurnRun | BeginRefusal {
     // Routed on the way in (idempotent), for a caller that starts a run without the port.
     let input: RoutedTurn = withRuntimeDefaults(withClippedTitle(sent));
@@ -467,8 +470,8 @@ export function startTurnRun(
             journalEntry();
         }
     };
-    // The log a restart records this run from, for a run the journal holds: what it opened on, then every patch.
-    const runLog = journalled ? openLog?.({ run: run.id, startedAt: run.startedAt, rows: [...run.rows] }) : undefined;
+    // The log a restart records this run from, for a run some journal holds: what it opened on, then every patch.
+    const runLog = journalled || logged ? openLog?.({ run: run.id, startedAt: run.startedAt, rows: [...run.rows] }) : undefined;
     run.tap = runLog?.append;
     // An observer is an optional side-channel; a throw from it must not abort an otherwise-fine run.
     const tell = (report: (target: TurnObserver) => void): void => {

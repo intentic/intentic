@@ -44,11 +44,16 @@ export const waitMcpSignIn = async (
     };
 };
 
-export const createMcpSignInRoutes = (signIns: Pick<McpSignIns, "check" | "begin" | "wait">, stash: Pick<SecretStash, "put">) => {
+export const createMcpSignInRoutes = (
+    signIns: Pick<McpSignIns, "check" | "begin" | "wait">,
+    stash: Pick<SecretStash, "put">,
+    // The address to ask, for one a form shows of the connection it is editing.
+    wholeAddress: (url: string, keeping: string | undefined) => Promise<string>,
+) => {
     const i = implement(capabilitiesContract).$context<OrpcContext>();
     return {
-        mcpAuth: i.mcpAuth.handler(({ input }) => signIns.check(input.url)),
-        mcpSignIn: i.mcpSignIn.handler(({ input }) => startMcpSignIn(signIns, input)),
+        mcpAuth: i.mcpAuth.handler(async ({ input }) => signIns.check(await wholeAddress(input.url, input.keeping))),
+        mcpSignIn: i.mcpSignIn.handler(async ({ input }) => startMcpSignIn(signIns, { ...input, url: await wholeAddress(input.url, input.keeping) })),
         mcpSignInWait: i.mcpSignInWait.handler(({ input, signal }) => waitMcpSignIn(signIns, stash, input.flow, signal)),
     };
 };

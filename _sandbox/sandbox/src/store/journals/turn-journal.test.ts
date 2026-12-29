@@ -125,6 +125,16 @@ describe("sqliteTurnJournal", () => {
     });
 
     // Rows a later build can no longer read cost only themselves: the entry, its cards and its run's id still come back.
+    // Written as the stop is pressed, so a boot that finds the row leaves the run stopped (2026-12-29).
+    it("a stop comes back with the run it ended, of a turn and of a fire", async () => {
+        const { journal } = registered("c-1");
+        const stoppedTurn = turn({ run: { id: "run-1", stopped: true } });
+        const stoppedFire = fire({ id: "fire-1", state: "running", run: { id: "run-2", stopped: true } });
+        await journal.recordTurn(stoppedTurn);
+        await journal.recordFire(stoppedFire);
+        expect(await journal.list()).toEqual([stoppedTurn, stoppedFire]);
+    });
+
     it("a run whose rows no longer read keeps its id, and the entry still comes back", async () => {
         const { db, journal } = registered("c-1");
         await journal.recordTurn(turn());

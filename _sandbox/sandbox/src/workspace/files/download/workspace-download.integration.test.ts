@@ -1,13 +1,15 @@
-import { chmod, rm } from "node:fs/promises";
+import { chmod, rm, truncate } from "node:fs/promises";
 import { join } from "node:path";
 import { crc32, inflateRawSync } from "node:zlib";
 import { createApp } from "../../../app.js";
 import { clientFor, errorCode, proven } from "../../../harness/route-client.testing.js";
 import { services } from "../../../harness/route-services.testing.js";
 import { diskTree } from "../../disk-tree.testing.js";
+import { makePipe, unlessWaitingOn } from "../../named-pipe.testing.js";
 import { workspacePaths } from "../../workspace.js";
 import { fakeFiles } from "../../workspace-slice.testing.js";
-import { nameSelection } from "./workspace-download.js";
+import { nameSelection, planEntries } from "./workspace-download.js";
+import { zipChunks } from "./workspace-zip.js";
 import { statWorkspaceFileSize } from "../workspace-files.js";
 
 // The ZIP download of a selection, driven over HTTP as the browser drives it, against real files: the route walks and
@@ -119,6 +121,34 @@ test("a symlink is followed only to a file inside the workspace, and a file insi
     expect((await entriesOf(["app/src/index.ts", "app/run.sh", "app/src"])).map(({ name }) => name)).toEqual([
         "run.sh", "src/", "src/deep/", "src/deep/photo.jpg", "src/index.ts",
     ]);
+});
+
+test("a named pipe in a selected folder, or a link to one, is left out of the ZIP", async () => {
+    const { root, entriesOf } = await download({ "app/a.txt": "one", "app/linked": { link: "pipe" } });
+    const pipe = makePipe(join(root, "app/pipe"));
+    const entries = await unlessWaitingOn([pipe], entriesOf(["app"]));
+    expect(typeof entries === "string" ? entries : entries.map((entry) => entry.name)).toEqual(["app/", "app/a.txt"]);
+});
+
+// The entries are looked at once, as the download starts, and opened one after another for as long as it lasts: minutes,
+// for a folder of any size, in which whatever writes the folder can put a pipe where a file was. A small file is read
+// ahead of its turn and a big one streamed, each through an open of its own.
+test("a file that became a named pipe, or a link to one, while the ZIP was being sent is left out of it, not waited on", async () => {
+    const root = await diskTree({ "app/a.txt": "one", "app/big.bin": "", "app/linked.txt": { link: "small.txt" }, "app/small.txt": "two" });
+    await truncate(join(root, "app/big.bin"), 300 * 1024);
+    const entries = await planEntries({ items: [{ target: join(root, "app"), name: "app", root }], filename: "app.zip" });
+    const pipes: string[] = [];
+    for (const name of ["app/big.bin", "app/small.txt"]) {
+        await rm(join(root, name));
+        pipes.push(makePipe(join(root, name)));
+    }
+    const zipped = await unlessWaitingOn(pipes, Array.fromAsync(zipChunks(entries, false)));
+    expect(typeof zipped === "string" ? zipped : unzip(Buffer.concat(zipped)).map((entry) => entry.name)).toEqual(["app/", "app/a.txt"]);
+    // With its length already promised, the download stops instead, as for any file that changed under it.
+    for (const at of [entries.filter((entry) => entry.name.endsWith("big.bin")), entries.filter((entry) => entry.name.endsWith("small.txt"))]) {
+        const stopped = Array.fromAsync(zipChunks(at, true)).then(() => "sent", (error: Error) => error.message);
+        expect(await unlessWaitingOn(pipes, stopped)).toBe(`${at[0]?.name} changed while it was being downloaded`);
+    }
 });
 
 test("the ticket is the only way in, and a missing or escaping path is refused at the mint", async () => {

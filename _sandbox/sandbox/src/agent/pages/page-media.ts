@@ -38,7 +38,8 @@ export interface MediaTally {
 
 // One page's media as it is carried: each file checked and recorded once however often the page names it, numbered in
 // the order first named. `roots` are the folders a page may name media from: the workspace and the turn's own checkout.
-export const mediaRecorder = (roots: readonly string[]) => {
+// `withheld` says which of their files the turn's role keeps out of it.
+export const mediaRecorder = (roots: readonly string[], withheld?: (file: string) => Promise<boolean>) => {
     const recorded = new Map<string, { readonly ref: string; readonly file: PageMediaFile; readonly named: string }>();
     const refused = new Map<string, string>();
 
@@ -60,6 +61,9 @@ export const mediaRecorder = (roots: readonly string[]) => {
         }
         if (!roots.some((root) => isInside(root, real))) {
             return refuse(named, "outside the workspace and your own checkout, the only places a page streams video and audio from");
+        }
+        if ((await withheld?.(file)) === true) {
+            return refuse(named, "outside the folders your role works in");
         }
         const known = recorded.get(real);
         if (known !== undefined) {

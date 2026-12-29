@@ -1,8 +1,7 @@
-import { createReadStream } from "node:fs";
-import { open } from "node:fs/promises";
 import { pipeline } from "node:stream";
 import { promisify } from "node:util";
 import { constants, crc32, createDeflateRaw, deflateRaw } from "node:zlib";
+import { openRegularFile } from "../../../store/plain-files/regular-file.js";
 
 // A streaming ZIP writer for downloads: every entry is written as it is read off disk, so a folder of any size costs
 // one read buffer of memory plus a small central-directory record per entry, and the first bytes leave at once.
@@ -232,15 +231,19 @@ interface Prepared {
 
 const deflateRawAsync = promisify(deflateRaw);
 
+// A file the walk listed, open, or undefined when it can no longer be: gone, unreadable, or no regular file any more. The
+// walk is as old as the download is long, and a named pipe put at the name since would hold a plain open for good.
+const openListed = (path: string) => openRegularFile(path, {}).catch(() => undefined);
+
 // At most the size the walk saw, as a streamed read is cut: a log that grew since costs nothing extra. Undefined when the
 // file can no longer be opened or read: nothing of it is written yet, so it is left out cleanly (a failure in `exact`
 // mode still aborts, in zipChunks), the same answer openSource gives a big file it cannot open.
 const readUpTo = async (path: string, size: number): Promise<Buffer | undefined> => {
-    // an unopenable file is left out, as openSource leaves out a big one; nothing of it is written yet.
-    const handle = await open(path, "r").catch(() => undefined);
-    if (handle === undefined) {
+    const opened = await openListed(path);
+    if (opened === undefined) {
         return undefined;
     }
+    const { handle } = opened;
     try {
         const buffer = Buffer.allocUnsafe(size);
         let got = 0;
@@ -388,9 +391,6 @@ const openSource = async (path: string, size: number): Promise<AsyncIterable<Buf
     if (size === 0) {
         return (async function* () {})();
     }
-    const stream = createReadStream(path, { start: 0, end: size - 1, highWaterMark: READ_CHUNK });
-    return new Promise((resolve) => {
-        stream.once("open", () => resolve(stream));
-        stream.once("error", () => resolve(undefined));
-    });
+    // The stream closes the handle as it ends, however it ends.
+    return (await openListed(path))?.handle.createReadStream({ start: 0, end: size - 1, highWaterMark: READ_CHUNK });
 };

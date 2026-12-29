@@ -1,8 +1,10 @@
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { WorkspaceClassification } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { classifyWorkspace } from "./classify.js";
 import { walkWorkspaceTree } from "../files/workspace-tree.js";
+import { makePipe, unlessWaitingOn } from "../named-pipe.testing.js";
 
 test("a walked tree is sorted by repo markers, magic bytes, extension and text, and what the walk ignores is left out", async () => {
     const root = await mkdtemp(join(tmpdir(), "classify-"));
@@ -35,4 +37,16 @@ test("a walked tree is sorted by repo markers, magic bytes, extension and text, 
         blob: "other",
         ".gitignore": "documents",
     });
+});
+
+// The walk lists a pipe as a file, and one whose name says nothing was opened to see whether it reads as text.
+test("a named pipe, or a link to one, is sorted as neither text nor anything else, without waiting on it", async () => {
+    const root = await mkdtemp(join(tmpdir(), "classify-pipe-"));
+    const pipe = makePipe(join(root, "control"));
+    await symlink("control", join(root, "linked"));
+    const { classifications } = (await unlessWaitingOn([pipe], walkWorkspaceTree(root).then((tree) => classifyWorkspace(root, tree)))) as WorkspaceClassification;
+    expect(classifications).toEqual([
+        { path: "control", bucket: "other", reason: "unknown" },
+        { path: "linked", bucket: "other", reason: "unknown" },
+    ]);
 });

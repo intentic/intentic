@@ -181,8 +181,9 @@ const settleCutChild = async (services: Services, childId: string, tell: TellEnd
         return;
     }
     // Its brief never reached a model and nothing of it is booked: it spent nothing, so it goes again by itself, from its
-    // task, rather than waiting for its parent to send it one (a child waiting for room when the restart came).
-    if (wall === undefined && kid.briefRead !== true) {
+    // task, rather than waiting for its parent to send it one (a child waiting for room when the restart came). Never one
+    // a stop had landed on, which the boot filed as stopped (recovery/stopped-turns.ts).
+    if (wall === undefined && kid.briefRead !== true && services.agents.entry(childId)?.ending.kind !== "stopped") {
         await startAgain(services, childId, parent, kid, tell);
         return;
     }

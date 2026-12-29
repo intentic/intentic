@@ -1,4 +1,4 @@
-import type { AgentAccess, MemberGrant, MemberSelf, MembersList, MembersRoster } from "@intentic/sandbox-contract/schemas/members";
+import type { AgentAccess, MemberGrant, MemberSelf, MembersChanged, MembersList, MembersRoster } from "@intentic/sandbox-contract/schemas/members";
 import { computed, type ComputedRef, effectScope, type MaybeRefOrGetter, toValue } from "vue";
 import { invalidatePushedQueries } from "../../lib/pushInvalidation";
 import { SANDBOX_MEMBERS, SANDBOX_SELF_ACCESS } from "../../lib/queryKeys";
@@ -34,7 +34,7 @@ export function useMembers(options: { readonly enabled?: MaybeRefOrGetter<boolea
 // never carries, so the owner a read already found is kept; with no read yet there is nothing to complete, and the
 // next one fills the whole roster in. A read still on its way is asked again once it lands, as the daemon's pushes are:
 // what it carries may predate this write.
-const adopt = async (answer: MembersList): Promise<MembersList> => {
+const adopt = async <A extends MembersList>(answer: A): Promise<A> => {
     const key = SANDBOX_MEMBERS.of();
     const before = queryClient.getQueryData<MembersRoster>(key);
     if (before === undefined) {
@@ -48,9 +48,9 @@ const adopt = async (answer: MembersList): Promise<MembersList> => {
 };
 
 // A grant replaces the person's whole row, folders included, so a caller sends the fence it means to keep.
-export const grantMember = async (grant: MemberGrant): Promise<MembersList> => adopt(await sandboxRpc.members.grant(grant));
+export const grantMember = async (grant: MemberGrant): Promise<MembersChanged> => adopt(await sandboxRpc.members.grant(grant));
 
-export const revokeMember = async (email: string): Promise<MembersList> => adopt(await sandboxRpc.members.revoke({ email }));
+export const revokeMember = async (email: string): Promise<MembersChanged> => adopt(await sandboxRpc.members.revoke({ email }));
 
 // WHETHER THE SIGNED-IN PERSON RUNS AGENTS, for the two tiers whose name does not say: a writer edits files by hand and
 // may or may not drive agents, and a guest either chats with the assistants in its folders or has only its home

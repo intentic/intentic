@@ -14,44 +14,53 @@ import { opt } from "../../opt.js";
 import { type Burns, type FileGrant, type HostEnrollmentFields, type Pairings, pairings, type Presented, type RecordRules, type SyncMode } from "../../peers/enrollment.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 import { DAY_MS } from "../../system/chore-clock.js";
+import { endStreams } from "../desktop-sync-ssh.js";
 import { revokeSuperseded } from "../host-dedupe.js";
+import { authorizedKeyLine } from "../mirror/mirror-key.js";
 import { fileDigestOf, granted, type Install, keyMaterialOf, nameOf, placed, syncOf, withoutFiles } from "./install-records.js";
 import { keepSyncFile, syncFileProblem } from "./older-sync-file.js";
+import { type Paired, pairedByProblem } from "./paired-by.js";
 
 /* WHAT AN INSTALL'S FILE GRANT OPENS (install-records.ts holds the record): its key in authorized_keys, over which Mutagen syncs
    /work and mirrors ports; the sync token's poll and report; and how long either grant lasts unused. The pairing carries
-   the mode, trusted over anything the agent claims, since mint is the only point the requester's role is known. */
+   the mode, trusted over anything the agent claims, since mint is the only point the requester's role is known, and who
+   minted it, whose access both rest on from then on (paired-by.ts). */
 
 type Hosts = Pick<Services, "hosts">;
 type Fleet = Pick<Services, "hosts" | "hostHub" | "logger">;
 type Stored = Pick<Services, "hosts" | "config">;
+type Files = Pick<FileGrant, "key" | "mode" | "mintedBy">;
 
 // HOME is the home directory of record, read per call so a test can point it at a temp dir.
 const authorizedKeysPath = (): string => join(process.env["HOME"] ?? homedir(), ".ssh", "authorized_keys");
 const keysOf = (installs: readonly Install[]): string[] => installs.flatMap(({ files }) => (files === undefined ? [] : [files.key]));
+// What each of those keys opens there is its grant's mode's to say (mirror/mirror-key.ts).
+const linesOf = (installs: readonly Install[]): string[] => installs.flatMap(({ files }) => (files === undefined ? [] : [authorizedKeyLine(files)]));
 
 // One key line per install holding the grant, and an empty file for none, so sshd can read "nobody enrolled" rather than
 // find nothing. The records are read inside the file's own queue, so a derivation never lands over a newer one's. Written
 // atomically, so sshd never reads a truncated file.
 const writeAuthorizedKeys = (installs: () => Promise<readonly Install[]>): Promise<void> =>
     queueOnFile(authorizedKeysPath(), async () => {
-        const keys = keysOf(await installs());
+        const lines = linesOf(await installs());
         await mkdir(dirname(authorizedKeysPath()), { recursive: true, mode: 0o700 });
-        await writeFileAtomic(authorizedKeysPath(), keys.map((key) => `${key}\n`).join(""), 0o600);
+        await writeFileAtomic(authorizedKeysPath(), lines.map((line) => `${line}\n`).join(""), 0o600);
     });
 
 // Re-derives authorized_keys at boot, since a recreate leaves the records intact but the file gone. Records this build
 // cannot read are nobody's, so sshd admits no one until they are fixed.
 export const restoreAuthorizedKeys = ({ hosts }: Hosts): Promise<void> => writeAuthorizedKeys(async () => (await hosts.records()).value);
 
-// What follows every write of the hosts door's records: authorized_keys, whenever the keys in them moved, and the reports
-// of a key no longer there, which would otherwise be shown again if it came back.
+// What follows every write of the hosts door's records: the open SSH streams of a grant that is gone or was narrowed; and
+// authorized_keys, whenever a key in them moved or came to open something else, with the reports of a key no longer there,
+// which would otherwise be shown again if it came back.
 export const installRules = (historyRoot: string): RecordRules<HostEnrollmentFields> => ({
     place: placed,
     around: async (next, current, write) => {
         await keepSyncFile(historyRoot, next);
         await write();
-        if (!isDeepStrictEqual(keysOf(next), keysOf(current))) {
+        endStreams(current, next);
+        if (!isDeepStrictEqual(linesOf(next), linesOf(current))) {
             await writeAuthorizedKeys(async () => next);
             const kept = new Set(keysOf(next).map(keyMaterialOf));
             for (const key of reports.keys()) {
@@ -72,10 +81,16 @@ export const isValidAuthorizedKey = (key: string): boolean => !key.includes("\n"
 // enrolling again with the same pairing. Spent on the first redemption, that retry could only fail at enrollment: the
 // desktop app's Try again did, every time. So a redeemed pairing stays good for the key that redeemed it, for the pairing's
 // lifetime, and for no other key. In memory and by digest, as pairings are.
-export interface SyncPairings extends Pairings<SyncMode> {
-    // The mode this pairing grants `key`: a live one's, or one's this same key redeemed within its window.
-    readonly modeFor: (pair: string, key: string) => SyncMode | undefined;
-    readonly spend: (pair: string, granted: Pick<FileGrant, "key" | "mode">) => Promise<void>;
+export interface SyncPairings extends Pick<Pairings<Paired>, "drop"> {
+    // Mints a pairing for `mode`, named for the person it was minted by, where one was signed in.
+    readonly mint: (mode: SyncMode, mintedBy?: string) => { token: string; expiresIn: number };
+    // Arms setup's token, which nobody signed in for.
+    readonly arm: (token: string, mode: SyncMode) => Promise<boolean>;
+    // What a live pairing grants, without spending it.
+    readonly peek: (token: string) => SyncMode | undefined;
+    // What this pairing grants `key`, and by whom: a live one's, or one's this same key redeemed within its window.
+    readonly pairedFor: (pair: string, key: string) => Paired | undefined;
+    readonly spend: (pair: string, granted: Files) => Promise<void>;
     // A revoke ends every window: a machine cut off minutes after enrolling must not walk back in with the pairing it
     // redeemed. Every one rather than the revoked machine's own, since a window knows its key and not its machine;
     // a setup still retrying elsewhere asks for a new pairing, which is the rare cost.
@@ -86,15 +101,17 @@ export interface SyncPairings extends Pairings<SyncMode> {
 const REENROLL_WINDOW_MS = 10 * 60 * 1000;
 
 export const syncPairings = (burns?: Burns): SyncPairings => {
-    const live = pairings<SyncMode>(burns);
-    const redeemed = new Map<string, Pick<FileGrant, "key" | "mode"> & { readonly until: number }>();
+    const live = pairings<Paired>(burns);
+    const redeemed = new Map<string, Files & { readonly until: number }>();
     return {
-        ...live,
-        modeFor: (pair, key) => {
+        mint: (mode, mintedBy) => live.mint({ mode, ...opt("mintedBy", mintedBy?.toLowerCase()) }),
+        arm: (token, mode) => live.arm(token, { mode }),
+        peek: (token) => live.peek(token)?.mode,
+        pairedFor: (pair, key) => {
             const held = redeemed.get(sha256Hex(pair));
-            return live.peek(pair) ?? (held !== undefined && held.until >= Date.now() && held.key === key ? held.mode : undefined);
+            return live.peek(pair) ?? (held !== undefined && held.until >= Date.now() && held.key === key ? { mode: held.mode, ...opt("mintedBy", held.mintedBy) } : undefined);
         },
-        spend: async (pair, { key, mode }) => {
+        spend: async (pair, { key, mode, mintedBy }) => {
             if (live.peek(pair) === undefined) {
                 return;
             }
@@ -105,7 +122,15 @@ export const syncPairings = (burns?: Burns): SyncPairings => {
                     redeemed.delete(digest);
                 }
             }
-            redeemed.set(sha256Hex(pair), { key, mode, until: now + REENROLL_WINDOW_MS });
+            redeemed.set(sha256Hex(pair), { key, mode, mintedBy, until: now + REENROLL_WINDOW_MS });
+        },
+        drop: (ended) => {
+            live.drop(ended);
+            for (const [digest, held] of redeemed) {
+                if (ended(held)) {
+                    redeemed.delete(digest);
+                }
+            }
         },
         forget: () => redeemed.clear(),
     };
@@ -115,7 +140,7 @@ export const syncPairings = (burns?: Burns): SyncPairings => {
 // (install-records.ts `otherSyncHolder`): a "sync" grant takes it from whoever does.
 export const grantFiles = async (
     { hosts }: Hosts,
-    files: Pick<FileGrant, "key" | "mode">,
+    files: Files,
     { machineId, environment }: MachineIdentity,
 ): Promise<{ readonly id: string; readonly token: string }> => {
     const token = `ist_${randomBytes(32).toString("base64url")}`;
@@ -178,7 +203,10 @@ export const noteInstall = async ({ hosts }: Hosts, id: string, said: MachineIde
 
 // Who presents a sync token: the install whose file grant it opens. Only the watcher's own periodic calls should mean
 // "still on the job", so `checkedIn` gates whether a match stamps it; the transport authorizes but never stamps.
-export const verifySyncToken = async (services: Stored, presented: string, checkedIn: boolean): Promise<Presented> => {
+// A grant whose person does not hold the access it takes is refused without being called unknown, which an agent takes for
+// a revoke and throws its pairing away over: a removal drops the grant itself (take-back.ts), so one still here is a roster
+// edited by hand, or not read yet.
+export const verifySyncToken = async (services: Stored & Pick<Services, "members" | "ownerEmail">, presented: string, checkedIn: boolean): Promise<Presented> => {
     const stored = await services.hosts.records();
     if (stored.unreadable) {
         return { kind: "unreadable", detail: stored.detail };
@@ -188,10 +216,14 @@ export const verifySyncToken = async (services: Stored, presented: string, check
         const problem = await syncFileProblem(services.config.historyRoot);
         return problem === undefined ? { kind: "unknown" } : { kind: "unreadable", detail: problem.message };
     }
+    const refused = held.files === undefined ? undefined : await pairedByProblem(services, held.files);
+    if (refused !== undefined) {
+        return { kind: "unreadable", detail: refused };
+    }
     if (checkedIn && Date.now() - (held.seenAt ?? 0) >= SEEN_THROTTLE_MS) {
         await noteInstall(services, held.id);
     }
-    return { kind: "enrolled", id: held.id, card: held.card };
+    return { kind: "enrolled", id: held.id, card: held.card, ...opt("files", held.files?.mode) };
 };
 
 // A machine agent's loopback challenge answered for the enrollment `key` names, by either of the tokens an install may
@@ -245,29 +277,30 @@ export const deviceReports = async ({ hosts }: Hosts): Promise<DeviceReport[]> =
         .toSorted((a, b) => b.receivedAt - a.receivedAt)
         .map(({ report }) => report);
 
-// Takes the file grant from every install `revoked` picks, in one write; what holds a card keeps it. Answers whether any
-// did. Over records this build cannot read the revoke is refused (ManifestUnreadableError), and authorized_keys re-derived
+// Takes the file grant from every install `revoked` picks, in one write; what holds a card keeps it. Answers their names.
+// Over records this build cannot read the revoke is refused (ManifestUnreadableError), and authorized_keys re-derived
 // from what can be read, which is nobody: the key is out until the file is fixed.
-const revokeFiles = async (services: Stored, revoked: (held: Install) => boolean): Promise<boolean> => {
+export const revokeFiles = async (services: Stored, revoked: (held: Install) => boolean): Promise<string[]> => {
     if ((await services.hosts.records()).unreadable) {
         await restoreAuthorizedKeys(services);
     }
-    let any = false;
+    let gone: readonly Install[] = [];
     await services.hosts.update((records) => {
-        any = records.some((held) => held.files !== undefined && revoked(held));
-        return any ? records.flatMap((held) => (held.files !== undefined && revoked(held) ? withoutFiles(held) : [held])) : undefined;
+        gone = records.filter((held) => held.files !== undefined && revoked(held));
+        return gone.length === 0 ? undefined : records.flatMap((held) => (gone.includes(held) ? withoutFiles(held) : [held]));
     });
-    const problem = any ? undefined : await syncFileProblem(services.config.historyRoot);
+    const problem = gone.length > 0 ? undefined : await syncFileProblem(services.config.historyRoot);
     if (problem !== undefined) {
         throw problem;
     }
-    if (any) {
+    if (gone.length > 0) {
         publishRuntimeChange("hosts");
     }
-    return any;
+    return gone.map(nameOf);
 };
-export const revokeFilesByToken = (services: Stored, token: string): Promise<boolean> => revokeFiles(services, opens(token));
-export const revokeFilesByName = (services: Stored, name: string): Promise<boolean> => revokeFiles(services, (held) => nameOf(held) === name);
+export const revokeFilesByToken = async (services: Stored, token: string): Promise<boolean> => (await revokeFiles(services, opens(token))).length > 0;
+export const revokeFilesByName = async (services: Stored, name: string): Promise<boolean> =>
+    (await revokeFiles(services, (held) => nameOf(held) === name)).length > 0;
 
 /* HOW LONG AN ENROLLMENT NOBODY USES IS KEPT: ninety days since the install last used it, through either door, for the
    whole of it. (2026-12-21) Before, the SSH key went after ninety days and the device token never did, so a laptop given

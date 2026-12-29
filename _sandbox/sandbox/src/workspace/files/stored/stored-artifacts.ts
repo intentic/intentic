@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { link, lstat, mkdir, open, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { link, lstat, mkdir, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 import { errnoCode, undefinedIfMissing } from "@intentic/base/errors";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
@@ -74,25 +74,16 @@ export type RangeRead =
 /** `length` bytes of the regular file at `real` from `offset` on (fewer at its end), with the whole file's size; refused
  *  past `max`. A piece is never larger than ARTIFACT_CHUNK_BYTES, whatever was asked. */
 export const readRange = async (real: string, offset: number, length: number, max = ARTIFACT_FILE_MAX_BYTES): Promise<RangeRead> => {
-    const handle = await open(real, "r").catch(undefinedIfMissing);
-    if (handle === undefined) {
-        return { kind: "none" };
-    }
-    try {
-        const info = await handle.stat();
-        if (!info.isFile()) {
-            return { kind: "none" };
+    const read = await withRegularFile(real, {}, async (handle, { size }): Promise<RangeRead> => {
+        if (size > max) {
+            return { kind: "too-large", size };
         }
-        if (info.size > max) {
-            return { kind: "too-large", size: info.size };
-        }
-        const want = Math.max(0, Math.min(length, ARTIFACT_CHUNK_BYTES, info.size - offset));
+        const want = Math.max(0, Math.min(length, ARTIFACT_CHUNK_BYTES, size - offset));
         const bytes = Buffer.alloc(want);
         const { bytesRead } = want === 0 ? { bytesRead: 0 } : await handle.read(bytes, 0, want, offset);
-        return { kind: "file", bytes: bytes.subarray(0, bytesRead), size: info.size };
-    } finally {
-        await handle.close();
-    }
+        return { kind: "file", bytes: bytes.subarray(0, bytesRead), size };
+    }).catch(undefinedIfMissing);
+    return read ?? { kind: "none" };
 };
 
 /** The sha256 of the regular file at `real`, read as a stream; undefined when it is none or is past `max`. */

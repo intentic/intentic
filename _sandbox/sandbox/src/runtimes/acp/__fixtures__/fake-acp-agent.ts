@@ -37,6 +37,17 @@ const forcePush = (sessionId: string): RequestPermissionRequest => ({
     ],
 });
 
+// A call that changes nothing the rules hold, by an agent that would remember an always itself.
+const readStatus = (sessionId: string, cwd: string): RequestPermissionRequest => ({
+    sessionId,
+    toolCall: { toolCallId: "p3", kind: "execute", title: "Check the tree", rawInput: { command: "git status", cwd } },
+    options: [
+        { optionId: "always", name: "Always allow", kind: "allow_always" },
+        { optionId: "allow", name: "Allow", kind: "allow_once" },
+        { optionId: "deny", name: "Deny", kind: "reject_once" },
+    ],
+});
+
 // An ELICITATION form the agent asks: a titled single choice (required) and a yes/no.
 const SHIP_FORM = {
     type: "object",
@@ -86,12 +97,27 @@ const postureBehaviour = async (
             await update({ sessionUpdate: "tool_call_update", toolCallId: "build", status: "completed" });
         }
     }
+    if (text.includes("ask-each-time")) {
+        // The same call twice, then from another folder, each answer said back.
+        const answers: string[] = [];
+        for (const cwd of ["/srv/a", "/srv/a", "/srv/b"]) {
+            const { outcome } = await ctx.request(methods.client.session.requestPermission, readStatus(sessionId, cwd));
+            answers.push(outcome.outcome === "selected" ? outcome.optionId : "cancelled");
+        }
+        await say(answers.join(","));
+        return { stopReason: "end_turn" };
+    }
     if (text.includes("ask-then-run")) {
         await ctx.request(methods.client.session.requestPermission, forcePush(sessionId));
     }
     if (text.includes("run-terminal") || text.includes("ask-then-run")) {
         const created = await ctx
-            .request(methods.client.terminal.create, { sessionId, command: "bash", args: ["-lc", "git push --force origin main"] })
+            .request(methods.client.terminal.create, {
+                sessionId,
+                command: "bash",
+                args: ["-lc", "git push --force origin main"],
+                ...(text.includes("elsewhere") ? { cwd: "/srv/elsewhere" } : {}),
+            })
             .then(
                 (answer: { readonly terminalId: string }) => answer.terminalId,
                 () => "refused",

@@ -6,6 +6,7 @@ import { namespaceTargetOf, nsenterArgv } from "../../workload/namespace-entry.j
 import { jailPlanOf, sandboxEnv } from "../../conversations/worktrees/turn-sandbox.js";
 import { redirectCommand } from "../../conversations/worktrees/worktree-redirect.js";
 import { runCheck } from "../../workload/run-check.js";
+import { readJobEnd } from "../tools/jobs/job-end.js";
 import { errorMessage } from "@intentic/base/errors";
 
 // A watch check runs in the world its arming turn saw: that turn's namespace rebuilt, or its paths rewritten likewise.
@@ -42,6 +43,9 @@ export interface CheckOptions {
     // The conversation that armed the watch: the check and all it starts carry its name (run-check.ts `owner`).
     readonly owner?: string | undefined;
     readonly placement?: WatchPlacement;
+    // The dir of the background job whose end is the condition (watch-record.ts checkOptions): read by the daemon itself,
+    // in place of the command.
+    readonly job?: string;
 }
 
 export type RunCheck = (command: string, options: CheckOptions) => Promise<CheckResult>;
@@ -54,6 +58,24 @@ const PIPED = 'bash -lc "$1" 2>&1 | cat; exit "${PIPESTATUS[0]}"';
 const checkArgs = (command: string): readonly string[] => ["-c", PIPED, "watch-check", command];
 
 const tailOf = (stdout: string, stderr: string): string => `${stdout}${stderr === "" ? "" : `\n${stderr}`}`.trim().slice(-OUTPUT_TAIL);
+
+/* A BACKGROUND JOB'S OWN END IS READ, NOT CHECKED FOR (2026-12-29). Its watch used to run the reading as a shell command in
+   the conversation's world like any other check. A jail built for the check shows no other jail's temp dir, where a jailed
+   turn's job has its files, so it answered "still waiting" to a job long finished, for the six hours the watch lasts, and
+   the conversation's land waited with it. The files are the daemon's to read wherever they are, with nothing run and no
+   link followed (tools/jobs/run-files.ts). */
+const jobCheck = async (dir: string): Promise<CheckResult> => {
+    const end = await readJobEnd(dir);
+    if (end === "gone") {
+        return { exitCode: undefined, output: "", broken: `the directory it runs in, ${dir}, is gone` };
+    }
+    if (end === "running") {
+        return { exitCode: 1, output: "" };
+    }
+    // The code leads whatever the output's length, since it is what the wake is for.
+    const head = [`exit ${end.status}`, ...end.reasons].join("\n");
+    return { exitCode: 0, output: `${head}\n${end.output.trim().slice(-Math.max(0, OUTPUT_TAIL - head.length))}`.trim() };
+};
 
 interface Spawned {
     readonly code: number | undefined;
@@ -154,6 +176,9 @@ const jailedCheck = async (command: string, options: CheckOptions, isolation: Tu
 export const watchCheck =
     (isolation: TurnIsolation, jail?: WatchJail): RunCheck =>
     async (command, options) => {
+        if (options.job !== undefined) {
+            return jobCheck(options.job);
+        }
         const placement = options.placement;
         if (jail !== undefined && placement?.fenced !== true && (await jail.wanted(options.owner))) {
             return jailedCheck(command, options, isolation, jail);

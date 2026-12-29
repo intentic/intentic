@@ -20,7 +20,9 @@ import { HOST_NATIVE_ENVIRONMENT, hostConnectionKey } from "@intentic/sandbox-co
 import { powershellQuote, shellQuote } from "@intentic/sandbox-run/quote";
 import { ORPCError } from "@orpc/server";
 import type { Services } from "../composition.js";
+import type { SyncMode } from "../peers/enrollment.js";
 import { callTool, heldHostDevices, stalePull } from "./device-reports.js";
+import { pairedByProblem } from "./enrollment/paired-by.js";
 import { hostConnectionOf } from "./host-connection.js";
 import { ownSlug } from "./self-host.js";
 
@@ -425,7 +427,7 @@ const doorPlatform = (door: Device | undefined, card: Capability | undefined): s
 
 // Everything a line is built from, gathered once per call. A pairing is minted only for the command that asks for one,
 // so no other action mints a credential as a side effect of being run.
-const commandFacts = async (services: Services, input: DeviceCommandInput): Promise<DeviceCommandFacts> => {
+const commandFacts = async (services: Services, input: DeviceCommandInput, by: string | undefined): Promise<DeviceCommandFacts> => {
     const spec = DEVICE_COMMANDS[input.command];
     // By card, since an environment of a machine is a connection of that card rather than a card of its own; which
     // card is the enrollment's own say.
@@ -450,14 +452,42 @@ const commandFacts = async (services: Services, input: DeviceCommandInput): Prom
         port: input.port,
         pairedDir: door?.report?.pairings.find((pairing) => pairing.sandboxId === input.sandboxId)?.localDir,
         connections: siblings.filter((entry) => services.hostHub.online(entry.id)).map((entry) => entry.environment),
-        ...(spec.mints === true ? mintSyncInstall(services, input) : { pairToken: undefined, pairCode: undefined }),
+        ...(spec.mints === true ? await mintSyncInstall(services, input, by) : { pairToken: undefined, pairCode: undefined }),
     };
 };
 
+// Who a pairing minted from a computer's card is named for: whoever pressed it, but on a computer let in already, whoever
+// its access is named for, nobody included. The press says who changed how that computer syncs, not whose it is: the
+// owner's own, or a member's, would otherwise go with the last person to touch its card. The owner's press is always the
+// owner's, and a name that does not hold the access now asked for gives way to the presser's.
+const mintedFor = async (services: Pick<Services, "hosts" | "members" | "ownerEmail">, id: string, mode: SyncMode, by: string | undefined): Promise<string | undefined> => {
+    const records = (await services.hosts.records()).value;
+    const machineId = records.find((held) => held.id === id)?.machineId;
+    // Every install of that computer: a press on a PC's card may set up the distro on it.
+    const named = new Set(records.flatMap(({ files, ...held }) => (files !== undefined && held.machineId === machineId ? [files.mintedBy] : [])));
+    const owner = (await services.ownerEmail())?.toLowerCase();
+    if (named.size === 0 || by === owner) {
+        return by;
+    }
+    if (named.has(undefined) || named.has(owner)) {
+        return named.has(undefined) ? undefined : owner;
+    }
+    for (const mintedBy of named) {
+        if ((await pairedByProblem(services, { mode, mintedBy })) === undefined) {
+            return mintedBy;
+        }
+    }
+    return by;
+};
+
 // The pairing a sync install spends, and the code that stands for it with the mode and folder bound to it.
-const mintSyncInstall = (services: Services, input: DeviceCommandInput): { readonly pairToken: string; readonly pairCode: string } => {
+const mintSyncInstall = async (
+    services: Services,
+    input: DeviceCommandInput,
+    by: string | undefined,
+): Promise<{ readonly pairToken: string; readonly pairCode: string }> => {
     const mode = input.mode ?? "sync";
-    const minted = services.syncPairings.mint(mode);
+    const minted = services.syncPairings.mint(mode, await mintedFor(services, input.id, mode, by?.toLowerCase()));
     const files = mode === "mirror" ? {} : { syncDir: input.localDir, takeover: input.takeover };
     const pairCode = services.redeemCodes.mint({ kind: "sync", pairToken: minted.token, mode, ...files }, minted.expiresIn);
     return { pairToken: minted.token, pairCode };
@@ -547,7 +577,8 @@ const REQUIRED_WORD: Readonly<Record<"sandboxId" | "port", string>> = { sandboxI
 
 // Only an unreachable machine throws. Everything the machine actually answered, a refusal or a nonzero exit, comes back
 // as ok: false carrying its words.
-export const runDeviceCommand = async (services: Services, input: DeviceCommandInput): Promise<DeviceCommandResult> => {
+// `by`: the signed-in person who pressed it, whom a pairing it mints is named for.
+export const runDeviceCommand = async (services: Services, input: DeviceCommandInput, by?: string): Promise<DeviceCommandResult> => {
     const spec = DEVICE_COMMANDS[input.command];
     // What this command cannot be run without, named in the caller's own vocabulary: a fleet-wide unpair and a port
     // switch with no port are both requests that mean nothing, not devices that refused.
@@ -555,7 +586,7 @@ export const runDeviceCommand = async (services: Services, input: DeviceCommandI
     if (missing.length > 0) {
         throw new ORPCError("BAD_REQUEST", { message: `"${input.command}" has to name the ${missing.join(" and the ")} it acts on.` });
     }
-    const facts = await commandFacts(services, input);
+    const facts = await commandFacts(services, input, by);
     const route = doorRoute(spec, facts, input);
     if (route.refusal !== undefined) {
         throw new ORPCError("CONFLICT", { message: route.refusal });

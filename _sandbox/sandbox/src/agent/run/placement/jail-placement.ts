@@ -1,6 +1,7 @@
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { actsForInvitee, rosterHasInvitees } from "../../../access/invitee-turns.js";
 import type { Services } from "../../../composition.js";
+import { type JailAccess, jailAccessOf } from "../../tools/jobs/jailed/jail-access.js";
 import { sealJailWanted } from "../../../conversations/seal/seal-jail.js";
 import { startAnchor, type TurnPlacement,type AnchorOptions } from "../../../conversations/worktrees/isolation.js";
 import { jailPlanOf, peopleShellArgs } from "../../../conversations/worktrees/turn-sandbox.js";
@@ -102,7 +103,15 @@ export const jailReasonOf = async (
 };
 
 type ShellServices = Pick<Services, "sealHouse" | "orgPolicy" | "agents" | "workspace" | "config" | "sshAgent">;
-type JailServices = ShellServices & ReasonServices & Pick<Services, "turnIsolation">;
+type JailServices = ShellServices & ReasonServices & Pick<Services, "turnIsolation" | "principalChain">;
+
+/** What the conversation of a turn being placed in a jail may reach now, whom the turn itself adds included. */
+export const turnAccessOf = (services: Pick<Services, "principalChain" | "members" | "ownerEmail" | "agents">, input: RoutedTurn): Promise<JailAccess | undefined> =>
+    jailAccessOf(services, input.conversationId, {
+        people: input.owner === undefined ? [] : [input.owner.email],
+        services: input.runAs === undefined ? [] : [input.runAs],
+        role: { id: input.actsAs },
+    });
 
 /**
  * People's shells follow the same rule (terminal/shell-jail.ts): every new one in the jail while it is wanted, with the
@@ -153,5 +162,7 @@ export const jailedPlacementOf = async (
     const sessions = await enterJailStore(services.workspace.root, services.config.historyRoot, { id, sessionId: entry?.sessionId, identity: entry?.identity ?? {} });
     const base = await services.turnIsolation.planFor(localCwd, undefined);
     const plan = jailPlanOf(base, sessions, { gits: gitsRoot(services.config.historyRoot), ...opt("sshSocket", sshSocket) });
-    return { plan, anchor: await startAnchor(plan, notes) };
+    // Read before the jail is made, so what is taken back while it starts is taken from it too.
+    const access = await turnAccessOf(services, input);
+    return { plan, anchor: await startAnchor(plan, notes), ...opt("access", access) };
 };

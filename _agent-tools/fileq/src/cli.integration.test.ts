@@ -1,10 +1,12 @@
 // CLI end-to-end against a temp workspace: derive, freshness, budgeted read, the ignore floor, and forged markers dying
 // in what is saved and printed. Driven in-process through the same `run(app, …)` seam cli.ts calls
 // (@intentic/agent-cli/testing); no build artifact, no child process. The content cache itself: lib/derive.integration.test.ts.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { closeSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { captureCli, type CliOutcome } from "@intentic/agent-cli/testing";
+import { sleep } from "@intentic/base/async";
 import { app } from "./app.js";
 import { DERIVED_DIR } from "./lib/sidecar.js";
 import { deckBytes, docxBytes, para, pngBytes, textBox, wordBytes } from "./testing.js";
@@ -44,6 +46,27 @@ describe("derive", () => {
         rmSync(path);
         expect((await fileq("derive", "plan.docx")).out).toContain("removed plan.docx");
         expect(existsSync(sidecarOf("plan.docx"))).toBe(false);
+    });
+
+    // Read plainly, a pipe is waited on until something writes to it: the daemon's shadow keeper hands fileq every document
+    // whose shadow it could not read, and one such wait held its whole queue for the two hours a batch may take.
+    it("replaces a named pipe in a shadow's place, or a link to one, without waiting on it", async () => {
+        put(join(root, "piped.docx"), docxBytes("Piped", ["A line."]));
+        put(join(root, "linked.docx"), docxBytes("Linked", ["Another line."]));
+        mkdirSync(dirname(sidecarOf("piped.docx")), { recursive: true });
+        execFileSync("mkfifo", [sidecarOf("piped.docx")]);
+        symlinkSync("piped.docx.md", sidecarOf("linked.docx"));
+        const pipe = openSync(sidecarOf("piped.docx"), constants.O_RDONLY | constants.O_NONBLOCK);
+        try {
+            const derived = await Promise.race([fileq("derive", "linked.docx", "piped.docx"), sleep(4_000)]);
+            expect(derived).toMatchObject({ exitCode: 0, out: expect.stringMatching(/derived linked\.docx[^]*derived piped\.docx/) });
+        } finally {
+            // Lets go of a read that did wait: a writer that comes and goes.
+            closeSync(openSync(`/proc/self/fd/${String(pipe)}`, constants.O_WRONLY | constants.O_NONBLOCK));
+            closeSync(pipe);
+        }
+        expect(lstatSync(sidecarOf("piped.docx")).isFile()).toBe(true);
+        expect(readFileSync(sidecarOf("piped.docx"), "utf8")).toContain("# Piped");
     });
 
     // Outside the sandbox the shadow tree sits inside somebody's repository; it must never reach a `git add -A`.

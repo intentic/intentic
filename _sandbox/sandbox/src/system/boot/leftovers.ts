@@ -31,6 +31,9 @@ export interface LeftoverPolicy {
     // made by hand: they shield a stamped process under them only while it is younger than UNTAGGED_SHIELD_MS, so a
     // session nothing will ever close cannot hold a finished turn's process for the life of the sandbox (2026-10-05).
     readonly untaggedPanePids?: ReadonlySet<number>;
+    // Processes spared for themselves alone, never for what they started: the tmux server of a jail that holds a background
+    // job (reaper.ts ReaperDeps.jailedJobs), whose other panes are a finished turn's like any.
+    readonly spared?: ReadonlySet<number>;
     // This daemon's own pid: a `one-shot` helper is live while its parent is, which is this daemon or another process of
     // the same helper (2026-10-05). Absent, a one-shot is judged like any owner nothing reports live.
     readonly selfPid?: number;
@@ -83,7 +86,7 @@ export const leftoverProcesses = (scanned: readonly SweptProcess[], policy: Left
     const leftovers: Leftover[] = [];
     for (const entry of scanned) {
         const { pid, pgrp, owner, ageMs } = entry;
-        if (owner === undefined || (pgrp !== group && !ownerKnown(owner)) || heldByPane(entry, parents, panePids)) {
+        if (owner === undefined || (pgrp !== group && !ownerKnown(owner)) || policy.spared?.has(pid) === true || heldByPane(entry, parents, panePids)) {
             continue;
         }
         // An age nobody could read is young: the shield stays up rather than come down on a guess.

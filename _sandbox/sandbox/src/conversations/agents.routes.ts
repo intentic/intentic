@@ -29,8 +29,8 @@ import type { PersistedAgent } from "./registry/agents-store.js";
 import { MAX_REACTION_KINDS } from "./registry/agents-registry.js";
 import { standingsForRead } from "./standings-read.js";
 import { endingOf } from "./registry/projection/turn-ending.js";
-import { forgetConversations, purgeArchived } from "./registry/archive.js";
-import { archivableNow, archiveOnPress } from "./registry/archive-press.js";
+import { deleteForGood, purgeArchived } from "./registry/archive.js";
+import { archivableNow, archiveOnPress, untilTurnEnds } from "./registry/archive-press.js";
 import { STOP_WAIT_MS } from "../agent/run/frames/stop-grace.js";
 import { speakerOf, spokenBy } from "../seams/turn-speaker.js";
 import { landByHandLeased, landPressOf, settleByHand } from "./land/land-by-hand.js";
@@ -38,7 +38,7 @@ import { assignVerdict, fenceVerdict, isMemberAddress } from "./ownership.js";
 import { pressOf } from "../auth/pressed.js";
 import { ownerOf } from "../auth/principal.js";
 import { framedSummary, listedTo, provenanceOf, visibleTo } from "../auth/fleet-scope.js";
-import { agentLookups } from "./agent-lookups.js";
+import { agentLookups, refuseDeleting } from "./agent-lookups.js";
 import { refuseUnlessHome } from "./home/home-conversation.js";
 import { armKeepWarm, dropKeepWarm } from "../agent/run/turn/cache-keepwarm.js";
 import { subagentTranscriptOf } from "../agent/subagents/subagent-transcript.js";
@@ -481,12 +481,19 @@ export const createAgentsRoutes = (services: Services) => {
             notRunning(input.id);
             // Read while the conversation exists, since its dispose takes the records of the children it supervises.
             const family = familyOf(services, [entry.id]);
-            // Disarmed first, while the conversation exists: an outlived watch would target a removed id.
-            await cancelWatchersFor(entry.id);
-            // Resources before worktree: a running shell or dev server must not be mid-write in a tree being deleted.
-            await services.reaper.reapConversation(entry.id, { force: true });
-            await services.agentWorktrees.remove(entry.id, entry.placement.repos);
-            await forgetConversations(services, [entry]);
+            // A turn just over may still be unwinding in the checkout.
+            await untilTurnEnds(services.conversations, entry.id, STOP_WAIT_MS);
+            const { kept } = await deleteForGood(services, [entry.id], {
+                quiet: async (id) => {
+                    // Disarmed first, while the conversation exists: an outlived watch would target a removed id.
+                    await cancelWatchersFor(id);
+                    // Resources before worktree: a running shell or dev server must not be mid-write in a tree being deleted.
+                    await services.reaper.reapConversation(id, { force: true });
+                },
+            });
+            for (const one of kept) {
+                throw "error" in one ? one.error : new ORPCError("CONFLICT", { message: `not deleted: ${one.refused}` });
+            }
             // Its children stop once it is gone, so a stopped child's ending is said to nobody and its work lands as any
             // conversation's does, never into the checkout just removed. Their conversations stay.
             await cancelFamily(services, family, "discarded");
@@ -530,6 +537,7 @@ export const createAgentsRoutes = (services: Services) => {
             for (const id of input.ids) {
                 workEntryFor(id, context, "drive");
             }
+            refuseDeleting(services, input.ids);
             // No worktree restore: the next turn's ensure() rebuilds the checkout from the branch.
             await services.agents.clearArchived(input.ids);
             return {

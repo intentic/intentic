@@ -1,6 +1,6 @@
 import { oneLine } from "@intentic/base/one-line";
 import { powerSentenceNow } from "@intentic/extension-manifest";
-import type { SettingsHook } from "@intentic/sandbox-contract/schemas/approvals";
+import { hookSaid } from "@intentic/sandbox-contract/schemas/approvals";
 import { type GrantRevoke, OWNER_GRANT_KINDS, type StandingGrant, StandingGrantSchema, type StandingGrants } from "@intentic/sandbox-contract/schemas/standing-grants";
 import { conversationOf, type Grant, type Grants, grantId } from "../grants/grants.js";
 import { opt } from "../opt.js";
@@ -33,16 +33,12 @@ const listed = async ({ grants }: Pick<StandingGrantsDeps, "grants">, visible: (
     return { yeses: yeses.toSorted((left, right) => right.at - left.at), unreadable: read.unreadable };
 };
 
-// A hook in the daemon's words for a row that holds many: when it runs, which tools it is limited to, and what it runs.
-const hookSaid = (hook: SettingsHook): string =>
-    oneLine(`${hook.event}${hook.matcher === undefined ? `` : ` (${hook.matcher})`}: ${hook.run}`, 160);
-
 // Everything a yes to many reaches. A power reads as the approval card said it, or as today where it has since been given
 // words of its own.
 const coversOf = (grant: Listed): string[] | undefined => {
     switch (grant.kind) {
         case "hook-set":
-            return grant.hooks.map(hookSaid);
+            return grant.hooks.map((hook) => oneLine(hookSaid(hook), 160));
         case "extension":
             return Object.entries(grant.powers).map(([key, kept]) => powerSentenceNow(key, kept));
         case "stack":

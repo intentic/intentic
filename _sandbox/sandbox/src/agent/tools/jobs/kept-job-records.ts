@@ -1,12 +1,12 @@
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import type { ActivityStore } from "../../../activity/activity-store.js";
 import { defineDocument } from "../../../store/evolution/documents.js";
 import { openDirectory } from "../../../store/open-document.js";
-import { STATUS_FILE } from "./job-files.js";
+import { LOST, STATUS_BYTES, STATUS_FILE } from "./job-files.js";
 import { jobRunnerPids } from "./job-processes.js";
-import { renameRunFile, writeRunFile } from "./run-files.js";
+import { readRunFile, renameRunFile, writeRunFile } from "./run-files.js";
 
 const KeptJobSchema = z.object({
     id: z.string().uuid(),
@@ -60,6 +60,17 @@ export const keptJobReceipts = async (historyRoot: string): Promise<readonly Kep
     return entries;
 };
 
+// Whether the command came to an end of its own: a status written for one the restart took down (job-files.ts) says it did
+// not, and is all a jailed job leaves, whose capture storage is on the history volume and outlives the container.
+const endedByItself = (dir: string): boolean => {
+    try {
+        return readRunFile(dir, STATUS_FILE, STATUS_BYTES).text.trim() !== LOST;
+    } catch {
+        // no status, or no capture dir left to hold one.
+        return false;
+    }
+};
+
 /** Boot recovery reports each lost kept command in Activity before retiring its receipt. */
 export const reportLostKeptJobs = async (historyRoot: string, left: readonly KeptJob[], activity: Pick<ActivityStore, "append">, procRoot = "/proc"): Promise<void> => {
     const store = openDirectory(keptJobRecordsDocument, recordsDir(historyRoot));
@@ -69,7 +80,7 @@ export const reportLostKeptJobs = async (historyRoot: string, left: readonly Kep
             continue;
         }
         // A normal recorded exit is not a restart loss. Missing capture storage is, even though no status survived.
-        if (!existsSync(join(job.dir, STATUS_FILE))) {
+        if (!endedByItself(job.dir)) {
             await activity.append({
                 direction: "system",
                 type: "job.lost",

@@ -26,7 +26,7 @@ export const StandingGrantSchema = z.object({
     stack: z.string().optional().describe("For a stack, its name."),
     device: z.string().optional().describe("For a stack, the computer it deploys to."),
     said: z.string().optional().describe('For a rule, the request in a person\'s words, as the card put it: "GET api.github.com/repos/x with GitHub".'),
-    covers: z.array(z.string()).optional().describe("Everything a yes to many reaches: a set's hooks, an extension's powers, a stack's secrets, by name."),
+    covers: z.array(z.string()).optional().describe("Everything a yes to many reaches: a set's hooks and MCP servers, an extension's powers, a stack's secrets, by name."),
     at: z.number().describe("When it was given, in milliseconds."),
     by: z.string().optional().describe("Who gave it: `guardrails` when the owner's guardrails did, without a card; absent where it is not recorded."),
 });
@@ -81,7 +81,7 @@ export const OwnerGrantSchema = z.discriminatedUnion("kind", [
     z.object({
         kind: z.literal("hook-set"),
         digest: z.string().describe("The set's fingerprint, what taking it back names."),
-        hooks: z.array(z.string()).describe("Each hook in the set in the daemon's words: when it runs and what it runs."),
+        hooks: z.array(z.string()).describe("Each hook and MCP server in the set in the daemon's words: when it runs and what it runs."),
         at: z.number().describe("When it was approved, in milliseconds."),
         by: z.string().optional().describe("Who approved it: `guardrails` when the owner's guardrails did, without a card; absent for the owner's own press."),
     }),

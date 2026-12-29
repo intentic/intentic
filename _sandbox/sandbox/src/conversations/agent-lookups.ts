@@ -3,6 +3,7 @@ import { ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
 import { framedSummary, provenanceOf, refuseUnlessListed, refuseUnlessVisible } from "../auth/fleet-scope.js";
 import type { Services } from "../composition.js";
+import { DELETING_WORDS } from "./actor/retire-hold.js";
 import { type IsolatedAgent, isIsolated, type PersistedAgent } from "./registry/agents-store.js";
 
 /* How every route on the board addresses one conversation (agents.routes.ts): unknown is NOT_FOUND, and one the caller
@@ -13,6 +14,13 @@ import { type IsolatedAgent, isIsolated, type PersistedAgent } from "./registry/
  * (schemas/seal.ts): `entryFor` for a route that reads or writes what it says (its transcript, a rename, a reaction, a
  * turn), `workEntryFor` for one that acts on its work alone (its diff, its land, its archive). `drive`: a write a
  * home-only member makes on their own home alone (home-conversation.ts refuseUnlessHome). */
+
+/** Refuses a write into a conversation that is being deleted, or its restore, saying so: it would go with it. */
+export const refuseDeleting = (services: Pick<Services, "conversations">, ids: readonly string[]): void => {
+    if (ids.some((id) => services.conversations.deleting(id))) {
+        throw new ORPCError("CONFLICT", { message: DELETING_WORDS });
+    }
+};
 
 // `refuseHome` is home-conversation.ts refuseUnlessHome, handed in by the routes so this module stays below home/.
 type RefuseHome = (services: Services, context: OrpcContext, id: string) => void;

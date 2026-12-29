@@ -101,7 +101,7 @@ export const hookToolRefusal = (list: readonly string[], tool: string, command: 
  * name alone: a Grep's pattern is no glob, whatever tool of Cursor's ran it.
  */
 export const hookRoleRefusal = async (
-    turn: Pick<PolicyTurn, "deniedTools" | "scope">,
+    turn: Pick<PolicyTurn, "deniedTools" | "scope"> & { readonly terminal?: { readonly sessionId: string } | undefined },
     tool: string,
     input: PolicyCall["input"],
 ): Promise<string | undefined> => {
@@ -112,7 +112,7 @@ export const hookRoleRefusal = async (
             return withheld;
         }
     }
-    return roleRefusal({ scope: turn.scope }, { tool: names[0] ?? tool, input });
+    return roleRefusal({ scope: turn.scope }, { tool: names[0] ?? tool, input, session: turn.terminal?.sessionId });
 };
 
 /** The refusal for an MCP call off the list, or undefined when the list allows it. */

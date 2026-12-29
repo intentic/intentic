@@ -323,11 +323,12 @@ const turnOptions = async (input: TurnOptionsInput): Promise<AgentOptions> => {
             "cursor: the project's MCP servers can't all be reached through the privacy shield, so its project settings are not loaded on this turn",
         );
     }
-    // Cursor loads the project's hooks with its project settings, and a set the owner has not approved in this form is not
-    // loaded (agent/run/harness/settings-hook-gate.ts withCursorHookGate), so neither is the rest, its MCP servers included.
+    // Cursor loads the project's hooks and MCP servers with its project settings, and what the owner has not approved in this
+    // form, or the turn's role may not run, is not loaded (agent/run/harness/settings-hook-gate.ts withCursorHookGate), so
+    // neither is the rest.
     const heldHooks = request.policy.settingsHooks?.held === true;
     if (heldHooks) {
-        input.logger.warn("cursor: the project's hooks wait for the owner's approval, so its project settings are not loaded on this turn");
+        input.logger.warn("cursor: the project's hooks or MCP servers are held, so its project settings are not loaded on this turn");
     }
     const projectServers = project !== undefined && "servers" in project && !heldHooks ? project.servers : {};
     return {
@@ -342,8 +343,8 @@ const turnOptions = async (input: TurnOptionsInput): Promise<AgentOptions> => {
             cwd: request.spec.cwd,
             ...opt("dirs", input.dirs.length > 0 ? [...input.dirs] : undefined),
             // mdm carries the command gate (cursor-hooks.ts); user is skipped, it also reads this daemon's Claude
-            // settings; project is skipped on a shielded turn whose MCP servers can't be proxied, and while its hooks
-            // wait for the owner's approval.
+            // settings; project is skipped on a shielded turn whose MCP servers can't be proxied, and while its hooks or
+            // servers are held.
             settingSources: withheldProject || heldHooks ? ["mdm"] : ["mdm", "project"],
             customTools: shield === undefined ? customTools : shieldedCustomTools(customTools, shield),
             // Every `Task` child is sent the same tool headers as the main loop (the list, and the tools withheld

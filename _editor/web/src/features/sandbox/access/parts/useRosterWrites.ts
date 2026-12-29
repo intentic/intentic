@@ -1,5 +1,5 @@
 import type { InviteDelivery, InviteRecord } from "@intentic/api-contract";
-import { type ManageRight, MemberConflictSchema, type MemberGrant } from "@intentic/sandbox-contract/schemas/members";
+import { type AccessEnded, type ManageRight, MemberConflictSchema, type MemberGrant } from "@intentic/sandbox-contract/schemas/members";
 import { clipboardOf, type NoticeModel } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
@@ -20,10 +20,12 @@ import { useRoleReach } from "../useRoleReach";
 // until whoever manages people moves on to the next write, since it can only be read there. The platform's record
 // carries the tier and the rights, so a re-grade that moves either brings it along.
 
-// What a write answers: the platform's roster, and for an invite or a resend, how it went out. The daemon's roster is
-// not among them: it lands in the members cache entry as the daemon answers it.
+// What a write answers: the platform's roster, for an invite or a resend how it went out, and for access lowered or taken
+// away what ended with it on the sandbox. The daemon's roster is not among them: it lands in the members cache entry as
+// the daemon answers it.
 interface RosterWrite {
     readonly members?: InviteRecord[];
+    readonly ended?: AccessEnded | undefined;
     readonly delivery?: { readonly link: string; readonly delivery: InviteDelivery; readonly reason?: string };
 }
 // A refusal, and whether the roster on screen may no longer be true: the daemon granted, then the platform refused.
@@ -59,6 +61,17 @@ const deliveryNote = (delivery: Exclude<InviteDelivery, "sent">): string =>
         refused: t(`sandbox.sandboxAccess.deliveryRefused`),
     })[delivery];
 
+// What ended with somebody's access, and first the computers still let in that may be theirs, which only a person can tell.
+const endedNote = (ended: AccessEnded | undefined): NoticeModel | undefined => {
+    const { unnamed = [], computers = [], stopped = [] } = ended ?? {};
+    const [title, ...rest] = [
+        ...(unnamed.length === 0 ? [] : [t(`sandbox.sandboxAccess.endedUnnamed`, { names: unnamed.join(`, `) })]),
+        ...(computers.length === 0 ? [] : [t(`sandbox.sandboxAccess.endedComputers`, { names: computers.join(`, `) })]),
+        ...(stopped.length === 0 ? [] : [t(`sandbox.sandboxAccess.endedChats`, stopped.length)]),
+    ];
+    return title === undefined ? undefined : { tone: unnamed.length === 0 ? `info` : `warning`, title, ...(rest.length === 0 ? {} : { detail: rest.join(` `) }) };
+};
+
 // Whether the platform's record already holds these rights; absent is none on either side.
 const sameRights = (recorded: readonly ManageRight[] | undefined, granted: readonly ManageRight[] | undefined): boolean => {
     const held = new Set(recorded ?? []);
@@ -78,18 +91,26 @@ const grantOnDaemon = async (grant: MemberGrant, refused: string): Promise<void>
 // A person's access written from their panel's draft, naming the revision of the row it stands on (revisionWrite.ts):
 // refused as made from a row since replaced, it is moved onto the row as stored and written once more. The answer is
 // the daemon's whole roster, the row as it now stands among it.
-const accessOnDaemon = async (target: string, draft: AccessDraft, from: Standing<AccessDraft>, refused: string): Promise<Landed<AccessDraft>> => {
+const accessOnDaemon = async (
+    target: string,
+    draft: AccessDraft,
+    from: Standing<AccessDraft>,
+    refused: string,
+): Promise<Landed<AccessDraft> & { readonly ended: AccessEnded | undefined }> => {
+    let went: AccessEnded | undefined;
     try {
-        return await writeOnRevision(draft, from, {
+        const landed = await writeOnRevision(draft, from, {
             conflict: MemberConflictSchema,
             draftOf: (row) => draftOf(row, row.tier),
             send: async (next, revision) => {
                 const grant = draftGrant(target, next);
-                const { members } = await grantMember(revision === undefined ? grant : { ...grant, revision });
+                const { members, ended: gone } = await grantMember(revision === undefined ? grant : { ...grant, revision });
+                went = gone;
                 const row = members.find((member) => member.email === target.toLowerCase());
                 return { base: row === undefined ? next : draftOf(row, row.tier), revision: row?.revision };
             },
         });
+        return { ...landed, ended: went };
     } catch (err) {
         throw new DaemonRefused(refused, { cause: err });
     }
@@ -151,7 +172,7 @@ const inTurn = async <T>(start: () => Promise<T | undefined>): Promise<T | undef
     }
 };
 
-// What the tab says of its writes: a refusal, or an invite whose link must be carried by hand.
+// What the tab says of its writes: a refusal, an invite whose link must be carried by hand, or what ended with an access.
 const rosterNotices = (writes: Writes) => {
     // What the tab decided by itself (a roster it couldn't read, a re-grade it won't send), beside the writes' own words.
     const localNotice = ref<NoticeModel>();
@@ -176,8 +197,10 @@ const rosterNotices = (writes: Writes) => {
                   },
               };
     });
-    // The one thing the tab has to say right now: a failure, or an invite whose link must be carried by hand.
-    const notice = computed(() => localNotice.value ?? writes.failure.value?.notice ?? deliveryNotice.value);
+    const endedNotice = computed(() => (writes.operation.value?.state === `done` ? endedNote(writes.value.value?.ended) : undefined));
+    // The one thing the tab has to say right now: a failure, an invite whose link must be carried by hand, or what ended
+    // with the access just lowered or taken away.
+    const notice = computed(() => localNotice.value ?? writes.failure.value?.notice ?? deliveryNotice.value ?? endedNotice.value);
     return {
         localNotice,
         notice,
@@ -325,10 +348,10 @@ const saveWrite =
                     clashed(landed.clashed);
                     const grant = draftGrant(target, landed.written);
                     if (recorded?.tier === grant.tier && sameRights(recorded.manages, grant.manages)) {
-                        return {};
+                        return { ended: landed.ended };
                     }
                     const result = await apiClient.invite.setTier({ sandboxId: id, email: target, tier: grant.tier, manages: grant.manages });
-                    return { members: result.members };
+                    return { members: result.members, ended: landed.ended };
                 },
             }),
         );
@@ -346,19 +369,20 @@ const revokeWrite =
         // A change to their access still waiting would grant them again once this has taken it away.
         forgetAutosave(personWriteKey(target));
         clearNotice();
-        // Quiet: the row going away is the answer.
+        // Quiet: the row going away is the answer, and what ended with it is said where the row was.
         const outcome = await writes.run({
             what: t(`sandbox.sandboxAccess.revokingWhom`, { email: target }),
             failed: refusedAs(t(`sandbox.sandboxAccess.clearingRecordFailed`)),
             quiet: true,
             task: async () => {
+                let went: AccessEnded | undefined;
                 try {
-                    await revokeMember(target);
+                    went = (await revokeMember(target)).ended;
                 } catch (err) {
                     throw new DaemonRefused(t(`sandbox.sandboxAccess.couldntRevokeAccess`), { cause: err });
                 }
                 const result = await apiClient.invite.revoke({ sandboxId: id, email: target });
-                return { members: result.members };
+                return { members: result.members, ended: went };
             },
         });
         if (outcome?.state === `done`) {

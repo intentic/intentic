@@ -12,6 +12,7 @@ import type { RemoteRefs } from "@intentic/sandbox-contract/schemas/git/remote-r
 import { Frames, refuse } from "@intentic/contract-serve";
 import { endpointProvider } from "@intentic/sandbox-contract/models/agent-catalog";
 import { keyProviderFor } from "@intentic/sandbox-contract/models/key-providers";
+import { isVaulted } from "@intentic/sandbox-contract/policy/capability-secrets";
 import { LOCAL_DECISION_WINDOW, localDecisionModel } from "@intentic/sandbox-contract/models/endpoints/local-decision-models";
 import { derivedModelId } from "@intentic/sandbox-contract/models/endpoints/window-rungs";
 import type { SandboxHandlerOutput } from "@intentic/sandbox-contract/protocol/procedure-types";
@@ -56,12 +57,29 @@ const dismissed = new Set<string>();
 // Which settings hold a credential: the catalog marks them `secret`, and every one it marks is named like one of these.
 const SECRET_FIELD = /token|secret|password|apikey|privatekey|^key$|seed|totp/iu;
 
+// An endpoint's extra headers as the daemon tells of them (endpoint.handler.ts): that it has some, and their names.
+const toldHeaders = (headers: string | undefined, before: CapabilitySummary | undefined): CapabilitySummary[`config`] => {
+    if (headers === undefined || headers.trim() === ``) {
+        return {};
+    }
+    const names = isVaulted(headers)
+        ? before?.config[`headerNames`]
+        : headers
+              .split(`\n`)
+              .flatMap((line) => /^\s*([a-z-]+)\s*:/iu.exec(line)?.[1] ?? [])
+              .join(`, `);
+    return { hasHeaders: true, ...(names === undefined || names === `` ? {} : { headerNames: names }) };
+};
+
 // The daemon never echoes a credential: it strips them from `config` and names them in `secrets`.
-const summarize = (capability: Capability, status: CapabilityStatus) => {
+const summarize = (capability: Capability, status: CapabilityStatus, before?: CapabilitySummary) => {
     const config: CapabilitySummary[`config`] = {};
     const secrets: string[] = [];
     let credential: string | undefined;
     for (const [key, value] of Object.entries(capability.config)) {
+        if (key === `headers`) {
+            continue;
+        }
         if (SECRET_FIELD.test(key)) {
             secrets.push(key);
             // A VAULTED marker keeps what is stored; anything else is the new credential.
@@ -76,6 +94,11 @@ const summarize = (capability: Capability, status: CapabilityStatus) => {
     // endpoint handler echoes it (endpoint.handler.ts `keyHintOf`).
     if (capability.kind === `endpoint` && credential !== undefined && credential.trim().length >= 20) {
         config[`keyHint`] = credential.trim().slice(-4);
+    }
+    const told = capability.kind === `endpoint` ? toldHeaders(capability.config.headers, before) : {};
+    if (told[`hasHeaders`] === true) {
+        Object.assign(config, told);
+        secrets.push(`headers`);
     }
     const summary: CapabilitySummary = { id: capability.id, kind: capability.kind, status, config, secrets };
     return { summary, credential };
@@ -139,9 +162,9 @@ export const addCapability = (capability: Capability): Frames<IntenticLine> => {
     const before = connections().find((row) => row.id === capability.id);
     // An edited account stays signed in: no setting touches its browser profile.
     const signedIn = before !== undefined && CAPABILITY_KIND_TRAITS[capability.kind].sandboxBrowser;
-    const { summary, credential } = summarize(capability, signedIn ? before.status : statusAfterApply(capability));
-    // An edit leaving a credential alone keeps the names it already held.
-    summary.secrets = [...new Set([...(before?.secrets ?? []), ...summary.secrets])];
+    const { summary, credential } = summarize(capability, signedIn ? before.status : statusAfterApply(capability), before);
+    // An edit leaving a credential alone keeps the names it already held; headers it took away are gone.
+    summary.secrets = [...new Set([...(before?.secrets ?? []).filter((key) => key !== `headers`), ...summary.secrets])];
     const lines = applyLines(capability, before !== undefined);
     return new Frames((sink) => {
         let step = 0;

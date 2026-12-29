@@ -20,7 +20,7 @@ const stopUnderway = (conversations: Pick<ConversationActors, "state">, id: stri
 const holds = (phase: ConversationState["phase"] | undefined): boolean => phase?.kind === "running" || phase?.kind === "closing";
 
 /** Resolves once the conversation has no turn running or closing, or after `ms` whatever it is doing; never rejects. */
-const untilTurnEnds = async (conversations: Pick<ConversationActors, "state" | "observe">, id: string, ms: number): Promise<void> => {
+export const untilTurnEnds = async (conversations: Pick<ConversationActors, "state" | "observe">, id: string, ms: number): Promise<void> => {
     if (!holds(conversations.state(id)?.phase)) {
         return;
     }

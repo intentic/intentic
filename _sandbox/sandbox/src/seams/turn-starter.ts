@@ -191,6 +191,9 @@ export interface DetachedRunOptions {
     // routes to (routing.ts `sessionFor`), decided once the turn's model is routed, and opens a fresh one where it was not.
     // What the turn names is then only for a conversation not on record yet. Absent, the turn names its session itself.
     readonly continuing?: boolean;
+    // Its rows are written down as they are drawn (sessions/run-log.ts) though the turn journal does not hold it: for a
+    // starter that journals the turn itself and records at boot what a restart cut of it (an automation's fire).
+    readonly logged?: boolean;
 }
 
 export interface TurnStarter {

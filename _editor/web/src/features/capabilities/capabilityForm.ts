@@ -15,9 +15,11 @@ import {
     fieldRefusal,
     fieldVerified,
     foldHoldsChoice,
+    forgetHeaders,
     type FormValues,
     formComplete,
     forticlientAnswers,
+    heldBeside,
     nameError,
     placeholderFor,
     refusedInFold,
@@ -372,6 +374,12 @@ export const useCapabilityForm = (host: FormHost) => {
             return entry !== undefined && summarisesWireguard(entry, field) ? wireguardSummary(values[field.key]) : undefined;
         },
         fieldPlaceholder: (field: CapabilityField): string | undefined => placeholderFor(field, values[field.key], keptSecrets.value),
+        // What a field holds that its box does not show, and the press that takes it away.
+        fieldHeld: (field: CapabilityField) => heldBeside(field, values, keptSecrets.value, editing.value?.config),
+        forgetHeld: (field: CapabilityField): void => {
+            keptSecrets.value = new Set([...keptSecrets.value].filter((key) => key !== field.key));
+            forgetHeaders(values);
+        },
         // Main fields are the tile's actual questions; advanced ones fold behind one line.
         mainFields: (entry: CapabilityCatalogEntry) => fieldsOf(entry, values, { advanced: false, hosted: host.hosted?.value === true }),
         advancedFields: (entry: CapabilityCatalogEntry) => fieldsOf(entry, values, { advanced: true, hosted: host.hosted?.value === true }),

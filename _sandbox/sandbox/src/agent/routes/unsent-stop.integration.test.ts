@@ -6,6 +6,7 @@ import { clientFor, collect, errorCode } from "../../harness/route-client.testin
 import { services } from "../../harness/route-services.testing.js";
 import { attachedRows, runAgentTurn, startedRun } from "../../harness/route-turns.testing.js";
 import { createAgentExecutionService } from "../../workload/agent-execution.js";
+import { forgetUnopened } from "../run/turn/unsent/unopened.js";
 
 // A turn is prepared for seconds before anything of it goes to its provider. A stop pressed in that time takes the whole
 // turn back, and an account picked in it moves the turn, over the routes as the browser presses them.
@@ -80,6 +81,28 @@ test("a stop before anything was sent hands the words back, and taking them leav
 });
 
 // The pick a person made for the next turn is spent as that turn begins, which one called back never did.
+// Whether it was still unopened is read before its checkout is looked at, and a turn that began meanwhile lost both.
+test("a conversation a turn began in since it was read as unopened stays, and its turn goes on", async () => {
+    const { promise: held, resolve: letGo } = Promise.withResolvers<void>();
+    const daemon = services({
+        async *agent() {
+            yield { kind: "delta", text: "done it" };
+            await held;
+            yield { kind: "done" };
+        },
+    });
+    const client = clientFor(createApp(daemon));
+    await startedRun(client, { prompt: "fix the login bug", conversationId: "conv-taken" });
+    await waitFor(() => expect(daemon.conversations.state("conv-taken")?.phase.kind).toBe("running"), SETTLES);
+
+    const stays = await forgetUnopened(daemon, daemon.agents.entry("conv-taken")!);
+    expect(await cardOf(client, "conv-taken")).toMatchObject({ id: "conv-taken" });
+    expect(stays).toBe(false);
+    letGo();
+    await collect(await client.agent.attach({ conversationId: "conv-taken" }));
+    expect(await cardOf(client, "conv-taken")).toMatchObject({ status: "idle" });
+});
+
 test("in a conversation with turns behind it, a turn called back leaves the card as it stood, its pick with it", async () => {
     const { asked, reached, letGo, daemon, client } = heldTurns(1);
     await runAgentTurn(client, { prompt: "fix the login bug", conversationId: "conv-back", isolated: true, messageId: "m-1" });

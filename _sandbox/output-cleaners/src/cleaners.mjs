@@ -7,7 +7,7 @@ import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, writeFileSync 
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { ANSI, bodyBytes, invocation, multilineParts } from "./cleaner-shapes.mjs";
+import { ANSI, bodyBytes, invocation, multilineParts, vaultValues } from "./cleaner-shapes.mjs";
 import { dedupeRuns, elideWideRuns } from "./repeated-output.mjs";
 import { foldLogTemplates } from "./log-templates.mjs";
 import { compactJsonArrays } from "./json-arrays.mjs";
@@ -195,7 +195,7 @@ export const CLEANERS = [
 // value masks per line to the anonymous mask instead, since a reference stands for the whole value. Below this length a
 // value masks only in a secret-like context (short-secrets.mjs); the daemon's tool-result masking uses the same rule.
 export const SECRET_VALUE_MIN = 12;
-export { multilineParts };
+export { multilineParts, vaultValues };
 export { contextualEntries, maskValues } from "./short-secrets.mjs";
 
 // Every store a stored secret value lives in, in the order a name two of them hold resolves. The daemon's registry
@@ -335,14 +335,7 @@ export const surfaceForms = (value) => {
 // is not a secret.
 const namedValues = (text, layout) => {
     const parsed = JSON.parse(text);
-    if (layout === "flat") {
-        return Object.entries(parsed).filter(([, value]) => typeof value === "string");
-    }
-    return Object.entries(parsed).flatMap(([id, entry]) =>
-        entry === null || typeof entry !== "object"
-            ? []
-            : Object.entries(entry).flatMap(([field, value]) => (typeof value === "string" ? [[`${id}/${field}`, value]] : [])),
-    );
+    return layout === "flat" ? Object.entries(parsed).filter(([, value]) => typeof value === "string") : vaultValues(parsed);
 };
 
 // Every {target, replacement} to mask from one store's text.

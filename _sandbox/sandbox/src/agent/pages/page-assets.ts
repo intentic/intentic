@@ -101,6 +101,8 @@ export interface PageCarryContext {
     // Where an absolute path the page names really is, for a turn whose files the daemon sees at another path (an
     // isolated turn's checkout). Absent, a path is read as written.
     readonly mapPath?: (path: string) => string;
+    // Whether a file inside those folders is kept from this page all the same: the turn's role works in others.
+    readonly withheld?: ((file: string) => Promise<boolean>) | undefined;
     // Hosts fetched from besides the library CDNs: the ones an MCP server's app declares it loads its files from.
     readonly extraHosts?: ReadonlySet<string>;
     readonly fetch?: typeof fetch;
@@ -160,7 +162,7 @@ const carrierFor = (context: PageCarryContext) => {
                 // Resolved through links first, so a link inside the workspace pointing out of it carries nothing.
                 // a file the page names that cannot be resolved is left out of it, whatever the reason.
                 const real = await realpath(path).catch(() => undefined);
-                if (real === undefined || !inside(real)) {
+                if (real === undefined || !inside(real) || (await context.withheld?.(path)) === true) {
                     return undefined;
                 }
                 // Asked again of the file as opened: the name could be swapped for a link out between the check and the read.
@@ -418,7 +420,7 @@ const carryPicturePaths = (html: string, carrier: Carrier): Promise<string> =>
 // The page with everything it names carried inside it, and what could not be.
 export const carryPage = async (html: string, context: PageCarryContext): Promise<CarriedPage> => {
     const carrier = carrierFor(context);
-    const media = mediaRecorder(context.mediaRoots ?? []);
+    const media = mediaRecorder(context.mediaRoots ?? [], context.withheld);
     const streamed: Streamer = async (ref, base) => {
         const target = locate(ref, base, context);
         if (target === undefined || !("file" in target)) {

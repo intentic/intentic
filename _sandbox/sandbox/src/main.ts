@@ -12,6 +12,7 @@ import { startQuietWatch } from "./system/quiet-watch.js";
 import { onSettingsFileChange } from "./settings/settings-store.js";
 import { inBackground } from "./system/background-git.js";
 import { startSleepSocket } from "./system/sleep/sleep-socket.js";
+import { startMirrorDoor } from "./hosts/mirror/mirror-door.js";
 import { startAppHomes } from "./app-state/homes/app-homes.js";
 import { startProviderBoot } from "./agent/providers/provider-registry.js";
 import { declareBootSteps, runBootSteps } from "./bootstrap/boot-chain.js";
@@ -238,6 +239,9 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
         // The keeper's fresh answer just before it stops the container: work.json is a minute-old heartbeat.
         const sleepSocket = await startSleepSocket(quiet, () => workingNow(services, "idle-stop").length, logger);
         shutdown.push(() => sleepSocket.close());
+        // Where sshd hands a port mirror's connection, in place of the shell a file sync's key opens (hosts/mirror/mirror-door.ts).
+        const mirrorDoor = await startMirrorDoor(services);
+        shutdown.push(() => mirrorDoor.close());
         // What a restart would cut, for the host's keeper (work-signal.ts), rewritten on every conversation's actor event.
         const signal = startWorkSignal({
             working: () => workingNow(services, "restart").length,

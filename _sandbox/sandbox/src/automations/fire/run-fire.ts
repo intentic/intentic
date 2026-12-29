@@ -1,5 +1,6 @@
 import { type ServiceStanding, serviceStanding } from "../../access/service-standing.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { RESTART_LOSSES, RESUME_NOTES, resumeNoteWith, withResumeNote } from "@intentic/sandbox-contract/events/resume";
 import { endsTurn } from "@intentic/sandbox-contract/policy/failure-codes";
 import { type AutomationApproval, automationJob, type Trigger } from "@intentic/sandbox-contract/schemas/automations";
 import type { Services } from "../../composition.js";
@@ -11,7 +12,7 @@ import { guard } from "../../guard/guard.js";
 import { wrapOutsideContent } from "@intentic/base/outside-text";
 import { automationPending, automationQuarantined, turnFinished } from "../../push/notifications.js";
 import { pinnedAccount } from "@intentic/sandbox-contract/models/model-pins";
-import { sessionFor } from "../../conversations/registry/routing.js";
+import { cutSessionFor, sessionFor } from "../../conversations/registry/routing.js";
 import { type AutomationRecord, consecutiveFailures } from "../automations-store.js";
 import { blockWords } from "../../blocks/blocks-service.js";
 import { opt, present } from "../../opt.js";
@@ -25,7 +26,8 @@ import { checkFireCondition, clearJournalled, journalledFire } from "../durable/
 import { type TurnProgressReader, turnProgressReader } from "../../extensions/listener/listener-progress.js";
 import { conversationLink } from "../../system/boot/open-in-app.js";
 import type { TurnInput } from "../../seams/turn-starter.js";
-import { movesMarked, refusalOf, type WakeRefusal, wakeEnding, wakePostures } from "../wake/wake-fallback.js";
+import { type RunningFire, runningFire } from "../durable/running-fire.js";
+import { movesMarked, movesOnward, refusalOf, type WakeRefusal, wakeEnding, wakePostures } from "../wake/wake-fallback.js";
 import { turnBreaksOf } from "@intentic/sandbox-contract/schemas/sandbox-mode";
 import { mintConversationId, ownOrigin, sessionsGate } from "./fire-sessions.js";
 import { fireExtension } from "../../extensions/backend/extension-fires.js";
@@ -134,12 +136,20 @@ const payloadSection = (automation: AutomationRecord, payload: string | undefine
 
 // The prompt as the woken turn reads it: the trigger's payload, what the check saw under its own heading, then a late
 // fire's note. What the check saw arrives already wrapped where it came from outside (watch/watch-condition.ts).
-const wakeBody = (automation: AutomationRecord, payload: string | undefined, late: string | undefined, observed?: string): string => {
+export const wakeBody = (automation: AutomationRecord, payload: string | undefined, late: string | undefined, observed?: string): string => {
     const section = payloadSection(automation, payload);
     const told = section === undefined ? automation.prompt : `${automation.prompt}\n\n${section}`;
     const seen = observed === undefined || observed === "" ? told : `${told}\n\n--- ${OBSERVED_HEADING} ---\n${observed}`;
     return late === undefined ? seen : `${seen}\n\n--- ${PAYLOAD_HEADING.once} ---\n${late}`;
 };
+
+// Where the session a cut run had reached cannot go on, which the note a cut turn is told leaves out.
+const OPENED_FRESH = "The session it was running in could not be continued here, so this is a fresh session.";
+
+// What a fire goes on from when the restart cut its run: the note a conversation's cut turn is told, and nothing on how to
+// work. The body follows it as the wake stands now.
+const cutNote = (told: string | undefined, continues: boolean): string =>
+    resumeNoteWith(RESUME_NOTES.restart, [continues ? undefined : OPENED_FRESH, RESTART_LOSSES, told].filter((part) => part !== undefined && part !== "").join(" "));
 
 // Records a fire that went somewhere other than a new agent, as the run history and the activity feed read every fire.
 const recordTargetRun = async (services: Services, automation: AutomationRecord, outcome: TargetOutcome): Promise<void> => {
@@ -303,6 +313,7 @@ export const runFire = async (
         attempts = 0,
         conversationId: resumedConversationId,
         sessionId: resumedSessionId,
+        cut,
         thread,
         lane,
         allowedTools: narrowedTools,
@@ -322,10 +333,21 @@ export const runFire = async (
     // from the start, since the boot pass spent its entry before firing it: one that ends before journalling anew
     // (skipped, refused, expired) still takes that entry off, rather than leaving it to read as interrupted next boot.
     let journalled = admissionEntry?.id ?? resumedConversationId;
+    // That entry once its turn is about to start, kept true while it runs (durable/running-fire.ts).
+    let running: RunningFire | undefined;
     // Gives back the mark of a turn its ladder's next rung is about to carry (wake-fallback.ts movesMarked).
     let moved: (() => void) | undefined;
-    // Stops listening for how its turn closed.
+    // Stops listening for how its turn closed, and for a stop on it.
     let unhear: (() => void) | undefined;
+    let unobserve: (() => void) | undefined;
+    // Closes the sink once, however it ends: some sinks post what they gathered as they close.
+    let closed = false;
+    const closeStream = (): void => {
+        if (!closed) {
+            closed = true;
+            stream?.end();
+        }
+    };
     try {
         // Past its end date it does nothing but end: switched off, and whoever it was for told. A held wake already
         // released by a person is theirs to have, so a replay goes ahead.
@@ -440,7 +462,7 @@ export const runFire = async (
         // would come back after a restart wearing the automation's own, on a conversation its thread no longer knows.
         const conversationId = resumedConversationId ?? admissionEntry?.conversationId ?? mintConversationId(automation.id, Date.now());
         journalled = admissionEntry?.id ?? conversationId;
-        await services.turnJournal.recordFire({
+        running = await runningFire(services, {
             ...admissionEntry,
             ...journalledFire(automation.id, conversationId, attempts, { payload: capped, origin, inputs, title, lane, thread, sessionId: resumedSessionId }),
             state: "running",
@@ -461,14 +483,18 @@ export const runFire = async (
         // A thread's session resumes only on the runtime and account that minted it, judged on the rung this fire resolved to
         // (routing.ts): an automation whose ladder moved to another provider since the last message opens a fresh session
         // seeded from the record, rather than naming one the provider will not hold. A fire whose thread named no session
-        // opens a fresh one, as it always did.
+        // opens a fresh one, as it always did. One whose run the restart cut goes on in the session that run had reached, on
+        // the same terms.
+        const goesOn = cut === undefined ? sessionFor : cutSessionFor;
         const sessionId =
-            resumedSessionId === undefined ? undefined : sessionFor(services, { conversationId, agent: pin.provider, harness: pin.harness, account, sessionId: resumedSessionId });
+            resumedSessionId === undefined ? undefined : goesOn(services, { conversationId, agent: pin.provider, harness: pin.harness, account, sessionId: resumedSessionId });
+        // STREAM_NOTE is applied here, not folded into `body`, so it belongs to this fire, not the journal entry.
+        const asked = stream !== undefined ? `${STREAM_NOTE}\n\n${body}` : body;
         const firedAt = Date.now();
         // Every fire lands in a conversation; a channel or visitor keeps one active, a schedule wake mints a fresh one.
         const turn: TurnInput & { conversationId: string } = {
-            // STREAM_NOTE is applied here, not folded into `body`, so it belongs to this fire, not the journal entry.
-            prompt: stream !== undefined ? `${STREAM_NOTE}\n\n${body}` : body,
+            prompt: cut === undefined ? asked : withResumeNote(asked, cutNote(cut.told, sessionId !== undefined)),
+            ...opt("resume", cut === undefined ? undefined : ("restart" as const)),
             conversationId,
             // Marks nobody is at a composer: the command gate refuses instead of prompting, plan/ask withheld.
             unattended: true,
@@ -509,27 +535,40 @@ export const runFire = async (
         // The detached run every daemon-started turn takes (a loop's iteration, a spawned child): held by the
         // conversation, so a window opening it attaches to the live rows instead of waiting on a record written only
         // at the end, then opened, folded and recorded by the run itself. Unjournalled: the fire journal above is what
-        // a restart re-fires from, and a turn entry beside it could resume the same wake twice.
+        // a restart re-fires from, and a turn entry beside it could resume the same wake twice. Logged all the same, so the
+        // boot has what it had done to put on the record.
         // On the record before the turn starts, since its tools are put together from it: what it was given is what its
         // agent may flag.
         await services.blocks.taken(inputs ?? [], conversationId);
         moved = movesMarked(services.conversations, { conversationId, ladder: chosen.ladder, ran: pin });
         await services.conversations.untilLetGo(conversationId);
-        const run = services.turns.run(turn);
+        const run = services.turns.run(turn, { logged: true });
         if (run === "busy" || run === "archived") {
             failure = run === "busy" ? "A turn was already running on this conversation." : "The conversation is archived, and only a person reopens it.";
             services.logger.warn({ automation: automation.id, conversationId, refused: run }, "automation turn not started");
         } else {
+            const fire = running;
+            // A stop is on the row from the press, ahead of the unwind it waits for (turn-doors.ts stopTurn): a restart within
+            // it would bring back the wake a person had just stopped. Heard here before the turn has begun, too.
+            unobserve = services.conversations.observe((id, event) => {
+                if (id === conversationId && event.kind === "stop" && event.ending !== "unsent") {
+                    void fire.write({ run: { id: run.id, stopped: true } });
+                }
+            });
+            // Every frame from the first, so taken before anything is awaited.
+            const frames = run.frames();
+            void fire.write({ run: { id: run.id } });
             announceOpened(services, stream, conversationId);
             const progress = turnProgressReader();
             // Its settle is announced in the breath its frames end, so what it closed on is heard by the time they are read.
             unhear = services.events.subscribe("run.settled", (settled) => {
                 closing = settled.run === run.id ? settled.closing : closing;
             });
-            // Every frame from the first (taken before the run's first await), ending once the turn is on the record.
-            for await (const event of run.frames()) {
+            // Ends once the turn is on the record.
+            for await (const event of frames) {
                 if (event.kind === "session") {
                     runtimeSessionId = event.sessionId;
+                    await fire.write({ sessionId: event.sessionId });
                 }
                 if (event.kind === "error" && endsTurn(event.code)) {
                     failure = event.message;
@@ -538,13 +577,24 @@ export const runFire = async (
                 tellStream(stream, progress, event);
             }
         }
-        // Tells the sink the turn failed before the finally closes it, so a dead wake doesn't read as silence.
+        unobserve?.();
+        // Tells the sink the turn failed before it closes, so a dead wake doesn't read as silence.
         if (failure !== undefined) {
             stream?.failed(failure);
+        }
+        closeStream();
+        // The run is over, answered and on the record, so its row goes before anything else is waited for: a restart from here
+        // on would run it again. One a refusal ended is owed still until its ladder has found where it goes on, and says so.
+        // The turn that carries it on is the turn journal's (fire-resume.ts, cutFiresOf).
+        if (failure !== undefined && typeof run !== "string" && movesOnward(refusal, Date.now()) !== undefined) {
+            await running.write({ run: { ...running.row().run, id: run.id, refused: true } });
+        } else {
+            await running.over();
         }
         // A spent allowance its ladder answers moves on now; one a near reset answers goes again then (its postures).
         const ending = await wakeEnding(services, { conversationId, ladder: chosen.ladder, ran: pin }, failure, refusal);
         moved();
+        await running.over();
         // Conversation id rides on the run record so a wake that reached a turn is openable with no runtime session.
         await services.automations.recordRun(automation.id, {
             at: Date.now(),
@@ -574,9 +624,10 @@ export const runFire = async (
     } finally {
         moved?.();
         unhear?.();
+        unobserve?.();
         // Flush the final buffered text (the deltas after the last rate-limited edit). No-op if nothing streamed.
-        stream?.end();
+        closeStream();
         // Clears the journal entry regardless of outcome; only a fire with no end state leaves one, for the boot pass.
-        await clearJournalled(services, automation.id, journalled);
+        await (running === undefined ? clearJournalled(services, automation.id, journalled) : running.over());
     }
 };

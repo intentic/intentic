@@ -71,7 +71,8 @@ test("a call off the turn's tool list is refused under the name the list is writ
 // 2026-12-29: a role kept to `notes` read any file by a path from where Pi runs, searched everything by naming no path, and
 // listed any folder, `ls` being a name no list held.
 test("a role's folders hold on every file tool of Pi's, each path as Pi itself reads it", async () => {
-    const { ask } = attached(request({ policy: { roleScope: { cwd: "/w", fence: ["notes"], sandbox: true } } }));
+    const { hooks, ask } = attached(request({ policy: { roleScope: { cwd: "/w", fence: ["notes"], sandbox: true } } }));
+    hooks.session("/s/2026-10-12T10-00-00-000Z_0f1e2d3c-aaaa.jsonl");
     const refusal = async (tool: string, input: object, cwd = "/w/notes"): Promise<string | undefined> => {
         const answer = await ask("/tool-call", { tool, input, cwd });
         return answer["block"] === true ? String(answer["reason"]) : undefined;
@@ -82,6 +83,8 @@ test("a role's folders hold on every file tool of Pi's, each path as Pi itself r
         ["grep", { pattern: "x" }],
         ["ls", {}],
         ["find", { pattern: "**/*.md" }],
+        // What its own terminal printed, kept outside the workspace.
+        ["read", { path: "/history/logs/raw-output/agent-0f1e2d3c-%1.log" }],
         // Pi matches an absolute pattern against whole paths.
         ["find", { pattern: "/w/notes/*.md", path: "/w/notes" }],
     ] as const) {
@@ -91,6 +94,8 @@ test("a role's folders hold on every file tool of Pi's, each path as Pi itself r
         ["read", { path: "../finance/pay.md" }],
         ["read", { path: "@../finance/pay.md" }],
         ["read", { path: "file:///w/finance/pay.md" }],
+        ["read", { path: "/history/worktrees/c2/notes/a.md" }],
+        ["read", { path: "/history/logs/raw-output/agent-99999999-%1.log" }],
         ["write", { path: "/w/finance/pay.md" }],
         ["grep", { pattern: "x" }, "/w"],
         ["grep", { pattern: "x", path: "@/w/finance" }],

@@ -1,4 +1,4 @@
-import { closeSync, existsSync, type FSWatcher, fstatSync, mkdirSync, openSync, readSync, watch } from "node:fs";
+import { closeSync, type FSWatcher, fstatSync, mkdirSync, openSync, readSync, watch } from "node:fs";
 import { type FileHandle, open } from "node:fs/promises";
 import { join } from "node:path";
 import type { Logger } from "pino";
@@ -15,7 +15,7 @@ import { JOBS, type JobRecord } from "./background-jobs.js";
 import { killSteers } from "./memory-kill-steers.js";
 import { MEMORY_KILL_FILE, OUTPUT_FILE } from "./job-files.js";
 import { jobRunnerPids } from "./job-processes.js";
-import { appendRunFile, writeRunFile } from "./run-files.js";
+import { appendRunFile, runFileThere, writeRunFile } from "./run-files.js";
 
 /* A KILL FOR MEMORY, TOLD TO THE CONVERSATION WHOSE PROCESS IT WAS (2026-11-05). A background job's game client grew to
    17.6 GB and 33 GB of swap; when the machine's memory finally gave, five turns came back interrupted, and the
@@ -106,7 +106,7 @@ export const whenJobMarked = (dir: string, marked: () => void): (() => void) => 
 
 // Written once per job: the job's ending says the first kill that ended it, and its output file says it once.
 const markJob = (dir: string, sentence: string): boolean => {
-    if (existsSync(join(dir, MEMORY_KILL_FILE))) {
+    if (runFileThere(dir, MEMORY_KILL_FILE)) {
         return false;
     }
     try {

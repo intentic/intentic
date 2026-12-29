@@ -1,5 +1,6 @@
 import type { AuditEvent } from "@intentic/sandbox-contract/schemas/audit";
 import { type OrgPolicy, orgPersonPreimage } from "@intentic/sandbox-contract/schemas/organisation";
+import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import type { Logger } from "pino";
 import type { MembersStore } from "../auth/auth.js";
@@ -38,6 +39,7 @@ export const fencedMembers = (store: MembersStore, holder: Pick<OrgPolicyHolder,
     },
     add: (email, grant, base) => store.add(email, grant, base),
     remove: (email) => store.remove(email),
+    requireReadable: async () => await store.requireReadable?.(),
 });
 
 // Takes everyone the policy does not admit off the roster file and closes what they hold. `members` is the UNFENCED
@@ -45,7 +47,8 @@ export const fencedMembers = (store: MembersStore, holder: Pick<OrgPolicyHolder,
 export const reconcileOrgRoster = async (
     deps: {
         readonly members: MembersStore;
-        readonly revoke: (email: string) => void;
+        // `was`: the tier they held until now.
+        readonly revoke: (email: string, was: MemberTier) => void;
         readonly record: (event: AuditEvent) => void;
         readonly logger: Pick<Logger, "info">;
     },
@@ -54,11 +57,11 @@ export const reconcileOrgRoster = async (
     if (policy?.membersOnly !== true || policy.people === undefined) {
         return [];
     }
-    const leaving = (await deps.members.list()).filter((member) => !orgAdmits(policy, member.email)).map((member) => member.email);
-    for (const email of leaving) {
+    const leaving = (await deps.members.list()).filter((member) => !orgAdmits(policy, member.email));
+    for (const { email, tier } of leaving) {
         // one roster file, one write at a time through its own queue
         await deps.members.remove(email);
-        deps.revoke(email);
+        deps.revoke(email, tier);
         deps.record({
             actor: { kind: "system", reason: "organisation policy" },
             action: "member.revoke",
@@ -69,5 +72,5 @@ export const reconcileOrgRoster = async (
     if (leaving.length > 0) {
         deps.logger.info({ org: policy.orgId, removed: leaving.length }, "org policy: took people the organisation no longer lists off the roster");
     }
-    return leaving;
+    return leaving.map(({ email }) => email);
 };

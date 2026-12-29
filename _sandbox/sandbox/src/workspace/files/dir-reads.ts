@@ -1,6 +1,6 @@
 import type { Dirent } from "node:fs";
 import { realpathSync } from "node:fs";
-import { readdir, readFile, readlink, stat } from "node:fs/promises";
+import { readdir, readlink, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { mapPool } from "@intentic/base/async";
 import { undefinedIfMissing } from "@intentic/base/errors";
@@ -8,6 +8,7 @@ import { held } from "@intentic/base/held";
 import type { WorkspaceLink, WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { compareListed } from "@intentic/sandbox-contract/schemas/workspace/name-order";
 import { compileGitignore, type Matchers, walkMatchers } from "@intentic/workspace-ignore";
+import { readRegularFile } from "../../store/plain-files/regular-file.js";
 import { isUnder, realPathOf } from "./workspace-files-paths.js";
 
 // What the workspace walks read of one directory, fresh or held between walks. The tree walk wants each entry followed
@@ -137,12 +138,13 @@ export const followEntries = async (dirAbs: string, realDir: string, realRoot: s
 
 // A directory's entries and its .gitignore's text; undefined when either cannot be read. A .gitignore that is there but
 // unreadable leaves the folder's rules unknown, so the whole read is unknown: listed without them, what it ignores would
-// show as tracked and be offered for deletion.
+// show as tracked and be offered for deletion. A named pipe at that name holds no rules, and is not waited on.
 export const readDirents = async (abs: string): Promise<{ readonly dirents: readonly Dirent[]; readonly gitignore: string | undefined } | undefined> => {
     try {
         const dirents = await readdir(abs, { withFileTypes: true });
         const ruled = dirents.some((dirent) => dirent.name === ".gitignore" && !dirent.isDirectory());
-        return { dirents, gitignore: ruled ? await readFile(join(abs, ".gitignore"), "utf8").catch(undefinedIfMissing) : undefined };
+        const rules = ruled ? await readRegularFile(join(abs, ".gitignore"), {}).catch(undefinedIfMissing) : undefined;
+        return { dirents, gitignore: rules?.bytes.toString("utf8") };
     } catch {
         return undefined;
     }

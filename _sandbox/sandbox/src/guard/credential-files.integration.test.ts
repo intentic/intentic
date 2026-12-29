@@ -1,7 +1,11 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DEFAULT_SAFETY_POLICY } from "@intentic/sandbox-contract/policy/safety-policy";
+import { unstubbed } from "@intentic/testing";
+import { consultWith, createCommandGuard, vendorSubject } from "./command-guard.js";
 import { createCredentialOracle } from "./credential-files.js";
+import { NO_TAINT } from "./turn-taint.js";
 
 // Oracle answers about real files it writes to disk. `false` is the only answer that removes a permission card;
 // anything uncertain must come back `undefined`.
@@ -61,4 +65,23 @@ test("a directory, a path the shell has not finished with, one on another host a
         expect(oracle(path), path).toBeUndefined();
     }
     expect(createCredentialOracle()(".env")).toBeUndefined();
+});
+
+// Read against the turn's folder, a file only the command's own has reads as absent, so nobody looked at the command.
+test("the command gate looks for the file in the folder the command runs in", async () => {
+    const moved = join(root, "moved");
+    mkdirSync(moved);
+    writeFileSync(join(moved, ".npmrc"), TOKEN);
+    const gate = createCommandGuard({
+        cwd: root,
+        policy: DEFAULT_SAFETY_POLICY,
+        judging: "on",
+        unattended: false,
+        cards: unstubbed("cards", {}),
+        signal: new AbortController().signal,
+        taint: NO_TAINT,
+        judge: async () => ({ decision: "refuse", sentence: "Prints a token." }),
+    });
+    const ran = async (cwd?: string) => (await consultWith(gate, "cat .npmrc", vendorSubject("Bash"), () => {}, { cwd })).allow;
+    expect([await ran(), await ran(moved)]).toEqual([true, false]);
 });

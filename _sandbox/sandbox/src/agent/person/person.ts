@@ -24,8 +24,8 @@ export interface PersonTurn {
     readonly toolGrants?: TurnHooks["toolGrants"] | undefined;
     // Says words into the conversation, for a call answered on a protocol with no room for them (CallAsk.wordless).
     readonly tell?: TurnHooks["tell"] | undefined;
-    // The runtime keeps a "don't ask again" itself (Claude Code's session rules, an ACP agent's own always), so a call it
-    // still asks about after one is put to the person.
+    // The runtime keeps a "don't ask again" itself (Claude Code's session rules, an ACP agent's own always where no rule is
+    // watching it), so a call it still asks about after one is put to the person.
     readonly keepsAlways?: boolean;
 }
 
@@ -50,9 +50,16 @@ export interface QuestionsAsk {
 
 export type QuestionsReply = Extract<AgentReply, { kind: "question" }>;
 
+// `key` is listed for the owner under Access ("May use … without asking"), so it reads as words too.
+export interface LastingYes {
+    readonly key: string;
+    readonly label: string;
+}
+
 // One tool call as its card shows it.
 export interface CallAsk {
-    // What the card files under, what "don't ask again" remembers, and what a restored approval was given to.
+    // What the card files under, what "don't ask again" remembers where `lasting` says nothing else, and what a restored
+    // approval was given to.
     readonly toolName: string;
     readonly displayName?: string | undefined;
     readonly title?: string | undefined;
@@ -61,6 +68,9 @@ export interface CallAsk {
     readonly path?: string | undefined;
     // What would run, clipped to what a card shows.
     readonly program?: { readonly text: string; readonly language: ProgramAsk["language"] } | undefined;
+    // What "don't ask again" covers, where the tool's name says more or less than the person means by it: what is kept, and
+    // looked for on every later call, and the words the button names it with. Absent, the tool by its name.
+    readonly lasting?: LastingYes | undefined;
     // The runtime can only be told yes this once, so the card offers no "don't ask again".
     readonly once?: boolean;
     // The runtime's answer is a yes or a no with no room for words, so what the person wrote beside a no is said into the
@@ -102,7 +112,7 @@ const permissionFrame = (requestId: string, ask: CallAsk): Extract<AgentEvent, {
     ...opt("reason", ask.reason),
     ...opt("path", ask.path),
     ...opt("program", ask.program === undefined ? undefined : programOf(ask.program)),
-    ...opt("alwaysLabel", ask.once === true ? undefined : `Don't ask again for ${ask.displayName ?? ask.toolName}`),
+    ...opt("alwaysLabel", ask.once === true ? undefined : `Don't ask again for ${ask.lasting?.label ?? ask.displayName ?? ask.toolName}`),
 });
 
 // What the person wrote redirects the agent and the turn goes on; a bare no stops it.
@@ -144,18 +154,19 @@ export const personOf = (turn: PersonTurn): Person => {
         },
         approve: async (ask, via) => {
             const { toolName } = ask;
+            const kept = ask.lasting?.key ?? toolName;
             const allowed = async (lasting: boolean, by?: string): Promise<Approval> => {
                 if (lasting && turn.keepsAlways !== true) {
                     if (turn.toolGrants === undefined) {
-                        always.add(toolName);
+                        always.add(kept);
                     } else {
-                        await turn.toolGrants.allow(toolName, by);
+                        await turn.toolGrants.allow(kept, by);
                     }
                 }
                 return { allow: true, always: lasting };
             };
             // The kept grant speaks for the conversation, so one taken back asks again at the next call.
-            if (turn.toolGrants === undefined ? always.has(toolName) : await turn.toolGrants.allowed(toolName)) {
+            if (turn.toolGrants === undefined ? always.has(kept) : await turn.toolGrants.allowed(kept)) {
                 return { allow: true, always: true };
             }
             // A card answered before a restart, taken by the resumed turn's asking again so it does not ask twice.

@@ -25,11 +25,12 @@ export interface PluginHooks {
     readonly code: readonly string[];
 }
 
-// A JSON file the CLI reads, or undefined where it reads nothing: absent, or not strict JSON.
+// A JSON file the CLI reads, or undefined where it reads nothing: absent, or not strict JSON. A byte order mark in front
+// is no part of the text to the CLI, which runs the hooks of a file that has one (measured 2026-12-29).
 export const jsonIn = async (path: string): Promise<unknown> => {
     const text = await readFile(path, "utf8").catch(undefinedIfCliSeesNothing);
     // Text that is not strict JSON is a file the CLI reads nothing from, which is what undefined says.
-    return text === undefined ? undefined : parseJsonOr(text, undefined);
+    return text === undefined ? undefined : parseJsonOr(text.replace(/^\uFEFF/u, ""), undefined);
 };
 
 const MANIFEST = join(".claude-plugin", "plugin.json");

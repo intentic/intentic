@@ -19,6 +19,7 @@ import { createBlocksServer } from "../../../blocks/blocks-tools.js";
 import { principalsOf } from "../../../access/principal-chain.js";
 import { phoneReadersOf } from "../../../phones/rules/phone-reach.js";
 import { createPhonesServer } from "../../../phones/rules/phone-rules-tools.js";
+import { fileRefusalOf } from "../../../roles/role-scope.js";
 import { mayDelegate, type TurnRole } from "../../../roles/roles.js";
 import { gateTargetOf } from "../../../secrets/credential-gates.js";
 import { createDepsServer } from "../../../workspace/deps/deps-tools.js";
@@ -411,7 +412,7 @@ export const audioServerFor = (
 // `none` card like the records, since a snapshot lands in the workspace.
 export const cameraServerFor = (
     deps: HarnessServersDeps,
-    { input, role, granted }: DaemonServerTurn & { readonly granted: readonly Capability[] },
+    { input, role, granted, context }: DaemonServerTurn & { readonly granted: readonly Capability[] },
 ): McpSdkServerConfigWithInstance | undefined => {
     if (role.powers.files === "none") {
         return undefined;
@@ -426,6 +427,7 @@ export const cameraServerFor = (
               workspaceRoot: deps.config.workspaceRoot,
               devices,
               conversationId: input.conversationId,
+              refusal: fileRefusalOf(context.base.policy.roleScope, "Write"),
           });
 };
 
@@ -467,7 +469,12 @@ export const imagesServerFor = (deps: HarnessServersDeps, turn: DaemonServerTurn
         seed: conversationJobSeeds({ conversations: deps.conversations, agents: deps.agents, historyRoot: deps.config.historyRoot }),
         startJob: startDaemonJob,
         draw: deps.drawPicture,
-        view: { agentRoot: context.effectiveCwd, tree: context.localCwd, root: deps.workspace.root },
+        view: {
+            agentRoot: context.effectiveCwd,
+            tree: context.localCwd,
+            root: deps.workspace.root,
+            refusal: fileRefusalOf(context.base.policy.roleScope, "Read"),
+        },
         signal: context.base.signal,
     });
 };

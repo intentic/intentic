@@ -10,6 +10,7 @@ import { readWorkspaceFile } from "../workspace/files/workspace-files.js";
 import { capabilitiesDocument, type CapabilitiesStore, fileCapabilitiesStore, vaultManifestSecrets, withSecretVault } from "./capabilities-store.js";
 import { contributionRegistry, invalidatingContributions, type ResolvedContribution } from "./contributions.js";
 import { capabilitySecretsDocument, fileSecretVault, type SecretVault } from "./credentials/secret-vault.js";
+import { tellExposed } from "./credentials/tell-exposed.js";
 import { dismissalsDocument, type DismissalsStore, fileDismissalsStore } from "./offers/dismissals-store.js";
 import { openBrowserAccount, type OpenAccountInput } from "./open-account.js";
 import { accountSignInUrls } from "./account-sign-in.js";
@@ -21,7 +22,8 @@ export interface CapabilitiesSlice {
     readonly tools: readonly AgentTool[];
     // The unified capability manifest, its credentials read from the vault.
     readonly capabilities: CapabilitiesStore;
-    // Moves any credential left in the readable manifest into the vault; the agent may edit the manifest anytime.
+    // Moves any credential left in the readable manifest into the vault, and tells the owner the repository's history had it;
+    // the agent may edit the manifest anytime.
     readonly vaultManifestSecrets: () => Promise<readonly string[]>;
     // Recommendations the owner declined, so a 'no' survives the reload that would otherwise re-derive it.
     readonly capabilityDismissals: DismissalsStore;
@@ -89,7 +91,8 @@ export const createCapabilitiesSlice = ({ config, logger, workspaceRoot, authRoo
         manifestHost,
         slice: {
             capabilities,
-            vaultManifestSecrets: () => vaultManifestSecrets(manifest, secretVault, connectors, onUnvaultable),
+            vaultManifestSecrets: () =>
+                vaultManifestSecrets(manifest, secretVault, connectors, { onUnvaultable, onExposed: (exposed) => tellExposed(whole(), exposed) }),
             capabilityDismissals: fileDismissalsStore(join(workspaceRoot, dismissalsDocument.path)),
             openBrowserAccount: (input) => openBrowserAccount(whole(), input),
             accountSignInUrls: (capability) => accountSignInUrls(connectors, capability),

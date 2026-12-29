@@ -10,6 +10,7 @@ import { automationConfig } from "../../harness/route-stores.testing.js";
 import { listenerInboxDocument, workspaceInboxDocument } from "./inbox-store.js";
 import { dispatchListenerMessage } from "../listeners.js";
 import { answeringWake, bootAutomations, daemonOn, hangingWake } from "./restart.testing.js";
+import { heldTurns } from "../automation-daemon.testing.js";
 import { automationInboxesInFlight, interruptedFiresInFlight } from "../fire-resume.js";
 import { readKinds, RESUMES } from "../../seams/restart/in-flight.testing.js";
 import { automationIdle } from "../fire/automation-fire.js";
@@ -70,6 +71,68 @@ test("channel messages waiting behind a running fire or in their debounce are an
     await waitFor(async () => expect(replies("c2")).toEqual(["answer:third"]), SETTLES);
     expect(waitingMessages(root)).toEqual([]);
     expect(await after.services.turnJournal.list()).toEqual([]);
+});
+
+/* WORDS TAKEN INTO A RUNNING TURN (2026-12-29). A message goes into the channel turn already running when its runtime takes
+   words mid-turn. Its inbox row went the moment it was taken and the fire's row held the first message alone, so a
+   restart before that turn ended brought the fire back without it: the sender had been told it was in, and it was gone. */
+
+// A desk whose running turn takes what is said into it, one message in and a second said into it.
+const midAnswer = async (root: string, wake: Parameters<typeof daemonOn>[1]) => {
+    const daemon = daemonOn(root, wake, { takesSteers: true });
+    await daemon.services.automations.upsert(automationConfig("desk", { trigger: { kind: "listener", provider: "webchat" } }));
+    await dispatchListenerMessage(daemon.services, said("m1", "c1", "first"), 5);
+    return daemon;
+};
+const wordsIn = (prompt: string): string[] => WORDS.filter((word) => prompt.includes(`"content":"${word}"`));
+
+test("a message taken into the running turn comes back with the turn a restart cut, answered once, and is owed nothing after", async () => {
+    const root = mkdtempSync(join(tmpdir(), "restart-inbox-"));
+    const cut: AgentTurn[] = [];
+    const before = await midAnswer(root, hangingWake(cut));
+    await waitFor(() => expect(cut).toHaveLength(1), SETTLES);
+    await dispatchListenerMessage(before.services, said("m2", "c1", "second"), 5);
+    await waitFor(() => expect(waitingMessages(root)).toEqual([]), SETTLES);
+    expect(cut).toHaveLength(1);
+    before.crash();
+
+    const ran: AgentTurn[] = [];
+    const after = daemonOn(root, answeringWake(ran, (prompt) => `answer:${wordsIn(prompt).join("+")}`));
+    await bootAutomations(after.services);
+    await waitFor(() => expect(ran).toHaveLength(1), SETTLES);
+    await automationIdle("desk", after.services);
+    expect(wordsIn(ran[0]?.prompt ?? "")).toEqual(["first", "second"]);
+    await waitFor(() => expect(after.delivered().map((reply) => reply.text)).toEqual(["answer:first+second"]), SETTLES);
+    // Told once, as the message it is, not a second time among what was said mid-turn.
+    expect(ran[0]?.prompt.split(`"content":"second"`)).toHaveLength(2);
+    expect(await after.services.turnJournal.list()).toEqual([]);
+    after.crash();
+
+    const again: AgentTurn[] = [];
+    const next = daemonOn(root, answeringWake(again, () => "again"));
+    await bootAutomations(next.services);
+    await automationIdle("desk", next.services);
+    expect(again).toEqual([]);
+});
+
+test("a turn that ends normally takes what it was told with it: the next boot replays none of it", async () => {
+    const root = mkdtempSync(join(tmpdir(), "restart-inbox-"));
+    const held = heldTurns();
+    const before = await midAnswer(root, held.wake);
+    await waitFor(() => expect(held.turns).toHaveLength(1), SETTLES);
+    await dispatchListenerMessage(before.services, said("m2", "c1", "second"), 5);
+    await waitFor(() => expect(waitingMessages(root)).toEqual([]), SETTLES);
+    held.releaseAll();
+    await automationIdle("desk", before.services);
+    expect(held.turns).toHaveLength(1);
+    expect(await before.services.turnJournal.list()).toEqual([]);
+    before.crash();
+
+    const ran: AgentTurn[] = [];
+    const after = daemonOn(root, answeringWake(ran, () => "again"));
+    await bootAutomations(after.services);
+    await automationIdle("desk", after.services);
+    expect(ran).toEqual([]);
 });
 
 // What the boot replays is what it read before the gate opened: a message this daemon takes in while the replay runs is

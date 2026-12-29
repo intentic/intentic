@@ -24,6 +24,17 @@ test("a short key, the vault's own marker and no key are not hinted at", () => {
     expect(echo()).toEqual({ baseUrl: `https://api.anthropic.com`, protocol: `anthropic`, hasSecret: false });
 });
 
+// (2026-12-29) Extra headers were answered whole, a pasted Authorization with them, and so was a sign-in in the address.
+test("extra headers are told of by name alone, and the address without the sign-in in it", () => {
+    const config = { baseUrl: `https://acme:pwd-Rt6Yb1Nc8Xe3@llm.example.com/v1`, protocol: `openai` as const };
+    const headers = `X-Tenant: acme\nAuthorization: Bearer hdr-Zk8Wq3Lm9Tn5\n# a note\nloose-Pq4Rs7Uv1Xy6: x`;
+    const shown = { baseUrl: `https://llm.example.com/v1`, protocol: `openai`, hasSecret: false };
+    expect(endpointHandler.echo({ ...config, headers }, new Map())).toEqual({ ...shown, hasHeaders: true, headerNames: `X-Tenant, Authorization` });
+    // What stands before a colon can be the key itself, so only a plain name is one.
+    expect(endpointHandler.echo({ ...config, headers: `loose-Pq4Rs7Uv1Xy6: x` }, new Map())).toEqual({ ...shown, hasHeaders: true });
+    expect(endpointHandler.echo({ ...config, headers: `` }, new Map())).toEqual(shown);
+});
+
 // (2026-12-22) A server of decision models alone read as one with nothing loaded yet, for good.
 describe("what a server serves", () => {
     const row = (id: string, produces?: string[]): Model => ({ id, label: id, ...opt("produces", produces) });

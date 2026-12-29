@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { perDaemon } from "./durable/daemon-memory.js";
 import { addListenerMessage, consumeInbox, type ListenerEntry } from "./durable/inbox-store.js";
+import { type LeftOut, newestWithin } from "./durable/newest-lines.js";
+import { runningFireIn } from "./durable/running-fire.js";
 import { channelAnswerSink } from "../extensions/listener/listener-outbox.js";
 import type { AgentOrigin } from "@intentic/sandbox-contract/schemas/agent";
 import type { ListenerMessage, ListenerStop, ListenerStopAnswer } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
@@ -47,7 +49,7 @@ export const DEBOUNCE_MS = 750;
 // the live reply sink when the source streams back.
 export interface MessageContext {
     // The durable inbox rows (durable/inbox-store.ts) this message, or batch, stands for: let go once a fire journalled them,
-    // the running turn took them, or they were dropped on purpose.
+    // its own or the one whose turn took them, or they were dropped on purpose.
     readonly inboxIds?: readonly string[];
     // The recorded inputs it stands for (blocks/inputs-store.ts), every message's of a batch.
     readonly inputs?: readonly string[];
@@ -75,6 +77,8 @@ export interface BatcherOptions {
     readonly onIdle?: () => void;
     // A message the running turn took: no fire of its own will journal it, so its inbox row goes here.
     readonly consumed?: (context: MessageContext) => Promise<void>;
+    // What a batch too large for one wake left out (durable/newest-lines.ts); its inbox rows go with the batch's.
+    readonly leftOut?: (left: LeftOut) => void;
 }
 
 // Batches lines into one wake per debounce window; lines arriving mid-run go into the running turn when `steer` takes
@@ -108,7 +112,11 @@ export const createMessageBatcher = (
         pending = [];
         pendingContext = undefined;
         try {
-            await fire(joinNewestWithin(batch, PAYLOAD_MAX), context, (conversationId) => {
+            const { payload, leftOut } = newestWithin(batch, PAYLOAD_MAX);
+            if (leftOut !== undefined) {
+                options.leftOut?.(leftOut);
+            }
+            await fire(payload, context, (conversationId) => {
                 live = conversationId;
             });
         } catch (error) {
@@ -164,17 +172,6 @@ export const createMessageBatcher = (
     };
 };
 
-// Newest lines that fit the payload cap, oldest dropped whole, fireAutomation's raw slice would cut mid-JSON.
-const joinNewestWithin = (lines: string[], max: number): string => {
-    const kept: string[] = [];
-    let total = 0;
-    for (let i = lines.length - 1; i >= 0 && total + (lines[i] as string).length + 1 <= max; i -= 1) {
-        kept.unshift(lines[i] as string);
-        total += (lines[i] as string).length + 1;
-    }
-    return kept.length > 0 ? kept.join("\n") : (lines.at(-1) as string).slice(0, max);
-};
-
 // Per-thread queues (a thread key names the automation and the lane too), one set per daemon (durable/daemon-memory.ts) so
 // every dispatch path shares the same serialization. A batcher with nothing pending and nothing running lets itself go.
 const batchersOf = perDaemon(() => new Map<string, MessageBatcher>());
@@ -216,6 +213,36 @@ const triggerAdmits = (trigger: Extract<Trigger, { kind: "listener" }>, message:
     (trigger.mentioned !== true || message.mentioned === true) &&
     (trigger.branch === undefined || trigger.branch === message.branch);
 
+// A message into the turn running in this conversation, `steer` answering whether the turn took it. Its fire's journal row
+// takes the message in first, its inbox row still standing, and is given back as it was where the turn turns the message
+// away: a restart between any two of these finds the message once, on the row (which names the inbox row it took over) or
+// in the inbox, and the fire comes back with what its turn had been told. Until 2026-12-29 the inbox row went as the turn
+// took it and the fire's row held only what the fire was set off with, so a restart before the turn ended lost it. The
+// row goes with the run, and the message with it. Refused where the row cannot be written: it waits for a fire of its own.
+// A turn no fire is running (a person's own, in the same conversation) keeps what is said into it in its run's log.
+const steeredDurably = async (services: Services, conversationId: string, line: string, context: MessageContext, steer: () => Promise<boolean>): Promise<boolean> => {
+    const fire = runningFireIn(services, conversationId);
+    if (fire === undefined) {
+        return await steer();
+    }
+    const { payload, inputs, inboxIds } = fire.row();
+    // Past the cap the oldest go, as in a batch: the turn has had them all, and they are only for a fire that comes back.
+    const { payload: grown } = newestWithin([...(payload === undefined || payload === "" ? [] : payload.split("\n")), line], PAYLOAD_MAX);
+    const taken = { payload: grown, inputs: [...(inputs ?? []), ...(context.inputs ?? [])], inboxIds: [...(inboxIds ?? []), ...(context.inboxIds ?? [])] };
+    if (!(await fire.write(taken))) {
+        return false;
+    }
+    let steered = false;
+    try {
+        steered = await steer();
+        return steered;
+    } finally {
+        if (!steered) {
+            await fire.write({ payload, inputs, inboxIds });
+        }
+    }
+};
+
 // One thread's batcher: each wake it lets through re-reads the automation, spends from the day, then fires on the
 // thread; a message arriving while that turn runs goes into it.
 const listenerBatcher = (services: Services, id: string, provider: ListenerMessage["provider"], debounceMs: number, key: string): MessageBatcher =>
@@ -241,7 +268,13 @@ const listenerBatcher = (services: Services, id: string, provider: ListenerMessa
                 const steered =
                     (await services.blocks.still(context.inputs ?? [], line)).stoppedBy === undefined &&
                     (await admittedUnheld(services, id, context.lane)) &&
-                    (await services.turns.steer(conversationId, { text: steerText(line, provider), voice: "sandbox", outside: provider })) === true;
+                    (await steeredDurably(
+                        services,
+                        conversationId,
+                        line,
+                        context,
+                        async () => (await services.turns.steer(conversationId, { text: steerText(line, provider), voice: "sandbox", outside: provider })) === true,
+                    ));
                 if (steered) {
                     await services.blocks.taken(context.inputs ?? [], conversationId);
                 }
@@ -249,6 +282,7 @@ const listenerBatcher = (services: Services, id: string, provider: ListenerMessa
             },
             onIdle: () => batchersOf.of(services).delete(key),
             consumed: (context) => consumeInbox(services, context.inboxIds ?? []),
+            leftOut: (left) => services.logger.warn({ automation: id, provider, ...left }, "listener: more messages waited than one wake is handed, the oldest were left out"),
         },
     );
 

@@ -20,7 +20,7 @@ An approved change to the sandbox's installed tools goes in with the update. The
 
 ## Automatic updates
 
-With **Update automatically** on, a downloaded update installs when no agent is working and nobody is at the editor. A busy terminal, a scheduled run or an app open on your screen also makes it wait. **Not now** and **Not today** put it off.
+With **Update automatically** on, a downloaded update installs when no agent is working and nobody is at the editor. A busy terminal, a scheduled run or an app open on your screen also makes it wait. So does a command an agent left running in the background and is waiting for, for up to a day. **Not now** and **Not today** put it off.
 
 If your guardrails ask before **Restarting the sandbox**, every update waits for you.
 

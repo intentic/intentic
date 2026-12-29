@@ -14,8 +14,10 @@ const { mobile } = useDevice();
 
 // What a push brought in on its way, drawn as the press beside it counts what comes in: the words would not fit this line.
 const pulledIn = computed(() => (pushFlow.running.value ? 0 : (pushFlow.pushed.value?.pulledIn ?? 0)));
-// Why no pre-push hook ran in what just went.
+// Why no pre-push hook ran in what just went. The line says that in place of how much went, and on a desktop panel in place
+// of what came in too: there is no room for them side by side, and the tip has both counts.
 const hooksSkipped = computed(() => (pushFlow.running.value ? undefined : pushFlow.pushed.value?.hooksSkipped));
+const words = computed(() => (hooksSkipped.value === undefined ? line : t(`workspace.usePushFlow.pushedHookSkipped`)));
 
 // The one fact the line has no room for: what is going out, spelled out on a phone, which has no hover. Undefined once
 // nothing is in flight.
@@ -52,10 +54,9 @@ const tip = computed((): Tip | undefined => {
         </span>
         <template v-else-if="pulledIn > 0">
             <span class="sr-only">{{ pushFlow.pushedLine.value }}</span>
-            <span class="min-w-0 truncate whitespace-nowrap" aria-hidden="true">{{ line }}</span>
-            <span class="inline-flex shrink-0 items-center tabular-nums" aria-hidden="true"><Icon name="arrow-down" class="text-3xs" />{{ pulledIn }}</span>
+            <span class="min-w-0 truncate whitespace-nowrap" :aria-hidden="hooksSkipped === undefined ? true : undefined">{{ words }}</span>
+            <span v-if="hooksSkipped === undefined || mobile" class="inline-flex shrink-0 items-center tabular-nums" aria-hidden="true"><Icon name="arrow-down" class="text-3xs" />{{ pulledIn }}</span>
         </template>
-        <span v-else class="min-w-0 truncate whitespace-nowrap" :class="{ 'flex-1': hooksSkipped === undefined }">{{ line }}</span>
-        <span v-if="hooksSkipped !== undefined" class="shrink-0 whitespace-nowrap text-subtle">{{ t(`workspace.usePushFlow.hookSkipped`) }}</span>
+        <span v-else class="min-w-0 flex-1 truncate whitespace-nowrap">{{ words }}</span>
     </span>
 </template>

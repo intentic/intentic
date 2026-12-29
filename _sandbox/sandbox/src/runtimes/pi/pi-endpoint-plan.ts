@@ -5,6 +5,7 @@ import { routedModel } from "../../agent/providers/harness-credentials.js";
 import { profileSettings, skillIndexCut } from "../../agent/run/decide/harness-profile.js";
 import { catalogFor, turnSkillCatalog } from "../../agent/run/decide/turn-skills.js";
 import type { Services } from "../../composition.js";
+import { publicAddress } from "../../endpoints/address-credentials.js";
 import { endpointConfigOf } from "../../endpoints/local-model.js";
 import { opt } from "../../opt.js";
 import { skillCatalogNoteOf } from "../../store/loaded-skills.js";
@@ -91,7 +92,7 @@ export const planPiEndpoint = async (
     const model = routedModel(catalog, input.model);
     const row = catalog.models.find((entry) => entry.id === model);
     if (row === undefined) {
-        return refuse(`${id} has published no models, check the server is running at ${config.baseUrl} and has a model loaded.`);
+        return refuse(`${id} has published no models, check the server is running at ${publicAddress(config.baseUrl)} and has a model loaded.`);
     }
     if (row.contextWindow !== undefined && row.contextWindow < PI_MINIMUM_WINDOW) {
         return refuse(cramped(id, row.contextWindow));

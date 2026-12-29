@@ -3,6 +3,7 @@ import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { REACH_ALL } from "../../../secrets/credential-reach.js";
 import { createAgentExecutionService, type AgentExecutionContext } from "../../../workload/agent-execution.js";
+import { sandboxLayout } from "../../../conversations/worktrees/turn-sandbox.js";
 import type { IsolationPlan, TurnPlacement } from "../../../conversations/worktrees/isolation.js";
 import { conversationAfter } from "../../../conversations/registry/agents-store.testing.js";
 import { armPlan, type TurnContext } from "../../providers/adapter.js";
@@ -51,6 +52,7 @@ const FACTS: AdmittedTurnFacts = {
     mapNote: undefined,
     landingChecksNote: undefined,
     sessionStore: `${ROOT}/sessions`,
+    copies: { history: "/nowhere/history", auth: "/nowhere/auth" },
 };
 
 const issuer = createAgentExecutionService(async () => ({ agentDomain: "root" }));
@@ -95,6 +97,28 @@ test.each([[false], [true]])("a role kept to its folder is judged from where its
         fence: [PROJECT],
         sandbox: true,
         ...opt("checkout", context.base.spec.isolation?.plan),
+        copies: { ...FACTS.copies, handed: [] },
+    });
+});
+
+// Where else the machine holds the workspace, and what of it is this turn's own (roles/workspace-copies.ts).
+test("a role kept to its folder is told the conversation it is in and the folders its sandbox hands it files in", async () => {
+    const { context } = await placed(true);
+    const { isolation } = context.base.spec;
+    const sandbox = sandboxLayout("/nowhere/history/overlays/conv-1/sandbox-0f");
+    const anchor = { pid: 1, cwd: ROOT, plan: isolation!.plan, sandbox, dispose: () => undefined };
+    const inSandbox: TurnContext = {
+        ...context,
+        base: { ...context.base, spec: { ...context.base.spec, conversationId: "conv-1", isolation: { ...isolation!, anchor } } },
+    };
+    const kept = { ...FACTS, profiles: [{ id: "a", label: "A", roles: [projectRole.id], areas: [`${PROJECT}/`] }] };
+    const decision = decideTurn(kept, turn({ agent: "codex", actsAs: projectRole.id }), inSandbox);
+
+    expect(decision.ok && decision.context.base.policy.roleScope?.copies).toEqual({
+        history: "/nowhere/history",
+        auth: "/nowhere/auth",
+        conversationId: "conv-1",
+        handed: [sandbox.tmp, "/nowhere/history/overlays/conv-1/sandbox-0f/logs"],
     });
 });
 

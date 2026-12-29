@@ -45,6 +45,9 @@ const JournalledRunSchema = z.object({
     // The run ended, but the record did not take its rows: a boot records it (its run's log, else `rows`) and never runs
     // it again (turn-resume.ts, recordSettledTurn).
     settled: z.literal(true).optional(),
+    // (2026-12-29) A stop landed on it, written as it was pressed, ahead of the seconds its unwind takes: a boot records
+    // it as stopped and never runs it again (cut-turns.ts, recordStoppedTurn). An older build reads the row without it.
+    stopped: z.literal(true).optional(),
 });
 export type JournalledRun = z.infer<typeof JournalledRunSchema>;
 
@@ -99,8 +102,21 @@ export const JournalledFireSchema = z.object({
     lane: JournalledLaneSchema.optional(),
     // The thread-sessions key the fire belongs to, so the re-fire settles the same thread and its next message resumes it.
     thread: z.string().optional(),
-    // The provider session the fire resumed, so the re-fire continues the thread's conversation rather than restarting it.
+    // The provider session the fire runs in: the one it resumed, then the one its runtime reported, so the re-fire goes on
+    // where the run was cut rather than restarting it.
     sessionId: z.string().optional(),
+    // (2026-12-29) The run working on it, once it has one: what a boot records from its log (sessions/run-log.ts). An older
+    // build reads the row without it, and fires it again as it did.
+    run: z
+        .object({
+            id: z.string(),
+            // A stop landed on it, written as it was pressed: a boot takes the fire off and never runs it again.
+            stopped: z.literal(true).optional(),
+            // A refusal ended it, so it is on the record, and its ladder is still finding the rung that carries the wake on
+            // (automations/wake/wake-fallback.ts): over, but the fire is owed.
+            refused: z.literal(true).optional(),
+        })
+        .optional(),
 });
 export type JournalledFire = z.infer<typeof JournalledFireSchema>;
 
@@ -212,7 +228,7 @@ export const turnJournalRows = ({ db }: ConversationsDb): TurnJournalRows => {
 
 // The run a row names, read on its own so a run this build cannot read costs only itself, never the entry: rows that no
 // longer parse leave the id, and a column stamped with another start belongs to a turn before this one.
-const StoredRunSchema = z.object({ id: z.string(), startedAt: z.number(), rows: z.unknown().optional(), settled: z.literal(true).optional() });
+const StoredRunSchema = z.object({ id: z.string(), startedAt: z.number(), rows: z.unknown().optional(), settled: z.literal(true).optional(), stopped: z.literal(true).optional() });
 const runOf = (row: TurnRow): JournalledRun | undefined => {
     if (row.run === undefined || row.run === null) {
         return undefined;
@@ -221,7 +237,7 @@ const runOf = (row: TurnRow): JournalledRun | undefined => {
     if (!stored.success || stored.data.startedAt !== row.started_at) {
         return undefined;
     }
-    const run: JournalledRun = { id: stored.data.id, ...opt("settled", stored.data.settled) };
+    const run: JournalledRun = { id: stored.data.id, ...opt("settled", stored.data.settled), ...opt("stopped", stored.data.stopped) };
     const rows = z.array(TranscriptRowSchema).safeParse(stored.data.rows);
     if (stored.data.rows !== undefined && rows.success) {
         run.rows = rows.data;

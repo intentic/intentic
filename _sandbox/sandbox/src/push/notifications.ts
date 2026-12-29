@@ -252,6 +252,16 @@ export const unlandedWork = (count: number, hours: number): PushNotification => 
     tag: "unlanded-work",
 });
 
+// A key a connection kept in clear in the tracked manifest, moved out of it (capabilities/credentials/tell-exposed.ts): the
+// repository's history still has it, which only replacing the key ends. `what` says where it was typed, never its value.
+export const connectionKeyExposed = (id: string, what: string): PushNotification => ({
+    title: `Replace the key in ${id}`,
+    body: `The history of the workspace's repository holds ${what}.`,
+    url: legacyPathOf(page.capabilities()),
+    tag: `credential-exposed-${id}`,
+    requireInteraction: true,
+});
+
 // One of the owner's computers is gone (hosts/away/computer-away.ts): it said it was leaving (an uninstall, with what
 // started it), or it has been away past the grace period. Persistent, so its return replaces it where it showed
 // (`computerBack`, through PushSender.withdraw); one tag per computer, so the second word about it replaces the first.

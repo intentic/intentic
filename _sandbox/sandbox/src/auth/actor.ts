@@ -1,6 +1,7 @@
 import type { ControlScope } from "@intentic/sandbox-contract/policy/control-scopes";
 import type { AgentAccess, ManageRight } from "@intentic/sandbox-contract/schemas/members";
 import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
+import type { SyncMode } from "../peers/enrollment.js";
 import type { ProvenCaller } from "./auth.js";
 
 /* WHO A REQUEST COMES FROM, and what of this sandbox they may see and change.
@@ -58,7 +59,8 @@ export interface KeyActor {
 export type Actor =
     | { readonly kind: "person"; readonly reach: ProvenCaller }
     | KeyActor
-    | { readonly kind: "tool"; readonly tool: OwnersTool; readonly reach: Reach }
+    // `files`: what a computer was paired for, its files and ports ("sync") or the workspace's ports alone ("mirror").
+    | { readonly kind: "tool"; readonly tool: OwnersTool; readonly reach: Reach; readonly files?: SyncMode }
     // A public door's caller, who proves themselves to the door and not here, or a request nothing admitted.
     | { readonly kind: "nobody"; readonly reach: Reach };
 
@@ -67,6 +69,9 @@ export const NOBODY: Actor = { kind: "nobody", reach: { tier: "guest", areas: []
 export const personActor = (person: ProvenCaller): Actor => ({ kind: "person", reach: person });
 
 export const toolActor = (tool: OwnersTool): Actor => ({ kind: "tool", tool, reach: OWNER_REACH });
+
+/** Whether this is a computer paired for the workspace's ports alone, which is told nothing of what is in it. */
+export const isPortsAlone = (actor: Actor): boolean => actor.kind === "tool" && actor.files === "mirror";
 
 /** The signed-in person behind a request, for what is theirs alone: their drafts, their name on what they did. */
 export const personOf = (actor: Actor): ProvenCaller | undefined => (actor.kind === "person" ? actor.reach : undefined);

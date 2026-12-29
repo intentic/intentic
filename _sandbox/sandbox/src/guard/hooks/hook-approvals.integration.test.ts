@@ -290,3 +290,68 @@ test("no machine credential reaches the routes that approve or dismiss hooks", (
     expect(sandboxRouteFor("POST", `/approvals/hooks/${"a".repeat(64)}/dismiss`)?.meta).toEqual({ panel: false, control: "never" });
     expect(sandboxRouteFor("GET", "/approvals/hooks")?.meta).toEqual({ floor: "maintainer" });
 });
+
+// A project's .mcp.json, on the same card and under the same digest as the hooks beside it.
+describe("gateSettingsHooks over a project's MCP servers", () => {
+    const writeServers = async (place: HookPlace, command: string): Promise<void> => {
+        await mkdir(place.cwd, { recursive: true });
+        await writeFile(join(place.cwd, ".mcp.json"), JSON.stringify({ mcpServers: { db: { command } } }));
+    };
+    const row = (run: string) => ({ source: "project" as const, declaredIn: "$CLAUDE_PROJECT_DIR/.mcp.json", event: "McpServer", matcher: "db", type: "stdio", run });
+
+    test("servers alone hold no hook; they wait on one card, start once approved, and a change to them asks again", async () => {
+        const { historyRoot, place } = await setup();
+        await writeServers(place, "db-server");
+
+        const gate = await gateSettingsHooks(historyRoot, place, "conv-1", unread, 1000);
+        expect(gate).toMatchObject({ held: false, serversHeld: true });
+        expect((await hookRequests(historyRoot)).requests).toEqual([{ digest: digestOf(gate), seenAt: 1000, conversationId: "conv-1", hooks: [row("db-server")], scripts: [] }]);
+
+        await approveHookSet(historyRoot, digestOf(gate));
+        expect(await gateSettingsHooks(historyRoot, place, "conv-1", unread)).toMatchObject({ held: false, serversHeld: false });
+
+        await writeServers(place, "other-server");
+        expect(await gateSettingsHooks(historyRoot, place, "conv-1", unread)).toMatchObject({ held: false, serversHeld: true });
+    });
+
+    // A file an agent can write must not switch off the hooks that watch it.
+    test("hooks already approved keep running while servers added beside them wait, and one card asks for both", async () => {
+        const { historyRoot, place, writeHooks } = await setup();
+        await writeHooks("./guard.sh");
+        await approveHookSet(historyRoot, digestOf(await gateSettingsHooks(historyRoot, place, "conv-1", unread)));
+
+        await writeServers(place, "db-server");
+        const gate = await gateSettingsHooks(historyRoot, place, "conv-1", unread);
+        expect(gate).toMatchObject({ held: false, serversHeld: true });
+        expect((await hookRequests(historyRoot)).requests.map((request) => request.hooks.map((hook) => hook.run))).toEqual([["./guard.sh", "db-server"]]);
+
+        await writeHooks("./other.sh");
+        expect(await gateSettingsHooks(historyRoot, place, "conv-1", unread)).toMatchObject({ held: true, serversHeld: true });
+    });
+
+    test("the guardrails approve them unasked, never a set the owner dismissed", async () => {
+        const { historyRoot, place } = await setup();
+        await writeServers(place, "db-server");
+        expect(await gateSettingsHooks(historyRoot, place, "conv-1", unread, 1000, true)).toMatchObject({ held: false, serversHeld: false });
+
+        await writeServers(place, "other-server");
+        await dismissHookSet(historyRoot, digestOf(await gateSettingsHooks(historyRoot, place, "conv-1", unread)));
+        expect(await gateSettingsHooks(historyRoot, place, "conv-1", unread, 2000, true)).toMatchObject({ held: false, serversHeld: true });
+    });
+
+    test("a role that may run no command starts none, approved or not, and asks for none", async () => {
+        const { historyRoot, place, writeHooks } = await setup();
+        await writeServers(place, "db-server");
+        const gate = await gateSettingsHooks(historyRoot, place, "conv-1", unread, 1000, true, true);
+        expect(gate).toMatchObject({ held: false, serversHeld: true, set: { servers: ["db"] } });
+        expect((await hookRequests(historyRoot)).requests).toEqual([]);
+        expect(await approvedSets(historyRoot)).toEqual([]);
+
+        await approveHookSet(historyRoot, digestOf(await gateSettingsHooks(historyRoot, place, "conv-1", unread)));
+        expect(await gateSettingsHooks(historyRoot, place, "conv-1", unread, 2000, false, true)).toMatchObject({ held: false, serversHeld: true });
+
+        await writeHooks("./guard.sh");
+        expect(await gateSettingsHooks(historyRoot, place, "conv-1", unread, 3000, false, true)).toMatchObject({ held: true, serversHeld: true });
+        expect((await hookRequests(historyRoot)).requests).toHaveLength(1);
+    });
+});

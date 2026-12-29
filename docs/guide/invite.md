@@ -5,7 +5,7 @@ Let someone else see your work or run agents in it, with only the access you cho
 1. Open **Sandbox ▸ Access ▸ People** and press **Add person**.
 2. Type their e-mail address and press Enter. The invite works for that address for 7 days.
 3. In their panel, set what they may do. Changes save as you make them.
-4. To remove someone, press **Remove** in their panel.
+4. To remove someone, press **Remove** in their panel. It also cuts off the computers they paired and stops their agents' running work.
 
 The person opens the link in the mail, signs in with that address and presses **Accept invitation**. Nothing to install.
 

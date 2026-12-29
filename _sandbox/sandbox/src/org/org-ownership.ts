@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { AuditEvent } from "@intentic/sandbox-contract/schemas/audit";
 import { orgAdministers, type OrgPolicy } from "@intentic/sandbox-contract/schemas/organisation";
+import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import type { Logger } from "pino";
 import { z } from "zod";
 import type { Member, OwnerStore } from "../auth/auth.js";
@@ -126,7 +127,8 @@ export interface FollowOwnershipDeps {
     readonly hosted: boolean;
     // The account a hosted machine is paid from (OWNER_EMAIL), whose it is again when an organisation gives it up.
     readonly account: string | undefined;
-    readonly revoke: (email: string) => void;
+    // `was`: the tier they held until now.
+    readonly revoke: (email: string, was: MemberTier) => void;
     readonly record: (event: AuditEvent) => void;
     readonly logger: Pick<Logger, "info">;
 }
@@ -146,12 +148,12 @@ export const followOwnership = (deps: FollowOwnershipDeps): ((policy: OrgPolicy 
         deps.record({ actor: BY_POLICY, action: "owner.change", target: owner, details: { previous: bound ?? "none", org: org ?? "none" } });
         deps.logger.info({ from: bound !== undefined }, "org ownership: the owner changed with the organisation");
         if (bound !== undefined) {
-            deps.revoke(bound);
+            deps.revoke(bound, "owner");
         }
     };
     const left = (now: readonly string[]): void => {
         for (const email of ran.filter((was) => !now.some((admin) => sameEmail(admin, was)))) {
-            deps.revoke(email);
+            deps.revoke(email, "maintainer");
         }
         ran = now;
     };

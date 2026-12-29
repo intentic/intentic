@@ -8,7 +8,7 @@
         "skipLibCheck": true
     },
     "include": ["./src/**/*"],
-    "exclude": ["./src/**/*.test.ts"],
+    "exclude": ["./src/**/*.test.ts", "./src/testing.ts", "./src/testing-preload.ts"],
     "references": [{ "path": "../../_tools/base" }, { "path": "../../_tools/constants" }, { "path": "../sandbox-contract" }, { "path": "../extension-api" }],
     "extends": "@intentic/tsconfig/tsconfig.base.json"
 }

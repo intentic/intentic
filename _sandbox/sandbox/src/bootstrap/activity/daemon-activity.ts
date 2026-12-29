@@ -12,7 +12,7 @@ import { workingNow } from "../working-now.js";
    anything they guard could happen, 7,920 of the 8,547 wakeups an idle hour cost: the loop watchdog's half-second tick,
    the thread pool's probe and the memory sampler. Each now runs at full rate only while it can matter, by one answer to
    "is anyone being served" (`busy`): work a restart would cut is running (working-now.ts, purpose restart: a turn, a
-   land, a running subagent, a workflow's step, an extension's hold), or an editor is connected (presence.ts, an idle tab
+   background command an agent waits on, a land, a running subagent, a workflow's step, an extension's hold), or an editor is connected (presence.ts, an idle tab
    too: a person who looks back expects an answer at once). It is read again on every conversation's actor event, a
    run's start and end, an extension's hold and every presence change, never on a clock. Beside it, each watch's own:
    - the memory sampler (workload/resource-budget.ts) also while a conversation is held for memory (room-holds.ts), whose

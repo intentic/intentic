@@ -1,6 +1,13 @@
 import { STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
 import { unstubbed } from "@intentic/testing";
-import type { Options, PermissionResult, PermissionUpdate, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type {
+    McpSdkServerConfigWithInstance,
+    Options,
+    PermissionResult,
+    PermissionUpdate,
+    SDKMessage,
+    SDKUserMessage,
+} from "@anthropic-ai/claude-agent-sdk";
 import { getEventListeners } from "node:events";
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -20,6 +27,7 @@ import { noteSubagentTask, resetSubagents } from "../../subagents/subagents.js";
 import { backgroundJobOf, jobsToJudge, openBackgroundJob, settledBackgroundJobs } from "../../tools/jobs/background-jobs.js";
 import { parkedCards } from "../../../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../../../conversations/registry/agents-registry.testing.js";
+import { sdkServerDoor } from "../../../runtimes/daemon-tools/sdk-door.js";
 import { ONE_SHOT_OWNER, workloadStamp } from "../../../seams/workload-stamp.js";
 import { THROTTLE_WORDS } from "../frames/limits/limit-cause.testing.js";
 
@@ -561,6 +569,23 @@ describe("what the CLI is launched with", () => {
         expect(approved.settings).not.toHaveProperty("disableAllHooks");
         // The CLI applies a settings edit live, so a turn whose hooks run keeps them to the set it started with.
         expect(Object.keys(approved.hooks ?? {})).toContain("ConfigChange");
+    });
+
+    // The CLI starts a folder's .mcp.json by itself. `strictMcpConfig` leaves it only the servers this turn hands it; the
+    // named switch reaches the project's alone, so plugins and the user's own keep theirs.
+    test("project MCP servers the owner has not approved start in no turn, and one role's are off by name", async () => {
+        const held = await optionsOf({ policy: { settingsHooks: { held: false, servers: "held" } } });
+        expect(held.strictMcpConfig).toBe(true);
+        expect(held.settings).not.toHaveProperty("disableAllHooks");
+        expect(Object.keys(held.hooks ?? {})).toContain("ConfigChange");
+
+        const role = await optionsOf({ policy: { settingsHooks: { held: false, servers: ["my db"] } } });
+        expect(role.settings).toMatchObject({ disabledMcpjsonServers: ["my db"] });
+        expect(role).not.toHaveProperty("strictMcpConfig");
+
+        const approved = await optionsOf({ policy: { settingsHooks: { held: false } } });
+        expect(approved).not.toHaveProperty("strictMcpConfig");
+        expect(approved.settings).not.toHaveProperty("disabledMcpjsonServers");
     });
 
     // Never `{fastMode: false}`, which would override the user's own settings.json; the per-session opt-in keeps a turn's
@@ -1654,6 +1679,22 @@ describe("a steered turn's input", () => {
             expect(jobsToJudge(actors, "c-wind").map(({ job }) => job.id)).toEqual([left.id]);
         });
     });
+});
+
+// A page the turn shows is read by the daemon, past the CLI's own hooks (roles/role-scope.ts fileRefusalOf).
+test("the page tools hold to the folders of the turn's role", async () => {
+    const { mcpServers } = await optionsOf({
+        policy: { roleScope: { cwd: WORKSPACE_ROOT, fence: ["support"], sandbox: true } },
+        tools: { pages: { workspaceRoot: WORKSPACE_ROOT, mediaKey: "/nowhere/page-media.key" } },
+    });
+    const show = sdkServerDoor(mcpServers?.["ui"] as McpSdkServerConfigWithInstance);
+    const answer = await show.handle({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "show_page", arguments: { title: "Pay", path: "finance/pay.html" } },
+    });
+    expect(JSON.stringify(answer?.result)).toContain("finance/pay.html: This role works inside support");
 });
 
 // A question or plan card can carry a document the turn already wrote, attached by the daemon rather than described by

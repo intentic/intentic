@@ -1,14 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { type Dirent, existsSync, mkdirSync, readdirSync } from "node:fs";
-import { mkdir, readdir } from "node:fs/promises";
+import { type Dirent, mkdirSync, readdirSync } from "node:fs";
+import { readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { oneLine } from "@intentic/base/one-line";
 import type { AgentJob } from "@intentic/sandbox-contract/schemas/agents";
-import { profileOf, type TurnProfile, TurnProfileSchema } from "@intentic/sandbox-contract/schemas/agent";
-import { z } from "zod";
+import { profileOf, type TurnProfile } from "@intentic/sandbox-contract/schemas/agent";
+import type { z } from "zod";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
 import type { Holding } from "../../../conversations/actor/conversation-holdings.js";
+import { holdSandboxDir, sandboxDirReleased } from "../../../conversations/worktrees/sandbox-dirs.js";
 import { untilFileAppears, whenFileAppears } from "../file-appears.js";
 import { tellJobEnded } from "./job-ended.js";
 import { onRuntimeChange, publishRuntimeChange } from "../../../seams/runtime-feed.js";
@@ -17,9 +18,12 @@ import { opt } from "../../../opt.js";
 import { outsideLogContext } from "../../../logger.js";
 import { followRun, inputWaitAt } from "./input-wait-follow.js";
 import type { TerminalHandoff } from "../../../terminal/terminal-handoff.js";
-import { readRunFile, renameRunFile, writeRunFile } from "./run-files.js";
+import { makeNamedRunDir, readRunFile, renameRunFile, runFileThere, writeRunFile } from "./run-files.js";
+import { endJail, jailedRunners, type JobJail } from "./jailed/jail.js";
+import { forgetJailedJob, jailedJobRecords, rememberJailedJob } from "./jailed/jailed-job-records.js";
+import { JobFileSchema } from "./job-file-schema.js";
 import { forgetKeptJob, rememberKeptJob } from "./kept-job-records.js";
-import { COMMAND_FILE, JOB_FILE, NEVER_RAN, OUTPUT_FILE, settleRunnerlessJobs, STATUS_FILE } from "./job-files.js";
+import { COMMAND_FILE, JOB_FILE, NEVER_RAN, OUTPUT_FILE, settleRunnerlessJobs, STATUS_BYTES, STATUS_FILE } from "./job-files.js";
 import { jobRunnerPids } from "./job-processes.js";
 
 export { settleLostRuns } from "./job-files.js";
@@ -65,6 +69,8 @@ export interface BackgroundJobSeed {
     // Where the job's dir is made: a fenced turn's own temp dir, the only one its sandbox sees; the daemon's otherwise.
     readonly tmp?: string;
     readonly historyRoot?: string;
+    // The jail the turn runs in, when it runs in one: its jobs live and end by it (jailed/jail.ts).
+    readonly jail?: JobJail;
     // Starts telling the live turn how a foreground call it filed as a job is going (subagents/waiting/job-news.ts);
     // absent where the runtime takes no words mid-turn, so its jobs say nothing until they end.
     readonly news?: (job: BackgroundJob) => void;
@@ -72,31 +78,6 @@ export interface BackgroundJobSeed {
     // came back at a prompt only a person can answer is told to use (terminal/terminal-handoff.ts). Absent, it is told nothing of it.
     readonly handoff?: TerminalHandoff;
 }
-
-// A job file is read back by a later daemon, so it is validated, never trusted. `turn` holds the opening turn's profile.
-const JobFileSchema = z.object({
-    id: z.string(),
-    conversationId: z.string(),
-    command: z.string(),
-    label: z.string(),
-    session: z.string(),
-    startedAt: z.number(),
-    turn: TurnProfileSchema,
-    // The SDK's background task id, the one the model knows the job by.
-    shellId: z.string().optional(),
-    // Whether its completion was handed to a watch; a restored unadopted job is adopted at boot.
-    adopted: z.boolean().optional(),
-    // Handed to that watch by a turn that was cut off rather than one that ended (JobRecord.cut).
-    cut: z.boolean().optional(),
-    // Left running for the person instead (job-fates.ts); never adopted, restart or not.
-    handed: z.boolean().optional(),
-    kept: z.string().optional(),
-    ports: z.array(z.number().int()).optional(),
-    // The watch it was handed to, which a stop disarms before it ends the job.
-    watch: z.string().optional(),
-    // A foreground call that ran past its time and was filed as a job then (fileOverrunCommand).
-    overran: z.boolean().optional(),
-});
 
 export interface BackgroundJob {
     readonly id: string;
@@ -158,10 +139,30 @@ export interface JobRecord {
     ended: boolean;
     // It ended a while before its turn did: a terminal pass saw its end with the turn still going (backgroundJobSessions).
     endedEarly: boolean;
+    // The jail it runs in, for a job of a jailed turn.
+    readonly jail: JobJail | undefined;
+    // A jail this daemon did not start but spared at boot for the jobs in it (jailed/jailed-jobs.ts): nothing else ends it,
+    // so the last of its jobs to end does.
+    readonly adopted: boolean;
+    // Lets go of the jail's dir, whose files say how the job ended (conversations/worktrees/sandbox-dirs.ts).
+    unhold: (() => void) | undefined;
 }
 
-// A conversation's jobs, by job id, until nothing depends on one any more.
-export const JOBS: Holding<JobRecord> = { name: "background jobs" };
+// A conversation's jobs, by job id, until nothing depends on one any more. One in a jail goes with its conversation: its
+// jail holds what that conversation could reach, and nothing here would know to end it afterwards.
+export const JOBS: Holding<JobRecord> = {
+    name: "background jobs",
+    dropped: (record) => {
+        record.unhold?.();
+        if (record.jail !== undefined && !record.ended) {
+            // a refused signal leaves the jail standing; the next boot finds no record sparing it and ends it.
+            void endJail(record.jail).catch(() => undefined);
+        }
+        if (record.jail !== undefined && record.historyRoot !== undefined) {
+            forgetJailedJob(record.historyRoot, record.job.id);
+        }
+    },
+};
 // How its recent jobs ended, by job id, newest last, for its card only: apart from JOBS, which forgets a job the moment
 // nothing depends on it. Whether a job ended is its record's to say (JobRecord.ended), never whether it is still here.
 const ENDINGS: Holding<AgentJob> = { name: "job endings" };
@@ -177,20 +178,20 @@ export const jobStatusPath = (job: BackgroundJob): string => join(job.dir, STATU
 export const jobOutputPath = (job: BackgroundJob): string => join(job.dir, OUTPUT_FILE);
 
 /** Whether the command has exited; never half-true, since the status file is renamed into place last. */
-export const jobFinished = (job: BackgroundJob): boolean => existsSync(jobStatusPath(job));
+export const jobFinished = (job: BackgroundJob): boolean => runFileThere(job.dir, STATUS_FILE);
 
-// Either file is tmux-run's first act, the pane path writing `cmd` and the no-tmux fallback `out`.
-const jobStarted = (job: BackgroundJob): boolean => existsSync(join(job.dir, COMMAND_FILE)) || existsSync(jobOutputPath(job));
+/** Whether its command reached a terminal: either file is tmux-run's first act, the pane path writing `cmd` and the no-tmux fallback `out`. */
+export const jobStarted = (job: BackgroundJob): boolean => runFileThere(job.dir, COMMAND_FILE) || runFileThere(job.dir, OUTPUT_FILE);
 
 // Longest a stopped job's runner gets to publish its own status, once its command has been signalled.
 const END_WAIT_MS = 2_000;
 
 // The status a SIGTERMed command leaves (128 + 15), for a stopped job whose runner could not write its own.
-const STOPPED_STATUS = "143";
+export const STOPPED_STATUS = "143";
 
 // Ends a job no runner will end, the way tmux-run ends one: `output` replaces what it printed, then the status lands by
 // the same atomic rename, so the card, the watch and `wait` all see it end.
-const endInPlace = (job: BackgroundJob, status: string, output?: string): void => {
+export const endInPlace = (job: BackgroundJob, status: string, output?: string): void => {
     try {
         if (output !== undefined) {
             writeRunFile(job.dir, OUTPUT_FILE, output);
@@ -227,13 +228,44 @@ const endOf = (record: JobRecord): AgentJob => {
     // What it was waiting on, or left running for, is over once it ends; who stopped it is what stays worth saying.
     const { watch: _watch, handed: _handed, inputWait: _inputWait, ...card } = cardOf(record);
     try {
-        const status = readRunFile(job.dir, STATUS_FILE);
+        const status = readRunFile(job.dir, STATUS_FILE, STATUS_BYTES);
         const code = Number(status.text.trim());
         // Clamped to the start: a filesystem clock coarser than Date.now() can date a quick exit before it began.
         const endedAt = Math.max(job.startedAt, Math.round(status.mtimeMs));
         return { ...card, endedAt, ...(Number.isInteger(code) ? { exitCode: code } : {}) };
     } catch {
         return { ...card, endedAt: Date.now() };
+    }
+};
+
+// How long a jail's dir outlives a job nothing depends on any more: two looks of the watch its end wakes, which reads its
+// code and output there (background-adoption.ts CHECK_INTERVAL_S).
+const JAIL_LINGER_MS = 60_000;
+
+const takeSandboxDir = async (jail: JobJail): Promise<void> => {
+    await endJail(jail);
+    await sandboxDirReleased(jail.dir);
+    // what cannot be taken stays as disk under the overlays, which the conversation's own end takes.
+    await rm(jail.dir, { recursive: true, force: true }).catch(() => undefined);
+};
+
+// A jailed job that ended, or that nothing waits on any longer: its record goes, and a jail kept over a restart for it
+// ends once no other job of it is running. A jail of this run's own ends by itself (turn-sandbox.ts ANCHOR_SCRIPT).
+const leaveJail = (actors: Actors, record: JobRecord): void => {
+    const { jail } = record;
+    if (jail === undefined) {
+        return;
+    }
+    if (record.historyRoot !== undefined) {
+        forgetJailedJob(record.historyRoot, record.job.id);
+    }
+    const others = actors
+        .holdings(JOBS)
+        .entries()
+        .some(([, other]) => other !== record && !other.ended && other.jail?.dir === jail.dir);
+    if (record.adopted && !others) {
+        // a refused signal leaves the jail standing, with the reaper's clock on what runs in it.
+        void takeSandboxDir(jail).catch(() => undefined);
     }
 };
 
@@ -245,6 +277,7 @@ const noteEnded = (actors: Actors, record: JobRecord): boolean => {
     }
     record.ended = true;
     forgetKeptJob(record.historyRoot, job.id);
+    leaveJail(actors, record);
     const endings = actors.holdings(ENDINGS);
     endings.hold(job.conversationId, job.id, endOf(record));
     // A server left for the person is on the ports list by its job's name (ports.routes.ts), which this takes off.
@@ -333,40 +366,43 @@ const followJob = (actors: Actors, record: JobRecord): void => {
 };
 
 // Every path out of JOBS comes through here, so a job that exited is written down before it is forgotten.
-const forgetJob = (actors: Actors, record: JobRecord): void => {
+export const forgetJob = (actors: Actors, record: JobRecord): void => {
     actors.holdings(JOBS).drop(record.job.id);
     stopFollowing(record);
     if (jobFinished(record.job)) {
         noteEnded(actors, record);
+    } else {
+        leaveJail(actors, record);
+    }
+    if (record.unhold !== undefined) {
+        setTimeout(record.unhold, JAIL_LINGER_MS).unref();
     }
     publish(actors, record.job.conversationId);
 };
 
 // Sibling temp plus rename, so a reader after a crash finds one whole version or the other.
 const persist = (record: JobRecord): void => {
-    const { dir: _dir, profile, ...job } = record.job;
-    const { dir } = record.job;
+    const { dir, profile, ...job } = record.job;
+    const file: z.infer<typeof JobFileSchema> = {
+        ...job,
+        turn: profile,
+        ...opt("kept", record.kept),
+        ...(record.shellId === undefined ? {} : { shellId: record.shellId }),
+        ...(record.fate === "awaited" ? { adopted: true } : {}),
+        ...(record.fate === "awaited" && record.cut ? { cut: true } : {}),
+        ...(record.fate === "handed" ? { handed: true } : {}),
+        ...(record.ports === undefined ? {} : { ports: [...record.ports] }),
+        ...(record.watch === undefined ? {} : { watch: record.watch }),
+        ...(record.overran ? { overran: true } : {}),
+    };
     try {
         if (record.kept !== undefined || record.fate === "handed") {
             rememberKeptJob(record.historyRoot, record.job);
         }
-        writeRunFile(
-            dir,
-            `${JOB_FILE}.tmp`,
-            JSON.stringify({
-                ...job,
-                turn: profile,
-                ...opt("kept", record.kept),
-                ...(record.shellId === undefined ? {} : { shellId: record.shellId }),
-                ...(record.fate === "awaited" ? { adopted: true } : {}),
-                ...(record.fate === "awaited" && record.cut ? { cut: true } : {}),
-                ...(record.fate === "handed" ? { handed: true } : {}),
-                ...(record.ports === undefined ? {} : { ports: [...record.ports] }),
-                ...(record.watch === undefined ? {} : { watch: record.watch }),
-                // JSON drops an undefined field, so an ordinary job's file stays as it was.
-                overran: record.overran ? true : undefined,
-            }),
-        );
+        if (record.jail !== undefined && record.historyRoot !== undefined && !record.ended) {
+            rememberJailedJob(record.historyRoot, { ...file, dir, jail: record.jail });
+        }
+        writeRunFile(dir, `${JOB_FILE}.tmp`, JSON.stringify(file));
         renameRunFile(dir, `${JOB_FILE}.tmp`, JOB_FILE);
     } catch {
         // the record lives on in memory; only a restart under the job (or a recreate, for the receipt) would miss what this write carried.
@@ -388,7 +424,7 @@ const newJobPlace = (seed: BackgroundJobSeed): JobPlace => {
 export const makeJobDir = async (seed: BackgroundJobSeed): Promise<JobPlace | undefined> => {
     const place = newJobPlace(seed);
     try {
-        await mkdir(place.dir, { recursive: true, mode: 0o700 });
+        await makeNamedRunDir(place.dir);
         return place;
     } catch {
         // a dir that cannot be made leaves the command an ordinary one, as openBackgroundJob promises; it still runs.
@@ -441,7 +477,16 @@ const fileJob = (
         startedAt: spec.startedAt,
         profile: seed.profile,
     };
-    const record: JobRecord = { ...UNJUDGED, historyRoot: seed.historyRoot, job, shellId: undefined, toolUseId: spec.toolUseId, overran };
+    const record: JobRecord = {
+        ...UNJUDGED,
+        historyRoot: seed.historyRoot,
+        job,
+        shellId: undefined,
+        toolUseId: spec.toolUseId,
+        overran,
+        jail: seed.jail,
+        unhold: seed.jail === undefined ? undefined : holdSandboxDir(seed.jail.dir),
+    };
     const actors = seed.conversations;
     actors.holdings(JOBS).hold(job.conversationId, job.id, record);
     persist(record);
@@ -489,37 +534,46 @@ const UNJUDGED = {
     cut: false,
     ended: false,
     endedEarly: false,
+    jail: undefined,
+    adopted: false,
+    unhold: undefined,
 } as const satisfies Omit<JobRecord, "job" | "shellId" | "toolUseId">;
+
+// A job as its file says it was, held by nobody yet.
+const recordFrom = (file: z.infer<typeof JobFileSchema>, dir: string): JobRecord => {
+    const { shellId, adopted, handed, kept, ports, watch, turn, overran, cut, ...job } = file;
+    return {
+        ...UNJUDGED,
+        job: { ...job, dir, profile: profileOf(turn) },
+        fate: handed === true ? "handed" : adopted === true ? "awaited" : undefined,
+        shellId,
+        kept,
+        toolUseId: undefined,
+        watch,
+        ports,
+        overran: overran === true,
+        cut: cut === true,
+    };
+};
 
 // Undefined for anything that is not a job file; never throws, so a bad entry cannot fail a boot.
 const recordOf = (dir: string): JobRecord | undefined => {
     try {
         const parsed = JobFileSchema.safeParse(JSON.parse(readRunFile(dir, JOB_FILE).text));
-        if (!parsed.success) {
-            return undefined;
-        }
-        const { shellId, adopted, handed, kept, ports, watch, turn, overran, cut, ...rest } = parsed.data;
-        return {
-            ...UNJUDGED,
-            job: { ...rest, dir, profile: profileOf(turn) },
-            fate: handed === true ? "handed" : adopted === true ? "awaited" : undefined,
-            shellId,
-            kept,
-            toolUseId: undefined,
-            watch,
-            ports,
-            overran: overran === true,
-            cut: cut === true,
-        };
+        return parsed.success ? recordFrom(parsed.data, dir) : undefined;
     } catch {
         // an entry whose file is unreadable or torn is not a job this can adopt, and a bad entry must not fail a boot.
         return undefined;
     }
 };
 
+/** Every job a daemon before this one left in a jail, off the daemon's own records of them and never the jail's files. */
+export const leftJailedJobs = async (historyRoot: string): Promise<readonly JobRecord[]> =>
+    (await jailedJobRecords(historyRoot)).map(({ dir, jail, ...file }) => ({ ...recordFrom(file, dir), historyRoot, jail, adopted: true }));
+
 // Whether a job is past its time: one left running for the person is theirs to stop, so it never is (2026-10-05: kept
 // servers were forgotten after six hours, and with them the session the reaper spared for them).
-const expired = (record: JobRecord, now: number): boolean => record.fate !== "handed" && record.kept === undefined && now - record.job.startedAt > JOB_MAX_MS;
+export const jobExpired = (record: JobRecord, now: number): boolean => record.fate !== "handed" && record.kept === undefined && now - record.job.startedAt > JOB_MAX_MS;
 
 // Each job capture dir among a listing of `root`, with the record its own file holds; a dir with none is left out.
 const jobRecordsIn = (root: string, entries: readonly Dirent[]): readonly JobRecord[] =>
@@ -551,7 +605,7 @@ export const keptJobDirs = (root: string = tmpdir()): readonly string[] => {
 export const restorableJobSessions = async (root: string = tmpdir(), now = Date.now()): Promise<readonly string[]> => {
     // an unlistable tmp holds no record to spare by, and boot must not throw.
     const records = jobRecordsIn(root, await readdir(root, { withFileTypes: true }).catch(() => []));
-    const unfinished = records.filter((record) => jobStarted(record.job) && !jobFinished(record.job) && !expired(record, now));
+    const unfinished = records.filter((record) => jobStarted(record.job) && !jobFinished(record.job) && !jobExpired(record, now));
     return [...new Set([...records.filter(keptRunning), ...unfinished].map((record) => record.job.session))];
 };
 
@@ -564,8 +618,9 @@ export const restoreBackgroundJobs = (actors: Actors, left: readonly JobRecord[]
     for (const record of left.filter((candidate) => !jobStarted(candidate.job))) {
         endNeverRan(record.job);
     }
-    const restored = left.filter((record) => !jobFinished(record.job) && !expired(record, now));
+    const restored = left.filter((record) => !jobFinished(record.job) && !jobExpired(record, now));
     for (const record of restored) {
+        record.unhold = record.jail === undefined ? undefined : holdSandboxDir(record.jail.dir);
         actors.holdings(JOBS).hold(record.job.conversationId, record.job.id, record);
         followJob(actors, record);
     }
@@ -667,7 +722,7 @@ export const backgroundJobSessions = (actors: Actors, now: number = Date.now()):
     const live = new Set<string>();
     for (const [, record] of actors.holdings(JOBS).entries()) {
         const finished = jobFinished(record.job);
-        if (expired(record, now) || (finished && !askable(record, now))) {
+        if (jobExpired(record, now) || (finished && !askable(record, now))) {
             forgetJob(actors, record);
         } else if (finished) {
             record.endedEarly = true;
@@ -800,7 +855,7 @@ export const stopBackgroundJob = async (
     if (watch !== undefined && disarm !== undefined) {
         await disarm(job.conversationId, watch);
     }
-    const leader = (await jobRunnerPids([job.dir])).get(job.dir);
+    const leader = (record.jail === undefined ? await jobRunnerPids([job.dir]) : await jailedRunners([{ dir: job.dir, jail: record.jail }])).get(job.dir);
     if (leader !== undefined && (await endSession(leader))) {
         await untilFileAppears(jobStatusPath(job), END_WAIT_MS);
     }
@@ -812,6 +867,20 @@ export const stopBackgroundJob = async (
     sweepJobEnds(actors);
     return true;
 };
+
+/**
+ * The conversations that wait on a job of theirs still running, each once: what a restart would cut with no turn to show for
+ * it (bootstrap/working-now.ts). Not one kept or handed over, which nobody waits on, nor one past its time.
+ */
+export const awaitingJobs = (actors: Holders, now: number = Date.now()): readonly string[] => [
+    ...new Set(
+        actors
+            .holdings(JOBS)
+            .entries()
+            .filter(([, record]) => record.fate === "awaited" && record.kept === undefined && !record.ended && !jobExpired(record, now) && !jobFinished(record.job))
+            .map(([, record]) => record.job.conversationId),
+    ),
+];
 
 /** The conversation's jobs still running, for `wait` on "any". */
 export const runningJobsOf = (actors: Holders, conversationId: string): readonly BackgroundJob[] =>

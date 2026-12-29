@@ -5,10 +5,17 @@ import { peopleAtEditor } from "../../system/presence.js";
 import { type QuietActivity, quietHolds } from "../../seams/restart/quiet-holds.js";
 import { lastTerminalActivity } from "../../system/sleep/idle-stop.js";
 import { nextPromisedWake } from "../promised-wakes.js";
-import { workingNames } from "../working-now.js";
+import { workingNow } from "../working-now.js";
 
 // IS THIS A GOOD MOMENT TO RESTART THE SANDBOX? What the automatic update, a rebuild asked to wait and a checkout
 // rebuild's restart each read before they start it (seams/restart/quiet-holds.ts says what of it holds them).
+
+/** Everything mid-flight that a restart would cut, by the name the board or the run shows it under, once each. */
+export const restartWork = (services: Pick<Services, "agents" | "conversations">): Pick<QuietActivity, "working" | "jobs"> => {
+    const items = workingNow(services, "restart");
+    const named = (jobs: boolean): string[] => [...new Set(items.filter((item) => (item.kind === "job") === jobs).map((item) => item.name))];
+    return { working: named(false), jobs: named(true) };
+};
 
 /** What is going on here now; `except`, the person who asked for the restart (by email), is not counted among the people. */
 export const quietActivity = async (services: Services, except?: string): Promise<QuietActivity> => {
@@ -16,8 +23,7 @@ export const quietActivity = async (services: Services, except?: string): Promis
     // idle-stop (a restart landing on its minute would fire it late for nothing), a scheduled message, a held turn booked
     // for its reset, an approved post and a held wake's countdown.
     const [terminalAt, dueAt, screenApp] = await Promise.all([lastTerminalActivity(), nextPromisedWake(services, "restart"), appOnScreen()]);
-    // Everything mid-flight that a restart would cut, by the name the board or the run shows it under, once each.
-    return { working: workingNames(services, "restart"), people: peopleAtEditor(except), screenApp, terminalAt, dueAt: dueAt ?? 0 };
+    return { ...restartWork(services), people: peopleAtEditor(except), screenApp, terminalAt, dueAt: dueAt ?? 0 };
 };
 
 /** What a restart asked for at `since` waits for now; empty means it may start. */

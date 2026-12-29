@@ -1003,6 +1003,49 @@ test("a re-run cut by a second restart records its notice, not its repeated prom
     expect(await at.rows("c1")).toEqual([RESUMED, expect.objectContaining({ role: "assistant", text: "chapter three" }), INTERRUPTED]);
 });
 
+/* A STOP THE RESTART CUT SHORT (2026-12-29). A stop waits for its turn to unwind, up to half a minute, and only memory held
+   it: a restart in between ran the stopped turn again. It is on the turn's row from the press. */
+
+const STOPPED = expect.objectContaining({ role: "notice", noticeCode: { code: "stopped" } });
+
+test("a turn stopped before the restart is recorded as stopped and never run again, its card not put back", async () => {
+    const root = freshRoot();
+    const run = await loggedRun(root, "c1", WORK);
+    const at = await bootOver([journalled("c1", { sessionId: "s-partial", parked: [PLAN], run: { id: run.id, stopped: true } })], { root });
+    await at.boot();
+    expect(at.turns).toEqual([]);
+    expect(await at.left()).toEqual([]);
+    expect(await at.rows("c1")).toEqual([...run.rows, STOPPED]);
+    expect(await readRunLog(conversationUnit(root, "c1"), run.id)).toBeUndefined();
+    expect(at.services.conversations.state("c1")?.phase.kind ?? "idle").toBe("idle");
+});
+
+test("a stop is on its turn's row the moment it is pressed, while the turn still unwinds, and a boot after that leaves it stopped", async () => {
+    const root = freshRoot();
+    const fleetOn = () => memoryFleet(fleetStoreOver(openConversationsDb(conversationsDbPath(root))));
+    const fleet = fleetOn();
+    const at = await bootOver([], { root, over: fleet });
+    const doors = drivenBy(at.services, async function* (input) {
+        await beginTurn(fleet.conversations, { conversationId: "c1", isolated: true, prompt: input.prompt, profile: {} }, STARTED_AT);
+        yield { kind: "session", sessionId: "s-partial" };
+        await new Promise<never>(() => undefined);
+    }).turns;
+    await doors.start({ prompt: "finish the report", messageId: "m-report", conversationId: "c1", isolated: true });
+    const row = async () => (await at.services.turnJournal.list())[0];
+    await waitFor(async () => expect(await row()).toMatchObject({ sessionId: "s-partial" }), SETTLES);
+    void doors.stop({ conversationId: "c1", live: true });
+    expect(await row()).toMatchObject({ run: { stopped: true } });
+
+    const restarted = fleetOn();
+    await restarted.agents.init();
+    const next = await bootOver([], { root, over: restarted });
+    await next.boot(Date.now());
+    expect(next.turns).toEqual([]);
+    expect(await next.left()).toEqual([]);
+    expect(await next.rows("c1")).toEqual([expect.objectContaining({ role: "user", text: "finish the report" }), STOPPED]);
+    expect(next.services.agents.entry("c1")?.ending).toEqual({ kind: "stopped" });
+});
+
 const cutFire = (automationId: string) =>
     ({ kind: "automation", automationId, conversationId: `a-${automationId}`, startedAt: STARTED_AT, attempts: 0 }) as const;
 
@@ -1016,7 +1059,9 @@ test("an interrupted fire is recorded, then re-fired with its payload through th
     const runs = async () => (await at.services.automations.get("hook"))?.runs ?? [];
     // Newest first: the completed re-fire sits above the interrupted record it replaced.
     await waitFor(async () => expect((await runs()).map((run) => run.outcome)).toEqual(["completed", "interrupted"]), SETTLES);
-    expect(at.turns.map((turn) => turn.prompt)).toEqual(["handle it\n\n--- Event payload ---\nping"]);
+    expect(at.turns.map((turn) => withoutResumeNote(turn.prompt))).toEqual(["handle it\n\n--- Event payload ---\nping"]);
+    // It had been running: what it was told says so, as a cut turn's re-run is told (2026-12-29).
+    expect(at.turns[0]?.prompt).toStartWith(RESUME_NOTES.restart);
     // Re-holding it would ask a question the owner has already answered.
     expect(await at.services.heldWakes.list()).toEqual([]);
 });

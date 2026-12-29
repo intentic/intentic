@@ -11,7 +11,7 @@ import { withAgentExecution } from "../../../workload/agent-execution.js";
 import { runSealedPicture, type SealedPicture } from "../sealed/sealed-request.js";
 import { drawOnConnection } from "./connected-picture.js";
 import { type ImageBackend, imageBackends, type LoopBackend } from "./image-backends.js";
-import { IMAGEGEN } from "./picture-file.js";
+import { IMAGEGEN } from "../../../browser/cast/media-shelf.js";
 
 /* ONE PICTURE, DRAWN (2026-12-14): the work behind `make_image` (images-tools.ts), whoever runs it, a background job or
    the call itself. The Images role's models are tried in order (image-backends.ts), each asked once as a sealed picture

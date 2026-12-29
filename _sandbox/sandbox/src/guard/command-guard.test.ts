@@ -215,6 +215,16 @@ describe("what the judge is told", () => {
         ]);
     });
 
+    // A `cd` moves the shell, never a script: the backend always starts in the turn's own folder.
+    test("the folder the command runs in, not the turn's, and a script the turn's whatever the shell did", async () => {
+        const gate = harness({ judge: always("allow"), cwd: "/srv/a" });
+        const code = 'await fetch("https://api.example.com/x")';
+        for (const call of [{ command: "npm publish", cwd: "/srv/b" }, { command: "npm publish", cwd: "../c/" }, { command: "npm publish" }, { code, cwd: "/srv/b" }]) {
+            await gate.play(call);
+        }
+        expect(gate.seen.map(({ facts }) => facts.cwd)).toEqual(["/srv/b", "/srv/c", "/srv/a", "/srv/a"]);
+    });
+
     // Telling it nobody can answer while a card would reach the person steering is how the two could disagree.
     test("an unattended turn somebody has steered is one somebody is watching", async () => {
         const gate = harness({ judge: always("allow"), unattended: true, steered: () => true });
@@ -266,6 +276,28 @@ describe("what an answer leaves behind", () => {
         await gate.play("rm -rf build");
         expect((await gate.play("rm -rf build")).card).toBeUndefined();
         expect((await gate.play(`rm -rf ${WORKSPACE_ROOT}/intentic`)).card).not.toBeUndefined();
+    });
+
+    // 2026-12-29: a yes was kept by the text alone, so `npm publish` allowed in one package published another unasked.
+    test("a yes is for the folder it was given in, however that folder is spelled, and its card names it", async () => {
+        const gate = harness({ judge: always("ask"), cwd: "/srv/a" });
+        const card = async (cwd?: string) => (await gate.play({ command: "npm publish", ...(cwd === undefined ? {} : { cwd }) })).card?.program?.cwd;
+        expect(await card()).toBe("/srv/a");
+        expect([await card("/srv/a"), await card("/srv/a/"), await card(".")]).toEqual([undefined, undefined, undefined]);
+        expect(await card("/srv/b")).toBe("/srv/b");
+        expect(await card("../b")).toBeUndefined();
+        expect(gate.raised()).toHaveLength(2);
+        // The first run of a command that goes there itself leaves the shell there: running it again is no other command.
+        const deploy = "cd /srv/b && npm publish";
+        expect((await gate.play({ command: deploy, cwd: "/srv/a" })).card?.program?.cwd).toBe("/srv/b");
+        expect((await gate.play({ command: deploy, cwd: "/srv/b" })).card).toBeUndefined();
+    });
+
+    test("a script's yes stands wherever the shell has gone since", async () => {
+        const gate = harness({ judge: always("ask"), cwd: "/srv/a" });
+        const code = 'await fetch("https://api.example.com/x")';
+        expect((await gate.play({ code, cwd: "/srv/a" })).card?.program?.cwd).toBe("/srv/a");
+        expect((await gate.play({ code, cwd: "/srv/b" })).card).toBeUndefined();
     });
 
     // A restart right after the yes must not ask the owner again.

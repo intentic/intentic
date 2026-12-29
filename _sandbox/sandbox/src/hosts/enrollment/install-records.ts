@@ -76,6 +76,8 @@ export const placed = (records: readonly Install[], issued: Install): Install[] 
 export interface Grant {
     readonly key: string;
     readonly mode: SyncMode;
+    // Who minted the pairing it was granted by; absent, nobody is named (paired-by.ts).
+    readonly mintedBy?: string | undefined;
     // sha256 of the token the agent will present for it.
     readonly digest: string;
     readonly at: number;
@@ -100,15 +102,15 @@ const freeName = (records: readonly Install[], name: string): string => {
 // The records with a file grant on the install it was made to: beside its card when it has one, under a token of its own,
 // since a pairing for files alone must neither hand out nor replace the token that opens the device door.
 export const granted = (records: readonly Install[], grant: Grant): Install[] => {
-    const { key, mode, digest, at, seenAt, name = key.trim().split(" ")[2] ?? "unknown", machineId, environment = "" } = grant;
+    const { key, mode, mintedBy, digest, at, seenAt, name = key.trim().split(" ")[2] ?? "unknown", machineId, environment = "" } = grant;
     const identity = identityOf(grant);
     const same = records.filter((held) => sameKey(held, key) || (identity !== undefined && identityOf(held) === identity));
     const onto = same.findLast(carded) ?? same.at(-1);
     const id = onto?.id ?? `${CARDLESS}${freeName(records, name)}`;
     // No digest of its own on a record that holds no card, so no release, this or an older one, opens the device door to it.
     const alone = { id, hash: "", enrolledAt: at, card: "", environment, machineId: machineId ?? derivedMachineId(id), ...opt("seenAt", seenAt) };
-    const held = onto !== undefined && carded(onto) ? onto : alone;
-    const next: Install = { ...held, files: { key, mode, ...opt("tokenDigest", digest === held.hash ? undefined : digest) } };
+    const base = onto !== undefined && carded(onto) ? onto : alone;
+    const next: Install = { ...base, files: { key, mode, ...opt("mintedBy", mintedBy), ...opt("tokenDigest", digest === base.hash ? undefined : digest) } };
     const others = records.flatMap((held) => (held === onto ? [next] : carded(held) || !same.includes(held) ? [held] : []));
     return soleHolder(onto === undefined ? [...others, next] : others, next);
 };

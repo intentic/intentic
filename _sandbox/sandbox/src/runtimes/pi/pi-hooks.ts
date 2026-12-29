@@ -253,7 +253,11 @@ export const createPiHooks = (request: AgentRequest, options: PiHooksOptions): P
         const { tool, input, id = "", cwd = request.spec.cwd } = parsed.data;
         const name = piToolName(tool);
         const program = tool === POWERSHELL ? CommandSchema.safeParse(input).data?.command : undefined;
-        const verdict = await policy.consult(TURN_KEY, { tool: name, input, cwd, program, paths: piPaths(name, input) }, { failed: guardFailed });
+        const verdict = await policy.consult(
+            TURN_KEY,
+            { tool: name, input, cwd, program, paths: piPaths(name, input), session: sessionKey },
+            { failed: guardFailed },
+        );
         if (verdict.decision === "deny") {
             return { block: true, reason: verdict.reason };
         }

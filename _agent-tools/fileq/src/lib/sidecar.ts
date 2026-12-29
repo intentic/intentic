@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { readFile, rm, stat, writeFile } from "node:fs/promises";
+import { constants, createReadStream } from "node:fs";
+import { open, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { estimateTokens } from "@intentic/base/format";
 import { writeFileAtomic } from "@intentic/base/fs";
@@ -140,9 +140,16 @@ export const sidecarBody = (content: string): string => {
     return end === -1 ? content : content.slice(end + 5).replace(/^\n/, "");
 };
 
+// Opened without waiting (which changes nothing about how a regular file reads): the shadow tree is in the workspace, and a
+// named pipe left at a shadow's name would otherwise hold the read until something wrote to it. It is no sidecar.
 export const readSidecar = async (sidecarPath: string): Promise<string | undefined> => {
     try {
-        return await readFile(sidecarPath, "utf8");
+        const handle = await open(sidecarPath, constants.O_RDONLY | constants.O_NONBLOCK);
+        try {
+            return (await handle.stat()).isFile() ? await handle.readFile("utf8") : undefined;
+        } finally {
+            await handle.close();
+        }
     } catch {
         return undefined;
     }

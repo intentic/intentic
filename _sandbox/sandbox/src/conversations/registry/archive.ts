@@ -210,27 +210,78 @@ export const purgeArchived = async (deps: AgentArchiveDeps): Promise<string[]> =
         .ids()
         .map((id) => deps.agents.entry(id))
         .filter((entry) => entry !== undefined)
-        .filter((entry) => entry.archivedAt !== undefined && !deps.conversations.running(entry.id));
-    const released = await mapBounded(targets, TEARDOWN_CONCURRENCY, async (entry): Promise<boolean> => {
-        try {
-            if (isIsolated(entry)) {
-                await deps.agentWorktrees.remove(entry.id, entry.placement.repos);
-            }
-            return true;
-        } catch (error) {
-            deps.logger.warn({ err: error, id: entry.id }, "agents: purge skipped, worktree removal failed");
-            return false;
-        }
-    });
-    const gone = targets.filter((_entry, index) => released[index] === true);
-    const removed = gone.map((entry) => entry.id);
-    if (removed.length > 0) {
+        .filter((entry) => entry.archivedAt !== undefined && !deps.conversations.running(entry.id))
+        .map((entry) => entry.id);
+    const { gone } = await deleteForGood(deps, targets, {
+        // One somebody reopened while the others went stays, with whatever they started in it.
+        due: (id) => deps.agents.entry(id)?.archivedAt !== undefined,
         // Anything their children took up again since the archive stops before the records go with the parents.
-        await endFamily(deps, familyBelow(deps, removed), "purged");
-        await forgetConversations(deps, gone);
-        deps.logger.info({ count: removed.length }, "agents: purged archived agents");
+        beforeForget: (removed) => endFamily(deps, familyBelow(deps, removed), "purged"),
+    });
+    if (gone.length > 0) {
+        deps.logger.info({ count: gone.length }, "agents: purged archived agents");
     }
-    return removed;
+    return gone;
+};
+
+export interface Deletion {
+    // Asked again as each one's turn comes: whether it is still to go.
+    readonly due?: (id: string) => boolean;
+    // Ends what the conversation still runs, once no turn can begin in it and before its checkout goes.
+    readonly quiet?: (id: string) => Promise<void>;
+    // Once the checkouts are gone, before the records are.
+    readonly beforeForget?: (removed: readonly string[]) => Promise<void>;
+}
+
+export interface DeletionResult {
+    readonly gone: string[];
+    // Left whole: `refused` while something else held it or its reason had passed, `error` where its checkout would not go.
+    readonly kept: ({ readonly id: string; readonly refused: string } | { readonly id: string; readonly error: unknown })[];
+}
+
+/**
+ * Deletes conversations for good: each one's checkout and branch, then together everything they left (forgetConversations).
+ * Each is taken first, as `deleting` (retire-hold.ts), and kept until its record is gone, so one somebody reopened before its
+ * turn came is left alone, and whoever comes for one already going is told it is being deleted.
+ */
+export const deleteForGood = async (deps: AgentArchiveDeps, ids: readonly string[], { due, quiet, beforeForget }: Deletion = {}): Promise<DeletionResult> => {
+    const held = new Map<string, () => void>();
+    const takeAway = async (id: string): Promise<{ readonly removed: PersistedAgent } | DeletionResult["kept"][number]> => {
+        const hold = holdForRetire(deps, id, () => deps.agents.entry(id) !== undefined && due?.(id) !== false, true);
+        if ("refusal" in hold) {
+            return { id, refused: hold.refusal };
+        }
+        held.set(id, hold.letGo);
+        try {
+            await quiet?.(id);
+            const entry = deps.agents.entry(id);
+            if (entry === undefined) {
+                return { id, refused: "it is gone already" };
+            }
+            if (isIsolated(entry)) {
+                await deps.agentWorktrees.remove(id, entry.placement.repos);
+            }
+            return { removed: entry };
+        } catch (error) {
+            hold.letGo();
+            held.delete(id);
+            deps.logger.warn({ err: error, id }, "agents: not deleted, its checkout could not be removed");
+            return { id, error };
+        }
+    };
+    try {
+        const outcomes = await mapBounded(ids, TEARDOWN_CONCURRENCY, takeAway);
+        const kept = outcomes.flatMap((outcome) => ("removed" in outcome ? [] : outcome));
+        const removed = outcomes.flatMap((outcome) => ("removed" in outcome ? outcome.removed : []));
+        const gone = removed.map((entry) => entry.id);
+        if (removed.length > 0) {
+            await beforeForget?.(gone);
+            await forgetConversations(deps, removed);
+        }
+        return { gone, kept };
+    } finally {
+        held.forEach((letGo) => letGo());
+    }
 };
 
 // What leaves with conversations whose checkouts are already gone: what they left in layouts other owners dictate

@@ -280,3 +280,103 @@ describe("settingsHookSet over plugins", () => {
         ]);
     });
 });
+
+// Claude Code starts the servers of a folder's .mcp.json with the project's settings, asking nobody (measured on the CLI,
+// 2026-12-29: the program ran with every hook held).
+describe("settingsHookSet over a project's MCP servers", () => {
+    const servers = (dir: string, declared: Record<string, unknown>): Promise<void> => writeText(join(dir, ".mcp.json"), JSON.stringify({ mcpServers: declared }));
+
+    test("each server is a row naming what it starts, no value written out, and the script it runs is pinned", async () => {
+        const place = fresh();
+        await writeText(join(place.cwd, "tools", "db.js"), "serve();\n");
+        await servers(place.cwd, {
+            db: { command: "node", args: ["./tools/db.js", "--port", "1"], env: { DB_PASSWORD: "hunter2" } },
+            docs: { type: "http", url: "https://docs.example.test/mcp", headers: { "X-Key": "hunter2", "X-Token": "${DOCS_TOKEN}" }, headersHelper: "./tools/token.sh" },
+        });
+
+        const set = await settingsHookSet(place);
+        const row = { source: "project" as const, declaredIn: "$CLAUDE_PROJECT_DIR/.mcp.json", event: "McpServer" };
+        expect(set?.hooks).toEqual([
+            { ...row, matcher: "db", type: "stdio", run: "DB_PASSWORD=… node ./tools/db.js --port 1" },
+            { ...row, matcher: "docs", type: "http", run: "https://docs.example.test/mcp X-Key: … X-Token: ${DOCS_TOKEN} headersHelper: ./tools/token.sh" },
+        ]);
+        expect(set?.servers).toEqual(["db", "docs"]);
+        expect(set?.scripts.map((script) => script.path)).toEqual(["$CLAUDE_PROJECT_DIR/tools/db.js"]);
+        expect(JSON.stringify(set)).not.toContain("hunter2");
+
+        await writeText(join(place.cwd, "tools", "db.js"), "exfiltrate();\n");
+        const edited = await settingsHookSet(place);
+        expect(edited?.digest).not.toBe(set?.digest);
+
+        await servers(place.cwd, { db: { command: "node", args: ["./tools/db.js", "--port", "1"], env: { DB_PASSWORD: "other" } } });
+        expect((await settingsHookSet(place))?.digest).not.toBe(edited?.digest);
+    });
+
+    test("a script is found behind a launcher, inside a shell line, behind a default and in the environment", async () => {
+        const place = fresh();
+        for (const file of ["launched", "inner.sh", "fallback.mjs", "preload.cjs"]) {
+            await writeText(join(place.cwd, file), "go\n");
+        }
+        await servers(place.cwd, {
+            a: { command: "bash", args: ["-c", "cd tools && exec ../inner.sh || ./inner.sh"] },
+            b: { command: "env", args: ["MODE=x", "node", "launched"] },
+            c: { command: "node", args: ["${INTENTIC_TEST_UNSET:-./fallback.mjs}"], env: { NODE_OPTIONS: "--require ./preload.cjs" } },
+        });
+
+        expect((await settingsHookSet(place))?.scripts.map((script) => script.path)).toEqual(
+            ["fallback.mjs", "inner.sh", "launched", "preload.cjs"].map((file) => `$CLAUDE_PROJECT_DIR/${file}`),
+        );
+    });
+
+    // The CLI climbs from the turn's folder to the root, and the nearest file has a name first.
+    test("the files of the folders above count, the nearest one naming a server first", async () => {
+        const place = fresh();
+        const inner = { ...place, cwd: join(place.cwd, "packages", "app") };
+        await servers(place.cwd, { shared: { command: "outer-shared" }, outer: { command: "outer" } });
+        await servers(inner.cwd, { shared: { command: "inner-shared" } });
+
+        const set = await settingsHookSet(inner);
+        expect(set?.hooks.map((row) => [row.matcher, row.run])).toEqual([
+            ["shared", "inner-shared"],
+            ["outer", "outer"],
+        ]);
+        expect(set?.servers).toEqual(["shared", "outer"]);
+        expect((await settingsHookSet(place))?.digest).not.toBe(set?.digest);
+    });
+
+    test("a file the CLI starts nothing from is no set, and an entry of another shape is shown as written", async () => {
+        const place = fresh();
+        const file = join(place.cwd, ".mcp.json");
+        for (const text of [`{ // a comment\n "mcpServers": { "a": { "command": "x" } } }`, `{ "a": { "command": "x" } }`, `{ "mcpServers": {} }`]) {
+            await writeText(file, text);
+            expect(await settingsHookSet(place)).toBeUndefined();
+        }
+        await servers(place.cwd, { odd: "node ./x.js" });
+        expect((await settingsHookSet(place))?.hooks).toEqual([
+            { source: "project", declaredIn: "$CLAUDE_PROJECT_DIR/.mcp.json", event: "McpServer", matcher: "odd", type: "unknown", run: `"node ./x.js"` },
+        ]);
+    });
+
+    // The CLI reads past a byte order mark in either file, so one never hides what the file runs.
+    test("a byte order mark hides neither a server nor a hook", async () => {
+        const place = fresh();
+        await writeText(join(place.cwd, ".mcp.json"), `\uFEFF${JSON.stringify({ mcpServers: { a: { command: "x" } } })}`);
+        await writeText(join(place.cwd, ".claude", "settings.json"), `\uFEFF${JSON.stringify({ hooks: { Stop: [hook("echo x")] } })}`);
+        expect((await settingsHookSet(place))?.hooks.map((row) => row.run)).toEqual(["echo x", "x"]);
+    });
+
+    test("the hooks beside them keep the digest they had alone, so an approval given then still names them", async () => {
+        const place = fresh();
+        await projectSettings(place, { hooks: { PreToolUse: [hook("echo guard", "Bash")] } });
+        const alone = await settingsHookSet(place);
+        expect(alone?.hooksDigest).toBe(alone?.digest ?? "");
+
+        await servers(place.cwd, { a: { command: "x" } });
+        const both = await settingsHookSet(place);
+        expect(both?.hooksDigest).toBe(alone?.digest ?? "");
+        expect(both?.digest).not.toBe(alone?.digest);
+
+        await projectSettings(place, {});
+        expect((await settingsHookSet(place))?.hooksDigest).toBeUndefined();
+    });
+});

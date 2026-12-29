@@ -34,7 +34,12 @@ export const useFieldStandIns = ({ selected, editing, values, kept, alarm, signI
         restoreSignIns(original, values);
     }
     // What an MCP tile's address asks of a client, read as it is typed: a sign-in turns its token box into a button.
-    const mcpAuth = reactive(useMcpAuth(() => (selected.value?.kind === `mcp` ? values[`url`] : undefined)));
+    const mcpAuth = reactive(
+        useMcpAuth(
+            () => (selected.value?.kind === `mcp` ? values[`url`] : undefined),
+            () => editing.value?.id,
+        ),
+    );
 
     const kindOf = (tile: CapabilityCatalogEntry, field: CapabilityField): FormStandIn | undefined => {
         if (readsWithConnection(tile, field)) {

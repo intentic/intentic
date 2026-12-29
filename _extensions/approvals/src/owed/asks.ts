@@ -1,7 +1,7 @@
 import type { Ask, ViewAskAction } from "@intentic/extension-api";
 import { type ApprovalSummary, type ApprovalUpsert, blockedGroups, type HookRequest } from "@intentic/sandbox-contract/schemas/approvals";
 import type { QueueSnapshot } from "./owed";
-import { hookSetSize, moduleSentence } from "../hookSet.js";
+import { hookLine, hookSetAsk, hookSetKind, hookSetNote, moduleSentence } from "../hookSet.js";
 import { passkeyCosignOf } from "../passkeyApprove";
 import { destinationOf, postOpening, refusedLength } from "../postText";
 import { waitingHooksOf } from "../useHookRequests";
@@ -131,20 +131,20 @@ const hooksBody = (request: HookRequest): string =>
     [
         ...request.hooks
             .filter((hook) => request.plugins === undefined || hook.type !== `module`)
-            .map((hook) => [hook.event, hook.matcher, hook.run].filter((part) => part !== undefined && part !== ``).join(`  `)),
+            .map(hookLine),
         ...(request.plugins ?? []).flatMap((plugin) => (plugin.module === undefined ? [] : [`${plugin.name}: ${moduleSentence(plugin.module)}`])),
     ].join(`\n`);
 
 const hooksAsk = (request: HookRequest, presses: AskPresses): Ask => ({
     id: `hooks:${request.digest}`,
     facet: `sandbox`,
-    kind: t(`approvalsView.hooks`),
-    title: t(`asks.hooksTitle`, { count: hookSetSize(request) }, hookSetSize(request)),
+    kind: hookSetKind(request),
+    title: hookSetAsk(request),
     context: t(`approvalsView.hooksFound`),
     body: hooksBody(request),
     icon: `shield`,
     since: request.seenAt,
-    note: t(`asks.hooksNote`),
+    note: hookSetNote(request),
     actions: [
         { label: t(`approvalsView.letThemRun`), icon: `check`, tone: `primary`, run: () => presses.letHooksRun(request.digest) },
         { label: t(`approvalsView.keepOff`), tone: `secondary`, run: () => presses.keepHooksOff(request.digest) },

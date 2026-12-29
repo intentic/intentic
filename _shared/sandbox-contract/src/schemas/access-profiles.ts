@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { entryId } from "./internal.js";
 import {
+    AccessEndedSchema,
     AccessFoldersSchema,
     type AgentAccess,
     AgentAccessSchema,
@@ -128,6 +129,7 @@ export const AccessProfileHolderSchema = z.object({
 });
 export const AccessProfileSavedSchema = SavedSchema.extend({
     holders: z.array(withLegacyTier(AccessProfileHolderSchema)).describe("The people holding it, with the tier each now has."),
+    ended: AccessEndedSchema.optional().describe("What went with the access of those the save lowered. Absent where nothing did."),
 });
 export type AccessProfileSaved = z.infer<typeof AccessProfileSavedSchema>;
 

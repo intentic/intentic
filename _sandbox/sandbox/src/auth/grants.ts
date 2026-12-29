@@ -242,7 +242,7 @@ export const grantsOf = ({ panelToken, agentToken, controlTokens, reachOfKey, ve
             if (holder.kind === "unreadable") {
                 return { verdict: "unavailable", detail: holder.detail };
             }
-            return holder.kind === "enrolled" ? { verdict: "ok", actor: toolActor("computer") } : UNAUTHORIZED;
+            return holder.kind === "enrolled" ? { verdict: "ok", actor: { ...toolActor("computer"), ...opt("files", holder.files) } } : UNAUTHORIZED;
         },
     },
 ];

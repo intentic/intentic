@@ -303,7 +303,7 @@ export const planHarnessTurn = async (
     };
     const surroundings = surroundingsOf(deps, input, context, tools);
     // Hooks in Claude Code's settings files, or in a plugin the image does not ship, that the owner has not approved in
-    // this form switch every hook off.
+    // this form switch every hook off, and the project's MCP servers wait for the same yes.
     const gated = await deps.perf.track("turn.plan.hooks", {}, () =>
         withSettingsHookGate(
             deps.config.historyRoot,

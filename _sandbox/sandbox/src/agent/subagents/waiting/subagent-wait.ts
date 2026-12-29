@@ -132,7 +132,14 @@ const asWait = (result: ToolResult, deps: SubagentMoveDeps): ToolResult => {
     }
     const outcome = RUN_OUTCOMES[waitOutcome ?? ""] ?? (run.state === "running" ? "running" : "finished");
     const returned =
-        rest.result === undefined ? undefined : fitRunResult(rest.result, { logsDir: deps.logsDir ?? join(HISTORY_ROOT, "logs") }, reportBoundOf(deps.conversationId), deps.resultChars);
+        rest.result === undefined
+            ? undefined
+            : fitRunResult(
+                  rest.result,
+                  { logsDir: deps.logsDir ?? join(HISTORY_ROOT, "logs"), conversationId: deps.conversationId },
+                  reportBoundOf(deps.conversationId),
+                  deps.resultChars,
+              );
     return { ...result, content: [{ type: "text", text: JSON.stringify({ outcome, ...rest, ...opt("result", returned) }) }, ...result.content.slice(1)] };
 };
 

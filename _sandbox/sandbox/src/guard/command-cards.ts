@@ -6,12 +6,20 @@ import type { GuardSubject } from "./command-guard.js";
 
 // WHAT THE COMMAND GATE'S CARD (guard/command-guard.ts) SHOWS OF A COMMAND, and what the agent is told of it.
 
-/** What the gate says of one command, however its card comes out. Pure. */
-export const commandWords = (program: string, { noun }: GuardSubject): AskWords => ({
-    doing: `running this ${noun}`,
+// The yes is kept for the folder too, so a conversation woken after its context was compacted is told which. A `cd` put in
+// front of the command would make it another one, asked about afresh. A script has no folder to choose.
+const sameCall = ({ noun, language }: GuardSubject, folder: string | undefined): string =>
+    folder === undefined || language !== "bash"
+        ? `Run it now with exactly the same ${noun}: the same tool and exactly the same text.`
+        : `Run it now with exactly the same ${noun}: the same tool, exactly the same text and the same folder, ${folder}. ` +
+          `If you are not in that folder, go there in a call of its own first, not in front of the ${noun}.`;
+
+/** What the gate says of one command, run in `folder`, however its card comes out. Pure. */
+export const commandWords = (program: string, subject: GuardSubject, folder: string | undefined): AskWords => ({
+    doing: `running this ${subject.noun}`,
     call: program,
     notYet: "It has not run yet",
-    again: `Run it now with exactly the same ${noun}: the same tool and exactly the same text.`,
+    again: sameCall(subject, folder),
     declinedSo: "it did not run",
     another: "look for another way to do the same thing",
 });

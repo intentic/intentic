@@ -6,7 +6,8 @@ import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
 import { noteAudit } from "../audit/audit-http.js";
 import type { Services } from "../composition.js";
-import { revokeHeld } from "../auth/members/revoke-held.js";
+import type { Member } from "../auth/auth.js";
+import { endedAnswer, endedTogether, revokeHeld } from "../auth/members/revoke-held.js";
 import { opt } from "../opt.js";
 import { revised, staleAs } from "../store/record-revision.js";
 import { holdersOf } from "./holders.js";
@@ -39,16 +40,13 @@ const refuseOrgProfile = async (services: AccessProfilesRoutesDeps, id: string):
 };
 
 // The people a profile holds, with the tier it makes for them, and what their browsers still hold of the access it was
-// before closed, as a re-grade closes it. A profile never manages (profileAccess), so its tier is never a maintainer's.
-const settleHolders = async (services: AccessProfilesRoutesDeps, id: string): Promise<AccessProfileSaved["holders"]> => {
+// before closed, as a re-grade closes it, with what went with it. `before` is the roster as it read until the save. A
+// profile never manages (profileAccess), so its tier is never a maintainer's.
+const settleHolders = async (services: AccessProfilesRoutesDeps, id: string, before: readonly Member[]): Promise<Pick<AccessProfileSaved, "holders" | "ended">> => {
     services.auth?.connections.revokeBots();
-    return (await services.members.list()).flatMap(({ email, tier, profile }) => {
-        if (profile !== id || tier === "maintainer") {
-            return [];
-        }
-        revokeHeld(services, email);
-        return [{ email: email.toLowerCase(), tier }];
-    });
+    const holders = (await services.members.list()).flatMap(({ email, tier, profile }) => (profile !== id || tier === "maintainer" ? [] : [{ email, tier }]));
+    const ended = await Promise.all(holders.map(({ email }) => revokeHeld(services, email, before.find((member) => member.email === email)?.tier)));
+    return { holders: holders.map(({ email, tier }) => ({ email: email.toLowerCase(), tier })), ...endedAnswer(endedTogether(ended)) };
 };
 
 const HOLDER_WORDS = { person: (name: string) => name, bot: (name: string) => `the service "${name}"`, role: (name: string) => `the role "${name}"` } as const;
@@ -75,9 +73,10 @@ export const createAccessProfilesRoutes = (services: AccessProfilesRoutesDeps) =
             if (refused !== undefined) {
                 throw new ORPCError("BAD_REQUEST", { message: refused });
             }
+            const before = await services.members.list();
             const revision = await services.accessProfiles.upsertAt(profile, base).catch(staleAs(errors.CONFLICT, AccessProfileSchema));
             noteAudit({ target: profile.id, details: { areas: profile.areas ?? "all", agents: profile.agents ?? "run" } });
-            return { ok: true as const, revision, holders: await settleHolders(services, profile.id) };
+            return { ok: true as const, revision, ...(await settleHolders(services, profile.id, before)) };
         }),
         hold: i.hold.handler(async ({ input: { role, profile: id }, context }) => {
             const left = (await services.accessProfiles.list()).filter((profile) => profile.origin === "sandbox" && profile.roles?.includes(role) === true);

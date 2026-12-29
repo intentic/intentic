@@ -8,7 +8,7 @@ import { defineDocument } from "../../store/evolution/documents.js";
 import { defineStep } from "../../store/evolution/state-steps.js";
 import { type JsonFile, ManifestUnreadableError } from "../../store/json-file.js";
 import { openEntries } from "../../store/open-document.js";
-import { granted, type Install, keyMaterialOf, syncOf, withoutFiles } from "./install-records.js";
+import { fileDigestOf, granted, type Install, keyMaterialOf, syncOf, withoutFiles } from "./install-records.js";
 
 /* THE SYNC ENROLLMENTS AS RELEASES BEFORE 1.468.0 KEEP THEM: a file of their own, one entry per key. Its rows are folded
    into the installs' records at boot, and it goes on being written from them, so a sandbox put back on an older release
@@ -62,11 +62,15 @@ export const syncFileProblem = async (historyRoot: string): Promise<ManifestUnre
 };
 
 // The records with exactly the file grants these rows hold: one on the install each row says it is (install-records.ts `granted`),
-// or on a record of its own, and none where an older release dropped the row.
+// or on a record of its own, and none where an older release dropped the row. That file never says who paired a computer: a row
+// that is still the grant its record holds, by its key and its token, keeps whoever the record names (paired-by.ts).
 const withRowsOf = (records: readonly Install[], rows: readonly SyncEnrollment[]): Install[] => {
     const keys = new Set(rows.map((row) => keyMaterialOf(row.key)));
     return rows.reduce<Install[]>(
-        (held, { tokenDigest, machine, enrolledAt, ...row }) => granted(held, { ...row, digest: tokenDigest, name: machine, at: enrolledAt }),
+        (held, { tokenDigest, machine, enrolledAt, ...row }) => {
+            const same = records.find((record) => fileDigestOf(record) === tokenDigest && record.files !== undefined && keyMaterialOf(record.files.key) === keyMaterialOf(row.key));
+            return granted(held, { ...row, mintedBy: same?.files?.mintedBy, digest: tokenDigest, name: machine, at: enrolledAt });
+        },
         records.flatMap((held) => (held.files === undefined || keys.has(keyMaterialOf(held.files.key)) ? [held] : withoutFiles(held))),
     );
 };

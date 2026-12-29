@@ -308,9 +308,34 @@ export type Member = z.infer<typeof MemberRowSchema>;
 export const memberRunsCommands = (member: Pick<Member, "tier" | "agents" | "tools">): boolean =>
     member.tier !== "maintainer" && memberAccess(member).agents !== "off" && !(member.tools?.shell === false && member.tools.code === false);
 
-// What every roster write answers: the roster after it.
+// What every roster write answers at least: the roster after it.
 export const MembersListSchema = z.object({ members: z.array(MemberSchema) });
 export type MembersList = z.infer<typeof MembersListSchema>;
+
+// (2026-12-29) What went with somebody's access when it was taken back or lowered, beside their sign-in, for whoever made the
+// change: until then a computer they had paired, and an agent working for them, went on as before and nobody was told.
+export const AccessEndedSchema = z.object({
+    computers: z
+        .array(z.string())
+        .optional()
+        .describe("The computers they had paired that this sandbox no longer lets in, by the name the devices list gave them. Absent means none."),
+    unnamed: z
+        .array(z.string())
+        .optional()
+        .describe(
+            "Computers still let in that nobody is named for, paired before this sandbox kept who pairs one or by nobody signed in. One of them may be theirs: `DELETE /system/authorized-key/{machine}` takes it back. Absent means none.",
+        ),
+    stopped: z
+        .array(z.string())
+        .optional()
+        .describe("The conversations whose running turn was working for them and was stopped, by id. Absent means none."),
+});
+export type AccessEnded = z.infer<typeof AccessEndedSchema>;
+
+// What a grant and a removal answer: the roster after it, and what ended with the access it took back. `ended` is absent
+// where nothing did, and from a sandbox that ends nothing beside the sign-in.
+export const MembersChangedSchema = MembersListSchema.extend({ ended: AccessEndedSchema.optional() });
+export type MembersChanged = z.infer<typeof MembersChangedSchema>;
 
 // GET /members: the roster, plus the owner, an identity fact the roster file never holds. Absent before the first
 // sign-in, on a loopback or test daemon.

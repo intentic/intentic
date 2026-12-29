@@ -256,8 +256,8 @@ export type ApprovalsList = z.infer<typeof ApprovalsListSchema>;
 // entryId, not a bare string: the id becomes a filename under .intentic/config/approvals/.
 export const ApprovalIdParamSchema = z.object({ id: entryId.describe("Which approval.") });
 
-/* WORKSPACE HOOKS: what Claude Code would run on a turn from its settings files and skill or subagent definitions, held
- * off until the owner approves that exact set by its digest. Never a workspace file: whoever can write the hooks must not
+/* WORKSPACE HOOKS: what Claude Code would run on a turn from its settings files and skill or subagent definitions, and the
+ * MCP servers the project's own files would start with it, held off until the owner approves that exact set by its digest. Never a workspace file: whoever can write the hooks must not
  * also be able to write their yes, so the record lives with the daemon and only the owner's routes below move it. */
 
 const hookDigest = z.string().regex(/^[0-9a-f]{64}$/);
@@ -273,18 +273,35 @@ export const SettingsHookSchema = z.object({
         .string()
         .optional()
         .describe(
-            "The skill, subagent or command whose frontmatter declares it, spelled like a script path. Absent when it comes from the settings.json of its source.",
+            "The skill, subagent or command whose frontmatter declares it, or the file that declares an MCP server, spelled like a script path. Absent when it comes from the settings.json of its source.",
         ),
-    event: z.string().describe("When it runs, in Claude Code's own words: before a tool, after one, when a prompt is sent, when a session starts."),
-    matcher: z.string().optional().describe("Which tools it is limited to, when it is limited at all."),
+    event: z
+        .string()
+        .describe(
+            "When it runs, in Claude Code's own words: before a tool, after one, when a prompt is sent, when a session starts. `McpServer` for an MCP server the project's own file (.mcp.json, .cursor/mcp.json) starts with every turn.",
+        ),
+    matcher: z.string().optional().describe("Which tools it is limited to, when it is limited at all. For an MCP server, its name."),
     type: z
         .string()
         .describe(
-            "What kind of hook it is: a shell command, an address it calls, a prompt it asks a model, or a module: a plugin's code that runs inside Claude Code itself.",
+            "What kind of hook it is: a shell command, an address it calls, a prompt it asks a model, or a module: a plugin's code that runs inside Claude Code itself. For an MCP server, how it is reached: `stdio`, `http`, `sse`.",
         ),
-    run: z.string().describe("Exactly what it runs: the command line, the address, the prompt."),
+    run: z
+        .string()
+        .describe("Exactly what it runs: the command line, the address, the prompt. A value an MCP server's entry writes out for a variable or a header is left out as `…`."),
 });
 export type SettingsHook = z.infer<typeof SettingsHookSchema>;
+
+// The event of an MCP server's row, which has none of its own.
+export const MCP_SERVER_EVENT = "McpServer";
+const SERVER_SAID = "MCP server ";
+
+/** A row of a set on one line, as a list of many says it: when it runs, which tools it is limited to, and what it runs. */
+export const hookSaid = ({ event, matcher, run }: SettingsHook): string =>
+    event === MCP_SERVER_EVENT ? `${SERVER_SAID}${matcher ?? "*"}: ${run}` : `${event}${matcher === undefined ? "" : ` (${matcher})`}: ${run}`;
+
+/** Whether such a line is an MCP server's. */
+export const saysServer = (line: string): boolean => line.startsWith(SERVER_SAID);
 
 export const HookScriptSchema = z.object({
     path: z
@@ -342,14 +359,16 @@ export type HookMarketplace = z.infer<typeof HookMarketplaceSchema>;
 
 export const HookRequestSchema = z.object({
     digest: hookDigest.describe(
-        "The set's fingerprint: every hook as declared plus the bytes of every file they run. Approving it approves exactly this, and nothing that differs from it by a character.",
+        "The set's fingerprint: every hook and MCP server as declared plus the bytes of every file they run. Approving it approves exactly this, and nothing that differs from it by a character.",
     ),
     seenAt: z.number().describe("When a turn first found this set, in milliseconds."),
     conversationId: z.string().optional().describe("The conversation whose turn found it, when one did."),
     hooks: z
         .array(SettingsHookSchema)
-        .describe("Every hook in the set. Until it is approved, turns run with all of them off, and so with every other hook the agent would load."),
-    scripts: z.array(HookScriptSchema).describe("The files those hooks run by name, and a plugin module's code, which the approval pins byte for byte."),
+        .describe(
+            "Every hook and project MCP server in the set. Until it is approved, turns start with only the sandbox's own MCP servers and run with every hook the agent would load off, unless these very hooks were approved before the servers beside them were there.",
+        ),
+    scripts: z.array(HookScriptSchema).describe("The files those hooks and servers run by name, and a plugin module's code, which the approval pins byte for byte."),
     plugins: z
         .array(HookPluginSchema)
         .optional()

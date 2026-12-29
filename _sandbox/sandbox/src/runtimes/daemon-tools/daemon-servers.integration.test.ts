@@ -155,6 +155,16 @@ test("an open turn reaches the daemon's servers through the door, each answering
     expect(await paged.toolsOf("ui")).toContain("show_page");
 });
 
+test("a page is shown from no file outside the folders of the turn's role", async () => {
+    const context = cardless();
+    const held = { ...context, base: { ...context.base, policy: { roleScope: { cwd: ROOT, fence: ["support"], sandbox: true } } } };
+    const door = doorFor({ input, context: held, role: OPEN, granted: [], settings: PAGES_ON });
+    expect(await door.call("ui", "show_page", { title: "Pay", path: "finance/pay.html" })).toContain(
+        "finance/pay.html: This role works inside support",
+    );
+    expect(await door.call("ui", "show_page", { title: "Ours", path: "support/a.html" })).toContain("There is no file");
+});
+
 test("a role's powers withhold exactly what they withhold from the Claude loop's in-process servers", async () => {
     const children = unstubbed<ChildSupervisor>("children", {});
     const roles = [OPEN, restricted({ files: "none" }), restricted({ shell: false }), restricted({ delegate: false })];

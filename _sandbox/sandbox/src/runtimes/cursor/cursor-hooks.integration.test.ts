@@ -183,7 +183,8 @@ test("a hook the daemon cannot answer refuses a live turn's call, and lets any o
 test("a role's folders hold on Cursor's search and listing as on its reads", async () => {
     const { hooks, ask } = await startHooks();
     const scope = { cwd: "/w", fence: ["notes"], sandbox: true };
-    const retire = hooks.register(hookedTurn({ scope: { ...scope, start: "/w/notes" } }));
+    const terminal = { session: "agent-0a1b2c3d", sessionId: "0a1b2c3d-1111", envKeys: [] };
+    const retire = hooks.register(hookedTurn({ scope: { ...scope, start: "/w/notes" }, terminal }));
     const search = (tool_name: string, tool_input: object) => ask("pre-tool", { ...MINE, tool_name, tool_input });
     const outside = refusedOnAccountOf("This role works inside notes");
     expect(await search("Grep", { pattern: "/w/finance" })).toEqual({});
@@ -191,6 +192,9 @@ test("a role's folders hold on Cursor's search and listing as on its reads", asy
     expect(await search("Grep", { pattern: "x", file_path: "../finance" })).toEqual(outside);
     expect(await search("List", { file_path: "/w/finance" })).toEqual(outside);
     expect(await ask("read", { ...MINE, file_path: "../finance/pay.md", content: "x" })).toMatchObject({ permission: "deny" });
+    expect(await search("Grep", { pattern: "x", file_path: "/history/worktrees" })).toEqual(outside);
+    expect(await search("Grep", { pattern: "x", file_path: "/history/logs/raw-output/agent-0a1b2c3d-%1.log" })).toEqual({});
+    expect(await search("Grep", { pattern: "x", file_path: "/history/logs/raw-output/agent-99999999-%1.log" })).toEqual(outside);
     retire();
     hooks.register(hookedTurn({ scope }));
     expect(await search("Grep", { pattern: "x" })).toEqual(outside);

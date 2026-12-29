@@ -1427,7 +1427,8 @@ export const createFleet = (
             // The stamp goes with the marker: back on the board, the live probe answers for it again.
             const restoring = [...new Set(ids)].flatMap((id) => {
                 const candidate = entries.get(id);
-                if (candidate === undefined) {
+                // One being deleted stays filed until it is gone: the door that asked says so (retire-hold.ts DELETING_WORDS).
+                if (candidate === undefined || conversations.deleting(id)) {
                     return [];
                 }
                 const { archivedAt: _archived, archivedStanding: _stamped, ...live } = candidate;

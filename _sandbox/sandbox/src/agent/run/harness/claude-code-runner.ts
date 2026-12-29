@@ -42,7 +42,7 @@ import { toolResultHooks } from "../../tools/tool-result-hooks.js";
 import { secretCommandHooks } from "../../tools/agent-secrets.js";
 import { commandGateHooks } from "../../../guard/command-guard.js";
 import { createTurnTaint, publishTurnTaint, type TurnTaint } from "../../../guard/turn-taint.js";
-import { roleScopeHooks } from "../../../roles/role-scope.js";
+import { fileRefusalOf, roleScopeHooks } from "../../../roles/role-scope.js";
 import { toolAllowlistHooks } from "../../tools/tool-allowlist.js";
 import { coinedTokenHooks } from "../../../privacy/gateway/coined-calls.js";
 import { jsExecutionServer } from "../../../execution/js-tool.js";
@@ -213,6 +213,9 @@ const turnSettings = (request: HarnessRequest): Exclude<NonNullable<Options["set
     ...pinnedRouting(turnEnv(request)),
     ...(request.spec.fast === true ? { fastMode: true, fastModePerSessionOptIn: true } : {}),
     ...(request.policy.settingsHooks?.held === true ? { disableAllHooks: true } : {}),
+    // A role that may run no command starts none of the project's MCP servers; the ones held for the owner's yes are kept
+    // out below, with every other server the daemon did not hand over (`strictMcpConfig`).
+    ...(Array.isArray(request.policy.settingsHooks?.servers) ? { disabledMcpjsonServers: [...request.policy.settingsHooks.servers] } : {}),
 });
 
 // Refuses from a PreToolUse hook, which runs even under bypassPermissions where canUseTool is never asked.
@@ -465,9 +468,10 @@ const baseOptions = (
         abortController,
         // Loads the workspace's .claude/ config: skills, subagents, settings, hooks, .mcp.json; else none. Not the
         // owner's standing rules — those are composed for every runtime alike (workspace-memory.ts), so a CLAUDE.md
-        // this still picks up is a repo's own file, not this product's memory. Its hooks run only once the owner
-        // approved them (guard/hooks/hook-approvals.ts).
+        // this still picks up is a repo's own file, not this product's memory. Its hooks run and its MCP servers start
+        // only once the owner approved them (guard/hooks/hook-approvals.ts).
         settingSources: ["user", "project"],
+        ...(request.policy.settingsHooks?.servers === "held" ? { strictMcpConfig: true } : {}),
         settings: turnSettings(request),
         env: { ...turnEnv(request), ...profileLoopEnv(loopTurnOf(request)), ...localTimeoutEnv(request.spec.timeouts) },
         // Hooks fire under bypassPermissions and for subagents: tmux wraps every Bash command, installs redirect to the
@@ -630,6 +634,7 @@ const askServer = (
                       cards: request.hooks.cards,
                       signal: request.signal,
                       answered: (answered) => syncOnAnswer(conversations, request, push, shell, answered),
+                      refusal: fileRefusalOf(request.policy.roleScope, "Read"),
                   },
         loading: toolLoadingOf(request.policy.toolHotSet, request.spec.harnessProfile),
         ask: {

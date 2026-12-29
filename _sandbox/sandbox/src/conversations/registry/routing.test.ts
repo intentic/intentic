@@ -2,7 +2,7 @@ import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
 import type { PersistedAgent } from "./agents-store.js";
 import { conversationEntry } from "./agents-store.testing.js";
-import { routingFor, sessionFor } from "./routing.js";
+import { cutSessionFor, routingFor, sessionFor } from "./routing.js";
 
 // The one rule for which account a conversation's turn runs on. Every daemon path that routes a turn (the decision's
 // latch, the registry's profile write, a press, a queued batch) reads it, so its edges are pinned here by value.
@@ -97,5 +97,21 @@ describe("the session a turn continues", () => {
     it("is the one a sender names only for a conversation not on record yet, such as a past session resumed from the history menu", () => {
         expect(sessionFor(held, { conversationId: "c2", sessionId: "sess-past" })).toBe("sess-past");
         expect(sessionFor(held, { conversationId: "c2" })).toBeUndefined();
+    });
+});
+
+describe("the session a run cut by a restart had reached", () => {
+    const held = recorded(profile, "sess-held");
+
+    it("goes on where the run did, whatever session the record names, on the runtime and account the conversation runs on", () => {
+        expect(cutSessionFor(held, { conversationId: "c1", sessionId: "sess-cut" })).toBe("sess-cut");
+        expect(cutSessionFor(recorded(profile, undefined), { conversationId: "c1", agent: "claude", account: "held", sessionId: "sess-cut" })).toBe("sess-cut");
+        // Not on record: nothing says who minted it but the run that reached it.
+        expect(cutSessionFor(held, { conversationId: "c2", sessionId: "sess-cut" })).toBe("sess-cut");
+    });
+
+    it("is none on another provider or another account, and none where the run had reached none", () => {
+        expect(cutSessionFor(held, { conversationId: "c1", agent: "codex", sessionId: "sess-cut" })).toBeUndefined();
+        expect(cutSessionFor(held, { conversationId: "c1", account: "other", sessionId: "sess-cut" })).toBeUndefined();
     });
 });

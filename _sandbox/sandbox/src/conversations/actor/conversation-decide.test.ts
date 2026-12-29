@@ -43,6 +43,10 @@ const idle = (turn: Partial<ConversationState["turn"]> = {}, held = 0): Conversa
 // A run's turn before it begins, while it runs, and after it has settled.
 const starting = (): ConversationState => ({ ...idle(), phase: { kind: "starting", run: "run-1" } });
 const carried = (): ConversationState => ({ ...running(), phase: { kind: "running", run: "run-1", startedAt: 1_000, parked: [], stopping: undefined } });
+// The same run once a stop landed on it, and its journal row before and after.
+const stoppedRun = (stopping: StopEnding = "stopped"): ConversationState => ({ ...running(), phase: { kind: "running", run: "run-1", startedAt: 1_000, parked: [], stopping } });
+const CARRIED_FLIGHT: JournalledTurn = { ...IN_FLIGHT, run: { id: "run-1" } };
+const STOPPED_FLIGHT: JournalledTurn = { ...IN_FLIGHT, run: { id: "run-1", stopped: true } };
 const closing = (): ConversationState => ({ ...idle(), phase: { kind: "closing", run: "run-1" } });
 const rewinding = (): ConversationState => ({ ...idleConversation(), phase: { kind: "rewinding" } });
 // A stopped turn the ladder is booked to retry, as the resume pass holds it.
@@ -388,6 +392,52 @@ const rows: readonly Row[] = [
         from: running({ stopping: "stopped" }),
         event: { kind: "stop", ending: "dismissed" },
         to: running({ stopping: "stopped" }),
+        effects: [],
+    },
+    {
+        name: "a stop is written onto its run's journal row as it lands, ahead of the unwind",
+        from: { ...carried(), journal: { run: "run-1", entry: CARRIED_FLIGHT, written: true } },
+        event: { kind: "stop", ending: "stopped" },
+        to: { ...stoppedRun(), journal: { run: "run-1", entry: STOPPED_FLIGHT, written: true } },
+        effects: [{ kind: "journal-written", entry: STOPPED_FLIGHT }, { kind: "broadcast" }],
+    },
+    {
+        // Its words go back to the queue: a boot in between sends the turn again, as it always did.
+        name: "a turn called back unsent leaves its journal row as it was",
+        from: { ...carried(), journal: { run: "run-1", entry: CARRIED_FLIGHT, written: true } },
+        event: { kind: "stop", ending: "unsent" },
+        to: { ...stoppedRun("unsent"), journal: { run: "run-1", entry: CARRIED_FLIGHT, written: true } },
+        effects: BROADCAST,
+    },
+    {
+        // The row of a run that ended while its record is still being written, under a turn no journal holds.
+        name: "a stop leaves an earlier run's journal row alone",
+        from: { ...carried(), journal: { run: "run-0", entry: { ...IN_FLIGHT, run: { id: "run-0" } }, written: true } },
+        event: { kind: "stop", ending: "stopped" },
+        to: { ...stoppedRun(), journal: { run: "run-0", entry: { ...IN_FLIGHT, run: { id: "run-0" } }, written: true } },
+        effects: BROADCAST,
+    },
+    {
+        name: "a stopped run's journal row keeps the stop through every later version of it",
+        from: { ...stoppedRun(), journal: { run: "run-1", entry: STOPPED_FLIGHT, written: true } },
+        event: { kind: "journalled", run: "run-1", entry: { ...CARRIED_FLIGHT, sessionId: "s-1" } },
+        to: { ...stoppedRun(), journal: { run: "run-1", entry: { ...STOPPED_FLIGHT, sessionId: "s-1" }, written: true } },
+        effects: [{ kind: "journal-written", entry: { ...STOPPED_FLIGHT, sessionId: "s-1" } }],
+    },
+    {
+        name: "a turn a boot finds stopped is filed as stopped, not as cut short",
+        from: idle(),
+        event: { kind: "cut-stopped" },
+        entry: { ...ENTRY, ending: { kind: "interrupted" } },
+        to: idle(),
+        effects: [{ kind: "entry-stopped" }, { kind: "persist" }, { kind: "broadcast" }],
+    },
+    {
+        name: "a turn begun since keeps its card from a stop the restart cut",
+        from: running(),
+        event: { kind: "cut-stopped" },
+        entry: { ...ENTRY, ending: { kind: "interrupted" } },
+        to: running(),
         effects: [],
     },
     { name: "a stop with no live turn says nothing", from: idle(), event: { kind: "stop", ending: "stopped" }, to: idle(), effects: [] },

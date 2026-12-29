@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AccessProfile } from "@intentic/sandbox-contract/schemas/access-profiles";
 import type { OrgPolicy } from "@intentic/sandbox-contract/schemas/organisation";
+import { pino } from "pino";
 import { followOrgAccess } from "../../access/org-access.js";
 import { createPrincipalChain } from "../../access/principal-chain.js";
 import { createDomainEvents } from "../../seams/domain-events.js";
@@ -95,6 +96,7 @@ test("an organisation's change closes what the holders' browsers hold, and nobod
         wsTickets: createWsTickets(),
         mediaTickets: createMediaTickets(),
         events: createDomainEvents(() => undefined),
+        logger: pino({ level: "silent" }),
     });
     await follow(orgSays([WIDE]));
     await follow(orgSays([WIDE]));

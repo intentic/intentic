@@ -1,9 +1,11 @@
 import type { SubagentStatus } from "@intentic/sandbox-contract/schemas/terminal";
 import { listSubagentSessions } from "../agent/subagents/subagents.js";
+import { awaitingJobs } from "../agent/tools/jobs/background-jobs.js";
 import { armedWatcherCount } from "../agent/verification/watchers.js";
 import type { Services } from "../composition.js";
 import { runningWorkflows } from "../workflows/workflow-runner.js";
 import { subagentRunning } from "../conversations/actor/subagent-roster.js";
+import { sharedTitleOf } from "../conversations/seal/seal-family.js";
 import { holdName, workHolds } from "../seams/restart/work-holds.js";
 
 // IS THE SANDBOX BUSY? ONE ANSWER, ASKED FOR A PURPOSE (2026-10-05). Four places each kept their own: the automatic
@@ -11,7 +13,7 @@ import { holdName, workHolds } from "../seams/restart/work-holds.js";
 // watches; the device rebuild for turns only, so it could cut a land or a workflow step the update waited out; the
 // host's keeper signal counted live sessions. What differs now is the purpose, and each difference is stated below.
 
-export type WorkKind = "turn" | "land" | "subagent" | "parked-subagent" | "workflow" | "watch" | "extension";
+export type WorkKind = "turn" | "job" | "land" | "subagent" | "parked-subagent" | "workflow" | "watch" | "extension";
 
 interface WorkItem {
     readonly kind: WorkKind;
@@ -20,17 +22,19 @@ interface WorkItem {
 }
 
 // - restart: this container restarts (an automatic update, a device rebuild, the host's keeper mending a broken
-//   tunnel). It cuts a turn, a land, a running subagent, a workflow's step, and the work held in flight by an extension
+//   tunnel). It cuts a turn, a background command whose end an agent waits for (2026-12-29: the watch on it comes back, the
+//   command does not), a land, a running subagent, a workflow's step, and the work held in flight by an extension
 //   (`api.work.hold`, 2026-11-26) or an app being installed (seams/restart/work-holds.ts). A parked subagent (pending, blocked on
 //   a question, paused on a spent allowance) waits across a restart as it waits anyway, and an armed watch is journalled
-//   and restored at boot (restoreWatchers), so neither holds it.
+//   and restored at boot (restoreWatchers), so neither holds it; nor does a command left running for the person, which is
+//   theirs to start again and may never end.
 // - idle-stop: the machine stops until somebody visits. Everything a restart cuts, plus what only this daemon's own
 //   clock moves on: a parked subagent's booked re-run or its start when memory frees, and an armed watch's next check.
 //   Stopping under either is how it silently never happens. A time an agent set itself is neither: it is a promised wake
 //   (promised-wakes.ts), so the machine may sleep until shortly before it.
 type WorkPurpose = "restart" | "idle-stop";
 
-const RESTART: ReadonlySet<WorkKind> = new Set<WorkKind>(["turn", "land", "subagent", "workflow", "extension"]);
+const RESTART: ReadonlySet<WorkKind> = new Set<WorkKind>(["turn", "job", "land", "subagent", "workflow", "extension"]);
 const WAITS_FOR: Readonly<Record<WorkPurpose, ReadonlySet<WorkKind>>> = {
     restart: RESTART,
     "idle-stop": new Set<WorkKind>([...RESTART, "parked-subagent", "watch"]),
@@ -41,6 +45,8 @@ type WorkingNowDeps = Pick<Services, "agents" | "conversations">;
 // Everything in flight, by kind, read off the actors and the runners at one moment.
 export interface WorkSnapshot {
     readonly turns: readonly string[];
+    // The conversations with no turn that wait on a background command still running.
+    readonly jobs: readonly string[];
     readonly lands: readonly string[];
     readonly subagents: readonly { readonly status: SubagentStatus; readonly name: string }[];
     readonly workflows: readonly string[];
@@ -65,13 +71,24 @@ const activeNames = (agents: WorkingNowDeps["agents"], ids: readonly string[]): 
     return names;
 };
 
-export const snapshotOf = ({ agents, conversations }: WorkingNowDeps, except?: string): WorkSnapshot => ({
+// A conversation waiting on a background command, said apart from one at work: by its title, where that is everybody's to
+// read, and never by the command, which is not. One that has a turn is named for it already.
+const jobNames = ({ agents, conversations }: WorkingNowDeps, except: string | undefined): string[] => {
+    const turns = conversations.inFlightIds();
+    return awaitingJobs(conversations).flatMap((id) => {
+        const entry = id === except || turns.includes(id) ? undefined : agents.entry(id);
+        return entry === undefined || entry.archivedAt !== undefined ? [] : [`${sharedTitleOf(entry) ?? id} (background command)`];
+    });
+};
+
+export const snapshotOf = (deps: WorkingNowDeps, except?: string): WorkSnapshot => ({
     turns: activeNames(
-        agents,
-        conversations.inFlightIds().filter((id) => id !== except),
+        deps.agents,
+        deps.conversations.inFlightIds().filter((id) => id !== except),
     ),
-    lands: activeNames(agents, conversations.landingIds()),
-    subagents: listSubagentSessions(conversations)
+    jobs: jobNames(deps, except),
+    lands: activeNames(deps.agents, deps.conversations.landingIds()),
+    subagents: listSubagentSessions(deps.conversations)
         .filter((session) => session.id !== except)
         .map((session) => ({
             status: session.status,
@@ -88,6 +105,7 @@ export const workOf = (snapshot: WorkSnapshot, purpose: WorkPurpose): WorkItem[]
         status === "running" ? "subagent" : subagentRunning({ status }) ? "parked-subagent" : undefined;
     const items: WorkItem[] = [
         ...snapshot.turns.map((name) => ({ kind: "turn" as const, name })),
+        ...snapshot.jobs.map((name) => ({ kind: "job" as const, name })),
         ...snapshot.lands.map((name) => ({ kind: "land" as const, name })),
         ...snapshot.subagents.flatMap(({ status, name }) => {
             const kind = subagentKind(status);

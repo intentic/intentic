@@ -123,3 +123,61 @@ test("a turn in its own checkout is judged by that checkout's links, and by ever
     expect(await read(join(root, "finance/pay.md"), byCwd)).toContain("finance/pay.md");
     expect(await refusalOf(byCwd, "Grep", { pattern: "x", path: base })).toContain(`${worktree}/support`);
 });
+
+test("a link to where the workspace is held again is judged as that place, wherever the link is", async () => {
+    const history = join(base, "history");
+    const kept = join(history, "logs/raw-output/mcp-c1-9f1c7c1e-6f0e-4b39-9f0a-1d2e3f405162.log");
+    await Promise.all([file(join(history, "worktrees/c2/finance/pay.md")), file(kept)]);
+    await link(join(history, "worktrees/c2"), join(root, "support/other"));
+    await link(kept, join(root, "support/kept.log"));
+    await link(join(history, "worktrees"), join(base, "aside"));
+    await file(join(root, ".agents/skills/desk/SKILL.md"));
+    await link(join(root, ".agents/skills/desk"), join(base, "home/skills/desk"));
+    await file(join(root, ".intentic/records/sessions/a.jsonl"));
+    await link(join(root, ".intentic/records/sessions"), join(base, "home/sessions"));
+    await link(join(root, "finance"), join(base, "elsewhere"));
+    const held = scope(["support"], { copies: { history, conversationId: "c1" } });
+
+    expect(await read("other/finance/pay.md", held)).toContain("support/other/finance/pay.md (a link to");
+    expect(await refusalOf(held, "Grep", { pattern: "x", path: "other" })).toContain("inside support");
+    expect(await refusalOf(held, "Glob", { pattern: "other/**" })).toContain("inside support");
+    expect(await refusalOf(held, "Write", { file_path: "other/finance/new.md" })).toContain("inside support");
+    expect(await read("kept.log", held)).toBeUndefined();
+    expect(await read(join(base, "aside/c2/finance/pay.md"), held)).toContain("inside support");
+    // The daemon's own link into the workspace, a skill's folder, stays as it was; another, or a climb from where one of the
+    // daemon's leads, is the folder it ends in.
+    expect(await read(join(base, "home/skills/desk/SKILL.md"), held)).toBeUndefined();
+    expect(await read(join(base, "elsewhere/pay.md"), held)).toContain("finance/pay.md: This role works inside support");
+    expect(await read(`${base}/home/sessions/../../../finance/pay.md`, held)).toContain("finance/pay.md: This role works inside support");
+    expect(await read(`${base}/home/sessions/../../../support/a.md`, held)).toBeUndefined();
+});
+
+// A hosted machine keeps both on its one volume, /data, and links /work and /history there (docker-entrypoint.sh).
+test("the workspace and the history volume are judged by where they are kept, too, when they are links there", async () => {
+    const data = join(base, "data");
+    await Promise.all(
+        ["work/support/a.md", "work/finance/pay.md", "history/worktrees/c1/support/a.md", "history/worktrees/c2/support/a.md"].map((path) =>
+            file(join(data, path)),
+        ),
+    );
+    await link("../finance", join(data, "history/worktrees/c1/support/books"));
+    const [work, history] = [join(base, "linked/work"), join(base, "linked/history")];
+    await link(join(data, "work"), work);
+    await link(join(data, "history"), history);
+    const held = scope(["support"], {
+        cwd: work,
+        start: join(work, "support"),
+        checkout: { root: work, worktree: join(history, "worktrees/c1"), mirrors: [] },
+        copies: { history, conversationId: "c1" },
+    });
+
+    expect(await read(join(data, "work/support/a.md"), held)).toBeUndefined();
+    expect(await read(join(data, "work/finance/pay.md"), held)).toContain("finance/pay.md: This role works inside support");
+    expect(await read(join(data, "work/support/books/pay.md"), held)).toContain("a link to finance/pay.md");
+    expect(await read(join(data, "history/worktrees/c1/support/a.md"), held)).toBeUndefined();
+    expect(await read(join(data, "history/worktrees/c1/finance/pay.md"), held)).toContain("finance/pay.md: This role works inside support");
+    expect(await read(join(data, "history/worktrees/c2/support/a.md"), held)).toContain("inside support");
+    expect(await read(join(history, "worktrees/c2/support/a.md"), held)).toContain("inside support");
+    expect(await refusalOf(held, "Grep", { pattern: "x", path: data })).toContain("inside support");
+    expect(await refusalOf(held, "Grep", { pattern: "x", path: join(data, "work/support") })).toBeUndefined();
+});

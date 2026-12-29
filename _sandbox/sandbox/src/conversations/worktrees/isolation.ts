@@ -10,6 +10,7 @@ import { shellQuote } from "@intentic/sandbox-run/quote";
 import { walkDirs } from "../../workspace/layout/dir-walk.js";
 import { repositoryOf } from "../../store/git/git-dir.js";
 import type { Logger } from "pino";
+import type { JailAccess } from "../../agent/tools/jobs/jailed/jail-access.js";
 import { promisify } from "node:util";
 import { detachedStamp } from "../../seams/workload-stamp.js";
 import { DEPENDENCY_DIRS, PACKAGE_STORE } from "../../workload/worktree-paths.js";
@@ -253,6 +254,9 @@ export const mirroredDirs = async (main: string, worktree: string, { intoNestedR
 export interface TurnPlacement {
     readonly plan: IsolationPlan;
     readonly anchor?: IsolationAnchor;
+    // What the conversation could reach as a jail was made for this turn, which a background job left in it is held to
+    // (agent/tools/jobs/jailed/). Absent outside a jail, and where it could not be read.
+    readonly access?: JailAccess;
 }
 
 export interface IsolationAnchor {
@@ -292,6 +296,11 @@ export const ownWorktree = (isolation: TurnPlacement | undefined): isolation is 
 // Where the daemon hands an anchored turn files it must read at the same path (the Bash tool's command files, the MCP
 // config, background job dirs): a fenced sandbox's own temp dir, an agent domain's, else the daemon's own.
 export const handoffDirOf = (anchor: IsolationAnchor | undefined): string | undefined => anchor?.sandbox?.tmp ?? anchor?.domain?.tmp;
+
+// Every folder made for this turn alone that it is pointed at files in: the one above, and a fenced sandbox's own logs,
+// where what its commands printed is kept whole (turn-sandbox.ts sandboxEnv).
+export const handedDirsOf = (anchor: IsolationAnchor | undefined): string[] =>
+    [handoffDirOf(anchor), anchor?.sandbox === undefined ? undefined : dirname(anchor.sandbox.terminalLogs)].filter((dir) => dir !== undefined);
 
 // Resolves only once the mounts are actually up, so no caller can hand work to a half-built namespace. Rejects rather
 // than degrading: the capability was already probed, so a failure here is a real fault.

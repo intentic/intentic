@@ -8,6 +8,7 @@ import { requires } from "@intentic/testing/requires";
 import { createApp } from "../../../app.js";
 import { services } from "../../../harness/route-services.testing.js";
 import { diskTree } from "../../disk-tree.testing.js";
+import { makePipe, unlessWaitingOn } from "../../named-pipe.testing.js";
 import { workspacePaths } from "../../workspace.js";
 import { fakeFiles } from "../../workspace-slice.testing.js";
 import { statWorkspaceFileSize } from "../workspace-files.js";
@@ -215,6 +216,17 @@ describe("a picture only Safari draws", () => {
         for (const name of ["notes.md", "broken.wav", "broken.avi", "broken.tif", "drawing.tif"]) {
             expect([name, await playableMedia(root, join(root, name))]).toEqual([name, undefined]);
         }
+    });
+
+    // Under every kind of name, since each is another reader: the daemon's own look at a TIFF, ImageMagick or ffmpeg.
+    test("a named pipe wearing a playable name, or a link to one, has no rendition, and nothing waits on it", async () => {
+        const root = await diskTree({ "linked.tif": { link: "scan.tif" }, "linked.wav": { link: "take.wav" } });
+        const pipes = ["scan.tif", "take.wav", "clip.avi"].map((name) => makePipe(join(root, name)));
+        const app = createApp(services({ workspace: workspacePaths(root), files: fakeFiles({ size: statWorkspaceFileSize }) }));
+        const answers = Promise.all(
+            ["scan.tif", "linked.tif", "take.wav", "linked.wav", "clip.avi"].map(async (name) => (await app.request(`/workspace/media?path=${name}&playable=1`)).status),
+        );
+        expect(await unlessWaitingOn(pipes, answers)).toEqual([415, 415, 415, 415, 415]);
     });
 
     test.skipIf(!magick.runs)(magick.title("a HEIC is rendered upright, turned once though both its irot and its EXIF say to"), async () => {

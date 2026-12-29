@@ -1,7 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { appendRunFile, makeRunDir, readRunFile, renameRunFile, writeRunFile, writeRunFiles } from "./run-files.js";
+import { mkfifoSync } from "./jailed/mkfifo.testing.js";
+import { appendRunFile, makeNamedRunDir, makeRunDir, readRunFile, removeRunFile, renameRunFile, runDirThere, runFileThere, writeRunFile, writeRunFiles } from "./run-files.js";
 
 // A fenced turn owns its capture dirs as root owns them, so whatever the daemon writes or reads there must not follow a
 // link the turn planted, at the file's own name or in place of the dir.
@@ -76,4 +77,50 @@ test("writeRunFiles writes several files under one directory open and refuses a 
 test("a run's dir is its owner's alone", async () => {
     const run = await makeRunDir(scratch());
     expect(statSync(run).mode & 0o777).toBe(0o700);
+});
+
+// The daemon's one thread would wait on it for a writer, or a reader, that never comes.
+test("a pipe planted at a file's name is refused at once, and is no file that is there", async () => {
+    const run = scratch();
+    mkfifoSync(join(run, "status"));
+    expect(() => readRunFile(run, "status")).toThrow();
+    expect(() => writeRunFile(run, "status", "0\n")).toThrow();
+    await expect(writeRunFiles(run, [{ name: "status", content: "0\n" }])).rejects.toThrow();
+    expect(runFileThere(run, "status")).toBe(false);
+});
+
+test("taking a file out of a run's dir takes a link planted there, never what it points at", () => {
+    const run = scratch();
+    const kept = join(scratch(), "kept");
+    writeFileSync(kept, "root's own\n");
+    symlinkSync(kept, join(run, "input-wait"));
+    removeRunFile(run, "input-wait");
+    removeRunFile(run, "input-wait");
+    expect([readdirSync(run), readFileSync(kept, "utf8")]).toEqual([[], "root's own\n"]);
+});
+
+test("in a jail's dir, a link in place of any dir above a run's is not walked through, by a read, a write or a new dir", async () => {
+    const jail = (): string => {
+        const dir = join(scratch(), "sandbox-0a1b2c3d");
+        mkdirSync(join(dir, "tmp"), { recursive: true });
+        return dir;
+    };
+    const [mine, theirs] = [jail(), jail()];
+    const run = await makeRunDir(join(mine, "tmp"));
+    writeRunFile(run, "out", "mine\n");
+    expect([runDirThere(run), readRunFile(run, "out").text]).toEqual([true, "mine\n"]);
+
+    const name = "intentic-run-job-1";
+    await makeNamedRunDir(join(theirs, "tmp", name));
+    writeRunFile(join(theirs, "tmp", name), "out", "theirs\n");
+    renameSync(join(mine, "tmp"), join(mine, "aside"));
+    symlinkSync(join(theirs, "tmp"), join(mine, "tmp"));
+    const through = join(mine, "tmp", name);
+    expect([runDirThere(through), runFileThere(through, "out")]).toEqual([false, false]);
+    expect(() => readRunFile(through, "out")).toThrow();
+    expect(() => writeRunFile(through, "out", "changed\n")).toThrow();
+    await expect(makeRunDir(join(mine, "tmp"))).rejects.toThrow();
+    await expect(makeNamedRunDir(join(mine, "tmp", "intentic-run-job-2"))).rejects.toThrow();
+    expect(() => readRunFile(join(mine, "aside", "..", "tmp", name), "out")).toThrow();
+    expect([readRunFile(join(theirs, "tmp", name), "out").text, readdirSync(join(theirs, "tmp"))]).toEqual(["theirs\n", [name]]);
 });

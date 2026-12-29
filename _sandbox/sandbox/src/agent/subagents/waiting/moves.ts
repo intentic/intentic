@@ -71,7 +71,12 @@ const answerTextOf = (deps: SubagentMoveDeps): ((json: string) => string) | unde
     deps.wholeReports === true
         ? undefined
         : (json) =>
-              fitWaitAnswer(json, { logsDir: deps.logsDir ?? join(HISTORY_ROOT, "logs") }, reportBoundOf(deps.conversationId), deps.resultChars);
+              fitWaitAnswer(
+                  json,
+                  { logsDir: deps.logsDir ?? join(HISTORY_ROOT, "logs"), conversationId: deps.conversationId },
+                  reportBoundOf(deps.conversationId),
+                  deps.resultChars,
+              );
 
 // What a wait reads of a spawned child beyond its row, from the child engine where this turn has one.
 const lookupsOf = (deps: SubagentMoveDeps): ChildLookups =>

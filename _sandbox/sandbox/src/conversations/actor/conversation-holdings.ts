@@ -257,6 +257,9 @@ export const freeRun = (actors: Pick<ConversationActors, "send" | "state">, conv
 // since a runtime reads steered words only between tool calls. Held by the conversation, under an id of the listener's.
 export const STEER_HEARD: Holding<() => void> = { name: "steer listeners" };
 
+/** What waits for a rewind or a retire to let the conversation go (ConversationActors.untilLetGo), which its dispose does too. */
+export const LET_GO_WAITS: Holding<() => void> = { name: "waits for a lease", dropped: (free) => free() };
+
 let steerListeners = 0;
 
 /** Calls `heard` each time words are said into this conversation's live turn, until the stop it answers is called. */

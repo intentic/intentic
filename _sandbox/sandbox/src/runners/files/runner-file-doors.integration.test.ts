@@ -8,6 +8,7 @@ import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
 import { pageMediaKeyPath, signPageMedia } from "../../workspace/files/stored/stored-page-media.js";
 import { ARTIFACT_CHUNK_BYTES, sha256Of } from "../../workspace/files/stored/stored-artifacts.js";
+import { makePipe, unlessWaitingOn } from "../../workspace/named-pipe.testing.js";
 import { PAGES_DIR } from "../../workspace/files/stored/stored-pages.js";
 import { type FileDoorDeps, listArtifactsDoor, listOutputsDoor, readArtifactDoor, readPageMediaDoor } from "./runner-file-doors.js";
 import { replyHere, steerHere } from "../runner-service.js";
@@ -67,6 +68,20 @@ test("a file is served in pieces with its whole size, and a parent holding it al
     expect(await readArtifactDoor(deps, { path, offset: 0, length: 10, have: sha256Of(bytes) })).toEqual({ size: bytes.length, mode: 0o644 });
     // Asked whole, as an older parent asks, it is past one frame only beyond the frame's cap.
     expect(Buffer.from((await readArtifactDoor(deps, { path })).bytesBase64 ?? "", "base64")).toHaveLength(bytes.length);
+});
+
+// A parent asks for the path the turn's transcript names, whatever the turn left there: in pieces, or whole as an older one.
+test("a named pipe a turn left where a file should be, or a link to one, is answered as no file, however it is asked for", async () => {
+    const checkout = deps.checkoutOf("c1");
+    await mkdir(checkout, { recursive: true });
+    await mkdir(join(root, ARTIFACTS_DIR, "browser"), { recursive: true });
+    const pipes = [makePipe(join(root, ARTIFACTS_DIR, "browser/shot.png")), makePipe(join(checkout, "take.png"))];
+    await symlink("shot.png", join(root, ARTIFACTS_DIR, "browser/linked.png"));
+    const asks = [{ path: `${ARTIFACTS_DIR}browser/shot.png` }, { path: `${ARTIFACTS_DIR}browser/linked.png` }, { path: "take.png", conversationId: "c1" }];
+    const answers = Promise.all(
+        asks.flatMap((ask) => [ask, { ...ask, offset: 0, length: 10 }]).map((ask) => readArtifactDoor(deps, ask).then(() => "served", (error: { code: string }) => error.code)),
+    );
+    expect(await unlessWaitingOn(pipes, answers)).toEqual(asks.flatMap(() => ["NOT_FOUND", "NOT_FOUND"]));
 });
 
 test("the artifacts a turn left are listed by when they changed, the person's uploads, pages and parents' copies left out", async () => {

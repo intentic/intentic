@@ -3,6 +3,7 @@
 <script setup lang="ts">
 import type { CapabilityField } from "@intentic/extension-manifest";
 import { Picker, SegmentedControl, StatusBadge, ToggleSwitch, ui, useDevice } from "@intentic/ui";
+import type { HeldBeside } from "../../models/capabilities/form";
 import type { ConfSummary } from "../../models/capabilities/normalize";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -29,11 +30,13 @@ const { field, values } = defineProps<{
     note?: string | undefined;
     /** What a config blob was read as (WireGuard), warning when it is recognisably broken. */
     summary?: ConfSummary | undefined;
+    /** What the connection holds for this box that the box does not show. */
+    held?: HeldBeside | undefined;
     /** Where what this box takes is made. `narrow`: only on a pane too narrow for the column that otherwise says it (above @3xl it is hidden). */
     link?: { readonly url: string; readonly label: string; readonly narrow: boolean } | undefined;
 }>();
 
-const emit = defineEmits<{ edited: []; pasted: [event: ClipboardEvent]; left: []; fix: [] }>();
+const emit = defineEmits<{ edited: []; pasted: [event: ClipboardEvent]; left: []; fix: []; forget: [] }>();
 
 // A phone's width holds two or three short words side by side. Longer choices broke onto a second line there, where the
 // last one stood alone and read as a caption, so they open as a sheet instead.
@@ -201,6 +204,12 @@ const pickConnection = (event: Event): void => {
         <span v-else-if="summary" class="flex items-center gap-1 text-2xs" :class="summary.warning ? 'text-warning' : 'text-muted'">
             <Icon :name="summary.warning ? 'exclamation-triangle' : 'check-circle'" class="text-2xs" :class="summary.warning ? '' : 'text-success'" />
             {{ summary.text }}
+        </span>
+        <span v-else-if="held" class="flex flex-wrap items-center gap-x-1.5 text-2xs text-subtle">
+            {{ held.text }}
+            <button v-if="held.forget" type="button" :class="ui.textButton({ size: `xs` })" @click.prevent="emit('forget')">
+                {{ t(`ui.action.remove`) }}
+            </button>
         </span>
     </label>
 </template>

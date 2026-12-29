@@ -25,6 +25,10 @@
                 "@intentic/src": "./src/index.ts",
                 "default": "./dist/index.js"
             }
+        },
+        "./testing": {
+            "types": "./src/testing.ts",
+            "default": "./src/testing.ts"
         }
     },
     "scripts": {

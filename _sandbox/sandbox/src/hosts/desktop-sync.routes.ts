@@ -45,7 +45,7 @@ export const createDesktopSyncRoutes = (services: Services) => {
         pair: os.pair.handler(async ({ input: { query, body }, context }) => {
             const shell = orgTerminalRefusal(await services.orgPolicy.current(), context.identity?.email) === undefined;
             const mode: SyncMode = shell && (await isMaintainerBearer(services, context.headers)) ? (query.mode ?? "sync") : "mirror";
-            const minted = services.syncPairings.mint(mode);
+            const minted = services.syncPairings.mint(mode, context.identity?.email);
             const code = services.redeemCodes.mint(
                 { kind: "sync", pairToken: minted.token, mode, syncDir: body?.syncDir, takeover: body?.takeover },
                 minted.expiresIn,

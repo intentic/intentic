@@ -53,6 +53,7 @@ const FACTS: AdmittedTurnFacts = {
     mapNote: undefined,
     landingChecksNote: undefined,
     sessionStore: `${ROOT}/sessions`,
+    copies: { history: "/nowhere/history", auth: "/nowhere/auth" },
 };
 
 // A refusal here is the test failing, said with the refusal's own words.

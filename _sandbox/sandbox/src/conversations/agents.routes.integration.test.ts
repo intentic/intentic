@@ -870,3 +870,49 @@ test("agent.attach after a run it watched end opens on the next run, once it sta
     // Asked after a run that is not the newest, it opens on the newest at once.
     expect((await collect(await client.agent.attach({ conversationId: "conv1", after: "an-older-run" })))[0]).toMatchObject({ run: second });
 });
+
+// A daemon whose every checkout removal waits for `letGo`, over one settled conversation.
+const deleting = async () => {
+    const reached = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    const base = services({ agent: quietAgent });
+    const daemon = services({
+        agent: quietAgent,
+        agentWorktrees: {
+            ...base.agentWorktrees,
+            remove: async () => {
+                reached.resolve();
+                await gate.promise;
+            },
+        },
+        workflowRuns: { ...base.workflowRuns, list: async () => [] },
+    });
+    const client = clientFor(createApp(daemon));
+    await runAgentTurn(client, { prompt: "fix it", conversationId: "conv1", isolated: true });
+    return { client, daemon, reached: reached.promise, letGo: gate.resolve };
+};
+
+// Words sent into a conversation on its way out were queued and went with it, and a restore put its card back for the
+// moment it had left.
+test.each(["discard", "purge"] as const)("while a conversation is being deleted (%s), a message, a restore and a Continue are each told so", async (press) => {
+    const { client, daemon, reached, letGo } = await deleting();
+    if (press === "purge") {
+        await client.agents.archive({ ids: ["conv1"] });
+    }
+    const going = press === "purge" ? client.agents.purge() : client.agents.discard({ id: "conv1" });
+    await reached;
+
+    const told = expect.objectContaining({ code: "CONFLICT", message: "this conversation is being deleted, and cannot be brought back" });
+    await expect(client.agent.run({ prompt: "one more thing", conversationId: "conv1" })).rejects.toEqual(told);
+    await expect(client.agents.unarchive({ ids: ["conv1"] })).rejects.toEqual(told);
+    await expect(client.agent.resume({ conversationId: "conv1" })).rejects.toEqual(told);
+    // Said by whoever does not come through a route: an agent, a wake.
+    expect(await daemon.turns.say({ voice: "sandbox", turn: { conversationId: "conv1", prompt: "a job ended" } })).toEqual({
+        why: "this conversation is being deleted, and cannot be brought back",
+    });
+    letGo();
+    await going;
+
+    expect(await errorCode(client.agents.unarchive({ ids: ["conv1"] }))).toBe("NOT_FOUND");
+    expect((await client.agents.list()).agents).toEqual([]);
+});

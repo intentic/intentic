@@ -8,6 +8,7 @@ import type { BackgroundJob, BackgroundJobSeed } from "../../tools/jobs/backgrou
 import type { DaemonJobEnd, DaemonJobSpec, RunningDaemonJob } from "../../tools/jobs/daemon/daemon-jobs.js";
 import { stateRelPath } from "../../../state-paths.js";
 import { createJobLanes } from "../../tools/jobs/daemon/job-lanes.js";
+import { fileRefusalOf } from "../../../roles/role-scope.js";
 import { createImagesServer, type ImagesToolDeps } from "./images-tools.js";
 import type { PictureAsk, PictureEnd } from "./picture-job.js";
 
@@ -145,6 +146,23 @@ test("a reference that is not an image inside the workspace is refused before an
         [true, "is not a file inside the workspace"],
     ]);
     expect(filed).toEqual([]);
+});
+
+// 2026-12-29: the drawing model was handed any image of the workspace, whatever folders the turn's role works in.
+test("a role kept to its folders draws after a picture in them, or one the chat holds, and after no other", async () => {
+    const { deps, asked, tree, root, view } = await setup();
+    const scope = { cwd: view.agentRoot, checkout: { root: view.agentRoot, worktree: tree, mirrors: [] }, fence: ["support"], sandbox: true };
+    const held = { ...deps, conversationId: undefined, view: { ...view, refusal: fileRefusalOf(scope, "Read") } };
+    await mkdir(join(tree, "support"));
+    await writeFile(join(tree, "support/logo.png"), "png");
+    for (const reference of ["art/hero.png", "/workspace/art/hero.png", "support/../art/hero.png"]) {
+        expect(await call(held, { prompt: "a fox", references: [reference] })).toEqual({
+            text: expect.stringContaining("This role works inside support"),
+            error: true,
+        });
+    }
+    expect(await call(held, { prompt: "a fox", references: ["support/logo.png", FILED] })).toMatchObject({ error: false });
+    expect(asked.map((ask) => ask.references)).toEqual([[join(tree, "support/logo.png"), join(root, FILED)]]);
 });
 
 test("a job stopped while it waits for its turn ends without drawing", async () => {

@@ -14,6 +14,7 @@ import { burnRatesDocument } from "../agent/run/spend/burn-rates.js";
 import { subagentReceiptsDocument } from "../agent/subagents/retries/mutation-receipts.js";
 import { spawnedChildrenDocument } from "../agent/subagents/spawned-children.js";
 import { scriptRunsDocument } from "../agent/subagents/workflows/script-run-store.js";
+import { jailedJobRecordsDocument } from "../agent/tools/jobs/jailed/jailed-job-records.js";
 import { keptJobRecordsDocument } from "../agent/tools/jobs/kept-job-records.js";
 import { appHomesDocument } from "../app-state/homes/fill-homes.js";
 import { approvalDecisionsDocument } from "../approvals/approval-decisions.js";
@@ -205,6 +206,7 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     subagentReceiptsDocument,
     spawnedChildrenDocument,
     scriptRunsDocument,
+    jailedJobRecordsDocument,
     keptJobRecordsDocument,
     appHomesDocument,
     approvalDecisionsDocument,
@@ -261,10 +263,10 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     runtimeInstallsDocument,
     extensionFiresDocument,
     extensionSettingsDocument,
-    extensionUpdatePolicyDocument,
 ];
 
 const documentsPart2 = (): readonly DocumentSpec[] => [
+    extensionUpdatePolicyDocument,
     extensionUpdatesDocument,
     extensionUsageDocument,
     listenerOutboxDocument,
@@ -328,10 +330,10 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     s2sMirrorsDocument,
     identityAttestationsDocument,
     identityDomainsDocument,
-    sandboxIdentityDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
+    sandboxIdentityDocument,
     s2sOutboxDocument,
     s2sThreadsDocument,
     s2sSeenIdsDocument,

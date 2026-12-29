@@ -6,6 +6,7 @@ import { unstubbed } from "@intentic/testing";
 import sharp from "sharp";
 import { z } from "zod";
 import { sdkServerDoor } from "../../runtimes/daemon-tools/sdk-door.js";
+import { fileRefusalOf } from "../../roles/role-scope.js";
 import { CameraRefused } from "./camera-broker.js";
 import { FOCUS, ZOOM } from "./camera-broker.testing.js";
 import { type CameraToolDeps, cameraDevicesOf, createCameraServer, MODEL_IMAGE_EDGE } from "./camera-tools.js";
@@ -116,6 +117,21 @@ test("a snapshot comes back as an image a model reads, its full JPEG kept and sa
     expect(image?.mimeType).toBe("image/jpeg");
     const shown = await sharp(Buffer.from(image?.data ?? "", "base64")).metadata();
     expect(Math.max(shown.width ?? 0, shown.height ?? 0)).toBe(MODEL_IMAGE_EDGE);
+});
+
+// 2026-12-29: a role kept to its folders saved a frame over any file of the workspace.
+test("a role kept to its folders saves a snapshot in them alone, and takes none it could not save", async () => {
+    let taken = 0;
+    const snapshot: CameraToolDeps["broker"]["snapshot"] = async (ref) => {
+        taken += 1;
+        return { ref, jpeg: big, wallMs: 0, fromStream: false };
+    };
+    const held = { ...depsWith({ snapshot }), refusal: fileRefusalOf({ cwd: root, fence: ["support"], sandbox: true }, "Write") };
+    const refused = await call(held, "snapshot", { camera: "rog:default", save: "finance/pay.jpg" });
+    expect(refused).toMatchObject({ error: true, text: expect.stringContaining("This role works inside support") });
+    expect(taken).toBe(0);
+    expect(await call(held, "snapshot", { camera: "rog:default", save: "support/desk.jpg" })).toMatchObject({ error: false });
+    expect((await readFile(join(root, "support/desk.jpg"))).equals(big)).toBe(true);
 });
 
 test("a camera whose switch is off is refused with the request that asks for it; another computer and a save outside the workspace are refused", async () => {

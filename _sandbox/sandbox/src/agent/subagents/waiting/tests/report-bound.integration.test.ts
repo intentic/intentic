@@ -106,5 +106,9 @@ test("the wait tool hands several finished children's long reports over in one r
     const reply = await wait?.handler({ targets: ids, timeoutSeconds: 5 }, {});
     const text = reply?.content[0]?.type === "text" ? reply.content[0].text : "";
     expect(text.length).toBeLessThanOrEqual(MCP_RESULT_CHARS);
-    expect(JSON.parse(text)).toMatchObject({ outcome: "finished", agents: ids.map((id) => ({ id, report: expect.stringContaining("retrieve-output") })) });
+    // Each kept under the conversation it was handed to, which a role kept to its folders may read back.
+    expect(JSON.parse(text)).toMatchObject({
+        outcome: "finished",
+        agents: ids.map((id) => ({ id, report: expect.stringContaining(`retrieve-output ${logsDir}/raw-output/mcp-parent-`) })),
+    });
 });

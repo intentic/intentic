@@ -47,6 +47,7 @@ const servicesFor = (ids: readonly string[], overrides: { readonly standing?: Re
             running: (id: string) => overrides.running?.includes(id) ?? false,
             // Nothing holds it: the retire's lease is granted.
             send: () => ({ reply: true }),
+            state: () => undefined,
             withLandLock: async <T>(_id: string, task: () => Promise<T>) => task(),
         },
         agents: {

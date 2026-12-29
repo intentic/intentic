@@ -54,6 +54,8 @@ export const SECRET_VALUE_MIN: number;
 // What of a multi-line value masks on its own: each line, and each entry's value where it reads as a dotenv.
 export const multilineParts: (value: string) => string[];
 
+export { vaultValues } from "./cleaner-shapes.mjs";
+
 // One store a secret value lives in: its path under the auth root, how it lays out its values, and what the daemon's
 // registry records a value from it as.
 export interface SecretStore {

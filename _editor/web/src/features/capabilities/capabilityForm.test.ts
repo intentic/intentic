@@ -10,7 +10,7 @@ import type { CapabilityProbe, CapabilityRecommendation, CapabilitySummary } fro
 import type { NoticeModel } from "@intentic/ui";
 import { effectScope, type EffectScope, nextTick, ref } from "vue";
 import { takenNameWords, useCapabilityForm } from "./capabilityForm";
-import { seedValues } from "../../models/capabilities/form";
+import { buildConfig, seedValues } from "../../models/capabilities/form";
 
 const catalogEntry = (id: string): CapabilityCatalogEntry => CAPABILITY_CATALOG.find((entry) => entry.id === id)!;
 const VPN = catalogEntry(`vpn`);
@@ -438,4 +438,44 @@ it(`has something to lose once an answer or a name is typed, until it is saved`,
     expect(form.unsaved.value).toBe(true);
     form.settled();
     expect(form.unsaved.value).toBe(false);
+});
+
+// (2026-12-29) An endpoint's headers came back whole and stood in the box, a pasted Authorization among them.
+describe(`an endpoint's extra headers`, () => {
+    const ENDPOINT = catalogEntry(`endpoint`);
+    const headers = field(ENDPOINT, `headers`);
+    const told = { baseUrl: `https://llm.acme.dev/v1`, protocol: `openai`, hasHeaders: true, headerNames: `Authorization, X-Tenant` };
+    const gateway: CapabilitySummary = { id: `gw`, kind: `endpoint`, status: { state: `active` }, config: told, secrets: [`headers`] };
+    const sent = (form: ReturnType<typeof formOn>[`form`]) => buildConfig(ENDPOINT, form.values, form.keptSecrets.value);
+
+    it(`are named and kept, never shown, and replaced by what is typed`, () => {
+        const { form } = formOn(ENDPOINT, { editing: gateway });
+        // Folded away they would read as none.
+        expect(form.advancedOpen.value).toBe(true);
+        expect(form.values[`headers`]).toBe(``);
+        expect(form.fieldHeld(headers)).toEqual({ text: expect.stringContaining(`Authorization, X-Tenant`), forget: true });
+        expect(sent(form)[`headers`]).toBe(VAULTED);
+        form.values[`headers`] = `X-Tenant: other`;
+        expect(form.fieldHeld(headers)).toBeUndefined();
+        expect(sent(form)[`headers`]).toBe(`X-Tenant: other`);
+    });
+
+    it(`are taken away by their own press, which the save says`, () => {
+        const { form } = formOn(ENDPOINT, { editing: gateway });
+        expect(form.changed.value).toBe(false);
+        form.forgetHeld(headers);
+        expect(form.changed.value).toBe(true);
+        expect(form.fieldHeld(headers)).toBeUndefined();
+        expect(sent(form)[`headers`]).toBe(``);
+    });
+
+    // A sandbox from before says nothing of them being a secret and sends them whole.
+    it(`stand in the box where the sandbox still sends them`, () => {
+        const { hasHeaders: _hasHeaders, headerNames: _headerNames, ...config } = told;
+        const { form } = formOn(ENDPOINT, { editing: { ...gateway, config: { ...config, headers: `X-Tenant: acme` }, secrets: [] } });
+        expect(form.advancedOpen.value).toBe(true);
+        expect(sent(form)[`headers`]).toBe(`X-Tenant: acme`);
+        form.values[`headers`] = ``;
+        expect(sent(form)).not.toHaveProperty(`headers`);
+    });
 });

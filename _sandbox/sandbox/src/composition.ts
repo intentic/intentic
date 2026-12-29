@@ -84,7 +84,10 @@ import { pushNews } from "./push/news-push.js";
 import { awaitedOf, FINISHED_STANDS_MS, type NewsDesk, openNewsDesk } from "./conversations/news/news-desk.js";
 import { rosterReader } from "./auth/members/member-caller.js";
 import { editorVisits, lastLooked, presentMembers } from "./system/presence.js";
+import { STOP_WAIT_MS } from "./agent/run/frames/stop-grace.js";
+import { stopRevoked } from "./conversations/people/stop-revoked.js";
 import { mentionsOfRun } from "./conversations/people/take-part.js";
+import { takeBackPaired } from "./hosts/enrollment/take-back.js";
 import { notifyAwaiting } from "./push/awaiting-detail.js";
 import { createDomainEvents, type DomainEvents } from "./seams/domain-events.js";
 import { type Announcer, createAnnouncer } from "./system/boot/announce.js";
@@ -111,6 +114,7 @@ import { createPerfTracker, type PerfTracker } from "./system/resources/perf.js"
 import { panePids } from "./terminal/terminal-session.js";
 import { type SandboxInfo, sandboxInfoOf } from "./environment/sandbox-info.js";
 import { internalTools } from "./agent/tools/agent-tools.js";
+import { endConversationJails, jailedJobProcesses, reviewJailedJobs } from "./agent/tools/jobs/jailed/jailed-jobs.js";
 import { backgroundJobSessions, keptJobDirs } from "./agent/tools/jobs/background-jobs.js";
 import { conversationBusy } from "./agent/run/turn/turn-liveness.js";
 import { createTurnMounts, TURN_MOUNT_BASE, type TurnMounts } from "./agent/tools/turn-mounts.js";
@@ -374,7 +378,9 @@ const createReaper = ({
     events,
     logger,
     whole,
-}: Pick<Services, "conversations" | "agents" | "events" | "logger"> & { readonly whole: () => Pick<Services, "resources" | "sshAgent"> }): ResourceReaper =>
+}: Pick<Services, "conversations" | "agents" | "events" | "logger"> & {
+    readonly whole: () => Pick<Services, "resources" | "sshAgent" | "principalChain" | "members" | "ownerEmail">;
+}): ResourceReaper =>
     createResourceReaper({
         browsers: {
             runningOwners: runningBrowserOwners,
@@ -413,8 +419,18 @@ const createReaper = ({
         // A conversation's managed dev preview outlives its turn as a pane's process does (processes/dev-previews.ts).
         panePids: withPreviewHolders(panePids, createPreviewKeeper({ logger })),
         keptJobDirs,
-        // Its ssh agent socket, which a finished conversation's jobs may still dial until they are ended here.
-        onForcedReap: (owner) => void whole().sshAgent.forget(owner),
+        // A jail outlives its turn for a job in it only while its conversation may reach what the jail holds, asked first.
+        jailedJobs: async () => {
+            const { principalChain, members, ownerEmail } = whole();
+            await reviewJailedJobs({ conversations, agents, logger, principalChain, members, ownerEmail });
+            return jailedJobProcesses(conversations);
+        },
+        // Its ssh agent socket, which a finished conversation's jobs may still dial until they are ended here, and the jails
+        // its jobs run in, one a restart left standing included.
+        onForcedReap: (owner) => {
+            void whole().sshAgent.forget(owner);
+            void endConversationJails(conversations, owner).catch((error: unknown) => logger.warn({ err: error, owner }, "reaper: a conversation's jail could not be ended"));
+        },
         onOwnerStopped: (listener) => events.subscribe("run.settled", (settled) => listener(settled.conversationId)),
         onWorkBegan: (listener) => events.subscribe("run.began", (began) => listener(began.conversationId)),
         logger,
@@ -892,8 +908,11 @@ export const servicesTeardown = (services: Services): readonly (() => unknown)[]
 
 // What reacts to the turns' and the fleet's announcements, subscribed in this order: automations to workspace events and
 // what a phone reports, the owner's devices to a turn that parks (one that ends is the news desk's), history to a main
-// tree a turn changed. Shared with the route harness, so a suite's turn reaches the same reactions.
+// tree a turn changed; ahead of them, a person's computers and running turns to their access being taken back. Shared with
+// the route harness, so a suite's turn reaches the same reactions.
 export const wireReactions = (services: Services): void => {
+    takeBackPaired(services);
+    stopRevoked(services, STOP_WAIT_MS);
     automationsListen(services);
     services.events.subscribe("turn.awaiting", ({ conversationId, awaiting, requestId, insist }) =>
         notifyAwaiting(services, {

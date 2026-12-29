@@ -1,6 +1,7 @@
 import type { PersistedAgent } from "../../registry/agents-store.js";
 import type { ClaimOutcome, Decision } from "../conversation-decide.js";
-import type { ConversationPhase, ConversationState } from "../conversation-state.js";
+import { type ConversationPhase, type ConversationState, isDeleting } from "../conversation-state.js";
+import { opt } from "../../../opt.js";
 import { BROADCAST, unchanged } from "./decision-parts.js";
 
 // Who holds a conversation, one at a time: a run from its claim until it has unwound, or a rewind. The turn a run
@@ -12,7 +13,8 @@ export const refusesArchived = (entry: PersistedAgent | undefined): boolean => e
 
 // Both holders of the mutex are read together, and the claim is this one synchronous step.
 export const onClaim = (state: ConversationState, run: string, entry: PersistedAgent | undefined): Decision<ClaimOutcome> => {
-    if (refusesArchived(entry)) {
+    // One being deleted is as closed as an archived one, and no wait would open it.
+    if (refusesArchived(entry) || isDeleting(state)) {
         return unchanged(state, "archived");
     }
     return state.phase.kind === "idle" ? unchanged({ ...state, phase: { kind: "starting", run } }, "claimed") : unchanged(state, "busy");
@@ -43,8 +45,8 @@ export const settledPhase = (phase: ConversationPhase): ConversationPhase => {
 
 // A rewind shares the turn mutex: refused under a live turn or another rewind, and holding off every `begin` until
 // released. One holder at a time is what lets the release free the conversation outright.
-export const onRewindLeased = (state: ConversationState): Decision<boolean> =>
-    state.phase.kind === "idle" ? { state: { ...state, phase: { kind: "rewinding" } }, effects: [], reply: true } : unchanged(state, false);
+export const onRewindLeased = (state: ConversationState, deleting?: true): Decision<boolean> =>
+    state.phase.kind === "idle" ? { state: { ...state, phase: { kind: "rewinding", ...opt("deleting", deleting) } }, effects: [], reply: true } : unchanged(state, false);
 
 export const onRewindReleased = (state: ConversationState): Decision<undefined> =>
     unchanged(state.phase.kind === "rewinding" ? { ...state, phase: { kind: "idle" } } : state, undefined);

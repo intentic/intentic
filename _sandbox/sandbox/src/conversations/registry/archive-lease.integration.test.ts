@@ -21,9 +21,11 @@ import { noPresences } from "../land/tests/landed-presence.testing.js";
 import { noIsolation } from "../worktrees/isolation.testing.js";
 import { createAgentWorktrees } from "../worktrees/worktrees.js";
 import { createFleet } from "./agents-registry.js";
+import { worktreeOf } from "./agents-store.js";
 import { fleetStoreOver } from "./agents-registry.testing.js";
-import { type AgentArchiveDeps, archiveAgents, CheckoutBusy, releaseCheckout, sweepAgedAgents, sweepHeldCheckouts } from "./archive.js";
+import { type AgentArchiveDeps, archiveAgents, CheckoutBusy, purgeArchived, releaseCheckout, sweepAgedAgents, sweepHeldCheckouts } from "./archive.js";
 import { archiveOnPress } from "./archive-press.js";
+import { deleteAgedConversations } from "./transcript-retention.js";
 
 // An archive against the turns that start while it runs, on the real fleet and real checkouts: whichever takes the
 // conversation first keeps it, so no checkout goes from under a turn and no turn opens in one on its way out.
@@ -85,6 +87,8 @@ const fleetOf = async (...ids: readonly string[]) => {
     const standing = (id: string): boolean => existsSync(join(agentWorktrees.conversationDir(id), "notes.md"));
     return { agents, conversations, deps: { agents, conversations, agentWorktrees, logger }, busyRepo, standing };
 };
+
+type Fleet = Awaited<ReturnType<typeof fleetOf>>;
 
 const FIVE = ["c1", "c2", "c3", "c4", "c5"] as const;
 
@@ -217,7 +221,6 @@ const PLACES: readonly (readonly [string, (deps: Omit<AgentArchiveDeps, "convers
     ["a press on Free checkout", (deps) => releaseCheckout(deps, () => 0, "c1")],
     ["the retirement of idle children", (deps) => retireIdleChildCheckouts(deps, { now: NOW, graceMs: DAY })],
 ];
-type Fleet = Awaited<ReturnType<typeof fleetOf>>;
 
 describe.each(PLACES)("%s and the turns that start while it runs", (_name, putAway) => {
     // One child whose last turn failed long ago, that turn's run unwound or not, and what is drained from its queue since.
@@ -275,8 +278,83 @@ describe.each(PLACES)("%s and the turns that start while it runs", (_name, putAw
     it("leaves a checkout whose last turn is still unwinding in it", async () => {
         const { deps, standing } = await quietChild(false);
 
-        await putAway(deps).catch((error: unknown) => expect(error).toEqual(new CheckoutBusy("it is still stopping, archive it once it has stopped")));
+        await putAway(deps).catch((error: unknown) => expect(error).toEqual(new CheckoutBusy("it is still stopping, try again once it has stopped")));
 
         expect(standing("c1")).toBe(true);
+    });
+});
+
+// What deletes conversations for good without anybody naming the one: a press emptying the archive, and the keeping of
+// transcripts running out.
+const DELETIONS: readonly (readonly [string, (deps: Fleet["deps"]) => Promise<readonly string[]>])[] = [
+    ["emptying the archive", (deps) => purgeArchived(deps)],
+    ["the end of a transcript's keeping", async (deps) => (await deleteAgedConversations(deps, NOW, 3 * DAY)).deleted],
+];
+
+describe.each(DELETIONS)("%s and whoever reopens a conversation while it runs", (_name, remove) => {
+    // Archived long ago, their checkouts gone and their branches parked.
+    const filed = async (...ids: readonly string[]) => {
+        const fleet = await fleetOf(...ids);
+        expect((await archiveAgents(fleet.deps, ids, 5_000)).archived).toEqual([...ids]);
+        // What a person's message does at its door, and their turn's first step after it.
+        const reopen = async (id: string) => {
+            await fleet.agents.clearArchived([id]);
+            return beginTurn(fleet.conversations, turn(id), NOW);
+        };
+        return { ...fleet, reopen };
+    };
+
+    // The deps with every checkout removal held until `letGo`, and `reached` once `id`'s has begun.
+    const removing = (deps: Fleet["deps"], id: string) => {
+        const reached = Promise.withResolvers<void>();
+        const gate = Promise.withResolvers<void>();
+        const removal: Fleet["deps"]["agentWorktrees"]["remove"] = async (...asked) => {
+            if (asked[0] === id) {
+                reached.resolve();
+            }
+            await gate.promise;
+            await deps.agentWorktrees.remove(...asked);
+        };
+        return { reached: reached.promise, letGo: gate.resolve, deps: { ...deps, agentWorktrees: { ...deps.agentWorktrees, remove: removal } } };
+    };
+
+    it("keeps one reopened before its turn came, its new checkout and its branch with it", async () => {
+        const { agents, deps, reopen, standing } = await filed(...FIVE);
+        const held = removing(deps, "c1");
+
+        // Four at a time at most: the fifth waits.
+        const going = remove(held.deps);
+        await held.reached;
+        expect(await reopen("c5")).toBe("begun");
+        await deps.agentWorktrees.ensure("c5", worktreeOf(agents.entry("c5"))?.repos ?? []);
+        held.letGo();
+
+        expect((await going).toSorted()).toEqual(["c1", "c2", "c3", "c4"]);
+        expect(standing("c5")).toBe(true);
+        expect(await deps.agentWorktrees.attached("c5", "root")).toBe(true);
+        expect(agents.entry("c5")?.archivedAt).toBeUndefined();
+    });
+
+    it("begins no turn in one already going, which stays filed until it is gone", async () => {
+        const { agents, conversations, deps, reopen } = await filed("c1");
+        const held = removing(deps, "c1");
+
+        const going = remove(held.deps);
+        await held.reached;
+        expect(await reopen("c1")).toBe("archived");
+        expect(agents.entry("c1")?.archivedAt).toBe(5_000);
+        held.letGo();
+
+        expect(await going).toEqual(["c1"]);
+        expect(agents.entry("c1")).toBeUndefined();
+        expect(conversations.traces("c1")).toEqual([]);
+    });
+
+    it("gives back one whose checkout could not be removed", async () => {
+        const { deps, reopen } = await filed("c1");
+        const failing = async () => await Promise.reject(new Error("worktree busy"));
+
+        expect(await remove({ ...deps, agentWorktrees: { ...deps.agentWorktrees, remove: failing } })).toEqual([]);
+        expect(await reopen("c1")).toBe("begun");
     });
 });

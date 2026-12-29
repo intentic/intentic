@@ -9,6 +9,12 @@ import { z } from "zod";
 // POST /capabilities/mcp-auth: what an MCP URL asks of a client, read before anything is saved.
 export const McpAuthCheckInputSchema = z.object({
     url: z.url().describe("The MCP server's address, as the form holds it."),
+    keeping: z
+        .string()
+        .optional()
+        .describe(
+            "The connection being edited, whose address was shown without the key in it: the server is asked with that key while the address still names it.",
+        ),
 });
 export const McpAuthCheckSchema = z.object({
     auth: z

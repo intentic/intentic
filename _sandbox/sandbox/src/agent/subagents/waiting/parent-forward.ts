@@ -175,7 +175,7 @@ const boundedHere = (deps: ParentSubagentsDeps, result: RunnerSubagentResult): B
     if (said === undefined || deps.logsDir === undefined) {
         return { result: relayed, outcome: said?.outcome };
     }
-    const fitted = fitWaitAnswer(said.json, { logsDir: deps.logsDir }, reportBoundOf(deps.conversationId));
+    const fitted = fitWaitAnswer(said.json, { logsDir: deps.logsDir, conversationId: deps.conversationId }, reportBoundOf(deps.conversationId));
     return { result: { ...relayed, content: [{ type: "text", text: fitted }, ...relayed.content.slice(1)] }, outcome: said.outcome };
 };
 

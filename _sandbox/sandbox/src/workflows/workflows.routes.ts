@@ -2,6 +2,7 @@ import type { Workflow, WorkflowRun, WorkflowSummary } from "@intentic/sandbox-c
 import { workflowFaults, workflowRunFaults } from "@intentic/sandbox-contract/text/workflow-faults";
 import { workflowsContract } from "@intentic/sandbox-contract/contracts/workflows.contract";
 import { implement, ORPCError } from "@orpc/server";
+import { refuseDeleting } from "../conversations/agent-lookups.js";
 import { archiveAgents } from "../conversations/registry/archive.js";
 import { operatorHere } from "../auth/operator.js";
 import { doorChange, listedDoorToken } from "../auth/tokens/door-tokens.js";
@@ -134,6 +135,7 @@ export const createWorkflowsRoutes = (services: Services) => {
         // rebuilds a checkout from the branch, same as agents.unarchive.
         unarchiveRun: i.unarchiveRun.handler(async ({ input }) => {
             const run = await endedRun(input.runId);
+            refuseDeleting(services, runConversations(run));
             await services.agents.clearArchived(runConversations(run));
             await services.workflowRuns.setArchived(input.runId, undefined);
             return { ok: true as const };

@@ -103,6 +103,13 @@ it(`lists a kind it does not know by what it names, and revokes it like any othe
     await waitFor(() => expect(revokeGrant.mock.calls).toEqual([[later]]));
 });
 
+it(`names an approved set by what is in it, and counts each kind`, async () => {
+    const set = (id: string, covers: string[]): StandingGrant => ({ id, kind: `hook-set`, what: id, covers, at: 1 });
+    await mount({ grants: [set(`s`, [`MCP server db: node ./db.js`]), set(`b`, [`Stop: ./done.sh`, `MCP server db: node ./db.js`])] }, `Hooks and MCP servers`);
+    expect(document.body.textContent).toContain(`Project MCP servers1 server · `);
+    expect(document.body.textContent).toContain(`Hooks and MCP servers1 hook · 1 server · `);
+});
+
 // Such a sandbox reads no id: what is sent has to name the yes in the shape its own route takes.
 it(`lists what a sandbox older than the list answers, and revokes each by what it names`, async () => {
     const digest = `a`.repeat(64);

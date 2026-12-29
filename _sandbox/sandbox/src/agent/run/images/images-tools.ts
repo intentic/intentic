@@ -1,5 +1,5 @@
 import { realpath, stat } from "node:fs/promises";
-import { extname, isAbsolute, resolve } from "node:path";
+import { extname, isAbsolute, join, resolve } from "node:path";
 import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import { insideRel } from "@intentic/base/contained";
 import { errorMessage } from "@intentic/base/errors";
@@ -11,7 +11,8 @@ import { sdk } from "../../../engines/claude-sdk.js";
 import type { BackgroundJob, BackgroundJobSeed } from "../../tools/jobs/background-jobs.js";
 import type { DaemonJobSpec } from "../../tools/jobs/daemon/daemon-jobs.js";
 import { createJobLanes, type JobLanes } from "../../tools/jobs/daemon/job-lanes.js";
-import { IMAGEGEN } from "./picture-file.js";
+import type { FileRefusal } from "../../../roles/role-scope.js";
+import { IMAGEGEN, isChatMedia } from "../../../browser/cast/media-shelf.js";
 import type { PictureAsk, PictureEnd } from "./picture-job.js";
 
 /* THE `images` SERVER (2026-12-14): `make_image`, a picture drawn by a model of this sandbox that can (picture-job.ts),
@@ -44,6 +45,8 @@ export interface ReferenceView {
     readonly agentRoot: string;
     readonly tree: string;
     readonly root: string;
+    // Why the turn's role may not read a file; absent where it may read them all.
+    readonly refusal?: FileRefusal | undefined;
 }
 
 type References = { readonly paths: readonly string[] } | { readonly refusal: string };
@@ -61,6 +64,10 @@ const referencePath = async (view: ReferenceView, asked: string): Promise<{ read
     }
     const base = rel.startsWith(`${STATE_DIR}/`) ? view.root : view.tree;
     const target = resolve(base, rel);
+    const withheld = await view.refusal?.(join(view.agentRoot, rel));
+    if (withheld !== undefined && !(await isChatMedia(view.root, target))) {
+        return { refusal: withheld };
+    }
     try {
         const [real, realBase] = await Promise.all([realpath(target), realpath(base)]);
         if (insideRel(realBase, real) === undefined || !(await stat(real)).isFile()) {

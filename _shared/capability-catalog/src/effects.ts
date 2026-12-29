@@ -256,8 +256,12 @@ const KIND_EFFECTS: Record<CapabilityKind, (input: CapabilityEffectInput) => rea
         ];
         return [{ kind: "own-phone", platform: String(input.config["platform"] ?? ""), grants }, { kind: "skill", name: input.id }, { kind: "mcp" }];
     },
-    // No `image`/`process` row: it rides the translator already in the image and already running.
-    endpoint: (input) => [{ kind: "endpoint", url: text(input.config["baseUrl"]) }, ...storedSecret(input.config, "apiKey", "hasSecret")],
+    // No `image`/`process` row: it rides the translator already in the image and already running. The extra headers are kept
+    // as the key is, and one line says it of both.
+    endpoint: (input) => [
+        { kind: "endpoint", url: text(input.config["baseUrl"]) },
+        ...[...storedSecret(input.config, "apiKey", "hasSecret"), ...storedSecret(input.config, "headers", "hasHeaders")].slice(0, 1),
+    ],
     // The spawned ACP subprocess is the standing consequence; a pasted env block is a stored credential.
     agent: (input) => [
         { kind: "process", names: input.id === undefined || input.id.length === 0 ? [] : [input.id] },

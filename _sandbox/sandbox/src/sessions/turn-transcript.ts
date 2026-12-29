@@ -186,7 +186,7 @@ const recordSteerAnchors = async (
 // Where a conversation's run log lives: its own unit on the history volume, which a purge takes with it.
 export const runLogDir = (services: Pick<Services, "config">, conversationId: string): string => conversationUnit(services.config.historyRoot, conversationId);
 
-/** Opens the log a journalled run of this conversation writes as it draws (run-log.ts). */
+/** Opens the log a run of this conversation some journal holds writes as it draws (run-log.ts). */
 export const runLogFor =
     (services: Pick<Services, "config" | "logger">, conversationId: string) =>
     (head: RunLogHead): RunLog => {
@@ -251,6 +251,15 @@ const keptRuns = async (services: Pick<Services, "config" | "logger">, conversat
 // Message a died-under turn's record ends with, kept beside the write it closes.
 const RESTART_INTERRUPTED = `The sandbox restarted mid-turn; its background jobs ended. Continue picks it up.`;
 
+// The row a died-under turn's record ends with: a stop's own, as its unwind would have written it (TranscriptFold.finish),
+// where one had landed before the restart; none where a re-run follows, whose notice says what happened.
+const closingRows = (resuming: boolean, stopped: boolean): TranscriptRow[] => {
+    if (stopped) {
+        return [{ role: "notice", text: "Stopped.", noticeCode: noticeCode({ code: "stopped" }) }];
+    }
+    return resuming ? [] : [{ role: "notice", text: RESTART_INTERRUPTED, noticeCode: noticeCode({ code: "restartInterrupted" }) }];
+};
+
 // Recovers what an interrupted turn wrote from the provider's own session store, the only place it exists once a turn
 // never settles to disk. The opening row is restamped to the turn's start so its clock matches every other row's.
 const interruptedTurnRows = async (
@@ -294,8 +303,9 @@ const frozenCards = (row: TranscriptRow): TranscriptRow => {
 // used when nothing is recoverable. Never throws; a failed write keeps the journal entry for the next boot. `resuming`:
 // the boot re-runs it next, whose own `restart` notice says what happened, so the interruption's notice would only
 // contradict it; the turn's rows are still owed, since the re-run's prompt carries a resume note and records no user
-// bubble of its own (openingRows). Every row says which run it was: rows read back from the provider's store carry no
-// stamp, and without one a window still showing that run could not tell its own copies were these, and kept both.
+// bubble of its own (openingRows). `stopped`: a stop had landed on it, so it closes on that. Every row says which run it
+// was: rows read back from the provider's store carry no stamp, and without one a window still showing that run could not
+// tell its own copies were these, and kept both.
 export const recordInterruptedTurn = async (
     services: Pick<Services, "transcripts" | "sessions" | "workspace" | "logger">,
     turn: AgentTurn & { readonly conversationId: string },
@@ -304,9 +314,10 @@ export const recordInterruptedTurn = async (
     sentAt: number,
     {
         resuming = false,
+        stopped = false,
         drawn,
         run,
-    }: { readonly resuming?: boolean; readonly drawn?: readonly TranscriptRow[] | undefined; readonly run?: string | undefined } = {},
+    }: { readonly resuming?: boolean; readonly stopped?: boolean; readonly drawn?: readonly TranscriptRow[] | undefined; readonly run?: string | undefined } = {},
 ): Promise<boolean> => {
     // A crash between the record taking the run and the journal letting it go left the entry behind: written once only.
     if (await alreadyRecorded(services, turn.conversationId, run)) {
@@ -315,9 +326,8 @@ export const recordInterruptedTurn = async (
     const recovered = drawn ?? (await interruptedTurnRows(services, turn, sessionId, sentAt));
     const rows = recovered.length > 0 ? recovered : openingRows(turn, services.workspace.root, sentAt);
     const written = rows.map((row) => ({ ...opt("run", run), ...row }));
-    const closing: TranscriptRow[] = resuming ? [] : [{ role: "notice", text: RESTART_INTERRUPTED, noticeCode: noticeCode({ code: "restartInterrupted" }) }];
     try {
-        await services.transcripts.append(transcriptAgentOf(turn), [...written.map(frozenCards), ...closing]);
+        await services.transcripts.append(transcriptAgentOf(turn), [...written.map(frozenCards), ...closingRows(resuming, stopped)]);
         return true;
     } catch (error) {
         services.logger.warn({ err: error, conversationId: turn.conversationId }, "interrupted turn: transcript append failed");

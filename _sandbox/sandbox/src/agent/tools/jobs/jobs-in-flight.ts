@@ -1,8 +1,14 @@
+import { dirname } from "node:path";
 import type { Services } from "../../../composition.js";
+import { isOver } from "../../../conversations/registry/archive.js";
+import { sandboxPathOf } from "../../../conversations/worktrees/sandbox-dirs.js";
 import { defineInFlight } from "../../../seams/restart/in-flight.js";
 import { adoptBackgroundJobs } from "./background-adoption.js";
-import { leftJobs, restoreBackgroundJobs } from "./background-jobs.js";
-import { settleLostRuns } from "./job-files.js";
+import { type JobRecord, leftJailedJobs, leftJobs, restoreBackgroundJobs } from "./background-jobs.js";
+import { settleLost, settleLostRuns } from "./job-files.js";
+import { letGoOfJail } from "./jailed/jail.js";
+import { forgetJailedJob } from "./jailed/jailed-job-records.js";
+import { endConversationJails, jailedJobsStillRunning, reviewJailedJobs } from "./jailed/jailed-jobs.js";
 import { keptJobReceipts, reportLostKeptJobs } from "./kept-job-records.js";
 
 // The agent commands a restart left, as boot recovers them (bootstrap/restart/in-flight-kinds.ts): each job's own file in its capture
@@ -31,6 +37,52 @@ export const backgroundJobsInFlight = defineInFlight({
         for (const conversationId of new Set(jobs.map((job) => job.conversationId))) {
             // The restart cut the turn that would have adopted them: nobody chose to wait on these.
             void adoptBackgroundJobs(services.conversations, conversationId, services.logger, { cut: true });
+        }
+    },
+});
+
+// Writes the end of each jailed job a restart took down: the ones on record, and any a watch still waits on, which a daemon
+// before the records left with nothing else to know it by.
+const lostInJails = async ({ watchJournal }: Pick<Services, "watchJournal">, gone: readonly JobRecord[]): Promise<readonly string[]> => {
+    const watched = (await watchJournal.list()).flatMap(({ signalPath }) => (signalPath === undefined || sandboxPathOf(signalPath) === undefined ? [] : [dirname(signalPath)]));
+    return settleLost([...new Set([...gone.map(({ job }) => job.dir), ...watched])]);
+};
+
+/**
+ * The same for the jobs of jailed turns, whose dirs are in their jails: taken back off the daemon's own records, and only
+ * one whose runner is found in its jail, which the boot sweep left standing for it (jailed/jailed-jobs.ts). A jail whose
+ * conversation is over, or may reach less than when it was made, is ended first: nobody watched that while no daemon ran.
+ */
+export const jailedJobsInFlight = defineInFlight({
+    name: "jailed background jobs",
+    claim: "roots",
+    read: async (services: Pick<Services, "config">) => leftJailedJobs(services.config.historyRoot),
+    recover: async (services: Pick<Services, "config" | "conversations" | "logger" | "agents" | "principalChain" | "members" | "ownerEmail" | "watchJournal">, left) => {
+        const { conversations, logger, config } = services;
+        const standing = await jailedJobsStillRunning(left);
+        const alive = new Set(standing.map((record) => record.job.id));
+        const lost = await lostInJails(services, left.filter(({ job }) => !alive.has(job.id))).catch((error: Error) => {
+            logger.warn({ err: error }, "agent commands the restart took down in jails could not be written down, their watches wait out their deadlines");
+            return [];
+        });
+        if (lost.length > 0) {
+            logger.warn({ dirs: lost }, "agent commands the restart took down in jails were written down as lost, their watches report it now");
+        }
+        for (const record of left.filter(({ job }) => !alive.has(job.id))) {
+            forgetJailedJob(config.historyRoot, record.job.id);
+        }
+        const jobs = restoreBackgroundJobs(conversations, standing);
+        await Promise.all(standing.map((record) => letGoOfJail(record.jail)));
+        const over = new Set(jobs.map((job) => job.conversationId).filter((id) => isOver(services.agents, id) !== false));
+        for (const conversationId of over) {
+            await endConversationJails(conversations, conversationId).catch((error: Error) => logger.warn({ err: error, conversationId }, "a jail left by a conversation that is over could not be ended"));
+        }
+        await reviewJailedJobs(services);
+        if (jobs.length > 0) {
+            logger.info({ jobs: jobs.length }, "background jobs still running in jails were taken back, their jails stand until they end");
+        }
+        for (const conversationId of new Set(jobs.map((job) => job.conversationId).filter((id) => !over.has(id)))) {
+            void adoptBackgroundJobs(conversations, conversationId, logger, { cut: true });
         }
     },
 });

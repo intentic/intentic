@@ -188,6 +188,9 @@ describe("a role kept to some folders", () => {
         // Read back after the stream reopened, an ask carries no folder: the one the turn starts in stands in.
         ["an ask that names no folder", { action: "read", resources: ["a.md"] }, undefined, true],
         ["a file outside", { action: "read", resources: ["../finance/pay.md"] }, at, false],
+        ["another conversation's checkout", { action: "read", resources: ["/history/worktrees/c2/notes/a.md"] }, at, false],
+        ["what this session's terminal printed", { action: "read", resources: ["/history/logs/raw-output/agent-ses_1-%1.log"] }, at, true],
+        ["what another's printed", { action: "read", resources: ["/history/logs/raw-output/agent-ses_2-%1.log"] }, at, false],
         ["an edit outside", { action: "edit", resources: ["../finance/pay.md"] }, at, false],
         ["a search pointed outside", { action: "grep", resources: ["x"], metadata: { root: ".", path: "../finance" } }, at, false],
         ["a search of everything", { action: "grep", resources: ["x"], metadata: { root: "." } }, "/w", false],

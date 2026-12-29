@@ -9,6 +9,7 @@ import type { BootPhase } from "./boot-phase.js";
 import type { ActiveHost,WakeDoor } from "@intentic/api-contract/ingress";
 import { keepsAwake, looksEvery } from "@intentic/sandbox-contract/schemas/automations";
 import type { OrgPolicy } from "@intentic/sandbox-contract/schemas/organisation";
+import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import { clearStandby, standbyNotice, standbyTurn, writeStandby } from "../system/standby/standby.js";
 import { LINK_LOST_EXIT } from "../system/boot/restarts/daemon-stop.js";
 import { opt } from "../opt.js";
@@ -129,7 +130,9 @@ const startOrgReactions = ({ config, logger, services, shutdown }: Pick<BootPhas
     // Every policy in force, the one boot read included, takes the people it no longer admits off the roster file. The
     // file's own handle, not services.members: that one is fenced, and no longer lists them.
     const rosterFile = fileMembersStore(join(config.historyRoot, membersDocument.path));
-    const revoke = (email: string): void => revokeHeld(services, email);
+    // What ends with it is nobody's to be told here: the organisation made the change, and the trail says so.
+    const revoke = (email: string, was?: MemberTier): void =>
+        void revokeHeld(services, email, was).catch((error: Error) => logger.warn({ err: error }, "org policy: what a person held here could not be ended"));
     const { record } = services.audit;
     // The owner first: who runs the sandbox is settled before who else is on it.
     const ownership = followOwnership({

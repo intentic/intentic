@@ -153,4 +153,25 @@ describe(`the queue's asks`, () => {
         expect(asks[0]?.body).toBe(`PreToolUse  Bash  ./guard.sh`);
     });
 
+    it(`names a set by what is in it: hooks, a project's MCP servers, or both`, () => {
+        const server = { source: `project` as const, declaredIn: `$CLAUDE_PROJECT_DIR/.mcp.json`, event: `McpServer`, matcher: `db`, type: `stdio`, run: `node ./db.js` };
+        const { hooks } = hookSet(`h`);
+        const [alone, both, plain] = asksOf(
+            { hooks: { requests: [hookSet(`s`, { hooks: [server] }), hookSet(`b`, { hooks: [...hooks, server] }), hookSet(`h`)] } },
+            recording().presses,
+        );
+        expect(alone).toMatchObject({
+            kind: `MCP servers`,
+            title: `Let 1 project MCP server start`,
+            note: `Until you say yes, turns start without it.`,
+            body: `MCP server db: node ./db.js`,
+        });
+        expect(both).toMatchObject({
+            kind: `Hooks and MCP servers`,
+            title: `Let 2 hooks and MCP servers run`,
+            note: `Until you say yes, turns run without these servers, and without hooks you have not approved.`,
+        });
+        expect(plain).toMatchObject({ kind: `Hooks`, title: `Let 1 Claude Code hook run`, note: `Until you say yes, turns run with every hook off.` });
+    });
+
 });

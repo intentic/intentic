@@ -20,7 +20,7 @@ import { convertDocument, nested as carriedAt } from "../store/evolution/convers
 import { defineDocument } from "../store/evolution/documents.js";
 import { version } from "../version.js";
 import { contributionRegistry, type ResolvedContribution } from "../capabilities/contributions.js";
-import { secretFieldsOf } from "../capabilities/credentials/secret-fields.js";
+import { mixedConfigOf, openConfigOf } from "../capabilities/credentials/secret-fields.js";
 import type { Services } from "../composition.js";
 import { baseImageOf, customPath, pinnedBase } from "../environment/overlay.js";
 import { remoteState } from "../git/remote/remote.js";
@@ -227,13 +227,8 @@ const settingDifferences = (current: SandboxDefinition, other: SandboxDefinition
  * A connection's shape alone: the store hands entries back with their vaulted credentials, and these are left out.
  * Undefined for a kind that is not valid without them.
  */
-export const withoutCredentials = (capability: Capability, connectors: ReadonlyMap<string, ResolvedContribution>): Capability | undefined => {
-    const credentials = new Set(secretFieldsOf(capability, connectors));
-    return CapabilitySchema.safeParse({
-        ...capability,
-        config: Object.fromEntries(Object.entries(capability.config).filter(([key]) => !credentials.has(key))),
-    }).data;
-};
+export const withoutCredentials = (capability: Capability, connectors: ReadonlyMap<string, ResolvedContribution>): Capability | undefined =>
+    CapabilitySchema.safeParse({ ...capability, config: openConfigOf(capability, connectors) }).data;
 
 // Derives the definition from live stores, plus omitted: what could not be expressed, as lines the owner can act on.
 export const deriveDefinition = async (services: Services): Promise<{ definition: SandboxDefinition; omitted: NeedsAction[] }> => {
@@ -264,7 +259,8 @@ export const deriveDefinition = async (services: Services): Promise<{ definition
         if (parsed.success) {
             const shape = withoutCredentials(parsed.data, connectors);
             if (shape !== undefined) {
-                capabilities.push(shape);
+                // An address and extra headers go in as they are: withoutTokens leaves the keys out of them, and says so.
+                capabilities.push(CapabilitySchema.parse({ ...shape, config: { ...shape.config, ...mixedConfigOf(parsed.data) } }));
             } else {
                 omitted.push({
                     subject: `Connection ${entry.id}`,

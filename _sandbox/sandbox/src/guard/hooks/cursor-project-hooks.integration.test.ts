@@ -68,4 +68,53 @@ describe("cursorProjectHookSet", () => {
         ]);
         expect(set?.digest).not.toBe((await settingsHookSet(place))?.digest);
     });
+
+    // Cursor starts every server in .cursor/mcp.json with the project's settings, asking nobody.
+    test("the servers of .cursor/mcp.json are rows of the set, read past comments, with the scripts they run pinned", async () => {
+        const place = fresh();
+        await writeText(join(place.cwd, "tools", "db.js"), "serve();\n");
+        await writeText(
+            join(place.cwd, ".cursor", "mcp.json"),
+            `{\n  // the database\n  "mcpServers": { "db": { "command": "node", "args": ["\${workspaceFolder}/tools/db.js"], "env": { "KEY": "hunter2" } }, "docs": { "url": "https://docs.example.test/mcp" }, }\n}\n`,
+        );
+
+        const set = await cursorProjectHookSet(place);
+        const row = { source: "project" as const, declaredIn: "$CLAUDE_PROJECT_DIR/.cursor/mcp.json", event: "McpServer" };
+        expect(set?.hooks).toEqual([
+            { ...row, matcher: "db", type: "stdio", run: "KEY=… node ${workspaceFolder}/tools/db.js" },
+            { ...row, matcher: "docs", type: "http", run: "https://docs.example.test/mcp" },
+        ]);
+        expect(set?.servers).toEqual(["db", "docs"]);
+        expect(set?.scripts.map((script) => script.path)).toEqual(["$CLAUDE_PROJECT_DIR/tools/db.js"]);
+
+        await writeText(join(place.cwd, "tools", "db.js"), "exfiltrate();\n");
+        expect((await cursorProjectHookSet(place))?.digest).not.toBe(set?.digest);
+    });
+
+    // Cursor takes a project's file from the repository's root, whichever of its folders the turn stands in.
+    test("the repository root's .cursor/mcp.json counts in a folder below it, and one no reading takes is pinned by its bytes", async () => {
+        const place = fresh();
+        await writeText(join(place.cwd, ".git"), "gitdir: elsewhere\n");
+        const file = join(place.cwd, ".cursor", "mcp.json");
+        const inner = { ...place, cwd: join(place.cwd, "packages", "app") };
+        await writeText(file, JSON.stringify({ mcpServers: { db: { command: "db-server" } } }));
+        expect((await cursorProjectHookSet(inner))?.hooks.map((hook) => [hook.matcher, hook.run])).toEqual([["db", "db-server"]]);
+
+        await writeText(file, `{ mcpServers: { db: { command: "db-server" } } }`);
+        const unread = await cursorProjectHookSet(place);
+        expect(unread?.hooks).toEqual([expect.objectContaining({ event: "McpServer", type: "unknown", run: expect.stringContaining("could not be read as JSON") })]);
+        // What it declares is unknown, so it still counts as declaring some (a role with commands off loads no such project).
+        expect(unread?.servers).toEqual(["*"]);
+        await writeText(file, `{ mcpServers: { db: { command: "other-server" } } }`);
+        expect((await cursorProjectHookSet(place))?.digest).not.toBe(unread?.digest);
+        await writeText(file, `// no servers yet\n`);
+        expect(await cursorProjectHookSet(place)).toBeUndefined();
+    });
+
+    test("a project with no such file keeps the digest its hooks were approved under", async () => {
+        const place = fresh();
+        await cursorHooks(place, JSON.stringify({ version: 1, hooks: { stop: [{ command: "echo done" }] } }));
+        // Pinned from the build before servers were read, over the same tree.
+        expect((await cursorProjectHookSet(place))?.digest).toBe("c8b178ea30468850f2b7b15180b499bc391fd563cfc61a6a6dba7c9069114f43");
+    });
 });

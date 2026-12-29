@@ -8,6 +8,7 @@ import { JS_SUBJECT } from "../../guard/command-guard.js";
 import { sealedDoor } from "../../guard/outside-results.js";
 import { GATE_SERVER, gateServer } from "./policy-gate-server.js";
 import { policyLimitsOf } from "./policy-gate.js";
+import { fileRefusalOf } from "../../roles/role-scope.js";
 import type { TurnRole } from "../../roles/roles.js";
 import type { SecretAccess } from "../../secrets/secret-access.js";
 import type { TurnContext } from "../../agent/providers/adapter.js";
@@ -163,6 +164,7 @@ const doorUiServer = (deps: DaemonServersDeps, turn: DaemonServersTurn, relay: T
                   push: relay.push,
                   cards: hooks.cards,
                   signal,
+                  refusal: fileRefusalOf(turn.context.base.policy.roleScope, "Read"),
               }
             : undefined,
         ask: { cards: hooks.cards, conversationId: spec.conversationId, signal, cwd: spec.cwd, push: relay.push, late: lateAnswers(deps, spec.conversationId) },

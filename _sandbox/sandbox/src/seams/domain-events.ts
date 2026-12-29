@@ -1,6 +1,8 @@
 import type { ListenerMessage } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import type { ParkKind } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { ResumeReason } from "@intentic/sandbox-contract/events/resume";
+import type { AccessEnded } from "@intentic/sandbox-contract/schemas/members";
+import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import type { TurnErrand, TurnSpeaker } from "@intentic/sandbox-contract/schemas/speaker";
 import type { WorkspaceEvent } from "@intentic/sandbox-contract/schemas/automations";
 
@@ -69,8 +71,17 @@ export interface DomainEventMap {
     // A need stopped waiting, however: met, declined, withdrawn. A gate's is announced as `card.settled` too.
     readonly "need.settled": { readonly conversationId: string; readonly need: string };
     // What a person's browser held here was revoked because their grant changed or went (auth/members/revoke-held.ts);
-    // the wake secret a contact of a person now off the roster was handed is replaced on it (s2s/s2s-slice.ts).
-    readonly "access.revoked": { readonly email: string };
+    // the wake secret a contact of a person now off the roster was handed is replaced on it (s2s/s2s-slice.ts), the computers
+    // they paired are taken back (hosts/enrollment/take-back.ts) and the turns running for them stopped
+    // (conversations/people/stop-revoked.ts), each where the roster as it is now no longer allows it.
+    readonly "access.revoked": {
+        readonly email: string;
+        // The tier they held before; absent where they were not on the roster, or nobody can say.
+        readonly was?: MemberTier | undefined;
+        // Hands back what a subscriber ends on it, for whoever changed the access; one that fails says so itself and hands
+        // back what it did end.
+        readonly ended?: ((ending: Promise<AccessEnded>) => void) | undefined;
+    };
     // That same turn ended, exactly once; `error` only for a real failure, a stop ends it clean.
     readonly "turn.finished": {
         readonly conversationId: string;

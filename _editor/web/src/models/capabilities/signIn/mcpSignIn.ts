@@ -23,13 +23,13 @@ export interface McpSignInAsk {
 }
 
 export interface McpSignInCalls {
-    readonly check: (url: string) => Promise<McpAuthCheck>;
+    readonly check: (input: Pick<McpSignInAsk, `url` | `keeping`>) => Promise<McpAuthCheck>;
     readonly start: (input: McpSignInAsk) => Promise<McpSignInStart>;
     readonly wait: (flow: string) => Promise<McpSignInWait>;
 }
 
 const SANDBOX_MCP_CALLS: McpSignInCalls = {
-    check: (url) => sandboxRpc.capabilities.mcpAuth({ url }),
+    check: (input) => sandboxRpc.capabilities.mcpAuth(input),
     start: (input) => sandboxRpc.capabilities.mcpSignIn(input),
     wait: (flow) => sandboxRpc.capabilities.mcpSignInWait({ flow }),
 };
@@ -43,9 +43,13 @@ const askable = (url: string | undefined): url is string => {
 };
 
 // What the address in the form asks of a client, read once it settles: the answer for the address as it is now, or
-// undefined while it is being typed or asked. `pasting` is the person choosing the token box over a sign-in, until the
-// address changes.
-export const useMcpAuth = (url: () => string | undefined, calls: Pick<McpSignInCalls, `check`> = SANDBOX_MCP_CALLS) => {
+// undefined while it is being typed or asked. `keeping` is the connection being edited, whose address may have been shown
+// without the key in it. `pasting` is the person choosing the token box over a sign-in, until the address changes.
+export const useMcpAuth = (
+    url: () => string | undefined,
+    keeping: () => string | undefined,
+    calls: Pick<McpSignInCalls, `check`> = SANDBOX_MCP_CALLS,
+) => {
     const answered = shallowRef<{ readonly url: string; readonly check: McpAuthCheck }>();
     const pasting = ref(false);
     let settling: ReturnType<typeof setTimeout> | undefined;
@@ -58,7 +62,7 @@ export const useMcpAuth = (url: () => string | undefined, calls: Pick<McpSignInC
                 return;
             }
             settling = setTimeout(() => {
-                void calls.check(now).then(
+                void calls.check({ url: now, keeping: keeping() }).then(
                     (check) => {
                         answered.value = { url: now, check };
                     },

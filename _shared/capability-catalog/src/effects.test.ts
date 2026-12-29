@@ -35,6 +35,7 @@ it.each([
     ["browser", "password", "hasPassword"],
     ["identity", "password", "hasPassword"],
     ["endpoint", "apiKey", "hasSecret"],
+    ["endpoint", "headers", "hasHeaders"],
     ["agent", "env", "hasSecret"],
 ] as const)("a %s discloses a stored secret when its %s is typed or its %s is echoed, and only then", (kind, field, echo) => {
     expect(capabilityEffects({ kind, id: "x", config: { [field]: "s" } })).toContainEqual(ON_DISK);

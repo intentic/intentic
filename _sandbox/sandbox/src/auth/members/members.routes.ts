@@ -18,7 +18,7 @@ import { refuseAccess } from "../../access/refuse-access.js";
 import type { MemberGrant } from "../auth.js";
 import { ensureRight, orUnavailable } from "../owner-gates.js";
 import { orgAdmits } from "../../org/org-roster.js";
-import { revokeHeld } from "./revoke-held.js";
+import { endedAnswer, revokeHeld } from "./revoke-held.js";
 import { callerLands } from "../operator.js";
 import { opt } from "../../opt.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
@@ -267,8 +267,8 @@ export const createMembersRoutes = (services: MembersRoutesDeps) => {
                 await settleRequest(services, grant.email);
                 // A tier is frozen into an open socket/ticket; closing both re-enters the authorizer with the new tier. A
                 // media ticket names a file the new tier may no longer reach.
-                revokeHeld(services, grant.email);
-                return { members: await rosterRows(services) };
+                const ended = await revokeHeld(services, grant.email, before?.tier);
+                return { members: await rosterRows(services), ...endedAnswer(ended) };
             });
         }),
         revoke: i.revoke.handler(async ({ input, context }) => {
@@ -281,19 +281,20 @@ export const createMembersRoutes = (services: MembersRoutesDeps) => {
                 await services.members.remove(email);
                 noteAudit({ target: email });
                 await settleRequest(services, email);
-                revokeHeld(services, email);
-                return { members: await rosterRows(services) };
+                const ended = await revokeHeld(services, email, before?.tier);
+                return { members: await rosterRows(services), ...endedAnswer(ended) };
             });
         }),
         self: i.self.handler(({ context }) => selfAccess(services, context)),
         leave: i.leave.handler(async ({ context }) => {
             const email = await leaver(services, context);
             return orUnavailable(async () => {
-                refuseOrgAdmin(await rosterRow(email.toLowerCase()));
+                const before = await rosterRow(email.toLowerCase());
+                refuseOrgAdmin(before);
                 // Normalized: the roster holds lowercase, but identity carries Google's claim as sent; raw form hits no row.
                 await services.members.remove(email.toLowerCase());
                 await settleRequest(services, email);
-                revokeHeld(services, email);
+                await revokeHeld(services, email, before?.tier);
                 return { ok: true as const };
             });
         }),

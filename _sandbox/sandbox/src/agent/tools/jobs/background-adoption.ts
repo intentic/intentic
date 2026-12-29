@@ -12,10 +12,14 @@ import type { ConversationActors } from "../../../conversations/actor/conversati
 // Seconds between completion checks when the status file's own arrival went unseen.
 const CHECK_INTERVAL_S = 30;
 
+// What a job's watch asks, in the words of every other watch. Read by the daemon itself since 2026-12-29 and not run, off
+// the same files (verification/watch-check.ts jobCheck); it stays the watch's command as journalled, which is how an
+// earlier build restarted onto would ask it.
 // Exits 0 only once the status file exists, printing the command's exit code, why it was killed when it was killed for
-// memory, why it was stopped when a runtime's own limit stopped it (job-stop-reasons.ts), and then its output tail. A 137 (SIGKILL) gives the kill's mark (memory-kills.ts) up to three seconds to land,
-// since the runner publishes the code the moment the command is gone and the kill's record can land just after: the
-// wake then says what killed it rather than a bare code (2026-11-05).
+// memory, why it was stopped when a runtime's own limit stopped it (job-stop-reasons.ts), and then its output tail. A 137
+// (SIGKILL) gives the kill's mark (memory-kills.ts) up to three seconds to land, since the runner publishes the code the
+// moment the command is gone and the kill's record can land just after: the wake then says what killed it rather than a
+// bare code (2026-11-05).
 export const completionCheck = (job: BackgroundJob): string => {
     const status = shellQuote(jobStatusPath(job));
     const output = shellQuote(jobOutputPath(job));
@@ -48,9 +52,9 @@ const specOf = (job: BackgroundJob): WatcherSpec => ({
     timeoutSeconds: Math.round(JOB_MAX_MS / 1000),
     // Once the tmp sweep takes this dir, a restored watch wakes as broken rather than waiting on nothing.
     cwd: job.dir,
-    // The status file landing is the exit, so the wake goes then, not at the next check.
+    // The status file landing is the exit, so the wake goes then, not at the next check; and its dir is the one read.
     signalPath: jobStatusPath(job),
-    // The check reads two files and needs no credential.
+    // The files are the daemon's to read, which needs no credential.
     env: {},
     ...outsideOf(job),
     profile: job.profile,

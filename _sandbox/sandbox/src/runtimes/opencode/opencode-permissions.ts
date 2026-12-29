@@ -142,7 +142,9 @@ const askTargetOf = (ask: PermissionAsk): Pick<PolicyCall, "input" | "paths"> =>
 // The role's refusal for an ask: a tool it withholds, or a file or a search outside its folders.
 const askRoleRefusal = async (judge: SessionJudge | undefined, ask: PermissionAsk): Promise<string | undefined> => {
     const tool = ASK_TOOLS.get(ask.kind);
-    return judge?.role === undefined || tool === undefined ? undefined : roleRefusal(judge.role, { tool, cwd: ask.cwd, ...askTargetOf(ask) });
+    return judge?.role === undefined || tool === undefined
+        ? undefined
+        : roleRefusal(judge.role, { tool, cwd: ask.cwd, session: ask.sessionID.slice(-8), ...askTargetOf(ask) });
 };
 
 /**

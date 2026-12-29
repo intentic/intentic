@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { diskTree } from "../disk-tree.testing.js";
+import { makePipe, unlessWaitingOn } from "../named-pipe.testing.js";
 import { type DirReads, freshDirReads, heldDirReads } from "./dir-reads.js";
 import { walkWorkspaceTree } from "./workspace-tree.js";
 
@@ -57,4 +58,12 @@ test("a folder whose .gitignore is there but cannot be read reads as unknown, no
     expect(await reads.listing(app, app, root)).toBeUndefined();
     expect(await reads.names(app)).toBeUndefined();
     expect(await reads.names(join(app, "src"))).toEqual({ dirs: [], others: 1, gitignore: undefined });
+});
+
+test("a named pipe called .gitignore holds no rules, and the folder is listed without waiting on it", async () => {
+    const root = await diskTree({ "app/src/a.ts": "a" });
+    const app = join(root, "app");
+    const pipe = makePipe(join(app, ".gitignore"));
+    const names = await unlessWaitingOn([pipe], freshDirReads().names(app));
+    expect(names).toEqual({ dirs: ["src"], others: 1, gitignore: undefined });
 });

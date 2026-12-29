@@ -3,6 +3,7 @@ import type { GitPushes } from "@intentic/sandbox-contract/schemas/git/git-pushe
 import type { GitView } from "@intentic/sandbox-contract/schemas/git/git-view";
 import type { GitActionResult, GitPublishFileResult } from "@intentic/sandbox-contract/schemas/git/git-history";
 import { REMOTE_REPOS, writeFile } from "../../fixture/workspace";
+import { demoState } from "../../states";
 import { checkpoint } from "./checkpoints";
 import { gitView, viewKey } from "./gitView";
 import { addCommit, graphOf, isAncestor, moveHead, onlyIn, REMOTE, refsMoved, type Repo, tipOf } from "./gitGraph";
@@ -15,6 +16,8 @@ import { mergeOf, replay } from "./gitRewrite";
 
 /** How long a push takes, pre-push hook included: long enough to watch the row say it is pushing. */
 const PUSH_MS = 2_800;
+/** Why no push here runs its hook (`?hooks=`), as the daemon says it on the run; undefined where the hook runs. */
+const hooksSkipped = demoState(`hooks`);
 /** A network round trip for fetch, pull and a tag push. */
 const NETWORK_MS = 900;
 
@@ -119,7 +122,7 @@ const settle = (repo: Repo, branch: string, running: PushRun, view: string): Pus
     const caught = behind ? caughtUp(repo, branch, view) : undefined;
     const tip = repo.branches.get(branch) ?? ``;
     const url = remoteUrl(repo.id);
-    const hook = `pre-push: checks passed\n`;
+    const hook = hooksSkipped === undefined ? `pre-push: checks passed\n` : ``;
     const finished = { ...running, finishedAt: Date.now() };
     if (held !== undefined && !isAncestor(repo, held, tip)) {
         const reason = `! [rejected] ${branch} -> ${branch} (fetch first)`;
@@ -169,8 +172,8 @@ export const startPush = (id: string, branch: string | undefined) => {
         runs.set(key, refused(id, `no remote configured`));
         return { ok: true } as const;
     }
-    const command = `git push ${repo.upstreams.has(name) ? `` : `-u `}${REMOTE} ${name}`;
-    const running: PushRun = { status: `running`, repo: id, command, startedAt: Date.now(), output: ``, sentBy: `push` };
+    const command = `git ${hooksSkipped === undefined ? `` : `-c core.hooksPath=/dev/null `}push ${repo.upstreams.has(name) ? `` : `-u `}${REMOTE} ${name}`;
+    const running: PushRun = { status: `running`, repo: id, command, startedAt: Date.now(), output: ``, sentBy: `push`, hooksSkipped };
     runs.set(key, running);
     timers.set(
         key,

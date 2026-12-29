@@ -31,6 +31,7 @@ import { queuedMessageOf, requestOf } from "./queued-message.js";
 import { type Admitted, CarriedWords, wordsSaid } from "./unsent/carried-words.js";
 import { forgetUnopened, unopened } from "./unsent/unopened.js";
 import { HALTED_WORDS, haltOf, liftHalt } from "../../../conversations/actor/conversation-halt.js";
+import { DELETING_WORDS } from "../../../conversations/actor/retire-hold.js";
 
 // Every message to a conversation comes through here, whoever sends it: said into the live turn where that turn takes
 // words, started as a turn of its own when nothing runs, and otherwise queued on the conversation's actor until one of
@@ -47,6 +48,7 @@ const steeredOr = (steered: boolean | { readonly invalid: string }): true | Unst
 
 const ARCHIVED: Unsaid = { why: "the conversation is archived, and only a person's message reopens it" };
 const HALTED: Unsaid = { why: HALTED_WORDS };
+const DELETING: Unsaid = { why: DELETING_WORDS };
 
 // A scheduled send booked: said in the log, and (2026-11-22) checked against the settings of the computer this sandbox
 // runs on, which raises a card when it would sleep through the send (hosts/power/host-power.ts). Never waited for; a booking
@@ -407,7 +409,7 @@ export const createAdmission = (
         const request = requestOf(item);
         const run = await startWith([item], item.voice === "person" ? personTurn(daemon, request) : onCurrentRouting(daemon, request));
         if (run === "archived") {
-            return ARCHIVED;
+            return daemon.conversations.deleting(conversationId) ? DELETING : ARCHIVED;
         }
         return run === "busy" ? undefined : { delivered: "started", run };
     };
@@ -466,6 +468,10 @@ export const createAdmission = (
                 const earlier = await duplicate(conversationId, messageId);
                 if (earlier !== undefined) {
                     return earlier;
+                }
+                // Queued or booked, the words would go with the conversation.
+                if (services().conversations.deleting(conversationId)) {
+                    return DELETING;
                 }
                 const item = queuedMessageOf(said);
                 // A scheduled send is booked, not delivered: it waits in the queue, where every window draws it as
@@ -530,7 +536,9 @@ export const createAdmission = (
                     return "done";
                 }
                 const left = daemon.conversations.queued(conversationId);
-                await forgetUnopened(daemon, entry);
+                if (!(await forgetUnopened(daemon, entry))) {
+                    return "done";
+                }
                 daemon.logger.info({ conversationId }, "admission: the message that opened the conversation was taken back, and the conversation with it");
                 return { unopened: left };
             }),

@@ -95,7 +95,7 @@ import {
     mainTreeCheckpoint,
 } from "./placement/turn-placement.js";
 import { type WorktreeRun, worktreePlacement } from "./placement/worktree-placement.js";
-import { jailedPlacementOf } from "./placement/jail-placement.js";
+import { jailedPlacementOf, turnAccessOf } from "./placement/jail-placement.js";
 import { type ReachWatch, reachWatch } from "./placement/turn-reach.js";
 import { turnCloser } from "./placement/turn-close.js";
 import { standingOn } from "../../conversations/actor/parked-cards.js";
@@ -446,7 +446,8 @@ const isolationOf = async (
             return { refused };
         }
         const plan = await services.turnIsolation.planFor(localCwd, worktree.fence);
-        return { plan, anchor: await startAnchor(plan, notes) };
+        const access = await turnAccessOf(services, input);
+        return { plan, anchor: await startAnchor(plan, notes), ...opt("access", access) };
     }
     // While conversations can be private, every other turn too, main tree and worktree alike (jail-placement.ts).
     const jailed = await jailedPlacementOf(services, input, localCwd, cliEnv["SSH_AUTH_SOCK"], notes);

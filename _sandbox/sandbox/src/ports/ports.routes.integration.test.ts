@@ -279,12 +279,15 @@ test("only a desktop-sync caller gets every repository's branch and tip beside t
         { repo: "intentic", branch: "main", tip: "a".repeat(40) },
         { repo: "unborn", branch: "main" },
     ];
-    const listAs = async (headers: Record<string, string>) => {
+    const listAs = async (headers: Record<string, string>, files: "sync" | "mirror" = "sync") => {
         const handler = new OpenAPIHandler(createPortsRoutes(portsDeps({ bridgeHeads: { list: async () => heads } })));
         const request = new Request("http://sandbox/ports", { headers });
-        const { response } = await handler.handle(request, { context: { headers: request.headers, method: "GET", url: "/ports", actor: toolActor("computer") } });
+        const actor = { ...toolActor("computer"), files };
+        const { response } = await handler.handle(request, { context: { headers: request.headers, method: "GET", url: "/ports", actor } });
         return SyncPortsListSchema.parse(await response?.json());
     };
     expect(await listAs({ "x-intentic-sync": "ist_tok" })).toEqual({ ports: [], bridgeHeads: heads });
     expect(await listAs({})).toEqual({ ports: [] });
+    // One paired for ports alone holds no repository of this sandbox's.
+    expect(await listAs({ "x-intentic-sync": "ist_tok" }, "mirror")).toEqual({ ports: [] });
 });

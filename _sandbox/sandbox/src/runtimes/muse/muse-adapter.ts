@@ -5,6 +5,7 @@ import { type AgentAdapter, attemptProbe, healthReady, healthUnavailable, health
 import type { MuseCredential } from "../../agent/providers/agent-request.js";
 import { routedModel } from "../../agent/providers/harness-credentials.js";
 import type { Services } from "../../composition.js";
+import { publicAddress } from "../../endpoints/address-credentials.js";
 import { endpointModelId } from "../../endpoints/endpoint-translator.js";
 import { modelEndpoint, type ModelEndpointDeps, modelEndpoints } from "../../endpoints/model-endpoints.js";
 import { opt } from "../../opt.js";
@@ -77,7 +78,10 @@ const endpointCredential = async (
     }
     const catalog = await services.endpointModels.models(id, config);
     if (catalog.models.length === 0) {
-        return { ok: false, message: `${id} has published no models, check the server is running at ${config.baseUrl} and has a model loaded.` };
+        return {
+            ok: false,
+            message: `${id} has published no models, check the server is running at ${publicAddress(config.baseUrl)} and has a model loaded.`,
+        };
     }
     const model = routedModel(catalog, input.model);
     const row = catalog.models.find((entry) => entry.id === model);

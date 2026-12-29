@@ -710,6 +710,8 @@ test("a wake journals its trigger inputs while in flight and clears the entry wh
             minted: true,
             checked: true,
             observedValue: "",
+            // The run working on it, which a boot records if the daemon dies here.
+            run: { id: expect.any(String) },
         },
     ]);
     expect(await daemon.lastRun("nightly")).toMatchObject({ outcome: "error", detail: "no credits" });

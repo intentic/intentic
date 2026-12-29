@@ -1,4 +1,4 @@
-import type { HookModule, HookPlugin, HookRequest, SettingsHook } from "@intentic/sandbox-contract/schemas/approvals";
+import { type HookModule, type HookPlugin, type HookRequest, hookSaid, MCP_SERVER_EVENT, type SettingsHook } from "@intentic/sandbox-contract/schemas/approvals";
 import { activeLocale } from "@intentic/extension-ui/i18n";
 import { t } from "./i18n.js";
 
@@ -8,8 +8,46 @@ import { t } from "./i18n.js";
 
 // What saying yes lets run, counted the way the title reads it: each hook (a module is one), plus each plugin and
 // marketplace the settings bring in, which are in the set without a hook of their own.
-export const hookSetSize = (request: HookRequest): number =>
+const hookSetSize = (request: HookRequest): number =>
     request.hooks.length + (request.plugins ?? []).filter((plugin) => plugin.from === `settings`).length + (request.marketplaces?.length ?? 0);
+
+// What is in the set, which its words name: hooks, a project's MCP servers, or both.
+type Holds = `hooks` | `servers` | `both`;
+const holds = (request: HookRequest): Holds => {
+    const servers = request.hooks.filter((hook) => hook.event === MCP_SERVER_EVENT).length;
+    return servers === 0 ? `hooks` : servers === hookSetSize(request) ? `servers` : `both`;
+};
+
+const KINDS: Readonly<Record<Holds, () => string>> = {
+    hooks: () => t(`approvalsView.hooks`),
+    servers: () => t(`approvalsView.servers`),
+    both: () => t(`approvalsView.hooksAndServers`),
+};
+const NAMES: Readonly<Record<Holds, (count: number) => string>> = {
+    hooks: (count) => t(`approvalsView.hookSetTitle`, { count }, count),
+    servers: (count) => t(`approvalsView.serverSetTitle`, { count }, count),
+    both: (count) => t(`approvalsView.hooksAndServersSetTitle`, { count }, count),
+};
+const ASKS: Readonly<Record<Holds, (count: number) => string>> = {
+    hooks: (count) => t(`asks.hooksTitle`, { count }, count),
+    servers: (count) => t(`asks.serversTitle`, { count }, count),
+    both: (count) => t(`asks.hooksAndServersTitle`, { count }, count),
+};
+const NOTES: Readonly<Record<Holds, (count: number) => string>> = {
+    hooks: () => t(`asks.hooksNote`),
+    servers: (count) => t(`asks.serversNote`, { count }, count),
+    both: () => t(`asks.hooksAndServersNote`),
+};
+
+// The set's kind, its name in a list, the question its card asks, and what holds until that is answered.
+export const hookSetKind = (request: HookRequest): string => KINDS[holds(request)]();
+export const hookSetName = (request: HookRequest): string => NAMES[holds(request)](hookSetSize(request));
+export const hookSetAsk = (request: HookRequest): string => ASKS[holds(request)](hookSetSize(request));
+export const hookSetNote = (request: HookRequest): string => NOTES[holds(request)](hookSetSize(request));
+
+// One row of the set as a line of plain text.
+export const hookLine = (hook: SettingsHook): string =>
+    hook.event === MCP_SERVER_EVENT ? hookSaid(hook) : [hook.event, hook.matcher, hook.run].filter((part) => part !== undefined && part !== ``).join(`  `);
 
 // Each power in the order the sentence names them, with what in the module's lists shows it.
 const POWERS: readonly { readonly label: () => string; readonly shown: (hooks: readonly string[], calls: readonly string[]) => boolean }[] = [
@@ -58,6 +96,9 @@ const NAMED_TOOLS = /^\w+(?:\|\w+)*$/u;
 // When a hook runs, as a reader would say it, off Claude Code's own event name and matcher. An event this does not know keeps
 // its name; the exact pair is on hover either way.
 export const hookMoment = ({ event, matcher }: SettingsHook): string => {
+    if (event === MCP_SERVER_EVENT) {
+        return t(`hookSetBody.moment.server`, { name: matcher ?? `*` });
+    }
     if (event === `PreToolUse` || event === `PostToolUse`) {
         const before = event === `PreToolUse`;
         if (matcher === undefined || matcher === `` || matcher === `*`) {

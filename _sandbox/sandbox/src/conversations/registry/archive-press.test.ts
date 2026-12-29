@@ -60,7 +60,7 @@ describe("archiving a card that reads Stopping", () => {
 
         const answer = await archiveOnPress(deps, ["stopping"], () => 9_000, 5);
 
-        expect(answer).toEqual({ archived: [], failed: [{ id: "stopping", reason: "it is still stopping, archive it once it has stopped" }] });
+        expect(answer).toEqual({ archived: [], failed: [{ id: "stopping", reason: "it is still stopping, try again once it has stopped" }] });
         expect(retire).not.toHaveBeenCalled();
         expect(agents.get("stopping")?.archivedAt).toBeUndefined();
     });

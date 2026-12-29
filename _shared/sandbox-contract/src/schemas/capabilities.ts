@@ -247,7 +247,8 @@ export const AcpAgentConfigSchema = z.object({
 // differ only in the URL. `protocol` is the real fork, about the wire, not location:
 // openai: re-served through the bundled translator, since the harness speaks only Anthropic Messages
 // anthropic: the harness is pointed straight at it with the user's own key
-// `headers` is a pasted block for non-credential routing metadata (a tenant id); not the secret field, `apiKey` is.
+// `headers` is a pasted block, routing metadata (a tenant id) and a gateway's own sign-in alike, so it is kept as a secret
+// beside `apiKey`; the sandbox tells of the names in it alone.
 // `reasoning` is the JSON text of the Reasoning field: what the endpoint's models accept for effort, thinking and
 // template arguments (endpoint-reasoning.ts), text for the same reason `headers` is.
 export const EndpointProtocolSchema = z.enum(["openai", "anthropic"]);

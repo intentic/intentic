@@ -75,6 +75,22 @@ test("an isolation anchor of an earlier run always goes: no turn survives a rest
 });
 
 // The anchors that leaked before the stamp, one per crash: known only by their shape.
+test("a jail that still holds a background job stands with that job alone; every other jail and all else in this one go", () => {
+    // The anchor's group is 400 (its outer half is not in the jail), 402 the jail's tmux server, 403 the job's runner.
+    const jails = [{ members: new Set([401, 402, 403, 404, 405, 406]), keep: new Set([400, 401, 402]), runners: new Set([403]) }];
+    const spared = { kill: false, why: "jailed-job" } as const;
+    expect(verdict(candidate({ pid: 400, owner: undefined, detached: "isolation-anchor" }), { jails })).toEqual(spared);
+    expect(verdict(candidate({ pid: 402, comm: "tmux: server" }), { jails })).toEqual(spared);
+    expect(verdict(candidate({ pid: 403, session: 403 }), { jails })).toEqual(spared);
+    // In the job's session, though its launcher is gone.
+    expect(verdict(candidate({ pid: 404, session: 403 }), { jails })).toEqual(spared);
+    expect(verdict(candidate({ pid: 405 }), { jails })).toEqual({ kill: true, why: "earlier-run" });
+    // What it says of itself is the agent's to write: no stamp and this run's own both go.
+    expect(verdict(candidate({ pid: 406, owner: undefined, generation: undefined }), { jails })).toEqual({ kill: true, why: "earlier-run" });
+    expect(verdict(candidate({ pid: 406, generation: NOW_GEN }), { jails })).toEqual({ kill: true, why: "earlier-run" });
+    expect(verdict(candidate({ pid: 500, owner: undefined, detached: "isolation-anchor" }), { jails })).toEqual({ kill: true, why: "anchor" });
+});
+
 test("an anchor from before the stamp is known by its whole shape, and by no part of it alone", () => {
     const legacy = candidate({
         pid: 900,

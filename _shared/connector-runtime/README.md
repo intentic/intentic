@@ -28,4 +28,5 @@ holds none. A connector supplies its hooks and a `ChatSurface` (how to post, edi
 - [src/post-failure.ts](src/post-failure.ts): what a failed post says about its message.
 - [src/durable/dispatch-spool.ts](src/durable/dispatch-spool.ts): keeping messages while the daemon is away.
 - [src/cards/](src/cards): a card's tools from its command line, its sign-in, and actions the owner approves.
+- [src/testing.ts](src/testing.ts): a gateway's own process under test, with its chat service served locally.
 - [src/chunks.ts](src/chunks.ts): cutting long answers without breaking code blocks.

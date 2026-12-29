@@ -68,7 +68,9 @@ export const ProgramAskSchema = z.object({
     cwd: z
         .string()
         .optional()
-        .describe("The folder it would run in, as the call named it. Absent where the call named none, so it runs in the tool's default folder."),
+        .describe(
+            "The folder it would run in: as the call named it, or, for a command in the sandbox whose call named none, the conversation's own. Absent where the call named none and it runs in the tool's default folder.",
+        ),
     in: z
         .string()
         .optional()

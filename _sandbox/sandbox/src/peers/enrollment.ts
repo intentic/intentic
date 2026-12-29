@@ -90,6 +90,8 @@ export interface Pairings<T> {
     readonly consume: (token: string) => Promise<void>;
     // peek + consume, for callers whose redemption can't half-fail.
     readonly redeem: (token: string) => Promise<T | undefined>;
+    // Forgets every unspent pairing whose payload `ended` picks, as if none had been minted.
+    readonly drop: (ended: (payload: T) => boolean) => void;
 }
 
 // `burns` is the /history document replayable pairings are recorded in. Omitting it declares nothing at this door can be
@@ -187,6 +189,13 @@ export const pairings = <T>(burns?: Burns, ttlMs = PAIR_TTL_MS): Pairings<T> => 
             }
         },
         consume,
+        drop: (ended) => {
+            for (const [token, { payload }] of live) {
+                if (ended(payload)) {
+                    live.delete(token);
+                }
+            }
+        },
         redeem: async (token) => {
             const pairing = peek(token) === undefined ? undefined : live.get(token);
             if (pairing === undefined) {
@@ -218,8 +227,9 @@ export const pairings = <T>(burns?: Burns, ttlMs = PAIR_TTL_MS): Pairings<T> => 
 // credential this sandbox still holds.
 // `card` is the capability card the enrollment is a connection of, read off the record (CardRule): what admission
 // looks the grant up by.
+// `files` is what a token of the hosts door's file grant opens: a sandbox's files, or its ports alone.
 export type Presented =
-    | { readonly kind: "enrolled"; readonly id: string; readonly card: string }
+    | { readonly kind: "enrolled"; readonly id: string; readonly card: string; readonly files?: SyncMode }
     | { readonly kind: "unknown" }
     | { readonly kind: "unreadable"; readonly detail: string };
 
@@ -315,6 +325,10 @@ export const HostEnrollmentFieldsSchema = z.object({
             key: z.string(),
             // "sync" is files and ports, held by one install at a time; "mirror" is ports alone, all a member may enroll.
             mode: z.enum(["sync", "mirror"]),
+            // Who minted the pairing it was granted by, lowercased: honoured only while they hold the access the mode needs, and
+            // gone with it (hosts/enrollment/paired-by.ts). Added 2026-12-29, optional: a grant from before it, setup's, and
+            // one made where nobody signs in name nobody.
+            mintedBy: z.string().optional(),
             // sha256 of the token it presents for this grant, when that is not the record's own (`hash`).
             tokenDigest: z.string().optional(),
         })

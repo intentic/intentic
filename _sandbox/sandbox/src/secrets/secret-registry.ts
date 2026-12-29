@@ -1,6 +1,6 @@
-import { SECRET_STORES, type SecretStore } from "@intentic/output-cleaners/cleaners";
+import { SECRET_STORES, type SecretStore, vaultValues } from "@intentic/output-cleaners/cleaners";
 import { SECRET_REFERENCE } from "@intentic/sandbox-contract/schemas/needs";
-import type { SecretVault, SecretVaultContents } from "../capabilities/credentials/secret-vault.js";
+import type { SecretVault } from "../capabilities/credentials/secret-vault.js";
 import type { SandboxSecrets } from "./sandbox-secrets.js";
 
 // Every credential value under a stable name (a `{{secret:name}}` token): masking replaces a value with its reference,
@@ -10,7 +10,8 @@ import type { SandboxSecrets } from "./sandbox-secrets.js";
 // result. A `device` value is listed to mask and never to resolve (secret-access.ts): each use asks its computer again.
 
 export interface NamedSecret {
-    // The reference name: an env key (`CLOUDFLARE_API_TOKEN`) or `<capability>/<field>` (`reddit/password`).
+    // The reference name: an env key (`CLOUDFLARE_API_TOKEN`), `<capability>/<field>` (`reddit/password`), or the place of one
+    // among what is no secret (`gateway/headers/Authorization`, `search/url/key`).
     readonly name: string;
     readonly value: string;
     readonly source: SecretStore["source"];
@@ -73,10 +74,6 @@ export const hasSecretReferences = (text: string): boolean => SECRET_REFERENCE.t
 // One store's values, each under the name a reference resolves.
 type Entries = readonly (readonly [string, string])[];
 
-// A vault names each value `<id>/<field>`, the vault layout the terminal filter reads the same file with.
-const vaultEntries = (vaulted: SecretVaultContents): Entries =>
-    Object.entries(vaulted).flatMap(([id, fields]) => Object.entries(fields).map(([field, value]) => [`${id}/${field}`, value] as const));
-
 // What the keyrings on the owner's computers left here (secrets/device/): the `copy` entries kept as ordinary secrets,
 // and the values released for one use each, which the registry lists only so they mask.
 export interface KeptFromKeyrings {
@@ -107,7 +104,7 @@ export const secretRegistryOf = (
             case "sandbox":
                 return Object.entries(await sandbox.all());
             case "capability":
-                return vaultEntries(await vault.all());
+                return vaultValues(await vault.all());
             case "copy":
                 return Object.entries(await keyrings.copies());
             case "device":

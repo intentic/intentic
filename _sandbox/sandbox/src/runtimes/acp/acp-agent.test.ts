@@ -65,7 +65,7 @@ const fake = (options: Parameters<typeof fakeAcpAgentApp>[0] = {}, capabilities?
     fakeAcpConnection(fakeAcpAgentApp(options), capabilities);
 
 const permit =
-    (decision: "once" | "deny") =>
+    (decision: "once" | "always" | "deny") =>
     (event: AgentEvent): Reply | undefined =>
         event.kind === "permission" ? { kind: "permission", requestId: event.requestId, decision } : undefined;
 
@@ -279,6 +279,27 @@ describe("who answers what the agent asks", () => {
         const events = await run(fake(), turn, { answer: permit("once") });
         expect(events.filter((event) => event.kind === "permission")).toHaveLength(1);
         expect(said(events)).toBe(reply);
+    });
+
+    // 2026-12-29: the yes to a command asked about in one folder let the same text run in another.
+    test("a command asked about in one folder and run in another is asked about there too", async () => {
+        const events = await run(fake(), heldRequest("ask-then-run elsewhere"), { answer: permit("once") });
+        expect(events.flatMap((event) => (event.kind === "permission" ? [event.program?.cwd] : []))).toEqual([WORKSPACE_ROOT, "/srv/elsewhere"]);
+        expect(said(events)).toBe("terminal:term-1");
+    });
+
+    // 2026-12-29: it was the agent's own always, so its later commands never came back for the owner's rules to read.
+    test("a person's don't ask again is the conversation's, for that command in that folder, and the agent keeps asking", async () => {
+        const kept: string[] = [];
+        const turn = request("ask-each-time", {}, { permissionMode: "default" });
+        const toolGrants = { allowed: async (what: string) => kept.includes(what), allow: async (what: string) => void kept.push(what) };
+        const events = await run(fake(), { ...turn, hooks: { ...turn.hooks, toolGrants } }, { answer: permit("always") });
+        expect(said(events)).toBe("allow,allow,allow");
+        expect(events.flatMap((event) => (event.kind === "permission" ? [event.alwaysLabel] : []))).toEqual([
+            "Don't ask again for this exact command in /srv/a",
+            "Don't ask again for this exact command in /srv/b",
+        ]);
+        expect(kept).toEqual(['"git status" in /srv/a', '"git status" in /srv/b']);
     });
 
     test("a held command the daemon would run for the agent is put to a person, and their no refuses the terminal", async () => {

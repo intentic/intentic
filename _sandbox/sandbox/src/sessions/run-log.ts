@@ -210,6 +210,11 @@ export const removeRunLog = async (dir: string, run: string | undefined): Promis
     }
 };
 
+/** Keeps run `run`'s log for whatever next writes this conversation's record, where a boot could not write it there. */
+export const keepRunLog = async (dir: string, run: string): Promise<void> => {
+    await rename(runLogPath(dir, run), join(dir, `${UNRECORDED}${run}.jsonl`)).catch(undefinedIfMissing);
+};
+
 /** Every run of this conversation whose settled rows never reached the record, oldest first, with what each drew. */
 export const unrecordedRuns = async (dir: string): Promise<{ readonly head: RunLogHead; readonly remove: () => Promise<void> }[]> => {
     const names = ((await readdir(dir).catch(undefinedIfMissing)) ?? []).filter((name) => name.startsWith(UNRECORDED) && name.endsWith(".jsonl"));

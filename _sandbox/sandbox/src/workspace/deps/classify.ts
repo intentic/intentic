@@ -1,7 +1,7 @@
-import { open } from "node:fs/promises";
 import { extname, join } from "node:path";
 import type { WorkspaceBucket, WorkspaceClassification, WorkspaceTree } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { fileTypeFromFile } from "file-type";
+import { withRegularFile } from "../../store/plain-files/regular-file.js";
 
 // Local mirror of a walked tree node: zod's recursive `get children()` degrades to `Record<string, unknown>[]` in a
 // cross-package .d.ts, so we cast once at the entry point instead (walkWorkspaceTree is the source of this shape).
@@ -112,12 +112,12 @@ const EXT_BUCKET: Record<string, WorkspaceBucket> = {
 };
 
 // Last-resort text sniff for extension-less, magic-less files: UTF-8-ish with no NUL or stray control bytes reads as a
-// document, otherwise it's opaque binary.
-const isProbablyText = async (abs: string): Promise<boolean> => {
-    const fd = await open(abs, "r");
-    try {
+// document, otherwise it's opaque binary. The walk lists anything that is no folder as a file, a named pipe too: that is
+// neither, and has nothing to read.
+const isProbablyText = async (abs: string): Promise<boolean> =>
+    (await withRegularFile(abs, {}, async (handle) => {
         const buf = Buffer.alloc(4096);
-        const { bytesRead } = await fd.read(buf, 0, 4096, 0);
+        const { bytesRead } = await handle.read(buf, 0, 4096, 0);
         for (const b of buf.subarray(0, bytesRead)) {
             if (b === 9 || b === 10 || b === 13) {
                 continue;
@@ -127,10 +127,7 @@ const isProbablyText = async (abs: string): Promise<boolean> => {
             } // NUL / other C0 control byte ⇒ binary
         }
         return true;
-    } finally {
-        await fd.close();
-    }
-};
+    })) ?? false;
 
 const classifyFile = async (abs: string, path: string): Promise<Item> => {
     const magic = await fileTypeFromFile(abs);

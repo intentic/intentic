@@ -168,10 +168,19 @@ export interface TurnPolicy {
     // Whether the role may install a missing dependency itself, read by the dependency notice hook.
     readonly dependencyInstallAllowed?: boolean;
     // What the settings-hook gate found (guard/hooks/hook-approvals.ts): `held` runs the turn with every hook off (a Cursor
-    // turn, whose project hooks load only with its project settings, without those settings); otherwise `digest` names the
-    // approved set, absent when there is none, and a mid-turn edit may not move it. `plugins` are the mounted plugins the
-    // set was read with, so the mid-turn check reads the same ones.
-    readonly settingsHooks?: { readonly held: boolean; readonly digest?: string; readonly plugins?: readonly MountedPlugin[] };
+    // turn, whose project hooks and MCP servers load only with its project settings, without those settings); otherwise
+    // `digest` names the approved hooks, absent when there are none, and a mid-turn edit may not move it. `plugins` are the
+    // mounted plugins the set was read with, so the mid-turn check reads the same ones. `servers` keeps the project's own MCP
+    // servers (.mcp.json) from starting: `held` leaves the turn only the servers the daemon hands it, until the owner approves
+    // them; names switch those off alone, for a role that may run no command. Absent, they start, `serversDigest` naming what
+    // did, or there are none.
+    readonly settingsHooks?: {
+        readonly held: boolean;
+        readonly digest?: string;
+        readonly plugins?: readonly MountedPlugin[];
+        readonly servers?: "held" | readonly string[];
+        readonly serversDigest?: string;
+    };
     // Connected tools' schemas deferred behind the CLI's tool search (true) or all sent with every request (false);
     // undefined leaves the CLI's own rule, which turns it off whenever the base URL is not Anthropic's own host.
     readonly toolSearch?: boolean;

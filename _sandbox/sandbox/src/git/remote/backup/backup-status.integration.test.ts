@@ -27,7 +27,8 @@ test("hands-on, nothing goes by itself: the branch reads manual until Back up no
     expect((await h.backup.now()).repos[0]?.state).toBe("waiting");
     await waitFor(async () => expect(await h.remote()).toBe(head), SETTLES);
     expect(h.saved).toEqual([["root"]]);
-    expect(h.pushes).toHaveLength(1);
+    // Noted once git has exited, a moment after the remote has the commit.
+    await waitFor(() => expect(h.pushes).toHaveLength(1), SETTLES);
 });
 
 test("a branch with a remote and no upstream is published hands-off, and left to its owner hands-on", async () => {

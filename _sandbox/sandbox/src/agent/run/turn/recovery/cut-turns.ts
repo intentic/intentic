@@ -4,6 +4,7 @@ import { recordUnrecordedRuns } from "../../../../sessions/turn-transcript.js";
 import type { JournalEntry, JournalledTurn } from "../../../../store/journals/turn-journal.js";
 import { recordOrRerun, restartCostNow, restoreParked } from "../turn-resume.js";
 import { recordSettledTurn } from "./cut-turn-rows.js";
+import { recordStoppedTurn } from "./stopped-turns.js";
 import type { RestartResume } from "./restart-resume-policy.js";
 
 // THE TURNS A RESTART CUT, recovered at boot: the in-flight kind the gate reads (bootstrap/restart/in-flight-kinds.ts) and
@@ -70,6 +71,11 @@ const recoverCutTurn = async (
     // waits for the next boot.
     if (!(await recordUnrecordedRuns(services, entry.turn.conversationId))) {
         services.logger.warn({ conversationId: entry.turn.conversationId }, "interrupted turn kept for the next boot: an earlier turn's record still refuses");
+        return;
+    }
+    // Stopped before the restart cut its unwind: written down as stopped, and neither run again nor its cards put back.
+    if (entry.run?.stopped === true) {
+        await recordStoppedTurn(services, entry, now);
         return;
     }
     // Skips every gate below: rehydration spends nothing and isn't an attempt, so autoResumeOnRestart, staleness

@@ -3,7 +3,8 @@ import type { SyncChanges } from "@intentic/sandbox-contract/schemas/devices";
 import { type SyncStateCopy, syncStateCopyWord } from "@intentic/sandbox-contract/sync/state-copy";
 import { workspaceSyncIgnores } from "@intentic/sandbox-contract/sync/workspace-sync-ignores";
 import type { Context } from "hono";
-import type { AppEnv } from "../../app-env.js";
+import { actorOfRequest, type AppEnv } from "../../app-env.js";
+import { isPortsAlone } from "../../auth/actor.js";
 import { opt } from "../../opt.js";
 
 /* THE WORKSPACE TELLS A DEVICE WHEN IT CHANGED (2026-11-24). A device's file sync used to notice a change made here only
@@ -102,6 +103,9 @@ export const syncChangeFeed: SyncChangeFeed = createSyncChangeFeed();
 export const syncChangesRoute =
     (feed: SyncChangeFeed = syncChangeFeed, holdMs: number = SYNC_CHANGES_HOLD_MS) =>
     async (c: Context<AppEnv>): Promise<Response> => {
+        if (isPortsAlone(actorOfRequest(c))) {
+            return c.json({ error: "this computer is paired for the workspace's ports alone, and is not told when its files change" }, 403);
+        }
         const after = Number(c.req.query("after"));
         const heard: SyncHeard = {
             ...opt("after", Number.isSafeInteger(after) && after >= 0 ? after : undefined),

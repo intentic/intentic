@@ -38,7 +38,7 @@ import WakeRow from "./rows/WakeRow.vue";
 import ApprovalRail, { type ApprovalScope } from "./ApprovalRail.vue";
 import { approvalsAttention } from "./extension";
 import HookSetBody from "./HookSetBody.vue";
-import { hookSetSize } from "./hookSet.js";
+import { hookSetName } from "./hookSet.js";
 import { host } from "./host";
 import { countdownWords, limitOf, outOf, postAct, type PostSize, postsATitle } from "./postText";
 import PostText from "./PostText.vue";
@@ -131,7 +131,7 @@ const wakesScope = computed<ApprovalScope>(() => ({
 // Hook sets the same way; a dismissed one stays listed, kept off on purpose, and is waiting on nobody.
 const hooksScope = computed<ApprovalScope>(() => ({
     key: HOOKS_SCOPE,
-    label: t(`approvalsView.hooks`),
+    label: t(`approvalsView.hooksAndServers`),
     icon: `shield`,
     total: hookSets.value.length,
     waiting: waitingHooksOf({ requests: hookSets.value }).length,
@@ -581,7 +581,7 @@ const noteOf = (item: ApprovalSummary): string | undefined => (isPost(item) && !
                         <DisclosureRow
                             v-for="request in hooksOff"
                             :key="request.digest"
-                            :title="t(`approvalsView.hookSetTitle`, { count: hookSetSize(request) }, hookSetSize(request))"
+                            :title="hookSetName(request)"
                             :description="`${t(`approvalsView.hooksFound`)} ${timeAgo(request.seenAt)}`"
                             :open="opened === request.digest"
                             controls="under"

@@ -8,7 +8,7 @@ import { type CardPolicy, CredentialDeliverySchema } from "../../capabilities/br
 import { capabilityCtx } from "../../capabilities/capability.js";
 import { missingConnections, refuseOtherTilesId, refuseReservedServerId, tileOf } from "../../capabilities/connection-refs.js";
 import { contributionFor, contributionRegistry, contributionSecretField, type ResolvedContribution } from "../../capabilities/contributions.js";
-import { secretFieldsOf } from "../../capabilities/credentials/secret-fields.js";
+import { holdsCredential, openConfigOf } from "../../capabilities/credentials/secret-fields.js";
 import type { Services } from "../../composition.js";
 import { canon, withoutCredentials } from "../../definition/definition.js";
 import { composeEnvironment, rebuildNeeded } from "../../environment/overlay.js";
@@ -77,18 +77,8 @@ const switchedOff = (entry: Capability): Capability => {
 // A graphics card is the machine's: Docker arrives without the switch that asks for one, which refuses where there is none.
 const travelling = (entry: Capability): Capability => (entry.kind === "docker" ? { ...entry, config: { ...entry.config, gpu: "off" } } : entry);
 
-const shapeKey = (entry: Capability, connectors: Connectors): string => {
-    const secret = new Set(secretFieldsOf(entry, connectors));
-    return canon({
-        kind: entry.kind,
-        config: Object.fromEntries(Object.entries(switchedOff(travelling(entry)).config).filter(([key]) => !secret.has(key))),
-    });
-};
-
-const holdsCredential = (entry: Capability, connectors: Connectors): boolean => {
-    const config: Record<string, unknown> = entry.config;
-    return secretFieldsOf(entry, connectors).some((key) => config[key] !== undefined && config[key] !== "");
-};
+const shapeKey = (entry: Capability, connectors: Connectors): string =>
+    canon({ kind: entry.kind, config: openConfigOf(switchedOff(travelling(entry)), connectors) });
 
 const connectionDocument = async (services: Services, id: string, credentials: boolean): Promise<ConnectionDocument> => {
     const [entry, connectors, bounds, policy] = await Promise.all([

@@ -1,7 +1,7 @@
 import type { TurnSpec } from "../../agent/providers/agent-request.js";
 import { opt } from "../../opt.js";
 import type { CodexInstructions, JsonValue } from "./codex-app-server.js";
-import { IMAGEGEN } from "../../agent/run/images/picture-file.js";
+import { IMAGEGEN } from "../../browser/cast/media-shelf.js";
 
 // Where Codex's own pictures are to be looked for. Codex tells the model the file it saved under CODEX_HOME, which in
 // a sandbox is the credentials folder: a subagent handed its parent that path (2026-12-14), while the daemon had already

@@ -155,6 +155,8 @@
                 "src/**/*-worker.ts",
                 "src/extensions/backend/backend-host-main.ts",
                 "src/runtimes/cursor/cursor-agent-runtime.ts",
+                // Run by path by sshd, for a computer paired for ports alone (mirror-key.ts).
+                "src/hosts/mirror/mirror-shell.ts",
                 "{src,bench,native}/**/*.test.{ts,mts,mjs}",
                 "src/fences/*.ts",
                 // Started by path, as a process of its own, by the copy tier (_tools/e2e/copies/copies-boot.ts).

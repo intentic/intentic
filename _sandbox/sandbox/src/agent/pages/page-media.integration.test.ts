@@ -7,6 +7,7 @@ import { unstubbed } from "@intentic/testing";
 import type { AppEnv } from "../../app-env.js";
 import { createMediaTickets } from "../../auth/tokens/media-tickets.js";
 import { serveRawRoutes } from "../../http/raw-route-server.js";
+import { makePipe, unlessWaitingOn } from "../../workspace/named-pipe.testing.js";
 import { carryPage } from "./page-assets.js";
 import { pageMediaKeyPath } from "../../workspace/files/stored/stored-page-media.js";
 import { pageMediaBinding, pageMediaRawRoutes, type PageMediaRoutesDeps } from "./page-media.routes.js";
@@ -86,6 +87,17 @@ describe("a page's video and audio", () => {
             expect(reasons["clip.avi"]).toContain("not a video or audio format");
             // Nothing refused is ever named twice, as missing as well.
             expect(carried.missing).toEqual([]);
+        });
+
+        // Its first bytes are read to see what it holds, which a pipe would never answer: it is refused before that.
+        it("refuses a named pipe called a video, or a link to one, without waiting on it", async () => {
+            const pipe = makePipe(join(root, "shots", "live.mp4"));
+            symlinkSync("live.mp4", join(root, "shots", "relay.mp4"));
+            const refused = carryPage(`<video src="live.mp4"></video><video src="relay.mp4"></video>`, context()).then((carried) => carried.mediaRefused);
+            expect(await unlessWaitingOn([pipe], refused)).toEqual([
+                { ref: "live.mp4", reason: "not a file" },
+                { ref: "relay.mp4", reason: "not a file" },
+            ]);
         });
 
         it("streams media only from its own places, never from one pictures may still come from (the daemon's /tmp)", async () => {

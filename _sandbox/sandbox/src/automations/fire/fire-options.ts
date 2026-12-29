@@ -41,6 +41,10 @@ export interface FireOptions {
     readonly conversationId?: string;
     // Provider session the conversation last ran on; meaningful only alongside conversationId.
     readonly sessionId?: string;
+    // (2026-12-29) Set by the boot alone, for a fire whose run the restart cut: its prompt opens with the fact, as a cut
+    // turn's re-run does, and it goes on in `sessionId`, the session that run had reached, where what it runs on now can.
+    // `told`: what else there is to say of it, in a cut turn's own words (what the restart cost, what was said into the run).
+    readonly cut?: { readonly told: string | undefined };
     // The thread-sessions key this fire belongs to, snapshotted on a hold so the approved run settles the same thread.
     readonly thread?: string;
     // What the sender's rule decided (senders.ts): present, its role replaces the automation's and its hold adds to

@@ -101,7 +101,7 @@ test("a redeem that says which computer it is records that machine, and takes ov
     const listed = await rows();
     expect(listed).toHaveLength(1);
     expect(listed[0]).toMatchObject({ hostId: "rog", machineId: ROG, sync: { machine: "rog", mode: "sync" } });
-    expect(await filesOf(token)).toEqual({ kind: "enrolled", id: "rog", card: "rog" });
+    expect(await filesOf(token)).toEqual({ kind: "enrolled", id: "rog", card: "rog", files: "sync" });
 });
 
 // The older agent's fallback: exactly as before, the placeholder until the agent says its id at connect.
@@ -155,7 +155,7 @@ describe("an agent that sends its key", () => {
 
         expect(answer).toMatchObject({ id: "rog", card: "rog", mode: "sync" });
         const who = { kind: "enrolled", id: "rog", card: "rog" } as const;
-        expect([await hosts.verify(answer.token), await filesOf(answer.token)]).toEqual([who, who]);
+        expect([await hosts.verify(answer.token), await filesOf(answer.token)]).toEqual([who, { ...who, files: "sync" }]);
         expect((await hosts.records()).value).toHaveLength(1);
         expect((await at("/enroll", pair, { key: "ssh-ed25519 AAAAother other", ...ON_ROG })).status).toBe(401);
         // Nor does the next boot arm it again, at either door.

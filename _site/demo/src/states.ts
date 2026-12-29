@@ -180,6 +180,12 @@ export const DEMO_STATES = {
         what: `the sandbox a PC with Intentic OS came with: still being made (mode first, whose account has no other), or the one on screen`,
         at: `ownSandbox.ts`,
     },
+    hooks: {
+        key: `intentic.demo.hooks`,
+        values: [`private`, `invitee`],
+        what: `a push skips the repository's pre-push hook, and why an agent could have written it`,
+        at: `daemon/git/gitPush.ts`,
+    },
     pace: {
         key: `intentic.demo.pace`,
         values: [`real`, `refuses`],

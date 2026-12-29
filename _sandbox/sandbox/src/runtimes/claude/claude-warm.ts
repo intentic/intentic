@@ -4,6 +4,7 @@ import type { ProviderWarm, WarmReplay, WarmTurn } from "../../agent/providers/p
 import type { HarnessCredential, TurnHooks, TurnSpec } from "../../agent/providers/agent-request.js";
 import { SteeringQueue } from "../../agent/checkpoints/agent-steering.js";
 import type { HarnessRequest } from "../../agent/run/harness/claude-code-runner.js";
+import { refreshedPolicy } from "../../agent/run/harness/settings-hook-gate.js";
 import type { Services } from "../../composition.js";
 import { opt } from "../../opt.js";
 import { shieldHarnessCredential } from "../../privacy/harness-route.js";
@@ -86,7 +87,7 @@ const warmSpec = (spec: TurnSpec): WarmSpec =>
     Object.fromEntries(Object.entries(spec).filter(([field, value]) => value !== undefined && REPLAYED[field as keyof TurnSpec])) as WarmSpec;
 
 // Everything one refresh is built from. The policy and tools travel whole since they are the prefix's tool list and the
-// system prompt's facts, and every tool call is refused; of the hooks only the card seam the permission gate needs.
+// system prompt's facts, less a project MCP server written since (refreshedPolicy), and every tool call is refused; of the hooks only the card seam the permission gate needs.
 interface ClaudeWarmRecipe {
     readonly spec: WarmSpec;
     readonly placement: HarnessRequest["spec"]["isolation"];
@@ -168,7 +169,8 @@ async function* sendRefresh(deps: ClaudeWarmDeps, recipe: ClaudeWarmRecipe, sign
             const anchor = recipe.placement?.anchor === undefined ? undefined : await recipe.anchor(recipe.placement.plan);
             const isolation = recipe.placement === undefined ? undefined : { plan: recipe.placement.plan, ...opt("anchor", anchor) };
             const execution = scope.acquire({ localCwd: recipe.spec.cwd, ...opt("isolation", isolation) });
-            yield* deps.agent(refreshRequest(recipe, execution, credential, isolation, signal));
+            const policy = await refreshedPolicy({ spec: { cwd: recipe.spec.cwd, ...opt("isolation", isolation) }, policy: recipe.policy });
+            yield* deps.agent(refreshRequest({ ...recipe, policy }, execution, credential, isolation, signal));
         } finally {
             release();
         }

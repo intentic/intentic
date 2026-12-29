@@ -40,6 +40,9 @@ const world = (history = mkdtempSync(join(tmpdir(), "file-access-"))) => {
         hostHub: unstubbed<Services["hostHub"]>("hostHub", { online: (id) => online.has(id) }),
         logger: unstubbed<Services["logger"]>("logger", { info: () => undefined }),
         config: { ...testConfig, historyRoot: history },
+        // Nobody is named by a grant made here, so neither is asked (paired-by.integration.test.ts).
+        ownerEmail: async () => undefined,
+        members: unstubbed<Services["members"]>("members", {}),
     };
     return {
         ...services,
@@ -57,6 +60,9 @@ const world = (history = mkdtempSync(join(tmpdir(), "file-access-"))) => {
         authorized: async () => (await readFile(join(process.env["HOME"] ?? "", ".ssh", "authorized_keys"), "utf8")).split("\n").filter((line) => line !== ""),
     };
 };
+
+// A mirror's line: its key after options that leave it one program to run, and nothing else sshd offers.
+const portsAlone = (line: string) => expect.stringMatching(new RegExp(`^restrict,command="[^"]*mirror-shell[^"]*" ${line.replaceAll("+", "\\+")}$`));
 
 const key = (machine: string): string => `ssh-ed25519 AAAA${machine.replaceAll("-", "")} ${machine}`;
 const ROG = { machineId: "m-rog-0123456789", environment: "native" };
@@ -76,11 +82,11 @@ describe("pairings for the files", () => {
     it("grants its mode to any key while unspent, then to the key that redeemed it alone", async () => {
         const { pending } = table();
         const { token } = pending.mint("mirror");
-        expect(pending.modeFor(token, key("stranger"))).toBe("mirror");
+        expect(pending.pairedFor(token, key("stranger"))).toEqual({ mode: "mirror" });
         await pending.spend(token, LAPTOP);
-        expect(pending.modeFor(token, LAPTOP.key)).toBe("mirror");
-        expect(pending.modeFor(token, key("stranger"))).toBeUndefined();
-        expect(pending.modeFor("never-minted", LAPTOP.key)).toBeUndefined();
+        expect(pending.pairedFor(token, LAPTOP.key)).toEqual({ mode: "mirror" });
+        expect(pending.pairedFor(token, key("stranger"))).toBeUndefined();
+        expect(pending.pairedFor("never-minted", LAPTOP.key)).toBeUndefined();
     });
 
     it("ends the redeeming key's window with the pairing's lifetime, and at any revoke", async () => {
@@ -89,13 +95,13 @@ describe("pairings for the files", () => {
         const [first, second] = [pending.mint("mirror"), pending.mint("mirror")];
         await pending.spend(first.token, LAPTOP);
         jest.advanceTimersByTime((first.expiresIn + 1) * 1000);
-        expect(pending.modeFor(first.token, LAPTOP.key)).toBeUndefined();
-        expect(pending.modeFor(second.token, LAPTOP.key)).toBeUndefined();
+        expect(pending.pairedFor(first.token, LAPTOP.key)).toBeUndefined();
+        expect(pending.pairedFor(second.token, LAPTOP.key)).toBeUndefined();
 
         const third = pending.mint("mirror");
         await pending.spend(third.token, LAPTOP);
         pending.forget();
-        expect(pending.modeFor(third.token, LAPTOP.key)).toBeUndefined();
+        expect(pending.pairedFor(third.token, LAPTOP.key)).toBeUndefined();
     });
 
     // The setup-time token lives in the container's env, which survives every restart; once redeemed it must stay dead
@@ -108,7 +114,7 @@ describe("pairings for the files", () => {
         // New table, same env and token: the burn lives on /history, which survives the restart.
         const rebooted = syncPairings(burnsAt(syncPairConsumedDocument, history));
         expect(await rebooted.arm("setup-time-token", "sync")).toBe(false);
-        expect(rebooted.modeFor("setup-time-token", LAPTOP.key)).toBeUndefined();
+        expect(rebooted.pairedFor("setup-time-token", LAPTOP.key)).toBeUndefined();
         expect(await rebooted.arm("second-claim", "sync")).toBe(true);
     });
 });
@@ -118,11 +124,11 @@ describe("an install let at the files alone", () => {
         const { grant, verify, holding, authorized, hosts } = world();
         const tokens = [await grant(key("laptop-a"), "mirror"), await grant(key("laptop-b"), "mirror")];
         expect(await Promise.all(tokens.map((token) => verify(token)))).toEqual([
-            { kind: "enrolled", id: "files:laptop-a", card: "" },
-            { kind: "enrolled", id: "files:laptop-b", card: "" },
+            { kind: "enrolled", id: "files:laptop-a", card: "", files: "mirror" },
+            { kind: "enrolled", id: "files:laptop-b", card: "", files: "mirror" },
         ]);
         expect(await holding()).toEqual(["laptop-a", "laptop-b"]);
-        expect(await authorized()).toEqual([key("laptop-a"), key("laptop-b")]);
+        expect(await authorized()).toEqual([portsAlone(key("laptop-a")), portsAlone(key("laptop-b"))]);
         // No card grants it anything: it is no device, and its token opens no device door.
         expect(await hosts.list()).toEqual([]);
         expect(await hosts.verify(tokens[0] ?? "")).toEqual({ kind: "unknown" });
@@ -148,7 +154,23 @@ describe("an install let at the files alone", () => {
         await grant("ssh-ed25519 AAAAone laptop", "mirror", ROG);
         await grant("ssh-ed25519 AAAAtwo laptop", "mirror", ROG);
         expect(await holding()).toEqual(["laptop"]);
-        expect(await authorized()).toEqual(["ssh-ed25519 AAAAtwo laptop"]);
+        expect(await authorized()).toEqual([portsAlone("ssh-ed25519 AAAAtwo laptop")]);
+    });
+
+    it("opens a shell to the file sync's key alone, and to a key no longer than it syncs files", async () => {
+        const { services, grant, authorized } = world();
+        await grant(key("laptop"), "sync", ROG);
+        expect(await authorized()).toEqual([key("laptop")]);
+        // The same computer pairs again, for ports alone: the key stays and the shell goes.
+        await grant(key("laptop"), "mirror", ROG);
+        expect(await authorized()).toEqual([portsAlone(key("laptop"))]);
+        await grant(key("laptop"), "sync", ROG);
+        expect(await authorized()).toEqual([key("laptop")]);
+        // A computer paired before a mirror's key was narrowed: its line is written again from its record at the next start.
+        await grant(key("omen"), "mirror");
+        await writeFile(join(process.env["HOME"] ?? "", ".ssh", "authorized_keys"), `${key("laptop")}\n${key("omen")}\n`);
+        await restoreAuthorizedKeys(services);
+        expect(await authorized()).toEqual([key("laptop"), portsAlone(key("omen"))]);
     });
 
     // WSL hands every distro the PC's hostname, and an agent from before 2026-10-05 names its key by it.
@@ -197,7 +219,7 @@ describe("a computer that holds a card and the files", () => {
 
             expect((await hosts.records()).value.map(({ id }) => id)).toEqual(["rog"]);
             expect(await hosts.verify(token)).toEqual({ kind: "enrolled", id: "rog", card: "rog" });
-            expect(await verify(files)).toEqual({ kind: "enrolled", id: "rog", card: "rog" });
+            expect(await verify(files)).toEqual({ kind: "enrolled", id: "rog", card: "rog", files: "sync" });
             // Neither token opens the other's door: the files' came from a pairing that was good for nothing more.
             expect(await hosts.verify(files)).toEqual({ kind: "unknown" });
             expect(await verify(token)).toEqual({ kind: "unknown" });
@@ -211,7 +233,7 @@ describe("a computer that holds a card and the files", () => {
         const again = await pair("rog", ROG.machineId);
         expect((await verify(files)).kind).toBe("enrolled");
         await hosts.relabelCard("rog", "desk");
-        expect(await verify(files)).toEqual({ kind: "enrolled", id: "desk", card: "desk" });
+        expect(await verify(files)).toEqual({ kind: "enrolled", id: "desk", card: "desk", files: "sync" });
         expect(await hosts.verify(again)).toEqual({ kind: "enrolled", id: "desk", card: "desk" });
         expect(await authorized()).toEqual([key("ROG")]);
     });
@@ -240,7 +262,7 @@ describe("a computer that holds a card and the files", () => {
         await hosts.revokeCard("rog");
         expect(await verify(files)).toEqual({ kind: "unknown" });
         expect(await hosts.verify(device)).toEqual({ kind: "unknown" });
-        expect(await authorized()).toEqual([key("omen")]);
+        expect(await authorized()).toEqual([portsAlone(key("omen"))]);
         expect(await revokeFilesByName(services, "rog")).toBe(false);
         expect(await revokeFilesByToken(services, "ist_never-enrolled")).toBe(false);
     });
@@ -265,7 +287,7 @@ test("a first report that says which computer it is from folds the record into t
 
     expect(await recordDeviceReport(services, files, report("C:\\code", { machineId: ROG.machineId }))).toBe(true);
     expect((await hosts.records()).value.map(({ id }) => id)).toEqual(["rog"]);
-    expect(await verify(files)).toEqual({ kind: "enrolled", id: "rog", card: "rog" });
+    expect(await verify(files)).toEqual({ kind: "enrolled", id: "rog", card: "rog", files: "mirror" });
     expect((await fileInstalls(services))[0]?.report?.pairings[0]?.localDir).toBe("C:\\code");
 
     expect(await recordDeviceReport(services, "ist_nobody", report("/tmp", { machineId: "m-intruder-00001" }))).toBe(false);
@@ -360,7 +382,7 @@ test("leaves authorized_keys matching the records however many writes race", asy
     ]);
     const kept = ["laptop-d", "laptop-e", "laptop-f", "laptop-g", "laptop-h"];
     expect((await holding()).toSorted()).toEqual(kept);
-    expect((await authorized()).toSorted()).toEqual(kept.map(key));
+    expect((await authorized()).toSorted()).toEqual(kept.map((machine) => portsAlone(key(machine))));
 });
 
 // Records this daemon cannot read are its own problem: answered as a stranger's token, the laptop would drop its pairing;
@@ -372,7 +394,7 @@ test("over records it cannot read, a token is unreadable, an enrollment and a re
     await writeFile(path, "{ not json");
     expect(await verify(token)).toEqual({ kind: "unreadable", detail: "the file is not valid JSON" });
     await expect(grant(key("laptop-b"), "mirror")).rejects.toBeInstanceOf(ManifestUnreadableError);
-    expect(await authorized()).toEqual([key("laptop-a")]);
+    expect(await authorized()).toEqual([portsAlone(key("laptop-a"))]);
     await expect(revokeFilesByName(services, "laptop-a")).rejects.toBeInstanceOf(ManifestUnreadableError);
     expect(await authorized()).toEqual([]);
     expect(await readFile(path, "utf8")).toBe("{ not json");

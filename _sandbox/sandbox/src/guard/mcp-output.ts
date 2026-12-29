@@ -5,11 +5,14 @@ import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { cleanToolText, parseCleaners, secretValues } from "@intentic/output-cleaners/cleaners";
 import { retainIn } from "@intentic/output-cleaners/filter";
+import { isConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 
 // Applied only to a new result at the hook/door boundary. Never walk or rewrite the session's history.
 export interface McpOutputOptions {
     readonly spec?: string | undefined;
     readonly holdout?: number | undefined;
+    // Whose result it is: picks the arm, and names the file the whole is kept in, which a role kept to its folders may read
+    // back only for its own conversation (roles/workspace-copies.ts).
     readonly conversationId?: string | undefined;
     readonly logsDir: string;
     readonly name?: () => string;
@@ -28,10 +31,11 @@ export const mcpHeldOut = (options: McpOutputOptions): boolean => {
 };
 
 export const retainToolText = (text: string, options: McpOutputOptions): string | undefined => {
+    const owner = options.conversationId !== undefined && isConversationId(options.conversationId) ? `${options.conversationId}-` : "";
     try {
         return retainIn(
             join(options.logsDir, "raw-output"),
-            `mcp-${options.name?.() ?? randomUUID()}.log`,
+            `mcp-${owner}${options.name?.() ?? randomUUID()}.log`,
             secretValues(),
             Number.POSITIVE_INFINITY,
         )(text);

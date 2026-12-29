@@ -1,4 +1,5 @@
-import { readFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { open } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import ignore, { type Ignore } from "ignore";
@@ -78,6 +79,22 @@ export const passMatchers = (): PassMatchers => {
     };
 };
 
+// Only a directory with no .gitignore has no rules; one that could not be read would make everything under it count as
+// tracked, which a walk then descends into and a portability bundle then carries. Opened without waiting (which changes
+// nothing about how a regular file reads, and which Windows has no flag for): a plain open of a named pipe left at that name
+// waits until something writes to it. It holds no rules.
+const rulesAt = async (path: string): Promise<string | undefined> => {
+    const handle = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0)).catch(undefinedIfMissing);
+    if (handle === undefined) {
+        return undefined;
+    }
+    try {
+        return (await handle.stat()).isFIFO() ? undefined : await handle.readFile("utf8");
+    } finally {
+        await handle.close();
+    }
+};
+
 const makeScope = (layers: readonly GitignoreLayer[], compile: Matchers): IgnoreScope => ({
     isIgnored(name, relPath, isDir) {
         // Junk denylist (dirs), plus the browser-profile, agent-worktree and reference-shelf subtrees.
@@ -109,10 +126,7 @@ const makeScope = (layers: readonly GitignoreLayer[], compile: Matchers): Ignore
         return false;
     },
     async descend(absDir, relDir) {
-        // Only a directory with no .gitignore has no rules; one that could not be read would make everything under it
-        // count as tracked, which a walk then descends into and a portability bundle then carries.
-        const content = await readFile(join(absDir, ".gitignore"), "utf8").catch(undefinedIfMissing);
-        return this.layer(relDir, content);
+        return this.layer(relDir, await rulesAt(join(absDir, ".gitignore")));
     },
     layer(relDir, gitignore) {
         if (gitignore === undefined) {

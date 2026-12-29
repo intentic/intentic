@@ -1,9 +1,10 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
 import { readSourceStat, sidecarPathFor, writeSidecar } from "@intentic/fileq/sidecar";
+import { makePipe, unlessWaitingOn } from "../workspace/named-pipe.testing.js";
 import { fileqSlots, withFileqSlot, type ExecFn } from "./fileq.js";
 import { createShadowKeeper, KEEPER_OCR_PAGES, type ShadowKeeper } from "./shadow-keeper.js";
 
@@ -126,6 +127,17 @@ describe("the boot sweep", () => {
         await writeFile(scan, (await readFile(scan, "utf8")).replace(/^deriver: .*$/m, (line) => `${line}\nnote: "OCR stops at 20 pages: draw the rest"`));
         await start().sweep();
         expect(derived.toSorted()).toEqual(["a.pdf", "b.docx", "c.pdf"]);
+    });
+
+    // The shadows are in the workspace, where whatever writes it can leave one.
+    test("a named pipe, or a link to one, in a shadow's place is no shadow: the document is rendered again", async () => {
+        await put("a.pdf");
+        await put("b.pdf");
+        await mkdir(dirname(sidecarPathFor(root, "a.pdf")), { recursive: true });
+        const pipe = makePipe(sidecarPathFor(root, "a.pdf"));
+        await symlink(pipe, sidecarPathFor(root, "b.pdf"));
+        expect(await unlessWaitingOn([pipe], start().sweep())).toMatchObject({ state: "done", documents: 2, queued: 2 });
+        expect(derived.toSorted()).toEqual(["a.pdf", "b.pdf"]);
     });
 
     test("a shadow whose document went while the daemon was down is removed", async () => {

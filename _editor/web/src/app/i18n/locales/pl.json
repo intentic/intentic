@@ -3061,6 +3061,8 @@
             "invalidTokens": "Wpisz całkowitą liczbę tokenów ({min}–{max}).",
             "invalidUrl": "Wpisz prawidłowy adres URL (np. https://…).",
             "keepStored": "•••• już ustawione, puste zachowuje",
+            "headersSet": "Ustawione: {names}",
+            "addressKeyKept": "Klucz z tego adresu jest zapisany i nie jest pokazywany. Adres z nowym kluczem go zastąpi.",
             "nameNoLatin": "W tej nazwie nie ma liter łacińskich ani cyfr, których można by użyć. Spróbuj nazwy zapisanej alfabetem łacińskim.",
             "nameRequired": "Nazwa jest wymagana.",
             "saveChanges": "Zapisz zmiany"
@@ -9623,6 +9625,9 @@
             "clearingRecordFailed": "Dostęp na sandboxie został odebrany, ale usunięcie wpisu się nie udało.",
             "invitingWhom": "Zapraszanie {email}",
             "revokingWhom": "Odbieranie dostępu {email}",
+            "endedUnnamed": "Nadal połączone, a mogą należeć do tej osoby: {names}. Jeśli tak, usuń je w Urządzeniach.",
+            "endedComputers": "Rozłączono: {names}.",
+            "endedChats": "Zatrzymano {count} czat pracujący dla tej osoby. | Zatrzymano {count} czaty pracujące dla tej osoby. | Zatrzymano {count} czatów pracujących dla tej osoby.",
             "signingOthersOut": "Wylogowywanie innych przeglądarek",
             "people": "Osoby",
             "addPerson": "Dodaj osobę",
@@ -16909,7 +16914,7 @@
         },
         "usePushFlow": {
             "pushedAndPulledIn": "Wypchnięto: {what} · {count} pobrany | Wypchnięto: {what} · {count} pobrane | Wypchnięto: {what} · {count} pobranych",
-            "hookSkipped": "hook pominięty",
+            "pushedHookSkipped": "Wypchnięto bez hooka",
             "hookSkippedWhy": {
                 "private": "Hook pominięty: mógł go napisać agent, dopóki rozmowy mogą być prywatne",
                 "invitee": "Hook pominięty: mógł go napisać agent działający dla kogoś bez pełnego dostępu"
@@ -17569,6 +17574,9 @@
             "commandPolicy": "Polityka bezpieczeństwa: {what}",
             "hookSet": "Hooki Claude Code",
             "hookCount": "{count} hook | {count} hooki | {count} hooków",
+            "serverSet": "Serwery MCP projektu",
+            "hooksAndServers": "Hooki i serwery MCP",
+            "serverCount": "{count} serwer | {count} serwery | {count} serwerów",
             "stack": "{stack} na {device}",
             "secretCount": "{count} sekret | {count} sekrety | {count} sekretów",
             "secretNames": "Dozwolone sekrety",
