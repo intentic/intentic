@@ -50,6 +50,9 @@ export interface WslMemoryReading {
     readonly at: number;
     // Windows' available physical memory (os.freemem() on Windows: ullAvailPhys, standby cache included).
     readonly availableBytes: number;
+    // Lowest Windows available physical memory observed since the previous reading (each resident tick and right before
+    // any cache drop): catches dips under the low line that wsl-cache-drop bounced back up before the 5-minute sample ran.
+    readonly minAvailableBytes?: number;
     readonly totalBytes: number;
     // vmmemWSL's working set: the VM's own footprint in RAM. 0 when the VM was not running.
     readonly vmBytes: number;
@@ -118,7 +121,11 @@ export const wslMemoryFit = (readings: readonly WslMemoryReading[], configuredGb
     // The newest reading's RAM: it does not change while the agent runs, and a reading is never of another PC.
     const totalBytes = last.totalBytes;
     const lowLineBytes = hostMemoryLowBytes(totalBytes);
-    const underLowShare = window.filter((reading) => reading.availableBytes < lowLineBytes).length / window.length;
+    // Count a window as under the low line when Windows dipped under it at the sample or between samples (e.g. just
+    // before wsl-cache-drop bounced it back up), while outsideVmBytes stays paired with the simultaneous (available, vm) read.
+    const underLowShare =
+        window.filter((reading) => Math.min(reading.availableBytes, reading.minAvailableBytes ?? reading.availableBytes) < lowLineBytes).length /
+        window.length;
     const vmMedianBytes = percentile(window.map((reading) => reading.vmBytes), 0.5) ?? 0;
     const vmHeldMedianBytes = percentile(window.map((reading) => Math.max(reading.vmBytes, reading.vmPrivateBytes ?? 0)), 0.5) ?? 0;
     const pushedOutBytes = percentile(

@@ -37,7 +37,8 @@ it.each<[string, Partial<MachineLoad>, string[]]>([
     [`the VM's stranded part stays in the hover`, { host: { ...HOST, vmUnusedMb: 40 } }, [`rog low on memory · 4.2 GB free`]],
     [`the agent read nothing of the VM`, { host: { ...HOST, vmMb: undefined, vmUnusedMb: undefined } }, [`rog low on memory · 4.2 GB free`]],
     [`something else is shorter`, { host: HOST, strain: [`agents`, `memory`], agents: 8 }, [`Busy · 8 agents running · 4.2 GB RAM free in Windows`]],
-    [`the CPUs are shorter`, { host: HOST, strain: [`cpu`, `memory`] }, [`Busy · CPU full · 4.2 GB RAM free in Windows`]],
+    [`the CPUs are busy`, { host: HOST, strain: [`cpu`, `memory`] }, [`Busy · high CPU · 4.2 GB RAM free in Windows`]],
+    [`the CPUs are full`, { host: HOST, standing: `full`, strain: [`cpu`, `memory`], load: 1.8 }, [`Busy · CPU full · 4.2 GB RAM free in Windows`]],
     [`the sandbox's own budget is`, { host: { ...HOST, availableMb: 20 * MB, binding: false } }, [`1.1 GB RAM free in this sandbox`]],
     [`the host says nothing of its memory`, {}, [`1.1 GB RAM free`]],
     [

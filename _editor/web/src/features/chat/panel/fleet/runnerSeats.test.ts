@@ -6,7 +6,11 @@ import { seatLine, seatsLine } from "./fleetWords";
 import { seatOf } from "./runnerSeats";
 
 const LOAD: MachineLoad = { standing: `calm`, strain: [], cpus: 16, load: 0.2, memoryFreeMb: 24_576, agents: 1, slots: 8, headroom: 0.8 };
-const CPU: MachineLoad = { ...LOAD, standing: `busy`, strain: [`cpu`] };
+const CPU: MachineLoad = { ...LOAD, standing: `busy`, strain: [`cpu`], load: 1.2 };
+const CPU_FULL: MachineLoad = { ...LOAD, standing: `full`, strain: [`cpu`], load: 1.8 };
+const WINDOWS_HOST = { name: `omen`, availableMb: 3_174, totalMb: 32_410, reserveMb: 1_536, ownFreeMb: 14_336, binding: true };
+const WINDOWS_SHORT: MachineLoad = { ...LOAD, standing: `busy`, strain: [`memory`], memoryFreeMb: 1_638, host: WINDOWS_HOST };
+const RUNNER_OWN_SHORT: MachineLoad = { ...LOAD, standing: `full`, strain: [`memory`], memoryFreeMb: 512, host: { ...WINDOWS_HOST, availableMb: 16_384, binding: false } };
 const SLOTS: MachineLoad = { ...LOAD, standing: `full`, strain: [`agents`], agents: 8 };
 
 const listed = (id: string, over: Partial<RunnerSummary> = {}): RunnerSummary =>
@@ -24,7 +28,10 @@ const asleep = (id: string) => seatOf(listed(id, { online: false }), machine(id,
 it.each<[string, ReturnType<typeof seatOf>, boolean, string]>([
     [`with room`, seat(`omen`, LOAD), false, `Has room · 1 of 8 agent slots used · 24 GB free`],
     // Busy is the person's to choose all the same, told what it is short of.
-    [`busy`, seat(`omen`, CPU), false, `Busy · CPU full`],
+    [`busy on CPU`, seat(`omen`, CPU), false, `Busy · high CPU`],
+    [`full on CPU`, seat(`omen`, CPU_FULL), false, `Full · CPU full`],
+    [`busy on Windows memory`, seat(`omen`, WINDOWS_SHORT), false, `Busy · 3.1 GB RAM free in Windows`],
+    [`full on its own memory while Windows has room`, seat(`omen`, RUNNER_OWN_SHORT), false, `Full · 512 MB RAM free`],
     [`full`, seat(`omen`, SLOTS), false, `Full · 8 agents running`],
     [`asleep`, asleep(`omen`), true, `Offline — wake that machine to use it`],
     // Connected, and held from new work by the daemon while its update is under way.

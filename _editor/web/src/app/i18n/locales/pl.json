@@ -5804,6 +5804,7 @@
             "strainAgents": "działa {count} agent | działa {count} agentów | działa {count} agentów",
             "strainBoth": "{first} · {second}",
             "strainCpu": "procesor na maksimum",
+            "strainCpuBusy": "obciążony procesor",
             "strainDisk": "{free} wolnego dysku",
             "strainDiskShort": "mało miejsca na dysku",
             "strainMemory": "{free} wolnego RAM-u",

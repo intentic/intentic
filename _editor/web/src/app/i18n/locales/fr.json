@@ -5804,6 +5804,7 @@
             "strainAgents": "{count} agent en cours | {count} agents en cours",
             "strainBoth": "{first} · {second}",
             "strainCpu": "CPU saturé",
+            "strainCpuBusy": "CPU chargé",
             "strainDisk": "{free} de disque libre",
             "strainDiskShort": "peu d'espace disque",
             "strainMemory": "{free} de RAM libres",

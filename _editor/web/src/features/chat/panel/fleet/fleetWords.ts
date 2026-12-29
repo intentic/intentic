@@ -36,7 +36,7 @@ const memoryFree = (load: MachineLoad): string | undefined => (load.memoryFreeMb
 const shortHost = (load: MachineLoad): MachineHost | undefined =>
     load.strain[0] === `memory` && load.host?.binding === true ? load.host : undefined;
 
-const memoryPhrase = (load: MachineLoad): string => {
+const memoryPhrase = (load: MachineLoad, runner = false): string => {
     if (load.host?.binding === true) {
         return t(`chat.fleetAdvice.strainMemoryHost`, { available: gb(load.host.availableMb) });
     }
@@ -44,21 +44,28 @@ const memoryPhrase = (load: MachineLoad): string => {
     if (free === undefined) {
         return t(`chat.fleetAdvice.strainMemoryShort`);
     }
-    return load.host === undefined ? t(`chat.fleetAdvice.strainMemory`, { free }) : t(`chat.fleetAdvice.strainMemorySandbox`, { free });
+    return load.host === undefined || runner ? t(`chat.fleetAdvice.strainMemory`, { free }) : t(`chat.fleetAdvice.strainMemorySandbox`, { free });
 };
+
+// Matches CPU_FULL_LOAD in sandbox runners/fleet-advice.ts: CPU says "CPU full" only when full on CPU, not when merely busy.
+const CPU_FULL_LOAD = 1.5;
+const cpuPhrase = (load: MachineLoad): string =>
+    load.standing === `full` && (load.strain[0] === `cpu` || load.load >= CPU_FULL_LOAD)
+        ? t(`chat.fleetAdvice.strainCpu`)
+        : t(`chat.fleetAdvice.strainCpuBusy`);
 
 // A machine's refusal of disk work: its sentence without the stop, to sit between our dots.
 const refusalWords = (refusal: string): string => refusal.replace(/\.$/u, ``);
 
 // One strain in a few words, the figure that shows it where there is one.
-const strainPhrase = (strain: MachineStrain, load: MachineLoad): string => {
+const strainPhrase = (strain: MachineStrain, load: MachineLoad, runner = false): string => {
     switch (strain) {
         case `memory`:
-            return memoryPhrase(load);
+            return memoryPhrase(load, runner);
         case `memory-stall`:
             return t(`chat.fleetAdvice.strainMemoryStall`);
         case `cpu`:
-            return t(`chat.fleetAdvice.strainCpu`);
+            return cpuPhrase(load);
         case `agents`:
             return t(`chat.fleetAdvice.strainAgents`, { count: load.agents }, load.agents);
         case `disk`:
@@ -74,20 +81,20 @@ const strainPhrase = (strain: MachineStrain, load: MachineLoad): string => {
 
 // Why a machine is not calm: its strongest strain, and the second when there is one, since "memory and CPU" says more
 // than either alone. Undefined for a calm machine, which has nothing to explain.
-const strainWords = (load: MachineLoad): string | undefined => {
+const strainWords = (load: MachineLoad, runner = false): string | undefined => {
     const [first, second] = load.strain;
     if (first === undefined) {
         return undefined;
     }
     return second === undefined
-        ? strainPhrase(first, load)
-        : t(`chat.fleetAdvice.strainBoth`, { first: strainPhrase(first, load), second: strainPhrase(second, load) });
+        ? strainPhrase(first, load, runner)
+        : t(`chat.fleetAdvice.strainBoth`, { first: strainPhrase(first, load, runner), second: strainPhrase(second, load, runner) });
 };
 
 // The line under a machine in the placement menu: with room, how many agents of its slots and what memory is free; without,
 // what it is short of, which the figures left the reader to work out.
-export const loadLine = (load: MachineLoad): string => {
-    const why = load.standing === `calm` ? undefined : strainWords(load);
+export const loadLine = (load: MachineLoad, runner = false): string => {
+    const why = load.standing === `calm` ? undefined : strainWords(load, runner);
     const free = memoryFree(load);
     return [
         STANDING[load.standing](),
@@ -118,7 +125,7 @@ export const seatLine = (seat: RunnerSeat): string => {
     const { load, facts } = seat;
     const line =
         load !== undefined
-            ? loadLine(load)
+            ? loadLine(load, true)
             : facts === undefined
               ? t(`chat.chatPlacementMenu.runnerReady`)
               : t(`chat.chatPlacementMenu.runnerLoad`, { cpus: facts.cpus, load: facts.load.toFixed(2) });

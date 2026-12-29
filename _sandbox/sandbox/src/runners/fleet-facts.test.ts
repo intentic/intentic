@@ -112,26 +112,44 @@ test("a machine's GPUs are read off nvidia-smi's answer", () => {
 });
 
 // The budget carries what this sandbox's host last said: a VM with room on a Windows that has none is not a machine with
-// room, and what was admitted a moment ago is not in the host's figure yet either.
+// room, and what was admitted a moment ago is not in the host's figure yet either (aligned with host-short.mjs: 1.5 GiB
+// floor, 2.5 GiB heavy line, and uncapped when taking back all reportable pages still leaves Windows at or above 2.5 GiB).
 test.each([
-    { availableGib: 2, freeMb: 0 },
-    { availableGib: 7.2, freeMb: 4_096 },
-    { availableGib: 7.2, reservedGib: 1, freeMb: 3_072 },
+    { availableGib: 1.2, freeMb: 0 },
+    { availableGib: 2, freeMb: 512 },
+    { availableGib: 3.1, reportableGib: 0.5, freeMb: 12_288 },
+    { availableGib: 3.1, reportableGib: 2.5, freeMb: 1_638 },
+    { availableGib: 7.2, freeMb: 5_836 },
+    { availableGib: 7.2, reservedGib: 1, freeMb: 4_812 },
     // A host with more room than the budget leaves the budget's own figure.
     { availableGib: 30, freeMb: 12_288 },
-])("a machine's free memory never exceeds what its host has above its reserve: $availableGib GiB there is $freeMb MiB", async ({ availableGib, reservedGib, freeMb }) => {
-    const host = { name: "omen", totalBytes: 32 * GIB, reserveBytes: 3.2 * GIB, availableBytes: availableGib * GIB };
-    expect((await machineFacts(WORKSPACE_ROOT, onHost(12 * GIB, host, (reservedGib ?? 0) * GIB))).memoryFreeMb).toBe(freeMb);
-});
+])(
+    "a machine's free memory follows its host room above the 1.5 GiB floor and reportable pages: $availableGib GiB there is $freeMb MiB",
+    async ({ availableGib, reservedGib, reportableGib, freeMb }) => {
+        const host = { name: "omen", totalBytes: 32 * GIB, reserveBytes: 3.2 * GIB, availableBytes: availableGib * GIB };
+        const base = snapshot(12 * GIB, 22 * GIB);
+        const reading =
+            reportableGib === undefined ? { ...base.reading, host } : { ...base.reading, host, reportableBytes: reportableGib * GIB };
+        const facts = await machineFacts(WORKSPACE_ROOT, machine({ budget: { snapshot: async () => ({ ...base, reading, reservedBytes: (reservedGib ?? 0) * GIB }) } }));
+        expect(facts.memoryFreeMb).toBe(freeMb);
+        if (reportableGib !== undefined) {
+            expect(facts.memoryReportableMb).toBe(Math.round(reportableGib * 1024));
+        }
+    },
+);
 
-// (2026-11-26) The computer under this sandbox in figures its owner can check, and which side its free memory came to: on
-// rog Windows had 4.2 GB, kept 3.1 GB of it back and the WSL VM held 16.6 GB, while the sandbox itself had 10.5 GB.
+// (2026-11-26) The computer under this sandbox in figures its owner can check, and which side its free memory came to;
+// (2026-12-29) reserveMb reflects the 1.5 GiB floor kept free for Windows (host-short.mjs), and a host whose reportable
+// pages cannot take Windows under 2.5 GiB is not binding.
 test("this sandbox's facts carry the computer under it, and say whether its room is what is short", async () => {
     const rog = { name: "rog", totalBytes: 31.4 * GIB, reserveBytes: 3.1 * GIB };
-    const short = onHost(10.5 * GIB, { ...rog, availableBytes: 4.2 * GIB, vmBytes: 16.6 * GIB, vmUnusedBytes: 3.5 * GIB });
-    const said = { name: "rog", totalMb: 32_154, reserveMb: 3_174, ownFreeMb: 10_752 };
-    expect(await hereFacts(WORKSPACE_ROOT, short)).toMatchObject({ memoryFreeMb: 1_126, host: { ...said, availableMb: 4_301, vmMb: 16_998, vmUnusedMb: 3_584, binding: true } });
+    const short = onHost(10.5 * GIB, { ...rog, availableBytes: 3.2 * GIB, vmBytes: 16.6 * GIB, vmUnusedBytes: 3.5 * GIB });
+    const said = { name: "rog", totalMb: 32_154, reserveMb: 1_536, ownFreeMb: 10_752 };
+    expect(await hereFacts(WORKSPACE_ROOT, short)).toMatchObject({ memoryFreeMb: 1_740, host: { ...said, availableMb: 3_277, vmMb: 16_998, vmUnusedMb: 3_584, binding: true } });
     expect((await hereFacts(WORKSPACE_ROOT, onHost(10.5 * GIB, { ...rog, availableBytes: 20 * GIB }))).host).toEqual({ ...said, availableMb: 20_480, binding: false });
+    // Even at 3.2 GiB available, when the VM has only 0.5 GiB reportable back to Windows, the host does not bind.
+    const unbinding = onHost(10.5 * GIB, { ...rog, availableBytes: 3.2 * GIB, vmReportableBytes: 0.5 * GIB });
+    expect(await hereFacts(WORKSPACE_ROOT, unbinding)).toMatchObject({ memoryFreeMb: 10_752, host: { ...said, availableMb: 3_277, binding: false } });
     // A runner's answer to its parent leaves the computer out: the parent reads it from its own heartbeat.
     expect(await machineFacts(WORKSPACE_ROOT, short)).not.toHaveProperty("host");
 });

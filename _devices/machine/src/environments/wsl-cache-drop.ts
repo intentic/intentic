@@ -45,6 +45,8 @@ export interface CacheDrop {
 interface CacheDropDeps extends Partial<Pick<GuestDeps, "read" | "running" | "probe" | "asRoot" | "now" | "settleMs">> {
     // Drops the cache through one distro; throws with why it did not.
     readonly drop?: (distro: string) => Promise<void>;
+    // Called right before a cache drop runs with the pre-drop Windows memory reading (for wsl-memory-watch).
+    readonly onBeforeDrop?: (memory: HostMemory) => void;
 }
 
 const listRunning = async (): Promise<string[] | undefined> => {
@@ -95,6 +97,7 @@ export const startCacheDrop = (
         read = windowsMemory,
         running = listRunning,
         drop = dropThrough,
+        onBeforeDrop,
         probe = probeThrough,
         asRoot = asRootThrough,
         now = Date.now,
@@ -111,6 +114,7 @@ export const startCacheDrop = (
     const guest = guestSide(log, { read, running, probe, asRoot, now, settleMs });
 
     const dropNow = async (before: HostMemory): Promise<void> => {
+        onBeforeDrop?.(before);
         const distro = await guest.distroNow();
         if (distro === undefined) {
             return;
@@ -185,7 +189,7 @@ export const startCacheDrop = (
 let given: CacheDrop | undefined;
 
 /** Starts this process's cache drop and order hold: the resident agent, on Windows' own side. */
-export const giveWslMemoryBack = (log: Log): CacheDrop => (given ??= startCacheDrop(log));
+export const giveWslMemoryBack = (log: Log, deps?: Pick<CacheDropDeps, "onBeforeDrop">): CacheDrop => (given ??= startCacheDrop(log, deps));
 
 /** The heartbeat's `guestFree`: undefined anywhere but a resident agent on Windows' own side, and until it read the guest. */
 export const guestFreeMemory = (): GuestFreeMemory | undefined => given?.guestFree();

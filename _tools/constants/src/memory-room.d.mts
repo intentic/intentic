@@ -128,6 +128,14 @@ export type ShortDecision = "start" | "hold" | "stop";
 export { EASED_BYTES, fitsShort, shortDecision, STUCK_MS, stuckWait } from "./heavy/memory-floor.mjs";
 export { commandSignature, familyCostBytes, LEARNED_MIN_BYTES, LEARNED_RULE, learnedCostBytes, lineSignature, lineWords, PEAK_MARGIN, peakWords } from "./heavy/command-peaks.mjs";
 export { waitWords } from "./heavy/memory-floor.mjs";
+export const HOST_FLOOR_BYTES: number;
+export const HOST_MARGIN_BYTES: number;
+export function hostFloorBytes(host: Pick<HostRoom, "reserveBytes">): number;
+export function hostRoomBytes(
+    host: Pick<HostRoom, "availableBytes" | "reserveBytes" | "vmReportableBytes">,
+    reservedBytes?: number,
+    reportableBytes?: number,
+): number | undefined;
 
 export function readingFrom(read: (path: string) => string | undefined): MemoryReading;
 export function costBytesOf(workload: RoomWorkload, size?: RoomSize): number;

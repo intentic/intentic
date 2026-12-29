@@ -37,8 +37,31 @@ const gib = (bytes) => `${(bytes / GIB).toFixed(1)} GiB`;
 // and its heavy commands each queue for the host on their own. Held to the reserve, the shinobi-society sandbox's
 // subagents waited ten minutes and failed, again and again, while the laptop's other sandboxes left 1.5 to 3.7 GiB of its
 // 31.4 GiB, which no waiting in here could change (`floorOnly`).
-const HOST_FLOOR_BYTES = 1.5 * GIB;
-const HOST_MARGIN_BYTES = GIB;
+export const HOST_FLOOR_BYTES = 1.5 * GIB;
+export const HOST_MARGIN_BYTES = GIB;
+
+/** The floor under which `host` thrashes, never above its own reserve. */
+export const hostFloorBytes = (host) => Math.min(host.reserveBytes, HOST_FLOOR_BYTES);
+
+/** The line under which heavy work waits for `host`, never above its own reserve. */
+const hostHeavyLineBytes = (host) => Math.min(host.reserveBytes, HOST_FLOOR_BYTES + HOST_MARGIN_BYTES);
+
+/**
+ * Free memory `host` leaves for new work inside the VM, in bytes; `undefined` when the host does not bind it
+ * (Windows is at or above its heavy-work line even if the VM took back every reportable byte it handed Windows).
+ * Mirrors `hostShortOf`: below `HOST_FLOOR_BYTES` nothing fits; otherwise returns what remains above the floor
+ * after `pending` bytes already admitted against `reportableBytes`.
+ */
+export const hostRoomBytes = (host, reservedBytes = 0, reportableBytes) => {
+    const floorLine = hostFloorBytes(host);
+    const heavyLine = hostHeavyLineBytes(host);
+    const reportable = reportableBytes ?? host.vmReportableBytes ?? Number.POSITIVE_INFINITY;
+    if (host.availableBytes >= heavyLine && host.availableBytes - reportable >= heavyLine) {
+        return undefined;
+    }
+    const pending = Math.min(reservedBytes, reportable);
+    return Math.max(0, host.availableBytes - floorLine - pending);
+};
 
 /**
  * Why work of `costBytes` waits for `host`, or undefined while it need not. `reportableBytes` is what the guest kernel has
@@ -52,7 +75,7 @@ export const hostShortOf = (host, costBytes, reservedBytes, { reportableBytes, f
     const reportable = reportableBytes ?? host.vmReportableBytes ?? Number.POSITIVE_INFINITY;
     const pending = Math.min(reservedBytes, reportable);
     const charge = Math.min(costBytes, reportable - pending);
-    const line = Math.min(host.reserveBytes, HOST_FLOOR_BYTES + (floorOnly ? 0 : HOST_MARGIN_BYTES));
+    const line = floorOnly ? hostFloorBytes(host) : hostHeavyLineBytes(host);
     if (charge <= 0 || host.availableBytes - line - pending >= charge) {
         return undefined;
     }

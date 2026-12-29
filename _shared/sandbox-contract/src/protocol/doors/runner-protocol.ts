@@ -368,10 +368,12 @@ export const RunnerFactsSchema = z.object({
     diskRefusal: RunnerDiskRefusalSchema.optional(),
     // 0..1 over the last minute; a coarse busy signal for a picker, not a metrics feed.
     load: z.number().nonnegative(),
-    // The runner's own resource budget, the figures its turn door admits by: what is free under its memory limit, and
-    // that limit. Absent from a runner that predates them, which is then sized by `memoryMb` alone.
+    // The runner's own resource budget, the figures its turn door admits by: what is free under its memory limit,
+    // that limit, and (on a VM kernel with free page reporting) the free blocks Windows would have to fault back.
+    // Absent from a runner that predates them, which is then sized by `memoryMb` alone (and the host's heartbeat).
     memoryFreeMb: z.number().int().nonnegative().optional(),
     memoryLimitMb: z.number().int().positive().optional(),
+    memoryReportableMb: z.number().int().nonnegative().optional(),
     // Pressure stall over the last ten seconds, in percent: anything waiting for a CPU, everything waiting on memory.
     // Absent where the kernel does not report it.
     cpuPressure: z.number().nonnegative().optional(),

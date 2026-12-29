@@ -99,6 +99,8 @@ export interface WslMemoryWatchDeps {
 export interface WslMemoryWatch {
     // Takes a reading when one is due, beside the tick: never throws and never holds it.
     readonly tick: () => void;
+    // Records an interim Windows available-memory reading (e.g. right before wsl-cache-drop runs) so rebounds don't mask dips.
+    readonly noteAvailable: (availableBytes: number) => void;
     // What the facts carry: undefined until `.wslconfig` was read once.
     readonly current: () => WslMemory | undefined;
     // vmmemWSL's working set and private bytes as last read, for the heartbeat (HostMemory `vm`): undefined until read.
@@ -122,9 +124,13 @@ export const startWslMemoryWatch = (
 ): WslMemoryWatch => {
     let readings: WslMemoryReading[] = [];
     let lastAt = Number.NEGATIVE_INFINITY;
+    let minAvailable: number | undefined;
     let state: WslMemory | undefined;
     let vmRead: HostVmMemory | undefined;
     let underway: Promise<void> | undefined;
+    const noteAvailable = (availableBytes: number): void => {
+        minAvailable = minAvailable === undefined ? availableBytes : Math.min(minAvailable, availableBytes);
+    };
     // Each failure is said once until that read works again.
     const failing = new Set<string>();
     const failed = (what: string, why: string): void => {
@@ -154,27 +160,53 @@ export const startWslMemoryWatch = (
     };
 
     const sample = async (): Promise<void> => {
+        // Cheap `os.freemem()` every tick so dips between 5-minute VM reads (e.g. before a cache drop bounces Windows
+        // back up) are not missed; PowerShell/tasklist still runs at most once per SAMPLE_EVERY_MS.
+        const memory = read();
+        if (memory === undefined) {
+            return;
+        }
+        noteAvailable(memory.availableBytes);
         const at = now();
         if (at - lastAt < SAMPLE_EVERY_MS) {
             return;
         }
         lastAt = at;
-        const memory = read();
-        if (memory === undefined) {
-            return;
-        }
+        const dipped = minAvailable;
+        minAvailable = undefined;
         let footprint: VmFootprint;
         try {
             footprint = await vm();
             failing.delete("reading vmmemWSL");
         } catch (error) {
+            if (dipped !== undefined) {
+                noteAvailable(dipped);
+            }
             failed("reading vmmemWSL", errorMessage(error));
             return;
         }
         const { workingSetBytes, privateBytes } = footprint;
         vmRead = privateBytes === undefined ? { workingSetBytes, at } : { workingSetBytes, privateBytes, at };
-        const reading: WslMemoryReading = { at, availableBytes: memory.availableBytes, totalBytes: memory.totalBytes, vmBytes: workingSetBytes };
-        readings = [...readings.filter((kept) => at - kept.at <= FIT_WINDOW_MS), privateBytes === undefined ? reading : { ...reading, vmPrivateBytes: privateBytes }];
+        const reading: {
+            at: number;
+            availableBytes: number;
+            minAvailableBytes?: number;
+            totalBytes: number;
+            vmBytes: number;
+            vmPrivateBytes?: number;
+        } = {
+            at,
+            availableBytes: memory.availableBytes,
+            totalBytes: memory.totalBytes,
+            vmBytes: workingSetBytes,
+        };
+        if (dipped !== undefined && dipped < memory.availableBytes) {
+            reading.minAvailableBytes = dipped;
+        }
+        if (privateBytes !== undefined) {
+            reading.vmPrivateBytes = privateBytes;
+        }
+        readings = [...readings.filter((kept) => at - kept.at <= FIT_WINDOW_MS), reading];
         await decide();
     };
 
@@ -196,6 +228,7 @@ export const startWslMemoryWatch = (
                 underway = undefined;
             });
         },
+        noteAvailable,
         current: () => state,
         vm: () => vmRead,
         reread: async () => {

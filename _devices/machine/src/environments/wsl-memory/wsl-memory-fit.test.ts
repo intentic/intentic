@@ -160,6 +160,19 @@ test("a VM whose working set Windows trimmed is judged by its private bytes", ()
     expect(fit).toMatchObject({ proposedGb: 8, atFloor: true });
 });
 
+// 2026-12-29 (omen): wsl-cache-drop kept bouncing Windows from ~3.0 GiB back up to ~3.6 GiB before the 5-minute sample,
+// masking a chronic shortage from underLowShare while outsideBytes stayed ~8 GiB.
+test("dips under the low line between samples (e.g. before a cache drop) count toward underLowShare without distorting outsideBytes", () => {
+    const rebounded = readings({ total: 31.65 * GIB, pattern: [[3.6, 8.0]] });
+    // Without minAvailableBytes, every sample reads 3.6 GiB (> 3.165 GiB low line): no proposal.
+    expect(wslMemoryFit(rebounded, 22, NOW)).toBeUndefined();
+    // With minAvailableBytes recording the pre-drop 3.0 GiB dip, every window counts as under the low line.
+    const withDips = rebounded.map((reading) => ({ ...reading, minAvailableBytes: 3.0 * GIB }));
+    const fit = wslMemoryFit(withDips, 22, NOW);
+    // 31.65 - 8.0 (outside from simultaneous 3.6/20.05 read) - 3.165 (low line) - 0.5 (margin) = 19.985 → 19 GB.
+    expect(fit).toMatchObject({ proposedGb: 19, atFloor: false, underLowShare: 1 });
+});
+
 test("vmmemWSL's working set and private bytes are read from Get-Process, nothing printed being a VM not running", () => {
     // rog on 2026-11-26.
     expect(vmFromGetProcess("19576401920 23313350656\r\n")).toEqual({ workingSetBytes: 19_576_401_920, privateBytes: 23_313_350_656 });

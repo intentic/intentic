@@ -121,7 +121,7 @@ export const MachineHostSchema = z.object({
     // What Windows could hand out now (its Available memory, standby cache included), and how much it has.
     availableMb: z.number().int().nonnegative(),
     totalMb: z.number().int().positive(),
-    // The line under which it counts as short (hosts.ts hostMemoryLowBytes): never counted as room for new work.
+    // The floor kept free for Windows (host-short.mjs HOST_FLOOR_BYTES): never counted as room for new work.
     reserveMb: z.number().int().nonnegative(),
     // The WSL VM's footprint in Windows' memory, and the part of it free inside the VM but too fragmented to hand back
     // (hosts.ts GuestFreeMemorySchema `strandedBytes`); each absent where that computer's agent did not read it.

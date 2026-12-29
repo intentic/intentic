@@ -5804,6 +5804,7 @@
             "strainAgents": "{count} agent running | {count} agents running",
             "strainBoth": "{first} · {second}",
             "strainCpu": "CPU full",
+            "strainCpuBusy": "high CPU",
             "strainDisk": "{free} disk free",
             "strainDiskShort": "low disk space",
             "strainMemory": "{free} RAM free",

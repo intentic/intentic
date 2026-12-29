@@ -97,3 +97,25 @@ test("a failing read is said once and absorbed", async () => {
     expect(lines).toEqual(["watching whether the WSL VM fits this PC: reading vmmemWSL failed (tasklist timed out)"]);
     expect(watch.current()).toBeUndefined();
 });
+
+test("interim dips noted between 5-minute samples (e.g. before a cache drop) still trigger a proposal", async () => {
+    let now = START;
+    let availableGib = 3.8;
+    const watch = startWslMemoryWatch(() => undefined, {
+        // Simultaneous sample reads 3.8 GiB available (> 3.165 GiB low line) with 20.0 GiB VM (7.85 GiB outside).
+        read: () => ({ availableBytes: availableGib * GIB, totalBytes: 31.65 * GIB }),
+        vm: async () => ({ workingSetBytes: 20.0 * GIB, privateBytes: 21.0 * GIB }),
+        config: async () => "[wsl2]\nmemory=22GB\n",
+        caps: async () => [],
+        configPath: "C:\\Users\\radar\\.wslconfig",
+        now: () => now,
+    });
+    for (let reading = 0; reading < 37; reading += 1) {
+        // Between samples, Windows dipped to 3.0 GiB and a cache drop bounced it back to 3.8 GiB.
+        watch.noteAvailable(3.0 * GIB);
+        availableGib = 3.8;
+        await watch.pass();
+        now += SAMPLE_EVERY_MS;
+    }
+    expect(watch.current()?.fit).toMatchObject({ proposedGb: 20, underLowShare: 1 });
+});

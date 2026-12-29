@@ -3,7 +3,7 @@ import { cachedAsync } from "@intentic/base/held";
 import { parseNvidiaSmi } from "@intentic/base/nvidia";
 import { pathExists } from "@intentic/base/fs";
 import { availableParallelism, cpus, loadavg, totalmem } from "node:os";
-import type { HostRoom } from "@intentic/constants/memory-room";
+import { hostFloorBytes, hostRoomBytes, type HostRoom } from "@intentic/constants/memory-room";
 import type { RunnerFacts } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import type { MachineHost } from "@intentic/sandbox-contract/schemas/offload";
 import { gpuDevice } from "../hosts/gpu/gpu-state.js";
@@ -105,21 +105,50 @@ const cachedGpus = (): Promise<GpuFacts> => {
    CI runners, `devices exec` work in a distro. On 2026-11-23 omen's Windows sat at 0.3 to 3 GiB available of 31.6 for
    four hours while the intentic and shinobi-society runners there (22 GiB caps each, in a 26 GiB VM) both read as
    roomy; the parents kept placing sessions and subagents on them until the machine froze (its agent's event loop stalled
-   185 s), and Docker's engine died at 23:19 with five turns on it. So a machine's free memory is never more than what its
-   host has above the reserve heavy work keeps on it (hosts.ts hostWorkReserveBytes),
-   less what was admitted and does not show yet. The host part comes from that machine's agent (host-room.ts): for this
-   sandbox the budget's own reading carries it, and for a runner the parent joins it from the heartbeat of the device the
-   runner runs on (fleet-advice.ts readRunners). Absent, it constrains nothing. */
-const hostRoomMb = (host: HostRoom, reservedBytes = 0): number =>
-    Math.max(0, Math.floor((host.availableBytes - host.reserveBytes - reservedBytes) / MB));
+   185 s), and Docker's engine died at 23:19 with five turns on it.
 
-// A machine's facts with its host's room folded into what it has free. Unchanged without a host part.
-export const onHost = (facts: RunnerFacts, host: HostRoom | undefined): RunnerFacts => {
+   ALIGNED WITH THE ROOM GATE (2026-12-29). The gate itself moved to `host-short.mjs` (1.5 GiB floor under which Windows
+   thrashes, 2.5 GiB heavy-work line, and charging only what the VM handed back via free page reporting, since its file
+   cache is already in Windows' `vmmemWSL`). Subtracting the full 10% host reserve (3.16 GiB on omen) and then stacking
+   `PERSON_NEED_MB` (+1 GiB) and two agents (+1.5 GiB) on top marked omen Full below 4.17 GiB and "0 B RAM free" below
+   3.16 GiB even while WSL had 14-18 GiB available and most of it was already charged to Windows. Both sides now read
+   `hostRoomBytes` / `hostFloorBytes` from `@intentic/constants/memory-room`, and runners carry `MachineHost` just as
+   this sandbox does so the UI names Windows' real Available figure rather than a clamped post-reserve remainder. */
+const hostRoomMb = (host: HostRoom, reservedBytes = 0, reportableBytes?: number): number | undefined => {
+    const room = hostRoomBytes(host, reservedBytes, reportableBytes);
+    return room === undefined ? undefined : Math.max(0, Math.floor(room / MB));
+};
+
+const mbOf = (bytes: number): number => Math.max(0, Math.round(bytes / MB));
+
+/** The computer under a machine in figures its owner can check (offload.ts MachineHostSchema), and whether its room binds it. */
+const machineHostOf = (host: HostRoom, ownFreeMb: number | undefined, reservedBytes = 0, reportableBytes?: number): MachineHost => {
+    const room = hostRoomMb(host, reservedBytes, reportableBytes);
+    return {
+        name: host.name,
+        availableMb: mbOf(host.availableBytes),
+        totalMb: Math.max(1, mbOf(host.totalBytes)),
+        reserveMb: mbOf(hostFloorBytes(host)),
+        ...opt("vmMb", host.vmBytes === undefined ? undefined : mbOf(host.vmBytes)),
+        ...opt("vmUnusedMb", host.vmUnusedBytes === undefined ? undefined : mbOf(host.vmUnusedBytes)),
+        ...opt("ownFreeMb", ownFreeMb),
+        binding: room !== undefined && (ownFreeMb === undefined || room < ownFreeMb),
+    };
+};
+
+// A machine's facts with its host's room folded into what it has free and `MachineHost` attached. Unchanged without a host part.
+export const onHost = (facts: RunnerFacts, host: HostRoom | undefined, reservedBytes = 0): HereFacts => {
     if (host === undefined) {
         return facts;
     }
-    const room = hostRoomMb(host);
-    return { ...facts, memoryFreeMb: Math.min(facts.memoryFreeMb ?? room, room) };
+    const reportableBytes = facts.memoryReportableMb === undefined ? undefined : facts.memoryReportableMb * MB;
+    const room = hostRoomMb(host, reservedBytes, reportableBytes);
+    const own = facts.memoryFreeMb;
+    return {
+        ...facts,
+        ...opt("memoryFreeMb", room === undefined ? own : own === undefined ? room : Math.min(own, room)),
+        host: machineHostOf(host, own, reservedBytes, reportableBytes),
+    };
 };
 
 // What the budget itself has free, before its host is asked.
@@ -129,15 +158,13 @@ const ownFreeMbOf = (snapshot: BudgetSnapshot): number | undefined =>
 // What the budget has free, never more than its host has room for (above).
 const freeMbOf = (snapshot: BudgetSnapshot): number | undefined => {
     const own = ownFreeMbOf(snapshot);
-    const { host } = snapshot.reading;
+    const { host, reportableBytes } = snapshot.reading;
     if (host === undefined) {
         return own;
     }
-    const room = hostRoomMb(host, snapshot.reservedBytes);
-    return own === undefined ? room : Math.min(own, room);
+    const room = hostRoomMb(host, snapshot.reservedBytes, reportableBytes);
+    return room === undefined ? own : own === undefined ? room : Math.min(own, room);
 };
-
-const mbOf = (bytes: number): number => Math.max(0, Math.round(bytes / MB));
 
 /** The computer under this machine in the figures its owner can check (offload.ts MachineHostSchema), and whether its room
  *  is what this machine's free memory came to; undefined where the reading has no host part. */
@@ -146,28 +173,22 @@ const hostOf = (snapshot: BudgetSnapshot | undefined): MachineHost | undefined =
     if (snapshot === undefined || host === undefined) {
         return undefined;
     }
-    const own = ownFreeMbOf(snapshot);
-    return {
-        name: host.name,
-        availableMb: mbOf(host.availableBytes),
-        totalMb: Math.max(1, mbOf(host.totalBytes)),
-        reserveMb: mbOf(host.reserveBytes),
-        ...opt("vmMb", host.vmBytes === undefined ? undefined : mbOf(host.vmBytes)),
-        ...opt("vmUnusedMb", host.vmUnusedBytes === undefined ? undefined : mbOf(host.vmUnusedBytes)),
-        ...opt("ownFreeMb", own),
-        binding: own === undefined || hostRoomMb(host, snapshot.reservedBytes) < own,
-    };
+    return machineHostOf(host, ownFreeMbOf(snapshot), snapshot.reservedBytes, snapshot.reading.reportableBytes);
 };
 
 // The budget's own reading, not a second one: what the turn door admits by is what "free" means everywhere.
-export const budgetFigures = (snapshot: BudgetSnapshot | undefined): Pick<RunnerFacts, "memoryFreeMb" | "memoryLimitMb" | "memoryStall"> => {
+export const budgetFigures = (
+    snapshot: BudgetSnapshot | undefined,
+): Pick<RunnerFacts, "memoryFreeMb" | "memoryLimitMb" | "memoryReportableMb" | "memoryStall"> => {
     if (snapshot === undefined) {
         return {};
     }
     const limit = snapshot.reading.limitBytes;
+    const reportable = snapshot.reading.reportableBytes;
     return {
         ...opt("memoryFreeMb", freeMbOf(snapshot)),
         ...opt("memoryLimitMb", limit === undefined || limit <= 0 ? undefined : Math.max(1, Math.round(limit / MB))),
+        ...opt("memoryReportableMb", reportable === undefined ? undefined : mbOf(reportable)),
         memoryStall: snapshot.reading.stallPercent,
     };
 };

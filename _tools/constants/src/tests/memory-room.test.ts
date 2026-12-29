@@ -3,6 +3,8 @@ import {
     costBytesOf,
     EASED_BYTES,
     freeBytesOf,
+    hostFloorBytes,
+    hostRoomBytes,
     isRoomSize,
     judge,
     type MemoryReading,
@@ -249,6 +251,33 @@ describe("the verdict", () => {
         expect(judge(free(20, { limitBytes: 30 * GIB, usedBytes: 10 * GIB, host: { ...host, vmReportableBytes: 9 * GIB }, reportableBytes: 0 }), ask).verdict).toBe("run");
         // A sandbox that measures nothing still answers to its host.
         expect(judge({ limitBytes: undefined, usedBytes: undefined, swapBytes: 0, stallPercent: 0, oomKills: undefined, host }, ask).verdict).toBe(verdict);
+    });
+
+    test.each<[string, { availableGib: number; vmReportableGib?: number; reportableGib?: number; reservedGib?: number }, number | undefined]>([
+        ["below the 1.5 GiB floor: nothing left", { availableGib: 1.2 }, 0],
+        ["below 1.5 GiB even with 0 reportable: still 0", { availableGib: 1.2, reportableGib: 0 }, 0],
+        ["between floor and 2.5 GiB heavy line: leaves room above the floor", { availableGib: 2.0 }, 0.5],
+        ["above 2.5 GiB without reportable: leaves room above the floor", { availableGib: 3.1 }, 1.6],
+        ["above 2.5 GiB with small reportable so taking all of it stays >= 2.5 GiB: host does not bind", { availableGib: 3.1, reportableGib: 0.5 }, undefined],
+        ["above 2.5 GiB with large reportable so taking it crosses 2.5 GiB: leaves room above the floor", { availableGib: 3.1, reportableGib: 2.5 }, 1.6],
+        ["live reportableBytes stands before vmReportableBytes", { availableGib: 3.1, vmReportableGib: 3.0, reportableGib: 0.5 }, undefined],
+        ["reserved bytes reduce host room only up to reportable", { availableGib: 3.5, reportableGib: 2.0, reservedGib: 1.0 }, 1.0],
+        ["reserved bytes above reportable are capped at reportable", { availableGib: 3.5, reportableGib: 1.5, reservedGib: 3.0 }, 0.5],
+    ])("hostRoomBytes: %s", (_what, { availableGib, vmReportableGib, reportableGib, reservedGib = 0 }, expectedGib) => {
+        const host: { availableBytes: number; reserveBytes: number; vmReportableBytes?: number } = {
+            availableBytes: availableGib * GIB,
+            reserveBytes: 3.2 * GIB,
+        };
+        if (vmReportableGib !== undefined) {
+            host.vmReportableBytes = vmReportableGib * GIB;
+        }
+        expect(hostFloorBytes(host)).toBe(1.5 * GIB);
+        const room = hostRoomBytes(host, reservedGib * GIB, reportableGib === undefined ? undefined : reportableGib * GIB);
+        if (expectedGib === undefined) {
+            expect(room).toBeUndefined();
+        } else {
+            expect(room).toBeCloseTo(expectedGib * GIB, 0);
+        }
     });
 
     test("a size is a name the gate knows or MiB, and prices a toolchain command only", () => {

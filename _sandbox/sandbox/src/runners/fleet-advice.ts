@@ -182,6 +182,7 @@ export interface RunnerReading {
     readonly name: string;
     readonly online: boolean;
     readonly facts: RunnerFacts | undefined;
+    readonly host?: MachineHost | undefined;
     readonly agents: number;
 }
 
@@ -220,7 +221,7 @@ export const fleetMachine = (runner: RunnerReading, fit: SessionFit): FleetMachi
         ...opt(
             "load",
             runner.online && runner.facts !== undefined
-                ? heldForAgents(machineLoad(runner.facts, runner.agents), runner.facts.agentsFit, 0)
+                ? heldForAgents(machineLoad(runner.facts, runner.agents, runner.host), runner.facts.agentsFit, 0)
                 : undefined,
         ),
         ...opt("unfit", unfit),
@@ -330,13 +331,25 @@ export const readRunners = async (deps: FleetReadDeps, options: { readonly refre
     return enrolled.map((runner) => {
         const state = deps.runnerHub.state(runner.id);
         const waiting = pending.runners.get(runner.id) ?? 0;
-        const host = hostRoomFrom(runner.host, (door) => deps.hostHub.state(door).pinged, now);
+        const hostRoom = hostRoomFrom(runner.host, (door) => deps.hostHub.state(door).pinged, now);
+        const measured = state.facts === undefined ? undefined : onHost(lessPending(state.facts, waiting), hostRoom, waiting * COST_BYTES.agentRuntime);
+        if (measured === undefined) {
+            return {
+                id: runner.id,
+                name: runner.host ?? runner.id,
+                online: state.online && !runnerDraining(runner.id),
+                facts: undefined,
+                agents: (inFlight.get(runner.id) ?? 0) + waiting,
+            };
+        }
+        const { host, ...facts } = measured;
         return {
             id: runner.id,
             name: runner.host ?? runner.id,
             // A runner whose update is under way is away for placement: it restarts in a moment (runner-drain.ts).
             online: state.online && !runnerDraining(runner.id),
-            facts: state.facts === undefined ? undefined : lessPending(onHost(state.facts, host), waiting),
+            facts,
+            ...opt("host", host),
             agents: (inFlight.get(runner.id) ?? 0) + waiting,
         };
     });

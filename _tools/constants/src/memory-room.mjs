@@ -13,6 +13,7 @@ import { holdShort, notStartedWords, STUCK_MS, stuckWait, waitWords } from "./he
 
 // The price a measured peak sets, and the line a held command is told (beside the floor's own), both part of this formula.
 export { commandSignature, familyCostBytes, LEARNED_MIN_BYTES, LEARNED_RULE, learnedCostBytes, lineSignature, lineWords, PEAK_MARGIN, peakWords } from "./heavy/command-peaks.mjs";
+export { HOST_FLOOR_BYTES, HOST_MARGIN_BYTES, hostFloorBytes, hostRoomBytes } from "./heavy/host-short.mjs";
 export { EASED_BYTES, fitsShort, shortDecision, STUCK_MS, stuckWait, waitWords } from "./heavy/memory-floor.mjs";
 
 const GIB = 1024 ** 3;

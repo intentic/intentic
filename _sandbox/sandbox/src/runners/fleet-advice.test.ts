@@ -240,13 +240,26 @@ describe("the fleet as one reading", () => {
         return omen;
     };
 
-    test("a runner has no more free than its machine's own OS has above the line it thrashes under", async () => {
-        const short = await omenOf(deps({ omen: idle() }, 0, { "omen-pc": windows(2.5) }));
-        expect(short.facts?.memoryFreeMb).toBe(0);
-        expect(fleetMachine(short, FITS).load).toMatchObject({ standing: "full", strain: ["memory"] });
-        // 9 GiB available less the 3.16 GiB reserve a 31.6 GiB machine keeps: under the container's own 28 000 MiB.
+    test("a runner's room follows its host's floor and reportable pages, and carries MachineHost for the UI", async () => {
+        // 2.0 GiB available (< 2.5 GiB heavy line): 0.5 GiB above the 1.5 GiB floor → full, with Windows' real figure in `host`.
+        const full = await omenOf(deps({ omen: idle() }, 0, { "omen-pc": windows(2.0) }));
+        expect(full.facts?.memoryFreeMb).toBe(512);
+        expect(fleetMachine(full, FITS).load).toMatchObject({
+            standing: "full",
+            strain: ["memory"],
+            host: { name: "omen-pc", availableMb: 2_048, reserveMb: 1_536, ownFreeMb: 28_000, binding: true },
+        });
+        // 3.1 GiB available with unknown reportable: 1.6 GiB above floor → busy (not "0 B RAM free"), naming Windows.
+        const busy = await omenOf(deps({ omen: idle() }, 0, { "omen-pc": windows(3.1) }));
+        expect(busy.facts?.memoryFreeMb).toBe(Math.floor((3.1 - 1.5) * 1024));
+        expect(fleetMachine(busy, FITS).load).toMatchObject({ standing: "busy", strain: ["memory"], host: { name: "omen-pc", binding: true } });
+        // 3.1 GiB available when the runner's kernel only has 0.5 GiB reportable back to Windows: taking all of it leaves 2.6 GiB → calm.
+        const cached = await omenOf(deps({ omen: idle({ memoryReportableMb: 512 }) }, 0, { "omen-pc": windows(3.1) }));
+        expect(cached.facts?.memoryFreeMb).toBe(28_000);
+        expect(fleetMachine(cached, FITS).load).toMatchObject({ standing: "calm", host: { name: "omen-pc", binding: false } });
+        // 9 GiB available: 7.5 GiB above the 1.5 GiB floor, well into calm.
         const roomy = await omenOf(deps({ omen: idle() }, 0, { "omen-pc": windows(9) }));
-        expect(roomy.facts?.memoryFreeMb).toBe(Math.floor((9 - 3.16) * 1024));
+        expect(roomy.facts?.memoryFreeMb).toBe(Math.floor((9 - 1.5) * 1024));
         expect(fleetMachine(roomy, FITS).load?.standing).toBe("calm");
     });
 

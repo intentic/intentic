@@ -387,8 +387,10 @@ const runtimeOf = (supervised: boolean, trial: Trial, kept: KeptCheck, lease: Pi
     const autoUpgrade = supervised ? undefined : startAutoUpgrade(log);
     const unproven = trial.prove(log);
     // Before sign-in too: a PC short of memory is short whoever is signed in, and the drop needs no desktop.
-    const cacheDrop = WINDOWS_SIDE ? giveWslMemoryBack(log) : undefined;
     const wslMemory = WINDOWS_SIDE ? watchWslMemory(log) : undefined;
+    const cacheDrop = WINDOWS_SIDE
+        ? giveWslMemoryBack(log, { onBeforeDrop: (memory) => wslMemory?.noteAvailable(memory.availableBytes) })
+        : undefined;
     const finish = async (code: number): Promise<never> => {
         for (const round of rounds) {
             round.stop();
