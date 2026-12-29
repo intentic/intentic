@@ -116,6 +116,8 @@ test("what the extension shims and the wire lock are made of reaches their write
     for (const [id, path, wanted] of [
         ["extension shims", "_shared/extension-ui/names.mjs", true],
         ["extension shims", "_shared/extension-api/src/loaded.ts", true],
+        ["extension shims", "pnpm-lock.yaml", true],
+        ["extension shims", "_editor/web/public/ext-shims/vue-query.js", true],
         ["extension shims", "_shared/extension-ui/README.md", false],
         ["contract lock", "_shared/extension-manifest/src/points/settings.ts", true],
         ["contract lock", WRITE_LOCK, true],

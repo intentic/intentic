@@ -136,9 +136,19 @@ export const DERIVED = [
     // The import map's shims re-export what the host hands an extension bundle, read off the kit's names.mjs and the
     // API's and manifest's own exports. Written by hand until 2026-10-20, and the kit gained `Await`, `Section`,
     // `SectionHeader`, `RowNote` and `InlineRename` without them: every bundle importing one would have failed to link.
+    // vue's and vue-query's exports come from npm, so a new version of either calls for it too. So does a shim a change wrote
+    // itself, since the land leaves it out: on 2026-12-29 vue-query gained an export, and its shim never reached main.
     {
         id: "extension shims",
-        wants: under("_shared/extension-ui/names.mjs", "_shared/extension-api/src/", "_shared/extension-manifest/src/"),
+        wants: under(
+            "_shared/extension-ui/names.mjs",
+            "_shared/extension-api/src/",
+            "_shared/extension-manifest/src/",
+            "_editor/web/scripts/generate-ext-shims.mjs",
+            "_editor/web/public/ext-shims/",
+            "pnpm-lock.yaml",
+            "pnpm-workspace.yaml",
+        ),
         cwd: "_editor/web",
         argv: [...FROM_SOURCE, "scripts/generate-ext-shims.mjs"],
         writes: EXT_SHIMS.map((file) => `_editor/web/public/ext-shims/${file}`),

@@ -40,6 +40,7 @@ export const queryOptions = m["queryOptions"];
 export const replaceEqualDeep = m["replaceEqualDeep"];
 export const shouldThrowError = m["shouldThrowError"];
 export const skipToken = m["skipToken"];
+export const subscribeToSnapshot = m["subscribeToSnapshot"];
 export const timeoutManager = m["timeoutManager"];
 export const unsetMarker = m["unsetMarker"];
 export const useInfiniteQuery = m["useInfiniteQuery"];
