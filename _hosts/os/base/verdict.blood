@@ -45,7 +45,9 @@ pub fn verdict_service() needs { Kernel } {
             say("verdict", "good after ${now_ms()} ms")
             // Also one that somebody went back to, or picked in the firmware's menu: what works now is what is started when all
             // else is lost.
-            if trial || on_its_disk() && !is_proven() {
+            // An install does the same as its last step, once it has moved over to the disk. Both at once undid each other's work,
+            // and the install failed.
+            if trial || !exists(INSTALLING) && on_its_disk() && !is_proven() {
                 if keep() is .Some(why) { warn("verdict", why) } else { say("verdict", if trial { "the new system stays" } else { "this system stays" }) }
             }
         }

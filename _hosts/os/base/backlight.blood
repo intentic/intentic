@@ -72,7 +72,7 @@ priv fn panel_of(screen: str, name: str) -> str needs { Kernel } {
     if to.starts_with("card") { to[dash + 1..to.len()].clone() } else { name.clone() }
 }
 
-priv fn number_in(path: str) -> u64 needs { Kernel } {
+pub fn number_in(path: str) -> u64 needs { Kernel } {
     std.num.parse_u64(read_text(path) ?? "") catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
 }
 

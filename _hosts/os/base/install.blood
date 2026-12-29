@@ -35,6 +35,8 @@ pub fn install(disk: str, erase: bool, passphrase: str) -> str needs { Kernel } 
             fail No { why: "could not prepare $disk: ${errno_text(code)}" }
         }
     }
+    // The engine unpacks its first image on it at once, and the start saw only the stick.
+    share_disk(t.path[5..t.path.len()].clone())
     hand_over(device)
     say("install", "$disk is in use after ${now_ms() - began} ms")
 

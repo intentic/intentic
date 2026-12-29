@@ -47,6 +47,13 @@ def status(vm):
     return vm.os("status")["Status"]
 
 
+def shares(vm):
+    """The disk's time goes by weight and its queue is short. The kernel takes its brake on writes away as it begins to share.
+    A stick is not among them, which it would hold back to next to nothing."""
+    vm.until("test \"$(grep enable=1 /sys/fs/cgroup/io.cost.qos | cut -d' ' -f1)\" = \"$(cat /sys/block/nvme0n1/dev)\"", 10)
+    vm.until("test \"$(cd /sys/block/nvme0n1/queue; echo $(cat wbt_lat_usec max_sectors_kb))\" = '2000 128'", 2)
+
+
 def test_stick():
     """Starts from the stick, gets an address and the time, and installs without a restart."""
     folder = work / "stick"
@@ -65,6 +72,7 @@ def test_stick():
         (folder / "recovery").write_text(install(vm, "/dev/nvme0n1"))
         vm.until("test -d /var/lib/os")
         note("install to a usable machine", time.time() - began)
+        shares(vm)
         vm.until("os services | grep -q '\"name\":\"engine\",\"state\":\"up\"'", 40)
         note("install to a running engine", time.time() - began)
         vm.until("! test -e /run/os/installing", 60)
@@ -1307,10 +1315,11 @@ def test_desktop():
             # Locked with a PIN, a wrong one keeps it shut.
             vm.run(owner("echo 4711 | XDG_RUNTIME_DIR=/run/user/1000 ic os lock set-pin"))
             vm.run(f"{sway} exec /usr/lib/os/desktop/screen-lock")
-            vm.until("pgrep -x swaylock", 20)
+            # Before it covers the screen, what is typed goes to the window below. A wrong PIN is on the disk before it is answered.
+            vm.until("test -s /run/user/1000/rest/locked", 60)
             time.sleep(3)
             vm.type("9999\n")
-            time.sleep(4)
+            vm.until("grep -q 'pam_authenticate failed' /var/log/os/session.log", 60)
             vm.run("pgrep -x swaylock")
             vm.type("4711\n")
             vm.until("! pgrep -x swaylock", 20)
@@ -2372,6 +2381,13 @@ def test_open():
     disk.unlink()
 
 
+def meets(vm):
+    """Has the start come to its verdict just as the install moves over to the disk, by keeping the engine's answer back until then."""
+    door = "/run/os/engine/docker.sock"
+    vm.run(f"""( while ! dmesg | grep -q 'init: engine up'; do sleep 0.01; done; mv {door} {door}.held
+while ! ls -d /sys/block/dm-0/slaves/nvme*; do sleep 0.02; done; mv {door}.held {door} ) > /dev/null 2>&1 &""")
+
+
 def test_passphrase():
     """With a passphrase the machine asks at every start, chip or not."""
     folder = work / "passphrase"
@@ -2380,11 +2396,13 @@ def test_passphrase():
     disk = blank(folder / "disk.img", 24)
     with VM(folder, [("~stick", images / "one" / "disk.img", "usb"), ("main", disk, "nvme")]) as vm:
         vm.ready()
+        meets(vm)
         began = time.time()
         recovery = install(vm, "/dev/nvme0n1", "correct horse battery")
         note("install with a passphrase", time.time() - began)
         assert len(recovery) == 71
         vm.until("test -d /var/lib/os && ! test -e /run/os/installing", 60)
+        assert not vm.run("cat /run/os/install-failed 2> /dev/null || true"), say(vm)
         vm.os("off")
         vm.ended()
     r = cryptsetup(disk, "correct horse battery", "open", "--test-passphrase", "--key-file", "-")
@@ -2437,6 +2455,7 @@ def test_disk():
     folder = work / "stick"
     with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
         note("disk to a shell", started(vm))
+        shares(vm)
         note("data there, on the machine's clock", data_ms(vm))
         assert vm.run("cat /var/home/intentic/note") == "kept"
         s = vm.os("status")["Status"]

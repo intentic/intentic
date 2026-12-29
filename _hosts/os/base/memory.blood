@@ -8,10 +8,23 @@ pub fn memory_service() needs { Kernel } {
     // Three quarters of this machine for each virtual one, which it takes only as it needs them. They come in blocks.
     let microvm = (read_text("/usr/lib/os/microvm.toml") ?? "").replace("MEMORY_MIB", "${memory_kib() / 1024 * 3 / 4 / 128 * 128}")
     let _ = try save_file("/run/os/microvm.toml", microvm, 0o644)
-    // A disk's time goes to a control group by its weight only once the kernel is told to keep count.
-    if root_slice() is .Some(root) {
-        let _ = try_put("/sys/fs/cgroup/io.cost.qos", "${device_number(root.disk)} enable=1")
-    }
+    if root_slice() is .Some(root) { share_disk(root.disk) }
+}
+
+/// Shares a disk's time by weight, and keeps the queue in front of it short: what is in there already is done in turn,
+/// whatever its weight. While an image unpacked on a disk that does 8 MB/s, a wrong PIN at the lock screen waited 22 to
+/// 42 s for its answer. With both it is 0.2 to 25 s, and half of them under 6 s.
+pub fn share_disk(disk: str) needs { Kernel } {
+    let queue = "/sys/block/$disk/queue"
+    // A plain USB stick takes one request at a time. The kernel counts the waiting for that as a disk with too much to do and
+    // lets it go at down to 1 % of its speed, where installing from it took up to three times as long.
+    if number_in("$queue/nr_requests") < 8 { return () }
+    // The kernel shares only once it is told to keep count, and then takes its own brake on writes off. So that comes after.
+    for (file, value) in [
+        ("/sys/fs/cgroup/io.cost.qos", "${device_number(disk)} enable=1")
+        ("$queue/wbt_lat_usec", "-1")
+        ("$queue/max_sectors_kb", "128")
+    ] { let _ = try_put(file, value) }
 }
 
 priv fn memory_kib() -> u64 needs { Kernel } {
