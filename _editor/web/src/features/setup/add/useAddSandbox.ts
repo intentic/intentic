@@ -1,5 +1,5 @@
 import type { SandboxSummary, SetupCode } from "@intentic/api-contract";
-import { DEFAULT_SANDBOX_MODE, FREE_TIER, type HostedTierId, type SandboxMode } from "@intentic/constants";
+import { FREE_TIER, type HostedTierId, type SandboxMode } from "@intentic/constants";
 import type { NoticeModel } from "@intentic/ui";
 import { engineCapacity, type OsMark } from "@intentic/ui/device-machine";
 import { noticeFrom } from "@intentic/ui/async";
@@ -521,9 +521,9 @@ const useHostedInstead = (flows: Flows, offers: AddOffers, starts: AddStarts) =>
 export const useAddSandbox = (host: AddSandboxHost) => {
     const { sandbox, platform } = host;
     const row = useSetupRow({ sandbox, enter: host.enter });
-    // Preselected by the profile the reader arrived in (a link from intentic.dev/desk preselects hands-off), and asked on
-    // the form either way: nothing decides how a sandbox runs but the answer its maker gives here.
-    const mode = ref<SandboxMode>(arrivingMode() ?? DEFAULT_SANDBOX_MODE);
+    // Hands-off by default, unless an arriving profile asks otherwise; asked on the form either way so its maker can switch
+    // to hands-on before creating.
+    const mode = ref<SandboxMode>(arrivingMode() ?? `hands-off`);
     // Comfort, what every sandbox starts with and the recommended answer; Secure is one press away beside it.
     const posture = ref<GuardrailPosture>(`comfort`);
     // The offer is read for the address's plan: its "none left" is Free's only where that plan is Free.

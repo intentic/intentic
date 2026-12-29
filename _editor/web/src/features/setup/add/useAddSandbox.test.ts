@@ -125,6 +125,16 @@ afterEach(() => {
 });
 
 describe(`what it offers`, () => {
+    it(`defaults to hands-off mode and passes the chosen mode when starting the sandbox`, async () => {
+        const { add, platform, openDesktopLink } = stage({ inApp: true });
+        await add.read();
+        expect(add.mode.value).toBe(`hands-off`);
+        await add.create();
+        const link = new URL(openDesktopLink.mock.calls[0]?.[0] ?? ``);
+        expect(platform.setupCode.mock.calls[0]?.[0]).toMatchObject({ sandboxId: `new`, mode: `hands-off` });
+        expect(link.searchParams.get(`profile`)).toBe(`desk`);
+    });
+
     it(`names the next free sandbox and offers this computer first in the app, then each machine, then one of ours`, async () => {
         const { add } = stage({ inApp: true, machines: [rog] });
         await add.read();
