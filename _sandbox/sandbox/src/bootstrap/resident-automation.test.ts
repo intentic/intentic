@@ -39,7 +39,7 @@ test("a runner skips extension host, extension processes, local models and trans
     // Only services touched by non-extension/non-resident restores are stubbed; touching extensionBackend,
     // local models or translator would throw or call `start`.
     const services = unstubbed<Services>("services", {
-        config: { ...testConfig, translator: { url: "http://127.0.0.1:8317", apiKey: "" } },
+        config: { ...testConfig, translator: { url: "http://127.0.0.1:8317", token: "" } },
         workspace: unstubbed<Services["workspace"]>("workspace", { root: "/nowhere" }),
         capabilities: unstubbed<Services["capabilities"]>("capabilities", { list: async () => [] }),
         sshKeys: unstubbed<Services["sshKeys"]>("sshKeys", {}),

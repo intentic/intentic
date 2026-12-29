@@ -9,7 +9,8 @@ import { compile, compiler } from "./compile.js";
 // Parity, safety (ASAN+UBSAN) and benchmark suite for native/gitd.c: compares gitd's rev_parse, trees_of,
 // is_ancestor, merge_base, and list_refs byte-for-byte against real `git` on synthetic repos (loose objects,
 // packed objects with OFS_DELTA, commit-graph, linked worktrees, branches, merges, unrelated histories, live ref
-// updates after caching) AND against the real `intentic` repository.
+// updates after caching), then times it on a packed 20-commit history. The history is built here, never read from this
+// checkout: CI's is one commit deep.
 
 const git = (cwd: string, ...args: string[]): string =>
     execFileSync("git", ["-c", "user.email=test@test", "-c", "user.name=test", ...args], { cwd, encoding: "utf8" }).trim();
@@ -166,10 +167,19 @@ describeNative("native gitd read engine", () => {
         expect(stderr).toBe("");
     });
 
-    test("matches real git on 20 real commits of the intentic repository and beats subprocess git by >10x", async () => {
-        const intenticRepo = join(import.meta.dirname, "../../../..");
-        const shas = git(intenticRepo, "rev-list", "-n", "20", "HEAD").split("\n").filter(Boolean);
-        expect(shas.length).toBeGreaterThanOrEqual(10);
+    test("matches real git on a packed history of 20 commits and beats subprocess git by >5x", async () => {
+        const repo = join(dir, "history");
+        mkdirSync(repo, { recursive: true });
+        git(repo, "init", "-q", "-b", "main");
+        for (let i = 0; i < 20; i += 1) {
+            writeFileSync(join(repo, "a.txt"), `${"shared line\n".repeat(200)}revision ${i}\n`);
+            git(repo, "add", "a.txt");
+            git(repo, "commit", "-q", "-m", `revision ${i}`);
+        }
+        git(repo, "gc", "-q");
+        git(repo, "commit-graph", "write", "--reachable");
+        const shas = git(repo, "rev-list", "HEAD").split("\n");
+        expect(shas).toHaveLength(20);
 
         const sock = join(dir, "opt.sock");
         const proc = spawn(optBin, ["--socket", sock, "--idle-ms", "60000"], { stdio: "ignore" });
@@ -178,16 +188,16 @@ describeNative("native gitd read engine", () => {
             await waitForSocket(sock);
 
             // Parity check across all 20 commits
-            const expectedTrees = (await defaultGit(intenticRepo, ["rev-parse", ...shas.map((s) => `${s}^{tree}`)])).stdout.trim().split("\n");
-            expect(await client.treesOf(intenticRepo, shas)).toEqual(expectedTrees);
+            const expectedTrees = (await defaultGit(repo, ["rev-parse", ...shas.map((s) => `${s}^{tree}`)])).stdout.trim().split("\n");
+            expect(await client.treesOf(repo, shas)).toEqual(expectedTrees);
 
             for (let i = 0; i < Math.min(10, shas.length - 1); i += 1) {
                 const newer = shas[i]!;
                 const older = shas[i + 1]!;
-                const expectedBase = git(intenticRepo, "merge-base", newer, older);
-                expect(await client.mergeBase(intenticRepo, newer, older)).toEqual({ base: expectedBase });
-                expect(await client.isAncestor(intenticRepo, older, newer)).toBe(true);
-                expect(await client.isAncestor(intenticRepo, newer, older)).toBe(false);
+                const expectedBase = git(repo, "merge-base", newer, older);
+                expect(await client.mergeBase(repo, newer, older)).toEqual({ base: expectedBase });
+                expect(await client.isAncestor(repo, older, newer)).toBe(true);
+                expect(await client.isAncestor(repo, newer, older)).toBe(false);
             }
 
             // Warm micro-benchmark (50 calls each)
@@ -195,17 +205,17 @@ describeNative("native gitd read engine", () => {
             const mid = shas[Math.floor(shas.length / 2)]!;
             const t0 = performance.now();
             for (let i = 0; i < 50; i += 1) {
-                await client.treesOf(intenticRepo, [head, mid]);
-                await client.isAncestor(intenticRepo, mid, head);
-                await client.mergeBase(intenticRepo, head, mid);
+                await client.treesOf(repo, [head, mid]);
+                await client.isAncestor(repo, mid, head);
+                await client.mergeBase(repo, head, mid);
             }
             const gitdMs = performance.now() - t0;
 
             const t1 = performance.now();
             for (let i = 0; i < 5; i += 1) {
-                await defaultGit(intenticRepo, ["rev-parse", `${head}^{tree}`, `${mid}^{tree}`]);
-                await defaultGit(intenticRepo, ["merge-base", "--is-ancestor", mid, head]);
-                await defaultGit(intenticRepo, ["merge-base", head, mid]);
+                await defaultGit(repo, ["rev-parse", `${head}^{tree}`, `${mid}^{tree}`]);
+                await defaultGit(repo, ["merge-base", "--is-ancestor", mid, head]);
+                await defaultGit(repo, ["merge-base", head, mid]);
             }
             const gitMsPer50 = (performance.now() - t1) * 10;
             // gitd should be dramatically faster than spawning 150 git subprocesses
