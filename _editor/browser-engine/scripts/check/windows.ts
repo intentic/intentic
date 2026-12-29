@@ -52,7 +52,11 @@ const start = (command: string, args: readonly string[], env: Record<string, str
 const openScreen = async (): Promise<Record<string, string>> => {
     if (screen === "wayland") {
         start("weston", ["--backend=headless", "--renderer=pixman", "--socket=check", "--width=1400", "--height=900"], {});
-        for (let tries = 0; tries < 100 && !existsSync(join(home, "run/check")); tries += 1) {
+        // As long as run.sh gives a screen.
+        for (let tries = 0; !existsSync(join(home, "run/check")); tries += 1) {
+            if (tries === 600) {
+                throw new Error("Weston was not up within a minute");
+            }
             await pause(100);
         }
         return { WAYLAND_DISPLAY: "check" };
