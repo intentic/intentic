@@ -10,12 +10,13 @@ Before anything breaks, write the **recovery key** down: **System settings ▸ S
 
 | | Do this |
 | --- | --- |
-| An update does not start, or shows no screen | Nothing. The PC goes back to the version before by itself. |
-| The new version works badly | **System settings ▸ System ▸ Roll back**. It is not installed again by itself. |
+| An update does not start, or shows no screen | Nothing. The version before comes back by itself. |
+| The new version works badly | **System settings ▸ System ▸ Roll back**. It stays away. |
 | The screen stays dark or unreadable | Open the recovery menu and start with the settings the PC came with. |
-| It does not get as far as working | Turn it off and on. After three such starts the recovery menu opens by itself. |
-| The disk is full, and no sandbox starts | Restart: some room is kept back for that. Then delete what you can. |
+| It does not get as far as working | Restart it. After three such starts the recovery menu opens by itself. |
+| The disk is full, and no sandbox starts | Restart: some room is kept for that. Then delete something. |
 | Sandboxes fail, but the screen works | **System settings ▸ Sandboxes ▸ Repair** looks for the cause. |
+| A blue screen says **Security Violation** | The PC forgot our key. [Confirm it again](intentic-os.md#with-secure-boot-on). |
 | It does not start at all | Repair it from the stick. |
 
 ## The recovery menu

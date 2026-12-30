@@ -20,13 +20,14 @@ sign() { # folder
   for kind in ed25519 slh-dsa-sha2-256s; do openssl pkeyutl -sign -rawin -inkey "$out/key-$kind.pem" -in "$1/signed"; done > "$1/release.slh.sig"
   rm "$1/signed"
 }
-# The kernels are signed for the firmware too, with a key of 2048 bits because no other is sure to be read, and there is a
-# firmware's memory that trusts this key and no other.
-[ -f "$out/boot.pem" ] || openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 30 -subj "/CN=test start" -keyout "$out/boot.pem" -out "$out/boot.crt" 2> /dev/null
+# The kernels are signed for Secure Boot too, with a key of 2048 bits because no other is sure to be read, and there is a
+# firmware's memory as a PC comes with it: Secure Boot on, and trust in what Microsoft signs and in nothing else.
+[ -f "$out/boot.pem" ] || openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 30 -subj "/CN=test start" -addext basicConstraints=critical,CA:FALSE \
+  -addext extendedKeyUsage=codeSigning -keyout "$out/boot.pem" -out "$out/boot.crt" 2> /dev/null
 export OS_SIGN_KEY=$out/boot.pem OS_SIGN_CERT=$out/boot.crt
 mkdir -p "$out/tools"
-"$VIRT_FW_VARS" --input "$OVMF/OVMF_VARS.fd" --output "$out/tools/locked.fd" --secure-boot --no-microsoft --enroll-cert "$out/boot.crt" \
-  --add-db 6f2a7c0e-5d1b-4c55-9d0c-3b1f0c6f2e11 "$out/boot.crt" > /dev/null 2>&1
+"$VIRT_FW_VARS" --input "$OVMF/OVMF_VARS.fd" --output "$out/tools/locked.fd" --secure-boot --enroll-generate "a PC's maker" \
+  --microsoft-db all --microsoft-kek all > /dev/null 2>&1
 cp -f "$WPA_CLI" "$out/tools/wpa_cli"
 cp -f "$STUCK_ROUTER" "$out/tools/router"
 cp -f "$TEST_PAD" "$out/tools/pad"
@@ -39,6 +40,12 @@ make() { # name version parts
   OS_VERSION=$2 PARTS=$3 "$here/../image/assemble.sh" "$out/$1"
   sign "$out/$1"
 }
+# Of another kernel in its folder, and signed for that.
+sum_again() { # name
+  sum=$(sha256sum "$out/$1/kernel.efi" | cut -d' ' -f1)
+  sed -i "s/\"kernelSha256\":\"[0-9a-f]*\"/\"kernelSha256\":\"$sum\"/" "$out/$1/release.json"
+  sign "$out/$1"
+}
 # A channel as machines ask for it.
 channel() { # name image
   mkdir -p "$out/feed"
@@ -46,7 +53,14 @@ channel() { # name image
 }
 want=" ${2:-one two bad dead} "
 case $want in *" one "*) make one 2026.12.1.0 "$PARTS" ;; esac
-case $want in *" two "*) make two 2026.12.2.0 "$PARTS"; channel "$OS_CHANNEL" two ;; esac
+case $want in *" two "*)
+  make two 2026.12.2.0 "$PARTS"; channel "$OS_CHANNEL" two
+  # The same release, had its kernel not been signed.
+  mkdir -p "$out/unsigned"; ln -f "$out/two/root.img" "$out/unsigned/root.img"
+  cp "$out/two/kernel.efi" "$out/two/release.json" "$out/unsigned/"
+  sbattach --remove "$out/unsigned/kernel.efi" 2> /dev/null
+  sum_again unsigned ;;
+esac
 # The desktop edition, which wants the desktop's inputs (../build.sh with OS_EDITION=desktop).
 case $want in *" desktop "*) OS_EDITION=desktop make desktop 2026.12.1.0 "$PARTS" ;; esac
 case $want in *" desktop-two "*) OS_EDITION=desktop make desktop-two 2026.12.2.0 "$PARTS" ;; esac
@@ -63,7 +77,5 @@ case $want in *" dead "*)
   make dead 2026.12.4.0 "$PARTS"
   make nowhere 2026.12.0.0 "$PARTS"
   cp "$out/nowhere/kernel.efi" "$out/dead/kernel.efi"; rm -rf "$out/nowhere"
-  sum=$(sha256sum "$out/dead/kernel.efi" | cut -d' ' -f1)
-  sed -i "s/\"kernelSha256\":\"[0-9a-f]*\"/\"kernelSha256\":\"$sum\"/" "$out/dead/release.json"
-  sign "$out/dead" ;;
+  sum_again dead ;;
 esac

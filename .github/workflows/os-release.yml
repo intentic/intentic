@@ -5,11 +5,12 @@
 #   build     makes the image as machines get it, and from the same kernel and programs the images of the system tests, and
 #             runs those. The published image has no shell for the tests: `release` installs and starts it by keyboard and
 #             screen. Holds no secret.
-#   publish   the only job with the two release keys, OS_RELEASE_SIGNING_KEY and OS_RELEASE_PQ_SIGNING_SEED. They are secrets
-#             of the environment `os-release` and not of the repository, so no other workflow can read them. It signs what the
-#             build handed over and nothing that ran is anywhere near it (_tools/scripts/release/publish-os.sh).
+#   publish   the only job with the two release keys, OS_RELEASE_SIGNING_KEY and OS_RELEASE_PQ_SIGNING_SEED, and with the one
+#             the owner of a PC with Secure Boot confirms, OS_BOOT_SIGNING_KEY. They are secrets of the environment
+#             `os-release` and not of the repository, so no other workflow can read them. It signs what the build handed over
+#             and nothing that ran is anywhere near it (_hosts/os/image/sign.sh, _tools/scripts/release/publish-os.sh).
 #
-# Their public halves are in _hosts/os/keys and in every image, and a machine takes only what both signed.
+# Their public halves are in _hosts/os/keys and in every image, and a machine takes only what both release keys signed.
 name: OS release
 
 on:
@@ -70,7 +71,7 @@ jobs:
         run: |
           . "$OS_WORK/inputs"
           OS_VERSION=$(date -u +%Y.%-m.%-d.%-H%M) OS_RELEASE_CERT=_hosts/os/keys/release.x509.bin OS_RELEASE_SLH_KEY=_hosts/os/keys/release.slh.pub.bin \
-            _hosts/os/image/assemble.sh "$OS_WORK/images/release"
+            OS_SIGN_CERT=_hosts/os/keys/boot.x509.bin _hosts/os/image/assemble.sh "$OS_WORK/images/release"
           _hosts/os/image/sources.sh "$OS_WORK/images/release"
           cat "$OS_WORK/images/release/release.json" >> "$GITHUB_STEP_SUMMARY"
 
@@ -89,7 +90,7 @@ jobs:
       - name: The desktop and the system, in virtual machines
         run: |
           . "$OS_WORK/inputs"
-          python3 _hosts/os/test/system.py "$OS_WORK/vm" "$OS_WORK/images" desktop vault backup apart stick closed limits lost_screen bluetooth cut keys disk slow_disk nvidia signed attest programs usage drives settings wifi controllers microvm update fetched early bad dead open passphrase welcome language repair recovery new_engine full_disk
+          python3 _hosts/os/test/system.py "$OS_WORK/vm" "$OS_WORK/images" desktop vault backup apart stick closed limits lost_screen bluetooth cut keys disk slow_disk nvidia signed unshimmed attest programs usage drives settings wifi controllers microvm update fetched early bad dead open passphrase welcome language repair recovery new_engine full_disk
 
       - name: What the machines said
         if: failure()
@@ -142,6 +143,16 @@ jobs:
         with:
           name: os-image
           path: os-image
+      # First, because it changes the kernels, and what follows is about the files as they are published.
+      - name: Sign the kernels for Secure Boot
+        env:
+          OS_BOOT_SIGNING_KEY: ${{ secrets.OS_BOOT_SIGNING_KEY }}
+        run: |
+          [ -n "$OS_BOOT_SIGNING_KEY" ] || { echo "::error::the environment os-release has no OS_BOOT_SIGNING_KEY, and a PC with Secure Boot on starts no unsigned kernel"; exit 1; }
+          sudo apt-get update -q && sudo apt-get install -yq sbsigntool mtools
+          key=$(mktemp -p /dev/shm); trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$OS_BOOT_SIGNING_KEY" > "$key"
+          _hosts/os/image/sign.sh os-image "$key" _hosts/os/keys/boot.x509.bin
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |

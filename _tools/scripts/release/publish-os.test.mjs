@@ -34,11 +34,16 @@ folder=\${*: -1}
 echo rsa > "$folder/release.sig"; echo pq > "$folder/release.slh.sig"
 `;
 
+// One that goes by the first word of the file, and reads the certificate as the real one does.
+const SBVERIFY = `#!/usr/bin/env bash
+grep -q "BEGIN CERTIFICATE" "$2" && grep -q "^signed" "$3"
+`;
+
 const place = (name) => {
     const at = join(root, name);
     mkdirSync(join(at, "bin"), { recursive: true });
     mkdirSync(join(at, "hub"));
-    for (const [program, text] of Object.entries({ gh: GH, pnpm: PNPM })) {
+    for (const [program, text] of Object.entries({ gh: GH, pnpm: PNPM, sbverify: SBVERIFY })) {
         writeFileSync(join(at, "bin", program), text);
         chmodSync(join(at, "bin", program), 0o755);
     }
@@ -46,9 +51,9 @@ const place = (name) => {
     const image = (version, channel = "beta", edition = "desktop") => {
         const folder = join(at, `image-${version}`);
         mkdirSync(folder, { recursive: true });
-        const files = ["kernel.efi", "root.img", "disk.img", "SOURCES.txt", "linux-7.3.10.tar.xz"];
+        const files = ["kernel.efi", "stick.efi", "shimx64.efi", "root.img", "disk.img", "SOURCES.txt", "linux-7.3.10.tar.xz"];
         for (const file of files) {
-            writeFileSync(join(folder, file), `${file} of ${version}`);
+            writeFileSync(join(folder, file), `signed ${file} of ${version}`);
         }
         writeFileSync(join(folder, "release.json"), JSON.stringify({ release: { version, channel, edition } }));
         return folder;
@@ -69,7 +74,7 @@ test("puts a release up whole, and only then on its channel, release.json last",
     const files = ["Intentic-OS-2026.12.27.130.img", "SHA256SUMS", "SOURCES.txt", "kernel.efi", "linux-7.3.10.tar.xz"];
     assert.deepEqual(
         readdirSync(join(hub, "os-2026.12.27.130")).sort(),
-        [...files, "release.json", "release.sig", "release.slh.sig", "root.img"].sort(),
+        [...files, "release.json", "release.sig", "release.slh.sig", "root.img", "shimx64.efi"].sort(),
     );
     assert.equal(existsSync(join(hub, "os-2026.12.27.130.draft")), false);
     assert.equal(versionOn(hub, "beta"), "2026.12.27.130");
@@ -99,7 +104,7 @@ test("goes on where an earlier run broke off, and leaves a published release as 
     assert.equal(versionOn(hub, "beta"), "2026.12.27.130");
 });
 
-test("puts nothing up unsigned, older than its channel, for tests, with a kernel that can be traced, of another edition or on another channel", () => {
+test("puts nothing up unsigned, with a kernel Secure Boot refuses, older than its channel, for tests, with a kernel that can be traced, of another edition or on another channel", () => {
     const { hub, image, publish } = place("refused");
     assert.notEqual(publish(image("2026.12.27.130"), { NO_KEYS: "1" }).code, 0);
     assert.match(publish(image("2026.12.27.131", "beta", "server")).said, /this is the server one/u);
@@ -110,6 +115,11 @@ test("puts nothing up unsigned, older than its channel, for tests, with a kernel
     const traced = image("2026.12.27.134");
     appendFileSync(join(traced, "root.img"), "\0tracing-kernel\0");
     assert.match(publish(traced).said, /a kernel that can be traced/u);
+    for (const kernel of ["kernel.efi", "stick.efi"]) {
+        const unsigned = image("2026.12.27.135");
+        writeFileSync(join(unsigned, kernel), "a kernel");
+        assert.match(publish(unsigned).said, new RegExp(`${kernel} is not signed for Secure Boot`, "u"));
+    }
     assert.deepEqual(readdirSync(hub), []);
     assert.equal(publish(image("2026.12.27.1000")).code, 0);
     assert.match(publish(image("2026.12.27.959")).said, /beta already has 2026\.12\.27\.1000/u);

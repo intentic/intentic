@@ -229,6 +229,12 @@ class VM:
             self.qmp("send-key", keys=keys, **{"hold-time": 20})
             time.sleep(0.05)
 
+    def press(self, *names):
+        """Keys that write nothing, by QEMU's names: `down`, `ret`."""
+        for name in names:
+            self.qmp("send-key", keys=[{"type": "qcode", "data": name}], **{"hold-time": 20})
+            time.sleep(0.3)
+
     def restarted(self, timeout=60):
         """Waits for the next start after the machine was told to restart, and answers how long it took from the firmware."""
         seen = len(re.findall(rb"BdsDxe: starting", self.console.data))

@@ -1,7 +1,8 @@
 # Everything the image is made of that is not ours, and the tools that make it, at one pinned revision.
 #
 #   parts       what is laid over the root: the container engine, the firewall's and the file system's tools, Wi-Fi's
-#               key exchange, a shell, time zones and certificates. Every program in it is static.
+#               key exchange, a shell, time zones and certificates, and what starts it all with Secure Boot on. Every
+#               program in it is static.
 #   desktop     what the desktop edition has beyond the server's: ./desktop.nix
 #   firmware    what the drivers load into devices, all of it; ../image/assemble.sh takes what this kernel's modules name
 #   nvidia      NVIDIA's driver, which both editions have: ./nvidia.nix
@@ -33,6 +34,22 @@ let
     url = "https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-x86_64";
     sha256 = "cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359";
   };
+
+  # What a PC with Secure Boot on starts. It trusts what Microsoft signed and nothing of ours, and Microsoft signs `shim` for
+  # a distribution, which then starts what the PC's owner trusts too: once, on its blue screen (`mmx64.efi`), they confirm our
+  # key. This is Debian's, because it has both of Microsoft's signatures, the one new PCs will want (2023) and the one old PCs
+  # know (2011). A newer one is only as good as it has both: `sbverify --list`. The third package is for its licences.
+  shim = let
+    debian = path: sha256: pkgs.fetchurl { url = "https://snapshot.debian.org/archive/debian/20260701T000000Z/pool/main/s/${path}_amd64.deb"; inherit sha256; };
+    signed = debian "shim-signed/shim-signed_1.51+16.1-2" "993868c31cca3eab054a0c51c124a4a8b3904f49fb002feb4b09cb9415200e74";
+    helpers = debian "shim-helpers-amd64-signed/shim-helpers-amd64-signed_1+16.1+2" "6a6d340710ffc067198af33785d1e04836b2cc0d259ec4b080a06604d333a8cb";
+    built = debian "shim/shim-unsigned_16.1-2" "65ee29801e47cd8dccdc73e4eb785271450862a2141842490f79ae3bd1ba5e4d";
+  in pkgs.runCommand "shim-16.1" { nativeBuildInputs = [ pkgs.binutils-unwrapped pkgs.xz ]; } ''
+    for deb in ${signed} ${helpers} ${built}; do ar p $deb data.tar.xz | tar -xJ; done
+    install -D -m 644 usr/lib/shim/shimx64.efi.signed $out/shimx64.efi
+    install -m 644 usr/lib/shim/mmx64.efi.signed $out/mmx64.efi
+    install -m 644 usr/share/doc/shim-unsigned/copyright $out/copyright
+  '';
 
   # Only the two programs a machine needs, without the scrubber (Python) and Unicode tables (ICU).
   xfsprogs = (static.xfsprogs.override { python3 = pkgs.python3; }).overrideAttrs (o: {
@@ -172,6 +189,8 @@ rec {
     cp ${static.nftables}/bin/nft ${static.busybox}/bin/busybox $out/usr/bin/
     cp ${xfsprogs}/bin/* $out/usr/bin/
     cp ${static.wpa_supplicant}/bin/wpa_supplicant $out/usr/bin/
+    install -D -m 644 -t $out/usr/lib/os/start ${shim}/*.efi
+    install -D -m 644 ${shim}/copyright $out/usr/share/licenses/shim/copyright
     # What scripts of the machine's agent, and of anybody working here, take for granted.
     cp ${static.curlMinimal}/bin/curl ${static.bash}/bin/bash ${static.openssh}/bin/{ssh,ssh-keygen,ssh-keyscan} $out/usr/bin/
     install -D -m 755 ${buildx} $out/usr/lib/docker/cli-plugins/docker-buildx

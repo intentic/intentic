@@ -94,3 +94,48 @@ test "a program's sum leaves out its check number and its signature" {
     assert program_sum(signed_one) == .Some(plain.clone())
     assert program_sum("not a program") == .None
 }
+
+test "a program names the certificate it was signed for, and only in its signature" {
+    let p = zeros(1024)
+    p[60] = 128
+    p[128] = 'P'; p[129] = 'E'
+    put16(mut p, 152, 0x20b)
+    put_bytes(mut p, 600, "certificate")
+    assert !signed_with(p, "certificate")
+    put32(mut p, 152 + 144, 1024)
+    put32(mut p, 152 + 148, 16)
+    for c in b"...certificate.." { p.push(c) }
+    assert signed_with(p, "certificate")
+    assert !signed_with(p, "certificatf") && !signed_with(p, "certificate...") && !signed_with(p, "")
+    // One that says it is longer than it is.
+    put32(mut p, 152 + 148, 17)
+    assert !signed_with(p, "certificate")
+    assert !signed_with("not a program", "a")
+}
+
+/// What a virtual machine's firmware and shim 16.1 wrote into register 4, and what the chip then held.
+const SHIM_SUM: str = "9e9a31db05a5df7f3ac1def4633eae26fb2ead788c0642fddcc1030676a2b287"
+const STICK_SUM: str = "3177b88931e6c9125599babdda71e43a3b09eb7909029b305bb04a8afd3c9f36"
+
+test "a start by shim is foretold: the firmware names shim, and shim the kernel" {
+    let shim = unhex(SHIM_SUM) ?? []
+    let kernel = unhex(STICK_SUM) ?? []
+    assert hex(plain_start([shim.clone(), kernel.clone()])) == "80dfa3c69634a10af3eca776e47131963c221995de4b428291608991a4285aca"
+    assert plain_start([shim.clone(), kernel.clone()]) != plain_start([kernel.clone()])
+}
+
+priv fn sum(word: str) -> Vec<u8> { copied(std.crypto.sha256(word)) }
+
+test "the next start is this one with other programs in the same places" {
+    let things: Vec<Vec<u8>> = [sum("menu"), sum("line"), sum("shim"), sum("old")]
+    let kernel: Vec<Vec<u8>> = [sum("menu"), sum("line"), sum("shim"), sum("new")]
+    let both: Vec<Vec<u8>> = [sum("menu"), sum("line"), sum("shim 2"), sum("new")]
+    assert in_place_of(things, [sum("old")], [sum("new")]) == .Some(kernel)
+    assert in_place_of(things, [sum("shim"), sum("old")], [sum("shim 2"), sum("new")]) == .Some(both)
+    // The same system picked twice from a menu: the last is the one that runs.
+    let twice: Vec<Vec<u8>> = [sum("old"), sum("new")]
+    assert in_place_of([sum("old"), sum("old")], [sum("old")], [sum("new")]) == .Some(twice)
+    // What cannot be explained is not guessed at.
+    assert in_place_of(things, [sum("other")], [sum("new")]) == .None
+    assert in_place_of(things, [sum("old")], [sum("shim"), sum("new")]) == .None
+}

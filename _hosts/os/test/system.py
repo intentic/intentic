@@ -1184,41 +1184,189 @@ def test_cut():
         vm.until("test -d /var/lib/os")
 
 
+def confirm_key(vm):
+    """What the owner of a PC with Secure Boot on does once, by keyboard: ../../../docs/guide/intentic-os.md says the same."""
+    at = 0
+    for shown, *keys in (
+        ("Security Violation", "ret"),
+        ("any key to perform MOK management", "ret"),
+        ("Enroll key from disk", "down", "ret"),
+        ("INTENTIC", "ret"),
+        ("intentic-key.cer", "down", "ret"),
+        ("View key 0", "down", "ret"),
+        ("Enroll the key", "down", "ret"),
+        ("Reboot", "ret"),
+    ):
+        at = vm.console.wait(shown.encode(), 40, at)[0].end()
+        time.sleep(0.5)
+        picture(vm, f"key-{shown.split()[0].lower()}")
+        if shown == "Reboot":
+            # It is seen starting again, so what counts the starts has to look before the key is down.
+            threading.Timer(0.5, vm.press, keys).start()
+            return vm.restarted()
+        vm.press(*keys)
+
+
+def checks_starts(vm):
+    """Whether the firmware checks what it starts."""
+    return vm.run("od -An -tu1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c").split()[-1] == "1"
+
+
+def secure_boot(folder, on):
+    """What its owner does in the firmware's settings."""
+    subprocess.run([os.environ["VIRT_FW_VARS"], "--inplace", folder / "vars.fd", "--set-true" if on else "--set-false", "SecureBootEnable"], check=True, capture_output=True)
+
+
+def without_shim(image, to):
+    """A stick as they were until there was shim: the firmware starts the kernel itself."""
+    shutil.copy(image / "disk.img", to)
+    esp = ("-i", f"{to}@@1M")
+    quiet = {"check": True, "env": {**os.environ, "MTOOLS_SKIP_CHECK": "1"}}
+    subprocess.run(["mdel", *esp, "::/EFI/BOOT/BOOTX64.EFI", "::/EFI/BOOT/grubx64.efi", "::/EFI/BOOT/mmx64.efi", "::/intentic-key.cer"], **quiet)
+    subprocess.run(["mcopy", *esp, image / "stick.efi", "::/EFI/BOOT/BOOTX64.EFI"], **quiet)
+    return to
+
+
+def boot_files(vm):
+    """What is on the disk's boot partition, and which of it the firmware's menu names, first the one it starts."""
+    files = vm.run("mkdir -p /tmp/esp; mount -t vfat -o ro /dev/nvme0n1p1 /tmp/esp; cd /tmp/esp; find . -type f | sort; cd /; umount /tmp/esp").split()
+    order = vm.run("cd /sys/firmware/efi/efivars; tail -c +5 BootOrder-* | od -An -v -tx2 -w2 | tr -d ' ' | tr a-f A-F").split()
+    named = [vm.run(f"tr -d '\\0' < /sys/firmware/efi/efivars/Boot{n}-8be4df61-93ca-11d2-aa0d-00e098032b8c | grep -aoi 'EFI.intentic.*efi' || true") for n in order]
+    return [f[2:] for f in files], [n.replace("\\", "/") for n in named if n]
+
+
+BY_SHIM = [f"EFI/{place}/{file}" for place in ("BOOT", "intentic/a", "intentic/recovery") for file in ("BOOTX64.EFI" if place == "BOOT" else "shimx64.efi", "grubx64.efi", "mmx64.efi")]
+
+
 def test_signed():
-    """With Secure Boot on, a firmware that trusts one key starts what was signed with it, from the stick and then the disk, and nothing that was changed."""
+    """On a PC with Secure Boot on, as it comes from the shop, the owner confirms our key once. The stick, the disk and the next version start from then on, and nothing that was changed."""
     folder = work / "signed"
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir()
     stick, disk, locked = images / "one" / "disk.img", blank(folder / "disk.img", 24), images / "tools" / "locked.fd"
+    # Why there is shim: signed with our key or not, the firmware knows nobody who signed this.
+    plain = without_shim(images / "one", folder / "plain.img")
+    with VM(folder, [("~stick", plain, "usb")], vars_from=locked) as vm:
+        said, _ = vm.console.wait(rb"BdsDxe: failed to load[^\r\n]*(Access Denied|Security Violation)[^\r\n]*", 40)
+        print("    " + said[0].decode(errors="replace"))
+    plain.unlink()
+    (folder / "vars.fd").unlink()
     with VM(folder, [("~stick", stick, "usb"), ("main", disk, "nvme")], vars_from=locked) as vm:
-        vm.ready()
-        on = "od -An -tu1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
-        assert vm.run(on).split()[-1] == "1", "the firmware does not check what it starts"
+        confirm_key(vm)
+        assert checks_starts(vm), "the firmware does not check what it starts"
         install(vm, "/dev/nvme0n1")
         vm.until("! test -e /run/os/installing", 60)
         assert not vm.run("cat /run/os/install-failed 2> /dev/null || true"), say(vm)
         vm.os("off")
         vm.ended()
     with VM(folder, [("main", disk, "nvme")]) as vm:
-        note("disk to a shell, with Secure Boot", vm.ready())
-        vm.until("test -d /var/lib/os")
-        vm.os("off")
-        vm.ended()
-    # One byte of the kernel on the stick.
-    piece = (images / "one" / "stick.efi").read_bytes()[8 << 20:][:4096]
-    whole = bytearray(stick.read_bytes()[: 64 << 20])
-    at = whole.index(piece)
+        note("disk to a shell, with Secure Boot", started(vm))
+        s = status(vm)
+        assert checks_starts(vm) and s["secureBoot"] and s["guard"] == "chip", s
+        files, menu = boot_files(vm)
+        assert set(BY_SHIM) < set(files) and "intentic-key.cer" in files and "EFI/intentic/a.efi" not in files, files
+        assert menu == ["EFI/intentic/a/shimx64.efi", "EFI/intentic/recovery/shimx64.efi"], menu
+        # It would stop at a blue screen nobody is there to see.
+        fetch(vm, "unsigned")
+        said = vm.os("stage", "/var/tmp/r", timeout=60, check=False)
+        assert "not signed for Secure Boot" in said["Refused"]["why"], said
+        fetch(vm, "two")
+        assert vm.os("stage", "/var/tmp/r", timeout=60, check=False) == "Done"
+        vm.os("restart")
+        vm.restarted()
+        vm.until("test -d /var/lib/os", 20)
+        assert version(vm) == "2026.12.2.0" and checks_starts(vm)
+        vm.until("dmesg | grep -q 'the new system stays'", 90)
+        assert boot_files(vm)[1][0] == "EFI/intentic/b/shimx64.efi"
+        off(vm)
+    # A firmware that lost its settings knows our key no more. The disk has it too, and the chip opens the disk as before.
+    (folder / "vars.fd").unlink()
+    with VM(folder, [("main", disk, "nvme")], vars_from=locked) as vm:
+        confirm_key(vm)
+        vm.until("test -d /var/lib/os", 20)
+        assert version(vm) == "2026.12.2.0" and checks_starts(vm) and not vm.run("ls /run/os/locked 2> /dev/null || true")
+        off(vm)
+    # Turned off it changes nothing, and turned on again nobody is asked anything.
+    for on in False, True:
+        secure_boot(folder, on)
+        with VM(folder, [("main", disk, "nvme")]) as vm:
+            started(vm)
+            assert checks_starts(vm) == on and status(vm)["secureBoot"] == on
+            off(vm)
+    # One byte of the kernel on the stick, on a PC that knows our key and starts the stick as it was.
     changed = folder / "changed.img"
     shutil.copy(stick, changed)
-    with open(changed, "r+b") as f:
-        f.seek(at)
-        f.write(bytes([piece[0] ^ 1]))
-    (folder / "vars.fd").unlink()
-    with VM(folder, [("~stick", changed, "usb")], vars_from=locked) as vm:
-        said, _ = vm.console.wait(rb"BdsDxe: failed to load[^\r\n]*(Access Denied|Security Violation)[^\r\n]*", 40)
-        print("    " + said[0].decode(errors="replace"))
-        assert b"<<here>>" not in vm.harness.data
+    kernel = bytearray((images / "one" / "stick.efi").read_bytes())
+    kernel[8 << 20] ^= 1
+    (folder / "changed.efi").write_bytes(kernel)
+    subprocess.run(["mcopy", "-o", "-i", f"{changed}@@1M", folder / "changed.efi", "::/EFI/BOOT/grubx64.efi"], check=True, env={**os.environ, "MTOOLS_SKIP_CHECK": "1"})
+    for image, starts in (stick, True), (changed, False):
+        with VM(folder, [("~stick", image, "usb")]) as vm:
+            if starts:
+                vm.ready()
+                assert checks_starts(vm)
+                continue
+            vm.console.wait(rb"Security Violation", 40)
+            time.sleep(3)
+            assert b"<<here>>" not in vm.harness.data
     changed.unlink()
+
+
+def test_unshimmed():
+    """A PC from before there was shim goes on as it is, with newer versions too. Repaired from a newer stick it has shim, and Secure Boot can be turned on."""
+    folder = work / "unshimmed"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    disk = blank(folder / "disk.img", 24)
+    shutil.copy(images / "tools" / "locked.fd", folder / "vars.fd")
+    secure_boot(folder, False)
+    plain = without_shim(images / "one", folder / "plain.img")
+    with VM(folder, [("~stick", plain, "usb"), ("main", disk, "nvme")]) as vm:
+        vm.ready()
+        recovery = install(vm, "/dev/nvme0n1")
+        vm.until("! test -e /run/os/installing", 60)
+        assert not vm.run("cat /run/os/install-failed 2> /dev/null || true"), say(vm)
+        vm.os("off")
+        vm.ended()
+    plain.unlink()
+    kernels = ["EFI/BOOT/BOOTX64.EFI", "EFI/intentic/a.efi", "EFI/intentic/recovery.efi"]
+    with VM(folder, [("main", disk, "nvme")]) as vm:
+        started(vm)
+        files, menu = boot_files(vm)
+        assert [f for f in files if f.lower().endswith(".efi")] == kernels and menu == kernels[1:], (files, menu)
+        fetch(vm, "two")
+        assert vm.os("stage", "/var/tmp/r", timeout=60, check=False) == "Done"
+        vm.os("restart")
+        vm.restarted()
+        vm.until("test -d /var/lib/os", 20)
+        assert version(vm) == "2026.12.2.0"
+        vm.until("dmesg | grep -q 'the new system stays'", 90)
+        assert boot_files(vm)[1][0] == "EFI/intentic/b.efi"
+        off(vm)
+    with VM(folder, [("~stick", images / "two" / "disk.img", "usb"), ("main", disk, "nvme")]) as vm:
+        vm.ready()
+        assert vm.os("repair", "/dev/nvme0n1", timeout=200) == "Done"
+        files, menu = boot_files(vm)
+        # The version before it is left as it was, to go back to.
+        assert "EFI/intentic/a.efi" in files and not {"EFI/intentic/b.efi", "EFI/intentic/recovery.efi"} & set(files), files
+        assert {f.replace("/a/", "/b/") for f in BY_SHIM} < set(files) and menu[0] == "EFI/intentic/b/shimx64.efi" and len(menu) == 3, (files, menu)
+        vm.os("off")
+        vm.ended()
+    secure_boot(folder, True)
+    with VM(folder, [("main", disk, "nvme")]) as vm:
+        confirm_key(vm)
+        # The chip has not seen it start like this.
+        vm.until("test -e /run/os/locked", 20)
+        assert vm.run(f"echo {recovery} | os unlock") == '"Done"'
+        vm.until("test -d /var/lib/os && dmesg | grep -q 'the chip opens the disk again'", 30)
+        assert version(vm) == "2026.12.2.0" and checks_starts(vm)
+        said = vm.os("back", check=False)
+        assert "Secure Boot" in said["Refused"]["why"], said
+        worked(vm)
+        vm.os("restart")
+        vm.restarted()
+        vm.until("test -d /var/lib/os", 20)
+        off(vm)
 
 
 def test_attest():
@@ -1237,7 +1385,8 @@ def test_attest():
         (work / "proof").mkdir(exist_ok=True)
         (work / "proof" / "proof.json").write_text(json.dumps(proof))
         (work / "proof" / "nonce").write_text(nonce)
-        shutil.copy(images / "one" / "kernel.efi", work / "proof" / "kernel.efi")
+        for file in "kernel.efi", "shimx64.efi":
+            shutil.copy(images / "one" / file, work / "proof" / file)
         off(vm)
 
 
@@ -3077,15 +3226,15 @@ def test_update():
         off(vm)
 
 
-OURS = "cd /sys/firmware/efi/efivars; for f in Boot0*; do tr -d '\\0' < $f | grep -qi 'EFI.intentic.[ab].efi' && echo $f; done; true"
+OURS = "cd /sys/firmware/efi/efivars; for f in Boot0*; do tr -d '\\0' < $f | grep -qi 'EFI.intentic.[ab].shimx64.efi' && echo $f; done; true"
 
 
 def capitals(vm):
     """What the firmware of some PCs does to every entry at a start: the file's name is in capitals from then on."""
     for entry in vm.run(OURS).split():
-        # The name comes last: four bytes, 20 letters of two bytes each, and four more that end the entry.
-        vm.run(f"cd /sys/firmware/efi/efivars; n=$(($(wc -c < {entry}) - 48)); cat {entry} > /tmp/e; (head -c $n /tmp/e; tail -c +$((n + 1)) /tmp/e | tr a-z A-Z) > /tmp/E; "
-               f"chattr -i {entry}; dd if=/tmp/E of={entry} bs=4096; tr -d '\\0' < {entry} | grep -q 'INTENTIC.[AB].EFI'")
+        # The name comes last: four bytes, 28 letters of two bytes each, and four more that end the entry.
+        vm.run(f"cd /sys/firmware/efi/efivars; n=$(($(wc -c < {entry}) - 64)); cat {entry} > /tmp/e; (head -c $n /tmp/e; tail -c +$((n + 1)) /tmp/e | tr a-z A-Z) > /tmp/E; "
+               f"chattr -i {entry}; dd if=/tmp/E of={entry} bs=4096; tr -d '\\0' < {entry} | grep -q 'INTENTIC.[AB].SHIMX64.EFI'")
 
 
 def failing(name, patience):

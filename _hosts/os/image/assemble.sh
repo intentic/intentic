@@ -13,7 +13,8 @@
 # IC                       the `ic` program (left out: a machine that runs containers and knows nothing of sandboxes)
 # OS_EDITION, OS_VERSION, OS_CHANNEL, OS_REPOSITORY
 # DESKTOP, DESKTOP_PATHS   with OS_EDITION=desktop, its programs and the list of everything they need (../nix/desktop.nix)
-# OS_SIGN_KEY, OS_SIGN_CERT  sign the kernel for Secure Boot; left out, it is unsigned
+# OS_SIGN_CERT             the certificate the owner of a PC with Secure Boot confirms once, in either form; the kernels are signed for it
+# OS_SIGN_KEY              the key it is of; left out, sign.sh signs them later, or nobody does and they start without Secure Boot alone
 # OS_RELEASE_CERT, OS_RELEASE_SLH_KEY  what a newer release has to be signed for: the certificate (DER) of an RSA key and
 #                          the 96 bytes of an hsig-root/1 one; left out, none is accepted
 # OS_HARNESS=1             put the test harness's root shell in it (../test/vm.py); DROPBEAR, for one reached over a network
@@ -21,7 +22,8 @@
 # OS_EXTRA_CMDLINE         more kernel options, for a development image; the default is a quiet start
 #
 # Leaves in <out dir>: root.img (file system and its hash tree), kernel.efi (which holds the root hash), release.json,
-# stick.efi, the same kernel for a stick, and disk.img, a whole disk to write to a stick or start in a virtual machine.
+# stick.efi, the same kernel for a stick, shimx64.efi, which starts either on a PC with Secure Boot, and disk.img, a whole
+# disk to write to a stick or start in a virtual machine.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=$1
@@ -62,6 +64,13 @@ if [ -n "${OS_RELEASE_CERT:-}" ]; then
   install -m 0644 "$OS_RELEASE_CERT" "$root/usr/lib/os/release.x509"
   install -m 0644 "$OS_RELEASE_SLH_KEY" "$root/usr/lib/os/release.slh.pub"
 fi
+# What the firmware starts first ($PARTS has it), and what its owner confirms on the way (../base/disk/slots.blood).
+start=$root/usr/lib/os/start
+if [ -n "${OS_SIGN_CERT:-}" ]; then
+  openssl x509 -in "$OS_SIGN_CERT" -outform DER -out "$start/intentic-key.cer"
+  chmod 0644 "$start/intentic-key.cer"
+fi
+cp "$start/shimx64.efi" "$start/mmx64.efi" "$out/"
 install -m 0755 "$BASE" "$root/usr/bin/os"
 python3 "$here/languages.py" "$here/../locales" "$CONSOLE_FONTS" "$root/usr/lib/os"
 install -D -m 0644 "$CONSOLE_FONTS/OFL.txt" "$root/usr/share/licenses/terminus/OFL.txt"
@@ -134,11 +143,7 @@ kernel() { # file, the id of the partition the root is in
   # A USB stick is looked at when it shows up: the second its driver waits by default is for sticks of twenty years ago.
   OS_CMDLINE="$line panic=5 usb_storage.delay_use=0 printk.devkmsg=on ${OS_EXTRA_CMDLINE-quiet loglevel=3}" \
     "$here/../kernel/build-kernel.sh" "$KERNEL_SRC" "$KERNEL_OUT" image > "$out/kernel.log" 2>&1
-  if [ -n "${OS_SIGN_KEY:-}" ]; then
-    sbsign --key "$OS_SIGN_KEY" --cert "$OS_SIGN_CERT" --output "$1" "$KERNEL_OUT/kernel.efi" 2> /dev/null
-  else
-    cp "$KERNEL_OUT/kernel.efi" "$1"
-  fi
+  cp "$KERNEL_OUT/kernel.efi" "$1"
 }
 id() { echo "${hash:$1:8}-${hash:$(($1 + 8)):4}-${hash:$(($1 + 12)):4}-${hash:$(($1 + 16)):4}-${hash:$(($1 + 20)):12}"; }
 kernel "$out/kernel.efi" "$(id 0)"
@@ -156,13 +161,18 @@ truncate -s 64M "$out/esp.img"
 mkfs.vfat -F 32 -s 1 -n INTENTIC -i 1e7e4710 --invariant "$out/esp.img" > /dev/null
 export MTOOLS_SKIP_CHECK=1
 mmd -i "$out/esp.img" ::/EFI ::/EFI/BOOT ::/EFI/intentic
-mcopy -i "$out/esp.img" "$out/stick.efi" ::/EFI/BOOT/BOOTX64.EFI
+# The firmware starts shim, and shim starts what is called grubx64.efi beside it, whatever it is.
+mcopy -i "$out/esp.img" "$out/shimx64.efi" ::/EFI/BOOT/BOOTX64.EFI
+mcopy -i "$out/esp.img" "$out/mmx64.efi" ::/EFI/BOOT/mmx64.efi
+mcopy -i "$out/esp.img" "$out/stick.efi" ::/EFI/BOOT/grubx64.efi
 mcopy -i "$out/esp.img" "$out/kernel.efi" ::/EFI/intentic/a.efi
+[ -z "${OS_SIGN_CERT:-}" ] || mcopy -i "$out/esp.img" "$out/root/usr/lib/os/start/intentic-key.cer" ::/intentic-key.cer
 truncate -s $((1 + 64 + root_mib + 1))M "$out/disk.img"
 sgdisk -Z "$out/disk.img" > /dev/null 2>&1 || true
 sgdisk -a 2048 -n 1:2048:+64M -t 1:c12a7328-f81f-11d2-ba4b-00a0c93ec93b -c 1:intentic-boot \
   -n 2:0:+${root_mib}M -t 2:8b6f5a1e-4d4b-4f3f-9f0a-1d1f1c0e0a01 -c 2:intentic-root-a -u 2:$stick "$out/disk.img" > /dev/null
 dd if="$out/esp.img" of="$out/disk.img" bs=1M seek=1 conv=notrunc status=none
 dd if="$out/root.img" of="$out/disk.img" bs=1M seek=65 conv=notrunc status=none
-rm -rf "$out/esp.img" "$out/root"
+rm -rf "$out/esp.img" "$out/root" "$out/mmx64.efi"
+[ -z "${OS_SIGN_KEY:-}" ] || "$here/sign.sh" "$out" "$OS_SIGN_KEY" "$OS_SIGN_CERT"
 echo "root $((blocks * 4096 / 1048576)) MiB, kernel $(($(stat -c %s "$out/kernel.efi") / 1048576)) MiB, hash $hash"

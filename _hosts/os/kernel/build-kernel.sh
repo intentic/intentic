@@ -46,6 +46,10 @@ config)
   # shellcheck disable=SC2086
   (cd "$out" && "$src/scripts/kconfig/merge_config.sh" -m -O "$out" "$out/.config" \
     "$src/kernel/configs/hardening.config" $ours >/dev/null)
+  # The number after `linux.intentic` goes up when every kernel of ours before it must not start any more. There is no plain
+  # `linux` line: nobody keeps numbers for the kernel itself, and one that others set could end ours.
+  printf '%s\n' "sbat,1,SBAT Version,sbat,1,https://github.com/rhboot/shim/blob/main/SBAT.md" \
+    "linux.intentic,1,Intentic,linux,${src##*linux-},https://intentic.dev" > "$out/sbat.csv"
   "$src/scripts/config" --file "$out/.config" --set-str CMDLINE "$placeholder"
   if [ -n "${OS_MICROCODE:-}" ]; then
     "$src/scripts/config" --file "$out/.config" --set-str EXTRA_FIRMWARE_DIR "$OS_MICROCODE" \

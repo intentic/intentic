@@ -2,7 +2,7 @@
 
 An operating system for running sandboxes: one Linux kernel, one static program in Blood, and the container engine.
 
-No boot loader, initial RAM disk, systemd or package manager: the firmware starts a signed kernel whose command line names the read-only root's hash.
+No boot menu, initial RAM disk, systemd or package manager: a signed kernel has the read-only root's hash in its command line.
 
 An update goes into the spare of two slots and starts once. It becomes permanent only after the engine and sandboxes answer and the desktop shows a window.
 
@@ -20,12 +20,24 @@ An update goes into the spare of two slots and starts once. It becomes permanent
 - What it says without the app is in [locales](locales), one file for each language of the web app (`_editor/ui/src/i18n/locales.ts`). Only the file of the language that is set is read, and English for what it lacks, so another language costs its 10 KB on the disk and nothing else. Never put a sentence for a person into a program. A letter the console's font lacks stops the build ([image/languages.py](image/languages.py)).
 - There is one language, asked for by the installer and set again by whatever language is picked in the app (`ic os language set`). The boot partition has a copy, for a locked disk and the recovery menu ([base/language.blood](base/language.blood)). Command lines, logs and reasons from the kernel stay English.
 - Names in `base/` are global: two functions with the same name in different files do not compile.
-- It is proven on one real PC, a laptop with a security chip and two graphics chips.
+- It is proven on one real PC, a laptop with a security chip and two graphics chips. Secure Boot is proven in virtual machines alone.
 - Losing a release key ends updates: machines take new keys only from a release signed with the old ones ([Releases](#releases)).
 - No microphone for sandboxes or SSH server.
 - A stick's root has another partition id than the same root on a disk, and a kernel of its own that looks for it ([image/assemble.sh](image/assemble.sh)). With one id for both, a stick with the version a PC has would start the PC's copy.
 - Bluetooth is proven with emulated devices ([test/bluetooth.py](test/bluetooth.py)), not with real ones. The base runs BlueZ and a message bus of its own only while the machine has an adapter and Bluetooth is on.
 - Only the base writes the panel's brightness. Whatever turns it down for a while asks for that (`DimScreen`). A dark screen is switched off instead, and a sleep puts the brightness back.
+
+## Secure Boot
+
+PCs trust what Microsoft signed, and Microsoft signs no kernel of ours. So the firmware starts Debian's `shim` ([nix/default.nix](nix/default.nix)), and that starts our kernel once the PC's owner [confirmed our certificate](../../docs/guide/intentic-os.md#with-secure-boot-on), `keys/boot.x509.bin`.
+
+- Every image starts by `shim`, Secure Boot or not. A disk keeps to the way the running system was started, so a PC from before that has none until it is repaired from a newer stick ([base/disk/slots.blood](base/disk/slots.blood)).
+- Never sign with another key: every owner would have to be at the PC again. An update signed with one is refused while Secure Boot is on, because `shim` waits for a key press and the version before would not come back.
+- `shim` starts what is called `grubx64.efi` beside it. Do not put `fbx64.efi` there, which writes entries of its own into the firmware's menu.
+- A newer `shim` starts the update after the one that brings it, on trial like that. The version that works keeps the one it has.
+- When [an advisory](https://github.com/rhboot/shim/security/advisories) says that a `shim` is revoked, a PC with the new list refuses it. The new one has to be in a release before that.
+- The security chip counts `shim` and the kernel, not whether Secure Boot is on, so turning it on or off never locks the disk.
+- The tests `signed` and `unshimmed` do what an owner does, on a firmware with Microsoft's keys.
 
 ## NVIDIA
 
@@ -57,6 +69,7 @@ test/system.py work images            # every test, or name some: stick keys upd
 
 - A machine asks `intentic.dev/os/system`, an address that is in every image. The site [sends it on](../../_site/site/src/lib/worker/os-releases.ts) to GitHub's releases, so it has to be deployed first.
 - Every release is signed twice, with RSA and with `hsig-root/1` ([pq-suite](../../_shared/pq-suite)), over `release.json`, and a machine asks for both. The public halves are in [keys](keys); the private ones are `OS_RELEASE_SIGNING_KEY` and `OS_RELEASE_PQ_SIGNING_SEED`.
+- Before that the kernels are signed for [Secure Boot](#secure-boot), with `OS_BOOT_SIGNING_KEY` ([image/sign.sh](image/sign.sh)).
 - Nothing in it may take a licence for each copy, as H.264, H.265 and AAC do: [free-codecs.sh](nix/free-codecs.sh) stops the release that has one. So the app it takes must name an engine built without them. Each PC fetches Cisco's decoder of H.264 itself.
 - Never sign an image with a root shell (`OS_HARNESS=1`) with them: every PC would take it.
 
@@ -79,7 +92,7 @@ An update sends only the blocks the PC does not have, about a tenth of an image.
 [The guide](../../docs/guide/intentic-os-recovery.md) says what somebody can do. What keeps it working:
 
 - Only an install erases the data partition. A repair from the stick writes one slot and the boot files.
-- `/EFI/BOOT/BOOTX64.EFI` and `/EFI/intentic/recovery.efi` are always the last system that proved itself.
+- `/EFI/BOOT` and `/EFI/intentic/recovery` always have the last system that proved itself.
 - Anybody at the keyboard reaches the recovery menu, past the lock. So it shows nothing from the disk, takes no lock away and opens no shell.
 - Whatever in the data can stop both slots needs an entry there ([base/recovery.blood](base/recovery.blood)): a published image has no other way in.
 

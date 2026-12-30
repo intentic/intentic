@@ -91,11 +91,13 @@ test("a change of firmware is noticed", async () => {
 });
 
 test("what a real chip said is understood", { skip: !process.env["PROOF"] }, async () => {
-    // PROOF is a folder with a machine's answer, the bytes it was asked with and its kernel: ../test/system.py leaves one.
+    // PROOF is a folder with a machine's answer, the bytes it was asked with, its kernel and its shim: ../test/system.py leaves one.
     const from = process.env["PROOF"] ?? "";
     const { Attested } = JSON.parse(readFileSync(`${from}/proof.json`, "utf8")) as { Attested: Proof };
     const nonce = Buffer.from(readFileSync(`${from}/nonce`, "utf8").trim(), "hex");
-    const start = await startOf(readFileSync(`${from}/kernel.efi`));
+    const kernel = readFileSync(`${from}/kernel.efi`);
+    const start = await startOf(kernel, readFileSync(`${from}/shimx64.efi`));
+    assert.notEqual(start, await startOf(kernel));
     const seen = await checkMachine(Attested, { nonce, releases: new Map([[start, "this one"]]) });
     assert.deepEqual(seen.good ? seen.release : seen.why, "this one");
 });

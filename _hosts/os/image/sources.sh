@@ -34,6 +34,10 @@ and its licence is what this says:
 
 What was taken as its makers released it, each address with its checksum: _hosts/os/nix/default.nix.
 
+What starts the kernel where Secure Boot is on: Debian's shim, signed by Microsoft and Debian, as _hosts/os/nix/default.nix
+names it. Its source is https://snapshot.debian.org/package/shim/, and its licences are in the image:
+/usr/share/licenses/shim/copyright.
+
 NVIDIA's driver: its kernel modules are built from the source _hosts/os/nix/nvidia.nix names, by
 _hosts/os/kernel/build-nvidia.sh, and are under the MIT licence and the GPL. Its libraries and firmware are NVIDIA's, have
 no source, are not changed, and come under NVIDIA's licence, which is in the image: /usr/share/licenses/nvidia/LICENSE.

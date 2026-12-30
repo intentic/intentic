@@ -143,9 +143,11 @@ priv fn settle(disk: str, root: Slice, keys: Keys) needs { Kernel } fails { std.
     }
     copy_image("/dev/${root.node}", "/dev/$slot", (blocks + tree_blocks(blocks)) * 4096, INSTALLING)?
     fetch_kernel(from.node, root.label, "/run/os/kernel.efi")?
-    let kernel = read_file("/run/os/kernel.efi")?
+    let (.Some(running), .Some(next)) = (started_from(from.node, "")?, started_with(read_file("/run/os/kernel.efi")?.view_of())?) else {
+        fail std.os.Errno { code: EINVAL }
+    }
     // Onto the data, where the note goes as well.
-    keep_keys(partition_node(name, 4), keys, stick_kernel(from.node)?.view_of(), kernel.view_of())?
+    keep_keys(partition_node(name, 4), keys, running, next)?
     // Without it the machine is as good, and is connected by hand.
     keep_stick_files(from.node) catch { std.os.Errno { code } => warn("install", "the stick's key files could not be copied: ${errno_text(code)}") }
     move_root(device_number(slot))?
@@ -196,6 +198,7 @@ pub fn stage(folder: str) -> Option<str> needs { Kernel } {
     if offer.rootHash == root_hash() { return .Some("${offer.release.version} is already running") }
     let kernel = read_file("$folder/kernel.efi") catch { std.os.Errno { .. } => return .Some("the release has no kernel") }
     if hex(std.crypto.sha256(kernel.view_of())) != offer.kernelSha256 { return .Some("the kernel is damaged") }
+    if !would_start(kernel.view_of()) { return .Some("its kernel is not signed for Secure Boot, which is on here, so it would not start") }
 
     let label = if root.label == PART_ROOT_A { PART_ROOT_B } else { PART_ROOT_A }
     let .Some(slot) = slice_on(root.disk, label) else { return .Some("this disk has no second place for a system") }
@@ -209,10 +212,10 @@ pub fn stage(folder: str) -> Option<str> needs { Kernel } {
         if !check_slot(slot, offer.rootBytes, offer.rootHash)? { return .Some("the system is damaged") }
         name_slot(root.disk, label, slot_uuid(offer.rootHash))?
         put_kernel(boot.node, "$folder/kernel.efi", label, false)?
-        fetch_kernel(boot.node, root.label, "/run/os/kernel.efi")?
-        let running = read_file("/run/os/kernel.efi")?
-        unlink("/run/os/kernel.efi")?
-        trust_next(label, running.view_of(), kernel.view_of(), offer.rootHash)?
+        let (.Some(running), .Some(next)) = (started_from(boot.node, root.label)?, started_from(boot.node, label)?) else {
+            fail std.os.Errno { code: EINVAL }
+        }
+        trust_next(label, running, next, offer.rootHash)?
         note_slot(label, offer.release, offer.rootHash)
         let entry = entry_for(root.disk, label)?
         // The order keeps starting what runs now; only the next start is the new one.

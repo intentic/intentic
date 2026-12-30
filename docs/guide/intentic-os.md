@@ -1,43 +1,46 @@
 # Put Intentic OS on a PC
 
-Use Intentic OS to turn a spare 64-bit Intel or AMD PC with UEFI into a host for your sandboxes.
-
-[See what it is made of](intentic-os-parts.md). The screen is [Intentic Browser](intentic-browser.md).
+Turn a spare 64-bit Intel or AMD PC with UEFI into a host for your sandboxes. [What it is made of](intentic-os-parts.md).
 
 ## Install it
 
-**This is a test release.** No independent expert has reviewed its security. A flaw could let a sandbox take over the PC or read your sign-ins, so use no important accounts.
+**This is a test release.** No independent expert has reviewed its security. A flaw could let a sandbox take over the PC or read your sign-ins, so use no important account.
 
-**Installing erases the PC's disk.** You need a USB stick of 4 GB or more.
+**Installing erases the PC's disk.** You need a 4 GB USB stick.
 
 1. **Get the image** from [intentic.dev/os](https://intentic.dev/os/).
 2. **Write it to the stick** with Rufus or balenaEtcher.
-3. **Switch Secure Boot off** in the PC's setup, usually F2 or Del.
-4. **Start from the stick**, pick a language and the disk, and type `ERASE`.
+3. **Start from the stick** (F12, F9 or Esc). If a blue screen comes, [confirm our key](#with-secure-boot-on).
+4. **Pick a language and disk**, and type `ERASE`.
 5. **Keep the recovery key**, take the stick out and sign in.
 
 A stick can carry a [key file](../../_hosts/os/README.md#a-stick-that-says-where-the-pc-belongs) that connects several PCs.
 
+## With Secure Boot on
+
+PCs know Microsoft's key, so the first start stops at **Security Violation**. Confirm ours once, with arrows and Enter:
+
+1. **OK**, then any key within ten seconds
+2. **Enroll key from disk ▸ INTENTIC ▸ intentic-key.cer**
+3. **Continue ▸ Yes ▸ Reboot**
+
+If the PC refuses the stick, allow Microsoft's **third-party CA** in its setup (F2 or Del), or turn Secure Boot off.
+
 ## Work on the PC
 
-The first sign-in creates this PC's sandbox, which **Super+0** opens. It sees Downloads until you invite somebody, and can [file them](downloads.md). [Copy apps and tools](copy-sandbox.md) from another. **System settings ▸ Sandboxes** manages all.
+The first sign-in creates this PC's sandbox, which **Super+0** opens. It sees Downloads until you invite somebody, and can [file them](downloads.md). [Copy apps and tools](copy-sandbox.md) from another.
 
-**Send to…** copies a download elsewhere.
-
-Five idle minutes, a closed lid or a short power press locks the screen, not the sandboxes. The first person sets a PIN no agent can enter or change. **Sleep** in **System settings** stops everything until you or a planned task wakes the PC.
+Idle or closed, the PC locks its screen, not the sandboxes. The first person sets a PIN no agent can enter or change. **Sleep** in **System settings** stops everything until you or a planned task wakes the PC.
 
 ## Update without losing your work
 
 ![An update fills the spare system slot. After restart, checks keep the new slot or return to the old one; your data stays untouched.](intentic-os/updates.svg)
 
-Updates download daily and start with the next restart. If one fails, the old version returns. Use **System settings ▸ System ▸ Roll back** to go back.
-
-Your files, sandboxes and settings live apart from both slots. [Recovery](intentic-os-recovery.md) leaves them alone.
+Updates download daily and start with the next restart. If one fails, the old version returns. **System settings ▸ System ▸ Roll back** does it by hand. [More help](intentic-os-recovery.md).
 
 ## Good to know
 
-- **PrtSc** takes [screenshots and recordings](screenshots.md).
-- A Wi-Fi's sign-in page opens by itself: on each network the PC asks `intentic.dev` for a page.
-- **System settings ▸ Usage** shows what uses the PC. The figures stay there.
-- A TPM 2.0 chip opens the encrypted disk. Without one, choose a passphrase, or the disk is not encrypted.
-- NVIDIA cards work from the GTX 16 and RTX 20 on, also for [games](intentic-os-games.md). Give one to a sandbox with `ic os trust <sandbox>` and **GPU access** in its Docker capability. It then has the card and no Docker.
+- On each network the PC asks `intentic.dev` for a page, to open a Wi-Fi's sign-in.
+- **System settings ▸ Usage** figures stay on the PC.
+- A TPM 2.0 chip opens the encrypted disk. Without one, only a passphrase encrypts it.
+- NVIDIA cards work from the GTX 16 and RTX 20 on, also for [games](intentic-os-games.md). `ic os trust <sandbox>` and **GPU access** in its Docker capability give a sandbox the card instead of Docker.

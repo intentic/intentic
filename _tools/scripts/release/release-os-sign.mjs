@@ -5,7 +5,8 @@
 // SIGNS A RELEASE OF INTENTIC OS, twice, over its release.json byte for byte: release.sig with the RSA key, which the
 // kernel checks (PKCS #1, SHA-256), and release.slh.sig with the post-quantum one, `hsig-root/1`. A machine takes a release
 // only with both (_hosts/os/base/install.blood), against the public halves its image was built with, _hosts/os/keys.
-// release.json holds the hash of the kernel and the kernel holds the root's, so nothing else has to be signed.
+// release.json holds the hash of the kernel and the kernel holds the root's, so nothing else has to be signed. The kernel has a
+// signature of its own by then, which is for a PC's firmware and not for a machine that updates (_hosts/os/image/sign.sh).
 //
 // Refuses keys that are not those in _hosts/os/keys, since no machine would take what they sign, and a folder whose files
 // are not the ones release.json names. Bun, for release-pq-sign.mjs's reason.

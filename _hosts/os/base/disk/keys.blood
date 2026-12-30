@@ -155,9 +155,9 @@ pub fn protect(node: str, passphrase: str) -> (str, Keys) needs { Kernel } fails
     (luks_format(node, locks)?, Keys { recovery, secret })
 }
 
-/// Once the data is there: keeps the keys in it, and teaches the chip which starts may have the secret. `running` is the
-/// stick's kernel, `kernel` the disk's.
-pub fn keep_keys(node: str, keys: Keys, running: [u8], kernel: [u8]) needs { Kernel } fails { std.os.Errno } {
+/// Once the data is there: keeps the keys in it, and teaches the chip which starts may have the secret. `running` is what the
+/// stick starts, `next` what the disk will (`started_from`, `started_with`).
+pub fn keep_keys(node: str, keys: Keys, running: Vec<Vec<u8>>, next: Vec<Vec<u8>>) needs { Kernel } fails { std.os.Errno } {
     if keys.recovery == "" { return () }
     save_file(RECOVERY, keys.recovery, 0o600)?
     if keys.secret.len() == 0 { return () }
@@ -166,9 +166,10 @@ pub fn keep_keys(node: str, keys: Keys, running: [u8], kernel: [u8]) needs { Ker
     let sealed: Vec<Sealed> = []
     // The disk is started the plain way from now on. The way the stick was started, with the disk's kernel in it, is the next
     // best guess.
-    if plain_start(kernel) is .Some(p) { sealed.push(Sealed { slot: PART_ROOT_A, pcr4: hex(p), blob: c.seal(keys.secret, p)? }) }
-    let like_now = match c.foretell(running, kernel) { .Some(p) => p, .None => c.register(4)? }
-    if sealed.len() == 0 || sealed[0].pcr4 != hex(like_now) { sealed.push(Sealed { slot: PART_ROOT_A, pcr4: hex(like_now), blob: c.seal(keys.secret, like_now)? }) }
+    let p = plain_start(next)
+    sealed.push(Sealed { slot: PART_ROOT_A, pcr4: hex(p), blob: c.seal(keys.secret, p)? })
+    let like_now = match c.foretell(running, next) { .Some(p) => p, .None => c.register(4)? }
+    if hex(p) != hex(like_now) { sealed.push(Sealed { slot: PART_ROOT_A, pcr4: hex(like_now), blob: c.seal(keys.secret, like_now)? }) }
     change_token(node, |mut t| { t.sealed = sealed.clone() })?
 }
 
@@ -230,14 +231,15 @@ priv fn chip_disk() -> Option<str> needs { Kernel } {
     .Some(s.node.clone())
 }
 
-/// Lets the system that goes into `slot` open the disk, before it has ever run.
-pub fn trust_next(slot: str, running: [u8], kernel: [u8], hash: str) needs { Kernel } fails { std.os.Errno } {
+/// Lets the system that goes into `slot` open the disk, before it has ever run. `running` and `next` are what is started for
+/// this one and for that (`started_from`).
+pub fn trust_next(slot: str, running: Vec<Vec<u8>>, next: Vec<Vec<u8>>, hash: str) needs { Kernel } fails { std.os.Errno } {
     let .Some(node) = chip_disk() else { return () }
     let secret = read_file(SECRET)?
     let .Some(c) = chip() else { fail std.os.Errno { code: ENODEV } }
-    let foretold = c.foretell(running, kernel)
+    let foretold = c.foretell(running, next)
     if foretold.is_none() { warn("keys", "this start cannot be explained from its log, so the next one is a guess") }
-    let .Some(p) = (if foretold.is_some() { foretold } else { plain_start(kernel) }) else { fail std.os.Errno { code: EINVAL } }
+    let p = foretold ?? plain_start(next)
     let s = Sealed { slot: slot.clone(), pcr4: hex(p), blob: c.seal(secret.view_of(), p)? }
     change_token(node, |mut t| {
         let kept: Vec<Sealed> = [s.clone()]

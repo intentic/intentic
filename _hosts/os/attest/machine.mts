@@ -1,8 +1,8 @@
 // Checks what a machine running Intentic OS says about itself (`os attest <random bytes>`), on somebody else's computer.
 //
 // The answer is signed by the machine's security chip. It holds five of the chip's registers, and register 4 is worked out
-// here from the release's kernel file alone: that file has the hash of every other file of the system in it. So a machine
-// that passes runs exactly that release, was asked just now, and is the one that was enrolled.
+// here from the release's kernel file, which has the hash of every other file of the system in it, and from the program that
+// starts it. So a machine that passes runs exactly that release, was asked just now, and is the one that was enrolled.
 //
 // Runs wherever WebCrypto does: Node, Deno, a browser, a worker.
 
@@ -70,12 +70,17 @@ const programSum = async (program: Uint8Array): Promise<Uint8Array> => {
     return sha256(joined(program.subarray(0, check), program.subarray(check + 4, entry), program.subarray(entry + 8, program.length - signature)));
 };
 
-/** What register 4 holds, in hexadecimal, once the firmware started this `kernel.efi` from the disk. */
-export const startOf = async (kernel: Uint8Array): Promise<string> =>
+/**
+ * What register 4 holds, in hexadecimal, once this `kernel.efi` was started from the disk: by `shim`, the `shimx64.efi` of a
+ * release, or, on a machine installed before there was one, by the firmware itself. An update is started by the shim of the
+ * release before it, so where two releases have different ones, both starts are good.
+ */
+export const startOf = async (kernel: Uint8Array, shim?: Uint8Array): Promise<string> =>
     hex(
         await after([
             await sha256(encoder.encode("Calling EFI Application from Boot Option")),
             await sha256(new Uint8Array(4)),
+            ...(shim ? [await programSum(shim)] : []),
             await programSum(kernel),
         ]),
     );
