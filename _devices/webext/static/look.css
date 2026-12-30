@@ -1,0 +1,214 @@
+/* What the popup (popup.html) and the Passwords page (passwords.html) are made of: the app's own materials, stated
+   rather than imported, since the extension ships alone and loads nothing from a network. The browser's own scheme picks.
+   Light is the app's paper (_editor/ui/src/styles/semantic-colors.css). Dark is Sunset, the look the app opens in: its
+   slate, cream ink and gold (_editor/web/src/skins/sunset.css), its buttons' plates (sanctum.css, which Sunset wears).
+   Change a value here only alongside the app's, and page/overlay.ts with it, which carries the few it draws in pages. */
+:root {
+    color-scheme: light;
+    --tint: oklch(80% 0.11 55);
+    --canvas: color-mix(in oklab, oklch(99% 0.002 65) 97%, var(--tint));
+    --page: var(--canvas);
+    --ink: color-mix(in oklab, oklch(23% 0.008 65) 92%, oklch(50% 0.135 48));
+    --title: var(--ink);
+    --muted: color-mix(in oklab, oklch(48% 0.011 65) 88%, oklch(33% 0.085 45));
+    --subtle: color-mix(in oklab, oklch(58% 0.011 65) 78%, oklch(33% 0.085 45));
+    --line: color-mix(in oklab, var(--ink) 13%, var(--canvas));
+    --line-strong: color-mix(in oklab, var(--ink) 23%, var(--canvas));
+    --link: oklch(50% 0.135 48);
+    --accent: oklch(58% 0.16 50);
+    --ok: oklch(48% 0.12 150);
+    --warn: oklch(49% 0.108 74);
+    --danger: oklch(51% 0.17 27);
+    --hover: color-mix(in oklab, oklch(67% 0.175 55) 8%, transparent);
+    /* The picked half of a choice. */
+    --pick: color-mix(in srgb, var(--ink) 8%, transparent);
+    --pick-lift: none;
+    --pick-ink: var(--link);
+    /* What waits on the person, what is paused, what is out of reach. */
+    --ask: color-mix(in oklab, oklch(67% 0.175 55) 8%, var(--canvas));
+    --ask-ink: var(--link);
+    --held: color-mix(in oklab, oklch(85% 0.14 88) 26%, var(--canvas));
+    --down: color-mix(in oklab, oklch(81% 0.13 27) 24%, var(--canvas));
+    --field: color-mix(in oklab, oklch(96% 0.005 65) 94%, var(--tint));
+    --field-edge: inset 0 1px 2px rgb(61 40 22 / 0.08), inset 0 0 0 1px var(--line-strong);
+    --switch-off: color-mix(in oklab, var(--ink) 65%, var(--canvas));
+    --knob-on: #fff;
+    --focus: var(--accent);
+    --scroll: var(--line-strong);
+    --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
+    /* With no ligatures: a script is read here character by character before it is let in. */
+    --mono-features: "liga" 0, "calt" 0;
+    --w-normal: 400;
+    --w-medium: 500;
+    --w-strong: 600;
+
+    /* A button is a plate lit from above. The ordinary one, then the one that commits. */
+    --btn: color-mix(in srgb, var(--ink) 8%, transparent);
+    --btn-lit: color-mix(in srgb, var(--ink) 14%, transparent);
+    --btn-sunk: color-mix(in srgb, var(--ink) 18%, transparent);
+    --btn-edge: color-mix(in srgb, var(--ink) 16%, transparent);
+    --btn-lift: inset 0 1px 0 rgb(255 255 255 / 0.8), 0 1px 2px rgb(61 40 22 / 0.08), 0 3px 8px -4px rgb(61 40 22 / 0.16);
+    --btn-press: inset 0 1px 2px rgb(61 40 22 / 0.08);
+    --go: color-mix(in oklab, var(--tint) 28%, transparent);
+    --go-lit: color-mix(in oklab, oklch(74% 0.13 53) 36%, transparent);
+    --go-ink: var(--link);
+    --go-edge: color-mix(in srgb, var(--accent) 20%, transparent);
+    --go-lift: var(--btn-lift);
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        color-scheme: dark;
+        /* The popup is an overlay, so it takes the app's overlay fill (a dialog's), halfway from the card's slate to the
+           raised one, not the page's canvas: on the near-black canvas the browser's own frame, which the popup cannot
+           round or recolour, cut a bright outline round it. */
+        --canvas: color-mix(in oklab, #171c29 50%, oklch(29.8% 0.032 267));
+        --page: oklch(15.6% 0.02 267);
+        --ink: #efe3cd;
+        --title: oklch(98% 0.003 65);
+        --muted: #b7a68d;
+        --subtle: #a8977c;
+        --line: rgb(196 208 245 / 0.08);
+        --line-strong: rgb(196 208 245 / 0.15);
+        --link: #e5c489;
+        --accent: #c9a05c;
+        --ok: oklch(68% 0.062 148);
+        --warn: oklch(78% 0.075 82);
+        --danger: oklch(70% 0.095 30);
+        /* A tint of the gold turns olive on slate, so what is pointed at, picked or waiting is the slate in more light. */
+        --hover: rgb(206 216 250 / 0.04);
+        --pick: linear-gradient(180deg, rgb(206 216 250 / 0.075), rgb(206 216 250 / 0.05));
+        --pick-lift: inset 0 1px 0 rgb(214 224 255 / 0.05), 0 1px 2px rgb(6 4 2 / 0.3), 0 2px 8px -3px rgb(6 4 2 / 0.42);
+        --ask: color-mix(in oklab, rgb(206 216 250) 8%, var(--canvas));
+        --ask-ink: #e5c489;
+        --held: var(--ask);
+        --down: color-mix(in oklab, var(--danger) 10%, var(--canvas));
+        --field: color-mix(in oklab, oklch(15.6% 0.02 267) 78%, black);
+        --field-edge: inset 0 1px 2px rgb(6 4 2 / 0.35), inset 0 0 0 1px rgb(196 208 245 / 0.07);
+        --knob-on: oklch(15.6% 0.02 267);
+        --scroll: rgb(239 227 205 / 0.16);
+        /* Dark writes lighter than light does, so the two read as the same weight (the app's tokens.css). */
+        --w-normal: 300;
+        --w-medium: 400;
+        --w-strong: 500;
+
+        /* Slate for the ordinary button, limestone for the one that commits. */
+        --btn-face: linear-gradient(180deg, rgb(255 246 228 / 0.06), transparent 60%);
+        --btn: var(--btn-face), color-mix(in oklab, var(--ink) 8%, oklch(30.2% 0.034 267));
+        --btn-lit: var(--btn-face), color-mix(in oklab, var(--ink) 11%, oklch(34.7% 0.034 267));
+        --btn-sunk: color-mix(in oklab, var(--ink) 6%, oklch(26.2% 0.03 267));
+        --btn-edge: rgb(6 4 2 / 0.55);
+        --btn-lift: inset 0 1px 0 rgb(255 246 228 / 0.08), 0 1px 2px rgb(6 4 2 / 0.4), 0 3px 8px -4px rgb(6 4 2 / 0.5);
+        --btn-press: inset 0 1px 2px rgb(6 4 2 / 0.45);
+        --go-face: linear-gradient(180deg, rgb(255 252 244 / 0.2), rgb(255 252 244 / 0) 55%, rgb(0 0 0 / 0.05));
+        --go: var(--go-face), #bfb39f;
+        --go-lit: var(--go-face), #cbc0ac;
+        --go-ink: #1d160e;
+        --go-edge: rgb(30 24 16 / 0.5);
+        --go-lift: inset 0 1px 0 rgb(255 252 244 / 0.42), 0 1px 2px rgb(6 4 2 / 0.45), 0 4px 12px -6px rgb(6 4 2 / 0.6);
+    }
+}
+
+* {
+    box-sizing: border-box;
+}
+body {
+    margin: 0;
+    color: var(--ink);
+    font-family: "Public Sans", system-ui, "Segoe UI", -apple-system, Roboto, sans-serif;
+    font-weight: var(--w-normal);
+    -webkit-font-smoothing: antialiased;
+}
+[hidden] {
+    display: none !important;
+}
+:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+}
+
+.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 12px;
+    border: 1px solid var(--btn-edge);
+    border-radius: 8px;
+    /* Laid under the border too: a gradient sized to the padding would repeat along the edge. */
+    background: var(--btn);
+    background-origin: border-box;
+    box-shadow: var(--btn-lift);
+    color: var(--ink);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: var(--w-medium);
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+        background-color 0.15s,
+        border-color 0.15s;
+}
+.btn:hover {
+    background: var(--btn-lit);
+    background-origin: border-box;
+}
+.btn:active {
+    background: var(--btn-sunk);
+    box-shadow: var(--btn-press);
+}
+.btn.primary {
+    border-color: var(--go-edge);
+    background: var(--go);
+    background-origin: border-box;
+    box-shadow: var(--go-lift);
+    color: var(--go-ink);
+    font-weight: var(--w-strong);
+}
+.btn.primary:hover {
+    background: var(--go-lit);
+    background-origin: border-box;
+}
+.btn.primary:active {
+    box-shadow: var(--btn-press);
+}
+.btn.quiet {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+    color: var(--muted);
+}
+.btn.quiet:hover {
+    background: var(--hover);
+    color: var(--ink);
+}
+.btn.quiet.armed {
+    color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+.btn:disabled {
+    box-shadow: none;
+    cursor: default;
+    opacity: 0.5;
+}
+.btn svg {
+    width: 12px;
+    height: 12px;
+    flex: none;
+}
+
+/* The one choice beside turning saving on (src/popup/passwords-section.ts). */
+.check {
+    display: flex;
+    align-items: flex-start;
+    cursor: pointer;
+}
+.check input {
+    flex: none;
+    accent-color: var(--accent);
+}
+@media (prefers-reduced-motion: reduce) {
+    .btn {
+        transition: none;
+    }
+}

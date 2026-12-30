@@ -3,11 +3,69 @@
 // the function that uses it, since the function is serialized and re-parsed inside the page, where nothing else in
 // this module exists.
 
-// How both read in a page: the popup's own materials (static/popup.html, which states them from the app), light paper
-// or Sanctum by the browser's scheme, and the lotus in ember. Handed to the injected functions as an argument, since
-// they are serialized without this module. Adopted as a constructed sheet into each shadow root, which a page's
-// style-src CSP does not govern the way it governs a <style> element. The page cannot load the extension's Public
-// Sans without the extension exposing its files to every site, so the face falls back to the system's.
+// What everything the extension draws in a page is made of: the popup's own materials (static/look.css, which states them
+// from the app), light paper or Sunset's slate by the browser's scheme, on the app's overlay fill. The passwords toast and
+// its offer (content/password-capture.ts) wear it too. The page cannot load the extension's Public Sans without the
+// extension exposing its files to every site, so the face falls back to the system's.
+export const OVERLAY_MATERIALS = `
+:host {
+    all: initial;
+    --tint: oklch(80% 0.11 55);
+    --card: color-mix(in oklab, oklch(99% 0.002 65) 97%, var(--tint));
+    --line: rgb(61 40 22 / 0.11);
+    --ink: color-mix(in oklab, oklch(23% 0.008 65) 92%, oklch(50% 0.135 48));
+    --muted: color-mix(in oklab, oklch(48% 0.011 65) 88%, oklch(33% 0.085 45));
+    --link: oklch(50% 0.135 48);
+    --focus: oklch(58% 0.16 50);
+    --hover: color-mix(in oklab, oklch(67% 0.175 55) 8%, transparent);
+    --shadow: inset 0 1px 0 rgb(255 255 255 / 0.8), 0 2px 6px rgb(61 40 22 / 0.08), 0 20px 44px -16px rgb(61 40 22 / 0.34);
+    --go: color-mix(in oklab, var(--tint) 28%, transparent);
+    --go-lit: color-mix(in oklab, oklch(74% 0.13 53) 36%, transparent);
+    --go-ink: var(--link);
+    --go-edge: color-mix(in srgb, var(--focus) 20%, transparent);
+    --go-lift: inset 0 1px 0 rgb(255 255 255 / 0.8), 0 1px 2px rgb(61 40 22 / 0.08), 0 3px 8px -4px rgb(61 40 22 / 0.16);
+    --w-normal: 400;
+    --w-medium: 500;
+    --w-strong: 600;
+}
+@media (prefers-color-scheme: dark) {
+    :host {
+        --card: color-mix(in oklab, #171c29 50%, oklch(29.8% 0.032 267));
+        --line: rgb(196 208 245 / 0.1);
+        --ink: #efe3cd;
+        --muted: #b7a68d;
+        --link: #e5c489;
+        --focus: #c9a05c;
+        --hover: rgb(206 216 250 / 0.08);
+        --shadow: inset 0 1px 0 rgb(214 224 255 / 0.055), 0 2px 6px rgb(6 4 2 / 0.35), 0 20px 44px -16px rgb(6 4 2 / 0.85);
+        --go-face: linear-gradient(180deg, rgb(255 252 244 / 0.2), rgb(255 252 244 / 0) 55%, rgb(0 0 0 / 0.05));
+        --go: var(--go-face), #bfb39f;
+        --go-lit: var(--go-face), #cbc0ac;
+        --go-ink: #1d160e;
+        --go-edge: rgb(30 24 16 / 0.5);
+        --go-lift: inset 0 1px 0 rgb(255 252 244 / 0.42), 0 1px 2px rgb(6 4 2 / 0.45), 0 4px 12px -6px rgb(6 4 2 / 0.6);
+        --w-normal: 300;
+        --w-medium: 400;
+        --w-strong: 500;
+    }
+}
+.panel {
+    all: initial;
+    box-sizing: border-box;
+    display: block;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--card);
+    box-shadow: var(--shadow);
+    color: var(--ink);
+    font: var(--w-normal) 13px/1.45 "Public Sans", system-ui, "Segoe UI", -apple-system, Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+}
+`;
+
+// How the banner and the question read, the lotus in ember. Handed to the injected functions as an argument, since they
+// are serialized without this module. Adopted as a constructed sheet into each shadow root, which a page's style-src CSP
+// does not govern the way it governs a <style> element.
 export interface OverlayLook {
     readonly css: string;
     readonly mark: readonly { readonly d: string; readonly transform?: string; readonly opacity?: string }[];
@@ -25,60 +83,13 @@ export const OVERLAY_LOOK: OverlayLook = {
         { d: MIDDLE_PETAL, transform: "rotate(39 16 21.7)", opacity: ".78" },
         { d: "M16 3.4c2.8 4 4.2 7.5 4.2 10.6 0 2.9-1.4 5.4-4.2 7.3-2.8-1.9-4.2-4.4-4.2-7.3 0-3.1 1.4-6.6 4.2-10.6z" },
     ],
-    css: `
-:host {
-    all: initial;
-    --tint: oklch(80% 0.11 55);
-    --card: color-mix(in oklab, oklch(99% 0.002 65) 97%, var(--tint));
-    --line: color-mix(in oklab, oklch(87% 0.009 65) 89%, var(--tint));
-    --ink: color-mix(in oklab, oklch(23% 0.008 65) 92%, oklch(50% 0.135 48));
-    --muted: color-mix(in oklab, oklch(48% 0.011 65) 88%, oklch(33% 0.085 45));
-    --heading: var(--muted);
-    --link: oklch(50% 0.135 48);
-    --accent: oklch(58% 0.16 50);
-    --ember: #e07b27;
-    --shadow: 0 1px 2px rgb(61 40 22 / 0.1), 0 8px 24px -6px rgb(61 40 22 / 0.22);
-    --radius-card: 12px;
-    --radius-control: 8px;
-    --w-normal: 400;
-    --w-medium: 500;
-    --w-strong: 600;
-    --label-track: 0.05em;
-}
-@media (prefers-color-scheme: dark) {
-    :host {
-        --card: oklch(23% 0.008 65);
-        --line: rgba(201, 160, 92, 0.26);
-        --ink: #efe3cd;
-        --muted: #b7a68d;
-        --heading: #c9a05c;
-        --link: #e5c489;
-        --accent: oklch(70% 0.15 55);
-        --shadow: 0 2px 4px -1px rgba(0, 0, 0, 0.55), 0 12px 28px -12px rgba(0, 0, 0, 0.6);
-        --radius-card: 8px;
-        --radius-control: 5px;
-        --w-normal: 300;
-        --w-medium: 400;
-        --w-strong: 500;
-        --label-track: 0.15em;
-    }
-}
+    css: `${OVERLAY_MATERIALS}
 .panel {
-    all: initial;
-    box-sizing: border-box;
     position: fixed;
     z-index: 2147483647;
     right: 16px;
     bottom: 16px;
-    display: block;
     padding: 12px 14px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-card);
-    background: var(--card);
-    box-shadow: var(--shadow);
-    color: var(--ink);
-    font: var(--w-normal) 13px/1.45 "Public Sans", system-ui, "Segoe UI", -apple-system, Roboto, sans-serif;
-    -webkit-font-smoothing: antialiased;
     animation: rise 0.18s ease-out;
 }
 .banner {
@@ -99,17 +110,18 @@ export const OVERLAY_LOOK: OverlayLook = {
     align-items: center;
     gap: 6px;
     margin-bottom: 4px;
-    font-size: 10.5px;
-    font-weight: var(--w-strong);
-    letter-spacing: var(--label-track);
-    text-transform: uppercase;
-    color: var(--heading);
+    font-size: 12px;
+    font-weight: var(--w-medium);
+    color: var(--muted);
+}
+.ask .eyebrow {
+    color: var(--link);
 }
 .eyebrow svg {
     flex: none;
     width: 14px;
     height: 14px;
-    fill: var(--ember);
+    fill: #e07b27;
 }
 .message {
     display: block;
@@ -134,44 +146,32 @@ button {
     height: 28px;
     padding: 0 14px;
     border: 1px solid transparent;
-    border-radius: var(--radius-control);
+    border-radius: 8px;
     color: var(--muted);
     font: var(--w-medium) 12.5px/1 "Public Sans", system-ui, "Segoe UI", -apple-system, Roboto, sans-serif;
     cursor: pointer;
-    transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+    transition: background-color 0.15s, color 0.15s;
 }
 button:hover {
-    background-color: color-mix(in srgb, var(--ink) 7%, transparent);
+    background: var(--hover);
     color: var(--ink);
 }
-button.primary {
-    background-color: color-mix(in srgb, var(--accent) 10%, transparent);
-    border-color: color-mix(in srgb, var(--accent) 22%, transparent);
-    color: var(--link);
+button.primary,
+button.primary:hover {
+    border-color: var(--go-edge);
+    background: var(--go);
+    background-origin: border-box;
+    box-shadow: var(--go-lift);
+    color: var(--go-ink);
+    font-weight: var(--w-strong);
 }
 button.primary:hover {
-    background-color: color-mix(in srgb, var(--accent) 18%, transparent);
-    border-color: color-mix(in srgb, var(--accent) 38%, transparent);
+    background: var(--go-lit);
+    background-origin: border-box;
 }
 button:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--focus);
     outline-offset: 2px;
-}
-@media (prefers-color-scheme: dark) {
-    button.primary,
-    button.primary:hover {
-        border-color: rgba(44, 36, 24, 0.5);
-        color: #1d160e;
-        font-weight: var(--w-strong);
-        text-shadow: 0 1px 0 rgba(255, 250, 238, 0.26);
-        box-shadow: inset 0 1px 0 rgba(255, 250, 238, 0.2), 0 1px 0 rgba(0, 0, 0, 0.5), 0 2px 5px -2px rgba(0, 0, 0, 0.6);
-    }
-    button.primary {
-        background-color: #b3a794;
-    }
-    button.primary:hover {
-        background-color: #c1b5a1;
-    }
 }
 @keyframes rise {
     from {

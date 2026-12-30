@@ -103,7 +103,7 @@ const hueOf = (name: string): number => {
 export const favicon = (origin: string): HTMLElement => {
     const host = siteOf(origin).replace(/^www\./, "");
     const box = h("span", { class: "fav", text: (host[0] ?? "?").toUpperCase() });
-    box.style.background = `oklch(58% 0.1 ${hueOf(host)})`;
+    box.style.background = `oklch(54% 0.1 ${hueOf(host)})`;
     const image = new Image();
     image.alt = "";
     image.addEventListener("load", () => {

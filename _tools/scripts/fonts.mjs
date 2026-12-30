@@ -80,8 +80,8 @@ const TARGETS = [
         css: "_devices/webext/static/faces.css",
         // Relative, since the popup is a page inside the extension package and the same file opens as dist/preview.html.
         url: "fonts",
-        // The popup sets every line in the app's face, and nothing it shows is code.
-        families: ["public-sans"],
+        // The popup sets its words in the app's face, and a script it asks about, code and all, in its mono.
+        families: ["public-sans", "jetbrains-mono"],
     },
 ];
 

@@ -26,6 +26,7 @@ through [Passwords](../keyring) on this computer.
 - [src/background/policy.ts](src/background/policy.ts): every allow or refuse, with its message.
 - [src/background/mcp.ts](src/background/mcp.ts): the tools the sandbox calls.
 - [src/popup/popup.ts](src/popup/popup.ts): the popup, where every permission is granted.
+- [static/look.css](static/look.css): the app's colours and buttons, as the popup and the Passwords page wear them.
 - [static/manifest.json](static/manifest.json): permissions and content scripts.
 - [PUBLISHING.md](PUBLISHING.md): the store release.
 
@@ -33,5 +34,5 @@ through [Passwords](../keyring) on this computer.
 pnpm turbo run build --filter=./_devices/webext   # dist/, loadable unpacked
 pnpm --filter @intentic/webext test
 pnpm --filter @intentic/webext package            # dist.zip for the store
-pnpm --filter @intentic/webext preview            # the popup in an ordinary tab
+pnpm --filter @intentic/webext preview            # the popup, the page and the overlays in ordinary tabs
 ```

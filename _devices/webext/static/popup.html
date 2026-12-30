@@ -7,106 +7,18 @@
              Preloaded so the first frame is already set in it rather than swapping in a frame later. -->
         <link rel="preload" href="fonts/public-sans-100-900-latin.woff2" as="font" type="font/woff2" crossorigin />
         <link rel="stylesheet" href="faces.css" />
+        <link rel="stylesheet" href="look.css" />
         <style>
-/* The app's own materials, stated rather than imported: the popup ships alone and loads nothing from a network.
-   Light is the app's paper (_editor/ui/src/styles/semantic-colors.css), every surface stirred with the same warm
-   tint. Dark is Sanctum (_editor/web/src/skins/sanctum.css), the look the app opens in on a dark system: warm ash,
-   cream ink, gold rules. The browser's own scheme picks. Change a value here only alongside the app's.
-
-   The popup is an overlay, so its ground is the app's overlay surface (a dialog's fill), not the page canvas. On the
-   near-black canvas the browser's own frame, which the page cannot round or recolour (Brave draws it square, in a
-   cool grey), cut a bright outline around the popup; on the overlay tone it reads as the soft edge every menu has. */
-            :root {
-                color-scheme: light;
-                --tint: oklch(80% 0.11 55);
-                --canvas: color-mix(in oklab, oklch(99% 0.002 65) 97%, var(--tint));
-                --line: color-mix(in oklab, oklch(92% 0.007 65) 92%, var(--tint));
-                --line-strong: color-mix(in oklab, oklch(87% 0.009 65) 89%, var(--tint));
-                --ink: color-mix(in oklab, oklch(23% 0.008 65) 92%, oklch(50% 0.135 48));
-                --title: var(--ink);
-                --muted: color-mix(in oklab, oklch(48% 0.011 65) 88%, oklch(33% 0.085 45));
-                --subtle: color-mix(in oklab, oklch(58% 0.011 65) 78%, oklch(33% 0.085 45));
-                --link: oklch(50% 0.135 48);
-                --accent: oklch(58% 0.16 50);
-                --mark: var(--accent);
-                --ok: oklch(48% 0.12 150);
-                --warn: oklch(46% 0.11 88);
-                --danger: oklch(50% 0.2 27);
-                --hover: color-mix(in oklab, oklch(67% 0.175 55) 7%, transparent);
-                --pill-on: color-mix(in srgb, var(--ink) 8%, transparent);
-                --pill-on-ink: var(--ink);
-                --ask: color-mix(in oklab, oklch(67% 0.175 55) 8%, var(--canvas));
-                --ask-ink: var(--link);
-                --held: color-mix(in oklab, var(--warn) 9%, var(--canvas));
-                --down: color-mix(in oklab, var(--danger) 7%, var(--canvas));
-                --field: color-mix(in oklab, oklch(96% 0.005 65) 94%, var(--tint));
-                --field-edge: inset 0 0 0 1px var(--line-strong);
-                --knob-on: #fff;
-                --focus: var(--accent);
-                --radius-control: 8px;
-                --radius-logo: 6px;
-                --w-normal: 400;
-                --w-medium: 500;
-                --w-strong: 600;
-            }
-            @media (prefers-color-scheme: dark) {
-                :root {
-                    color-scheme: dark;
-                    /* Sanctum's dialog fill (--sanctum-overlay): halfway between its card and its raised stone. */
-                    --canvas: color-mix(in oklab, oklch(23% 0.008 65) 50%, oklch(30% 0.009 65));
-                    --line: rgba(201, 160, 92, 0.13);
-                    --line-strong: rgba(201, 160, 92, 0.24);
-                    --ink: #efe3cd;
-                    --title: oklch(98% 0.003 65);
-                    --muted: #b7a68d;
-                    --subtle: #9c8b73;
-                    --link: #e5c489;
-                    --accent: oklch(70% 0.15 55);
-                    --mark: #c9a05c;
-                    --ok: oklch(68% 0.062 148);
-                    --warn: oklch(78% 0.075 82);
-                    --danger: oklch(66% 0.095 30);
-                    --hover: rgba(239, 227, 205, 0.05);
-                    --pill-on: oklch(35% 0.011 65);
-                    --pill-on-ink: var(--title);
-                    --ask: color-mix(in oklab, #c9a05c 10%, var(--canvas));
-                    --ask-ink: #e5c489;
-                    --held: color-mix(in oklab, var(--warn) 10%, var(--canvas));
-                    --down: color-mix(in oklab, var(--danger) 10%, var(--canvas));
-                    --field: color-mix(in oklab, oklch(16% 0.007 65) 70%, black);
-                    --field-edge: inset 0 1px 3px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(201, 160, 92, 0.12);
-                    --knob-on: oklch(16% 0.007 65);
-                    --focus: #e5c489;
-                    --radius-control: 5px;
-                    --radius-logo: 5px;
-                    /* Dark writes lighter than light does, so the two read as the same weight (the app's tokens.css). */
-                    --w-normal: 300;
-                    --w-medium: 400;
-                    --w-strong: 500;
-                }
-            }
-
-            * {
-                box-sizing: border-box;
-            }
+/* The popup's shapes. What they are made of, and its buttons, are look.css. */
             html {
                 width: 380px;
                 overflow: hidden;
                 background: var(--canvas);
             }
             body {
-                margin: 0;
-                color: var(--ink);
                 background: var(--canvas);
-                font: var(--w-normal) 13px/1.45 "Public Sans", system-ui, "Segoe UI", -apple-system, Roboto, sans-serif;
-                -webkit-font-smoothing: antialiased;
-            }
-            [hidden] {
-                display: none !important;
-            }
-            :focus-visible {
-                outline: 2px solid var(--focus);
-                outline-offset: 2px;
+                font-size: 13px;
+                line-height: 1.45;
             }
             #root:focus {
                 outline: none;
@@ -139,7 +51,7 @@
                 min-height: 0;
                 overflow-y: auto;
                 scrollbar-width: thin;
-                scrollbar-color: var(--line-strong) transparent;
+                scrollbar-color: var(--scroll) transparent;
             }
 
             header {
@@ -247,7 +159,7 @@
                 bottom: 0;
                 height: 2px;
                 border-radius: 2px 2px 0 0;
-                background: var(--mark);
+                background: var(--accent);
             }
             .tab:focus-visible {
                 outline-offset: -4px;
@@ -288,111 +200,10 @@
                 padding: 10px 16px 6px;
             }
 
-/* Buttons, in the app's tiers. Light tints them (primeng.css). Sanctum cuts them as stone: limestone for the
-   committing action, basalt beside it. */
-            .btn {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                gap: 6px;
-                height: 28px;
-                padding: 0 12px;
-                border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent);
-                border-radius: var(--radius-control);
-                background-color: color-mix(in srgb, var(--ink) 7%, transparent);
-                background-image: var(--sheen, none);
-                color: var(--ink);
-                font: inherit;
-                font-size: 12.5px;
-                font-weight: var(--w-medium);
-                white-space: nowrap;
-                cursor: pointer;
-                transition:
-                    background-color 0.15s,
-                    border-color 0.15s;
-            }
-            .btn:hover {
-                background-color: color-mix(in srgb, var(--ink) 12%, transparent);
-                border-color: color-mix(in srgb, var(--ink) 26%, transparent);
-            }
-            .btn.primary {
-                background-color: color-mix(in srgb, var(--accent) 10%, transparent);
-                border-color: color-mix(in srgb, var(--accent) 22%, transparent);
-                color: var(--link);
-            }
-            .btn.primary:hover {
-                background-color: color-mix(in srgb, var(--accent) 18%, transparent);
-                border-color: color-mix(in srgb, var(--accent) 38%, transparent);
-            }
-            .btn.quiet {
-                border-color: transparent;
-                background-color: transparent;
-                background-image: none;
-                box-shadow: none;
-                text-shadow: none;
-                color: var(--muted);
-            }
-            .btn.quiet:hover {
-                border-color: transparent;
-                background-color: var(--hover);
-                color: var(--ink);
-            }
-            .btn.quiet.armed {
-                color: var(--danger);
-                background-color: color-mix(in srgb, var(--danger) 12%, transparent);
-            }
-            .btn:disabled {
-                cursor: default;
-                opacity: 0.5;
-            }
-            .btn svg {
-                width: 12px;
-                height: 12px;
-                flex: none;
-            }
             .btn.small {
                 height: 26px;
                 padding: 0 10px;
                 font-size: 12px;
-            }
-            @media (prefers-color-scheme: dark) {
-                :root {
-                    --sheen: linear-gradient(180deg, rgba(255, 250, 238, 0.04), transparent 48%, rgba(0, 0, 0, 0.12));
-                }
-                .btn:where(:not(.quiet)) {
-                    border-color: rgba(10, 8, 5, 0.7);
-                    background-color: color-mix(in oklab, var(--ink) 9%, #3b342d);
-                    box-shadow:
-                        inset 0 1px 0 rgba(255, 244, 222, 0.1),
-                        0 1px 0 rgba(0, 0, 0, 0.4),
-                        0 2px 5px -2px rgba(0, 0, 0, 0.6);
-                    text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.4);
-                }
-                .btn:where(:not(.quiet)):hover {
-                    border-color: rgba(10, 8, 5, 0.7);
-                    background-color: color-mix(in oklab, var(--ink) 12%, #463e36);
-                }
-                .btn:where(:not(.quiet)):active {
-                    background-color: color-mix(in oklab, var(--ink) 6%, #2c2721);
-                    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
-                }
-                .btn.primary,
-                .btn.primary:hover {
-                    border-color: rgba(44, 36, 24, 0.5);
-                    color: #1d160e;
-                    font-weight: var(--w-strong);
-                    text-shadow: 0 1px 0 rgba(255, 250, 238, 0.26);
-                    box-shadow:
-                        inset 0 1px 0 rgba(255, 250, 238, 0.2),
-                        0 1px 0 rgba(0, 0, 0, 0.5),
-                        0 2px 5px -2px rgba(0, 0, 0, 0.6);
-                }
-                .btn.primary {
-                    background-color: #b3a794;
-                }
-                .btn.primary:hover {
-                    background-color: #c1b5a1;
-                }
             }
             .icon-btn {
                 display: inline-grid;
@@ -402,7 +213,7 @@
                 height: 26px;
                 padding: 0;
                 border: 0;
-                border-radius: var(--radius-control);
+                border-radius: 8px;
                 background: transparent;
                 color: var(--subtle);
                 cursor: pointer;
@@ -515,17 +326,13 @@
             }
             /* Saving sign-ins' one choice beside its Turn on (src/popup/passwords-section.ts). */
             .check {
-                display: flex;
                 gap: 6px;
-                align-items: flex-start;
                 margin-top: 6px;
                 color: var(--muted);
                 font-size: 12px;
-                cursor: pointer;
             }
             .check input {
                 margin: 2px 0 0;
-                accent-color: var(--accent);
             }
             #passwords-extra .sub .btn {
                 height: auto;
@@ -592,7 +399,7 @@
                 flex: none;
                 width: 28px;
                 height: 28px;
-                border-radius: var(--radius-logo);
+                border-radius: 6px;
                 font-size: 13px;
                 font-weight: 700;
                 color: #fff;
@@ -649,7 +456,7 @@
             }
             .row .name {
                 font-weight: var(--w-medium);
-                color: var(--title);
+                color: var(--ink);
             }
             .row .sub {
                 font-size: 11.5px;
@@ -701,7 +508,7 @@
                 padding-left: 31px;
             }
 
-/* Read | Read & act, the app's compact segmented control: no track and no edges, the chosen half lit. */
+/* Read | Read & act, the app's compact segmented control: no track and no edges, the chosen half on a plate. */
             .seg {
                 display: inline-flex;
                 flex: none;
@@ -711,7 +518,7 @@
                 height: 24px;
                 padding: 0 7px;
                 border: 0;
-                border-radius: var(--radius-control);
+                border-radius: 8px;
                 background: transparent;
                 color: var(--subtle);
                 font: inherit;
@@ -727,8 +534,9 @@
                 color: var(--ink);
             }
             .seg button[aria-checked="true"] {
-                background: var(--pill-on);
-                color: var(--pill-on-ink);
+                background: var(--pick);
+                box-shadow: var(--pick-lift);
+                color: var(--pick-ink);
                 cursor: default;
             }
 
@@ -753,7 +561,7 @@
                 height: 28px;
                 padding: 0 10px;
                 border: 0;
-                border-radius: var(--radius-control);
+                border-radius: 8px;
                 background: var(--field);
                 box-shadow: var(--field-edge);
                 color: var(--ink);
@@ -855,7 +663,8 @@
                 font-size: 11.5px;
             }
             .log .raw {
-                font-family: ui-monospace, "Cascadia Code", Menlo, monospace;
+                font-family: var(--mono);
+                font-feature-settings: var(--mono-features);
                 font-size: 11px;
             }
 
@@ -885,7 +694,7 @@
             }
             .steps li::before {
                 content: counter(step);
-                color: var(--mark);
+                color: var(--accent);
                 font-weight: var(--w-strong);
                 font-variant-numeric: tabular-nums;
             }
@@ -904,7 +713,7 @@
                 height: 16px;
                 margin: 0;
                 border-radius: 999px;
-                background: var(--line-strong);
+                background: var(--switch-off);
                 appearance: none;
                 cursor: pointer;
                 transition: background-color 0.15s;
@@ -977,10 +786,11 @@
                 margin: 6px 0 0;
                 padding: 8px;
                 overflow: auto;
-                border-radius: var(--radius-control);
+                border-radius: 8px;
                 background: var(--field);
                 box-shadow: var(--field-edge);
-                font: 11px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace;
+                font: 11px/1.45 var(--mono);
+                font-feature-settings: var(--mono-features);
                 white-space: pre;
                 tab-size: 4;
             }
@@ -1032,7 +842,6 @@
                 .wait > .badge {
                     animation: none;
                 }
-                .btn,
                 .seg button,
                 .switch input,
                 .switch input::after {

@@ -141,20 +141,19 @@ https://intentic.dev/docs/your-browser
 | Asset | Size | Status |
 | --- | --- | --- |
 | Store icon | 128×128 PNG | `static/icons/icon-128.png` — the product's own lotus, rendered from the shared lotus in `_site/site/src/components/ornaments.ts` (`pnpm --filter @intentic/webext icons`) |
-| Screenshot 1 | 1280×800 | `assets/store/popup-1280x800.png` — the popup, paired, three sites allowed, one request waiting |
-| Screenshot 2 | 1280×800 | `assets/store/banner-1280x800.png` — intentic.dev/pricing with the action banner up. The banner is `flashBanner` from `src/page/overlay.ts` run in a real page, and the message is the exact string `click` announces, so it shows what a user sees; the click behind it was a navigation, not a paired agent. Retake it from a live session when there is one |
-| Small promo tile | 440×280 | **Required and ready:** `assets/store/promo-440x280.png`, regenerated with `pnpm --filter @intentic/webext store-assets` |
+| Screenshot 1 | 1280×800 | `assets/store/popup-1280x800.png` — the popup, paired, three sites allowed, one request waiting, in front of the app's dusk |
+| Screenshot 2 | 1280×800 | `assets/store/banner-1280x800.png` — intentic.dev/pricing with the action banner up. The banner is `flashBanner` from `src/page/overlay.ts` run in a real page, and the message is the exact string `click` announces, so it shows what a user sees; there was no paired agent behind it |
+| Small promo tile | 440×280 | **Required and ready:** `assets/store/promo-440x280.png` |
 
-The first screenshot is generated from this repository, so it can be retaken whenever the popup changes:
+All three are taken by one script, so they can be retaken whenever the popup, the banner or the site changes. The
+second loads intentic.dev, so it needs the network:
 
 ```sh
 pnpm --filter @intentic/webext build
-pnpm --filter @intentic/webext preview          # → dist/store-shot.html, exactly 1280×800
-(cd _devices/webext/dist && python3 -m http.server 8791)
-# capture http://127.0.0.1:8791/store-shot.html at a 1280×800 viewport
+pnpm --filter @intentic/webext store-assets
 ```
 
-It renders the REAL popup in an iframe against a backdrop — not a mockup — which is how the invisible
+It shows the REAL popup in an iframe and the real banner on the real site, not mockups, which is how the invisible
 primary buttons were found before anybody installed it.
 
 ## Distribution

@@ -68,7 +68,8 @@ for (const [file, budget] of Object.entries(BUDGETS)) {
 }
 
 // An unexpected file in dist/ is uploaded to the store as-is: a stray source map or scratch file ships to users.
-// `fonts/` and `faces.css` are the app's own face for the popup (Public Sans, ~45 kB), from _tools/scripts/fonts.mjs.
+// `fonts/` and `faces.css` are the app's own faces for the popup (Public Sans, and JetBrains Mono for a script's code,
+// ~100 kB together), from _tools/scripts/fonts.mjs.
 const EXPECTED = new Set([
     "background.js",
     "pair-bridge.js",
@@ -78,6 +79,7 @@ const EXPECTED = new Set([
     "popup.js",
     "popup.html",
     "faces.css",
+    "look.css",
     "fonts",
     "manifest.json",
     "icons",

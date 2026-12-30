@@ -7,6 +7,7 @@ import {
     isUsernameField,
     pageTitleForCapture,
 } from "./password-heuristics.js";
+import { OVERLAY_MATERIALS } from "../page/overlay.js";
 
 type BgCaptureResult =
     | { ok: true; type: "capture"; outcome: "saved" | "updated"; name?: string; title?: string; at: number }
@@ -118,17 +119,13 @@ const showToast = (host: string, username: string | undefined, saved: BgCaptureR
     root.setAttribute("role", "status");
     const shadow = root.attachShadow({ mode: "closed" });
     const style = document.createElement("style");
-    style.textContent = `
-:host { all: initial; position: fixed; right: 16px; bottom: 16px; z-index: 2147483646; font: 13px/1.4 system-ui, sans-serif; }
-.panel {
-  max-width: 320px; padding: 10px 12px; border-radius: 10px;
-  background: light-dark(#fff, #1e1e1e); color: light-dark(#1a1a1a, #efe3cd);
-  box-shadow: 0 4px 20px rgb(0 0 0 / 0.18);
-}
-.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.btn { border: 0; background: transparent; color: light-dark(#005cc5, #e5c489); cursor: pointer; font: inherit; padding: 0; }
-.btn:hover { text-decoration: underline; }
-@media (prefers-reduced-motion: reduce) { .panel { transition: none; } }
+    style.textContent = `${OVERLAY_MATERIALS}
+:host { position: fixed; right: 16px; bottom: 16px; z-index: 2147483646; }
+.panel { max-width: 320px; padding: 12px 14px; overflow-wrap: anywhere; }
+.row { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin-top: 4px; }
+.btn { all: initial; color: var(--link); cursor: pointer; font: var(--w-medium) 12.5px/1.45 "Public Sans", system-ui, "Segoe UI", -apple-system, Roboto, sans-serif; }
+.btn:hover { text-decoration: underline; text-underline-offset: 2px; }
+.btn:focus-visible { border-radius: 3px; outline: 2px solid var(--focus); outline-offset: 2px; }
 `;
     const panel = document.createElement("div");
     panel.className = "panel";
@@ -267,21 +264,21 @@ const openFillUi = (anchor: HTMLInputElement, items: { name: string; title: stri
     fillRoot = document.createElement("div");
     const shadow = fillRoot.attachShadow({ mode: "closed" });
     const style = document.createElement("style");
-    style.textContent = `
-:host { all: initial; position: absolute; z-index: 2147483645; font: 12px/1.3 system-ui, sans-serif; }
-.menu {
-  min-width: 200px; margin-top: 4px; padding: 4px 0; border-radius: 8px;
-  background: light-dark(#fff, #1e1e1e); color: light-dark(#1a1a1a, #efe3cd);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
+    style.textContent = `${OVERLAY_MATERIALS}
+:host { position: absolute; z-index: 2147483645; }
+.panel { min-width: 200px; margin-top: 4px; padding: 4px; }
+.item {
+  all: initial; box-sizing: border-box; display: block; width: 100%; padding: 7px 10px; border-radius: 8px; color: var(--ink); cursor: pointer;
+  font: var(--w-normal) 12.5px/1.45 "Public Sans", system-ui, "Segoe UI", -apple-system, Roboto, sans-serif;
 }
-.item { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 8px 12px; cursor: pointer; font: inherit; }
-.item:hover { background: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.08)); }
+.item:hover { background: var(--hover); }
+.item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 `;
     const rect = anchor.getBoundingClientRect();
     fillRoot.style.left = `${rect.left + window.scrollX}px`;
     fillRoot.style.top = `${rect.bottom + window.scrollY}px`;
     const menu = document.createElement("div");
-    menu.className = "menu";
+    menu.className = "panel";
     for (const item of items) {
         const user = item.username ?? item.title;
         const btn = document.createElement("button");
@@ -301,9 +298,14 @@ const pickFill = async (name: string, anchor: HTMLInputElement): Promise<void> =
     closeFillUi();
     const wait = document.createElement("div");
     wait.setAttribute("role", "status");
-    wait.textContent = "Confirm on your computer…";
-    wait.style.cssText =
-        "position:fixed;bottom:16px;right:16px;z-index:2147483647;padding:10px 14px;border-radius:8px;background:#111;color:#fff;font:13px system-ui;";
+    wait.style.cssText = "all:initial;position:fixed;right:16px;bottom:16px;z-index:2147483647;";
+    const shadow = wait.attachShadow({ mode: "closed" });
+    const style = document.createElement("style");
+    style.textContent = `${OVERLAY_MATERIALS}.panel { padding: 12px 14px; }`;
+    const panel = document.createElement("div");
+    panel.className = "panel";
+    panel.textContent = "Confirm on your computer…";
+    shadow.append(style, panel);
     document.documentElement.append(wait);
     const response = await send<BgFill>({ channel: "passwords", type: "fill", name }).finally(() => wait.remove());
     if (!response.ok) {

@@ -42,7 +42,7 @@ const DOS_DATE = 0x00_21; // 1980-01-01: the DOS epoch, and the only date a repr
 
 // Preview surfaces (preview.mjs) live in dist/ for their relative `popup.js` but must never reach a store; named
 // explicitly so no real asset can trip a pattern.
-const files = walk(dist).filter((path) => !["preview.html", "store-shot.html"].includes(relative(dist, path)));
+const files = walk(dist).filter((path) => !["preview.html", "passwords-preview.html", "overlays-preview.html"].includes(relative(dist, path)));
 if (files.length === 0) {
     console.error(`nothing in ${dist}: run the build first`);
     process.exit(1);

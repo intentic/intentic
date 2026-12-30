@@ -1,10 +1,14 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { askConfirm, flashBanner, OVERLAY_LOOK } from "../src/page/overlay.ts";
 
-// The popup, opened in an ordinary tab for design work and store screenshots: the same popup.js/popup.html the
-// extension ships, `chrome` replaced by a stub, so a wiring bug still shows. Not shipped: pack.mjs excludes it by name.
-// pnpm --filter @intentic/webext build && node _devices/webext/scripts/preview.mjs → dist/preview.html, to open in any
-// browser
+// Everything the extension draws, opened in an ordinary tab for design work and store pictures: the same scripts and
+// pages it ships, `chrome` replaced by a stub, so a wiring bug still shows. Not shipped: pack.mjs excludes them by name.
+// pnpm --filter @intentic/webext build && node _devices/webext/scripts/preview.mjs, then serve dist/ and open
+// - preview.html: the popup
+// - passwords-preview.html: the Passwords page
+// - overlays-preview.html: what it draws in a page. #banner (what the agent did), #ask (its question), and Passwords'
+//   #fill (the offer under a field), #confirm (waiting on the computer), #saved (after a sign-in)
 
 const here = import.meta.dirname;
 const dist = join(here, "..", "dist");
@@ -20,7 +24,7 @@ const scopes = { read: "on", act: "on", screenshot: "off", cookies: "off", scrip
 // Sample logos, as a sandbox's daemon hands them over: image data URLs (an owner's upload, or a preset SVG).
 const svgLogo = (fill, body) =>
     `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="${fill}"/>${body}</svg>`)}`;
-const LOGO = svgLogo("#2a1f14", '<path d="M16 6c3 4.3 4.6 8 4.6 11.4 0 3-1.5 5.6-4.6 7.6-3.1-2-4.6-4.6-4.6-7.6C11.4 14 13 10.3 16 6z" fill="#e07b27"/>');
+const LOGO = svgLogo("#141926", '<path d="M16 6c3 4.3 4.6 8 4.6 11.4 0 3-1.5 5.6-4.6 7.6-3.1-2-4.6-4.6-4.6-7.6C11.4 14 13 10.3 16 6z" fill="#e07b27"/>');
 const LOGO_2 = svgLogo("#1d3b5c", '<path d="M8 22 14 10l4 7 3-4 4 9z" fill="#8fc1ff"/>');
 const working = {
     sandboxes: [{ url: SANDBOX, name: "intentic", link: "open", scopes, agentWindowOpen: true, logo: LOGO }],
@@ -222,41 +226,96 @@ const html = readFileSync(join(dist, "popup.html"), "utf8").replace(
 );
 writeFileSync(join(dist, "preview.html"), html);
 
-// The store shot: the same popup at the exact 1280×800 a listing needs, in an iframe so a reviewer sees the real
-// popup, not an artist's impression.
-// Screenshot at 1280×800, or: (cd dist && python3 -m http.server 8791), capture http://127.0.0.1:8791/store-shot.html
-const shot = `<!doctype html>
+// The Passwords page, as it opens for somebody whose browser saves nothing yet. #done answers that saving is on.
+const passwordsPage = {
+    passwords: STATES.saving.passwords,
+    nudge: "no-native",
+};
+const passwordsStub = `<script>
+const state = ${JSON.stringify(passwordsPage)};
+if (location.hash === "#done") {
+    state.passwords = ${JSON.stringify(working.passwords)};
+}
+window.chrome = {
+    runtime: { id: "preview", sendMessage: async (message) => (message.type === "passwords-page" ? state : { ok: true }) },
+    permissions: { request: async () => false, contains: async () => false },
+};
+</script>`;
+writeFileSync(
+    join(dist, "passwords-preview.html"),
+    readFileSync(join(dist, "passwords.html"), "utf8").replace(
+        '<script src="passwords-page.js"></script>',
+        `${passwordsStub}\n        <script src="passwords-page.js"></script>`,
+    ),
+);
+
+// What it draws in other people's pages, over a sign-in that is nobody's: the agent's banner and question are the very
+// functions it injects, Passwords' three are its content script answering the form.
+const overlays = `<!doctype html>
 <html lang="en">
     <head>
         <meta charset="utf-8" />
-        <title>Intentic — store shot</title>
-        <link rel="stylesheet" href="faces.css" />
+        <title>Acme</title>
         <style>
-            html, body { margin: 0; width: 1280px; height: 800px; overflow: hidden; }
-            body {
-                display: flex; align-items: center; gap: 72px; padding: 0 90px; box-sizing: border-box;
-                background: radial-gradient(120% 120% at 15% 10%, #15100b 0%, #0c0907 60%);
-                color: #efe3cd; font: 300 16px/1.5 "Public Sans", system-ui, sans-serif;
-            }
-            h1 { font-size: 40px; font-weight: 500; line-height: 1.15; margin: 0 0 18px; letter-spacing: -0.02em; }
-            p { margin: 0 0 14px; color: #b7a68d; max-width: 30ch; font-size: 18px; }
-            b { color: #efe3cd; font-weight: 500; }
-            .accent { color: #f59b3f; }
-            .mark { width: 64px; height: 64px; margin: 0 0 26px; display: block; }
-            iframe { width: 380px; height: 560px; border: 0; border-radius: 14px; background: #fff; box-shadow: 0 30px 80px rgba(0,0,0,.55); }
+            :root { color-scheme: light dark; }
+            body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: light-dark(#eef1f5, #16181c); font: 15px/1.5 system-ui, sans-serif; }
+            form { display: grid; gap: 12px; width: 300px; padding: 28px; border-radius: 10px; background: light-dark(#fff, #202329); }
+            h1 { margin: 0; font-size: 20px; }
+            input, button { font: inherit; padding: 8px 10px; }
         </style>
     </head>
     <body>
-        <div>
-            <img class="mark" src="icons/icon-128.png" alt="" />
-            <h1>Your agent,<br /><span class="accent">in your browser.</span></h1>
-            <p>It works on the sites <b>you allow</b> — one at a time, granted here, revoked in Chrome.</p>
-            <p>It works in <b>a window of its own</b>, behind yours: every action is drawn on its page, and anything that spends money or deletes something asks you first.</p>
-            <p>Pause it in one click.</p>
-        </div>
-        <iframe src="preview.html" title="The extension's popup"></iframe>
+        <form onsubmit="event.preventDefault()">
+            <h1>Sign in to Acme</h1>
+            <input type="email" name="email" autocomplete="username" aria-label="Email" value="ada@example.com" />
+            <input type="password" name="password" autocomplete="current-password" aria-label="Password" />
+            <button type="submit">Sign in</button>
+        </form>
+        <script>
+            const answers = {
+                "never-list": [],
+                candidates: { ok: true, type: "candidates", items: [{ name: "a", title: "Acme", username: "ada@example.com" }, { name: "b", title: "Acme", username: "ops@example.com" }] },
+                capture: { ok: true, type: "capture", outcome: "saved", name: "a", at: Date.now() },
+            };
+            // A fill waits for the person's yes on the computer, which never comes here.
+            window.chrome = {
+                runtime: {
+                    sendMessage: (message) => (message.type === "fill" ? new Promise(() => undefined) : Promise.resolve(answers[message.type])),
+                    onMessage: { addListener: () => undefined },
+                },
+                extension: { inIncognitoContext: false },
+            };
+            // The offer's menu sits in a closed shadow root, which only the preview opens, to press a line of it.
+            const attach = Element.prototype.attachShadow;
+            const roots = [];
+            Element.prototype.attachShadow = function (options) {
+                const root = attach.call(this, options);
+                roots.push(root);
+                return root;
+            };
+        </script>
+        <script src="passwords.js"></script>
+        <script>
+            const look = ${JSON.stringify(OVERLAY_LOOK)};
+            const field = document.querySelector("input[type=password]");
+            const draw = {
+                banner: () => (${flashBanner})('The agent clicked "Pricing"', look),
+                ask: () => (${askConfirm})('Your agent wants to click "Merge pull request". Allow it?', 600_000, "preview", look),
+                fill: () => field.focus(),
+                confirm: () => {
+                    field.focus();
+                    setTimeout(() => roots.at(-1).querySelector("button").click(), 100);
+                },
+                saved: () => {
+                    field.value = "not a password";
+                    document.querySelector("form button").click();
+                },
+            };
+            (draw[location.hash.slice(1)] ?? draw.banner)();
+        </script>
     </body>
 </html>`;
-writeFileSync(join(dist, "store-shot.html"), shot);
+writeFileSync(join(dist, "overlays-preview.html"), overlays);
 console.log("dist/preview.html: the popup at its real 380px width.");
-console.log("dist/store-shot.html: the listing screenshot, at 1280x800.");
+console.log("dist/passwords-preview.html: the Passwords page.");
+console.log("dist/overlays-preview.html: what it draws in a page.");
