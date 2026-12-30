@@ -1,19 +1,19 @@
 /// WHICH OF THE FOLDERS HERE IS THE BROWSER'S.
 ///
 /// What the browser keeps has two halves: a folder in here, and what the app keeps of it in the home (`_editor/desktop-app`,
-/// browser/engine/vault.rs). They change places together or not at all. So every state of the two has a name, and this half
-/// says which one it is:
+/// browser/engine/vault.rs). They have to be of one state. So every state has a name, and this half alone says which one is:
 ///
 /// - `profile` is what the browser has, and `now` holds the name of that;
 /// - `next-<name>` takes its place as the app starts the next time. That it is there is the decision, made in one step;
 /// - `before-<name>` was in that place until then, and is kept for a week.
 ///
-/// The app asks as it starts and is told the names ([[settle_vault]]). It has its half ready under the same ones, and does the
-/// same with it. Either can be cut off anywhere: the next start goes on from there.
+/// The app has a folder for each state, under the same names, and never makes one into another. It asks as it starts which one
+/// is ([[settle_vault]]), and says it whenever it wants the browser started or a backup made: that is done in the state that is,
+/// and in no other ([[agrees_with]]). What is of no state any more it deletes, and so is told of none that could come back.
 namespace base
 
 /// What this PC began with.
-const FIRST_STATE: str = "first"
+pub const FIRST_STATE: str = "first"
 /// How the name of a state begins that nothing is in. Once it was the browser's for a while that is not so any more, and what
 /// is kept of it has the rest of its name ([[left_as]]).
 const EMPTY_STATE: str = "none-"
@@ -22,11 +22,15 @@ const EMPTY_STATE: str = "none-"
 const BEFORE_FOR_MS: u64 = 7 * 86_400_000
 const BEFORE_SINCE: str = "$VAULT/kept-since"
 
+/// There while the disk may not have all that changed places here. A power cut takes both.
+const UNSURE: str = "/run/os/vault-unsure"
+
 /// When that began, and whether the clock had been set by a time server by then.
 @derive(std.Json) pub struct Since { at: u64, right: bool }
 
 /// What the app is told: the state that is, whether it is an empty one, and the one it can go back to, or no name. And whether
-/// a backup is on its way in or out still, asked for by an app that has ended meanwhile: what comes in has no state yet.
+/// something is `doing` still: a backup on its way in or out, asked for by an app that has ended meanwhile, or what the disk
+/// does not have for certain yet. Then a name that is not said here may be one all the same.
 @derive(std.Json) pub struct Settled { is: str, empty: bool, before: str, doing: bool }
 
 /// A name the app may give a state. It is as good as random, so no two are the same.
@@ -47,32 +51,56 @@ priv fn all_named(kind: str) -> Vec<str> needs { Kernel } fails { std.os.Errno }
 /// The one there is, or no name.
 pub fn state_named(kind: str) -> str needs { Kernel } fails { std.os.Errno } { let all = all_named(kind)?; if all.len() == 0 { "" } else { all[0].clone() } }
 
+/// An error once the app that asked is gone: another may be there by now, which was told how things are and works with that.
+/// Looked at with `places` held, before anything is decided.
+priv fn still_asks(app: i32) needs { Kernel } fails { std.os.Errno } {
+    let ep = epoll()?
+    defer close(ep)
+    epoll_add(ep, app, 0)?
+    if epoll_wait(ep, 0).len() > 0 { fail std.os.Errno { code: std.os.ESRCH } }
+}
+
 /// Before the app reads what it keeps, and the browser starts: what is to be its folder from now on becomes it.
-pub fn settle_vault() -> Settled needs { Kernel } fails { std.os.Errno } {
+pub fn settle_vault(app: i32) -> Settled needs { Kernel } fails { std.os.Errno } {
     let places = open_lock("places", true)?
     defer close(places)
+    still_asks(app)?
     // One that ends just now waits for the lock this has, and is what comes next.
     let doing = try open_lock("doing", false)
     if doing is .Ok(fd) { clear_away(); close(fd) }
     let (profile, next) = ("$VAULT/profile", state_named("next")?)
     if next != "" {
         browser_is_gone()?
-        if there_is(profile) {
+        let was = state_now()?
+        // One that the browser never ran in is one all the same: the app may have something of it.
+        if !is_there(profile)? && was != next && !all_named("before")?.contains(left_as(was)) { new_folder("profile")? }
+        if is_there(profile)? {
             for old in all_named("before")? { put_aside("before-$old")? }
-            for name in STAYS { if exists("$profile/$name") && !exists("$VAULT/next-$next/$name") { rename("$profile/$name", "$VAULT/next-$next/$name")? } }
+            for name in STAYS { if is_there("$profile/$name")? && !is_there("$VAULT/next-$next/$name")? { rename("$profile/$name", "$VAULT/next-$next/$name")? } }
             if next.starts_with(EMPTY_STATE) { put_aside("profile")? } else {
                 save_file(BEFORE_SINCE, std.json.encode(since_now()), 0o600)?
-                rename(profile, "$VAULT/before-${left_as(state_now()?)}")?
+                changes_places("profile", "before-${left_as(was)}")?
             }
             // Never the name of the new one while the old one is there still.
             sync_disk_of(VAULT)?
         }
         save_file("$VAULT/now", next, 0o600)?
-        rename("$VAULT/next-$next", profile)?
-        settled_on_disk()
+        // And never the new one under the name of the old.
+        sync_disk_of(VAULT)?
+        changes_places("next-$next", "profile")?
     }
+    let (is, before) = (state_now()?, before_now()?)
+    let kept = is_on_disk()
+    Settled { empty: is.starts_with(EMPTY_STATE), is, before, doing: doing is .Err(_) || !kept }
+}
+
+/// An error unless what the app has open is of the state that is, and nothing on the way to another one was cut off. Whoever
+/// asks holds `places` until it is done with what is in there.
+pub fn agrees_with(state: str) needs { Kernel } fails { std.os.Errno } {
     let is = state_now()?
-    Settled { empty: is.starts_with(EMPTY_STATE), is, before: before_now()?, doing: doing is .Err(_) }
+    if state == is && (is_there("$VAULT/profile")? || state_named("next")? == "") { return () }
+    warn("browser", "the app has what it keeps from $state, and this is $is")
+    fail std.os.Errno { code: EINVAL }
 }
 
 /// What a state is called from when it is left.
@@ -85,15 +113,24 @@ priv fn state_now() -> str needs { Kernel } fails { std.os.Errno } {
     name
 }
 
-/// Has the disk keep what is decided. That it cannot say so is no error by now: the other half has to follow all the same, and
-/// after a power cut both are as they were.
-priv fn settled_on_disk() needs { Kernel } { sync_disk_of(VAULT) catch { std.os.Errno { code } => warn("browser", "the disk may not have it all yet: ${errno_text(code)}") } }
+priv fn changes_places(from: str, to: str) needs { Kernel } fails { std.os.Errno } {
+    save_file(UNSURE, "", 0o600)?
+    rename("$VAULT/$from", "$VAULT/$to")?
+}
+
+/// Whether the disk has all that is decided. That it cannot say so is no error by then: after a power cut it is as it was.
+priv fn is_on_disk() -> bool needs { Kernel } {
+    // It may take long when others write much, so not for nothing.
+    if !there_is(UNSURE) { return true }
+    try { sync_disk_of(VAULT)?; unlink(UNSURE)? } catch { std.os.Errno { code } => { warn("browser", "the disk may not have it all yet: ${errno_text(code)}"); return false } }
+    true
+}
 
 /// The one that is just ending still writes. The app gave it a while already, and gives the next one 15 s to be up.
 priv fn browser_is_gone() needs { Kernel } fails { std.os.Errno } {
     let until = now_ms() + 4000
     let tries: u64 = 0
-    while exists("$BROWSERS_PART/cgroup.events") && !stands("populated 0") {
+    while there_is("$BROWSERS_PART/cgroup.events") && !stands("populated 0") {
         if now_ms() > until {
             if tries == 3 { fail std.os.Errno { code: EBUSY } }
             let _ = try_put("$BROWSERS_PART/cgroup.kill", "1")
@@ -106,50 +143,52 @@ priv fn browser_is_gone() needs { Kernel } fails { std.os.Errno } {
 
 /// What came back and is all there now is the browser's from the next start on. Not while something else is to be that: it may
 /// have taken part of the place already. An error is said only while nothing is decided, for the app drops its half then.
-pub fn comes_next(name: str) needs { Kernel } fails { std.os.Errno } {
+pub fn comes_next(name: str, app: i32) needs { Kernel } fails { std.os.Errno } {
     let places = open_lock("places", true)?
     defer close(places)
-    if name == left_as(state_now()?) || all_named("before")?.contains(name) { fail std.os.Errno { code: EEXIST } }
+    still_asks(app)?
     if state_named("next")? != "" { fail std.os.Errno { code: EBUSY } }
+    if name == left_as(state_now()?) || all_named("before")?.contains(name) { fail std.os.Errno { code: EEXIST } }
     // It has to be on the disk before its name is.
     sync_disk_of(VAULT)?
-    rename("$VAULT/next.new", "$VAULT/next-$name")?
-    settled_on_disk()
+    changes_places("next.new", "next-$name")?
+    let _ = is_on_disk()
 }
 
 /// The other way round: what was before is next.
-pub fn take_back() needs { Kernel } fails { No } {
+pub fn take_back(app: i32) needs { Kernel } fails { No } {
     let doing = held("doing", false)?
     defer close(doing)
     let places = held("places", true)?
     defer close(places)
     try {
+        still_asks(app)?
+        if state_named("next")? != "" { fail std.os.Errno { code: EBUSY } }
         let before = before_now()?
         if before == "" { fail std.os.Errno { code: ENOENT } }
-        if state_named("next")? != "" { fail std.os.Errno { code: EBUSY } }
-        rename("$VAULT/before-$before", "$VAULT/next-$before")?
+        changes_places("before-$before", "next-$before")?
     } catch { std.os.Errno { code } => fail in_short(code) }
-    settled_on_disk()
+    let _ = is_on_disk()
 }
 
 /// Nothing of what it keeps is on this PC once it has started again.
-pub fn empty_vault() needs { Kernel } fails { No } {
+pub fn empty_vault(app: i32) needs { Kernel } fails { No } {
     let doing = held("doing", false)?
     defer close(doing)
-    try { new_folder("next.new")?; comes_next("$EMPTY_STATE${hex(random(16))}")? } catch { std.os.Errno { code } => fail in_short(code) }
+    try { new_folder("next.new")?; comes_next("$EMPTY_STATE${hex(random(16))}", app)? } catch { std.os.Errno { code } => fail in_short(code) }
 }
 
 /// An empty folder of the browser's in here, in place of whatever had its name.
 pub fn new_folder(name: str) needs { Kernel } fails { std.os.Errno } {
     make_vault()?
-    if exists("$VAULT/$name") { put_aside(name)? }
-    mkdir("$VAULT/$name", 0o700)?
+    if is_there("$VAULT/$name")? { put_aside(name)? }
+    mkdir_new("$VAULT/$name", 0o700)?
     chown("$VAULT/$name", BROWSER, BROWSER)?
 }
 
 // ---- for a week
 
-/// The state it can go back to, or no name. One whose week is over goes.
+/// The state it can go back to, or no name. One whose week is over goes, and is one until it has.
 pub fn before_now() -> str needs { Kernel } fails { std.os.Errno } {
     let before = state_named("before")?
     if before == "" { return "" }
@@ -157,12 +196,16 @@ pub fn before_now() -> str needs { Kernel } fails { std.os.Errno } {
     let now = since_now()
     match week_of(since, now.at, now.right) {
         .Going => before
-        .Over => { throw_away("before-$before"); "" }
+        .Over => { put_aside("before-$before") catch { std.os.Errno { code } => { warn("browser", "what was before is there still: ${errno_text(code)}"); return before } }; "" }
         .Anew => { let _ = try save_file(BEFORE_SINCE, std.json.encode(now), 0o600); before }
     }
 }
 
-priv fn since_now() -> Since needs { Kernel } { Since { at: clock_ns(0) / 1_000_000, right: exists("/run/os/clock.json") } }
+priv fn since_now() -> Since needs { Kernel } {
+    // In this order: the clock may be set right in between.
+    let right = exists("/run/os/clock.json")
+    Since { at: clock_ns(0) / 1_000_000, right }
+}
 
 @derive(std.Eq) pub enum Week { Going, Over, Anew }
 
@@ -177,7 +220,8 @@ pub fn week_of(since: Option<Since>, now: u64, right: bool) -> Week {
 // ---- what these are made of
 
 /// One of a few locks: `doing` is whose backup it is, for as long as that takes; `places` is held while folders of the vault
-/// change places, which is no time at all; `screen` and `paper` are the key's (control/serve.blood, disk/keys.blood).
+/// change places, which is no time at all; `still` is had by whoever has the browser stand still, or go on again; `screen` and
+/// `paper` are the key's (control/serve.blood, disk/keys.blood).
 pub fn open_lock(name: str, waits: bool) -> i32 needs { Kernel } fails { std.os.Errno } {
     let fd = open("/run/os/vault-$name", O_RDWR | O_CREAT, 0o600)?
     let _ = Kernel.w6(73, fd.to_u64(), if waits { 2 } else { 6 }, 0, 0, 0, 0) catch { std.os.Errno { code } => { close(fd); fail std.os.Errno { code } } }
@@ -190,8 +234,9 @@ pub fn held(name: str, waits: bool) -> i32 needs { Kernel } fails { No } { open_
 /// leaves of it goes at the next start ([[tidy_vault]]).
 pub fn put_aside(name: str) needs { Kernel } fails { std.os.Errno } {
     let old = if name.starts_with("old-") { name.clone() } else { "old-${hex(random(8))}" }
-    if old != name { rename("$VAULT/$name", "$VAULT/$old")? }
-    let f = fork_into(-1, 0)?
+    if old != name { if name == "profile" || name.starts_with("before-") { changes_places(name, old)? } else { rename("$VAULT/$name", "$VAULT/$old")? } }
+    // From here on it is gone for everybody, whether or not it is deleted now.
+    let f = fork_into(-1, 0) catch { std.os.Errno { code } => { warn("browser", "$old is deleted later: ${errno_text(code)}"); return () } }
     if f.pid == 0 {
         close_from(3)
         let _ = try exec("/usr/bin/rm", ["rm", "-rf", "$VAULT/$old"], ["PATH=/usr/bin"])

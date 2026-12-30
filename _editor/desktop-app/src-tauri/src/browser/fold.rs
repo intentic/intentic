@@ -49,10 +49,7 @@ pub struct Folds {
 
 impl Folds {
     pub fn load(file: PathBuf) -> Self {
-        let known = std::fs::read(&file)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+        let known = super::history::read(&file).unwrap_or_default();
         Folds { file, known }
     }
 

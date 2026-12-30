@@ -2,6 +2,7 @@
 //! changed by nothing here, which every layer may ask (layers.json); what the system does and can be told to do is os.rs's.
 
 use std::ffi::OsStr;
+use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -22,9 +23,13 @@ impl Image {
         }
     }
 
-    /// This computer runs Intentic OS: the record is there, as `ic os` itself decides.
+    /// This computer runs Intentic OS: the record is there, as `ic os` itself decides. Where there is no telling, it does if
+    /// the app is its screen.
     pub fn present(&self) -> bool {
-        self.release.is_file()
+        match self.release.metadata() {
+            Ok(record) => record.is_file(),
+            Err(error) => error.kind() != ErrorKind::NotFound && kiosk(),
+        }
     }
 }
 

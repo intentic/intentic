@@ -598,7 +598,9 @@
                 "drive": "This drive can't be written to.",
                 "full": "There isn't enough room.",
                 "key": "The recovery key wasn't entered.",
-                "newer": "It comes from a newer Intentic OS. Update this PC first."
+                "newer": "It comes from a newer Intentic OS. Update this PC first.",
+                "unsaved": "Save your changes in open files first.",
+                "working": "Something else is still running on this PC."
             }
         },
         "recovery": {

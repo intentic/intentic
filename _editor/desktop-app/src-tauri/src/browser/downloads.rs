@@ -155,10 +155,7 @@ pub struct Downloads {
 impl Downloads {
     /// What is in `file`; nothing where it cannot be read. One that was on its way as the app ended did not arrive.
     pub fn load(file: PathBuf) -> Self {
-        let mut list: Vec<Download> = std::fs::read(&file)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+        let mut list: Vec<Download> = super::history::read(&file).unwrap_or_default();
         for one in &mut list {
             if one.state == State::Going {
                 one.state = State::Failed;
@@ -287,6 +284,11 @@ impl Downloads {
             .filter(|one| one.private.is_none())
             .collect();
         Some((self.file.clone(), serde_json::to_vec(&kept).ok()?))
+    }
+
+    /// The file does not hold it after all.
+    pub fn not_saved(&mut self) {
+        self.unsaved = true;
     }
 }
 

@@ -494,7 +494,7 @@ pub fn run() {
             browser::engine::renew(app.handle());
             app.manage(browser::sandboxes::Sandboxes::load(app.handle())?);
             app.manage(browser::asking::Asking::default());
-            app.manage(browser::scripts::Scripts::load(app.handle())?);
+            app.manage(browser::scripts::Scripts::load(app.handle()));
             app.manage(terminals::Terminals::default());
             app.manage(badge::Badge::default());
             app.manage(notice::Notices::default());

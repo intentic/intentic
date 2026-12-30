@@ -101,7 +101,7 @@ pub fn hold_quit(app: &AppHandle, code: i32) -> bool {
  * instead (scripts.rs `stop_left_running`). */
 
 /// Quit now: a handed-over setup stops first; everything else carries on by itself.
-pub(super) fn quit_now(app: &AppHandle, code: i32) {
+pub(crate) fn quit_now(app: &AppHandle, code: i32) {
     use crate::commands::SETUP_RUN;
     answered();
     app.state::<crate::handed_setup::HandedSetups>().quitting();

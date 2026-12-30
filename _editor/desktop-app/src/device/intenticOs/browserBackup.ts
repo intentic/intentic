@@ -30,7 +30,7 @@ export interface BrowserBackup {
 export type BrowserBackupVerb = `backUp` | `restore` | `undo` | `remove`;
 
 /** Why one did not work, as far as there is a sentence for it. */
-const WHYS = [`busy`, `damaged`, `drive`, `full`, `key`, `newer`] as const;
+const WHYS = [`busy`, `damaged`, `drive`, `full`, `key`, `newer`, `unsaved`, `working`] as const;
 export type BrowserBackupWhy = (typeof WHYS)[number];
 
 export interface BrowserBackupFailure {

@@ -598,7 +598,9 @@
                 "drive": "Auf dieses Laufwerk kann nicht geschrieben werden.",
                 "full": "Der Platz reicht nicht.",
                 "key": "Der Wiederherstellungsschlüssel wurde nicht eingegeben.",
-                "newer": "Es stammt von einem neueren Intentic OS. Aktualisiere zuerst diesen PC."
+                "newer": "Es stammt von einem neueren Intentic OS. Aktualisiere zuerst diesen PC.",
+                "unsaved": "Speichere zuerst die Änderungen in offenen Dateien.",
+                "working": "Auf diesem PC läuft noch etwas anderes."
             }
         },
         "recovery": {

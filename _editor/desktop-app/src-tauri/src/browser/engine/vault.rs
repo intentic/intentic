@@ -3,23 +3,25 @@
 //! system that makes the file and takes one in (`_hosts/os/base/vault/vault.blood`), sealed with this PC's recovery key.
 //! The app adds what it keeps of the browser itself ([`OURS`]), and says where the file goes and which one comes back.
 //!
-//! So what the browser has is in two halves, and they change together. Each state of the two has a name, and the system says
-//! which one it is (places.blood). The app asks as it starts and brings its own half there ([`settle`]): from what came back
-//! ([`BROUGHT`]), or from what was before ([`BEFORE`]), which stays for a week. What takes room on the disk is done before
-//! anything changes places ([`COMING`]), and from there on the state is [`BETWEEN`]: one that was cut off is gone on with, or
-//! back from.
+//! So what the browser has is in two halves, and they have to be of one state. Each state has a name and a folder here of its
+//! own ([`place`]): what comes back is put into a new one, and what was before stays in its own for a week. None is ever made
+//! into another. The system alone says which is the browser's (places.blood). The app asks as it starts ([`settle`]), reads and
+//! writes in that one until it ends, and says its name whenever it wants the browser started or a backup made, which the system
+//! does in that state and in no other. Where it cannot say, the browser does not start, and nothing of any state is touched.
 
-use super::super::{before_update, downloads, save, Browser};
+use super::super::{before_update, downloads, save, scripts::Scripts, Browser};
 use super::container;
+use crate::onboarding::PREFETCH_RUNS;
+use crate::windows::{quit::quit_now, unsaved::unsaved_windows};
+use crate::{project, scripts};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufRead, ErrorKind, Read, Write};
+use std::io::{self, BufRead, ErrorKind, Read};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, TryLockError};
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
@@ -60,31 +62,28 @@ const STAYS: [&str; 4] = [
     "engine-moved-workspace",
 ];
 
-/// Holds the name of the state this half is in; that of a PC where nothing ever came back is not written down.
-const STATE: &str = "state";
+/// The state a PC begins in. What the app keeps of that one is in the browser's folder itself.
 const FIRST_STATE: &str = "first";
-/// How the name of one begins that nothing is in. What is kept of it once it is left has the rest of the name.
+/// And that of any other in a folder there, by its name.
+const AT: &str = "at-";
+/// How the name of one begins that nothing was in when it began. Its folder has the rest of the name.
 const EMPTY_STATE: &str = "none-";
-/// What it holds while some of what is here is of one state and some of another.
-const BETWEEN: &str = "between";
-/// The folder of a state that came back, and of one that was: these and its name.
-const BROUGHT: &str = "brought-";
-const BEFORE: &str = "before-";
-/// And of the one that takes the place of what is here: all of it at first, and less with each that did.
-const COMING: &str = "coming-";
-/// After the name of one of [`OURS`] in there that this state has not.
-const NONE: &str = ".none";
+/// Everything is in this folder of the session's while the state is not known. Nobody reads it later.
+const NOWHERE: &str = "intentic-browser-nowhere";
 /// What goes into a backup, while one is made.
 const PACK: &str = "pack-";
 
 /// How long the system may take to say which state it is. The browser of before may be ending still.
 const SETTLES_WITHIN: Duration = Duration::from_secs(20);
 
+/// And how long once the app is up without that.
+const SAYS_WITHIN: Duration = Duration::from_secs(120);
+
+/// How long until it is asked again, at first.
+const AGAIN: Duration = Duration::from_secs(5);
+
 /// One at a time: the next one clears away what one before it left among the downloads.
 static MAKING: Mutex<()> = Mutex::new(());
-/// This half is in the state the system is in. Where it is not, the next start makes it so, and a backup of the two would be of
-/// neither.
-static FOLLOWS: AtomicBool = AtomicBool::new(false);
 
 /// A drive that is plugged in, as the command that asks was told of it (os.rs).
 #[derive(Debug)]
@@ -137,17 +136,23 @@ struct Kept {
     key: bool,
 }
 
-/// The state that is, whether nothing is in it, and the one before, or no name.
+/// The state that is, whether nothing was in it when it began, and the one before, or no name.
 #[derive(Debug, Default, Deserialize)]
 struct Settled {
     is: String,
     empty: bool,
     before: String,
-    /// Something that came back may not be whole yet, and has no state.
+    /// One that has no name there yet may still get it.
     doing: bool,
 }
 
-/// The system said no, and why. Any other error leaves open what it did.
+/// When a backup was made, as its label has it.
+#[derive(Debug, Deserialize)]
+struct Made {
+    at: u64,
+}
+
+/// It was not done, and why: the system said so, or could not be asked. Any other error leaves open what it did.
 #[derive(Debug)]
 struct No(String);
 
@@ -177,7 +182,7 @@ struct Backup {
 }
 
 /// Does what is asked. An error is a word the page has a sentence for: `busy`, `damaged`, `drive`, `full`, `key`, `newer`,
-/// or anything else.
+/// `unsaved`, `working`, or anything else.
 pub async fn answer(app: AppHandle, asks: Asks, places: Vec<Place>) -> Result<Value, String> {
     match asks {
         Asks::Kept => {
@@ -242,7 +247,8 @@ fn told<T: DeserializeOwned>(asked: &Value) -> io::Result<T> {
 
 fn told_within<T: DeserializeOwned>(asked: &Value, within: Option<Duration>) -> io::Result<T> {
     let mut line = String::new();
-    let mut system = container::ask(asked)?;
+    let mut system =
+        container::ask(asked).map_err(|error| io::Error::other(No(error.to_string())))?;
     system.get_ref().set_read_timeout(within)?;
     system.read_line(&mut line)?;
     let said: Value = serde_json::from_str(&line)?;
@@ -252,10 +258,18 @@ fn told_within<T: DeserializeOwned>(asked: &Value, within: Option<Duration>) -> 
     Ok(serde_json::from_value(said)?)
 }
 
-fn folder(app: &AppHandle) -> io::Result<PathBuf> {
-    let profile = &app.state::<Browser>().profile;
-    let folder = profile.parent().map(Path::to_path_buf);
-    folder.ok_or_else(|| io::Error::other("the browser has no folder"))
+/// The state that is, for whatever is to be done with it.
+fn state(app: &AppHandle) -> io::Result<String> {
+    let state = app.state::<Browser>().engine.state.clone();
+    state.ok_or_else(|| io::Error::other("the system has not said which it is"))
+}
+
+/// All that is kept in it is on its way to the disk.
+fn saved(app: &AppHandle) -> io::Result<()> {
+    if save(app, true) {
+        return Ok(());
+    }
+    Err(io::Error::other("the app's part is not all there"))
 }
 
 /// The newest first.
@@ -323,39 +337,40 @@ fn back_up(app: &AppHandle, drive: Option<&str>, when: &str) -> io::Result<()> {
         Err(TryLockError::WouldBlock) => return Err(io::Error::other("busy")),
         making => making,
     };
-    let folder = folder(app)?;
-    if !FOLLOWS.load(Ordering::SeqCst) || !save(app, true) {
-        return Err(io::Error::other("the app's part is not all there"));
-    }
-    let pack = folder.join(format!("{PACK}{}", uuid::Uuid::new_v4().simple()));
-    let done = pack_into(&folder, &pack).and_then(|()| {
+    let state = state(app)?;
+    saved(app)?;
+    let browser = app.state::<Browser>();
+    let pack = format!("{PACK}{}", uuid::Uuid::new_v4().simple());
+    let pack = browser.folder.join(pack);
+    let done = pack_into(&browser.kept, &pack).and_then(|()| {
         let ours = File::open(&pack)?;
         let ours = ours.as_raw_fd();
         if let Some(drive) = drive {
-            return told::<Value>(
-                &json!({ "asks": "backup", "app": ours, "drive": drive, "name": name }),
-            )
-            .map(drop);
+            let asked = json!({ "asks": "backup", "state": state, "app": ours, "drive": drive, "name": name });
+            return told::<Value>(&asked).map(drop);
         }
         let downloads =
             downloads::folder(app, false).ok_or_else(|| io::Error::other("no downloads"))?;
-        make_in(&downloads, &name, |file| {
-            told::<Value>(&json!({ "asks": "backup", "app": ours, "to": file.as_raw_fd() }))
-                .map(drop)
+        let made: Made = make_in(&downloads, &name, |file| {
+            let to = file.as_raw_fd();
+            told(&json!({ "asks": "backup", "state": state, "app": ours, "to": to }))
         })?;
-        // Only now is it one that can be found.
-        told::<Value>(&json!({ "asks": "made" })).map(drop)
+        // Only now is it one that can be found. It is there also where that cannot be noted.
+        if let Err(error) = told::<Value>(&json!({ "asks": "made", "at": made.at })) {
+            eprintln!("intentic: when the browser was backed up could not be noted: {error}");
+        }
+        Ok(())
     });
     delete(&pack)?;
     done
 }
 
 /// The file `name` in `folder`, which has that name once `make` has made it whole.
-fn make_in(
+fn make_in<T>(
     folder: &Path,
     name: &str,
-    make: impl FnOnce(&File) -> io::Result<()>,
-) -> io::Result<()> {
+    make: impl FnOnce(&File) -> io::Result<T>,
+) -> io::Result<T> {
     // What one leaves behind that was cut off, by the PC losing its power for one.
     for entry in fs::read_dir(folder)?.flatten() {
         let is_left = |name: &str| name.starts_with("Browser ") && name.ends_with(UNFINISHED);
@@ -369,16 +384,18 @@ fn make_in(
         .create_new(true)
         .mode(0o600)
         .open(&unfinished)?;
-    let made = make(&file).and_then(|()| {
+    let made = make(&file).and_then(|made| {
         // By a second name and not by another: that never takes the place of a file that is there.
         fs::hard_link(
             &unfinished,
             downloads::free_name(folder, Path::new(name), Path::exists),
-        )
+        )?;
+        Ok(made)
     });
     fs::remove_file(&unfinished)?;
-    made?;
-    sync(folder)
+    let made = made?;
+    sync(folder)?;
+    Ok(made)
 }
 
 fn pack_into(folder: &Path, pack: &Path) -> io::Result<()> {
@@ -438,32 +455,55 @@ fn sync(folder: &Path) -> io::Result<()> {
 }
 
 fn restore(app: &AppHandle, path: &Path) -> io::Result<()> {
+    state(app)?;
+    may_end()?;
+    saved(app)?;
     // Among those of the system no two states have one name, and this one never comes a second time.
     let state = uuid::Uuid::new_v4().simple().to_string();
-    let brought = folder(app)?.join(format!("{BROUGHT}{state}"));
+    let its = place(&app.state::<Browser>().folder, &state);
     let file = File::open(path)?;
-    fs::create_dir(&brought)?;
-    let ours = File::open(&brought)?;
+    fs::create_dir(&its)?;
+    let ours = File::open(&its)?;
     let asked = json!({ "asks": "restore", "app": ours.as_raw_fd(), "from": file.as_raw_fd(), "state": state });
-    if let Err(error) = told::<Value>(&asked) {
-        // One that did not say so may have it come next all the same.
-        if error.get_ref().is_some_and(|why| why.is::<No>()) {
-            let _ = delete(&brought);
-        }
-        return Err(error);
+    let done = changes(app, &asked);
+    if done.is_err() {
+        let _ = delete(&its);
     }
-    begin_again(app);
-    Ok(())
+    done
 }
 
 fn undo(app: &AppHandle) -> io::Result<()> {
-    told::<Value>(&json!({ "asks": "undo" }))?;
-    begin_again(app);
-    Ok(())
+    state(app)?;
+    may_end()?;
+    saved(app)?;
+    changes(app, &json!({ "asks": "undo" }))
 }
 
 fn remove(app: &AppHandle) -> io::Result<()> {
-    told::<Value>(&json!({ "asks": "forget" }))?;
+    state(app)?;
+    may_end()?;
+    changes(app, &json!({ "asks": "forget" }))
+}
+
+/// Has the system change the state, and the app start again in that. An error is one that changed nothing.
+fn changes(app: &AppHandle, asked: &Value) -> io::Result<()> {
+    if let Err(error) = told::<Value>(asked) {
+        if error.get_ref().is_some_and(|why| why.is::<No>()) {
+            return Err(error);
+        }
+        // It may be decided all the same, and what is done here from now on would be in a state that is over.
+        eprintln!(
+            "intentic: whether the browser's state changes is said at the next start: {error}"
+        );
+    }
+    // What the person did meanwhile is of the state that is left, and there is no other time to keep it.
+    // allow(product-polling): nothing says when a disk that would not take it does again, and it ends after five seconds
+    for _ in 0..10 {
+        if save(app, true) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
     begin_again(app);
     Ok(())
 }
@@ -472,68 +512,112 @@ fn remove(app: &AppHandle) -> io::Result<()> {
 fn begin_again(app: &AppHandle) {
     crate::launch::exiting(crate::launch::ExitCause::Restart);
     before_update(app, true);
-    app.exit(0);
+    if unsaved_windows() > 0 {
+        // That asks first.
+        app.exit(0);
+    } else {
+        quit_now(app, 0);
+    }
 }
 
-/// As the app starts, before it reads what it keeps in `folder`: that is the half of what the browser has from now on. Where
-/// the system does not say what that is, both stay as they are.
-pub fn settle(folder: &Path) {
+/// An error while there is something the app should not end under. Nobody is asked about that later.
+fn may_end() -> io::Result<()> {
+    if unsaved_windows() > 0 {
+        return Err(io::Error::other("unsaved"));
+    }
+    if scripts::busy_except(&PREFETCH_RUNS) || project::busy() {
+        return Err(io::Error::other("working"));
+    }
+    Ok(())
+}
+
+/// As the app starts, before it reads anything in `folder`: where what is this PC's is and what the browser keeps, and the state
+/// the system has that in. None where it does not say, and then all of it is elsewhere until the app starts again, which it does
+/// once that is said.
+pub fn settle(app: &AppHandle, folder: PathBuf) -> (PathBuf, PathBuf, Option<String>) {
     if !container::is_wanted() {
-        return;
+        return (folder.clone(), folder, None);
     }
-    let done = told_within(&json!({ "asks": "settle" }), Some(SETTLES_WITHIN))
-        .and_then(|system| follow(folder, &system));
-    FOLLOWS.store(done.is_ok(), Ordering::SeqCst);
-    if let Err(error) = done {
-        eprintln!(
-            "intentic: what the app keeps of the browser did not follow the system's part: {error}"
-        );
+    match settled(&folder, SETTLES_WITHIN) {
+        Ok((kept, state)) => (folder, kept, Some(state)),
+        Err(error) => {
+            eprintln!("intentic: which state the browser is in is not known, so it does not start: {error}");
+            settle_later(app, folder);
+            let nowhere = nowhere();
+            (nowhere.clone(), nowhere, None)
+        }
     }
 }
 
-fn follow(folder: &Path, system: &Settled) -> io::Result<()> {
-    let own = own_state(folder)?;
-    if own != system.is {
-        let coming = folder.join(format!("{COMING}{}", system.is));
-        if own != BETWEEN || !is_there(&coming)? {
-            // One that was here since is newer than what it came as.
-            let [was, came] =
-                [BEFORE, BROUGHT].map(|kind| folder.join(format!("{kind}{}", system.is)));
-            let from = match (is_there(&was)?, is_there(&came)?) {
-                (true, _) => Some(was),
-                (false, true) => Some(came),
-                // On a PC whose home began anew: what is here by now is this state's.
-                (false, false) => None,
-            };
-            if let Some(from) = from {
-                if own.strip_prefix(EMPTY_STATE).unwrap_or(&own) == system.before {
-                    keep(folder, &system.before)?;
-                }
-                make_ready(folder, &from, &coming)?;
-                write_state(folder, BETWEEN)?;
-            } else if system.empty {
-                for entry in fs::read_dir(folder)? {
-                    let entry = entry?;
-                    if !STAYS.iter().any(|name| entry.file_name() == *name) {
-                        delete(&entry.path())?;
-                    }
-                }
+fn nowhere() -> PathBuf {
+    let session = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+    let nowhere = session.unwrap_or_else(std::env::temp_dir).join(NOWHERE);
+    let _ = delete(&nowhere);
+    if let Err(error) = fs::DirBuilder::new().mode(0o700).create(&nowhere) {
+        eprintln!("intentic: nor is there a folder for as long: {error}");
+    }
+    nowhere
+}
+
+fn settled(folder: &Path, within: Duration) -> io::Result<(PathBuf, String)> {
+    let system: Settled = told_within(&json!({ "asks": "settle" }), Some(within))?;
+    Ok((follow(folder, &system)?, system.is))
+}
+
+/// Asks again until both the system and this half can say, and has the app start again. Not before: it would find itself here
+/// once more.
+fn settle_later(app: &AppHandle, folder: PathBuf) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let mut wait = AGAIN;
+        // allow(product-polling): a system that could not say it does not call back once it can, and it is asked ever more rarely
+        loop {
+            std::thread::sleep(wait);
+            wait = (wait * 2).min(AGAIN * 12);
+            // It has to be up to end as it should, and somebody may be in the middle of something.
+            if app.try_state::<Scripts>().is_none() || may_end().is_err() {
+                continue;
+            }
+            match settled(&folder, SAYS_WITHIN) {
+                Ok(_) => return begin_again(&app),
+                Err(error) => eprintln!("intentic: which state the browser is in: {error}"),
             }
         }
-        if is_there(&coming)? {
-            for name in OURS {
-                take(&coming, folder, name)?;
+    });
+}
+
+/// The folder of what the app keeps in `state`.
+fn place(folder: &Path, state: &str) -> PathBuf {
+    match state.strip_prefix(EMPTY_STATE).unwrap_or(state) {
+        FIRST_STATE => folder.to_path_buf(),
+        name => folder.join(format!("{AT}{name}")),
+    }
+}
+
+/// What the app keeps is where this says from now on. Of the other states only the one it can go back to stays.
+fn follow(folder: &Path, system: &Settled) -> io::Result<PathBuf> {
+    let kept = place(folder, &system.is);
+    if !is_there(&kept)? {
+        if system.empty {
+            // Nothing of the browser is to be left. That is so once: what the app keeps of this PC from then on is its own.
+            for entry in fs::read_dir(folder)? {
+                let entry = entry?;
+                let name = entry.file_name();
+                let is_another = system.doing && name.to_string_lossy().starts_with(AT);
+                if !is_another && !STAYS.iter().any(|stays| name == *stays) {
+                    delete(&entry.path())?;
+                }
             }
+            // Its folder says that it is done.
+            sync(folder)?;
         }
+        fs::create_dir(&kept)?;
         sync(folder)?;
-        write_state(folder, &system.is)?;
     }
-    tidy(folder, system)
-}
-
-fn own_state(folder: &Path) -> io::Result<String> {
-    let own = there(fs::read_to_string(folder.join(STATE)))?;
-    Ok(own.unwrap_or_else(|| FIRST_STATE.to_string()))
+    if let Err(error) = tidy(folder, system, &kept) {
+        eprintln!("intentic: something the browser kept before is there still: {error}");
+    }
+    Ok(kept)
 }
 
 /// Not for certain is an error: what is not there is taken for deleted.
@@ -541,91 +625,52 @@ fn is_there(path: &Path) -> io::Result<bool> {
     Ok(there(path.symlink_metadata())?.is_some())
 }
 
-/// What is here now is what was before, whole. One of that name is of a start that did not come this far, and older.
-fn keep(folder: &Path, state: &str) -> io::Result<()> {
-    let kept = folder.join(format!("{BEFORE}{state}"));
-    let unfinished = kept.with_extension("new");
-    pack_into(folder, &unfinished)?;
-    sync(folder)?;
-    delete(&kept)?;
-    fs::rename(unfinished, kept)
-}
-
-/// `coming` is all that `from` has, and says of the rest that it has none. What is no file there where one belongs, or no
-/// folder, is none. Of another state that was on its way nothing is left.
-fn make_ready(folder: &Path, from: &Path, coming: &Path) -> io::Result<()> {
+/// What is of no state any more goes, and what an answer left that was cut off. The first error is said once the rest is gone.
+fn tidy(folder: &Path, system: &Settled, kept: &Path) -> io::Result<()> {
+    let before = (!system.before.is_empty()).then(|| place(folder, &system.before));
+    let stays = |path: &Path| path == kept || before.as_deref() == Some(path);
+    let mut over = Vec::new();
     for entry in fs::read_dir(folder)? {
-        let entry = entry?;
-        if entry.file_name().to_string_lossy().starts_with(COMING) {
-            delete(&entry.path())?;
-        }
-    }
-    let unfinished = coming.with_extension("new");
-    fs::create_dir(&unfinished)?;
-    for name in OURS {
-        let (its, new) = (from.join(name), unfinished.join(name));
-        let what = there(its.symlink_metadata())?;
-        let is_right = what.is_some_and(|what| match Path::new(name).extension() {
-            Some(_) => what.is_file(),
-            None => what.is_dir(),
-        });
-        if is_right {
-            copy(&its, &new)?;
-        } else {
-            File::create(unfinished.join(format!("{name}{NONE}")))?;
-        }
-    }
-    sync(folder)?;
-    fs::rename(unfinished, coming)?;
-    sync(folder)
-}
-
-/// `name` is as `coming` has it, which has it no more then.
-fn take(coming: &Path, folder: &Path, name: &str) -> io::Result<()> {
-    let (new, none) = (coming.join(name), coming.join(format!("{name}{NONE}")));
-    if is_there(&new)? {
-        delete(&folder.join(name))?;
-        fs::rename(new, folder.join(name))?;
-    } else if is_there(&none)? {
-        delete(&folder.join(name))?;
-        delete(&none)?;
-    }
-    Ok(())
-}
-
-fn write_state(folder: &Path, state: &str) -> io::Result<()> {
-    let next = folder.join("state.next");
-    let mut file = File::create(&next)?;
-    file.write_all(state.as_bytes())?;
-    file.sync_all()?;
-    fs::rename(next, folder.join(STATE))?;
-    sync(folder)
-}
-
-/// Only the one it can go back to is kept, and what a start or an answer left that was cut off goes.
-fn tidy(folder: &Path, system: &Settled) -> io::Result<()> {
-    for entry in fs::read_dir(folder)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        let is_over = if let Some(state) = name.strip_prefix(BEFORE) {
-            state != system.before
-        } else if let Some(state) = name.strip_prefix(BROUGHT) {
-            // The system may be putting something into one that has no state yet.
-            state == system.is || state != system.before && !system.doing
-        } else {
-            name.starts_with(COMING) || name.starts_with(PACK) && !system.doing
+        let path = entry?.path();
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        // The first one's: with what was of no use there (history.rs), and what the engines kept of it.
+        let is_ours = |ours: &&str| {
+            name.strip_prefix(*ours)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(".unreadable-"))
         };
-        if is_over {
-            delete(&entry.path())?;
+        let is_firsts = OURS.iter().any(is_ours)
+            || ["profile", "engine-profile"].contains(&&*name)
+            || name.starts_with("profile-");
+        let is_left = name.starts_with(AT) || name.starts_with(PACK);
+        let is_over = is_left && !stays(&path) || is_firsts && !stays(folder);
+        // The system may still be using one that it has not said anything of.
+        if is_over && !system.doing {
+            over.push(path);
         }
     }
-    Ok(())
+    if kept != folder {
+        // Somebody else made it maybe, and it is read and written as what it should be.
+        for name in OURS {
+            let path = kept.join(name);
+            let is_wrong = there(path.symlink_metadata())?.is_some_and(|what| {
+                match Path::new(name).extension() {
+                    Some(_) => !what.is_file(),
+                    None => !what.is_dir(),
+                }
+            });
+            if is_wrong {
+                over.push(path);
+            }
+        }
+    }
+    let gone: Vec<io::Result<()>> = over.iter().map(|path| delete(path)).collect();
+    gone.into_iter().collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
 
     fn at(name: &str) -> PathBuf {
         let folder = std::env::temp_dir().join(format!("{name}-{}", uuid::Uuid::new_v4()));
@@ -673,12 +718,10 @@ mod tests {
         }
     }
 
-    /// The names in `folder`, but for that of the state.
     fn names(folder: &Path) -> Vec<String> {
         let all = fs::read_dir(folder).unwrap().flatten();
         let mut names: Vec<String> = all
             .map(|entry| entry.file_name().into_string().unwrap())
-            .filter(|name| name != STATE)
             .collect();
         names.sort();
         names
@@ -700,218 +743,133 @@ mod tests {
         }
     }
 
-    /// Everything the browser reads as it starts is of one of the three kinds, and a new file has to be given one.
+    /// Everything the browser reads as it starts goes along with its state or is this PC's, and a new file has to be given
+    /// one of the two.
     #[test]
     fn it_is_known_of_every_file_whether_it_goes_along() {
-        const THIS_PCS: [&str; 4] = [
-            "activity.json",
-            "agents.json",
-            "downloads.json",
-            // The older engine's, whose sign-ins the system has by now.
-            "profile",
-        ];
+        const THIS_PCS: [&str; 4] = ["activity.json", "agents.json", "blocker", "downloads.json"];
         let load = include_str!("../../browser.rs");
         let load = &load[load.find("pub fn load(").unwrap()..];
         let load = &load[..load.find("fn hosts(").unwrap()];
-        let read: Vec<&str> = load
-            .split("folder.join(\"")
-            .skip(1)
-            .filter_map(|rest| rest.split('"').next())
-            .collect();
-        assert!(read.len() > 10, "{read:?}");
-        for name in read {
-            let kinds = [&OURS[..], &STAYS[..], &THIS_PCS[..]];
-            let its = kinds.iter().filter(|kind| kind.contains(&name)).count();
-            assert_eq!(its, 1, "{name}");
+        let read = |start: &str| -> Vec<&str> {
+            let rest = load.split(start).skip(1);
+            rest.filter_map(|rest| rest.split('"').next()).collect()
+        };
+        let mut goes = read("kept.join(\"");
+        // The older engine's stays with its state, and the system has the sign-ins of it by now.
+        goes.retain(|name| *name != "profile");
+        // It reads these itself (scripts.rs).
+        goes.push("scripts");
+        goes.sort_unstable();
+        assert_eq!(goes, OURS);
+        let stays = read("folder.join(\"");
+        assert!(stays.len() >= THIS_PCS.len(), "{stays:?}");
+        for name in stays {
+            assert!(STAYS.contains(&name) || THIS_PCS.contains(&name), "{name}");
         }
     }
 
     #[test]
-    fn what_came_back_takes_the_place_of_what_was_and_goes_back_the_same_way() {
+    fn what_comes_back_is_beside_what_was_and_neither_changes() {
         let folder = at("settle");
         put(
             &folder,
             &[
                 ("history.json", "old"),
-                ("looks.json", "old"),
-                ("agents.json", "here"),
-                ("brought-b/history.json", "new"),
-                ("brought-b/reading/a", "new"),
-            ],
-        );
-        // Nothing changes until the system says so.
-        follow(
-            &folder,
-            &Settled {
-                doing: true,
-                ..system("first", "")
-            },
-        )
-        .unwrap();
-        assert_eq!(read(folder.join("history.json")).as_deref(), Some("old"));
-        follow(&folder, &system("b", "first")).unwrap();
-        assert_eq!(read(folder.join("history.json")).as_deref(), Some("new"));
-        assert_eq!(
-            names(&folder),
-            ["agents.json", "before-first", "history.json", "reading"]
-        );
-        // The next start changes nothing, and one after a day of use takes that along when it goes back.
-        put(&folder, &[("history.json", "newer")]);
-        follow(&folder, &system("b", "first")).unwrap();
-        assert_eq!(read(folder.join("history.json")).as_deref(), Some("newer"));
-        follow(&folder, &system("first", "b")).unwrap();
-        assert_eq!(read(folder.join("history.json")).as_deref(), Some("old"));
-        assert_eq!(read(folder.join("looks.json")).as_deref(), Some("old"));
-        assert_eq!(
-            read(folder.join("before-b/history.json")).as_deref(),
-            Some("newer")
-        );
-        // And once its week is over.
-        follow(&folder, &system("first", "")).unwrap();
-        assert_eq!(
-            names(&folder),
-            ["agents.json", "history.json", "looks.json"]
-        );
-        fs::remove_dir_all(folder).unwrap();
-    }
-
-    #[test]
-    fn a_start_that_was_cut_off_anywhere_is_done_again() {
-        let folder = at("cut");
-        put(
-            &folder,
-            &[
-                ("state", BETWEEN),
-                ("before-first/history.json", "old"),
-                ("before-first/looks.json", "old"),
-                // This far it came.
-                ("history.json", "new"),
-                ("icons.json", "old"),
-                ("looks.json", "old"),
-                ("coming-b/icons.json", "new"),
-                ("coming-b/looks.json.none", ""),
-                ("brought-b/history.json", "new"),
-                ("brought-b/icons.json", "new"),
-            ],
-        );
-        follow(&folder, &system("b", "first")).unwrap();
-        assert_eq!(read(folder.join("history.json")).as_deref(), Some("new"));
-        assert_eq!(read(folder.join("icons.json")).as_deref(), Some("new"));
-        assert_eq!(
-            read(folder.join("before-first/history.json")).as_deref(),
-            Some("old")
-        );
-        assert_eq!(
-            names(&folder),
-            ["before-first", "history.json", "icons.json"]
-        );
-        fs::remove_dir_all(folder).unwrap();
-    }
-
-    /// The disk was full, or a file could not be read, and the app went on with some of each. Back from there is all of what was,
-    /// and forward again all of what came.
-    #[test]
-    fn an_undo_from_halfway_brings_back_all_of_it() {
-        let folder = at("halfway");
-        put(
-            &folder,
-            &[
-                ("history.json", "old"),
-                ("looks.json", "old"),
                 ("reading/a", "old"),
-                ("brought-b/history.json", "new"),
-                ("brought-b/looks.json", "new"),
+                ("profile/cookies", "old"),
+                ("profile-2/cookies", "old"),
+                ("engine-profile/web/Cookies", "old"),
+                ("session.json.unreadable-5", "old"),
+                ("reading.unreadable-5/a", "old"),
+                ("agents.json", "here"),
+                ("at-b/history.json", "new"),
+                ("pack-1/a", ""),
             ],
         );
-        let coming = folder.join("coming-b");
-        keep(&folder, "first").unwrap();
-        make_ready(&folder, &folder.join("brought-b"), &coming).unwrap();
-        write_state(&folder, BETWEEN).unwrap();
-        take(&coming, &folder, "history.json").unwrap();
-        take(&coming, &folder, "reading").unwrap();
-        assert_eq!(read(folder.join("history.json")).as_deref(), Some("new"));
-        assert_eq!(read(folder.join("reading/a")), None);
-        follow(&folder, &system("first", "b")).unwrap();
-        for name in ["history.json", "looks.json", "reading/a"] {
-            assert_eq!(read(folder.join(name)).as_deref(), Some("old"), "{name}");
+        // Nothing changes until the system says so, and what it may still be using stays.
+        let doing = Settled {
+            doing: true,
+            ..system("first", "")
+        };
+        assert_eq!(follow(&folder, &doing).unwrap(), folder);
+        let all = names(&folder);
+        assert_eq!(all.len(), 10, "{all:?}");
+        let b = follow(&folder, &system("b", "first")).unwrap();
+        assert_eq!(read(b.join("history.json")).as_deref(), Some("new"));
+        assert_eq!(names(&b), ["history.json"]);
+        assert_eq!(names(&folder).len(), 9);
+        assert_eq!(read(folder.join("reading/a")).as_deref(), Some("old"));
+        // A day of use, and back.
+        put(&b, &[("history.json", "newer")]);
+        assert_eq!(follow(&folder, &system("first", "b")).unwrap(), folder);
+        assert_eq!(read(folder.join("history.json")).as_deref(), Some("old"));
+        assert_eq!(read(b.join("history.json")).as_deref(), Some("newer"));
+        // And once its week is over, but not under what the system does right then.
+        let doing = Settled {
+            doing: true,
+            ..system("b", "")
+        };
+        assert_eq!(follow(&folder, &doing).unwrap(), b);
+        assert_eq!(names(&folder).len(), 9);
+        assert_eq!(follow(&folder, &system("b", "")).unwrap(), b);
+        assert_eq!(names(&folder), ["agents.json", "at-b"]);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// Whatever the system does, and whether the app came to start in between or not: it finds what it left in the state that
+    /// is, or what came with it, and nothing of any other.
+    #[test]
+    fn each_state_has_its_own_through_every_order_of_things() {
+        const WAYS: usize = 8;
+        for order in 0..WAYS.pow(3) {
+            let folder = at("orders");
+            put(&folder, &[("history.json", "began")]);
+            let mut has = std::collections::HashMap::from([("first".to_string(), "began".into())]);
+            let (mut is, mut before) = ("first".to_string(), String::new());
+            for step in 0..3u32 {
+                let way = order / WAYS.pow(step) % WAYS;
+                let bare = is.trim_start_matches(EMPTY_STATE).to_string();
+                match way % 4 {
+                    0 => {
+                        before = bare;
+                        is = format!("s{step}");
+                        let came = format!("came with {is}");
+                        put(&folder.join(format!("at-{is}")), &[("history.json", &came)]);
+                        has.insert(is.clone(), came);
+                    }
+                    1 if !before.is_empty() => {
+                        is = std::mem::replace(&mut before, bare);
+                    }
+                    2 => {
+                        is = format!("{EMPTY_STATE}s{step}");
+                        before.clear();
+                    }
+                    _ => before.clear(),
+                }
+                if way < 4 && step < 2 {
+                    continue;
+                }
+                let system = Settled {
+                    empty: is.starts_with(EMPTY_STATE),
+                    ..system(&is, &before)
+                };
+                let kept = follow(&folder, &system).unwrap();
+                let its = is.trim_start_matches(EMPTY_STATE);
+                assert_eq!(
+                    read(kept.join("history.json")).as_ref(),
+                    has.get(its),
+                    "{order}: {is} after {before}"
+                );
+                let used = format!("used in {step}");
+                put(&kept, &[("history.json", &used)]);
+                has.insert(its.to_string(), used);
+                let left = names(&folder);
+                let states = left.iter().filter(|name| name.starts_with(AT)).count();
+                assert!(states <= 2, "{order}: {left:?}");
+            }
+            fs::remove_dir_all(folder).unwrap();
         }
-        assert_eq!(
-            names(&folder),
-            ["brought-b", "history.json", "looks.json", "reading"]
-        );
-        follow(&folder, &system("b", "first")).unwrap();
-        for name in ["history.json", "looks.json"] {
-            assert_eq!(read(folder.join(name)).as_deref(), Some("new"), "{name}");
-        }
-        assert_eq!(
-            read(folder.join("before-first/reading/a")).as_deref(),
-            Some("old")
-        );
-        fs::remove_dir_all(folder).unwrap();
-    }
-
-    /// Nothing has changed places yet where there is no room for it, and what was done since is not lost.
-    #[test]
-    fn a_start_that_could_not_get_ready_leaves_all_as_it_is() {
-        let folder = at("unready");
-        put(
-            &folder,
-            &[
-                ("history.json", "old"),
-                ("brought-b/history.json", "new"),
-                ("before-first.new/a", ""),
-            ],
-        );
-        fs::create_dir_all(folder.join("coming-b.new/left")).unwrap();
-        keep(&folder, "first").unwrap();
-        put(&folder, &[("history.json", "newer")]);
-        follow(&folder, &system("b", "first")).unwrap();
-        assert_eq!(read(folder.join("history.json")).as_deref(), Some("new"));
-        assert_eq!(
-            read(folder.join("before-first/history.json")).as_deref(),
-            Some("newer")
-        );
-        assert_eq!(names(&folder), ["before-first", "history.json"]);
-        fs::remove_dir_all(folder).unwrap();
-    }
-
-    #[test]
-    fn what_was_done_with_it_since_it_came_counts() {
-        let folder = at("newer");
-        put(
-            &folder,
-            &[
-                ("state", "first"),
-                ("history.json", "old"),
-                ("before-b/history.json", "newer"),
-                ("brought-b/history.json", "new"),
-            ],
-        );
-        follow(&folder, &system("b", "first")).unwrap();
-        assert_eq!(read(folder.join("history.json")).as_deref(), Some("newer"));
-        assert_eq!(names(&folder), ["before-first", "history.json"]);
-        fs::remove_dir_all(folder).unwrap();
-    }
-
-    /// The system went on twice while the app could not: what is before is of a state this half was never in.
-    #[test]
-    fn it_follows_from_a_state_the_system_left_long_ago() {
-        let folder = at("missed");
-        put(
-            &folder,
-            &[
-                ("history.json", "first"),
-                ("brought-b/history.json", "b"),
-                ("brought-c/history.json", "c"),
-            ],
-        );
-        follow(&folder, &system("c", "b")).unwrap();
-        assert_eq!(names(&folder), ["brought-b", "history.json"]);
-        assert_eq!(read(folder.join("history.json")).as_deref(), Some("c"));
-        follow(&folder, &system("b", "c")).unwrap();
-        assert_eq!(read(folder.join("history.json")).as_deref(), Some("b"));
-        assert_eq!(names(&folder), ["before-c", "history.json"]);
-        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
@@ -921,38 +879,16 @@ mod tests {
             &folder,
             &[
                 ("looks.json", "old"),
-                ("brought-b/history.json/a", "x"),
-                ("brought-b/reading", "x"),
-                ("brought-b/sandboxes.json", "theirs"),
-                ("brought-b/accounts.json", "new"),
                 ("sandboxes.json", "mine"),
+                ("at-b/history.json/a", "x"),
+                ("at-b/reading", "x"),
+                ("at-b/accounts.json", "new"),
             ],
         );
-        std::os::unix::fs::symlink("/etc/passwd", folder.join("brought-b/icons.json")).unwrap();
-        follow(&folder, &system("b", "")).unwrap();
-        assert_eq!(names(&folder), ["accounts.json", "sandboxes.json"]);
-        assert_eq!(read(folder.join("sandboxes.json")).as_deref(), Some("mine"));
-        fs::remove_dir_all(folder).unwrap();
-    }
-
-    #[test]
-    fn one_that_is_coming_in_is_left_alone() {
-        let folder = at("coming");
-        put(
-            &folder,
-            &[
-                ("brought-b/history.json", "ne"),
-                ("brought-first/history.json", "it"),
-                ("pack-1/a", ""),
-            ],
-        );
-        let mut system = system("first", "");
-        system.doing = true;
-        follow(&folder, &system).unwrap();
-        assert_eq!(names(&folder), ["brought-b", "pack-1"]);
-        system.doing = false;
-        follow(&folder, &system).unwrap();
-        assert!(names(&folder).is_empty());
+        std::os::unix::fs::symlink("/etc/passwd", folder.join("at-b/icons.json")).unwrap();
+        let b = follow(&folder, &system("b", "")).unwrap();
+        assert_eq!(names(&b), ["accounts.json"]);
+        assert_eq!(names(&folder), ["at-b", "sandboxes.json"]);
         fs::remove_dir_all(folder).unwrap();
     }
 
@@ -966,7 +902,8 @@ mod tests {
                 ("history.json.next", "it"),
                 ("activity.json", "it"),
                 ("sandboxes.json", "it"),
-                ("before-b/history.json", "it"),
+                ("at-a/history.json", "it"),
+                ("at-coming/history.json", "new"),
                 ("reading/a", "it"),
                 ("profile/cookies", "it"),
                 ("profile-2/cookies", "it"),
@@ -975,21 +912,24 @@ mod tests {
                 ("translate/en-de/model", "it"),
             ],
         );
-        let system = Settled {
+        let mut system = Settled {
             empty: true,
+            doing: true,
             ..system("none-1", "")
         };
-        follow(&folder, &system).unwrap();
-        assert_eq!(names(&folder), ["sandboxes.json", "translate"]);
-        // What is there by then is kept like any other's, and comes back.
-        put(&folder, &[("history.json", "again")]);
-        follow(&folder, &system).unwrap();
-        assert_eq!(read(folder.join("history.json")).as_deref(), Some("again"));
-        put(&folder, &[("brought-b/history.json", "new")]);
-        follow(&folder, &self::system("b", "1")).unwrap();
-        assert_eq!(read(folder.join("history.json")).as_deref(), Some("new"));
-        follow(&folder, &self::system("1", "b")).unwrap();
-        assert_eq!(read(folder.join("history.json")).as_deref(), Some("again"));
+        let kept = follow(&folder, &system).unwrap();
+        assert!(names(&kept).is_empty());
+        // A backup that is on its way in is nothing that was to be removed.
+        let coming = ["at-1", "at-a", "at-coming", "sandboxes.json", "translate"];
+        assert_eq!(names(&folder), coming);
+        // What is there by then is kept, the PC's own too.
+        put(&folder, &[("activity.json", "since")]);
+        put(&kept, &[("history.json", "since")]);
+        system.doing = false;
+        assert_eq!(follow(&folder, &system).unwrap(), kept);
+        assert_eq!(read(kept.join("history.json")).as_deref(), Some("since"));
+        let after = ["activity.json", "at-1", "sandboxes.json", "translate"];
+        assert_eq!(names(&folder), after);
         fs::remove_dir_all(folder).unwrap();
     }
 
@@ -1005,7 +945,7 @@ mod tests {
                 ("mine.part", "mine"),
             ],
         );
-        let failed = make_in(&folder, name, |mut file| {
+        let failed = make_in(&folder, name, |mut file| -> io::Result<()> {
             file.write_all(b"half")?;
             Err(io::Error::other("full"))
         });

@@ -60,7 +60,7 @@ pub fn told(app: &AppHandle) -> Option<impl std::future::Future<Output = ()>> {
 fn chosen(app: &AppHandle) -> (Option<Vec<String>>, PathBuf) {
     let browser = app.state::<Browser>();
     let blocker = browser.blocker();
-    let folder = blocker.file.with_extension("").join("third-party");
+    let folder = blocker.lists.join("third-party");
     (blocker.open_to_others(false), folder)
 }
 

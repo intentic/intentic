@@ -311,27 +311,21 @@ pub struct Scripts {
 }
 
 impl Scripts {
-    pub fn load(app: &AppHandle) -> tauri::Result<Self> {
-        let folder = app
-            .path()
-            .app_local_data_dir()?
-            .join("browser")
-            .join("scripts");
-        Ok(Self::at(folder)?)
+    pub fn load(app: &AppHandle) -> Self {
+        Self::at(app.state::<Browser>().kept.join("scripts"))
     }
 
-    fn at(folder: PathBuf) -> std::io::Result<Self> {
-        std::fs::create_dir_all(&folder)?;
+    fn at(folder: PathBuf) -> Self {
         let mut scripts: Vec<Script> = read(&folder.join("list.json"));
-        // It may have come with a backup, and each is a file's name.
-        scripts.retain(|script| is_file_name(&script.id));
-        Ok(Scripts {
+        // It may have come with a backup, and each is a file's name, which the list's own is not to be.
+        scripts.retain(|script| is_file_name(&script.id) && script.id != "list");
+        Scripts {
             folder,
             held: Mutex::new(Held {
                 scripts,
                 ..Held::default()
             }),
-        })
+        }
     }
 
     fn held(&self) -> MutexGuard<'_, Held> {
@@ -356,9 +350,26 @@ impl Scripts {
         made
     }
 
+    /// This one of [`Scripts::unsaved`] does not hold it after all.
+    pub fn not_saved(&self, file: &Path) {
+        let is_list = *file == self.folder.join("list.json");
+        let id = file.file_stem().filter(|_| !is_list).unwrap_or_default();
+        let id = id.to_string_lossy().into_owned();
+        self.held().unsaved.insert(id);
+    }
+
+    /// The folder, before anything is written there. Where it cannot be made, that cannot be either, and says so.
+    fn made(&self) -> &Path {
+        let _ = std::fs::create_dir_all(&self.folder);
+        &self.folder
+    }
+
     /// What each file should hold and does not yet. Taken as saved.
     pub fn unsaved(&self) -> Vec<(PathBuf, Vec<u8>)> {
         let mut held = self.held();
+        if !held.unsaved.is_empty() {
+            self.made();
+        }
         std::mem::take(&mut held.unsaved)
             .into_iter()
             .filter_map(|id| {
@@ -401,10 +412,7 @@ pub(super) fn is_file_name(name: &str) -> bool {
 }
 
 fn read<T: serde::de::DeserializeOwned + Default>(file: &Path) -> T {
-    std::fs::read(file)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+    super::history::read(file).unwrap_or_default()
 }
 
 fn scripts(app: &AppHandle) -> tauri::State<'_, Scripts> {
@@ -417,7 +425,7 @@ fn save(app: &AppHandle) {
     {
         let mut held = scripts.held();
         let bytes = serde_json::to_vec(&held.scripts).unwrap_or_default();
-        if let Err(error) = super::history::save(&scripts.folder.join("list.json"), &bytes) {
+        if let Err(error) = super::history::save(&scripts.made().join("list.json"), &bytes) {
             eprintln!("intentic: the browser's scripts could not be saved: {error}");
             held.unsaved.insert(LIST.to_string());
         }
@@ -1274,7 +1282,7 @@ mod tests {
     #[test]
     fn a_store_keeps_its_share_and_its_newest_lines_and_reads_back() {
         let folder = std::env::temp_dir().join(format!("intentic-scripts-{}", std::process::id()));
-        let scripts = Scripts::at(folder.clone()).unwrap();
+        let scripts = Scripts::at(folder.clone());
         scripts.held().scripts.push(script(None));
         scripts.held().unsaved.insert(LIST.into());
         let line = |level: &str, page: &str| Line {
@@ -1307,11 +1315,21 @@ mod tests {
             assert!(store.takes_line(60_005));
             ((), true)
         });
-        for (file, bytes) in scripts.unsaved() {
+        // One whose file would be the list's own is none.
+        let mut other = script(None);
+        other.id = "list".into();
+        scripts.held().scripts.push(other);
+        // What could not be written is there to be written the next time.
+        for (file, _) in scripts.unsaved() {
+            scripts.not_saved(&file);
+        }
+        let unsaved = scripts.unsaved();
+        assert_eq!(unsaved.len(), 2);
+        for (file, bytes) in unsaved {
             std::fs::write(file, bytes).unwrap();
         }
         assert!(scripts.unsaved().is_empty());
-        let again = Scripts::at(folder.clone()).unwrap();
+        let again = Scripts::at(folder.clone());
         assert_eq!(again.held().scripts, [script(None)]);
         assert_eq!(
             again.with_store("us1", |store| (store.data.get("b").cloned(), false)),
@@ -1329,12 +1347,11 @@ mod tests {
     #[test]
     fn a_page_hears_a_script_once_until_it_is_another_page() {
         let folder = std::env::temp_dir().join(format!("intentic-hears-{}", std::process::id()));
-        let scripts = Scripts::at(folder.clone()).unwrap();
+        let scripts = Scripts::at(folder);
         assert!(scripts.hears_anew(1, "a"));
         assert!(!scripts.hears_anew(1, "a"));
         assert!(scripts.hears_anew(1, "b") && scripts.hears_anew(2, "a"));
         scripts.page_gone(1);
         assert!(scripts.hears_anew(1, "a") && !scripts.hears_anew(2, "a"));
-        std::fs::remove_dir_all(&folder).unwrap();
     }
 }

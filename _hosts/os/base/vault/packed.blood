@@ -165,7 +165,7 @@ priv fn take_apart(from: i32, at: str, room: u64) needs { Kernel } fails { std.o
     let halves: Vec<str> = []
     while true {
         let head = read_up_to(from, TAR_BLOCK)?
-        if head.len() == TAR_BLOCK && is_empty_block(head) { break }
+        if head.len() == TAR_BLOCK && is_empty_block(head) { if long != "" { fail std.os.Errno { code: EIO } }; break }
         let .Some(e) = entry_of(head, long) else { fail std.os.Errno { code: EIO } }
         let padded = (e.size + TAR_BLOCK - 1) / TAR_BLOCK * TAR_BLOCK
         // A name too long for a head comes first, as an entry of its own.

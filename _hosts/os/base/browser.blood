@@ -63,6 +63,8 @@ struct Wanted {
     was: Option<u64>
     /// Cisco's decoder of H.264.
     plays: Option<u64>
+    /// The state of what the app keeps of it (vault/places.blood).
+    state: str
     /// What the app calls the folder that `engine-profile` and its like are in: the browser is told the same names.
     folder: str
     vars: Vec<(str, str)>
@@ -70,6 +72,7 @@ struct Wanted {
 
 pub fn browser_service() needs { Kernel } {
     let _ = try mkdir(ROOMS, 0o755)
+    clear_screen_left()
     tidy_vault()
     let at = door(BROWSER_SOCKET, 0o660, OWNER) catch { std.os.Errno { code } => { warn("browser", errno_text(code)); return () } }
     answer_each(at, "browser", 64, { c => { let _ = try serve_app(c) } })
@@ -126,6 +129,7 @@ priv fn wanted_of(asked: Js) -> Option<Wanted> {
     let .Text { is: folder } = member(asked, "folder") else { return .None }
     // Only a name: nothing is opened by it out here.
     if !folder.starts_with("$OWNER_HOME/") || folder.contains("//") || folder.contains("/.." ) || folder.ends_with("/") { return .None }
+    let .Text { is: state } = member(asked, "state") else { return .None }
     let vars: Vec<(str, str)> = []
     if member(asked, "vars") is .Object { of } { for m in of { if m.value is .Text { is } && is_told(m.name, is) { vars.push((m.name.clone(), is.clone())) } } }
     .Some(Wanted {
@@ -135,6 +139,7 @@ priv fn wanted_of(asked: Js) -> Option<Wanted> {
         fetched: descriptor_of(member(asked, "fetched"))?
         was: descriptor_of(member(asked, "was"))
         plays: descriptor_of(member(asked, "plays"))
+        state: state.clone()
         folder: folder.clone()
         vars
     })
@@ -158,8 +163,9 @@ priv fn is_told(name: str, value: str) -> bool {
 /// has proved itself.
 priv fn run_browser(c: i32, app: i32, w: Wanted) -> u64 needs { Kernel } fails { std.os.Errno } {
     make_vault()?
-    // Without its folder it would get an empty one, and what is still to take that place would never.
-    if !exists("$VAULT/profile") { let _ = settle_vault()? }
+    // Until it is there, and whoever wants to change places can see that it is.
+    let places = open_lock("places", true)?
+    agrees_with(w.state)?
     let theirs = users_of_the_other()?
     let wire = lent_by(app, w.wire)?
     let session = shared(lent_by(app, w.session)?, theirs, 2 | 4)?
@@ -167,8 +173,9 @@ priv fn run_browser(c: i32, app: i32, w: Wanted) -> u64 needs { Kernel } fails {
     let fetched = shared(lent_by(app, w.fetched)?, theirs, 2 | 4 | 8)?
     let was: Option<i32> = match w.was { .Some(n) => .Some(shared(lent_by(app, n)?, theirs, 1 | 2 | 4 | 8)?), .None => .None }
     let h264: Option<str> = match w.plays { .Some(n) => decoder(lent_by(app, n)?) catch { std.os.Errno { code } => { warn("browser", "no H.264: ${errno_text(code)}"); .None } }, .None => .None }
-    let known = exists("$VAULT/profile")
-    if !known { move_in(was)? }
+    // Where nothing is in it yet, what the owner's program kept comes along. That is of the state this PC began with.
+    let known = has_begun()?
+    if !known { move_in(if w.state == FIRST_STATE { was } else { .None })? }
     let argv = around(w, h264)
     let part = open("/sys/fs/cgroup/os/session/browser", O_RDONLY | O_DIRECTORY, 0)?
     let f = fork_into(part, CLONE_NEWNS)?
@@ -188,8 +195,8 @@ priv fn run_browser(c: i32, app: i32, w: Wanted) -> u64 needs { Kernel } fails {
         exit(127)
     }
     // The app hears the wire end when the browser does, and not before.
-    for fd in [wire, session, lent, fetched, theirs] { close(fd) }
-    let over = was.is_some() && known && exists("$VAULT/used") && !exists("/run/os/trial")
+    for fd in [wire, session, lent, fetched, theirs, places] { close(fd) }
+    let over = was.is_some() && known && w.state == FIRST_STATE && exists("$VAULT/used") && !exists("/run/os/trial")
     write_all(c, "{\"up\":true,\"over\":$over}\n")?
     // It ends with the machine and with nothing else, so whether it works in its new place is not known by how it ends.
     if !ready_within(f.pidfd, WORKS_AFTER_MS) { let _ = try save_file("$VAULT/used", "", 0o600) }
@@ -216,10 +223,11 @@ pub fn lent_by(app: i32, number: u64) -> i32 needs { Kernel } fails { std.os.Err
 
 /// Users as a folder of the owner's has them, for the browser: the one is the other.
 pub fn users_of_the_other() -> i32 needs { Kernel } fails { std.os.Errno } {
+    let this = getpid()
     let f = fork_into(-1, 0x10000000)?
     if f.pid == 0 {
         // Nothing of what the other holds is held by this one too, nor does it outlast it.
-        let _ = try prctl(PR_SET_PDEATHSIG, SIGKILL, 0)
+        let _ = try end_with(this)
         close_from(0)
         while true { sleep_ms(1000) }
     }
@@ -275,6 +283,17 @@ pub fn make_rooms() needs { Kernel } fails { std.os.Errno } {
     mount("tmpfs", ROOMS, "tmpfs", MS_NOSUID | MS_NODEV, "mode=755,size=1m")?
 }
 
+/// Whether the browser ever had this folder. What is this PC's may be in there without that, as it goes from state to state.
+priv fn has_begun() -> bool needs { Kernel } fails { std.os.Errno } {
+    if !is_there("$VAULT/profile")? { return false }
+    for name in names_in("$VAULT/profile")? {
+        let is_this_pcs = false
+        for stays in STAYS { if name == stays { is_this_pcs = true } }
+        if !is_this_pcs { return true }
+    }
+    false
+}
+
 /// Makes the browser its folder: with what it had when it was the owner's program, or empty. Whole or not at all. The old
 /// one stays as it is, for the system of before, should this one be given up.
 priv fn move_in(was: Option<i32>) needs { Kernel } fails { std.os.Errno } {
@@ -304,7 +323,13 @@ priv fn move_in(was: Option<i32>) needs { Kernel } fails { std.os.Errno } {
         say("browser", "what the browser kept is in its own account now")
     }
     let _ = ran_as_root("/usr/bin/sync", ["sync"])?
+    if is_there("$VAULT/profile")? {
+        for name in STAYS { if is_there("$VAULT/profile/$name")? && !is_there("$new/$name")? { rename("$VAULT/profile/$name", "$new/$name")? } }
+        put_aside("profile")?
+    }
     rename(new, "$VAULT/profile")?
+    // Only now it can prove itself with that.
+    let _ = try unlink("$VAULT/used")
 }
 
 pub fn ran_as_root(path: str, argv: Vec<str>) -> u64 needs { Kernel } fails { std.os.Errno } {

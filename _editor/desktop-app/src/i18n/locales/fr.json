@@ -598,7 +598,9 @@
                 "drive": "Impossible d’écrire sur ce disque.",
                 "full": "Il n’y a pas assez de place.",
                 "key": "La clé de récupération n’a pas été saisie.",
-                "newer": "Elle vient d’un Intentic OS plus récent. Mettez d’abord ce PC à jour."
+                "newer": "Elle vient d’un Intentic OS plus récent. Mettez d’abord ce PC à jour.",
+                "unsaved": "Enregistrez d’abord les modifications des fichiers ouverts.",
+                "working": "Une autre tâche est encore en cours sur ce PC."
             }
         },
         "recovery": {

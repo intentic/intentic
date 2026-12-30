@@ -73,10 +73,7 @@ pub struct Activity {
 impl Activity {
     /// What is in `file`; nothing where it cannot be read.
     pub fn load(file: PathBuf) -> Self {
-        let done = std::fs::read(&file)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+        let done = super::history::read(&file).unwrap_or_default();
         Activity {
             file,
             done,
@@ -105,6 +102,11 @@ impl Activity {
             .then(|| serde_json::to_vec(&self.done).ok())
             .flatten()
             .map(|bytes| (self.file.clone(), bytes))
+    }
+
+    /// The file does not hold it after all.
+    pub fn not_saved(&mut self) {
+        self.unsaved = true;
     }
 }
 

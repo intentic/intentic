@@ -106,10 +106,7 @@ pub struct Extensions {
 
 impl Extensions {
     pub fn load(folder: PathBuf) -> Self {
-        let mut now: Written = std::fs::read(folder.join("list.json"))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+        let mut now: Written = super::history::read(&folder.join("list.json")).unwrap_or_default();
         // It may have come with a backup, and both are the names of folders.
         now.list
             .retain(|kept| is_file_name(&kept.id) && is_file_name(&kept.version));

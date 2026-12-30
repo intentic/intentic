@@ -1,6 +1,6 @@
 namespace base
 
-const ASKS: str = r#"{"wire":3,"session":4,"lent":5,"fetched":6,"was":7,"folder":"/var/home/intentic/p","vars":{"LANG":"pl_PL.UTF-8","LD_LIBRARY_PATH":"/usr/lib/a","SWAYSOCK":"/run/user/1000/sway.sock"}}"#
+const ASKS: str = r#"{"wire":3,"session":4,"lent":5,"fetched":6,"was":7,"state":"first","folder":"/var/home/intentic/p","vars":{"LANG":"pl_PL.UTF-8","LD_LIBRARY_PATH":"/usr/lib/a","SWAYSOCK":"/run/user/1000/sway.sock"}}"#
 
 priv fn asked_for(asks: str) -> Option<Wanted> { wanted_of(strict_json(asks)?) }
 
@@ -22,10 +22,10 @@ priv fn words_at(all: Vec<str>, words: Vec<str>) -> Option<u64> {
 
 test "what the app asks for is read whole or not at all" {
     let .Some(w) = asked_for(ASKS) else { assert false; return () }
-    assert w.wire == 3 && w.session == 4 && w.lent == 5 && w.fetched == 6 && w.was == .Some(7) && w.plays is .None
+    assert w.wire == 3 && w.session == 4 && w.lent == 5 && w.fetched == 6 && w.was == .Some(7) && w.plays is .None && w.state == "first"
     assert w.vars.len() == 2 && w.vars[0].0 == "LANG" && w.vars[1].0 == "LD_LIBRARY_PATH"
     for (part, other) in [
-        (r#""wire":3,"#, ""), (r#""wire":3"#, r#""wire":-3"#), (r#""wire":3"#, r#""wire":"3""#), (r#""fetched":6,"#, "")
+        (r#""wire":3,"#, ""), (r#""wire":3"#, r#""wire":-3"#), (r#""wire":3"#, r#""wire":"3""#), (r#""fetched":6,"#, ""), (r#""state":"first","#, ""), (r#""state":"first""#, r#""state":1"#)
         ("/var/home/intentic/p", "/var/home/intentic/../p"), ("/var/home/intentic/p", "/etc"), ("/var/home/intentic/p", "/var/home/intentic/"), ("/var/home/intentic/p", "/var/home/intentic")
     ] { assert asked_for(ASKS.replace(part, other)) is .None }
 }

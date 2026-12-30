@@ -77,12 +77,7 @@ unsafe extern "C" fn finished<const SAVED: bool>(
 
 /// Every page is held to `rules` from here on, called `key`: read where they were compiled before, compiled where not.
 pub fn judge_by(app: &AppHandle, key: String, rules: String) {
-    let folder = app
-        .state::<Browser>()
-        .blocker()
-        .file
-        .with_extension("")
-        .join("webkit");
+    let folder = app.state::<Browser>().blocker().lists.join("webkit");
     let app = app.clone();
     let _ = app.clone().run_on_main_thread(move || {
         let (Ok(path), Ok(name)) = (

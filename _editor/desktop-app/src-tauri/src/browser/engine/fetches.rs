@@ -20,8 +20,7 @@ pub(super) type Fetches = HashMap<PathBuf, PathBuf>;
 
 /// Where the engine writes them.
 pub(super) fn folder(app: &AppHandle) -> PathBuf {
-    let profile = &app.state::<Browser>().profile;
-    profile.with_file_name("engine-fetched")
+    app.state::<Browser>().folder.join("engine-fetched")
 }
 
 /// Where the engine is to write what goes to `file`.

@@ -137,7 +137,7 @@ impl Permissions {
 }
 
 fn read(file: &Path) -> Option<BTreeMap<String, Site>> {
-    serde_json::from_slice(&std::fs::read(file).ok()?).ok()
+    super::history::read(file)
 }
 
 /// The engine's own ask, answered once.

@@ -59,17 +59,26 @@ impl Accounts {
     /// What is in `file`, for a browser whose own profile is at `profile`. What is on the disk of an account that is not
     /// there any more goes: its engine may have been writing it still as it was taken away.
     pub fn load(file: PathBuf, profile: &Path) -> Self {
-        let read = std::fs::read(&file).ok();
-        let read = read.and_then(|bytes| serde_json::from_slice::<Written>(&bytes).ok());
+        let mut is_lost = false;
+        let read: Option<Written> = history::read_or(&file, |_| is_lost = true);
         let folders = on_disk(profile);
         let Some(held) = read else {
-            // It cannot be told which of them are the person's still, and no new one may come upon them.
+            // It cannot be told which of them are the person's still, and no new one may come upon them. Those of an engine in
+            // a container are out of sight, so after a list that was lost it begins where none can have come yet.
             let last = folders.iter().map(|(id, _)| *id).max().unwrap_or_default();
+            let since = u32::try_from(super::now() / 1000).unwrap_or(last);
             let held = Written {
-                next: last + 1,
+                next: last.max(if is_lost { since } else { 0 }) + 1,
                 ..Written::default()
             };
-            return Accounts { file, held };
+            let mut accounts = Accounts { file, held };
+            if is_lost {
+                // The next start is to know that too.
+                if let Err(error) = accounts.keep(accounts.held.clone()) {
+                    eprintln!("intentic: where the browser's accounts go on: {error}");
+                }
+            }
+            return accounts;
         };
         let accounts = Accounts { file, held };
         let left = folders.into_iter().filter(|(id, _)| !accounts.knows(*id));
@@ -396,6 +405,21 @@ mod tests {
     }
 
     #[test]
+    fn after_a_list_that_was_lost_no_number_is_one_of_before() {
+        let home = there("lost");
+        let (file, profile) = (home.join("accounts.json"), home.join("profile"));
+        let mut accounts = Accounts::load(file.clone(), &profile);
+        assert_eq!(accounts.add("Work"), Ok(1));
+        std::fs::write(&file, "{").unwrap();
+        Accounts::load(file.clone(), &profile);
+        let mut accounts = Accounts::load(file.clone(), &profile);
+        let next = accounts.add("Personal").unwrap();
+        assert!(next > 1_000_000, "{next}");
+        assert_eq!(Accounts::load(file, &profile).add("Shop"), Ok(next + 1));
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
     fn a_number_is_never_given_twice_and_a_colour_only_once_all_are_taken() {
         let home = there("numbers");
         let (file, profile) = (home.join("accounts.json"), home.join("profile"));
@@ -446,7 +470,7 @@ mod tests {
         std::fs::write(&file, "{").unwrap();
         let mut spoilt = Accounts::load(file.clone(), &profile);
         assert_eq!(on_disk(&profile).len(), 4);
-        assert_eq!(spoilt.add("New"), Ok(3));
+        assert!(spoilt.add("New").unwrap() > 2);
         accounts.keep(accounts.held.clone()).unwrap();
         Accounts::load(file, &profile);
         for _ in 0..100 {

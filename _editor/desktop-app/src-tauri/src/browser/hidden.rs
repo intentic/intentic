@@ -83,10 +83,7 @@ pub struct Hidden {
 
 impl Hidden {
     pub fn load(file: PathBuf) -> Self {
-        let kept = std::fs::read(&file)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+        let kept = super::history::read(&file).unwrap_or_default();
         Hidden {
             file,
             kept,

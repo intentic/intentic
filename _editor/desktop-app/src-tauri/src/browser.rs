@@ -77,7 +77,7 @@ use session::{Kept, Session};
 use stage::{Cut, Front, Place, Stage};
 use stands::Stands;
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 pub use tabs::Program;
@@ -319,7 +319,11 @@ pub struct Browser {
     /// Held from what is to be written being put together until it is: two at once would each write the file the other
     /// renames, or leave the older one there.
     writing: Mutex<()>,
-    /// The profile's folder: cookies, storage and cache, as the engine keeps them.
+    /// The browser's folder, for what is this computer's.
+    folder: PathBuf,
+    /// Where what the browser keeps is: the same one, or one in there (engine/vault.rs).
+    kept: PathBuf,
+    /// The profile's folder in that: cookies, storage and cache, as the system's engine keeps them.
     profile: PathBuf,
 }
 
@@ -333,40 +337,46 @@ impl Browser {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700))?;
         }
-        // A backup that came back is what it reads from here on (engine/vault.rs).
+        // Where it is the system's, there may be more than one: a backup that came back, and what was before. And none of them
+        // while it does not say which.
         #[cfg(target_os = "linux")]
-        engine::vault::settle(&folder);
+        let (folder, kept, state) = engine::vault::settle(app, folder);
+        #[cfg(not(target_os = "linux"))]
+        let kept = folder.clone();
         let base = app.state::<crate::state::AppState>().app_url();
-        let profile = folder.join("profile");
-        let accounts = accounts::Accounts::load(folder.join("accounts.json"), &profile);
+        let profile = kept.join("profile");
+        let accounts = accounts::Accounts::load(kept.join("accounts.json"), &profile);
         Ok(Browser {
             hosts: Mutex::default(),
-            history: Mutex::new(History::load(folder.join("history.json"), now())),
-            icons: Mutex::new(icons::Icons::load(folder.join("icons.json"))),
-            looks: Mutex::new(looks::Looks::load(folder.join("looks.json"))),
-            blocker: Mutex::new(blocker::Blocker::load(folder.join("blocker.json"))),
-            hidden: Mutex::new(hidden::Hidden::load(folder.join("hidden.json"))),
-            folds: Mutex::new(fold::Folds::load(folder.join("folds.json"))),
-            session: Mutex::new(Session::load(folder.join("session.json"), |sandbox| {
+            history: Mutex::new(History::load(kept.join("history.json"), now())),
+            icons: Mutex::new(icons::Icons::load(kept.join("icons.json"))),
+            looks: Mutex::new(looks::Looks::load(kept.join("looks.json"))),
+            blocker: Mutex::new(
+                blocker::Blocker::load(kept.join("blocker.json"))
+                    .with_lists(folder.join("blocker")),
+            ),
+            hidden: Mutex::new(hidden::Hidden::load(kept.join("hidden.json"))),
+            folds: Mutex::new(fold::Folds::load(kept.join("folds.json"))),
+            session: Mutex::new(Session::load(kept.join("session.json"), |sandbox| {
                 editor::address_of(&base, sandbox)
             })),
             accounts: Mutex::new(accounts),
             stands: Mutex::default(),
-            readings: Mutex::new(Readings::load(folder.join("reading"))),
+            readings: Mutex::new(Readings::load(kept.join("reading"))),
             translations: Mutex::new(translate::Translations::load(
-                folder.join("translate.json"),
+                kept.join("translate.json"),
                 folder.join("translate"),
             )),
             agents: Mutex::new(agent_access::Allowed::load(&folder.join("agents.json"))),
             activity: Mutex::new(Activity::load(folder.join("activity.json"))),
             downloads: Mutex::new(downloads::Downloads::load(folder.join("downloads.json"))),
-            permissions: Mutex::new(Permissions::load(folder.join("permissions.json"))),
+            permissions: Mutex::new(Permissions::load(kept.join("permissions.json"))),
             asks: Mutex::default(),
             logins: Mutex::default(),
             playing: Mutex::default(),
-            small: Mutex::new(small::Small::load(folder.join("small.json"))),
+            small: Mutex::new(small::Small::load(kept.join("small.json"))),
             busy: Mutex::default(),
-            extensions: Mutex::new(extensions::Extensions::load(folder.join("extensions"))),
+            extensions: Mutex::new(extensions::Extensions::load(kept.join("extensions"))),
             #[cfg(windows)]
             panel: Mutex::default(),
             passwords: passwords::Passwords::default(),
@@ -374,13 +384,15 @@ impl Browser {
             #[cfg(target_os = "linux")]
             drag: Mutex::default(),
             #[cfg(target_os = "linux")]
-            engine: engine::Engine::default(),
+            engine: engine::Engine::of(state),
             menu: Mutex::default(),
             heard: tokio::sync::watch::Sender::new(()),
             next: AtomicU32::new(1),
             saving: AtomicBool::new(false),
             saving_later: AtomicBool::new(false),
             writing: Mutex::default(),
+            folder,
+            kept,
             profile,
         })
     }
@@ -1256,28 +1268,27 @@ fn save(app: &AppHandle, end: bool) -> bool {
     let activity = browser.activity().unsaved();
     let downloads = browser.downloads().unsaved();
     let icons = browser.icons().unsaved();
-    let scripts = app.state::<scripts::Scripts>().unsaved();
-    let unsaved = [
-        ("tabs", session),
-        ("history", history),
-        ("agents' activity", activity),
-        ("downloads", downloads),
-        ("icons", icons),
-    ];
-    let scripts = scripts.into_iter().map(|file| ("scripts", Some(file)));
     let mut is_saved = true;
-    for (what, unsaved) in unsaved.into_iter().chain(scripts) {
-        if let Some((file, bytes)) = unsaved {
-            if let Err(error) = history::save(&file, &bytes) {
-                eprintln!("intentic: the browser's {what} could not be saved: {error}");
-                is_saved = false;
-                match what {
-                    "tabs" => browser.session().not_saved(),
-                    "history" => browser.history().not_saved(),
-                    _ => {}
-                }
-            }
+    let mut write = |what: &str, unsaved: Option<(PathBuf, Vec<u8>)>, again: &dyn Fn(&Path)| {
+        let Some((file, bytes)) = unsaved else {
+            return;
+        };
+        if let Err(error) = history::save(&file, &bytes) {
+            eprintln!("intentic: the browser's {what} could not be saved: {error}");
+            is_saved = false;
+            again(&file);
         }
+    };
+    write("tabs", session, &|_| browser.session().not_saved());
+    write("history", history, &|_| browser.history().not_saved());
+    write("agents' activity", activity, &|_| {
+        browser.activity().not_saved()
+    });
+    write("downloads", downloads, &|_| browser.downloads().not_saved());
+    write("icons", icons, &|_| browser.icons().not_saved());
+    let scripts = app.state::<scripts::Scripts>();
+    for file in scripts.unsaved() {
+        write("scripts", Some(file), &|file| scripts.not_saved(file));
     }
     is_saved
 }

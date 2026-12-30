@@ -91,6 +91,11 @@ pub fn exit_code(status: u32) -> u64 {
 }
 
 pub fn prctl(option: u64, a: u64, b: u64) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.w6(157, option, a, b, 0, 0, 0)? }
+/// Has this process end when the one that made it does, `parent`, which may be gone by now.
+pub fn end_with(parent: i32) needs { Kernel } fails { std.os.Errno } {
+    prctl(PR_SET_PDEATHSIG, SIGKILL, 0)?
+    if Kernel.w6(110, 0, 0, 0, 0, 0, 0)?.to_i32() != parent { exit(1) }
+}
 pub fn setsid() needs { Kernel } { let _ = (try Kernel.w6(112, 0, 0, 0, 0, 0, 0)).ok() }
 pub fn dup_to(from: i32, to: i32) needs { Kernel } fails { std.os.Errno } {
     // dup3 refuses a descriptor onto itself, where all that is wanted is that exec keeps it.

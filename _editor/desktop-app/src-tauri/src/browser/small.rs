@@ -42,8 +42,7 @@ pub struct Small {
 
 impl Small {
     pub fn load(file: PathBuf) -> Self {
-        let kept = std::fs::read(&file).ok();
-        let kept = kept.and_then(|kept| serde_json::from_slice::<Kept>(&kept).ok());
+        let kept: Option<Kept> = super::history::read(&file);
         Small {
             file,
             on: kept.is_none_or(|kept| kept.on),

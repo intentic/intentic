@@ -188,7 +188,7 @@ pub fn paper_key() -> Option<str> needs { Kernel } {
     for file in [RECOVERY, BACKUPS] { if there_is(file) { return recovery_typed(read_text(file)?) } }
     let key = recovery_text(random(32))
     // What is on paper is another one, if any is.
-    let _ = try unlink(ON_PAPER)
+    unlink(ON_PAPER) catch { std.os.Errno { code } => { if code != ENOENT { return .None } } }
     try { save_file(BACKUPS, key, 0o600)?; sync_disk_of("/var/lib/os")? } catch { std.os.Errno { .. } => return .None }
     .Some(key)
 }

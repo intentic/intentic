@@ -129,6 +129,8 @@ struct Stopped {
 
 pub struct Blocker {
     file: PathBuf,
+    /// The lists and what is made of them.
+    lists: PathBuf,
     chosen: Chosen,
     /// What judges, once the lists are read. Said to whoever waits for it, and again as anything else is chosen.
     engine: watch::Sender<Option<Arc<Judge>>>,
@@ -146,11 +148,9 @@ pub struct Blocker {
 
 impl Blocker {
     pub fn load(file: PathBuf) -> Self {
-        let chosen = std::fs::read(&file)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+        let chosen = super::history::read(&file).unwrap_or_default();
         Blocker {
+            lists: file.with_extension(""),
             file,
             chosen,
             engine: watch::Sender::new(None),
@@ -162,6 +162,11 @@ impl Blocker {
             began: None,
             seen: HashSet::new(),
         }
+    }
+
+    /// The same with the lists elsewhere: they are nobody's, and stay where the choice does not.
+    pub fn with_lists(self, lists: PathBuf) -> Self {
+        Blocker { lists, ..self }
     }
 
     fn blocks_on(&self, page: &str, private: bool) -> bool {
@@ -387,11 +392,7 @@ pub fn start(app: &AppHandle) {
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let folder = {
-            let browser = app.state::<Browser>();
-            let folder = browser.blocker().file.with_extension("");
-            folder
-        };
+        let folder = app.state::<Browser>().blocker().lists.clone();
         #[cfg(target_os = "linux")]
         super::engine::dangers::start(&app, folder.join("dangers"));
         let mut shelf = lists::Shelf::open(folder);
@@ -499,7 +500,7 @@ async fn read(
         Ok(made) => made,
         Err(error) => {
             eprintln!("browser: the filter lists could not be read: {error}");
-            let folder = app.state::<Browser>().blocker().file.with_extension("");
+            let folder = app.state::<Browser>().blocker().lists.clone();
             return lists::Shelf::open(folder);
         }
     };

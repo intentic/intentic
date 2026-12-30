@@ -598,7 +598,9 @@
                 "drive": "Na tym dysku nie da się zapisać.",
                 "full": "Brakuje miejsca.",
                 "key": "Nie podano klucza odzyskiwania.",
-                "newer": "Pochodzi z nowszego Intentic OS. Najpierw zaktualizuj ten komputer."
+                "newer": "Pochodzi z nowszego Intentic OS. Najpierw zaktualizuj ten komputer.",
+                "unsaved": "Najpierw zapisz zmiany w otwartych plikach.",
+                "working": "Na tym komputerze trwa jeszcze coś innego."
             }
         },
         "recovery": {

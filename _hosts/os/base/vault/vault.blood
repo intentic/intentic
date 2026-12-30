@@ -58,15 +58,16 @@ pub fn vault_answers(c: i32, app: i32, asks: str, asked: Js) -> bool needs { Ker
         match asks {
             "kept" => { let _ = try write_all(c, "${kept()}\n"); return true }
             "settle" => {
-                let is = settle_vault() catch { std.os.Errno { code } => fail in_short(code) }
+                let is = settle_vault(app) catch { std.os.Errno { code } => fail in_short(code) }
                 let _ = try write_all(c, "${std.json.encode(is)}\n")
                 return true
             }
-            "backup" => back_up(app, asked)?
+            "backup" => { let at = back_up(app, asked)?; let _ = try write_all(c, "{\"made\":true,\"at\":$at}\n"); return true }
             "restore" => bring_back(app, asked)?
-            "undo" => take_back()?
-            "forget" => empty_vault()?
-            "made" => rename("$VAULT/made.next", "$VAULT/made.json") catch { std.os.Errno { code } => fail in_short(code) }
+            "undo" => take_back(app)?
+            "forget" => empty_vault(app)?
+            // One among the downloads, once the app gave it its name.
+            "made" => { let .Some(at) = descriptor_of(member(asked, "at")) else { fail No { why: "failed" } }; note_made(at, "") catch { std.os.Errno { code } => fail in_short(code) } }
             "key" => { let .Some(paper) = paper_key() else { fail No { why: "failed" } }; if show_key(paper) is .Refused { .. } { fail No { why: "failed" } } }
             _ => return false
         }
@@ -85,7 +86,7 @@ priv fn kept() -> str needs { Kernel } {
 
 /// At the start: what an answer that was cut off left behind.
 pub fn tidy_vault() needs { Kernel } {
-    goes_on()
+    let _ = goes_on()
     throw_away("profile.new")
     clear_away()
 }
@@ -93,23 +94,26 @@ pub fn tidy_vault() needs { Kernel } {
 /// The same while nothing is on its way in or out, and what could not be deleted before.
 pub fn clear_away() needs { Kernel } { for name in list_dir(VAULT) { if name == "copy" || name == "next.new" || name.starts_with("old-") { throw_away(name) } } }
 
-/// The browser is not to stand still any more.
-priv fn goes_on() needs { Kernel } {
+/// The browser is not to stand still any more. Whether it does not, for certain.
+priv fn goes_on() -> bool needs { Kernel } {
     for _ in 0..100 {
         let _ = try_put("$BROWSERS_PART/cgroup.freeze", "0")
-        if !stands("frozen 1") { return () }
+        if stands("frozen 0") || !there_is("$BROWSERS_PART/cgroup.events") { return true }
         sleep_ms(20)
     }
     warn("browser", "it still stands still")
+    false
 }
 
 // ---- out
 
-priv fn back_up(app: i32, asked: Js) needs { Kernel } fails { No } {
+/// Answers when it was made.
+priv fn back_up(app: i32, asked: Js) -> u64 needs { Kernel } fails { No } {
     let doing = held("doing", false)?
     defer close(doing)
     let drive = match member(asked, "drive") { .Text { is } => is.clone(), _ => "" }
     let name = match member(asked, "name") { .Text { is } => is.clone(), _ => "" }
+    let .Text { is: state } = member(asked, "state") else { fail No { why: "failed" } }
     let folder = lent_folder(app, asked, 1 | 2 | 4 | 8)?
     let .Some(paper) = paper_key() else { fail No { why: "failed" } }
     let on = if drive == "" { "" } else { label_on(drive) }
@@ -119,7 +123,7 @@ priv fn back_up(app: i32, asked: Js) needs { Kernel } fails { No } {
     }
     let label = Label { from: computer_model(), at: clock_ns(0) / 1_000_000, system: release().version, salt: b64(random(32)) }
     let sent: Result<(), No> = try {
-        copy_browser()?
+        copy_browser(state)?
         // The drive's file has its own name once it is whole. The app does the same with one among the downloads.
         try { pack(folder, to, label, paper, drive == "")?; fsync(to)?; if drive != "" { finish_on_drive(name)? } } catch { std.os.Errno { code } => fail in_short(code) }
     }
@@ -127,29 +131,37 @@ priv fn back_up(app: i32, asked: Js) needs { Kernel } fails { No } {
     throw_away("copy")
     if drive != "" { let_drive_go(name) }
     sent?
-    // Among the downloads the app has yet to give it its name, and says so.
-    let _ = try save_file(if drive == "" { "$VAULT/made.next" } else { "$VAULT/made.json" }, std.json.encode(Made { at: label.at, drive: on }), 0o600)
+    if drive != "" { note_made(label.at, on) catch { std.os.Errno { code } => warn("browser", "when it was backed up could not be noted: ${errno_text(code)}") } }
     say("browser", "what it keeps was backed up")
     // Without it the backup is good for nothing once this PC is gone.
     if !key_on_paper() { let _ = show_key(paper) }
+    label.at
 }
+
+priv fn note_made(at: u64, drive: str) needs { Kernel } fails { std.os.Errno } { save_file("$VAULT/made.json", std.json.encode(Made { at, drive: drive.clone() }), 0o600)? }
 
 /// A copy of what the browser keeps, as it is at one moment: the browser stands still for that long. The disk shares what is
 /// the same in both, so the copy takes a moment and no room.
-priv fn copy_browser() needs { Kernel } fails { No } {
+priv fn copy_browser(state: str) needs { Kernel } fails { No } {
     let places = held("places", true)?
     defer close(places)
     try {
+        agrees_with(state)?
         new_folder("copy")?
-        if !exists("$VAULT/profile") { return () }
-        let keeper = lets_go_again()?
-        defer { goes_on(); pidfd_kill(keeper.pidfd, SIGKILL); let _ = wait_for(keeper.pid); close(keeper.pidfd) }
+        if !is_there("$VAULT/profile")? { return () }
+        // Its keeper's too, until that has ended: one of before would have it go on in the middle of this.
+        let still = open_lock("still", false)?
+        defer close(still)
+        let keeper = lets_go_again(still)?
+        // One that could not be had to go on is the keeper's from here.
+        defer { if goes_on() { pidfd_kill(keeper.pidfd, SIGKILL); let _ = wait_for(keeper.pid) }; close(keeper.pidfd) }
         let _ = try_put("$BROWSERS_PART/cgroup.freeze", "1")
         let until = now_ms() + 2000
-        while exists("$BROWSERS_PART/cgroup.events") && !stands("frozen 1") {
+        while there_is("$BROWSERS_PART/cgroup.events") && !stands("frozen 1") {
             if now_ms() > until { fail std.os.Errno { code: EBUSY } }
             sleep_ms(2)
         }
+        let this = getpid()
         let f = fork_into(-1, CLONE_NEWNS)?
         if f.pid == 0 {
             // None of the locks is this one's to hold.
@@ -159,7 +171,7 @@ priv fn copy_browser() needs { Kernel } fails { No } {
                 for (from, name) in [("profile", "from"), ("copy", "to")] { mkdir("$ROOMS/$name", 0o755)?; mount("$VAULT/$from", "$ROOMS/$name", "", MS_BIND, "")? }
                 as_browser()?
                 // After that, which would take it away again.
-                prctl(PR_SET_PDEATHSIG, SIGKILL, 0)?
+                end_with(this)?
                 copy_folder("$ROOMS/from", "$ROOMS/to", true)?
             } catch { std.os.Errno { code } => { warn("browser", "no copy of what it keeps: ${errno_text(code)}"); exit(if code == ENOSPC { 28 } else { 1 }) } }
             exit(0)
@@ -172,16 +184,15 @@ priv fn copy_browser() needs { Kernel } fails { No } {
 }
 
 /// A process that has the browser go on, should this one end or get stuck while that stands still.
-priv fn lets_go_again() -> Forked needs { Kernel } fails { std.os.Errno } {
+priv fn lets_go_again(still: i32) -> Forked needs { Kernel } fails { std.os.Errno } {
     let this = opened(getpid().to_u64())?
     defer close(this)
     let f = fork_into(-1, 0)?
     if f.pid == 0 {
-        // None of the locks is this one's to hold.
-        dup_to(this, 3) catch { std.os.Errno { .. } => exit(1) }
-        close_from(4)
-        let _ = ready_within(3, COPIED_WITHIN_MS + 5000)
-        goes_on()
+        // The other locks are not this one's to hold.
+        for n in 3..256 { let fd = n.to_i32(); if fd != this && fd != still { close(fd) } }
+        let _ = ready_within(this, COPIED_WITHIN_MS + 5000)
+        while !goes_on() { sleep_ms(1000) }
         exit(0)
     }
     f
@@ -232,7 +243,9 @@ priv fn bring_back(app: i32, asked: Js) needs { Kernel } fails { No } {
     try {
         new_folder("next.new")?
         unpack(folder, from, size, s)?
-        comes_next(state)?
+        // The app's half has to be on its disk before this one is what comes next.
+        sync_disk_of("/proc/self/fd/$folder")?
+        comes_next(state, app)?
     } catch { std.os.Errno { code } => { throw_away("next.new"); let no = in_short(code); fail if code == EIO { No { why: "damaged" } } else { no } } }
     say("browser", "a backup is what it keeps from its next start on")
 }

@@ -76,10 +76,7 @@ pub struct Allowed {
 impl Allowed {
     /// What is in `file`. One that cannot be read allows nothing: asked again is the safe way to be wrong.
     pub fn load(file: &Path) -> Self {
-        std::fs::read(file)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+        super::history::read(file).unwrap_or_default()
     }
 
     pub fn paused(&self) -> bool {
@@ -134,7 +131,7 @@ fn never(app: &AppHandle, site: &str) -> bool {
 }
 
 fn file_of(browser: &Browser) -> PathBuf {
-    browser.profile.with_file_name("agents.json")
+    browser.folder.join("agents.json")
 }
 
 pub fn allowed(app: &AppHandle) -> Allowed {

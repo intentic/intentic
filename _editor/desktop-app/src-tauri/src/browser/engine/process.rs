@@ -69,15 +69,17 @@ impl Process {
     }
 }
 
+const HOME: &str = "engine-profile";
+
 /// Where the engine keeps what its pages keep. On Intentic OS it is that of before: the browser's own account has it now
 /// (container.rs).
 pub fn home(app: &AppHandle) -> PathBuf {
-    beside(&app.state::<Browser>().profile)
+    app.state::<Browser>().folder.join(HOME)
 }
 
 /// The same, by where the system's engine keeps it. Pure.
 pub fn beside(profile: &Path) -> PathBuf {
-    profile.with_file_name("engine-profile")
+    profile.with_file_name(HOME)
 }
 
 fn supplied(app: &AppHandle) -> Option<Supply> {

@@ -189,10 +189,7 @@ enum Then {
 
 impl Translations {
     pub fn load(file: PathBuf, folder: PathBuf) -> Self {
-        let chosen = std::fs::read(&file)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+        let chosen = super::history::read(&file).unwrap_or_default();
         Translations {
             file,
             chosen,

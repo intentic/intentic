@@ -31,10 +31,7 @@ pub fn site_of(address: &str) -> Option<String> {
 
 impl Icons {
     pub fn load(file: PathBuf) -> Self {
-        let sites = std::fs::read(&file)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+        let sites = super::history::read(&file).unwrap_or_default();
         Icons {
             file: Some(file),
             sites,
@@ -78,6 +75,11 @@ impl Icons {
             return None;
         }
         Some((self.file.clone()?, serde_json::to_vec(&self.sites).ok()?))
+    }
+
+    /// The file does not hold it after all.
+    pub fn not_saved(&mut self) {
+        self.changed = true;
     }
 }
 

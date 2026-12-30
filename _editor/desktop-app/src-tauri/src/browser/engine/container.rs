@@ -80,6 +80,8 @@ struct Wanted<'a> {
     plays: Option<RawFd>,
     /// The folder these are in, whose names the engine knows them by.
     folder: &'a Path,
+    /// The state of what the app keeps (vault.rs). The browser does not start in another.
+    state: &'a str,
     /// The app's surroundings: the system picks from them what the browser is told.
     vars: HashMap<String, String>,
 }
@@ -150,6 +152,9 @@ impl Drop for Running {
 
 /// Has the system start it, with `wire` to speak through and `ciscos` to play H.264 with.
 pub fn start(app: &AppHandle, wire: OwnedFd, ciscos: Option<&Path>) -> io::Result<Running> {
+    let browser = app.state::<Browser>();
+    let state = browser.engine.state.as_deref();
+    let state = state.ok_or_else(|| io::Error::other("which state it is in is not known"))?;
     let session = session()?;
     let (lent, fetched) = (lent(app), super::fetches::folder(app));
     // What an earlier run was lent no page has any more, and what it was fetching nobody waits for.
@@ -160,7 +165,11 @@ pub fn start(app: &AppHandle, wire: OwnedFd, ciscos: Option<&Path>) -> io::Resul
         std::fs::create_dir_all(folder)?;
     }
     let before = process::home(app);
-    let was = File::open(&before).ok();
+    // Not for certain is an error: one that is there and is not brought along would be deleted as if it was.
+    let was = match File::open(&before) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        was => Some(was?),
+    };
     if was.is_some() {
         moved::along(app, &before);
     }
@@ -183,6 +192,7 @@ pub fn start(app: &AppHandle, wire: OwnedFd, ciscos: Option<&Path>) -> io::Resul
         was: was.as_ref().map(AsRawFd::as_raw_fd),
         plays: ciscos.as_ref().map(AsRawFd::as_raw_fd),
         folder,
+        state,
         vars: std::env::vars_os()
             .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
             .collect(),
@@ -225,7 +235,7 @@ fn session() -> io::Result<PathBuf> {
 
 /// Where what the person picks for a page from elsewhere is put (picks.rs).
 pub fn lent(app: &AppHandle) -> PathBuf {
-    app.state::<Browser>().profile.with_file_name("engine-lent")
+    app.state::<Browser>().folder.join("engine-lent")
 }
 
 /// The proxy the engine speaks to the session's bus through at `at`, once it is there.

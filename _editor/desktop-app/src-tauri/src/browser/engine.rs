@@ -76,9 +76,18 @@ pub struct Engine {
     let_in: Mutex<Vec<PathBuf>>,
     fetches: Mutex<fetches::Fetches>,
     usage: usage::Usage,
+    /// The state what the app keeps of it is in, where the system has one too and said which it is (vault.rs).
+    state: Option<String>,
 }
 
 impl Engine {
+    pub fn of(state: Option<String>) -> Self {
+        Engine {
+            state,
+            ..Engine::default()
+        }
+    }
+
     /// Who sees the screen now.
     pub fn sharing(&self) -> Vec<sharing::Sharing> {
         self.sharing.shown()

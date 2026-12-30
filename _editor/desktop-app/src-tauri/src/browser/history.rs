@@ -6,10 +6,12 @@
 //! since. Whoever reads it holds a copy and is told only what changed: a new tab, the +, the address bar and the history
 //! all ask, most of them at every press.
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 /// Pages kept; past it the ones least worth suggesting go.
 const KEPT: usize = 10_000;
@@ -148,12 +150,45 @@ pub fn save(file: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     crate::state::rename_over(&next, file)
 }
 
+/// What is in `file`, or none where there is none. One that is of no use is given another name: whoever asked writes a new
+/// one in its place.
+pub fn read<T: DeserializeOwned>(file: &Path) -> Option<T> {
+    read_or(file, |_| ())
+}
+
+/// The same. Of one that is of no use, `lost` hears what the other name has at its end.
+pub fn read_or<T: DeserializeOwned>(file: &Path, lost: impl FnOnce(&str)) -> Option<T> {
+    let mut read = std::fs::read(file);
+    // allow(product-polling): nothing says when a disk that failed a read does not any more, and it ends after a second
+    for _ in 0..5 {
+        if read.as_ref().map_or_else(is_none, |_| true) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        read = std::fs::read(file);
+    }
+    let error = match read.map(|bytes| serde_json::from_slice(&bytes)) {
+        Ok(Ok(value)) => return Some(value),
+        Ok(Err(error)) => error.into(),
+        Err(error) if is_none(&error) => return None,
+        Err(error) => error,
+    };
+    let ending = format!("unreadable-{}", super::now());
+    let aside = file.with_extension(format!("json.{ending}"));
+    let done = std::fs::rename(file, &aside);
+    let (file, aside) = (file.display(), aside.display());
+    eprintln!("intentic: {file} is of no use ({error}), so it is {aside} now: {done:?}");
+    lost(&ending);
+    None
+}
+
+fn is_none(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::NotFound
+}
+
 impl History {
     pub fn load(file: PathBuf, now: u64) -> Self {
-        let kept: Vec<Kept> = std::fs::read(&file)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+        let kept: Vec<Kept> = read(&file).unwrap_or_default();
         let page = |kept: Kept| {
             let page = Page {
                 title: kept.title,
@@ -386,6 +421,25 @@ mod tests {
             .pages
             .get(url)
             .map_or_else(Vec::new, |page| page.times.clone())
+    }
+
+    #[test]
+    fn what_is_of_no_use_is_never_written_over() {
+        let folder = std::env::temp_dir().join(format!("intentic-reads-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("c.json")).unwrap();
+        std::fs::write(folder.join("a.json"), "[1]").unwrap();
+        std::fs::write(folder.join("b.json"), "[1").unwrap();
+        let mut lost = Vec::new();
+        for name in ["a.json", "b.json", "c.json", "d.json"] {
+            let is: Option<Vec<u8>> = read_or(&folder.join(name), |ending| {
+                lost.push(folder.join(format!("{name}.{ending}")));
+            });
+            assert_eq!(is, (name == "a.json").then(|| vec![1]), "{name}");
+        }
+        assert_eq!(std::fs::read(&lost[0]).unwrap(), b"[1");
+        assert!(lost.len() == 2 && lost[1].is_dir());
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 3);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

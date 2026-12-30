@@ -137,11 +137,18 @@ pub fn exists(path: str) -> bool needs { Kernel } {
     true
 }
 
+/// The same for whatever is only right when the answer is: an error where there is no telling.
+pub fn is_there(path: str) -> bool needs { Kernel } fails { std.os.Errno } {
+    let _ = Kernel.p1(21, z(path), 0, 0, 0) catch { std.os.Errno { code } => { if code != ENOENT { fail std.os.Errno { code } }; return false } }
+    true
+}
+
+/// Makes one directory that is not there yet.
+pub fn mkdir_new(path: str, mode: u64) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1(83, z(path), mode, 0, 0)? }
+
 /// Makes one directory; one that is there already is fine.
 pub fn mkdir(path: str, mode: u64) needs { Kernel } fails { std.os.Errno } {
-    let _ = Kernel.p1(83, z(path), mode, 0, 0) catch {
-        std.os.Errno { code } => { if code != EEXIST { fail std.os.Errno { code } } else { 0i64 } }
-    }
+    mkdir_new(path, mode) catch { std.os.Errno { code } => { if code != EEXIST { fail std.os.Errno { code } } } }
 }
 
 pub fn mkdir_all(path: str, mode: u64) needs { Kernel } fails { std.os.Errno } {

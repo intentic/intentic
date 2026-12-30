@@ -598,7 +598,9 @@
                 "drive": "No se puede escribir en esta unidad.",
                 "full": "No hay espacio suficiente.",
                 "key": "No se introdujo la clave de recuperación.",
-                "newer": "Es de un Intentic OS más reciente. Actualiza primero este PC."
+                "newer": "Es de un Intentic OS más reciente. Actualiza primero este PC.",
+                "unsaved": "Guarda antes los cambios en los archivos abiertos.",
+                "working": "Todavía hay otra tarea en curso en este PC."
             }
         },
         "recovery": {

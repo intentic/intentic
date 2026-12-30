@@ -232,10 +232,12 @@ impl Session {
             windows,
             closed,
             restarting,
-        } = std::fs::read(&file)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+        } = super::history::read_or(&file, |ending| {
+            // The documents of its tabs would be those of none, and deleted.
+            let documents = file.with_file_name("reading");
+            let _ = std::fs::rename(&documents, documents.with_extension(ending));
+        })
+        .unwrap_or_default();
         let brought_up = |kept: Vec<Kept>| -> Vec<Kept> {
             let kept = kept.into_iter();
             kept.map(|kept| kept.brought_up(&at)).collect()
@@ -548,5 +550,26 @@ mod tests {
         assert!(run.place("1").is_some());
         run.keep("1", None);
         assert_eq!(run.place("1"), None);
+    }
+
+    #[test]
+    fn the_documents_of_tabs_that_were_lost_are_kept_with_them() {
+        let folder = std::env::temp_dir().join(format!("intentic-tabs-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("reading")).unwrap();
+        std::fs::write(folder.join("reading/a.json"), "a").unwrap();
+        let load = || Session::load(folder.join("session.json"), str::to_string);
+        load();
+        assert!(folder.join("reading/a.json").exists());
+        std::fs::write(folder.join("session.json"), "{").unwrap();
+        load();
+        let names = std::fs::read_dir(&folder).unwrap().flatten();
+        let mut names: Vec<String> = names
+            .map(|entry| entry.file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert!(names.len() == 2, "{names:?}");
+        assert!(names[0].starts_with("reading.unreadable-"), "{names:?}");
+        assert!(names[1].starts_with("session.json.unreadable-"));
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

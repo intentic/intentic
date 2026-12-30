@@ -2,6 +2,7 @@
 namespace base
 
 pub fn control_service() needs { Kernel, std.sys.Env } {
+    clear_screen_left()
     let owner = door(OWNER_SOCKET, 0o660, OWNER) catch { std.os.Errno { code } => { warn("control", errno_text(code)); return () } }
     let status = door(STATUS_SOCKET, 0o666, OWNER) catch { std.os.Errno { code } => { warn("control", errno_text(code)); return () } }
     let ep = epoll() catch { std.os.Errno { .. } => return () }
@@ -176,9 +177,8 @@ pub fn step_aside(text: str) -> Option<Aside> needs { Kernel } {
         if now_ms() > until { step_back(a); return .None }
         sleep_ms(2)
     }
+    if !gets_its_picture(tty) { step_back(a); return .None }
     a.is_shown = true
-    // VT_WAITACTIVE: over once the terminal's own picture is on the screen, which it would not get from a card that is taken.
-    let _ = ioctl(tty, 0x5607, 2) catch { std.os.Errno { .. } => 0i64 }
     // Only one that is on the screen takes another font.
     dress(tty)
     show(tty, "\x1b[2J\x1b[H\n$text")
@@ -186,6 +186,22 @@ pub fn step_aside(text: str) -> Option<Aside> needs { Kernel } {
     // stay dark for as long as that one runs. So this has them meanwhile.
     for name in list_dir("/dev/dri") { if name.starts_with("card") { a.cards.push(open("/dev/dri/$name", O_RDWR, 0) catch { std.os.Errno { .. } => continue }) } }
     .Some(a)
+}
+
+/// Whether the terminal gets its own picture onto the screen in time, which it would not from a card that is taken. The wait for
+/// that (VT_WAITACTIVE) has no end of its own, and somebody may have switched away again.
+priv fn gets_its_picture(tty: i32) -> bool needs { Kernel } {
+    let this = getpid()
+    let f = fork_into(-1, 0) catch { std.os.Errno { .. } => return false }
+    if f.pid == 0 {
+        let _ = try { end_with(this)?; ioctl(tty, 0x5607, 2)? }
+        exit(0)
+    }
+    let in_time = ready_within(f.pidfd, 5000)
+    if !in_time { pidfd_kill(f.pidfd, SIGKILL) }
+    let _ = wait_for(f.pid)
+    close(f.pidfd)
+    in_time
 }
 
 /// A process that puts everything back should this one end with a key on the screen: nobody at the PC could.
@@ -205,7 +221,6 @@ priv fn steps_back_after(a: Aside) -> Option<Forked> needs { Kernel } fails { st
 
 /// Leaves nothing of it there and puts the other one back.
 pub fn step_back(a: Aside) needs { Kernel } {
-    if a.keeper is .Some(k) { pidfd_kill(k.pidfd, SIGKILL); let _ = wait_for(k.pid); close(k.pidfd) }
     show(a.tty, "\x1b[2J\x1b[3J\x1b[H")
     forget_typed(a.tty)
     for c in a.cards { close(c) }
@@ -215,8 +230,25 @@ pub fn step_back(a: Aside) needs { Kernel } {
         if on_screen() != a.from { switch_terminal(a.tty, a.from) } else { if a.is_shown { break } }
         sleep_ms(20)
     }
+    // Not before that is done: this process may be ended until then.
+    if a.keeper is .Some(k) { pidfd_kill(k.pidfd, SIGKILL); let _ = wait_for(k.pid); close(k.pidfd) }
     close(a.tty)
     close(a.alone)
+}
+
+/// At a service's start: what was on that screen when it ended with all its processes, the one that would step back included.
+pub fn clear_screen_left() needs { Kernel } {
+    if !there_is("/run/os/vault-screen") { return () }
+    let f = fork_into(-1, 0) catch { std.os.Errno { .. } => return () }
+    if f.pid == 0 {
+        // Whoever has it still is just ending, or puts everything back by itself.
+        let alone = open_lock("screen", true) catch { std.os.Errno { .. } => { exit(1); return () } }
+        let tty = open("/dev/tty2", O_RDWR | O_NOCTTY, 0) catch { std.os.Errno { .. } => { exit(1); return () } }
+        let from = on_screen()
+        step_back(Aside { tty, from: if from == 2 { 1 } else { from }, is_shown: true, alone })
+        exit(0)
+    }
+    close(f.pidfd)
 }
 
 /// The number of the terminal that is on the screen.
