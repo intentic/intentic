@@ -1,7 +1,7 @@
 <!-- Approved work standing still until the reader clears what stopped it (a login page, a passcode): one card for all that one
 thing stopped, answered once. The foot reads in the order it is done: open the browser, clear it, continue. -->
 <script setup lang="ts">
-import type { ApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
+import type { ApprovalMaker, ApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
 import { appLink, Button, Icon, ui } from "@intentic/extension-ui";
 import { computed } from "vue";
 import ActionBody from "../ActionBody.vue";
@@ -21,6 +21,8 @@ const { group, titleOf } = defineProps<{
     titleOf: (item: ApprovalSummary) => string;
     platformOf: (item: ApprovalSummary) => string;
     logoOf: (item: ApprovalSummary) => string | undefined;
+    /** The chat that prepared the one it leads with. */
+    maker?: ApprovalMaker | undefined;
     canShip: boolean;
     busy: boolean;
 }>();
@@ -35,7 +37,7 @@ const browsersLink = appLink(host().href(browsers), () => host().navigate(browse
 <template>
     <AskCard :title="alone ? titleOf(first) : t(`approvalsView.blockedTogether`, { count: group.length }, group.length)">
         <template #lead="{ mark }"><ApprovalMark :item="first" :name="platformOf(first)" :logo="logoOf(first)" :size="mark" /></template>
-        <template #facts><ItemFacts :item="first" /></template>
+        <template #facts><ItemFacts :item="first" :maker="alone ? maker : undefined" /></template>
 
         <ReasonStrip tone="warning">{{ first.error ?? t(`approvalsView.blockedNoReason`) }}</ReasonStrip>
         <template v-if="alone">

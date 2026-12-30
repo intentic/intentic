@@ -293,6 +293,13 @@ export const ApprovalFixPressSchema = z.object({
 export type ApprovalFixPress = z.input<typeof ApprovalFixPressSchema>;
 export const ApprovalFixStartedSchema = z.object({ conversationId: z.string().describe("The conversation of the agent now on it, or already on it.") });
 
+// (2026-12-30) Which chat a prepared item came from, so its card leads back to the work behind it.
+export const ApprovalMakerSchema = z.object({
+    conversationId: z.string().describe("The conversation that prepared it."),
+    title: z.string().optional().describe("What that conversation is called. Absent for one without a name, or whose name is kept private."),
+});
+export type ApprovalMaker = z.infer<typeof ApprovalMakerSchema>;
+
 // Filenames that failed to parse; agent-written files are a trust boundary, so these are surfaced, not silently
 // dropped.
 export const ApprovalsListSchema = z.object({
@@ -312,6 +319,12 @@ export const ApprovalsListSchema = z.object({
         .record(z.string(), ApprovalFixSchema)
         .optional()
         .describe("The agent put on what stopped a failed item, by the item's id. An item not named here has had none since it last failed. Absent from a sandbox that cannot put one on it."),
+    madeIn: z
+        .record(z.string(), ApprovalMakerSchema)
+        .optional()
+        .describe(
+            "The conversation that prepared each item, by the item's id, as the sandbox read it from the workspace's history rather than from the item. An item not named here was written by a person, by a conversation that is gone, or by one you may not read.",
+        ),
 });
 export type ApprovalsList = z.infer<typeof ApprovalsListSchema>;
 // entryId, not a bare string: the id becomes a filename under .intentic/config/approvals/.

@@ -67,7 +67,7 @@ const elsewhereLink = appLink(host().href(elsewhere), () => host().navigate(else
 // things a reader comes to ask (board/queue.ts): what waits on them, a card each with its answer at the foot; what is on its
 // way, and what was done, a line each that opens to the whole of it.
 
-const { approvals, invalid, limits, fixes, loaded, save, remove, fix, reread } = useApprovals();
+const { approvals, invalid, limits, fixes, madeIn, loaded, save, remove, fix, reread } = useApprovals();
 const { held, unreadable: unreadableWakes, error: heldError, approve: approveWake, reject: rejectWake } = useHeldWakes();
 const { hookSets, ledgerUnreadable, error: hooksError, approve: approveHooks, dismiss: dismissHooks } = useHookRequests();
 // The list queries know they failed and nothing else; this page knows what the user came for. A queue that never
@@ -486,6 +486,7 @@ const noteOf = (item: ApprovalSummary): string | undefined => (isPost(item) && !
                                 :title-of="actOf"
                                 :platform-of="platformOf"
                                 :logo-of="logoOf"
+                                :maker="madeIn[group[0].id]"
                                 :can-ship="canShip"
                                 :busy="bulk.busy.value"
                                 @continue="startBulk(`approve`, group, reread)"
@@ -498,6 +499,7 @@ const noteOf = (item: ApprovalSummary): string | undefined => (isPost(item) && !
                                 :title="actOf(item)"
                                 :platform="platformOf(item)"
                                 :logo="logoOf(item)"
+                                :maker="madeIn[item.id]"
                                 :can-ship="canShip"
                                 :disabled="save.isPending.value"
                                 :length="lengthOf(item)"
@@ -574,6 +576,7 @@ const noteOf = (item: ApprovalSummary): string | undefined => (isPost(item) && !
                             :place="placeOf(item)"
                             :platform="platformOf(item)"
                             :logo="logoOf(item)"
+                            :maker="madeIn[item.id]"
                             :now="now"
                             :can-ship="canShip"
                             :disabled="save.isPending.value"
@@ -591,6 +594,7 @@ const noteOf = (item: ApprovalSummary): string | undefined => (isPost(item) && !
                             :fix="on"
                             :platform="platformOf(item)"
                             :logo="logoOf(item)"
+                            :maker="madeIn[item.id]"
                             :can-ship="canShip"
                             :open="opened === item.id"
                             @update:open="(open) => setOpened(item.id, open)"
@@ -606,6 +610,7 @@ const noteOf = (item: ApprovalSummary): string | undefined => (isPost(item) && !
                             :place="placeOf(item)"
                             :platform="platformOf(item)"
                             :logo="logoOf(item)"
+                            :maker="madeIn[item.id]"
                             :now="now"
                             :can-ship="canShip"
                             :open="opened === item.id"

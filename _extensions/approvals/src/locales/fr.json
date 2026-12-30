@@ -14,7 +14,9 @@
     },
     "approvalMeta": {
         "as": "en tant que",
-        "runsAs": "s'exécute en tant que"
+        "runsAs": "s'exécute en tant que",
+        "from": "depuis",
+        "unnamedChat": "un chat sans nom"
     },
     "approvalRail": {
         "approvalSlice": "Tranche d'approbation",
@@ -124,6 +126,7 @@
         "removeFromList": "Retirer de la liste",
         "retryItem": "Réessayer {item}",
         "running": "En cours",
+        "seeMaker": "Voir le chat d'origine",
         "seeRun": "Voir l'exécution",
         "seeThread": "Voir le fil",
         "startsIn": "démarre dans {when}",

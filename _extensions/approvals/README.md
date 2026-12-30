@@ -17,6 +17,7 @@ Three sections answer a reader's three questions. **Waiting on you** is a card p
 - A failure is one or two sentences (`error`). What an agent needs to put it right is `report`, folded on the card with the earlier tries and the plan. An `error` as long as a report is folded too.
 - A failed action lights **Fix with agent**, not Retry: carried out again unchanged, it stops at the same cause. While that agent works, the item is under On its way and asks nothing. Once its fix is in, Retry is lit.
 - Below the maintainer role the queue is read-only and asks nothing of the reader.
+- Each item names the chat it came from. The daemon reads that from the workspace's history, never from the item, which an agent writes.
 - Held wakes are listed here but not sent as asks, because the editor already lists them.
 - Hook sets live outside `/work`, so a background poll keeps asks current while the view is closed.
 - Questions and permission cards from a running agent are not this board's; they are on the Asks page.

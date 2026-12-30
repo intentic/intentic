@@ -16,6 +16,7 @@ import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { approvalCosign, approvalPasskeyOptions } from "./approval-cosign.js";
 import { forgetApprovals, recordApproval } from "./approval-decisions.js";
 import { approvalFailure, approvalFixes } from "./approval-fixes.js";
+import { approvalMakers } from "./approval-makers.js";
 import { beingCarriedOut } from "./approval-runs.js";
 import { approvalsExecutorFor } from "./approvals-executor.js";
 import { postLimitsOf, tooLongToPost } from "./post-limits.js";
@@ -75,13 +76,14 @@ export const createApprovalsRoutes = (services: Services) => {
         }
     };
     return {
-        list: i.list.handler(async () => {
+        list: i.list.handler(async ({ context }) => {
             const queue = await services.approvals.list();
             return {
                 ...queue,
                 ...opt("postLimits", await postLimitsOf(services, queue.approvals)),
                 // Said even when empty: its being there is how a board knows this daemon has the `fix` press.
                 fixes: approvalFixes(services, queue.approvals),
+                madeIn: await approvalMakers(services, queue.approvals, context.actor.reach),
             };
         }),
         upsert: i.upsert.handler(async ({ input, context }) => {

@@ -1,7 +1,7 @@
 <!-- An item the reader said yes to that has not gone out yet: one line saying when it does, with the way to stop it, and all of
 it on a press. -->
 <script setup lang="ts">
-import type { ApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
+import type { ApprovalMaker, ApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
 import { DisclosureRow, StatusBadge } from "@intentic/extension-ui";
 import { computed } from "vue";
 import type { Movement } from "../board/queue";
@@ -23,6 +23,8 @@ const { item, movement, now } = defineProps<{
     /** Where it goes and as whom. */
     place: string | undefined;
     platform: string;
+    /** The chat that prepared it. */
+    maker?: ApprovalMaker | undefined;
     logo?: string | undefined;
     now: number;
     canShip: boolean;
@@ -58,6 +60,7 @@ const leaves = computed(() => {
         <template #below>
             <div class="flex flex-col items-start gap-3 pt-1 pb-1">
                 <ItemRecord :item="item" class="w-full" />
+                <RunLink v-if="maker" :item="maker">{{ t(`approvalsView.seeMaker`) }}</RunLink>
                 <RejectButton v-if="canShip && movement !== `running`" :item="item" class="-ml-2" @reject="emit(`reject`)" />
             </div>
         </template>

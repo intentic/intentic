@@ -57,6 +57,19 @@ type ApprovalsListOf = NonNullable<NonNullable<Parameters<typeof asksOf>[0]>["li
 const labels = (list: ApprovalsListOf): (string | undefined)[][] =>
     asksOf({ list }, recording().presses).map((ask) => [ask.id, ...(ask.actions ?? []).map(({ label, tone }) => `${tone}: ${label}`)]);
 
+it(`names the chat an item came from after where it goes, and none for several stopped together`, () => {
+    const madeIn = Object.fromEntries([`act`, `post`, `one`, `two`].map((id) => [id, { conversationId: `c1`, title: `Plan the launch` }]));
+    const contexts = (approvals: ApprovalsListOf["approvals"]) => asksOf({ list: { approvals, invalid: [], madeIn } }, recording().presses).map(({ id, context }) => [id, context]);
+    expect(contexts([action(`act`), post(`post`), action(`by-hand`)])).toEqual([
+        [`act`, `Plan the launch`],
+        [`post`, `Discord · Plan the launch`],
+        [`by-hand`, undefined],
+    ]);
+    const stopped = { status: `blocked`, actsAs: `social` } as const;
+    expect(contexts([action(`one`, stopped)])).toEqual([[`one`, `as social · Plan the launch`]]);
+    expect(contexts([action(`one`, stopped), action(`two`, stopped)])).toEqual([[`one`, `as social`]]);
+});
+
 describe(`a failure's ask`, () => {
     const failed = action(`rel`, { status: `failed`, error: `Nothing was published.`, details: `Publishes it.`, conversationId: `approvals-action-1` });
 

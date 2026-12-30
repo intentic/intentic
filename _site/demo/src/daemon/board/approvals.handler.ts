@@ -1,6 +1,6 @@
 import { refuse } from "@intentic/contract-serve";
 import { type ApprovalSummary, pastLimit, type PostLimit } from "@intentic/sandbox-contract/schemas/approvals";
-import { demoApprovalFixes, demoApprovals, fixDemoApproval, removeDemoApproval, upsertDemoApproval } from "../../fixture/approvals";
+import { demoApprovalFixes, demoApprovalMakers, demoApprovals, fixDemoApproval, removeDemoApproval, upsertDemoApproval } from "../../fixture/approvals";
 import { capabilityList } from "../account/capabilities";
 import { approveHooks, dismissHooks, hookRequests } from "./hooks";
 import { type Doors, okAfter } from "../doors";
@@ -37,7 +37,7 @@ const save = (item: ApprovalSummary): void => {
 };
 
 export const approvalsDoors = {
-    list: () => ({ approvals: [...demoApprovals()], invalid: [], postLimits: limits(), fixes: demoApprovalFixes() }),
+    list: () => ({ approvals: [...demoApprovals()], invalid: [], postLimits: limits(), fixes: demoApprovalFixes(), madeIn: demoApprovalMakers() }),
     upsert: (item) => okAfter(() => save(item)),
     fix: ({ id }) => fixDemoApproval(id),
     remove: ({ id }) => okAfter(() => removeDemoApproval(id)),

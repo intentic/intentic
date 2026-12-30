@@ -1,13 +1,15 @@
-<!-- The one quiet line under an item's title: how it stands and since when, who it acts as, and the way to what it answers. -->
+<!-- The one quiet line under an item's title: how it stands and since when, who it acts as, and the ways to what it answers and to
+the chat it came from. -->
 <script setup lang="ts">
-import type { ApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
-import { Icon, timeAgo } from "@intentic/extension-ui";
+import type { ApprovalMaker, ApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
+import { appLink, Icon, timeAgo } from "@intentic/extension-ui";
 import { computed } from "vue";
 import { triesOf } from "./failure/failure";
+import { host } from "./host";
 import { destinationOf } from "./postText";
 import { t } from "./i18n.js";
 
-const { item } = defineProps<{ item: ApprovalSummary }>();
+const { item, maker } = defineProps<{ item: ApprovalSummary; /** The chat that prepared it. */ maker?: ApprovalMaker | undefined }>();
 
 // How it stands, in the state's own ink when something is wrong: read before the title is, on a page of cards alike.
 const standing = computed<{ readonly words: string; readonly ink: string } | undefined>(() => {
@@ -24,6 +26,10 @@ const standing = computed<{ readonly words: string; readonly ink: string } | und
 const tries = computed(() => (item.status === `failed` ? triesOf(item) : undefined));
 const role = computed(() => (item.actsAs === undefined ? undefined : `${t(`approvalMeta.as`)} ${item.actsAs}`));
 const answers = computed(() => (item.kind === `post` && item.target !== undefined ? destinationOf(item.target).href : undefined));
+const chat = computed(() => {
+    const id = maker?.conversationId;
+    return id === undefined ? undefined : appLink(host().href(host().links.agent(id)), () => host().chat.openAgent(id));
+});
 </script>
 
 <template>
@@ -36,6 +42,10 @@ const answers = computed(() => (item.kind === `post` && item.target !== undefine
             <a :href="answers" target="_blank" rel="noopener" class="text-link hover:underline" v-tooltip.top="answers"
                 >{{ t(`approvalsView.seeThread`) }}<Icon name="external-link" class="ml-1 text-2xs"
             /></a>
+        </template>
+        <template v-if="chat">
+            <span v-if="standing || role || answers" class="text-subtle"> · </span>{{ t(`approvalMeta.from`) }}
+            <a v-bind="chat" class="text-link hover:underline">{{ maker?.title ?? t(`approvalMeta.unnamedChat`) }}</a>
         </template>
     </span>
 </template>

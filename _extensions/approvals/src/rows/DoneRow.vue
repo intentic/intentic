@@ -1,6 +1,6 @@
 <!-- One finished item: what was done, how it came out in a line, when. A press opens the whole report over what was approved. -->
 <script setup lang="ts">
-import type { ApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
+import type { ApprovalMaker, ApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
 import { Button, DisclosureRow, formatTimestamp, Icon, Markdown, ui } from "@intentic/extension-ui";
 import { computed } from "vue";
 import { doneAt } from "../board/queue";
@@ -15,6 +15,8 @@ const { item, place, now, open } = defineProps<{
     /** Where it went and as whom. */
     place: string | undefined;
     platform: string;
+    /** The chat that prepared it. */
+    maker?: ApprovalMaker | undefined;
     logo?: string | undefined;
     now: number;
     canShip: boolean;
@@ -52,6 +54,7 @@ const line = computed(() => (open || report.value === undefined ? place : report
                 </div>
                 <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
                     <RunLink :item="item" />
+                    <RunLink v-if="maker" :item="maker">{{ t(`approvalsView.seeMaker`) }}</RunLink>
                     <Button
                         v-if="canShip"
                         :label="t(`approvalsView.removeFromList`)"

@@ -1,4 +1,4 @@
-import type { ApprovalFix, ApprovalFixPress, ApprovalsList, ApprovalSummary, ApprovalUpsert, PostLimit } from "@intentic/sandbox-contract/schemas/approvals";
+import type { ApprovalFix, ApprovalFixPress, ApprovalMaker, ApprovalsList, ApprovalSummary, ApprovalUpsert, PostLimit } from "@intentic/sandbox-contract/schemas/approvals";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
 import { host } from "./host";
@@ -42,11 +42,15 @@ export function useApprovals() {
     // The agents on what failed; none at all from a daemon before 2026-12-30, which has no way to put one on it.
     const fixes = computed<Readonly<Record<string, ApprovalFix>> | undefined>(() => query.data.value?.fixes);
 
+    // The chat behind each; none from a daemon before 2026-12-30.
+    const madeIn = computed<Readonly<Record<string, ApprovalMaker>>>(() => query.data.value?.madeIn ?? {});
+
     return {
         approvals,
         invalid,
         limits,
         fixes,
+        madeIn,
         error,
         loaded,
         save,

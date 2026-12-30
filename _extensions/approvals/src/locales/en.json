@@ -14,7 +14,9 @@
     },
     "approvalMeta": {
         "as": "as",
-        "runsAs": "runs as"
+        "runsAs": "runs as",
+        "from": "from",
+        "unnamedChat": "an unnamed chat"
     },
     "approvalRail": {
         "approvalSlice": "Approval slice",
@@ -124,6 +126,7 @@
         "removeFromList": "Remove from the list",
         "retryItem": "Retry {item}",
         "running": "Running",
+        "seeMaker": "See the chat it came from",
         "seeRun": "See the run",
         "seeThread": "See the thread",
         "startsIn": "starts in {when}",

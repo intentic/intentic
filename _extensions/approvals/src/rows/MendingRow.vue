@@ -1,18 +1,19 @@
 <!-- An item that failed and has an agent on the cause: a line among what is on its way, since it asks nothing of the reader until
 that agent is through. -->
 <script setup lang="ts">
-import type { ApprovalFix, ApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
+import type { ApprovalFix, ApprovalMaker, ApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
 import { DisclosureRow, timeAgo } from "@intentic/extension-ui";
 import { computed } from "vue";
 import { toldOf, triesOf } from "../failure/failure";
 import FailureDetails from "../failure/FailureDetails.vue";
 import FixChip from "../failure/FixChip.vue";
+import RunLink from "../RunLink.vue";
 import { headlineOf } from "../writes/bulkRun";
 import { t } from "../i18n.js";
 import ApprovalMark from "./ApprovalMark.vue";
 import RejectButton from "./RejectButton.vue";
 
-const { item } = defineProps<{ item: ApprovalSummary; fix: ApprovalFix; platform: string; logo?: string | undefined; canShip: boolean; open: boolean }>();
+const { item } = defineProps<{ item: ApprovalSummary; fix: ApprovalFix; maker?: ApprovalMaker | undefined; platform: string; logo?: string | undefined; canShip: boolean; open: boolean }>();
 const emit = defineEmits<{ "update:open": [open: boolean]; reject: [] }>();
 
 const name = computed(() => headlineOf(item));
@@ -37,6 +38,7 @@ const standing = computed(() => {
             <div class="flex flex-col items-start gap-3 pt-1 pb-1">
                 <p class="max-w-read text-sm text-content wrap-anywhere">{{ toldOf(item).words }}</p>
                 <FailureDetails :item="item" class="w-full" />
+                <RunLink v-if="maker" :item="maker">{{ t(`approvalsView.seeMaker`) }}</RunLink>
                 <RejectButton v-if="canShip" :item="item" class="-ml-2" @reject="emit(`reject`)" />
             </div>
         </template>

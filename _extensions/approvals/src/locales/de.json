@@ -14,7 +14,9 @@
     },
     "approvalMeta": {
         "as": "als",
-        "runsAs": "läuft als"
+        "runsAs": "läuft als",
+        "from": "aus",
+        "unnamedChat": "einem Chat ohne Namen"
     },
     "approvalRail": {
         "approvalSlice": "Genehmigungsscheibe",
@@ -124,6 +126,7 @@
         "removeFromList": "Aus der Liste entfernen",
         "retryItem": "{item} wiederholen",
         "running": "Läuft",
+        "seeMaker": "Den Chat dahinter ansehen",
         "seeRun": "Lauf ansehen",
         "seeThread": "Thread ansehen",
         "startsIn": "startet in {when}",

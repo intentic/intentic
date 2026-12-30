@@ -180,15 +180,21 @@ export const scopeOfAsk = (snapshot: QueueSnapshot | undefined, id: string): str
     return item.kind === `post` ? item.platform : `actions`;
 };
 
+// The chat an item came from, said last on its line, as a chat's own ask says it.
+const fromChat = (ask: Ask, snapshot: QueueSnapshot | undefined): Ask => {
+    const title = snapshot?.list?.madeIn?.[ask.id]?.title;
+    return title === undefined ? ask : { ...ask, context: ask.context === undefined ? title : `${ask.context} · ${title}` };
+};
+
 export const asksOf = (snapshot: QueueSnapshot | undefined, presses: AskPresses): readonly Ask[] => {
     const approvals = snapshot?.list?.approvals ?? [];
     const invalid = snapshot?.list?.invalid ?? [];
     const limits = snapshot?.list?.postLimits;
     const fixes = snapshot?.list?.fixes;
     return [
-        ...blockedGroups(approvals).map((group) => blockedAsk(group, presses)),
-        ...approvals.filter((item) => item.status === `failed` && !beingFixed(item, fixes)).map((item) => failedAsk(item, presses, refusedLength(item, limits), fixes)),
-        ...approvals.filter((item) => item.status === `proposed`).map((item) => proposalAsk(item, presses, refusedLength(item, limits))),
+        ...blockedGroups(approvals).map((group) => (group.length === 1 ? fromChat(blockedAsk(group, presses), snapshot) : blockedAsk(group, presses))),
+        ...approvals.filter((item) => item.status === `failed` && !beingFixed(item, fixes)).map((item) => fromChat(failedAsk(item, presses, refusedLength(item, limits), fixes), snapshot)),
+        ...approvals.filter((item) => item.status === `proposed`).map((item) => fromChat(proposalAsk(item, presses, refusedLength(item, limits)), snapshot)),
         // Unparsed files have no row of their own on the board either; one ask names them all.
         ...(invalid.length === 0
             ? []

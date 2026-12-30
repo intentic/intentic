@@ -14,7 +14,9 @@
     },
     "approvalMeta": {
         "as": "jako",
-        "runsAs": "działa jako"
+        "runsAs": "działa jako",
+        "from": "z czatu",
+        "unnamedChat": "bez nazwy"
     },
     "approvalRail": {
         "approvalSlice": "Wycinek zatwierdzeń",
@@ -124,6 +126,7 @@
         "removeFromList": "Usuń z listy",
         "retryItem": "Ponów {item}",
         "running": "W toku",
+        "seeMaker": "Zobacz czat, z którego pochodzi",
         "seeRun": "Zobacz przebieg",
         "seeThread": "Zobacz wątek",
         "startsIn": "rusza za {when}",

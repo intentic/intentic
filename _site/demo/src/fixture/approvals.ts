@@ -1,4 +1,4 @@
-import type { ApprovalFix, ApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
+import type { ApprovalFix, ApprovalMaker, ApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
 import { freshEdition } from "../mode";
 import { demoState } from "../states";
 import { FEATURED_AGENT_ID } from "./fleet";
@@ -214,6 +214,11 @@ export const fixDemoApproval = (id: string) => {
     fixes.set(id, MENDING);
     return { conversationId: MENDING.conversationId };
 };
+
+// The chats behind them (approvals/approval-makers.ts); the newsletter is the owner's own, so it names none.
+const MAKER: ApprovalMaker = { conversationId: FEATURED_AGENT_ID, title: `Add Stripe checkout to the pricing page` };
+export const demoApprovalMakers = (): Record<string, ApprovalMaker> =>
+    Object.fromEntries(demoApprovals().flatMap(({ id }) => (id === `appr-release-mended` ? [] : [[id, MAKER]])));
 
 // states.ts `approvals`.
 const asked = demoState(`approvals`);

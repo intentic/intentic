@@ -1,7 +1,7 @@
 <!-- A post or an action owing a yes, or one that was tried and broke: the same card, a broken one leading with its reason in a
 sentence and lighting what would get it done: an agent on the cause, or another go once one has been. -->
 <script setup lang="ts">
-import { type ApprovalFix, type ApprovalSummary, fixable } from "@intentic/sandbox-contract/schemas/approvals";
+import { type ApprovalFix, type ApprovalMaker, type ApprovalSummary, fixable } from "@intentic/sandbox-contract/schemas/approvals";
 import { type AgentRunBooking, AgentRunButton, type AgentRunChoice, appLink, Button, fixStanceWords, Icon, ui, useAgentRunPick } from "@intentic/extension-ui";
 import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
 import { FIX_JOB } from "@intentic/sandbox-contract/state/fixes/job-on-ladder";
@@ -29,6 +29,8 @@ const { item, title, canShip, length, fix, mendable = false } = defineProps<{
     title: string;
     logo?: string | undefined;
     platform: string;
+    /** The chat that prepared it. */
+    maker?: ApprovalMaker | undefined;
     canShip: boolean;
     disabled: boolean;
     /** A post's length against its platform's limit, once there is something to say about it. */
@@ -89,7 +91,7 @@ const footed = computed(() => length !== undefined || (item.status === `failed` 
 <template>
     <AskCard :title="title">
         <template #lead="{ mark }"><ApprovalMark :item="item" :name="platform" :logo="logo" :size="mark" /></template>
-        <template #facts><ItemFacts :item="item" /></template>
+        <template #facts><ItemFacts :item="item" :maker="maker" /></template>
 
         <template v-if="item.status === `failed`">
             <ReasonStrip v-if="mended && fix" tone="success">{{ t(`failure.mended`) }} <RunLink :item="fix">{{ t(`failure.seeFix`) }}</RunLink></ReasonStrip>
