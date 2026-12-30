@@ -13100,7 +13100,7 @@
             },
             "conversationResults": {
                 "label": "Conversation results",
-                "blurb": "Reads a conversation two days after it went quiet and says how it turned out for you. The results on your skills and notes come from this."
+                "blurb": "While a skill is being tested, reads the conversations in the test once they go quiet and says how each turned out for you."
             },
             "spokenReply": {
                 "label": "Spoken replies",
@@ -15040,7 +15040,7 @@
         "results": {
             "results": "Results",
             "rightFirst": "{percent} right the first time",
-            "ofConversations": "of {count} conversation ({all} of all) | of {count} conversations ({all} of all)",
+            "ofConversations": "of {count} conversation ({all} overall) | of {count} conversations ({all} overall)",
             "test": "Test",
             "startTest": "Test if it helps",
             "testMeans": "Half the conversations go without it",

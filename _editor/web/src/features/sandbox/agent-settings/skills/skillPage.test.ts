@@ -168,7 +168,7 @@ test(`a skill nobody tests offers the test, one that cannot go without says noth
     const host = mount(`notes`);
     await settle();
     expect(host.textContent).toContain(`84% right the first time`);
-    expect(host.textContent).toContain(`of 58 conversations (80% of all)`);
+    expect(host.textContent).toContain(`of 58 conversations (80% overall)`);
     button(host, `Test if it helps`)?.click();
     expect(setTested).toHaveBeenCalledWith(expect.objectContaining({ name: `notes` }), true);
 

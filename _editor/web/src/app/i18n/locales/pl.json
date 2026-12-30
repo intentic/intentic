@@ -11960,7 +11960,7 @@
             },
             "conversationResults": {
                 "label": "Wyniki rozmów",
-                "blurb": "Czyta rozmowę dwa dni po ostatniej wiadomości i mówi, jak wyszła dla ciebie. Stąd biorą się wyniki przy skillach i notatkach."
+                "blurb": "Gdy trwa test skilla, czyta rozmowy z tego testu, kiedy ucichną, i mówi, jak każda wyszła dla ciebie."
             },
             "spokenReply": {
                 "label": "Odpowiedzi głosowe",
@@ -13900,7 +13900,7 @@
         "results": {
             "results": "Wyniki",
             "rightFirst": "{percent} dobrze za pierwszym razem",
-            "ofConversations": "z {count} rozmowy ({all} ze wszystkich) | z {count} rozmów ({all} ze wszystkich) | z {count} rozmów ({all} ze wszystkich)",
+            "ofConversations": "z {count} rozmowy (ogółem {all}) | z {count} rozmów (ogółem {all}) | z {count} rozmów (ogółem {all})",
             "test": "Test",
             "startTest": "Sprawdź, czy pomaga",
             "testMeans": "Połowa rozmów obywa się bez niej",

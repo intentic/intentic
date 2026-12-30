@@ -1,5 +1,5 @@
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
-import { readRoleAnswer, UnusableAnswerError } from "../engines/role-answer.js";
+import { readRoleAnswer } from "../engines/role-answer.js";
 import { dossierOf } from "./dossier.js";
 import { JUDGE_ANSWER, judgePrompt } from "./judge.js";
 import { speaksOfSkill } from "./persons-work.js";
@@ -46,8 +46,8 @@ test.each([
     expect(readRoleAnswer(JUDGE_ANSWER, reply)).toEqual(read);
 });
 
-test("a reply that opens on none of the four words is not used", () => {
-    expect(() => readRoleAnswer(JUDGE_ANSWER, "The work rightly turned out well.")).toThrow(UnusableAnswerError);
+test("a reply that opens on none of the four words told nothing", () => {
+    expect(readRoleAnswer(JUDGE_ANSWER, "The work rightly turned out well.")).toMatchObject({ result: "unclear" });
 });
 
 test.each([

@@ -13100,7 +13100,7 @@
             },
             "conversationResults": {
                 "label": "Resultados de conversaciones",
-                "blurb": "Lee una conversación dos días después del último mensaje y dice cómo le salió. De ahí vienen los resultados de sus skills y notas."
+                "blurb": "Mientras se prueba una skill, lee las conversaciones de la prueba cuando quedan en calma y dice cómo le salió cada una."
             },
             "spokenReply": {
                 "label": "Respuestas habladas",
@@ -15040,7 +15040,7 @@
         "results": {
             "results": "Resultados",
             "rightFirst": "{percent} bien a la primera",
-            "ofConversations": "de {count} conversación ({all} de todas) | de {count} conversaciones ({all} de todas)",
+            "ofConversations": "de {count} conversación ({all} en total) | de {count} conversaciones ({all} en total)",
             "test": "Prueba",
             "startTest": "Probar si ayuda",
             "testMeans": "La mitad de las conversaciones va sin ella",

@@ -13100,7 +13100,7 @@
             },
             "conversationResults": {
                 "label": "Ergebnisse von Unterhaltungen",
-                "blurb": "Liest eine Unterhaltung zwei Tage nach der letzten Nachricht und sagt, wie sie für Sie ausgegangen ist. Daraus kommen die Ergebnisse bei Ihren Skills und Notizen."
+                "blurb": "Liest während des Tests eines Skills dessen Unterhaltungen, sobald sie ruhen, und sagt, wie jede für Sie ausgegangen ist."
             },
             "spokenReply": {
                 "label": "Gesprochene Antworten",
@@ -15040,7 +15040,7 @@
         "results": {
             "results": "Ergebnisse",
             "rightFirst": "{percent} auf Anhieb richtig",
-            "ofConversations": "von {count} Unterhaltung ({all} von allen) | von {count} Unterhaltungen ({all} von allen)",
+            "ofConversations": "von {count} Unterhaltung (insgesamt {all}) | von {count} Unterhaltungen (insgesamt {all})",
             "test": "Test",
             "startTest": "Testen, ob er hilft",
             "testMeans": "Die Hälfte der Unterhaltungen läuft ohne ihn",

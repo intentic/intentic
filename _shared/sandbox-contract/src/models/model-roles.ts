@@ -110,11 +110,12 @@ export const CORE_MODEL_ROLES = [
     },
     {
         // Reads what a person wrote and was told in one conversation, once nobody has written in it for two days, and how the
-        // ones they opened meanwhile began (the daemon's results/judge-chore.ts), about 4,000 tokens. Medium: over 30 real
+        // ones they opened meanwhile began (the daemon's results/judge-chore.ts), about 4,700 tokens. Only while a skill's test
+        // is running, and only what it counts. Medium: over 30 real
         // conversations a small model passed work as fine that its person had called broken in another one (2026-12-30).
         id: "conversation-results",
         label: "Conversation results",
-        blurb: "Reads a conversation two days after it went quiet and says how it turned out for you. The results on your skills and notes come from this.",
+        blurb: "While a skill is being tested, reads the conversations in the test once they go quiet and says how each turned out for you.",
         kind: "helper",
         icon: "check-circle",
         setup: "medium",

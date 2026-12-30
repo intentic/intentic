@@ -23,7 +23,7 @@ export type ResultTally = z.infer<typeof ResultTallySchema>;
 /** One thing's conversations beside everybody's, which says nothing of cause: the two did different work. */
 export const ResultsBesideSchema = z.object({
     own: ResultTallySchema.describe("The conversations that used it."),
-    all: ResultTallySchema.describe("Every conversation a person started, over the same time, these among them."),
+    all: ResultTallySchema.describe("Every conversation that was judged, these among them. Only those in a skill's test are."),
 });
 export type ResultsBeside = z.infer<typeof ResultsBesideSchema>;
 

@@ -44,13 +44,14 @@ and opens each with its instructions, its files and how many turns loaded it in 
 (`/history/skill-uses.json`). A role's own are in its kit, `roles/<id>/skills/`. The image's, this one among them, are
 in `/root/.claude/skills/`, which only the Claude Code loop loads.
 
-**Whether a skill helps.** Two days after a conversation a person started goes quiet, the **Conversation results** job
-(Agent ▸ Jobs) reads it and what they opened afterwards, and files how it turned out for them: right the first time, put
-right after they came back, or not done (`/history/conversation-results.json`). A skill's page and a note's show that for
-the conversations that used it beside everybody's. A skill's page can also start a test (`skillTrials` in
-`settings.json`): half the conversations that reach for it are refused it, never one where the person speaks of the skill,
-and the page answers at 150 judged on each side. Only the Claude Code loop holds a skill out. A connection's skill and the
-sandbox's own cannot be tested, and no answer switches a skill off by itself.
+**Whether a skill helps.** A skill's page can start a test (`skillTrials` in `settings.json`): half the conversations that
+reach for it are refused it, never one where the person speaks of the skill. Two days after one in a test goes quiet, the
+**Conversation results** job (Agent ▸ Jobs) reads it and what the person opened afterwards, and files how it turned out for
+them: right the first time, put right after they came back, or not done (`/history/conversation-results.json`). At 150
+judged on each side the page answers and the test is over: the skill is given to everyone again and nothing more is read. No
+test starts, or starts again, but by a person, and with none running the job costs nothing. A skill's page and a note's also
+show how the judged conversations that used it turned out, beside all judged. Only the Claude Code loop holds a skill out. A
+connection's skill and the sandbox's own cannot be tested, and no answer switches a skill off by itself.
 
 ## When a change reaches agents
 

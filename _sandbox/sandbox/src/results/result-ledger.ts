@@ -7,7 +7,8 @@ import { openDocument } from "../store/open-document.js";
 
 /* WHAT EACH CONVERSATION A PERSON STARTED GOT THEM, AND WHICH SKILLS IT HAD FOR IT (historyRoot/conversation-results.json,
    2026-12-30). A skill's worth is what its conversations' people got, so this keeps the two things that says: the skills a
-   conversation loaded, its subagents' among them, and how it turned out, judged once it has gone quiet (judge-chore.ts).
+   conversation loaded, its subagents' among them, and how it turned out, judged only while a test
+   counts it, once it has gone quiet (judge-chore.ts).
    For a skill under test it also keeps which half the conversation fell in, written the moment it first reached for the
    skill (skill-trials.ts), before anybody could know how it would end.
 

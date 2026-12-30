@@ -24,8 +24,7 @@ Second line, \`corrections: <number>\`: how many of their messages told the agen
 Third line, \`why: <one sentence of at most 25 words>\`, quoting their words where they said something about the result.`;
 
 export interface JudgedWork {
-    // Undefined where the first line is none of the four words.
-    readonly result: ConversationResult | undefined;
+    readonly result: ConversationResult;
     readonly corrections: number;
     readonly why: string;
 }
@@ -44,10 +43,11 @@ export const JUDGE_ANSWER: RoleAnswer<JudgedWork> = {
     read: (reply) => {
         const word = WORD.exec(reply.trim())?.[1]?.toLowerCase();
         return {
-            result: isResult(word) ? word : undefined,
+            // A reply that opens on none of the words told nothing, and is not paid for again.
+            result: isResult(word) ? word : "unclear",
             corrections: Number(/^\W*corrections\W*(\d{1,3})/imu.exec(reply)?.[1] ?? 0),
             why: (/^\W*why\W*:[\s*]*(.+)$/imu.exec(reply)?.[1] ?? "").trim().slice(0, WHY_CHARS),
         };
     },
-    unusable: ({ result }) => (result === undefined ? `did not open with one of: ${CONVERSATION_RESULTS.join(", ")}` : undefined),
+    unusable: () => undefined,
 };

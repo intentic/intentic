@@ -10,7 +10,13 @@ import { typedByPerson, workOf } from "./persons-work.js";
 import { readResultLedger, recordEnded, recordJudged, type ResultRow, trialKey } from "./result-ledger.js";
 import { trialReading } from "./result-tally.js";
 
-/* EVERY HOUR, THE CONVERSATIONS THAT WENT QUIET ARE JUDGED, and a skill's test that just got its answer says so.
+/* EVERY HOUR, THE CONVERSATIONS A RUNNING TEST COUNTS ARE JUDGED ONCE THEY WENT QUIET, and a test that just got its answer
+   says so.
+
+   ONLY WHAT A RUNNING TEST COUNTS, so judging costs what a test costs and nothing between tests (the owner, 2026-12-30: no
+   "continuous token burning tax"). Judging everything a person started would be 50 readings a day here, 4,700 tokens each,
+   for as long as the sandbox lives; a test ends at TRIAL_SIDE told on each side, some 1.4 million tokens in all, and one
+   conversation in several tests is read once for all of them. No test starts, or starts again, but by a person.
 
    Quiet is two days without an answer: of the owner's messages into a conversation here, 99.8% came within two days of its
    last reply, and a complaint made elsewhere the next morning is inside them too (2026-12-30, 955 conversations). One
@@ -21,6 +27,8 @@ const QUIET_MS = 2 * DAY_MS;
 // through a week catches up in a few hours rather than at once.
 const PER_PASS = 20;
 const AT_ONCE = 3;
+// A reading that failed waits this long: one the model never answers would otherwise be paid for every hour.
+const RETRY_MS = DAY_MS;
 // What they opened after it, as the judge is shown it: enough of each to tell it is about the same work.
 const LATER_MAX = 70;
 const OPENING_CHARS = 260;
@@ -80,8 +88,7 @@ const judge = async (deps: JudgeDeps, entry: PersistedAgent, skills: readonly st
     if (answer === undefined) {
         return false;
     }
-    const { result = "unclear", corrections, why } = answer;
-    await recordJudged(historyRoot, entry.id, { at, result, corrections, why });
+    await recordJudged(historyRoot, entry.id, { at, ...answer });
     return true;
 };
 
@@ -104,10 +111,13 @@ const settleTrials = async (deps: JudgeDeps): Promise<void> => {
     }
 };
 
-/** Judges what went quiet; answers how many it did. */
-export const judgeQuietConversations = async (deps: JudgeDeps, now: number = Date.now()): Promise<number> => {
-    const { conversations } = await readResultLedger(deps.config.historyRoot);
-    const quiet = Object.entries(conversations)
+/** Judges what went quiet in a running test; answers how many it did. `failedAt` is when a reading of each last failed, kept by
+ *  the caller from pass to pass. */
+export const judgeQuietConversations = async (deps: JudgeDeps, failedAt: Map<string, number>, now: number = Date.now()): Promise<number> => {
+    const [{ skillTrials }, ledger] = await Promise.all([deps.sandboxSettings.get(), readResultLedger(deps.config.historyRoot)]);
+    const running = skillTrials.filter((trial) => trialReading(ledger, trial).outcome === "running").map(trialKey);
+    const quiet = Object.entries(ledger.conversations)
+        .filter(([id, { trials }]) => running.some((key) => trials?.[key] !== undefined) && now - (failedAt.get(id) ?? 0) >= RETRY_MS)
         .flatMap(([id, row]) => {
             const entry = due(deps, id, row, now);
             return entry === undefined ? [] : [{ entry, skills: Object.keys(row.trials ?? {}).map((key) => key.slice(0, key.indexOf("@"))) }];
@@ -119,16 +129,17 @@ export const judgeQuietConversations = async (deps: JudgeDeps, now: number = Dat
     await mapPool(quiet, AT_ONCE, async ({ entry, skills }) => {
         try {
             judged += (await judge(deps, entry, skills, openingOf)) ? 1 : 0;
+            failedAt.delete(entry.id);
         } catch (error) {
-            deps.logger.warn({ conversationId: entry.id, err: errorMessage(error) }, "results: a conversation was not judged; the next pass tries again");
+            failedAt.set(entry.id, now);
+            deps.logger.warn({ conversationId: entry.id, err: errorMessage(error) }, "results: a conversation was not judged; it is tried again in a day");
         }
     });
     await settleTrials(deps);
     return judged;
 };
 
-export const judgeChore = (deps: JudgeDeps): Chore => ({
-    name: "conversation-results",
-    everyMs: HOUR_MS,
-    run: async () => void (await judgeQuietConversations(deps)),
-});
+export const judgeChore = (deps: JudgeDeps): Chore => {
+    const failedAt = new Map<string, number>();
+    return { name: "conversation-results", everyMs: HOUR_MS, run: async () => void (await judgeQuietConversations(deps, failedAt)) };
+};
