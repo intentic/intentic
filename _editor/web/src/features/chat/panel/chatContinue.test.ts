@@ -288,7 +288,8 @@ describe(`when a held limit turn goes again`, () => {
         await settle();
     };
     const resetRow = (): HTMLButtonElement | null => document.querySelector(`[data-later-reset]`);
-    const hour = (): HTMLButtonElement => document.querySelector<HTMLButtonElement>(`[role="group"]:not([aria-label="Reset"]) > button.ui-row-select`)!;
+    // The second hour offered: in the last minute before an hour the first one is the reset's own send time, and picks the reset.
+    const hour = (): HTMLButtonElement => [...document.querySelectorAll<HTMLButtonElement>(`[role="group"]:not([aria-label="Reset"]) > button.ui-row-select`)][1]!;
 
     it.each([
         [`the picked "Send again"`, sendAgain],

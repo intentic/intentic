@@ -545,7 +545,7 @@ describe(`availability through the real selection`, () => {
         const { chat, view, have } = on(`codex`, `native`, [spent, { name: `ready`, usage: allowance(20) }]);
         // A leftover native account pick does not pin translator balancing.
         chat.selection.state.value = { ...chat.selection.state.value, pickedAccount: `unrelated-native` };
-        expect(view.servingState.value).toEqual({ kind: `ready`, room: 80 });
+        expect(view.servingState.value).toEqual({ kind: `ready`, room: 80, spend: `paced` });
         have([spent, { name: `sooner`, usage: allowance(100, at - 900) }]);
         expect(view.spentReopensAt.value).toBe(at - 900);
         have([{ name: `no-clock`, usage: allowance(100) }, spent]);
