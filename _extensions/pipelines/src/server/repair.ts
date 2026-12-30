@@ -28,7 +28,7 @@ export interface Repair {
     // own `autoRepair` setting. The branches' fix agent goes by its own job, which the sandbox asks (branch-fixer.ts).
     readonly repairOnLadder: () => Promise<boolean>;
     // The extension's own `pushFixes` setting: on, main's fix agent pushes its fixes to the main line itself; off, they
-    // wait on its branch for the owner to land, commit and push.
+    // wait on its branch for the owner to land, commit and push. False in a hands-off sandbox, as `pushBranchFixes` is.
     readonly pushFixes: () => Promise<boolean>;
     // (2026-12-22) The extension's own `pushBranchFixes` setting: on, the fix agent on any other failing branch pushes its
     // fix to that branch itself (branch-fixer/branch-push.ts); off, it waits on its own branch for the owner to land.

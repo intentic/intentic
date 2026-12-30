@@ -37,6 +37,13 @@ const NUL = "\0";
 // A git listing split on NUL, empty entries dropped.
 const listed = (stdout: string): string[] => stdout.split(NUL).filter((path) => path !== "");
 
+/** What the private index `env` names holds, as a commit on `parent` no ref reaches: the side a merge is made against. */
+export const commitIndex = async (dir: string, env: { readonly GIT_INDEX_FILE: string }, parent: string | undefined, git: GitRunner): Promise<string> => {
+    const tree = (await git(dir, ["write-tree"], env)).stdout.trim();
+    const parents = parent === undefined ? [] : ["-p", parent];
+    return (await git(dir, [...identity(AGENT_GIT_AUTHOR), "commit-tree", tree, ...parents, "-m", "intentic: the tree a merge lands into"])).stdout.trim();
+};
+
 /**
  * The tree's working state as a commit, untracked files included, ignored ones not: staged through a copy of the tree's
  * own index (its stat cache spares rehashing what did not change), never through the index itself, which keeps what the
@@ -56,13 +63,11 @@ const snapshotTree = async (dir: string, scratch: string, name: string, git: Git
         await git(dir, head === undefined ? ["read-tree", "--empty"] : ["read-tree", head], env);
     }
     await git(dir, ["add", "-A", "--", ":/"], env);
-    const tree = (await git(dir, ["write-tree"], env)).stdout.trim();
-    const parents = head === undefined ? [] : ["-p", head];
-    return (await git(dir, [...identity(AGENT_GIT_AUTHOR), "commit-tree", tree, ...parents, "-m", "intentic: the tree a merge lands into"])).stdout.trim();
+    return commitIndex(dir, env, head, git);
 };
 
 // `merge-tree --write-tree`: exit 0 clean, 1 with conflicts (both print the merged tree), anything else a failure.
-const mergeTree = async (dir: string, base: string, ours: string, theirs: string, git: GitRunner): Promise<{ result: string; conflicted: string[] }> => {
+export const mergeTree = async (dir: string, base: string, ours: string, theirs: string, git: GitRunner): Promise<{ result: string; conflicted: string[] }> => {
     const args = ["merge-tree", "--write-tree", "--name-only", "-z", `--merge-base=${base}`, ours, theirs];
     let stdout: string;
     try {

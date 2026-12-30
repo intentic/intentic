@@ -1603,6 +1603,22 @@ describe("session ownership", () => {
         expect(registry.get("sub-2")?.owner).toBeUndefined();
     });
 
+    // 2026-12-30: the sandbox's own CI fixer has no starter. The first agent to write to it became its parent, so its
+    // fixes for main went into that conversation's checkout, which was kept separate, and waited there.
+    it("a peer's message to a conversation nobody started makes it no child, and leaves it unowned", async () => {
+        const { registry, conversations } = await emptyFleet();
+        await beginTurn(conversations, turn({ conversationId: "peer", startedBy: "ania@example.com", owner: { email: "ania@example.com" } }), 1_000);
+        await beginTurn(conversations, turn({ conversationId: "ci-fix" }), 1_000);
+        await conversations.send("ci-fix", { kind: "settle" }, 1_500).settled;
+        await beginTurn(conversations, turn({ conversationId: "ci-fix", startedBy: "agent:peer" }), 2_000);
+        expect([registry.get("ci-fix")?.startedBy, registry.get("ci-fix")?.owner]).toEqual([undefined, undefined]);
+        // What it may spend is still what everyone behind those words may.
+        expect(registry.entry("ci-fix")?.identity.people).toEqual(["ania@example.com"]);
+        await conversations.send("ci-fix", { kind: "settle" }, 2_500).settled;
+        await beginTurn(conversations, turn({ conversationId: "ci-fix", startedBy: "bob@example.com", owner: { email: "bob@example.com" } }), 3_000);
+        expect(registry.get("ci-fix")?.owner).toEqual({ email: "bob@example.com", since: 3_000 });
+    });
+
     // Who it works for grows with each person who asks it for a turn, and a child or a peer's message brings the people
     // behind the conversation that spoke: what it may spend is what all of them may (secrets/credential-reach.ts).
     it("gathers everyone who asks it for a turn, and a child the people behind its parent", async () => {

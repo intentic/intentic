@@ -221,6 +221,7 @@ export const settleLanding = async (
         const made = await commitClaim(services, id, drafted);
         const committed = made.commits.map((commit) => commit.repo);
         if (committed.length === 0) {
+            services.logger.info({ agent: id }, "landed: nothing of it was left to commit");
             return;
         }
         await fileHomeCommit(services, id, land, made);

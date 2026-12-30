@@ -6,7 +6,7 @@ import type { CiFeedEvent, PipelineRun } from "@intentic/sandbox-contract/schema
 import { z } from "zod";
 import { boardRoute } from "./board.js";
 import { type BranchFixer, branchFixer } from "./branch-fixer/branch-fixer.js";
-import { daemonOf } from "./daemon.js";
+import { daemonOf, type PipelinesDaemon } from "./daemon.js";
 import { deviceReturned, presenceWatch } from "./owner-steps/device-return.js";
 import { PIPELINE_FIX, PIPELINE_REPAIR } from "./ci-fix.js";
 import { ciLogsRoot } from "./job-logs.js";
@@ -63,11 +63,16 @@ const inBackground = (logger: Logger, message: string, work: () => Promise<void>
 };
 
 // One of the owner's two push settings, as the settings say it now; on until they say otherwise, as its default is.
-const pushesOn = (api: Pick<ExtensionServerApi, "settings">, setting: typeof PUSH_FIXES | typeof PUSH_BRANCH_FIXES): Promise<boolean> =>
+const settingOn = (api: Pick<ExtensionServerApi, "settings">, setting: typeof PUSH_FIXES | typeof PUSH_BRANCH_FIXES): Promise<boolean> =>
     api.settings.get().then(
         (values) => values[setting] !== false,
         () => true,
     );
+
+// Whether a fix agent pushes its own fix. Never in a hands-off sandbox, whatever the setting: it refuses the push, and sends
+// what lands itself (until 2026-12-30 the agents there were told to push all the same, and reported the refusal).
+const pushesOn = async (api: Pick<ExtensionServerApi, "settings">, daemon: Pick<PipelinesDaemon, "handsOff">, setting: Parameters<typeof settingOn>[1]): Promise<boolean> =>
+    (await settingOn(api, setting)) && !(await daemon.handsOff().catch(() => false));
 
 // The tool the one inbox server lists CI's findings through (`contributes.tools.inbox`), 2026-12-19.
 const FINDINGS_TOOL = "findings";
@@ -186,8 +191,8 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
         activity: (row) => api.activity.append(row),
         repairOnLadder: repairSwitch({ daemon, logger, carried }),
         // Read at each start and each word to the agent, so a switch flipped mid-failure holds from its next turn.
-        pushFixes: () => pushesOn(api, PUSH_FIXES),
-        pushBranchFixes: () => pushesOn(api, PUSH_BRANCH_FIXES),
+        pushFixes: () => pushesOn(api, daemon, PUSH_FIXES),
+        pushBranchFixes: () => pushesOn(api, daemon, PUSH_BRANCH_FIXES),
         knownRun: memory.known,
         hold: (label) => api.work.hold(label),
         at: (at, label, run) => api.work.at(at, label, run),

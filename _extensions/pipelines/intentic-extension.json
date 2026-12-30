@@ -48,6 +48,7 @@
             "GET /agents/*/transcript",
             "GET /system/devices",
             "GET /system/devices/*/ci-runners",
+            "GET /settings",
             "GET /settings/model-roles",
             "POST /settings/model-roles/own"
         ],
@@ -65,14 +66,14 @@
                 "type": "boolean",
                 "title": "Push main's fixes",
                 "default": true,
-                "description": "Whether main's fix agent commits and pushes its fixes to the main line itself, its own commits alone and never by force, so the run they set off measures them at once. Off, its fixes wait on its branch for you to land, commit and push."
+                "description": "Whether main's fix agent commits and pushes its fixes to the main line itself, its own commits alone and never by force, so the run they set off measures them at once. Off, its fixes wait on its branch for you to land, commit and push. A hands-off sandbox pushes them for the agent either way."
             },
             {
                 "key": "pushBranchFixes",
                 "type": "boolean",
                 "title": "Push branch fixes",
                 "default": true,
-                "description": "Whether the fix agent on any other failing branch pushes its fix to that branch itself, never by force and never to a fork. When the cause is in another repository of the workspace, it pushes there too, to its main line, if Push main's fixes is also on. Off, its fix waits on its own branch for you to land and push."
+                "description": "Whether the fix agent on any other failing branch pushes its fix to that branch itself, never by force and never to a fork. When the cause is in another repository of the workspace, it pushes there too, to its main line, if Push main's fixes is also on. Off, its fix waits on its own branch for you to land and push. In a hands-off sandbox agents don't push, so the fix goes to your main line instead."
             }
         ],
         "tools": { "inbox": { "list": "findings" } },

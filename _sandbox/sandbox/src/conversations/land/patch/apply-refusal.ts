@@ -2,15 +2,18 @@ import { errorMessage, stderrOf } from "@intentic/base/errors";
 import type { GitRunner } from "@intentic/base/git";
 import type { GitChange } from "@intentic/sandbox-contract/schemas/git/git";
 import { parseNameStatusZ } from "../../../git/changes/changes-porcelain.js";
+import { GITLINK_MODE } from "../../../git/gitlinks/gitlinks.js";
+import { opt } from "../../../opt.js";
 import { UNDERIVED } from "../rederive.js";
 
 // WHAT `git apply` SAYS OF A DELTA, read by a land (land.ts): whether a patch applies or un-applies, and which of the
-// delta's changes a refusal names. A land judges with it before writing and proves with it after: a patch un-applies
-// exactly when its post-image is in the tree.
+// delta's changes a refusal names. A land judges with it before writing and proves with it after. It places a change by the
+// lines around it, so text that repeats itself can apply and un-apply alike: whether the tree holds a change already is
+// read-delta.ts's to say.
 
 // `git apply --check`, the exit code as a throw: undefined when the patch applies, else the stderr, which names every
 // file patch that failed since git checks the whole list before giving up. `reverse` tells a clash from content main
-// already has: a patch un-applies cleanly exactly when its post-image is already there.
+// already has: a patch never un-applies where its post-image is missing.
 export const refusal = async (main: string, patch: string, direction: "forward" | "reverse", git: GitRunner): Promise<string | undefined> => {
     try {
         await git(main, ["apply", "--check", ...(direction === "reverse" ? ["--reverse"] : []), patch]);
@@ -40,15 +43,19 @@ export interface DeltaChange {
     readonly removes: readonly string[];
     // A newly created file (status `A`), never an edit, rename or deletion of a tracked one.
     readonly added: boolean;
+    // The commit a submodule's pointer is set to, on such a change alone. `git apply` without the index reads no pointer, so
+    // it passes one over both ways (land-submodules.ts moves it).
+    readonly pointer?: string;
 }
 
 // A `--name-status` row's path set; `from` is git's rename source. A copy carries none (parseNameStatusZ reports it as
 // a plain add).
-const deltaChangeOf = (change: GitChange): DeltaChange => ({
+const deltaChangeOf = (change: GitChange, pointer: string | undefined): DeltaChange => ({
     path: change.path,
     paths: change.from === undefined ? [change.path] : [change.from, change.path],
     removes: change.status === "deleted" ? [change.path] : change.from === undefined ? [] : [change.from],
     added: change.status === "added",
+    ...opt("pointer", pointer),
 });
 
 // How `git apply` names the file a refusal or a failed write is about, one line each, the path as the capture. A line
@@ -110,6 +117,23 @@ export const changesByPath = (changes: readonly DeltaChange[]): Map<string, Delt
     return byPath;
 };
 
+// A `--raw` row's head: both modes, both objects, then the status `--name-status` prints alone.
+const RAW_HEAD = /^:\d{6} (\d{6}) [0-9a-f]+ ([0-9a-f]+) ([A-Z]\d*)$/;
+
 // A delta's changes, `from`..`tip` as `main` reads it, derived files left out (rederive.ts).
-export const deltaChanges = async (main: string, from: string, tip: string, git: GitRunner): Promise<DeltaChange[]> =>
-    parseNameStatusZ((await git(main, ["diff", "--name-status", "-z", "-M", from, tip, ...UNDERIVED])).stdout).map(deltaChangeOf);
+export const deltaChanges = async (main: string, from: string, tip: string, git: GitRunner): Promise<DeltaChange[]> => {
+    const { stdout } = await git(main, ["diff", "--raw", "--no-abbrev", "-z", "-M", from, tip, ...UNDERIVED]);
+    const pointers = new Map<string, string>();
+    const fields = stdout.split("\0");
+    const named = fields.map((field, at) => {
+        const [, mode, object = "", status] = RAW_HEAD.exec(field) ?? [];
+        if (status === undefined) {
+            return field;
+        }
+        if (mode === GITLINK_MODE) {
+            pointers.set(fields[at + (/^[RC]/.test(status) ? 2 : 1)] ?? "", object);
+        }
+        return status;
+    });
+    return parseNameStatusZ(named.join("\0")).map((change) => deltaChangeOf(change, pointers.get(change.path)));
+};

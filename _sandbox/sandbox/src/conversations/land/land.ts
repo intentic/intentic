@@ -6,17 +6,18 @@ import type { AgentSpan, LandConflict, LandMode, LandResult } from "@intentic/sa
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { changesBetweenRefs, headSha } from "../../git/changes/changes.js";
 import { pruneEmptiedDirs } from "../../git/changes/changes-index.js";
-import { classifyDelta, type DeltaReport, refusalInto, unwrittenReasons } from "./patch/classify-delta.js";
+import { refusalInto, unwrittenReasons } from "./patch/classify-delta.js";
 import { agentRepoChanges, agentRepoModules, agentRepoWholeAnchor, anchorOf } from "./agent-changes.js";
 import { type DiffStat, diffStatOf, sumDiffStats } from "./change-modules.js";
 import { mainBranchOf } from "../../git/agent-refs.js";
-import { writeChangesPatch, writePatch } from "./patch/land-patch.js";
+import { type PatchPart, writeChangesPatch, writePatch } from "./patch/land-patch.js";
 import { landSubmodules } from "./patch/land-submodules.js";
 import { type LandRun, landTimings, overRepos, writtenInto } from "./run/land-run.js";
 import { type FoundTip, type LockfileFailure, prepareRepos } from "./run/prepare-repos.js";
-import { applies, changesByPath, changesNamedIn, type DeltaChange, deltaChanges, gitSaid, refusal } from "./patch/apply-refusal.js";
+import { changesByPath, changesNamedIn, type DeltaChange, deltaChanges, gitSaid, refusal } from "./patch/apply-refusal.js";
 import { type RederiveWrite, rederiveWrites, UNDERIVED, withoutBuilds } from "./rederive.js";
 import { planThreeWay, type ThreeWay, unwrittenThreeWay, writeThreeWay } from "./patch/three-way.js";
+import { type DeltaReading, readDelta } from "./patch/read-delta.js";
 import { hiddenBeforeWrites, settleWrites, type Unhidden } from "./unhidden/unhidden.js";
 import { opt } from "../../opt.js";
 import type { IsolatedAgent, RepoRecord } from "../registry/agents-store.js";
@@ -64,25 +65,25 @@ export interface LandOutcome extends LandResult {
     readonly clashed?: readonly ClashedRepo[];
 }
 
+const changesIn = (parts: readonly PatchPart<DeltaChange>[]): DeltaChange[] => parts.flatMap(({ changes }) => changes);
+
 // Re-diffed over the changes' own paths so rename pairing stays coherent; an empty set must return early since a bare
 // `--` means no pathspec, not an empty one. Explicit `rm`s finish removals a pathspec diff can silently under-express.
 const applyChanges = async (
     main: string,
-    from: string,
-    tip: string,
-    changes: readonly DeltaChange[],
+    parts: readonly PatchPart<DeltaChange>[],
     patchDir: string,
     repo: string,
     git: GitRunner,
 ): Promise<string | undefined> => {
-    if (changes.length === 0) {
+    if (parts.length === 0) {
         return undefined;
     }
     const patchPath = join(patchDir, `${encodeURIComponent(repo)}.remainder.patch`);
-    if ((await writeChangesPatch(main, patchPath, from, tip, changes, git)) === 0) {
+    if ((await writeChangesPatch(main, patchPath, parts, git)) === 0) {
         return undefined;
     }
-    const removes = changes.flatMap((change) => change.removes);
+    const removes = changesIn(parts).flatMap((change) => change.removes);
     // `git apply` prunes what a patch removes itself; an explicit `rm` below leaves its parents for this.
     await git(main, ["apply", patchPath]);
     await Promise.all(
@@ -109,7 +110,7 @@ interface RepoLandTarget {
 
 type RepoLandWrite =
     | (RepoLandTarget & { readonly kind: "whole"; readonly patchPath: string })
-    | (RepoLandTarget & { readonly kind: "subset"; readonly changes: readonly DeltaChange[] })
+    | (RepoLandTarget & { readonly kind: "subset"; readonly parts: readonly PatchPart<DeltaChange>[] })
     | (RepoLandTarget & { readonly kind: "merge"; readonly merge: ThreeWay });
 
 interface RepoLandPlan {
@@ -160,7 +161,7 @@ const applyRepoWrite = async (write: RepoLandWrite, patchDir: string, git: GitRu
             await git(write.main, ["apply", write.patchPath]);
             return write.patchPath;
         case "subset":
-            return applyChanges(write.main, write.from, write.tip, write.changes, patchDir, write.repo, git);
+            return applyChanges(write.main, write.parts, patchDir, write.repo, git);
         case "merge":
             await writeThreeWay(write.main, write.merge, join(patchDir, `${encodeURIComponent(write.repo)}.merge.patch`), git);
             return undefined;
@@ -173,7 +174,7 @@ const unwrittenPaths = async (write: RepoLandWrite, applied: string | undefined,
     if (write.kind === "merge") {
         return unwrittenThreeWay(write.main, write.merge, patchDir, encodeURIComponent(write.repo), git);
     }
-    const changes = write.kind === "subset" ? write.changes : await deltaChanges(write.main, write.from, write.tip, git);
+    const changes = write.kind === "subset" ? changesIn(write.parts) : await deltaChanges(write.main, write.from, write.tip, git);
     const gone = (
         await Promise.all(changes.flatMap((change) => change.removes).map(async (path) => ((await pathExists(join(write.main, path))) ? [path] : [])))
     ).flat();
@@ -189,13 +190,13 @@ const unwrittenPaths = async (write: RepoLandWrite, applied: string | undefined,
 // the patch puts a symlink), the owner's to clear where it is their uncommitted work (unwrittenReasons). A message naming
 // no path of the delta is nothing this can explain, and is rethrown.
 const refusedWrite = async (write: RepoLandWrite, error: unknown, git: GitRunner): Promise<LandConflict> => {
-    const changes = write.kind === "subset" ? write.changes : await deltaChanges(write.main, write.from, write.tip, git);
+    const changes = write.kind === "subset" ? changesIn(write.parts) : await deltaChanges(write.main, write.from, write.tip, git);
     const named = changesNamedIn(gitSaid(error), changesByPath(changes));
     if (named.size === 0) {
         throw error;
     }
     const blocked = await unwrittenReasons(write.main, changes.filter((change) => named.has(change)), git);
-    return conflictOf(write.main, write.repo, { blocked, clean: changes.filter((change) => !named.has(change)) }, git);
+    return conflictOf(write.main, write.repo, { blocked, clean: changes.length - named.size }, git);
 };
 
 // What phase one decided about one repo.
@@ -212,9 +213,9 @@ interface RepoPlanning {
     readonly diff: LandOutcome["diff"];
 }
 
-const conflictOf = async (main: string, repo: string, report: DeltaReport, git: GitRunner): Promise<LandConflict> => {
+const conflictOf = async (main: string, repo: string, { blocked, clean }: Pick<DeltaReading, "blocked" | "clean">, git: GitRunner): Promise<LandConflict> => {
     const mainBranch = await mainBranchOf(main, git);
-    return { repo, paths: report.blocked, clean: report.clean.length, ...(mainBranch !== undefined ? { mainBranch } : {}) };
+    return { repo, paths: blocked, clean, ...(mainBranch !== undefined ? { mainBranch } : {}) };
 };
 
 // Totalled by the review's own readers, so the card's count can't disagree with the review; its packages are bucketed
@@ -231,12 +232,12 @@ const cumulativeDiff = async ({ worktrees, entry, git }: LandRun, composed: Repo
     return diffStatOf(changes, changes.length === 0 ? [] : await agentRepoModules(worktrees, entry, composed.repo), composed.repo);
 };
 
-// `measure`: an outstanding delta stays on the branch; an already-landed match still advances. Every measure is a
-// verdict: the same `apply --check` a land's gate runs, so held work is never called ready to land while it would refuse
-// (2026-11: a measure judged only work a land had already refused, so every held card read "ready", and the press that
-// believed it found the conflict a minute later, 90 times on one sandbox). A delta that applies retires a stored
-// refusal; blocked paths report like the real gate. The check writes nothing, and a refusal costs the classifying reads
-// a land would spend on it anyway.
+// `measure`: an outstanding delta stays on the branch; one the tree already holds still advances. Every measure is a
+// verdict: the same reading a land's gate takes (patch/read-delta.ts), so held work is never called ready to land while it
+// would refuse (2026-11: a measure judged only work a land had already refused, so every held card read "ready", and the
+// press that believed it found the conflict a minute later, 90 times on one sandbox). A delta that applies retires a
+// stored refusal; blocked paths report like the real gate. The check writes nothing, and a refusal costs the classifying
+// reads a land would spend on it anyway.
 const measureRepo = async (
     { patchDir, git }: LandRun,
     composed: RepoRecord,
@@ -244,23 +245,18 @@ const measureRepo = async (
     patchPath: string,
 ): Promise<Pick<RepoPlanning, "plan" | "conflict" | "held" | "advanced">> => {
     const { main, repo, from, tip } = target;
-    if (await applies(main, patchPath, "reverse", git)) {
-        return { plan: { next: await advancedRepo(target, git) } };
+    const reading = await readDelta(main, from, tip, patchPath, patchDir, repo, git);
+    if (reading.blocked.length > 0) {
+        return { plan: { next: composed }, conflict: await conflictOf(main, repo, reading, git), held: true };
     }
-    const refused = await refusal(main, patchPath, "forward", git);
-    const report = refused === undefined ? undefined : await classifyDelta(main, from, tip, patchDir, repo, refused, git);
-    if (report !== undefined && report.blocked.length > 0) {
-        return { plan: { next: composed }, conflict: await conflictOf(main, repo, report, git), held: true };
+    if (reading.parts.length > 0) {
+        return { plan: { next: composed }, held: true };
     }
     // Every refused change was a new file main ignores (classifyDelta): nothing to land, only the books to advance.
-    if (report?.ignoredOnly === true && report.clean.length === 0) {
-        return { plan: { next: await advancedRepo(target, git) }, advanced: true };
-    }
-    return { plan: { next: composed }, held: true };
+    return { plan: { next: await advancedRepo(target, git) }, ...(reading.ignoredOnly === true ? { advanced: true } : {}) };
 };
 
-// The gate for a `check` or `merge` land: `apply --check` is context-based, so a landed copy matches and an edit to the
-// same lines refuses it.
+// The gate for a `check` or `merge` land.
 const judgeRepo = async (
     { mode, patchDir, git }: LandRun,
     composed: RepoRecord,
@@ -268,30 +264,29 @@ const judgeRepo = async (
     patchPath: string,
 ): Promise<Pick<RepoPlanning, "plan" | "conflict" | "advanced">> => {
     const { main, repo, from, tip } = target;
-    const refused = await refusal(main, patchPath, "forward", git);
-    if (refused === undefined) {
+    const reading = await readDelta(main, from, tip, patchPath, patchDir, repo, git);
+    if (reading.whole === true) {
         return { plan: { next: composed, write: { ...target, kind: "whole", patchPath } } };
     }
-    const report = await classifyDelta(main, from, tip, patchDir, repo, refused, git);
-    // Atomic failure can mean part is already landed: apply what's outstanding, advance regardless. Refused only on new
+    // Part of it may be there already: what's outstanding is written, the books advance regardless. Refused only on new
     // files main ignores (build output a checkpoint took while its ignore file was gone), there is nothing to write.
-    if (report.blocked.length === 0) {
-        if (report.ignoredOnly === true && report.clean.length === 0) {
+    if (reading.blocked.length === 0) {
+        if (reading.ignoredOnly === true && reading.parts.length === 0) {
             return { plan: { next: await advancedRepo(target, git) }, advanced: true };
         }
-        return { plan: { next: composed, write: { ...target, kind: "subset", changes: report.clean } } };
+        return { plan: { next: composed, write: { ...target, kind: "subset", parts: reading.parts } } };
     }
     // `check` promises a refusal leaves the workspace untouched; only `blocked` is reported.
     if (mode === "check") {
-        return { plan: { next: composed }, conflict: await conflictOf(main, repo, report, git) };
+        return { plan: { next: composed }, conflict: await conflictOf(main, repo, reading, git) };
     }
     // A merge through the tree as it stands, uncommitted edits and renames included (patch/three-way.ts). What it cannot hand a
     // person as markers holds the repo off whole, named where the merge put it.
     const merged = await planThreeWay(main, from, tip, patchDir, encodeURIComponent(repo), git);
     if (merged.kind === "held") {
-        const reasons = new Map(report.blocked.map((conflict) => [conflict.path, conflict.reason]));
+        const reasons = new Map(reading.blocked.map((conflict) => [conflict.path, conflict.reason]));
         const blocked = merged.paths.map((path) => ({ path, reason: reasons.get(path) ?? ("diverged" as const) }));
-        return { plan: { next: composed }, conflict: await conflictOf(main, repo, { blocked, clean: report.clean }, git) };
+        return { plan: { next: composed }, conflict: await conflictOf(main, repo, { blocked, clean: reading.clean }, git) };
     }
     // Queued: written only once every other repo also proves it can apply or produce markers.
     return { plan: { next: composed, write: { ...target, kind: "merge", merge: merged.merge } } };
@@ -421,7 +416,7 @@ const landWrite = async (
     const unwritten = [...new Set([...unmoved, ...(await time("write", "proof", () => unwrittenPaths(write, applied, patchDir, git), write.repo))])];
     if (unwritten.length > 0) {
         const blocked = await unwrittenReasons(write.main, unwritten.map((path) => ({ path })), git);
-        return { conflict: await conflictOf(write.main, write.repo, { blocked, clean: [] }, git) };
+        return { conflict: await conflictOf(write.main, write.repo, { blocked, clean: 0 }, git) };
     }
     const landed = await advancedRepo(write, git);
     return write.kind === "merge" && write.merge.conflicted.length > 0 ? { landed, resolving: [...write.merge.conflicted] } : { landed };

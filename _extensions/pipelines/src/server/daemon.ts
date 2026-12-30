@@ -15,7 +15,7 @@ import { z } from "zod";
 // WHAT THE BACKEND ASKS THE DAEMON (2026-11-26), each route declared in the manifest's `permissions.daemon`: the forges'
 // word through the core's CI clients and their credentials (CI ingestion stays core), the conversations main's fix
 // agent runs in (and, 2026-12-09, what its latest turn said), the connected computers a CI runner may be on, and
-// (2026-12-21) where its repair job sits on the model ladder, arranged there once. Main's fix agent, the branches'
+// (2026-12-21) where its repair job sits on the model ladder, arranged there once, and whether the sandbox pushes by itself. Main's fix agent, the branches'
 // (branch-fixer.ts) and the Pipelines board read the daemon through this alone, save the agents they put on failures
 // (`api.problems`), so a test stands one in.
 
@@ -74,6 +74,9 @@ export interface PipelinesDaemon {
     // (2026-12-21) The jobs, each with the setup it is on now: what says whether main's fix agent starts without a press
     // (repair-switch.ts). The branches' asks nothing here: the sandbox reads its job's place itself (`api.problems`).
     readonly jobs: () => Promise<readonly Job[]>;
+    // (2026-12-30) Whether the sandbox runs hands-off: it commits and pushes finished work itself then, and refuses a push
+    // from a conversation's checkout.
+    readonly handsOff: () => Promise<boolean>;
     // Arranges one of this extension's own jobs, which the daemon lets only its declarer ask: what carries the
     // `autoRepair` setting onto the repair job, once (repair-switch.ts).
     readonly placeOwnJob: (placement: OwnJobPlacement) => Promise<void>;
@@ -127,6 +130,7 @@ export const daemonOf = (doors: ExtensionServerApi["daemon"]): PipelinesDaemon =
         },
         latestTurn: async (id) => (await rpc.agents.transcript({ id, turns: 1 })).messages,
         jobs: async () => (await rpc.settings.modelRoles()).roles,
+        handsOff: async () => (await rpc.settings.get()).mode === "hands-off",
         placeOwnJob: async (placement) => {
             await rpc.settings.ownJob(placement);
         },

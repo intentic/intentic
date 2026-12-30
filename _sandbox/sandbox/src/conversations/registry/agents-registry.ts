@@ -99,9 +99,9 @@ const sessionBinding = (
     return moved ? { sessionId: frame.sessionId, ...(account !== undefined ? { account } : {}) } : undefined;
 };
 
-// Who answers for it: kept once set, else the opening turn's member, else the parent's owner for a child (`since` is
-// the child's own birth, not the parent's; a parent handed over later keeps its children where they were). A program's
-// or a wake's conversation gets none, and stays claimable.
+// Who answers for it, `held` with the identity this turn leaves it: kept once set, else the opening turn's member, else
+// the parent's owner for a child (`since` is the child's own birth, not the parent's; a parent handed over later keeps its
+// children where they were). A program's or a wake's conversation gets none, and stays claimable.
 const ownerOf = (
     held: PersistedAgent,
     turn: BeginTurn,
@@ -111,7 +111,7 @@ const ownerOf = (
     if (held.social.owner !== undefined) {
         return { owner: held.social.owner };
     }
-    const parentId = parentOfActor(held.identity.startedBy ?? turn.startedBy);
+    const parentId = parentOfActor(held.identity.startedBy);
     const opener = turn.owner ?? (parentId === undefined ? undefined : entryOf(parentId)?.social.owner);
     return opener === undefined ? {} : { owner: { email: opener.email, ...opt("name", opener.name), since: now } };
 };
@@ -195,14 +195,15 @@ const openedEntry = (
     const { pick: standing, ...stored } = existing ?? freshEntry(turn, entryOf, now);
     const { profile: before, pick } = openedOnPick({ profile: stored.profile, ...opt("pick", standing) }, turn);
     const held: PersistedAgent = { ...stored, profile: before, ...opt("pick", pick) };
+    const identity: PersistedAgent["identity"] = {
+        ...identityOf(held.identity, turn, entryOf, { born: existing === undefined, unrun: held.totals.turns === 0 }),
+        ...peopleOfConversation(held, turn, entryOf),
+        ...servicesOfConversation(held, turn, entryOf),
+    };
     return {
         ...held,
         placement: placedBy(held.placement, turn),
-        identity: {
-            ...identityOf(held.identity, turn, entryOf, held.totals.turns === 0),
-            ...peopleOfConversation(held, turn, entryOf),
-            ...servicesOfConversation(held, turn, entryOf),
-        },
+        identity,
         profile: settingsOf(held.profile, turn.profile),
         typed: turn.typed,
         ...opt("awaited", turn.typed === undefined ? held.awaited : true),
@@ -212,7 +213,7 @@ const openedEntry = (
         // Retire the old binding before a new runtime can fail without minting a session of its own.
         sessionId: routingFor(held.profile, turn.profile).continues ? held.sessionId : undefined,
         ending: { kind: "interrupted" },
-        social: socialOf(held, turn, entryOf, now),
+        social: socialOf({ ...held, identity }, turn, entryOf, now),
         // Born with it, never restated by a later turn: inherited from the words it carries, else its opening's.
         ...opt("seal", existing === undefined ? (inheritedSeal({ startedBy: turn.startedBy, fresh: turn.fresh, forkedFrom: turn.forkedFrom }, entryOf) ?? turn.seal) : held.seal),
         updatedAt: now,

@@ -11,9 +11,9 @@ import type { IsolatedAgent, RepoRecord } from "../../registry/agents-store.js";
 import type { AgentWorktrees } from "../../worktrees/worktrees.js";
 import { anchorOf } from "../agent-changes.js";
 import { type BranchLines, lineDirOf, NO_BRANCH_LINES } from "../branch/branch-land.js";
-import { applies, refusal } from "./apply-refusal.js";
-import { classifyDelta, refusalInto } from "./classify-delta.js";
+import { refusalInto } from "./classify-delta.js";
 import { writePatch } from "./land-patch.js";
+import { readDelta } from "./read-delta.js";
 import { UNDERIVED } from "../rederive.js";
 import { landsClean, wholeAnchorOf } from "./whole-branch.js";
 
@@ -46,13 +46,9 @@ const repoOutstandingConflict = async (
     if ((await writePatch(main, patchPath, [from, tip, ...UNDERIVED], git)) === 0) {
         return undefined;
     }
-    // Applies whole or already whole: nothing refuses today, whatever refused before.
-    const refused = await refusal(main, patchPath, "forward", git);
-    if (refused === undefined || (await applies(main, patchPath, "reverse", git))) {
-        return undefined;
-    }
-    const report = await classifyDelta(main, from, tip, patchDir, repo, refused, git);
-    if (report.blocked.length === 0) {
+    // Goes in, or is there already: nothing refuses today, whatever refused before.
+    const reading = await readDelta(main, from, tip, patchPath, patchDir, repo, git);
+    if (reading.blocked.length === 0) {
         return undefined;
     }
     // What the land itself falls back to (whole-branch.ts): a whole branch that goes in is no conflict.
@@ -61,7 +57,7 @@ const repoOutstandingConflict = async (
         return undefined;
     }
     const mainBranch = await mainBranchOf(main, git);
-    return { repo, paths: report.blocked, clean: report.clean.length, ...opt("mainBranch", mainBranch) };
+    return { repo, paths: reading.blocked, clean: reading.clean, ...opt("mainBranch", mainBranch) };
 };
 
 // Re-derives the stored conflict report live against today's tree, read-only: the stored report rots once the user

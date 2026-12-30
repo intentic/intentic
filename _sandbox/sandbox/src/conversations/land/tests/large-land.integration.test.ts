@@ -3,7 +3,7 @@ import { rename } from "node:fs/promises";
 import { join } from "node:path";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { landAgent } from "../land.js";
-import { type Files, landConversation, lines, read, write } from "./land-workspace.testing.js";
+import { commitFiles, type Files, landConversation, lines, read, sh, write } from "./land-workspace.testing.js";
 
 // Shared directories keep the file count modest while the path argv still exceeds Linux ARG_MAX.
 const COUNT = 3_100;
@@ -47,4 +47,15 @@ test("one already-present file leaves a remainder past ARG_MAX that lands in bou
     expect(await read(work, pathOf(COUNT))).toBe(lines());
     expect(await read(work, pathOf(0))).toBe("agent 0\n");
     expect(await read(work, pathOf(COUNT - 1))).toBe(`agent ${COUNT - 1}\n`);
+});
+
+test("more files than a refusal is read for, all in the tree already, are landed by a measure and by a land", async () => {
+    const { work, worktrees, cwd, entry } = await landConversation();
+    await write(cwd, many("agent"));
+    await commitFiles(work, many("agent"), "the same work, by hand");
+    for (const mode of ["measure", "check"] as const) {
+        const result = await landAgent(worktrees, entry, mode);
+        expect({ landed: result.landed, held: result.held, conflicts: result.conflicts }).toEqual({ landed: true, held: undefined, conflicts: undefined });
+    }
+    expect(await sh(work, "status", "--porcelain")).toBe("");
 });

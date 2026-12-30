@@ -377,7 +377,7 @@
     "AgentsAttentionSchema": { "three need you, two working": { "needsYou": 3, "working": 2 } },
     "ServedSettingsSchema": {
         "the owner at the editor": {
-            "mode": "hands-on", "timezone": "Europe/Berlin", "skills": ["lsp", "fileq"], "roleRouting": true,
+            "mode": "hands-on", "timezone": "Europe/Berlin", "skills": ["lsp", "fileq"], "skillTrials": [], "roleRouting": true,
             "chatPages": true, "documentSearch": true, "sleepWhenUnused": true, "stateCopy": false, "systemPromptMode": "intentic", "systemPrompt": "",
             "workspaceMap": true, "outputCleaners": "", "modelSetups": [], "autoModelGuidance": "", "changelogRepos": [],
             "agentRetentionDays": 3, "heldCheckoutDays": 7, "commitAttribution": "trailer", "turnBreaks": {},
@@ -409,7 +409,8 @@
             "aiNotice": { "show": false, "text": "" }
         },
         "the owner on their way out": {
-            "mode": "hands-off", "timezone": "UTC", "skills": ["lsp", "fileq"], "roleRouting": true, "chatPages": true,
+            "mode": "hands-off", "timezone": "UTC", "skills": ["lsp", "fileq"], "skillTrials": [{ "skill": "fileq", "since": "2026-12-30T20:00:00.000Z" }],
+            "roleRouting": true, "chatPages": true,
             "documentSearch": true, "sleepWhenUnused": true, "stateCopy": false, "systemPromptMode": "intentic",
             "systemPrompt": "", "workspaceMap": true, "outputCleaners": "", "modelSetups": [], "autoModelGuidance": "",
             "changelogRepos": [], "agentRetentionDays": 3, "heldCheckoutDays": 7, "commitAttribution": "trailer",

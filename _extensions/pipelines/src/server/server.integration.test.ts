@@ -64,6 +64,8 @@ interface Daemon {
     // Every POST /settings/model-roles/own, as the daemon was asked, and whether it refuses them.
     readonly owned: { readonly job: string; readonly beside?: string }[];
     refuseOwn?: boolean;
+    // How the sandbox runs (GET /settings `mode`); absent, hands-on.
+    mode?: string;
 }
 
 const FIX = "pipeline-fix";
@@ -116,6 +118,8 @@ const daemonOf = (state: Daemon) => async (request: Request): Promise<Response |
         }
         case "GET /ci/runs":
             return json({ repos: [], runs: state.runs ?? [] });
+        case "GET /settings":
+            return json({ mode: state.mode ?? "hands-on" });
         case "GET /settings/model-roles":
             return json({ roles: [role(state, FIX, "Pipeline fixes"), role(state, REPAIR, "Main CI repair")] });
         case "POST /settings/model-roles/own": {
@@ -413,6 +417,25 @@ test("a press on a failing main's run continues its agent as the Main CI repair 
     // Each pushes its own fix where it failed, both settings on until the owner says otherwise.
     expect(fake.attempts[0]?.problem.brief).toContain("YOU PUSH YOUR FIX TO main YOURSELF");
     expect(fake.attempts[1]?.problem.brief).toContain("YOU PUSH YOUR FIX TO bump/kit YOURSELF");
+});
+
+// 2026-12-30: the sandbox refuses a push from a conversation's checkout while it runs hands-off, and sends what lands
+// itself. Told to push there, main's agent reported each fix as stuck.
+test("no agent is told to push in a hands-off sandbox, with both settings on", async () => {
+    const state = fresh();
+    state.placed = {};
+    state.mode = "hands-off";
+    const fake = await started(state, { carried: true });
+    failingMain(fake, 41);
+    await waitFor(async () => expect((await repairOf(fake))["web\nmain"]?.decisions.map(({ kind }) => kind)).toEqual(["reported"]), SETTLES);
+    state.runs = [run(41, "failed"), failedOnBranch(56)];
+    expect([(await pressFix(fake, 41)).status, (await pressFix(fake, 56)).status]).toEqual([200, 200]);
+    const briefs = fake.attempts.map(({ problem }) => problem.brief);
+    expect(briefs).toHaveLength(2);
+    for (const brief of briefs) {
+        expect(brief).not.toContain("git push");
+        expect(brief).toContain("your landed fix is committed and pushed from the main tree");
+    }
 });
 
 test("Fix on the board asks for an agent as whoever pressed, with what they picked; one in play, or one the sandbox will not start, is said", async () => {

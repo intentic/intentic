@@ -170,6 +170,7 @@ const harness = async (line: Partial<CiMainLine> = {}) => {
         latestTurn: async () => [],
         // Where the jobs sit is asked by the switch (repair-switch.ts); here the switch is `settings.repairOnLadder`.
         jobs: async () => [],
+        handsOff: async () => false,
         placeOwnJob: async () => {},
         say: async (turn) => {
             const id = turn.conversationId ?? "";

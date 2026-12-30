@@ -11,7 +11,8 @@ You decide when the work is done: nothing sends you back, and no check holds a l
 - CI checks what the owner pushes. When main's CI fails, one fix agent (the `ci-fix-<repo>-<run>` conversation) owns it
   until main passes, while the Pipelines extension's **Main CI repair** job is on a rung (Sandbox ▸ Agent ▸ Jobs; under
   Not assigned the failure is only reported): it gets every failure, with no turn limit, and with the extension's
-  **Push main's fixes** on (the default) pushes its fixes to main itself. The Inbox lists the failure
+  **Push main's fixes** on (the default) pushes its fixes to main itself. In a hands-off sandbox no agent pushes: the
+  fixes land as its turns end and the sandbox sends them. The Inbox lists the failure
   and its CI row opens the run in Pipelines with that agent. A job the CI runners failed rather than the code (a runner
   that lost its connection, no runner taking the job, a full disk) starts no agent: its failed jobs are re-run at once,
   then up to four times more over about eight hours, and the owner is told which runner did what. A job past its time

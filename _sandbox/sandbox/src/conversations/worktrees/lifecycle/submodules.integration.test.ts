@@ -127,6 +127,19 @@ test("a commit made in a submodule lands: the main folder's submodule stands on 
     expect(start).not.toBe(made);
 });
 
+// A pointer's patch fits any tree, both ways: read off it, a measure called this landed with the submodule where it was.
+test("a measure holds a submodule's commit until the main folder's submodule stands on it", async () => {
+    const { ensure, worktrees, lib } = await world();
+    const c1 = await ensure("c1");
+    await write(c1.lib, "feature.ts", "feature\n");
+    const made = await commit(c1.lib, "feature");
+    const measure = () => landAgent(worktrees, isolatedAgent(c1.repos), "measure");
+    expect(await measure()).toMatchObject({ landed: false, held: true });
+    expect(await landAgent(worktrees, isolatedAgent(c1.repos), "check")).toMatchObject({ landed: true });
+    expect(await sh(lib, "rev-parse", "HEAD")).toBe(made);
+    expect(await measure()).toMatchObject({ landed: true });
+});
+
 test("a land says so where the main folder's submodule has gone another way", async () => {
     const { ensure, worktrees, lib } = await world();
     const c1 = await ensure("c1");

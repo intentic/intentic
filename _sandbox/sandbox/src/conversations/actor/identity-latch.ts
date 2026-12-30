@@ -74,17 +74,35 @@ const freshOf = (existing: Identity, turn: BeginTurn, opening: boolean): Identit
     return { ...kept, at: turn.fresh.at };
 };
 
+// Who started it. Only the turn it is born with makes it an agent's child: what a child comes to goes into its parent's
+// checkout, and a conversation the sandbox started has no starter, so on 2026-12-30 the first agent to write to main's CI
+// fixer became its parent, and its fixes for main waited in that agent's checkout. A person who writes to one is named.
+const starterOf = (existing: Identity, turn: BeginTurn, born: boolean): string | undefined =>
+    existing.startedBy ?? (born || parentOfActor(turn.startedBy) === undefined ? turn.startedBy : undefined);
+
+// How far a conversation has come as a turn of it begins: `born` with this one, or no turn of it `run` yet (an entry a
+// booking opened).
+interface Opening {
+    readonly born: boolean;
+    readonly unrun: boolean;
+}
+
 // Latched with the conversation: each field keeps the first answer it got, and a later turn's differing role does
-// not move the conversation to another project. `opening` says no turn of it has run yet (an entry a booking opened).
-export const identityOf = (existing: Identity, turn: BeginTurn, entryOf: (id: string) => PersistedAgent | undefined, opening = false): Identity => ({
+// not move the conversation to another project.
+export const identityOf = (
+    existing: Identity,
+    turn: BeginTurn,
+    entryOf: (id: string) => PersistedAgent | undefined,
+    { born, unrun }: Opening = { born: false, unrun: false },
+): Identity => ({
     ...opt("origin", existing.origin ?? turn.origin),
     ...opt("extension", existing.extension ?? turn.extension),
-    ...opt("startedBy", existing.startedBy ?? turn.startedBy),
+    ...opt("startedBy", starterOf(existing, turn, born)),
     ...areasOfConversation(existing, turn, entryOf),
     ...opt("checkoutPaths", existing.checkoutPaths === undefined ? turn.checkoutPaths === undefined ? undefined : [...turn.checkoutPaths] : [...existing.checkoutPaths]),
     ...opt("startIn", existing.startIn ?? turn.startIn),
     ...opt("actsAs", existing.actsAs ?? turn.profile.actsAs),
     ...opt("forkedFrom", existing.forkedFrom ?? turn.forkedFrom),
-    ...opt("fresh", freshOf(existing, turn, opening)),
+    ...opt("fresh", freshOf(existing, turn, unrun)),
     ...opt("home", existing.home ?? turn.home),
 });

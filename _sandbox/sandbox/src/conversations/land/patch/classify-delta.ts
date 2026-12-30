@@ -11,11 +11,12 @@ import { writeChangesPatch } from "./land-patch.js";
 // for minutes; keep the paths (and therefore their count) in the existing conflict contract for the user to clear.
 const MAX_REFUSED_FILES = 3_000;
 
-// A delta's changes split by what main makes of each: `clean` is what a land would carry, `blocked` is a genuine
-// conflict. Already-in-main changes are in neither.
+// A delta's changes split by what git makes of each against main: `clean` applies, `there` only un-applies, `blocked` does
+// neither, a genuine conflict. The first two are what the patch says; read-delta.ts settles them by content.
 export interface DeltaReport {
     readonly blocked: { path: string; reason: LandConflictReason }[];
     readonly clean: DeltaChange[];
+    readonly there: DeltaChange[];
     // Every refused change was a new file main ignores: nothing of it is the person's to resolve (GitHub issue #76).
     readonly ignoredOnly?: true;
 }
@@ -87,10 +88,10 @@ export const classifyDelta = async (
     const ignored = refusedAdded.length === 0 ? new Set<string>() : await ignoredByRepo(main, refusedAdded, git);
     const refusedChanges = ignored.size === 0 ? refusedRaw : refusedRaw.filter((change) => !(change.added === true && ignored.has(change.path)));
     if (refusedChanges.length === 0) {
-        return { blocked: [], clean, ignoredOnly: true };
+        return { blocked: [], clean, there: [], ignoredOnly: true };
     }
     if (refusedChanges.length > MAX_REFUSED_FILES) {
-        return { blocked: refusedChanges.map((change) => ({ path: change.path, reason: reasonOf(change) })), clean };
+        return { blocked: refusedChanges.map((change) => ({ path: change.path, reason: reasonOf(change) })), clean, there: [] };
     }
     // A wording this reader could not place: each change probed alone, the road the named set otherwise makes unnecessary.
     if (named.size === 0) {
@@ -99,12 +100,13 @@ export const classifyDelta = async (
     const refusedSet = new Set(refusedChanges);
     const probePath = join(patchDir, `${encodeURIComponent(repo)}.refused.patch`);
     const still =
-        (await writeChangesPatch(main, probePath, from, tip, refusedChanges, git)) === 0
+        (await writeChangesPatch(main, probePath, [{ from, tip, changes: refusedChanges }], git)) === 0
             ? new Set<DeltaChange>()
             : await stillRefused(main, probePath, refusedSet, git);
     return {
         blocked: changes.filter((change) => still.has(change)).map((change) => ({ path: change.path, reason: reasonOf(change) })),
         clean,
+        there: refusedChanges.filter((change) => !still.has(change)),
     };
 };
 
@@ -132,19 +134,20 @@ const probeEach = async (
 ): Promise<DeltaReport> => {
     const blocked: { path: string; reason: LandConflictReason }[] = [];
     const clean: DeltaChange[] = [];
+    const there: DeltaChange[] = [];
     for (const [index, change] of changes.entries()) {
         const probePath = join(patchDir, `${encodeURIComponent(repo)}.probe.${index}.patch`);
-        if ((await writeChangesPatch(main, probePath, from, tip, [change], git)) === 0 || (await applies(main, probePath, "forward", git))) {
+        if ((await writeChangesPatch(main, probePath, [{ from, tip, changes: [change] }], git)) === 0 || (await applies(main, probePath, "forward", git))) {
             clean.push(change);
             continue;
         }
         if (await applies(main, probePath, "reverse", git)) {
-            // Already in the main tree: not clean, not a conflict, simply drops out with nothing to report.
+            there.push(change);
             continue;
         }
         blocked.push({ path: change.path, reason: reasonOf(change) });
     }
-    return { blocked, clean };
+    return { blocked, clean, there };
 };
 
 /**

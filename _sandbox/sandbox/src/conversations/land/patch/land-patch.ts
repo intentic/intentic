@@ -14,18 +14,26 @@ export const writePatch = async (main: string, patchPath: string, range: readonl
     return (await stat(patchPath).catch(undefinedIfMissing))?.size ?? 0;
 };
 
-// A single change is the chunking unit: splitting a rename's source from its destination loses -M pairing.
+// Changes of one span, `from`..`tip`: what a patch writes of them.
+export interface PatchPart<Change extends { readonly paths: readonly string[] } = { readonly paths: readonly string[] }> {
+    readonly from: string;
+    readonly tip: string;
+    readonly changes: readonly Change[];
+}
+
+// One patch of every part, so `git apply` takes them all or none. A single change is the chunking unit: splitting a
+// rename's source from its destination loses -M pairing.
 // NUL cannot occur in a git path, so chunkPaths can budget each whole group before it is flattened for git.
 // Concatenate on disk so a large binary patch never rides through the runner's stdout or the daemon's heap.
-export const writeChangesPatch = async (
-    main: string, patchPath: string, from: string, tip: string, changes: readonly { readonly paths: readonly string[] }[], git: GitRunner,
-): Promise<number> => {
+export const writeChangesPatch = async (main: string, patchPath: string, parts: readonly PatchPart[], git: GitRunner): Promise<number> => {
     await rm(patchPath, { force: true });
     let size = 0;
-    for (const groups of chunkPaths(changes.map((change) => change.paths.join("\0")))) {
-        const part = `${patchPath}.part`;
-        size += await writePatch(main, part, [from, tip, "--", ...groups.flatMap((group) => group.split("\0"))], git);
-        await pipeline(createReadStream(part), createWriteStream(patchPath, { flags: "a" }));
+    for (const { from, tip, changes } of parts) {
+        for (const groups of chunkPaths(changes.map((change) => change.paths.join("\0")))) {
+            const chunk = `${patchPath}.part`;
+            size += await writePatch(main, chunk, [from, tip, "--", ...groups.flatMap((group) => group.split("\0"))], git);
+            await pipeline(createReadStream(chunk), createWriteStream(patchPath, { flags: "a" }));
+        }
     }
     return size;
 };

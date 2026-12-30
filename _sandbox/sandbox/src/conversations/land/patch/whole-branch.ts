@@ -2,9 +2,8 @@ import { join } from "node:path";
 import type { GitRunner } from "@intentic/base/git";
 import type { IsolatedAgent } from "../../registry/agents-store.js";
 import { anchorOf } from "../agent-changes.js";
-import { refusal } from "./apply-refusal.js";
-import { classifyDelta } from "./classify-delta.js";
 import { writePatch } from "./land-patch.js";
+import { readDelta } from "./read-delta.js";
 import { UNDERIVED } from "../rederive.js";
 
 // THE WHOLE BRANCH, WHEN THE REMAINDER CANNOT GO IN (2026-12-04). The remainder past the last land (`landedTip..tip`)
@@ -42,8 +41,7 @@ export const landsClean = async (main: string, from: string, tip: string, patchD
     if ((await writePatch(main, patchPath, [from, tip, ...UNDERIVED], git)) === 0) {
         return false;
     }
-    const refused = await refusal(main, patchPath, "forward", git);
-    return refused === undefined || (await classifyDelta(main, from, tip, patchDir, repo, refused, git)).blocked.length === 0;
+    return (await readDelta(main, from, tip, patchPath, patchDir, repo, git)).blocked.length === 0;
 };
 
 // A land door's span as a land that wrote the whole branch somewhere must read it: from that whole delta's anchor, so

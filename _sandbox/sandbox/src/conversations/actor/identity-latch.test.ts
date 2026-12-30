@@ -24,7 +24,7 @@ test("a conversation that never ran as a service records none", () => {
 });
 
 test("a child's checkout scope is latched once and cannot widen on a later turn", () => {
-    const opened = identityOf({ startedBy: "agent:p1" }, turn({ checkoutPaths: ["docs/one"] }), () => undefined, true);
+    const opened = identityOf({ startedBy: "agent:p1" }, turn({ checkoutPaths: ["docs/one"] }), () => undefined, { born: true, unrun: true });
     expect(opened.checkoutPaths).toEqual(["docs/one"]);
     expect(identityOf(opened, turn({ checkoutPaths: ["docs/two"] }), () => undefined).checkoutPaths).toEqual(["docs/one"]);
 });

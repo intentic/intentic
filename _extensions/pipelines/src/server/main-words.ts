@@ -35,9 +35,9 @@ const completeness = (reason: HandOverReason): string =>
 export const owns = (branch: string): string =>
     `You own ${branch}'s CI from now until it passes: every later failure on ${branch} is sent to this conversation, whatever commit brought it (the owner and other agents keep pushing meanwhile), and nobody else is put on it. There is no turn limit, and nothing goes back to the owner unless they stop you, so do not stop at a partial fix or ask for a go-ahead: fix every cause, then end your turn, and the next failure, if there is one, wakes you. Do not wait on runs or watch them.`;
 
-// Where its work goes when it does not push it itself (`pushFixes` off).
+// Where its work goes when it does not push it itself: with `pushFixes` off the owner sends it on, hands-off the sandbox.
 const lands = (branch: string): string =>
-    `Your work lands in the main tree like any conversation's; the owner commits and pushes it, and the next run on ${branch} measures it.`;
+    `Your work lands in the main tree like any conversation's; it is committed and pushed from there, and the next run on ${branch} measures it.`;
 
 // The fix agent this failure had, and why a fresh one takes it over.
 export interface Replaced {
