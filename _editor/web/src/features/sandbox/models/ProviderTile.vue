@@ -100,18 +100,19 @@ const LINE = { live: `text-accent`, danger: `text-danger` } as const satisfies R
             <Icon :name="corner.icon" />
         </span>
         <!-- The mark itself, no plate: the provider's logo is what the tile is recognised by. It is a glyph drawn in
-             `currentColor`, so the pick inks it in the accent like any glyph (`data-select-glyph`). -->
+             `currentColor`, so the pick inks it in the accent like any glyph (`data-select-glyph`). A tile that holds
+             nothing recedes far below `text-content` so connected providers separate at a glance; hover wakes it up. -->
         <span
             class="flex shrink-0 items-center justify-center py-0.5 text-3xl"
-            :class="selected ? `` : count === undefined ? `text-muted group-hover:text-content` : `text-content`"
+            :class="selected ? `` : count === undefined ? `text-content/30 group-hover:text-content` : `text-content`"
             data-select-glyph
         >
             <Icon v-if="tile === LOCAL_TILE" name="cpu" />
             <ProviderLogo v-else :provider="tile" />
         </span>
         <span
-            class="max-w-full truncate text-xs font-medium leading-tight"
-            :class="count === undefined ? `text-muted` : `text-content`"
+            class="max-w-full truncate text-xs leading-tight"
+            :class="count === undefined ? `font-normal text-subtle group-hover:text-content` : `font-medium text-content`"
             data-select-title
             >{{ name }}</span
         >
