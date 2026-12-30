@@ -35,7 +35,8 @@ const { state: polled, start: startPoll, refresh: refreshPoll } = sandboxPoll<Sn
 export { polled, refreshPoll, startPoll };
 
 export const badge = (): ViewBadge | undefined => {
-    const owed = (polled.value?.problems ?? []).filter(owesReader);
+    const now = Date.now();
+    const owed = (polled.value?.problems ?? []).filter((problem) => owesReader(problem, now));
     return owed.length === 0
         ? undefined
         : { count: owed.length, tooltip: t(`badge.owed`, { count: owed.length }, owed.length), tone: owed.some(({ severity }) => severity === `danger`) ? `danger` : `warning` };

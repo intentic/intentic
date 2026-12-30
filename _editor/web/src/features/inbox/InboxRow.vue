@@ -1,6 +1,7 @@
 <!-- One finding, the same way whichever source found it: its source's glyph in its severity's ink, its title as its author
      wrote it, one line of where, its handle, the reader's move and since when, then the agent on it and the press that puts
-     one on it. The headline opens the source's own view on it, where its detail and every other press live. -->
+     one on it, or that takes the finding away. The row opens the source's own view on it, where its detail and every other
+     press live. -->
 <script setup lang="ts">
 import type { InboxFinding } from "@intentic/extension-api";
 import { AgentRunButton, Button, Icon, Row, timeAgo, useAgentRunPick, fixStanceLook } from "@intentic/ui";
@@ -48,6 +49,11 @@ const picker = useAgentRunPick(shellModelPicking, row.finding.fix?.role ?? ``, (
 // a refusal (InboxView.vue), the source's own words under the app's.
 const fixes = useOperations(INBOX_FIXES);
 const pressing = computed(() => fixes.at(row.key)?.state === `running`);
+const press = (what: string, failed: string, task: () => Promise<void>): void => {
+    // A started agent says itself (the row moves under "An agent is on it", the source opens its chat), and a finding taken
+    // away is gone from the list; a refusal that ends with nobody watching still raises a receipt.
+    void fixes.run(row.key, { tag: row.key, what, failed, quietWhen: () => true, task });
+};
 const fix = (): void => {
     const start = row.source.fix;
     if (start === undefined || pressing.value) {
@@ -55,20 +61,21 @@ const fix = (): void => {
     }
     const id = finding.value.id;
     // A source with no model job takes no pick: its backend chooses, and the press carries nothing for it.
-    const press = finding.value.fix?.role === undefined ? {} : { pick: picker.overridden.value ? picker.model.value : undefined, resume: picker.resume.value, booking: picker.booking.value };
+    const picked = finding.value.fix?.role === undefined ? {} : { pick: picker.overridden.value ? picker.model.value : undefined, resume: picker.resume.value, booking: picker.booking.value };
     picker.clear();
-    void fixes.run(row.key, {
-        tag: row.key,
-        what: finding.value.fix?.label ?? finding.value.title,
-        failed: t(`inbox.row.pressFailed`),
-        // A started agent says itself (the row moves under "An agent is on it", the source opens its chat); a refusal
-        // that ends with nobody watching still raises a receipt.
-        quietWhen: () => true,
-        task: async () => {
-            await start(id, press);
-        },
-    });
+    press(finding.value.fix?.label ?? finding.value.title, t(`inbox.row.pressFailed`), () => start(id, picked));
 };
+const done = computed(() => (row.source.done === undefined ? undefined : finding.value.done));
+const finish = (): void => {
+    const end = row.source.done;
+    if (end === undefined || done.value === undefined || pressing.value) {
+        return;
+    }
+    const id = finding.value.id;
+    press(done.value.label, t(`inbox.row.doneFailed`), () => end(id));
+};
+
+const open = (): void => row.source.open(finding.value.id);
 </script>
 
 <template>
@@ -81,9 +88,10 @@ const fix = (): void => {
         header-button
         chevron
         controls="under"
-        @header-click="row.source.open(finding.id)"
+        @header-click="open"
+        @click="open"
     >
-        <template v-if="chip || (finding.fix !== undefined && row.source.fix !== undefined)" #control>
+        <template v-if="chip || done || (finding.fix !== undefined && row.source.fix !== undefined)" #control>
             <RouterLink
                 v-if="chip"
                 v-tooltip.bottom="chip.hint || undefined"
@@ -93,6 +101,7 @@ const fix = (): void => {
             >
                 <span class="flex items-baseline gap-1"><Icon :name="chip.icon" :spin="chip.spin" class="text-2xs" />{{ chip.label }}</span>
             </RouterLink>
+            <Button v-if="done" :label="done.label" tier="quiet" size="small" :loading="pressing" @click="finish" />
             <template v-if="finding.fix !== undefined && row.source.fix !== undefined">
                 <AgentRunButton
                     v-if="finding.fix.role !== undefined"

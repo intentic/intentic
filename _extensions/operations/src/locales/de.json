@@ -9,7 +9,13 @@
         "hide": "Ausblenden, bis es wieder auftritt",
         "show": "Wieder einblenden",
         "openAddress": "Adresse öffnen",
-        "ownerStep": "Dein Schritt"
+        "ownerStep": "Dein Schritt",
+        "stillFailing": "Weiterhin gestört",
+        "stillFailingHint": "Der Fix ist {when} gelandet und das wird weiter gemeldet. Bring ihn live, falls er es noch nicht ist, oder lass es erneut untersuchen.",
+        "clears": {
+            "check": "verschwindet, sobald die Prüfung besteht",
+            "feed": "verschwindet, sobald es nicht mehr gemeldet wird"
+        }
     },
     "state": {
         "ok": "OK",

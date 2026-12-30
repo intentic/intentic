@@ -1,15 +1,16 @@
 import { formatCount, formatDate, timeAgo } from "@intentic/extension-ui/format";
+import { fixStanceWords } from "@intentic/extension-ui/tone";
 import { t } from "./i18n.js";
-import { isSnoozed, owedOf } from "./owed";
-import type { Finding } from "./wire";
+import { clearing, isSnoozed, owedOf, stillFound } from "./owed";
+import type { Finding, FindingAgent } from "./wire";
 
 /* HOW THE VIEW READS THE SNAPSHOT: which section a finding sits in, in the order they owe a decision, and the one line
    under its title. Pure, so the order that decides what a reader sees first is tested without a browser. */
 
-export type SectionId = `fix` | `waiting` | `step` | `working` | `decide` | `setup` | `watch` | `snoozed`;
+export type SectionId = `fix` | `waiting` | `step` | `working` | `clearing` | `decide` | `setup` | `watch` | `snoozed`;
 
 // Owed first (nobody on it, then the agent waiting on the reader, then the owner's own step), then what needs nobody.
-const SECTION_ORDER: readonly SectionId[] = [`fix`, `waiting`, `step`, `working`, `decide`, `setup`, `watch`, `snoozed`];
+const SECTION_ORDER: readonly SectionId[] = [`fix`, `waiting`, `step`, `working`, `clearing`, `decide`, `setup`, `watch`, `snoozed`];
 
 const sectionOf = (finding: Finding, now: number): SectionId => {
     if (isSnoozed(finding, now)) {
@@ -24,6 +25,9 @@ const sectionOf = (finding: Finding, now: number): SectionId => {
     }
     if (owes === `step`) {
         return `step`;
+    }
+    if (clearing(finding, now)) {
+        return `clearing`;
     }
     return finding.lane === `fix` ? `working` : finding.lane === `step` ? `step` : finding.lane;
 };
@@ -62,9 +66,32 @@ const describers = {
     experiment: (finding, now) => [finding.kind === `ended` ? t(`describe.ended`) : t(`describe.running`, { days: Math.floor((now - (finding.since ?? now)) / DAY_MS) })],
 } satisfies Record<Finding[`source`], Describer>;
 
+// Once a fix is in, the line says what takes the finding away in place of what PostHog measured before it.
+const leavesOf = (finding: Finding, now: number): string | undefined => {
+    if (clearing(finding, now)) {
+        return finding.source === `alert` ? t(`describe.clearsAlert`) : t(`describe.clearsHealth`);
+    }
+    return owedOf(finding, now) === `landed` ? t(`describe.markFixed`) : undefined;
+};
+
+/** When the fix that line is about landed; undefined while the line is PostHog's own. */
+export const landedAtOf = (finding: Finding, now: number): number | undefined => (leavesOf(finding, now) === undefined ? undefined : finding.agent?.landedAt);
+
+/** The agent's chip: its stance, but for a step it left the owner and for a landed fix that did not hold. */
+export const agentSaid = (finding: Finding, now: number): { readonly stance: FindingAgent["stance"]; readonly label: string; readonly hint: string } | undefined => {
+    const { agent } = finding;
+    if (agent === undefined) {
+        return undefined;
+    }
+    if (stillFound(finding, now)) {
+        return { stance: `ended`, label: t(`describe.stillFound`), hint: t(`describe.stillFoundHint`, { when: timeAgo(agent.landedAt ?? 0, { now }) }) };
+    }
+    return { stance: agent.ownerStep === undefined ? agent.stance : `needs-you`, ...fixStanceWords(agent) };
+};
+
 export const descriptionOf = (finding: Finding, now: number, otherConnection: boolean): string =>
     [
-        ...describers[finding.source](finding, now),
+        ...[leavesOf(finding, now) ?? describers[finding.source](finding, now)].flat(),
         finding.snoozedUntil !== undefined && finding.snoozedUntil > now ? t(`describe.snoozedUntil`, { when: formatDate(finding.snoozedUntil) }) : undefined,
         otherConnection ? t(`describe.otherConnection`, { connection: finding.connection }) : undefined,
     ]

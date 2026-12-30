@@ -18,9 +18,10 @@ import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-pla
 import { computed } from "vue";
 import { host } from "./host";
 import { t } from "./i18n.js";
-import { agentOnIt, fixFree } from "./owed";
+import { fixFree, owesReader } from "./owed";
 import { OPERATIONS_FIX } from "./useOperations";
 import type { Problem } from "./wire";
+import { agentSaid, datedOf, lineOf } from "./words";
 
 // One open problem: what it is, where and since when, the agent on it, and the press that puts one on it. What was read
 // opens under it.
@@ -55,18 +56,18 @@ const picker = useAgentRunPick(
 
 const agentChip = computed(() => {
     const agent = problem.agent;
-    if (agent === undefined) {
+    const said = agentSaid(problem, now);
+    if (agent === undefined || said === undefined) {
         return undefined;
     }
-    const look = fixStanceLook(agent.ownerStep === undefined || agentOnIt(problem) ? agent.stance : `needs-you`);
     const link = appLink(api.href(api.links.agent(agent.conversationId)), () => api.chat.openAgent(agent.conversationId));
-    return { ...look, link, label: fixStanceWords(agent).label };
+    return { ...fixStanceLook(said.stance), link, label: said.label, hint: said.hint };
 });
 
 const description = computed(() =>
-    [problem.where === problem.title ? undefined : problem.where, problem.detail.split(`\n`)[0], timeAgo(problem.since, { now })].filter((part) => part !== undefined && part !== ``).join(` · `),
+    [problem.where === problem.title ? undefined : problem.where, lineOf(problem, now), timeAgo(datedOf(problem, now), { now })].filter((part) => part !== undefined && part !== ``).join(` · `),
 );
-const tone = computed(() => (problem.hidden || agentOnIt(problem) ? undefined : problem.severity));
+const tone = computed(() => (owesReader(problem, now) ? problem.severity : undefined));
 
 const startFix = (): void => {
     emit(`fix`, problem, picker.overridden.value ? picker.model.value : undefined, picker.resume.value, picker.booking.value);
@@ -84,7 +85,7 @@ const presses = computed<ActionItem[]>(() => [
 <template>
     <DisclosureRow icon="exclamation-circle" :title="problem.title" :description="description" :tone="tone" :open="open" @update:open="(next: boolean) => emit(`update:open`, next)">
         <template #control>
-            <a v-if="agentChip" v-bind="agentChip.link" class="ui-chip shrink-0 font-medium" :class="[agentChip.ink, agentChip.chip]">
+            <a v-if="agentChip" v-bind="agentChip.link" v-tooltip.bottom="agentChip.hint || undefined" class="ui-chip shrink-0 font-medium" :class="[agentChip.ink, agentChip.chip]">
                 <Icon :name="agentChip.icon" :spin="agentChip.spin" class="text-2xs" />
                 {{ agentChip.label }}
             </a>

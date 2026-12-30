@@ -66,6 +66,14 @@ export interface InboxFinding {
     readonly agent?: InboxAgent | undefined;
     // Present when a press would put an agent on it now.
     readonly fix?: InboxFix | undefined;
+    // (2.105.0) A fix is in and nothing is left but for the source to see it. The host files the finding apart from what
+    // still needs somebody; `owes` then says what takes it away ("clears once the check passes") and `since` when the fix
+    // landed. A source hands it back as the reader's move once it has been long enough and it is still there. An older
+    // host files it by its `move`, which is never the reader's.
+    readonly clearing?: true | undefined;
+    // (2.105.0) The press that takes it away, for a finding that does not leave by itself once its fix is in ("Mark
+    // fixed"). Needs the source's `done`; an older host draws no press, and the row's view has it.
+    readonly done?: { readonly label: string } | undefined;
 }
 
 // What the run button's press carried: the caret's pick when the reader re-pointed it, the verb the picker ended with over
@@ -91,6 +99,8 @@ export interface InboxSource {
     readonly open: (id: string) => void;
     // Puts an agent on one finding. Settles once the agent is started or refused; the host draws its own wait meanwhile.
     readonly fix?: ((id: string, press: InboxFixPress) => Promise<void>) | undefined;
+    // (2.105.0) Takes one finding away, on the press its `done` names. Settles once it is gone or refused.
+    readonly done?: ((id: string) => Promise<void>) | undefined;
     // The reads the Inbox wants warm, as a view's `warm`.
     readonly warm?: (() => readonly HostQuery[]) | undefined;
 }

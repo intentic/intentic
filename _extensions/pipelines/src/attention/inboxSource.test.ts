@@ -64,11 +64,29 @@ it(`files a repository's runs no runner has taken for hours as one row`, () => {
 it(`leaves a fix its agent pushed to the run that measures it, and hands it back once a day passed without one`, () => {
     const agents = [fixer(`idle`)];
     const pushes = [{ conversationId: fixer(`idle`).id, sha: `0123abcd`, at: 1_000 }];
-    expect(findings({ runs: [failed], pushes }, agents, 2 * HOUR)).toMatchObject([{ move: `agent`, agent: { label: `Fix pushed` }, fix: undefined }]);
+    expect(findings({ runs: [failed], pushes }, agents, 2 * HOUR)).toMatchObject([
+        { move: `others`, clearing: true, owes: `clears when main passes again`, severity: `info`, agent: { label: `Fix pushed` }, fix: undefined },
+    ]);
     expect(findings({ runs: [failed], pushes }, agents, 25 * HOUR)).toMatchObject([{ move: `you`, owes: `fix pushed, nothing is checking it` }]);
     // The pushed commit failed too: a failure of its own, which nobody is on yet.
     const again = pipelineRun({ runId: 2, sha: `0123abcd` });
     expect(findings({ runs: [failed, again], pushes }, agents, 2 * HOUR)).toMatchObject([{ owes: `failed, nobody is on it` }]);
     // Without the push its empty branch is a turn that changed nothing.
     expect(findings({ runs: [failed] }, agents, 2 * HOUR)).toMatchObject([{ move: `you`, agent: { label: `Nothing changed` } }]);
+});
+
+// 2026-12-30: "Nightly fails on main" stood under "An agent is on it" with "Fix landed" and no word of what it waited for.
+it(`says a failing main's landed fix clears when its workflow passes, and that it failed again once a newer run has`, () => {
+    const nightly = (runId: number, over: Partial<Parameters<typeof pipelineRun>[0]> = {}) => pipelineRun({ runId, workflow: `Nightly`, createdAt: runId * 1_000, ...over });
+    const landed = agentCard(ciFixConversationId(`web`, 1), { status: `landed`, updatedAt: 1_500 });
+    const board = (newest: number, ...runs: ReturnType<typeof nightly>[]) => {
+        const failures = [{ repo: `web`, branch: `main`, since: 1, runId: newest, jobs: [`e2e`], fixer: landed.id, workflows: [{ name: `Nightly`, runId: newest, jobs: [`e2e`] }] }];
+        return findings({ runs: [nightly(1), ...runs], failures }, [landed], 4_000);
+    };
+    expect(board(1, nightly(2, { status: `running` }))).toMatchObject([
+        { title: `Nightly fails on main`, move: `others`, clearing: true, owes: `clears when Nightly passes again`, severity: `info`, since: 1_500, agent: { label: `Fix landed` } },
+    ]);
+    expect(board(2, nightly(2))).toMatchObject([
+        { move: `agent`, clearing: undefined, owes: `failed again: its agent gets the new failure by itself`, agent: { stance: `waiting`, label: `Failed again` } },
+    ]);
 });

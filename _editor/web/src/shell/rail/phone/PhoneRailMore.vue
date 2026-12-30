@@ -104,6 +104,7 @@ const pinLabel = (tile: SectionTile): string =>
                     :selected="isHere(tile.to)"
                     :title="tile.label"
                     @header-click="go(tile.to)"
+                    @click="go(tile.to)"
                 >
                     <template #lead="{ iconClass }">
                         <RailIcon :section="tile.id" :fallback="tile.icon" :label="tile.label" :monogram="tile.monogram" :class="iconClass" data-select-glyph />
@@ -136,6 +137,7 @@ const pinLabel = (tile: SectionTile): string =>
                     :selected="isHere(row.to)"
                     :title="row.label"
                     @header-click="go(row.to)"
+                    @click="go(row.to)"
                 >
                     <template #lead="{ iconClass }">
                         <RailIcon :section="row.id" :fallback="row.icon" :label="row.label" :class="iconClass" data-select-glyph />

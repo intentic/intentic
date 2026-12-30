@@ -48,7 +48,7 @@ const agentOf = (problem: Open, roster: readonly AgentSummary[], state: State): 
         return undefined;
     }
     const { kind, label, hint, said, failure, files } = fixStance(agent);
-    return { conversationId: agent.id, stance: kind, label, hint, said, failure, files, ownerStep: state.ownerSteps[agent.id] };
+    return { conversationId: agent.id, stance: kind, label, hint, said, failure, files, ownerStep: state.ownerSteps[agent.id], landedAt: kind === `landed` ? agent.updatedAt : undefined };
 };
 
 const problemsOf = (state: State, roster: readonly AgentSummary[]): Problem[] =>
@@ -56,6 +56,7 @@ const problemsOf = (state: State, roster: readonly AgentSummary[]): Problem[] =>
         .map((open) => ({
             id: open.id,
             where: open.where,
+            from: open.told === undefined ? (`check` as const) : (`feed` as const),
             severity: open.severity,
             title: open.title,
             detail: open.detail,

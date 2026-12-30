@@ -1,5 +1,6 @@
 import type { InboxFinding, InboxFixPress, InboxMove, InboxSource } from "@intentic/extension-api";
 import { ciFixTitle } from "@intentic/sandbox-contract/ids/conversation-ids";
+import type { FixStance } from "@intentic/sandbox-contract/state/fix-stance";
 import { type Breakage, toneOf } from "./attention";
 import { ciBreakages, moveWords, refreshCiAttention } from "./ciAttention";
 import { ciRunsQuery } from "../ciRunsQuery";
@@ -19,7 +20,10 @@ import { startCiFix } from "../usePipelines";
 const breakageId = ({ repo, branch, kind }: Breakage): string =>
     kind === `no-runner` ? `${repo}\n${kind}` : `${repo}\n${branch}`;
 
-const moveOf = (breakage: Breakage): InboxMove => (breakage.kind !== `handled` ? `you` : breakage.agent === undefined ? `others` : `agent`);
+// A fix its agent is done with, whose measure is a run: nobody's move, and gone when that run passes.
+const clears = ({ kind, fixed, agent }: Breakage): boolean => kind === `handled` && fixed === `measuring` && agent !== undefined;
+
+const moveOf = (breakage: Breakage): InboxMove => (breakage.kind !== `handled` ? `you` : breakage.agent === undefined || clears(breakage) ? `others` : `agent`);
 
 const titleOf = (breakage: Breakage): string => {
     if (breakage.kind === `no-runner`) {
@@ -33,17 +37,39 @@ const titleOf = (breakage: Breakage): string => {
     return workflow === undefined ? t(`attention.branchFails`, { branch: breakage.branch }) : t(`attention.workflowFails`, { workflow, branch: breakage.branch });
 };
 
-// The reader's move in the tile's words; a step outside the repository in the agent's own; for a run that goes again by
-// itself, when.
+const clearsWords = ({ release, run, branch }: Breakage): string => {
+    if (release) {
+        return t(`attention.clearsRelease`);
+    }
+    return run?.workflow === undefined ? t(`attention.clearsBranch`, { branch }) : t(`attention.clearsWorkflow`, { workflow: run.workflow });
+};
+
+// The reader's move in the tile's words; a step outside the repository in the agent's own; for a fix that is in, what
+// takes the row away; for a run that goes again by itself, when.
 const owesOf = (breakage: Breakage): string | undefined => {
+    if (clears(breakage)) {
+        return clearsWords(breakage);
+    }
     if (breakage.kind === `handled`) {
+        if (breakage.fixed === `failed-again`) {
+            return t(`attention.failedAgain`);
+        }
         return breakage.rerunAt === undefined ? undefined : t(`attention.runnersRerun`, { when: when(breakage.rerunAt) });
     }
     return breakage.kind === `outside` && breakage.step !== undefined ? breakage.step : moveWords(breakage);
 };
 
+// The agent's stance on its row; "Fix landed" is not the word for a fix a newer run has failed on.
+const saidOf = ({ agent, pushed, fixed }: Breakage): FixStance | undefined => {
+    if (agent === undefined) {
+        return undefined;
+    }
+    const stance = stanceSaid(agent, pushed);
+    return fixed === `failed-again` ? { ...stance, kind: `waiting`, label: t(`attention.failedAgainChip`), hint: t(`attention.failedAgain`) } : stance;
+};
+
 export const findingOf = (breakage: Breakage): InboxFinding => {
-    const stance = breakage.agent === undefined ? undefined : stanceSaid(breakage.agent, breakage.pushed);
+    const stance = saidOf(breakage);
     const offered = (breakage.kind === `unowned` || breakage.kind === `handed-back`) && breakage.run !== undefined;
     return {
         id: breakageId(breakage),
@@ -53,8 +79,9 @@ export const findingOf = (breakage: Breakage): InboxFinding => {
         ref: breakage.run?.title,
         move: moveOf(breakage),
         owes: owesOf(breakage),
-        severity: toneOf(breakage),
-        since: breakage.since,
+        severity: clears(breakage) ? `info` : toneOf(breakage),
+        since: clears(breakage) ? breakage.agent?.updatedAt : breakage.since,
+        clearing: clears(breakage) ? true : undefined,
         agent: breakage.agent === undefined || stance === undefined ? undefined : { conversationId: breakage.agent.id, stance: stance.kind, label: stance.label, hint: stance.hint },
         fix: offered
             ? {

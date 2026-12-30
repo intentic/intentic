@@ -36,6 +36,17 @@ export const inboxRowsOf = (entries: readonly RegisteredSource<InboxSource>[]): 
                 (right.finding.since ?? 0) - (left.finding.since ?? 0),
         );
 
+// How the page groups them: by whose move it is, with what a landed fix only has to clear on its own, after the agents
+// still at work and before what waits on others.
+const SECTIONS = [`you`, `agent`, `clearing`, `others`] as const;
+export type InboxSection = (typeof SECTIONS)[number];
+
+const sectionOf = ({ finding }: InboxRow): InboxSection => (finding.clearing === true && finding.move !== `you` ? `clearing` : finding.move);
+
+/** The rows by section, in the page's order; one with none is left out. */
+export const inboxSectionsOf = (rows: readonly InboxRow[]): { readonly id: InboxSection; readonly rows: readonly InboxRow[] }[] =>
+    SECTIONS.map((id) => ({ id, rows: rows.filter((row) => sectionOf(row) === id) })).filter((section) => section.rows.length > 0);
+
 export interface InboxBadgeWords {
     readonly owed: (count: number) => string;
     readonly working: (count: number) => string;

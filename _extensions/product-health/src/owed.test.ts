@@ -1,7 +1,8 @@
 import { attentionOf, owedOf } from "./owed";
 import type { Finding, FindingAgent } from "./wire";
 
-const NOW = 1_000_000;
+const DAY = 24 * 60 * 60_000;
+const NOW = 100 * DAY;
 const finding = (overrides: Partial<Finding> = {}): Finding => ({
     id: `c:error:e`,
     connection: `c`,
@@ -29,6 +30,10 @@ describe(`what a finding owes the reader`, () => {
         [`an agent's question`, { agent: agent(`needs-you`) }, `answer`],
         [`a fix to review`, { agent: agent(`ready`) }, `review`],
         [`a fix that landed`, { agent: agent(`landed`) }, `landed`],
+        [`a landed fix PostHog's daily check will see`, { source: `health`, agent: { ...agent(`landed`), landedAt: NOW - 7 * DAY } }, undefined],
+        [`the same check, still raised once it had its time`, { source: `health`, agent: { ...agent(`landed`), landedAt: NOW - 9 * DAY } }, `handed-back`],
+        [`an error seen again just after its fix landed`, { lastSeen: NOW, agent: { ...agent(`landed`), landedAt: NOW - DAY / 2 } }, `landed`],
+        [`an error still seen days after its fix landed`, { lastSeen: NOW, agent: { ...agent(`landed`), landedAt: NOW - 3 * DAY } }, `handed-back`],
         [`the owner's step by PostHog's word`, { lane: `step` }, `step`],
         [`the owner's step by its agent's word`, { agent: agent(`ended`, `Add the URL in PostHog's settings.`) }, `step`],
         [`a decision`, { lane: `decide` }, undefined],
@@ -54,6 +59,7 @@ describe(`the badge`, () => {
         expect(attentionOf(today, NOW)).toEqual({ owed: 4, handled: 0, tone: `danger` });
         expect(attentionOf([finding({ severity: `critical`, agent: agent(`working`) }), finding({ severity: `info` })], NOW)).toEqual({ owed: 1, handled: 1, tone: `info` });
         expect(attentionOf([finding({ severity: `info`, lane: `step` })], NOW).tone).toBe(`warning`);
+        expect(attentionOf([finding({ source: `alert`, agent: { ...agent(`landed`), landedAt: NOW - 1 } })], NOW)).toEqual({ owed: 0, handled: 0, tone: `info` });
         expect(attentionOf([], NOW)).toEqual({ owed: 0, handled: 0, tone: `info` });
     });
 });

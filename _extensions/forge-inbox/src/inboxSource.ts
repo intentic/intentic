@@ -24,11 +24,18 @@ const moveOf = (item: Item): InboxMove => {
 
 // The reader's move or what it waits on, in the board's own words; the agent's chip says the rest.
 const owesOf = (item: Item): string | undefined => {
+    const owes = owedOf(item);
+    // A fix that is in: the step that makes the forge let go of the item, not only how far the fix has got.
+    if (owes === `close` && item.fixedBy !== undefined) {
+        return t(`describe.closeIt`, { sha: item.fixedBy.sha.slice(0, 7) });
+    }
+    if (owes === `ship`) {
+        return item.alerts === undefined ? t(`describe.ship`) : t(`describe.shipAlerts`, { host: item.host === `gitlab` ? `GitLab` : `GitHub` });
+    }
     const fact = factOf(item);
     if (fact !== undefined) {
         return fact;
     }
-    const owes = owedOf(item);
     return owes === `checks` ? t(`checks.failure`) : owes === `review` ? t(`section.review`) : undefined;
 };
 

@@ -18922,6 +18922,7 @@
         "move": {
             "you": "Your move",
             "agent": "An agent is on it",
+            "clearing": "Fix is in, waiting to clear",
             "others": "Waiting on others"
         },
         "badge": {
@@ -18929,7 +18930,8 @@
             "working": "{count} being fixed | {count} being fixed"
         },
         "row": {
-            "pressFailed": "The agent did not start."
+            "pressFailed": "The agent did not start.",
+            "doneFailed": "That did not go through."
         }
     },
     "asks": {

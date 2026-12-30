@@ -1,4 +1,5 @@
 import { AlertSchema, type ErrorIssue, ExperimentSchema, type HealthIssue, type Recommendation, type Report } from "./posthog.js";
+import { HEALTH_SETTLE_MS } from "../owed.js";
 import {
     alertFindings,
     alertLane,
@@ -6,7 +7,6 @@ import {
     experimentFindings,
     findingId,
     healthFindings,
-    HEALTH_SETTLE_MS,
     healthLane,
     reportFindings,
     reportLane,

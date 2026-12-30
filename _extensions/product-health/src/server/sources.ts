@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Finding, FindingAction, FindingLane, FindingSeverity, FindingSource, Impact } from "../wire.js";
 import { type Alert, type ErrorIssue, type Experiment, type HealthIssue, postHogPage, type Recommendation, type Report } from "./posthog.js";
+import { HEALTH_SETTLE_MS } from "../owed.js";
 import type { ErrorDetail, HealthDetail } from "./state.js";
 
 /* WHAT POSTHOG SAID, AS FINDINGS. Pure: every function here takes what one poll read and answers the rows the view,
@@ -12,10 +13,6 @@ const DAY_MS = 24 * 60 * 60_000;
 const NEW_FOR_MS = 7 * DAY_MS;
 // How many of the most frequent active errors are always shown, new or not.
 const TOP_ERRORS = 5;
-// How long after a check is marked fixed it may still find the same thing in traffic sent before the fix: PostHog's
-// checks read the last seven days (its own remediation says the warning "clears about a week after the fix"), and run
-// once a day. Inside it a re-raised check is settling, past it the fix did not hold.
-export const HEALTH_SETTLE_MS = 8 * DAY_MS;
 // An experiment running this long with no conclusion asks for a decision.
 const EXPERIMENT_DECIDE_MS = 14 * DAY_MS;
 // The longest stretch of event-supplied text a finding carries: enough to recognise, never a whole payload.

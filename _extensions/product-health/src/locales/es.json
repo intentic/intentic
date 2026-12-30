@@ -24,6 +24,7 @@
         "waiting": "Te espera",
         "step": "Tu paso",
         "working": "En arreglo",
+        "clearing": "Arreglo integrado, a la espera de confirmarse",
         "decide": "Por decidir",
         "setup": "Consejos de configuración",
         "watch": "En observación",
@@ -57,7 +58,12 @@
         "cameBack": "volvió",
         "snoozedUntil": "pospuesto hasta {when}",
         "settling": "marcado como corregido; la comprobación de PostHog aún lee tráfico de antes del arreglo y debería desaparecer antes del {when}",
-        "otherConnection": "en {connection}"
+        "otherConnection": "en {connection}",
+        "clearsHealth": "desaparece en una semana desde que esté en producción",
+        "clearsAlert": "desaparece cuando la alerta deje de saltar",
+        "markFixed": "márcalo como arreglado cuando esté en producción",
+        "stillFound": "Sigue ocurriendo",
+        "stillFoundHint": "Su arreglo se integró {when} y PostHog lo sigue viendo. Publícalo si aún no está en producción, o asigna otro agente."
     },
     "row": {
         "fix": "Arreglar con agente",

@@ -35,6 +35,7 @@ const agentOf = (finding: Finding, roster: readonly AgentSummary[], state: State
         failure,
         files,
         ownerStep: state.ownerSteps[agent.id],
+        landedAt: kind === `landed` ? agent.updatedAt : undefined,
     };
 };
 

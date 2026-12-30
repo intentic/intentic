@@ -24,6 +24,7 @@
         "waiting": "Czeka na ciebie",
         "step": "Twój krok",
         "working": "W naprawie",
+        "clearing": "Poprawka jest, czeka na potwierdzenie",
         "decide": "Do decyzji",
         "setup": "Porady konfiguracyjne",
         "watch": "Obserwowane",
@@ -57,7 +58,12 @@
         "cameBack": "wrócił",
         "snoozedUntil": "odłożone do {when}",
         "settling": "oznaczone jako naprawione; test PostHoga wciąż czyta ruch sprzed poprawki i powinien zniknąć do {when}",
-        "otherConnection": "w {connection}"
+        "otherConnection": "w {connection}",
+        "clearsHealth": "zniknie w ciągu tygodnia od wdrożenia",
+        "clearsAlert": "zniknie, gdy alert ucichnie",
+        "markFixed": "oznacz jako naprawione po wdrożeniu",
+        "stillFound": "Nadal występuje",
+        "stillFoundHint": "Poprawka wylądowała {when}, a PostHog wciąż to widzi. Wdróż ją, jeśli jeszcze nie działa na produkcji, albo skieruj agenta ponownie."
     },
     "row": {
         "fix": "Napraw z agentem",

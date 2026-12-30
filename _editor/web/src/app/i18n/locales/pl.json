@@ -18922,6 +18922,7 @@
         "move": {
             "you": "Twój ruch",
             "agent": "Agent się tym zajmuje",
+            "clearing": "Poprawka jest, czeka na potwierdzenie",
             "others": "Czeka na innych"
         },
         "badge": {
@@ -18929,7 +18930,8 @@
             "working": "{count} w naprawie | {count} w naprawie | {count} w naprawie"
         },
         "row": {
-            "pressFailed": "Agent nie wystartował."
+            "pressFailed": "Agent nie wystartował.",
+            "doneFailed": "To się nie udało."
         }
     },
     "asks": {

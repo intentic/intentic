@@ -434,4 +434,8 @@
 // 2.104.0 (2026-12-28) lets an extension be one of the sandbox's apps: `app` as a view's `surface`, listed with its programs
 // and opened alone, its window the view's whole. An older host refuses a manifest that names it, so an extension that uses it
 // raises its `engines.intentic` floor to here. The recorded surface grows the manifest schema.
-export const extensionApiVersion = "2.104.0";
+// 2.105.0 (2026-12-30) says when an Inbox finding goes away once its fix is in: `clearing` on an `InboxFinding` files it
+// under a heading of its own, with `owes` naming what takes it away, and `done` with `InboxSource.done` draws the press that
+// takes away one that does not leave by itself. Additive: an older host ignores both and files the finding by its `move`,
+// so neither needs a higher `engines.intentic` floor. The recorded surface is unchanged.
+export const extensionApiVersion = "2.105.0";

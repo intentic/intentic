@@ -14,7 +14,7 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
     const declarations = declarationsOf(api.workspaceRoot, daemon.repos, api.log);
     const service = createService({ daemon, problems: api.problems, state: api.document(STATE_FILE, stateOptions), declarations, now: Date.now, log: api.log });
     api.routes.mount(routesOf(service, (request) => api.caller(request)));
-    api.tools.serve(() => toolsOf(service));
+    api.tools.serve(() => toolsOf(service, Date.now));
     const listening = [
         api.workspace.onDidChangeRefs(declarations.moved),
         api.workspace.onDidChangeRepos(declarations.moved),

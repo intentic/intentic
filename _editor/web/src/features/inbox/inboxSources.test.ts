@@ -1,6 +1,6 @@
 import type { InboxFinding } from "@intentic/extension-api";
 import { inboxPlacesOf } from "./inboxArea";
-import { inboxBadgeOf, inboxRowsOf, inboxSources, registerInboxSource } from "./inboxSources";
+import { inboxBadgeOf, inboxRowsOf, inboxSectionsOf, inboxSources, registerInboxSource } from "./inboxSources";
 
 const finding = (id: string, patch: Partial<InboxFinding> = {}): InboxFinding => ({ id, facet: `forge`, title: id, move: `you`, severity: `info`, ...patch });
 const words = { owed: (count: number) => `${count} owed`, working: (count: number) => `${count} working`, title: `Inbox`, all: `Everything`, home: `/inbox` };
@@ -36,4 +36,20 @@ it(`wears no count while only agents have work left, and nothing with nothing fo
     expect(inboxBadgeOf([], words)).toBeUndefined();
     register(`one`, () => [finding(`fixing`, { move: `agent`, severity: `danger` })]);
     expect(inboxBadgeOf(rows(), words)).toEqual({ running: `1 working` });
+});
+
+it(`files what a landed fix is about to clear apart, counted by nobody, and never the reader's own move`, () => {
+    register(`one`, () => [
+        finding(`theirs`, { move: `others` }),
+        finding(`landed`, { move: `others`, clearing: true }),
+        finding(`fixing`, { move: `agent` }),
+        finding(`mine`, { clearing: true }),
+    ]);
+    expect(inboxSectionsOf(rows()).map(({ id, rows: held }) => [id, held.map((row) => row.finding.id)])).toEqual([
+        [`you`, [`mine`]],
+        [`agent`, [`fixing`]],
+        [`clearing`, [`landed`]],
+        [`others`, [`theirs`]],
+    ]);
+    expect(inboxBadgeOf(rows(), words)).toMatchObject({ count: 1, running: `1 working` });
 });

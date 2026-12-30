@@ -31,6 +31,14 @@ test.each<[string, Item, string, string, boolean | undefined]>([
     expect<readonly unknown[]>([finding.move, finding.severity, finding.fix?.loud]).toEqual([move, severity, loud]);
 });
 
+test.each<[string, Item, string]>([
+    [`a landed fix`, anIssue({ agent: anAgent(`landed`) }), `commit and push the fix to close it`],
+    [`a landed fix of a batch of alerts`, aBatch({ agent: anAgent(`landed`) }), `commit and push the fix, and GitHub clears it`],
+    [`a pushed fix whose issue is open`, anIssue({ fixedBy: { sha: `b`.repeat(40), subject: `fix`, pushed: true } }), `fixed in bbbbbbb: close it`],
+])(`%s says the step that makes it leave`, (_, item, owes) => {
+    expect(findingOf(item)).toMatchObject({ move: `you`, owes });
+});
+
 test(`what is closed from here, and a failing run the Pipelines board shows, are left out`, () => {
     const items = [anIssue(), aPull({ lane: `pipelines` }), anIssue({ number: 9, lane: `closed` })];
     expect(findingsOf({ items, repos: [] }).map((finding) => finding.id)).toEqual([`intentic:issue:72`]);

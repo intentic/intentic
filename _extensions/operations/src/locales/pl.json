@@ -9,7 +9,13 @@
         "hide": "Ukryj, aż się powtórzy",
         "show": "Przestań ukrywać",
         "openAddress": "Otwórz adres",
-        "ownerStep": "Twój krok"
+        "ownerStep": "Twój krok",
+        "stillFailing": "Nadal nie działa",
+        "stillFailingHint": "Poprawka wylądowała {when}, a to wciąż jest zgłaszane. Wdróż ją, jeśli jeszcze nie działa na produkcji, albo zbadaj to ponownie.",
+        "clears": {
+            "check": "zniknie, gdy kontrola przejdzie",
+            "feed": "zniknie, gdy przestanie być zgłaszane"
+        }
     },
     "state": {
         "ok": "OK",

@@ -1,8 +1,17 @@
+import type { IntenticApi } from "@intentic/extension-api";
+import { extensionIdOf } from "@intentic/extension-manifest";
+import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
+import { unstubbed } from "@intentic/testing";
+import { bindHost } from "./host.js";
+import { messages } from "./i18n.js";
 import { findingOf, findingsOf } from "./inboxSource.js";
+import { manifest } from "./manifest.js";
 import type { Finding, FindingAgent } from "./wire.js";
 
 /* PostHog's findings as the Inbox's: whose move by the board's own rule (owed.ts), the tile's tone per row, and only
    what is a problem to act on now. */
+
+await registerExtensionMessages(extensionIdOf(manifest), messages);
 
 const NOW = 1_000_000;
 const finding = (overrides: Partial<Finding> = {}): Finding => ({
@@ -48,5 +57,24 @@ describe(`PostHog's findings`, () => {
             finding({ id: `working`, agent: agent(`working`) }),
         ];
         expect(findingsOf(all, NOW).map((entry) => entry.id)).toEqual([`fix`, `working`]);
+    });
+
+    test(`a landed fix PostHog sees for itself says when it clears; one it never closes gets the press that does, for a maintainer`, () => {
+        const landed = { ...agent(`landed`), landedAt: NOW - 1 };
+        const bindTier = (tier: ReturnType<IntenticApi[`sandbox`][`tier`]>) =>
+            bindHost(unstubbed<IntenticApi>(`host`, { sandbox: unstubbed<IntenticApi[`sandbox`]>(`sandbox`, { tier: () => tier }) }));
+        bindTier(`maintainer`);
+        expect(findingOf(finding({ source: `health`, agent: landed }), NOW)).toMatchObject({
+            move: `others`,
+            clearing: true,
+            owes: `clears within a week of going live`,
+            since: NOW - 1,
+            fix: undefined,
+            done: undefined,
+        });
+        const error = finding({ agent: landed, actions: [`fix`, `resolve`] });
+        expect(findingOf(error, NOW)).toMatchObject({ move: `you`, owes: `mark it fixed once it is live`, done: { label: `Mark fixed` }, fix: undefined });
+        bindTier(`writer`);
+        expect(findingOf(error, NOW).done).toBeUndefined();
     });
 });

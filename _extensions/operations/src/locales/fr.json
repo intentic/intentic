@@ -9,7 +9,13 @@
         "hide": "Masquer jusqu’à la prochaine fois",
         "show": "Ne plus masquer",
         "openAddress": "Ouvrir l’adresse",
-        "ownerStep": "Votre étape"
+        "ownerStep": "Votre étape",
+        "stillFailing": "Toujours en échec",
+        "stillFailingHint": "Son correctif a été intégré {when} et ceci est encore signalé. Mettez-le en ligne si ce n'est pas fait, ou enquêtez à nouveau.",
+        "clears": {
+            "check": "disparaît quand le contrôle réussit",
+            "feed": "disparaît quand il n'est plus signalé"
+        }
     },
     "state": {
         "ok": "OK",

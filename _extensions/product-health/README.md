@@ -8,6 +8,7 @@ What needs you also appears in the Inbox. The extension also carries the PostHog
 ## Rules
 
 - The PostHog card lives here because the daemon gives a connection's key only to the extension that owns its card.
+- A landed fix waits for PostHog to clear a health check (8 days) or an alert (1 day). An error stays until marked fixed.
 - Nothing writes to PostHog by itself. Marking fixed, dismissing, snoozing and claiming are presses.
 - Error messages and frames come from users' browsers. The brief fences them off from the agent's instructions.
 - A PostHog Inbox report never starts an agent by itself, because starting claims it in PostHog.

@@ -24,6 +24,7 @@
         "waiting": "Wartet auf dich",
         "step": "Dein Schritt",
         "working": "Wird behoben",
+        "clearing": "Fix ist drin, wartet auf Entwarnung",
         "decide": "Zu entscheiden",
         "setup": "Einrichtungshinweise",
         "watch": "Beobachtet",
@@ -57,7 +58,12 @@
         "cameBack": "wieder da",
         "snoozedUntil": "zurückgestellt bis {when}",
         "settling": "als behoben markiert; PostHogs Prüfung liest noch Traffic von vor dem Fix und sollte bis {when} verschwinden",
-        "otherConnection": "auf {connection}"
+        "otherConnection": "auf {connection}",
+        "clearsHealth": "verschwindet binnen einer Woche nach dem Livegang",
+        "clearsAlert": "verschwindet, sobald der Alarm verstummt",
+        "markFixed": "als behoben markieren, sobald es live ist",
+        "stillFound": "Tritt weiter auf",
+        "stillFoundHint": "Der Fix ist {when} gelandet und PostHog sieht das weiterhin. Bring ihn live, falls er es noch nicht ist, oder setz erneut einen Agenten darauf an."
     },
     "row": {
         "fix": "Mit Agent beheben",

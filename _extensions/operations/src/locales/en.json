@@ -9,7 +9,13 @@
         "hide": "Hide until it happens again",
         "show": "Stop hiding",
         "openAddress": "Open address",
-        "ownerStep": "Your step"
+        "ownerStep": "Your step",
+        "stillFailing": "Still failing",
+        "stillFailingHint": "Its fix landed {when} and this is still reported. Ship the fix if it is not live yet, or look into it again.",
+        "clears": {
+            "check": "clears when the check passes",
+            "feed": "clears when it is no longer reported"
+        }
     },
     "state": {
         "ok": "OK",

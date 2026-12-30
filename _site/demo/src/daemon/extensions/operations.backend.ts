@@ -13,19 +13,21 @@ const HOUR = 60 * MINUTE;
 interface DemoProblem {
     readonly id: string;
     readonly where: string;
+    readonly from: `check` | `feed`;
     readonly severity: `danger` | `warning`;
     readonly title: string;
     readonly detail: string;
     readonly url?: string;
     readonly since: number;
     readonly hidden: boolean;
-    readonly agent?: { readonly conversationId: string; readonly stance: string; readonly label: string; readonly said?: string; readonly hint: string; readonly ownerStep?: string };
+    readonly agent?: { readonly conversationId: string; readonly stance: string; readonly label: string; readonly said?: string; readonly hint: string; readonly ownerStep?: string; readonly landedAt?: number };
 }
 
 const seed = (now: number): DemoProblem[] => [
     {
         id: `ops-checkout`,
         where: `Checkout`,
+        from: `check`,
         severity: `danger`,
         title: `Checkout`,
         detail: `Answered HTTP 502`,
@@ -36,6 +38,7 @@ const seed = (now: number): DemoProblem[] => [
     {
         id: `ops-disk`,
         where: `warehouse`,
+        from: `feed`,
         severity: `warning`,
         title: `Disk nearly full on db-2`,
         detail: `412 GB of 450 GB used. It grows by about 6 GB a day.`,
@@ -46,6 +49,7 @@ const seed = (now: number): DemoProblem[] => [
     {
         id: `ops-backup`,
         where: `Nightly backup`,
+        from: `check`,
         severity: `warning`,
         title: `Nightly backup`,
         detail: `finishedAt is 2026-12-26T02:14:00.000Z, too long ago`,
@@ -53,6 +57,30 @@ const seed = (now: number): DemoProblem[] => [
         since: now - 26 * HOUR,
         hidden: false,
         agent: { conversationId: `ops-backup`, stance: `working`, label: `Agent working`, said: `working`, hint: `An agent is working on this.` },
+    },
+    // Its fix has just landed: it clears by itself.
+    {
+        id: `ops-leftovers`,
+        where: `warehouse`,
+        from: `feed`,
+        severity: `warning`,
+        title: `Old exports are not being deleted`,
+        detail: `1,204 exports are past their 30 days.`,
+        since: now - 9 * HOUR,
+        hidden: false,
+        agent: { conversationId: `ops-leftovers`, stance: `landed`, label: `Fix landed`, said: `landed`, hint: ``, landedAt: now - 2 * HOUR },
+    },
+    // Its fix landed two days ago, and the check still fails.
+    {
+        id: `ops-search`,
+        where: `Search index`,
+        from: `check`,
+        severity: `warning`,
+        title: `Search index`,
+        detail: `indexedAt is 2026-12-24T04:00:00.000Z, too long ago`,
+        since: now - 80 * HOUR,
+        hidden: false,
+        agent: { conversationId: `ops-search`, stance: `landed`, label: `Fix landed`, said: `landed`, hint: ``, landedAt: now - 50 * HOUR },
     },
 ];
 

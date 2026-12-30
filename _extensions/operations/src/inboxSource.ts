@@ -2,26 +2,30 @@ import type { InboxFinding, InboxFixPress, InboxSource } from "@intentic/extensi
 import { fixStanceWords } from "@intentic/extension-ui/tone";
 import { host } from "./host";
 import { t } from "./i18n.js";
-import { agentOnIt, fixFree } from "./owed";
+import { clearing, fixFree, owesReader } from "./owed";
 import { fixCardOf, fixRequestOf, OPERATIONS_FIX, polled, post, refreshPoll, snapshotQuery } from "./useOperations";
 import { type FixResponse, type Problem, routes } from "./wire";
+import { agentSaid, datedOf, lineOf } from "./words";
 
 /* THE OPEN PROBLEMS AS THE INBOX'S. A hidden one stays on the view alone. */
 
-export const findingOf = (problem: Problem): InboxFinding => {
+export const findingOf = (problem: Problem, now: number): InboxFinding => {
     const { agent } = problem;
-    const onIt = agentOnIt(problem);
+    const said = agentSaid(problem, now);
+    const clears = clearing(problem, now);
     return {
         id: problem.id,
         facet: `operations`,
         title: problem.title,
         where: problem.where === problem.title ? undefined : problem.where,
-        move: onIt ? `agent` : `you`,
-        owes: agent?.ownerStep ?? problem.detail.split(`\n`)[0],
-        severity: problem.severity,
-        since: problem.since,
-        agent: agent === undefined ? undefined : { conversationId: agent.conversationId, stance: agent.ownerStep === undefined || onIt ? agent.stance : `needs-you`, ...fixStanceWords(agent) },
-        fix: fixFree(problem)
+        move: owesReader(problem, now) ? `you` : clears ? `others` : `agent`,
+        owes: agent?.ownerStep ?? lineOf(problem, now),
+        severity: clears ? `info` : problem.severity,
+        since: datedOf(problem, now),
+        agent: agent === undefined || said === undefined ? undefined : { conversationId: agent.conversationId, ...said },
+        clearing: clears ? true : undefined,
+        // Looking into it again while its fix clears is the view's to offer.
+        fix: fixFree(problem) && !clears
             ? {
                   label: t(`row.fix`),
                   role: OPERATIONS_FIX,
@@ -36,7 +40,10 @@ const shown = (): readonly Problem[] => (polled.value?.problems ?? []).filter((p
 
 export const operationsSource = (): InboxSource => ({
     view: `operations`,
-    findings: () => shown().map(findingOf),
+    findings: () => {
+        const now = Date.now();
+        return shown().map((problem) => findingOf(problem, now));
+    },
     open: (id) => {
         const api = host();
         api.navigate(api.links.extension(`operations`, undefined, { query: { problem: id } }));

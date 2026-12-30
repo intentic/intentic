@@ -53,6 +53,8 @@ const FindingAgentSchema = z.object({
     files: z.number().optional(),
     // The line its last turn opened its closing message with, when no commit fixes it: the owner's step.
     ownerStep: z.string().optional(),
+    // When its fix landed, while that is its last word.
+    landedAt: z.number().optional(),
 });
 export type FindingAgent = z.infer<typeof FindingAgentSchema>;
 

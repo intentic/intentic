@@ -55,6 +55,9 @@ export interface Breakage {
     readonly since: number;
     // `handled` because its jobs, which the runners failed, are re-run by themselves then.
     readonly rerunAt?: number | undefined;
+    // `handled` with a fix in: `measuring`, a run of what failed is going or on its way, and its pass clears this;
+    // `failed-again`, a newer run failed on the fix, and its agent is sent that failure by itself.
+    readonly fixed?: `measuring` | `failed-again` | undefined;
     // How many runs wait, for `no-runner`.
     readonly queued?: number | undefined;
 }
@@ -152,6 +155,14 @@ const STORY_OWES = {
     reported: `unowned`,
 } as const satisfies Readonly<Record<MainFailureStory, OwedKind | `handled`>>;
 
+// What a landed or pushed fix on a main line waits for, by the same story.
+const STORY_FIXED: Partial<Record<MainFailureStory, Breakage["fixed"]>> = {
+    proving: `measuring`,
+    pushed: `measuring`,
+    collecting: `failed-again`,
+    "failed-again": `failed-again`,
+};
+
 // The agent that speaks for a breakage of failed runs: the most recently active of their own fix agents, else an ongoing
 // fix started from an older run of the same branch (ciFixes.ts, branchFixes).
 const agentFor = (
@@ -190,6 +201,7 @@ const branchBreakage = (
         step: ownerStepOf(agent, closings.steps),
         agent,
         pushed: pushOf(agent, closings.pushes) !== undefined,
+        fixed: kind === `handled` && pushOf(agent, closings.pushes) !== undefined ? `measuring` : undefined,
         run: byCode ?? newestFirst[0],
     };
 };
@@ -206,19 +218,21 @@ export const ciAttention = (
     // A failing main line is the daemon's (main-fixer.ts): it tracks each workflow and keeps the one fix agent, so its
     // story is the word, and the branch's per-commit reading below stands aside for it.
     const superseded = supersededBy(runs);
-    const mains = mainFailuresOf(failures, agents, runs, steps).map(
-        (view): Breakage => ({
+    const mains = mainFailuresOf(failures, agents, runs, steps).map((view): Breakage => {
+        const story = storyOf(view, coveredRuns(view.failure, runs, superseded), runs);
+        return {
             repo: view.failure.repo,
             branch: view.failure.branch,
-            kind: STORY_OWES[storyOf(view, coveredRuns(view.failure, runs, superseded), runs)],
+            kind: STORY_OWES[story],
+            fixed: STORY_FIXED[story],
             release: false,
             main: true,
             step: view.ownerStep,
             agent: view.fixer,
             run: view.run,
             since: failingSince(view.failure),
-        }),
-    );
+        };
+    });
 
     const fixes = fixesByRun(runs, agents);
     const byBranch = branchFixes(fixes);
@@ -239,10 +253,12 @@ export const ciAttention = (
 
     const releases = [...releaseFailures(runs)].map((run): Breakage => {
         const agent = fixes.get(run);
+        const kind = agentOwes(agent, closings);
         return {
             repo: run.repo,
             branch: run.branch,
-            kind: agentOwes(agent, closings),
+            kind,
+            fixed: kind === `handled` && pushOf(agent, pushes) !== undefined ? `measuring` : undefined,
             release: true,
             main: false,
             step: ownerStepOf(agent, steps),

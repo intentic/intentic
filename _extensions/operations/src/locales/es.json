@@ -9,7 +9,13 @@
         "hide": "Ocultar hasta que vuelva a pasar",
         "show": "Dejar de ocultar",
         "openAddress": "Abrir dirección",
-        "ownerStep": "Tu paso"
+        "ownerStep": "Tu paso",
+        "stillFailing": "Sigue fallando",
+        "stillFailingHint": "Su arreglo se integró {when} y esto se sigue notificando. Publícalo si aún no está en producción, o vuelve a investigarlo.",
+        "clears": {
+            "check": "desaparece cuando la comprobación pase",
+            "feed": "desaparece cuando deje de notificarse"
+        }
     },
     "state": {
         "ok": "Bien",

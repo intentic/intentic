@@ -20,7 +20,7 @@ import FindingEvidence from "./FindingEvidence.vue";
 import { host } from "./host";
 import { t } from "./i18n.js";
 import { fixFree } from "./owed";
-import { descriptionOf, type SectionId, titleOf } from "./sections";
+import { agentSaid, descriptionOf, type SectionId, titleOf } from "./sections";
 import type { Finding } from "./wire";
 
 // One finding: its title and the one line PostHog's numbers make, the agent on it (as the Pipelines board draws a fix
@@ -67,12 +67,12 @@ const picker = useAgentRunPick(
 // The agent's chip: its stance in the reader's words, linked to its conversation. A step the agent named outranks it.
 const agentChip = computed(() => {
     const agent = finding.agent;
-    if (agent === undefined) {
+    const said = agentSaid(finding, now);
+    if (agent === undefined || said === undefined) {
         return undefined;
     }
-    const look = fixStanceLook(agent.ownerStep === undefined ? agent.stance : `needs-you`);
     const link = appLink(api.href(api.links.agent(agent.conversationId)), () => api.chat.openAgent(agent.conversationId));
-    return { ...look, link, label: fixStanceWords(agent).label };
+    return { ...fixStanceLook(said.stance), link, label: said.label, hint: said.hint };
 });
 
 const showFix = computed(() => fixFree(finding));
@@ -114,7 +114,7 @@ const presses = computed<ActionItem[]>(() => {
         <template #control>
             <!-- The one fact a section cannot carry: this was marked fixed and it is back. -->
             <StatusBadge v-if="finding.cameBack" variant="danger" :label="t(`describe.cameBack`)" size="sm" />
-            <a v-if="agentChip" v-bind="agentChip.link" class="ui-chip shrink-0 font-medium" :class="[agentChip.ink, agentChip.chip]">
+            <a v-if="agentChip" v-bind="agentChip.link" v-tooltip.bottom="agentChip.hint || undefined" class="ui-chip shrink-0 font-medium" :class="[agentChip.ink, agentChip.chip]">
                 <Icon :name="agentChip.icon" :spin="agentChip.spin" class="text-2xs" />
                 {{ agentChip.label }}
             </a>

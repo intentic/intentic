@@ -17,6 +17,8 @@ const ProblemAgentSchema = z.object({
     files: z.number().optional(),
     // What its last turn said only the owner can do.
     ownerStep: z.string().optional(),
+    // When its fix landed, while that is its last word.
+    landedAt: z.number().optional(),
 });
 export type ProblemAgent = z.infer<typeof ProblemAgentSchema>;
 
@@ -25,6 +27,8 @@ export const ProblemSchema = z.object({
     id: z.string(),
     // What found it: a check's name, or a feed's connection.
     where: z.string(),
+    // `check`: gone once what is watched reads right; `feed`: once the feed stops listing it.
+    from: z.enum([`check`, `feed`]),
     severity: SeveritySchema,
     title: z.string(),
     detail: z.string(),

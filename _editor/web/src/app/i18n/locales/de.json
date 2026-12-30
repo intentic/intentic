@@ -18922,6 +18922,7 @@
         "move": {
             "you": "Du bist dran",
             "agent": "Ein Agent ist dran",
+            "clearing": "Fix ist drin, wartet auf Entwarnung",
             "others": "Wartet auf andere"
         },
         "badge": {
@@ -18929,7 +18930,8 @@
             "working": "{count} wird behoben | {count} werden behoben"
         },
         "row": {
-            "pressFailed": "Der Agent ist nicht gestartet."
+            "pressFailed": "Der Agent ist nicht gestartet.",
+            "doneFailed": "Das hat nicht geklappt."
         }
     },
     "asks": {

@@ -32,6 +32,7 @@ A problem feed is a card on the Connections page. [Its skill](skills/problem-fee
 - What a service answers is fenced in the brief as data.
 - When none of several hosts answers, this sandbox is offline, and nothing is reported.
 - A feed that cannot be read keeps its problems open.
+- A landed fix has a day to clear its problem and asks nobody meanwhile. After that the problem is yours again.
 
 ## Key files
 

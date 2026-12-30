@@ -33,7 +33,7 @@ interface DemoFinding {
     readonly lastSeen?: number;
     readonly cameBack?: boolean;
     readonly advice?: string;
-    readonly agent?: { readonly conversationId: string; readonly attempt: number; readonly stance: string; readonly label: string; readonly said?: string; readonly hint: string };
+    readonly agent?: { readonly conversationId: string; readonly attempt: number; readonly stance: string; readonly label: string; readonly said?: string; readonly hint: string; readonly landedAt?: number };
 }
 
 const finding = (source: string, sourceId: string, rest: Omit<DemoFinding, `id` | `connection` | `source` | `sourceId`>): DemoFinding => ({
@@ -88,6 +88,35 @@ const owedSeed = (now: number): DemoFinding[] => [
         code: [{ repo: `web`, path: `package.json`, line: 31, why: `sdk-pin` }],
         untrusted: { title: `web SDK is outdated`, summary: `Latest in-use version 1.180.0 is behind 1.455.2.` },
         actions: [`fix`, `resolve`, `snooze`],
+    }),
+    // Two whose fix is in: PostHog clears the check by itself, the error stays until somebody marks it fixed.
+    finding(`health`, `01a1c4`, {
+        kind: `sdk_outdated`,
+        lane: `fix`,
+        severity: `warning`,
+        title: `node SDK is outdated`,
+        summary: `Latest in-use version 4.2.0 is behind 5.11.1.`,
+        link: page(`/health/sdk-health`),
+        since: now - 6 * DAY,
+        code: [{ repo: `api`, path: `package.json`, line: 22, why: `sdk-pin` }],
+        untrusted: { title: `node SDK is outdated` },
+        actions: [`fix`, `resolve`, `snooze`],
+        agent: { conversationId: `ph-node-sdk`, attempt: 1, stance: `landed`, label: `Fix landed`, said: `landed`, hint: ``, landedAt: now - 20 * HOUR },
+    }),
+    finding(`error`, `0193c2`, {
+        kind: `web`,
+        lane: `fix`,
+        severity: `warning`,
+        title: `RangeError`,
+        summary: `Invalid time value`,
+        link: page(`/error_tracking/0193c2`),
+        impact: { occurrences: 38, users: 12, sessions: 14 },
+        since: now - 3 * DAY,
+        lastSeen: now - 4 * HOUR,
+        code: [],
+        untrusted: { message: `Invalid time value` },
+        actions: [`fix`, `resolve`, `snooze`],
+        agent: { conversationId: `ph-rangeerror`, attempt: 1, stance: `landed`, label: `Fix landed`, said: `landed`, hint: ``, landedAt: now - 3 * HOUR },
     }),
     finding(`report`, `r-91c2`, {
         kind: `P1`,

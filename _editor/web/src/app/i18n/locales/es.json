@@ -18922,6 +18922,7 @@
         "move": {
             "you": "Te toca",
             "agent": "Un agente se ocupa",
+            "clearing": "Arreglo integrado, a la espera de confirmarse",
             "others": "Esperando a otros"
         },
         "badge": {
@@ -18929,7 +18930,8 @@
             "working": "{count} en arreglo | {count} en arreglo"
         },
         "row": {
-            "pressFailed": "El agente no arrancó."
+            "pressFailed": "El agente no arrancó.",
+            "doneFailed": "No se pudo completar."
         }
     },
     "asks": {

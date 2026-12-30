@@ -24,6 +24,7 @@
         "waiting": "Waiting on you",
         "step": "Your step",
         "working": "Being fixed",
+        "clearing": "Fix is in, waiting to clear",
         "decide": "To decide",
         "setup": "Setup advice",
         "watch": "Watching",
@@ -57,7 +58,12 @@
         "cameBack": "came back",
         "snoozedUntil": "snoozed until {when}",
         "settling": "marked fixed; PostHog's check still reads traffic from before the fix and should clear by {when}",
-        "otherConnection": "on {connection}"
+        "otherConnection": "on {connection}",
+        "clearsHealth": "clears within a week of going live",
+        "clearsAlert": "clears when the alert stops firing",
+        "markFixed": "mark it fixed once it is live",
+        "stillFound": "Still happening",
+        "stillFoundHint": "Its fix landed {when} and PostHog still sees this. Ship the fix if it is not live yet, or put an agent on it again."
     },
     "row": {
         "fix": "Fix with agent",

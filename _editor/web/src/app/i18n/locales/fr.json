@@ -18922,6 +18922,7 @@
         "move": {
             "you": "À vous",
             "agent": "Un agent s'en occupe",
+            "clearing": "Correctif intégré, en attente de confirmation",
             "others": "En attente d'autres"
         },
         "badge": {
@@ -18929,7 +18930,8 @@
             "working": "{count} en cours de correction | {count} en cours de correction"
         },
         "row": {
-            "pressFailed": "L'agent n'a pas démarré."
+            "pressFailed": "L'agent n'a pas démarré.",
+            "doneFailed": "Cela n'a pas abouti."
         }
     },
     "asks": {
