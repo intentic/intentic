@@ -96,7 +96,11 @@ const toPasswords = (): void => {
 
 const toMain = (): void => {
     isOpen.value = false;
-    emit(state?.screen === true ? `desktop` : `newTab`);
+    if (state?.screen === true) {
+        emit(`desktop`);
+    } else {
+        emit(`newTab`);
+    }
 };
 
 /* WHAT THERE IS. */
