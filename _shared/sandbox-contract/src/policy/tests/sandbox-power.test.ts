@@ -174,6 +174,8 @@ describe("what only the owner may grant", () => {
         ["sudo ic os recovery show", true],
         ["os recovery-key", true],
         ["cat /var/lib/os/recovery-key", true],
+        ["cat /var/lib/os/backup-key", true],
+        ["xxd /var/lib/os/chip-secret", true],
         ["echo 'ic os recovery is the owner'", false],
         ["ic os status", false],
     ])("%s touches the recovery material: %p", (command, touches) => {

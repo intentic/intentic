@@ -8,6 +8,7 @@ Two programs use it. [remoted](../..) carries a terminal to a sandbox's viewer, 
 
 - Neither way in is known here. The app has no sandbox, and must not carry the code that dials one.
 - One thread runs a terminal: it waits for its descriptor and for `due`, and calls `turn` at either. On Windows a busy terminal's output comes by `due` alone ([src/pace.blood](src/pace.blood)): waking for each line cost more than the output. Starting a shell can take seconds, so do that on another thread and hand the session over.
+- A container's shell outlives Docker's client. Whoever ends such a terminal runs what `Session.sweep` hands out, which ends the shell and its programs in the container.
 
 ## Key files
 

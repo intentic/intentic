@@ -1,0 +1,28 @@
+namespace base
+
+/// For each thread of this process beside its first, whether it names the process and a signal would arrive there.
+priv fn held_by_others() -> Vec<bool> needs { Kernel } {
+    let first = "${getpid()}"
+    let held: Vec<bool> = []
+    for tid in list_dir("/proc/self/task") {
+        if tid == first { continue }
+        let fd = hold_thread(std.num.parse_u64(tid) ?? 0) catch { std.os.Errno { .. } => { held.push(false); continue } }
+        // Signal 0 is none.
+        held.push((try Kernel.w6(424, fd.to_u64(), 0, 0, 0, 0, 0)).is_ok())
+        close(fd)
+    }
+    held
+}
+
+test "a process is held by the number of any of its threads" {
+    if std.os.target() is .Windows { return }
+    provide { std.sys.Host, std.tasks.PoolTasks, Kernel } {
+        scope {
+            let beside = fork { sleep_ms(200) }
+            let held = held_by_others()
+            std.tasks.Task.join_ok(move beside)
+            assert held.len() > 0
+            assert held.all({ one => one })
+        }
+    }
+}

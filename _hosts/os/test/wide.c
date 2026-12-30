@@ -1,4 +1,5 @@
 // A native client that insists on at least 940 pixels even when its tab gets a third of a 1920-pixel screen.
+#include <glib-unix.h>
 #include <gtk/gtk.h>
 
 static gboolean paint(GtkWidget *widget, cairo_t *cr, gpointer data) {
@@ -35,6 +36,12 @@ static gboolean paint_dialog(GtkWidget *widget, cairo_t *cr, gpointer data) {
     cairo_set_source_rgba(cr, 0, 0, 0, 0);
     cairo_fill(cr);
     return TRUE;
+}
+
+// It makes itself larger, which nobody told it.
+static gboolean grow(gpointer small) {
+    gtk_widget_set_size_request(small, 500, 300);
+    return G_SOURCE_REMOVE;
 }
 
 int main(int argc, char **argv) {
@@ -85,5 +92,6 @@ int main(int argc, char **argv) {
     gtk_widget_set_visual(dialog, gdk_screen_get_rgba_visual(gtk_widget_get_screen(dialog)));
     g_signal_connect(dialog, "draw", G_CALLBACK(paint_dialog), NULL);
     gtk_widget_show(dialog);
+    g_unix_signal_add(SIGUSR1, grow, small);
     gtk_main();
 }

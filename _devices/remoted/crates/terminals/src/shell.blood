@@ -17,7 +17,13 @@ pub struct Launch {
     /// Empty where no folder that could be is one.
     pub folder: str
     pub title: str
+    /// What ends the shell it opens in a container. None for a shell that is a process here.
+    pub sweep: Option<Sweep> = Option.None
 }
+
+/// The command that ends a container's shell and what that started. Docker's client is all of a container's shell that
+/// this system has: when it goes, Docker leaves the shell and its programs running in the container.
+pub struct Sweep { pub program: str, pub args: Vec<str> }
 
 /// What a terminal is asked to open with: `shell` is the daemon's ask (`pwsh`, `powershell`, `cmd` on Windows; a shell's
 /// name or path from `/etc/shells` on Linux), `folder` where it starts (the home folder when absent or not a folder).
@@ -38,6 +44,21 @@ priv const DOCKER: str = if std.os.target() is .Windows { "docker.exe" } else { 
 /// What a distro's shell is told it is called: the variable `terminals.consoles.busy_in` finds it by, since no list of
 /// Windows' processes has what runs in a distro.
 pub const NAMED: str = "INTENTIC_TERMINAL"
+
+/// What a container's shell is told it is called, by which [[SWEEP]] finds it.
+const CONTAINED: str = "INTENTIC_CONTAINER_TERMINAL"
+
+/// What runs in a container: bash where there is one. The first `sh` stays, as the leader of the terminal's session, and
+/// is the only process with the name: what is started from the shell does not inherit it. It holds no `$` and no `"`,
+/// since a distro's own shell reads it on its way to Docker.
+const CONTAINER_SHELL: str = "unset INTENTIC_CONTAINER_TERMINAL; if command -v bash >/dev/null 2>&1; then bash; else sh; fi; exit"
+
+/// Ends the session led by the process called `$1`, as `terminals.procs.Ending` ends one here: every process of it is told
+/// to go, and killed three seconds later. One that left with a `setsid` of its own is spared. It takes what BusyBox has.
+const SWEEP: str = "sids=' '\nname=\"INTENTIC_CONTAINER_TERMINAL=$$1\"\nfor at in $$(grep -lF \"$$name\" /proc/[0-9]*/environ 2>/dev/null); do\n  tr '\\0' '\\n' 2>/dev/null < \"$$at\" | grep -qxF \"$$name\" || continue\n  at=$${at#/proc/}\n  sids=\"$$sids$${at%/environ} \"\ndone\nleft() {\n  for at in /proc/[0-9]*/stat; do\n    read -r stat 2>/dev/null < \"$$at\" || continue\n    set -- $${stat%% *} $${stat##*) }\n    case \"$$2$$sids\" in Z*) ;; *\" $$5 \"*) echo \"$$1\" ;; esac\n  done\n}\nall=$$(left)\n[ -n \"$$all\" ] || exit 0\nfor signal in HUP TERM CONT; do kill -s $$signal $$all 2>/dev/null; done\nfor i in 1 2 3; do\n  sleep 1\n  all=$$(left)\n  [ -n \"$$all\" ] || exit 0\ndone\nkill -s KILL $$all 2>/dev/null"
+
+/// How long Docker may take to start a [[Sweep]] in the container, where it then runs by itself.
+priv const SWEEP_PATIENCE: u64 = 10_000_000_000
 
 /// The program a terminal opens with. Only a container in a distro makes it wait, for as long as the distro takes to say
 /// that it has Docker: a program with an event loop asks for that one on another thread.
@@ -62,15 +83,29 @@ pub fn launch(environment: terminals.environments.Environment, ask: Ask) -> Laun
 
 priv const NOT_HERE: str = "WSL terminals open only on Windows"
 
-/// Names the terminal to the distro's shell it opens. A shell of this system's own is found by its process, so it is told
-/// nothing.
+/// Names the terminal to the distro's or the container's shell it opens. A shell of this system's own is found by its
+/// process, so it is told nothing.
 fn Launch.name_it(mut l: Launch, terminal: str) {
-    if l.args[0] != "wsl.exe" { return }
-    // Only what WSLENV lists crosses into a distro. `/u` is this way and not back.
-    let crossing: str = l.variables.get("WSLENV") ?? ""
-    let all: str = if crossing.is_empty() { "${NAMED}/u" } else { "${crossing}:${NAMED}/u" }
-    l.variables.set("WSLENV", all)
-    l.variables.set(NAMED, terminal)
+    let name: str = if l.sweep is .Some(_) { CONTAINED } else { NAMED }
+    if l.args[0] == "wsl.exe" {
+        // Only what WSLENV lists crosses into a distro. `/u` is this way and not back.
+        let crossing: str = l.variables.get("WSLENV") ?? ""
+        let all: str = if crossing.is_empty() { "${name}/u" } else { "${crossing}:${name}/u" }
+        l.variables.set("WSLENV", all)
+    } else if l.sweep is .None { return }
+    l.variables.set(name, terminal)
+    if std.mem.take(mut l.sweep) is .Some(sweep) {
+        sweep.args.push(terminal.clone())
+        l.sweep = .Some(sweep)
+    }
+}
+
+/// Starts it, and waits until Docker has. A container that is gone has nothing left to end.
+pub fn Sweep.run(s: Sweep) needs { std.sys.Process } {
+    let command: std.sys.Command = std.sys.command(s.program)
+    for arg in s.args { std.sys.arg(mut command, arg) }
+    command.timeout_ns = SWEEP_PATIENCE
+    let _ = (try std.sys.run_bytes(command, 4096)).is_ok()
 }
 
 /// Only the fixed script runs through a shell, inside the container. The container's name is a single argument to Docker,
@@ -80,6 +115,7 @@ fn docker_shell(
 ) -> Launch fails { Refusal } {
     if !is_container(name) { fail Refusal { said: "Enter a valid Docker container name." } }
     let args: Vec<str> = []
+    let ends: Vec<str> = []
     let program: str = "wsl.exe"
     match environment {
         .Native => {
@@ -87,13 +123,20 @@ fn docker_shell(
             args.push(found.clone())
             program = found.clone()
         },
-        .Wsl(distro) => for arg in ["wsl.exe", "-d", distro.clone(), "--", "docker"] { args.push(arg.clone()) },
+        .Wsl(distro) => {
+            for arg in ["wsl.exe", "-d", distro.clone(), "--", "docker"] { args.push(arg.clone()) }
+            // Past the distro's shell, which would read the script's `$`.
+            for arg in ["-d", distro.clone(), "--exec", "docker"] { ends.push(arg.clone()) }
+        },
     }
+    // A variable with no value is the client's own: `name_it` sets it.
     for arg in [
-        "exec", "-it", "-e", "TERM=xterm-256color", "-e", "COLORTERM=truecolor", name.clone(), "sh", "-c",
-        "if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi",
+        "exec", "-it", "-e", "TERM=xterm-256color", "-e", "COLORTERM=truecolor", "-e", CONTAINED, name.clone(), "sh", "-c",
+        CONTAINER_SHELL,
     ] { args.push(arg.clone()) }
-    Launch { program, args, variables: move variables, folder: "", title: name.clone() }
+    for arg in ["exec", "-d", name.clone(), "sh", "-c", SWEEP, "sh"] { ends.push(arg.clone()) }
+    let sweep: Sweep = Sweep { program: program.clone(), args: ends }
+    Launch { program, args, variables: move variables, folder: "", title: name.clone(), sweep: .Some(sweep) }
 }
 
 priv fn is_container(name: str) -> bool {

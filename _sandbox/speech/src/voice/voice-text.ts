@@ -74,7 +74,8 @@ export const speakableInline = (line: string): string =>
         .replaceAll(/\s+/gu, " ")
         .trim();
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})/u;
+// Backticks later on the line make it code in a sentence ("```pnpm build```"), which opens nothing.
+const FENCE = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/u;
 const CLOSING_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/u;
 const TABLE_ROW = /^\s*\|.*\|\s*$/u;
 const TABLE_RULE = /^\s*\|?\s*:?-{2,}/u;

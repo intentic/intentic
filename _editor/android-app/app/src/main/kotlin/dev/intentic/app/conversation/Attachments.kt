@@ -35,6 +35,7 @@ import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestUploadInner
 import dev.intentic.app.ui.Ui
+import dev.intentic.app.ui.showOverSandbox
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -309,7 +310,7 @@ class Attachments(
             setOnClickListener { dialog.dismiss() }
         }
         dialog.setContentView(view)
-        dialog.show()
+        dialog.showOverSandbox(activity)
         copier.execute { thumbnail(file, activity.resources.displayMetrics.widthPixels)?.let { main.post { view.setImageBitmap(it) } } }
     }
 

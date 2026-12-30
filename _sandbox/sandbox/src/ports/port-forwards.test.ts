@@ -96,23 +96,60 @@ test("a superseded probe can neither return a reused slot nor change the new sch
 });
 test("validation only retires the assignment it checked", async () => {
     const forwards = createPortForwards(["a"], httpProbe);
-    await forwards.forward(3000, "::1", "first");
-    const checking = forwards.resolve("a", async () => false);
-    forwards.forwardRunner("r1", 3000, "second");
+    await forwards.forward(3000, "::1", { socket: "first" });
+    const checking = forwards.resolve("a", async () => "refused");
+    forwards.forwardRunner("r1", 3000, { socket: "second" });
     expect(await checking).toBeUndefined();
     expect(forwards.targetOf("a")?.runner).toBe("r1");
-    expect(await forwards.resolve("a", async (_, socket) => socket === "first")).toBeUndefined();
+    expect(await forwards.resolve("a", async () => ({ socket: "first", host: "127.0.0.1" }))).toBeUndefined();
     expect(forwards.slotOfRunner("r1", 3000)).toBeUndefined();
 });
 
 test("a successful validation cannot cross release and reclaim of the same endpoint", async () => {
     const forwards = createPortForwards(["a"], httpProbe);
-    await forwards.forward(3000, "::1", "first");
-    const slow = Promise.withResolvers<boolean>();
+    await forwards.forward(3000, "::1", { socket: "first" });
+    const slow = Promise.withResolvers<{ socket: string; host: "::1" }>();
     const pending = forwards.resolve("a", () => slow.promise);
     forwards.unforward(3000);
-    await forwards.forward(3000, "::1", "first");
-    slow.resolve(true);
+    await forwards.forward(3000, "::1", { socket: "first" });
+    slow.resolve({ socket: "first", host: "::1" });
     expect(await pending).toBeUndefined();
-    expect(forwards.slotOf(3000, "first")).toBe("a");
+    expect(forwards.slotOf(3000, { socket: "first" })).toBe("a");
+});
+
+test("a server's restart keeps its address, another program on its port ends it", async () => {
+    const forwards = createPortForwards(["a"], httpProbe);
+    const target = { port: 3000, host: "127.0.0.1" as const, scheme: "http" as const };
+    await forwards.forward(3000, "127.0.0.1", { socket: "first", marks: ["vite", "terminal"] });
+    // Between two runs nothing listens: the slot waits, and the page says nothing answers.
+    expect(await forwards.resolve("a", async () => "absent")).toEqual(target);
+    expect(forwards.slotOf(3000, { socket: "second", marks: ["vite", "terminal"] })).toBe("a");
+    // Back up, now on the other loopback address.
+    expect(await forwards.resolve("a", async () => ({ socket: "second", marks: ["vite", "terminal"], host: "::1" }))).toEqual({ ...target, host: "::1" });
+    expect(forwards.slotOf(3000, { socket: "second" })).toBe("a");
+    expect(forwards.slotOf(3000, { socket: "third", marks: ["postgres"] })).toBeUndefined();
+    expect(await forwards.resolve("a", async () => ({ socket: "third", marks: ["postgres"], host: "127.0.0.1" }))).toBeUndefined();
+    expect(forwards.slotOf(3000)).toBeUndefined();
+    // One procfs cannot name is known by its socket alone.
+    await forwards.forward(3000, "127.0.0.1", { socket: "fourth" });
+    expect(await forwards.resolve("a", async () => ({ socket: "fifth", host: "127.0.0.1" }))).toBeUndefined();
+    expect(forwards.slotOf(3000)).toBeUndefined();
+});
+
+test("two asks for one listener share a probe, and asking again never interrupts who is viewing it", async () => {
+    const probes = [Promise.withResolvers<"http" | "https">(), Promise.withResolvers<"http" | "https">()];
+    const probe = jest.fn(() => probes[probe.mock.calls.length - 1]!.promise);
+    const forwards = createPortForwards(SLOTS, probe);
+    const listener = { socket: "live" };
+    const both = Promise.all([forwards.forward(3000, "127.0.0.1", listener), forwards.forward(3000, "127.0.0.1", listener)]);
+    expect(forwards.targetOf("a")).toBeUndefined();
+    probes[0]!.resolve("http");
+    expect(await both).toEqual(["a", "a"]);
+    expect(probe).toHaveBeenCalledTimes(1);
+    const looking = forwards.resolve("a", async () => ({ ...listener, host: "127.0.0.1" }));
+    const again = forwards.forward(3000, "127.0.0.1", listener);
+    expect((await looking)?.scheme).toBe("http");
+    probes[1]!.resolve("https");
+    expect(await again).toBe("a");
+    expect(forwards.targetOf("a")?.scheme).toBe("https");
 });

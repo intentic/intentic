@@ -1,8 +1,8 @@
 // Pointing a shared page's references at the files that came with it. The frame holds every file of the share as a
 // blob: URL in its own (opaque) origin, so a page's `src="img/logo.png"` and its stylesheet's `url(../fonts/a.woff2)`
 // are rewritten to those URLs before the page is written. A link to another page of the set keeps its href and is
-// marked, so a click renders that page the same way instead of navigating the frame to an address the host does
-// not serve. A reference into the set that names a file the set lacks (a page shared without its folder) loads
+// marked, so a click has the viewer draw that page the same way instead of navigating the frame to an address the host
+// does not serve. A reference into the set that names a file the set lacks (a page shared without its folder) loads
 // nothing rather than reaching the share host, which serves no file of a share under its own paths.
 
 export interface FrameFile {
@@ -11,10 +11,15 @@ export interface FrameFile {
     readonly bytes: Uint8Array;
 }
 
-// What the viewer posts to the frame: the page to open, and every file it may reach.
+// What the viewer posts to the frame: the page to open (targetOf), and every file it may reach.
 export interface FrameRender {
     readonly entry: string;
     readonly files: readonly FrameFile[];
+}
+
+// What the frame asks of the viewer when a link to another page of the set is followed.
+export interface FrameRequest {
+    readonly openPage: string;
 }
 
 // A reference resolved into the set: the file's path, and the `#fragment` it carried.
@@ -22,6 +27,16 @@ export interface Resolved {
     readonly path: string;
     readonly hash: string;
 }
+
+// A page of the set and the section of it a link names, as one address (`docs/a.html#setup`): a `#` of the file's own
+// name is escaped in it.
+export const targetOf = (path: string, hash = ``): string => `${path.replaceAll(`%`, `%25`).replaceAll(`#`, `%23`)}${hash}`;
+
+export const splitTarget = (target: string): Resolved => {
+    const at = target.indexOf(`#`);
+    const path = at === -1 ? target : target.slice(0, at);
+    return { path: path.replaceAll(`%23`, `#`).replaceAll(`%25`, `%`), hash: at === -1 ? `` : target.slice(at) };
+};
 
 // The attribute a link to another page of the set is marked with.
 export const PAGE_ATTRIBUTE = `data-intentic-page`;
@@ -170,7 +185,7 @@ const rewriteLinks = (doc: Document, from: string, urls: FrameUrls): void => {
             continue;
         }
         if (urls.isPage(hit.path)) {
-            link.setAttribute(PAGE_ATTRIBUTE, `${hit.path}${hit.hash}`);
+            link.setAttribute(PAGE_ATTRIBUTE, targetOf(hit.path, hit.hash));
             continue;
         }
         const url = urls.url(hit.path);

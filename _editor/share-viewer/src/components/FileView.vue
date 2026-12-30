@@ -65,7 +65,7 @@ const start = async (): Promise<void> => {
     slowTimer = setTimeout(() => {
         slow.value = true;
     }, PROGRESS_DELAY_MS);
-    await open(await needed());
+    await open(needed);
     clearTimeout(slowTimer);
 };
 watch(() => file.path, () => void start(), { immediate: true });

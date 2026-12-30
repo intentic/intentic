@@ -1,4 +1,4 @@
-import { daemonListenerPorts, vetEndpoint } from "../ports/port-vet.js";
+import { daemonListenerPorts, seenOf, vetEndpoint } from "../ports/port-vet.js";
 import { once } from "node:events";
 import { readFileSync, rmSync } from "node:fs";
 import { createServer as createHttpServer, type RequestListener, Server as HttpServer } from "node:http";
@@ -217,13 +217,12 @@ const previewDepsOf = ({ config, services }: BootPhase): PreviewDeps => ({
     visit: visitWorkspaceApp,
     slotTargetOf: async (slot) =>
         services.portForwards
-            .resolve(slot, async ({ port, runner }, socket) => {
-                const verdict =
-                    runner === undefined
-                        ? vetEndpoint(port, await services.scanPorts(), daemonListenerPorts(config), services.deviceTunnels.ports())
-                        : await services.runnerHub.client(runner)?.vetPort({ port });
-                return verdict !== undefined && verdict.refused === undefined && verdict.socket === socket;
-            })
+            .resolve(slot, async ({ port, runner }) =>
+                runner === undefined
+                    ? seenOf(vetEndpoint(port, await services.scanPorts(), daemonListenerPorts(config), services.deviceTunnels.ports()))
+                    : seenOf(await services.runnerHub.client(runner)?.vetPort({ port })),
+            )
+            // a look that failed answers nothing this time and keeps the slot: the next request looks again
             .catch(() => undefined),
     sandboxId: sandboxIdFromToken(config.connectToken),
     ownDomain: services.ownDomain.current,

@@ -10,10 +10,20 @@ import { useIdentityWrite } from "./useIdentityWrite";
 // signs and announces them again only while listed, so writing the profile first and listing it later is the same as
 // the other way round.
 
-export const useListingPatch = () => {
+const SWITCHES: ReadonlySet<string> = new Set([`list`, `unlist`]);
+
+/** `part` is who asks: both hold each other's presses while a save is in flight, and each says only its own refusal. */
+export const useListingPatch = (part: `profile` | `switch`) => {
     const api = useMessagesApi();
     const { view } = useListing(true);
-    const { busy, notice, dismiss, run } = useIdentityWrite(`listing`);
+    const { busy, notice: said, refused, dismiss: putAway, run } = useIdentityWrite(`listing`);
+    const own = computed(() => refused.value !== undefined && SWITCHES.has(refused.value) === (part === `switch`));
+    const notice = computed(() => (own.value ? said.value : undefined));
+    const dismiss = (): void => {
+        if (own.value) {
+            putAway();
+        }
+    };
 
     /** The saved listing as its fields edit it, for a field to start from. */
     const draft = (): ListingDraft | undefined => (view.value === undefined ? undefined : draftOf(view.value.listing));
@@ -38,7 +48,7 @@ export const useListingPatch = () => {
  *  Settings ▸ Messages draws it (DirectoryListing), and so does the add-contact pane's invitation to be listed. */
 export const useListedSwitch = () => {
     const t = useT();
-    const { view, busy, notice, save } = useListingPatch();
+    const { view, busy, notice, save } = useListingPatch(`switch`);
     const listed = computed(() => busy.value === `list` || (busy.value !== `unlist` && view.value?.listing.listed === true));
     const setListed = async (on: boolean): Promise<void> => {
         if (busy.value !== undefined) {

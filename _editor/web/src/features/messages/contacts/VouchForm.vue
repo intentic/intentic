@@ -37,7 +37,7 @@ open.value = true;
 const { send, sending, notice, sent } = useVouch(() => props.contact, false);
 const validUntil = computed(() => validUntilOf(words.value.until, Date.now()));
 
-const submit = (): void => {
+const submit = async (): Promise<void> => {
     const lapses = validUntil.value;
     if (lapses === undefined || sending.value) {
         return;
@@ -50,12 +50,17 @@ const submit = (): void => {
     if (props.replyTo !== undefined) {
         issue.replyTo = props.replyTo;
     }
-    void send(() => api.issueVouch(issue), props.contactName);
+    // A form left meanwhile hears nothing below, and what it kept would come back to be signed and sent again.
+    const ended = await send(() => api.issueVouch(issue), props.contactName);
+    if (ended?.state === `done`) {
+        clear();
+    }
 };
 const cancel = (): void => {
     clear();
     emit(`cancel`);
 };
+// Sent from here, or by the form that stood here before and was left while it went out.
 watch(sent, (done) => {
     if (done) {
         clear();

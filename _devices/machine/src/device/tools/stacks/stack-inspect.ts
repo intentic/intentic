@@ -8,9 +8,10 @@ import { type CopyArchive, dockerArchive } from "./stack-archive.js";
 import { stackFile, stackFiles } from "./stack-files.js";
 import { answered, containerName, type ContainerRow, type Docker, findStack, labelledFiles, machineDocker, READ_TIMEOUT_MS } from "./stacks.js";
 
-// Docker prints memory in IEC units (MiB) and I/O in SI units (MB). One side of a pair may be absent.
+// Docker prints memory in IEC units (MiB) and I/O in SI units (MB). One side of a pair may be absent. It rounds to three
+// digits, which prints 999.6 kB as 1e+03kB.
 const bytesOf = (quantity: string): number | undefined => {
-    const parts = /^(\d+(?:\.\d+)?)\s*([kmgtpe]?)(i?)b$/i.exec(quantity.trim());
+    const parts = /^(\d+(?:\.\d+)?(?:e\+\d+)?)\s*([kmgtpe]?)(i?)b$/i.exec(quantity.trim());
     if (parts === null) {
         return undefined;
     }

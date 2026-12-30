@@ -41,6 +41,12 @@ describe("a run-out as it is recorded", () => {
         });
     });
 
+    it("names the fuller of two windows that reopen at the instant the refusal said", () => {
+        const both = (short: number, long: number) =>
+            runOutOf({ at: 1, resetsAt: REOPENS, readings: [planUsage(fiveHour(short, REOPENS), { ...weekly(long), resetsAt: REOPENS })], running: [] }).kind;
+        expect([both(60, 100), both(100, 60)]).toEqual(["plan:7d", "plan:5h"]);
+    });
+
     it("falls to the fullest window the model spends when the refusal named no reopening", () => {
         const runOut = runOutOf({ at: 1, readings: [planUsage(weekly(40), fiveHour(100, REOPENS))], running: [] });
         expect(runOut).toMatchObject({ pool: "five-hour", kind: "plan:5h", reopensAt: REOPENS, openedAt: (REOPENS - 5 * H) * 1000, models: {} });

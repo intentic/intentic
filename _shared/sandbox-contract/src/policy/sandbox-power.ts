@@ -303,9 +303,10 @@ export const sandboxPowerCommands = (command: string): SandboxPowerCommand[] => 
 };
 
 // No machine tool may ask for the disk's recovery key, through `ic os recovery` or the system's own `os recovery-key`,
-// which puts it on the machine's screen, nor read the file the system keeps it in. Checked at the same program, command
-// and keyboard entry points as screen trust.
-const RECOVERY = /(?<![\w.$-])os["']?\s+recovery(?:-key)?(?![\w-])|\/var\/lib\/os\/recovery-key/gi;
+// which puts it on the machine's screen, nor read the files the system keeps it in: the disk's own, the one for backups
+// where the disk has none, and what the security chip opens the disk with (_hosts/os/base/disk/keys.blood). Checked at the
+// same program, command and keyboard entry points as screen trust.
+const RECOVERY = /(?<![\w.$-])os["']?\s+recovery(?:-key)?(?![\w-])|\/var\/lib\/os\/(?:recovery-key|backup-key|chip-secret)/gi;
 export const touchesOsRecovery = (command: string): boolean => mentionsOf(command, RECOVERY, inertRegions(command)).some((hit) => hit.live);
 
 // The PIN that opens Intentic OS's screen, and whether it has one, are its owner's: the verbs that ask for or change it, and the

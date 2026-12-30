@@ -1,5 +1,6 @@
 import { opt } from "../opt.js";
 import { panelSession } from "@intentic/sandbox-contract/session-names";
+import { isContainerPort } from "../ports/port-identity.js";
 import { daemonListenerPorts, unambiguousListeners } from "../ports/port-vet.js";
 import type { ServiceStatus } from "../processes/service-processes.js";
 import type { Services } from "../composition.js";
@@ -96,13 +97,14 @@ interface PanelSockets {
 }
 
 // Only fall back to cwd when the managed pane is unknown. A different pane on the
-// assigned number is an independent server, even if it runs from the same directory.
+// assigned number is an independent server, even if it runs from the same directory. A container's says nothing of who
+// started it, and one publishing the very number this panel was handed is this panel's.
 export const assignedListener = (panel: PanelSockets): ListeningPort | undefined => {
     if (panel.assignedPort === undefined) {
         return undefined;
     }
     const candidates = panel.listeners.filter((row) => row.port === panel.assignedPort && row.forwardable);
-    const exact = panel.session === undefined ? undefined : candidates.find((row) => row.session === panel.session);
+    const exact = (panel.session === undefined ? undefined : candidates.find((row) => row.session === panel.session)) ?? candidates.find(isContainerPort);
     if (exact || panel.dir === undefined) {
         return exact;
     }

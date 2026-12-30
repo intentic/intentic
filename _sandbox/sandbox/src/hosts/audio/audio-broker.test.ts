@@ -230,7 +230,9 @@ test("the listing names every device's sources, granted or not, from remoted whe
             .filter((source) => source.device === "rog")
             .map(({ ref, granted, available, reason }) => [ref, granted, available, reason]),
     ).toEqual([
-        ["rog:output", true, false, "Access is granted. The computer has not reported its devices yet."],
+        // Openable though the computer has not been asked: opening is what raises its uplink, and the editor and the agents'
+        // tools only open what is available.
+        ["rog:output", true, true, undefined],
         ["rog:mic", false, false, micOff],
     ]);
 });

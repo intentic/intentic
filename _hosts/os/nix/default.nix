@@ -280,6 +280,7 @@ rec {
     FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = []; };
   } ''
     cc -o wide ${../test/wide.c} $(pkg-config --cflags --libs gtk+-3.0)
+    cp ${../test/takes.py} takes.py
     python3 ${../test/tabs.py}
     touch $out
   '';

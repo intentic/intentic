@@ -1,3 +1,4 @@
+import { errnoCode } from "@intentic/base/errors";
 import { runBoundedBytes } from "@intentic/base/process";
 import { extract, type Header } from "tar-stream";
 import { dockerFailure } from "./stacks.js";
@@ -14,7 +15,8 @@ export const dockerArchive: CopyArchive = async (args, timeoutMs, signal, write)
     });
     if (result.exitCode !== 0 && !signal.aborted) {
         const stderr = result.spawnError?.message ?? result.stderr.text;
-        throw new Error(dockerFailure("docker cp", { status: result.exitCode, stdout: "", stderr }, timeoutMs));
+        const spawnCode = errnoCode(result.spawnError);
+        throw new Error(dockerFailure("docker cp", { status: result.exitCode, stdout: "", stderr, ...(spawnCode === undefined ? {} : { spawnCode }) }, timeoutMs));
     }
 };
 

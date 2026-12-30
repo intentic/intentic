@@ -33,7 +33,9 @@ ALIASES = {
     "zoom-out": "zoom_out",
     "context-menu": "context_menu",
 }
-SIZES = (24, 32, 48, 64, 96)
+# 32 pixels at each scale the display settings offer (SCALES in _editor/desktop-app/src/device/intenticOs/displayCard.ts),
+# and at 75% and 300%. A scale with no size of its own gets the nearest one unscaled, so the pointer changes size with it.
+SIZES = (24, 32, 40, 48, 56, 64, 96)
 SVG = "{http://www.w3.org/2000/svg}"
 ET.register_namespace("", SVG[1:-1])
 

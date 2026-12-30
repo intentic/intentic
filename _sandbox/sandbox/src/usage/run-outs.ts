@@ -213,26 +213,25 @@ export const poolName = (window: Pick<UsageWindow, "label" | "periodSeconds">): 
     return period === undefined ? undefined : (PERIOD_NAMES.get(period.short) ?? `${period.short} window`);
 };
 
-// The window that ran out: the one reopening when the refusal said, else the fullest the model spends, on any account.
+// The window that ran out: of those reopening when the refusal said, or of each account's fullest where it said nothing
+// any reading shows, the fullest the model spends, on any account. A weekly window can close with a five-hour one.
 const windowThatRanOut = (
     readings: readonly AccountUsage[],
     model: string | undefined,
     reopensAt: number | undefined,
 ): { readonly usage: AccountUsage; readonly window: UsageWindow } | undefined => {
     const target = model === undefined ? undefined : { id: model };
-    if (reopensAt !== undefined) {
-        for (const usage of readings) {
-            const window = gatingWindows(usage, target).find((candidate) =>
-                candidate.resetsAt !== undefined && Math.abs(candidate.resetsAt - reopensAt) <= SAME_WINDOW_S);
-            if (window !== undefined) {
-                return { usage, window };
-            }
-        }
-    }
-    const windows = readings.flatMap((usage) => {
-        const binding = bindingWindow(usage, target);
-        return binding === undefined ? [] : [{ usage, window: binding }];
-    });
+    const reopening = readings.flatMap((usage) =>
+        gatingWindows(usage, target)
+            .filter((window) => reopensAt !== undefined && window.resetsAt !== undefined && Math.abs(window.resetsAt - reopensAt) <= SAME_WINDOW_S)
+            .map((window) => ({ usage, window })),
+    );
+    const windows = reopening.length > 0
+        ? reopening
+        : readings.flatMap((usage) => {
+              const binding = bindingWindow(usage, target);
+              return binding === undefined ? [] : [{ usage, window: binding }];
+          });
     return windows.reduce<(typeof windows)[number] | undefined>((fullest, next) => (fullest === undefined || next.window.utilization > fullest.window.utilization ? next : fullest), undefined);
 };
 

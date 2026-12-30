@@ -109,6 +109,27 @@ describe(`opening a shared file`, () => {
         expect(progress.at(-1)).toBe(plain.length);
     });
 
+    it(`fetches a range again when its connection drops while the bytes arrive, and gives up after a few tries`, async () => {
+        const plain = bytesOf(WHOLE_MAX_BYTES + ISHARE_CHUNK_BYTES * 3);
+        const { api } = hostOf(new Map([[`big`, ishareSeal(master, `big`, plain)]]));
+        let drops = 2;
+        let asked = 0;
+        const flaky: ShareApi = {
+            ...api,
+            blob: async (blobId, request) => {
+                asked += 1;
+                drops -= 1;
+                // The answer's headers are in and its body breaks off, as a phone losing its signal sees it.
+                return drops >= 0 ? new Response(new ReadableStream({ start: (controller) => controller.error(new TypeError(`dropped`)) }), { status: 206 }) : api.blob(blobId, request);
+            },
+        };
+        expect(await openFile({ api: flaky, key: master }, { blob: `big`, size: plain.length })).toEqual(plain);
+        drops = Number.POSITIVE_INFINITY;
+        asked = 0;
+        await expect(openFile({ api: flaky, key: master }, { blob: `big`, size: plain.length })).rejects.toMatchObject({ code: `network` });
+        expect(asked).toBe(3);
+    });
+
     it(`opens a large file from a host that ignores Range`, async () => {
         const plain = bytesOf(WHOLE_MAX_BYTES + ISHARE_CHUNK_BYTES * 3);
         const { api } = hostOf(new Map([[`big`, ishareSeal(master, `big`, plain)]]), { ignoreRange: true });

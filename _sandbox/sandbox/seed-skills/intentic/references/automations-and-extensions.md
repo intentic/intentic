@@ -106,7 +106,9 @@ Held automation wakes, waiting for the owner, are answered on Asks.
 A job that watches something live and wants the owner's answer within minutes raises an **alert**: `alerts raise
 <file.json>` (the words to send, up to four choices, the minutes it stands, and `otherwise`, what happens if nobody
 answers), `alerts wait <id>` (exit 0 answered, 1 skipped, 3 still standing: call again, 4 out of time, 2 no verdict: do
-nothing), then `alerts done <id> "…"`. At most three are open at once. What can wait an hour is not an alert.
+nothing), then `alerts done <id> "…"`. At most three are open at once. What can wait an hour is not an alert. A reply to
+an X post can name the account in `delivery` (`alerts --help`): then the sandbox sends the answer itself within seconds,
+and the job sends nothing and never calls `done`.
 
 ## Posts and actions
 

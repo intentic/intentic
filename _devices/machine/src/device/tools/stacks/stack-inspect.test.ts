@@ -55,6 +55,9 @@ test("stats may lack optional metrics, and an empty running set never samples th
     const stats = parseStats(`${JSON.stringify(minimal)}\n${JSON.stringify(sample)}\n`, rows);
     expect(JSON.stringify(stats[0])).toBe(JSON.stringify({ service: "web", container: web.container, cpuPercent: 102, memoryBytes: 750 * 1024 }));
     expect(stats[1]?.pids).toBe(7);
+    // Docker rounds to three digits, so just under the next unit comes out as an exponent.
+    const [rounded] = parseStats(JSON.stringify({ ...minimal, NetIO: "1e+03kB / 1.2e+03MB" }), rows);
+    expect(rounded).toMatchObject({ netRxBytes: 1_000_000, netTxBytes: 1_200_000_000 });
     expect(() => parseStats("broken", rows)).toThrow("unreadable");
     expect(() => parseStats(JSON.stringify({ ...minimal, MemUsage: "--" }), rows)).toThrow("memory");
     const { docker, calls } = fakeDocker({ ps: dockerAnswered(JSON.stringify(database)) });

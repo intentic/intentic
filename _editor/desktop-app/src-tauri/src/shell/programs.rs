@@ -16,17 +16,16 @@
 //! updater), and the one they are after takes that tab, whether it comes over the small one or once that is gone
 //! ([`Programs::passes`]).
 //!
-//! One that does not fill its tab's room stands in the middle of it, on the wallpaper. Sway puts it there itself while the
-//! window never takes another size, and leaves it in the corner once it does, saying nothing: so its size is looked at a
-//! little after it was told one. The first time it is told again, since an answer to an older size, come late, undoes the
-//! newer (both seen on jurek with sway 1.12, 2026-12-27).
+//! One that does not fill its tab's room stands in the middle of it, on the wallpaper. The compositor sees to that, and tells
+//! one that took another size by itself once more to fill it (sway-tabs.patch). What can have one size alone is as large as
+//! that is here, and the compositor says when it took another ([`Programs::took_size`]).
 //!
 //! Pure: places.rs hears sway and says to it what this decides.
 
 use crate::seams::{Area, InFront};
 use intentic_sway_ipc::{sandbox_tier, Tier};
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 /// The workspace of what is out of sight, which nothing goes to.
 pub(super) const APART: &str = "99:Out of sight";
@@ -183,12 +182,8 @@ pub(super) struct Known {
     first: bool,
     trusted: bool,
     fullscreen: bool,
-    /// As large as it came.
+    /// As large as it came, or made itself since.
     size: (i64, i64),
-    /// It was told a second time to fill its tab's room.
-    twice: bool,
-    /// As large as it stayed though it was.
-    keeps: Option<(i64, i64)>,
     aside: Option<Aside>,
 }
 
@@ -260,9 +255,8 @@ pub(super) struct Programs {
     marks: HashMap<i64, String>,
     /// Where each window was put last; out of sight by none.
     put: HashMap<i64, Option<Put>>,
-    /// The size each in sight was told to have, and the windows to be told it again.
+    /// The size each in sight was told to have.
     told: HashMap<i64, (i64, i64)>,
-    again: HashSet<i64>,
     /// The windows that had the keyboard, the last at the end.
     had_keys: Vec<i64>,
 }
@@ -282,6 +276,15 @@ pub(super) fn called(window: &Value) -> String {
         .chars()
         .take(LONGEST)
         .collect()
+}
+
+/// How large `window` would be by itself, with its frame: `geometry` is what it made itself, of which that is no part. Pure.
+fn own_size(window: &Value) -> Option<(i64, i64)> {
+    let all = Rect::of(window)?;
+    let more = |side: &str| {
+        Some(window["geometry"][side].as_i64()? - window["window_rect"][side].as_i64()?)
+    };
+    Some((all.width + more("width")?, all.height + more("height")?))
 }
 
 /// The window that `window`, a dialog, stands over, by its mark. Pure.
@@ -450,8 +453,6 @@ impl Programs {
             trusted: sandbox_tier(window) == Some(Tier::Trusted),
             fullscreen: window["fullscreen_mode"].as_i64().unwrap_or_default() != 0,
             size: (rect.width, rect.height),
-            twice: false,
-            keeps: None,
             aside: None,
         };
         self.marks.insert(id, known.mark(id));
@@ -496,7 +497,6 @@ impl Programs {
     pub fn gone(&mut self, window: i64) -> bool {
         self.put.remove(&window);
         self.told.remove(&window);
-        self.again.remove(&window);
         self.marks.remove(&window);
         self.had_keys.retain(|had| *had != window);
         for (&id, known) in &mut self.known {
@@ -559,15 +559,12 @@ impl Programs {
         match &known.kind {
             Kind::Tab { fixed } => {
                 let (strip, room, is_there) = self.tab(window, strips)?;
-                let size = if *fixed {
-                    Some(known.size)
-                } else if self.told.get(&window) == Some(&(room.width, room.height)) {
-                    known.keeps
+                let at = if *fixed {
+                    room.middle(known.size)
                 } else {
-                    // A size the client kept in its old pane does not constrain the new one.
-                    None
+                    room
                 };
-                Some((strip, size.map_or(room, |size| room.middle(size)), is_there))
+                Some((strip, at, is_there))
             }
             Kind::OverWindow(of) => {
                 let (strip, at, is_there) = self.stands(*of, strips)?;
@@ -606,37 +603,26 @@ impl Programs {
         Some((room.width, room.height))
     }
 
-    /// `window` is seen to be of `size` now. One of another than its tab's room is told that again, and after that stays as it is,
-    /// in the middle of what it leaves free.
-    pub fn sized(&mut self, window: i64, size: (i64, i64), strips: &[Strip]) {
-        let room = self.room(window, strips);
-        let (Some(room), Some(known)) = (room, self.known.get_mut(&window)) else {
-            return;
-        };
-        if known.fullscreen || known.kind != (Kind::Tab { fixed: false }) {
-            return;
-        }
-        let leaves_room = size.0 < room.width || size.1 < room.height;
-        known.keeps = (leaves_room && known.twice).then_some(size);
-        if size != (room.width, room.height) && !known.twice {
-            known.twice = true;
-            self.again.insert(window);
+    /// Sway says that `window` took another size by itself. One that can have no other stands in the middle at that.
+    pub fn took_size(&mut self, window: &Value) {
+        let known = window["id"].as_i64().and_then(|id| self.known.get_mut(&id));
+        if let (Some(known), Some(size)) = (known, own_size(window)) {
+            if known.kind == (Kind::Tab { fixed: true }) {
+                known.size = size;
+            }
         }
     }
 
     /// Sway commits a layout after each IPC request. Move both sides of a divider together, with dialogs last.
-    /// Returns whether a resize was sent, so the shell can check the resulting sizes.
-    pub fn arrange(&mut self, strips: &[Strip], send: impl FnOnce(&str) -> bool) -> bool {
+    pub fn arrange(&mut self, strips: &[Strip], send: impl FnOnce(&str) -> bool) {
         let mut commands = Vec::new();
         let mut dialogs = Vec::new();
         let mut changes = Vec::new();
-        let mut resized = false;
         for (&window, known) in &self.known {
             let size = self.size_for(window, strips);
             let is_new = self.told.get(&window).copied() != size;
-            let again = self.again.contains(&window);
             let to = self.place(window, strips);
-            if !is_new && !again && self.put.get(&window) == Some(&to) {
+            if !is_new && self.put.get(&window) == Some(&to) {
                 continue;
             }
 
@@ -655,15 +641,17 @@ impl Programs {
                 // A fullscreen window still follows its tab between workspaces, but owns the whole output.
                 if !known.fullscreen {
                     let Rect { x, y, .. } = rect;
-                    if let Some((width, height)) = size.filter(|_| is_new || again) {
+                    if let Some((width, height)) = size.filter(|_| is_new) {
                         steps.push(format!("resize set {width} px {height} px"));
-                        resized = true;
                     }
                     // Sway resizes about the centre, so even an unchanged left edge must be positioned again.
                     steps.push(format!("move absolute position {x} px {y} px"));
                 }
             } else {
-                steps.push(format!("move container to workspace \"{APART}\""));
+                // Sway refuses to move a sticky one from the workspace in front, as the app's own come up (places.rs `rules`).
+                steps.push(format!(
+                    "sticky disable, move container to workspace \"{APART}\""
+                ));
             }
             if steps.is_empty() {
                 continue;
@@ -673,32 +661,24 @@ impl Programs {
             changes.push((window, to, size));
         }
         if changes.is_empty() {
-            return false;
+            return;
         }
         commands.append(&mut dialogs);
         if send(&commands.join("; ")) {
             self.marks.clear();
             for (window, to, size) in changes {
-                self.again.remove(&window);
-                let previous = match size {
+                match size {
                     Some(size) => self.told.insert(window, size),
                     None => self.told.remove(&window),
                 };
-                if previous != size {
-                    if let Some(known) = self.known.get_mut(&window) {
-                        (known.twice, known.keeps) = (false, None);
-                    }
-                }
                 self.put.insert(window, to);
             }
-            resized
         } else {
             // Some commands may have run. Re-establish these placements on the next pass.
             for (window, _, _) in changes {
                 self.put.remove(&window);
                 self.told.remove(&window);
             }
-            false
         }
     }
 
@@ -709,7 +689,6 @@ impl Programs {
                 // Sway restores the pre-fullscreen rectangle, which may no longer be the tab's.
                 self.put.remove(&window);
                 self.told.remove(&window);
-                self.again.remove(&window);
             }
         }
     }
@@ -830,15 +809,10 @@ mod tests {
 
     fn arrange(programs: &mut Programs) -> String {
         let mut sent = String::new();
-        let resized = programs.arrange(&strips(), |command| {
+        programs.arrange(&strips(), |command| {
             sent = command.to_string();
             true
         });
-        assert_eq!(
-            resized,
-            sent.contains("resize set"),
-            "only schedule size checks for resizes"
-        );
         sent
     }
 
@@ -855,7 +829,7 @@ mod tests {
         );
         assert_eq!(
             arrange(&mut programs),
-            "[con_id=41] mark --add intentic-tab-41, border none, move container to workspace \"99:Out of sight\""
+            "[con_id=41] mark --add intentic-tab-41, border none, sticky disable, move container to workspace \"99:Out of sight\""
         );
         programs.stand("browser-2", front(vec![5], vec![standing(41, 0.0, 1920.0)]));
         assert_eq!(
@@ -870,7 +844,7 @@ mod tests {
         programs.stand("browser-2", front(vec![6], Vec::new()));
         assert_eq!(
             arrange(&mut programs),
-            "[con_id=41] move container to workspace \"99:Out of sight\""
+            "[con_id=41] sticky disable, move container to workspace \"99:Out of sight\""
         );
         assert_eq!(programs.seen(41), None);
         assert!(programs.gone(41) && !programs.gone(41));
@@ -910,7 +884,7 @@ mod tests {
             "browser-1",
             front(vec![1, 2, 3], vec![standing(41, 0.0, 635.0)]),
         );
-        assert!(!programs.arrange(&strips(), |_| false));
+        programs.arrange(&strips(), |_| false);
         assert!(programs.seen(41).is_none());
         let again = arrange(&mut programs);
         assert!(again
@@ -1184,112 +1158,71 @@ mod tests {
         let commands = arrange(&mut programs);
         let own = "resize set 406 px 230 px, move absolute position 1197 px 465 px";
         assert!(commands.ends_with(own), "{commands}");
-        // It fills its tab, whose room was all it was told.
+        // Sway's `rect` of one that fills its tab.
         let mut told = in_a_frame(41, "floating_con");
         told["rect"] = json!({ "x": 0, "y": 107, "width": 1000, "height": 973 });
-        let rect = Rect::of(&told).unwrap();
-        programs.sized(41, (rect.width, rect.height), &strips());
-        assert!(arrange(&mut programs).is_empty());
-        assert_eq!((rect.x, rect.y), (0, 80));
-    }
-
-    #[test]
-    fn a_window_that_does_not_fill_its_tab_is_told_again_and_then_stands_in_the_middle() {
-        let mut programs = Programs::default();
-        programs.opened(&window(41, 7, "con", "home"), false);
-        programs.stand("browser-1", front(vec![5], vec![standing(41, 0.0, 1000.0)]));
-        arrange(&mut programs);
-        let at = |programs: &Programs| programs.seen(41).map(|(_, rect)| (rect.x, rect.y));
-        let whole = "[con_id=41] resize set 1000 px 1000 px";
-
-        programs.sized(41, (1000, 1000), &strips());
-        assert!(arrange(&mut programs).is_empty(), "it fills it");
-        programs.sized(41, (300, 400), &strips());
-        // Told all of it from its corner, or sway would have it off the middle until it is looked at next.
-        assert!(arrange(&mut programs).starts_with(whole));
-        assert_eq!(at(&programs), Some((0, 80)));
-        programs.sized(41, (300, 400), &strips());
-        let commands = arrange(&mut programs);
-        assert!(!commands.contains("resize set"), "it was told twice");
-        assert_eq!(at(&programs), Some((350, 380)));
-        programs.sized(41, (300, 400), &strips());
-        assert!(arrange(&mut programs).is_empty(), "it is there");
-        // It took another size by itself since, and then all of it.
-        programs.sized(41, (500, 400), &strips());
-        arrange(&mut programs);
-        assert_eq!(at(&programs), Some((250, 380)));
-        programs.sized(41, (1000, 1000), &strips());
-        assert!(!arrange(&mut programs).contains("resize set"));
-        assert_eq!(at(&programs), Some((0, 80)));
-    }
-
-    /// An answer to the size it opened with, come late: its foot is off the screen.
-    #[test]
-    fn a_window_larger_than_its_tab_is_told_again_and_then_left_at_its_corner() {
-        let mut programs = Programs::default();
-        programs.opened(&window(41, 7, "con", "home"), false);
-        programs.stand("browser-1", front(vec![5], vec![standing(41, 0.0, 1000.0)]));
-        arrange(&mut programs);
-        programs.sized(41, (1000, 1078), &strips());
-        let commands = arrange(&mut programs);
-        assert!(
-            commands.starts_with("[con_id=41] resize set 1000 px 1000 px"),
-            "{commands:?}"
-        );
-        programs.sized(41, (1000, 1078), &strips());
-        assert!(arrange(&mut programs).is_empty());
         assert_eq!(
-            programs.seen(41).map(|(_, rect)| (rect.x, rect.y)),
-            Some((0, 80))
+            Rect::of(&told),
+            Some(Rect {
+                x: 0,
+                y: 80,
+                width: 1000,
+                height: 1000
+            })
+        );
+    }
+
+    /// A calculator that has a column more now, say. What `sway` says of it is as sway 1.12 with sway-tabs.patch does.
+    #[test]
+    fn a_window_of_one_size_that_took_another_stands_in_the_middle_at_that() {
+        let mut programs = Programs::default();
+        programs.opened(&window(41, 7, "floating_con", "home"), false);
+        programs.opened(&in_a_frame(42, "floating_con"), true);
+        let windows = vec![standing(41, 0.0, 1000.0), standing(42, 1000.0, 800.0)];
+        programs.stand("browser-1", front(vec![5, 6], windows));
+        arrange(&mut programs);
+        let mut bare = window(41, 7, "floating_con", "home");
+        bare["window_rect"] = json!({ "x": 0, "y": 0, "width": 400, "height": 200 });
+        bare["geometry"] = json!({ "x": 0, "y": 0, "width": 600, "height": 300 });
+        programs.took_size(&bare);
+        assert_eq!(
+            arrange(&mut programs),
+            "[con_id=41] resize set 600 px 300 px, move absolute position 200 px 430 px"
+        );
+        programs.took_size(&bare);
+        assert!(arrange(&mut programs).is_empty(), "it is that large");
+        // The frame of an ordinary sandbox's is around that, and no more of it is in the tab than there is room for.
+        let mut framed = in_a_frame(42, "floating_con");
+        framed["window_rect"] = json!({ "x": 3, "y": 0, "width": 400, "height": 200 });
+        framed["geometry"] = json!({ "x": 0, "y": 0, "width": 900, "height": 300 });
+        programs.took_size(&framed);
+        assert_eq!(
+            arrange(&mut programs),
+            "[con_id=42] resize set 800 px 330 px, move absolute position 1000 px 415 px"
         );
     }
 
     #[test]
-    fn a_window_that_kept_its_size_is_told_the_next_room_whole() {
+    fn only_a_window_of_one_size_has_that_told_to_it() {
         let mut programs = Programs::default();
         programs.opened(&window(41, 7, "con", "home"), false);
-        // One of its own size alone is in the middle anyhow, and told no other.
         programs.opened(&window(42, 8, "floating_con", "lab"), false);
-        let small = |programs: &mut Programs| {
-            for window in [41, 41, 42] {
-                programs.sized(window, (300, 400), &strips());
-                arrange(programs);
-            }
-        };
         let sizes = |programs: &mut Programs, width: f64| {
             let windows = vec![standing(41, 0.0, width), standing(42, width, 800.0)];
             programs.stand("browser-1", front(vec![5, 6], windows));
-            arrange(programs)
-                .split("; ")
-                .filter_map(|command| {
-                    let (id, steps) = command.split_once("] ")?;
-                    let resize = steps
-                        .split(", ")
-                        .find(|step| step.starts_with("resize set "))?;
-                    Some(format!("{id}] {resize}"))
-                })
-                .collect::<Vec<_>>()
+            let said = arrange(programs);
+            let steps = said.split([',', ';', ']']).map(str::trim);
+            let sizes = steps.filter(|step| step.starts_with("resize set "));
+            sizes.map(str::to_string).collect::<Vec<_>>()
         };
-        let own = "[con_id=42] resize set 400 px 200 px";
-        assert_eq!(
-            sizes(&mut programs, 1000.0),
-            ["[con_id=41] resize set 1000 px 1000 px", own]
-        );
-        small(&mut programs);
-        assert_eq!(programs.seen(41).map(|(_, rect)| rect.x), Some(350));
-        assert_eq!(
-            sizes(&mut programs, 900.0),
-            ["[con_id=41] resize set 900 px 1000 px"]
-        );
-        assert_eq!(programs.seen(41).map(|(_, rect)| rect.x), Some(0));
+        let own = "resize set 400 px 200 px";
+        let whole = "resize set 1000 px 1000 px";
+        assert_eq!(sizes(&mut programs, 1000.0), [whole, own]);
+        assert_eq!(sizes(&mut programs, 900.0), ["resize set 900 px 1000 px"]);
         // Out of sight and back, too.
-        small(&mut programs);
         programs.stand("browser-1", front(vec![7], Vec::new()));
         arrange(&mut programs);
-        assert_eq!(
-            sizes(&mut programs, 900.0),
-            ["[con_id=41] resize set 900 px 1000 px", own]
-        );
+        assert_eq!(sizes(&mut programs, 1000.0), [whole, own]);
     }
 
     /// The tab says whose a trusted one is. An ordinary sandbox's keeps the frame that says so, and a dialog its hairline.

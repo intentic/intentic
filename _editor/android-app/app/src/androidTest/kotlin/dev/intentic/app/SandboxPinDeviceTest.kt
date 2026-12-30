@@ -15,6 +15,7 @@ import dev.intentic.app.core.Calls
 import dev.intentic.app.core.Request
 import dev.intentic.app.shell.SandboxPin
 import dev.intentic.app.state.AppState
+import dev.intentic.app.usage.UsageStrip
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -96,6 +97,30 @@ class SandboxPinDeviceTest {
                 }
             } finally {
                 Calls.preview = previous
+            }
+        }
+    }
+
+    // The usage is the conversation's own kind of sheet, as the model's and the files' in New agent are.
+    @Test
+    fun aPinPutsAwayTheSheetLeftOpenOverTheSandboxBefore() {
+        ActivityScenario.launch<Activity>(preview("PreviewBoard")).use {
+            settle()
+            val board = front()
+            val shortcut = SandboxPin.shortcut(context, "sb2", "Site", createBitmap(48, 48))
+            onMain {
+                val strip = board.shown<UsageStrip>()
+                inSight(strip).first { it.isClickable }.performClick()
+            }
+            settle(500)
+            onMain {
+                assertFalse("The usage opens over the board", board.hasWindowFocus())
+                board.startActivity(checkNotNull(shortcut.intent))
+            }
+            settle()
+            onMain {
+                assertEquals("sb2", AppState.snapshot.open)
+                assertTrue("The usage should close when a pin opens", board.hasWindowFocus())
             }
         }
     }

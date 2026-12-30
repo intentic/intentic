@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import signal
 import struct
 import subprocess
 import time
@@ -137,7 +138,47 @@ def click(x, title, y=350):
     assert window(title)["focused"], f"Expected a click at {x} to focus {title}"
 
 
-def check():
+def check_grown(client, small):
+    """A window of one size makes itself larger: its tab stays as it is, and the shell hears of it (programs.rs `took_size`)."""
+    command(f'[con_id={small}] unmark intentic-small-{small}, mark --add intentic-tab-{small}-fixed')
+    said = Path("said")
+    with said.open("w") as out, subprocess.Popen(["swaymsg", "-m", "-r", "-t", "subscribe", '["window"]'], stdout=out) as swaymsg:
+        try:
+            def is_heard():
+                command(f"[con_id={small}] mark --add heard, unmark heard")
+                return said.read_text()
+
+            until(is_heard)
+            client.send_signal(signal.SIGUSR1)
+
+            def taken():
+                events = [json.loads(line) for line in said.read_text().splitlines() if line.endswith("}")]
+                return next((event["container"] for event in events if event["change"] == "size"), None)
+
+            own = until(taken)
+        finally:
+            swaymsg.terminate()
+    size = [(own[of]["width"], own[of]["height"]) for of in ("geometry", "window_rect")]
+    assert own["id"] == small and size == [(500, 300), (400, 200)], f"Expected Small to have taken 500 by 300, and got {own}"
+    command(f'[con_id={small}] move container to workspace "99:Out of sight"')
+
+
+def check_taken():
+    """A window that can have any size makes itself smaller: it is told once more to fill its tab."""
+    with subprocess.Popen(["python3", "takes.py"]) as client:
+        try:
+            takes = until(lambda: window("Takes"))["id"]
+            command(f'[con_id={takes}] mark --add intentic-tab-{takes}, border none, floating enable, move container to workspace "1", '
+                    "resize set 1920 px 1000 px, move absolute position 0 px 80 px")
+            check_box(0, 1920, title="Takes")
+            client.send_signal(signal.SIGUSR1)
+            time.sleep(0.5)
+            check_box(0, 1920, title="Takes")
+        finally:
+            client.terminate()
+
+
+def check(client):
     until(lambda: window("Browser"))
     wide = until(lambda: window("Wide"))
     number = wide["id"]
@@ -227,6 +268,9 @@ def check():
     click(1700, "Small", y=960)
     click(100, "Wide")
     click(1700, "Small", y=960)
+    check_grown(client, small)
+    command(f'{target} move container to workspace "99:Out of sight"')
+    check_taken()
 
 
 runtime = Path.cwd()
@@ -239,7 +283,7 @@ default_border none
 default_floating_border none
 xwayland disable
 focus_follows_mouse no
-assign [title="^(Wide|Small|Shadowed|Dialog)$"] workspace "99:Out of sight"
+assign [title="^(Wide|Small|Shadowed|Dialog|Takes)$"] workspace "99:Out of sight"
 """)
 with subprocess.Popen(["sway", "-c", config]) as sway:
     try:
@@ -247,7 +291,7 @@ with subprocess.Popen(["sway", "-c", config]) as sway:
         os.environ["WAYLAND_DISPLAY"] = "wayland-1"
         with subprocess.Popen(["./wide"]) as client:
             try:
-                check()
+                check(client)
                 command("output * max_render_time auto")  # ours too, and in the image's sway.conf
             finally:
                 client.terminate()

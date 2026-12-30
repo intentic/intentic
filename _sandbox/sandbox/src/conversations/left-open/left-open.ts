@@ -10,6 +10,7 @@ import {
     asksForSecret,
     asksYesNo,
     type Happened,
+    leavesUndone,
     leftOpenId,
     leftOpenLines,
     leftOpenPart,
@@ -60,7 +61,12 @@ import {
    The reader's answers include work they took up. In kale-3zjv (2026-12-29) the reply reported all three fixes done
    but all three were still listed alongside two new bugs. The composer leaves offers in place while their
    message can still be taken back. Once it runs, stillAsked moves those rows out of the numbered list and into the
-   answers. A closing that says the attempt failed can still leave the work open.
+   answers. What the sort copies back out of those answers is dropped here (closed), but only where the closing neither asks
+   about it nor says it was not done: the reader was told nothing else of a task they had asked for.
+
+   ANSWERED ONCE IS ANSWERED. A closing goes on mentioning what its reader turned down ("this still needs a restart: tell me
+   when one suits you"), and until 2026-12-26 a No came back on the next card as a question. A No, a Skip or a You decide
+   therefore stands however the closing mentions the thing, a secret among them, until it is asked for outright again.
 
    A STEP SENT BACK UNANSWERED IS ASKED FOR AGAIN, NOT CARRIED (2026-12-28, needle-7w3t). The reader answered one row of two and
    showed how the other had failed; the closing asked for its next step ("Press Try again on that card") and the job listed
@@ -398,32 +404,36 @@ const stillAsked = (entry: PersistedAgent, said: string | undefined) => {
 const stillNeeded = (items: LeftOpenItem[], passedOver: readonly LeftOpenItem[], ended: boolean): LeftOpenItem[] =>
     ended || items.some(({ kind }) => kind !== `work`) ? items : [...passedOver, ...items].slice(0, MAX_ITEMS);
 
-// A question the reply actually asks can stand again. An accepted task can also fail. Otherwise an answer
-// copied out of the history is not a new question, even if the sorter relabelled it as work.
+// Turned down, or left to the agent, with nothing added: the reader is done with it, whatever the closing says of it, short of
+// asking it outright.
+const isDeclined = ({ pick, words }: LeftOpenAnswered): boolean => words === undefined && (pick === "no" || pick === "skip" || pick === "decide");
+
+// Whether an item only tells again what the reader has answered. A closing that asks about it outright, in whatever words,
+// asks it anew, and one that says a task they handed over was not done, or gives an errand out again, leaves it open: an
+// item hidden costs more than one repeated. Of a task taken up the question has to name the task itself: "Read Grok dollar
+// cost?" shares half its words with the finished "Read Grok token usage".
 const closed = (answers: readonly LeftOpenAnswered[], closing: string, part: string | undefined): ((item: Candidate) => boolean) => {
     const asked = questionsIn(closing);
-    const unresolved = [
-        ...(part?.split("\n") ?? []).filter((line) => !/\?\W*$/u.test(line)),
-        ...closing
-            .split("\n")
-            .filter((line) => /\b(?:failed|could not|couldn['’]t|unable|blocked|not fixed|please|try again|still need)\b/iu.test(line)),
-    ];
-    return ({ text, asks, card, secret }) => {
-        if (card !== undefined || secret === true) {
+    const named = (part?.split("\n") ?? []).filter((line) => !/\?\W*$/u.test(line));
+    return ({ text, kind, asks, card, secret }) => {
+        if (card !== undefined) {
             return false;
         }
-        // Give a reworded question the benefit of the doubt. For work the question must actually name the
-        // task: "Read Grok dollar cost?" shares half its words with the completed "Read Grok token usage".
-        if (asked.some((question) => asks === undefined ? namedBy(question, text) : sameMatter(question, text))) {
+        // The last word on it, since one turned down once may have been taken up later.
+        const answer = answers.findLast((one) => namedBy(one.text, text));
+        if (answer === undefined) {
             return false;
         }
-        return answers.some((answer) => {
-            if (!namedBy(answer.text, text)) {
-                return false;
-            }
-            const declined = answer.words === undefined && (answer.pick === "no" || answer.pick === "skip" || answer.pick === "decide");
-            return declined || !unresolved.some((line) => sameMatter(line, text));
-        });
+        const declined = isDeclined(answer);
+        if (asked.some((question) => (declined || kind === "owner" ? sameMatter : namedBy)(question, text))) {
+            return false;
+        }
+        // A secret asked for again may be one that did not work, so only one turned down is over.
+        if (declined || (secret === true && kind === "owner")) {
+            return declined;
+        }
+        const task = answer.pick === "do" || answer.pick === "doIt";
+        return !named.some((line) => sameMatter(line, text)) && !leavesUndone(closing, text, { task, errand: kind === "owner" && asks === undefined });
     };
 };
 

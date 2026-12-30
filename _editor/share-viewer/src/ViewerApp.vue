@@ -13,6 +13,7 @@ import TopBar from "./components/TopBar.vue";
 import { saveBytes } from "./download";
 import { readLink } from "./link";
 import { fileName } from "./renderers";
+import { followSection } from "./sections";
 import { createShareSession } from "./session";
 
 // The page a shared link opens: read the link, ask the share host what stands before the copy, pass the wall, open
@@ -101,7 +102,7 @@ const closedWords = computed((): { readonly title: string; readonly line: string
             @report="reporting = true"
             @files="drawer = true"
         />
-        <main class="relative min-h-0 flex-1 overflow-y-auto">
+        <main class="relative min-h-0 flex-1 overflow-y-auto" @click="followSection">
             <StatusScreen v-if="closedWords" :title="closedWords.title" :line="closedWords.line" muted />
             <StatusScreen v-else-if="state?.kind === `unreachable`" :title="t(`viewer.closed.unreachable`)" :line="t(`viewer.closed.unreachableLine`)" muted>
                 <PrimaryButton @click="session?.start()">{{ t(`viewer.closed.retry`) }}</PrimaryButton>

@@ -35,7 +35,12 @@ it(`every first-party extension declares a mark this build draws`, () => {
     // A glob that silently matches nothing asserts nothing.
     expect(manifests.length).toBeGreaterThan(15);
     const problems = manifests.flatMap(({ dir, manifest }) => {
-        const icons = [manifest.icon, ...(manifest.contributes?.capabilities ?? []).map((capability) => capability.catalog.icon)];
+        const { capabilities = [], commands = [], modelRoles = [], watchKinds = [], automationTemplates = [] } = manifest.contributes ?? {};
+        const icons = [
+            manifest.icon,
+            ...capabilities.map((capability) => capability.catalog.icon),
+            ...[...commands, ...modelRoles, ...watchKinds, ...automationTemplates].map((contribution) => contribution.icon),
+        ];
         return [
             ...icons.filter((icon) => icon !== undefined && !isIconName(icon)).map((icon) => `${dir}: no icon is called ${icon}`),
             ...((manifest.art ?? manifest.logo ?? manifest.icon) === undefined ? [`${dir}: declares no art, logo or icon`] : []),

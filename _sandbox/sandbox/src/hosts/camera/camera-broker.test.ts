@@ -127,12 +127,10 @@ test("the listing has remoted's cameras where it answers, the card's default whe
         ["rog:asus-ir-camera-0b7e11", false, `Turn on "See through its cameras" on rog's card to let this sandbox see through its cameras.`],
     ]);
     remoted.list(undefined);
-    expect((await broker.cameras()).find((camera) => camera.device === "rog")).toMatchObject({
-        ref: "rog:default",
-        available: false,
-        granted: true,
-        reason: expect.stringContaining("not reported"),
-    });
+    // Openable though the computer has not been asked: opening is what raises its uplink, and the editor and the agents'
+    // tools only open what is available.
+    const unasked = (await broker.cameras()).find((camera) => camera.device === "rog");
+    expect([unasked?.ref, unasked?.granted, unasked?.available, unasked?.reason]).toEqual(["rog:default", true, true, undefined]);
     remoted.list([]);
     expect((await broker.cameras()).some((camera) => camera.device === "rog")).toBe(false);
     expect(listed[1]).toMatchObject({ formats: [{ width: 1280, height: 720 }], controls: [ZOOM], live: false, readers: 0 });

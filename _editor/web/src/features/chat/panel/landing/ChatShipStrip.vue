@@ -13,7 +13,7 @@ import { computed, ref, watch } from "vue";
 import { sameScope, SHARED_SCOPE, type ViewScope } from "../../../../app/workspaceScope";
 import { holdQuestions } from "../../../../models/changes/indexRuns";
 import { openChanges } from "../../../../models/changes/openChanges";
-import { forgetSessionCommits, recordSessionCommit, sessionCommitsOf } from "../../../../models/changes/sessionCommits";
+import { forgetSessionCommits, sessionCommitsOf } from "../../../../models/changes/sessionCommits";
 import { COMMIT_RUN, type CommitPress, useChanges } from "../../../../models/changes/useChanges";
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 import { usePushFlow } from "../../../../models/changes/usePushFlow";
@@ -109,7 +109,6 @@ const commit = async (): Promise<void> => {
     const groups = now.repos.map((repo) => ({ repo, scope: { origin: chatId } }));
     const recorded = await changes.commitRepos(groups, message, true, { label: t(`chat.chatShipStrip.commit`), count: now.files, chatId });
     if (recorded && same()) {
-        recordSessionCommit(chatId, now.repos);
         typed.value = ``;
     }
 };

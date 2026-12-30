@@ -78,11 +78,11 @@ priv fn end_what_hung(wedged: str, pid: str) needs { Kernel } {
     let game = std.json.decode<Game>(record) catch { std.json.Bad { .. } => return () }
     if game.stopHungIn == "" { return () }
     // Hold the process while checking its group. A reused PID must never receive this signal.
-    let fd = Kernel.w6(434, number, 0, 0, 0, 0, 0) catch { std.os.Errno { .. } => return () }
-    defer close(fd.to_i32())
+    let fd = hold_thread(number) catch { std.os.Errno { .. } => return () }
+    defer close(fd)
     if hung_game(game.stopHungIn, read_text("/proc/$number/cgroup") ?? "") {
         warn("devices", "closing process $number after the graphics driver reported it")
-        pidfd_kill(fd.to_i32(), SIGKILL)
+        pidfd_kill(fd, SIGKILL)
     }
 }
 

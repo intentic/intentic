@@ -4,7 +4,7 @@ import { Prisma, type Share } from "@intentic/prisma";
 import { ishareManifestBlobId } from "@intentic/sandbox-contract/crypto";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { ShareDeps } from "./share-context.js";
-import { endShare, expireDueShares, runSharePurges } from "./share-lifecycle.js";
+import { endShare, expireDueShares, letBlobsGo, runSharePurges } from "./share-lifecycle.js";
 import { shareLimitsOf } from "./share-rules.js";
 import { uploadKeyOf } from "./share-store.js";
 
@@ -136,6 +136,9 @@ const reserveBlob = (deps: ShareDeps, caller: Caller, share: Share, upload: Blob
         }
         const limits = shareLimitsOf(deps.config);
         const shareId = share.id;
+        // A sandbox sends a version only once the one before was committed or given up on, and never sends one again: what
+        // a given-up version left goes now, or it would be held against the retry, which needs the same room.
+        await letBlobsGo(tx, shareId, { live: false, version: { lt: version } });
         const pending = await tx.shareBlob.aggregate({ where: { shareId, live: false }, _sum: { size: true } });
         const used = await accountBytes({ prisma: tx }, caller.ownerId);
         const room = Math.min(limits.blobMaxBytes, limits.shareMaxBytes - Number(pending._sum.size ?? 0n), limits.accountMaxBytes - used);
@@ -248,14 +251,7 @@ const swapVersion = (deps: ShareDeps, share: Share, body: ShareCommitBody): Prom
         }
         await tx.shareBlob.updateMany({ where: { shareId: share.id, blobId: { in: named } }, data: { live: true } });
         // A blob uploaded for a later version stays.
-        const doomed = await tx.shareBlob.findMany({
-            where: { shareId: share.id, blobId: { notIn: named }, version: { lte: body.version } },
-            select: { blobId: true, storageKey: true },
-        });
-        if (doomed.length > 0) {
-            await tx.shareBlob.deleteMany({ where: { shareId: share.id, blobId: { in: doomed.map((blob) => blob.blobId) } } });
-            await tx.sharePurge.createMany({ data: doomed.map((blob) => ({ shareId: share.id, key: blob.storageKey })) });
-        }
+        await letBlobsGo(tx, share.id, { blobId: { notIn: named }, version: { lte: body.version } });
         if (body.access !== undefined) {
             // A code mailed to an address no longer invited opens nothing.
             await tx.shareSignInCode.deleteMany({ where: { shareId: share.id, email: { notIn: accessData(body.access).invitees } } });
@@ -293,7 +289,9 @@ export const changeSettings = async (deps: ShareDeps, share: Share, body: ShareS
         data.notifyLabel = body.notifyLabel;
     }
     const changed = await deps.prisma.$transaction(async (tx) => {
-        const updated = await tx.share.updateMany({ where: { ...writable(share, deps.now()), accessKind: share.accessKind }, data });
+        // A held share takes no content, but who may open it and until when stay its owner's to change.
+        const open = { ...writable(share, deps.now()), state: { in: [...HOLDING_STATES, `held`] } };
+        const updated = await tx.share.updateMany({ where: { ...open, accessKind: share.accessKind }, data });
         if (updated.count !== 1) {
             return false;
         }

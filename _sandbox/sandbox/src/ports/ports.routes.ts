@@ -1,7 +1,7 @@
 import { portsContract } from "@intentic/sandbox-contract/contracts/ports.contract";
 import { portUrl } from "@intentic/sandbox-contract/ids/hostnames";
 import { identifyPort } from "./port-identity.js";
-import { daemonListenerPorts, unambiguousListeners, vetEndpoint } from "./port-vet.js";
+import { daemonListenerPorts, marksOf, unambiguousListeners, vetEndpoint } from "./port-vet.js";
 import { forwardRunnerPort, type RunnerPortDeps } from "../runners/live/runner-ports.js";
 import { preferredListeners, type ListeningPort } from "./port-scan.js";
 import { extensionProcessIndex } from "../extensions/extension-processes.js";
@@ -61,7 +61,7 @@ export const createPortsRoutes = (services: PortsRoutesDeps) => {
                     .filter((listener) => !eligible || (eligible.has(listener) && !claims?.get(listener)?.uncertain))
                     .filter(({ port }) => !reserved.has(port) && !tunnels.has(port))
                     .map((listener) => {
-                        const slot = services.portForwards.slotOf(listener.port, listener.socket);
+                        const slot = services.portForwards.slotOf(listener.port, { socket: listener.socket, marks: marksOf(listener) });
                         const url = slot !== undefined ? portUrl(slot, zone, sandboxId) : undefined;
                         const { owner, job } = claims?.get(listener) ?? {};
                         const { socket: _socket, kernelSession: _kernelSession, ...row } = listener;
@@ -88,7 +88,7 @@ export const createPortsRoutes = (services: PortsRoutesDeps) => {
                 });
             }
             // The listener's dial host rides into the forward; a `localhost` bind can be ::1-only (Vite).
-            const slot = await services.portForwards.forward(input.port, endpoint.host, endpoint.socket);
+            const slot = await services.portForwards.forward(input.port, endpoint.host, endpoint);
             const url = portUrl(slot, zone, sandboxId);
             return url === undefined ? {} : { previewUrl: url };
         }),

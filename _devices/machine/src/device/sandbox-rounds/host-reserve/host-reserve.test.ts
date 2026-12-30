@@ -146,6 +146,20 @@ describe("the reserve", () => {
         expect(run.lines).toEqual([]);
     });
 
+    // `ic sandbox list` times out on a busy PC, and an empty roster read as no runner here: each was told it had no room.
+    test("a round that cannot list the runners shares the room among the ones it last knew, a restarted agent's by its last file", async () => {
+        const run = keeper({ [KEPT]: measured("ok", 600), [READ]: measured("ok", 600) });
+        await run.round();
+        const deaf = { ...run.deps, running: () => Promise.reject(new Error("timed out")) };
+        await hostReserveRound(run.state, deaf);
+        const shared = { roomBytes: Math.floor((500 * GB - RESERVE) / 2), allocation: { slugs: ["runner-omen", "runner-omen-runner"] } };
+        expect(run.files.reserve).toHaveLength(2);
+        expect(run.files.reserve[1]).toMatchObject(shared);
+        expect(run.lines.at(-1)).toContain("cannot list runners (timed out)");
+        await hostReserveRound(newHostReserveState(), { ...deaf, readReserve: () => Promise.resolve(JSON.stringify(run.files.reserve[1])) });
+        expect(run.files.reserve[2]).toMatchObject(shared);
+    });
+
     test("under the reserve: clear and trim, then reject the heaviest runner, the next only after the settle window, then say nobody is left", async () => {
         const short = (extra: Record<string, unknown> = {}): IcRun => measured("ok", 600, { owners: OWNERS, consumers: CONSUMERS, consumersAt: 9 * HOUR, ...extra }, 50 * GB);
         const run = keeper({

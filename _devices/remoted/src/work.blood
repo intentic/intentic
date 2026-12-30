@@ -1,6 +1,6 @@
-/// What takes too long for the event loop: starting a terminal (a distro asked whether it has Docker takes seconds),
-/// listing a computer's distros, writing to a stdout nobody may be reading, and reading a stdin that cannot be watched. A
-/// few threads take it from one channel and tell the loop when it is done.
+/// What takes too long for the event loop: starting a terminal (a distro asked whether it has Docker takes seconds), having
+/// Docker end one in a container, listing a computer's distros, writing to a stdout nobody may be reading, and reading a
+/// stdin that cannot be watched. A few threads take it from one channel and tell the loop when it is done.
 namespace remoted.work
 
 /// How many there are. Two may stand still for good, one at stdout and one at stdin, and four people opening a terminal at
@@ -14,6 +14,8 @@ pub enum Task {
     /// List what a terminal can be opened in here.
     List
     Open(Asked)
+    /// End what a terminal left in a container.
+    Sweep(terminals.shell.Sweep)
     /// Write to stdout.
     Write { text: str }
     /// Read stdin to its end.
@@ -133,6 +135,10 @@ pub fn Job.run(move j: Job) needs { System } {
         .Open(asked) => {
             answer(opened, start(asked))
             .Opened
+        },
+        .Sweep(sweep) => {
+            sweep.run()
+            .Swept
         },
         .Write { text } => {
             // The agent has let go of it, and nobody else reads there.

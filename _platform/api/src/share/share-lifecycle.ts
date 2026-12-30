@@ -42,6 +42,15 @@ export const endShare = async (tx: Tx, shareId: string, state: `expired` | `remo
     return true;
 };
 
+// Lets a share's blobs go in `tx`, those `where` names: their rows, and each object recorded for purging.
+export const letBlobsGo = async (tx: Pick<Tx, "shareBlob" | "sharePurge">, shareId: string, where: Prisma.ShareBlobWhereInput): Promise<void> => {
+    const doomed = await tx.shareBlob.findMany({ where: { ...where, shareId }, select: { blobId: true, storageKey: true } });
+    if (doomed.length > 0) {
+        await tx.shareBlob.deleteMany({ where: { shareId, blobId: { in: doomed.map((blob) => blob.blobId) } } });
+        await tx.sharePurge.createMany({ data: doomed.map((blob) => ({ shareId, key: blob.storageKey })) });
+    }
+};
+
 // Deletes from the store what committed purges name; each purge goes once its object is gone. One object that cannot be
 // deleted is logged and left for the next run. Answers how many were done.
 // Every purge due is tried once, a batch at a time: one commit can let two thousand blobs go, and an upload relies on
@@ -106,21 +115,18 @@ export const expireDueShares = async (prisma: PrismaClient, now: Date, ids?: rea
     return expired;
 };
 
-// A dropped upload may never reach a commit. Once a full day passes without another upload, recover the space a
-// retry would need. A concurrent commit or reservation takes this same row lock before touching the pending set.
+// A dropped upload may never reach a commit, nor a retry, whose first blob would let it go (share-sandbox.ts
+// reserveBlob). Once a full day passes without another upload, recover the space it holds. A concurrent commit or
+// reservation takes this same row lock before touching the pending set.
 const discardAbandoned = async (prisma: PrismaClient, now: Date): Promise<void> => {
     const cutoff = new Date(now.getTime() - DAY_MS);
     const stale = await prisma.shareBlob.findMany({ where: { live: false, createdAt: { lt: cutoff } }, distinct: [`shareId`], select: { shareId: true } });
     for (const { shareId } of stale) {
         await prisma.$transaction(async (tx) => {
             await tx.$executeRaw`SELECT id FROM "share" WHERE id = ${shareId} FOR UPDATE`;
-            const where = { shareId, live: false };
-            const pending = await tx.shareBlob.findMany({ where, select: { createdAt: true, storageKey: true } });
-            if (pending.length === 0 || pending.some((blob) => blob.createdAt >= cutoff)) {
-                return;
+            if ((await tx.shareBlob.count({ where: { shareId, live: false, createdAt: { gte: cutoff } } })) === 0) {
+                await letBlobsGo(tx, shareId, { live: false });
             }
-            await tx.shareBlob.deleteMany({ where });
-            await tx.sharePurge.createMany({ data: pending.map((blob) => ({ shareId, key: blob.storageKey })) });
         });
     }
 };

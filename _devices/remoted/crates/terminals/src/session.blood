@@ -10,7 +10,7 @@
 /// It says what runs in front of the shell too (`terminals.procs`): looked at shortly after output arrives and every
 /// second while anyone watches, told to every viewer when it changes and to each as it joins. A force quit kills that and
 /// what it started. A terminal ended (deleted, switched off, its server stopping) has every process of its shell's session
-/// told to go, and killed three seconds later.
+/// told to go, and killed three seconds later. A container's shell is no process here: `Session.sweep` says what ends it.
 namespace terminals.session
 
 /// What one read takes, and how much of it one turn does before other work gets its turn.
@@ -83,6 +83,8 @@ pub linear struct Session {
     priv ended: Option<terminals.outbox.Ended> = Option.None
     priv ending: Option<terminals.procs.Ending> = Option.None
     priv asked_to_end: bool = false
+    /// What ends its shell in a container, until that is taken or the shell has exited by itself.
+    priv sweep: Option<terminals.shell.Sweep>
 }
 
 /// Starts `launch` on a pseudo-terminal of `cols` by `rows`. `created_at` is what the clock on the wall says, in
@@ -106,6 +108,7 @@ pub fn Session.start(
         cols: width,
         rows: height,
         look_at: now + FRONT_EVERY,
+        sweep: std.mem.take(mut launch.sweep),
     }
 }
 
@@ -188,6 +191,7 @@ priv fn Session.finish(mut s: Session, code: i32) needs { System } {
     let ended: terminals.outbox.Ended = terminals.outbox.Ended { code, reason: s.reason.clone() }
     for viewer in mut s.viewers { viewer.outbox.end(ended) }
     s.ended = .Some(ended)
+    if !s.asked_to_end { s.sweep = .None }
     s.input.clear()
     s.input_at = 0
     s.pty.shut()
@@ -399,6 +403,10 @@ pub fn Session.end(mut s: Session, reason: str, now: u64) needs { System } {
     s.asked_to_end = true
     if !(std.os.target() is .Windows) { s.ending = terminals.procs.Ending.begin(s.shell.to_i32(), now) }
 }
+
+/// What whoever ends or lets go of a terminal has to run, once: it ends the shell and its programs in a container. Nothing
+/// for any other terminal, nor once the shell exited by itself. It waits for Docker, so it is run on another thread.
+pub fn Session.sweep(mut s: Session) -> Option<terminals.shell.Sweep> { std.mem.take(mut s.sweep) }
 
 /// Reads what runs in front and tells every viewer when it changed. Answers whether it did.
 priv fn Session.look(mut s: Session, now: u64) -> bool needs { System } {

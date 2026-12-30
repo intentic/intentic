@@ -1,6 +1,7 @@
 package dev.intentic.app.conversation
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.text.SpannableStringBuilder
@@ -29,6 +30,7 @@ import dev.intentic.app.core.GivenSecrets
 import dev.intentic.app.core.OfferKind
 import dev.intentic.app.core.PermissionDecision
 import dev.intentic.app.ui.Ui
+import dev.intentic.app.ui.showOverSandbox
 
 /**
  * What an [AskCardView]'s answers reach. The conversation's deck gives one; the board's answer sheet gives another.
@@ -265,7 +267,7 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
     }
 
     private fun allowMenu(wider: List<Triple<String, String?, () -> Unit>>, allow: (PermissionDecision, Boolean) -> Unit) {
-        val activity = context as? android.app.Activity ?: return
+        val activity = context as? Activity ?: return
         val sheet = Sheet(activity, null)
         sheet.row(R.drawable.ic_check, context.getString(R.string.chat_chat_message_view_allow_once), context.getString(R.string.chat_chat_message_view_allow_once_hint), tint = R.color.link) {
             sheet.dismiss()
@@ -377,7 +379,7 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
                 .setMessage(R.string.chat_chat_question_card_dismiss_drops_answer)
                 .setPositiveButton(R.string.chat_chat_question_card_dismiss_anyway) { _, _ -> submit(HashMap(), null, true) }
                 .setNegativeButton(R.string.chat_chat_question_card_keep_answer, null)
-                .show()
+                .create().showOverSandbox(context as Activity)
         }
         go = button(R.string.chat_chat_question_card_submit, Ui.Tier.ACCENT) {
             val agent = callbacks.secretsOf

@@ -20,6 +20,7 @@ import dev.intentic.app.R
 import dev.intentic.app.ui.LowColumn
 import dev.intentic.app.ui.SheetFrame
 import dev.intentic.app.ui.Ui
+import dev.intentic.app.ui.showOverSandbox
 
 /**
  * A sheet up from the bottom with a title and rows: what the web's composer opens as a ResponsiveOverlay on a phone.
@@ -135,7 +136,7 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
             @Suppress("DEPRECATION")
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
-        dialog.show()
+        dialog.showOverSandbox(activity)
     }
 
     fun dismiss() = dialog.dismiss()

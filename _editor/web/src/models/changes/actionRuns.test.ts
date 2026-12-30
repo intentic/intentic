@@ -166,6 +166,22 @@ it(`brings a slow verb's failure back after a reload from the sandbox's records,
     expect(actionFailuresIn(SHARED_SCOPE).has(`web`)).toBe(false);
 });
 
+it.each([
+    [`the same verb`, true],
+    [`one the sandbox keeps no record of`, false],
+])(`runs a failed action at the next press, as %s, and leaves no failure recorded`, async (_, recorded) => {
+    const sandbox = sandboxRecords();
+    keepOperationRecords(sandbox.doors);
+    await runBatch([refused(`web`, `could not resolve host`, true)], nothingToSettle, SHARED_SCOPE);
+    await waitFor(() => expect(sandbox.held.get(`changes/git/shared/web`)?.state).toBe(`failed`));
+
+    const run = jest.fn(async () => undefined);
+    await runBatch([{ scope: `web`, action: `Fetch failed`, recorded, run }], nothingToSettle, SHARED_SCOPE);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(actionFailuresIn(SHARED_SCOPE).size).toBe(0);
+    await waitFor(() => expect(sandbox.held.get(`changes/git/shared/web`)?.state).toBe(`done`));
+});
+
 it(`brings back no one else's failure, nor one that is not a failure`, async () => {
     const now = Date.now();
     const record = (key: string, more: Partial<Undertaking>): Undertaking => ({

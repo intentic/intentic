@@ -215,12 +215,15 @@ test "a line a microvm cannot honour is not started" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         std.sys.Env.Test.set(ic.os.ROOT_VAR, "/os")
         ic.fake.file(ic.os.Paths.here().release(), "{}")
-        // dockerd does not answer, so there is no telling whether it has the runtime.
+        // dockerd does not answer, so there is no telling whether it has the runtime, and the refusal does not claim to know.
         bounded.Script.on("docker info", bounded.refused(1, "Cannot connect to the Docker daemon"))
         let refused = try sandbox_run(contract_line("--privileged"))
         assert refused == .Err(ic.Fail {
-            said: "This sandbox requires a Kata microVM (isolation: auto), but dockerd has no kata runtime. Refusing to start it as a host container.",
+            said: "This sandbox requires a Kata microVM (isolation: auto), but Docker did not say whether it has the runtime for one. Refusing to start it as a host container.",
         })
+        // Nor is that kept as an answer: once it does say, this same run hears it.
+        bounded.Script.on("docker info", bounded.said(r#"{"runc":{}}"#))
+        assert (try sandbox_run(contract_line("--privileged"))).err().get()?.said.contains("but dockerd has no kata runtime.")
         // An ordinary one needs no microVM, and loses the leave to trace other processes.
         assert sandbox_run(contract_line("--cap-add=SYS_PTRACE"))? == contract_line("")
     }

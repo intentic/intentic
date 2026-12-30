@@ -104,7 +104,7 @@ const wornOf = (row: ThemeRow, os: Os) => {
 };
 const EVERY_LOOK = THEME_ROW.flatMap((row) => ([`light`, `dark`] as const).map((os) => [row, os] as const));
 
-/** A link into the app as the site writes one (_site/site/src/lib/variant.ts), naming a profile. */
+/** A link into the app that names a profile, as intentic.dev wrote them until 2026-12-13. */
 const link = (path: string, profile: string): string => `${path}${path.includes(`?`) ? `&` : `?`}${PROFILE_PARAM}=${profile}`;
 
 // What a desk link left in a browser until 2026-11: daylight, unskinned and a maker's words, under the profile's name.

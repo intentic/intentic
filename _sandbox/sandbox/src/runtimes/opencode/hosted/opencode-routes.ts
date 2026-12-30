@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { endpointIdOf, endpointProvider, PROVIDER_VENDOR, providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
-import { DEEPSEEK_ROOT } from "@intentic/sandbox-contract/models/key-providers";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { profileEfforts, type ResolvedReasoning, templateArgsToSend } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
 import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
@@ -164,9 +163,9 @@ export const routeProviderConfig = (entries: readonly (OpenCodeRouteEntry & { re
                 {
                     name: entry.label,
                     package: mistralEntry(entry) ? MISTRAL_PACKAGE : PACKAGE[entry.wire],
-                    // These routes have custom ids and the shield can hide the host. Always replay DeepSeek's
-                    // reasoning_content with tool calls, as its native OpenCode provider does.
-                    ...(entry.wire === "openai-chat" && entry.base === DEEPSEEK_ROOT
+                    // These routes have custom ids, and the shield or a runner's parent can stand in for the host. Always
+                    // replay DeepSeek's reasoning_content with tool calls, as its native OpenCode provider does.
+                    ...(entry.wire === "openai-chat" && entry.vendor === "deepseek"
                         ? { compatibility: { reasoningField: "reasoning_content", requireReasoning: true, maxTokensField: "max_tokens" } }
                         : {}),
                     settings: {

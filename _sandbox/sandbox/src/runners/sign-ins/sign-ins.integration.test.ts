@@ -109,6 +109,7 @@ const parentOf = async (): Promise<Services> => {
             { id: "lab", kind: "endpoint", config: { baseUrl: `${url}/lab/v1`, protocol: "openai", apiKey: "owner-key" } },
             { id: "den", kind: "endpoint", config: { baseUrl: `${url}/den`, protocol: "anthropic", apiKey: "owner-key" } },
             { id: "mistral", kind: "endpoint", config: { baseUrl: "https://api.mistral.ai/v1", protocol: "openai", apiKey: "owner-key" } },
+            { id: "deepseek", kind: "endpoint", config: { baseUrl: "https://api.deepseek.com/v1", protocol: "openai", apiKey: "owner-key" } },
         ]),
         cliProxy: {
             accounts: async () => SUBSCRIPTIONS,
@@ -299,6 +300,29 @@ describe("a model request a runner's loop sends", () => {
         const response = await fetch(`${endpoint?.baseUrl ?? ""}/v1/messages`, { method: "POST", headers: { authorization: `Bearer ${endpoint?.authToken ?? ""}` }, body: "{}" });
         expect(response.status).toBe(200);
         expect(upstream.at(-1)).toEqual({ path: "/den/v1/messages", authorization: "Bearer owner-key", key: null, body: "{}" });
+    });
+
+    // DeepSeek serves Claude Code's protocol under a path of its own, which the parent's door has to put back.
+    test("reaches DeepSeek's Messages API from Claude Code where a turn at home does", async () => {
+        const reached: string[] = [];
+        const real = globalThis.fetch;
+        const deepSeek = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+            const url = new Request(input).url;
+            if (new URL(url).hostname !== "api.deepseek.com") {
+                return real(input, init);
+            }
+            reached.push(`${url} ${new Headers(init?.headers).get("authorization") ?? ""}`);
+            return Response.json({});
+        };
+        const spy = jest.spyOn(globalThis, "fetch").mockImplementation(Object.assign(deepSeek, { preconnect: real.preconnect }));
+        try {
+            const resolved = await lending.resolve({ agent: endpointProvider("deepseek"), model: "lab-model" });
+            const endpoint = resolved.ok ? resolved.credentials.endpoint : undefined;
+            await fetch(`${endpoint?.baseUrl ?? ""}/v1/messages`, { method: "POST", headers: { authorization: `Bearer ${endpoint?.authToken ?? ""}` }, body: "{}" });
+        } finally {
+            spy.mockRestore();
+        }
+        expect(reached).toEqual(["https://api.deepseek.com/anthropic/v1/messages Bearer owner-key"]);
     });
 
     test("goes nowhere without the loop's bearer, for a source the parent lacks, or on a sandbox with no parent", async () => {

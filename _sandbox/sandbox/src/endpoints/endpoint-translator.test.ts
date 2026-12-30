@@ -87,3 +87,31 @@ test("a Mistral key's requests go through the daemon's relay, each model with th
         alias: "ministral-8b-2512"
         is-compat: true`);
 });
+
+// Told nothing, the translator takes a model for low to high: DeepSeek's Max reached it as High.
+test("a DeepSeek key's models carry the efforts DeepSeek takes, Max among them", async () => {
+    const sandbox = services({
+        config: withTranslator,
+        capabilities: memoryCapabilitiesStore([{ id: `work`, kind: `endpoint`, config: { baseUrl: `https://api.deepseek.com/v1`, protocol: `openai`, apiKey: `k` } }]),
+        endpointModels: {
+            models: async () => ({
+                models: [{ id: `deepseek-flash`, label: `DeepSeek Flash`, efforts: [`low`, `high`, `max`] }],
+                default: `deepseek-flash`,
+            }),
+            voices: async () => [],
+            forget: async () => {},
+        },
+    });
+    expect(endpointsYaml(await endpointEntries(sandbox))).toBe(`openai-compatibility:
+  - name: "work"
+    prefix: "work"
+    base-url: "https://api.deepseek.com/v1"
+    api-key-entries:
+      - api-key: "k"
+    models:
+      - name: "deepseek-flash"
+        alias: "deepseek-flash"
+        is-compat: true
+        thinking:
+          levels: ["low","high","max"]`);
+});

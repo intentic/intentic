@@ -156,7 +156,21 @@ pub fn on_opened(mut d: remoted.daemon.Daemon) needs { remoted.daemon.System } {
                 continue
             }
         }
-        for started in move session { started.free() }
+        for started in move session { discard(mut d, move started) }
+    }
+}
+
+/// Lets go of a terminal that nobody was told of.
+priv fn discard(mut d: remoted.daemon.Daemon, move session: terminals.session.Session) needs { remoted.daemon.System } {
+    if session.sweep() is .Some(sweep) { give_sweep(mut d, move sweep) }
+    session.free()
+}
+
+priv fn give_sweep(mut d: remoted.daemon.Daemon, move sweep: terminals.shell.Sweep) needs { remoted.daemon.System } {
+    if d.work.give(d.l.post(), .Sweep(move sweep)) {
+        d.sweeping += 1
+    } else {
+        remoted.log.warn(HERE, "too much is waiting: the shell of a closed terminal stays in its container")
     }
 }
 
@@ -185,7 +199,7 @@ priv fn seat(mut d: remoted.daemon.Daemon, asked: Opening, number: u64, move ses
     let who: remoted.daemon.Who = .Terminal { number }
     let watch: Option<reactor.Watch> = (try d.l.watch(session.event(), who, .Read)).ok()
     if watch is .None {
-        session.free()
+        discard(mut d, move session)
         remoted.http.refuse_terminal(mut d, asked.stream, asked.uplink, .Failed { words: "the system watches no more of them" })
         return
     }
@@ -256,7 +270,10 @@ pub fn end_all(mut d: remoted.daemon.Daemon, uplink: Option<str>, reason: str) n
 
 priv fn end_one(mut d: remoted.daemon.Daemon, number: u64, reason: str) needs { remoted.daemon.System } {
     let now: u64 = d.l.now()
-    if place(d, number) is .Some(i) { d.sessions[i].end(reason, now) }
+    if place(d, number) is .Some(i) {
+        d.sessions[i].end(reason, now)
+        if d.sessions[i].sweep() is .Some(sweep) { give_sweep(mut d, move sweep) }
+    }
     settle(mut d, number)
 }
 
@@ -300,8 +317,8 @@ priv fn let_go(mut d: remoted.daemon.Daemon, i: u64) needs { remoted.daemon.Syst
     if d.sessions.try_remove(i) is .Some(session) { session.free() }
 }
 
-/// Whether every terminal has ended, and everything it started.
+/// Whether every terminal has ended, and everything it started here. A container ends its own by itself once told.
 pub fn is_over(d: remoted.daemon.Daemon) -> bool {
     for i in 0..d.sessions.len() { if !d.sessions[i].is_over() { return false } }
-    d.openings.is_empty()
+    d.openings.is_empty() && d.sweeping == 0
 }

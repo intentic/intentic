@@ -126,7 +126,7 @@ const resumeSetup = (id: string) => finishOnHome(id);
             <RowGroup v-if="pushRow !== undefined" :label="t(`shell.mobileMenu.phone`)">
                 <MenuRow
                     :to="here(page.account(`notifications`))"
-                    icon="bolt"
+                    icon="bell"
                     :tone="pushRow.tone"
                     :title="pushRow.message"
                     :description="pushRow.detail"

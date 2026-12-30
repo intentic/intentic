@@ -122,6 +122,14 @@ test("a managed pane wins over a cwd-less conflict and no browser debugging sock
     });
 });
 
+// An app that is a container (`docker compose up` with "$PORT:80") is listened for by Docker's proxy, which runs in the
+// engine's own terminal and folder.
+test("a container publishing the assigned port serves the panel, and one on another port does not", () => {
+    const proxy = (port: number) => ({ ...listener(port, "/"), session: "panel-docker", command: `/usr/bin/docker-proxy -proto tcp -host-ip 0.0.0.0 -host-port ${port}` });
+    expect(resolvePanelUpstream({ ...panel("app", [proxy(3200)], 3200), session: "panel-app" })).toEqual(serving(3200, true));
+    expect(resolvePanelUpstream({ ...panel("app", [proxy(3300)], 3200), session: "panel-app" })).toEqual({ state: "starting" });
+});
+
 test("an extension preview follows its supervisor's kernel session through a restart", async () => {
     let leader = 91;
     const resolver = createPanelUpstreamResolver({

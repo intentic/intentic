@@ -12,6 +12,7 @@ import { type BudgetClaim, claimBudget, dropClaim } from "../run/spend/budget-pl
 import { budgetHeldWords, budgetPlacedWords, budgetWait } from "../run/spend/budget-words.js";
 import type { ChildSpawnResult, ChildSpawnSpec } from "./children.js";
 import { CHILDREN, childRerunHorizonMs, parentOf, SEATS, SEAT_LINE } from "./child-records.js";
+import { spentAsked } from "./child-listing.js";
 import { runsAs } from "./child-spec.js";
 import { laneHeldNote } from "./child-words.js";
 import { FAN_OUT, type HeldWait, type Lane, siblingNewsWords } from "./fan-out-governor.js";
@@ -31,6 +32,8 @@ type Route = Pick<ChildSpawnSpec, "provider" | "model" | "account" | "avoidAccou
 interface Spent {
     readonly spent: string;
     readonly reopensAt: number | undefined;
+    // None it may run on, whatever they have left: `spent` names them, which the records of its model cannot.
+    readonly keptOff?: true;
 }
 
 // The accounts a child may be placed on, by the one rule its turn is then held to (agent/run/decide/account-reach.ts):
@@ -68,7 +71,7 @@ const claimFor = async (
         const [every, reach] = await Promise.all([judgedAccounts(services, spec.provider, { id: spec.model }), reachOfChild(services, childId, spec, parent)]);
         const all = every.filter((account) => accountReachAllows(reach, spec.provider, account.id));
         if (all.length === 0 && every.length > 0) {
-            return { spent: `${spec.provider}/${spec.model} has no account this child may run on: ${every.map((account) => `"${account.label}"`).join(", ")} ${every.length === 1 ? "is" : "are"} kept off or not given`, reopensAt: undefined };
+            return { spent: `${spec.provider}/${spec.model} has no account this child may run on: ${every.map((account) => `"${account.label}"`).join(", ")} ${every.length === 1 ? "is" : "are"} kept off or not given`, reopensAt: undefined, keptOff: true };
         }
         const named = all.filter((account) => account.id === spec.account);
         const accounts = named.length === 0 && (spec.account === undefined || every.some((account) => account.id === spec.account)) ? all : named;
@@ -115,7 +118,8 @@ const budgetGate = async (services: Services, childId: string, spec: ChildSpawnS
         FAN_OUT.retract(childId);
         const horizon = childRerunHorizonMs(services.conversations, childId);
         if (claim.reopensAt === undefined || horizon === undefined || claim.reopensAt * 1000 - Date.now() > horizon) {
-            return { refused: claim.spent };
+            // Handed back to its parent, which places the task elsewhere: in the preflight's words, which say where there is room.
+            return { refused: (claim.keptOff === true ? undefined : await spentAsked(services, spec)) ?? claim.spent };
         }
         const retryAt = sendableAt(claim.reopensAt);
         return { held: `${claim.spent}. It will retry after ${new Date(retryAt).toISOString()}`, waits: { on: "allowance", accounts: [], at: retryAt }, retryAt };

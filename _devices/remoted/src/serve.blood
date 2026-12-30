@@ -244,6 +244,7 @@ priv const STDIN_CLOSED: str = "the machine agent closed stdin"
 priv fn on_told(mut d: remoted.daemon.Daemon, move told: remoted.daemon.Told) -> Option<str> needs { System } {
     match move told {
         .Opened => remoted.term.on_opened(mut d),
+        .Swept => { d.sweeping -= 1 },
         .Environments { names } => remoted.http.on_environments(mut d, names),
         .Written => { d.is_writing = false },
         .Screen(news) => remoted.media.on_news(mut d, move news),

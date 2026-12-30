@@ -4,6 +4,10 @@ A client may commit a buffer larger than requested, e.g. Discord in a
 three-way split. Keep the requested box, center smaller surfaces and clip
 even client-side decorations. Menus and separate dialogs keep their normal rules.
 
+A client may also take another size later, by itself. It is told once more to fill its tab.
+One that can have one size alone is not: the shell gets a "size" event, whose `geometry` is
+what the client took, and gives it that. ../test/tabs.py has both.
+
 Dialogs stay above all of these, and the small window of a video that plays on once
 its tab was left (shell/programs.rs) above those too: whichever window is pressed or
 put in a tab next would cover them otherwise, and a dialog under its own window is out
@@ -13,17 +17,30 @@ the pictures of them are laid over one another by that list (shell/picture.rs).
 
 --- a/include/sway/tree/container.h
 +++ b/include/sway/tree/container.h
-@@ -328,6 +328,10 @@
+@@ -328,6 +328,13 @@
   */
  void container_clear_marks(struct sway_container *container);
  
 +bool container_is_intentic_tab(struct sway_container *con);
++
++// One that can have one size alone, by the end of the shell's mark.
++bool container_is_intentic_fixed(struct sway_container *con);
 +
 +void containers_raise_intentic(list_t *floating);
 +
  bool container_has_mark(struct sway_container *container, char *mark);
  
  void container_add_mark(struct sway_container *container, char *mark);
+--- a/include/sway/tree/view.h
++++ b/include/sway/tree/view.h
+@@ -133,6 +133,7 @@
+ 
+ 	struct wlr_scene_tree *image_capture_tree;
+ 	char *tag;
++	bool told_again; // INTENTIC OS: to fill its tab, since it was last given another size
+ 
+ 	struct wl_listener commit;
+ 	struct wl_listener request_move;
 --- a/sway/desktop/transaction.c
 +++ b/sway/desktop/transaction.c
 @@ -547,6 +547,7 @@
@@ -36,13 +53,58 @@ the pictures of them are laid over one another by that list (shell/picture.rs).
  static void arrange_workspace_tiling(struct sway_workspace *ws,
 --- a/sway/desktop/xdg_shell.c
 +++ b/sway/desktop/xdg_shell.c
-@@ -321,7 +321,8 @@
+@@ -12,6 +12,7 @@
+ #include "sway/input/cursor.h"
+ #include "sway/input/input-manager.h"
+ #include "sway/input/seat.h"
++#include "sway/ipc-server.h"
+ #include "sway/output.h"
+ #include "sway/tree/arrange.h"
+ #include "sway/tree/container.h"
+@@ -181,6 +182,7 @@
+ 	if (xdg_shell_view == NULL) {
+ 		return 0;
+ 	}
++	xdg_shell_view->told_again = false;
+ 	return wlr_xdg_toplevel_set_size(view->wlr_xdg_toplevel,
+ 		width, height);
+ }
+@@ -298,6 +300,27 @@
+ 	}
+ }
+ 
++// INTENTIC OS: a window in a tab took a size nobody told it. One that can have no other is given that by the shell, which
++// hears of it here. Another is told once more to fill its tab, and what stays smaller after that is left in the middle.
++static void took_size_in_tab(struct sway_xdg_shell_view *xdg_shell_view) {
++	struct sway_view *view = &xdg_shell_view->view;
++	struct sway_container *con = view->container;
++	if (con->node.instruction || con->pending.fullscreen_mode != FULLSCREEN_NONE) {
++		return; // it answers what it was told
++	}
++	if (container_is_intentic_fixed(con)) {
++		view->natural_width = view->geometry.width;
++		view->natural_height = view->geometry.height;
++		ipc_event_window(con, "size");
++	} else if (!xdg_shell_view->told_again &&
++			(view->geometry.width != con->current.content_width ||
++			view->geometry.height != con->current.content_height)) {
++		xdg_shell_view->told_again = true;
++		wlr_xdg_toplevel_set_size(view->wlr_xdg_toplevel,
++			con->current.content_width, con->current.content_height);
++	}
++}
++
+ static void handle_commit(struct wl_listener *listener, void *data) {
+ 	struct sway_xdg_shell_view *xdg_shell_view =
+ 		wl_container_of(listener, xdg_shell_view, commit);
+@@ -332,7 +355,9 @@
  		// containers, we resize the container to match. For tiling containers,
  		// we only recenter the surface.
  		memcpy(&view->geometry, new_geo, sizeof(struct wlr_box));
 -		if (container_is_floating(view->container)) {
-+		if (container_is_floating(view->container) &&
-+				!container_is_intentic_tab(view->container)) {
++		if (container_is_intentic_tab(view->container)) {
++			took_size_in_tab(xdg_shell_view);
++		} else if (container_is_floating(view->container)) {
  			view_update_size(view);
  			// Only set the toplevel size the current container actually has a size.
  			if (view->container->current.width) {
@@ -81,7 +143,7 @@ the pictures of them are laid over one another by that list (shell/picture.rs).
  			if (container->view->using_csd) {
  				container->saved_border = container->pending.border;
  				container->pending.border = B_CSD;
-@@ -1607,6 +1607,41 @@
+@@ -1607,6 +1607,47 @@
  	ipc_event_window(con, "mark");
  }
  
@@ -96,6 +158,12 @@ the pictures of them are laid over one another by that list (shell/picture.rs).
 +
 +bool container_is_intentic_tab(struct sway_container *con) {
 +	return has_mark_of(con, "intentic-tab-");
++}
++
++bool container_is_intentic_fixed(struct sway_container *con) {
++	char mark[64];
++	snprintf(mark, sizeof(mark), "intentic-tab-%zu-fixed", con->node.id);
++	return container_has_mark(con, mark);
 +}
 +
 +// From the highest down, so that whatever is in its place already is left there.
@@ -123,7 +191,7 @@ the pictures of them are laid over one another by that list (shell/picture.rs).
  bool container_has_mark(struct sway_container *con, char *mark) {
  	for (int i = 0; i < con->marks->length; ++i) {
  		char *item = con->marks->items[i];
-@@ -1632,6 +1667,7 @@
+@@ -1632,6 +1673,7 @@
  		wlr_scene_node_raise_to_top(&floater->scene_tree->node);
  
  		list_move_to_end(floater->pending.workspace->floating, floater);

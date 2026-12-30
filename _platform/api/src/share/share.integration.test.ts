@@ -369,9 +369,9 @@ describe(`shared links: the sandbox's routes`, () => {
         const id = idOf(`versions`);
         await publish(LAPTOP, id, LINK, { files: [bytesOf(100), bytesOf(100, 3)] });
         const side = sandbox(LAPTOP);
+        expect((await side.upload(id, `f3-0`, bytesOf(30))).status).toBe(200);
         expect((await side.upload(id, `f2-0`, bytesOf(70))).status).toBe(200);
         expect((await side.upload(id, `manifest-2`, bytesOf(10))).status).toBe(200);
-        expect((await side.upload(id, `f3-0`, bytesOf(30))).status).toBe(200);
         const committed = await side.commit(id, 2, [`f1-0`, `f2-0`]);
         expect(committed.status).toBe(200);
         const status = ShareStatusSchema.parse(await committed.json());
@@ -503,7 +503,29 @@ describe(`shared links: the sandbox's routes`, () => {
 });
 
 describe(`shared links: expiry`, () => {
-    it(`recovers space for a retry of an abandoned update without removing the live copy`, async () => {
+    it(`lets go what a failed update left behind as soon as the next version is sent, not a day later`, async () => {
+        const { publish, sandbox, held, settle, blob, db } = harness();
+        const id = idOf(`retried`);
+        await publish(LAPTOP, id);
+        const side = sandbox(LAPTOP);
+        for (const index of [0, 1, 2]) {
+            expect((await side.upload(id, `f2-${index}`, bytesOf(900))).status).toBe(200);
+        }
+        // Version 2 failed on its last blob. The sandbox's retry is version 3, of the same size.
+        for (const index of [0, 1, 2]) {
+            expect((await side.upload(id, `f3-${index}`, bytesOf(900))).status).toBe(200);
+        }
+        expect((await side.list([])).limits.usedBytes).toBe(110 + 2700);
+        // The copy the link opens is untouched until the retry commits.
+        expect((await blob(id, `f1-0`)).status).toBe(200);
+        expect((await side.upload(id, `manifest-3`, bytesOf(10))).status).toBe(200);
+        expect((await side.commit(id, 3, [`f3-0`, `f3-1`, `f3-2`])).status).toBe(200);
+        await settle();
+        expect(held(id)).toEqual([`f3-0`, `f3-1`, `f3-2`, `manifest-3`].map((blobId) => `shares/${id}/${blobId}`));
+        expect(db.purges).toEqual([]);
+    });
+
+    it(`recovers the space of an abandoned update nobody retries without removing the live copy`, async () => {
         const { deps, publish, sandbox, held, advance, now } = harness();
         const id = idOf(`abandoned`);
         await publish(LAPTOP, id);
@@ -511,11 +533,11 @@ describe(`shared links: expiry`, () => {
         for (const index of [0, 1, 2]) {
             expect((await side.upload(id, `f2-${index}`, bytesOf(900))).status).toBe(200);
         }
-        expect((await side.upload(id, `f3-0`, bytesOf(900))).status).toBe(413);
+        expect((await side.upload(id, `f2-3`, bytesOf(900))).status).toBe(413);
         advance(DAY + HOUR);
         await sweepShares(deps.prisma, deps.store, deps.logger, now());
         expect(held(id)).toEqual([`shares/${id}/f1-0`, `shares/${id}/manifest-1`]);
-        expect((await side.upload(id, `f3-0`, bytesOf(900))).status).toBe(200);
+        expect((await side.list([])).limits.usedBytes).toBe(110);
     });
 
     it(`empties the store of an abandoned update of many files before its retry, so no purge left over takes a new blob`, async () => {
@@ -1010,6 +1032,12 @@ describe(`shared links: reports and holds`, () => {
         const commit = await sandbox(LAPTOP).commit(id, 2, [`f1-0`]);
         expect(commit.status).toBe(409);
         expect(await errorOf(commit)).toBe(`held`);
+        // Its content waits for the operators; who may open it and until when stay its owner's to change.
+        const narrowed = await sandbox(LAPTOP).settings(id, { access: inviting(`bo@example.com`), expiresAt: now().getTime() + DAY });
+        expect(narrowed.status).toBe(200);
+        expect(await narrowed.json()).toMatchObject({ state: `held`, access: { kind: `invite`, emails: [`bo@example.com`] }, expiresAt: now().getTime() + DAY });
+        expect(await status(id)).toEqual({ state: `held` });
+        expect((await sandbox(LAPTOP).settings(id, { access: LINK, expiresAt: null })).status).toBe(200);
         expect((await adminShares(db.prisma, config, { state: `held`, limit: 10 }, now())).total).toBe(1);
         expect((await adminShares(db.prisma, config, { state: `open`, limit: 10 }, now())).total).toBe(0);
 

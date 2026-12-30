@@ -139,21 +139,32 @@ const putAway = (key: string, what: string): void => {
     });
 };
 
-/** Puts away what `scope`'s runs over `view` left: the failure on its row, here, in every window, and in the sandbox's records. */
-export const dismissFailure = (scope: string, view: ViewScope): void => {
+// Puts away what `scope`'s runs over `view` left. One whose key is about to run again (`rerun`) is only taken off its row:
+// that run's record replaces the failed one, and a run standing in for it would hold the key and turn the new one away.
+const clearFailures = (scope: string, view: ViewScope, rerun: ReadonlySet<string>): void => {
     for (const run of operationsUnder(actionKey(view, scope))) {
-        if (run.state !== `running`) {
+        if (run.state === `running`) {
+            continue;
+        }
+        if (rerun.has(run.key)) {
+            dismissOperation(run.key);
+        } else {
             putAway(run.key, run.what);
         }
     }
 };
 
+/** Puts away what `scope`'s runs over `view` left: the failure on its row, here, in every window, and in the sandbox's records. */
+export const dismissFailure = (scope: string, view: ViewScope): void => clearFailures(scope, view, new Set());
+
 // One task as its run: a failure is kept until put away; a run that went leaves nothing behind. Answers whether it went.
-const runTask = async (view: ViewScope, task: ScopedTask, part: string | undefined): Promise<boolean> => {
-    const key = actionKey(view, task.scope, part);
-    const record = task.recorded === true ? {} : undefined;
+const runTask = async (key: string, task: ScopedTask): Promise<boolean> => {
+    // The sandbox's it began in: its end may find another one open.
+    const kept = recorded.value;
+    // A verb that keeps no record of its own replaces the one a failure before it left under the same key.
+    const record = task.recorded === true || kept.has(key) ? {} : undefined;
     if (record !== undefined) {
-        recorded.value.add(key);
+        kept.add(key);
     }
     const started = await runOperation<void, ActionFailed>(key, {
         what: task.action,
@@ -168,8 +179,11 @@ const runTask = async (view: ViewScope, task: ScopedTask, part: string | undefin
         task: task.run,
     });
     const went = started.kind === `ran` && started.run.state === `done`;
-    if (went && operationAt(key) === started.run) {
-        dismissOperation(key);
+    if (went) {
+        kept.delete(key);
+        if (operationAt(key) === started.run) {
+            dismissOperation(key);
+        }
     }
     return went;
 };
@@ -225,25 +239,24 @@ export const runIndexMove = async (tasks: readonly ScopedTask[], settle: () => P
 const runTasks = async (tasks: readonly ScopedTask[], settle: () => Promise<readonly void[] | void>, view: ViewScope): Promise<boolean> => {
     // Two tasks of one scope with no part of their own each get one, so neither turns the other away.
     const shared = new Set(tasks.filter((task, index) => tasks.findIndex((other) => other.scope === task.scope) !== index).map((task) => task.scope));
-    const partOf = (task: ScopedTask, index: number): string | undefined => task.part ?? (shared.has(task.scope) ? String(index) : undefined);
+    const keyed = tasks.map((task, index) => ({ task, key: actionKey(view, task.scope, task.part ?? (shared.has(task.scope) ? String(index) : undefined)) }));
+    const rerun = new Set(keyed.map(({ key }) => key));
     // Clears every scope up front, not per task, so a second repo committing under COMMIT_SCOPE doesn't erase the
     // first's failure.
     for (const scope of new Set(tasks.map((task) => task.scope))) {
-        dismissFailure(scope, view);
+        clearFailures(scope, view, rerun);
     }
     // A member below maintainer tier is refused here, before anything is sent, filed as an ordinary per-scope failure in
     // the words every access refusal uses. The panel offers them none of these presses (ReviewPanel.vue).
     if (!canShip.value) {
         const note = accessWords({ kind: `tier`, floor: `maintainer` }).note;
-        await Promise.all(
-            tasks.map((task, index) => fileAt(actionKey(view, task.scope, partOf(task, index)), failed({ action: task.action, detail: note }))),
-        );
+        await Promise.all(keyed.map(({ task, key }) => fileAt(key, failed({ action: task.action, detail: note }))));
         return false;
     }
     // A batch outlasting a switch settles nothing: its busy span and its settling (dropping buffers, rescanning) were the
     // outgoing sandbox's. Its runs end in that sandbox's ledger, where its failures wait for the reader's return.
     const current = sandboxScopeGuard();
-    const went = await Promise.all(tasks.map((task, index) => runTask(view, task, partOf(task, index))));
+    const went = await Promise.all(keyed.map(({ task, key }) => runTask(key, task)));
     if (current()) {
         void settle();
     }

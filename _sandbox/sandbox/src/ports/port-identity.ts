@@ -52,6 +52,10 @@ const isDevToolsCommand = (command: string, binary: string): boolean => CHROMIUM
 export const isDevToolsPort = (listener: Pick<ListeningPort, "command">): boolean =>
     listener.command !== undefined && isDevToolsCommand(listener.command, binaryOf(listener.command));
 
+// Docker listens for a container through a proxy of its own, in the engine's terminal and folder rather than those of
+// whoever started the container.
+export const isContainerPort = (listener: Pick<ListeningPort, "command">): boolean => binaryOf(listener.command) === "docker-proxy";
+
 // Ordered most specific first: the extension backend host is also under the install dir, so it must be matched before
 // the catch-all.
 const SANDBOX_SERVICES: readonly { readonly match: (command: string, binary: string) => boolean; readonly identity: Omit<PortIdentity, "kind"> }[] = [
@@ -248,7 +252,7 @@ export const identifyPort = (listener: ListeningPort, attribution: PortAttributi
     }
 
     // Not the sandbox's own port; dockerd only provides the plumbing, the container is the user's to preview.
-    if (binary === "docker-proxy") {
+    if (isContainerPort(listener)) {
         const inside = containerPort(command);
         return {
             title: "Container port",

@@ -1,10 +1,10 @@
 // FINDING SOMEONE from the add-contact pane: Add opens the same request a typed address opens and sends nothing by itself;
 // a maintainer whose sandbox is not listed is offered the switch that lists it, and nobody else is.
-import type { S2sDirectoryResults, S2sListingInput, S2sListingView } from "@intentic/sandbox-contract/schemas/s2s";
+import { type S2sContact, type S2sDirectoryResults, S2sGrantsSchema, type S2sListingInput, type S2sListingView } from "@intentic/sandbox-contract/schemas/s2s";
 import "@intentic/testing/dom";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
-import { remember } from "@intentic/ui";
+import { recall, remember } from "@intentic/ui";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
 import { computed, nextTick, ref } from "vue";
@@ -65,7 +65,7 @@ const fake = () => {
 };
 
 const mountPane = mounting();
-const mount = async (api: MessagesApi, manages = true): Promise<void> => {
+const mount = async (api: MessagesApi, manages = true, onDone?: (contact: string) => void): Promise<void> => {
     // Inside sandbox s1, as the shell's route table marks a page there, so a link the pane writes stays in it.
     const router = createRouter({
         history: createMemoryHistory(),
@@ -73,7 +73,7 @@ const mount = async (api: MessagesApi, manages = true): Promise<void> => {
     });
     readRoutesOf(router);
     await router.push(toInside(`s1`, page.messages(undefined, { query: { add: `1` } })));
-    mountPane(AddContact, { manages }, {
+    mountPane(AddContact, { manages, onDone }, {
         provides: [provided(MESSAGES_API, api)],
         plugins: [(app) => app.use(PrimeVue).use(router).use(VueQueryPlugin, { queryClient })],
     });
@@ -104,6 +104,41 @@ it(`puts a card's address in the field on Add, opening the request to it without
     await search(`other.example`);
     expect(document.body.querySelector(`[data-request-to]`)?.textContent).toBe(`other.example`);
     expect(requested).toEqual([]);
+});
+
+it(`keeps no note of a request once it was sent, though the contact is listed before the send has ended`, async () => {
+    const added: S2sContact = {
+        id: `c1`,
+        address: `ada.example`,
+        name: `Ada`,
+        host: `ada.example`,
+        domains: [],
+        fingerprint: `isk1:a`,
+        scope: { kind: `sandbox` },
+        state: `pending-out`,
+        grants: S2sGrantsSchema.parse({}),
+        holdsWake: false,
+        notices: [],
+        origin: `request`,
+        createdAt: 1,
+        updatedAt: 1,
+    };
+    let contacts: S2sContact[] = [];
+    const opened = jest.fn();
+    const addContact = async (): Promise<S2sContact> => {
+        contacts = [added];
+        return added;
+    };
+    await mount({ ...fake().api, contacts: async () => ({ contacts }), addContact }, true, opened);
+    await search(`ada.example`);
+    const note = document.body.querySelector<HTMLTextAreaElement>(`[data-request-note]`)!;
+    note.value = `Hello Ada`;
+    note.dispatchEvent(new Event(`input`));
+    await waitFor(() => expect(recall(`messages.request.ada.example`, `draft`)).toMatchObject({ words: `Hello Ada` }));
+    document.body.querySelector(`[data-add-contact]`)?.dispatchEvent(new Event(`submit`, { cancelable: true }));
+    await waitFor(() => expect(opened).toHaveBeenCalledWith(`c1`));
+    mountPane.unmount();
+    expect(recall(`messages.request.ada.example`, `draft`)).toBeUndefined();
 });
 
 const invite = (): HTMLElement | null => document.body.querySelector<HTMLElement>(`[data-listing-invite]`);

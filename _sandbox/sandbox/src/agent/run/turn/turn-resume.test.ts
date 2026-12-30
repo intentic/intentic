@@ -1,14 +1,17 @@
 import type { HandoffOffer } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import type { ResumeReason } from "@intentic/sandbox-contract/events/resume";
 import { laneOf } from "@intentic/sandbox-contract/models/agent-lanes";
-import type { ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { AccountUsage, ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { unstubbed } from "@intentic/testing";
 import { beginTurn } from "../../../conversations/actor/conversation-actors.testing.js";
 import type { Services } from "../../../composition.js";
 import type { TurnInput } from "../../../seams/turn-starter.js";
 import { claudeLimitRefusal, claudeReading } from "../../providers/claude/claude-usage.testing.js";
+import { ROSTER } from "../../../conversations/actor/subagent-roster.js";
+import { opt } from "../../../opt.js";
 import { CHILDREN, SEATS } from "../../subagents/child-records.js";
 import { childRecordOf } from "../../subagents/child-spec.js";
+import { noteSpawnedChild, openSpawnedChild } from "../../subagents/subagents.js";
 import { ACCOUNTS_ALL } from "../../../secrets/credential-reach.js";
 import { claimChildResume } from "../../subagents/fan-out-budget.js";
 import { delegationLimits } from "../../subagents/starting/limits.js";
@@ -26,21 +29,22 @@ const NOW = 1_800_000_000_000;
 // changes meanwhile (a new refusal replaces it, a pick re-points it) is judged again on the next pass: the copy the pass
 // read is never what fires, and the hold as it now stands keeps its own booking.
 describe("the resume pass fires only the hold it judged", () => {
-    const limitHold = (conversationId: string, prompt: string, account?: string, reopensAt = 100): HeldTurn => ({
+    const limitHold = (conversationId: string, prompt: string, account?: string, reopensAt = 100, move?: HeldOf<"limit">["move"]): HeldTurn => ({
         input: { conversationId, prompt, ...CLAUDE, account },
         reason: "limit",
         ran: true,
         reopensAt,
+        ...opt("move", move),
     });
 
     // Two conversations held behind one account, both due at the same reset (100 s), and a pass whose start of c0 waits
     // for `releaseC0`, so a test can change c1's hold once `c0Starting` says the pass is busy.
-    const twoHeld = async (account?: string, over: Partial<Services> = {}) => {
+    const twoHeld = async (account?: string, over: Partial<Services> = {}, { settings, move }: { settings?: Record<string, unknown>; move?: HeldOf<"limit">["move"] } = {}) => {
         const c0Starting = Promise.withResolvers<void>();
         const c0Started = Promise.withResolvers<void>();
         const at = await heldFleet({
-            settings: { turnBreaks: { limit: "resend" } },
-            claude: ["acct-a", "acct-b"],
+            settings: settings ?? { turnBreaks: { limit: "resend" } },
+            claude: ["acct-a", "acct-b", "acct-c"],
             // acct-b, which a person may pick for c1 while the pass is busy, refused another turn and reopens at 10 000 s.
             refusals: { claude: [claudeLimitRefusal({ account: "acct-b", resetsAt: 10_000, at: 150_000 })] },
             over,
@@ -55,8 +59,8 @@ describe("the resume pass fires only the hold it judged", () => {
             return outcome === "begun" ? { id: `run-${turn.conversationId}`, async *frames() {} } : outcome;
         };
         Object.assign(at.services.turns, { start });
-        await at.strand(limitHold("c0", "other work", account), 1_000);
-        await at.strand(limitHold("c1", "old words", account), 1_000);
+        await at.strand(limitHold("c0", "other work", account, undefined, move), 1_000);
+        await at.strand(limitHold("c1", "old words", account, undefined, move), 1_000);
         return { ...at, c0Starting: c0Starting.promise, releaseC0: c0Started.resolve, runsOf: (id: string) => at.started.filter((turn) => turn.conversationId === id) };
     };
 
@@ -101,10 +105,10 @@ describe("the resume pass fires only the hold it judged", () => {
 
         // Room for one more turn's good start (7.5 points of the 10 past the owner's reserve; budget.ts LEAST_RUN_HOURS),
         // not for two. The first claim must count before its pulse appears.
-        const pausedChildren = async () => {
-            const reading = claudeReading({ five_hour: { utilization: 80, resetsAt: Math.floor(Date.now() / 1000) + 3600 } });
+        const nearlyFull = () => ({ "acct-a": claudeReading({ five_hour: { utilization: 80, resetsAt: Math.floor(Date.now() / 1000) + 3600 } }) });
+        const pausedChildren = async (usage: Record<string, AccountUsage> = nearlyFull(), held?: Parameters<typeof twoHeld>[2]) => {
             const at = await twoHeld("acct-a", {
-                accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", { read: async () => ({ "acct-a": reading }) }),
+                accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", { read: async () => usage }),
                 headroom: unstubbed<Services["headroom"]>("headroom", { refresh: async () => {} }),
                 accountReach: async () => ACCOUNTS_ALL,
                 runOuts: { read: async () => ({}), record: async () => {} },
@@ -115,7 +119,7 @@ describe("the resume pass fires only the hold it judged", () => {
                     reading: async () => {},
                     turnEnded: async () => {},
                 },
-            });
+            }, held);
             for (const id of ["c0", "c1"]) {
                 at.conversations.holdings(CHILDREN).hold("parent", id, childRecordOf({ prompt: id, provider: "claude", model: "opus", account: "acct-a" }, 1), id);
             }
@@ -131,6 +135,24 @@ describe("the resume pass fires only the hold it judged", () => {
             dropClaim("c0");
             await at.tick(230_000);
             expect(at.started.map((turn) => turn.conversationId)).toEqual(["c0", "c1"]);
+        });
+
+        // Refused together, every one was booked onto the account then best; the budget lets that one carry a single turn.
+        it("moves a second one onto a third account when the one its move was booked onto is full", async () => {
+            const soon = Math.floor(Date.now() / 1000) + 3600;
+            const left = (used: number) => claudeReading({ five_hour: { utilization: used, resetsAt: soon } });
+            const at = await pausedChildren({ "acct-a": left(100), "acct-b": left(80), "acct-c": left(80) }, { settings: { turnBreaks: { limit: "move" } }, move: { account: "acct-b", carry: false } });
+            await at.tick(200_000);
+            expect(at.started.map((turn) => [turn.conversationId, turn.account])).toEqual([["c0", "acct-b"], ["c1", "acct-c"]]);
+        });
+
+        it("says on a due one's row that it waits for room, not the hour that has passed", async () => {
+            const at = await pausedChildren();
+            const { conversations } = at;
+            openSpawnedChild({ conversationId: "parent", conversations, subagentsDir: undefined }, { id: "c1" });
+            noteSpawnedChild(conversations, "c1", { status: "paused", summary: "Paused.", error: "Limit reached. It runs again at 09:10 UTC.", wall: "Limit reached." });
+            await at.tick(200_000);
+            expect(conversations.holdings(ROSTER).get("c1")).toMatchObject({ status: "paused", wall: "Limit reached.", error: expect.stringMatching(/^Limit reached\. The sandbox runs this same turn again by itself as soon as there is room/u) });
         });
 
         it("checks a routed retry against the pool on file even if the refresh fails", async () => {

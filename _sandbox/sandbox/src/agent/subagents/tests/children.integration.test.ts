@@ -1436,6 +1436,73 @@ describe("the fan-out budget", () => {
         expect(seats()).toEqual({ live: 0, total: 1 });
     });
 
+    // Handed back with only "no available account", its parent had to go and look up where the task could run.
+    it("tells the parent when a start that waited comes back, and what is connected, once every account is spent past its wait", async () => {
+        const turns: TurnInput[] = [];
+        const gate = gated();
+        let refused: readonly string[] = [];
+        const services = budgeted(firstHeld(turns, gate.promise), () => false, {
+            providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", {
+                onFile: async () => ({ claude: refused.map((account) => claudeLimitRefusal({ account, at: Date.now(), resetsAt: S + 72 * 3_600 })) }),
+            }),
+        });
+        const first = await spawned(services, { prompt: "first", ...OPUS });
+        const second = await spawned(services, { prompt: "second", ...OPUS });
+        refused = ["radarsu", "artur"];
+        gate.resolve();
+        await settled(first);
+        expect(await settled(second)).toMatchObject({ matched: { status: "failed", error: expect.stringMatching(/out of allowance: /u) } });
+        expect(turns).toHaveLength(1);
+    });
+
+    // The account a start was placed on is the planner's pick, never the parent's: one that ran out while the start waited
+    // held it for hours, or refused it for good, beside another with room.
+    describe("starts on another account when the one it was placed on ran out", () => {
+        // Each child's admission in turn waits twenty minutes for memory, its accounts refused as listed by the end of it.
+        const waitingForRoom = (turns: TurnInput[], refusedAfter: (readonly string[])[], resetsAt: number, body = runtime(turns)) => {
+            const at = { refused: [] as readonly string[] };
+            const { resources } = spawnServices({}, [], actors);
+            const services = budgeted(body, () => false, {
+                providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", {
+                    onFile: async () => ({ claude: at.refused.map((account) => claudeLimitRefusal({ account, at: Date.now(), resetsAt })) }),
+                }),
+                resources: {
+                    ...resources,
+                    admit: async (request) => {
+                        const answer = await resources.admit(request);
+                        const refused = request.forTurn === true ? refusedAfter.shift() : undefined;
+                        at.refused = refused ?? at.refused;
+                        return refused === undefined ? answer : { verdict: "run", waitedMs: 20 * 60_000 };
+                    },
+                },
+            });
+            return { at, services };
+        };
+        const ranOn = (turns: readonly TurnInput[]) => turns.map((turn) => [turn.prompt, turn.account]);
+
+        it("while it waited for memory, whose reset is past what a child waits for", async () => {
+            const turns: TurnInput[] = [];
+            const { services } = waitingForRoom(turns, [["radarsu"]], S + 72 * 3_600);
+            expect(await settled(await spawned(services, { prompt: "brief", ...OPUS }))).toMatchObject({ matched: { status: "completed" } });
+            expect(ranOn(turns)).toEqual([["brief", "artur"]]);
+        });
+
+        it("after its lane let it go once, and it is back there waiting", async () => {
+            const turns: TurnInput[] = [];
+            const gate = gated();
+            const { at, services } = waitingForRoom(turns, [[], ["radarsu", "artur"]], S + 3_600, firstHeld(turns, gate.promise));
+            const first = await spawned(services, { prompt: "first", ...OPUS });
+            const second = await spawned(services, { prompt: "second", ...OPUS });
+            gate.resolve();
+            await settled(first);
+            await waitFor(() => expect(rowOf(second)?.summary).toContain("retry after"), SETTLES);
+            at.refused = ["radarsu"];
+            FAN_OUT.reconsider("claude");
+            await settled(second);
+            expect(ranOn(turns)).toEqual([["first", "radarsu"], ["second", "artur"]]);
+        });
+    });
+
     // 2026-12-25: with one account run out, four children were moved onto the one their parent had been told to leave alone.
     it("starts a child on an account it may run on: neither one its spawn keeps it off, nor one its parent's reach leaves out", async () => {
         const startedOn = async (spec: Partial<ChildSpawnSpec>, accountReach: Services["accountReach"] = async () => ACCOUNTS_ALL) => {

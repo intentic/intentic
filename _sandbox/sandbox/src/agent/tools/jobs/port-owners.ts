@@ -69,7 +69,8 @@ export const portClaims = async (
         } else if (conversationId !== undefined) {
             const only = jobs.length === 1 ? jobs[0] : undefined;
             claims.set(listener, { owner: only && pane === undefined ? ownerOf(only) : { conversationId } });
-        } else if (hints.has(port) || session?.startsWith(AGENT_SESSION_PREFIX) || session?.startsWith(JOB_SESSION_PREFIX)) {
+        } else if (session === undefined ? hints.has(port) : session.startsWith(AGENT_SESSION_PREFIX) || session.startsWith(JOB_SESSION_PREFIX)) {
+            // A port a handed job last held says nothing about a listener in a terminal of the owner's own.
             claims.set(listener, { uncertain: true });
         }
     }

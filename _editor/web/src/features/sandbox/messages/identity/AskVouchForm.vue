@@ -32,7 +32,7 @@ const chosen = computed(() => words.value.chosen);
 const { send, sending, notice, sent } = useVouch(() => chosen.value, true);
 const nameOf = (id: string): string => askable.value.find((contact) => contact.id === id)?.name ?? id;
 
-const submit = (): void => {
+const submit = async (): Promise<void> => {
     const contact = chosen.value;
     if (contact === undefined || sending.value) {
         return;
@@ -42,12 +42,17 @@ const submit = (): void => {
     if (said !== ``) {
         ask.note = said;
     }
-    void send(() => api.askVouch(ask), nameOf(contact));
+    // A form left meanwhile hears nothing below, and what it kept would come back to be sent again.
+    const ended = await send(() => api.askVouch(ask), nameOf(contact));
+    if (ended?.state === `done`) {
+        clear();
+    }
 };
 const cancel = (): void => {
     clear();
     emit(`cancel`);
 };
+// Sent from here, or by the form that stood here before and was left while it went out.
 watch([chosen, sent], ([contact, done], [previous]) => {
     if (done && contact === previous) {
         clear();

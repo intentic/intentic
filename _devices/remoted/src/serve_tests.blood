@@ -346,6 +346,52 @@ test "a terminal that was starting when its switch went off is not kept" {
     }
 }
 
+/// A `docker` that opens a shell that stays, and notes what it is told to run detached: the container and the last argument.
+priv const DOCKER: str = "#!/bin/sh\nfor last; do :; done\nif [ \"$$2\" = -d ]; then echo \"$$3 $$last\" >> \"$${0%/*}/swept\"; else exec sleep 60; fi\n"
+
+priv fn swept(bin: str) -> str needs { std.sys.Fs } { (try std.sys.Fs.read_text("$bin/swept")).ok() ?? "" }
+
+// Docker ends its client alone when that is hung up, so a closed tab's shell ran on in the container.
+test "Docker is told to end the shell of a container's terminal that is closed, or that nobody waited for" {
+    if !(std.os.target() is .Linux) { return }
+    let kept = no_log()
+    defer std.sync.Shared.release_mutex(move kept)
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, terminals.Native,
+        remoted.Build, remoted.file_watch.Native, std.tasks.PoolTasks, remoted.log.Both(remoted.log.Filter.silent(), kept, true),
+        remoted.media.Unsupported("linux"), remoted.bench.Keyless,
+    } {
+        let bin: str = "/tmp/remoted-docker-${std.sys.Process.pid()}"
+        let _ = (try std.sys.Fs.remove_tree(bin)).is_ok()
+        std.sys.Fs.create_dir_mode(bin, 0o700)?
+        defer { let _ = (try std.sys.Fs.remove_tree(bin)).is_ok() }
+        std.sys.write_text("$bin/docker", DOCKER)?
+        let make: std.sys.Command = std.sys.command("chmod")
+        for arg in ["700", "$bin/docker"] { std.sys.arg(mut make, arg) }
+        let _ = std.sys.run_bytes(make, 0)?
+        let path: str = std.sys.Env.var("PATH") ?? "/usr/bin:/bin"
+        provide { std.sys.Env.Fixed(std.sys.EnvMap.from([("PATH", "$bin:$path")])?) } {
+            let b: Bench = Bench.open("containers", kept)?
+            defer b.shut()
+            b.serve([uplink(b.port, "a", everything())])
+            assert b.call("POST", "/terminals", "{\"session\":\"t-1\",\"container\":\"web-1\"}").0 == 201
+            b.pass()
+            assert swept(bin) == ""
+            assert b.call("DELETE", "/terminals/t-1", "").0 == 200
+            b.until(|b| b.d.terminals.is_empty() && b.d.sweeping == 0)
+            assert swept(bin) == "web-1 t-1\n"
+            b.is_slow = true
+            let left: u64 = b.ask("POST", "/terminals", "{\"session\":\"t-2\",\"container\":\"web-1\"}")
+            b.until(|b| b.d.openings.len() == 1)
+            b.far.reset(b.heard[left].stream)
+            b.pass()
+            b.is_slow = false
+            b.until(|b| b.d.openings.is_empty() && b.d.sweeping == 0)
+            assert b.d.terminals.is_empty() && swept(bin) == "web-1 t-1\nweb-1 t-2\n"
+        }
+    }
+}
+
 // The Rust version counted only those that ran, so as many as were asked for at once started.
 test "terminals that are starting count, and hold their names" {
     let kept = no_log()

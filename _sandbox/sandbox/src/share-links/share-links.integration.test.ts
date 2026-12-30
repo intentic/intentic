@@ -134,6 +134,30 @@ test("a folder shares what it holds, less what is ignored, hidden, credential-sh
     expect(opened?.manifest.files.find((file) => file.path === "index.html")?.type).toBe("text/html; charset=utf-8");
 });
 
+test("a folder ignored as a whole is shared when it is the one picked, less what else is ignored in it", async () => {
+    const { root, platform, links } = await setup();
+    const records = `${STATE_DIR}/records/artifacts/demo`;
+    // One rule for each way a project says it: from the root, by a glob, from the project itself, for everything inside.
+    await writeFile(join(root, ".gitignore"), `/${STATE_DIR}/\n**/dist\n*.log\n`);
+    await mkdir(join(root, "app"));
+    await writeFile(join(root, "app", ".gitignore"), "/out/*\n/build/\nkeys.json\n");
+    for (const folder of ["app/dist", "app/out", "app/build", records]) {
+        await mkdir(join(root, folder, "assets"), { recursive: true });
+        await writeFile(join(root, folder, "index.html"), "<h1>built</h1>");
+        await writeFile(join(root, folder, "assets", "app.js"), "1");
+        await writeFile(join(root, folder, "assets", "debug.log"), "noise");
+        const link = await links.create({ ...fileShare(folder), source: { kind: "folder", path: folder } });
+        expect([...((await openLink(platform, link.url))?.files.keys() ?? [])]).toEqual(["assets/app.js", "index.html"]);
+    }
+    await writeFile(join(root, "app", "out", "keys.json"), "{}");
+    const again = await links.create({ ...fileShare("out"), source: { kind: "folder", path: "app/out" } });
+    expect([...((await openLink(platform, again.url))?.files.keys() ?? [])]).toEqual(["assets/app.js", "index.html"]);
+    // Nothing in it but what is ignored for itself is still nothing to share.
+    await mkdir(join(root, "logs"));
+    await writeFile(join(root, "logs", "run.log"), "noise");
+    await expect(links.create({ ...fileShare("logs"), source: { kind: "folder", path: "logs" } })).rejects.toThrow("holds no file that can be shared");
+});
+
 test("a conversation shares as conversation.json with its pictures beside it", async () => {
     const { root, platform, links } = await setup();
     await mkdir(join(root, "shots"), { recursive: true });

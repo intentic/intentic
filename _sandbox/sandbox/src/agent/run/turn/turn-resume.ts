@@ -35,6 +35,8 @@ import { memoryRefused, roomRefusal } from "../../../conversations/actor/next/co
 import { opt } from "../../../opt.js";
 import { parentOf } from "../../subagents/child-records.js";
 import { claimChildResume } from "../../subagents/fan-out-budget.js";
+import { rerunWaitsForRoom } from "../../subagents/paused-children.js";
+import { moveDestinationOf } from "../../models/sibling-account.js";
 import { spentRung } from "../../models/role-model-quota.js";
 import { recordInterrupted } from "./recovery/interrupted-ledger.js";
 import { previousRun } from "../../../system/boot/restarts/boot-marker.js";
@@ -47,7 +49,7 @@ import { releaseKeyHolds } from "./holds/key-move.js";
 import { releaseAccountHolds } from "./holds/account-refusal-release.js";
 import { memoryRerunsOf, memoryTail } from "./holds/memory-kill.js";
 import { holdCutForMemory } from "./recovery/memory-restart.js";
-import { heldVerdict } from "./holds/held-verdict.js";
+import { heldVerdict, type HeldVerdict } from "./holds/held-verdict.js";
 import type { HeldReason, HeldTurn } from "./holds/held-turn.js";
 import { breakPolicyFor } from "./break-policy.js";
 import { onLocalServer } from "../decide/harness-profile.js";
@@ -519,6 +521,26 @@ const heldBehind = (services: Services, told: WeakSet<HeldRecord>, conversationI
     );
 };
 
+// A due re-run with the fan-out budget's leave for it. Siblings refused together were each booked onto the account that was
+// then the best, which may carry only some of them: the rest go onto another with room rather than wait beside it.
+const claimRerun = async (
+    services: Services,
+    conversationId: string,
+    { held, booking, routing }: HeldVerdict,
+): Promise<{ readonly turn: ConversationTurn; readonly claim: Awaited<ReturnType<typeof claimChildResume>> }> => {
+    const turn = rerunOf(services, held, routing);
+    const claim = await claimChildResume(services, turn);
+    if (claim.go || routing === undefined || booking?.moving === undefined) {
+        return { turn, claim };
+    }
+    const account = await moveDestinationOf(services, { conversationId, provider: routing.agent, harness: routing.harness, model: turn.model, refused: booking.moving });
+    if (account === undefined) {
+        return { turn, claim };
+    }
+    const elsewhere = rerunOf(services, held, { ...routing, account });
+    return { turn: elsewhere, claim: await claimChildResume(services, elsewhere) };
+};
+
 // A spent allowance's hold: read against the records, and fired where its verdict says it goes now (held-verdict.ts).
 // One whose refusal's own instant has come while the reading still holds it later says so once.
 const runLimitHold = async (services: Services, conversationId: string, held: HeldRecord, now: number, pass: PassNotes): Promise<"waiting" | void> => {
@@ -530,10 +552,10 @@ const runLimitHold = async (services: Services, conversationId: string, held: He
         return;
     }
     if (booking.at <= now) {
-        const turn = rerunOf(services, verdict.held, verdict.routing);
-        const claim = await claimChildResume(services, turn);
+        const { turn, claim } = await claimRerun(services, conversationId, verdict);
         if (!claim.go) {
             // Leave this booking unfired. A reading, a turn ending or the pass's backstop asks again.
+            rerunWaitsForRoom(services, conversationId);
             return "waiting";
         }
         let started = false;

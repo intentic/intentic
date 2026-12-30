@@ -27,7 +27,7 @@ const props = defineProps<{ document: SandboxIdentity }>();
 
 const t = useT();
 const advanced = usePageAdvanced();
-const { listing, busy, notice, dismiss, draft: savedDraft, save } = useListingPatch();
+const { listing, busy, notice, dismiss, draft: savedDraft, save } = useListingPatch(`profile`);
 
 const name = computed(() => props.document.name ?? props.document.host);
 // The address a search shows and a contact adds: the first own domain the document lists, as the card names it, else the host.

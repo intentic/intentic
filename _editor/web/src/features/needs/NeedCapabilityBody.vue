@@ -71,7 +71,7 @@ const form = {
     alarm: () => undefined,
     signIn: { need: props.need.id, prepare: () => prepareNeedSignIn(connection(), lead.value?.key) },
 };
-const standIns: ReturnType<typeof useFieldStandIns> & { forgetSignIns?: () => void } = useFieldStandIns(form);
+const standIns = useFieldStandIns(form);
 const standInOf = (field: CapabilityField) => standIns.of(field)?.kind;
 // The answers the card opened with, which decide what stays in view (needForm.ts) without a box moving while it is typed in.
 const opened = { ...values };
@@ -144,10 +144,9 @@ const connection = () => {
     };
 };
 const connect = async (anyway = false): Promise<void> => {
-    const forget = standIns.forgetSignIns;
     refusedWith.value = answersNow.value;
     if (await connectNeed({ ...connection(), anyway })) {
-        forget?.();
+        standIns.forgetSignIns();
     }
 };
 

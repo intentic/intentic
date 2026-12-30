@@ -2,6 +2,7 @@ import * as z from "zod/mini";
 import {
     type FrameFile,
     type FrameRender,
+    type FrameRequest,
     type FrameUrls,
     isCssPath,
     isHtmlPath,
@@ -11,17 +12,19 @@ import {
     resolveRef,
     rewriteCss,
     rewriteDocument,
+    splitTarget,
 } from "./rewrite";
 
 // frame.html's bootstrap: the only code that runs in the frame before a shared page does. The frame is sandboxed
 // without allow-same-origin, so its origin is opaque: whatever the page's scripts do, they cannot reach the viewer that
 // holds the link's key, its storage or the share host's API as the viewer. The viewer posts the decrypted files once;
 // this takes the first well-formed message from its parent and nothing after it, makes a blob: URL for each file in
-// this frame's own origin, and writes the entry page with its references pointed at them.
+// this frame's own origin, and writes the page with its references pointed at them. A frame draws one page: a link to
+// another is the viewer's to follow, in a new one (HtmlFrame.vue).
 //
 // document.open() keeps this window (and the fetch and XHR patches below) but drops every listener on it and on the
-// document, the message listener with them, so a page cannot be swapped by a later message. The click and history
-// listeners go back on after each page is written.
+// document, the message listener with them, so a page cannot be swapped by a later message. The click listener goes on
+// once the page is written.
 
 // The set's files as this frame serves them.
 interface FileTable {
@@ -106,39 +109,42 @@ const answerFromSet = (inSet: (url: string) => string | undefined): void => {
     XMLHttpRequest.prototype.open = openFromSet;
 };
 
-// What a click on a link does in a written page: another page of the set renders here, a link out opens a tab.
-const linkClick =
-    (show: (target: string) => void) =>
-    (event: MouseEvent): void => {
-        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-            return;
-        }
-        const anchor = event.target instanceof Element ? event.target.closest(`a, area`) : null;
-        if (!(anchor instanceof HTMLAnchorElement || anchor instanceof HTMLAreaElement)) {
-            return;
-        }
-        if (anchor.hasAttribute(MISSING_ATTRIBUTE)) {
+// What a click on a link does in the written page: the viewer opens another page of the set, a link out opens a tab.
+const onClick = (event: MouseEvent): void => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+        return;
+    }
+    const anchor = event.target instanceof Element ? event.target.closest(`a, area`) : null;
+    if (!(anchor instanceof HTMLAnchorElement || anchor instanceof HTMLAreaElement)) {
+        return;
+    }
+    if (anchor.hasAttribute(MISSING_ATTRIBUTE)) {
+        event.preventDefault();
+        return;
+    }
+    const page = anchor.getAttribute(PAGE_ATTRIBUTE);
+    if (page !== null) {
+        event.preventDefault();
+        const request: FrameRequest = { openPage: page };
+        window.parent.postMessage(request, window.location.origin);
+        return;
+    }
+    // A section of this page, or its top (`#`), is the browser's to move to. Its address is this frame's own, which
+    // would open empty in a tab; an empty href, which is that address alone, would load the frame again.
+    const [address, section] = anchor.href.split(`#`);
+    if (address === document.URL.split(`#`)[0]) {
+        if (section === undefined) {
             event.preventDefault();
-            return;
         }
-        const page = anchor.getAttribute(PAGE_ATTRIBUTE);
-        if (page !== null) {
-            event.preventDefault();
-            try {
-                history.pushState({ intenticPage: page }, ``);
-            } catch {
-                // a frame that may not add history still opens the page; Back just leaves it.
-            }
-            show(page);
-            return;
-        }
-        // Most sites refuse to be drawn inside a frame, so a link out of the set opens a tab of its own; one with a
-        // target of its own keeps it.
-        if (anchor.target === `` && /^https?:$/u.test(anchor.protocol)) {
-            event.preventDefault();
-            window.open(anchor.href, `_blank`, `noopener,noreferrer`);
-        }
-    };
+        return;
+    }
+    // Most sites refuse to be drawn inside a frame, so a link out of the set opens a tab of its own; one with a
+    // target of its own keeps it.
+    if (anchor.target === `` && /^https?:$/u.test(anchor.protocol)) {
+        event.preventDefault();
+        window.open(anchor.href, `_blank`, `noopener,noreferrer`);
+    }
+};
 
 // Every message the frame accepts has this shape; anything else is dropped.
 const FrameRenderSchema = z.object({
@@ -146,37 +152,21 @@ const FrameRenderSchema = z.object({
     files: z.array(z.object({ path: z.string(), type: z.string(), bytes: z.instanceof(Uint8Array) })),
 });
 
-const HistoryStateSchema = z.object({ intenticPage: z.string() });
-
 const start = (render: FrameRender): void => {
     const { urls, pageHtml } = fileTable(render);
-    let current = render.entry;
+    const { path, hash } = splitTarget(render.entry);
     answerFromSet((url) => {
-        const hit = resolveRef(current, url);
+        const hit = resolveRef(path, url);
         return hit === undefined ? undefined : (urls.url(hit.path) ?? MISSING_URL);
     });
-
-    // `target` is a path in the set, optionally with the `#fragment` the link carried.
-    const show = (target: string): void => {
-        const hashAt = target.indexOf(`#`);
-        const path = hashAt === -1 ? target : target.slice(0, hashAt);
-        current = path;
-        const html = pageHtml(path);
-        document.open();
-        document.write(html);
-        document.close();
-        document.addEventListener(`click`, onClick);
-        window.addEventListener(`popstate`, onPopState);
-        if (hashAt !== -1) {
-            document.getElementById(decodeURIComponent(target.slice(hashAt + 1)))?.scrollIntoView();
-        }
-    };
-    const onClick = linkClick(show);
-    const onPopState = (event: PopStateEvent): void => {
-        const state = HistoryStateSchema.safeParse(event.state);
-        show(state.success ? state.data.intenticPage : render.entry);
-    };
-    show(render.entry);
+    const html = pageHtml(path);
+    document.open();
+    document.write(html);
+    document.close();
+    document.addEventListener(`click`, onClick);
+    if (hash !== ``) {
+        document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView();
+    }
 };
 
 const onMessage = (event: MessageEvent): void => {

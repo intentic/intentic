@@ -35,6 +35,7 @@ import {
     reserveFileOf,
     reserveGbOf,
     restoredRejections,
+    restoredRunning,
     runnersOf,
     sandboxesOf,
     UNMEASURED_TEXT,
@@ -212,7 +213,9 @@ export interface HostReserveState {
     unwatched: string | undefined;
     // An unreadable engine disk is said once until a later read succeeds.
     unreadableTold: boolean;
-    // The first good read asks for the kept measurement too; the previous file's rejections are read back once.
+    // The sandboxes and runners running here, as last listed.
+    running: readonly string[];
+    // The first good read asks for the kept measurement too; the previous file's rejections and roster are read back once.
     keptRead: boolean;
     restored: boolean;
     // ic refused the reserve's flags: asked without them until then.
@@ -233,6 +236,7 @@ export const newHostReserveState = (): HostReserveState => ({
     measuring: undefined,
     unwatched: undefined,
     unreadableTold: false,
+    running: [],
     keptRead: false,
     restored: false,
     oldIcUntil: Number.NEGATIVE_INFINITY,
@@ -471,11 +475,12 @@ const liftOne = (reserve: ReserveState, deps: HostReserveDeps, drive: DriveReadi
 const writeFor = async (state: HostReserveState, deps: HostReserveDeps, drive: DriveReading): Promise<void> => {
     try {
         const at = deps.now();
-        const running = await deps.running().catch((error: Error) => {
-            deps.log(`host reserve: cannot list runners (${errorMessage(error)}). No new disk allocations this round.`);
-            return [];
+        // The last roster heard when this one fails: an empty one would tell every runner here that it has no room.
+        state.running = await deps.running().catch((error: Error) => {
+            deps.log(`host reserve: cannot list runners (${errorMessage(error)}). The room is shared among the ones listed last.`);
+            return state.running;
         });
-        await deps.writeReserve(reserveFileOf(drive, state.reserve, at, running));
+        await deps.writeReserve(reserveFileOf(drive, state.reserve, at, state.running));
         state.writeFailed = false;
     } catch (error) {
         if (!state.writeFailed) {
@@ -508,12 +513,14 @@ const keepReserve = async (state: HostReserveState, deps: HostReserveDeps, turn:
     await writeFor(state, deps, drive);
 };
 
-// The round's first read: the previous file's rejections back once, and the kept measurement asked for until one good
+// The round's first read: the previous file's rejections and roster back once, and the kept measurement asked for until one good
 // read has carried it.
 const firstRead = async (state: HostReserveState, deps: HostReserveDeps): Promise<{ readonly run: IcRun; readonly answer: DiskAnswer | undefined }> => {
     if (!state.restored) {
         state.restored = true;
-        state.reserve = withRestored(state.reserve, restoredRejections(await deps.readReserve()));
+        const previous = await deps.readReserve();
+        state.reserve = withRestored(state.reserve, restoredRejections(previous));
+        state.running = restoredRunning(previous);
     }
     const run = await ran(deps, state.keptRead ? diskReadArgs() : diskKeptArgs(), READ_DEADLINE_MS);
     return { run, answer: diskAnswer(run.output) };

@@ -11,8 +11,10 @@ type Entry = StackFiles["entries"][number];
 // One level, including dot files, even in a BusyBox image. The requested path is always $1, never shell source.
 // stat's mode in hex avoids localized file types. NUL separates the names and link targets, which may contain
 // spaces, tabs or newlines. One extra entry tells an exactly full directory from one that had to be cut.
+// A directory the container's user may enter but not read matches no names, so it fails here rather than look empty.
 export const DIRECTORY_SCRIPT = `set -e
 cd "$1"
+[ -r . ]
 n=0
 for f in ./* ./.[!.]* ./..?*; do
     [ -e "$f" ] || [ -L "$f" ] || continue

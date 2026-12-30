@@ -12,7 +12,7 @@ import type { EndpointConfig } from "@intentic/sandbox-contract/schemas/capabili
 import type { Context } from "hono";
 import { unnamedPlacement } from "../../agent/providers/accounts/placement.js";
 import type { Services } from "../../composition.js";
-import { anthropicSignIn, endpointAddress, endpointHeaders } from "../../endpoints/endpoint-config.js";
+import { anthropicSignIn, endpointAddress, endpointHeaders, messagesRoot } from "../../endpoints/endpoint-config.js";
 import { ownModelEndpoint, ownModelEndpoints } from "../../endpoints/model-endpoints.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
 import { opt } from "../../opt.js";
@@ -122,7 +122,9 @@ const modelTarget = async (services: Services, source: string): Promise<ModelTar
         if (endpoint.managed) {
             await services.wakeLocalModel(name);
         }
-        return { base: endpointAddress(endpoint.config).root, credential: kind === BEARER_ENDPOINT_SOURCE ? bearerSignIn(endpoint.config) : endpointHeaders(endpoint.config) };
+        return kind === BEARER_ENDPOINT_SOURCE
+            ? { base: messagesRoot(endpoint.config), credential: bearerSignIn(endpoint.config) }
+            : { base: endpointAddress(endpoint.config).root, credential: endpointHeaders(endpoint.config) };
     }
     if (kind !== "translator" || translator.url === "") {
         return undefined;

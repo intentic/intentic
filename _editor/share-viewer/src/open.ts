@@ -62,16 +62,22 @@ const blobOptions = (reader: BlobReader, signal: AbortSignal | undefined, range?
     return options;
 };
 
-// The manifest: small, of a size nobody has told this page, so fetched whole.
-export const openManifest = async (reader: BlobReader, blobId: string, signal?: AbortSignal): Promise<ShareManifest> => {
-    const response = await reader.api.blob(blobId, blobOptions(reader, signal));
-    const bytes = await response.arrayBuffer().catch((error: Error) => {
+// An answer's body, read whole. A connection that drops while it arrives is a network failure like one that never
+// answered (api.ts), unless this page called it off itself.
+const bodyOf = async (response: Response): Promise<Uint8Array> => {
+    try {
+        return new Uint8Array(await response.arrayBuffer());
+    } catch (error) {
         if (error instanceof Error && error.name === `AbortError`) {
             throw error;
         }
         throw new ShareApiError(`network`);
-    });
-    const plain = ishareOpen(reader.key, blobId, new Uint8Array(bytes));
+    }
+};
+
+// The manifest: small, of a size nobody has told this page, so fetched whole.
+export const openManifest = async (reader: BlobReader, blobId: string, signal?: AbortSignal): Promise<ShareManifest> => {
+    const plain = ishareOpen(reader.key, blobId, await bodyOf(await reader.api.blob(blobId, blobOptions(reader, signal))));
     if (plain === undefined) {
         throw new OpenError(`sealed`);
     }
@@ -273,7 +279,7 @@ const fetchRange = async (reader: BlobReader, blobId: string, range: ByteRange, 
                 await response.body?.cancel();
                 return `whole`;
             }
-            const bytes = new Uint8Array(await response.arrayBuffer());
+            const bytes = await bodyOf(response);
             if (bytes.length !== range.end - range.start) {
                 throw new OpenError(`size`);
             }

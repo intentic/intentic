@@ -245,6 +245,9 @@ priv fn changing_owners(change: |std.json.Value| -> std.json.Value from { change
     let _owner = read?
 }
 
+/// Why a line that needs a microVM is not started when dockerd did not answer.
+const UNSAID: str = "Docker did not say whether it has the runtime for one"
+
 /// How long dockerd may take to list its runtimes.
 const RUNTIMES_LIMIT: std.time.Duration = std.time.seconds(10)
 
@@ -254,17 +257,17 @@ pub fn has_kata(runtimes: str) -> bool {
     ic.json.has(named, "/kata")
 }
 
-/// Whether dockerd has the `kata` runtime; false on any failure.
-pub fn kata_available() -> bool needs { ic.docker.Cli } {
+/// Whether dockerd has the `kata` runtime. `.None` where it did not say, which is no word that it has none.
+pub fn kata_available() -> Option<bool> needs { ic.docker.Cli } {
     let ran = try ic.docker.capture_bounded(["info", "--format", "{{json .Runtimes}}"], RUNTIMES_LIMIT)
-    ran is .Ok(said) && said.success() && has_kata(said.stdout)
+    if ran is .Ok(said) && said.success() { .Some(has_kata(said.stdout)) } else { .None }
 }
 
-/// [[kata_available]], asked once per run.
-fn kata_here() -> bool needs { ic.os.Once, ic.docker.Cli } {
-    if ic.os.Once.answered("kata") is .Some(known) { return known }
+/// [[kata_available]], asked until it is answered, once per run.
+fn kata_here() -> Option<bool> needs { ic.os.Once, ic.docker.Cli } {
+    if ic.os.Once.answered("kata") is .Some(known) { return .Some(known) }
     let there = kata_available()
-    ic.os.Once.keep_answer("kata", there)
+    if there is .Some(known) { ic.os.Once.keep_answer("kata", known) }
     there
 }
 
@@ -316,10 +319,10 @@ pub fn sandbox_run(move argv: Vec<str>) -> Vec<str> needs { ic.Device } fails { 
     // Trust gives a sandbox this machine's kernel and its screen, and not what would make it the machine.
     let own_kernel = fenced && !line.read(argv).requires_vm && line.slug(argv) is .Some(slug) && trusted(paths).contains(slug)
     // Container isolation needs no question to Docker about its runtimes, but still gets the desktop policy below.
-    let kata = fenced && !own_kernel && kata_here()
+    let kata: Option<bool> = if fenced && !own_kernel { kata_here() } else { .Some(false) }
     let first = ic.os.Once.first("isolation")
     let asked = policy.isolation.word()
-    let run = match if own_kernel { Decision.Runc } else { vm_runtime(argv, policy, kata) } {
+    let run = match if own_kernel { Decision.Runc } else { vm_runtime(argv, policy, kata ?? false) } {
         .Runc if own_kernel => {
             if first { ic.ui.Screen.note("this sandbox is trusted with this machine's own kernel (ic os trust).") }
             argv
@@ -331,7 +334,7 @@ pub fn sandbox_run(move argv: Vec<str>) -> Vec<str> needs { ic.Device } fails { 
             with_kata(argv)
         },
         .Refuse { why } => fail ic.Fail {
-            said: "This sandbox requires a Kata microVM (isolation: $asked), but $why. Refusing to start it as a host container.",
+            said: "This sandbox requires a Kata microVM (isolation: $asked), but ${if kata is .None { UNSAID } else { why }}. Refusing to start it as a host container.",
         },
     }
     let run = if line.value_of(line.options(run), "runtime") == .Some("kata") { run } else {

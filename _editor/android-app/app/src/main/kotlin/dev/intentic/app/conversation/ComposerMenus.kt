@@ -25,6 +25,7 @@ import dev.intentic.app.shell.sandboxLogo
 import dev.intentic.app.state.AppState
 import dev.intentic.app.state.Vocabulary
 import dev.intentic.app.ui.Ui
+import dev.intentic.app.ui.showOverSandbox
 import dev.intentic.app.web.WebActivity
 import java.util.Calendar
 
@@ -601,11 +602,11 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
                     ComposerTime.Check.OUT_OF_RANGE -> Toast.makeText(activity, words(R.string.chat_send_later_out_of_range), Toast.LENGTH_LONG).show()
                     ComposerTime.Check.OK -> book(Later(at = at))
                 }
-            }, soon.get(Calendar.HOUR_OF_DAY), 0, DateFormat.is24HourFormat(activity)).show()
+            }, soon.get(Calendar.HOUR_OF_DAY), 0, DateFormat.is24HourFormat(activity)).showOverSandbox(activity)
         }, day.get(Calendar.YEAR), day.get(Calendar.MONTH), day.get(Calendar.DAY_OF_MONTH)).apply {
             datePicker.minDate = now
             datePicker.maxDate = now + ComposerTime.LONGEST
-        }.show()
+        }.showOverSandbox(activity)
     }
 
     private fun afterAgent(book: (Later) -> Unit) {

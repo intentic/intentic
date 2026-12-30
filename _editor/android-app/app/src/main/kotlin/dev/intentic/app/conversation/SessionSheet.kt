@@ -38,6 +38,7 @@ import dev.intentic.app.core.SessionFacts
 import dev.intentic.app.state.AppState
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.askTitle
+import dev.intentic.app.ui.showOverSandbox
 
 /**
  * What the session's ⋮ opens: its whole title (the bar cuts it short) with a pen to rename it, the reactions, then what
@@ -250,7 +251,7 @@ class SessionSheet(
             .setMessage(words.landWhileWorkingBody)
             .setPositiveButton(words.landAnyway) { _, _ -> land() }
             .setNegativeButton(R.string.ui_action_cancel, null)
-            .show()
+            .create().showOverSandbox(activity)
     }
 
     private fun confirmDiscard(files: Int) {
@@ -265,7 +266,7 @@ class SessionSheet(
                 }
             }
             .setNegativeButton(R.string.ui_action_cancel, null)
-            .show()
+            .create().showOverSandbox(activity)
     }
 
     private fun copy(text: String) {

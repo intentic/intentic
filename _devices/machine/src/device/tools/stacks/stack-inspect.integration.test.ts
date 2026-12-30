@@ -1,9 +1,11 @@
-import { linkSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StackConfigSchema } from "@intentic/sandbox-contract/schemas/device-stacks";
 import { runProcess } from "../../../sync/exec.js";
 import { dockerAnswered, fakeDocker, grantWith } from "../../device-testing.js";
+import { dockerArchive } from "./stack-archive.js";
 import { DIRECTORY_SCRIPT, parseDirectory } from "./stack-files.js";
 import { stackInspect } from "./stack-inspect.js";
 import { READ_TIMEOUT_MS } from "./stacks.js";
@@ -54,4 +56,30 @@ test("the directory script runs in a POSIX shell and lists a single level, inclu
     expect(files?.entries.map((entry) => entry.name)).toEqual(["z", ".hidden\nfile", "link"]);
     expect(files?.entries[1]).toMatchObject({ kind: "file", size: 4 });
     expect(files?.entries[2]).toMatchObject({ kind: "link", target: "../target" });
+});
+
+test("a directory its user may enter but not list fails the script, so the engine's archive is asked and it is not called empty", () => {
+    // Not in tmpdir(): a run's own is closed to other users, and root, who may list any directory, runs this as one.
+    const dir = mkdtempSync("/tmp/search-only-");
+    try {
+        writeFileSync(join(dir, "a"), "text");
+        chmodSync(dir, 0o111);
+        const user = process.getuid?.() === 0 ? { uid: 65534, gid: 65534 } : {};
+        const run = (script: string) => spawnSync("sh", ["-c", script, "sh", dir], { ...user, encoding: "utf8" });
+        expect(run('cd "$1"').status).toBe(0);
+        expect(run(DIRECTORY_SCRIPT)).toMatchObject({ status: 1, stdout: "" });
+    } finally {
+        chmodSync(dir, 0o700);
+        rmSync(dir, { recursive: true });
+    }
+});
+
+test("a copy without docker on the PATH says docker is missing, not that it took too long", async () => {
+    const path = process.env["PATH"];
+    process.env["PATH"] = mkdtempSync(join(tmpdir(), "no-docker-"));
+    try {
+        await expect(dockerArchive(["cp", "abc:/data", "-"], READ_TIMEOUT_MS, new AbortController().signal, () => undefined)).rejects.toThrow("Docker is not installed on this device");
+    } finally {
+        process.env["PATH"] = path;
+    }
 });

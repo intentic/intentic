@@ -62,21 +62,8 @@ const entry = (device: string, camera: Omit<DeviceCamera, "watchers">, live: Lis
 const fromCard = (facts: DeviceFactsForListing, live: ListingLive): Camera[] => {
     const granted = facts.refusal === undefined && facts.sees;
     const reason = facts.refusal ?? (granted ? undefined : switchOffWords(facts.device));
-    return [
-        entry(
-            facts.device,
-            {
-                id: "default",
-                label: cardLabel(facts.device),
-                kind: "color",
-                facing: "unknown",
-                available: false,
-                granted,
-                reason: reason ?? "Access is granted. The computer has not reported its devices yet.",
-            },
-            live,
-        ),
-    ];
+    // Available on the grant alone: opening it is what wakes the computer, which then says if it has no camera.
+    return [entry(facts.device, { id: "default", label: cardLabel(facts.device), kind: "color", facing: "unknown", available: granted, granted, ...opt("reason", reason) }, live)];
 };
 
 // remoted's own listing: a camera it says is not granted names the switch, one it cannot open says remoted's reason.

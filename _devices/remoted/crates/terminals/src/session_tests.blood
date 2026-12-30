@@ -226,6 +226,67 @@ test "a terminal that is ended takes everything of its session with it" {
     }
 }
 
+/// A container's shell without the container: what Docker runs there, on this terminal.
+priv fn contained(name: str) -> terminals.shell.Launch needs { Machine } {
+    let launch: terminals.shell.Launch = bash()
+    launch.program = "/bin/sh"
+    launch.args = ["sh", "-c", terminals.shell.CONTAINER_SHELL]
+    launch.variables.set(terminals.shell.CONTAINED, name)
+    launch.sweep = .Some(terminals.shell.Sweep { program: "/bin/sh", args: ["-c", terminals.shell.SWEEP, "sh"] })
+    launch
+}
+
+test "what ends a container's shell takes its session, and spares what left it and every other terminal" {
+    if !is_here() { return }
+    provide { std.sys.Host, terminals.Native } {
+        let name: str = "t-${std.sys.Process.pid()}"
+        let s: Session = Session.start(name, "native", contained(name), 80, 24, 5, std.sys.Clock.now())?
+        errdefer s.free()
+        let other: Session = Session.start("${name}-2", "native", contained("${name}-2"), 80, 24, 5, std.sys.Clock.now())?
+        let sid: i32 = s.shell.to_i32()
+        let viewer: Seen = seen()
+        s.join(1, a_window(80, 24), std.sys.Clock.now())
+        assert s.input("echo named-$${INTENTIC_CONTAINER_TERMINAL:-nothing}\n") && shows(mut s, 1, mut viewer, "named-nothing")
+        assert s.input("nohup sleep 1005 >/dev/null 2>&1 & (sleep 1006 &) ; setsid sleep 7 & echo away-$$!\n")
+        assert s.input("bash -c 'trap \"\" TERM HUP; echo deaf-$$((1+1)); while :; do sleep 0.1; done' &\n")
+        assert shows(mut s, 1, mut viewer, "deaf-2")
+        assert until(mut s, |_| left(sid) >= 6 && away() == 1)
+        let assert .Some(sweep) = s.sweep()
+        assert s.sweep() is .None
+        sweep.run()
+        assert until(mut s, |_| left(sid) == 0)
+        assert away() == 1 && left(other.shell.to_i32()) >= 2
+        s.free()
+        other.free()
+    }
+}
+
+/// How many `sleep 7` run in a session of their own.
+priv fn away() -> u64 needs { std.sys.Fs } {
+    let count: u64 = 0
+    for process in terminals.procs.table() {
+        if process.session != process.pid { continue }
+        let said: Vec<u8> = (try std.sys.Fs.read("/proc/${process.pid}/cmdline")).ok() ?? []
+        if std.text.from_utf8_lossy(said) == "sleep\07\0" { count += 1 }
+    }
+    count
+}
+
+test "a container's shell that exits by itself says its code and leaves nothing to end" {
+    if !is_here() { return }
+    provide { std.sys.Host, terminals.Native } {
+        let s: Session = started(contained("t-1"))?
+        assert s.input("exit 7\n") && until(mut s, |mut s| s.ended() is .Some(_))
+        let assert .Some(ended) = s.ended()
+        assert ended.code == 7 && s.sweep() is .None
+        s.free()
+        let closed: Session = started(contained("t-1"))?
+        closed.end("deleted", std.sys.Clock.now())
+        assert until(mut closed, |mut s| s.is_over()) && closed.sweep() is .Some(_)
+        closed.free()
+    }
+}
+
 test "a terminal let go of leaves nothing behind" {
     if !is_here() { return }
     provide { std.sys.Host, terminals.Native } {

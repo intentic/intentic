@@ -27,16 +27,6 @@ use crate::state::AppState;
 use crate::sway as ipc;
 use crate::windows::{HOME, WORKSPACE};
 
-/// How long after windows were told their sizes those are looked at, the last first: sway says nothing of one that stays
-/// smaller, and some take a while to do as they are told.
-const LOOKS: [Duration; 3] = [
-    Duration::from_secs(3),
-    Duration::from_secs(1),
-    Duration::from_millis(250),
-];
-/// And how long after a window's title, its focus or the like changed: a program that took a size of its own by itself says
-/// nothing of that either, and mostly changes one of them too.
-const LOOK_AFTER_EVENT: Duration = Duration::from_secs(1);
 /// How long a tab is kept for the window that comes after a small one (Discord's updater has a moment between the two), and how
 /// often it is seen meanwhile whether that program runs at all.
 const PASSING: Duration = Duration::from_secs(8);
@@ -510,8 +500,6 @@ struct Shell {
     /// Asked to end by their tab, which stays until they do.
     ending: HashSet<i64>,
     passing: Vec<Passing>,
-    /// When the windows' sizes are looked at next, the first last.
-    looks: Vec<Instant>,
 }
 
 impl Shell {
@@ -528,29 +516,21 @@ impl Shell {
             offered: HashSet::new(),
             ending: HashSet::new(),
             passing: Vec::new(),
-            looks: Vec::new(),
         }
     }
 
     fn run(mut self, heard: &Receiver<Say>) {
         loop {
-            let now = Instant::now();
-            // allow(product-polling): sway says nothing of a window's size nor of a program that ended without one; the first is
-            // looked at three times, the second for as long as a tab is kept for it.
-            let passing = (!self.passing.is_empty()).then(|| now + LOOK_AT_PASSING);
-            let what = match self.looks.last().copied().into_iter().chain(passing).min() {
-                None => heard.recv().map_err(RecvTimeoutError::from),
-                Some(at) => heard.recv_timeout(at.saturating_duration_since(now)),
+            // allow(product-polling): sway says nothing of a program that ended without a window. That is looked at for as long as
+            // a tab is kept for it.
+            let what = if self.passing.is_empty() {
+                heard.recv().map_err(RecvTimeoutError::from)
+            } else {
+                heard.recv_timeout(LOOK_AT_PASSING)
             };
             let mut next = match what {
                 Ok(what) => Some(what),
-                Err(RecvTimeoutError::Timeout) => {
-                    if self.looks.last().is_some_and(|at| *at <= Instant::now()) {
-                        self.looks.pop();
-                        self.look_at_sizes();
-                    }
-                    None
-                }
+                Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => return,
             };
             // Whatever waits is heard before any of it is acted on: a drag of what divides two panes says a lot.
@@ -620,10 +600,6 @@ impl Shell {
     fn heard(&mut self, kind: u32, event: &Value) {
         let change = event["change"].as_str().unwrap_or_default();
         let window = event["container"]["id"].as_i64();
-        let is_known = window.is_some_and(|window| self.programs.get(window).is_some());
-        if kind == ipc::EVENT_WINDOW && is_known && self.looks.is_empty() {
-            self.looks.push(Instant::now() + LOOK_AFTER_EVENT);
-        }
         match (kind, change) {
             (ipc::EVENT_BINDING, _) => {
                 if let Some(key) = key(event) {
@@ -669,6 +645,8 @@ impl Shell {
                     self.programs.fullscreen(window, mode != 0);
                 }
             }
+            // The OS compositor's own (sway-tabs.patch).
+            (ipc::EVENT_WINDOW, "size") => self.programs.took_size(&event["container"]),
             (ipc::EVENT_WINDOW, "focus") => {
                 let Some(window) = window else {
                     return;
@@ -762,23 +740,6 @@ impl Shell {
         let slug = window["sandbox_app_id"].as_str();
         let sandbox = slug.and_then(|slug| self.platform(slug));
         sandbox.is_some_and(|sandbox| tabs::awaits(&self.app, &sandbox))
-    }
-
-    /// How large the windows in sight are by now. One that fills the screen says nothing of its tab.
-    fn look_at_sizes(&mut self) {
-        let Ok(tree) = ipc::tree() else {
-            return;
-        };
-        for window in intentic_sway_ipc::windows(&tree) {
-            let is_full = window["fullscreen_mode"].as_i64().unwrap_or_default() != 0;
-            let (Some(id), Some(rect)) = (window["id"].as_i64(), Rect::of(window)) else {
-                continue;
-            };
-            if !is_full {
-                self.programs
-                    .sized(id, (rect.width, rect.height), &self.strips);
-            }
-        }
     }
 
     /// What is no sandbox's: the main window once it is asked for, a folder's window, and of the browser's engine a sign-in a
@@ -989,10 +950,7 @@ impl Shell {
                 self.programs.dragged(&intentic_sway_ipc::windows(&tree));
             }
         }
-        if self.programs.arrange(&self.strips, sway) {
-            let now = Instant::now();
-            self.looks = LOOKS.map(|after| now + after).to_vec();
-        }
+        self.programs.arrange(&self.strips, sway);
         let own = self.own.and_then(|window| self.programs.seen(window));
         let own = own.map(|(workspace, _)| workspace.clone());
         let is_news = {

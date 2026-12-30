@@ -16,7 +16,7 @@ import { fakeServiceProcesses } from "../processes/processes-slice.testing.js";
 import { handJobOver, openBackgroundJob } from "../agent/tools/jobs/background-jobs.js";
 import { portClaims } from "../agent/tools/jobs/port-owners.js";
 import { createPortForwards } from "./port-forwards.js";
-import { vetEndpoint } from "./port-vet.js";
+import { marksOf, seenOf, unambiguousListeners, vetEndpoint } from "./port-vet.js";
 import { createPortsRoutes } from "./ports.routes.js";
 import type { ListeningPort } from "./port-scan.js";
 import { createORPCClient } from "@orpc/client";
@@ -181,6 +181,49 @@ test("a runner's localhost forward follows both sockets of the same process", ()
     expect(vet(v4, { ...v6, socket: "c" }).socket).not.toBe(first.socket);
     expect(vet(v4, { ...v6, pid: 8 }).refused).toContain("Conflicting");
     expect(vet(v4, listening(3000, { pid: 7, host: "::1" })).refused).toContain("identified");
+});
+
+test("the sockets of one server are one destination: a process with several, SO_REUSEPORT workers, Docker's proxy per address family", () => {
+    const vet = (dial: "local" | "runner", ...rows: ListeningPort[]) => vetEndpoint(3000, rows, new Set(), new Set(), dial);
+    const worker = (pid: number, cwd = "/work/app") => listening(3000, { pid, socket: `worker-${pid}`, command: "bun serve.ts", cwd });
+    expect(vet("local", worker(7), worker(8)).socket).toBe("worker-7,worker-8");
+    expect(unambiguousListeners([worker(7), worker(8)])).toHaveLength(2);
+    expect(unambiguousListeners([worker(7), { ...worker(7), socket: "its second" }])).toHaveLength(2);
+    expect(vet("local", worker(7), worker(8, "/work/other")).refused).toContain("Conflicting");
+    expect(unambiguousListeners([worker(7), worker(8, "/work/other")])).toEqual([]);
+    const proxy = (pid: number, bind: string, inside: number, host: ListeningPort["host"]) =>
+        listening(3000, {
+            pid,
+            host,
+            socket: `proxy-${pid}`,
+            cwd: "/",
+            command: `/usr/bin/docker-proxy -proto tcp -host-ip ${bind} -host-port 3000 -container-ip 172.17.0.2 -container-port ${inside}`,
+        });
+    expect(vet("runner", proxy(7, "0.0.0.0", 80, "127.0.0.1"), proxy(8, "::", 80, "::1")).socket).toBe("proxy-7,proxy-8");
+    expect(vet("runner", proxy(7, "0.0.0.0", 80, "127.0.0.1"), proxy(8, "::", 81, "::1")).refused).toContain("Conflicting");
+});
+
+test("a forward made before is told its server is back, gone for now, or not to be served", () => {
+    const see = (...rows: ListeningPort[]) => seenOf(vetEndpoint(3000, rows, new Set(), new Set()));
+    const marks = (row: Partial<ListeningPort>) => marksOf({ cwd: "/work/app", ...row });
+    const shared = (a: Partial<ListeningPort>, b: Partial<ListeningPort>): number => marks(a).filter((mark) => marks(b).includes(mark)).length;
+    const vite = { command: "vite --port 3000 --token hunter2", session: "web-1" };
+    expect(JSON.stringify(marks(vite))).not.toContain("hunter2");
+    // The same command from another terminal, and the same terminal with another flag or a title of its own.
+    expect(shared(vite, { ...vite, session: "web-2" })).toBe(1);
+    expect(shared(vite, { ...vite, command: "next-server (v16.0.1)" })).toBe(1);
+    expect(shared(vite, { command: "postgres", session: "web-2" })).toBe(0);
+    expect(shared(vite, { ...vite, cwd: "/work/other" })).toBe(0);
+    // Containers share the engine's terminal and folder, and are told apart by what each publishes.
+    const container = (ip: string) => ({ command: `docker-proxy -proto tcp -host-ip 0.0.0.0 -host-port 3000 -container-ip ${ip} -container-port 80`, session: "panel-docker" });
+    expect(shared(container("172.17.0.2"), container("172.17.0.2"))).toBe(1);
+    expect(shared(container("172.17.0.2"), container("172.17.0.3"))).toBe(0);
+    const live = listening(3000, { pid: 7, socket: "one", cwd: "/work/app", ...vite });
+    expect(see(live)).toEqual({ socket: "one", marks: marks(vite), host: "127.0.0.1" });
+    expect(see()).toBe("absent");
+    // A runner that is away.
+    expect(seenOf(undefined)).toBe("absent");
+    expect(see(listening(3000, { pid: 9, socket: "two", command: "chrome --remote-debugging-port=3000" }))).toBe("refused");
 });
 
 // The daemon's own listeners, the loopback one included (it answers the whole API with no sign-in); and a DevTools port,

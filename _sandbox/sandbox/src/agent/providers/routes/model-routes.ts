@@ -16,7 +16,7 @@ import type { Model } from "@intentic/sandbox-contract/schemas/providers/provide
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
 import { publicAddress } from "../../../endpoints/address-credentials.js";
-import { anthropicSignIn, isDeepSeek, isMistral, parseHeaders, unversionedBase, versionedBase } from "../../../endpoints/endpoint-config.js";
+import { anthropicSignIn, isDeepSeek, isMistral, messagesRoot, parseHeaders, unversionedBase, versionedBase } from "../../../endpoints/endpoint-config.js";
 import { endpointModelId } from "../../../endpoints/endpoint-translator.js";
 import { type ModelEndpoint, modelEndpoint, type ModelEndpointDeps } from "../../../endpoints/model-endpoints.js";
 import type { TurnAllowance } from "../harness-credentials.js";
@@ -359,7 +359,7 @@ const endpointReach = async (
         return {
             wire: "anthropic-messages",
             via: "endpoint",
-            endpoint: { base: deepSeek ? `${DEEPSEEK_ROOT}/anthropic` : unversionedBase(config.baseUrl), path: "", token: signIn.token, ...opt("headers", declared) },
+            endpoint: { base: messagesRoot(config), path: "", token: signIn.token, ...opt("headers", declared) },
             model: resolved,
         };
     }

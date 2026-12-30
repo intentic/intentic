@@ -316,10 +316,79 @@ export const namedBy = (asked: string, text: string): boolean => {
     return known.includes("fix") && subject.length >= 2 && includes(subject);
 };
 
+// The same word in another of its forms, where a language changes the ending rather than adds one: "wersję" and "wersji".
+const sameRoot = (one: string, other: string): boolean => {
+    let shared = 0;
+    while (shared < one.length && one[shared] === other[shared]) {
+        shared += 1;
+    }
+    return one === other || (shared >= STEM && Math.max(one.length, other.length) - shared <= ENDING);
+};
+
 /** Whether two lines are about one thing: half the words of the shorter are in the other. Loose, for what must not be missed. */
-export const sameMatter = (one: string, other: string): boolean => {
+export const sameMatter = (one: string, other: string, same = sameWord): boolean => {
     const [short, long] = [wordsOf(one), wordsOf(other)].toSorted((a, b) => a.length - b.length) as [string[], string[]];
-    return short.length > 0 && short.filter((word) => long.some((known) => sameWord(known, word))).length * 2 >= short.length;
+    return short.length > 0 && short.filter((word) => long.some((known) => same(known, word))).length * 2 >= short.length;
+};
+
+// What says of a thing that it did not happen or still waits: a refusal, a failure, a remainder, a word to the reader, in the
+// five languages the app speaks. Wide on purpose, since it only lets stand what the sort has listed itself: ten English words
+// stood here for a day (2026-12-29), and "the pin isn't moved", "I skipped the second" and every reply in another language
+// left a task the reader had asked for off the card, with nothing said of it.
+const UNDONE_WORDS = [
+    String.raw`\p{L}+n['’]t|not|cannot|never|neither|none|fail(?:s|ed|ing|ure)?|unable|blocked|stuck|refused|rejected|skipp(?:ed|ing)|left|still|yet|remains?|remaining|pending|later|unfinished|incomplete|wait(?:s|ing)?|needs?|until|unless|please|try(?:ing)? again|(?:tell|ask) me|let me know|(?:your|up to) (?:you|call|turn|decision)`,
+    String.raw`nie|jeszcze|nadal|wciąż|dopiero|czeka\p{L}*|został[oay]?|brakuje|wymaga\p{L}*|potrzeb\p{L}+|proszę|daj znać|powiedz`,
+    String.raw`nicht|kein\p{L}*|noch|offen|fehl\p{L}+|gescheitert|leider|bitte|brauch\p{L}+|bleib\p{L}+|warte\p{L}*|sag\p{L}*`,
+    String.raw`nunca|aún|todavía|falta\p{L}*|fall[óa]\p{L}*|pendientes?|queda\p{L}*|espera\p{L}*|necesit\p{L}+|por favor|dime|avísame|no(?! longer)`,
+    String.raw`n['’]\p{L}+|ne|pas|jamais|encore|reste\p{L}*|manque\p{L}*|échou\p{L}+|échec|attend\p{L}*|besoin|faut|veuillez|dites?-moi`,
+].join("|");
+const UNDONE = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${UNDONE_WORDS})(?![\p{L}\p{N}])`, "iu");
+// One of several by its place, which names none of them: "The second failed: the API refused the key".
+const BY_PLACE = /\b(?:first|second|third|fourth|fifth|last|other|others|rest|(?:one|two|three|some|half|none) of)\b/iu;
+// A sentence that goes on about the thing the one before it named: "The pin: I looked at it. It isn't moved."
+const GOES_ON_ABOUT = /^(?:it|this|that|they|these|those|both|neither|which)\b/iu;
+
+// What a closing says, sentence by sentence: one that only goes on about the last stays with it, and a list item is read
+// with the words that open its list ("I couldn't finish two:").
+const accountsIn = (closing: string): string[] => {
+    const told: string[] = [];
+    let opener = "";
+    for (const line of closing.split("\n").filter((one) => one.trim() !== "")) {
+        const listed = LIST_ITEM.test(line);
+        const sentences = plain(line.replace(/^\s*#{1,6}\s+/u, "")).split(SENTENCES).filter((sentence) => sentence !== "");
+        for (const [index, sentence] of sentences.entries()) {
+            if (index > 0 && GOES_ON_ABOUT.test(sentence)) {
+                told.push(`${told.pop() ?? ""} ${sentence}`);
+            } else {
+                told.push(listed ? `${opener} ${sentence}`.trim() : sentence);
+            }
+        }
+        if (!listed) {
+            opener = /:\W*$/u.test(line) ? (sentences.at(-1) ?? "") : "";
+        }
+    }
+    return told;
+};
+
+// The words an item itself uses are taken out first: "refused" in "Switches hold a refused click silently" says nothing of
+// whether that was fixed. A plain no stays, since told again of the same thing it says that nothing changed.
+const NEGATES = /^(?:\p{L}+n['’]t|not|cannot|never|still|yet|nie|jeszcze|nadal|wciąż|nicht|kein\p{L}*|noch|nunca|no|aún|todavía|ne|pas|encore)$/iu;
+const saysUndone = (account: string, text: string): boolean => {
+    const own = new Set(text.toLowerCase().match(/[\p{L}\p{N}'’]+/gu));
+    return UNDONE.test(account.replaceAll(/[\p{L}\p{N}'’]+/gu, (word) => (own.has(word.toLowerCase()) && !NEGATES.test(word) ? "" : word)));
+};
+
+/**
+ * Whether a closing leaves an item its reader has already answered to be done after all: it says so of it, or gives the
+ * errand out again by its own verb ("Reload the editor to see it", never "you reloaded the editor"). `task` is one handed to
+ * the agent, which a reply on several may name by its place alone.
+ */
+export const leavesUndone = (closing: string, text: string, { task, errand }: { readonly task: boolean; readonly errand: boolean }): boolean => {
+    const [verb] = actionWords(text);
+    return accountsIn(closing).some((account) => {
+        const about = sameMatter(account, text, sameRoot);
+        return (about && errand && verb !== undefined && actionWords(account).includes(verb)) || ((about || (task && BY_PLACE.test(account))) && saysUndone(account, text));
+    });
 };
 
 // An item the card's own message quotes with no answer under it (web leftAnswers.ts `asked`).

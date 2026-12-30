@@ -23,6 +23,7 @@ import dev.intentic.app.R
 import dev.intentic.app.ui.LowColumn
 import dev.intentic.app.ui.SheetFrame
 import dev.intentic.app.ui.Ui
+import dev.intentic.app.ui.showOverSandbox
 
 /**
  * A sheet up from the bottom, as the web's phone menus are: a grabber, an optional heading, then rows of an icon, a
@@ -183,7 +184,7 @@ class Sheet(private val activity: Activity, heading: CharSequence?, private val 
             @Suppress("DEPRECATION")
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
-        dialog.show()
+        dialog.showOverSandbox(activity)
     }
 
     fun dismiss() = dialog.dismiss()

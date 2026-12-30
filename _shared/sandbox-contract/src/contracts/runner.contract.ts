@@ -242,8 +242,11 @@ export const runnerContract = {
     stopWatching: oc.input(z.object({ conversationId: z.string().min(1), watchId: z.string().optional() })).output(RunnerStoppedSchema),
     // Whether a port here may be previewed through the parent: something listens on it, reachable on loopback, and it is
     // not a browser's DevTools port. A refusal is answered, with the reason the parent's own forward would give, never
-    // thrown: a NOT_FOUND is only ever an older runner without the door.
-    vetPort: oc.input(PortParamSchema).output(z.object({ refused: z.string().optional(), socket: z.string().optional() })),
+    // thrown: a NOT_FOUND is only ever an older runner without the door. `absent` is the refusal of a port with nothing on
+    // it; `socket` and `marks` are what the parent knows a forwarded server by, over its restarts and not past them.
+    vetPort: oc
+        .input(PortParamSchema)
+        .output(z.object({ refused: z.string().optional(), absent: z.boolean().optional(), socket: z.string().optional(), marks: z.array(z.string()).optional() })),
     // The parent revoked a member's access (or everyone's): the picture sockets and tokens this runner's castd holds are
     // ended, as the parent's own are; the parent's netd already closed every view it carried for them.
     revoke: oc.input(RunnerRevokeSchema).output(OkSchema),

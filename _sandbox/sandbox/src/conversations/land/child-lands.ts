@@ -74,12 +74,21 @@ export const wakeParent = async (
 export const sayToParent = async (deps: ChildNewsDeps, parent: string, prompt: string): Promise<boolean> =>
     deps.conversations.running(parent) && (await wakeParent(deps, parent, prompt)) === "said";
 
+// When a booked re-run comes: at its instant, or, due already and kept back beside its siblings, once there is room.
+const rerunWhen = (rerun: { readonly at?: number | undefined; readonly room?: true }): string => {
+    if (rerun.room === true) {
+        return " as soon as there is room for it beside what already runs";
+    }
+    return rerun.at === undefined ? " shortly" : ` at ${new Date(rerun.at * 1000).toISOString().slice(11, 16)} UTC`;
+};
+
 /**
  * What a child's failure tells its parent when the sandbox booked a re-run of that same turn, so the parent neither
- * sends the task again nor hands it to another agent. `at` is when it fires, in epoch seconds, where one is known.
+ * sends the task again nor hands it to another agent. `at` is when it fires, in epoch seconds, where one is known;
+ * `room`, that it is due and waits for the fan-out budget (paused-children.ts rerunWaitsForRoom).
  */
-export const bookedRerunWords = (rerun: { readonly at?: number | undefined }, child?: string): string =>
-    `The sandbox runs this same turn again by itself${rerun.at === undefined ? " shortly" : ` at ${new Date(rerun.at * 1000).toISOString().slice(11, 16)} UTC`}, and its report reaches you when that ends: do not send it the task again or give the task to another agent meanwhile.${
+export const bookedRerunWords = (rerun: { readonly at?: number | undefined; readonly room?: true }, child?: string): string =>
+    `The sandbox runs this same turn again by itself${rerunWhen(rerun)}, and its report reaches you when that ends: do not send it the task again or give the task to another agent meanwhile.${
         child === undefined ? "" : ` To have it not run again, stop it (the stop tool, or \`agents stop ${child}\`), then decide yourself.`
     }`;
 

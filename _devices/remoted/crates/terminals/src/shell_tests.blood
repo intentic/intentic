@@ -21,15 +21,22 @@ test "a distro's shell is told its name beside what already crosses" {
 }
 
 test "a container name is one argument to docker in the chosen environment" {
-    for (environment, first) in [
-        (terminals.environments.Environment.Native, "/usr/bin/docker"),
-        (terminals.environments.Environment.Wsl("Ubuntu"), "wsl.exe|-d|Ubuntu|--|docker"),
+    for (environment, first, ends) in [
+        (terminals.environments.Environment.Native, "/usr/bin/docker", ""),
+        (terminals.environments.Environment.Wsl("Ubuntu"), "wsl.exe|-d|Ubuntu|--|docker", "-d|Ubuntu|--exec|docker|"),
     ] {
         let launch: Launch = docker_shell(environment, "Web_1.dev-2", .Some("/usr/bin/docker"), variables())?
         assert launch.title == "Web_1.dev-2" && launch.program == launch.args[0]
-        let given: str = "exec|-it|-e|TERM=xterm-256color|-e|COLORTERM=truecolor|Web_1.dev-2|sh|-c"
-        let script: str = "if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi"
-        assert std.text.join(launch.args, "|") == "${first}|${given}|${script}"
+        let given: str = "exec|-it|-e|TERM=xterm-256color|-e|COLORTERM=truecolor|-e|INTENTIC_CONTAINER_TERMINAL|Web_1.dev-2|sh|-c"
+        assert std.text.join(launch.args, "|") == "${first}|${given}|${CONTAINER_SHELL}"
+        // The distro's own shell reads the first one on its way.
+        assert !CONTAINER_SHELL.contains("$$") && !CONTAINER_SHELL.contains("\"")
+        launch.name_it("t-1")
+        assert launch.variables.get(CONTAINED) == .Some("t-1") && launch.variables.get(NAMED) == .None
+        assert launch.variables.get("WSLENV") == (if environment is .Native { .None } else { .Some("INTENTIC_CONTAINER_TERMINAL/u") })
+        let assert .Some(sweep) = launch.sweep
+        assert sweep.program == launch.program
+        assert std.text.join(sweep.args, "|") == "${ends}exec|-d|Web_1.dev-2|sh|-c|${SWEEP}|sh|t-1"
     }
 }
 

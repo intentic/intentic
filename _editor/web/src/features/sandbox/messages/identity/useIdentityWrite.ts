@@ -38,7 +38,9 @@ export const useIdentityWrite = (subject: Subject) => {
         });
         return ended?.state === `done`;
     };
-    return { busy, notice: work.failure, dismiss: work.dismiss, run };
+    // The write `notice` refuses, for the parts that share a subject and each say only their own.
+    const refused = computed(() => (work.failure.value === undefined ? undefined : work.operation.value?.tag));
+    return { busy, notice: work.failure, refused, dismiss: work.dismiss, run };
 };
 
 // Only this window may show a minted secret. The operation shares its status and failure, never its result.

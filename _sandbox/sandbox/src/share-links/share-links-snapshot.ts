@@ -5,12 +5,13 @@ import { SHARE_FILES_MAX } from "@intentic/api-contract/ingress";
 import { SHARE_CONVERSATION_ENTRY, type ShareLinkSource } from "@intentic/sandbox-contract/schemas/share-link";
 import type { SharePayload } from "@intentic/sandbox-contract/events/transcript";
 import { undefinedIfMissing } from "@intentic/base/errors";
-import { createIgnoreScope, type IgnoreScope } from "@intentic/workspace-ignore";
+import { compileGitignore, createIgnoreScope, type IgnoreScope } from "@intentic/workspace-ignore";
 import type { Services } from "../composition.js";
 import { redactStrings } from "../privacy/privacy-shield.js";
 import { BLOCK_REASON, blockByContent, blockByName, contentTypeOf } from "../public/public-files.js";
 import { stateRelPath } from "../state-paths.js";
 import { pickTurns } from "@intentic/sandbox-contract/share/turns";
+import { readDirents } from "../workspace/files/dir-reads.js";
 import { isUnder } from "../workspace/files/workspace-files-paths.js";
 import { nothingToShare, redactSecrets, shareTranscript } from "./share-payload.js";
 import { sharedPageText, sharedPictureBytes, shareSource } from "./share-sources.js";
@@ -132,18 +133,27 @@ const entryFile = async (root: string, scope: IgnoreScope, abs: string, entry: D
 
 const under = (parent: string, name: string): string => (parent === "" ? name : `${parent}/${name}`);
 
-const folderSnapshot = async (workspaceRoot: string, path: string): Promise<Snapshot> => {
-    const { real: root, isDirectory, workspaceRel } = await resolveSource(workspaceRoot, path);
-    if (!isDirectory) {
-        throw new SnapshotRefusal(`"${path}" is a file: share it as a file`);
+// Whether a .gitignore rule of the folder at `base` leaves out everything in `folder` (`dist/`, `dist/*`), rather than
+// some of it (`*.log`): it does when it leaves out a file nobody would name in a rule.
+const coversFolder = (rule: string, base: string, folder: string): boolean =>
+    compileGitignore(rule).ignores(`${base === "" ? folder : folder.slice(base.length + 1)}/any file at all`);
+
+// The .gitignore rules of every folder above the shared one, which hold inside it too. `picked` leaves out the ones that
+// cover it whole.
+const rulesAbove = async (workspaceRoot: string, folder: string, picked: boolean): Promise<IgnoreScope> => {
+    let scope = createIgnoreScope();
+    let base = "";
+    for (const name of folder.split("/")) {
+        const rules = (await readDirents(join(workspaceRoot, base)))?.gitignore?.split(/\r?\n/u);
+        const above = base;
+        scope = scope.layer(base, rules?.filter((rule) => !picked || !coversFolder(rule, above, folder)).join("\n"));
+        base = under(base, name);
     }
-    // Keep parent .gitignore rules that apply inside the selected folder, including those in the repository root.
-    let parents = createIgnoreScope();
-    let parent = "";
-    for (const name of workspaceRel.split("/")) {
-        parents = await parents.descend(join(workspaceRoot, parent), parent);
-        parent = under(parent, name);
-    }
+    return scope;
+};
+
+// A folder's files as a link carries them, under the rules above it.
+const folderFiles = async (root: string, workspaceRel: string, path: string, above: IgnoreScope): Promise<readonly SnapshotFile[]> => {
     const candidates: SnapshotFile[] = [];
     const visit = async (dir: string, shareRel: string, parentScope: IgnoreScope): Promise<void> => {
         const scope = await parentScope.descend(dir, shareRel === "" ? workspaceRel : `${workspaceRel}/${shareRel}`);
@@ -165,11 +175,22 @@ const folderSnapshot = async (workspaceRoot: string, path: string): Promise<Snap
             }
         }
     };
-    await visit(root, "", parents);
+    await visit(root, "", above);
     // A symlink can only duplicate an included regular file. Its name must not hide an ignored target,
     // a credential name or a text file whose contents would be refused under its real type.
     const included = new Set(candidates.map((file) => join(root, file.path)));
-    const files = candidates.filter((file) => file.from === "disk" && included.has(file.real));
+    return candidates.filter((file) => file.from === "disk" && included.has(file.real));
+};
+
+const folderSnapshot = async (workspaceRoot: string, path: string): Promise<Snapshot> => {
+    const { real: root, isDirectory, workspaceRel } = await resolveSource(workspaceRoot, path);
+    if (!isDirectory) {
+        throw new SnapshotRefusal(`"${path}" is a file: share it as a file`);
+    }
+    const kept = await folderFiles(root, workspaceRel, path, await rulesAbove(workspaceRoot, workspaceRel, false));
+    // A folder ignored as a whole, as a built site and the agent's records are, is shared because somebody picked it: only
+    // the rules that cover all of it are set aside, so what else is ignored in it still stays out.
+    const files = kept.length > 0 ? kept : await folderFiles(root, workspaceRel, path, await rulesAbove(workspaceRoot, workspaceRel, true));
     const first = files[0];
     if (first === undefined) {
         throw new SnapshotRefusal(`"${path}" holds no file that can be shared`);

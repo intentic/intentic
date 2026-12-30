@@ -39,6 +39,7 @@ import { rereadAsTurnsEnd } from "./turnEndRefresh";
 import { actionBusyIn, actionFailuresIn, COMMIT_SCOPE, dismissFailure, fileFailure, indexMoved, runBatch, runIndexMove } from "./actionRuns";
 import { chipCleared, chipLit, commitEndedIn, commitsEndedIn, type IndexMove, movesIn, readingReview, settledBy, showMoves, withMoves } from "./indexMoves";
 import { noteCommitted } from "./justCommitted";
+import { recordSessionCommit } from "./sessionCommits";
 
 rereadAsTurnsEnd();
 
@@ -195,6 +196,10 @@ const commitRepos = async (view: ViewScope, ...[groups, message, stageFirst, fac
                             result = run.result ?? result;
                             recorded ||= result.committed;
                             await applyCommitResult(group.repo, result, view);
+                            // Per repository, as git records it: one refused beside it leaves this commit owed its push.
+                            if (result.committed && face.chatId !== undefined && current()) {
+                                recordSessionCommit(face.chatId, [group.repo]);
+                            }
                         } finally {
                             if (current()) {
                                 // Its own answer carries the rows as they stand, so there is nothing to take off them.

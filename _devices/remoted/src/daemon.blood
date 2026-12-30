@@ -38,6 +38,8 @@ pub enum Feature { Screen, Sound, Camera }
 pub enum Told {
     /// A terminal asked for has started or not: it is in `remoted.work`'s channel.
     Opened
+    /// What a terminal left in a container is being ended there.
+    Swept
     /// What a terminal can be opened in here, `native` first.
     Environments { names: Vec<str> }
     /// What the tasks that show this computer's screens have to say.
@@ -73,6 +75,8 @@ pub linear struct Daemon {
     pub terminals: Vec<remoted.term.Terminal> = []
     /// Terminals being started: each keeps its name and its place.
     pub openings: Vec<remoted.term.Opening> = []
+    /// How many containers are still to be told to end what a terminal left in them.
+    pub sweeping: u64 = 0
     pub viewers: Vec<remoted.term.Viewer> = []
     pub calls: std.Map<reactor.Stream, remoted.http.Call> = std.Map.new<reactor.Stream, remoted.http.Call>()
     /// What a terminal can be opened in here, as it was last listed, and who waits to hear.

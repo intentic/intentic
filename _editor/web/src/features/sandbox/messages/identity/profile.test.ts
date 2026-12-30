@@ -156,6 +156,24 @@ describe(`the profile`, () => {
     });
 });
 
+it(`says a refused save in the section that made it, and not in the other one that shares the listing`, async () => {
+    const { api } = daemon({ ...UNLISTED, listing: { ...UNLISTED.listing, personal: false } }, (saved) => {
+        throw new Error(saved.listed === true ? `switch refused` : `mark refused`);
+    });
+    await mount({ render: () => [h(ProfileCard, { document: DOCUMENT }), h(DirectoryListing)] }, {}, api);
+    const said = () => [`[data-profile]`, `[data-listing]`].map((section) => /(?:switch|mark) refused/u.exec(field(section).textContent ?? ``)?.[0]);
+    await waitFor(() => expect(document.body.querySelector(`[data-listing-switch] input`)).not.toBeNull());
+    await press(`[data-listing-switch] input`);
+    await waitFor(() => expect(said()).toEqual([undefined, `switch refused`]));
+    // Opening a field puts away the profile's own refusal, not the switch's.
+    await press(`[data-profile-field="description"] [data-profile-value]`);
+    await waitFor(() => expect(document.body.querySelector(`[data-profile-editor]`)).not.toBeNull());
+    expect(said()).toEqual([undefined, `switch refused`]);
+    await press(`[data-profile-personal] input`);
+    await waitFor(() => expect(shown()).toContain(`mark refused`));
+    expect(field(`[data-listing]`).textContent).not.toContain(`refused`);
+});
+
 describe(`the directory switch`, () => {
     it(`keeps an in-flight switch on and locked when the reader reopens the page`, async () => {
         const saving = Promise.withResolvers<S2sListingView>();

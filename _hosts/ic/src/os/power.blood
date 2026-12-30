@@ -14,7 +14,6 @@ struct Supply {
     kind: str = ""
     scope: str = ""
     present: str = ""
-    online: str = ""
     capacity: str = ""
     status: str = ""
 }
@@ -66,7 +65,6 @@ fn read_supplies(paths: ic.os.Paths) -> Vec<Supply> needs { std.sys.Fs } {
             kind: value(folder, "type"),
             scope: value(folder, "scope"),
             present: value(folder, "present"),
-            online: value(folder, "online"),
             capacity: value(folder, "capacity"),
             status: value(folder, "status"),
         })
@@ -75,20 +73,6 @@ fn read_supplies(paths: ic.os.Paths) -> Vec<Supply> needs { std.sys.Fs } {
 }
 
 fn value(folder: str, name: str) -> str needs { std.sys.Fs } { (ic.files.text(ic.files.join(folder, name)) ?? "").trim() }
-
-/// Only allow a faster profile on a laptop when there is evidence of external power.
-pub fn on_battery(paths: ic.os.Paths) -> bool needs { std.sys.Fs } {
-    let supplies = read_supplies(paths)
-    if !supplies.any(is_battery) { return false }
-    if supplies.any({ s => is_battery(s) && s.status == "Discharging" }) { return true }
-    let wired = false
-    for s in supplies {
-        if s.kind == "Battery" || s.scope == "Device" || s.online == "" { continue }
-        if s.online == "1" { return false }
-        wired = true
-    }
-    wired || !supplies.any({ s => is_battery(s) && charging_of(s.status) == .Some(true) })
-}
 
 /// The battery and the charger as `ic os power status --json` shows them.
 pub fn read_status(paths: ic.os.Paths) -> std.json.Value needs { std.sys.Fs } { status_value(read_supplies(paths)) }

@@ -1,6 +1,7 @@
 // The strip's wiring, over the review and the push flow it reads: which commit the press asks for (this chat's origin,
-// staged first, under the drafted message or the reader's own), that it remembers what it committed, and that the push
-// goes through the one door every push does, from the shared tree. What it shows and when is shipStrip.test.ts's.
+// staged first, under the drafted message or the reader's own), and that the push goes through the one door every push
+// does, from the shared tree. What it shows and when is shipStrip.test.ts's; what it remembers of a commit,
+// shipStripCommits.test.ts's.
 import "@intentic/testing/dom";
 import type { RepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import { NO_ATTENTION } from "@intentic/sandbox-contract/models/agent-lanes";
@@ -35,8 +36,9 @@ const LANDED: RepoChanges = {
 };
 const repos = ref<RepoChanges[]>([]);
 const committing = ref<string[]>([]);
-// Answers as the commit run does: a passed commit leaves the branch one ahead and the session's files gone.
+// Answers as the commit run does: a passed commit leaves the branch one ahead and the session's files gone, and is counted.
 const commitRepos = jest.fn(async (..._asked: unknown[]) => {
+    recordSessionCommit(ID, [`root`]);
     repos.value = [{ ...LANDED, unstaged: [], origins: {}, remote: { ...LANDED.remote!, ahead: 1 } }];
     return true;
 });
@@ -52,7 +54,7 @@ jest.doMock(`../../../../models/changes/openChanges`, () => ({ openChanges: jest
 
 const { default: ChatShipStrip } = await import("./ChatShipStrip.vue");
 const { SHARED_SCOPE } = await import("../../../../app/workspaceScope");
-const { forgetSessionCommits, sessionCommitsOf } = await import("../../../../models/changes/sessionCommits");
+const { forgetSessionCommits, recordSessionCommit } = await import("../../../../models/changes/sessionCommits");
 
 const mount = mounting();
 const strip = (over: Partial<FleetAgent> = {}) => {
@@ -97,7 +99,6 @@ it(`commits this chat's files alone, staged first, under the drafted message, th
     const { press } = strip();
     await press(`Commit`);
     expect(commitRepos.mock.calls).toEqual([[SCOPED, `Add the strip`, true, { label: `Commit`, count: 1, chatId: ID }]]);
-    expect(sessionCommitsOf(ID)).toEqual({ root: 1 });
     await press(`Push`);
     expect(askSync).toHaveBeenCalledWith(`Push`, `1 commit`, [{ repo: `root`, pull: false, push: true }], SHARED_SCOPE);
 });

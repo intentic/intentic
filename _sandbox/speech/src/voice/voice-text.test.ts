@@ -82,6 +82,12 @@ describe("spokenFallback", () => {
         expect(speakableMarkdown(nested, "en")).toBe("Before. Code, 5 lines. After.");
     });
 
+    test("reads on past code written with three backticks inside one line, which opens no block", () => {
+        const reply = "Run this:\n\n```pnpm build```\n\nThen reload the page. Did the meters come back?";
+        expect(spokenFallback(reply, "en")).toEndWith("Then reload the page. Did the meters come back?");
+        expect(speakableMarkdown(reply, "en")).not.toContain("Code,");
+    });
+
     test("keeps how the reply opens and the question it ends on, and nothing a listener cannot use", () => {
         const said = spokenFallback(REPLY, "en");
         expect(said.startsWith("Done. The login form now rejects an empty password")).toBe(true);

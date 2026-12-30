@@ -39,6 +39,9 @@ const DOMINANT_SHARE = 0.5;
 // its own opening past it, dropping it entirely. Extras past this are counted, not dropped.
 const MAX_EXPANDED = 12;
 
+// Room for the names beside the project: a dozen or so, a tenth of the note.
+const MAX_SIBLING_CHARS = 160;
+
 // Manifests in the order they're believed; a directory carrying more than one is described by the first that actually
 // says something.
 const MANIFESTS = ["package.json", "pyproject.toml", "Cargo.toml", "composer.json", "go.mod", "build.gradle", "pom.xml"] as const;
@@ -467,6 +470,22 @@ const areaBlock = (area: MapArea, width: number, silent: ReadonlySet<string>): s
     ...(area.childrenOmitted > 0 ? [`      … and ${area.childrenOmitted} more in ${area.name}`] : []),
 ];
 
+// What else stands beside the project, by name while the names are few: a reader told not to list the root has them from
+// nowhere else. Of a long list as many as fit the line, and the rest counted, so it cannot push the project out of its map.
+const siblingsLine = (siblings: readonly string[]): string => {
+    const named: string[] = [];
+    let used = 0;
+    for (const name of siblings) {
+        used += name.length + 3;
+        if (used > MAX_SIBLING_CHARS) {
+            break;
+        }
+        named.push(`${name}/`);
+    }
+    const more = siblings.length - named.length;
+    return `Also under the workspace root: ${[...named, ...(more > 0 ? [`… and ${more} more`] : [])].join(", ")}`;
+};
+
 // Rendered to fit: purpose lines of the smallest areas shed first (a name and size still locate one), then whole small
 // areas; what's dropped is always counted, never silent.
 const render = (map: WorkspaceMap, exactPaths: string): string | undefined => {
@@ -487,7 +506,7 @@ const render = (map: WorkspaceMap, exactPaths: string): string | undefined => {
         "",
         `${project}, ${map.areas.length + map.omitted} areas`,
     ];
-    let tail = map.siblings.length > 0 ? ["", `Also under the workspace root: ${map.siblings.map((name) => `${name}/`).join(", ")}`] : [];
+    const tail = map.siblings.length > 0 ? ["", siblingsLine(map.siblings)] : [];
     const areas = new Map(map.areas.map((area) => [area.name, area]));
     const silent = new Set<string>();
     const formatted = (): string => {
@@ -496,10 +515,6 @@ const render = (map: WorkspaceMap, exactPaths: string): string | undefined => {
         return [...head, ...lines, ...(omitted > 0 ? [`  … and ${omitted} more`] : []), ...tail].join("\n");
     };
     let note = formatted();
-    if (note.length > MAX_NOTE_CHARS && tail.length > 0) {
-        tail = ["", `Also under the workspace root: ${map.siblings.length} other folders`];
-        note = formatted();
-    }
     const smallest = all.toSorted((left, right) => Number(left.said) - Number(right.said) || left.files - right.files);
     for (const area of smallest) {
         if (note.length <= MAX_NOTE_CHARS) {

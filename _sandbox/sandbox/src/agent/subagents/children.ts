@@ -69,7 +69,7 @@ import { type HeldChild, heldChildrenOf, mergeChild, noSuchChild, settleHeldChil
 import type { ResultSchema, ResultValue } from "./child-result.js";
 import { briefOf, isAnswer, opensWithBrief, takeBriefRead, withBrief } from "./starting/child-brief.js";
 import { resetRoomLineForTest, wakeParentUnstarted } from "./starting/child-room.js";
-import { admitAndStart, type StartedChildTurn } from "./starting/child-start.js";
+import { admitAndStart, type QueuedStart, type StartedChildTurn } from "./starting/child-start.js";
 import type { FirstRoom } from "./starting/child-room.js";
 import type { StartHold } from "./spawned-children.js";
 import { resetChildDiskRoomLineForTest } from "../run/placement/child-disk-room.js";
@@ -671,13 +671,13 @@ const runChildTurn = (
     turn: DrivenTurn,
     sent: ConversationTurn,
     where: WorkPlace,
-    holdStart?: (hold: BudgetHeld) => void,
+    queued?: QueuedStart,
 ): Promise<FirstRoom> =>
     new Promise((tell) => {
         void (async () => {
             let run: StartedChildTurn | undefined;
             try {
-                const outcome = await admitAndStart(services, kid, turn, sent, where, tell, holdStart);
+                const outcome = await admitAndStart(services, kid, turn, sent, where, tell, queued);
                 if (outcome === "held") {
                     // The lane now owns the original seat and task. Nothing has run to settle.
                     return;
@@ -925,6 +925,9 @@ const fileWaiting = (
 // child costs its parent's budgets exactly as a running one does, and refunds it if it never starts.
 type Seat = Extract<Awaited<ReturnType<typeof admitChildTurn>>, { readonly ok: true }>;
 
+// `spec`: what was asked or the owner re-pointed, never the account the budget placed it on (Placed), which is asked
+// again each time the start waits: kept on it, a start whose account ran out meanwhile was held or refused beside another
+// with room.
 type GovernedStart = ChildStart & { readonly spec: ChildSpawnSpec; readonly repointed?: ChildRun };
 
 // A start the governor let go, placed by the fan-out budget (fan-out-budget.ts), or held on its lane with its seat by
@@ -973,7 +976,7 @@ const holdOnLane = (services: Services, parent: ChildParent, start: GovernedStar
                 if ("wait" in gate) {
                     return gate;
                 }
-                const started = "refused" in gate ? { ok: false as const, message: gate.refused } : await startChild(services, parent, { ...start, spec: gate.spec });
+                const started = "refused" in gate ? { ok: false as const, message: gate.refused } : await startChild(services, parent, { ...start, reserved: { seat: start.seat, placed: gate } });
                 if (!started.ok && cancelled()) {
                     start.seat.release();
                     endUnstarted(services, start.id);
@@ -1037,13 +1040,14 @@ const waitForSeat = (
     return { ok: true, id: start.id, held: true, note: summary };
 };
 
-// Starts a child the gate let through: on the owner's pick when they re-pointed it (`repointed`), else as asked. `seat`
-// is the one a start the governor held kept while it waited; it is already counted on its lane.
+// Starts a child the gate let through: on the owner's pick when they re-pointed it (`repointed`), else as asked.
+// `reserved` is a start the governor held and let go: the seat it kept while it waited, already counted on its lane, and
+// where the budget placed it.
 const startChild = async (
     services: Services,
     parent: ChildParent,
     // `fromLine`: a start the seat line released, which goes back to the line rather than joining it again.
-    start: GovernedStart & { readonly seat?: Seat; readonly fromLine?: true },
+    { reserved, fromLine, ...start }: GovernedStart & { readonly reserved?: { readonly seat: Seat; readonly placed: Placed }; readonly fromLine?: true },
 ): Promise<ChildSpawnResult> => {
     const { asked, depth, id, repointed } = start;
     if (start.spec.provider !== asked.provider) {
@@ -1052,11 +1056,11 @@ const startChild = async (
             return { ok: false, message: refused };
         }
     }
-    const admitted = start.seat ?? (await admitChildTurn(services, parent.conversationId));
+    const admitted = reserved?.seat ?? (await admitChildTurn(services, parent.conversationId));
     if (!admitted.ok) {
-        return admitted.atOnce !== undefined && start.fromLine === undefined ? waitForSeat(services, parent, start, admitted.atOnce) : admitted;
+        return admitted.atOnce !== undefined && fromLine === undefined ? waitForSeat(services, parent, start, admitted.atOnce) : admitted;
     }
-    const governed = start.seat === undefined ? await governedStart(services, parent, start, admitted) : { spec: start.spec, note: undefined };
+    const governed = reserved?.placed ?? (await governedStart(services, parent, start, admitted));
     if ("ok" in governed) {
         return governed;
     }
@@ -1071,7 +1075,7 @@ const startChild = async (
             return { ok: false, message: placed.message };
         }
         // A held start its parent cancelled while this was placing it: the fresh record below would wipe the cancel.
-        if (start.seat !== undefined && calledOff(services.conversations, id)) {
+        if (reserved !== undefined && calledOff(services.conversations, id)) {
             return { ok: false, message: NOT_STARTED.cancelled };
         }
         const turn = drivenTurn(true);
@@ -1093,8 +1097,10 @@ const startChild = async (
         // Files under the parent's conversation, what `wait` matches; a held start's waiting row gives way to this one.
         openSpawnedChild(rosterHandle(services, parent.conversationId), childBirth(id, governed.spec, depth), true);
         record.turns = (services.conversations.holdings(CHILDREN).get(id)?.turns ?? 0) + 1;
-        const first = runChildTurn(services, id, parent.conversationId, record, turn, sent, dispatchOf(placed), (hold) =>
-            holdOnLane(services, parent, { ...start, seat: admitted }, { provider, model: start.spec.model }, hold));
+        const first = runChildTurn(services, id, parent.conversationId, record, turn, sent, dispatchOf(placed), {
+            spec: start.spec,
+            hold: (hold) => holdOnLane(services, parent, { ...start, seat: admitted }, { provider, model: start.spec.model }, hold),
+        });
         handedOff = true;
         keepChild(services, id);
         const costNote = placed.kind === "here" ? await spawnCheckoutCostNote(services, parent.conversationId, id, governed.spec) : undefined;
@@ -1230,20 +1236,20 @@ export const resumeHeldChild = async (services: Services, id: string, kid: Child
     if ("ok" in governed && !governed.ok) {
         await abandonChildStart(services, parentId, start, governed.message);
     } else if (!("ok" in governed)) {
-        await startAllowedWithSeat(services, parent, { ...start, spec: governed.spec }, seat);
+        await startAllowedWithSeat(services, parent, start, { seat, placed: governed });
     }
 };
 
 // A restored lane reservation is handed to its turn once the governor lets it go, or refunded on every failed exit.
-const startAllowedWithSeat = async (services: Services, parent: ChildParent, start: GovernedStart, seat: Seat): Promise<void> => {
+const startAllowedWithSeat = async (services: Services, parent: ChildParent, start: GovernedStart, reserved: { readonly seat: Seat; readonly placed: Placed }): Promise<void> => {
     try {
-        const started = await startChild(services, parent, { ...start, seat });
+        const started = await startChild(services, parent, { ...start, reserved });
         if (!started.ok) {
-            seat.release();
+            reserved.seat.release();
             await abandonChildStart(services, parent.conversationId, start, started.message);
         }
     } catch (error) {
-        seat.release();
+        reserved.seat.release();
         await abandonChildStart(services, parent.conversationId, start, errorMessage(error));
     }
 };

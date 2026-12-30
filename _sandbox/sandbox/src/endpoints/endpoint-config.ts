@@ -1,4 +1,4 @@
-import { keyProviderFor } from "@intentic/sandbox-contract/models/key-providers";
+import { DEEPSEEK_ROOT, keyProviderFor } from "@intentic/sandbox-contract/models/key-providers";
 import { releaseOf } from "@intentic/sandbox-contract/models/model-order";
 import type { EndpointConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 
@@ -35,6 +35,10 @@ export const isDeepSeek = (config: EndpointConfig): boolean => config.protocol =
 // Mistral's own API, on any of its hosts: it validates requests strictly and writes thinking its own way (mistral/).
 export const isMistral = (config: Pick<EndpointConfig, "baseUrl" | "protocol">): boolean =>
     config.protocol === "openai" && keyProviderFor(config.baseUrl)?.id === "mistral";
+
+// The root Claude Code appends /v1/messages to: the endpoint's own, except DeepSeek's, which has a path for that protocol
+// (api-docs.deepseek.com/quick_start/agent_integrations/claude_code). A runner's requests go there from here too.
+export const messagesRoot = (config: EndpointConfig): string => (isDeepSeek(config) ? `${DEEPSEEK_ROOT}/anthropic` : unversionedBase(config.baseUrl));
 
 /** Whether an endpoint is OpenRouter, whose API has more than OpenAI's shape: kinds in its list, and its own for pictures. */
 export const isOpenRouter = (config: Pick<EndpointConfig, "baseUrl">): boolean => new URL(versionedBase(config.baseUrl)).hostname === "openrouter.ai";

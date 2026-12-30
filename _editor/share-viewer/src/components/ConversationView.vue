@@ -6,7 +6,7 @@ import { SHARE_CONVERSATION_ENTRY, type ShareManifest } from "@intentic/sandbox-
 import { appCatalog } from "@intentic/web/app/i18n";
 import { computed, onMounted, ref, shallowRef } from "vue";
 import { useBlobUrls } from "../blobUrl";
-import { isHtmlPath } from "../frame/rewrite";
+import { isHtmlPath, targetOf } from "../frame/rewrite";
 import { useOpening } from "../opening";
 import type { ShareSession } from "../session";
 import PrimaryButton from "./PrimaryButton.vue";
@@ -31,7 +31,7 @@ const FRAME_SRC = `/frame.html`;
 
 const show = async (): Promise<void> => {
     broken.value = false;
-    await open(manifest.files);
+    await open(() => manifest.files);
     if (state.value.phase !== `ready`) {
         return;
     }
@@ -68,7 +68,7 @@ const host = {
             const bytes = files.get(path);
             if (bytes !== undefined) {
                 // `*`: the frame's origin is opaque; it takes only its parent's first message.
-                frame.contentWindow?.postMessage({ entry: path, files: [{ path, type: `text/html`, bytes }] }, `*`);
+                frame.contentWindow?.postMessage({ entry: targetOf(path), files: [{ path, type: `text/html`, bytes }] }, `*`);
             }
         },
     },

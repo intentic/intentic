@@ -293,6 +293,9 @@ pub(super) fn keep_trust(paths: &Paths, slug: &str, on: bool) -> crate::util::Re
     )
 }
 
+/// Why a line that needs a microVM is not started when dockerd did not answer.
+const UNSAID: &str = "Docker did not say whether it has the runtime for one";
+
 /// How long dockerd may take to list its runtimes.
 const RUNTIMES_LIMIT: Duration = Duration::from_secs(10);
 
@@ -304,15 +307,18 @@ pub fn has_kata(runtimes: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Whether dockerd has the `kata` runtime; false on any failure, and asked once per run.
-pub fn kata_available() -> bool {
+/// Whether dockerd has the `kata` runtime, asked once per run. None where it did not say, which is no word that it has none.
+pub fn kata_available() -> Option<bool> {
     static ASKED: OnceLock<bool> = OnceLock::new();
-    *ASKED.get_or_init(|| {
+    if let Some(known) = ASKED.get() {
+        return Some(*known);
+    }
+    let there =
         crate::docker::capture_bounded(&["info", "--format", "{{json .Runtimes}}"], RUNTIMES_LIMIT)
             .ok()
             .filter(|ran| !ran.timed_out && ran.code == Some(0))
-            .is_some_and(|ran| has_kata(&ran.stdout))
-    })
+            .map(|ran| has_kata(&ran.stdout))?;
+    Some(*ASKED.get_or_init(|| there))
 }
 
 /// Which runtime a sandbox's run line gets.
@@ -360,7 +366,11 @@ pub fn sandbox_run(argv: Vec<String>) -> crate::util::Result<Vec<String>> {
     }
     let policy = current();
     // Container isolation needs no Docker runtime probe, but still gets the desktop policy below.
-    let kata = policy.isolation != Isolation::Container && kata_available();
+    let kata = if policy.isolation == Isolation::Container {
+        Some(false)
+    } else {
+        kata_available()
+    };
     static SAID: AtomicBool = AtomicBool::new(false);
     let first = !SAID.swap(true, Ordering::SeqCst);
     #[cfg(target_os = "linux")]
@@ -377,7 +387,7 @@ pub fn sandbox_run(argv: Vec<String>) -> crate::util::Result<Vec<String>> {
         }
         Decision::Runc
     } else {
-        vm_runtime(&argv, &policy, kata)
+        vm_runtime(&argv, &policy, kata.unwrap_or(false))
     };
     let argv = match decision {
         Decision::Runc if own_kernel => argv,
@@ -394,6 +404,11 @@ pub fn sandbox_run(argv: Vec<String>) -> crate::util::Result<Vec<String>> {
             with_kata(&argv)
         }
         Decision::Refuse(why) => {
+            let why = if kata.is_none() {
+                UNSAID.to_string()
+            } else {
+                why
+            };
             crate::util::bail!(
                 "This sandbox requires a Kata microVM (isolation: {}), but {why}. Refusing to start it as a host container.",
                 policy.isolation.word()

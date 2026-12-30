@@ -1,6 +1,7 @@
 import type { Services } from "../../composition.js";
 import { turnRunOf } from "../../conversations/actor/conversation-holdings.js";
 import { ROSTER } from "../../conversations/actor/subagent-roster.js";
+import { bookedRerunWords } from "../../conversations/land/child-lands.js";
 import { onRerunGone } from "../run/turn/holds/rerun-gone.js";
 import { CHILDREN, keepChild, settleChild } from "./child-records.js";
 import { stoppedWords } from "@intentic/sandbox-contract/events/child-news";
@@ -65,4 +66,17 @@ export const pauseChild = (services: Services, childId: string, parent: string, 
     // nobody is left to tell.
     const current = (): boolean => row?.status === "paused" && roster.get(childId) === row && services.conversations.holdings(CHILDREN).get(childId) === kid;
     onRerunGone(services.conversations, childId, current, () => lapse(services, childId, parent, kid, wall, pausedRun));
+};
+
+/**
+ * A paused child whose re-run is due and which the fan-out budget keeps back (fan-out-budget.ts claimChildResume): its row
+ * says what it waits for, no longer the hour it was booked for, which has passed.
+ */
+export const rerunWaitsForRoom = (services: Pick<Services, "conversations">, childId: string): void => {
+    const row = services.conversations.holdings(ROSTER).get(childId);
+    if (row?.status !== "paused") {
+        return;
+    }
+    const error = [row.wall, bookedRerunWords({ room: true }, childId)].filter(Boolean).join(" ");
+    noteSpawnedChild(services.conversations, childId, { status: "paused", summary: `Paused, not finished. ${error}`, error });
 };

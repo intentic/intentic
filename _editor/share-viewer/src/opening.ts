@@ -41,10 +41,13 @@ const openAll = async (
     return out;
 };
 
+// Which files a view needs. One that reads a file to learn it (a Markdown file's pictures) can fail at that too.
+type Needed = () => readonly ShareManifestFile[] | Promise<readonly ShareManifestFile[]>;
+
 // A view's opening state, restarted by `open` and abandoned when the view goes.
 export interface ViewOpening {
     readonly state: Ref<Opening>;
-    readonly open: (files: readonly ShareManifestFile[]) => Promise<void>;
+    readonly open: (needed: Needed) => Promise<void>;
 }
 
 export const useOpening = (session: ShareSession): ViewOpening => {
@@ -53,12 +56,12 @@ export const useOpening = (session: ShareSession): ViewOpening => {
     onBeforeUnmount(() => {
         generation += 1;
     });
-    const open = async (files: readonly ShareManifestFile[]): Promise<void> => {
+    const open = async (needed: Needed): Promise<void> => {
         generation += 1;
         const mine = generation;
         state.value = { phase: `opening`, done: 0, total: 0 };
         try {
-            const bytes = await openAll(session, files, (done, total) => {
+            const bytes = await openAll(session, await needed(), (done, total) => {
                 if (mine === generation) {
                     state.value = { phase: `opening`, done, total };
                 }

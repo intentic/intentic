@@ -142,7 +142,7 @@ test("the entries are every route that resolves now: the translator's pools sign
 
 test("OpenCode keeps DeepSeek tool history behind the shield and advertises vision only on Flash", () => {
     const models = [{ id: "deepseek-flash", acceptsImages: true, efforts: ["low", "high", "max"] }, { id: "deepseek-v4-pro", acceptsImages: false }];
-    const route = entry({ ...LAB, base: "https://api.deepseek.com", models });
+    const route = entry({ ...LAB, base: "https://api.deepseek.com", vendor: "deepseek", models });
     const provider = routeProviderConfig([{ ...route, gateway: "http://shield.test" }])[route.id];
     expect(provider).toMatchObject({
         settings: { baseURL: "http://shield.test/v1" },
@@ -153,7 +153,11 @@ test("OpenCode keeps DeepSeek tool history behind the shield and advertises visi
         },
     });
     expect(provider?.models?.["deepseek-flash"]?.variants?.at(-1)).toEqual({ id: "max", body: { reasoning_effort: "max" } });
-    expect(routeProviderConfig([{ ...route, base: "https://gateway.test" }])[route.id]?.compatibility).toBeUndefined();
+    // On a runner the address is its parent's, and the vendor is still DeepSeek.
+    expect(routeProviderConfig([{ ...route, base: "http://127.0.0.1:4096/parent-models/work" }])[route.id]?.compatibility).toEqual(provider?.compatibility);
+    // The same models behind somebody's gateway are that gateway's.
+    const { vendor: _vendor, ...gateway } = route;
+    expect(routeProviderConfig([{ ...gateway, base: "https://gateway.test" }])[route.id]?.compatibility).toBeUndefined();
     expect(routeSignature([route])).not.toBe(routeSignature([{ ...route, models: models.map((model) => ({ ...model, acceptsImages: false })) }]));
 });
 

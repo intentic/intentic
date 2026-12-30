@@ -77,6 +77,22 @@ test "the others give way to the game and its memory is kept" {
     assert !profile(Front { slug: "games", container: ID }, ic.os.games.Choices { full_power: true }, false)
 }
 
+/// A gaming laptop takes more than its charger gives, and its battery makes up the rest: it says so while it is plugged in.
+test "a laptop that is plugged in is on mains though its battery runs down" {
+    provide { ic.fake.Device } {
+        let front = Front { slug: "games", container: ID, fills: true }
+        let supplies = here().power_supplies()
+        assert !machine(here(), front).on_battery
+        ic.fake.file("$supplies/BAT0/type", "Battery\n")
+        ic.fake.file("$supplies/BAT0/status", "Discharging\n")
+        ic.fake.file("$supplies/AC/type", "Mains\n")
+        ic.fake.file("$supplies/AC/online", "0\n")
+        assert machine(here(), front).on_battery
+        ic.fake.file("$supplies/AC/online", "1\n")
+        assert !machine(here(), front).on_battery
+    }
+}
+
 test "an untouched desktop stays idle and screen options never imply priority" {
     let full = Front { slug: "games", container: ID, fills: true, screen: "DP-1", window: 12 }
     let has = Machine { memory: 32_000_001_024 }

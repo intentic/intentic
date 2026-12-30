@@ -71,6 +71,14 @@ watch([address, added], ([to, id], [before]) => {
         emit(`done`, id);
     }
 });
+// The new contact is read before the send has ended, which takes the box away: its words go with the send all the same.
+const request = async (note: string): Promise<void> => {
+    const sent = composer.value?.sent;
+    const ended = await send(note);
+    if (ended?.state === `done`) {
+        sent?.();
+    }
+};
 // A directory card picked: its address goes in the field as if typed, and the note is the next thing to write, with whom
 // it is to and what they say of themselves still in sight.
 const picked = ref<S2sDirectoryHit>();
@@ -135,7 +143,7 @@ const onEnter = (): void => {
                 </Row>
             </RowGroup>
             <template v-else-if="requestable && address !== undefined">
-                <RequestComposer v-if="manages" ref="composer" :key="address" :address="address" :to="to" :sending="sending" :notice="notice" @send="send" />
+                <RequestComposer v-if="manages" ref="composer" :key="address" :address="address" :to="to" :sending="sending" :notice="notice" @send="request" />
                 <RowNote v-else variant="empty">{{ t(`sandbox.messages.add.maintainersOnly`) }}</RowNote>
             </template>
             <!-- Not before the contacts are read: until then each one that already is a contact would be offered as new. -->

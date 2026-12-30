@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { repoRoot } from "@intentic/constants/node";
 import { modeForRate, modeForSize, recommendedOf, resolutionsOf, sameMode, scalesFor, screenNameOf } from "./displayCard";
 import { example, GOLDEN } from "./golden.testing";
 
@@ -36,6 +39,13 @@ it(`holds what a screen shows now though it lists it nowhere, never as the one r
     expect(recommendedOf(custom)).toBe(`3840x2160`);
     expect(recommendedOf({ ...custom, modes: [] })).toBeUndefined();
     expect(scalesFor(1.333)).toEqual([1, 1.25, 1.333, 1.5, 1.75, 2]);
+});
+
+// Sway draws the nearest size the cursor theme holds, unscaled: with none at 40 px, the pointer at 125% was smaller than at 100%.
+it(`has a pointer drawn at every size the picker offers`, () => {
+    const build = readFileSync(join(repoRoot(import.meta.url), `_hosts/os/cursors/build.py`), `utf8`);
+    const drawn = /^SIZES = \((.+)\)$/mu.exec(build)?.[1]?.split(`,`).map(Number);
+    expect(drawn).toEqual(expect.arrayContaining(scalesFor(null).map((scale) => 32 * scale)));
 });
 
 it(`picks another size at the rate the screen runs at where it can, else the size's fastest, and another rate in the same size`, () => {

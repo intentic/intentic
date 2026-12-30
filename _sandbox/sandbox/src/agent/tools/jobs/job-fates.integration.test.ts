@@ -279,6 +279,15 @@ describe("a turn's ending, over a real job", () => {
         expect(claims.get(old)).toEqual({ uncertain: true });
         expect(claims.get(moved)?.job?.jobId).toBe(job.id);
         expect(card("conv-fate-late", job.id)?.ports).toEqual([47_174]);
+
+        // Whose it is cannot be told, so the card keeps what it last knew; the owner's own terminal says it is theirs.
+        const unknown = { port: 47_174, host: "127.0.0.1" as const, forwardable: true };
+        expect((await reattributeHandedPorts({ conversations: actors, logger }, [unknown])).get(unknown)).toEqual({ uncertain: true });
+        expect(card("conv-fate-late", job.id)?.ports).toEqual([47_174]);
+        const theirs = { ...unknown, session: "web-1", pane: leader + 1 };
+        expect((await reattributeHandedPorts({ conversations: actors, logger }, [theirs])).get(theirs)).toBeUndefined();
+        expect(card("conv-fate-late", job.id)?.ports).toEqual([]);
+        await reattributeHandedPorts({ conversations: actors, logger }, [moved]);
         expect(portlessHandedJobs(actors).map((entry) => entry.id)).not.toContain(job.id);
     });
 

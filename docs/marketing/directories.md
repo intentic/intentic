@@ -12,19 +12,9 @@ a link and making the name resolvable.
 
 ## The URL we submit
 
-**`https://intentic.dev/` for developer-tool listings; `https://intentic.dev/desk/` for anything aimed at people
-who do not write code.** Decided 2026-09-16 for `/`, revised 2026-09-19 when `/desk/` became a page of its own.
-
-Until then `/desk` was the light skin's front door: the home page word for word, `noindex`, the worst available
-target for an inbound link (it could not rank, and the equity did not reach `/` either). It is now the product
-page of **intentic desk** (`_site/site/src/pages/desk.astro`, `DeskLanding.astro`): its own title, description,
-copy, screenshots, FAQ and `SoftwareApplication`, indexed, in the sitemap, canonical to itself. The two pages
-share the shell and nothing search would read as a duplicate. Every directory in this file is a developer-tool
-directory, so the URL for all of them stays `/`; a general-software or productivity listing, if one is ever worth
-having, takes `/desk/` and the desk copy, not this file's.
-
-`https://intentic.dev/?variant=desk` still works (the pre-paint script honours `?variant=`), but it now only
-changes the skin: the words on `/` are the developer's whichever way it is lit. Do not hand it out.
+**`https://intentic.dev/`, for every listing.** Decided 2026-09-16. A second page for people who do not write code,
+`/desk/`, stood from 2026-09-19 until 2026-12-13, when the owner dropped it for one product and one landing page. Its
+address redirects to `/`: a listing that still carries it lands right, and none should be filed with it.
 
 ## Canonical listing copy
 
@@ -323,8 +313,7 @@ First comment, posted immediately after submitting:
 
 Preparation only. Nothing was filed: see "What the owner has to do" for why.
 
-- **Decided the submission URL is `https://intentic.dev/`**, not `/desk`, and recorded the reasoning above so
-  the question does not get re-opened. `desk.astro` was not touched.
+- **Decided the submission URL is `https://intentic.dev/`**, not `/desk`.
 - **Re-verified every target** against the live sites, dropped the ones that have since gone paid or 404, and
   added Tier A's LinkedIn and SourceForge rows and Tier B's LibHunt, Indie Hackers, opensource.builders and
   TinyLaunch rows.

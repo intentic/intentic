@@ -38,7 +38,7 @@ pub fn run(json: bool) -> Result<()> {
         standing,
         health: super::read_json(&paths.health()),
         policy: policy::current(),
-        kata: policy::kata_available(),
+        kata: policy::kata_available().unwrap_or(false),
         trials,
     });
     if json {

@@ -46,13 +46,13 @@ export const forwardRunnerPort = async (
 ): Promise<{ previewUrl?: string }> => {
     assertMayPreview(services, caller, runner);
     await assertEnrolled(services.runners, runner);
-    const { refused, socket } = await actOnRunner(services.runnerHub, runner, "previews of its ports", (client) => client.vetPort({ port }));
+    const { refused, socket, marks } = await actOnRunner(services.runnerHub, runner, "previews of its ports", (client) => client.vetPort({ port }));
     if (refused !== undefined) {
         throw new ORPCError("BAD_REQUEST", { message: `On the runner "${runner}": ${refused}` });
     }
     if (socket === undefined) {
         throw new ORPCError("BAD_REQUEST", { message: "This runner cannot identify its listening socket. Update the runner to preview this port." });
     }
-    const url = urlOf(services.portForwards.forwardRunner(runner, port, socket));
+    const url = urlOf(services.portForwards.forwardRunner(runner, port, { socket, marks }));
     return url === undefined ? {} : { previewUrl: url };
 };

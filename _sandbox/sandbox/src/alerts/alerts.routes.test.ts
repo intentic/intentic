@@ -98,6 +98,28 @@ test("a reply requires the raiser's live X account and the exact post on the car
     });
 });
 
+// What the browser router answers for an account another conversation has open: a sentence, and no page ever hears the call.
+test("a browser another conversation holds raises no card, and a reply it stops is said as not sent", async () => {
+    const held: RpcMessage = {
+        result: { isError: true, content: [{ type: "text", text: 'x: conversation "otter" has this account\'s browser open.' }] },
+    };
+    const context = turn("canoe");
+    const busy = routesOver({ close: nothing, handle: async () => held });
+    await expect(call(busy.routes.raise, DIRECT, { context })).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: expect.stringContaining('conversation "otter"'),
+    });
+    expect(busy.alerts.list().alerts).toEqual([]);
+
+    const answers = [result({ state: "ready" }), held];
+    const { routes } = routesOver({ close: nothing, handle: async () => answers.shift() });
+    const { id } = await call(routes.raise, DIRECT, { context });
+    await call(routes.answer, { id, answer: { kind: "send", text: "first" } }, { context: PERSON });
+    expect(await call(routes.wait, { id, seconds: 1 }, { context })).toMatchObject({
+        outcome: { ok: false, words: expect.stringMatching(/^Reply not sent/u) },
+    });
+});
+
 test("only the conversation that raised an alert waits on it or closes it", async () => {
     const { routes } = routesOver();
     const { id, conversationId } = await call(routes.raise, RAISE, { context: turn("canoe") });

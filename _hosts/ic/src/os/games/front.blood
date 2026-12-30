@@ -95,7 +95,7 @@ fn machine(paths: ic.os.Paths, front: Front) -> Machine needs { std.sys.Fs } {
     Machine {
         memory: memory_in(ic.files.text(paths.at("/proc/meminfo")) ?? ""),
         regions: ic.os.devices.gpu_memory.shares(ic.files.text(ic.os.cgroups.on_disk(paths, "/dmem.capacity")) ?? ""),
-        on_battery: ic.os.power.on_battery(paths),
+        on_battery: ic.os.rest.charge(paths).on_battery,
         others: others(paths, front.container),
     }
 }
@@ -402,7 +402,7 @@ pub fn keep_first(hubs: std.sync.Channel<ic.os.events.Hub>, paths: ic.os.Paths, 
     let .Ok(hub) = try hubs.recv() else { return }
     defer ic.os.events.Events.close(move hub)
     let sway: Vec<ic.os.sway.Listening> = []
-    provide { std.sys.Env.Fixed(vars.clone()) } { kept_first(mut hub, mut sway, paths, stops) }
+    provide { std.sys.Env.Fixed(move vars) } { kept_first(mut hub, mut sway, paths, stops) }
     for one in move sway { ic.os.sway.Listening.stop(move one, mut hub) }
 }
 

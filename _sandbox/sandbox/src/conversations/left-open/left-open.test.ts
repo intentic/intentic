@@ -527,6 +527,70 @@ describe("the next list after a reply", () => {
         }
     });
 
+    // For a day (2026-12-29) only ten English words told an unfinished task from a finished one, and the rest went unsaid.
+    test.each([
+        ["not done, in other words", stacks.text, "The pin is moved. The stack descriptions aren't rewritten: they need a new field first."],
+        ["skipped", stacks.text, "The pin is moved. I skipped the stack descriptions, which start from a field that isn't there."],
+        ["named, then spoken of", stacks.text, "The pin is moved. As for each stack description: I looked at it. It has to wait for the new field."],
+        ["named by its place alone", stacks.text, "The first is in. The second failed: the API refused the key."],
+        ["listed under what did not work", pin.text, `I couldn't finish one of them:\n- ${pin.text}`],
+        ["told again as it stood", "The stack list isn't sorted", "The pin is moved. The stack list isn't sorted: I ran out of time."],
+        ["another language", "Przesuń przypiętą wersję rozszerzenia", "Nie przesunąłem przypiętej wersji rozszerzenia, bo rejestr milczy."],
+    ])("a task taken up that the reply says was not done stays open: %s", async (_how, text, closing) => {
+        const task = item(text, "work");
+        const { deps, recorded } = harness(earlier(task), [{ kind: "work", text }]);
+        await onRunSettled(deps, settledOf(closing, { said: wanted(task) }));
+        expect(recorded[0]?.items).toEqual([task]);
+    });
+
+    test.each([
+        "Both are in, and the site builds.",
+        "The demo site's pinned extension version is moved. I didn't run the whole suite.",
+        "The demo site no longer has its pinned extension version from October.",
+        "Everything is done:\n- moved the demo site's pinned extension version\n- checked the page, which needed nothing",
+    ])("one the reply shows done does not come back out of the answers: %s", async (closing) => {
+        const refused = item("Skills switches hold a refused click silently", "work");
+        const { deps, recorded } = harness(earlier(pin, refused), [pin, refused].map(({ text }) => ({ kind: "work", text })));
+        await onRunSettled(deps, settledOf(`${closing}\nSkills switches now say why they refused a click.`, { said: wanted(pin, refused) }));
+        expect(recorded).toEqual([undefined]);
+    });
+
+    const was = (text: string, pick: "done" | "skip") => conversationEntry({ leftOpenAnswered: [{ text, pick }] });
+    const next = async (entry: PersistedAgent, sorted: Sorted, closing: string) => {
+        const { deps, recorded } = harness(entry, sorted);
+        await onRunSettled(deps, settledOf(`${closing}\n\n## Still open\n- The old logo.`));
+        return recorded[0]?.items.map(({ text }) => text);
+    };
+
+    test("an errand done once is given out again where the reply orders it anew or says it is not done", async () => {
+        const reload = "Reload the editor";
+        const sorted: Sorted = [{ kind: "owner", text: reload }];
+        expect(await next(was(reload, "done"), sorted, "I changed the theme too. Reload the editor to see it.")).toEqual([reload]);
+        expect(await next(was(reload, "done"), sorted, "The editor isn't reloaded yet.")).toEqual([reload]);
+        expect(await next(was(reload, "done"), sorted, "You reloaded the editor, so both changes show.")).toBeUndefined();
+    });
+
+    test("a secret turned down stays down while the reply only mentions it, as any other thing does", async () => {
+        const text = "Provide the sudo password for rog";
+        const mentioned = "The caches on rog need your sudo password. Tell me when one suits you.";
+        expect(await next(was(text, "skip"), [{ kind: "secret", text }], mentioned)).toBeUndefined();
+        expect(await next(was(text, "skip"), [{ kind: "secret", text }], "Can you give me the sudo password for rog after all?")).toEqual([text]);
+    });
+
+    test("the last answer to a thing is the one that counts: turned down once, taken up later, and not done", async () => {
+        const again = "Stream the Excel export";
+        const answers = [{ text: "Stream the Excel export instead of building it in memory", pick: "skip" as const }, { text: again, pick: "do" as const }];
+        const entry = conversationEntry({ leftOpenAnswered: answers });
+        expect(await next(entry, [{ kind: "work", text: again }], "The Excel export is still built in memory.")).toEqual([again]);
+    });
+
+    test("an offer turned down comes back where the reply asks about it outright, filed as work or not", async () => {
+        const again = "Stream the Excel export";
+        const entry = was("Stream the Excel export instead of building it in memory", "skip");
+        expect(await next(entry, [{ kind: "work", text: again }], "The report ran out of memory twice. Want me to stream the export after all?")).toEqual([again]);
+        expect(await next(entry, [{ kind: "work", text: again }], "The Excel export is still built in memory.")).toBeUndefined();
+    });
+
     test("a fresh question survives a repeated Done errand, even when it has a new explanation", async () => {
         const remove = "Delete the test secret on the Secrets page";
         const { deps, recorded } = harness(conversationEntry({ leftOpenAnswered: [{ text: remove, pick: "done" }] }), [

@@ -1,8 +1,9 @@
 import { within } from "@intentic/base/async";
 import type { Services } from "../../../composition.js";
+import { opt } from "../../../opt.js";
 import type { ConversationTurn } from "../../../seams/turn-starter.js";
 import type { WorkPlace } from "../../../workload/resource-budget.js";
-import type { ChildRecord, DrivenTurn } from "../children.js";
+import type { ChildRecord, ChildSpawnSpec, DrivenTurn } from "../children.js";
 import { spentAsked } from "../child-listing.js";
 import { runsAs } from "../child-spec.js";
 import { CHILDREN } from "../child-records.js";
@@ -93,21 +94,29 @@ const STALE_ADMISSION_MS = 30_000;
 const cancelled = (services: Services, childId: string, kid: ChildRecord, turn: DrivenTurn): boolean =>
     turn.cancelled || services.conversations.holdings(CHILDREN).get(childId) !== kid;
 
-// A queued start can return to its lane. A follow-up already belongs to a conversation and can only
-// report a refusal to its parent. In both cases the allowance may have changed during the wait.
+/** A start that can go back to its lane: what it was asked to run on, without the account the budget placed it on, and
+ *  the way back. */
+export interface QueuedStart {
+    readonly spec: ChildSpawnSpec;
+    readonly hold: (hold: BudgetHeld) => void;
+}
+
+// A queued start is placed afresh, on another account where the one it had ran out meanwhile, or returns to its lane. A
+// follow-up already belongs to a conversation and can only report a refusal to its parent. In both cases the allowance
+// may have changed during the wait.
 const afterMemoryWait = async (
     services: Services,
     kid: ChildRecord,
     turn: DrivenTurn,
     sent: ConversationTurn,
-    holdStart?: (hold: BudgetHeld) => void,
+    queued: QueuedStart | undefined,
 ): Promise<{ sent: ConversationTurn } | { refused: string } | "held"> => {
     const childId = sent.conversationId;
-    if (holdStart === undefined) {
+    if (queued === undefined) {
         const spent = await spentAsked(services, runsAs(services.agents, childId, kid));
         return spent === undefined ? { sent } : { refused: `Not started after waiting for memory, and nothing spent on it: ${spent}` };
     }
-    const gate = await recheckStart(services, childId, kid.spec);
+    const gate = await recheckStart(services, childId, queued.spec);
     if ("refused" in gate) {
         return gate;
     }
@@ -116,14 +125,13 @@ const afterMemoryWait = async (
     }
     if ("held" in gate) {
         services.resources.release(childId);
-        holdStart(gate);
+        queued.hold(gate);
         return "held";
     }
-    if (gate.spec.account === undefined || sent.account !== undefined) {
-        return { sent };
-    }
-    kid.spec = gate.spec;
-    return { sent: { ...sent, account: gate.spec.account } };
+    // Placed on none (nothing measured it, or its pool is routed), it stays where it was.
+    const account = opt("account", gate.spec.account);
+    kid.spec = { ...kid.spec, ...account };
+    return { sent: { ...sent, ...account } };
 };
 
 // Admits one child turn to the box and starts it once its conversation is free, or says on the turn why it did not;
@@ -135,7 +143,7 @@ export const admitAndStart = async (
     sent: ConversationTurn,
     where: WorkPlace,
     onFirst: (first: FirstRoom) => void,
-    holdStart?: (hold: BudgetHeld) => void,
+    queued?: QueuedStart,
 ): Promise<StartedChildTurn | "held" | undefined> => {
     const childId = sent.conversationId;
     const room = await admitChildRoom(services, childId, turn, where, onFirst);
@@ -148,7 +156,7 @@ export const admitAndStart = async (
         turn.failure = NOT_STARTED.cancelled;
         return undefined;
     }
-    const opening = room.waitedMs >= STALE_ADMISSION_MS ? await afterMemoryWait(services, kid, turn, sent, holdStart) : { sent };
+    const opening = room.waitedMs >= STALE_ADMISSION_MS ? await afterMemoryWait(services, kid, turn, sent, queued) : { sent };
     if (opening === "held") {
         return "held";
     }

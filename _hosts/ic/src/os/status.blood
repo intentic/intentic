@@ -40,7 +40,7 @@ pub fn run(json: bool) needs { ic.Device } fails { ic.Fail } {
         standing,
         health: ic.os.read_json(paths.health()),
         policy: ic.os.policy.current()?,
-        kata: ic.os.policy.kata_available(),
+        kata: ic.os.policy.kata_available() ?? false,
         trials,
     })
     if json { return ic.os.emit_json(status) }

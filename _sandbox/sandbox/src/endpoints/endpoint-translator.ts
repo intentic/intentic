@@ -1,7 +1,7 @@
 import type { Capability, EndpointConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { Services } from "../composition.js";
-import { isMistral, parseHeaders, versionedBase } from "./endpoint-config.js";
+import { isDeepSeek, isMistral, parseHeaders, versionedBase } from "./endpoint-config.js";
 import { endpointConfigOf } from "./local-model.js";
 import { mistralLevels } from "./mistral/mistral-models.js";
 import { mistralRelayBase } from "./mistral/mistral-relay.js";
@@ -69,12 +69,13 @@ export const translatedEndpoints = (capabilities: readonly Capability[]): { id: 
 
 // Mistral's relay puts the thinking the translator keeps where Mistral takes it, and drops the effort of a model that takes
 // none (mistral/mistral-relay.ts); what such a model takes is still said here, so an effort is fitted rather than refused.
+// DeepSeek takes both as they are: thinking sent back with its tool calls, and Max above the High the translator stops at.
 const compatModel = (config: EndpointConfig, model: Model): CompatModel => {
     const named = { name: model.id, alias: model.id };
-    if (!isMistral(config)) {
+    if (!isMistral(config) && !isDeepSeek(config)) {
         return named;
     }
-    const levels = mistralLevels(model);
+    const levels = isMistral(config) ? mistralLevels(model) : (model.efforts ?? []);
     return { ...named, "is-compat": true, ...(levels.length === 0 ? {} : { thinking: { levels } }) };
 };
 

@@ -243,6 +243,10 @@ export const newReserveState = (): ReserveState => ({
 export const restoredRejections = (text: string | undefined): HostReserveRejection[] =>
     text === undefined ? [] : [...(parseJsonWith(text, HostReserveSchema)?.rejected ?? [])];
 
+/** The runners a previous run's file shared the room among; none from a file that is missing or not one. Pure. */
+export const restoredRunning = (text: string | undefined): readonly string[] =>
+    text === undefined ? [] : (parseJsonWith(text, HostReserveSchema)?.allocation?.slugs ?? []);
+
 /** The state with a previous run's rejections back, the settle clock running from the latest of them. Pure. */
 export const withRestored = (state: ReserveState, rejected: readonly HostReserveRejection[]): ReserveState => ({
     ...state,

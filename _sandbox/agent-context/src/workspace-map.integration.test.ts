@@ -204,7 +204,22 @@ test("a long sibling list cannot crowd out a nested project or overflow the budg
     });
     const note = workspaceMapNote({ root, cwd: join(root, "shop/api") });
     expect(note).toMatch(/api +1 file .*← you are here/);
-    expect(note).toContain("80");
+    const siblings = note?.match(/another-project-under-this-root-\d+\//g)?.length ?? 0;
+    expect(siblings).toBeGreaterThan(0);
+    expect(note).toContain(`… and ${80 - siblings} more`);
+    expect(note?.length).toBeLessThanOrEqual(1_400);
+});
+
+// 2026-12-29: this workspace's own map gave up the names of nine folders beside the project to keep one more purpose line.
+test("a few siblings are named in a note too long for every purpose", async () => {
+    const root = await scaffold({
+        "shop/.git/HEAD": "",
+        ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`shop/area-${i}/package.json`, pkg(`area-${i}`, `What area ${i} is for, ${"in a few more words ".repeat(4)}`)])),
+        ...Object.fromEntries(["docs", "infra", "marketing", "video"].map((name) => [`${name}/a.md`, ""])),
+    });
+    const note = workspaceMapNote({ root, cwd: join(root, "shop") });
+    expect(note).toContain("Also under the workspace root: docs/, infra/, marketing/, video/");
+    expect(note?.match(/What area/g)?.length).toBeLessThan(12);
     expect(note?.length).toBeLessThanOrEqual(1_400);
 });
 

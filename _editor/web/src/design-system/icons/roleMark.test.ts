@@ -92,8 +92,36 @@ it.each([
     ["design", ["UXDesigner", "UI/UX lead", "Senior design engineer"]],
     ["writing", ["Copy Writer", "Social media copywriter"]],
     ["translation", ["Tłumacz", "Traducteur", "Übersetzerin"]],
-    ["other", ["Vega", "Cartographer", "Rocket", "Tea"]],
+    ["other", ["Vega", "Cartographer", "Rocket", "Tea", "Contractor", "Cryptographer"]],
 ] as const)("recognises variants of %s", (kind, labels) => {
+    for (const label of labels) {expect([label, named(label).kind]).toEqual([label, kind]);}
+});
+
+// "Advisor" says how someone works, not on what. The subject beside it does, and gets the icon.
+it.each([
+    ["finance", ["Financial advisor", "Tax consultant", "Billing"]],
+    ["legal", ["Legal advisor", "Contracts"]],
+    ["marketing", ["Marketing strategist", "SEO consultant"]],
+    ["code", ["Software architect", "WordPress"]],
+    ["devops", ["Cloud architect"]],
+    ["planning", ["Consultant", "Architect", "Strategy", "Volunteer coordinator"]],
+    ["learning", ["Study partner"]],
+    ["sales", ["Partnerships", "Account manager", "Sprzedawca"]],
+    ["growth", ["Leads", "Lead generation"]],
+] as const)("reads %s from the subject, not the rank", (kind, labels) => {
+    for (const label of labels) {expect([label, named(label).kind]).toEqual([label, kind]);}
+});
+
+// A short stem claims longer words that mean something else.
+it.each([
+    ["health", ["Physician", "Physiotherapist", "Nurse", "Psychologist", "Enfermera"]],
+    ["science", ["Physicist"]],
+    ["nanny", ["Nursery", "Preschool", "Governess", "Erzieherin", "Guide for Zosia"]],
+    ["travel", ["Museum guide"]],
+    ["support", ["Opiekun klienta", "Kundenbetreuer"]],
+    ["food", ["Cocinero", "Cuisinier"]],
+    ["pets", ["Dog trainer"]],
+] as const)("gives %s its own words back", (kind, labels) => {
     for (const label of labels) {expect([label, named(label).kind]).toEqual([label, kind]);}
 });
 
