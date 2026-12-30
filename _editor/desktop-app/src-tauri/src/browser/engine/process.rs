@@ -20,8 +20,15 @@ use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 
-/// How long it has to come up before the system's engine is taken in its place.
-const COMES_UP_WITHIN: Duration = Duration::from_secs(15);
+/// How long it has to come up before the system's engine is taken in its place, for the rest of the run. One that ends is
+/// heard of at once, so this is for one that is only slow. From a disk of 60 reads a second it took up to 41 s
+/// (2026-12-30). Given 15, the person had the other engine, without the sign-ins this one keeps, and the app took 650 MB
+/// instead of 230. An update of Intentic OS waits two minutes for a window (base/verdict.blood), which is to be there by
+/// then either way.
+const COMES_UP_WITHIN: Duration = Duration::from_secs(60);
+
+/// How long one that is to begin again may take to end.
+const MAKES_WAY_WITHIN: Duration = Duration::from_secs(15);
 
 /// One that ends this soon would end again.
 const SOON: Duration = Duration::from_secs(30);
@@ -98,7 +105,7 @@ pub fn is_up(app: &AppHandle) -> bool {
     let is_ending = |run: &mut Run| matches!(run, Run::Again);
     let (mut run, _) = process
         .changed
-        .wait_timeout_while(process.run(), COMES_UP_WITHIN, is_ending)
+        .wait_timeout_while(process.run(), MAKES_WAY_WITHIN, is_ending)
         .unwrap_or_else(PoisonError::into_inner);
     if matches!(*run, Run::Not) || (is_only && matches!(*run, Run::Absent)) {
         *run = match supplied(app) {

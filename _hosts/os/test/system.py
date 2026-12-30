@@ -1992,9 +1992,14 @@ def test_apart():
                     break
             else:
                 raise AssertionError("the question does not go away")
-            # Left open, it would be asked about again at the next start.
+            # Left open, it would be asked about again at the next start, by a page of 130 MB that stays (run 52747334564, where
+            # `limits` found it). A backup brought back has its tabs in a folder of its own, so they are looked for in all of
+            # them, and found there first.
+            home = "~/.local/share/dev.intentic.desktop/browser"
+            tabs = f"cat {home}/session.json {home}/at-*/session.json 2> /dev/null | grep -q intentic/mine"
+            vm.until(owner(tabs), 10)
             person.press(vm, "ctrl", "w")
-            vm.until(owner("! grep -q intentic/mine ~/.local/share/dev.intentic.desktop/browser/session.json"), 10)
+            vm.until(owner(f"! {tabs}"), 10)
         except Exception:
             picture(vm, "failed")
             print(vm.run(owner("ls -la ~/Downloads") + "; tail -n 20 /var/log/os/session.log", check=False))
