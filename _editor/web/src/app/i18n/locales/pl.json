@@ -16111,6 +16111,7 @@
             "brightness": "Jasność {percent}%",
             "battery": "Bateria {percent}%",
             "charging": "Ładowanie, {percent}%",
+            "power": "Zasilanie",
             "systemSettings": "Ustawienia systemu",
             "inbox": {
                 "label": "{day}, {time}",

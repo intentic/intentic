@@ -17250,6 +17250,7 @@
             "brightness": "Brillo {percent} %",
             "battery": "Batería {percent} %",
             "charging": "Cargando, {percent} %",
+            "power": "Inicio/apagado",
             "systemSettings": "Ajustes del sistema",
             "inbox": {
                 "label": "{day}, {time}",

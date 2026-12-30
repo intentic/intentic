@@ -1,6 +1,6 @@
 import type { IntenticOsPowerStatus } from "@intentic/sandbox-contract/schemas/intentic-os";
 
-// THE BATTERY, as its panel says it (PowerPanel.vue).
+// THE BATTERY, as its panel says it (BatteryPanel.vue).
 
 /** A battery this low is worth the reader's eye: the bar's sign turns amber at the same level (the web's shell/os/osStatus.ts). */
 const BATTERY_LOW = 15;

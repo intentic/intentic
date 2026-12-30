@@ -20,7 +20,6 @@ import { wholeOf } from "../device/intenticOs/usage/usageSums";
 import { troublesOf } from "../device/intenticOs/usage/usageTroubles";
 import { engineListening, facts, read as machineRead, sandboxes } from "../device/machine";
 import { dragWindow } from "../dragWindow";
-import PowerFoot from "./PowerFoot.vue";
 import { sectionsHere, type SettingsSection } from "./systemSettings";
 import { headlineOf, titleOfTrouble } from "./usage/usageWords";
 
@@ -231,6 +230,5 @@ watch(() => section, reveal);
                 />
             </template>
         </NavRail>
-        <PowerFoot v-if="!narrow" />
     </div>
 </template>

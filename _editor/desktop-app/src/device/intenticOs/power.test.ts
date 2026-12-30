@@ -56,14 +56,14 @@ it(`sleeps only after a yes, and says why it could not`, async () => {
     const asked = power.askToSleep();
     await waitFor(() => expect(osQuestion.value).toMatchObject({ answer: expect.any(Function) }));
     osQuestion.value?.answer(false);
-    await asked;
+    expect(await asked).toBe(false);
     expect(calls).toEqual([]);
 
     refuse = `An update is being written`;
     const again = power.askToSleep();
     await waitFor(() => expect(osQuestion.value).toMatchObject({ answer: expect.any(Function) }));
     osQuestion.value?.answer(true);
-    await again;
+    expect(await again).toBe(true);
     expect(calls.map(([command]) => command)).toEqual([`os_power_sleep`]);
     expect(power.restError.value?.of).toBe(`sleep`);
     expect(power.restError.value?.reason).toContain(refuse);

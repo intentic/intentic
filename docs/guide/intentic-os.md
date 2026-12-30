@@ -4,7 +4,7 @@ Turn a spare 64-bit Intel or AMD PC with UEFI into a host for your sandboxes. [W
 
 ## Install it
 
-**This is a test release.** No independent expert has reviewed its security. A flaw could let a sandbox take over the PC or read your sign-ins, so use no important account.
+**This is a test release.** No independent expert reviewed its security. A flaw could let a sandbox take over the PC or read your sign-ins, so use no important account.
 
 **Installing erases the PC's disk.** You need a 4 GB USB stick.
 
@@ -30,7 +30,7 @@ If the PC refuses the stick, allow Microsoft's **third-party CA** in its setup (
 
 The first sign-in creates this PC's sandbox, which **Super+0** opens. It sees Downloads until you invite somebody, and can [file them](downloads.md). [Copy apps and tools](copy-sandbox.md) from another.
 
-Idle or closed, the PC locks its screen, not the sandboxes. The first person sets a PIN no agent can enter or change. **Sleep** in **System settings** stops everything until you or a planned task wakes the PC.
+Idle or closed, the PC locks only its screen. The first person sets a PIN no agent can enter or change. The bar's **⏻** restarts or shuts down the PC, or sleeps until you or a planned task wakes it.
 
 ## Update without losing your work
 

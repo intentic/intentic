@@ -260,8 +260,9 @@ export const IntenticOsBarStatusSchema = z.object({
 });
 export type IntenticOsBarStatus = z.infer<typeof IntenticOsBarStatusSchema>;
 
-// The small panel a press on one of the bar's signs opens under it (the web's shell/os/OsSigns.vue).
-export const IntenticOsPanelSchema = z.enum(["network", "sound", "power", "update", "bluetooth", "brightness"]);
+// The small panel a press on one of the bar's signs opens under it (the web's shell/os/OsSigns.vue). `power` is the ways this
+// computer stops, on every machine; `battery` how full it is, on one that has one.
+export const IntenticOsPanelSchema = z.enum(["network", "sound", "power", "update", "bluetooth", "brightness", "battery"]);
 export type IntenticOsPanel = z.infer<typeof IntenticOsPanelSchema>;
 
 // A screen's mode: pixels across and down, and how many times a second it redraws (Hz, to three decimals).

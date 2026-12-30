@@ -17250,6 +17250,7 @@
             "brightness": "Brightness {percent}%",
             "battery": "Battery {percent}%",
             "charging": "Charging, {percent}%",
+            "power": "Power",
             "systemSettings": "System settings",
             "inbox": {
                 "label": "{day}, {time}",

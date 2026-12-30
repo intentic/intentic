@@ -4,6 +4,7 @@ import { onMounted, useTemplateRef, watch } from "vue";
 import { loadBluetooth } from "../device/intenticOs/bluetooth";
 import { loadBrightness } from "../device/intenticOs/brightness";
 import { loadNetwork, loadSound, takeBarReading } from "../device/intenticOs/settings";
+import BatteryPanel from "./BatteryPanel.vue";
 import BluetoothPanel from "./BluetoothPanel.vue";
 import BrightnessPanel from "./BrightnessPanel.vue";
 import NetworkPanel from "./NetworkPanel.vue";
@@ -13,8 +14,9 @@ import UpdatePanel from "./UpdatePanel.vue";
 
 /* WHAT OPENS UNDER A SIGN OF THE SYSTEM'S BAR on Intentic OS's screen (2026-12-06, the owner: "managing wired network or
    sound in the top-right corner should not open a full-screen view", a neat overlay instead): the network, Bluetooth, the
-   sound, the brightness, the battery, a staged update. The bar is the strip of Intentic Browser (the web's shell/os/OsSigns.vue), which draws the
-   overlay, as it does the clock's and the account's, and the way to System settings at its foot; this is what stands in it.
+   sound, the brightness, the battery, a staged update, and the ways this computer stops. The bar is the strip of Intentic
+   Browser (the web's shell/os/OsSigns.vue), which draws the overlay, as it does the clock's and the account's, and the way to
+   System settings at its foot; this is what stands in it.
    What System settings has too is drawn with the parts System settings draws them with, so a setting reads and changes the
    same in both places.
    (2026-12-25, the owner: "rectangular overlay, that does not match the design system". Until then each was a window of the
@@ -60,6 +62,7 @@ onMounted(() => root.value?.querySelector<HTMLElement>(`[data-panel-focus]`)?.fo
         <BluetoothPanel v-else-if="panel === `bluetooth`" />
         <SoundPanel v-else-if="panel === `sound`" />
         <BrightnessPanel v-else-if="panel === `brightness`" />
+        <BatteryPanel v-else-if="panel === `battery`" :status="status" />
         <PowerPanel v-else-if="panel === `power`" :status="status" @close="emit(`close`)" />
         <UpdatePanel v-else @close="emit(`close`)" />
     </section>

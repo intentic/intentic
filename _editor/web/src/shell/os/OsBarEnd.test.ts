@@ -121,7 +121,7 @@ describe(`the machine's end of the bar`, () => {
     it(`stands after every tab, and in no other window of the browser's there`, async () => {
         const { place } = await running();
         const marks = [...place.querySelectorAll<HTMLElement>(`[role="tab"], [data-os-sign]`)];
-        expect(marks.map((mark) => mark.dataset[`osSign`] ?? `tab`)).toEqual([`tab`, `network`, `sound`]);
+        expect(marks.map((mark) => mark.dataset[`osSign`] ?? `tab`)).toEqual([`tab`, `network`, `sound`, `power`]);
         app?.unmount();
         const other = await mount({ ...state, screen: false });
         window.dispatchEvent(new CustomEvent(`intentic-os-status`, { detail: { network: wifi, sound: null, power: null, updateStaged: false } }));
@@ -144,6 +144,15 @@ describe(`the machine's end of the bar`, () => {
         await waitFor(() => expect(panel()?.querySelector(`.held`)?.textContent).toBe(`sound`));
         panel()?.querySelector<HTMLElement>(`.held`)?.click();
         await waitFor(() => expect(sign(`sound`)?.getAttribute(`aria-expanded`)).toBe(`false`));
+    });
+
+    it(`has the power's panel one press away on a machine with no battery, its settings' way at its foot`, async () => {
+        window.__INTENTIC_DESKTOP__ = { version: `1.0.0`, installId: `id`, update: null, osScreen: true, osShell: true, osSettings: true };
+        const { sign, panel } = await running();
+        expect(sign(`power`)?.getAttribute(`aria-label`)).toBe(`Power`);
+        sign(`power`)?.click();
+        await waitFor(() => expect(panel()?.querySelector(`.held`)?.textContent).toBe(`power`));
+        expect(panel()?.textContent).toContain(`System settings`);
     });
 
     it(`keeps the brightness's panel up as its slider reaches the end, and lets its sign go with the panel`, async () => {

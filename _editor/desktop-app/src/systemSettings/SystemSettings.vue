@@ -7,7 +7,6 @@ import { type Component, computed, onMounted, onUnmounted, ref, watch } from "vu
 import { clearForCardShadow } from "../cardShadow";
 import { OS_STATUS_EVENT, osStatusOf } from "../desktopOs";
 import DrivesCard from "../device/intenticOs/drives/DrivesCard.vue";
-import { restError } from "../device/intenticOs/power";
 import { takeBarReading, undoDisplay } from "../device/intenticOs/settings";
 import { agreed, osQuestion, osRun } from "../device/intenticOs/system";
 import { followRoster } from "../device/roster";
@@ -21,10 +20,8 @@ import GamesPane from "./GamesPane.vue";
 import InputPane from "./InputPane.vue";
 import LockPane from "./LockPane.vue";
 import NetworkPane from "./NetworkPane.vue";
-import PowerFoot from "./PowerFoot.vue";
 import PowerPane from "./PowerPane.vue";
 import SandboxesPane from "./SandboxesPane.vue";
-import SettingFailure from "./SettingFailure.vue";
 import SettingsIndex from "./SettingsIndex.vue";
 import SoundPane from "./SoundPane.vue";
 import SystemPane from "./SystemPane.vue";
@@ -152,16 +149,8 @@ onUnmounted(() => {
                     </button>
                 </header>
                 <div ref="pane" class="ui-softscroll min-h-0 flex-1 overflow-y-auto px-6 pt-1 pb-6">
-                    <!-- What the foot's Sleep came to when it did not, whichever section is open. -->
-                    <SettingFailure
-                        class="mb-6"
-                        :model-value="restError?.reason"
-                        :title="t(`desktop.os.power.didntSleep`)"
-                        @update:model-value="restError = undefined"
-                    />
                     <component :is="PANES[section]" />
                 </div>
-                <PowerFoot v-if="narrow" />
             </section>
 
             <!-- What a press asks before it takes this computer or a sandbox down, or changes what its next boot runs (system.ts). -->

@@ -156,6 +156,7 @@ export const ICONS = {
     pipelines: NAVIGATION_GLYPHS[`pipelines`],
     play: ACTION_GLYPHS[`play`],
     pointer: ACTION_GLYPHS[`pointer`],
+    power: STATUS_GLYPHS[`power`],
     plug: OBJECT_GLYPHS[`plug`],
     presentation: OBJECT_GLYPHS[`presentation`],
     print: OBJECT_GLYPHS[`print`],

@@ -18,8 +18,8 @@ it(`may call from the browser's own window every command its page calls`, () => 
 // The panels under the signs are drawn over the browser's page and over This computer alike (src/systemPanel).
 it(`may call from both pages that draw the strip what the panels under its signs call`, () => {
     const called = [
-        ...[`Status`, `Update`, `Reboot`].map((verb) => [`src/desktopOs.ts`, `os${verb}`] as const),
-        ...`NetworkStatus WifiList WifiConnect WifiForget WifiRadio SoundStatus SoundSet SoundOutputs SoundOutput BrightnessStatus BrightnessSet`
+        ...[`Status`, `Update`, `Reboot`, `Shutdown`].map((verb) => [`src/desktopOs.ts`, `os${verb}`] as const),
+        ...`PowerState PowerRest PowerSleep NetworkStatus WifiList WifiConnect WifiForget WifiRadio SoundStatus SoundSet SoundOutputs SoundOutput BrightnessStatus BrightnessSet`
             .split(` `)
             .map((verb) => [`src/osSettings.ts`, `os${verb}`] as const),
         ...[`Status`, `Switch`, `Look`, `LookEnd`, `Pair`, `PairNext`, `PairStop`, `Connect`, `Disconnect`, `Forget`].map(

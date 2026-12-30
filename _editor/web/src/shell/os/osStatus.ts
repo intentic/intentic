@@ -42,6 +42,8 @@ export interface OsSignWords {
     readonly brightness: (percent: number) => string;
     readonly battery: (percent: number) => string;
     readonly charging: (percent: number) => string;
+    /** The ways this computer stops: dark, asleep, restarted, off. */
+    readonly power: string;
 }
 
 // A battery this low is worth the reader's eye.
@@ -51,11 +53,12 @@ const BATTERY_LOW = 15;
 const FULL_BRIGHTNESS = 100;
 
 /**
- * What the corner draws, left to right: a staged update, the network, Bluetooth, the sound, the brightness, the battery. A
- * part the machine did not say (an older ic, no battery, no adapter) is left out rather than guessed, and so is one with
- * nothing to say (2026-12-27, the owner): Bluetooth switched off, the brightness at its full. System settings has both. The
- * one whose panel is up (`open`) stays while it is, since the panel hangs under it: a slider pushed to its end, or a switch
- * turned off, must not take away the panel it is in. Pure.
+ * What the corner draws, left to right: a staged update, the network, Bluetooth, the sound, the brightness, the battery, and
+ * last the power, on every machine, since restarting it must not take knowing where its settings are (2026-12-30, the owner,
+ * at a PC: "I don't know how to restart it except power button"). A part the machine did not say (an older ic, no battery,
+ * no adapter) is left out rather than guessed, and so is one with nothing to say (2026-12-27, the owner): Bluetooth switched
+ * off, the brightness at its full. System settings has both. The one whose panel is up (`open`) stays while it is, since the
+ * panel hangs under it: a slider pushed to its end, or a switch turned off, must not take away the panel it is in. Pure.
  */
 export const osSignsOf = (status: OsStatus | undefined, words: OsSignWords, open?: IntenticOsPanel): OsSign[] => {
     if (status === undefined) {
@@ -95,13 +98,14 @@ export const osSignsOf = (status: OsStatus | undefined, words: OsSignWords, open
         const percent = Math.round(power.percent);
         const charging = power.charging === true;
         signs.push({
-            id: `power`,
+            id: `battery`,
             icon: charging ? `bolt` : `battery`,
             text: `${percent}%`,
             label: charging ? words.charging(percent) : words.battery(percent),
             warn: !charging && percent <= BATTERY_LOW,
         });
     }
+    signs.push({ id: `power`, icon: `power`, label: words.power });
     return signs;
 };
 

@@ -1,5 +1,6 @@
 <!-- WHAT THIS COMPUTER IS DOING, on a machine running Intentic OS: an update ready, the network, Bluetooth, the sound, the
      brightness, the battery, each a press of its own that opens its small panel right under it, where what it says is changed, lit while that is up.
+     Last the power's, on every machine: its screen off, asleep, restarted or off, where every desktop's top bar keeps them.
      Drawn at the right end of the bar (OsBarEnd.vue); nothing until the app has said any. The panels are the bar's they stand
      in (local/browser/strip/barPanels.ts): one up at a time, the pointer moving a pressed one from mark to mark.
      Each is the kit's overlay as its neighbours' are (2026-12-25, the owner: the panels were bare rectangles that did not
@@ -27,6 +28,7 @@ const SECTIONS: Readonly<Record<IntenticOsPanel, IntenticOsSettingsSection>> = {
     bluetooth: `bluetooth`,
     sound: `sound`,
     brightness: `displays`,
+    battery: `power`,
     power: `power`,
 };
 
@@ -50,6 +52,7 @@ const words = computed<OsSignWords>(() => ({
     brightness: (percent) => t(`shell.os.brightness`, { percent }),
     battery: (percent) => t(`shell.os.battery`, { percent }),
     charging: (percent) => t(`shell.os.charging`, { percent }),
+    power: t(`shell.os.power`),
 }));
 useBatteryNotice(status);
 // The one that is up.

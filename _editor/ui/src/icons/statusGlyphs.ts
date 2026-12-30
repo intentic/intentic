@@ -50,6 +50,8 @@ export const STATUS_GLYPHS = {
     sunset: { outline: `M2 17h20 M7 17a5 5 0 0 1 10 0 M12 5v3 M4 9l2 2 M20 9l-2 2 M8 21h8` },
     moon: { outline: `M21 14a9 9 0 0 1-11-11 9 9 0 1 0 11 11Z` },
     "moon-fill": { outline: ``, solid: `M21 14a9 9 0 0 1-11-11 9 9 0 1 0 11 11Z` },
+    // The mark on every power button: a ring open at the top, a stroke through the gap. Intentic OS's bar, for the ways it stops.
+    power: { outline: `M12 3v9 M7 6a8 8 0 1 0 10 0` },
     "volume-up": { outline: `M3 9h4l6-5v16l-6-5H3Z M17 8c2 2 2 6 0 8 M19 4c4 4 4 12 0 16` },
     "volume-off": { outline: `M3 9h4l6-5v16l-6-5H3Z M17 9l5 6 M22 9l-5 6` },
     // A battery on its side, its charge a block inside: the system bar's, on a machine that has one.

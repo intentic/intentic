@@ -5,8 +5,9 @@ import { computed } from "vue";
 import { NEVER, power, powerChanging, powerError, restError, setDarkAfter, setLidClosed, waitOptionsOf } from "../device/intenticOs/power";
 import SettingFailure from "./SettingFailure.vue";
 
-// WHEN THIS COMPUTER RESTS: how long the screen waits with nobody at it, and what closing the lid does. Sleeping now is at
-// the window's foot, beside Restart and Shut down, which it is one of.
+// WHEN THIS COMPUTER RESTS: how long the screen waits with nobody at it, and what closing the lid does. Sleeping now, like
+// restarting and shutting down, is under the power's sign at the end of the bar (systemPanel/PowerPanel.vue), which is above
+// this window too: settings hold what stays, not what is done once.
 
 const t = useT();
 

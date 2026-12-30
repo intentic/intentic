@@ -76,6 +76,7 @@ commands! {
     app {
         os::os_update(apply)
         os::os_reboot()
+        os::os_shutdown()
     }
 }
 

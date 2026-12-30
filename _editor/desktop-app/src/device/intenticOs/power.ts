@@ -8,8 +8,8 @@ import { readInto } from "./reading";
 import { agreed } from "./system";
 
 // WHEN THIS COMPUTER RESTS (src-tauri/src/os_settings/power.rs runs `ic os power`), as System settings' Power section
-// (../../systemSettings/PowerPane.vue) and the battery's panel (../../systemPanel/PowerPanel.vue) show and change it. A dark
-// screen stops nothing; asleep, everything on it stops, so that alone is asked about first.
+// (../../systemSettings/PowerPane.vue) shows and changes it, and the power's panel on the bar (../../systemPanel/PowerPanel.vue)
+// does now. A dark screen stops nothing; asleep, everything on it stops, so that alone is asked about first.
 
 export const power = ref<IntenticOsPowerState | undefined>(undefined);
 export const powerChanging = ref(false);
@@ -52,10 +52,10 @@ const now = async (of: `rest` | `sleep`, make: () => Promise<void>): Promise<voi
 };
 
 export const restScreen = (): Promise<void> => now(`rest`, osPowerRest);
-export const sleepNow = (): Promise<void> => now(`sleep`, osPowerSleep);
+const sleepNow = (): Promise<void> => now(`sleep`, osPowerSleep);
 
-/** The same, once the reader says yes to what it stops. */
-export const askToSleep = async (): Promise<void> => {
+/** The same, once the reader says yes to what it stops; whether they did. */
+export const askToSleep = async (): Promise<boolean> => {
     await loadPower();
     const at = power.value?.nextWakeAt ?? undefined;
     const yes = await agreed({
@@ -66,6 +66,7 @@ export const askToSleep = async (): Promise<void> => {
     if (yes) {
         await sleepNow();
     }
+    return yes;
 };
 
 /** What never is among the waits, which are numbers. */

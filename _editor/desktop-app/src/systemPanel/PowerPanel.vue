@@ -1,83 +1,146 @@
 <script setup lang="ts">
 import type { IntenticOsBarStatus } from "@intentic/sandbox-contract/schemas/intentic-os";
-import { Row } from "@intentic/ui";
+import { Button, Notice, Row } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed } from "vue";
-import { loadPower, power, restError, restScreen, sleepNow } from "../device/intenticOs/power";
+import { computed, nextTick, onBeforeUnmount, useTemplateRef, watch } from "vue";
+import { askToSleep, loadPower, power, restError, restScreen } from "../device/intenticOs/power";
+import { dismissOsRun, loadOs, osQuestion, osRun, osRunEnd, osRunError, osState, restartOs, shutDownOs } from "../device/intenticOs/system";
 import SettingFailure from "../systemSettings/SettingFailure.vue";
-import { batteryOf } from "./battery";
 import PanelHead from "./PanelHead.vue";
+import { POWER_ICONS, type PowerStanding, type PowerWay, powerStandingOf, powerWaysOf, restartIntoOf } from "./powerWays";
+import { restarting } from "./restart";
 
-// THE BATTERY, under its sign: how full it is, as a number and a bar, and what it is doing (charging, full, running down,
-// running low), drawn from the bar's own reading, which the app pushes every few seconds. Under it the two ways to spend less
-// of it: the screen dark, which stops nothing, and asleep, which stops everything and says so.
+// THE WAYS THIS COMPUTER STOPS, under the power's sign at the end of the bar's, on every machine (2026-12-30, the owner at a
+// PC: "I don't know how to restart it except power button"; until then they were only at the foot of System settings): the
+// screen off, asleep, restarted, off, lightest first. All but the screen off ask first, and the panel is then that question,
+// so its yes is the press that does it. While this computer goes down it says so, and if it did not, why.
 
 const t = useT();
 const { status } = defineProps<{ status: IntenticOsBarStatus | undefined }>();
 const emit = defineEmits<{ close: [] }>();
 
 void loadPower();
-const rest = (make: () => Promise<void>): void => {
-    void make().then(() => {
-        if (restError.value === undefined) {
-            emit(`close`);
-        }
-    });
-};
-const ways = computed(() => [
-    { id: `rest`, icon: `screen` as const, name: t(`desktop.os.power.darkNow`), what: t(`desktop.os.power.goesOn`), press: restScreen },
-    ...(power.value?.canSleep === true
-        ? [{ id: `sleep`, icon: `moon` as const, name: t(`desktop.os.power.sleep`), what: t(`desktop.os.power.stops`), press: sleepNow }]
-        : []),
-]);
+void loadOs();
 
-const battery = computed(() => batteryOf(status?.power));
-const fill = computed(() => {
-    const state = battery.value?.state;
-    return state === `low` ? `bg-warning` : state === `charging` || state === `full` ? `bg-success` : `bg-link`;
+const ways = computed(() => powerWaysOf(power.value));
+const into = computed(() => restartIntoOf(osState.value, status?.updateStaged === true));
+const nameOf = (way: PowerWay): string => {
+    switch (way) {
+        case `rest`:
+            return t(`desktop.os.power.darkNow`);
+        case `sleep`:
+            return t(`desktop.os.power.sleep`);
+        case `shutdown`:
+            return t(`desktop.os.settings.shutDown`);
+        default:
+            return into.value === `update`
+                ? t(`desktop.os.restartToUpdate`)
+                : into.value === `rollback`
+                  ? t(`desktop.os.restartIntoPrevious`)
+                  : t(`ui.action.restart`);
+    }
+};
+// A restart the update's panel began is on its way as much as one of these.
+const standing = computed<PowerStanding | undefined>(() =>
+    restarting.value ? { kind: `going`, key: `desktop.os.restarting` } : powerStandingOf(osRun.value, osRunEnd.value, osRunError.value),
+);
+
+const root = useTemplateRef<HTMLElement>(`root`);
+let pressed: PowerWay | undefined;
+const press = async (way: PowerWay): Promise<void> => {
+    pressed = way;
+    if (way === `rest`) {
+        await restScreen();
+    } else if (way === `sleep`) {
+        if (!(await askToSleep())) {
+            return;
+        }
+    } else {
+        // What a restart comes to (an update, the version before) is ic's to say, so it is asked first where it has not yet.
+        if (osState.value === undefined) {
+            await loadOs();
+        }
+        await (way === `restart` ? restartOs() : shutDownOs());
+        return;
+    }
+    if (restError.value === undefined) {
+        emit(`close`);
+    }
+};
+
+// The keys go to the yes as the question comes, and back to the way that asked it once it is answered no.
+watch(osQuestion, async (question) => {
+    await nextTick();
+    const at = question === undefined ? `[data-way="${pressed}"]` : `[data-yes]`;
+    root.value?.querySelector<HTMLElement>(at)?.focus({ preventScroll: true });
 });
-const stateWord = computed(() => {
-    const state = battery.value?.state;
-    return state === undefined ? t(`desktop.os.power.unread`) : state === `unknown` ? undefined : t(`desktop.os.power.${state}`);
+// The keys are handed the first way as the panel opens (SystemPanel.vue), which is Restart until ic has said its power: they
+// stay on the first as the screen off and sleep come in above it.
+watch(ways, async (now, before) => {
+    await nextTick();
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && root.value?.contains(active) === true && active.dataset[`way`] === before[0] && now[0] !== before[0]) {
+        root.value.querySelector<HTMLElement>(`[data-panel-focus]`)?.focus({ preventScroll: true, focusVisible: false });
+    }
 });
+// Put away while it asks, the panel has said no.
+onBeforeUnmount(() => osQuestion.value?.answer(false));
 </script>
 
 <template>
-    <div class="flex flex-col gap-2.5 pb-1">
-        <PanelHead :title="t(`desktop.os.power.title`)" :note="stateWord">
-            <span v-if="battery" class="shrink-0 text-sm font-medium text-content tabular-nums">{{
-                t(`desktop.os.power.percent`, { percent: battery.percent })
-            }}</span>
-        </PanelHead>
-        <div
-            v-if="battery"
-            class="h-1.5 overflow-hidden rounded-full bg-content/10"
-            role="meter"
-            aria-valuemin="0"
-            aria-valuemax="100"
-            :aria-valuenow="battery.percent"
-            :aria-label="t(`desktop.os.power.level`)"
-        >
-            <div class="h-full rounded-full" :class="fill" :style="{ width: `${battery.percent}%` }" />
+    <div ref="root" class="flex flex-col pb-1" :aria-busy="standing?.kind === `going`">
+        <!-- Going down: nothing here can stop it. -->
+        <p v-if="standing?.kind === `going`" class="flex items-center gap-2 px-1 py-1.5 text-xs text-content" role="status">
+            <Icon name="spinner" spin class="shrink-0 text-link" aria-hidden="true" />
+            {{ t(standing.key) }}
+        </p>
+
+        <div v-else-if="osQuestion" class="flex flex-col gap-3">
+            <PanelHead :title="osQuestion.title" :note="osQuestion.body" />
+            <div class="flex items-center justify-end gap-2">
+                <Button size="small" tier="quiet" :label="t(`ui.action.cancel`)" @click="osQuestion.answer(false)" />
+                <Button
+                    size="small"
+                    tier="accent"
+                    :tone="osQuestion.destructive === true ? `danger` : undefined"
+                    :label="osQuestion.ok"
+                    data-yes
+                    @click="osQuestion.answer(true)"
+                />
+            </div>
         </div>
-        <SettingFailure
-            :model-value="restError?.reason"
-            :title="restError?.of === `sleep` ? t(`desktop.os.power.didntSleep`) : t(`desktop.os.power.didntRest`)"
-            @update:model-value="restError = undefined"
-        />
-        <div v-if="power" class="-mx-1 flex flex-col">
-            <Row
-                v-for="way in ways"
-                :key="way.id"
-                as="button"
-                density="dense"
-                class="rounded-md"
-                :icon="way.icon"
-                :title="way.name"
-                :description="way.what"
-                :data-rest="way.id"
-                @click="rest(way.press)"
+
+        <template v-else>
+            <Notice
+                v-if="standing?.kind === `failed`"
+                tone="warning"
+                class="mb-2 text-2xs"
+                :dismiss-label="t(`ui.action.dismiss`)"
+                @dismiss="dismissOsRun"
+            >
+                <span class="block font-medium">{{ t(standing.key) }}</span>
+                <span v-if="standing.reason" class="mt-0.5 block font-mono break-words">{{ standing.reason }}</span>
+            </Notice>
+            <SettingFailure
+                class="mb-2"
+                :model-value="restError?.reason"
+                :title="restError?.of === `sleep` ? t(`desktop.os.power.didntSleep`) : t(`desktop.os.power.didntRest`)"
+                @update:model-value="restError = undefined"
             />
-        </div>
+            <div class="-mx-1 flex flex-col">
+                <Row
+                    v-for="(way, index) in ways"
+                    :key="way"
+                    as="button"
+                    density="dense"
+                    class="rounded-md"
+                    :icon="POWER_ICONS[way]"
+                    :title="nameOf(way)"
+                    :data-way="way"
+                    :data-panel-focus="index === 0 ? `` : undefined"
+                    @click="() => void press(way)"
+                />
+            </div>
+        </template>
     </div>
 </template>

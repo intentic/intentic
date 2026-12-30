@@ -1,6 +1,7 @@
 import { sleep } from "@intentic/base/async";
 import type { InvokeArgs } from "@tauri-apps/api/core";
 import type { IntenticOsGames, IntenticOsGamesChange } from "@intentic/sandbox-contract/schemas/intentic-os-games";
+import type { IntenticOsPowerState } from "@intentic/sandbox-contract/schemas/intentic-os-power";
 import type { IntenticOsBluetooth, IntenticOsBluetoothDevice } from "@intentic/sandbox-contract/schemas/intentic-os-bluetooth";
 import type {
     IntenticOsBarStatus,
@@ -15,12 +16,39 @@ import { type Computer, type UsageGiven, usageVerbs } from "./devUsage";
    the machine (shell/status.rs), so the signs and the clock on the strip can be looked at, and the settings under them
    (os_settings.rs) read and changed. A link for the app is dropped here, where a browser would stop at asking what to open
    it with. `?os=wired` is a computer with a cable and no Wi-Fi or Bluetooth, `?os=update` one with an update staged and a battery nearly
-   empty. `?usage=` is what uses it (devUsage.ts). */
+   empty, whose shutdown fails. `?sleep=no` is one that cannot sleep. A restart says it began and nothing comes back. `?usage=` is what
+   uses it (devUsage.ts). */
 
 const search = new URLSearchParams(location.search);
 const asked = search.get(`os`);
 const isWired = asked === `wired`;
 const isWaiting = asked === `update`;
+const power: IntenticOsPowerState = {
+    screen: `on`,
+    locked: false,
+    darkAfterMinutes: 5,
+    lid: isWired ? null : `open`,
+    whenLidClosed: `rest`,
+    onBattery: !isWired,
+    canSleep: search.get(`sleep`) !== `no`,
+    sleeping: null,
+    nextWakeAt: null,
+};
+/** How a change that takes this computer down ended (os.rs `RunEnd`). */
+const stopped = async (verb: `reboot` | `shutdown`, reason?: string): Promise<unknown> => {
+    await sleep(2_500);
+    const failed = reason !== undefined;
+    return {
+        verb,
+        apply: true,
+        outcome: failed ? `failed` : `done`,
+        code: failed ? 1 : 0,
+        timedOut: false,
+        reason: reason ?? null,
+        log: null,
+        ran: true,
+    };
+};
 
 let sound: IntenticOsSoundStatus = { volume: 40, muted: false, output: `Built-in speakers` };
 let outputs: IntenticOsSoundOutputs = {
@@ -228,6 +256,11 @@ const VERBS: Readonly<Record<string, (given: Given) => unknown>> = {
     // SAFETY: a developer's own address; anything else than the five fails where it is looked up.
     ...usageVerbs((search.get(`usage`) ?? (isWired ? `server` : `busy`)) as Computer),
     os_status: () => null,
+    os_power_state: () => power,
+    os_power_rest: () => null,
+    os_power_sleep: () => sleep(600).then(() => null),
+    os_reboot: () => stopped(`reboot`),
+    os_shutdown: () => stopped(`shutdown`, isWaiting ? `ic: an update is being written to the disk` : undefined),
     os_update: async () => {
         await sleep(4_000);
         return {
