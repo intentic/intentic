@@ -2,9 +2,10 @@ import { entriesFor, originKey, rulesServe } from "@intentic/sandbox-contract/po
 import type { KeyringOrigin } from "@intentic/sandbox-contract/schemas/keyring";
 import { z } from "zod";
 import { type Answer, NOT_SET_UP, refuse, type VaultAccess } from "./access.js";
+import { isComfort } from "./callers.js";
 import { candidateOf, entryInfoOf, keptUnlockMs, liveEntries, placeWords, settingsOf, titleOf, withDefaults, withEntry } from "./entries.js";
 import { type ActivityItem, type EntryInfo, type KeyringResponse, type KeyringSettings, type KeyringSettingsPatch, KeyringSettingsSchema } from "../protocol.js";
-import { HISTORY_MAX, type StoredEntry } from "../vault.js";
+import { HISTORY_MAX, hasMasterPassword, type StoredEntry } from "../vault.js";
 
 // THE PASSWORDS APP'S OWN OPS on this computer: showing or copying a value for the person in front of it, an entry's
 // earlier values, the app's settings, its Activity, and a browser's fill (through the native host). A value leaves only
@@ -41,6 +42,11 @@ const patchedSettings = (current: KeyringSettings, patch: KeyringSettingsPatch):
     if (current.rememberAskedAt !== undefined) {
         next.rememberAskedAt = current.rememberAskedAt;
     }
+    // Only a vault that has one can change it (AppOps.setSettings).
+    const posture = patch.posture ?? current.posture;
+    if (posture !== undefined) {
+        next.posture = posture;
+    }
     return next;
 };
 
@@ -55,6 +61,9 @@ const keptWords = (days: number): string => (days >= 3650 ? "until you lock it" 
 const settingsWidening = (current: KeyringSettings, next: KeyringSettings): string[] => {
     const before = withDefaults(current);
     const after = withDefaults(next);
+    if (isComfort(after) && !isComfort(before)) {
+        return ["stops asking for your passphrase, and lets your own sandboxes use what they need"];
+    }
     const switched = REMEMBER_SOURCES.filter((source) => after.remember[source] && !before.remember[source]);
     const kept = new Set(after.neverSave.map(originKey));
     const freed = before.neverSave.filter((origin) => !kept.has(originKey(origin)));
@@ -152,7 +161,8 @@ export class AppOps {
             return refuse("unknown", `There is no password named ${name}.`);
         }
         const clipboard = this.vault.deps.typist.clipboard;
-        if (clipboard === undefined) {
+        // On Intentic OS the clipboard is the session's, and this process is not in it: the one who asked puts it there.
+        if (clipboard === undefined && this.vault.deps.caller === undefined) {
             return refuse("unavailable", "Passwords cannot reach this computer's clipboard.");
         }
         let value: string;
@@ -177,13 +187,13 @@ export class AppOps {
         }
         // Taken off again after `clearAfterSeconds` only if it is still what was put there: something the person copied
         // since stays. The clipboard keeps that time (under the service, the session helper does).
-        const written = await clipboard.copy(value, clearAfterSeconds);
-        if (!written.ok) {
+        const written = await clipboard?.copy(value, clearAfterSeconds);
+        if (written?.ok === false) {
             return refuse("unavailable", written.reason);
         }
         const clearsAt = this.vault.deps.now() + clearAfterSeconds * 1000;
         await this.vault.record({ op: "copy", outcome: "granted", secret: name, target: field, asked });
-        return { ok: true, clearsAt };
+        return clipboard === undefined ? { ok: true, clearsAt, value } : { ok: true, clearsAt };
     }
 
     // Times and sources only: the values stay in the vault until `reveal` asks for one.
@@ -236,6 +246,12 @@ export class AppOps {
         if (file === undefined) {
             return refuse("locked", NOT_SET_UP);
         }
+        if (patch.posture !== undefined && this.settings().posture === undefined) {
+            return refuse("unavailable", "On this computer Passwords cannot tell which program asks, so it always asks you.");
+        }
+        if (patch.posture === "secure" && !hasMasterPassword(file.wraps)) {
+            return refuse("declined", "Set a passphrase first: Secure asks for it.");
+        }
         const widening = settingsWidening(this.settings(), patchedSettings(this.settings(), patch));
         const opened = await this.vault.open(file, {
             title: "Change Passwords' settings?",
@@ -266,14 +282,21 @@ export class AppOps {
     }
 
     candidates(origin: KeyringOrigin): KeyringResponse<"candidates"> {
-        const matches = entriesFor(this.#shown().map(candidateOf), origin).map((match) => {
+        const shown = this.#shown();
+        const rows = new Map(shown.map((entry) => [entry.name, entry]));
+        const found = entriesFor(shown.map(candidateOf), origin);
+        // The one used last first: where nobody is asked, it is the one filled in.
+        found.sort((a, b) => (rows.get(b.name)?.lastUsedAt ?? 0) - (rows.get(a.name)?.lastUsedAt ?? 0));
+        const matches = found.map((match) => {
             const row: CandidateRow = { name: match.name, title: match.title ?? match.name };
             if (match.username !== undefined) {
                 row.username = match.username;
             }
             return row;
         });
-        return { ok: true, matches };
+        // One that is kept from agents is offered where the person is, and never put in a page an agent may be driving.
+        const unasked = isComfort(this.settings()) && found.every((match) => rows.get(match.name)?.ownerOnly !== true);
+        return unasked ? { ok: true, matches, unasked: true } : { ok: true, matches };
     }
 
     async fillValue(origin: KeyringOrigin, name: string): Answer<"fill-value"> {

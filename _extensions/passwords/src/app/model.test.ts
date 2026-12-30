@@ -1,5 +1,6 @@
 import { filterKey, filterOf, matchesQuery, recentlySaved, visibleItems } from "./model.js";
 import type { PasswordItem } from "./port.js";
+import { rowLine } from "./words.js";
 
 const NOW = Date.UTC(2026, 9, 19, 12);
 const SANDBOX = { url: "https://dev.intentic.dev", label: "intentic-dev" };
@@ -53,4 +54,10 @@ test("lists are by title, and Just saved by when it was seen", () => {
 test("the strip holds a week of fresh captures, newest first", () => {
     const old = item({ name: "OLD", title: "old", fresh: true, captured: { source: "browser", via: "Brave", at: NOW - 9 * 86_400_000 } });
     expect(recentlySaved([...ALL, old], NOW).map((row) => row.name)).toEqual(["SSH_RADAR_BUILD_01", "GITHUB_COM"]);
+});
+
+test("a row says the account and the site, and the site once", () => {
+    const own = item({ name: "GITHUB", title: "GitHub", username: "radarsu", origins: [{ kind: "site", host: "github.com" }] });
+    expect(rowLine(own)).toBe("radarsu · github.com");
+    expect(rowLine({ ...own, title: "github.com" })).toBe("radarsu");
 });

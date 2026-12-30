@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { errorMessage } from "@intentic/base/errors";
 import {
@@ -7,6 +8,7 @@ import {
     findFirefoxProfiles,
     firefoxImportRows,
     inboxOf,
+    keptBySystem,
     KeyringSettingsPatchSchema,
     type KeyringClientOptions,
     keyringPaths,
@@ -16,6 +18,7 @@ import {
     readFirefoxLogins,
     sealForKeyring,
     sealMasterPassword,
+    SYSTEM_KEYRING,
 } from "@intentic/keyring";
 import { seal, type SealRecipient } from "@intentic/sandbox-contract/keyring-seal";
 import { type CaptureCandidate, mergeRules, type OriginRules, rulesForOrigin } from "@intentic/sandbox-contract/policy/keyring-origins";
@@ -133,7 +136,21 @@ export interface SourceState {
 // Where the AT-SPI bus a Linux desktop exposes its password fields on lives, by distribution.
 const ATSPI = ["/usr/libexec/at-spi-bus-launcher", "/usr/lib/at-spi-bus-launcher", "/usr/lib/at-spi2-core/at-spi-bus-launcher", "/usr/lib/x86_64-linux-gnu/at-spi-bus-launcher"];
 
+// What Intentic OS keeps from by itself: the browser that is its screen, and the sandboxes. Terminals, other apps' windows
+// and a phone are not listed: the system has no way to them yet.
+const systemSources = (remember: Record<Source, boolean>, browsers: SourceState["browsers"]): SourceState[] => {
+    const browser: SourceState = { source: "browser", on: remember.browser, ready: true, available: true };
+    return [
+        browsers === undefined || browsers.length === 0 ? browser : { ...browser, browsers },
+        { source: "sandbox", on: remember.sandbox, ready: true, available: true },
+    ];
+};
+
 const sourceStates = async (remember: Record<Source, boolean>, phonesPaired: number): Promise<SourceState[]> => {
+    if (keptBySystem()) {
+        const heard = browserSource({ on: remember.browser, desktop: true, hosts: { browsers: [], ready: [] }, statuses: await readBrowserStatuses(browserStatusPath()) });
+        return systemSources(remember, heard.browsers);
+    }
     const desktop = process.platform === "win32" || process.platform === "linux";
     const [askpass, git, hosts, statuses] = await Promise.all([askpassStatus(), gitHelperStatus(), nativeHostStatus(), readBrowserStatuses(browserStatusPath())]);
     const apps = process.platform === "win32" || (process.platform === "linux" && ATSPI.some((path) => existsSync(path)));
@@ -171,6 +188,23 @@ const verb = <T, A extends { readonly ok: boolean }>(brief: string, failed: stri
     });
 
 const Empty = z.object({}).strict();
+
+// The system's keyring program puts it there and stays until its time is up, by itself: this command ends at once.
+const toClipboard = async (text: string, clearAfterSeconds: number): Promise<void> => {
+    const child = spawn(SYSTEM_KEYRING, ["clipboard", "--clear-after", String(clearAfterSeconds)], { detached: true, stdio: ["pipe", "pipe", "ignore"] });
+    child.stdin.end(text);
+    let said = "";
+    for await (const chunk of child.stdout) {
+        said += String(chunk);
+        if (said.includes("\n")) {
+            break;
+        }
+    }
+    child.unref();
+    if (!said.startsWith('{"ok":true')) {
+        throw new KeyringCliError("failed", "The clipboard did not take it.");
+    }
+};
 const NameSchema = z.object({ name: KeyringSecretNameSchema }).strict();
 
 const reveal = verb("Show an entry's value, or an earlier one (asks you)", "The value was not shown.", z.object({ name: KeyringSecretNameSchema, version: z.number().int().nonnegative().optional() }).strict(), async (request) => {
@@ -178,7 +212,15 @@ const reveal = verb("Show an entry's value, or an earlier one (asks you)", "The 
 });
 
 const copy = verb("Put an entry's password or user name on the clipboard for a while", "Nothing was copied.", z.object({ name: KeyringSecretNameSchema, field: z.enum(["password", "username"]), clearAfterSeconds: z.number().int().min(5).max(300).optional() }).strict(), async (request) => {
-    return await ask({ op: "copy", name: request.name, field: request.field, clearAfterSeconds: request.clearAfterSeconds ?? 30 });
+    const clearAfterSeconds = request.clearAfterSeconds ?? 30;
+    const answer = await ask({ op: "copy", name: request.name, field: request.field, clearAfterSeconds });
+    if (!answer.ok || answer.value === undefined) {
+        return answer;
+    }
+    // A keyring of the system's has no clipboard of its own, and hands the value to whoever asked from this screen.
+    const { value: copied, ...said } = answer;
+    await toClipboard(copied, clearAfterSeconds);
+    return said;
 });
 
 const history = verb("An entry's earlier values: when, and from where (never the values)", "The history was not read.", NameSchema, async (request) => await ask({ op: "history", name: request.name }));
@@ -258,7 +300,7 @@ const save = verb("Save a password by hand", "The password was not saved.", Save
 const EditSchema = z
     .object({
         name: KeyringSecretNameSchema,
-        patch: z.object({ title: z.string().min(1).max(200).optional(), username: z.string().max(256).optional(), kind: kind.optional(), origins: origins.optional(), note: z.string().max(500).optional(), anyField: z.boolean().optional() }).strict(),
+        patch: z.object({ title: z.string().min(1).max(200).optional(), username: z.string().max(256).optional(), kind: kind.optional(), origins: origins.optional(), note: z.string().max(500).optional(), anyField: z.boolean().optional(), ownerOnly: z.boolean().optional() }).strict(),
         value: value.optional(),
     })
     .strict();

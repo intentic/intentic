@@ -127,8 +127,8 @@ test "a name too long for a head is the one that came before it" {
     assert e.name == "browser/long"
 }
 
-test "nothing is unpacked but below the two folders" {
-    assert steps_of("browser/") == .Some(["browser"]) && steps_of("app/reading/a.json") == .Some(["app", "reading", "a.json"])
+test "nothing is unpacked but below the three folders" {
+    assert steps_of("browser/") == .Some(["browser"]) && steps_of("app/reading/a.json") == .Some(["app", "reading", "a.json"]) && steps_of("passwords/vault.json") == .Some(["passwords", "vault.json"])
     for wrong in ["", "/", "browserx/a", "etc/passwd", "/browser/a", "browser/../a", "browser/./a", "browser//a", "../browser", "app/..", "browser/a//"] { assert steps_of(wrong) is .None }
 }
 

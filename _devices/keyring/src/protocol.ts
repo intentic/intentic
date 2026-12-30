@@ -18,6 +18,7 @@ import {
     KeyringPhoneFillResultSchema,
     KeyringPhoneKeysSchema,
     KeyringPhonePairResultSchema,
+    KeyringPostureSchema,
     KeyringRememberSchema,
     KeyringProgramSchema,
     KeyringRefusalCodeSchema,
@@ -45,6 +46,9 @@ import {
 // user, so nothing here is trusted for WHO asks: a release or a typing needs a grant the sandbox signed, and anything
 // that changes the vault, takes a value in, or hands one to a local program needs a person at this computer
 // (consent.ts). What a caller learns without either is names and rules, never a value.
+//
+// On Intentic OS the system says who asks (service/os): the owner's app on the screen, or any other program. There a click
+// in the app is the person's yes, and what another program may ask at all is a short list (passwords/callers.ts).
 
 const sandboxUrl = z.string().url();
 const hostPattern = z.string().min(1).max(253);
@@ -71,6 +75,8 @@ const entryRules = {
     askpassRememberMinutes: z.number().int().min(0).max(240),
     note: z.string().max(500).optional(),
     title: z.string().max(200).optional().describe("What the Passwords app calls it, `github.com`. Made from where it was first seen; the person may rename it."),
+    // 2026-12-30. An older keyring paired with this one drops it (`z.object` strips), and this one keeps its own (sync.ts).
+    ownerOnly: z.boolean().optional().describe("The person keeps it from agents: no sandbox's request finds it, and it is shared with none."),
 };
 
 // Where a backed entry's value is read from at each use, instead of the vault.
@@ -169,6 +175,7 @@ export const KeyringSettingsSchema = z.object({
         .optional()
         .describe("How long an unlock lasts, across restarts of the computer, until Lock: 0 locks after autoLockMinutes instead, and forgets it at a restart."),
     askAgainMinutes: z.number().int().min(0).max(60).optional().describe("After a yes to show, copy or fill one password, how long that password goes again without asking: 0 asks every time."),
+    posture: KeyringPostureSchema.optional(),
 });
 export type KeyringSettings = z.infer<typeof KeyringSettingsSchema>;
 export const KeyringSettingsPatchSchema = KeyringSettingsSchema.omit({ rememberAskedAt: true }).partial().extend({ remember: KeyringRememberSchema.partial().optional() }).strict();
@@ -303,6 +310,12 @@ export const KeyringRequestSchema = z.discriminatedUnion("op", [
     // "master-password" }` (MASTER_PASSWORD_PURPOSE); and take it away, leaving the recovery key. Both ask.
     z.object({ op: z.literal("set-master-password"), sealed: SealedBoxSchema }).strict(),
     z.object({ op: z.literal("remove-master-password") }).strict(),
+
+    // ---- Intentic OS (2026-12-30) ----
+
+    // The owner's own sandboxes by address, as their app's signed-in account lists them: in Comfort these get what they
+    // need unasked. Taken from the app on the screen alone, since any program could name a sandbox of somebody else's.
+    z.object({ op: z.literal("own-sandboxes"), sandboxes: z.array(sandboxUrl).max(500) }).strict(),
 ]);
 export type KeyringRequest = z.infer<typeof KeyringRequestSchema>;
 export type KeyringOp = KeyringRequest["op"];
@@ -342,7 +355,12 @@ export const KEYRING_RESPONSES = {
     "undo-capture": done,
     seen: done,
     reveal: answer(z.object({ value: z.string(), username: z.string().optional() })),
-    copy: answer(z.object({ clearsAt: z.number() })),
+    copy: answer(
+        z.object({
+            clearsAt: z.number(),
+            value: z.string().optional().describe("Only from a keyring that cannot reach the clipboard (Intentic OS): for the person's own session to put there and take off again."),
+        }),
+    ),
     history: answer(z.object({ versions: z.array(z.object({ version: z.number().int(), at: z.number(), captured: CapturedInfoSchema.optional() })) })),
     restore: done,
     settings: answer(
@@ -358,7 +376,12 @@ export const KEYRING_RESPONSES = {
     activity: answer(z.object({ lines: z.array(ActivityItemSchema) })),
     "fill-window": answer(z.object({ name: KeyringSecretNameSchema, program: z.string(), saved: z.boolean() })),
     "fill-value": answer(z.object({ value: z.string(), username: z.string().optional() })),
-    candidates: answer(z.object({ matches: z.array(z.object({ name: KeyringSecretNameSchema, title: z.string(), username: z.string().optional() })) })),
+    candidates: answer(
+        z.object({
+            matches: z.array(z.object({ name: KeyringSecretNameSchema, title: z.string(), username: z.string().optional() })),
+            unasked: z.boolean().optional().describe("A fill of any of them asks the person nothing (Comfort)."),
+        }),
+    ),
     need: KeyringNeedResultSchema,
     needs: answer(z.object({ pending: z.array(KeyringPendingNeedSchema) })),
     "answer-need": done,
@@ -371,6 +394,7 @@ export const KEYRING_RESPONSES = {
     "add-hello": done,
     "set-master-password": done,
     "remove-master-password": done,
+    "own-sandboxes": done,
 } as const satisfies { readonly [K in KeyringOp]: z.ZodType };
 
 export type KeyringResponse<K extends KeyringOp> = z.infer<(typeof KEYRING_RESPONSES)[K]>;

@@ -23,7 +23,7 @@
             "lockNow": "Zablokuj",
             "lockedNote": "Nazwy widać także po zablokowaniu. Pokazanie lub skopiowanie hasła wymaga odblokowania.",
             "nextHello": "Następne odblokowanie poprosi o Windows Hello.",
-            "nextPassphrase": "Następne odblokowanie poprosi o hasło główne.",
+            "nextPassphrase": "Następne odblokowanie poprosi o frazę dostępu.",
             "nextPolkit": "Następne odblokowanie poprosi o hasło komputera."
         },
         "reset": {
@@ -101,7 +101,9 @@
             "delete": "Usuń hasło",
             "deleteAsk": "Usunąć {title}?",
             "deleteSays": "Agenci tracą do niego dostęp i znika z tego komputera. Tego nie cofniesz.",
-            "reference": "Agenci określają je jako"
+            "reference": "Agenci określają je jako",
+            "agentsUse": "Agenci mogą z niego korzystać",
+            "takeBack": "Odbierz sandboxowi {sandbox}"
         },
         "access": {
             "label": "Dostęp dla {sandbox}",
@@ -134,6 +136,7 @@
             "forAgent": "{what} dla agenta {sandbox}",
             "refused": "{what} · odmówiono",
             "undo-remove": "Przywrócono z Ostatnio usuniętych",
+            "import": "Przywrócono z kopii zapasowej",
             "purge": "Usunięto na zawsze",
             "add-hello": "Włączono Windows Hello",
             "master-password": "Zmieniono frazę dostępu"
@@ -146,6 +149,7 @@
             "show": "Pokaż hasło",
             "hide": "Ukryj hasło",
             "addPlace": "Dodaj stronę, aplikację lub cel ssh",
+            "addSite": "Dodaj stronę",
             "addPlaceHint": "github.com · FortiClient.exe · ssh radar{'@'}build-01 · sudo",
             "addPlaceHintLinux": "github.com · remmina · ssh radar{'@'}build-01 · sudo",
             "add": "Dodaj",
@@ -176,7 +180,8 @@
             "saveAllow": "Zapisz i zezwól",
             "once": "Zezwól raz",
             "whileHere": "Dopóki tu jestem",
-            "always": "Zawsze"
+            "always": "Zawsze",
+            "allow": "Zezwól"
         },
         "passphrase": {
             "new": "Nowa fraza dostępu",
@@ -188,10 +193,7 @@
         "settings": {
             "title": "Ustawienia",
             "remember": "Zapamiętuj hasła z",
-            "rememberHelp": "Hasła, które wpisujesz, zapisują się tutaj bez pytania. Agenci nie dostają żadnego, dopóki na to nie pozwolisz.",
             "setUp": "Skonfiguruj",
-            "on": "Włączone",
-            "off": "Wyłączone",
             "unavailable": "Niedostępne",
             "sources": {
                 "browser": "Przeglądarka",
@@ -221,7 +223,6 @@
             "import": "Importuj",
             "importHelp": "Plik CSV wyeksportowany z Chrome, Edge, Brave, Firefox, Safari, 1Password, Bitwarden lub KeePassXC.",
             "helloOff": "Windows Hello jest wyłączone dla Haseł",
-            "helloOffHelp": "Hasła skonfigurowano bez niego, więc proszą o wpisanie frazy dostępu.",
             "unlockPassphrase": "Odblokowanie wymaga frazy dostępu. Klucz odzyskiwania jest zapasowy.",
             "unlockRecovery": "Odblokowanie wymaga klucza odzyskiwania, bo nie ustawiono frazy dostępu. Ustaw ją, aby klucz pozostał zapasowy.",
             "unlockRecoveryOld": "Odblokowanie wymaga klucza odzyskiwania. Aby ustawić frazę dostępu, najpierw zaktualizuj Hasła na tym komputerze.",
@@ -246,10 +247,20 @@
             "days": "{count} dzień | {count} dni | {count} dni",
             "untilLock": "Dopóki nie zablokuję",
             "lockAfterChoice": "Zablokuj po…",
-            "askAgain": "Pytaj ponownie o hasło",
-            "askAgainHelp": "Po potwierdzeniu Pokaż, Kopiuj lub Wypełnij dla niego.",
+            "askAgain": "Pytaj ponownie o to samo hasło",
             "askEveryTime": "Za każdym razem",
-            "askAfter": "Po {count} minucie | Po {count} minutach | Po {count} minutach"
+            "askAfter": "Po {count} minucie | Po {count} minutach | Po {count} minutach",
+            "asking": "Kiedy Hasła pytają",
+            "askingFor": "Przy każdym haśle",
+            "comfort": "Wygoda",
+            "secure": "Bezpieczny",
+            "postures": {
+                "comfort": "Nigdy. Twoje własne sandboxy dostają to, czego potrzebują.",
+                "secure": "Najpierw fraza dostępu. Agenci czekają w Prośbach."
+            },
+            "secureTurnOn": "Włącz tryb Bezpieczny",
+            "passphraseForgotten": "Nie pamiętasz jej? Klucz odzyskiwania tego komputera też działa.",
+            "browserOfSystem": "Logowania w przeglądarce."
         },
         "import": {
             "pick": "Wybierz plik",
@@ -348,7 +359,8 @@
             "deleteForGood": "Usuń na zawsze",
             "emptyAsk": "Opróżnić Ostatnio usunięte?",
             "deleteAsk": "Usunąć {title} na zawsze?",
-            "cannotUndo": "Tego nie da się cofnąć. Hasła poproszą o potwierdzenie na tym komputerze."
+            "cannotUndo": "Tego nie da się cofnąć. Hasła poproszą o potwierdzenie na tym komputerze.",
+            "final": "Tego nie da się cofnąć."
         },
         "bringIn": {
             "title": "Przenieś swoje hasła",
@@ -373,7 +385,8 @@
             "deleted": "Usunięto {file}.",
             "deleteFailed": "Nie udało się usunąć {file}: {why}. Zawiera wszystkie hasła otwartym tekstem. Usuń go teraz.",
             "refused": "Nic nie przeniesiono: {why}",
-            "timeout": "W ciągu 10 minut żaden eksport z {browser} nie trafił do {folder}. Zapisany gdzie indziej? Wybierz plik poniżej."
+            "timeout": "W ciągu 10 minut żaden eksport z {browser} nie trafił do {folder}. Zapisany gdzie indziej? Wybierz plik poniżej.",
+            "importingNow": "Znaleziono {file}. Przenoszę…"
         }
     }
 }

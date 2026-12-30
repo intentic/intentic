@@ -682,6 +682,7 @@ mod tests {
             shared: false,
             here: false,
             image: None,
+            address: None,
         };
         Roster {
             account: Some(RosterAccount {

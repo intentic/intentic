@@ -15,6 +15,7 @@ import { type Answer, type KeyringDeps, NOT_SET_UP, type Opened, type OpenReques
 import { AppOps } from "./passwords/app-ops.js";
 import { Askpass } from "./askpass/answer.js";
 import type { AuditRecord } from "./audit.js";
+import { isComfort, isTheirs, mayAnyProgram, ONLY_ON_SCREEN, withOwnSandboxes } from "./passwords/callers.js";
 import { Captures, seenIn } from "./passwords/capture.js";
 import type { ConsentAnswer, VaultOpener } from "./consent/consent.js";
 import { DEFAULT_SETTINGS, entryInfoOf, healthOf, keptUnlockMs, liveEntries, settingsOf, usedEntry, withDefaults, withEntry } from "./passwords/entries.js";
@@ -25,6 +26,7 @@ import { Needs } from "./passwords/needs.js";
 import { Phones } from "./passwords/phone.js";
 import { pinChanged, pinOfFetched, repinOfFetched, SandboxPins } from "./passwords/pins.js";
 import { RecentlyDeleted, removedInfoOf, withoutExpired } from "./passwords/removed.js";
+import { withReturned } from "./passwords/returned.js";
 import { Sync } from "./passwords/sync.js";
 import { helloOpener, type HelloSlot, passphraseProblem, Unlocking, wrapForHello } from "./passwords/unlocking.js";
 import {
@@ -42,7 +44,7 @@ import {
     typingDecision,
     wideningOf,
 } from "./policy.js";
-import type { EntryInfo, EntryRules, KeyringRequest, KeyringResponse, Refusal, ShareInfo } from "./protocol.js";
+import type { EntryInfo, EntryRules, KeyringRequest, KeyringResponse, KeyringSettings, Refusal, ShareInfo } from "./protocol.js";
 import type { Place, Seen } from "./typing/typist.js";
 import {
     emptyOpenPart,
@@ -213,6 +215,7 @@ export class Keyring {
             writeOpen: async (open) => await this.#writeOpen(open),
             record: async (record) => await this.#record(record),
             valueOf: async (doc, entry) => await this.#valueOf(doc, entry),
+            allowOnce: (sandbox, name) => this.#kept.allowOnce(sandbox, name),
             fetchKeys: async (sandbox) => await this.#fetchKeys(sandbox),
             typeInto: async (place, seen, value, asked) => await this.#typeInto(place, seen, value, asked),
         };
@@ -297,7 +300,8 @@ export class Keyring {
             return { doc: held.doc, key: held.key, asked: false, how: "again" };
         }
         const opened = await this.#openAsking(file, request, slot);
-        if (again !== undefined && !("ok" in opened)) {
+        // In Comfort nobody was asked, so there is no yes that Secure, picked a moment later, could go on from.
+        if (again !== undefined && !("ok" in opened) && opened.how !== "comfort") {
             this.#kept.saidYes(again);
         }
         return opened;
@@ -312,7 +316,14 @@ export class Keyring {
         const chosen = picked.choice;
         const label = request.choices?.find((choice) => choice.id === chosen)?.label;
         const message = label === undefined ? request.message : `${request.message} You chose: ${label}.`;
-        const answer = await this.deps.consent.ask({ title: request.title, message, unlock: held === undefined, opener: this.#opener(file, slot) });
+        const answer = await this.deps.consent.ask({
+            title: request.title,
+            message,
+            unlock: held === undefined,
+            opener: this.#opener(file, slot),
+            posture: this.#settings()?.posture,
+            granted: request.granted,
+        });
         if (!answer.ok) {
             return fromConsent(answer);
         }
@@ -452,9 +463,10 @@ export class Keyring {
         }
     }
 
+    // Clicking in the app is no answer to a question, so what went through in Comfort is not recorded as asked about.
     async #record(record: AuditRecord): Promise<void> {
         try {
-            await this.deps.audit(record);
+            await this.deps.audit(this.deps.caller !== undefined && isComfort(this.#settings()) ? { ...record, asked: undefined, how: record.how === undefined ? undefined : "comfort" } : record);
         } catch {
             // a full disk must not turn a decision already made into a different one
         }
@@ -477,6 +489,11 @@ export class Keyring {
         }
     }
 
+    // The person's settings: the inner document's while unlocked, the open part's while locked.
+    #settings(): KeyringSettings | undefined {
+        return this.#held()?.doc.settings ?? this.#file?.open.settings;
+    }
+
     #shown(name: string): EntryInfo | undefined {
         return this.#file?.open.entries.find((entry) => entry.name === name);
     }
@@ -485,6 +502,9 @@ export class Keyring {
 
     async handle(request: KeyringRequest): Promise<KeyringResponse<Op>> {
         await this.#load();
+        if (this.deps.caller?.() === "program" && !mayAnyProgram(request)) {
+            return refuse("declined", ONLY_ON_SCREEN);
+        }
         if (isRelayed(request)) {
             return await this.#relayed(request);
         }
@@ -504,6 +524,9 @@ export class Keyring {
             case "unlock":
                 return await this.#lock(async () => await this.unlock(request.minutes));
             case "lock":
+                if (isComfort(this.#settings())) {
+                    return refuse("declined", "In Comfort, Passwords stays open. Secure can lock it.");
+                }
                 // The person's own Lock: the unlock kept across restarts goes with it, so the next one asks.
                 this.#forget();
                 await this.#kept.forgetKept();
@@ -529,6 +552,8 @@ export class Keyring {
                 return await this.#lock(async () => await this.#askpass.gitCredential(request.action, request.url, request.username));
             case "consent-upgrade":
                 return await this.consentUpgrade(request.version);
+            case "own-sandboxes":
+                return await this.#lock(async () => await this.#ownSandboxes(request.sandboxes));
         }
     }
 
@@ -621,6 +646,42 @@ export class Keyring {
         }
     }
 
+    /** What a backup of this PC's, or of another, brings back (passwords/returned.ts). `key` opens this vault, locked or not. */
+    async takeIn(returned: VaultDocument, key: Buffer): Promise<void> {
+        await this.#lock(async () => {
+            await this.#load();
+            const file = this.#file;
+            if (file === undefined) {
+                return;
+            }
+            const doc = this.#held()?.doc ?? openDocument(key, file.sealed);
+            const next = withReturned(doc, returned);
+            if (next !== doc) {
+                await this.#commit({ doc: next, key });
+                await this.#record({ op: "import", outcome: "saved", target: "backup" });
+            }
+        });
+    }
+
+    // Which sandboxes are the person's own, as the app says at its start and whenever that changes. What waits under
+    // Requests from one of them is settled at once.
+    async #ownSandboxes(sandboxes: readonly string[]): Answer<"own-sandboxes"> {
+        const file = this.#file;
+        if (file === undefined) {
+            return refuse("locked", NOT_SET_UP);
+        }
+        const held = this.#held();
+        if (this.deps.caller === undefined || held === undefined) {
+            return refuse("unavailable", this.deps.caller === undefined ? "Passwords on this computer asks about each sandbox by itself." : "Passwords is locked.");
+        }
+        const doc = withOwnSandboxes(held.doc, sandboxes);
+        if (doc !== held.doc) {
+            await this.#commit({ doc, key: held.key });
+            await this.#needs.settle();
+        }
+        return { ok: true };
+    }
+
     // ---- the vault's own ops ----
 
     async state(): Answer<"state"> {
@@ -645,6 +706,10 @@ export class Keyring {
             state.helloAddable = helloHere && helloWrapOf(file.wraps) === undefined;
             state.masterPassword = hasMasterPassword(file.wraps);
             state.recentlyDeleted = this.#removed.items().length;
+            const posture = this.#settings()?.posture;
+            if (posture !== undefined) {
+                state.posture = posture;
+            }
         }
         if (this.#unlocked !== undefined && held !== undefined) {
             state.unlockedUntil = this.#unlocked.until;
@@ -668,6 +733,10 @@ export class Keyring {
         }
         const key = newVaultKey();
         const doc: VaultDocument = { v: 1, revision: 0, entries: {}, inbox: newSealKeyPair(), sync: newSealKeyPair(), peers: [], backends: [], pins: {} };
+        const settings = this.deps.firstSettings;
+        if (settings !== undefined) {
+            doc.settings = settings;
+        }
         const cost = this.deps.scrypt ?? SCRYPT_COST;
         const wraps: Wrap[] = [...(master === undefined ? [] : [await wrapWithPassphrase(key, master, cost, "master")]), await wrapWithPassphrase(key, passphrase, cost)];
         const hello = this.deps.consent.hello;
@@ -685,9 +754,9 @@ export class Keyring {
             }
         }
         this.#file = { v: 1, wraps, sealed: sealDocument(key, doc), open: emptyOpenPart() };
-        this.#hold({ key, doc, until: this.#kept.until(DEFAULT_SETTINGS, SETUP_UNLOCK_MINUTES) });
+        this.#hold({ key, doc, until: this.#kept.until(settings ?? DEFAULT_SETTINGS, SETUP_UNLOCK_MINUTES) });
         await this.#commit({ doc, key });
-        await this.#kept.keep(DEFAULT_SETTINGS);
+        await this.#kept.keep(settings ?? DEFAULT_SETTINGS);
         await this.#record({ op: "setup", outcome: "done", how });
         return { ok: true };
     }
@@ -861,6 +930,10 @@ export class Keyring {
             return value;
         }
         const changed: StoredEntry = { ...entry, rules: applyPatch(entry.rules, request.patch), updatedAt: this.deps.now(), revision: opened.doc.revision + 1 };
+        // Kept from agents now, so from those that had it too: a copy goes at each sandbox's next refresh.
+        if (changed.rules.ownerOnly === true) {
+            changed.shares = [];
+        }
         if (value !== undefined) {
             changed.value = value.value;
         }
@@ -900,9 +973,18 @@ export class Keyring {
         if (entry === undefined || entry.deleted === true) {
             return refuse("unknown", `The keyring has no entry named ${request.name}.`);
         }
+        if (entry.rules.ownerOnly === true) {
+            return refuse("declined", `${request.name} is kept from agents: let them use it first.`);
+        }
         const now = this.deps.now();
         const share: ShareInfo = { sandbox: request.sandbox, machine: request.machine, mode: request.mode, sharedAt: now };
-        const shared: StoredEntry = { ...entry, shares: [...entry.shares.filter((other) => other.sandbox !== request.sandbox), share], updatedAt: now, revision: opened.doc.revision + 1 };
+        const shared: StoredEntry = {
+            ...entry,
+            shares: [...entry.shares.filter((other) => other.sandbox !== request.sandbox), share],
+            notFor: entry.notFor?.filter((other) => other !== request.sandbox),
+            updatedAt: now,
+            revision: opened.doc.revision + 1,
+        };
         const pin = repinOfFetched(opened.doc.pins[request.sandbox], keys, now);
         const doc = withEntry({ ...opened.doc, pins: { ...opened.doc.pins, [request.sandbox]: pin } }, shared);
         await this.#commit({ doc, key: opened.key });
@@ -926,6 +1008,10 @@ export class Keyring {
             return refuse("unknown", `The keyring has no entry named ${name}.`);
         }
         const unshared: StoredEntry = { ...entry, shares: entry.shares.filter((share) => share.sandbox !== sandbox), revision: opened.doc.revision + 1 };
+        // Where a sandbox of the person's own gets what it needs unasked, taking one back holds until they say otherwise.
+        if (this.deps.caller !== undefined) {
+            unshared.notFor = [...(entry.notFor ?? []).filter((other) => other !== sandbox), sandbox].slice(-200);
+        }
         await this.#commit({ doc: withEntry(opened.doc, unshared), key: opened.key });
         await this.#record({ op: "unshare", outcome: "done", secret: name, sandbox });
         return { ok: true };
@@ -962,7 +1048,9 @@ export class Keyring {
             return refuse("not-shared", `${grant.secret} is not shared with ${hostOf(grant.sandbox)} here.`);
         }
         const unlocked = this.#held() !== undefined;
-        const opened = await this.#open(file, { ...prompt, person: modeNeedsPerson(shownShare.mode, unlocked) || extraPerson });
+        // "Allow once" said under Requests is the yes for this one use, where the app is where the person says it.
+        const once = this.deps.caller !== undefined && unlocked && !extraPerson && this.#kept.takeOnce(sandboxKey(grant.sandbox), grant.secret);
+        const opened = await this.#open(file, { ...prompt, person: (!once && modeNeedsPerson(shownShare.mode, unlocked)) || extraPerson, granted: true });
         if ("ok" in opened) {
             return opened;
         }
@@ -975,7 +1063,7 @@ export class Keyring {
             return refuse("bad-grant", `The keys on file for ${hostOf(grant.sandbox)} were changed outside the keyring: share ${grant.secret} with it again.`);
         }
         // The mode on file is the one in force: one the open part understated is not given away unasked.
-        if (!opened.asked && modeNeedsPerson(share.mode, unlocked)) {
+        if (!opened.asked && !once && modeNeedsPerson(share.mode, unlocked)) {
             return refuse("declined", "The share on file differs from what this use was judged against: the sandbox asks again.");
         }
         return { opened, entry };
@@ -1154,16 +1242,21 @@ export class Keyring {
             await this.#record({ op: "inbox", outcome: "refused", code: "bad-grant", secret: item.name, sandbox: item.sandbox, reason: "classical after hybrid" });
             return refuse("bad-grant", `${hostOf(item.sandbox)} has sent post-quantum boxes here before, so ${item.name} sealed without one was not taken.`);
         }
-        if (this.#held() === undefined) {
+        const held = this.#held();
+        if (held === undefined) {
             const others = file.open.pendingInbox.filter((other) => other.item.name !== item.name || other.item.sandbox !== item.sandbox);
             await this.#writeOpen({ ...file.open, pendingInbox: [...others, { item, receivedAt: this.deps.now() }].slice(-PENDING_INBOX_MAX) });
             await this.#record({ op: "inbox", outcome: "pending", secret: item.name, sandbox: item.sandbox });
             return { ok: true, pending: true };
         }
+        const theirs = isComfort(this.#settings()) && isTheirs(held.doc, item.sandbox);
+        if (this.deps.caller !== undefined && !theirs) {
+            return refuse("declined", `${hostOf(item.sandbox)} is not one of the sandboxes this computer keeps passwords for unasked.`);
+        }
         const opened = await this.#open(file, {
             title: `Keep ${item.name} from ${hostOf(item.sandbox)}?`,
             message: `${hostOf(item.sandbox)} sends ${item.name} to be kept in this keyring, shared back with it: ${modeWords(item.mode)}.`,
-            person: true,
+            person: !theirs,
         });
         if ("ok" in opened) {
             return opened;

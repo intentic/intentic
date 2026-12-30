@@ -555,7 +555,7 @@
         "checkForUpdates": "Buscar actualizaciones",
         "rollBack": "Volver atrás",
         "browser": {
-            "title": "Copia de seguridad del navegador",
+            "title": "Copia de seguridad del navegador y las contraseñas",
             "never": "Nunca",
             "inDownloads": "{when}, en Descargas",
             "onDrive": "{when}, en {drive}",

@@ -2182,6 +2182,98 @@ def test_vault():
         vm.ended()
 
 
+PASSWORDS = "/var/lib/os/passwords"
+
+
+def keeper(vm, asked):
+    """What the owner's passwords answer a program of the owner's that is not the app on the screen: a terminal's, or an agent's."""
+    # By Gopher, as in `asking`.
+    line = urllib.parse.quote(json.dumps(asked))
+    return json.loads(vm.run(owner(f"curl -sS --max-time 30 --unix-socket /run/os/passwords.sock gopher://os/1{line}"), 60))
+
+
+def signs_in(vm, page):
+    """Somebody types a name and a password at a site's sign-in. What is kept of that: all there is, once it is."""
+    opens(vm, page, "who=first&sign=1")
+    page.wait("first", "hears", timeout=60)
+    vm.type("ada\tenchantress-1843\n")
+    assert page.wait("first", "signed", timeout=20) == ["ada", "enchantress-1843"], page.seen[-6:]
+    for _ in range(20):
+        entries = keeper(vm, {"op": "list"})["entries"]
+        if entries:
+            break
+        time.sleep(1)
+    assert [(each["username"], each["hosts"]) for each in entries] == [("ada", ["10.0.2.2"])], entries
+    return entries
+
+
+def test_passwords():
+    """On the desktop `desktop` installed: a password typed at a sign-in is kept and is there at the next one, after a restart too, with nothing asked; and no other program of the owner's gets it."""
+    folder, page = work / "desktop", person.Page()
+    args = [*USB_ONLY, "-device", "usb-kbd,bus=xhci.0", "-device", "usb-mouse,bus=xhci.0"]
+    kept = PASSWORDS
+
+    def up(vm):
+        vm.ready()
+        vm.until("test -S /run/user/1000/sway.sock", 60)
+        vm.until(f"{SWAY} -t get_tree | grep -q intentic", 90)
+        if vm.run("pgrep -x swaylock || true"):
+            vm.type("4711\n")
+            vm.until("! pgrep -x swaylock", 20)
+        vm.until("pgrep -f '[b]rowser-engine/intentic-browser'", 60)
+
+    def comes_back(vm, who):
+        """The sign-in fills itself once there is somebody at it, and not before."""
+        # Under a mouse at rest, which the page is told of as it opens.
+        vm.run(f"{SWAY} seat - cursor set 600 560")
+        opens(vm, page, f"who={who}&sign=1")
+        page.wait(who, "ready", timeout=60)
+        time.sleep(4)
+        assert not [said for said in page.seen if said["who"] == who and said["kind"] == "pass"], "it was filled in with nobody there"
+        vm.run(f"{SWAY} seat - cursor set 640 600")
+        for _ in range(20):
+            person.click(vm)
+            if [said for said in list(page.seen) if said["who"] == who and said["kind"] == "pass"]:
+                break
+            time.sleep(1)
+        assert page.wait(who, "pass") == "enchantress-1843", page.seen[-6:]
+        assert page.wait(who, "user") == "ada", page.seen[-6:]
+
+    with VM(folder, [("main", folder / "disk.img", "nvme")], args=args) as vm:
+        up(vm)
+        try:
+            name = signs_in(vm, page)[0]["name"]
+            # A program of the owner's learns that it is there, and gets no further, by the door or by the files.
+            for asked in ({"op": "reveal", "name": name}, {"op": "fill-value", "origin": {"kind": "site", "host": "10.0.2.2"}, "name": name},
+                          {"op": "copy", "name": name, "field": "password", "clearAfterSeconds": 30}, {"op": "own-sandboxes", "sandboxes": ["https://a.example.com"]}):
+                said = keeper(vm, asked)
+                assert said["ok"] is False and "enchantress" not in json.dumps(said), said
+            said = vm.run(owner(f"ls {kept}") + " 2>&1", check=False)
+            assert "denied" in said, said
+            assert vm.run(f"stat -c '%U %a' {kept} {kept}/vault.json").split() == ["passwords", "700", "passwords", "600"]
+            assert "enchantress" not in vm.run(f"cat {kept}/*"), "it is kept as it was typed"
+            assert keeper(vm, {"op": "state"})["state"]["posture"] == "comfort"
+            comes_back(vm, "again")
+        except Exception:
+            picture(vm, "failed")
+            print(vm.run("tail -n 30 /var/log/os/session.log; dmesg | grep passwords: | tail -20; ls -la " + kept, check=False))
+            raise
+        # It ends when nobody has asked for a while, so it costs a machine at rest nothing.
+        vm.until("! pgrep -f '[i]ntentic-keyring service'", 180)
+        vm.os("off")
+        vm.ended()
+    with VM(folder, [("main", folder / "disk.img", "nvme")], args=args) as vm:
+        up(vm)
+        try:
+            comes_back(vm, "tomorrow")
+        except Exception:
+            picture(vm, "failed")
+            print(vm.run("tail -n 30 /var/log/os/session.log; dmesg | grep passwords: | tail -20", check=False))
+            raise
+        vm.os("off")
+        vm.ended()
+
+
 def asking(asked, *lends):
     """The command that asks the browser's door as the app does: from the app's own part of the session, which is what the door
     goes by, with what it lends open from number 7 on, each given as the shell is to open it."""
@@ -2197,7 +2289,7 @@ def asks(vm, asked, *lends):
 
 
 def test_backup():
-    """On the desktop `desktop` installed: what the browser keeps goes into one sealed file, on this PC or a stick, and comes back here or on another PC, for whoever has the key."""
+    """On the desktop `desktop` installed: what the browser keeps, and the owner's passwords, go into one sealed file, on this PC or a stick, and come back here or on another PC, for whoever has the key."""
     folder, page = work / "desktop", person.Page()
     stick, small = blank(folder / "usb.img", 1), blank(folder / "small.img", 1 / 16)
     home = "/var/home/intentic"
@@ -2263,7 +2355,8 @@ def test_backup():
                 vm.type(text + "\n")
                 if answer:
                     shows(vm, answer, terminal=2)
-            vm.until("test -s /tmp/said", 60)
+            # What comes back is on the disk first, which takes as long as that has other things to write.
+            vm.until("test -s /tmp/said", 300)
             vm.until("grep -qx tty1 /sys/class/tty/tty0/active", 10)
             assert "Recovery key" not in screen(vm, 2)
             vm.until(f"""{SWAY} -t get_outputs -r | grep -q '"active": true'""", 10)
@@ -2273,6 +2366,7 @@ def test_backup():
         try:
             first = visits("kept")
             assert all(first), first
+            kept = signs_in(vm, page)[0]["name"]
             # A site's cookies are written half a minute later.
             time.sleep(35)
             # A file of the app's that it only writes when somebody folds a bar.
@@ -2397,12 +2491,20 @@ def test_backup():
             key = vm.os("recovery-key")["RecoveryKey"]["key"]
             other = key_of(os.urandom(10))
             vm.run(f"cp -p /var/lib/os/recovery-key /tmp/key; printf %s '{other}' > /var/lib/os/recovery-key")
-            assert types_a_key(("", ""))[1] == {"no": "key"}
+            # And no passwords.
+            vm.run(f"pkill -f '[i]ntentic-keyring service'; rm -r {PASSWORDS}/*")
+            assert types_a_key(("", ""))[1] == {"no": "key"} and keeper(vm, {"op": "list"})["entries"] == []
             # A letter read wrong is told by its group, typed as a French keyboard does it, with 6 for a dash.
             typo = key[:7] + ("C" if key[7] != "C" else "B") + key[8:]
             state, said = types_a_key(("cbdef", "not a whole recovery key"), (typo.replace("-", "6"), "Group 2 does not match"), (other, "does not open it"), (key.lower(), ""))
             assert said == made
             vm.run("cat /tmp/key > /var/lib/os/recovery-key")
+            # They are there at once. This asks as the app on the screen does, past the door that knows it is not.
+            assert [each["username"] for each in keeper(vm, {"op": "list"})["entries"]] == ["ada"]
+            line = json.dumps({"op": "reveal", "name": kept})
+            told = json.loads(vm.run(f"(printf 'screen\\n%s\\n' '{line}'; sleep 3) | curl -sS --max-time 30 --unix-socket /run/os/passwords/door.sock telnet://os"))
+            assert told.get("value") == "enchantress-1843", told
+            assert not vm.run(f"ls {PASSWORDS} | grep returned || true") and not vm.run("ls /var/lib/os/browser | grep passwords || true")
             starts_again()
             assert visits() == first
             is_in(state, "{}", before=used)

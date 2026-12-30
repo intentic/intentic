@@ -257,6 +257,8 @@ pub(super) struct Programs {
     put: HashMap<i64, Option<Put>>,
     /// The size each in sight was told to have.
     told: HashMap<i64, (i64, i64)>,
+    /// Sway may have put them elsewhere since ([`Programs::monitors_changed`]).
+    is_shaken: bool,
     /// The windows that had the keyboard, the last at the end.
     had_keys: Vec<i64>,
 }
@@ -618,9 +620,10 @@ impl Programs {
         let mut commands = Vec::new();
         let mut dialogs = Vec::new();
         let mut changes = Vec::new();
+        let is_shaken = std::mem::take(&mut self.is_shaken);
         for (&window, known) in &self.known {
             let size = self.size_for(window, strips);
-            let is_new = self.told.get(&window).copied() != size;
+            let is_new = is_shaken || self.told.get(&window).copied() != size;
             let to = self.place(window, strips);
             if !is_new && self.put.get(&window) == Some(&to) {
                 continue;
@@ -680,6 +683,12 @@ impl Programs {
                 self.told.remove(&window);
             }
         }
+    }
+
+    /// A monitor went or came, if only for as long as the system had the screen for itself (its base/control/serve.blood).
+    /// Sway keeps the windows on another one meanwhile, and brings them back with a size and a place that fit that one.
+    pub fn monitors_changed(&mut self) {
+        self.is_shaken = true;
     }
 
     pub fn fullscreen(&mut self, window: i64, fullscreen: bool) {
@@ -872,6 +881,24 @@ mod tests {
                 "[con_id=41] resize set 500 px 1000 px, move absolute position 0 px 80 px; ",
                 "[con_id=42] resize set 769 px 1000 px, move absolute position 508 px 80 px"
             )
+        );
+        assert!(arrange(&mut programs).is_empty());
+    }
+
+    #[test]
+    fn windows_are_put_back_once_the_monitor_they_are_on_was_away() {
+        let mut programs = Programs::default();
+        programs.opened(&window(41, 7, "con", "home"), false);
+        programs.stand(
+            "browser-1",
+            front(vec![1, 2, 3], vec![standing(41, 0.0, 635.0)]),
+        );
+        arrange(&mut programs);
+        assert!(arrange(&mut programs).is_empty());
+        programs.monitors_changed();
+        assert_eq!(
+            arrange(&mut programs),
+            "[con_id=41] resize set 635 px 1000 px, move absolute position 0 px 80 px"
         );
         assert!(arrange(&mut programs).is_empty());
     }

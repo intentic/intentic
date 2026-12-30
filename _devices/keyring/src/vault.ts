@@ -158,6 +158,8 @@ export const StoredEntrySchema = z
         failed: z.boolean().optional(),
         lastUsedAt: z.number().optional(),
         history: z.array(HistoryItemSchema).max(HISTORY_MAX).optional(),
+        // Sandboxes the person took it back from: one of their own asks again there, and does not get it by itself.
+        notFor: z.array(z.string()).max(200).optional(),
     })
     .strict();
 export type StoredEntry = z.infer<typeof StoredEntrySchema>;
@@ -203,6 +205,9 @@ const VaultDocumentSchema = z
         phones: z.record(z.string(), PhonePinSchema).optional(),
         // Recently deleted (2026-11-09), absent from an older vault.
         trash: z.array(TrashedEntrySchema).max(TRASH_MAX).optional(),
+        // The sandboxes that get what they need unasked in Comfort (passwords/callers.ts): the account's own, as the app last
+        // said, and those the person let in from Requests. Absent anywhere but on Intentic OS.
+        sandboxes: z.object({ own: z.array(z.string()).max(500), allowed: z.array(z.string()).max(500) }).strict().optional(),
     })
     .strict();
 export type VaultDocument = z.infer<typeof VaultDocumentSchema>;

@@ -18,6 +18,8 @@ import { timeAgo } from "@intentic/extension-ui/format";
 import type { KeyringOrigin } from "@intentic/sandbox-contract/schemas/keyring";
 import { computed, onBeforeUnmount, ref, useId, watch } from "vue";
 import { t } from "../i18n.js";
+import { useComfort } from "./comfort.js";
+import ConfirmHere from "./ConfirmHere.vue";
 import ItemTile from "./ItemTile.vue";
 import PasswordPlaces from "./PasswordPlaces.vue";
 import PasswordValuePopover from "./PasswordValuePopover.vue";
@@ -39,6 +41,7 @@ const { item, port, sandboxes, now, undoable = false, platform } = defineProps<{
 }>();
 const emit = defineEmits<{ back: []; changed: []; removed: [name: string, title: string] }>();
 
+const comfort = useComfort();
 const error = ref<string | undefined>(undefined);
 // The one prompt up on the computer, by what it is for: Show, Copy, an access change, a restore, the delete.
 const waiting = ref<string | undefined>(undefined);
@@ -156,6 +159,7 @@ const revertNote = (event: Event): void => {
 };
 const setPlaces = (origins: KeyringOrigin[]): Promise<void> => edit(`origins`, { origins });
 const setAnyField = (anyField: boolean): Promise<void> => edit(`anyField`, { anyField });
+const setAgentsUse = (use: boolean): Promise<void> => edit(`agents`, { ownerOnly: !use });
 // A new value is set where the dots are read, in its own small panel (PasswordValuePopover.vue).
 const valueAnchor = ref<HTMLElement>();
 const changingValue = ref(false);
@@ -304,7 +308,7 @@ const fieldLabel = computed(() => (item.kind === `text` ? t(`app.detail.text`) :
                         @keydown.enter.prevent="blurOut"
                         @keydown.esc.prevent="revertUsername"
                     />
-                    <p v-if="waiting === `username`" class="flex items-center gap-1.5 text-2xs text-info" role="status"><Icon name="spinner" spin />{{ t(`app.confirmHere`) }}</p>
+                    <ConfirmHere v-if="waiting === `username`" />
                 </div>
                 <CopyButton v-if="item.username" :text="item.username" :label="t(`app.detail.copy`)" />
             </div>
@@ -322,9 +326,7 @@ const fieldLabel = computed(() => (item.kind === `text` ? t(`app.detail.text`) :
                     >
                         {{ revealed ?? `•••••••••••` }}
                     </button>
-                    <span v-if="waiting === `reveal` || waiting === `copy`" class="flex items-center gap-1.5 text-2xs text-info" role="status">
-                        <Icon name="spinner" spin />{{ t(`app.confirmHere`) }}
-                    </span>
+                    <ConfirmHere v-if="waiting === `reveal` || waiting === `copy`" />
                     <span v-else-if="copySeconds > 0" class="text-2xs text-success" role="status">{{ t(`app.detail.copiedClears`, { seconds: copySeconds }) }}</span>
                 </div>
                 <button
@@ -344,7 +346,7 @@ const fieldLabel = computed(() => (item.kind === `text` ? t(`app.detail.text`) :
                 <span class="text-2xs text-subtle">{{ t(`app.detail.worksOn`) }}</span>
                 <PasswordPlaces :origins="item.origins" :busy="waiting === `origins`" :platform="platform" @change="setPlaces" />
                 <span v-if="item.unverified" class="text-xs text-subtle">{{ t(`app.detail.unverified`) }}</span>
-                <p v-if="waiting === `origins`" class="flex items-center gap-1.5 text-2xs text-info" role="status"><Icon name="spinner" spin />{{ t(`app.confirmHere`) }}</p>
+                <ConfirmHere v-if="waiting === `origins`" />
             </div>
             <div class="flex flex-col gap-1 px-4 py-3">
                 <label :for="`${uid}-note`" class="text-2xs text-subtle">{{ t(`app.detail.note`) }}</label>
@@ -357,9 +359,36 @@ const fieldLabel = computed(() => (item.kind === `text` ? t(`app.detail.text`) :
                     @blur="writeNote"
                     @keydown.esc.prevent="revertNote"
                 />
-                <p v-if="waiting === `note`" class="flex items-center gap-1.5 text-2xs text-info" role="status"><Icon name="spinner" spin />{{ t(`app.confirmHere`) }}</p>
+                <ConfirmHere v-if="waiting === `note`" />
             </div>
-            <label class="flex items-start gap-3 px-4 py-3">
+            <!-- Comfort's one choice about agents: they get what they need, or never this one. -->
+            <div v-if="comfort" class="flex flex-col gap-2 px-4 py-3" data-agents-use>
+                <label class="flex items-center gap-3">
+                    <span class="min-w-0 flex-1 text-sm text-content">{{ t(`app.detail.agentsUse`) }}</span>
+                    <ToggleSwitch
+                        :model-value="item.ownerOnly !== true"
+                        :disabled="waiting !== undefined"
+                        :aria-label="t(`app.detail.agentsUse`)"
+                        @update:model-value="setAgentsUse"
+                    />
+                </label>
+                <div v-if="item.access.length > 0" class="flex flex-wrap gap-1.5">
+                    <span v-for="access in item.access" :key="access.sandbox.url" :class="ui.chip({ trail: true })">
+                        {{ access.sandbox.label }}
+                        <button
+                            type="button"
+                            :class="ui.iconButton({ size: `xs` })"
+                            :aria-label="t(`app.detail.takeBack`, { sandbox: access.sandbox.label })"
+                            :disabled="waiting !== undefined"
+                            @click="setAccess(access.sandbox.url, `off`)"
+                        >
+                            <Icon name="times" />
+                        </button>
+                    </span>
+                </div>
+            </div>
+            <!-- Nothing on Intentic OS types into another program's window yet. -->
+            <label v-if="platform !== `intentic-os`" class="flex items-start gap-3 px-4 py-3">
                 <span class="flex min-w-0 flex-1 flex-col">
                     <span class="text-sm text-content">{{ t(`app.edit.anyField`) }}</span>
                     <span class="text-2xs text-subtle">{{ t(`app.edit.anyFieldHelp`) }}</span>
@@ -380,7 +409,7 @@ const fieldLabel = computed(() => (item.kind === `text` ? t(`app.detail.text`) :
         </p>
 
         <!-- Agents: one control per sandbox, so a level is changed where it is read. -->
-        <Section :label="t(`app.detail.agents`)" :heading="3">
+        <Section v-if="!comfort" :label="t(`app.detail.agents`)" :heading="3">
             <div class="flex flex-col gap-3">
                 <p v-if="levels.length === 0" class="text-xs text-muted">{{ t(`app.detail.noAgents`) }}</p>
                 <div v-for="row in levels" :key="row.sandbox.url" class="flex flex-col gap-1.5">
@@ -394,7 +423,7 @@ const fieldLabel = computed(() => (item.kind === `text` ? t(`app.detail.text`) :
                             @update:model-value="(level: AccessLevel) => setAccess(row.sandbox.url, level)"
                         />
                     </div>
-                    <p v-if="waiting === `access:${row.sandbox.url}`" class="flex items-center gap-1.5 text-2xs text-info" role="status"><Icon name="spinner" spin />{{ t(`app.confirmHere`) }}</p>
+                    <ConfirmHere v-if="waiting === `access:${row.sandbox.url}`" />
                     <p v-else class="text-2xs text-subtle">{{ accessHelp(row.level) }}</p>
                 </div>
             </div>

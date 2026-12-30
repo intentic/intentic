@@ -105,6 +105,10 @@
             "wrong": "That key does not open it.",
             "notWhole": "That is not a whole recovery key."
         },
+        "passwords": {
+            "type": "Type your passphrase for Passwords, or this PC's recovery key, and press Enter. Nothing shows as you type. Enter alone stops.",
+            "wrong": "That was not it."
+        },
         "saving": "Still saving to the disk. Leave the PC on; it turns off by itself."
     },
     "lock": {

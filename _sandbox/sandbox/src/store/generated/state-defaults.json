@@ -317,13 +317,13 @@
     "batch": [
       {
         "value": 5,
-        "since": "unreleased"
+        "since": "v1.497.0"
       }
     ],
     "order": [
       {
         "value": "oldest",
-        "since": "unreleased"
+        "since": "v1.497.0"
       }
     ]
   },
@@ -856,7 +856,7 @@
     "skillTrials": [
       {
         "value": [],
-        "since": "unreleased"
+        "since": "v1.497.0"
       }
     ],
     "skills": [
@@ -996,7 +996,7 @@
           "speed": 1,
           "voices": {}
         },
-        "since": "unreleased"
+        "since": "v1.497.0"
       }
     ],
     "whenAway": [

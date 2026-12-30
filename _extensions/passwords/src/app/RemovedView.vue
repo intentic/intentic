@@ -4,6 +4,7 @@ import { Button, ConfirmDialog, Icon, messageOr, Notice, ui } from "@intentic/ex
 import { timeAgo } from "@intentic/extension-ui/format";
 import { onMounted, ref, shallowRef, watch } from "vue";
 import { t } from "../i18n.js";
+import { useComfort } from "./comfort.js";
 import ItemTile from "./ItemTile.vue";
 import type { PasswordsPort, RemovedPassword } from "./port.js";
 
@@ -15,6 +16,7 @@ const { port, now, count } = defineProps<{
 }>();
 const emit = defineEmits<{ changed: []; restored: [name: string] }>();
 
+const comfort = useComfort();
 const removed = shallowRef<readonly RemovedPassword[]>([]);
 const error = ref<string | undefined>(undefined);
 const waiting = ref<string | undefined>(undefined);
@@ -105,7 +107,7 @@ const purge = (): Promise<void> =>
         <ConfirmDialog
             :open="confirming !== undefined"
             :header="confirming?.name === undefined ? t(`app.removed.emptyAsk`) : t(`app.removed.deleteAsk`, { title: confirming.title ?? `` })"
-            :description="t(`app.removed.cannotUndo`)"
+            :description="comfort ? t(`app.removed.final`) : t(`app.removed.cannotUndo`)"
             :confirm-label="confirming?.name === undefined ? t(`app.removed.empty`) : t(`app.removed.deleteForGood`)"
             :loading="waiting === `purge`"
             @cancel="confirming = undefined"

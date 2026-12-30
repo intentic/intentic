@@ -40,14 +40,14 @@ const groups = computed((): NavGroup<Entry>[] => {
     const kinds: Entry[] = [
         entry({ kind: `all` }, t(`app.index.all`), `key`, counts.all),
         entry({ kind: `category`, category: `site` }, t(`app.index.site`), `globe`, counts.category.site),
-        entry({ kind: `category`, category: `app` }, t(`app.index.app`), `desktop`, counts.category.app),
-        entry({ kind: `category`, category: `terminal` }, t(`app.index.terminal`), `terminal`, counts.category.terminal),
+        // Any other kind only once there are any: most computers never pair a phone, and some never have an app's.
+        ...[
+            entry({ kind: `category`, category: `app` }, t(`app.index.app`), `desktop`, counts.category.app),
+            entry({ kind: `category`, category: `terminal` }, t(`app.index.terminal`), `terminal`, counts.category.terminal),
+            entry({ kind: `category`, category: `phone` }, t(`app.index.phone`), `mobile`, counts.category.phone),
+            entry({ kind: `category`, category: `note` }, t(`app.index.note`), `file`, counts.category.note),
+        ].filter((kind) => kind.count > 0 || kind.key === current),
     ];
-    // A phone's passwords are a kind only once there are any: most computers never pair one.
-    if (counts.category.phone > 0) {
-        kinds.push(entry({ kind: `category`, category: `phone` }, t(`app.index.phone`), `mobile`, counts.category.phone));
-    }
-    kinds.push(entry({ kind: `category`, category: `note` }, t(`app.index.note`), `file`, counts.category.note));
     const result: NavGroup<Entry>[] = [{ key: `kinds`, items: kinds }];
     const agents = sandboxes
         .filter((sandbox) => (counts.sandbox.get(sandbox.url) ?? 0) > 0)

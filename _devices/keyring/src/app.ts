@@ -1,11 +1,15 @@
+import { sleep } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { agentException } from "@intentic/local-agent";
-import { buildApplication, buildChoiceParser, buildCommand, buildRouteMap, text_en } from "@stricli/core";
+import { buildApplication, buildChoiceParser, buildCommand, buildRouteMap, numberParser, text_en } from "@stricli/core";
 import type { CommandContext } from "@stricli/core";
 import { askpass } from "./askpass/askpass-run.js";
 import { type GitAction, runGitCredential } from "./git-credential/git-credential.js";
 import { runNativeHost } from "./native-host/native-host.js";
+import { realRunner } from "./run.js";
+import { runOsService } from "./service/os/service-run-os.js";
 import { installHere, runServiceHere, runSessionHere, uninstallHere, userIdFits } from "./service/platform.js";
+import { platformClipboardTool } from "./typing/clipboard.js";
 import { KEYRING_VERSION } from "./version.js";
 
 // The intentic-keyring binary: `service run` is the keyring itself, run by the system as an account of its own;
@@ -108,6 +112,32 @@ const runCommand = buildCommand({
     },
 });
 
+const osCommand = buildCommand({
+    docs: { brief: "Run Passwords as a part of Intentic OS (what the system starts)" },
+    parameters: { flags: { dir: { kind: "parsed", parse: String, brief: "Where the vault is kept" }, door: { kind: "parsed", parse: String, brief: "The socket the system asks it by" } } },
+    async func(this: CommandContext, flags: { readonly dir: string; readonly door: string }) {
+        await runOsService(flags.dir, flags.door, realRunner);
+    },
+});
+
+// What Intentic OS runs in the session for Copy: the keyring is another account's there, and has no clipboard (clipboard.ts).
+const clipboardCommand = buildCommand({
+    docs: { brief: "Put what comes on standard input on the clipboard, and take it off again after a while" },
+    parameters: { flags: { clearAfter: { kind: "parsed", parse: numberParser, brief: "Seconds until it is taken off, if it is still there" } } },
+    async func(this: CommandContext, flags: { readonly clearAfter: number }) {
+        const tool = platformClipboardTool(realRunner);
+        const value = await readAll();
+        const written = await tool.write(value);
+        this.process.stdout.write(`${JSON.stringify(written)}\n`);
+        if (!written.ok) {
+            process.exitCode = 1;
+            return;
+        }
+        await sleep(flags.clearAfter * 1000);
+        await tool.clearIf(value);
+    },
+});
+
 const sessionCommand = buildCommand({
     docs: { brief: "Run Passwords' session helper (started at sign-in)" },
     parameters: {},
@@ -116,7 +146,7 @@ const sessionCommand = buildCommand({
     },
 });
 
-export const app = buildApplication(buildRouteMap({ routes: { serve: serveCommand, version: versionCommand, askpass: askpassCommand, "git-credential": gitCredentialCommand, "native-host": nativeHostCommand, service: buildRouteMap({ routes: { install: installCommand, uninstall: uninstallCommand, run: runCommand }, docs: { brief: "Passwords' protected service" } }), session: sessionCommand }, docs: { brief: "The Intentic keyring" } }), {
+export const app = buildApplication(buildRouteMap({ routes: { serve: serveCommand, version: versionCommand, askpass: askpassCommand, "git-credential": gitCredentialCommand, "native-host": nativeHostCommand, service: buildRouteMap({ routes: { install: installCommand, uninstall: uninstallCommand, run: runCommand, os: osCommand }, docs: { brief: "Passwords' protected service" } }), session: sessionCommand, clipboard: clipboardCommand }, docs: { brief: "The Intentic keyring" } }), {
     name: "intentic-keyring",
     versionInfo: { currentVersion: KEYRING_VERSION },
     scanner: { caseStyle: "allow-kebab-for-camel" },

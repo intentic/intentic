@@ -255,6 +255,9 @@ export const wideningOf = (before: EntryRules, patch: EntryPatch, newValue: bool
     if (patch.askpassRememberMinutes !== undefined && patch.askpassRememberMinutes > before.askpassRememberMinutes) {
         reasons.push(`remembers an askpass answer for ${String(patch.askpassRememberMinutes)} minutes`);
     }
+    if (patch.ownerOnly === false && before.ownerOnly === true) {
+        reasons.push("lets agents ask for it");
+    }
     if (newValue) {
         reasons.push("gives it a new value");
     }
@@ -277,6 +280,10 @@ export const applyPatch = (before: EntryRules, patch: EntryPatch): EntryRules =>
     const username = patch.username ?? before.username;
     if (username !== undefined) {
         after.username = username;
+    }
+    const ownerOnly = patch.ownerOnly ?? before.ownerOnly;
+    if (ownerOnly !== undefined) {
+        after.ownerOnly = ownerOnly;
     }
     const note = patch.note ?? before.note;
     if (note !== undefined) {

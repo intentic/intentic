@@ -62,6 +62,18 @@ if (new URLSearchParams(location.search).has('keep')) {
     if (!had[1]) localStorage.who = Date.now();
     say('kept', kept());
 }
+if (new URLSearchParams(location.search).has('sign')) {
+    // A sign-in as any site has one, over all of the page. It says what is in the password's field, whoever put it there.
+    const form = document.createElement('form');
+    form.innerHTML = '<input name=user autocomplete=username autofocus><input name=pass type=password autocomplete=current-password><button>Sign in</button>';
+    form.style.cssText = 'position:fixed;inset:120px 60px auto';
+    for (const field of form.querySelectorAll('input')) { field.style.cssText = 'display:block;width:90%;font-size:28px;margin:12px'; field.oninput = () => say(field.name, field.value); }
+    form.onsubmit = event => { event.preventDefault(); say('signed', [form.user.value, form.pass.value]); location.href = '/?who=' + who + '&in=1'; };
+    document.body.append(form);
+    form.user.focus();
+    // Only then does typing get here.
+    const waits = setInterval(() => { if (document.hasFocus()) { clearInterval(waits); say('hears', true); } }, 100);
+}
 say('ready', navigator.userAgent);
 </script>"""
 

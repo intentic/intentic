@@ -143,9 +143,8 @@ fn entries_of(json: &str) -> Option<Vec<String>> {
 }
 
 /// One sandbox of the account, as the workspace's sandbox switcher lists it (`intentic://roster`): what a local
-/// window's switcher draws a row from and opens the workspace on (`/?sandbox=<id>`). No address or token: the row
-/// needs a name and a mark, and the workspace drops an id its account no longer lists (sandboxArrival.ts), so a stale
-/// entry costs a notice there, never access.
+/// window's switcher draws a row from and opens the workspace on (`/?sandbox=<id>`). No token: the workspace drops an id its
+/// account no longer lists (sandboxArrival.ts), so a stale entry costs a notice there, never access.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RosterEntry {
@@ -166,6 +165,10 @@ pub struct RosterEntry {
     /// written before rows carried one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
+    /// Where one of this account's own answers, for Passwords to know it by where the system keeps them (keyring.rs
+    /// [`crate::keyring::told_sandboxes`]). Never a shared one's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
 }
 
 /// Who is signed in to the workspace, as its account control shows them: what a local window's rail foot draws. The
@@ -230,10 +233,15 @@ pub(crate) fn is_roster_image(image: &str) -> bool {
     image.len() <= ROSTER_IMAGE_MAX && image.starts_with("data:image/")
 }
 
+fn is_web_address(at: &str) -> bool {
+    at.len() <= 2048
+        && url::Url::parse(at).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
+}
+
 /// `roster`'s `list`, a JSON array of [`RosterEntry`] (empty for an account with none, or none any more: a sign-out),
 /// and its `account`, a [`RosterAccount`] (absent after a sign-out). One malformed row, or an account out of shape, drops
-/// the whole link rather than drawing the rest as if it were all of it. A logo out of shape drops only itself: the list is
-/// whole without it, and a list held back for its decoration would leave the windows on an older one.
+/// the whole link rather than drawing the rest as if it were all of it. A logo or an address out of shape drops only itself:
+/// the list is whole without it, and a list held back for its decoration would leave the windows on an older one.
 fn roster_of(list: &str, account: Option<&str>) -> Option<Roster> {
     let mut sandboxes: Vec<RosterEntry> = serde_json::from_str(list).ok()?;
     if sandboxes.len() > ROSTER_MAX || !sandboxes.iter().all(is_roster_entry) {
@@ -241,6 +249,8 @@ fn roster_of(list: &str, account: Option<&str>) -> Option<Roster> {
     }
     for entry in &mut sandboxes {
         entry.image = entry.image.take().filter(|image| is_roster_image(image));
+        let own = !entry.shared;
+        entry.address = entry.address.take().filter(|at| own && is_web_address(at));
     }
     let account = match account {
         Some(json) => Some(
@@ -2220,7 +2230,7 @@ mod tests {
     /// The workspace's switcher, as the app keeps it for the local windows' switcher: every row, in its order.
     #[test]
     fn the_workspace_hands_over_its_sandboxes_and_nothing_else_can() {
-        let json = r#"[{"id":"cm9x_01","name":"Shop: API","place":"cloud","shared":false},{"id":"b2","name":"Kasia's","place":"shared","shared":true,"image":"data:x"}]"#;
+        let json = r#"[{"id":"cm9x_01","name":"Shop: API","place":"cloud","shared":false,"address":"https://shop.sbx.test"},{"id":"b2","name":"Kasia's","place":"shared","shared":true,"image":"data:x","address":"https://kasia.sbx.test"}]"#;
         assert_eq!(
             parse_link(&roster_link(json), APP),
             Some(Link::Roster(Roster {
@@ -2233,8 +2243,9 @@ mod tests {
                         shared: false,
                         here: false,
                         image: None,
+                        address: Some("https://shop.sbx.test".into()),
                     },
-                    // A logo that is not an inline image is no logo.
+                    // A logo that is not an inline image is no logo, and nobody else's sandbox says where it is.
                     RosterEntry {
                         id: "b2".into(),
                         name: "Kasia's".into(),
@@ -2242,6 +2253,7 @@ mod tests {
                         shared: true,
                         here: false,
                         image: None,
+                        address: None,
                     },
                 ],
             }))

@@ -140,11 +140,9 @@ watch(step, async (next) => {
                 <PassphraseForm
                     :submit-label="busy ? t(`app.first.settingUp`) : t(`app.first.turnOn`)"
                     :busy="busy"
-                    :disabled="status?.canSetUp === false"
                     :help="inWindowsWords(status?.platform) ? t(`app.first.permission`) : t(`app.first.permissionLinux`)"
                     @submit="turnOn"
                 />
-                <p v-if="status?.canSetUp === false && status.why" class="max-w-md text-xs text-warning">{{ status.why }}</p>
             </section>
 
             <section v-else-if="step === `recovery`" class="flex flex-col gap-4">

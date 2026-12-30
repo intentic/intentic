@@ -610,7 +610,10 @@ impl Shell {
                     pressed(&self.app, key);
                 }
             }
-            (ipc::EVENT_OUTPUT, _) => look_at_monitors(&self.app),
+            (ipc::EVENT_OUTPUT, _) => {
+                look_at_monitors(&self.app);
+                self.programs.monitors_changed();
+            }
             (ipc::EVENT_WORKSPACE, _) => self.look_at_workspaces(),
             (ipc::EVENT_WINDOW, "new") => self.look(),
             (ipc::EVENT_WINDOW, "close") => {

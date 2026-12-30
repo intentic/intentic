@@ -54,6 +54,8 @@ export interface PasswordItem {
     /** Read from a password manager at each use rather than kept. */
     readonly backend?: "1password" | "bitwarden" | "keepassxc" | undefined;
     readonly anyField: boolean;
+    /** Kept from agents: no sandbox gets it, whatever asks. */
+    readonly ownerOnly?: boolean | undefined;
     readonly note?: string | undefined;
     readonly access: readonly AgentAccess[];
 }
@@ -62,10 +64,14 @@ export type UnlockWay = "hello" | "passphrase" | "polkit";
 
 /**
  * The system of the computer the vault is on, which the app words itself for: Windows Hello and a program's `.exe` on
- * Windows; polkit's check and a plain program name on Linux. Absent from an agent older than 2026-10-19, which the app
- * words as Windows, as it did before it knew.
+ * Windows; polkit's check and a plain program name on Linux; on Intentic OS, whose own part Passwords is, nothing to turn
+ * on, update or start over. Absent from an agent older than 2026-10-19, which the app words as Windows, as it did before it
+ * knew.
  */
-export type VaultPlatform = "windows" | "linux" | "darwin";
+export type VaultPlatform = "windows" | "linux" | "darwin" | "intentic-os";
+
+/** Whether anything is asked, where the system lets the person choose (Intentic OS): never, or the passphrase each time. */
+export type Posture = "comfort" | "secure";
 
 /** A password in Recently deleted: as the list showed it, and when it was removed. */
 export interface RemovedPassword {
@@ -105,9 +111,6 @@ export type VaultStatus =
     | { readonly kind: "unavailable"; readonly reason: string; readonly fix?: StatusFix | undefined }
     | {
           readonly kind: "not-set-up";
-          /** False where this computer cannot keep a protected vault (no administrator, macOS for now): `why` says so. */
-          readonly canSetUp: boolean;
-          readonly why?: string | undefined;
           /** Windows Hello is here, so the daily unlock is a tap and the passphrase a recovery key. */
           readonly hello: boolean;
           readonly computer: string;
@@ -124,6 +127,8 @@ export type VaultStatus =
           readonly rememberAsked: boolean;
           readonly computer: string;
           readonly platform?: VaultPlatform | undefined;
+          /** Absent where the system cannot tell who asks, so that every computer but one with Intentic OS always asks. */
+          readonly posture?: Posture | undefined;
           /** Windows Hello signs here, but the vault was set up without it, so it asks for the recovery key instead. */
           readonly helloAddable?: boolean | undefined;
           /** Whether a passphrase is set (the keyring's "master password"); absent where the keyring cannot keep one (one older than 2026-11-09). */
@@ -164,6 +169,7 @@ export interface PasswordPatch {
     readonly origins?: readonly KeyringOrigin[] | undefined;
     readonly note?: string | undefined;
     readonly anyField?: boolean | undefined;
+    readonly ownerOnly?: boolean | undefined;
 }
 
 export interface PasswordVersion {
@@ -240,6 +246,8 @@ export interface PasswordsSettings {
     readonly keepUnlockedDays?: number | undefined;
     /** Minutes one password, once Show, Copy or Fill was confirmed for it, is not asked about again; 0 asks every time. Absent likewise. */
     readonly askAgainMinutes?: number | undefined;
+    /** Absent where there is no choice of it (VaultStatus `posture`). */
+    readonly posture?: Posture | undefined;
 }
 
 export type PasswordsSettingsPatch = Partial<Omit<PasswordsSettings, "remember">> & { readonly remember?: Partial<KeyringRemember> | undefined };

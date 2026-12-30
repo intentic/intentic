@@ -129,6 +129,13 @@ export const KeyringRememberSchema = z.object({
 });
 export type KeyringRemember = z.infer<typeof KeyringRememberSchema>;
 
+export const KeyringPostureSchema = z
+    .enum(["comfort", "secure"])
+    .describe(
+        "How much Passwords asks where the system itself tells the owner's app from every other program (Intentic OS): `comfort` asks nothing of what the owner does on the screen and lets their own sandboxes use what they need, `secure` asks for the passphrase and leaves each request to them. Absent on every other computer, whose keyring asks by its own way of asking.",
+    );
+export type KeyringPosture = z.infer<typeof KeyringPostureSchema>;
+
 export const KeyringStateSchema = z.object({
     version: z.string().describe("The keyring's own release."),
     locked: z.boolean().describe("Whether the vault is locked. Locked, `while-here` entries ask like `each-use` ones."),
@@ -144,6 +151,7 @@ export const KeyringStateSchema = z.object({
     helloAddable: z.boolean().optional().describe("Windows Hello signs here but the vault was set up without it, so it asks for the recovery key: `add-hello` turns Hello on."),
     masterPassword: z.boolean().optional().describe("The person set a master password, asked for instead of the recovery key where Hello or polkit cannot answer."),
     recentlyDeleted: z.number().int().nonnegative().optional().describe("Removed entries kept in Recently deleted, which `undo-remove` puts back."),
+    posture: KeyringPostureSchema.optional(),
     grantSigs: z
         .array(z.string().min(1).max(64))
         .max(32)

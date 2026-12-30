@@ -19,7 +19,7 @@ type KeyringSyncPair = z.infer<typeof KeyringSyncPairSchema>;
 // (policy/keyring-seal.ts, the no-downgrade rule).
 
 // A sync item carries one entry, without its shares: each computer shares its own entries with its own sandboxes.
-const SyncEntrySchema = StoredEntrySchema.omit({ shares: true, revision: true });
+const SyncEntrySchema = StoredEntrySchema.omit({ shares: true, revision: true, notFor: true });
 type SyncEntry = z.infer<typeof SyncEntrySchema>;
 
 const syncEntryOf = (entry: StoredEntry): SyncEntry => {
@@ -161,7 +161,9 @@ export class Sync {
             const incoming = SyncEntrySchema.parse(JSON.parse(unseal(doc.sync, item.sealed, { kind: "sync", account: item.from, device: item.to, revision: item.revision })));
             const local = doc.entries[incoming.name];
             const shares = incoming.deleted === true ? [] : (local?.shares ?? []);
-            return StoredEntrySchema.parse({ ...incoming, shares, revision: doc.revision + 1 });
+            // An older keyring at the other end sends no `ownerOnly`: what the person said here stands until one that knows it says otherwise.
+            const rules = { ...incoming.rules, ownerOnly: incoming.rules.ownerOnly ?? local?.rules.ownerOnly };
+            return StoredEntrySchema.parse({ ...incoming, rules, shares, notFor: incoming.deleted === true ? undefined : local?.notFor, revision: doc.revision + 1 });
         } catch {
             // an item that does not open or parse is not the paired keyring's, and is counted out
             return undefined;

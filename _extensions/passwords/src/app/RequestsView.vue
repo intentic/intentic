@@ -5,6 +5,8 @@ import { timeAgo } from "@intentic/extension-ui/format";
 import type { KeyringNeedAnswer } from "@intentic/sandbox-contract/schemas/keyring";
 import { computed, reactive, ref } from "vue";
 import { t } from "../i18n.js";
+import { useComfort } from "./comfort.js";
+import ConfirmHere from "./ConfirmHere.vue";
 import type { PasswordItem, PasswordRequest, PasswordsPort } from "./port.js";
 import { originLabel } from "./words.js";
 
@@ -59,12 +61,19 @@ const onTyped = (id: string, event: Event): void => {
     }
 };
 
-// Each answer with its label, read in the reader's language as it changes.
-const answers = computed<readonly { readonly how: KeyringNeedAnswer; readonly label: string }[]>(() => [
-    { how: `once`, label: t(`app.requests.once`) },
-    { how: `while-here`, label: t(`app.requests.whileHere`) },
-    { how: `always`, label: t(`app.requests.always`) },
-]);
+// Each answer with its label, read in the reader's language as it changes. In Comfort a yes is for good: what waits here
+// is a sandbox not yet let in, or a password not yet kept, and neither is asked about twice.
+const comfort = useComfort();
+const answers = computed<readonly { readonly how: KeyringNeedAnswer; readonly label: string }[]>(() =>
+    comfort.value
+        ? [{ how: `always`, label: t(`app.requests.allow`) }]
+        : [
+              { how: `once`, label: t(`app.requests.once`) },
+              { how: `while-here`, label: t(`app.requests.whileHere`) },
+              { how: `always`, label: t(`app.requests.always`) },
+          ],
+);
+const typedAnswer = computed((): KeyringNeedAnswer => (comfort.value ? `always` : `once`));
 </script>
 
 <template>
@@ -107,8 +116,8 @@ const answers = computed<readonly { readonly how: KeyringNeedAnswer; readonly la
                     autocomplete="off"
                     :value="typed.get(request.id) ?? ``"
                     @input="onTyped(request.id, $event)"
-                    @keydown.ctrl.enter.prevent="(typed.get(request.id) ?? ``) === `` || answer(request, `once`)"
-                    @keydown.meta.enter.prevent="(typed.get(request.id) ?? ``) === `` || answer(request, `once`)"
+                    @keydown.ctrl.enter.prevent="(typed.get(request.id) ?? ``) === `` || answer(request, typedAnswer)"
+                    @keydown.meta.enter.prevent="(typed.get(request.id) ?? ``) === `` || answer(request, typedAnswer)"
                 />
             </div>
 
@@ -131,8 +140,8 @@ const answers = computed<readonly { readonly how: KeyringNeedAnswer; readonly la
                     size="small"
                     :label="t(`app.requests.saveAllow`)"
                     :disabled="waiting !== undefined || (typed.get(request.id) ?? ``) === ``"
-                    :loading="waiting === `${request.id}:once`"
-                    @click="answer(request, `once`)"
+                    :loading="waiting === `${request.id}:${typedAnswer}`"
+                    @click="answer(request, typedAnswer)"
                 />
                 <Button
                     tier="quiet"
@@ -142,7 +151,7 @@ const answers = computed<readonly { readonly how: KeyringNeedAnswer; readonly la
                     :loading="waiting === `${request.id}:deny`"
                     @click="answer(request, `deny`)"
                 />
-                <span v-if="waiting?.startsWith(`${request.id}:`)" class="flex items-center gap-1.5 text-2xs text-info" role="status"><Icon name="spinner" spin />{{ t(`app.confirmHere`) }}</span>
+                <ConfirmHere v-if="waiting?.startsWith(`${request.id}:`)" />
             </div>
         </article>
     </section>

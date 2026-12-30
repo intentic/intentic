@@ -11,6 +11,9 @@ Linux).
 
 - The local pipe is not a boundary: every program of the same user can reach it. Without a sandbox's signed grant or a
   person's yes, a caller learns names and rules, never a value.
+- On Intentic OS the system runs it and says who asks ([src/service/os](src/service/os)). There a click in the app is the
+  yes, and any other program gets less than here ([callers.ts](src/passwords/callers.ts)). Never let a new request through
+  for "any program" if its answer holds a value.
 - Never move a decision into the session helper or intentic-machine. They run as the user, so the agent can imitate them.
 - A value never goes on a command line. Pass it on standard input.
 - Older parts are strict about unknown fields. Send a new field only to a peer that lists the feature.

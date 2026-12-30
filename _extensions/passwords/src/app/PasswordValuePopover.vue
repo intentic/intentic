@@ -4,6 +4,7 @@
 import { Button, Icon, ResponsiveOverlay, SegmentedControl, ui } from "@intentic/extension-ui";
 import { computed, ref, useId, watch } from "vue";
 import { t } from "../i18n.js";
+import ConfirmHere from "./ConfirmHere.vue";
 import { generatePassword } from "./generate.js";
 import type { PasswordItem, PasswordPatch } from "./port.js";
 
@@ -89,7 +90,7 @@ const save = (): void => {
                     <template #icon><Icon name="sparkles" /></template>
                 </Button>
             </div>
-            <p v-if="saving" class="flex items-center gap-1.5 text-2xs text-info" role="status"><Icon name="spinner" spin />{{ t(`app.confirmHere`) }}</p>
+            <ConfirmHere v-if="saving" />
             <div class="flex items-center justify-end gap-2 border-t border-line-subtle pt-3">
                 <Button tier="quiet" size="small" :label="t(`app.cancel`)" @click="open = false" />
                 <Button tier="accent" size="small" type="submit" :label="t(`app.save`)" :loading="saving" :disabled="patch === undefined || saving" />

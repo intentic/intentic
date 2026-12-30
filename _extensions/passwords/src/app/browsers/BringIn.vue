@@ -3,12 +3,14 @@
 import { AddressField, Button, clipboardOf, Icon, Notice, ui } from "@intentic/extension-ui";
 import { computed } from "vue";
 import { t } from "../../i18n.js";
+import { useComfort } from "../comfort.js";
 import type { PasswordsPort, PasswordStore } from "../port.js";
 import { cancelBringIn, runOf, startBringIn } from "./bringInRun.js";
 import { allHere, bringInLabel, storeName } from "./stores.js";
 
 const { port, stores } = defineProps<{ port: Pick<PasswordsPort, `bringIn`>; stores: readonly PasswordStore[] }>();
 
+const comfort = useComfort();
 const chromium = computed(() => stores.filter((store) => store.kind === `chromium` && store.exportPage !== undefined && store.logins !== 0));
 // The run lives as long as the app (bringInRun.ts), so a view opened again finds it where it was.
 const stage = computed(() => runOf(port.bringIn));
@@ -62,7 +64,7 @@ const active = (store: PasswordStore): boolean => stage.value?.store.id === stor
                     </div>
                 </template>
                 <p v-else-if="stage.kind === `importing`" class="flex items-baseline gap-1.5 text-info" role="status">
-                    <Icon name="spinner" spin />{{ t(`app.bringIn.importing`, { file: fileName(stage.file) }) }}
+                    <Icon name="spinner" spin />{{ t(comfort ? `app.bringIn.importingNow` : `app.bringIn.importing`, { file: fileName(stage.file) }) }}
                 </p>
                 <template v-else-if="stage.kind === `done`">
                     <p v-if="stage.brought.result" class="flex items-baseline gap-1.5 text-success" role="status"><Icon name="check" />{{ t(`app.import.result`, { ...stage.brought.result }) }}</p>

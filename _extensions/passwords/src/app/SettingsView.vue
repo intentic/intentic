@@ -1,10 +1,11 @@
-<!-- Passwords' settings on this computer: where passwords are remembered from, how it unlocks and locks (Windows Hello, the passphrase), the recovery key as the passphrase's backup, places never saved for, and import. -->
+<!-- Passwords' settings on this computer: whether anything is asked (Intentic OS), where passwords are remembered from, how it unlocks and locks (Windows Hello, the passphrase), the recovery key as the passphrase's backup, places never saved for, and import. -->
 <script setup lang="ts">
-import { Button, Icon, messageOr, Meter, Notice, Section, ToggleSwitch, ui } from "@intentic/extension-ui";
+import { Button, Icon, messageOr, Meter, Notice, Row, RowGroup, RowNote, Section, SegmentedControl, ToggleSwitch, ui } from "@intentic/extension-ui";
 import type { KeyringOrigin } from "@intentic/sandbox-contract/schemas/keyring";
 import { originKey } from "@intentic/sandbox-contract/policy/keyring-origins";
 import { computed, onMounted, ref, shallowRef } from "vue";
 import { t } from "../i18n.js";
+import { useComfort } from "./comfort.js";
 import ImportPanel from "./ImportPanel.vue";
 import PassphraseForm from "./PassphraseForm.vue";
 import type {
@@ -13,6 +14,7 @@ import type {
     PasswordsPort,
     PasswordsSettings,
     PasswordsSettingsPatch,
+    Posture,
     RememberSource,
     SourceStatus,
     StatusFix,
@@ -90,15 +92,39 @@ const setUp = (source: RememberSource): Promise<void> =>
         sources.value = await port.sources();
     });
 
-const sourceState = (source: SourceStatus): string => {
+// What stands in the way of a source, or what it is: its switch already says whether it is on.
+const sourceSays = (source: SourceStatus): string => {
     if (!source.available) {
         return source.why ?? t(`app.settings.unavailable`);
     }
     if (!source.ready) {
-        return source.asks ?? t(`app.settings.setUp`);
+        return source.asks ?? t(`app.settings.sourceHelp.${source.source}`);
     }
-    return source.on ? t(`app.settings.on`) : t(`app.settings.off`);
+    return onOs.value && source.source === `browser` ? t(`app.settings.browserOfSystem`) : t(`app.settings.sourceHelp.${source.source}`);
 };
+
+/* COMFORT OR SECURE (Intentic OS). Secure asks for a passphrase, so choosing it where none is set asks for one first and
+   turns it on with it; going back is one yes at the computer. */
+const onOs = computed(() => platform === `intentic-os`);
+const comfort = useComfort();
+const POSTURES = [`comfort`, `secure`] as const satisfies readonly Posture[];
+const postureOptions = computed(() => POSTURES.map((value) => ({ value, label: t(`app.settings.${value}`) })));
+const choosingSecure = ref(false);
+const choosePosture = (next: Posture): void => {
+    if (waiting.value !== undefined) {
+        return;
+    }
+    choosingSecure.value = next === `secure` && settings.value?.posture !== `secure` && masterPassword !== true;
+    if (!choosingSecure.value && next !== settings.value?.posture) {
+        void update(`posture`, { posture: next });
+    }
+};
+const turnOnSecure = (passphrase: string): Promise<void> =>
+    act(`posture`, async () => {
+        await port.setMasterPassword?.(passphrase);
+        settings.value = await port.updateSettings({ posture: `secure` });
+        choosingSecure.value = false;
+    });
 
 const LOCK_MINUTES = [5, 15, 30, 60, 240, 720] as const;
 const lockOptions = computed(() =>
@@ -159,7 +185,12 @@ const unlockNote = computed(() => {
     return masterPassword ? t(`app.settings.unlockPassphrase`) : t(`app.settings.unlockRecovery`);
 });
 
-const passphraseOn = computed(() => (inWindowsWords(platform) ? t(`app.settings.passphraseOn`) : t(`app.settings.passphraseOnNoHello`)));
+const passphraseOn = computed(() => {
+    if (onOs.value) {
+        return t(`app.settings.passphraseForgotten`);
+    }
+    return inWindowsWords(platform) ? t(`app.settings.passphraseOn`) : t(`app.settings.passphraseOnNoHello`);
+});
 
 /* WINDOWS HELLO, turned on for a vault set up without it. A keyring behind the agent may be what fails it (1.436.0
    could not read the key Windows made, 2026-12-05), so its refusal points at the update offered just above. */
@@ -190,6 +221,7 @@ const behindAgent = computed(() => (masterPassword !== undefined ? keyringUpdate
 // The stage running now, said as "Step 1 of 4 · Download and verify the new version · 42% of 45 MB", and the bar under
 // it while the stage counts: a download over a slow line takes minutes, and a still line reads as stuck.
 const updateStep = ref<string | undefined>(undefined);
+const updating = computed(() => (waiting.value === `update` ? updateStep.value : undefined));
 const updatePercent = ref<number | undefined>(undefined);
 const stepLine = (fix: StatusFix, id: string, progress: FixProgress | undefined): string | undefined => {
     const steps = fix.steps ?? [];
@@ -235,19 +267,40 @@ const forget = (origin: KeyringOrigin): Promise<void> =>
 
         <Notice v-if="error" tone="danger" size="sm" @dismiss="error = undefined">{{ error }}</Notice>
 
-        <Section :label="t(`app.settings.remember`)" :heading="3">
-            <p class="text-xs text-muted">{{ t(`app.settings.rememberHelp`) }}</p>
-            <div class="mt-3 flex flex-col divide-y divide-line-subtle rounded-xl border border-line-subtle bg-card">
-                <div v-for="source in sources" :key="source.source" class="flex items-center gap-3 px-4 py-3">
-                    <div class="flex min-w-0 flex-1 flex-col">
-                        <span class="text-sm text-content">
-                            {{ t(`app.settings.sources.${source.source}`) }}<span v-if="source.detail && browserLines(source).length === 0" class="text-muted"> · {{ source.detail }}</span>
-                        </span>
-                        <span class="text-2xs text-subtle">{{ t(`app.settings.sourceHelp.${source.source}`) }}</span>
-                        <span class="text-2xs" :class="source.available ? `text-muted` : `text-subtle`">{{ sourceState(source) }}</span>
-                        <span v-for="line in browserLines(source)" :key="line.text" class="text-2xs" :class="line.tone">{{ line.text }}</span>
-                        <span v-if="source.ready && source.pending" class="text-2xs text-warning">{{ source.pending }}</span>
-                    </div>
+        <!-- Where the system can tell the app from any other program, the person chooses whether anything is asked at all. -->
+        <RowGroup v-if="settings?.posture" :label="t(`app.settings.asking`)">
+            <Row icon="shield" :title="t(`app.settings.askingFor`)" :description="t(`app.settings.postures.${choosingSecure ? `secure` : settings.posture}`)" data-setting="posture">
+                <template #control>
+                    <Icon v-if="waiting === `posture`" name="spinner" spin class="text-info" />
+                    <SegmentedControl
+                        :model-value="choosingSecure ? `secure` : settings.posture"
+                        :options="postureOptions"
+                        :aria-label="t(`app.settings.asking`)"
+                        @update:model-value="choosePosture"
+                    />
+                </template>
+                <template v-if="choosingSecure" #below>
+                    <PassphraseForm
+                        :submit-label="t(`app.settings.secureTurnOn`)"
+                        :busy="waiting === `posture`"
+                        :disabled="waiting !== undefined"
+                        :help="t(`app.settings.passphraseForgotten`)"
+                        cancellable
+                        @submit="turnOnSecure"
+                        @cancel="choosingSecure = false"
+                    />
+                </template>
+            </Row>
+        </RowGroup>
+
+        <RowGroup :label="t(`app.settings.remember`)">
+            <Row
+                v-for="source in sources"
+                :key="source.source"
+                :title="source.detail && browserLines(source).length === 0 ? `${t(`app.settings.sources.${source.source}`)} · ${source.detail}` : t(`app.settings.sources.${source.source}`)"
+                :description="sourceSays(source)"
+            >
+                <template #control>
                     <Icon v-if="waiting === `source:${source.source}`" name="spinner" spin class="text-info" />
                     <Button
                         v-if="source.available && source.on && !source.ready"
@@ -263,113 +316,92 @@ const forget = (origin: KeyringOrigin): Promise<void> =>
                         :aria-label="t(`app.settings.sources.${source.source}`)"
                         @update:model-value="(on: boolean) => toggleSource(source, on)"
                     />
-                </div>
-            </div>
-        </Section>
+                </template>
+                <template v-if="browserLines(source).length > 0 || (source.ready && source.pending)" #below>
+                    <p v-for="line in browserLines(source)" :key="line.text" class="text-2xs" :class="line.tone">{{ line.text }}</p>
+                    <p v-if="source.ready && source.pending" class="text-2xs text-warning">{{ source.pending }}</p>
+                </template>
+            </Row>
+        </RowGroup>
 
-        <Section v-if="settings" :label="t(`app.settings.unlock`)" :heading="3">
-            <p class="text-xs text-muted">{{ unlockNote }}</p>
-            <div class="mt-3 flex flex-col divide-y divide-line-subtle rounded-xl border border-line-subtle bg-card">
-                <div v-if="keyringUpdate && behindAgent" class="flex items-center gap-3 px-4 py-3" data-keyring-update>
-                    <div class="flex min-w-0 flex-1 flex-col">
-                        <span class="text-sm text-content">{{ t(`app.settings.updateTitle`, { available: behindAgent }) }}</span>
-                        <span class="text-2xs" :class="waiting === `update` ? `text-info` : `text-subtle`">
-                            {{ (waiting === `update` ? updateStep : undefined) ?? t(`app.settings.updateReady`, { version: keyringUpdate.version, available: behindAgent }) }}
-                        </span>
-                        <Meter v-if="waiting === `update` && updatePercent !== undefined" class="mt-1.5 w-full max-w-xs" :value="updatePercent / 100" :label="keyringUpdate.fix.label" />
-                    </div>
+        <RowGroup v-if="settings && !comfort" :label="t(`app.settings.unlock`)">
+            <RowNote v-if="!onOs">{{ unlockNote }}</RowNote>
+            <Row
+                v-if="keyringUpdate && behindAgent"
+                :title="t(`app.settings.updateTitle`, { available: behindAgent })"
+                :description="updating ?? t(`app.settings.updateReady`, { version: keyringUpdate.version, available: behindAgent })"
+                data-keyring-update
+            >
+                <template #control><Button tier="accent" size="small" :label="keyringUpdate.fix.label" :loading="waiting === `update`" :disabled="waiting !== undefined" @click="runUpdate(keyringUpdate.fix)" /></template>
+                <template v-if="updating && updatePercent !== undefined" #below><Meter class="w-full max-w-xs" :value="updatePercent / 100" :label="keyringUpdate.fix.label" /></template>
+            </Row>
+            <Row v-if="helloAddable && port.addHello" :title="t(`app.settings.helloOff`)">
+                <template #control><Button tier="accent" size="small" :label="t(`app.hello.turnOn`)" :loading="waiting === `hello`" :disabled="waiting !== undefined" @click="addHello()" /></template>
+            </Row>
+            <Row
+                v-if="masterPassword === undefined && keyringUpdate"
+                :title="t(`app.settings.passphraseTitle`)"
+                :description="updating ?? t(`app.settings.passphraseNeedsUpdate`, { version: keyringUpdate.version })"
+            >
+                <template #control><Button tier="accent" size="small" :label="keyringUpdate.fix.label" :loading="waiting === `update`" :disabled="waiting !== undefined" @click="runUpdate(keyringUpdate.fix)" /></template>
+                <template v-if="updating && updatePercent !== undefined" #below><Meter class="w-full max-w-xs" :value="updatePercent / 100" :label="keyringUpdate.fix.label" /></template>
+            </Row>
+            <Row v-if="canPassphrase" :title="t(`app.settings.passphraseTitle`)" :description="masterPassword ? passphraseOn : t(`app.settings.passphraseOff`)">
+                <template #control>
                     <Button
-                        tier="accent"
+                        v-if="!passphraseOpen"
+                        :tier="masterPassword ? `boring` : `accent`"
                         size="small"
-                        :label="keyringUpdate.fix.label"
-                        :loading="waiting === `update`"
+                        :label="masterPassword ? t(`app.settings.passphraseChange`) : t(`app.settings.passphraseSet`)"
                         :disabled="waiting !== undefined"
-                        @click="runUpdate(keyringUpdate.fix)"
+                        @click="passphraseOpen = true"
                     />
-                </div>
-                <div v-if="helloAddable && port.addHello" class="flex items-center gap-3 px-4 py-3">
-                    <div class="flex min-w-0 flex-1 flex-col">
-                        <span class="text-sm text-content">{{ t(`app.settings.helloOff`) }}</span>
-                        <span class="text-2xs text-subtle">{{ t(`app.settings.helloOffHelp`) }}</span>
-                    </div>
-                    <Button tier="accent" size="small" :label="t(`app.hello.turnOn`)" :loading="waiting === `hello`" :disabled="waiting !== undefined" @click="addHello()" />
-                </div>
-                <div v-if="masterPassword === undefined && keyringUpdate" class="flex items-center gap-3 px-4 py-3">
-                    <div class="flex min-w-0 flex-1 flex-col">
-                        <span class="text-sm text-content">{{ t(`app.settings.passphraseTitle`) }}</span>
-                        <span class="text-2xs" :class="waiting === `update` ? `text-info` : `text-warning`">
-                            {{ (waiting === `update` ? updateStep : undefined) ?? t(`app.settings.passphraseNeedsUpdate`, { version: keyringUpdate.version }) }}
-                        </span>
-                        <Meter v-if="waiting === `update` && updatePercent !== undefined" class="mt-1.5 w-full max-w-xs" :value="updatePercent / 100" :label="keyringUpdate.fix.label" />
-                    </div>
-                    <Button
-                        tier="accent"
-                        size="small"
-                        :label="keyringUpdate.fix.label"
-                        :loading="waiting === `update`"
-                        :disabled="waiting !== undefined"
-                        @click="runUpdate(keyringUpdate.fix)"
-                    />
-                </div>
-                <div v-if="canPassphrase" class="flex flex-col gap-3 px-4 py-3">
-                    <div class="flex items-center gap-3">
-                        <div class="flex min-w-0 flex-1 flex-col">
-                            <span class="text-sm text-content">{{ t(`app.settings.passphraseTitle`) }}</span>
-                            <span class="text-2xs" :class="masterPassword ? `text-subtle` : `text-warning`">
-                                {{ masterPassword ? passphraseOn : t(`app.settings.passphraseOff`) }}
-                            </span>
-                        </div>
-                        <Button
-                            v-if="!passphraseOpen"
-                            :tier="masterPassword ? `boring` : `accent`"
-                            size="small"
-                            :label="masterPassword ? t(`app.settings.passphraseChange`) : t(`app.settings.passphraseSet`)"
-                            :disabled="waiting !== undefined"
-                            @click="passphraseOpen = true"
-                        />
-                    </div>
+                </template>
+                <template v-if="passphraseOpen" #below>
                     <PassphraseForm
-                        v-if="passphraseOpen"
                         :submit-label="t(`app.save`)"
                         :busy="waiting === `passphrase`"
                         :disabled="waiting !== undefined"
-                        :help="t(`app.settings.passphraseHelp`)"
+                        :help="onOs ? undefined : t(`app.settings.passphraseHelp`)"
                         cancellable
                         @submit="savePassphrase"
                         @cancel="passphraseOpen = false"
                     />
-                </div>
-                <label v-if="settings.keepUnlockedDays !== undefined" class="flex items-center gap-3 px-4 py-3" data-setting="keep-unlocked">
-                    <span class="flex min-w-0 flex-1 flex-col">
-                        <span class="text-sm text-content">{{ t(`app.settings.stayUnlocked`) }}</span>
-                        <span class="text-2xs text-subtle">{{ locksAfterMinutes ? lockCost : `${t(`app.settings.stayUnlockedHelp`)} ${lockCost}` }}</span>
-                    </span>
+                </template>
+            </Row>
+            <Row
+                v-if="settings.keepUnlockedDays !== undefined"
+                as="label"
+                :title="t(`app.settings.stayUnlocked`)"
+                :description="locksAfterMinutes ? lockCost : `${t(`app.settings.stayUnlockedHelp`)} ${lockCost}`"
+                data-setting="keep-unlocked"
+            >
+                <template #control>
                     <Icon v-if="waiting === `keepUnlocked`" name="spinner" spin class="text-info" />
                     <select :class="ui.input({ size: `sm` }, `w-auto`)" :value="settings.keepUnlockedDays" :disabled="waiting !== undefined" @change="onSelect(`keepUnlocked`)($event)">
                         <option v-for="option in keepOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
                     </select>
-                </label>
-                <label v-if="locksAfterMinutes" class="flex items-center gap-3 px-4 py-3">
-                    <span class="flex-1 text-sm text-content">{{ t(`app.settings.autoLock`) }}</span>
+                </template>
+            </Row>
+            <Row v-if="locksAfterMinutes" as="label" :title="t(`app.settings.autoLock`)" data-setting="auto-lock">
+                <template #control>
                     <Icon v-if="waiting === `autoLock`" name="spinner" spin class="text-info" />
                     <select :class="ui.input({ size: `sm` }, `w-auto`)" :value="settings.autoLockMinutes" :disabled="waiting !== undefined" @change="onLockMinutes">
                         <option v-for="option in lockOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
                     </select>
-                </label>
-                <label v-if="settings.askAgainMinutes !== undefined" class="flex items-center gap-3 px-4 py-3" data-setting="ask-again">
-                    <span class="flex min-w-0 flex-1 flex-col">
-                        <span class="text-sm text-content">{{ t(`app.settings.askAgain`) }}</span>
-                        <span class="text-2xs text-subtle">{{ t(`app.settings.askAgainHelp`) }}</span>
-                    </span>
+                </template>
+            </Row>
+            <Row v-if="settings.askAgainMinutes !== undefined" as="label" :title="t(`app.settings.askAgain`)" data-setting="ask-again">
+                <template #control>
                     <Icon v-if="waiting === `askAgain`" name="spinner" spin class="text-info" />
                     <select :class="ui.input({ size: `sm` }, `w-auto`)" :value="settings.askAgainMinutes" :disabled="waiting !== undefined" @change="onSelect(`askAgain`)($event)">
                         <option v-for="option in askOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
                     </select>
-                </label>
-            </div>
-        </Section>
+                </template>
+            </Row>
+        </RowGroup>
 
-        <Section :label="t(`app.settings.recovery`)" :heading="3">
+        <Section v-if="!onOs" :label="t(`app.settings.recovery`)" :heading="3">
             <p class="text-xs text-muted">{{ inWindowsWords(platform) ? t(`app.settings.recoveryHelp`) : t(`app.settings.recoveryHelpNoHello`) }}</p>
         </Section>
 

@@ -1,12 +1,14 @@
 /// PUTTING AWAY WHAT THE BROWSER KEEPS, AND BRINGING IT BACK: a backup, the same browser on a second PC, and moving to it.
 ///
 /// Nobody but root and the browser can read what it keeps ([[VAULT]]), so the app that the person asks has it done here. The
-/// app adds what it keeps itself, a folder of the home. What comes out is one sealed file (sealed.blood, packed.blood), among the
+/// app adds what it keeps itself, a folder of the home, and the owner's passwords go along (passwords.blood). What comes out is one
+/// sealed file (sealed.blood, packed.blood), among the
 /// downloads or on a drive. What opens it is the recovery key of the PC it was made on; for another PC's this one asks on a
 /// screen of its own, which no program of the owner's can read or type into.
 ///
 /// A backup that comes back is a second folder beside the browser's at first. The two change places as the app starts, with
-/// what the app keeps, and the one of before stays for a week, for whoever wants it back (places.blood).
+/// what the app keeps, and the one of before stays for a week, for whoever wants it back (places.blood). Passwords take no place:
+/// those that come back are added to the ones there are.
 namespace base
 
 /// The part of the session that the browser is.
@@ -92,7 +94,10 @@ pub fn tidy_vault() needs { Kernel } {
 }
 
 /// The same while nothing is on its way in or out, and what could not be deleted before.
-pub fn clear_away() needs { Kernel } { for name in list_dir(VAULT) { if name == "copy" || name == "next.new" || name.starts_with("old-") { throw_away(name) } } }
+pub fn clear_away() needs { Kernel } {
+    let unfinished: Vec<str> = ["copy", "copy.passwords", "next.new", "next.passwords"]
+    for name in list_dir(VAULT) { if unfinished.contains(name) || name.starts_with("old-") { throw_away(name) } }
+}
 
 /// The browser is not to stand still any more. Whether it does not, for certain.
 priv fn goes_on() -> bool needs { Kernel } {
@@ -124,11 +129,12 @@ priv fn back_up(app: i32, asked: Js) -> u64 needs { Kernel } fails { No } {
     let label = Label { from: computer_model(), at: clock_ns(0) / 1_000_000, system: release().version, salt: b64(random(32)) }
     let sent: Result<(), No> = try {
         copy_browser(state)?
+        copy_passwords() catch { std.os.Errno { code } => fail in_short(code) }
         // The drive's file has its own name once it is whole. The app does the same with one among the downloads.
         try { pack(folder, to, label, paper, drive == "")?; fsync(to)?; if drive != "" { finish_on_drive(name)? } } catch { std.os.Errno { code } => fail in_short(code) }
     }
     close(to)
-    throw_away("copy")
+    for name in ["copy", "copy.passwords"] { throw_away(name) }
     if drive != "" { let_drive_go(name) }
     sent?
     if drive != "" { note_made(label.at, on) catch { std.os.Errno { code } => warn("browser", "when it was backed up could not be noted: ${errno_text(code)}") } }
@@ -181,6 +187,27 @@ priv fn copy_browser(state: str) needs { Kernel } fails { No } {
         let code = exit_code(wait_for(f.pid))
         if code != 0 { fail std.os.Errno { code: if code == 28 { ENOSPC } else { if code > 128 { EBUSY } else { EIO } } } }
     } catch { std.os.Errno { code } => fail in_short(code) }
+}
+
+/// The files the passwords are in: what opens them, and they themselves (`_devices/keyring/src/service/os`).
+const PASSWORDS_FILES: [str; 2] = ["service-key.json", "vault.json"]
+
+/// A copy of the passwords, for the browser's account to pack: they are sealed again as a part of the backup. None is in there
+/// where nothing was kept yet.
+priv fn copy_passwords() needs { Kernel } fails { std.os.Errno } {
+    new_folder("copy.passwords")?
+    for name in PASSWORDS_FILES { if !is_there("$THEIR_VAULT/$name")? { return () } }
+    for name in PASSWORDS_FILES { let to = "$VAULT/copy.passwords/$name"; save_file(to, read_file("$THEIR_VAULT/$name")?.view_of(), 0o600)?; chown(to, BROWSER, BROWSER)? }
+}
+
+/// Gives what a backup has of them to what keeps them, which adds them to its own as soon as it is asked anything.
+priv fn return_passwords() needs { Kernel } fails { std.os.Errno } {
+    let at = "$VAULT/next.passwords"
+    for name in PASSWORDS_FILES { if !is_there("$at/$name")? { throw_away("next.passwords"); return () } }
+    for name in PASSWORDS_FILES { chown("$at/$name", PASSWORDS, PASSWORDS)? }
+    chown(at, PASSWORDS, PASSWORDS)?
+    rename(at, "$THEIR_VAULT/returned-${hex(random(8))}")?
+    sync_names_in(THEIR_VAULT)?
 }
 
 /// A process that has the browser go on, should this one end or get stuck while that stands still.
@@ -241,14 +268,16 @@ priv fn bring_back(app: i32, asked: Js) needs { Kernel } fails { No } {
     if is_newer(label.system, release().version) { fail No { why: "newer" } }
     let s = key_for(from, label, start[0..size].clone())?
     try {
-        new_folder("next.new")?
+        for name in ["next.new", "next.passwords"] { new_folder(name)? }
         unpack(folder, from, size, s)?
         // Both halves have to be on their disks before this is what comes next. That takes as long as it does, so not with `places`
         // held: an app that starts meanwhile would wait for it.
         sync_disk_of("/proc/self/fd/$folder")?
         sync_disk_of(VAULT)?
+        // First these: they take nothing's place, so having them twice, for one that is brought back once more, is as good as once.
+        return_passwords()?
         comes_next(state, app)?
-    } catch { std.os.Errno { code } => { throw_away("next.new"); let no = in_short(code); fail if code == EIO { No { why: "damaged" } } else { no } } }
+    } catch { std.os.Errno { code } => { for name in ["next.new", "next.passwords"] { throw_away(name) }; let no = in_short(code); fail if code == EIO { No { why: "damaged" } } else { no } } }
     say("browser", "a backup is what it keeps from its next start on")
 }
 

@@ -106,7 +106,7 @@ const fakePort = (options: FakeOptions) => {
             options.reset === true
                 ? async () => {
                       calls.resets += 1;
-                      status = { kind: `not-set-up`, canSetUp: true, hello: true, computer: `rog` };
+                      status = { kind: `not-set-up`, hello: true, computer: `rog` };
                   }
                 : undefined,
         // A file of that name is in Downloads already, so the host saves beside it.
@@ -228,7 +228,7 @@ describe(`PasswordsApp`, () => {
 
     // A webview download takes the umask, which left the key readable by every account on Linux (2026-12-04).
     it(`saves the recovery key's file through the host, which keeps it to this person, rather than downloading it`, async () => {
-        const { port, calls } = fakePort({ status: { kind: `not-set-up`, canSetUp: true, hello: false, computer: `ana-laptop` }, savesFiles: true });
+        const { port, calls } = fakePort({ status: { kind: `not-set-up`, hello: false, computer: `ana-laptop` }, savesFiles: true });
         const el = mount(port);
         await waitFor(() => expect(el.textContent).toContain(`Your passwords stay on this computer`));
         await turnOn(el);
@@ -253,7 +253,7 @@ describe(`PasswordsApp`, () => {
     });
 
     it(`turns Passwords on, shows the recovery key once, and asks once to remember`, async () => {
-        const { port, calls } = fakePort({ status: { kind: `not-set-up`, canSetUp: true, hello: true, computer: `rog` } });
+        const { port, calls } = fakePort({ status: { kind: `not-set-up`, hello: true, computer: `rog` } });
         const el = mount(port);
         await waitFor(() => expect(el.textContent).toContain(`Your passwords stay on this computer`));
 
@@ -282,7 +282,7 @@ describe(`PasswordsApp`, () => {
     });
 
     it(`says Passwords was set up already, rather than showing an empty recovery key`, async () => {
-        const { port } = fakePort({ status: { kind: `not-set-up`, canSetUp: true, hello: false, computer: `rog` }, alreadySetUp: true });
+        const { port } = fakePort({ status: { kind: `not-set-up`, hello: false, computer: `rog` }, alreadySetUp: true });
         const el = mount(port);
         await waitFor(() => expect(el.textContent).toContain(`Your passwords stay on this computer`));
         await turnOn(el);
@@ -348,7 +348,7 @@ describe(`PasswordsApp`, () => {
     it(`changes a password's values where they are read, one at a time`, async () => {
         const { port, calls } = fakePort({ status: READY, items: [GITHUB] });
         const el = mount(port, { item: `GITHUB_COM` });
-        await waitFor(() => expect(el.textContent).toContain(`saved from Brave`));
+        await waitFor(() => expect(el.textContent).toContain(`Saved from Brave`));
         expect(el.textContent).not.toContain(`Edit`);
         const username = el.querySelector<HTMLInputElement>(`input[placeholder="No username"]`);
         if (username === null) {
@@ -436,5 +436,68 @@ describe(`PasswordsApp`, () => {
         yes.resolve({ value: `hunter2` });
         await waitFor(() => expect(button(el, `Show`).disabled).toBe(false));
         expect(el.textContent).not.toContain(`hunter2`);
+    });
+
+    describe(`on Intentic OS`, () => {
+        const COMFORT: VaultStatus = { ...READY, unlockedUntil: undefined, unlock: [`passphrase`], platform: `intentic-os`, posture: `comfort`, masterPassword: false };
+        const OS_SETTINGS = { posture: `comfort`, keepUnlockedDays: 0, askAgainMinutes: 10 } as const;
+
+        it(`shows nothing of a lock in Comfort, and one switch for whether agents get a password`, async () => {
+            const { port, calls } = fakePort({ status: COMFORT, items: [GITHUB], settings: OS_SETTINGS });
+            const el = mount(port, { item: `GITHUB_COM` });
+            await waitFor(() => expect(el.textContent).toContain(`Agents can use it`));
+            expect(el.textContent).not.toMatch(/Unlocked|\bLock\b|While I'm here|Not only password fields/u);
+            el.querySelector<HTMLInputElement>(`[data-agents-use] input`)?.click();
+            await waitFor(() => expect(calls.edits).toEqual([{ name: `GITHUB_COM`, patch: { ownerOnly: true } }]));
+        });
+
+        it(`takes one yes for good in Comfort, for a password that fits and for one typed`, async () => {
+            for (const [request, press, options] of [[NEED, `Allow`, { name: `GITHUB_COM` }], [{ ...NEED, matches: [] }, `Save & allow`, { value: `s3cret` }]] as const) {
+                const { port, calls } = fakePort({ status: COMFORT, items: [GITHUB], requests: [request] });
+                const el = mount(port, { filter: `requests` });
+                await waitFor(() => button(el, press));
+                expect(el.textContent).not.toContain(`Allow once`);
+                const field = el.querySelector<HTMLInputElement>(`input[type="password"]`);
+                if (field !== null) {
+                    field.value = `s3cret`;
+                    field.dispatchEvent(new Event(`input`));
+                }
+                await waitFor(() => expect(button(el, press).disabled).toBe(false));
+                button(el, press).click();
+                await waitFor(() => expect(calls.answers).toEqual([{ id: `need-1`, answer: `always`, options }]));
+                unmount?.();
+            }
+        });
+
+        it(`turns Secure on with a passphrase, set before anything asks for it`, async () => {
+            const { port, calls } = fakePort({ status: COMFORT, settings: OS_SETTINGS });
+            const set: string[] = [];
+            const el = mount({ ...port, setMasterPassword: async (passphrase) => void set.push(passphrase) }, { filter: `settings` });
+            await waitFor(() => expect(el.querySelector(`[data-setting="posture"]`)?.textContent).toContain(`Never.`));
+            expect(el.textContent).not.toMatch(/Unlock & lock|Recovery key/u);
+            button(el, `Secure`).click();
+            await waitFor(() => expect(el.querySelectorAll(`[data-setting="posture"] input[type="password"]`)).toHaveLength(2));
+            expect(calls.patches).toEqual([]);
+            for (const field of el.querySelectorAll<HTMLInputElement>(`[data-setting="posture"] input[type="password"]`)) {
+                field.value = PASSPHRASE;
+                field.dispatchEvent(new Event(`input`));
+            }
+            await waitFor(() => expect(button(el, `Turn on Secure`).disabled).toBe(false));
+            button(el, `Turn on Secure`).click();
+            await waitFor(() => expect([set, calls.patches]).toEqual([[PASSPHRASE], [{ posture: `secure` }]]));
+        });
+
+        it(`goes straight back to Secure where a passphrase is set, and offers no starting over while locked`, async () => {
+            const { port, calls } = fakePort({ status: { ...COMFORT, masterPassword: true }, settings: OS_SETTINGS });
+            const el = mount({ ...port, setMasterPassword: async () => undefined }, { filter: `settings` });
+            await waitFor(() => button(el, `Secure`));
+            button(el, `Secure`).click();
+            await waitFor(() => expect(calls.patches).toEqual([{ posture: `secure` }]));
+            unmount?.();
+
+            const locked = mount(fakePort({ status: { ...COMFORT, posture: `secure`, masterPassword: true, locked: true }, reset: true }).port);
+            await waitFor(() => expect(locked.textContent).toContain(`Names are shown while locked`));
+            expect(locked.textContent).not.toContain(`lost your recovery key`);
+        });
     });
 });

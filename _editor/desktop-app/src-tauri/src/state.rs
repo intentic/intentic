@@ -966,6 +966,7 @@ mod tests {
                     shared: *shared,
                     here: false,
                     image: None,
+                    address: None,
                 })
                 .collect(),
         };
@@ -1288,6 +1289,7 @@ mod tests {
                 shared: false,
                 here: false,
                 image: None,
+                address: None,
             }],
         });
         assert_eq!(state_in(&dir).opening(), Opening::Workspace);
@@ -1375,6 +1377,7 @@ mod tests {
                 shared: false,
                 here: false,
                 image: Some("data:image/png;base64,iVBORw0KGgo=".into()),
+                address: None,
             }],
         };
         state_in(&dir).remember_roster(told.clone());

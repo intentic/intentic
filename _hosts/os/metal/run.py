@@ -29,7 +29,8 @@ a = p.parse_args()
 
 APP = """
 set -euo pipefail
-export INTENTIC_BROWSER_PROGRAM=_editor/browser-engine/dist/program
+# Not in `dist`, which a build from a conversation's checkout only writes to for as long as it runs (in-desktop-image.sh).
+export INTENTIC_BROWSER_PROGRAM=_editor/browser-engine/dist-bin/program
 bash _editor/browser-engine/scripts/program.sh "$INTENTIC_BROWSER_PROGRAM"
 bash _tools/scripts/desktop/in-desktop-image.sh _tools/scripts/desktop/build-desktop.sh 0.0.0 --linux-only
 """
@@ -38,7 +39,7 @@ set -euo pipefail
 export IC=$REPO/_hosts/ic/dist-bin/ic-linux-amd64 OS_WORK=$METAL/build OS_EDITION=desktop
 # A kernel that can be traced, which only PCs of our own get.
 export OS_TRACE=1
-export OS_APP=$REPO/_editor/desktop-app/dist-bin/Intentic-0.0.0-amd64.deb
+export OS_APP=$REPO/_editor/desktop-app/dist-bin/Intentic-0.0.0-amd64.deb OS_KEYRING=$REPO/_devices/keyring/dist-bin/intentic-keyring-os
 mkdir -p "$OS_WORK" "$METAL/images"
 OS_ONLY=inputs "$OS/build.sh" "$METAL/images"
 . "$OS_WORK/inputs"
@@ -57,6 +58,7 @@ steps = [
     ("Look for the PC", [*metal, "status"]),
     ("Build ic", ["bash", str(REPO / "_tools/scripts/build/build-ic.sh"), "linux-x64"]),
     ("Build the app", ["bash", "-c", APP]),
+    ("Build what keeps passwords", ["bash", str(REPO / "_tools/scripts/build/compile-agent.sh"), "_devices/keyring", "native", str(REPO / "_devices/keyring/dist-bin/intentic-keyring-os")]),
     ("Build the system", ["flock", str(METAL / "build.lock"), "bash", "-c", BUILD]),
     ("Erase the disk and install it", [*metal, "install", image, "--erase", a.erase]) if a.erase else ("Put it beside what runs, and try it", [*metal, "update", image]),
     # An install leaves the PC waiting in the rescue at every start, and this one is somebody's.

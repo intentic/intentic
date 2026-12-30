@@ -105,6 +105,10 @@
             "wrong": "Ten klucz jej nie otwiera.",
             "notWhole": "To nie jest cały klucz odzyskiwania."
         },
+        "passwords": {
+            "type": "Wpisz swoją frazę dostępu do Haseł albo klucz odzyskiwania tego komputera i naciśnij Enter. Podczas pisania nic nie widać. Sam Enter przerywa.",
+            "wrong": "To nie to."
+        },
         "saving": "Trwa zapisywanie na dysku. Zostaw komputer włączony; wyłączy się sam."
     },
     "lock": {

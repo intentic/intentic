@@ -14,7 +14,7 @@ priv fn runs(edition: str, name: str) -> bool {
 
 test "the desktop has a screen of its own and the server has none" {
     for name in ["telemetry", "welcome", "buttons", "engine", "watchdog", "enroll", "power", "rest", "brightness", "docker"] { assert runs("desktop", name.clone()) && runs("server", name.clone()) }
-    for name in ["seat", "session", "browser", "ahead", "bluetooth", "boost"] { assert runs("desktop", name.clone()) && !runs("server", name.clone()) }
+    for name in ["seat", "session", "browser", "passwords", "ahead", "bluetooth", "boost"] { assert runs("desktop", name.clone()) && !runs("server", name.clone()) }
 }
 
 test "no container is made where nothing guards the machine from it, and everything else runs" {

@@ -30,11 +30,13 @@ If the PC refuses the stick, allow Microsoft's **third-party CA** in its setup (
 
 The first sign-in creates this PC's sandbox, which **Super+0** opens. It sees Downloads until you invite somebody, and can [file them](downloads.md). [Copy apps and tools](copy-sandbox.md) from another.
 
-Idle or closed, the PC locks only its screen. The first person sets a PIN no agent can enter or change. The bar's **⏻** restarts or shuts down the PC, or sleeps until you or a planned task wakes it.
+**Passwords** saves your sign-ins, fills them in, and lends them to your own sandboxes. **Secure**, in its settings, asks first.
+
+Idle, the PC locks only its screen. The first person sets a PIN no agent can enter or change. The bar's **⏻** restarts, stops or sleeps the PC.
 
 ## Update without losing your work
 
-![An update fills the spare system slot. After restart, checks keep the new slot or return to the old one; your data stays untouched.](intentic-os/updates.svg)
+![An update fills the spare slot. Checks keep it or go back; your data stays.](intentic-os/updates.svg)
 
 Updates download daily and start with the next restart. If one fails, the old version returns. **System settings ▸ System ▸ Roll back** does it by hand. [More help](intentic-os-recovery.md).
 

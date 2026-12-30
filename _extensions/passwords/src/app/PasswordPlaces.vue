@@ -4,7 +4,7 @@
 import { Button, Icon, ui } from "@intentic/extension-ui";
 import { originKey } from "@intentic/sandbox-contract/policy/keyring-origins";
 import type { KeyringOrigin } from "@intentic/sandbox-contract/schemas/keyring";
-import { ref, useId } from "vue";
+import { computed, ref, useId } from "vue";
 import { t } from "../i18n.js";
 import { parsePlace } from "./place.js";
 import type { VaultPlatform } from "./port.js";
@@ -22,6 +22,9 @@ const {
 }>();
 const emit = defineEmits<{ change: [origins: KeyringOrigin[]] }>();
 
+// Intentic OS fills web pages and nothing else yet, so a site is all it is asked for.
+const sitesOnly = computed(() => platform === `intentic-os`);
+const addLabel = computed(() => (sitesOnly.value ? t(`app.edit.addSite`) : t(`app.edit.addPlace`)));
 const id = useId();
 const place = ref(``);
 const placeError = ref<string | undefined>(undefined);
@@ -72,8 +75,8 @@ const remove = (origin: KeyringOrigin): void => {
                 :id="`${id}-place`"
                 v-model="place"
                 :class="ui.input({ size: `sm` }, `flex-1`)"
-                :placeholder="t(`app.edit.addPlace`)"
-                :aria-label="t(`app.edit.addPlace`)"
+                :placeholder="addLabel"
+                :aria-label="addLabel"
                 autocomplete="off"
                 :disabled="busy"
                 @keydown.enter.prevent="add()"
@@ -81,6 +84,6 @@ const remove = (origin: KeyringOrigin): void => {
             <Button tier="boring" size="small" :label="t(`app.edit.add`)" :disabled="busy || place.trim() === ``" @click="add()" />
         </div>
         <span v-if="placeError" class="text-2xs text-danger" role="alert">{{ placeError }}</span>
-        <span v-else class="text-2xs text-subtle">{{ placeHint(platform) }}</span>
+        <span v-else-if="!sitesOnly" class="text-2xs text-subtle">{{ placeHint(platform) }}</span>
     </div>
 </template>

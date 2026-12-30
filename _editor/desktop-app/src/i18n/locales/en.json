@@ -555,7 +555,7 @@
         "checkForUpdates": "Check for updates",
         "rollBack": "Roll back",
         "browser": {
-            "title": "Browser backup",
+            "title": "Browser and password backup",
             "never": "Never",
             "inDownloads": "{when}, in Downloads",
             "onDrive": "{when}, on {drive}",

@@ -6,6 +6,7 @@ import { originKey } from "@intentic/sandbox-contract/policy/keyring-origins";
 import type { KeyringOrigin } from "@intentic/sandbox-contract/schemas/keyring";
 import { computed, ref, useId } from "vue";
 import { t } from "../i18n.js";
+import ConfirmHere from "./ConfirmHere.vue";
 import { generatePassword } from "./generate.js";
 import { parsePlace } from "./place.js";
 import type { PasswordsPort, VaultPlatform } from "./port.js";
@@ -159,6 +160,6 @@ const save = async (): Promise<void> => {
             <Button tier="quiet" :label="t(`app.cancel`)" @click="emit(`cancel`)" />
             <Button tier="accent" type="submit" :label="t(`app.save`)" :loading="saving" />
         </div>
-        <p v-if="saving" class="flex items-center justify-end gap-1.5 text-2xs text-info" role="status"><Icon name="spinner" spin />{{ t(`app.confirmHere`) }}</p>
+        <ConfirmHere v-if="saving" class="justify-end" />
     </form>
 </template>

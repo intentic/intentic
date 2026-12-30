@@ -11,6 +11,8 @@ interface Engine {
     webkit?: { messageHandlers?: { intenticPasswordsSay?: { postMessage: Say } } };
     /** Said by the browser before this runs: a private window's page. */
     intenticPrivate?: boolean;
+    /** Said likewise: Passwords may fill here with nobody's yes, so its script asks on every sign-in (password-by-itself.ts). */
+    intenticFills?: boolean;
     intenticPasswords?: (page: string, id: number, answer: unknown) => void;
     chrome?: unknown;
 }
@@ -53,4 +55,5 @@ const sendMessage = (message: { readonly type?: string }): Promise<unknown> =>
 world.chrome = {
     runtime: { sendMessage, onMessage: { addListener: () => undefined } },
     extension: { inIncognitoContext: world.intenticPrivate === true },
+    fillsByItself: world.intenticFills === true,
 };

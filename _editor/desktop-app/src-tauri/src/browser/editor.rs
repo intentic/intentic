@@ -713,6 +713,7 @@ fn with_own(mut roster: Roster, own: Option<&Own>) -> Roster {
             shared: false,
             here: true,
             image: None,
+            address: None,
         });
     }
     roster
@@ -1092,6 +1093,7 @@ mod tests {
             shared: false,
             here: true,
             image: None,
+            address: None,
         };
         let rows = [
             row("849bf8f3af4de96e6"),
@@ -1141,6 +1143,7 @@ mod tests {
             shared: false,
             here: false,
             image: None,
+            address: None,
         };
         let roster = Roster {
             account: Some(RosterAccount {
@@ -1214,6 +1217,7 @@ mod tests {
                 shared: false,
                 here: false,
                 image: None,
+                address: None,
             }],
         };
         let own = |id: &str, making: Option<own_sandbox::Making>| Own {

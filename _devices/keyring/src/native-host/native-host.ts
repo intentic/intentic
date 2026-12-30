@@ -73,7 +73,15 @@ const capture = async (request: NativeOf<"capture">, ask: Ask, now: () => number
 
 const candidates = async (request: NativeOf<"candidates">, ask: Ask): Promise<KeyringNativeResponse> => {
     const answer = await ask({ op: "candidates", origin: site(request.host) });
-    return answer.ok ? { type: "candidates", id: request.id, ok: true, items: answer.matches } : refusedAs(request, answer);
+    if (!answer.ok) {
+        return refusedAs(request, answer);
+    }
+    const found: Extract<KeyringNativeResponse, { type: "candidates"; ok: true }> = { type: "candidates", id: request.id, ok: true, items: answer.matches };
+    // Only when it is so: an extension from before does not know the field.
+    if (answer.unasked === true) {
+        found.unasked = true;
+    }
+    return found;
 };
 
 // A value goes back only after the keyring's verified yes, and only for an entry that serves this site.

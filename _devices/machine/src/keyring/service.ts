@@ -8,6 +8,7 @@ import { renameOver } from "@intentic/base/fs";
 import {
     askKeyring,
     atNormalPriority,
+    keptBySystem,
     keyringPaths,
     type KeyringResponse,
     KeyringUnavailable,
@@ -83,6 +84,13 @@ const downloadSteps = (step: StepReport): ((received: number, total: number) => 
 };
 
 export const keyringInstalled = (): boolean => existsSync(keyringPath);
+
+/** Refuses what would install, update or remove Passwords where it is a part of the system (Intentic OS). */
+const notOfSystem = (): void => {
+    if (keptBySystem()) {
+        throw new KeyringCliError("unavailable", "Passwords is part of Intentic OS on this computer: it is updated with the system and cannot be removed.");
+    }
+};
 
 export type KeyringStateAnswer = KeyringResponse<"state">;
 
@@ -357,7 +365,8 @@ export interface KeyringInstalled {
     readonly path: string;
     // Whether this run put the binary down, rather than finding it there.
     readonly fresh: boolean;
-    readonly askpass: "linked" | "copied";
+    // None where the system keeps the passwords: it answers no terminal yet.
+    readonly askpass?: "linked" | "copied";
 }
 
 /**
@@ -365,6 +374,9 @@ export interface KeyringInstalled {
  * through `keyring upgrade`, at the running keyring's word.
  */
 export const installKeyring = async (version: string, log: Log): Promise<KeyringInstalled> => {
+    if (keptBySystem()) {
+        return { path: keyringPath, fresh: false };
+    }
     if (keyringInstalled()) {
         return { path: keyringPath, fresh: false, askpass: await linkAskpass() };
     }
@@ -387,6 +399,7 @@ const previousOf = (path: string): string => `${path}.previous`;
  * does not answer.
  */
 export const upgradeKeyring = async (version: string, log: Log, step: StepReport = () => undefined): Promise<KeyringUpgrade> => {
+    notOfSystem();
     if (!keyringInstalled()) {
         throw new KeyringCliError("no-keyring", "No keyring is installed on this computer: `intentic-machine keyring setup` installs one.");
     }
@@ -477,6 +490,13 @@ export const ensureService = async (log: Log): Promise<{ readonly autostart: Aut
     if (!keyringInstalled()) {
         throw new KeyringCliError("no-keyring", "No keyring is installed on this computer: `intentic-machine keyring setup` installs one.");
     }
+    if (keptBySystem()) {
+        const state = await keyringState(START_TIMEOUT_MS);
+        if (state instanceof KeyringUnavailable) {
+            throw new KeyringCliError("no-keyring", "Passwords is part of Intentic OS on this computer and does not answer. Restart the computer.");
+        }
+        return { autostart: "none", state, installedNow: false };
+    }
     if (await serviceHere()) {
         const running = await silentAsUndefined(startKeyring(log));
         const state = running === undefined ? undefined : await awaitService(running.state);
@@ -515,6 +535,7 @@ export const ensureService = async (log: Log): Promise<{ readonly autostart: Aut
  * started with none, ready for `keyring setup` to make a new vault and a new key. Answers where the old one went.
  */
 export const resetKeyring = async (log: Log): Promise<{ readonly setAside: string; readonly state: KeyringStateAnswer }> => {
+    notOfSystem();
     if (!(await serviceHere())) {
         throw new KeyringCliError("no-keyring", "Passwords' protected service is not installed on this computer, so there is nothing to start over from.");
     }
@@ -540,6 +561,7 @@ export const resetKeyring = async (log: Log): Promise<{ readonly setAside: strin
  * ~/.intentic/keyring and stays there, so Passwords set up again opens the same entries with the same recovery key.
  */
 export const uninstallKeyring = async (log: Log): Promise<{ readonly removed: readonly string[]; readonly vault: string; readonly service: boolean }> => {
+    notOfSystem();
     const service = await serviceHere();
     if (service) {
         log("Asking for an administrator's yes, once, to remove Passwords' protected service…");

@@ -101,7 +101,9 @@
             "delete": "Eliminar contraseña",
             "deleteAsk": "¿Eliminar {title}?",
             "deleteSays": "Los agentes pierden el acceso y desaparece de este ordenador. No se puede deshacer.",
-            "reference": "Los agentes la llaman"
+            "reference": "Los agentes la llaman",
+            "agentsUse": "Los agentes pueden usarla",
+            "takeBack": "Retirársela a {sandbox}"
         },
         "access": {
             "label": "Acceso para {sandbox}",
@@ -134,6 +136,7 @@
             "forAgent": "{what} para el agente de {sandbox}",
             "refused": "{what} · rechazada",
             "undo-remove": "Recuperada de Eliminadas recientemente",
+            "import": "Recuperadas de una copia de seguridad",
             "purge": "Eliminada para siempre",
             "add-hello": "Windows Hello activado",
             "master-password": "Frase de contraseña cambiada"
@@ -146,6 +149,7 @@
             "show": "Mostrar contraseña",
             "hide": "Ocultar contraseña",
             "addPlace": "Añadir un sitio, app o destino ssh",
+            "addSite": "Añadir un sitio",
             "addPlaceHint": "github.com · FortiClient.exe · ssh radar{'@'}build-01 · sudo",
             "addPlaceHintLinux": "github.com · remmina · ssh radar{'@'}build-01 · sudo",
             "add": "Añadir",
@@ -176,7 +180,8 @@
             "saveAllow": "Guardar y permitir",
             "once": "Permitir una vez",
             "whileHere": "Mientras estoy aquí",
-            "always": "Siempre"
+            "always": "Siempre",
+            "allow": "Permitir"
         },
         "passphrase": {
             "new": "Nueva frase de contraseña",
@@ -188,10 +193,7 @@
         "settings": {
             "title": "Ajustes",
             "remember": "Recordar contraseñas de",
-            "rememberHelp": "Las contraseñas que escribes se guardan aquí sin preguntar. Los agentes no reciben ninguna hasta que tú lo digas.",
             "setUp": "Configurar",
-            "on": "Activado",
-            "off": "Desactivado",
             "unavailable": "No disponible",
             "sources": {
                 "browser": "Navegador",
@@ -221,7 +223,6 @@
             "import": "Importar",
             "importHelp": "Un archivo CSV exportado de Chrome, Edge, Brave, Firefox, Safari, 1Password, Bitwarden o KeePassXC.",
             "helloOff": "Windows Hello está desactivado para Contraseñas",
-            "helloOffHelp": "Se configuró sin él, así que Contraseñas te pide que escribas tu frase de contraseña.",
             "unlockPassphrase": "Para desbloquear se pide tu frase de contraseña. Tu clave de recuperación es el respaldo.",
             "unlockRecovery": "Para desbloquear se pide tu clave de recuperación porque no hay frase de contraseña. Define una para que la clave quede como respaldo.",
             "unlockRecoveryOld": "Para desbloquear se pide tu clave de recuperación. Para usar una frase de contraseña, primero hay que actualizar Contraseñas en este equipo.",
@@ -246,10 +247,20 @@
             "days": "{count} día | {count} días",
             "untilLock": "Hasta que lo bloquee",
             "lockAfterChoice": "Bloquear tras…",
-            "askAgain": "Volver a preguntar por una contraseña",
-            "askAgainHelp": "Después de confirmar Mostrar, Copiar o Rellenar para ella.",
+            "askAgain": "Volver a preguntar por la misma contraseña",
             "askEveryTime": "Cada vez",
-            "askAfter": "Tras {count} minuto | Tras {count} minutos"
+            "askAfter": "Tras {count} minuto | Tras {count} minutos",
+            "asking": "Cuándo te pregunta Contraseñas",
+            "askingFor": "Para cada contraseña",
+            "comfort": "Comodidad",
+            "secure": "Seguro",
+            "postures": {
+                "comfort": "Nunca. Tus propios sandboxes reciben lo que necesitan.",
+                "secure": "Primero tu frase de contraseña. Los agentes esperan en Solicitudes."
+            },
+            "secureTurnOn": "Activar Seguro",
+            "passphraseForgotten": "¿La olvidaste? También sirve la clave de recuperación de este PC.",
+            "browserOfSystem": "Inicios de sesión en el navegador."
         },
         "import": {
             "pick": "Elegir un archivo",
@@ -348,7 +359,8 @@
             "deleteForGood": "Eliminar para siempre",
             "emptyAsk": "¿Vaciar Eliminadas recientemente?",
             "deleteAsk": "¿Eliminar {title} para siempre?",
-            "cannotUndo": "No se puede deshacer. Contraseñas te pedirá que lo confirmes en este ordenador."
+            "cannotUndo": "No se puede deshacer. Contraseñas te pedirá que lo confirmes en este ordenador.",
+            "final": "No se puede deshacer."
         },
         "bringIn": {
             "title": "Trae tus contraseñas",
@@ -373,7 +385,8 @@
             "deleted": "{file} eliminado.",
             "deleteFailed": "No se pudo eliminar {file}: {why}. Contiene todas las contraseñas en texto plano. Elimínalo ahora.",
             "refused": "No se trajo nada: {why}",
-            "timeout": "No llegó ninguna exportación de {browser} a {folder} en 10 minutos. ¿La guardaste en otro sitio? Elige el archivo abajo."
+            "timeout": "No llegó ninguna exportación de {browser} a {folder} en 10 minutos. ¿La guardaste en otro sitio? Elige el archivo abajo.",
+            "importingNow": "Encontrado {file}. Trayéndolo…"
         }
     }
 }

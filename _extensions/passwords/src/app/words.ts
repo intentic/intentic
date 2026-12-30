@@ -21,8 +21,8 @@ export const placeHint = (platform: VaultPlatform | undefined): string => (inWin
 export const originLabel = (origin: KeyringOrigin): string => titleForOrigin(origin);
 
 /**
- * Where a password came from, as the list's second line and the detail's header say it: "saved from Brave", "added by
- * hand", "imported from Chrome", "from ssh". A password with no record of it was added before captures existed.
+ * Where a password came from, as the detail's header says it: "saved from Brave", "added by hand", "imported from
+ * Chrome", "from ssh". A password with no record of it was added before captures existed.
  */
 const sourceLine = (captured: PasswordItem[`captured`]): string => {
     if (captured === undefined) {
@@ -31,8 +31,12 @@ const sourceLine = (captured: PasswordItem[`captured`]): string => {
     return t(`app.source.${captured.source}`, { via: captured.via });
 };
 
-/** The list's second line: "radarsu · saved from Brave". */
-export const rowLine = (item: PasswordItem): string => [item.username, sourceLine(item.captured)].filter((part) => part !== undefined && part !== ``).join(` · `);
+/** The list's second line, what tells it from another of its name: "radarsu · github.com". Where it came from, for one with neither. */
+export const rowLine = (item: PasswordItem): string => {
+    const place = item.origins[0] === undefined ? undefined : originLabel(item.origins[0]);
+    const parts = [item.username, place?.toLowerCase() === item.title.toLowerCase() ? undefined : place].filter((part) => part !== undefined && part !== ``);
+    return parts.length === 0 ? sourceLine(item.captured) : parts.join(` · `);
+};
 
 /** The detail's header line: "Saved from Brave · 2 hours ago". */
 export const savedLine = (item: PasswordItem, now: number): string => {
@@ -58,6 +62,7 @@ const ACTIVITY_OPS: ReadonlySet<string> = new Set([
     `reveal`,
     `copy`,
     `undo-remove`,
+    `import`,
     `purge`,
     `add-hello`,
     `master-password`,
@@ -129,7 +134,7 @@ export const fixProgressLine = (progress: FixProgress): string =>
 export const fixProgressPercent = (progress: FixProgress | undefined): number | undefined =>
     progress === undefined || progress.total <= 0 ? undefined : Math.min(100, (100 * progress.received) / progress.total);
 
-/** "The next unlock asks for Windows Hello.": what Lock costs, in the way this vault unlocks. */
+/** "The next unlock asks for Windows Hello.": what Lock costs, in the way this vault unlocks. Linux's is polkit's check. */
 export const nextUnlockLine = (unlock: readonly UnlockWay[], platform: VaultPlatform | undefined): string => {
     if (unlock.includes(`hello`)) {
         return t(`app.lock.nextHello`);

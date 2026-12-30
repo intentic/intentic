@@ -275,6 +275,48 @@ pub fn show(app: &tauri::AppHandle, bring_in: bool) {
     );
 }
 
+/// Where Intentic OS answers for the passwords it keeps itself (_hosts/os/base/passwords.blood).
+pub const SYSTEM_DOOR: &str = "/run/os/passwords.sock";
+
+/// The keyring's program for this account: beside the machine agent, or the system's own on Intentic OS.
+pub fn program(home: &std::path::Path) -> std::path::PathBuf {
+    let of_system = std::path::Path::new("/usr/bin/intentic-keyring");
+    if crate::machine::is_intentic_os() && of_system.is_file() {
+        return of_system.to_path_buf();
+    }
+    let name = if cfg!(windows) {
+        "intentic-keyring.exe"
+    } else {
+        "intentic-keyring"
+    };
+    home.join(".intentic")
+        .join("machine")
+        .join("bin")
+        .join(name)
+}
+
+/// The keyring's request naming this account's own sandboxes: those it may give a password to unasked, in Comfort. Pure.
+fn own_sandboxes(roster: &crate::setup_link::Roster) -> String {
+    let own: Vec<&str> = roster
+        .sandboxes
+        .iter()
+        .filter(|entry| !entry.shared)
+        .filter_map(|entry| entry.address.as_deref())
+        .collect();
+    serde_json::json!({ "op": "own-sandboxes", "sandboxes": own }).to_string()
+}
+
+/// Told which sandboxes are the account's own, whenever the workspace says so and once Passwords could not hear it before.
+/// Only the system's keyring takes that word, since it alone knows that it comes from the app.
+pub fn told_sandboxes(roster: &crate::setup_link::Roster) {
+    if !crate::machine::is_intentic_os() {
+        return;
+    }
+    let request = own_sandboxes(roster);
+    // One that does not hear it is told again with the next change, or when the app starts.
+    std::thread::spawn(move || pipe::ask(&request));
+}
+
 /// What one run printed, and how it ended.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Fed {
@@ -538,7 +580,11 @@ pub async fn keyring_setup(hello: bool, passphrase: Option<String>) -> CommandRe
 /// One of the Passwords app's verbs, its input as one JSON object on stdin. A read the agent only relays is asked on the
 /// keyring's pipe first, which costs the page's poll a socket instead of an agent's start (pipe.rs).
 #[tauri::command]
-pub async fn keyring_app(op: String, input: serde_json::Value) -> CommandResult<String> {
+pub async fn keyring_app(
+    app: tauri::AppHandle,
+    op: String,
+    input: serde_json::Value,
+) -> CommandResult<String> {
     let limit = app_limit(&op)?;
     let args = app_args(&op)?;
     let relayed = pipe::app_request(&op, &input);
@@ -550,6 +596,13 @@ pub async fn keyring_app(op: String, input: serde_json::Value) -> CommandResult<
         run_present(args, Some(secret), limit)
     })
     .await
+    .inspect(|_| {
+        // It hears of no sandbox while it is locked, and a setting may just have opened it for good.
+        if op == "set-settings" {
+            use tauri::Manager;
+            told_sandboxes(&app.state::<crate::state::AppState>().roster());
+        }
+    })
 }
 
 #[tauri::command]
@@ -734,6 +787,32 @@ mod tests {
         assert_eq!(
             setup_args(false, false),
             ["keyring", "setup", "--no-hello", "--json"]
+        );
+    }
+
+    /// A password goes unasked to the account's own sandboxes alone, so nobody else's is named as one.
+    #[test]
+    fn only_the_accounts_own_sandboxes_are_named_as_own() {
+        let row = |id: &str, shared: bool, address: Option<&str>| crate::setup_link::RosterEntry {
+            id: id.into(),
+            name: id.into(),
+            place: "cloud".into(),
+            shared,
+            here: false,
+            image: None,
+            address: address.map(str::to_string),
+        };
+        let roster = crate::setup_link::Roster {
+            account: None,
+            sandboxes: vec![
+                row("a", false, Some("https://a.sbx.test")),
+                row("b", true, Some("https://b.sbx.test")),
+                row("c", false, None),
+            ],
+        };
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&own_sandboxes(&roster)).expect("json"),
+            serde_json::json!({ "op": "own-sandboxes", "sandboxes": ["https://a.sbx.test"] })
         );
     }
 

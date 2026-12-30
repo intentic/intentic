@@ -92,8 +92,8 @@ export const whileSeen = (read: () => Promise<void>, { near, away, readAt = () =
 
 export interface PollSources {
     readonly requests: () => Promise<readonly PasswordRequest[]>;
-    // A password's title as the list last read it, for the toast's words.
-    readonly titleOf: (name: string) => string | undefined;
+    // A password's title as the list has it, for the toast's words.
+    readonly titleOf: (name: string) => Promise<string | undefined>;
 }
 
 export const pollPasswordEvents = (listener: (event: PasswordsEvent) => void, { requests, titleOf }: PollSources): (() => void) => {
@@ -118,7 +118,7 @@ export const pollPasswordEvents = (listener: (event: PasswordsEvent) => void, { 
             since = Math.max(since, ...lines.map((line) => line.at));
             for (const line of fresh) {
                 if (line.op === `capture` && (line.outcome === `saved` || line.outcome === `updated`) && line.secret !== undefined) {
-                    listener({ kind: `captured`, outcome: line.outcome, name: line.secret, title: titleOf(line.secret) ?? line.target ?? line.secret, via: line.program ?? line.target ?? ``, at: line.at });
+                    listener({ kind: `captured`, outcome: line.outcome, name: line.secret, title: (await titleOf(line.secret)) ?? line.target ?? line.secret, via: line.program ?? line.target ?? ``, at: line.at });
                 }
             }
             told(waiting);

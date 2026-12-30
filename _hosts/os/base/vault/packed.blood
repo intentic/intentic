@@ -1,6 +1,6 @@
-/// A backup's insides: a tar, gzipped, of `browser` (what the browser keeps) and `app` (what the app does). Busybox packs it.
-/// It is unpacked here, because what comes in may be anybody's, also when it opens: only files and folders, only below those
-/// two, readable for their owner alone, and no more than the disk has to spare.
+/// A backup's insides: a tar, gzipped, of `browser` (what the browser keeps), `app` (what the app does) and `passwords`. Busybox
+/// packs it. It is unpacked here, because what comes in may be anybody's, also when it opens: only files and folders, only below
+/// those three, readable for their owner alone, and no more than the disk has to spare.
 namespace base
 
 /// What is left free on the disk whatever happens: programs, and the PC's own start, write some.
@@ -56,16 +56,17 @@ priv fn tar_number(b: [u8]) -> Option<u64> {
     if digits == 0 { .None } else { .Some(n) }
 }
 
-/// The steps of an entry's name, when it is `browser`, `app` or below one of them.
+/// The steps of an entry's name, when it is one of the three or below it.
 pub fn steps_of(name: str) -> Option<Vec<str>> {
     let plain = if name.ends_with("/") { name[0..name.len() - 1].clone() } else { name.clone() }
     let steps = parts_of(plain, "/")
-    if steps[0] != "browser" && steps[0] != "app" { return .None }
+    let parts: Vec<str> = ["browser", "app", "passwords"]
+    if !parts.contains(steps[0]) { return .None }
     for s in steps { if s == "" || s == "." || s == ".." { return .None } }
     .Some(steps)
 }
 
-/// The copy and the app's folder, packed as the browser and sealed as root, into an open file. `fills` when that is on this
+/// The two copies and the app's folder, packed as the browser and sealed as root, into an open file. `fills` when that is on this
 /// PC's own disk.
 pub fn pack(folder: i32, to: i32, label: Label, paper: str, fills: bool) needs { Kernel } fails { std.os.Errno } {
     let start = label_text(label)
@@ -76,9 +77,9 @@ pub fn pack(folder: i32, to: i32, label: Label, paper: str, fills: bool) needs {
     let f = fork_into(-1, CLONE_NEWNS)?
     if f.pid == 0 {
         try {
-            set_out(folder, "copy")?
+            set_out(folder, "copy", "copy.passwords")?
             write_only_to([])?
-            run_busybox(-1, w, ["tar", "-cz", "-C", "$ROOMS/pack", "browser", "app"])?
+            run_busybox(-1, w, ["tar", "-cz", "-C", "$ROOMS/pack", "browser", "app", "passwords"])?
         } catch { std.os.Errno { code } => warn("browser", "nothing could be packed: ${errno_text(code)}") }
         exit(127)
     }
@@ -111,7 +112,7 @@ pub fn pack(folder: i32, to: i32, label: Label, paper: str, fills: bool) needs {
 }
 
 /// A backup's pieces from `first` on, opened as root, unzipped and unpacked as the browser: `browser` into `next.new` of the
-/// vault, and `app` into the app's folder. Nothing gets as far as that which did not open.
+/// vault, `passwords` into `next.passwords`, and `app` into the app's folder. Nothing gets as far as that which did not open.
 pub fn unpack(folder: i32, from: i32, first: u64, s: Sealer) needs { Kernel } fails { std.os.Errno } {
     let free = room_on(VAULT)?.1
     let room = if free > LEFT_FREE { free - LEFT_FREE } else { 0 }
@@ -125,8 +126,8 @@ pub fn unpack(folder: i32, from: i32, first: u64, s: Sealer) needs { Kernel } fa
     let tar = fork_into(-1, CLONE_NEWNS) catch { std.os.Errno { code } => { pidfd_kill(zip.pidfd, SIGKILL); let _ = wait_for(zip.pid); fail std.os.Errno { code } } }
     if tar.pid == 0 {
         let done: Result<(), std.os.Errno> = try {
-            set_out(folder, "next.new")?
-            write_only_to(["$ROOMS/pack/browser", "$ROOMS/pack/app"])?
+            set_out(folder, "next.new", "next.passwords")?
+            write_only_to(["$ROOMS/pack/browser", "$ROOMS/pack/app", "$ROOMS/pack/passwords"])?
             dup_to(plain, 3)?
             close_from(4)
             as_browser()?
@@ -213,7 +214,7 @@ priv fn take_apart(from: i32, at: str, room: u64) needs { Kernel } fails { std.o
         rest += some.len()
         if some.len() == 0 { break }
     }
-    if rest < TAR_BLOCK || !halves.contains("browser") || !halves.contains("app") { fail std.os.Errno { code: EIO } }
+    if rest < TAR_BLOCK || !halves.contains("browser") || !halves.contains("app") || !halves.contains("passwords") { fail std.os.Errno { code: EIO } }
 }
 
 priv fn is_empty_block(b: [u8]) -> bool {
@@ -221,11 +222,11 @@ priv fn is_empty_block(b: [u8]) -> bool {
     true
 }
 
-/// `$ROOMS/pack` as this process alone sees it: `browser` is a folder of the vault, and `app` the one the app lent.
-priv fn set_out(folder: i32, vaults: str) needs { Kernel } fails { std.os.Errno } {
+/// `$ROOMS/pack` as this process alone sees it: `browser` and `passwords` are folders of the vault, and `app` the one the app lent.
+priv fn set_out(folder: i32, browsers: str, passwords: str) needs { Kernel } fails { std.os.Errno } {
     make_rooms()?
-    for d in ["pack", "pack/browser"] { mkdir("$ROOMS/$d", 0o755)? }
-    mount("$VAULT/$vaults", "$ROOMS/pack/browser", "", MS_BIND, "")?
+    mkdir("$ROOMS/pack", 0o755)?
+    for (from, name) in [(browsers.clone(), "browser"), (passwords.clone(), "passwords")] { mkdir("$ROOMS/pack/$name", 0o755)?; mount("$VAULT/$from", "$ROOMS/pack/$name", "", MS_BIND, "")? }
     put_mount(folder, "$ROOMS/pack/app")?
 }
 

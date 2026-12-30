@@ -26,5 +26,6 @@ pub fn run_task(t: Task) needs { Kernel, std.sys.Env } {
         .Telemetry => telemetry_service()
         .Door => door_service()
         .Browser => browser_service()
+        .Passwords => passwords_service()
     }
 }

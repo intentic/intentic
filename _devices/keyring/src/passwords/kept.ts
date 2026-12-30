@@ -10,6 +10,8 @@ import { askAgainMs, keptUnlockMs, settingsOf } from "./entries.js";
 // (`askAgainMinutes`). Convenience first: a restart of the computer no longer locks Passwords, and a password just shown
 // does not ask again to be copied. The core holds the vault key; this decides how long, and keeps the file in step.
 
+const ONCE_MS = 10 * MINUTE_MS;
+
 /** The vault as the core holds it while unlocked. */
 export interface Unlocked {
     readonly key: Buffer;
@@ -41,6 +43,8 @@ export class KeptUnlock {
     #resumed = false;
     // When the person last said yes to showing, copying or filling each entry, while unlocked (OpenRequest.again).
     readonly #yeses = new Map<string, number>();
+    // "Allow once" said to a sandbox's request, until it comes for the value it was allowed.
+    readonly #once = new Map<string, number>();
 
     constructor(private readonly vault: KeptAccess) {}
 
@@ -156,8 +160,22 @@ export class KeptUnlock {
         this.#yeses.set(name, this.vault.deps.now());
     }
 
+    /** The person allowed `sandbox` one use of `name`: it stands for the value it comes for next, for ten minutes. */
+    allowOnce(sandbox: string, name: string): void {
+        this.#once.set(`${sandbox} ${name}`, this.vault.deps.now());
+    }
+
+    /** Whether that one use was allowed, which it is no more once asked. */
+    takeOnce(sandbox: string, name: string): boolean {
+        const key = `${sandbox} ${name}`;
+        const at = this.#once.get(key);
+        this.#once.delete(key);
+        return at !== undefined && this.vault.deps.now() - at < ONCE_MS;
+    }
+
     /** At a lock, or the unlock running out: every yes is asked again. */
     forgetYeses(): void {
         this.#yeses.clear();
+        this.#once.clear();
     }
 }

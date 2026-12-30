@@ -1,4 +1,4 @@
-import { KEYRING_GRANT_TTL_MAX_MS } from "@intentic/sandbox-contract/schemas/keyring";
+import { KEYRING_GRANT_TTL_MAX_MS, type KeyringPosture } from "@intentic/sandbox-contract/schemas/keyring";
 
 // EVERY "ASK THE PERSON AT THIS COMPUTER" MOMENT goes through one Consent: a release under `each-use`, a typing that
 // misses an entry's rules, a value taken in, a widening edit, a pairing, an askpass answer, an upgrade. Each request
@@ -39,6 +39,10 @@ export interface ConsentRequest {
     readonly opener: VaultOpener | undefined;
     // How long to wait for another prompt to close first. Default: as long as a grant lives.
     readonly waitMs?: number;
+    // How much the person wants to be asked, where they can say (consent-os.ts), and whether this is a sandbox's signed
+    // grant for an entry shared with it.
+    readonly posture?: KeyringPosture | undefined;
+    readonly granted?: boolean | undefined;
 }
 
 export type ConsentRefusal = { readonly ok: false; readonly code: "declined" | "busy" | "locked"; readonly reason: string };
@@ -49,7 +53,8 @@ export type ConsentAnswer =
           // The vault key the answer produced, when it produced one (Hello's signature, the passphrase). Absent for a
           // plain yes while unlocked (Windows Hello's consent verifier).
           readonly vaultKey: Buffer | undefined;
-          readonly how: "hello" | "passphrase" | "verified";
+          // `comfort`: nobody was asked, since it was the person's own doing on the screen (consent-os.ts).
+          readonly how: "hello" | "passphrase" | "verified" | "recovery-key" | "comfort";
       }
     | ConsentRefusal;
 

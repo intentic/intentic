@@ -13,6 +13,7 @@
 # IC                       the `ic` program (left out: a machine that runs containers and knows nothing of sandboxes)
 # OS_EDITION, OS_VERSION, OS_CHANNEL, OS_REPOSITORY
 # DESKTOP, DESKTOP_PATHS   with OS_EDITION=desktop, its programs and the list of everything they need (../nix/desktop.nix)
+# OS_KEYRING               with OS_EDITION=desktop, the program that keeps the owner's passwords (../build.sh)
 # OS_SIGN_CERT             the certificate the owner of a PC with Secure Boot confirms once, in either form; the kernels are signed for it
 # OS_SIGN_KEY              the key it is of; left out, sign.sh signs them later, or nobody does and they start without Secure Boot alone
 # OS_RELEASE_CERT, OS_RELEASE_SLH_KEY  what a newer release has to be signed for: the certificate (DER) of an RSA key and
@@ -55,6 +56,8 @@ if [ "${OS_EDITION:-server}" = desktop ]; then
   done
   cp -a "$here/desktop/." "$root/"
   ln -s "$DESKTOP" "$root/usr/lib/os/programs"
+  # What keeps the owner's passwords, for who starts it (../base/passwords.blood).
+  install -m 0755 "${OS_KEYRING:?goes with the desktop edition}" "$root/usr/bin/intentic-keyring"
   # Where `ic os keyboard` reads the layouts.
   mkdir -p "$root/usr/share/X11"; ln -s ../../lib/os/programs/xkb "$root/usr/share/X11/xkb"
 fi

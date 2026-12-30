@@ -1,3 +1,4 @@
+import { type Asks, fillByItself } from "./password-by-itself.js";
 import {
     detectPasswordForm,
     detectUsernameStep,
@@ -5,7 +6,7 @@ import {
     isContinueLike,
     isIncognitoContext,
     isUsernameField,
-    pageTitleForCapture,
+    siteNameForCapture,
 } from "./password-heuristics.js";
 import { OVERLAY_MATERIALS } from "../page/overlay.js";
 
@@ -13,7 +14,7 @@ type BgCaptureResult =
     | { ok: true; type: "capture"; outcome: "saved" | "updated"; name?: string; title?: string; at: number }
     | { ok: false; code: string; refusal: string };
 
-type BgCandidates = { ok: true; type: "candidates"; items: { name: string; title: string; username?: string }[] } | { ok: false };
+type BgCandidates = { ok: true; type: "candidates"; items: { name: string; title: string; username?: string }[]; unasked?: boolean } | { ok: false };
 
 type BgFill =
     | { ok: true; type: "fill"; username?: string; password: string }
@@ -98,7 +99,7 @@ const captureFromPage = async (): Promise<void> => {
     const own = form.username?.value.trim();
     // None on the page: the first step's, if this page took one; else the worker fills it in from the one it kept.
     const username = own === undefined || own === "" ? stepUsername(host) : own;
-    const title = pageTitleForCapture();
+    const title = siteNameForCapture();
     const failed = captureFailedFlag();
     const response = await send<BgCaptureResult>({
         channel: "passwords",
@@ -246,6 +247,25 @@ const leaving = (): void => {
 window.addEventListener("beforeunload", leaving);
 window.addEventListener("pagehide", leaving);
 
+// Whether a fill asks the person, as Passwords last said: then they are told where to say yes.
+let unasked = false;
+const keptHere = async (): Promise<BgCandidates> => {
+    const answer = await send<BgCandidates>({ channel: "passwords", type: "candidates" });
+    unasked = answer.ok && answer.unasked === true;
+    return answer;
+};
+
+// Only a browser that may ever do it asks on every sign-in it opens: elsewhere that would start Passwords' messenger for
+// pages nobody signs in to (intentic-browser-link.ts).
+if ((chrome as { fillsByItself?: boolean }).fillsByItself === true) {
+    const asks: Asks = {
+        candidates: keptHere,
+        fill: async (name) => await askFill(name),
+        stepUsername: () => stepUsername(location.hostname),
+    };
+    fillByItself(document, asks);
+}
+
 let fillRoot: HTMLElement | undefined;
 
 // The field typed in since it was focused: whoever types has no use for the offer, which lies over the form's button.
@@ -296,18 +316,7 @@ const openFillUi = (anchor: HTMLInputElement, items: { name: string; title: stri
 
 const pickFill = async (name: string, anchor: HTMLInputElement): Promise<void> => {
     closeFillUi();
-    const wait = document.createElement("div");
-    wait.setAttribute("role", "status");
-    wait.style.cssText = "all:initial;position:fixed;right:16px;bottom:16px;z-index:2147483647;";
-    const shadow = wait.attachShadow({ mode: "closed" });
-    const style = document.createElement("style");
-    style.textContent = `${OVERLAY_MATERIALS}.panel { padding: 12px 14px; }`;
-    const panel = document.createElement("div");
-    panel.className = "panel";
-    panel.textContent = "Confirm on your computer…";
-    shadow.append(style, panel);
-    document.documentElement.append(wait);
-    const response = await send<BgFill>({ channel: "passwords", type: "fill", name }).finally(() => wait.remove());
+    const response = await (unasked ? askFill(name) : askFillSaying(name));
     if (!response.ok) {
         return;
     }
@@ -320,6 +329,23 @@ const pickFill = async (name: string, anchor: HTMLInputElement): Promise<void> =
     if (passField !== undefined) {
         fillInputValue(passField, response.password);
     }
+};
+
+const askFill = async (name: string): Promise<BgFill> => await send<BgFill>({ channel: "passwords", type: "fill", name });
+
+const askFillSaying = async (name: string): Promise<BgFill> => {
+    const wait = document.createElement("div");
+    wait.setAttribute("role", "status");
+    wait.style.cssText = "all:initial;position:fixed;right:16px;bottom:16px;z-index:2147483647;";
+    const shadow = wait.attachShadow({ mode: "closed" });
+    const style = document.createElement("style");
+    style.textContent = `${OVERLAY_MATERIALS}.panel { padding: 12px 14px; }`;
+    const panel = document.createElement("div");
+    panel.className = "panel";
+    panel.textContent = "Confirm on your computer…";
+    shadow.append(style, panel);
+    document.documentElement.append(wait);
+    return await askFill(name).finally(() => wait.remove());
 };
 
 document.addEventListener(
@@ -335,9 +361,13 @@ document.addEventListener(
         }
         typedIn = undefined;
         void (async () => {
-            const response = await send<BgCandidates>({ channel: "passwords", type: "candidates" });
+            const response = await keptHere();
             // Left, or typed in, while the keyring was asked: the person is past the offer.
             if (!response.ok || response.items.length === 0 || document.activeElement !== t || typedIn === t) {
+                return;
+            }
+            // Filled in by itself already, and there is no other one to choose.
+            if (response.unasked === true && response.items.length === 1 && t.value !== "") {
                 return;
             }
             openFillUi(t, response.items);

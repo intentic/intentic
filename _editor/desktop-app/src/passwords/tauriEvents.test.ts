@@ -53,7 +53,7 @@ it(`hears a capture made since the last read as a toast`, async () => {
     const line = { at: Date.now() + 1, op: `capture`, outcome: `saved`, secret: `GITHUB_COM`, program: `firefox` };
     mockIPC(() => JSON.stringify({ ok: true, lines: [{ ...line, at: Date.now() - 1, secret: `OLD` }, line] }));
     const heard: PasswordsEvent[] = [];
-    const stop = pollPasswordEvents((event) => heard.push(event), { requests: async () => [], titleOf: () => `GitHub` });
+    const stop = pollPasswordEvents((event) => heard.push(event), { requests: async () => [], titleOf: async () => `GitHub` });
     await advanceTimersByTimeAsync(1);
     stop();
     expect(heard).toEqual([{ kind: `captured`, outcome: `saved`, name: `GITHUB_COM`, title: `GitHub`, via: `firefox`, at: line.at }]);

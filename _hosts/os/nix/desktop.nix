@@ -169,6 +169,9 @@ pkgs.runCommand "intentic-os-desktop" { passthru = { inherit app engine fonts pr
   for p in ${toString (map lib.getLib (with pkgs; [ libdrm libgbm wayland libx11 libxext libxcb ]))}; do
     for f in $p/lib/*.so.*; do case ''${f##*.so.} in *.*) ;; *) ln -s $f $out/gl-nvidia/needs/ ;; esac; done
   done
+  # The app itself, past what starts it: who asks for a password goes by this file (../base/passwords.blood).
+  [ -x ${app}/bin/.intentic-desktop-wrapped ]
+  ln -s ${app}/bin/.intentic-desktop-wrapped $out/app
   # The browser's program and its Chromium, for who starts it (../base/browser.blood).
   ln -s ${app}/lib/Intentic/browser-engine $out/browser
   ln -s ${engine} $out/browser-engine

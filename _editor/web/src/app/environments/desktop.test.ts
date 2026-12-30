@@ -164,6 +164,20 @@ describe("the roster link", () => {
         ]);
     });
 
+    // What Passwords gives a password to unasked: never somebody else's sandbox (the app's keyring.rs).
+    test("says where the account's own sandboxes are, and no shared one", () => {
+        const address = `https://shop.sbx.test`;
+        expect(
+            listed([
+                { id: `s1`, name: `Shop`, ...own, address },
+                { id: `s2`, name: `Kasia's`, place: `shared`, shared: true, address },
+            ]),
+        ).toEqual([
+            { id: `s1`, name: `Shop`, ...own, address },
+            { id: `s2`, name: `Kasia's`, place: `shared`, shared: true },
+        ]);
+    });
+
     // A browser caps a navigation near 2 MB, so only small logos ride, within one budget per link.
     test("carries small logos within its budget, and leaves the rest out", () => {
         const image = (size: number): string => `data:image/webp;base64,${`A`.repeat(size)}`;

@@ -60,12 +60,14 @@ const tellRoster = ({ user, roster }: RailTelling): void => {
     const rows = computed(() =>
         arrangedSandboxes(sandboxes.value).map((box) => {
             const image = rememberedLogo(box.id);
+            const own = box.tier === `owner`;
             const row = {
                 id: box.id,
                 name: box.name,
                 place: placementFor(box).kind,
-                shared: box.tier !== `owner`,
+                shared: !own,
                 ...(seenOnThisComputer(box.id) ? { here: true as const } : {}),
+                ...(own && box.daemonUrl !== null ? { address: box.daemonUrl } : {}),
             };
             return image === undefined ? row : { ...row, image };
         }),

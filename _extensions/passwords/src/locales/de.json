@@ -101,7 +101,9 @@
             "delete": "Passwort löschen",
             "deleteAsk": "{title} löschen?",
             "deleteSays": "Agenten verlieren den Zugriff, und es ist von diesem Computer weg. Das lässt sich nicht rückgängig machen.",
-            "reference": "Agenten nennen es"
+            "reference": "Agenten nennen es",
+            "agentsUse": "Agenten dürfen es nutzen",
+            "takeBack": "{sandbox} wieder entziehen"
         },
         "access": {
             "label": "Zugriff für {sandbox}",
@@ -134,6 +136,7 @@
             "forAgent": "{what} für {sandbox}s Agent",
             "refused": "{what} · abgelehnt",
             "undo-remove": "Aus „Zuletzt gelöscht“ zurückgeholt",
+            "import": "Aus einem Backup zurückgeholt",
             "purge": "Endgültig gelöscht",
             "add-hello": "Windows Hello eingeschaltet",
             "master-password": "Passphrase geändert"
@@ -146,6 +149,7 @@
             "show": "Passwort anzeigen",
             "hide": "Passwort verbergen",
             "addPlace": "Website, App oder SSH-Ziel hinzufügen",
+            "addSite": "Website hinzufügen",
             "addPlaceHint": "github.com · FortiClient.exe · ssh radar{'@'}build-01 · sudo",
             "addPlaceHintLinux": "github.com · remmina · ssh radar{'@'}build-01 · sudo",
             "add": "Hinzufügen",
@@ -176,7 +180,8 @@
             "saveAllow": "Speichern & erlauben",
             "once": "Einmal erlauben",
             "whileHere": "Solange ich hier bin",
-            "always": "Immer"
+            "always": "Immer",
+            "allow": "Erlauben"
         },
         "passphrase": {
             "new": "Neue Passphrase",
@@ -188,10 +193,7 @@
         "settings": {
             "title": "Einstellungen",
             "remember": "Passwörter merken von",
-            "rememberHelp": "Passwörter, die du eingibst, werden hier ohne Nachfrage gespeichert. Agenten bekommen keine davon, bis du es erlaubst.",
             "setUp": "Einrichten",
-            "on": "An",
-            "off": "Aus",
             "unavailable": "Nicht verfügbar",
             "sources": {
                 "browser": "Browser",
@@ -221,7 +223,6 @@
             "import": "Importieren",
             "importHelp": "Eine CSV-Datei, exportiert aus Chrome, Edge, Brave, Firefox, Safari, 1Password, Bitwarden oder KeePassXC.",
             "helloOff": "Windows Hello ist für Passwörter ausgeschaltet",
-            "helloOffHelp": "Passwörter wurde ohne Windows Hello eingerichtet und fragt deshalb nach deiner Passphrase.",
             "unlockPassphrase": "Zum Entsperren wird deine Passphrase abgefragt. Dein Wiederherstellungsschlüssel ist die Reserve.",
             "unlockRecovery": "Zum Entsperren wird dein Wiederherstellungsschlüssel abgefragt, weil keine Passphrase festgelegt ist. Lege eine fest, damit der Schlüssel die Reserve bleibt.",
             "unlockRecoveryOld": "Zum Entsperren wird dein Wiederherstellungsschlüssel abgefragt. Für eine Passphrase muss Passwörter auf diesem Computer zuerst aktualisiert werden.",
@@ -246,10 +247,20 @@
             "days": "{count} Tag | {count} Tage",
             "untilLock": "Bis ich sperre",
             "lockAfterChoice": "Sperren nach…",
-            "askAgain": "Für ein Passwort erneut fragen",
-            "askAgainHelp": "Nachdem du Anzeigen, Kopieren oder Ausfüllen bestätigt hast.",
+            "askAgain": "Für dasselbe Passwort erneut fragen",
             "askEveryTime": "Jedes Mal",
-            "askAfter": "Nach {count} Minute | Nach {count} Minuten"
+            "askAfter": "Nach {count} Minute | Nach {count} Minuten",
+            "asking": "Wann Passwörter dich fragt",
+            "askingFor": "Bei jedem Passwort",
+            "comfort": "Komfort",
+            "secure": "Sicher",
+            "postures": {
+                "comfort": "Nie. Deine eigenen Sandboxes bekommen, was sie brauchen.",
+                "secure": "Zuerst deine Passphrase. Agenten warten unter Anfragen."
+            },
+            "secureTurnOn": "Sicher einschalten",
+            "passphraseForgotten": "Vergessen? Der Wiederherstellungsschlüssel dieses PCs geht auch.",
+            "browserOfSystem": "Anmeldungen im Browser."
         },
         "import": {
             "pick": "Datei wählen",
@@ -348,7 +359,8 @@
             "deleteForGood": "Endgültig löschen",
             "emptyAsk": "„Zuletzt gelöscht“ leeren?",
             "deleteAsk": "{title} endgültig löschen?",
-            "cannotUndo": "Das lässt sich nicht rückgängig machen. Passwörter bittet dich auf diesem Computer um Bestätigung."
+            "cannotUndo": "Das lässt sich nicht rückgängig machen. Passwörter bittet dich auf diesem Computer um Bestätigung.",
+            "final": "Das lässt sich nicht rückgängig machen."
         },
         "bringIn": {
             "title": "Passwörter übernehmen",
@@ -373,7 +385,8 @@
             "deleted": "{file} gelöscht.",
             "deleteFailed": "{file} konnte nicht gelöscht werden: {why}. Sie enthält jedes Passwort im Klartext. Lösche sie jetzt.",
             "refused": "Nichts wurde übernommen: {why}",
-            "timeout": "In 10 Minuten kam kein Export aus {browser} in {folder} an. Woanders gespeichert? Wähle die Datei unten."
+            "timeout": "In 10 Minuten kam kein Export aus {browser} in {folder} an. Woanders gespeichert? Wähle die Datei unten.",
+            "importingNow": "{file} gefunden. Wird übernommen…"
         }
     }
 }

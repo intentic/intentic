@@ -1,4 +1,4 @@
-import { entriesFor } from "@intentic/sandbox-contract/policy/keyring-origins";
+import { entriesFor, originKey } from "@intentic/sandbox-contract/policy/keyring-origins";
 import { grantNonce } from "@intentic/sandbox-contract/keyring-seal";
 import {
     KEYRING_GRANT_TTL_MAX_MS,
@@ -11,18 +11,23 @@ import {
     type SealedBox,
 } from "@intentic/sandbox-contract/schemas/keyring";
 import { type Answer, NOT_SET_UP, type Opened, refuse, type VaultAccess } from "./access.js";
+import { isComfort, isTheirs, withAllowed } from "./callers.js";
 import { applyCapture, openedValue } from "./capture.js";
-import { candidateOf, entryInfoOf, liveEntries, placeWords, titleOf, withEntry } from "./entries.js";
+import { candidateOf, entryInfoOf, liveEntries, placeWords, settingsOf, titleOf, withEntry } from "./entries.js";
 import { pinOfFetched } from "./pins.js";
 import { hostOf, sandboxKey } from "../policy.js";
 import type { EntryInfo, Refusal } from "../protocol.js";
-import { PENDING_NEEDS_MAX, type StoredEntry, type VaultDocument } from "../vault.js";
+import { PENDING_NEEDS_MAX, type SandboxPin, type StoredEntry, type VaultDocument } from "../vault.js";
 
 // AN AGENT'S NEED: a sandbox asking for a credential by where it is used ("github.com", "ssh radar@build-01") rather
 // than by name. The keyring finds the entries that serve that place and asks the person, in a prompt naming the sandbox,
 // the place, the account and what it is for, whether this sandbox may use the one it found, and on what terms. A yes
 // shares it (once: `each-use`; while I'm here; always: a copy); a no tells the sandbox nothing about what was there. A
 // need nobody answers in time waits under Requests in the Passwords app for a day, and the sandbox is told `pending`.
+//
+// Where the system tells who asks (Intentic OS, callers.ts) no prompt comes up at an agent's word. In Comfort a sandbox of
+// the person's own gets what fits as a copy, which works with this computer off too; anything else waits under Requests.
+// A password the person keeps from agents (`ownerOnly`) is found by no need anywhere.
 
 const NEED_CHOICES = [
     { id: "once", label: "Allow once" },
@@ -35,6 +40,10 @@ const MODE_OF = { once: "each-use", "while-here": "while-here", always: "copy" }
 const RANK = { "each-use": 0, "while-here": 1, copy: 2 } as const satisfies Record<KeyringShareMode, number>;
 
 const answerOf = (choice: string | undefined): KeyringNeedAnswer => NEED_CHOICES.find((known) => known.id === choice)?.id ?? "once";
+
+// The same request again: a sandbox that asks twice waits once.
+const isSameNeed = (a: KeyringPendingNeed, b: KeyringPendingNeed): boolean =>
+    a.sandbox === b.sandbox && a.need.username === b.need.username && originKey(a.need.origin) === originKey(b.need.origin);
 
 // Codes that mean nobody was there to answer, rather than a no.
 const NOBODY = new Set<Refusal["code"]>(["busy", "locked", "unavailable"]);
@@ -101,11 +110,17 @@ export class Needs {
             return refuse("no-keyring", NOT_SET_UP);
         }
         const sandbox = sandboxKey(asked);
-        const matches = entriesFor(this.#shown().map(candidateOf), need.origin, need.username).map((match) => match.name);
-        if (matches.length === 0 && !need.typeOnce) {
-            return refuse("unknown", `Nothing is saved on this computer for ${placeWords(need.origin)}.`);
+        const all = this.#shown();
+        const matching = (entries: readonly EntryInfo[]): string[] => entriesFor(entries.map(candidateOf), need.origin, need.username).map((match) => match.name);
+        const matches = matching(all.filter((entry) => entry.ownerOnly !== true));
+        // One the person keeps from agents reads as none, and is not asked to be typed again either.
+        if (matches.length === 0 && (!need.typeOnce || matching(all).length > 0)) {
+            return refuse("unknown", `This computer has no password for ${placeWords(need.origin)} that agents may use.`);
         }
         const waiting: KeyringPendingNeed = { id: grantNonce(), sandbox, need, matches, at: this.vault.deps.now() };
+        if (this.vault.deps.caller !== undefined) {
+            return await this.#unprompted(waiting);
+        }
         const answered = matches.length > 0 ? this.#askMatch(waiting, matches) : this.#askTypeOnce(waiting);
         let timer: ReturnType<typeof setTimeout> | undefined;
         const late = new Promise<"late">((resolve) => {
@@ -129,6 +144,59 @@ export class Needs {
         }
         await this.vault.record({ op: "need", outcome: "pending", sandbox, detail: need.detail });
         return refuse("pending", `Nobody answered at the computer yet: the request waits in Passwords under Requests.`);
+    }
+
+    // Answered with no prompt, or kept for the person to answer.
+    async #unprompted(waiting: KeyringPendingNeed): Answer<"need"> {
+        const { sandbox, need } = waiting;
+        const given = await this.#given(waiting);
+        if (given !== undefined) {
+            await this.vault.record({ op: "need", outcome: given.ok ? "granted" : "refused", secret: given.ok ? given.pointer.name : undefined, sandbox, code: given.ok ? undefined : given.code, detail: need.detail });
+            return given.ok ? { ok: true, pointer: given.pointer, asked: false, saved: false } : given;
+        }
+        await this.#save([...this.#list().filter((other) => !isSameNeed(other, waiting)), waiting]);
+        await this.vault.record({ op: "need", outcome: "pending", sandbox, detail: need.detail });
+        return refuse("pending", "It waits for the person in Passwords on their computer, under Requests.");
+    }
+
+    // What `waiting` gets unasked: an entry it has already, or in Comfort one that fits, shared for good with a sandbox of the
+    // person's own. Undefined where that is the person's to say.
+    async #given(waiting: KeyringPendingNeed): Promise<Shared | undefined> {
+        const held = this.vault.held();
+        if (held === undefined) {
+            return undefined;
+        }
+        const fits = waiting.matches.flatMap((name) => held.doc.entries[name] ?? []).filter((entry) => entry.deleted !== true && entry.rules.ownerOnly !== true);
+        const has = fits.flatMap((entry) => entry.shares.filter((share) => share.sandbox === waiting.sandbox && share.mode !== "each-use").map((share) => pointerOf(entry, share.mode)))[0];
+        if (has !== undefined) {
+            return { ok: true, doc: held.doc, pointer: has };
+        }
+        const best = fits.find((entry) => entry.notFor?.includes(waiting.sandbox) !== true);
+        if (best === undefined || !isComfort(settingsOf(held.doc)) || !isTheirs(held.doc, waiting.sandbox)) {
+            return undefined;
+        }
+        const pinned = await this.#pinned(held.doc, waiting.sandbox);
+        if (!pinned.ok) {
+            return pinned;
+        }
+        // As it is by now: the sandbox was asked for its key meanwhile.
+        const now = this.vault.current(held);
+        const shared = await this.#shareInto({ ...now, pins: { ...now.pins, [waiting.sandbox]: pinned.pin } }, best.name, waiting.sandbox, "copy");
+        if (shared.ok) {
+            await this.vault.commit({ doc: shared.doc, key: held.key });
+        }
+        return shared;
+    }
+
+    /** After the person's own sandboxes were told: what waits from one of them gets its answer. */
+    async settle(): Promise<void> {
+        for (const waiting of this.#list()) {
+            const given = await this.#given(waiting);
+            if (given?.ok === true) {
+                await this.#save(this.#list().filter((other) => other.id !== waiting.id));
+                await this.vault.record({ op: "need", outcome: "granted", secret: given.pointer.name, sandbox: waiting.sandbox, detail: waiting.need.detail });
+            }
+        }
     }
 
     // A match: the person chooses how it is shared, then says a verified yes to that.
@@ -194,29 +262,40 @@ export class Needs {
         return { ok: true, pointer: shared.pointer, asked: true, saved };
     }
 
-    // The entry shared with `sandbox` at `mode`, or at the wider share it has already. Keys are pinned from the sandbox's
-    // own address the first time, as `share` pins them.
+    // The sandbox's keys as pinned, fetched from its own address the first time, as `share` pins them.
+    async #pinned(doc: VaultDocument, sandbox: string): Promise<{ readonly ok: true; readonly pin: SandboxPin } | Refusal> {
+        const pin = doc.pins[sandbox];
+        if (pin !== undefined) {
+            return { ok: true, pin };
+        }
+        const keys = await this.vault.fetchKeys(sandbox);
+        return "ok" in keys ? keys : { ok: true, pin: pinOfFetched(keys, this.vault.deps.now()) };
+    }
+
+    // The entry shared with `sandbox` at `mode`, or at the wider share it has already.
     async #shareInto(doc: VaultDocument, name: string, sandbox: string, wanted: KeyringShareMode): Promise<Shared> {
         const entry = doc.entries[name];
         if (entry === undefined || entry.deleted === true) {
             return refuse("unknown", `There is no password named ${name}.`);
         }
-        let pin = doc.pins[sandbox];
-        const now = this.vault.deps.now();
-        if (pin === undefined) {
-            const keys = await this.vault.fetchKeys(sandbox);
-            if ("ok" in keys) {
-                return keys;
-            }
-            pin = pinOfFetched(keys, now);
+        const pinned = await this.#pinned(doc, sandbox);
+        if (!pinned.ok) {
+            return pinned;
         }
+        const now = this.vault.deps.now();
         const before = entry.shares.find((share) => share.sandbox === sandbox);
         // A backed entry has no value to keep a copy of: "Always" goes unasked while here instead.
         const asked: KeyringShareMode = wanted === "copy" && entry.backend !== undefined ? "while-here" : wanted;
         const mode = before !== undefined && RANK[before.mode] > RANK[asked] ? before.mode : asked;
         const share = { sandbox, machine: before?.machine ?? hostOf(sandbox), mode, sharedAt: now };
-        const shared: StoredEntry = { ...entry, shares: [...entry.shares.filter((other) => other.sandbox !== sandbox), share], updatedAt: now, revision: doc.revision + 1 };
-        return { ok: true, doc: withEntry({ ...doc, pins: { ...doc.pins, [sandbox]: pin } }, shared), pointer: pointerOf(shared, mode) };
+        const shared: StoredEntry = {
+            ...entry,
+            shares: [...entry.shares.filter((other) => other.sandbox !== sandbox), share],
+            notFor: entry.notFor?.filter((other) => other !== sandbox),
+            updatedAt: now,
+            revision: doc.revision + 1,
+        };
+        return { ok: true, doc: withEntry({ ...doc, pins: { ...doc.pins, [sandbox]: pinned.pin } }, shared), pointer: pointerOf(shared, mode) };
     }
 
     needs(): Awaited<Answer<"needs">> {
@@ -269,7 +348,13 @@ export class Needs {
         if (!shared.ok) {
             return shared;
         }
-        await this.vault.commit({ doc: shared.doc, key: opened.key }, { pendingNeeds: rest });
+        // Where nothing more is asked, "Always" is said of the sandbox: what else it needs it gets like the person's own.
+        const comfort = this.vault.deps.caller !== undefined && isComfort(settingsOf(shared.doc));
+        const allowed = comfort && answer === "always" ? withAllowed(shared.doc, waiting.sandbox) : shared.doc;
+        await this.vault.commit({ doc: allowed, key: opened.key }, { pendingNeeds: rest });
+        if (answer === "once") {
+            this.vault.allowOnce(waiting.sandbox, target);
+        }
         this.#pending = rest;
         await this.vault.record({ op: "answer-need", outcome: "granted", secret: target, sandbox: waiting.sandbox, target: answer, asked: true });
         return { ok: true };

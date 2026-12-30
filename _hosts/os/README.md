@@ -13,7 +13,8 @@ An update goes into the spare of two slots and starts once. It becomes permanent
 - An image built with `OS_HARNESS=1` has a root shell on a virtual port. Never publish one.
 - `OS_TRACE=1` builds a kernel that can be traced ([kernel/trace.config](kernel/trace.config)), for PCs of our own. The published kernel leaves tracing out, for safety, and `publish-os.sh` takes no such image.
 - The desktop's browser has an account of its own and runs in a container the base starts ([base/browser.blood](base/browser.blood)): no Docker, no sway, nothing of the home. What it keeps is in `/var/lib/os/browser`, which only it and root can read. A file or socket of the system it is to have is named there too. The `apart` test looks from inside, `vault` from outside.
-- What the browser keeps leaves that folder only sealed with the PC's recovery key ([base/vault](base/vault)), and only the base's own screen asks for another PC's. A new kind of file in there goes along by itself; what belongs to one PC has to be added to `STAYS`. The `backup` test goes both ways.
+- What the browser keeps, and the passwords, leave their folders only sealed with the PC's recovery key ([base/vault](base/vault)), and only the base's own screen asks for another PC's. A new kind of file in there goes along by itself; what belongs to one PC has to be added to `STAYS`. The `backup` test goes both ways.
+- The owner's passwords have an account of their own too ([base/passwords.blood](base/passwords.blood), [keyring](../../_devices/keyring)). The base says with every request whether the app on the screen asks or any other program, and only the app gets a value. So nothing is asked again, unless the owner picks Secure. The `passwords` test signs in, restarts, and tries as another program.
 - A stop may take minutes on a slow disk. PID 1 winds the hardware clock meanwhile, as long as something still gets written ([base/watchdog.blood](base/watchdog.blood)). The `slow_disk` test cuts a disk to 1.5 MB/s.
 - When its kernel crashes, the end of the log goes into the PC's firmware. The next start moves it to `/var/log/os/crashes`, since an update needs that little room ([base/crashes.blood](base/crashes.blood)). The last 20 are kept.
 - Docker's start can be cut short by the power, and Docker would then refuse to start ever again. So the next start goes on from the networks as they were before that one ([base/engine/start.blood](base/engine/start.blood)).
@@ -57,7 +58,7 @@ Both editions have NVIDIA's own driver for the GTX 16, the RTX 20 and newer; old
 
 ## Build and test
 
-`build.sh <out>` needs only Nix. `OS_EDITION=desktop` adds the desktop, whose screen is the browser of the newest released desktop app, or in the one `OS_APP` names, with the Chromium that app was checked with. The system tests are whole machines in QEMU:
+`build.sh <out>` needs only Nix. `OS_EDITION=desktop` adds the desktop, whose screen is the browser of the newest released desktop app, or in the one `OS_APP` names, with the Chromium that app was checked with. What keeps the passwords is that release's too, or `OS_KEYRING`. The system tests are whole machines in QEMU:
 
 ```sh
 OS_WORK=~/os-work OS_ONLY=inputs ./build.sh out

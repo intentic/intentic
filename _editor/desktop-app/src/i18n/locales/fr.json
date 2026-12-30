@@ -555,7 +555,7 @@
         "checkForUpdates": "Rechercher des mises à jour",
         "rollBack": "Revenir en arrière",
         "browser": {
-            "title": "Sauvegarde du navigateur",
+            "title": "Sauvegarde du navigateur et des mots de passe",
             "never": "Jamais",
             "inDownloads": "{when}, dans Téléchargements",
             "onDrive": "{when}, sur {drive}",

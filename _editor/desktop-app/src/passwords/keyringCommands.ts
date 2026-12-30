@@ -27,7 +27,14 @@ export interface KeyringStatus {
     /** Passwords' protected service is installed and its session helper did not answer: set up or not is unknown. */
     readonly serviceInstalled?: boolean;
     /** Whether this computer can keep a protected vault, and how it unlocks. Absent from an agent older than 2026-10-19. */
-    readonly support?: { readonly canSetUp: boolean; readonly why?: string; readonly hello: boolean; readonly platform: `windows` | `linux` | `darwin` };
+    readonly support?: {
+        readonly canSetUp: boolean;
+        readonly why?: string;
+        readonly hello: boolean;
+        readonly platform: `windows` | `linux` | `darwin`;
+        /** Passwords is a part of this computer's system (Intentic OS): nothing to set up, update, reset or remove. */
+        readonly builtIn?: true;
+    };
 }
 export interface KeyringShare {
     /** The sandbox, by its address or link id. */
@@ -44,6 +51,8 @@ export interface KeyringEntry {
     readonly packages: readonly string[];
     readonly hosts: readonly string[];
     readonly anyField: boolean;
+    /** Kept from agents. Absent from a keyring older than 2026-12-30. */
+    readonly ownerOnly?: boolean | undefined;
     readonly username?: string | undefined;
     readonly askpass: readonly string[];
     readonly askpassRememberMinutes?: number | undefined;
@@ -96,6 +105,8 @@ export interface KeyringSettings {
     readonly keepUnlockedDays?: number;
     /** Minutes one password's confirmed Show, Copy or Fill is not asked about again; 0 asks every time. Absent likewise. */
     readonly askAgainMinutes?: number;
+    /** Whether anything is asked: only where the system can tell who asks (Intentic OS). */
+    readonly posture?: `comfort` | `secure`;
 }
 /** How the Intentic extension stands in one browser, as it last told Passwords (the browser source's `browsers`). */
 export interface KeyringBrowserExtension {
@@ -175,7 +186,7 @@ export interface KeyringAppOps {
     readonly edit: {
         readonly in: {
             name: string;
-            patch: { title?: string; username?: string; kind?: `password` | `text`; origins?: readonly KeyringOrigin[]; note?: string; anyField?: boolean };
+            patch: { title?: string; username?: string; kind?: `password` | `text`; origins?: readonly KeyringOrigin[]; note?: string; anyField?: boolean; ownerOnly?: boolean };
             value?: string;
         };
         readonly out: object;

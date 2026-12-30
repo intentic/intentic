@@ -549,6 +549,7 @@ mod tests {
             shared: false,
             here: false,
             image: Some("data:image/webp;base64,ROSTER".to_string()),
+            address: None,
         }];
         let named = |row: Value, known: Option<&str>| {
             let sandbox = sandbox_of(&row, known.map(str::to_string), &roster).unwrap();

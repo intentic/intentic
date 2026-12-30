@@ -4,9 +4,10 @@ import type { BackendReader } from "../backends.js";
 import type { Consent } from "../consent/consent.js";
 import type { Dpapi } from "../dpapi.js";
 import type { KeysFile } from "../keys.js";
-import type { KeyringOp, KeyringResponse, Refusal } from "../protocol.js";
+import type { KeyringOp, KeyringResponse, KeyringSettings, Refusal } from "../protocol.js";
 import type { StandingUnlock } from "../service/standing.js";
 import type { Place, Seen, Typist } from "../typing/typist.js";
+import type { Caller } from "./callers.js";
 import type { OpenPart, ScryptCost, StoredEntry, VaultDocument, VaultFile } from "../vault.js";
 
 // WHAT THE KEYRING'S OPS SHARE: the facts it is built with, and the handful of moves on the vault every op is made of
@@ -44,6 +45,11 @@ export interface KeyringDeps {
     readonly needWaitMs?: number;
     // Where an unlock is kept across restarts of the service (standing.ts). Absent: every restart locks.
     readonly standing?: StandingUnlock | undefined;
+    // Who the request being answered comes from, where the system tells (callers.ts). Absent everywhere else, and then
+    // every request is judged by what it asks alone.
+    readonly caller?: (() => Caller) | undefined;
+    // What a new vault's settings are. Absent: none, read as the defaults.
+    readonly firstSettings?: KeyringSettings | undefined;
 }
 
 export type Answer<K extends KeyringOp> = Promise<KeyringResponse<K>>;
@@ -74,6 +80,8 @@ export interface OpenRequest {
     // The entry a person's own show, copy or fill is for: a yes to it in the last `askAgainMinutes` stands for this one
     // too, while unlocked (core.ts #open). Never set for a sandbox's request, an earlier value or a change.
     readonly again?: string | undefined;
+    // A sandbox's own signed grant, for an entry the person shares with it: in Comfort that needs no more (callers.ts).
+    readonly granted?: boolean | undefined;
 }
 
 // What arrived while locked and is written with the open part, when a commit changes it.
@@ -94,6 +102,8 @@ export interface VaultAccess {
     readonly writeOpen: (open: OpenPart) => Promise<void>;
     readonly record: (record: AuditRecord) => Promise<void>;
     readonly valueOf: (doc: VaultDocument, entry: StoredEntry) => Promise<ValueRead>;
+    // The person allowed a sandbox one use of an entry (kept.ts), which its next `release` of it takes up.
+    readonly allowOnce: (sandbox: string, name: string) => void;
     readonly fetchKeys: (sandbox: string) => Promise<KeyringSandboxKeys | Refusal>;
     // Types `value` where `seen` is, looking again first when a prompt took the keyboard (core.ts).
     readonly typeInto: (place: Place, seen: Seen, value: string, asked: boolean) => Answer<"type">;

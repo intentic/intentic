@@ -242,6 +242,7 @@ mod tests {
                     shared: false,
                     here: false,
                     image: None,
+                    address: None,
                 })
                 .collect(),
         }

@@ -13,7 +13,9 @@ import type { KeyringActivityLine, KeyringAppOp, KeyringAppOps, KeyringEntry, Ke
 
    `?passwords=not-set-up` opens on the first run, `?passwords=locked` on a locked vault, `?passwords=old` on an agent
    too old to have Passwords, `?passwords=old-keyring` on a vault awaiting its separate update: the dev page's own query,
-   read once. `&passwords-os=linux` makes it a Linux computer's: no Windows Hello, polkit's check, Linux words.
+   read once. `&passwords-os=linux` makes it a Linux computer's: no Windows Hello, polkit's check, Linux words;
+   `&passwords-os=intentic-os` the vault Intentic OS keeps by itself, in Comfort, and `?passwords=secure` or
+   `?passwords=empty` beside it that vault in Secure, or on its first day.
    `&passwords-export=undeleted` has a browser's export taken in but left in Downloads, as a file another program holds
    open would be, and `&passwords-settings=old` a keyring from before staying unlocked for days. */
 const SHOP_URL = `https://shop-574ea8038415.intentic.app`;
@@ -23,16 +25,17 @@ const NOW = Date.now();
 
 const devQuery = new URLSearchParams(globalThis.location?.search ?? ``);
 const devMode = devQuery.get(`passwords`);
-const onLinux = devQuery.get(`passwords-os`) === `linux`;
+const onIntenticOs = devQuery.get(`passwords-os`) === `intentic-os`;
+const onLinux = onIntenticOs || devQuery.get(`passwords-os`) === `linux`;
 let setUp = devMode !== `not-set-up`;
 let locked = devMode === `locked`;
 let outdated = devMode === `old-keyring`;
 // `?passwords=no-passphrase` shows a vault set up before the passphrase was asked for at setup.
-let passphrase = devMode !== `no-passphrase`;
-let remember: KeyringRemember = { browser: true, terminal: true, apps: false, phone: false, sandbox: false };
+let passphrase = onIntenticOs ? devMode === `secure` || locked : devMode !== `no-passphrase`;
+let remember: KeyringRemember = { browser: true, terminal: true, apps: onIntenticOs, phone: onIntenticOs, sandbox: onIntenticOs };
 const oldSettings = devQuery.get(`passwords-settings`) === `old`;
 const STAYING = oldSettings ? {} : { keepUnlockedDays: 30, askAgainMinutes: 10 };
-let settings: KeyringSettings = { remember, rememberAskedAt: NOW - 86_400_000, neverSave: [{ kind: `site`, host: `bank.example.com` }], autoLockMinutes: 15, lockOnSleep: true, ...STAYING };
+let settings: KeyringSettings = { remember, rememberAskedAt: NOW - 86_400_000, neverSave: [{ kind: `site`, host: `bank.example.com` }], autoLockMinutes: 15, lockOnSleep: true, ...STAYING, ...(onIntenticOs ? { posture: passphrase ? (`secure` as const) : (`comfort` as const) } : {}) };
 
 interface Sample {
     readonly name: string;
@@ -106,10 +109,13 @@ const entryOf = (sample: Sample, index: number): KeyringEntry => ({
     lastUsedAt: NOW - (index + 1) * 40 * MIN,
 });
 
-let entries: KeyringEntry[] = SAMPLES.map(entryOf);
+// What Intentic OS remembers from: the browser, and prompts typed into in a sandbox's terminal.
+const KEPT_BY_OS = new Set([`browser`, `import`]);
+const samples = onIntenticOs ? SAMPLES.filter((sample) => sample.kind === `text` || KEPT_BY_OS.has(sample.captured?.source ?? ``)) : SAMPLES;
+let entries: KeyringEntry[] = devMode === `empty` ? [] : samples.map(entryOf);
 // Removed entries, kept for the Recently deleted view until purged or put back.
 let removed: { entry: KeyringEntry; removedAt: number }[] = [];
-let needs: KeyringPendingNeed[] = [
+let needs: KeyringPendingNeed[] = devMode === `empty` ? [] : [
     {
         id: `need0000000000000001`,
         sandbox: DEV_URL,
@@ -126,6 +132,10 @@ const activity: KeyringActivityLine[] = [
     { at: NOW - 26 * 60 * MIN, op: `capture`, outcome: `saved`, secret: `FORTICLIENT`, program: `FortiClient` },
     { at: NOW - 3 * 86_400_000, op: `share`, outcome: `done`, secret: `GITHUB_COM`, sandbox: DEV_URL },
     { at: NOW - 4 * 86_400_000, op: `release`, outcome: `refused`, secret: `GITHUB_COM`, sandbox: DEV_URL, asked: true },
+];
+const OS_SOURCES = (): KeyringSourceStatus[] => [
+    { source: `browser`, on: remember.browser, ready: true, available: true },
+    { source: `sandbox`, on: remember.sandbox, ready: true, available: true },
 ];
 const SOURCES = (): KeyringSourceStatus[] => [
     // Brave's extension saving, Edge's waiting on its permission, Chrome's never heard from.
@@ -162,12 +172,13 @@ const statusLine = (): string => {
         pendingCaptures: locked ? 2 : 0,
         remember,
         masterPassword: passphrase,
+        ...(settings.posture === undefined ? {} : { posture: settings.posture }),
     };
-    if (!locked) {
+    if (!locked && settings.posture !== `comfort`) {
         const days = settings.keepUnlockedDays ?? 0;
         state.unlockedUntil = Date.now() + (days > 0 ? days * 1440 : settings.autoLockMinutes) * MIN;
     }
-    const support = onLinux ? { canSetUp: true, hello: false, platform: `linux` as const } : { canSetUp: true, hello: true, platform: `windows` as const };
+    const support = onIntenticOs ? { canSetUp: true, hello: false, platform: `linux` as const, builtIn: true as const } : onLinux ? { canSetUp: true, hello: false, platform: `linux` as const } : { canSetUp: true, hello: true, platform: `windows` as const };
     const status: KeyringStatus = setUp
         ? { installed: true, running: true, setUp: true, state, askpass: { installed: remember.terminal }, support }
         : { installed: true, running: true, setUp: false, askpass: { installed: false }, support };
@@ -189,7 +200,7 @@ const argsOf = (args: InvokeArgs | undefined): VerbArgs =>
     args === undefined || Array.isArray(args) || args instanceof ArrayBuffer || args instanceof Uint8Array ? {} : (args as VerbArgs);
 
 // A change waits a moment, as the person's yes at the computer would; locked, a value-revealing one is refused.
-const prompted = (effect: () => string | undefined): Promise<string> => sleep(1200).then(() => effect() ?? ok());
+const prompted = (effect: () => string | undefined): Promise<string> => sleep(settings.posture === `comfort` ? 60 : 1200).then(() => effect() ?? ok());
 const unlockedOr = (effect: () => string | undefined): Promise<string> =>
     prompted(() => (locked ? refuse(`locked`, `Passwords is locked. Unlock it, then try again.`) : effect()));
 
@@ -262,7 +273,7 @@ const APP: StandInApp = {
     save: (draft) => prompted(() => saveSample(draft)),
     edit: ({ name, patch }) =>
         prompted(() => {
-            entries = entries.map((entry) => (entry.name === name ? { ...entry, title: patch.title ?? entry.title, username: patch.username ?? entry.username, note: patch.note ?? entry.note, updatedAt: Date.now() } : entry));
+            entries = entries.map((entry) => (entry.name === name ? { ...entry, title: patch.title ?? entry.title, username: patch.username ?? entry.username, note: patch.note ?? entry.note, ownerOnly: patch.ownerOnly ?? entry.ownerOnly, shares: patch.ownerOnly === true ? [] : entry.shares, updatedAt: Date.now() } : entry));
             return undefined;
         }),
     import: ({ rows }) => prompted(() => ok({ saved: rows.length, updated: 0, unchanged: 0, skipped: 0 })),
@@ -276,7 +287,7 @@ const APP: StandInApp = {
     "open-export": ({ store }) => ok({ since: Date.now(), opened: true, page: stores.find((known) => known.id === store)?.exportPage ?? ``, folders: [DOWNLOADS] }),
     "find-export": findExport,
     "import-export": (input) => prompted(() => importExport(input)),
-    sources: () => ok({ sources: SOURCES() }),
+    sources: () => ok({ sources: onIntenticOs ? OS_SOURCES() : SOURCES() }),
     "setup-source": () => prompted(() => undefined),
     "recently-deleted": () => ok({ items: removed }),
     "undo-remove": ({ name }) =>

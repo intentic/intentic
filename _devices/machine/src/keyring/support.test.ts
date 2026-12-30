@@ -1,8 +1,21 @@
 import { KeyringUnavailable } from "@intentic/keyring";
 import { elevatedScriptCommand } from "../admin/elevated.js";
+import { supportOf } from "./keyring-status.js";
 import { nobodyToAsk, serviceDown } from "./service.js";
 
 /* How Passwords' one administrator's yes is asked, UAC on Windows and pkexec on Linux. Neither prompt is shown here. */
+
+describe("whether this computer can keep passwords", () => {
+    const RELEASE = "/usr/lib/intentic-os/release.json";
+    const linuxWith = (...paths: string[]) => supportOf("linux", { PATH: "/usr/bin" }, (path) => paths.includes(path));
+
+    test("Intentic OS has it built in, one from before that says what to do, and other systems need their service", () => {
+        expect(linuxWith(RELEASE, "/usr/bin/intentic-keyring")).toEqual({ canSetUp: true, platform: "linux", builtIn: true });
+        expect(linuxWith(RELEASE)).toMatchObject({ canSetUp: false, why: expect.stringContaining("Update Intentic OS") });
+        expect(linuxWith()).toMatchObject({ canSetUp: false, why: expect.stringContaining("systemd") });
+        expect(supportOf("win32")).toEqual({ canSetUp: true, platform: "windows" });
+    });
+});
 
 describe("the administrator's yes", () => {
     test("runs a script as sh under pkexec, and as PowerShell's encoded command through UAC", () => {

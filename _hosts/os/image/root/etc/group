@@ -10,4 +10,5 @@ intentic:x:1000:
 messagebus:x:81:
 bluetooth:x:82:
 browser:x:83:
+passwords:x:84:
 nobody:x:65534:

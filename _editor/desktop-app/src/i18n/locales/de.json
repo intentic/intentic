@@ -555,7 +555,7 @@
         "checkForUpdates": "Nach Updates suchen",
         "rollBack": "Zurücksetzen",
         "browser": {
-            "title": "Browser-Backup",
+            "title": "Backup von Browser und Passwörtern",
             "never": "Noch nie",
             "inDownloads": "{when}, in Downloads",
             "onDrive": "{when}, auf {drive}",

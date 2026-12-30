@@ -119,6 +119,32 @@ export const detectUsernameStep = (doc: Document = document): HTMLInputElement |
     return focused ?? filled[0];
 };
 
+/** A sign-in with nothing typed in it: its password field, its user name's, or on the first step of two the latter alone. */
+export interface EmptySignIn {
+    readonly username?: HTMLInputElement;
+    readonly password?: HTMLInputElement;
+}
+
+const autocompleteOf = (el: HTMLInputElement): string[] => (el.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/u);
+
+/**
+ * What a kept password would go into on this page without anybody asking for it. Stricter than what is offered on a field
+ * the person is in: a sign-up and a change of password take a new one, and an e-mail box with no password beside it is a
+ * sign-in's first step only where it says so itself.
+ */
+export const emptySignIn = (doc: Document = document): EmptySignIn | undefined => {
+    const form = detectPasswordForm(doc);
+    if (form !== undefined) {
+        const takes = form.kind === "login" && form.password.value === "" && !autocompleteOf(form.password).includes("new-password");
+        if (!takes) {
+            return undefined;
+        }
+        return form.username === undefined ? { password: form.password } : { username: form.username, password: form.password };
+    }
+    const step = [...doc.querySelectorAll("input")].find((el) => isUsernameField(el) && autocompleteOf(el).includes("username") && !shouldSkipField(el) && laidOut(el));
+    return step === undefined || step.value !== "" ? undefined : { username: step };
+};
+
 const CONTINUE_WORDS = /\b(next|continue|sign in|log in|login|submit)\b/i;
 
 /** A control that moves a sign-in on: a submit button, or one whose words say next, continue or sign in. */
@@ -186,18 +212,25 @@ export const detectPasswordForm = (doc: Document = document): PasswordFieldSet |
         : { kind, password: passwords[0]!, username, capturePassword };
 };
 
-export const pageTitleForCapture = (doc: Document = document): string | undefined => {
-    const og = doc.querySelector('meta[property="og:site_name"]')?.getAttribute("content")?.trim();
-    if (og !== undefined && og !== "") {
-        return og.slice(0, 200);
+/** What the site calls itself, for a saved sign-in's name. A page's title is no such name: "Sign in to GitHub · GitHub". */
+export const siteNameForCapture = (doc: Document = document): string | undefined => {
+    for (const from of [`meta[property="og:site_name"]`, `meta[name="application-name"]`]) {
+        const name = doc.querySelector(from)?.getAttribute("content")?.trim();
+        if (name !== undefined && name !== "") {
+            return name.slice(0, 200);
+        }
     }
-    const title = doc.title.trim();
-    return title === "" ? undefined : title.slice(0, 200);
+    return undefined;
 };
 
 /** Fill like driver.fillRef: native setter plus input/change events, never submit. */
 export const fillInputValue = (el: HTMLInputElement, text: string): void => {
     el.focus();
+    setInputValue(el, text);
+};
+
+/** The same, leaving the person where they are on the page. */
+export const setInputValue = (el: HTMLInputElement, text: string): void => {
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
     if (setter === undefined) {
         el.value = text;

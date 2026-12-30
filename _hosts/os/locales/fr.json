@@ -105,6 +105,10 @@
             "wrong": "Cette clé ne l’ouvre pas.",
             "notWhole": "Ce n’est pas une clé de récupération complète."
         },
+        "passwords": {
+            "type": "Saisissez votre phrase secrète pour Mots de passe ou la clé de récupération de ce PC, puis appuyez sur Entrée. Rien ne s’affiche pendant la saisie. Entrée seule annule.",
+            "wrong": "Ce n’était pas ça."
+        },
         "saving": "Enregistrement sur le disque en cours. Laissez le PC allumé ; il s’éteindra tout seul."
     },
     "lock": {

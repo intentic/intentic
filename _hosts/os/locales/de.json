@@ -105,6 +105,10 @@
             "wrong": "Dieser Schlüssel öffnet sie nicht.",
             "notWhole": "Das ist kein vollständiger Wiederherstellungsschlüssel."
         },
+        "passwords": {
+            "type": "Gib deine Passphrase für Passwörter oder den Wiederherstellungsschlüssel dieses PCs ein und drücke Enter. Beim Tippen erscheint nichts. Nur Enter bricht ab.",
+            "wrong": "Das war nicht richtig."
+        },
         "saving": "Es wird noch auf das Laufwerk geschrieben. Lassen Sie den PC an; er schaltet sich von selbst aus."
     },
     "lock": {

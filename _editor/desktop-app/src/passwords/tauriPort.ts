@@ -10,6 +10,7 @@ import {
     type PasswordsPort,
     type SandboxRef,
     type StatusFix,
+    type VaultPlatform,
     type VaultStatus,
 } from "@intentic/ext-passwords/app";
 import { entryTitle, originsOfRules, REMEMBER_NOTHING } from "@intentic/sandbox-contract/policy/keyring-origins";
@@ -84,6 +85,7 @@ export const itemOf = (entry: KeyringEntry, sandboxOf: (sandbox: string) => Sand
         health: entry.health,
         backend: entry.backend?.backend,
         anyField: entry.anyField,
+        ownerOnly: entry.ownerOnly,
         note: entry.note,
         access: entry.shares.map((share) => ({ sandbox: sandboxOf(share.sandbox), level: ACCESS_OF_MODE[share.mode], since: share.sharedAt })),
     };
@@ -110,6 +112,9 @@ const upgradeFix = (kind: `update` | `repair`, platform: NonNullable<KeyringStat
     };
 };
 
+// The computer's system as the app words itself for it: Linux is one thing, and Intentic OS, whose own part Passwords is, another.
+const platformOf = (support: KeyringStatus[`support`]): VaultPlatform | undefined => (support?.builtIn === true ? `intentic-os` : support?.platform);
+
 /** The machine's status as the app's. Pure, so each state is a test. */
 export const vaultOf = (status: KeyringStatus | undefined, computer: string, rememberAsked: boolean, agent?: string): VaultStatus => {
     if (status === undefined) {
@@ -129,7 +134,9 @@ export const vaultOf = (status: KeyringStatus | undefined, computer: string, rem
         // The keyring moves only through its own update, at its person's word, so one that still understands the app
         // stays on whatever it was. (2026-12-05) rog's stayed on 1.436.0 while the agent went to 1.438.1, failing to turn
         // on Windows Hello with a bug 1.437.0 fixed, and was offered nothing: a release behind the agent's is offered too.
-        const behind = isBehind(status.state.version, agent);
+        const builtIn = status.support?.builtIn === true;
+        // One that is a part of the system moves with the system.
+        const behind = !builtIn && isBehind(status.state.version, agent);
         return {
             kind: `ready`,
             locked: status.state.locked,
@@ -137,15 +144,17 @@ export const vaultOf = (status: KeyringStatus | undefined, computer: string, rem
             unlock: status.state.unlock,
             pendingCaptures: status.state.pendingCaptures ?? 0,
             remember: status.state.remember ?? REMEMBER_NOTHING,
-            rememberAsked,
+            // On Intentic OS it remembers from its first day, so there is nothing to ask.
+            rememberAsked: rememberAsked || builtIn,
             computer,
-            platform: status.support?.platform,
+            platform: platformOf(status.support),
+            posture: status.state.posture,
             helloAddable: status.state.helloAddable === true,
             masterPassword: status.state.masterPassword,
             // A keyring from before the passphrase (2026-11-09) says nothing of one and cannot keep one: its update is
             // the way to it, offered in Settings where the passphrase would be. One behind the agent is offered it too.
             keyringUpdate:
-                status.state.masterPassword === undefined || behind
+                !builtIn && (status.state.masterPassword === undefined || behind)
                     ? { version: status.state.version, available: behind ? agent : undefined, fix: upgradeFix(`update`, status.support?.platform) }
                     : undefined,
             recentlyDeleted: status.state.recentlyDeleted,
@@ -154,9 +163,12 @@ export const vaultOf = (status: KeyringStatus | undefined, computer: string, rem
     if (status.setUp) {
         return { kind: `unavailable`, reason: t(`desktop.passwords.notRunning`) };
     }
-    // An agent from before the protected vault says nothing of whether one can be made here: it cannot make one.
-    const support = status.support ?? { canSetUp: false, why: t(`desktop.passwords.oldAgent`), hello: false };
-    return { kind: `not-set-up`, canSetUp: support.canSetUp, why: support.why, hello: support.hello, computer, platform: status.support?.platform };
+    // A computer that cannot keep a vault is told so, rather than shown a setup whose button does nothing. An agent from
+    // before the protected vault says nothing of whether one can be made here: it cannot make one.
+    if (status.support?.canSetUp !== true) {
+        return { kind: `unavailable`, reason: status.support?.why ?? t(`desktop.passwords.oldAgent`) };
+    }
+    return { kind: `not-set-up`, hello: status.support.hello, computer, platform: platformOf(status.support) };
 };
 
 // The vault's agents' requests, as the app's Requests view lists them.
@@ -216,7 +228,7 @@ const readStatus = async (readHere: () => Promise<Here>): Promise<VaultStatus> =
         read = await keyringStatus();
     } catch (failure) {
         if (failure instanceof KeyringRefusal && failure.code === `agent-too-old`) {
-            return { kind: `unavailable`, reason: failure.message };
+            return { kind: `unavailable`, reason: t(`desktop.passwords.oldAgent`) };
         }
         throw failure;
     }
@@ -231,7 +243,7 @@ const readStatus = async (readHere: () => Promise<Here>): Promise<VaultStatus> =
                 return {
                     kind: `unavailable`,
                     reason: t(`desktop.passwords.needsUpdate`, { version: read.state.version }),
-                    fix: upgradeFix(`update`, read.support?.platform),
+                    fix: read.support?.builtIn === true ? undefined : upgradeFix(`update`, read.support?.platform),
                 };
             }
             throw failure;
@@ -336,6 +348,14 @@ export const tauriPasswordsPort = (): PasswordsPort => {
         titles = new Map(items.map((item) => [item.name, item.title]));
         return items;
     };
+    // One just saved is in no list read before it.
+    const titleOf = async (name: string): Promise<string | undefined> => {
+        if (!titles.has(name)) {
+            // without a list the toast says the name
+            await list().catch(() => undefined);
+        }
+        return titles.get(name);
+    };
     return {
         status: () => readStatus(readHere),
         list,
@@ -402,6 +422,6 @@ export const tauriPasswordsPort = (): PasswordsPort => {
         importFirefox: importFirefoxProfile,
         stores: readStores,
         bringIn: bringInStore,
-        subscribe: (listener) => pollPasswordEvents(listener, { requests: readRequests, titleOf: (name) => titles.get(name) }),
+        subscribe: (listener) => pollPasswordEvents(listener, { requests: readRequests, titleOf }),
     };
 };

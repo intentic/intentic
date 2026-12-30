@@ -77,9 +77,14 @@ fn read_line(stream: &mut impl Read, deadline: Instant) -> Option<String> {
     }
 }
 
-/// Where the keyring answers for `home`'s account: a socket in its own 0700 directory (the keyring's address.ts). Pure.
+/// Where the keyring answers for `home`'s account: a socket in its own 0700 directory (the keyring's address.ts), or the
+/// system's own on Intentic OS.
 #[cfg(unix)]
 fn socket_path(home: &str) -> std::path::PathBuf {
+    let of_system = std::path::Path::new(super::SYSTEM_DOOR);
+    if crate::machine::is_intentic_os() && of_system.exists() {
+        return of_system.to_path_buf();
+    }
     std::path::Path::new(home)
         .join(".intentic")
         .join("keyring")

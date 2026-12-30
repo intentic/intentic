@@ -163,6 +163,8 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
             let listed_before = before.clone();
             crate::project::roster_changed(app, before, roster.clone());
             app.state::<AppState>().remember_roster(roster.clone());
+            // Which of them are the account's own is what Passwords gives them a password by (keyring.rs).
+            crate::keyring::told_sandboxes(&roster);
             // A pinned sandbox the account lists for the first time here has its tab (browser/pinned.rs).
             crate::browser::pinned::listed(app, &listed_before);
             let _ = tauri::Emitter::emit(app, "desktop://roster", &roster);

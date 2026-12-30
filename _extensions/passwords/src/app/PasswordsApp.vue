@@ -7,6 +7,7 @@ import { bringInRun } from "./browsers/bringInRun.js";
 import BringInView from "./browsers/BringInView.vue";
 import { type HiddenOffers, hideOffers, keepHiddenOffers, readHiddenOffers, storesToBringIn } from "./browsers/stores.js";
 import FirstRun from "./FirstRun.vue";
+import { provideComfort } from "./comfort.js";
 import { filterKey, filterOf, indexCounts, recentlySaved, visibleItems } from "./model.js";
 import PasswordDetail from "./PasswordDetail.vue";
 import PasswordEditor from "./PasswordEditor.vue";
@@ -29,6 +30,9 @@ const state = usePasswordsState(port);
 const { status, items, requests, toasts } = state;
 const ready = state.ready;
 const now = useNow(true, 1000);
+// Comfort asks for nothing, so nothing of a lock is drawn: no chip, no Unlock, no "Confirm on this computer".
+const comfort = computed(() => ready.value?.posture === `comfort`);
+provideComfort(comfort);
 
 /* THE SELECTION, held here and told to the host, which may hand it back (a deep link, the back button). */
 const SETTINGS = `settings`;
@@ -141,7 +145,7 @@ const saved = async (name: string): Promise<void> => {
    the unlock that would have lasted. */
 const lockChip = computed(() => {
     const vault = ready.value;
-    if (vault === undefined) {
+    if (vault === undefined || comfort.value) {
         return undefined;
     }
     return vault.locked ? t(`app.lock.locked`) : lockChipLine(vault.unlockedUntil, now.value);
@@ -176,7 +180,7 @@ const unlocking = computed(() => locking.value && ready.value?.locked === true);
 
 /* STARTING OVER, for a lost recovery key: offered while locked, where the port can. What is in the vault is set aside,
    never deleted, and the first run follows for a new key. */
-const canReset = computed(() => port.reset !== undefined && ready.value?.locked === true);
+const canReset = computed(() => port.reset !== undefined && ready.value?.locked === true && platform.value !== `intentic-os`);
 const confirmReset = ref(false);
 const resetting = ref(false);
 const resetSays = computed(() => (items.value.length === 0 ? t(`app.reset.saysEmpty`) : t(`app.reset.says`, { count: items.value.length }, items.value.length)));
@@ -290,8 +294,8 @@ const hideBringIn = (): void => {
 const compactOptions = computed(() => [
     { label: t(`app.index.all`), value: `all` },
     { label: t(`app.index.site`), value: `site` },
-    { label: t(`app.index.app`), value: `app` },
-    { label: t(`app.index.terminal`), value: `terminal` },
+    ...(counts.value.category.app > 0 ? [{ label: t(`app.index.app`), value: `app` }] : []),
+    ...(counts.value.category.terminal > 0 ? [{ label: t(`app.index.terminal`), value: `terminal` }] : []),
     { label: t(`app.index.fresh`), value: `fresh`, badge: counts.value.fresh },
     { label: t(`app.index.requests`), value: `requests`, badge: counts.value.requests, tone: `info` as const },
     ...(removedCount.value > 0 ? [{ label: t(`app.index.removed`), value: `removed`, badge: removedCount.value }] : []),
@@ -356,7 +360,7 @@ watch(item, async (found) => {
                         <Icon :name="unlocking ? `spinner` : ready?.locked ? `lock` : `unlock`" :spin="unlocking" />{{ unlocking ? t(`app.lock.unlocking`) : lockChip }}
                     </span>
                     <button
-                        v-if="ready"
+                        v-if="ready && !comfort"
                         type="button"
                         :class="ui.textButton({ tone: `quiet` })"
                         :disabled="locking"
@@ -429,6 +433,14 @@ watch(item, async (found) => {
                 <RemovedView v-else-if="onRemoved" :port="port" :now="now" :count="removedCount" @changed="state.load()" />
                 <BringInView v-else-if="onBringIn" :port="port" :stores="stores" @changed="state.load()" @hide="hideBringIn()" />
                 <RequestsView v-else-if="onRequests" :requests="requests" :items="items" :port="port" :now="now" @answered="state.load()" />
+                <!-- Nothing kept yet: they come by themselves, or all at once from where they are now. -->
+                <div v-else-if="items.length === 0 && query === `` && current === `all`" class="m-auto flex max-w-md flex-col items-center gap-4 px-6 text-center">
+                    <Icon name="key" class="text-4xl text-subtle" />
+                    <p class="text-balance text-sm text-muted">{{ t(`app.list.emptyAll`) }}</p>
+                    <Button tier="accent" size="small" :label="t(`app.settings.import`)" @click="pick(SETTINGS)">
+                        <template #icon><Icon name="upload" /></template>
+                    </Button>
+                </div>
                 <div v-else ref="body" class="relative flex min-h-0 flex-1 gap-6">
                     <div v-if="showList" class="flex min-h-0 flex-col" :class="narrow ? `flex-1` : `w-80 shrink-0`">
                         <PasswordList :items="visible" :selected="selected" :recent="recent" :empty="emptyText" @select="select" @open="open" @review="pick(`fresh`)" />
@@ -448,7 +460,7 @@ watch(item, async (found) => {
                             @changed="state.load()"
                             @removed="removedOne"
                         />
-                        <p v-else class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-sm text-subtle">{{ t(`app.list.nothingSelected`) }}</p>
+                        <p v-else class="m-auto text-sm text-subtle">{{ t(`app.list.nothingSelected`) }}</p>
                     </template>
                 </div>
             </template>

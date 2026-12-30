@@ -10,6 +10,10 @@ import type { StoredEntry, VaultDocument } from "../vault.js";
 // shown, copied or filled goes again for 10 minutes without asking.
 const DEFAULT_KEEP_UNLOCKED_DAYS = 30;
 const DEFAULT_ASK_AGAIN_MINUTES = 10;
+// As long as a kept unlock can be: "until you lock it".
+const FOR_GOOD_DAYS = 3650;
+
+export const REMEMBER_EVERYTHING: KeyringSettings["remember"] = { browser: true, terminal: true, apps: true, phone: true, sandbox: true };
 
 export const DEFAULT_SETTINGS: KeyringSettings = {
     remember: REMEMBER_NOTHING,
@@ -31,8 +35,8 @@ export const settingsOf = (doc: VaultDocument): KeyringSettings => withDefaults(
 const DAY_MS = 86_400_000;
 const MINUTE = 60_000;
 
-/** How long an unlock is kept across restarts under `settings`, in ms: 0 where the person chose to lock after minutes. */
-export const keptUnlockMs = (settings: KeyringSettings): number => (settings.keepUnlockedDays ?? DEFAULT_KEEP_UNLOCKED_DAYS) * DAY_MS;
+/** How long an unlock is kept across restarts under `settings`, in ms: 0 where the person chose to lock after minutes. In Comfort it does not end. */
+export const keptUnlockMs = (settings: KeyringSettings): number => (settings.posture === "comfort" ? FOR_GOOD_DAYS : (settings.keepUnlockedDays ?? DEFAULT_KEEP_UNLOCKED_DAYS)) * DAY_MS;
 
 /** How long a yes to one password stands for that password again, in ms. */
 export const askAgainMs = (settings: KeyringSettings): number => (settings.askAgainMinutes ?? DEFAULT_ASK_AGAIN_MINUTES) * MINUTE;

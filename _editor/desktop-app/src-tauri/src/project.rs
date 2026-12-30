@@ -974,6 +974,7 @@ pub(crate) fn with_row(mut roster: Roster, id: &str, name: &str) -> Roster {
             shared: false,
             here: false,
             image: None,
+            address: None,
         });
     }
     roster
@@ -2249,6 +2250,7 @@ mod tests {
                     shared: false,
                     here: false,
                     image: None,
+                    address: None,
                 })
                 .collect(),
         }
@@ -2490,6 +2492,7 @@ mod tests {
                 shared: false,
                 here: false,
                 image: None,
+                address: None,
             }
         );
         assert_eq!(

@@ -20,13 +20,20 @@ const SUPPORT = { canSetUp: true, hello: true, platform: `windows` as const };
 // be asked. An older keyring says nothing of what it lacks, so nothing of it is offered.
 it.each([
     [`no agent`, undefined, { kind: `unavailable` }],
-    [`an agent too old to set one up`, BARE, { kind: `not-set-up`, canSetUp: false }],
-    [`not set up`, { ...BARE, support: SUPPORT }, { kind: `not-set-up`, canSetUp: true, hello: true }],
+    [`an agent too old to set one up`, BARE, { kind: `unavailable`, reason: `desktop.passwords.oldAgent` }],
+    [`a computer that cannot keep a vault`, { ...BARE, support: { canSetUp: false, why: `No.`, hello: false, platform: `linux` } }, { kind: `unavailable`, reason: `No.` }],
+    [`not set up`, { ...BARE, support: SUPPORT }, { kind: `not-set-up`, hello: true }],
     [`a silent helper`, { ...BARE, running: false, serviceInstalled: true, support: SUPPORT }, { kind: `unavailable`, fix: { label: `desktop.passwords.start` } }],
     [`a silent service`, { ...BARE, serviceDown: true, support: SUPPORT }, { kind: `unavailable`, fix: { steps: [{ id: `download` }, { id: `install` }, { id: `start` }] } }],
     [`ready`, READY, { kind: `ready`, locked: true, helloAddable: false, recentlyDeleted: undefined, keyringUpdate: undefined }],
 ] satisfies [string, KeyringStatus | undefined, object][])(`reads %s`, (_, status, read) => {
     expect(vaultOf(status, `rog`, true)).toMatchObject(read);
+});
+
+// Passwords there is a part of the system: it came with it, remembers from the first day, and moves when the system does.
+it(`reads Intentic OS as ready in its posture, with nothing to ask and no update to offer`, () => {
+    const status: KeyringStatus = { ...READY, state: { ...STATE, version: `1.436.0`, locked: false, masterPassword: false, posture: `comfort` }, support: { canSetUp: true, hello: false, platform: `linux`, builtIn: true } };
+    expect(vaultOf(status, `jurek`, false, `1.438.1`)).toMatchObject({ kind: `ready`, platform: `intentic-os`, posture: `comfort`, rememberAsked: true, keyringUpdate: undefined });
 });
 
 // (2026-12-05) rog's keyring stayed on 1.436.0 under a 1.438.1 agent, failing Windows Hello with a bug 1.437.0 fixed,

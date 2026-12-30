@@ -163,7 +163,8 @@ pub fn opened_by_hand(device: str) needs { Kernel } {
     hand_over(device)
 }
 
-priv fn hide_typing(tty: i32, hide: bool) needs { Kernel } {
+/// Whether what is typed shows.
+pub fn hide_typing(tty: i32, hide: bool) needs { Kernel } {
     let b: [u8; 60] = [0; 60]
     let _ = ioctl_buf(tty, 0x5401, mut b) catch { std.os.Errno { .. } => return () }
     b[12] = if hide { b[12] & 0xf7 } else { b[12] | 8 }

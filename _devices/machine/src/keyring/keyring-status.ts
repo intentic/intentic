@@ -1,8 +1,9 @@
 import { existsSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { helloHere, KeyringUnavailable, NOT_ON_MAC, realRunner } from "@intentic/keyring";
+import { helloHere, keptBySystem, KeyringUnavailable, NOT_ON_MAC, realRunner } from "@intentic/keyring";
 import type { Item } from "@intentic/local-agent";
 import type { KeyringState } from "@intentic/sandbox-contract/schemas/keyring";
+import { INTENTIC_OS_RELEASE_PATH } from "@intentic/sandbox-contract/schemas/intentic-os";
 import { localZone, wallClockIn } from "@intentic/sandbox-contract/time/zone";
 import { askpassStatus } from "./askpass.js";
 import { keyringInstalled, keyringState, raiseRunningKeyring, serviceDown, serviceHere } from "./service.js";
@@ -68,6 +69,8 @@ export interface KeyringSupport {
     // Whether the daily unlock is a Windows Hello tap (Linux's is polkit's, the person's own password).
     readonly hello: boolean;
     readonly platform: "windows" | "linux" | "darwin";
+    // Passwords is a part of this computer's system (Intentic OS): nothing to set up, update or remove. Only ever `true`.
+    readonly builtIn?: true;
 }
 
 // What the Linux service needs: systemd to run it, polkit to ask the person, setfacl to open its door to one user.
@@ -88,7 +91,7 @@ const onPath = (program: string, env: NodeJS.ProcessEnv): boolean =>
  * Whether this platform can hold Passwords' protected service, said in a sentence when it cannot. Whether this account
  * may get an administrator's yes is not known until it is asked: setup says so then. Pure but for the file checks.
  */
-export const supportOf = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv = process.env, booted: () => boolean = () => existsSync("/run/systemd/system")): Omit<KeyringSupport, "hello"> => {
+export const supportOf = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv = process.env, has: (path: string) => boolean = existsSync): Omit<KeyringSupport, "hello"> => {
     if (platform === "win32") {
         return { canSetUp: true, platform: "windows" };
     }
@@ -98,8 +101,14 @@ export const supportOf = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv = pr
     if (platform !== "linux") {
         return { canSetUp: false, why: `Passwords' protected service is not built for ${platform}.`, platform: "linux" };
     }
+    if (keptBySystem(has, platform)) {
+        return { canSetUp: true, platform: "linux", builtIn: true };
+    }
+    if (has(INTENTIC_OS_RELEASE_PATH)) {
+        return { canSetUp: false, why: "This version of Intentic OS does not keep passwords yet. Update Intentic OS and restart.", platform: "linux" };
+    }
     const missing: string[] = LINUX_NEEDS.filter((need) => !onPath(need.program, env)).map((need) => need.what);
-    if (!booted()) {
+    if (!has("/run/systemd/system")) {
         missing.unshift("systemd running as this computer's init");
     }
     return missing.length === 0

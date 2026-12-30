@@ -3,7 +3,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
 import { plural } from "@intentic/base/format";
-import { keyringPaths } from "@intentic/keyring";
+import { keptBySystem, keyringPaths } from "@intentic/keyring";
 import {
     autostart,
     beforeSignIn,
@@ -112,6 +112,10 @@ export const removeKeyring = async (say: Tally): Promise<{ readonly holdBin: boo
         await uninstallNativeHost();
     } catch (error) {
         say.warn(`git or a browser may still try Passwords' helper (${errorMessage(error)}).`, "git config --global --unset-all credential.helper intentic, and remove dev.intentic.keyring from the browsers' NativeMessagingHosts");
+    }
+    if (keptBySystem()) {
+        // A part of Intentic OS, which stays with it.
+        return { holdBin: false };
     }
     const service = await serviceHere();
     const installed = keyringInstalled();

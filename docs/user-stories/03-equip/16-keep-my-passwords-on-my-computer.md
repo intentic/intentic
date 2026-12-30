@@ -18,7 +18,13 @@ unlock with Windows Hello (polkit on Linux), and every yes is checked by the OS,
 through. I get a recovery key once, to keep somewhere safe. There is one way this works, not a normal mode and a
 hardened one.
 
-It stays out of my way. Once unlocked, Passwords stays unlocked for 30 days, across restarts, until I press Lock; I
+On **Intentic OS** there is nothing to turn on, and nothing to unlock. The system keeps the vault and knows whether the
+app on my screen asks or some other program, so what I click there is my yes. What I sign in with is saved, fills itself
+the next time I am at the page, and is there for my own sandboxes; another's sandbox still asks. That is **Comfort**. If I
+would rather be asked, I pick **Secure** once and choose a passphrase, which I type on a screen no program can read. My
+passwords go along in the browser's backup.
+
+Elsewhere it stays out of my way too. Once unlocked, Passwords stays unlocked for 30 days, across restarts, until I press Lock; I
 can make that shorter, or "until I lock it". Starting my computer asks me nothing: the first time something needs me
 after I sign in, I confirm it is me once, and then see what I asked for. After I say yes to showing, copying or filling
 one password, that password does not ask again for 10 minutes.
@@ -68,4 +74,7 @@ command, without ever seeing it.
 - [ ] A password typed at a hidden prompt in an editor terminal of the sandbox is kept on the computer that remembers from sandboxes
 - [ ] `secrets want` asks the owner's computers by place, and the answer (Allow once / While I'm here / Always / Deny) shares it on those terms. An unanswered request waits under Requests, and nothing about entries that do not match reaches the sandbox
 - [ ] Values released into the sandbox are masked in everything the agent reads
+- [ ] On Intentic OS it is there from the first start. In Comfort nothing is ever asked: a typed sign-in is saved, a saved one fills itself once somebody is at the page, and the owner's own sandboxes get what they need. A switch per password keeps it from agents. No other program gets a value
+- [ ] In Secure the passphrase, typed on the system's own screen, comes before a value is shown, copied or filled, and every sandbox's request waits for the person. The PC's recovery key opens it too
+- [ ] The browser's backup on Intentic OS carries the passwords. What comes back is added to what is there, the newer of each kept
 - [ ] Two computers' Passwords can be paired with both fingerprints shown on each, and then keep one set of entries through a sandbox that carries only ciphertext

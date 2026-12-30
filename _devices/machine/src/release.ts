@@ -6,6 +6,7 @@ import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
 import { download, type DownloadOptions, DownloadRefused } from "@intentic/base/download";
 import { errorMessage } from "@intentic/base/errors";
+import { keptBySystem, SYSTEM_KEYRING } from "@intentic/keyring";
 import { livePidRecord, WINDOWS_LAUNCH_STUB } from "@intentic/local-agent";
 import { binDir, upgradeLockPath } from "./config.js";
 
@@ -50,7 +51,9 @@ export const launcherAssetUrl = (version: string): string => releaseAssetUrl(ver
 // hard link). They live in this bin/ but are this agent's to install, never to update: nothing in an upgrade, a sweep or
 // a rollback touches them, and the keyring moves to a new release only through `intentic-machine keyring upgrade`,
 // which the running keyring asks a person about first.
-export const keyringPath = join(binDir, `intentic-keyring${exe}`);
+//
+// On Intentic OS it is the system's own program instead, there from the start and updated with the system.
+export const keyringPath = keptBySystem() ? SYSTEM_KEYRING : join(binDir, `intentic-keyring${exe}`);
 export const askpassPath = join(binDir, `intentic-askpass${exe}`);
 export const keyringAssetName = (): string => `intentic-keyring-${osToken()}-${archToken()}${exe}`;
 

@@ -1,5 +1,5 @@
 import "@intentic/testing/dom";
-import { detectPasswordForm, detectUsernameStep, isContinueLike } from "./password-heuristics.js";
+import { detectPasswordForm, detectUsernameStep, isContinueLike, siteNameForCapture } from "./password-heuristics.js";
 
 beforeEach(() => {
     // jsdom lays out nothing, and a field without a box is not one the person sees.
@@ -34,6 +34,13 @@ test.each([
 test("a one-time code or a card number is no password", () => {
     show(`<input type="password" autocomplete="one-time-code" value="123456" /><input type="password" name="cvc" /><label>Card <input type="password" /></label>`);
     expect(detectPasswordForm(document)).toBeUndefined();
+});
+
+test("a sign-in is named as its site names itself, never as the page that asked for it", () => {
+    document.head.innerHTML = `<title>Sign in to GitHub · GitHub</title><meta name="application-name" content=" GitHub ">`;
+    expect(siteNameForCapture()).toBe("GitHub");
+    document.head.innerHTML = `<title>Log in | Shop</title><meta property="og:site_name" content="">`;
+    expect(siteNameForCapture()).toBeUndefined();
 });
 
 describe("a sign-in in two steps", () => {

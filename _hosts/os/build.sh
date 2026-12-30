@@ -8,6 +8,8 @@
 # IC             the static `ic` program (_tools/scripts/build/build-ic.sh linux-x64); without it the image is a machine
 #                that runs containers, knows nothing of sandboxes and takes no newer release
 # OS_APP         the desktop app's .deb for the desktop edition (default: the newest release, fetched at every build)
+# OS_KEYRING     the program that keeps the owner's passwords, for the desktop edition (_tools/scripts/build/compile-agent.sh
+#                _devices/keyring native <file>; default: the newest release's)
 # OS_NO_FIRMWARE=1  leave the firmware out: a small image for virtual machines
 # OS_NO_NVIDIA=1    leave NVIDIA's driver out, half a gigabyte to fetch: for virtual machines too
 # OS_TRACE=1        a kernel that can be traced (kernel/trace.config), for PCs of our own: publish-os.sh takes no such image
@@ -26,24 +28,32 @@ work=$(cd "$work" && pwd)
 linux=7.3.11
 linux_sha256=8113b22d40f3b971283e134e5c666b3ad7f3874d9c1e9bbc0356ca3ff6cfc65e
 
-# ---- the desktop app, which is what the desktop edition shows: OS_APP, or the newest release. It is not named in this
-# folder like the other downloads: that is the app of the day somebody last edited it, and a PC built from this folder on
-# 2026-12-26 came up with the screen of four days before, which was gone everywhere else.
-if [ "${OS_EDITION:-}" = desktop ] && [ -z "${OS_APP:-}" ]; then
-  releases=https://github.com/intentic/intentic/releases version=
+# ---- the desktop app, which is what the desktop edition shows, and what keeps its passwords: OS_APP and OS_KEYRING, or the
+# newest release. It is not named in this folder like the other downloads: that is the app of the day somebody last edited
+# it, and a PC built from this folder on 2026-12-26 came up with the screen of four days before, which was gone everywhere
+# else.
+if [ "${OS_EDITION:-}" = desktop ] && { [ -z "${OS_APP:-}" ] || [ -z "${OS_KEYRING:-}" ]; }; then
+  releases=https://github.com/intentic/intentic/releases version= sums=
   while read -r sha256 name; do
     name=${name#./}
-    if [[ $name =~ ^Intentic-([0-9.]+)-amd64\.deb$ ]]; then version=${BASH_REMATCH[1]}; break; fi
+    if [[ $name =~ ^Intentic-([0-9.]+)-amd64\.deb$ ]]; then version=${BASH_REMATCH[1]} app=$name; sums+="$sha256  $name"$'\n'; fi
+    if [ "$name" = intentic-keyring-linux-amd64 ]; then sums+="$sha256  $name"$'\n'; fi
   done <<< "$(curl -fsSL --retry 3 "$releases/latest/download/SHA256SUMS")"
   [ -n "$version" ] || { echo "the newest release at $releases has no app for this system" >&2; exit 1; }
-  OS_APP=$work/app/$name
-  if ! echo "$sha256  $OS_APP" | sha256sum --check --status 2> /dev/null; then
-    rm -rf "$work/app" && mkdir -p "$work/app"
-    curl -fsSL --retry 3 -o "$OS_APP" "$releases/download/v$version/$name"
-    echo "$sha256  $OS_APP" | sha256sum --check --quiet
-  fi
-  echo "the app: $version, the newest release"
+  released() { # file
+    mkdir -p "$work/app"
+    grep -F "  $1" <<< "$sums" > "$work/app/sum"
+    if ! (cd "$work/app" && sha256sum --check --status sum 2> /dev/null); then
+      curl -fsSL --retry 3 -o "$work/app/$1" "$releases/download/v$version/$1"
+      (cd "$work/app" && sha256sum --check --quiet sum)
+    fi
+  }
+  # Of an older app nothing stays.
+  if [ -d "$work/app" ]; then find "$work/app" -name 'Intentic-*.deb' ! -name "$app" -delete; fi
+  if [ -z "${OS_APP:-}" ]; then released "$app"; OS_APP=$work/app/$app; echo "the app: $version, the newest release"; fi
+  if [ -z "${OS_KEYRING:-}" ]; then released intentic-keyring-linux-amd64; OS_KEYRING=$work/app/intentic-keyring-linux-amd64; echo "what keeps passwords: $version, the newest release"; fi
 fi
+[ -z "${OS_KEYRING:-}" ] || { OS_KEYRING=$(realpath "$OS_KEYRING"); export OS_KEYRING; }
 
 # Both before either is read: the first brings a PATH of its own, without Nix on it.
 nix-build -Q "$here/nix" -A env -o "$work/env" > /dev/null
@@ -108,7 +118,7 @@ echo 'Workspace { members: [".", "program"] }' > "$work/base-src/workspace.blood
 [ -z "${OS_NO_FIRMWARE:-}" ] || OS_FIRMWARE=""
 if [ "${OS_ONLY:-}" = inputs ]; then
   { cat "$work/env"; [ -n "${OS_NO_NVIDIA:-}" ] || { cat "$work/nvidia-env"; echo "export NVIDIA_MODULES=$NVIDIA_MODULES"; }
-    [ "${OS_EDITION:-}" != desktop ] || cat "$work/desktop-env"; echo "export OS_TRACE=${OS_TRACE:-}"; printf 'export KERNEL_SRC=%s KERNEL_OUT=%s BASE=%s OS_FIRMWARE=%s\n' "$KERNEL_SRC" "$KERNEL_OUT" "$BASE" "$OS_FIRMWARE"; } > "$work/inputs"
+    [ "${OS_EDITION:-}" != desktop ] || { cat "$work/desktop-env"; echo "export OS_KEYRING=$OS_KEYRING"; }; echo "export OS_TRACE=${OS_TRACE:-}"; printf 'export KERNEL_SRC=%s KERNEL_OUT=%s BASE=%s OS_FIRMWARE=%s\n' "$KERNEL_SRC" "$KERNEL_OUT" "$BASE" "$OS_FIRMWARE"; } > "$work/inputs"
   exit 0
 fi
 "$here/image/assemble.sh" "$1"

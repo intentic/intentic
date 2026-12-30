@@ -4,7 +4,7 @@
 
 // A local window cannot ask the platform (it holds no session, and its page reaches nothing but loopback and the app),
 // so the account its rail shows and the sandboxes its switcher lists are what this page last told the app. One row per
-// sandbox in the switcher's order, and nothing a row is not drawn from: no address or token. (2026-11-09) A logo rides
+// sandbox in the switcher's order, and never a token. (2026-11-09) A logo rides
 // too, as the thumbnail this device remembers (client/directory/logoThumbnail.ts), so a local window and the app's own
 // copy of the editor show it with the platform down; only small ones, within one budget per link, since the link is a
 // navigation and a browser caps those near 2 MB. The app takes this only from its own windows (setup_link.rs `roster`).
@@ -19,6 +19,8 @@ export interface DesktopRosterEntry {
     readonly here?: true;
     /** Its logo as a small `data:image/` URL; left out where it has none, or none small enough. */
     readonly image?: string;
+    /** Where one of the account's own answers: Passwords on Intentic OS knows it by that (the app's keyring.rs). */
+    readonly address?: string;
 }
 
 /** The signed-in account as the rail's account control shows it. */
@@ -55,6 +57,7 @@ const rosterRow = (entry: DesktopRosterEntry): DesktopRosterEntry | undefined =>
         place: entry.place,
         shared: entry.shared,
         ...(entry.here === true ? { here: true as const } : {}),
+        ...(entry.address === undefined || entry.shared ? {} : { address: entry.address }),
     };
     const image = rosterImage(entry.image);
     return image === undefined ? row : { ...row, image };

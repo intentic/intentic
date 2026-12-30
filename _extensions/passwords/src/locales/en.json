@@ -101,7 +101,9 @@
             "delete": "Delete password",
             "deleteAsk": "Delete {title}?",
             "deleteSays": "Agents lose access to it, and it is gone from this computer. This can't be undone.",
-            "reference": "Agents refer to it as"
+            "reference": "Agents refer to it as",
+            "agentsUse": "Agents can use it",
+            "takeBack": "Take it back from {sandbox}"
         },
         "access": {
             "label": "Access for {sandbox}",
@@ -134,6 +136,7 @@
             "forAgent": "{what} for {sandbox}'s agent",
             "refused": "{what} · refused",
             "undo-remove": "Put back from Recently deleted",
+            "import": "Brought back from a backup",
             "purge": "Deleted for good",
             "add-hello": "Windows Hello turned on",
             "master-password": "Passphrase changed"
@@ -146,6 +149,7 @@
             "show": "Show password",
             "hide": "Hide password",
             "addPlace": "Add a site, app or ssh target",
+            "addSite": "Add a site",
             "addPlaceHint": "github.com · FortiClient.exe · ssh radar{'@'}build-01 · sudo",
             "addPlaceHintLinux": "github.com · remmina · ssh radar{'@'}build-01 · sudo",
             "add": "Add",
@@ -176,7 +180,8 @@
             "saveAllow": "Save & allow",
             "once": "Allow once",
             "whileHere": "While I'm here",
-            "always": "Always"
+            "always": "Always",
+            "allow": "Allow"
         },
         "passphrase": {
             "new": "New passphrase",
@@ -188,10 +193,7 @@
         "settings": {
             "title": "Settings",
             "remember": "Remember passwords from",
-            "rememberHelp": "Passwords you type are saved here without asking. Agents get none of them until you say so.",
             "setUp": "Set up",
-            "on": "On",
-            "off": "Off",
             "unavailable": "Not available",
             "sources": {
                 "browser": "Browser",
@@ -221,7 +223,6 @@
             "import": "Import",
             "importHelp": "A CSV file exported from Chrome, Edge, Brave, Firefox, Safari, 1Password, Bitwarden or KeePassXC.",
             "helloOff": "Windows Hello is off for Passwords",
-            "helloOffHelp": "It was set up without it, so Passwords asks you to type your passphrase instead.",
             "unlockPassphrase": "Unlocking asks for your passphrase. Your recovery key is the backup.",
             "unlockRecovery": "Unlocking asks for your recovery key because no passphrase is set. Set one so the recovery key stays a backup.",
             "unlockRecoveryOld": "Unlocking asks for your recovery key. A passphrase needs Passwords on this computer updated first.",
@@ -246,10 +247,20 @@
             "days": "{count} day | {count} days",
             "untilLock": "Until I lock it",
             "lockAfterChoice": "Lock after…",
-            "askAgain": "Ask again for a password",
-            "askAgainHelp": "After you confirm Show, Copy or Fill for it.",
+            "askAgain": "Ask again for the same password",
             "askEveryTime": "Every time",
-            "askAfter": "After {count} minute | After {count} minutes"
+            "askAfter": "After {count} minute | After {count} minutes",
+            "asking": "When Passwords asks you",
+            "askingFor": "For every password",
+            "comfort": "Comfort",
+            "secure": "Secure",
+            "postures": {
+                "comfort": "Never. Your own sandboxes get what they need.",
+                "secure": "Your passphrase first. Agents wait under Requests."
+            },
+            "secureTurnOn": "Turn on Secure",
+            "passphraseForgotten": "Forgot it? This PC's recovery key works too.",
+            "browserOfSystem": "Sign-ins in the browser."
         },
         "import": {
             "pick": "Choose a file",
@@ -348,7 +359,8 @@
             "deleteForGood": "Delete for good",
             "emptyAsk": "Empty Recently deleted?",
             "deleteAsk": "Delete {title} for good?",
-            "cannotUndo": "This can't be undone. Passwords asks you to confirm on this computer."
+            "cannotUndo": "This can't be undone. Passwords asks you to confirm on this computer.",
+            "final": "This can't be undone."
         },
         "bringIn": {
             "title": "Bring in your passwords",
@@ -373,7 +385,8 @@
             "deleted": "Deleted {file}.",
             "deleteFailed": "Couldn't delete {file}: {why}. It holds every password in plain text. Delete it now.",
             "refused": "Nothing was brought in: {why}",
-            "timeout": "No export from {browser} reached {folder} in 10 minutes. Saved it somewhere else? Choose the file below."
+            "timeout": "No export from {browser} reached {folder} in 10 minutes. Saved it somewhere else? Choose the file below.",
+            "importingNow": "Found {file}. Bringing it in…"
         }
     }
 }

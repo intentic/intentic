@@ -16,7 +16,6 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -109,28 +108,23 @@ impl Passwords {
     }
 }
 
-fn program(home: &Path) -> PathBuf {
-    home.join(".intentic")
-        .join("machine")
-        .join("bin")
-        .join(if cfg!(windows) {
-            "intentic-keyring.exe"
-        } else {
-            "intentic-keyring"
-        })
-}
-
 /// The script for a page at `address`, none where none is run: only web pages have it, and Intentic's own have not, as in
 /// the extension. Read out of the app's bundle, which a page served by the dev server is not in.
 pub fn script(app: &AppHandle, private: bool) -> Option<String> {
     let asset = app.asset_resolver().get("page/passwords.js".into())?;
     let script = std::str::from_utf8(asset.bytes()).ok()?;
-    Some(on_web_pages(script, private))
+    Some(on_web_pages(
+        script,
+        private,
+        crate::machine::is_intentic_os(),
+    ))
 }
 
-fn on_web_pages(script: &str, private: bool) -> String {
+/// `fills` where Passwords may fill a page with nobody's yes, which is the system's to allow (Intentic OS in Comfort). The
+/// script asks it on each sign-in then, and does as it says.
+fn on_web_pages(script: &str, private: bool, fills: bool) -> String {
     format!(
-        "(() => {{\nif (globalThis.{SAY}Up || !/^https?:$/.test(location.protocol) || /(^|\\.)intentic\\.dev$/.test(location.hostname)) return;\nglobalThis.{SAY}Up = true;\nglobalThis.intenticPrivate = {private};\n{script}\n}})();"
+        "(() => {{\nif (globalThis.{SAY}Up || !/^https?:$/.test(location.protocol) || /(^|\\.)intentic\\.dev$/.test(location.hostname)) return;\nglobalThis.{SAY}Up = true;\nglobalThis.intenticPrivate = {private};\nglobalThis.intenticFills = {fills};\n{script}\n}})();"
     )
 }
 
@@ -354,7 +348,7 @@ const SILENT: &str = "Passwords on this computer did not answer.";
 
 async fn ask(app: &AppHandle, request: Value, patience: Duration) -> Result<Value, String> {
     let program = crate::repair::user_home()
-        .map(|home| program(&home))
+        .map(|home| crate::keyring::program(&home))
         .filter(|program| program.is_file())
         .ok_or(NONE_HERE)?;
     let start =
@@ -535,8 +529,9 @@ mod tests {
 
     #[test]
     fn the_script_is_no_intentic_pages_and_no_extensions() {
-        let script = on_web_pages("RUN", true);
+        let script = on_web_pages("RUN", true, false);
         assert!(script.contains("intenticPrivate = true"));
+        assert!(script.contains("intenticFills = false"));
         assert!(script.find("return;").unwrap() < script.find("RUN").unwrap());
     }
 

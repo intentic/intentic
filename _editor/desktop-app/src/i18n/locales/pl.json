@@ -555,7 +555,7 @@
         "checkForUpdates": "Sprawdź aktualizacje",
         "rollBack": "Wróć do poprzedniej",
         "browser": {
-            "title": "Kopia zapasowa przeglądarki",
+            "title": "Kopia zapasowa przeglądarki i haseł",
             "never": "Nigdy",
             "inDownloads": "{when}, w Pobranych",
             "onDrive": "{when}, na {drive}",

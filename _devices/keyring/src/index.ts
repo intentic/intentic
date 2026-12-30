@@ -3,7 +3,7 @@
 // (native-host/browser-status.ts), and Firefox's saved passwords read for an import (import/). The
 // keyring's own process (serve.ts, core.ts) is not exported: nothing else runs its vault.
 
-export { keyringAddress, keyringPaths, KEYRING_HOME, type KeyringPaths } from "./address.js";
+export { keptBySystem, keyringAddress, keyringPaths, KEYRING_HOME, SYSTEM_KEYRING, type KeyringPaths } from "./address.js";
 export { askKeyring, KeyringUnavailable, type KeyringClientOptions } from "./client.js";
 export { browserStatusPath, readBrowserStatuses, type BrowserExtensionState, type BrowserStatus } from "./native-host/browser-status.js";
 export { inboxOf, MASTER_PASSWORD_PURPOSE, sealForKeyring, sealMasterPassword } from "./seal.js";
