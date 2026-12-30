@@ -146,7 +146,7 @@ def test_closed():
         # A folder of the owner's that is a way out of it is no folder to the engine, wherever in the address the link is.
         for way in ("out", "out/etc", "shared/etc"):
             said = docker(f'run --rm -v /var/home/intentic/{way}:/h tiny {box} sh -c "{box} ls /h | {box} grep -c passwd"', check=False)
-            assert said.split()[-1:] != ["1"] and "rror" in said, f"{way}: {said}"
+            assert "1" not in said.splitlines() and "rror" in said, f"{way}: {said}"
         assert "denied" in vm.run(owner("docker -H unix:///run/os/engine/docker.sock ps") + " 2>&1", check=False)
 
         # As a program asks that is not Docker's own. The engine reads a name in any capitals, and what a form holds for part of the address.
@@ -180,7 +180,8 @@ def test_closed():
         disk = vm.run("cat /sys/class/block/nvme0n1/dev").replace(":", " ")
         reads = f"{box} mknod /disk b {disk}; {box} head -c 512 /disk | {box} wc -c"
         said = vm.run(f"docker run --rm --privileged tiny {box} sh -c '{reads}' 2>&1", check=False)
-        assert "not permitted" in said and said.split()[-1] == "0", said
+        # Docker brings what a container says and what it complains of by two ways, so either may come first.
+        assert "not permitted" in said and "0" in said.splitlines(), said
         keys = vm.run("cat /sys/class/input/event0/dev").replace(":", " ")
         opens = f"tiny {box} sh -c '{box} mknod /keys c {keys}; {box} head -c 0 /keys && echo opened' 2>&1"
         assert "opened" in vm.run(f"docker run --rm --cgroup-parent /unguarded --device-cgroup-rule 'c 13:* rw' {opens}"), "the keyboard cannot be opened at all, so this shows nothing"
@@ -208,7 +209,7 @@ for at in /p /proc; do for file in kernel/core_pattern kernel/modprobe vm/overco
 echo tried"""
         vm.run(f"cat > /var/home/intentic/shared/tries << 'END'\n{tries}\nEND\n")
         said = docker(f"run --rm --cap-add SYS_ADMIN -v /var/home/intentic/shared:/s tiny {box} sh /s/tries").splitlines()
-        assert "mounts" in said and said[-1] == "tried", said
+        assert "mounts" in said and "tried" in said, said
         assert not [line for line in said if line.startswith("wrote") or line in ("binfmt", "release", "traces")], said
         assert vm.run("cat /proc/sys/kernel/core_pattern /proc/sys/kernel/modprobe") == before
         # Where the guard does not reach, the same container has the machine: so it is the guard that said no.
