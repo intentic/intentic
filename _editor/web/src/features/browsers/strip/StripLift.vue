@@ -1,10 +1,15 @@
-<!-- THE ONE LIFTED SHAPE OF A STRIP: what is in front, risen out of the strip and run into the page under it by two concave
-     feet. Whoever draws the strip says where it stands (`left`, `width`, in the strip's pixels); it slides there from where
-     it was. A strip has one at most, its tabs' (LiveTabStrip.vue). -->
+<!-- THE ONE LIFTED SHAPE OF A STRIP: what is in front, on a ground of its own with the strip all round it. Whoever draws the
+     strip says where it stands (`left`, `width`, in the strip's pixels); it slides there from where it was. A strip has one at
+     most, its tabs' (LiveTabStrip.vue).
+     IT JOINS NOTHING UNDER IT (2026-12-30): until then it ran into the bar with the address by two concave feet, which stood on
+     nothing wherever that bar is folded away (local/browser/fold/useFold.ts). To take the page's colour instead was turned
+     down: a page of the strip's own colour has no tab then, and of two side by side each has another. -->
 <script setup lang="ts">
 defineProps<{
     left: number;
     width: number;
+    // One tab by itself, which is in use: on the plate. Of a few side by side only one is, and has the plate to itself.
+    alone?: boolean;
     // Slide to a new place; not on the first one, nor under a pointer that carries it.
     glide?: boolean;
 }>();
@@ -12,18 +17,29 @@ defineProps<{
 
 <template>
     <div
-        class="strip-lift pointer-events-none absolute bottom-0 left-0 h-8"
+        class="strip-lift pointer-events-none absolute inset-y-1 left-px rounded-lg bg-card"
         :class="glide ? 'strip-lift-glide' : ''"
-        :style="{ transform: `translateX(${left}px)`, width: `${width}px` }"
+        :data-alone="alone ? `` : undefined"
+        :style="{ transform: `translateX(${left}px)`, width: `${width - 2}px` }"
         aria-hidden="true"
     />
 </template>
 
 <style scoped>
-/* PSEUDO-ELEMENTS: the two feet, each a square of the shape's colour with a quarter circle taken out of it. */
-.strip-lift {
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-    background: var(--color-card);
+/* PSEUDO-ELEMENT: the plate every pick in the app stands on (utilities.css), over the shape's own ground so that it can come and
+   go as the shape slides. Laid twice, since once is too faint on a tab. */
+.strip-lift::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--ui-plate), var(--ui-plate);
+    box-shadow: var(--ui-plate-shadow);
+    opacity: 0;
+}
+
+.strip-lift[data-alone]::before {
+    opacity: 1;
 }
 
 .strip-lift-glide {
@@ -32,26 +48,12 @@ defineProps<{
         width 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.strip-lift::before,
-.strip-lift::after {
-    content: "";
-    position: absolute;
-    bottom: 0;
-    width: var(--radius-lg);
-    height: var(--radius-lg);
+.strip-lift-glide::before {
+    transition: opacity 160ms ease;
 }
 
-.strip-lift::before {
-    left: calc(-1 * var(--radius-lg));
-    background: radial-gradient(circle at 0 0, transparent calc(var(--radius-lg) - 0.5px), var(--color-card) var(--radius-lg));
-}
-
-.strip-lift::after {
-    right: calc(-1 * var(--radius-lg));
-    background: radial-gradient(circle at 100% 0, transparent calc(var(--radius-lg) - 0.5px), var(--color-card) var(--radius-lg));
-}
-
-:root[data-motion="reduced"] .strip-lift-glide {
+:root[data-motion="reduced"] .strip-lift-glide,
+:root[data-motion="reduced"] .strip-lift-glide::before {
     transition: none;
 }
 </style>

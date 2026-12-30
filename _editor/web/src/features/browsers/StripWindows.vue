@@ -54,7 +54,7 @@ const agentAsking = computed(() => agents.find((session) => session.help !== und
     <button
         v-if="personal && agents.length > 0"
         type="button"
-        :class="ui.chip({}, `mb-1 mr-1.5 shrink-0 self-center text-content`)"
+        :class="ui.chip({}, `mr-1.5 shrink-0 self-center text-content`)"
         :aria-label="t(`browsers.browsers.agentsWindows`, { count: agents.length }, agents.length)"
         v-tooltip.bottom="{
             title: t(`browsers.browsers.agentsWindows`, { count: agents.length }, agents.length),
@@ -71,7 +71,7 @@ const agentAsking = computed(() => agents.find((session) => session.help !== und
         <button
             ref="trigger"
             type="button"
-            :class="ui.chip({ on: open }, `mb-1 mr-1.5 shrink-0 self-center text-content`)"
+            :class="ui.chip({ on: open }, `mr-1.5 shrink-0 self-center text-content`)"
             aria-haspopup="menu"
             :aria-expanded="open"
             :aria-label="t(`browsers.browsers.switchWindow`)"
@@ -112,7 +112,7 @@ const agentAsking = computed(() => agents.find((session) => session.help !== und
     <button
         v-else-if="helpBehind && current"
         type="button"
-        class="ui-chip mb-1 mr-1.5 shrink-0 self-center text-content"
+        class="ui-chip mr-1.5 shrink-0 self-center text-content"
         :aria-label="t(`browsers.browsers.help`)"
         v-tooltip.bottom="current.help?.message"
         @click="emit(`show`, current.name)"

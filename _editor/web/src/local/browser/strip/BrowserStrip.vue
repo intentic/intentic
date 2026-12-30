@@ -1,7 +1,8 @@
 <!-- THE STRIP OF INTENTIC BROWSER: what is open, and nothing else. A website, a sandbox and an app of one are each a tab; the
      sandboxes that are not open are found under the + (opener/OpenPanel.vue), and what waits in them is counted on it. At
-     the right this computer and its reader (StripEnd.vue). What is lifted out of it is what the stage under it shows: one tab,
-     or a few side by side, which stand here as one.
+     the right this computer and its reader (StripEnd.vue). What is lifted on it is what the stage under it shows: one tab,
+     or a few side by side, which stand here as one. It is lifted clear of what is under the strip, which is the bar or, with
+     that folded away, the page (2026-12-30).
      A TAB IS IN ONE PLACE (2026-12-26), and a press on it shows it there: none is drawn here that is in another window, and
      one dragged to another goes there whole (split/useTabCarry.ts). Until then a tab taken out left its mark behind, which
      raised a window where every other tab switched the page.
@@ -298,10 +299,10 @@ const menuOf = (tab: StripTab): MenuItem[] => {
 </script>
 
 <template>
-    <div ref="bar" data-window-bar class="@container relative flex h-(--bar-height) shrink-0 items-end bg-canvas pt-1">
+    <div ref="bar" data-window-bar class="@container relative flex h-(--bar-height) shrink-0 bg-canvas">
         <LiveTabStrip
             ref="tabStrip"
-            class="min-h-8 min-w-0 flex-1"
+            class="min-w-0 flex-1"
             :tabs="strip"
             :active-id="front === undefined ? undefined : String(front)"
             :launcher="false"

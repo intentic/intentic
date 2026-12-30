@@ -1,5 +1,5 @@
-<!-- The browser's tab strip, drawn the way every desktop browser draws one: the selected tab lifts out of the strip and
-     runs into the toolbar under it, the others sit on the strip with a hairline between them, each shrinks as more
+<!-- The browser's tab strip: the selected tab stands on a plate of its own with the strip all round it, the same whether
+     a bar is under the strip or the page itself, the others sit on the strip with a hairline between them, each shrinks as more
      open, and the + rides right after the last, always there. The lifted shape is one piece that slides from tab to tab
      rather than a background that jumps, and a tab grows in as it opens and folds away as it closes. Middle-click closes
      a tab and double-clicking the empty strip opens one, the two gestures a browser's own strip answers to. Pinned tabs
@@ -318,7 +318,10 @@ const glyphGoes = (tab: StripTab): string => {
 const lift = computed(() => {
     const ids = unitOf(drawn.value, activeId).map((tab) => tab.id);
     const span = carry.spanOf(ids);
-    return span === undefined ? { at: indicator.value, glides: gliding.value } : { at: span, glides: gliding.value && !ids.every(isLoose) };
+    const alone = ids.length === 1;
+    return span === undefined
+        ? { at: indicator.value, alone, glides: gliding.value }
+        : { at: span, alone, glides: gliding.value && !ids.every(isLoose) };
 });
 // What a tab says of itself under the pointer; nothing while one is carried over it.
 const hoverOf = (tab: StripTab): TooltipValue => {
@@ -334,17 +337,18 @@ const hoverOf = (tab: StripTab): TooltipValue => {
 
 <template>
     <!-- The tabs scroll on their own once even their narrowest no longer fit, so the + after them never scrolls away. -->
-    <div class="@container/strip flex min-w-0 flex-1 items-end">
+    <!-- A tab is as high as the bar it is in, whatever is drawn of it: at the top of a screen, a pointer thrown there is on it. -->
+    <div class="@container/strip flex min-w-0 flex-1 items-stretch self-stretch">
         <!-- a browser's page tabs, each closable, dragged and lifted onto the page: documents, not the parts of one view.
              Nothing here is words to pick out, which a press beside a tab's own button and dragged over names would do. -->
         <div
             ref="stripEl"
             role="tablist"
-            class="scrollbar-none relative flex min-w-0 select-none items-end px-2"
+            class="scrollbar-none relative flex min-w-0 select-none items-stretch px-2"
             :class="roams ? `` : `overflow-x-auto overflow-y-hidden`"
             @wheel="wheelSideways($event, stripEl)"
         >
-            <StripLift v-if="lift.at" :left="lift.at.left" :width="lift.at.width" :glide="lift.glides" />
+            <StripLift v-if="lift.at" :left="lift.at.left" :width="lift.at.width" :alone="lift.alone" :glide="lift.glides" />
             <TransitionGroup name="tab">
                 <template v-for="item in items" :key="item.key">
                     <!-- A window's mark: whose tabs follow, and the one press that puts that window in front. A glyph or
@@ -355,7 +359,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                         v-if="item.kind === `label`"
                         type="button"
                         :data-seam="item.seam"
-                        class="browser-group group/mark relative flex h-8 shrink-0 cursor-pointer items-center px-0.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500"
+                        class="browser-group group/mark relative flex shrink-0 cursor-pointer items-center px-0.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500"
                         :aria-label="item.group.note === undefined ? item.group.label : `${item.group.label}, ${item.group.note}`"
                         v-tooltip.bottom="{ title: item.group.label, note: item.group.note }"
                         @click="emit('pickGroup', item.group)"
@@ -389,7 +393,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                         :data-shared="placeInUnit(tabs, item.tab) === undefined ? undefined : ``"
                         :data-unit="shapeOf(item.tab)"
                         :data-joining="carry.joining(item.tab.id) ? `` : undefined"
-                        class="browser-tab group/tab @container relative flex h-8 items-center transition-colors"
+                        class="browser-tab group/tab @container relative isolate flex items-center transition-colors"
                         :class="[
                             item.tab.compact === true ? 'w-10 shrink-0' : 'w-48 min-w-14 shrink',
                             item.tab.id === activeId ? 'text-content' : 'text-muted hover:text-content',
@@ -407,6 +411,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                         @pointerdown="onPress($event, item.tab)"
                         @contextmenu.prevent="openMenu($event, item.tab)"
                     >
+                        <span class="tab-ground" aria-hidden="true" />
                         <!-- What holds two that stand as one: over the line between them, and a little of either. -->
                         <span
                             v-if="hasSeam(item.tab)"
@@ -426,7 +431,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                             role="tab"
                             :aria-selected="item.tab.id === activeId"
                             :aria-expanded="item.tab.folded?.open"
-                            class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch rounded-t-lg pl-3 pr-1 text-left text-xs focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500 @max-[4.5rem]:justify-center @max-[4.5rem]:px-0"
+                            class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch rounded-lg pl-3 pr-1 text-left text-xs focus-visible:outline-2 focus-visible:-outline-offset-6 focus-visible:outline-primary-500 @max-[4.5rem]:justify-center @max-[4.5rem]:px-0"
                             :aria-label="item.tab.compact === true ? [item.tab.label, item.tab.account?.name].filter(Boolean).join(`, `) : undefined"
                             v-tooltip.bottom="hoverOf(item.tab)"
                             @click="pick(item.tab, $event.detail)"
@@ -602,14 +607,16 @@ const hoverOf = (tab: StripTab): TooltipValue => {
 </template>
 
 <style scoped>
-/* PSEUDO-ELEMENTS, SIBLING STATE AND TRANSITION CLASSES, which no utility on the template can reach: the tray under tabs
-   that stand as one and the plate under the selected one of them, the hairline between tabs that steps aside for whichever one
-   is in front or under the pointer (read off the NEXT tab through `:has()`), and the classes Vue's TransitionGroup puts on a tab
-   as it grows in and folds away. */
+/* PSEUDO-ELEMENTS, SIBLING STATE AND TRANSITION CLASSES, which no utility on the template can reach: what a tab stands on by
+   where it is among those that stand as one, and the plate under the selected one of them, the hairline between tabs that steps
+   aside for whichever one is in front or under the pointer (read off the NEXT tab through `:has()`), and the classes Vue's
+   TransitionGroup puts on a tab as it grows in and folds away. */
 .browser-tab {
     max-width: var(--tab-most, 12rem);
     --tab-start: var(--radius-lg);
     --tab-end: var(--radius-lg);
+    --tab-gap-start: 1px;
+    --tab-gap-end: 1px;
 }
 
 /* Those that stand as one are narrower than one by itself while there is room for all, and as narrow as any while there is
@@ -620,10 +627,12 @@ const hoverOf = (tab: StripTab): TooltipValue => {
 
 .browser-tab:is([data-unit="first"], [data-unit="middle"]) {
     --tab-end: 0px;
+    --tab-gap-end: 0px;
 }
 
 .browser-tab:is([data-unit="last"], [data-unit="middle"]) {
     --tab-start: 0px;
+    --tab-gap-start: 0px;
 }
 
 /* A count on the strip: small enough to leave the + it stands on whole, its ring the strip's own ground. */
@@ -632,46 +641,38 @@ const hoverOf = (tab: StripTab): TooltipValue => {
     --ui-tile-ground: var(--color-canvas);
 }
 
-/* A tab under the pointer previews the lifted one at half strength. */
-.browser-tab:not([data-front="true"], .tab-carried):hover {
-    border-radius: var(--tab-start) var(--tab-end) 0 0;
-    background: color-mix(in srgb, var(--color-card) 55%, transparent);
-}
-
-/* Behind, the ones that stand as one are on a faint tray of their own, clear of the strip's foot, which only what is in front
-   runs into. Fainter than the plate below, or a pair behind reads as on screen too. */
-.browser-tab[data-unit] {
-    isolation: isolate;
-}
-
-.browser-tab[data-unit][data-front="false"]:not(.tab-carried, [data-joining])::after {
-    content: "";
+/* WHAT A TAB THAT IS NOT IN FRONT STANDS ON, where it stands on anything: the size of the lifted shape (strip/StripLift.vue),
+   clear of the strip's edges, and one with its neighbour's where the two stand as one. */
+.tab-ground {
     position: absolute;
     z-index: -1;
-    inset: 0.1875rem 0;
-    border-radius: calc(var(--tab-start) - 2px) calc(var(--tab-end) - 2px) calc(var(--tab-end) - 2px) calc(var(--tab-start) - 2px);
-    background: color-mix(in srgb, var(--color-content) 3.5%, transparent);
+    inset-block: 0.25rem;
+    left: var(--tab-gap-start);
+    right: var(--tab-gap-end);
+    border-radius: var(--tab-start) var(--tab-end) var(--tab-end) var(--tab-start);
     pointer-events: none;
 }
 
-.browser-tab[data-unit="first"][data-front="false"]::after {
-    left: 0.1875rem;
+/* Behind, the ones that stand as one are on a faint tray. Fainter than the plate below, or a pair behind reads as on screen too. */
+.browser-tab[data-unit][data-front="false"]:not(.tab-carried, [data-joining]) .tab-ground {
+    background: color-mix(in srgb, var(--color-content) 3.5%, transparent);
 }
 
-.browser-tab[data-unit="last"][data-front="false"]::after {
-    right: 0.1875rem;
+/* A tab under the pointer previews the lifted one at half strength. */
+.browser-tab[data-front="false"]:not(.tab-carried, [data-joining]):hover .tab-ground {
+    background: color-mix(in srgb, var(--color-card) 55%, transparent);
 }
 
 /* THE ONE THE ADDRESS BAR IS ABOUT, of those in front side by side (2026-12-29): on the plate every pick in the app stands on
-   (utilities.css), inside the shape that lifts them all. So the strip has three steps: lifted and on the plate is in use, lifted
-   is on screen beside it, neither is not on screen. The plate is laid twice, since once is too faint on a tab. Until then a line
-   in the accent ran over its page, which the owner found loud and raw. */
+   (utilities.css), inside the shape that lifts them all, as one by itself in front is that shape. So the strip has three steps:
+   on the plate is in use, lifted is on screen beside it, neither is not on screen. The plate is laid twice, since once is too
+   faint on a tab. Until then a line in the accent ran over its page, which the owner found loud and raw. */
 .browser-tab[data-unit][data-selected="true"]:not([data-joining])::after {
     content: "";
     position: absolute;
     z-index: -1;
-    inset: 0.25rem 0.25rem 0.1875rem;
-    border-radius: calc(var(--radius-lg) - 0.25rem);
+    inset: 0.4375rem 0.25rem;
+    border-radius: calc(var(--radius-lg) - 0.1875rem);
     background: var(--ui-plate), var(--ui-plate);
     box-shadow: var(--ui-plate-shadow);
     pointer-events: none;
@@ -691,8 +692,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
 :is(.browser-tab, .browser-group)[data-seam="true"]::before {
     content: "";
     position: absolute;
-    top: 0.375rem;
-    bottom: 0.375rem;
+    inset-block: 0.5rem;
     left: -0.3125rem;
     width: 1px;
     background: var(--color-line-strong);
@@ -700,9 +700,8 @@ const hoverOf = (tab: StripTab): TooltipValue => {
 
 .tab-rule {
     position: absolute;
-    top: 0.5rem;
+    inset-block: 0.625rem;
     right: 0;
-    bottom: 0.5rem;
     width: 1px;
     background: var(--color-line);
 }
@@ -749,17 +748,32 @@ const hoverOf = (tab: StripTab): TooltipValue => {
    never `transform`: that one is TransitionGroup's, which clears it off a tab each time the strip is drawn. */
 .tab-carried {
     z-index: 10;
-    border-radius: var(--tab-start) var(--tab-end) 0 0;
-    background: var(--color-card);
-    box-shadow: 0 1px 6px color-mix(in srgb, var(--color-content) 18%, transparent);
     cursor: grabbing;
 }
 
+.tab-carried .tab-ground {
+    background: var(--color-card);
+    box-shadow: 0 1px 6px color-mix(in srgb, var(--color-content) 18%, transparent);
+}
+
+/* The one in use, carried by itself, has its plate along. */
+.tab-carried[data-selected="true"]:not([data-unit]) .tab-ground {
+    background: var(--ui-plate), var(--ui-plate), var(--color-card);
+}
+
 /* About to stand as one: in the colour of a place a tab is to be let go in, as over the page (split/BrowserStage.vue). */
-.browser-tab[data-joining] {
-    border-radius: var(--tab-start) var(--tab-end) 0 0;
+.browser-tab[data-joining] .tab-ground {
+    border: 1px solid var(--color-primary-500);
     background: color-mix(in oklab, var(--color-primary-500) 16%, var(--color-card));
-    box-shadow: inset 0 2px 0 var(--color-primary-500);
+    box-shadow: none;
+}
+
+.browser-tab[data-joining]:is([data-unit="first"], [data-unit="middle"]) .tab-ground {
+    border-right-width: 0;
+}
+
+.browser-tab[data-joining]:is([data-unit="last"], [data-unit="middle"]) .tab-ground {
+    border-left-width: 0;
 }
 
 /* The seam lights as a hand comes to it, as what two panes are drawn apart by does. */
@@ -775,7 +789,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
 .tab-seam::after {
     content: "";
     position: absolute;
-    inset-block: 0.4375rem;
+    inset-block: 0.5625rem;
     left: 50%;
     width: 3px;
     translate: -50% 0;
@@ -793,17 +807,26 @@ const hoverOf = (tab: StripTab): TooltipValue => {
     scale: 1;
 }
 
-/* What is carried as one casts one shadow. */
+/* What is carried as one casts one shadow: each part's runs on under its neighbour and is cut between them, a pixel over the
+   one before it, or a line of the strip is seen there while they are between two pixels. */
+.tab-carried:is([data-unit="first"], [data-unit="middle"]) {
+    --tab-gap-end: -8px;
+}
+
+.tab-carried:is([data-unit="last"], [data-unit="middle"]) {
+    --tab-gap-start: -8px;
+}
+
 .tab-carried[data-unit="first"] {
-    clip-path: inset(-8px 0 0 -8px);
+    clip-path: inset(-8px 0 -8px -8px);
 }
 
 .tab-carried[data-unit="middle"] {
-    clip-path: inset(-8px 0 0 0);
+    clip-path: inset(-8px 0 -8px -1px);
 }
 
 .tab-carried[data-unit="last"] {
-    clip-path: inset(-8px -8px 0 0);
+    clip-path: inset(-8px -8px -8px -1px);
 }
 
 .tab-stepping {

@@ -129,6 +129,17 @@ test(`a close is pressed and never dragged by, a tab pressed twice from behind i
     expect(said).toEqual([`separate p3`, `close p2`]);
 });
 
+test(`one tab in front stands on the plate; of two side by side the shape is under both, and the plate is the selected one's`, async () => {
+    const liftOf = async (tabs: StripTab[]): Promise<HTMLElement | null> => {
+        const host = mount(LiveTabStrip, { tabs, activeId: `p2` });
+        await nextTick();
+        return host.querySelector<HTMLElement>(`.strip-lift`);
+    };
+    expect((await liftOf([tab(`p1`), tab(`p2`), tab(`p3`)]))?.dataset[`alone`]).toBe(``);
+    const both = await liftOf([tab(`p1`), { ...tab(`p2`), split: `7` }, { ...tab(`p3`), split: `7` }]);
+    expect([both === null, both?.dataset[`alone`]]).toEqual([false, undefined]);
+});
+
 test(`what is folded into the tab in front is said to be out or not, with what came to it`, async () => {
     const drawn = (folded: StripTab[`folded`]): HTMLElement => {
         const host = mount(LiveTabStrip, { tabs: [{ ...tab(`p1`), folded }, tab(`p2`)], activeId: `p1` });

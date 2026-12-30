@@ -37,7 +37,7 @@ const go = (path: string): void => emit(`go`, path);
 </script>
 
 <template>
-    <div class="strip-end flex shrink-0 items-center gap-1 self-stretch px-1.5 pb-1">
+    <div class="strip-end flex shrink-0 items-center gap-1 self-stretch px-1.5">
         <PlayingSign
             v-if="system"
             :playing="playing"

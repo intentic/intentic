@@ -1422,7 +1422,7 @@ const { floats } = useBrowsersFloating();
     <div ref="rootEl" class="flex h-full min-h-0 w-full flex-col overflow-hidden bg-card">
         <!-- The strip: the pins, every open window's pages, the +, and at its far end the list of open windows when there is more than one.
              None beside the section, where the side panel's own strip holds a tab for each. -->
-        <div v-if="!beside && !onPhone" class="flex shrink-0 items-end bg-canvas pt-1">
+        <div v-if="!beside && !onPhone" class="flex h-(--bar-height) shrink-0 bg-canvas">
             <LiveTabStrip
                 :tabs="stripTabs"
                 :active-id="activeStripId"
