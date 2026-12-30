@@ -4,7 +4,7 @@ import {
     canonicalHarness,
     capabilitiesOf,
     clampMode,
-    effortAllowed,
+    effortWithoutThinking,
     endpointIdOf,
     endpointProvider,
     fastAllowed,
@@ -16,7 +16,6 @@ import {
     loopsOf,
     modesFor,
     PROVIDERS,
-    sendableEffort,
     sendableThinking,
     signedInHarness,
     termsOf,
@@ -107,24 +106,15 @@ test("each answer short of the ceiling is disclosed in one sentence of its own, 
     expect(new Set(said.flat()).size).toBe(said.length);
 });
 
-// The picker isn't the only assembler of a turn, so the rule is applied wherever one is built. Anthropic refuses (400)
-// `max` with thinking explicitly off, and nothing else.
-describe("the max-effort rule", () => {
-    it("takes the top rung from one pair only: Claude with extended thinking switched off", () => {
-        expect(effortAllowed("max", "claude", true)).toBe(true);
-        expect(effortAllowed("max", "claude", false)).toBe(false);
-        expect(effortAllowed("max", "claude", undefined)).toBe(true);
-        expect(effortAllowed("max", "kimi", false)).toBe(true);
-    });
-
-    it("is repaired on the way to the API: the tier drops, the user's thinking choice does not", () => {
-        expect(sendableEffort("max", false)).toBe("high");
-        expect(sendableEffort("max", undefined)).toBe("max");
-        expect(sendableEffort(undefined, false)).toBeUndefined();
-        expect(sendableThinking("max", undefined)).toBe(true);
-        expect(sendableThinking("max", false)).toBe(false);
-        expect(sendableThinking("xhigh", undefined)).toBeUndefined();
-    });
+// Anthropic refuses (400) `max` with thinking off. The picker isn't the only assembler of a turn, so a stored pair is
+// settled on the way out too: the tier is what was asked for, and it thinks.
+test("max thinks, and leaving thinking off leaves max", () => {
+    expect(sendableThinking("max", undefined)).toBe(true);
+    expect(sendableThinking("max", false)).toBe(true);
+    expect(sendableThinking("xhigh", false)).toBe(false);
+    expect(sendableThinking("xhigh", undefined)).toBeUndefined();
+    expect(effortWithoutThinking("max")).toBe("high");
+    expect(effortWithoutThinking("xhigh")).toBe("xhigh");
 });
 
 // A pair offered fast speed it cannot have fails silently: the turn runs at standard speed and only the bill shows it.

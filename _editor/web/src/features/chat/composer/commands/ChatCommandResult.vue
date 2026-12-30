@@ -44,7 +44,7 @@ const context = computed(() => {
 // Whether the agent can free the window up itself, which the context answer then says how.
 const compacts = computed(() => availableCommands.value.some((command) => command.name === `compact`));
 const todos = computed(() => currentChecklist(messages.value));
-const levels = computed(() => effortsFor(provider.value, model.value, selection.value.thinking.value, selection.value.harness.value));
+const levels = computed(() => effortsFor(provider.value, model.value, selection.value.harness.value));
 const status = computed(() => [
     { label: t(`shared.model`), value: modelChoiceLabel({ provider: provider.value, model: model.value }) },
     ...(selection.value.capabilities.value.effort && !selection.value.auto.value

@@ -113,7 +113,6 @@ export const runLook = (
     provider: AgentProvider,
     model: string | undefined,
     effort: string | undefined,
-    thinking: boolean | undefined,
     account?: string,
 ): RunLook | undefined => {
     if (model === undefined || model === ``) {
@@ -125,19 +124,19 @@ export const runLook = (
         provider,
         model: modelLabelFor(provider, model),
         modelId: model,
-        effort: effortLook(provider, model, effort, thinking),
+        effort: effortLook(provider, model, effort),
         account: connectedAccount ?? apiKey,
         accountIcon: apiKey === undefined ? `user` : `key`,
     };
 };
 
 // A tier off the model's scale is drawn as the one it runs at (clampEffort); a provider with no ladder names it bare.
-const effortLook = (provider: AgentProvider, model: string, effort: string | undefined, thinking: boolean | undefined): EffortLook | undefined => {
+const effortLook = (provider: AgentProvider, model: string, effort: string | undefined): EffortLook | undefined => {
     if (effort === undefined || effort === ``) {
         return undefined;
     }
-    const ladder = effortsFor(provider, model, thinking);
-    const running = clampEffort(effort, provider, model, thinking);
+    const ladder = effortsFor(provider, model);
+    const running = clampEffort(effort, provider, model);
     const rung = ladder.findIndex((option) => option.value === running);
     return rung < 0 ? { label: running, rung: 0, rungs: 0 } : { label: ladder[rung]!.label, rung, rungs: ladder.length };
 };
@@ -164,7 +163,7 @@ const inProcessLook = (child: SubagentSession, provider: AgentProvider, account:
         doing: child.lastTool ?? t(`ui.status.working`),
         at: child.endedAt ?? child.activityAt,
         // Its parent's provider and account: an in-process subagent runs inside the parent's own runtime.
-        run: runLook(provider, child.model, child.effort, undefined, account),
+        run: runLook(provider, child.model, child.effort, account),
         runner: undefined,
         fresh: undefined,
     };
@@ -198,7 +197,7 @@ const startingLook = (child: SubagentSession, provider: AgentProvider): ChildLoo
         since: child.startedAt,
         doing: glyph.label,
         at: live ? child.startedAt : (child.endedAt ?? child.activityAt),
-        run: runLook(own, child.model, child.effort, undefined),
+        run: runLook(own, child.model, child.effort),
         runner: undefined,
         fresh: undefined,
     };
@@ -253,7 +252,7 @@ export const childLook = (child: TrayChild, provider: AgentProvider, account?: s
         since: child.startedAt,
         doing: activityLine(child) ?? t(`ui.status.working`),
         at: answeredAt(child),
-        run: runLook(child.provider, child.model, child.effort, child.thinking, child.account),
+        run: runLook(child.provider, child.model, child.effort, child.account),
         runner: child.runner,
         fresh: freshLook(child),
     };

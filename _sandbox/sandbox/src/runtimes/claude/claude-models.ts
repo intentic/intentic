@@ -4,6 +4,7 @@ import { whenAborted } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { CLAUDE_SEED_MODELS } from "@intentic/sandbox-contract/models/agent-catalog";
 import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
+import type { EffortTier } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
 import { type Model, type ModelBadge, ModelSchema } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { z } from "zod";
 import type { Logger } from "pino";
@@ -20,8 +21,8 @@ import { isOrgDisabledText } from "../../engines/failure-sentences.js";
 import { createFailureTracker, type FailureTracker } from "../../retry/failure-backoff.js";
 
 // Claude's model catalog merges the CLI's tier aliases (effort levels and badges, no versioned id) with Anthropic's
-// REST /v1/models (versioned ids and names); only versioned rows are offered, aliases just lend capabilities and are
-// dropped. Ladder: live merge, persisted last-known-good, seed floor.
+// REST /v1/models (versioned ids, names, and what each model accepts); only versioned rows are offered, aliases just lend
+// what a row does not say of itself and are dropped. Ladder: live merge, persisted last-known-good, seed floor.
 
 // Hyphen-delimited segments of an id. REST ids are hyphenated (claude-opus-5); an alias is one bare word, optionally
 // with a context-window suffix (opus[1m]).
@@ -35,19 +36,44 @@ const namesVersion = (model: Model): boolean => segmentsOf(model.id).some((segme
 // versioned id in that tier carries. 'default' names no tier.
 const tierOf = (alias: Model): string => alias.id.split("[")[0]!;
 
-// Efforts and badges come only per tier; a versioned row inherits them from its alias unless it has its own.
-// description is not inherited: it names one version.
+// Badges come only per tier, and so do efforts where Anthropic's own row names none; a versioned row inherits each from
+// its alias unless it has its own. An alias speaks for its tier's newest version alone, so its efforts are the second
+// choice: Opus 4.6 takes no xhigh. description is not inherited: it names one version.
 const withTierCapabilities = (model: Model, aliases: readonly Model[]): Model => {
-    if (model.efforts !== undefined || model.badges !== undefined) {
-        return model;
-    }
     const alias = aliases.find((candidate) => segmentsOf(model.id).includes(tierOf(candidate)));
-    return { ...model, ...opt("efforts", alias?.efforts), ...opt("badges", alias?.badges) };
+    return { ...model, ...opt("efforts", model.efforts ?? alias?.efforts), ...opt("badges", model.badges ?? alias?.badges) };
 };
 
 const ANTHROPIC_MODELS_URL = "https://api.anthropic.com/v1/models?limit=100";
 
-const RestCatalogSchema = z.object({ data: z.array(z.object({ id: z.string().min(1), display_name: z.string().optional() })) });
+const CLAUDE_TIERS = ["low", "medium", "high", "xhigh", "max"] as const satisfies readonly EffortTier[];
+const SupportSchema = z.object({ supported: z.boolean() }).nullish();
+
+// The two capabilities a picker draws, of the many a row carries. Unread rather than refused in a shape this build does
+// not know: a row is offered on its id alone.
+const RestCapabilitiesSchema = z
+    .object({
+        effort: z.object({ low: SupportSchema, medium: SupportSchema, high: SupportSchema, xhigh: SupportSchema, max: SupportSchema }).nullish(),
+        thinking: z.object({ types: z.object({ disabled: SupportSchema, between_tools: SupportSchema }).nullish() }).nullish(),
+    })
+    .nullish()
+    .catch(undefined);
+type RestCapabilities = z.infer<typeof RestCapabilitiesSchema>;
+
+const RestCatalogSchema = z.object({
+    data: z.array(z.object({ id: z.string().min(1), display_name: z.string().optional(), capabilities: RestCapabilitiesSchema })),
+});
+
+// What Anthropic says one model accepts: its effort levels, weakest first, and whether it refuses a request with thinking
+// off in either spelling (`disabled`, `between_tools`). Each absent where the row does not say.
+const capabilitiesSaid = (capabilities: RestCapabilities): Pick<Model, "efforts" | "alwaysThinks"> => {
+    const efforts = CLAUDE_TIERS.filter((tier) => capabilities?.effort?.[tier]?.supported === true);
+    const off = capabilities?.thinking?.types;
+    return {
+        ...opt("efforts", efforts.length > 0 ? efforts : undefined),
+        ...opt("alwaysThinks", off?.disabled?.supported === false && off.between_tools?.supported !== true ? true : undefined),
+    };
+};
 
 // Stays open, yielding nothing, until aborted. supportedModels() is a control request available only while streaming
 // input, so the session must be kept open without a user turn.
@@ -172,7 +198,11 @@ const fetchApiModels = async (oauthToken: string, { fetchImpl, logger, failures 
         return failed("unreadable", { status: response.status, issues: catalog.error.issues.slice(0, 3) }, "claude models: REST catalog unreadable");
     }
     failures.succeeded(key);
-    return catalog.data.data.map((model) => ({ id: model.id, label: model.display_name ?? humanizeModelId(model.id) }));
+    return catalog.data.data.map((model) => ({
+        id: model.id,
+        label: model.display_name ?? humanizeModelId(model.id),
+        ...capabilitiesSaid(model.capabilities),
+    }));
 };
 
 // The first credential the REST catalog answers for, tried in order. One account's org can forbid OAuth REST
@@ -195,9 +225,14 @@ const discoverApiModels = async (tokens: readonly string[], read: RestRead): Pro
 };
 
 // Versioned rows are the catalog, in the REST order (newest first), so models[0] is the newest model with no local
-// ranking. An alias reporting a versioned id leads and dedups against the REST row, so a shared id renders once.
+// ranking. An alias reporting a versioned id leads and dedups against the REST row, so a shared id renders once, with
+// what the REST row says it accepts.
 const mergeCatalogs = (aliases: readonly Model[], versioned: readonly Model[]): Model[] => {
-    const aliasVersions = aliases.filter(namesVersion);
+    const published = new Map(versioned.map((model) => [model.id, model]));
+    const aliasVersions = aliases.filter(namesVersion).map((model): Model => {
+        const row = published.get(model.id);
+        return { ...model, ...opt("efforts", row?.efforts ?? model.efforts), ...opt("alwaysThinks", row?.alwaysThinks) };
+    });
     const seen = new Set(aliasVersions.map((model) => model.id));
     return [...aliasVersions, ...versioned.filter((model) => !seen.has(model.id))].map((model) => withTierCapabilities(model, aliases));
 };

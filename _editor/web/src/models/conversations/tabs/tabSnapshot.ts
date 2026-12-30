@@ -102,7 +102,7 @@ export const snapshotTab = (conversation: Conversation): StoredTab => ({
     displacedModel: conversation.selection.displacedModel.value,
     effort: conversation.selection.effortPick.value,
     actsAs: conversation.selection.actsAs.value,
-    thinking: conversation.selection.thinking.value,
+    thinking: conversation.selection.thinkingPick.value,
     fast: conversation.selection.fast.value,
     auto: conversation.selection.auto.value,
     harness: conversation.selection.harness.value,

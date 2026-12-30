@@ -303,8 +303,8 @@ export const limitationsOf = (capabilities: AgentCapabilities): string[] => [
 // its first load), so it names the current generation: left on claude-opus-5 after Opus 5.5 shipped, it opened fresh
 // sandboxes and pre-load chats on the older version. Bump it when the flagship moves.
 export const CLAUDE_SEED_MODELS: readonly Model[] = [
-    { id: "claude-opus-5-6", label: "Claude Opus 5.6" },
-    { id: "claude-sonnet-5-6", label: "Claude Sonnet 5.6" },
+    { id: "claude-opus-5-6", label: "Claude Opus 5.6", alwaysThinks: true },
+    { id: "claude-sonnet-5-6", label: "Claude Sonnet 5.6", alwaysThinks: true },
     { id: "claude-haiku-4-5-20251001", label: "Claude Haiku 4.5" },
 ];
 
@@ -323,20 +323,16 @@ export const modelsFor = (provider: AgentProvider): CatalogOption[] => {
 // in, at the adapter that read it.
 export const EFFORT_TIERS: readonly string[] = EFFORT_TIER_VALUES;
 
-// Filters exactly one pair: Claude's `max` with thinking explicitly false, the one combination Anthropic's API refuses
-// (400). Absent thinking is not off; the model's own default answers, every other tier or provider passes through.
-export const effortAllowed = (effort: string, provider: AgentProvider, thinking: boolean | undefined): boolean =>
-    effort !== "max" || providerTraits(provider)?.effortScale !== "anthropic" || thinking !== false;
+// `max` runs only with thinking on: Anthropic refuses the pair otherwise. The two are one choice, made by whichever was
+// pressed last: a pick of `max` thinks (sendableThinking), and switching thinking off leaves `max` (effortWithoutThinking).
+// No ladder drops the rung for it. Until 2026-12-30 one did, and a switch flipped in one chat took Max out of every new
+// chat's meter with nothing on screen saying why, on a model that ignored the switch.
 
-// The same rule applied as a repair, not a filter: a route, extension, restored tab or pinned model can all bypass the
-// picker. The tier moves, not the thinking setting, since turning thinking off was the user's own deliberate choice.
-export const sendableEffort = (effort: string | undefined, thinking: boolean | undefined): string | undefined =>
-    effort === "max" && thinking === false ? "high" : effort;
+// Thinking as a turn at this tier runs it, whatever a stored pin, a route or a restored tab says beside it.
+export const sendableThinking = (effort: string | undefined, thinking: boolean | undefined): boolean | undefined => (effort === "max" ? true : thinking);
 
-// Covers the case sendableEffort doesn't: `max` with no thinking setting at all, the common case, where the model's own
-// default would otherwise decide and vary by model. A thinking setting the user did set (even off) is left alone.
-export const sendableThinking = (effort: string | undefined, thinking: boolean | undefined): boolean | undefined =>
-    effort === "max" && thinking === undefined ? true : thinking;
+// The tier a selection is left on once its reader switches thinking off.
+export const effortWithoutThinking = (effort: string): string => (effort === "max" ? "high" : effort);
 
 // Fast speed needs the runtime to be able to ask and the model to publish the `fast` badge (absent badges read as
 // false). The Claude Code loop also needs a first-party route, since it serves translated and non-Anthropic endpoints

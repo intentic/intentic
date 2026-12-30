@@ -14,7 +14,7 @@ import { PickTeller } from "./picks/pickTeller";
 import { runServing, spentUntilOf } from "../accounts/runServing";
 import { modelOnKeySignIn } from "../endings/sameModelElsewhere";
 import { runningHarness } from "../../providers/access";
-import { clampEffort, ownsReasoning } from "../../providers/effortScale";
+import { clampEffort, ownsReasoning, thinkingInForce } from "../../providers/effortScale";
 import { capabilitiesHere } from "../computer/computerRuntime";
 import { rememberedHarnessFor, rememberedModelFor, rememberedProviderFor, rememberHarness, rememberPick, turnDefaults } from "../run/turnDefaults";
 import { accountIntent, readsAsContinuing, type SessionRef, type TurnSettings } from "../run/turnRequest";
@@ -166,7 +166,6 @@ export class ComposerSelection {
     readonly modelSeeded = computed(() => this.state.value.modelSeeded);
     readonly movedFrom = computed(() => this.state.value.movedFrom);
     readonly displacedModel = computed(() => this.state.value.displacedModel);
-    readonly thinking = computed(() => this.state.value.thinking);
     readonly fast = computed(() => this.state.value.fast);
     // Whether Auto's question is still open on this chat: nothing has gone to the sandbox under it yet. A chat it holds
     // (registered), one with a session, and one whose first message already waits in its queue (booked for later, held)
@@ -200,13 +199,19 @@ export class ComposerSelection {
         ),
     );
 
-    // Effort the next turn actually runs at: the pick clamped to what the current provider+model+thinking triple offers
-    // on this loop, and none on an agent that owns its reasoning settings (ownsReasoning) or for a pick cleared with
-    // `/effort default`, which leaves the tier to the model's own default (or its endpoint's declared one).
+    // Effort the next turn actually runs at: the pick clamped to what the current provider and model offer on this loop,
+    // and none on an agent that owns its reasoning settings (ownsReasoning) or for a pick cleared with `/effort default`,
+    // which leaves the tier to the model's own default (or its endpoint's declared one).
     readonly effort = computed<string>(() =>
         ownsReasoning(this.provider.value, this.harness.value) || this.effortPick.value === ``
             ? ``
-            : clampEffort(this.effortPick.value, this.provider.value, this.model.value, this.thinking.value, this.harness.value),
+            : clampEffort(this.effortPick.value, this.provider.value, this.model.value, this.harness.value),
+    );
+
+    // Whether the next turn thinks: the pick, but always at the tier that needs it and on a model that cannot be told not to.
+    readonly thinkingPick = computed(() => this.state.value.thinking);
+    readonly thinking = computed<boolean>(
+        () => thinkingInForce(this.provider.value, this.model.value, this.effort.value, this.thinkingPick.value) !== false,
     );
 
     // Posture the next turn starts in: the pick clamped to what this conversation's runtime can hold.
@@ -393,7 +398,7 @@ export class ComposerSelection {
             startIn: state.value.startIn,
             model: state.value.model,
             effort: this.effort.value,
-            thinking: state.value.thinking,
+            thinking: this.thinking.value,
             // The pick AND the offer: a toggle left on must not ride to a model that doesn't publish fast mode.
             fast: state.value.fast && this.fastOffered.value,
             ...(state.value.autoPicked ? { autoPicked: true } : {}),

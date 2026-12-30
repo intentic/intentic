@@ -23,8 +23,8 @@ export interface StartFace {
 }
 
 export const startFace = (start: Conversation, now: number): StartFace => {
-    const { provider, harness, model, effort, thinking, capabilities, servingState } = start.selection;
-    const efforts = capabilities.value.effort ? effortsFor(provider.value, model.value, thinking.value, harness.value) : [];
+    const { provider, harness, model, effort, capabilities, servingState } = start.selection;
+    const efforts = capabilities.value.effort ? effortsFor(provider.value, model.value, harness.value) : [];
     const until = spentUntilOf(servingState.value, now);
     const block = sendBlockOf(servingState.value);
     return {

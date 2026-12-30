@@ -1,4 +1,5 @@
-import { carryPinKnobs, defaultPinRunSettings, honoredPinKnobs, pinKnobSummary } from "./pickerRunSettings";
+import { ref } from "vue";
+import { carryPinKnobs, defaultPinRunSettings, honoredPinKnobs, pinKnobSummary, usePickerRunSettings } from "./pickerRunSettings";
 import { providerModels } from "./providerCatalog";
 
 // Google's models take only the levels their catalog row publishes (effortScale `published`), so the row these pins
@@ -44,4 +45,36 @@ test("honoredPinKnobs and pinKnobSummary omit the knob Google cannot run, and ke
 test("honoredPinKnobs keeps the account an entry names", () => {
     expect(honoredPinKnobs({ provider: `qwen-code`, model: `qwen4-max`, effort: `xhigh`, account: `work` })).toEqual({ provider: `qwen-code`, model: `qwen4-max`, account: `work` });
     expect(honoredPinKnobs({ provider: `codex`, model: `gpt-5.6`, account: `` })).toEqual({ provider: `codex`, model: `gpt-5.6` });
+});
+
+describe("a picker's controls for one model", () => {
+    const controls = (model: string, effort: string, thinking: boolean) =>
+        usePickerRunSettings(ref(`claude`), ref(model), ref(`native` as const), ref(thinking), ref(effort));
+
+    beforeEach(() => {
+        providerModels.value = {
+            ...providerModels.value,
+            claude: [{ label: `Opus 5.6`, value: `claude-opus-5-6`, alwaysThinks: true }, { label: `Opus 5`, value: `claude-opus-5` }],
+        };
+    });
+
+    // The switch was drawn on Opus 5.6, which ignores it, and took Max off the meter of every new chat once off (2026-12-30).
+    test("draws no thinking switch where the model cannot stop thinking, and the whole ladder either way", () => {
+        const always = controls(`claude-opus-5-6`, `xhigh`, false);
+        const either = controls(`claude-opus-5`, `xhigh`, false);
+        expect([always.thinkingOffered.value, always.thinkingOn.value]).toEqual([false, true]);
+        expect([either.thinkingOffered.value, either.thinkingOn.value]).toEqual([true, false]);
+        expect(either.efforts.value.map((option) => option.value)).toContain(`max`);
+        expect(always.efforts.value).toEqual(either.efforts.value);
+    });
+
+    test("answers a press on Max or on the switch with whatever else it moves", () => {
+        const off = controls(`claude-opus-5`, `xhigh`, false);
+        expect(off.effortPicked(`max`)).toEqual({ effort: `max`, thinking: true });
+        expect(off.effortPicked(`low`)).toEqual({ effort: `low` });
+        const max = controls(`claude-opus-5`, `max`, true);
+        expect(max.effortPicked(`max`)).toEqual({ effort: `max` });
+        expect(max.thinkingPicked(false)).toEqual({ thinking: false, effort: `high` });
+        expect(off.thinkingPicked(true)).toEqual({ thinking: true });
+    });
 });

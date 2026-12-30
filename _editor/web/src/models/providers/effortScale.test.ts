@@ -1,5 +1,5 @@
 import { Conversation } from "../conversations/session/conversation";
-import { clampEffort, effortsFor } from "./effortScale";
+import { clampEffort, effortsFor, thinkingInForce } from "./effortScale";
 import { endpointProviders, type ModelOption, providerModels } from "./providerCatalog";
 import { fakeSandboxRpc } from "../../testing/sandboxRpcFake";
 
@@ -20,27 +20,31 @@ describe(`the effort scale`, () => {
         };
     });
 
-    // Max is removed only for the one pair Anthropic refuses (Claude, thinking off); any other provider or an unset
-    // thinking keeps it.
-    it(`takes Max away only where the API refuses it: Claude with thinking switched off`, () => {
-        expect(values(effortsFor(`claude`, `claude-opus-5`, true))).toContain(`max`);
-        // The run-button case: nothing pinned the thinking, so nothing has been turned off.
-        expect(values(effortsFor(`claude`, `claude-opus-5`, undefined))).toContain(`max`);
-        expect(values(effortsFor(`claude`, `claude-opus-5`, false))).not.toContain(`max`);
+    // A chat's thinking switch once took Max off this list, and with it every new chat's (2026-12-30): what a model offers is
+    // its row's word and its loop's, so the composer and a settings page cannot be told two different ladders.
+    it(`says what the model's own row says, whoever asks`, () => {
+        expect(values(effortsFor(`claude`, `claude-opus-5`))).toEqual([`low`, `medium`, `high`, `xhigh`, `max`]);
+        expect(values(effortsFor(`kimi`, `kimi-k3`))).toEqual([`low`, `high`, `max`]);
+    });
 
-        // Dropping the top rung must not disturb the rest of the scale.
-        expect(values(effortsFor(`claude`, `claude-opus-5`, false))).toEqual([`low`, `medium`, `high`, `xhigh`]);
-        // Another vendor's published scale is that vendor's business, thinking setting or not.
-        expect(values(effortsFor(`kimi`, `kimi-k3`, false))).toEqual([`low`, `high`, `max`]);
+    it(`thinks at Max and on a model that cannot be told not to, and as the switch stands anywhere else`, () => {
+        providerModels.value = {
+            ...providerModels.value,
+            claude: [{ label: `Opus 5`, value: `claude-opus-5` }, { label: `Opus 5.6`, value: `claude-opus-5-6`, alwaysThinks: true }],
+        };
+        expect(thinkingInForce(`claude`, `claude-opus-5`, `max`, false)).toBe(true);
+        expect(thinkingInForce(`claude`, `claude-opus-5`, `xhigh`, false)).toBe(false);
+        expect(thinkingInForce(`claude`, `claude-opus-5`, `xhigh`, undefined)).toBeUndefined();
+        expect(thinkingInForce(`claude`, `claude-opus-5-6`, `low`, false)).toBe(true);
     });
 
     // An unpublished provider gets the floor tiers, never 'max': that's a rung a provider must claim itself. Claude's
     // floor
     // is the documented exception and keeps it.
     it(`invents no top rung for a provider that has not published one, and keeps Claude's`, () => {
-        expect(values(effortsFor(`codex`, `gpt-5-codex`, true))).toEqual([`low`, `medium`, `high`, `xhigh`]);
-        expect(values(effortsFor(`grok`, `grok-5`, undefined))).toEqual([`low`, `medium`, `high`, `xhigh`]);
-        expect(values(effortsFor(`claude`, `claude-unlisted-model`, undefined))).toEqual([`low`, `medium`, `high`, `xhigh`, `max`]);
+        expect(values(effortsFor(`codex`, `gpt-5-codex`))).toEqual([`low`, `medium`, `high`, `xhigh`]);
+        expect(values(effortsFor(`grok`, `grok-5`))).toEqual([`low`, `medium`, `high`, `xhigh`]);
+        expect(values(effortsFor(`claude`, `claude-unlisted-model`))).toEqual([`low`, `medium`, `high`, `xhigh`, `max`]);
     });
 
     // A Google level goes out only as a variant the OpenCode config declares from the row's published scale; the floor
@@ -54,15 +58,15 @@ describe(`the effort scale`, () => {
                 { label: `Gemini 3.8 Flash`, value: `gemini-3.8-flash` },
             ],
         };
-        expect(values(effortsFor(`gemini`, `gemini-4-neon-xhigh`, undefined))).toEqual([`low`, `medium`, `high`, `xhigh`]);
-        expect(effortsFor(`gemini`, `gemini-4-neon-high`, undefined)).toEqual([]);
-        expect(effortsFor(`gemini`, `gemini-3.8-flash`, undefined)).toEqual([]);
+        expect(values(effortsFor(`gemini`, `gemini-4-neon-xhigh`))).toEqual([`low`, `medium`, `high`, `xhigh`]);
+        expect(effortsFor(`gemini`, `gemini-4-neon-high`)).toEqual([]);
+        expect(effortsFor(`gemini`, `gemini-3.8-flash`)).toEqual([]);
     });
 
     // An ACP agent owns its own reasoning settings; with no scale to offer there is nothing to clamp against.
     it(`offers an ACP provider no scale, and leaves its effort alone`, () => {
-        expect(effortsFor(`my-acp-agent`, `whatever`, true)).toEqual([]);
-        expect(clampEffort(`xhigh`, `my-acp-agent`, `whatever`, true)).toBe(`xhigh`);
+        expect(effortsFor(`my-acp-agent`, `whatever`)).toEqual([]);
+        expect(clampEffort(`xhigh`, `my-acp-agent`, `whatever`)).toBe(`xhigh`);
     });
 
     // A vendor's API key reaches the same models as the sign-in it is sold beside, so it climbs that sign-in's ladder; an
@@ -78,16 +82,15 @@ describe(`the effort scale`, () => {
                 { id: `endpoint/ollama`, label: `Ollama`, kind: `localmodel` },
             ];
 
-            // The same model's row on Claude's catalog, Max and the thinking-off rule with it.
-            expect(values(effortsFor(`endpoint/anthropic`, `claude-opus-5`, undefined))).toEqual([`low`, `medium`, `high`, `xhigh`, `max`]);
-            expect(values(effortsFor(`endpoint/anthropic`, `claude-opus-5`, false))).not.toContain(`max`);
+            // The same model's row on Claude's catalog, Max with it.
+            expect(values(effortsFor(`endpoint/anthropic`, `claude-opus-5`))).toEqual([`low`, `medium`, `high`, `xhigh`, `max`]);
             // A model Claude's catalog does not list falls to Claude's floor; the key's own catalog wins where it publishes.
-            expect(values(effortsFor(`endpoint/anthropic`, `claude-unlisted-model`, undefined))).toEqual([`low`, `medium`, `high`, `xhigh`, `max`]);
+            expect(values(effortsFor(`endpoint/anthropic`, `claude-unlisted-model`))).toEqual([`low`, `medium`, `high`, `xhigh`, `max`]);
             providerModels.value = { ...providerModels.value, "endpoint/anthropic": [{ label: `Opus 5`, value: `claude-opus-5`, efforts: [`low`, `high`] }] };
-            expect(values(effortsFor(`endpoint/anthropic`, `claude-opus-5`, undefined))).toEqual([`low`, `high`]);
-            expect(clampEffort(`xhigh`, `endpoint/anthropic`, `claude-opus-5`, undefined)).toBe(`high`);
+            expect(values(effortsFor(`endpoint/anthropic`, `claude-opus-5`))).toEqual([`low`, `high`]);
+            expect(clampEffort(`xhigh`, `endpoint/anthropic`, `claude-opus-5`)).toBe(`high`);
 
-            expect(effortsFor(`endpoint/ollama`, `qwen3`, undefined)).toEqual([]);
+            expect(effortsFor(`endpoint/ollama`, `qwen3`)).toEqual([]);
         });
     });
 
@@ -106,9 +109,9 @@ describe(`the effort scale`, () => {
                 { label: `gpt-oss 20B`, value: `gpt-oss:20b`, reasoning: { mode: `inherit`, allowedEfforts: [`high`, `low`, `medium`] } },
                 { label: `Qwen3 32B`, value: `qwen3:32b`, reasoning: { mode: `omit` } },
             ]);
-            expect(values(effortsFor(`endpoint/lab`, `gpt-oss:20b`, undefined))).toEqual([`low`, `medium`, `high`]);
-            expect(clampEffort(`xhigh`, `endpoint/lab`, `gpt-oss:20b`, undefined)).toBe(`high`);
-            expect(effortsFor(`endpoint/lab`, `qwen3:32b`, undefined)).toEqual([]);
+            expect(values(effortsFor(`endpoint/lab`, `gpt-oss:20b`))).toEqual([`low`, `medium`, `high`]);
+            expect(clampEffort(`xhigh`, `endpoint/lab`, `gpt-oss:20b`)).toBe(`high`);
+            expect(effortsFor(`endpoint/lab`, `qwen3:32b`)).toEqual([]);
         });
 
         it(`keeps a vendor key's inherited ladder where the field lists nothing`, () => {
@@ -117,13 +120,13 @@ describe(`the effort scale`, () => {
                 ...providerModels.value,
                 "endpoint/anthropic": [{ label: `Opus 5`, value: `claude-opus-5`, reasoning: { mode: `inherit`, allowedEfforts: [], templateArgs: { a: 1 } } }],
             };
-            expect(values(effortsFor(`endpoint/anthropic`, `claude-opus-5`, undefined))).toEqual([`low`, `medium`, `high`, `xhigh`, `max`]);
+            expect(values(effortsFor(`endpoint/anthropic`, `claude-opus-5`))).toEqual([`low`, `medium`, `high`, `xhigh`, `max`]);
         });
 
         it(`offers no tier the Claude Code loop cannot send, and every declared one on OpenCode`, () => {
             lab([{ label: `gpt-oss 20B`, value: `gpt-oss:20b`, reasoning: { mode: `inherit`, allowedEfforts: [`minimal`, `low`, `ultra`] } }]);
-            expect(values(effortsFor(`endpoint/lab`, `gpt-oss:20b`, undefined))).toEqual([`low`]);
-            expect(values(effortsFor(`endpoint/lab`, `gpt-oss:20b`, undefined, `opencode`))).toEqual([`minimal`, `low`, `ultra`]);
+            expect(values(effortsFor(`endpoint/lab`, `gpt-oss:20b`))).toEqual([`low`]);
+            expect(values(effortsFor(`endpoint/lab`, `gpt-oss:20b`, `opencode`))).toEqual([`minimal`, `low`, `ultra`]);
         });
     });
 
@@ -132,20 +135,20 @@ describe(`the effort scale`, () => {
             ...providerModels.value,
             codex: [{ label: `GPT-5.6-Sol`, value: `gpt-5.6-sol`, efforts: [`minimal`, `low`, `high`, `max`, `ultra`] }],
         };
-        expect(values(effortsFor(`codex`, `gpt-5.6-sol`, undefined, `claude-code`))).toEqual([`low`, `high`, `max`]);
-        expect(values(effortsFor(`codex`, `gpt-5.6-sol`, undefined))).toEqual([`minimal`, `low`, `high`, `max`, `ultra`]);
+        expect(values(effortsFor(`codex`, `gpt-5.6-sol`, `claude-code`))).toEqual([`low`, `high`, `max`]);
+        expect(values(effortsFor(`codex`, `gpt-5.6-sol`))).toEqual([`minimal`, `low`, `high`, `max`, `ultra`]);
     });
 
     it(`drops a pick to the strongest tier the model actually offers`, () => {
         // 'xhigh' carried onto Kimi's low/high scale would otherwise light no segment.
-        expect(clampEffort(`xhigh`, `kimi`, `kimi-k3`, true)).toBe(`high`);
-        expect(clampEffort(`medium`, `kimi`, `kimi-k3`, true)).toBe(`low`);
+        expect(clampEffort(`xhigh`, `kimi`, `kimi-k3`)).toBe(`high`);
+        expect(clampEffort(`medium`, `kimi`, `kimi-k3`)).toBe(`low`);
         // Ultra is above Max, so a model that stops at Max takes Max rather than the bottom of its own scale.
-        expect(clampEffort(`ultra`, `kimi`, `kimi-k3`, true)).toBe(`max`);
+        expect(clampEffort(`ultra`, `kimi`, `kimi-k3`)).toBe(`max`);
         // A tier the model publishes rides untouched, top rung included; one below the whole scale takes the weakest.
-        expect(clampEffort(`max`, `kimi`, `kimi-k3`, true)).toBe(`max`);
-        expect(clampEffort(`low`, `kimi`, `kimi-k3`, true)).toBe(`low`);
-        expect(clampEffort(`minimal`, `kimi`, `kimi-k3`, true)).toBe(`low`);
+        expect(clampEffort(`max`, `kimi`, `kimi-k3`)).toBe(`max`);
+        expect(clampEffort(`low`, `kimi`, `kimi-k3`)).toBe(`low`);
+        expect(clampEffort(`minimal`, `kimi`, `kimi-k3`)).toBe(`low`);
     });
 
     it(`clamps a conversation's effort at every read, and keeps the pick behind it`, () => {
@@ -170,12 +173,13 @@ describe(`the effort scale`, () => {
         expect(conversation.selection.effort.value).toBe(`high`);
     });
 
-    // 'max' leaves Claude's scale the moment extended thinking goes off: the API rejects the pair with a 400.
-    it(`drops Max when thinking is switched off`, () => {
+    // The API refuses Max with thinking off (400), so a chat restored holding both runs, and shows, Max with thinking on.
+    it(`thinks at a restored Max, and keeps the switch behind it as it was`, () => {
         const conversation = new Conversation(`c-thinking`);
-        conversation.selection.apply({ kind: `set`, picks: { model: `claude-opus-5`, effortPick: `max`, thinking: true } });
-        expect(conversation.selection.effort.value).toBe(`max`);
-        conversation.selection.apply({ kind: `set`, picks: { thinking: false } });
-        expect(conversation.selection.effort.value).toBe(`xhigh`);
+        conversation.selection.apply({ kind: `set`, picks: { provider: `claude`, model: `claude-opus-5`, effortPick: `max`, thinking: false } });
+        expect([conversation.selection.effort.value, conversation.selection.thinking.value]).toEqual([`max`, true]);
+        expect(conversation.selection.turnSettings()).toMatchObject({ effort: `max`, thinking: true });
+        conversation.selection.apply({ kind: `set`, picks: { effortPick: `xhigh` } });
+        expect([conversation.selection.effort.value, conversation.selection.thinking.value]).toEqual([`xhigh`, false]);
     });
 });

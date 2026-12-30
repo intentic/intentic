@@ -1,14 +1,15 @@
 import { providerTraits, type ProviderTraits } from "@intentic/sandbox-contract/models/providers/provider-traits";
 import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
-import { capabilitiesOf, type CatalogOption, effortAllowed, EFFORT_TIERS } from "@intentic/sandbox-contract/models/agent-catalog";
+import { capabilitiesOf, type CatalogOption, EFFORT_TIERS, sendableThinking } from "@intentic/sandbox-contract/models/agent-catalog";
 import { profileEfforts, type ResolvedReasoning, runtimeEfforts } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
 import { NATIVE_PROVIDERS, type NativeProvider } from "@intentic/sandbox-contract/models/provider-specs";
 import { keyedBeside, providerModels } from "./providerCatalog";
 import { t } from "@intentic/ui/i18n";
 
 // Which reasoning tiers a model offers, and what a pick runs at: a scale is a property of the model, not the provider
-// (Kimi K2.7 stops at 'high', K3 at 'max'). Read at every use (composer segments, ComposerSelection.effort) rather than
-// written back, so a smaller model never ratchets the pick down.
+// (Kimi K2.7 stops at 'high', K3 at 'max'), and of nothing else a reader picks: no switch takes a rung off it. Read at
+// every use (composer segments, ComposerSelection.effort) rather than written back, so a smaller model never ratchets
+// the pick down.
 
 // Each tier's name in the reader's language, read at every use (a table of strings built at import would keep the
 // language it was born in). A tier this build has never heard of keeps its own id.
@@ -32,7 +33,7 @@ const floorFor = (provider: AgentProvider): readonly string[] => FLOORS[provider
 
 // The sign-in whose ladder a provider's models climb: a native provider's own, and for a vendor's API key the sign-in it
 // is sold beside, since the key reaches the same models (an Anthropic key runs Claude's, so it climbs Claude's ladder,
-// Max and the thinking-off rule included). Undefined for anything else: an ACP agent owns its reasoning settings, and a
+// Max included). Undefined for anything else: an ACP agent owns its reasoning settings, and a
 // gateway's or a local server's models say nothing about what they take.
 const ladderOwner = (provider: AgentProvider): NativeProvider | undefined =>
     NATIVE_PROVIDERS.find((native) => native === provider) ?? keyedBeside(provider);
@@ -53,7 +54,7 @@ const publishedEfforts = (provider: AgentProvider, modelId: string | undefined):
 export const reasoningOf = (provider: AgentProvider, modelId: string | undefined): ResolvedReasoning | undefined =>
     (providerModels.value[provider] ?? []).find((option) => option.value === modelId)?.reasoning;
 
-// The ladder before the thinking rule: an endpoint's declared tiers where its Reasoning field names any (none under
+// Every tier the model takes: an endpoint's declared tiers where its Reasoning field names any (none under
 // `omit`), else live catalog tiers when reported (a model's own row first, on any endpoint), else the floor. A key's model reads its own endpoint's catalog first,
 // then the same model's row on the sign-in it sits beside, then that sign-in's floor. An inherit profile with no list
 // leaves all of that as it was, a vendor key's inherited ladder included.
@@ -69,23 +70,36 @@ const ladderOf = (provider: AgentProvider, modelId: string | undefined, runtime:
     return own ?? (owner === undefined ? [] : (publishedEfforts(owner, modelId) ?? floorFor(owner)));
 };
 
-// Reasoning levels for a provider+model on the loop that runs it, weakest first. `thinking` undefined is a third state
-// (unpinned, not off); empty for an ACP agent and for an endpoint no vendor owns and no Reasoning field profiles. A tier
-// the loop cannot put on the wire is never offered: the Claude Code loop has no spelling for `minimal` or `ultra`.
+// Reasoning levels for a provider+model on the loop that runs it, weakest first; empty for an ACP agent and for an
+// endpoint no vendor owns and no Reasoning field profiles. A tier the loop cannot put on the wire is never offered: the
+// Claude Code loop has no spelling for `minimal` or `ultra`.
 export const effortsFor = (
     provider: AgentProvider,
     modelId: string | undefined,
-    thinking: boolean | undefined,
     harness: AgentHarness = `native`,
 ): CatalogOption[] => {
     const runtime = capabilitiesOf(provider, harness).runtime;
     const sendable = runtimeEfforts(runtime);
-    const owner = ladderOwner(provider);
     return ladderOf(provider, modelId, runtime)
         .filter((value) => sendable === undefined || sendable.includes(value))
-        .filter((value) => owner === undefined || effortAllowed(value, owner, thinking))
         .map((value) => ({ label: EFFORT_LABELS[value]?.() ?? value, value }));
 };
+
+// Whether the model thinks whatever a turn asks, as its own row says or its row on the sign-in a key sits beside: no
+// switch is drawn for one, and a stored "off" is not what it does.
+export const alwaysThinks = (provider: AgentProvider, modelId: string | undefined): boolean =>
+    [provider, ladderOwner(provider)].some(
+        (id) => id !== undefined && (providerModels.value[id] ?? []).find((option) => option.value === modelId)?.alwaysThinks === true,
+    );
+
+// Whether a turn on this selection thinks, as its switch stands and as the model and the tier have it: undefined where
+// nothing has said.
+export const thinkingInForce = (
+    provider: AgentProvider,
+    modelId: string | undefined,
+    effort: string | undefined,
+    thinking: boolean | undefined,
+): boolean | undefined => (alwaysThinks(provider, modelId) ? true : sendableThinking(effort, thinking));
 
 // The tier a selection actually runs at: the pick itself if offered, else the strongest weaker tier the model has (or
 // its weakest). An off-scale effort lights no segment and sends a tier the runtime never accepted.
@@ -93,10 +107,9 @@ export const clampEffort = (
     effort: string,
     provider: AgentProvider,
     modelId: string | undefined,
-    thinking: boolean | undefined,
     harness: AgentHarness = `native`,
 ): string => {
-    const offered = effortsFor(provider, modelId, thinking, harness).map((option) => option.value);
+    const offered = effortsFor(provider, modelId, harness).map((option) => option.value);
     if (offered.length === 0 || offered.includes(effort)) {
         return effort;
     }
@@ -116,14 +129,13 @@ export const effortLabelOf = (
     effort: string | undefined,
     provider: AgentProvider,
     modelId: string | undefined,
-    thinking: boolean | undefined,
     harness: AgentHarness = `native`,
 ): string | undefined => {
     if (effort === undefined || effort === ``) {
         return undefined;
     }
-    const running = clampEffort(effort, provider, modelId, thinking, harness);
-    return effortsFor(provider, modelId, thinking, harness).find((option) => option.value === running)?.label ?? running;
+    const running = clampEffort(effort, provider, modelId, harness);
+    return effortsFor(provider, modelId, harness).find((option) => option.value === running)?.label ?? running;
 };
 
 // Where a selection's tier sits on its model's ladder, by the same clamp as its label: the rung the composer's meter
@@ -132,13 +144,12 @@ export const effortRungOf = (
     effort: string | undefined,
     provider: AgentProvider,
     modelId: string | undefined,
-    thinking: boolean | undefined,
     harness: AgentHarness = `native`,
 ): { readonly rung: number; readonly rungs: number } | undefined => {
     if (effort === undefined || effort === ``) {
         return undefined;
     }
-    const ladder = effortsFor(provider, modelId, thinking, harness);
-    const rung = ladder.findIndex((option) => option.value === clampEffort(effort, provider, modelId, thinking, harness));
+    const ladder = effortsFor(provider, modelId, harness);
+    const rung = ladder.findIndex((option) => option.value === clampEffort(effort, provider, modelId, harness));
     return rung === -1 ? undefined : { rung, rungs: ladder.length };
 };

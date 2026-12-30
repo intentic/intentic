@@ -23,11 +23,11 @@ export interface ChildRunLook {
 }
 
 export const childRunLook = (run: ChildRun): ChildRunLook => {
-    const ladder = effortRungOf(run.effort, run.provider, run.model, run.thinking, run.harness);
+    const ladder = effortRungOf(run.effort, run.provider, run.model, run.harness);
     return {
         model: shortModelLabel(modelLabelFor(run.provider, run.model)),
         rungs: ladder === undefined ? [] : Array.from({ length: ladder.rungs }, (_, index) => (index <= ladder.rung ? effortRungFill(index, ladder.rungs) : undefined)),
-        tier: effortLabelOf(run.effort, run.provider, run.model, run.thinking, run.harness),
+        tier: effortLabelOf(run.effort, run.provider, run.model, run.harness),
         fast: run.fast === true,
     };
 };

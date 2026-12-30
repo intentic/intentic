@@ -58,9 +58,9 @@ const modelNamed = (words: string, view: ConversationView): PickerEntry | undefi
 const EFFORT_DEFAULT = `default`;
 
 // What clearing the effort leaves the next turn on: the endpoint's declared default where its Reasoning field names one.
-const effortClearedNote = (provider: AgentProvider, model: string, thinking: boolean | undefined, harness: AgentHarness): string => {
+const effortClearedNote = (provider: AgentProvider, model: string, harness: AgentHarness): string => {
     const declared = reasoningOf(provider, model)?.defaultEffort;
-    const label = declared === undefined ? undefined : (effortsFor(provider, model, thinking, harness).find((option) => option.value === declared)?.label ?? declared);
+    const label = declared === undefined ? undefined : (effortsFor(provider, model, harness).find((option) => option.value === declared)?.label ?? declared);
     return label === undefined ? t(`chat.slashCommands.effortDefault`) : t(`chat.slashCommands.effortDefaultDeclared`, { level: label });
 };
 
@@ -100,13 +100,13 @@ const answersOf = (
             return note(typed, t(`chat.slashCommands.modelSet`, { model: entry.label }));
         },
         effort: (args: string, typed: string): CommandResult | undefined => {
-            const { provider, model, harness, thinking, auto, capabilities } = selection();
+            const { provider, model, harness, auto, capabilities } = selection();
             // Before the levels: a stale explicit effort on a model with no ladder is exactly what this clears.
             if (args.toLowerCase() === EFFORT_DEFAULT) {
                 selection().apply({ kind: `setEffort`, effort: `` });
-                return note(typed, effortClearedNote(provider.value, model.value, thinking.value, harness.value));
+                return note(typed, effortClearedNote(provider.value, model.value, harness.value));
             }
-            const levels = auto.value || !capabilities.value.effort ? [] : effortsFor(provider.value, model.value, thinking.value, harness.value);
+            const levels = auto.value || !capabilities.value.effort ? [] : effortsFor(provider.value, model.value, harness.value);
             if (levels.length === 0) {
                 return note(typed, auto.value || !capabilities.value.effort ? t(`chat.slashCommands.noEffort`) : noLevelsNote(provider.value, model.value), `warning`);
             }

@@ -26,11 +26,11 @@ export interface ProviderTraits {
     // Its models' weights are published (GLM, Kimi): a hosted open-weight model, which runs on the standard harness
     // profile rather than the full one (models/harness/harness-profile.ts).
     readonly openWeight: boolean;
-    // The reasoning ladder its models climb before a catalog says otherwise. `anthropic` claims `max` in the floor, and its
-    // API refuses `max` with thinking explicitly off. `published` has no floor: a model takes a level only where its
+    // The reasoning ladder its models climb before a catalog says otherwise. `anthropic` claims `max` in the floor.
+    // `published` has no floor: a model takes a level only where its
     // catalog row lists one, and a level picked for any other reaches no request.
     readonly effortScale: "anthropic" | "standard" | "published";
-    // It publishes an extended-thinking switch a person may turn off.
+    // It publishes an extended-thinking switch a person may turn off, on the models that take one (Model.alwaysThinks).
     readonly thinkingToggle: boolean;
     // An account its organisation switched off stays marked until a turn answers on it or a person presses to measure it
     // again, so words waiting for it have an end somebody can bring.

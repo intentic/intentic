@@ -81,6 +81,7 @@ const optionOf = (entry: ProcedureOutput<`providers.models`>[`models`][number]):
         label: entry.label,
         value: entry.id,
         ...(entry.efforts !== undefined ? { efforts: entry.efforts } : {}),
+        ...(entry.alwaysThinks !== undefined ? { alwaysThinks: entry.alwaysThinks } : {}),
         ...(entry.description !== undefined ? { description: entry.description } : {}),
         ...(entry.badges !== undefined ? { badges: entry.badges } : {}),
         ...(entry.foldedInto !== undefined ? { foldedInto: entry.foldedInto } : {}),

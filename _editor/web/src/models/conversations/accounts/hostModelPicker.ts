@@ -1,7 +1,7 @@
 import { sandboxShallowRef } from "@intentic/extension-api";
 import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
-import { sendableEffort } from "@intentic/sandbox-contract/models/agent-catalog";
+import { thinkingInForce } from "../../providers/effortScale";
 import { defaultPinRunSettings, type RunSettingsPatch } from "../../providers/pickerRunSettings";
 import { modelLabelFor } from "../../providers/providerCatalog";
 import { t } from "@intentic/ui/i18n";
@@ -87,7 +87,7 @@ export const commitModelPick = (resume?: FixResume): void => {
     if (pending === undefined) {
         return;
     }
-    const effort = sendableEffort(pending.effort, pending.thinking);
+    const { effort } = pending;
     settleModelPick({
         // Only a bar drawn over an attempt can name a verb; the answer says which one, or nothing, as the bar did.
         ...(resume !== undefined && pending.attempt !== undefined ? { resume } : {}),
@@ -97,7 +97,7 @@ export const commitModelPick = (resume?: FixResume): void => {
         ...(pending.account !== undefined ? { account: pending.account } : {}),
         ...(pending.harness !== undefined ? { harness: pending.harness } : {}),
         ...(effort === undefined || effort === `` ? {} : { effort }),
-        ...(pending.thinking !== undefined ? { thinking: pending.thinking } : {}),
+        ...(pending.thinking !== undefined ? { thinking: thinkingInForce(pending.provider, pending.model, effort, pending.thinking) } : {}),
         ...(pending.fast !== undefined ? { fast: pending.fast } : {}),
     });
 };

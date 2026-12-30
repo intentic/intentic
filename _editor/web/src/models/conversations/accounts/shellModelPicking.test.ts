@@ -77,8 +77,8 @@ test(`re-reading it never adds a second reader of the settings`, async () => {
     expect([afterFirst, afterFive]).toEqual([1, 1]);
 });
 
-// The run button shows the tier that will actually run: a pin with no chosen model takes it whole (turn-resume.ts),
-// but the daemon drops a Max pin with thinking off to `high` before sending (sendableEffort).
+// The run button shows the tier that will actually run: a pin with no chosen model takes it whole (turn-resume.ts), and a
+// Max pin thinks whatever it stored beside it (sendableThinking).
 const pinned = (pin: ModelPin): void => {
     // Needs a credentialed account for the pin's provider, or the chain drops it (same as the daemon's resolver).
     providerAccounts.value = { ...providerAccounts.value, claude: [{ id: `acc`, label: `Claude` }] as never };
@@ -102,12 +102,12 @@ test(`the standing choice keeps the pinned top tier, and names it`, () => {
     });
 });
 
-test(`the standing choice names the tier the run will actually use when the pin refuses its own`, () => {
+test(`the standing choice keeps a Max pin on Max, thinking, whatever it stored of thinking`, () => {
     pinned({ provider: `claude`, model: `claude-sonnet-4-6`, effort: `max`, thinking: false });
 
     const choice = agentRunChoice(ROLE);
 
-    expect({ effort: choice.effort, effortLabel: choice.effortLabel }).toEqual({ effort: `high`, effortLabel: `High` });
+    expect({ effort: choice.effort, effortLabel: choice.effortLabel, thinking: choice.thinking }).toEqual({ effort: `max`, effortLabel: `Max`, thinking: true });
 });
 
 /* A run entry carries every setting selected by its picker. */

@@ -97,8 +97,8 @@ const named = (selection: {
 }): PickedModel => {
     const { provider, model, account, effort, thinking, fast } = selection;
     const harness = selection.harness as AgentHarness | undefined;
-    const effortLabel = effortLabelOf(effort, provider, model, thinking, harness);
-    const ladder = effortRungOf(effort, provider, model, thinking, harness);
+    const effortLabel = effortLabelOf(effort, provider, model, harness);
+    const ladder = effortRungOf(effort, provider, model, harness);
     return {
         provider,
         model,

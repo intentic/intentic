@@ -17,6 +17,7 @@ type Discover = NonNullable<NonNullable<Parameters<typeof createClaudeCatalog>[4
 interface Row {
     readonly id: string;
     readonly display_name: string;
+    readonly capabilities?: unknown;
 }
 
 // Fails the way an unreachable or unauthenticated CLI does.
@@ -100,6 +101,38 @@ test("offers the REST catalog's versioned models, dressed in what only the tier 
     expect(served.default).toBe(FABLE.id);
     // Written through whole, so the next offline start still has it.
     expect(await restarted()).toEqual(served.models);
+});
+
+const supports = (...names: readonly string[]) => Object.fromEntries(names.map((name) => [name, { supported: true }]));
+// A row as /v1/models sends it: every level said, and thinking's spellings, one of which may turn it off.
+const capable = (efforts: readonly string[], off: { readonly disabled: boolean; readonly between_tools: boolean }) => ({
+    batch: { supported: true },
+    effort: { supported: true, xhigh: null, ...supports(...efforts) },
+    thinking: { supported: true, types: { adaptive: { supported: true }, disabled: { supported: off.disabled }, between_tools: { supported: off.between_tools } } },
+});
+
+/* The alias speaks for its tier's newest version, so every older row wore that version's ladder, and no row said its model
+   cannot stop thinking: the composer drew a switch the model ignored, and took Max away for it (2026-12-30). */
+test("takes each model's own efforts and whether it can stop thinking from its REST row, before any alias", async () => {
+    const every = ["low", "medium", "high", "xhigh", "max"];
+    const models = await modelsOf({
+        cli: cliSays({ ...OPUS_ALIAS, efforts: every }, FABLE),
+        rest: restSays(
+            { id: "claude-opus-5-6", display_name: "Claude Opus 5.6", capabilities: capable(every, { disabled: false, between_tools: false }) },
+            { id: "claude-sonnet-5-5", display_name: "Claude Sonnet 5.5", capabilities: capable(every, { disabled: false, between_tools: true }) },
+            { id: "claude-opus-4-6", display_name: "Claude Opus 4.6", capabilities: capable(["low", "medium", "high", "max"], { disabled: true, between_tools: false }) },
+            { id: "claude-fable-5-1", display_name: "Claude Fable 5.1", capabilities: capable(every, { disabled: false, between_tools: false }) },
+            // A shape this build does not know costs the row its facts, never the catalog its row.
+            { id: "claude-opus-4-8", display_name: "Claude Opus 4.8", capabilities: { effort: "all of them" } },
+        ),
+    });
+    expect(models).toEqual([
+        { ...FABLE, efforts: every, alwaysThinks: true },
+        { id: "claude-opus-5-6", label: "Claude Opus 5.6", efforts: every, alwaysThinks: true, badges: ["reasoning"] },
+        { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", efforts: every },
+        { id: "claude-opus-4-6", label: "Claude Opus 4.6", efforts: ["low", "medium", "high", "max"], badges: ["reasoning"] },
+        { id: "claude-opus-4-8", label: "Claude Opus 4.8", efforts: every, badges: ["reasoning"] },
+    ]);
 });
 
 test("serves the REST catalog alone when the CLI is unreachable, and says why the efforts are gone", async () => {

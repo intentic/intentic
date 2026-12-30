@@ -1204,7 +1204,7 @@ describe(`per-tab turn settings`, () => {
     });
 
     // `max` effort requires thinking on; restore clamps invalid pairs the same way the constructor does.
-    it(`clamps a restored effort the tab's provider can no longer run`, () => {
+    const restoredAt = (effort: string): void => {
         storage.set(
             `intentic.chatTabs.sb1`,
             JSON.stringify({
@@ -1215,7 +1215,7 @@ describe(`per-tab turn settings`, () => {
                         isolated: true,
                         draft: `x`,
                         provider: `claude`,
-                        effort: `max`,
+                        effort,
                         thinking: false,
                         fast: false,
                         attachments: [],
@@ -1223,10 +1223,19 @@ describe(`per-tab turn settings`, () => {
                 ],
             }),
         );
-
         resetSandboxScope();
+    };
 
-        expect(useChat().effort.value).toBe(`xhigh`);
+    it(`clamps a restored effort the tab's provider can no longer run`, () => {
+        restoredAt(`ultra`);
+
+        expect(useChat().effort.value).toBe(`max`);
+    });
+
+    it(`keeps a restored Max stored with thinking off, and thinks at it`, () => {
+        restoredAt(`max`);
+
+        expect({ effort: useChat().effort.value, thinking: useChat().thinking.value }).toEqual({ effort: `max`, thinking: true });
     });
 });
 

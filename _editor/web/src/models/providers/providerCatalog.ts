@@ -28,6 +28,8 @@ import { NATIVE_PROVIDERS, type NativeProvider, PROVIDER_SPECS } from "@intentic
 // (id-only rows render label-only).
 export interface ModelOption extends CatalogOption {
     readonly efforts?: readonly string[];
+    // The model cannot be asked to answer without thinking, by its provider's own word; absent, nothing has said so.
+    readonly alwaysThinks?: boolean;
     readonly description?: string;
     readonly badges?: readonly ModelBadge[];
     // Set where the model may write one-shot jobs (commit messages, titles) and never run a chat turn, and why.

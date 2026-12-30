@@ -207,6 +207,21 @@ describe(`a seeded model, once a catalog answers`, () => {
 });
 
 describe(`the settings`, () => {
+    // Max is refused with thinking off, so the two are one choice and the last press makes it, for the next new chat too.
+    it(`switches thinking on with Max, leaves Max with thinking off, and moves neither for any other tier`, () => {
+        const off = { ...SEEDED, effortPick: `xhigh`, thinking: false };
+        const maxed = reduceSelection(off, { kind: `setEffort`, effort: `max` }, WORLD);
+        expect([maxed.selection.effortPick, maxed.selection.thinking]).toEqual([`max`, true]);
+        expect(maxed.effects.defaults).toEqual({ effort: `max`, thinking: true });
+
+        const quiet = reduceSelection(maxed.selection, { kind: `setThinking`, thinking: false }, WORLD);
+        expect([quiet.selection.effortPick, quiet.selection.thinking]).toEqual([`high`, false]);
+        expect(quiet.effects).toEqual({ defaults: { effort: `high`, thinking: false }, tell: true });
+
+        expect(reduceSelection(off, { kind: `setEffort`, effort: `low` }, WORLD).effects.defaults).toEqual({ effort: `low` });
+        expect(reduceSelection(off, { kind: `setThinking`, thinking: true }, WORLD).effects).toEqual({ defaults: { thinking: true } });
+    });
+
     it(`takes an account while a card waits, owing the divider to the settle, and tells the sandbox`, () => {
         expect(reduceSelection(SEEDED, { kind: `selectAccount`, account: `second` }, PARKED)).toEqual({
             selection: { ...SEEDED, pickedAccount: `second`, switchedMidTurn: true },

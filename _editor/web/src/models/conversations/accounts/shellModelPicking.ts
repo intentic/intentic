@@ -1,10 +1,9 @@
 import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
-import { sendableEffort } from "@intentic/sandbox-contract/models/agent-catalog";
 import { type AgentRunAllowance, type AgentRunChoice, type ModelPicking, NEW_CHAT_RUN } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import { computed, type ComputedRef, effectScope } from "vue";
-import { effortLabelOf } from "../../providers/effortScale";
+import { effortLabelOf, thinkingInForce } from "../../providers/effortScale";
 import { type RoleModel, useRoleModel } from "../../providers/roleModel";
 import { requestModelPick } from "./hostModelPicker";
 import { modelLabelFor } from "../../providers/providerCatalog";
@@ -28,7 +27,7 @@ const namedChoice = (selection: {
     readonly resume?: FixResume | undefined;
 }): AgentRunChoice => {
     const { provider, model, account, harness, effort, thinking, fast, resume } = selection;
-    const label = effortLabelOf(effort, provider, model, thinking, harness);
+    const label = effortLabelOf(effort, provider, model, harness);
     return {
         provider,
         model,
@@ -39,7 +38,7 @@ const namedChoice = (selection: {
         ...(harness !== undefined ? { harness } : {}),
         ...(effort === undefined || effort === `` ? {} : { effort }),
         ...(label === undefined ? {} : { effortLabel: label }),
-        ...(thinking !== undefined ? { thinking } : {}),
+        ...(thinking !== undefined ? { thinking: thinkingInForce(provider, model, effort, thinking) } : {}),
         ...(fast !== undefined ? { fast } : {}),
     };
 };
@@ -63,8 +62,7 @@ const roleModel = (role: string): RoleModel => {
 // Standing model for one job; falls back to the model a new chat would open on (the remembered pick, resolved against
 // what can run) when the job's pin list is empty or its role is unknown to this build: a run starts a conversation of
 // its own, so the open chat's model says nothing about it. A surface that sends this along with its press (Pipelines'
-// Fix) gets it run by a sandbox with no pin. Effort follows the pin's own thinking via sendableEffort
-// (turn-resume.ts): a Max pin with thinking off reads as High, not Max.
+// Fix) gets it run by a sandbox with no pin.
 const standingChoice = (role: string): AgentRunChoice => {
     const head = roleModel(role).choice.value;
 /* THE CHAT FLOOR CONTRIBUTES ITS MODEL AND NOTHING ELSE. */
@@ -76,7 +74,7 @@ const standingChoice = (role: string): AgentRunChoice => {
     return namedChoice({
         provider: head.provider,
         model: head.model,
-        effort: sendableEffort(head.effort, head.thinking),
+        effort: head.effort,
         harness: head.harness,
         thinking: head.thinking,
         fast: head.fast,
@@ -87,13 +85,12 @@ const standingChoice = (role: string): AgentRunChoice => {
 // the very chat New agent would, so it says what that one's composer would. On Auto it names no model, as the composer does.
 const newChatChoice = (): AgentRunChoice => {
     const provider = rememberedProviderFor();
-    const thinking = turnDefaults.thinking.value;
     const choice = namedChoice({
         provider,
         model: rememberedModelFor(provider),
         harness: rememberedHarnessFor(provider),
-        effort: sendableEffort(turnDefaults.effort.value, thinking),
-        thinking,
+        effort: turnDefaults.effort.value,
+        thinking: turnDefaults.thinking.value,
     });
     return turnDefaults.auto.value ? { ...choice, label: t(`chat.words.autoLabel`), effortLabel: undefined, auto: true } : choice;
 };

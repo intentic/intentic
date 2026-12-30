@@ -81,7 +81,7 @@ export const usePeekFigures = (
     };
 
     const runs = (agent: FleetAgent): Figure[] => {
-        const run = runLook(agent.provider, agent.model, agent.effort, agent.thinking);
+        const run = runLook(agent.provider, agent.model, agent.effort);
         const model = shortModelLabel(run?.model ?? providerLabel(agent.provider));
         const effort = run?.effort?.label;
         const { own, badge = keyBadge(apiKeyName(agent.provider)) } = sessionLogin(providerAccounts.value[agent.provider] ?? [], agent.account, whose.value);

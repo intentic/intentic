@@ -21,9 +21,9 @@ const { pin, mark = false } = defineProps<{ pin: ModelPin; mark?: boolean }>();
 const model = computed(() => shortModelLabel(modelLabelFor(pin.provider, pin.model)));
 // Only what the run honours: a stored tier the provider does not take is not drawn (pickerRunSettings.ts).
 const run = computed(() => honoredPinKnobs(pin));
-const ladder = computed(() => effortRungOf(run.value.effort, pin.provider, pin.model, run.value.thinking, pin.harness));
-const rungs = computed(() => ladder.value?.rungs ?? effortsFor(pin.provider, pin.model, run.value.thinking, pin.harness).length);
-const tier = computed(() => effortLabelOf(run.value.effort, pin.provider, pin.model, run.value.thinking, pin.harness));
+const ladder = computed(() => effortRungOf(run.value.effort, pin.provider, pin.model, pin.harness));
+const rungs = computed(() => ladder.value?.rungs ?? effortsFor(pin.provider, pin.model, pin.harness).length);
+const tier = computed(() => effortLabelOf(run.value.effort, pin.provider, pin.model, pin.harness));
 const described = computed(() => describePin(pin, pin.model));
 const missing = computed(() => {
     if (described.value.ready) {

@@ -1,3 +1,4 @@
+import { effortWithoutThinking, sendableThinking } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { AgentHarness, AgentProvider, ModelPin, PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { isAutoPick } from "../accounts/modelPickerState";
@@ -468,9 +469,18 @@ const REDUCERS: Reducers = {
         return model === selection.model || model === `` ? unchanged(selection) : { selection: { ...selection, model }, effects: {} };
     },
     // The PICK, not always the effort in force: the effort a turn runs at is this clamped to the model's scale.
-    setEffort: (selection, { effort }) => ({ selection: { ...selection, effortPick: effort }, effects: { defaults: { effort }, tell: true } }),
-    // No clamp: turning thinking off invalidates a `max` pick, but the effort in force already reads thinking.
-    setThinking: (selection, { thinking }) => ({ selection: { ...selection, thinking }, effects: { defaults: { thinking } } }),
+    // A tier that runs only with thinking switches it on, for the next new chat too.
+    setEffort: (selection, { effort }) => {
+        const thinks = sendableThinking(effort, selection.thinking) === true && !selection.thinking ? { thinking: true } : {};
+        return { selection: { ...selection, effortPick: effort, ...thinks }, effects: { defaults: { effort, ...thinks }, tell: true } };
+    },
+    // And switching thinking off leaves such a tier for one that runs without it.
+    setThinking: (selection, { thinking }) => {
+        const effort = thinking ? selection.effortPick : effortWithoutThinking(selection.effortPick);
+        return effort === selection.effortPick
+            ? { selection: { ...selection, thinking }, effects: { defaults: { thinking } } }
+            : { selection: { ...selection, thinking, effortPick: effort }, effects: { defaults: { thinking, effort }, tell: true } };
+    },
     // Never a default (see `fast`); the last answer described a turn run under the old setting.
     setFast: (selection, { fast }) => ({ selection: { ...selection, fast }, effects: { fastStale: true } }),
     setAuto: (selection, { auto }, world) => setAuto(selection, auto, world),

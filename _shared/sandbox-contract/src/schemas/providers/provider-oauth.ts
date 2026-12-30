@@ -209,6 +209,13 @@ export const ModelSchema = z.object({
     label: z.string().describe("What to call it on screen."),
     acceptsImages: z.boolean().optional().describe("Whether the model accepts image input, where the server says."),
     efforts: z.array(z.string()).optional().describe("The thinking levels it accepts, where the provider says. Empty means use your own defaults."),
+    // Only a positive answer sets it, so a provider that says nothing keeps its switch.
+    alwaysThinks: z
+        .boolean()
+        .optional()
+        .describe(
+            "Set where the provider says this model cannot be asked to answer without thinking: it thinks whatever a turn says, so no switch for it is offered. Absent means nothing has said so.",
+        ),
     description: z
         .string()
         .optional()

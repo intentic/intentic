@@ -42,7 +42,7 @@ const props = withDefaults(
     { effortRow: true, settings: true, loopChoosable: true, loopLocked: false, fastNotice: undefined },
 );
 
-const { efforts, level, thinkingOn, thinkingOffered, fastOffered, directOnlyHint } = usePickerRunSettings(
+const { efforts, level, thinkingOn, thinkingOffered, effortPicked, thinkingPicked, fastOffered, directOnlyHint } = usePickerRunSettings(
     toRef(props, `provider`),
     toRef(props, `model`),
     toRef(props, `harness`),
@@ -62,7 +62,7 @@ const chipsShown = computed(() => props.settings && (thinkingOffered.value || fa
         <!-- REASONING EFFORT, the app's own meter, the same control the composer draws beside its model pill. -->
         <SectionHeader v-if="effortShown" :label="t(`chat.words.reasoningEffort`)" density="dense">
             <template #actions>
-                <EffortMeter :efforts="efforts" :effort="level" class="shrink-0" @pick="emit(`update`, { effort: $event })" />
+                <EffortMeter :efforts="efforts" :effort="level" class="shrink-0" @pick="emit(`update`, effortPicked($event))" />
             </template>
         </SectionHeader>
 
@@ -82,7 +82,7 @@ const chipsShown = computed(() => props.settings && (thinkingOffered.value || fa
             <div v-if="chipsShown" class="ml-auto flex flex-wrap items-center justify-end gap-x-4 gap-y-1.5">
                 <label v-if="thinkingOffered" class="flex cursor-pointer items-center gap-2 text-2xs text-muted transition-colors hover:text-content max-md:min-h-11">
                     <span data-switch-name>{{ t(`chat.pickerRunSettings.extendedThinking`) }}</span>
-                    <ToggleSwitch class="ui-switch-xs shrink-0" :model-value="thinkingOn" @update:model-value="(on: boolean) => emit(`update`, { thinking: on })" />
+                    <ToggleSwitch class="ui-switch-xs shrink-0" :model-value="thinkingOn" @update:model-value="(on: boolean) => emit(`update`, thinkingPicked(on))" />
                 </label>
                 <label
                     v-if="fastOffered"

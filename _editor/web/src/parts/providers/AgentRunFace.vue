@@ -20,7 +20,7 @@ const auto = computed(() => choice.auto === true);
 const harness = computed(() => AgentHarnessSchema.safeParse(choice.harness).data ?? `native`);
 const named = computed(() => choice.model !== `` && (!accessKnown.value || providerReadyOn(choice.provider, runningHarness(choice.provider, harness.value))));
 const tier = computed(() => modelTierOf(choice.provider, choice.model));
-const ladder = computed(() => effortRungOf(choice.effort, choice.provider, choice.model, choice.thinking, harness.value));
+const ladder = computed(() => effortRungOf(choice.effort, choice.provider, choice.model, harness.value));
 </script>
 
 <template>

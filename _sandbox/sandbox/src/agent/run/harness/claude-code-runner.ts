@@ -23,7 +23,7 @@ import type { RequestDocument } from "@intentic/sandbox-contract/events/requests
 import { DEFAULT_SAFETY_POLICY } from "@intentic/sandbox-contract/policy/safety-policy";
 import { documentOf, isPlanDocumentPath } from "@intentic/sandbox-contract/text/documents";
 import type { PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
-import { sendableEffort, sendableThinking } from "@intentic/sandbox-contract/models/agent-catalog";
+import { sendableThinking } from "@intentic/sandbox-contract/models/agent-catalog";
 import { join, normalize } from "node:path";
 import { claudeStatePath } from "../../../sessions/session-store.js";
 import { daemonMountNs, handoffDirOf, type IsolationAnchor, ownWorktree, TMUX_NS_ENV } from "../../../conversations/worktrees/isolation.js";
@@ -354,12 +354,12 @@ const runtimeSpawn =
 // sends through the gateway instead, which spends the account's current token in place of that one
 // (privacy/gateway/current-credential.ts), so a rotation never refuses the turn.
 
-// Effort and thinking are set together since the API only accepts certain combinations; sendableThinking/sendableEffort
-// make the tier explicit even for a max turn with no thinking set.
+// Effort and thinking are set together since the API only accepts certain combinations: a max turn thinks, whatever the
+// turn says of it (sendableThinking).
 const reasoningOptions = (request: HarnessRequest): { effort?: EffortLevel; thinking?: { type: "adaptive" | "disabled" } } => {
     const thinking = sendableThinking(request.spec.effort, request.spec.thinking);
     return {
-        ...opt("effort", sendableEffort(request.spec.effort, request.spec.thinking) as EffortLevel | undefined),
+        ...opt("effort", request.spec.effort as EffortLevel | undefined),
         ...opt("thinking", thinking === undefined ? undefined : { type: thinking ? ("adaptive" as const) : ("disabled" as const) }),
     };
 };
