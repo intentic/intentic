@@ -17,7 +17,7 @@ CRYPTSETUP = os.environ.get("CRYPTSETUP", "cryptsetup")
 work, images = pathlib.Path(sys.argv[1]).resolve(), pathlib.Path(sys.argv[2]).resolve()
 work.mkdir(parents=True, exist_ok=True)
 numbers = {}
-for tool, given in ("wpa_cli", "WPA_CLI"), ("router", "STUCK_ROUTER"), ("pad", "TEST_PAD"):
+for tool, given in ("wpa_cli", "WPA_CLI"), ("router", "STUCK_ROUTER"), ("pad", "TEST_PAD"), ("card", "TEST_CARD"):
     if given in os.environ:
         (images / "tools").mkdir(exist_ok=True)
         # make-images.sh left one here already, read-only as the Nix store has it, which only root could write over.
@@ -1398,6 +1398,38 @@ def test_desktop():
             vm.until("grep -qx tty1 /sys/class/tty/tty0/active", 10)
             assert key not in screen(vm, 2) and json.loads(asked("status --json"))["keyOnPaper"] is True
             drawn(vm)
+            # Whoever has the graphics card can read what is on the screen, and nobody has it as the terminals switch. A program
+            # that is after it gets nothing to read, and the session gets it back.
+            vm.run(f"cd /var/tmp && wget -q {served()}/tools/card && chmod 755 card && " + owner("(setsid /var/tmp/card > /var/tmp/card.said 2>&1 &)"))
+            vm.until("grep -q wants /var/tmp/card.said", 10)
+            # Nor do the keys keep it there that switch terminals or hold what one shows.
+            for keys in (), (("ctrl", "alt", "f1"), ("ctrl", "s")), (("scroll_lock",),):
+                assert "on this machine's own screen" in asked("recovery show --json")
+                shows(vm, key, terminal=2)
+                for each in keys:
+                    person.press(vm, *each)
+                time.sleep(1)
+                assert vm.run("cat /sys/class/tty/tty0/active") == "tty2"
+                vm.type("\n")
+                vm.until("grep -qx tty1 /sys/class/tty/tty0/active", 10)
+                vm.until(f"""{SWAY} -t get_outputs -r | grep -q '"active": true'""", 10)
+            assert vm.run("pkill -x /var/tmp/card && cat /var/tmp/card.said && rm /var/tmp/card*") == "wants it"
+            drawn(vm)
+            # A session that lets go of the screen only long after nobody waits for the key any more has it back all the same.
+            vm.run("pkill -STOP /seatd")
+            said = asked("recovery show --json")
+            assert "could not show it" in said, said
+            time.sleep(10)
+            assert vm.run("cat /sys/class/tty/tty0/active; pkill -CONT /seatd") == "tty1"
+            time.sleep(3)
+            assert vm.run("cat /sys/class/tty/tty0/active") == "tty1" and key not in screen(vm, 2)
+            vm.until(f"""{SWAY} -t get_outputs -r | grep -q '"active": true'""", 10)
+            drawn(vm)
+            assert "on this machine's own screen" in asked("recovery show --json")
+            shows(vm, key, terminal=2)
+            vm.type("\n")
+            vm.until("grep -qx tty1 /sys/class/tty/tty0/active", 10)
+            drawn(vm)
             # A sandbox is still to come, for whoever signs in first.
             own = json.loads(asked("own-sandbox status --json"))
             assert own["wanted"] and own["of"] is None and re.fullmatch("[0-9a-f-]{36}", own["computer"]["request"]) and own["computer"]["name"], own
@@ -1795,8 +1827,8 @@ def sealed(vm):
     # This is not the session, and nor is what an agent runs on the machine.
     for _ in range(10):
         said = vm.run(owner("curl -sS --http0.9 --max-time 5 --unix-socket /run/os/browser.sock http://os/") + " 2>&1", check=False)
-        # It is refused before it has asked, and curl reads nothing of that when it is still sending.
-        if "Broken pipe" not in said:
+        # It is refused before it has asked, and curl reads nothing of that when it is still sending, or not yet done connecting.
+        if "Broken pipe" not in said and "Could not connect" not in said:
             break
     assert "only the app on this screen starts the browser" in said, said
 
@@ -1822,12 +1854,16 @@ def test_vault():
             first = page.wait("owner", "kept", timeout=60)
             assert all(first), first
             time.sleep(35)
-            # As it was on a PC of before: everything in the home, and the owner's.
-            vm.run(f"pkill -STOP -f '[b]rowser-engine/intentic-browser'; cp -a {VAULT} {KEPT} && chown -R intentic {KEPT} && rm -rf /var/lib/os/browser/profile /var/lib/os/browser/used", 60)
+            # As it was on a PC of before: everything in the home, and the owner's. What is this PC's is in its place already, and
+            # newer, and once it was on the way there before.
+            vm.run(f"pkill -STOP -f '[b]rowser-engine/intentic-browser'; cp -a {VAULT} {KEPT} && mkdir -p {KEPT}/files && echo old > {KEPT}/files/mark && chown -R intentic {KEPT} && "
+                   f"cd /var/lib/os/browser && mkdir -p profile.new/files && echo half > profile.new/files/mark && echo half > profile.new/half && find profile -mindepth 1 -maxdepth 1 -exec rm -rf {{}} + && "
+                   f"mkdir profile/files && echo new > profile/files/mark && chown -R browser profile/files && rm -f used", 60)
             vm.run("pkill -9 -f '[b]wrap --unshare-user'")
             vm.until(f"test -e {VAULT}/Default && pgrep -f '[b]rowser-engine/intentic-browser'", 60)
             assert vm.run(f"stat -c %U {VAULT} {VAULT}/Default").split() == ["browser"] * 2
             assert vm.run(f"stat -c %U {KEPT}/Default") == "intentic", "the system of before may still want it"
+            assert vm.run(f"cat {VAULT}/files/mark; stat -c %U {VAULT}/files/mark; ls -d {VAULT}/half /var/lib/os/browser/profile.new 2> /dev/null || true").split() == ["new", "browser"]
             sealed(vm)
             page.seen.clear()
             opens(vm, page, "who=owner&keep=1")

@@ -297,7 +297,9 @@ priv fn has_begun() -> bool needs { Kernel } fails { std.os.Errno } {
 /// Makes the browser its folder: with what it had when it was the owner's program, or empty. Whole or not at all. The old
 /// one stays as it is, for the system of before, should this one be given up.
 priv fn move_in(was: Option<i32>) needs { Kernel } fails { std.os.Errno } {
-    let new = "$VAULT/profile.new"
+    let (own, new) = ("$VAULT/profile", "$VAULT/profile.new")
+    let is_made = is_there(own)?
+    if is_made && was is .None { return () }
     if exists(new) { let _ = ran_as_root("/usr/bin/rm", ["rm", "-rf", new.clone()])? }
     mkdir(new, 0o700)?
     chown(new, BROWSER, BROWSER)?
@@ -322,14 +324,17 @@ priv fn move_in(was: Option<i32>) needs { Kernel } fails { std.os.Errno } {
         for name in ["SingletonLock", "SingletonCookie", "SingletonSocket"] { let _ = try unlink("$new/$name") }
         say("browser", "what the browser kept is in its own account now")
     }
-    let _ = ran_as_root("/usr/bin/sync", ["sync"])?
-    if is_there("$VAULT/profile")? {
-        for name in STAYS { if is_there("$VAULT/profile/$name")? && !is_there("$new/$name")? { rename("$VAULT/profile/$name", "$new/$name")? } }
-        put_aside("profile")?
-    }
-    rename(new, "$VAULT/profile")?
-    // Only now it can prove itself with that.
+    // What is this PC's is newer than what came along. Both have it until the one is in the place of the other.
+    if is_made { for name in STAYS { if is_there("$own/$name")? {
+        if ran_as_root("/usr/bin/rm", ["rm", "-rf", "$new/$name"])? != 0 || ran_as_root("/usr/bin/cp", ["cp", "-a", "--reflink=auto", "$own/$name", "$new/"])? != 0 { fail std.os.Errno { code: EIO } }
+    } } }
+    // It is yet to prove itself with that.
     let _ = try unlink("$VAULT/used")
+    let _ = ran_as_root("/usr/bin/sync", ["sync"])?
+    if !is_made { rename(new, own)?; return () }
+    swap_names(new, own)?
+    sync_disk_of(VAULT)?
+    throw_away("profile.new")
 }
 
 pub fn ran_as_root(path: str, argv: Vec<str>) -> u64 needs { Kernel } fails { std.os.Errno } {

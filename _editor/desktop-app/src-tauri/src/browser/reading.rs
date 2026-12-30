@@ -169,7 +169,7 @@ impl Readings {
             return;
         };
         for file in files.flatten().map(|file| file.path()) {
-            // One being written is another name's yet.
+            // One being written is another name's yet, and one that was of no use (history.rs `read_or`) may be all there is of it.
             if !wanted.contains(&file) && file.extension().is_some_and(|kind| kind == "json") {
                 let _ = std::fs::remove_file(file);
             }
@@ -193,7 +193,7 @@ fn keep_on_disk(app: &AppHandle, url: &str, source: &Source) {
 
 fn on_disk(app: &AppHandle, url: &str) -> Option<Source> {
     let file = app.state::<Browser>().readings().file(url);
-    serde_json::from_slice(&std::fs::read(file).ok()?).ok()
+    super::history::read(&file)
 }
 
 /* A PAGE TURNED TO A DOCUMENT, AND BACK. */
@@ -554,12 +554,17 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("intentic-reading-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let readings = Readings::load(folder.clone());
+        let lost = readings
+            .file("https://a.test/")
+            .with_extension("json.unreadable-5");
+        std::fs::write(&lost, "{").unwrap();
         for url in ["https://a.test/", "https://b.test/"] {
             let bytes = serde_json::to_vec(&source(url)).unwrap();
             super::super::history::save(&readings.file(url), &bytes).unwrap();
         }
         readings.sweep(&HashSet::from(["https://b.test/#part".to_string()]));
         assert!(!readings.file("https://a.test/").exists());
+        assert!(lost.exists());
         let kept = std::fs::read(readings.file("https://b.test/")).unwrap();
         assert_eq!(
             serde_json::from_slice::<Source>(&kept).unwrap(),

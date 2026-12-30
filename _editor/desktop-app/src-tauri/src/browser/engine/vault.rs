@@ -9,8 +9,9 @@
 //! writes in that one until it ends, and says its name whenever it wants the browser started or a backup made, which the system
 //! does in that state and in no other. Where it cannot say, the browser does not start, and nothing of any state is touched.
 
-use super::super::{before_update, downloads, save, scripts::Scripts, Browser};
+use super::super::{before_update, downloads, save, Browser};
 use super::container;
+use crate::handed_setup::HandedSetups;
 use crate::onboarding::PREFETCH_RUNS;
 use crate::windows::{quit::quit_now, unsaved::unsaved_windows};
 use crate::{project, scripts};
@@ -575,7 +576,7 @@ fn settle_later(app: &AppHandle, folder: PathBuf) {
             std::thread::sleep(wait);
             wait = (wait * 2).min(AGAIN * 12);
             // It has to be up to end as it should, and somebody may be in the middle of something.
-            if app.try_state::<Scripts>().is_none() || may_end().is_err() {
+            if app.try_state::<HandedSetups>().is_none() || may_end().is_err() {
                 continue;
             }
             match settled(&folder, SAYS_WITHIN) {

@@ -152,6 +152,7 @@ const KEY_FOR_MS: u64 = 300_000
 /// on a server the owner's own.
 pub struct Aside {
     tty: i32
+    /// Every graphics card there is. Whoever has one sees all that its screen shows, and keeps others from showing anything.
     cards: Vec<i32> = []
     /// The terminal that was on the screen, and whether this one took its place.
     from: u64
@@ -162,46 +163,89 @@ pub struct Aside {
     keeper: Option<Forked> = .None
 }
 
-/// Shows a text there. `None` when it did not get onto the screen: there is none, or another is there already.
+/// Shows a text there. `None` when it did not get onto the screen for this machine's own eyes alone: there is none, another is
+/// there already, or a program has the card. The screen goes back when this process ends then: whoever asked is not to wait.
 pub fn step_aside(text: str) -> Option<Aside> needs { Kernel } {
     let alone = open_lock("screen", false) catch { std.os.Errno { .. } => return .None }
-    let tty = open("/dev/tty2", O_RDWR | O_NOCTTY, 0) catch { std.os.Errno { .. } => { close(alone); return .None } }
-    let a = Aside { tty, from: on_screen(), alone }
-    a.keeper = steps_back_after(a) catch { std.os.Errno { .. } => { close(tty); close(alone); return .None } }
+    let tty = open("/dev/tty2", O_RDWR | O_NOCTTY | O_NONBLOCK, 0) catch { std.os.Errno { .. } => { close(alone); return .None } }
+    let cards = all_cards() catch { std.os.Errno { .. } => { close(tty); close(alone); return .None } }
+    let from = on_screen(tty)
+    let a = Aside { tty, cards, from: if from == 0 || from == 2 { 1 } else { from }, alone }
+    a.keeper = steps_back_after(a) catch { std.os.Errno { .. } => { for fd in a.cards { close(fd) }; close(tty); close(alone); return .None } }
     forget_typed(tty)
-    show(tty, "\x1b[2J\x1b[H\n$text")
+    show(tty, EMPTY)
     // The session lets go of the screen and takes it back by itself, as it does for the keys that switch terminals.
     switch_terminal(tty, 2)
-    let until = now_ms() + 10_000
-    while on_screen() != 2 {
-        if now_ms() > until { step_back(a); return .None }
-        sleep_ms(2)
+    let began = now_ms()
+    let until = began + 8000
+    // A card that nobody has goes to the first program that opens it, so this one asks for it without a pause at first.
+    while !takes(a.cards) || !a.is_shown {
+        let now = now_ms()
+        if !a.is_shown && on_screen(tty) == 2 { a.is_shown = true; until = now + 2000 }
+        if now > until { return .None }
+        if now > began + 500 { sleep_ms(1) }
     }
-    if !gets_its_picture(tty) { step_back(a); return .None }
-    a.is_shown = true
+    // The keys that switch terminals do nothing until it is gone (VT_LOCKSWITCH): the session would be back without its card.
+    let _ = ioctl(tty, 0x560b, 0) catch { std.os.Errno { .. } => 0i64 }
+    if on_screen(tty) != 2 { step_back(a); return .None }
+    // KD_GRAPHICS, KD_TEXT: with that a terminal draws itself anew, though somebody has the card.
+    for mode in [1u64, 0] { let _ = ioctl(tty, 0x4b3a, mode) catch { std.os.Errno { .. } => 0i64 } }
     // Only one that is on the screen takes another font.
     dress(tty)
     show(tty, "\x1b[2J\x1b[H\n$text")
-    // A graphics card that nobody has goes to the first program that opens it, whoever that is, and the session's screen would
-    // stay dark for as long as that one runs. So this has them meanwhile.
-    for name in list_dir("/dev/dri") { if name.starts_with("card") { a.cards.push(open("/dev/dri/$name", O_RDWR, 0) catch { std.os.Errno { .. } => continue }) } }
     .Some(a)
 }
 
-/// Whether the terminal gets its own picture onto the screen in time, which it would not from a card that is taken. The wait for
-/// that (VT_WAITACTIVE) has no end of its own, and somebody may have switched away again.
-priv fn gets_its_picture(tty: i32) -> bool needs { Kernel } {
-    let this = getpid()
-    let f = fork_into(-1, 0) catch { std.os.Errno { .. } => return false }
-    if f.pid == 0 {
-        let _ = try { end_with(this)?; ioctl(tty, 0x5607, 2)? }
-        exit(0)
+/// A terminal with nothing on it, nor above it.
+const EMPTY: str = "\x1b[2J\x1b[3J\x1b[H"
+
+priv fn all_cards() -> Vec<i32> needs { Kernel } fails { std.os.Errno } {
+    let cards: Vec<i32> = []
+    if !there_is("/dev/dri") { return cards }
+    // One that is not among them is anybody's.
+    for name in names_in("/dev/dri")? {
+        if !name.starts_with("card") { continue }
+        cards.push(open("/dev/dri/$name", O_RDWR, 0) catch { std.os.Errno { code } => { if code == ENODEV { continue }; for fd in cards { close(fd) }; fail std.os.Errno { code } } })
     }
-    let in_time = ready_within(f.pidfd, 5000)
-    if !in_time { pidfd_kill(f.pidfd, SIGKILL) }
-    let _ = wait_for(f.pid)
-    close(f.pidfd)
-    in_time
+    cards
+}
+
+/// Whether each of them is this one's now, and nobody else's (DRM_IOCTL_SET_MASTER).
+priv fn takes(cards: Vec<i32>) -> bool needs { Kernel } {
+    let all = true
+    for card in cards { let _ = ioctl(card, 0x641e, 0) catch { std.os.Errno { .. } => { all = false; 0i64 } } }
+    all
+}
+
+/// Lets go of them (DRM_IOCTL_DROP_MASTER), each to the session at once: `seatd` has it open, and asks for it once, when its
+/// terminal is back. With a program that opened it in between the session's screen would stay dark, so that is waited for.
+priv fn gives_back(cards: Vec<i32>) needs { Kernel } {
+    if cards.len() == 0 { return () }
+    let theirs = cards_of("seatd")
+    let until = now_ms() + 3000
+    for card in cards {
+        let name = read_link("/proc/self/fd/$card") ?? ""
+        let _ = ioctl(card, 0x641f, 0) catch { std.os.Errno { .. } => 0i64 }
+        for (its, fd) in theirs { if its == name { while !takes([fd]) && now_ms() < until { sleep_ms(1) } } }
+        close(card)
+    }
+    for (_, fd) in theirs { close(fd) }
+}
+
+/// The cards that root's program of that name has open, each by its name too.
+priv fn cards_of(program: str) -> Vec<(str, i32)> needs { Kernel } {
+    let cards: Vec<(str, i32)> = []
+    for pid in processes_of(0, program) {
+        let its = opened(pid.to_u64()) catch { std.os.Errno { .. } => continue }
+        for n in list_dir("/proc/$pid/fd") {
+            let name = read_link("/proc/$pid/fd/$n") ?? ""
+            if !name.starts_with("/dev/dri/card") { continue }
+            let number = std.num.parse_u64(n) catch { std.Malformed { .. } => continue, std.Overflow { .. } => continue }
+            cards.push((name, lent_by(its, number) catch { std.os.Errno { .. } => continue }))
+        }
+        close(its)
+    }
+    cards
 }
 
 /// A process that puts everything back should this one end with a key on the screen: nobody at the PC could.
@@ -211,9 +255,9 @@ priv fn steps_back_after(a: Aside) -> Option<Forked> needs { Kernel } fails { st
     let f = fork_into(-1, 0)?
     if f.pid == 0 {
         setsid()
-        for n in 3..256 { let fd = n.to_i32(); if fd != this && fd != a.tty && fd != a.alone { close(fd) } }
+        for n in 3..256 { let fd = n.to_i32(); if fd != this && fd != a.tty && fd != a.alone && !a.cards.contains(fd) { close(fd) } }
         while !ready_within(this, 60_000) {}
-        step_back(Aside { tty: a.tty, from: a.from, is_shown: true, alone: a.alone })
+        step_back(Aside { tty: a.tty, cards: a.cards.clone(), from: a.from, alone: a.alone })
         exit(0)
     }
     .Some(f)
@@ -221,15 +265,22 @@ priv fn steps_back_after(a: Aside) -> Option<Forked> needs { Kernel } fails { st
 
 /// Leaves nothing of it there and puts the other one back.
 pub fn step_back(a: Aside) needs { Kernel } {
-    show(a.tty, "\x1b[2J\x1b[3J\x1b[H")
+    // One that was to draw itself anew just then cannot be left.
+    let _ = ioctl(a.tty, 0x4b3a, 0) catch { std.os.Errno { .. } => 0i64 }
+    show(a.tty, EMPTY)
     forget_typed(a.tty)
-    for c in a.cards { close(c) }
-    // A session that did not let go in time may still do, and then the screen is this one's after all.
-    let until = now_ms() + 5000
-    while now_ms() < until {
-        if on_screen() != a.from { switch_terminal(a.tty, a.from) } else { if a.is_shown { break } }
+    // A session that did not let go in time does so later, however late, and then the screen is this one's after all. That
+    // cannot be called off, so it is waited for, and asked for anew should nobody ask for it any more.
+    let asked = now_ms()
+    while !a.is_shown && on_screen(a.tty) == a.from {
+        let _ = takes(a.cards)
+        if now_ms() > asked + 5000 { unlock_terminals(a.tty); switch_terminal(a.tty, 2); asked = now_ms() }
         sleep_ms(20)
     }
+    gives_back(a.cards)
+    unlock_terminals(a.tty)
+    let now = on_screen(a.tty)
+    while now != a.from && now != 0 { switch_terminal(a.tty, a.from); sleep_ms(20); now = on_screen(a.tty) }
     // Not before that is done: this process may be ended until then.
     if a.keeper is .Some(k) { pidfd_kill(k.pidfd, SIGKILL); let _ = wait_for(k.pid); close(k.pidfd) }
     close(a.tty)
@@ -243,21 +294,30 @@ pub fn clear_screen_left() needs { Kernel } {
     if f.pid == 0 {
         // Whoever has it still is just ending, or puts everything back by itself.
         let alone = open_lock("screen", true) catch { std.os.Errno { .. } => { exit(1); return () } }
-        let tty = open("/dev/tty2", O_RDWR | O_NOCTTY, 0) catch { std.os.Errno { .. } => { exit(1); return () } }
-        let from = on_screen()
-        step_back(Aside { tty, from: if from == 2 { 1 } else { from }, is_shown: true, alone })
+        let tty = open("/dev/tty2", O_RDWR | O_NOCTTY | O_NONBLOCK, 0) catch { std.os.Errno { .. } => { exit(1); return () } }
+        // It may be on its way there only now.
+        let until = now_ms() + 5000
+        while on_screen(tty) == 1 && now_ms() < until { sleep_ms(20) }
+        let from = on_screen(tty)
+        let is_left = from == 2
+        step_back(Aside { tty, cards: if is_left { all_cards() ?? [] } else { [] }, from: if is_left { 1 } else { from }, is_shown: true, alone })
         exit(0)
     }
     close(f.pidfd)
 }
 
-/// The number of the terminal that is on the screen.
-priv fn on_screen() -> u64 needs { Kernel } {
-    let name = read_text("/sys/class/tty/tty0/active") ?? ""
-    if name.starts_with("tty") { std.num.parse_u64(name[3..name.len()].clone()) catch { std.Malformed { .. } => 1, std.Overflow { .. } => 1 } } else { 1 }
+/// The number of the terminal that is on the screen (VT_GETSTATE), which every terminal knows. 0 where this is none any more:
+/// then it switches nothing either.
+priv fn on_screen(tty: i32) -> u64 needs { Kernel } {
+    let state: [u8; 6] = [0; 6]
+    let _ = ioctl_buf(tty, 0x5603, mut state) catch { std.os.Errno { .. } => return 0 }
+    le16(state, 0).to_u64()
 }
 
 priv fn switch_terminal(tty: i32, to: u64) needs { Kernel } { let _ = ioctl(tty, 0x5606, to) catch { std.os.Errno { .. } => 0i64 } }
+
+/// The keys that switch terminals work again (VT_UNLOCKSWITCH).
+priv fn unlock_terminals(tty: i32) needs { Kernel } { let _ = ioctl(tty, 0x560c, 0) catch { std.os.Errno { .. } => 0i64 } }
 
 /// What was typed there and nobody read (TCFLSH) is not meant for whoever comes next.
 priv fn forget_typed(tty: i32) needs { Kernel } { let _ = ioctl(tty, 0x540b, 0) catch { std.os.Errno { .. } => 0i64 } }

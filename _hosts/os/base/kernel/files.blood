@@ -117,6 +117,8 @@ pub fn save_file(path: str, bytes: [u8], mode: u64) needs { Kernel } fails { std
 pub fn rename(from: str, to: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1p2(82, z(from), z(to), 0)? }
 /// The same, and never over a file that has the name already.
 pub fn rename_to_new(from: str, to: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p2p4(316, AT_FDCWD, z(from), AT_FDCWD, z(to), 1)? }
+/// Each gets the other's name, at once.
+pub fn swap_names(a: str, b: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p2p4(316, AT_FDCWD, z(a), AT_FDCWD, z(b), 2)? }
 pub fn unlink(path: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1(87, z(path), 0, 0, 0)? }
 pub fn rmdir(path: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1(84, z(path), 0, 0, 0)? }
 pub fn symlink(to: str, path: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1p2(88, z(to), z(path), 0)? }

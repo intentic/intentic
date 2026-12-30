@@ -26,7 +26,17 @@ pub fn console_at(path: str) -> Console needs { Kernel } {
     Console { tty, words: phrases() }
 }
 
-pub fn show(tty: i32, text: str) needs { Kernel } { let _ = try write_all(tty, text) }
+/// Ctrl-S and Scroll Lock hold a terminal, and whoever writes to it waits for as long. So it goes on first (TCOOFF, TCOON), and
+/// once more when it was held meanwhile: with O_NONBLOCK a write says so instead of waiting.
+pub fn show(tty: i32, text: str) needs { Kernel } {
+    let all: [u8] = text
+    let done: u64 = 0
+    let until = now_ms() + 2000
+    while done < all.len {
+        for how in [0u64, 1] { let _ = ioctl(tty, 0x540a, how) catch { std.os.Errno { .. } => 0i64 } }
+        done += write(tty, all[done..all.len]) catch { std.os.Errno { code } => { if code != EAGAIN || now_ms() > until { return () }; sleep_ms(1); 0 } }
+    }
+}
 
 /// Starts over on an empty screen.
 pub fn Console.clear(mut c: Console) needs { Kernel } {

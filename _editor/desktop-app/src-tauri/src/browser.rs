@@ -345,7 +345,12 @@ impl Browser {
         let kept = folder.clone();
         let base = app.state::<crate::state::AppState>().app_url();
         let profile = kept.join("profile");
-        let accounts = accounts::Accounts::load(kept.join("accounts.json"), &profile);
+        let mut session = Session::load(kept.join("session.json"), |sandbox| {
+            editor::address_of(&base, sandbox)
+        });
+        let mut used = Vec::new();
+        session.each_tab(|tab| used.extend(tab.account));
+        let accounts = accounts::Accounts::load(kept.join("accounts.json"), &profile, used);
         Ok(Browser {
             hosts: Mutex::default(),
             history: Mutex::new(History::load(kept.join("history.json"), now())),
@@ -357,9 +362,7 @@ impl Browser {
             ),
             hidden: Mutex::new(hidden::Hidden::load(kept.join("hidden.json"))),
             folds: Mutex::new(fold::Folds::load(kept.join("folds.json"))),
-            session: Mutex::new(Session::load(kept.join("session.json"), |sandbox| {
-                editor::address_of(&base, sandbox)
-            })),
+            session: Mutex::new(session),
             accounts: Mutex::new(accounts),
             stands: Mutex::default(),
             readings: Mutex::new(Readings::load(kept.join("reading"))),

@@ -170,10 +170,13 @@ priv fn epoll_add_for(ep: i32, fd: i32, tag: u64, events: u32) needs { Kernel } 
 pub fn epoll_drop(ep: i32, fd: i32) needs { Kernel } { let _ = (try Kernel.w6(233, ep.to_u64(), 2, fd.to_u64(), 0, 0, 0)).ok() }
 
 /// The tags with something to say, at most 16, waiting up to `ms` (-1 for ever).
-pub fn epoll_wait(ep: i32, ms: i64) -> Vec<u64> needs { Kernel } {
+pub fn epoll_wait(ep: i32, ms: i64) -> Vec<u64> needs { Kernel } { epoll_heard(ep, ms) catch { std.os.Errno { .. } => [] } }
+
+/// The same, for whom it is not nothing that it cannot be said.
+pub fn epoll_heard(ep: i32, ms: i64) -> Vec<u64> needs { Kernel } fails { std.os.Errno } {
     let ev: [u8; 192] = [0; 192]
     let out: Vec<u64> = []
-    let n = Kernel.m2(232, ep.to_u64(), mut ev, 16, ms.to_u64(), 0, 0) catch { std.os.Errno { .. } => 0 }
+    let n = Kernel.m2(232, ep.to_u64(), mut ev, 16, ms.to_u64(), 0, 0)?
     for i in 0..n.to_u64() { out.push(le64(ev, i * 12 + 4)) }
     out
 }
