@@ -1,7 +1,7 @@
 import type { TypedT } from "@intentic/ui/i18n";
 import type { LocalBrowserAct, LocalBrowserState, LocalBrowserTab } from "../../app/environments/localHost";
 import type { CommandCandidate } from "../../features/browsers/omnibox/rank";
-import { hasWords, isNewTab } from "./localTabs";
+import { desktopOf, hasWords } from "./localTabs";
 
 /* WHAT THE BROWSER DOES (2026-12-29): the rows of its menu, and more that is found by its name in the address bar and under the
    +. One list, so a thing goes by one name and is offered in both under the same terms. What has a sign of its own on the bar is
@@ -17,8 +17,6 @@ export interface CommandHands {
     readonly act: (asked: LocalBrowserAct) => void;
     /** The same, and the page has the keyboard again. */
     readonly toPage: (asked: LocalBrowserAct) => void;
-    readonly newTab: () => void;
-    readonly desktop?: (() => void) | undefined;
     readonly newWindow: (isPrivate: boolean) => void;
     readonly history: () => void;
     readonly passwords: (view: `kept` | `import`) => void;
@@ -40,11 +38,24 @@ export const browserCommands = (t: TypedT, state: LocalBrowserState | undefined,
     const isScreen = state?.screen === true;
     const front = state?.tabs.find((tab) => tab.id === state.active);
     const isPage = front !== undefined && front.url !== ``;
-    const isNew = front !== undefined && isNewTab(front);
-    const { translate, downloads, accounts, video, desktop } = hands;
+    const { translate, downloads, accounts, video } = hands;
     const all: readonly (BrowserCommand | undefined | false)[] = [
-        { id: `newTab`, icon: `plus`, name: t(`browsers.browsers.newTab`), listed: true, run: hands.newTab },
-        isScreen && state?.private !== true && !isNew && desktop && { id: `desktop`, icon: `screen`, name: t(`shared.desktop`), listed: true, run: desktop },
+        // A new tab of a screen's is its desktop, and goes by that name alone; among the private ones it is a tab.
+        isScreen &&
+            desktopOf(state) === undefined && {
+                id: `desktop`,
+                icon: `screen`,
+                name: t(`shared.desktop`),
+                listed: true,
+                run: () => hands.act({ do: `desktop` }),
+            },
+        (!isScreen || state.private === true) && {
+            id: `newTab`,
+            icon: `plus`,
+            name: t(`browsers.browsers.newTab`),
+            listed: true,
+            run: () => hands.act({ do: `open` }),
+        },
         // A screen has one strip, which is a window's: there is no other to open on it.
         !isScreen && { id: `newWindow`, icon: `browsers`, name: t(`local.browser.newWindow`), listed: true, run: () => hands.newWindow(false) },
         {

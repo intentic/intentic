@@ -86,29 +86,36 @@ const mount = async (now: LocalBrowserState = state, whose = roster) => {
     return { acts, place, shown };
 };
 
-it(`keeps a desktop button on Intentic OS's strip that reuses an empty tab or opens one`, async () => {
+it(`has the desktop first on the bar, lifted in place of a tab while it is in front`, async () => {
     const { acts, place, shown } = await mount();
     const desk = (): HTMLButtonElement | null => place.querySelector<HTMLButtonElement>(`[data-desktop]`);
     expect([desk()?.getAttribute(`aria-label`), desk()?.getAttribute(`aria-pressed`)]).toEqual([`Desktop`, `false`]);
-    desk()?.click();
-    expect(acts).toEqual([{ do: `open` }]);
+    const tabs = () => [...place.querySelectorAll<HTMLElement>(`[role="tab"]`)].map((tab) => [tab.textContent?.trim(), tab.ariaSelected]);
 
     const empty = { ...news, id: 9, url: `` };
-    shown.value = { ...state, tabs: [news, empty], active: 3 };
-    await nextTick();
-    desk()?.click();
-    expect(acts).toEqual([{ do: `open` }, { do: `select`, id: 9 }]);
-
     shown.value = { ...state, tabs: [news, empty], active: 9 };
     await nextTick();
-    expect(desk()?.getAttribute(`aria-pressed`)).toBe(`true`);
+    expect([desk()?.getAttribute(`aria-pressed`), tabs()]).toEqual([`true`, [[`News`, `false`]]]);
 
+    // Side by side with a page it is a tab, and the desktop is elsewhere.
+    shown.value = {
+        ...state,
+        tabs: [
+            { ...news, split: 1 },
+            { ...empty, split: 1 },
+        ],
+        active: 9,
+    };
+    await nextTick();
+    expect([desk()?.getAttribute(`aria-pressed`), tabs().map(([name]) => name)]).toEqual([`false`, [`News`, `New tab`]]);
+
+    // The way out of the private tabs too. A window anywhere else has none.
+    shown.value = { ...state, private: true };
+    await nextTick();
+    desk()?.click();
     shown.value = { ...state, screen: false };
     await nextTick();
-    expect(desk()).toBeNull();
-    shown.value = { ...state, screen: true, private: true };
-    await nextTick();
-    expect(desk()).toBeNull();
+    expect([desk(), acts]).toEqual([null, [{ do: `desktop` }]]);
 });
 
 it(`has the private tabs a press away while there are any, and the way back in them`, async () => {

@@ -246,6 +246,11 @@ pub struct Tabs {
     active: Option<u32>,
     /// The one that was before it.
     before: Option<u32>,
+    /// It is the strip of a monitor of Intentic OS, on which a new tab by itself is the desktop: a place the strip has a mark
+    /// of its own for, and no tab on it. So it is there while it is in front, and gone as it is left.
+    has_desktop: bool,
+    /// The one the desktop came over, which it goes back to.
+    under: Option<u32>,
     /// Where a tab opened from the one in front goes: after the last one opened from it, as every browser stacks links.
     opened_after: Option<u32>,
     /// Closed last at the end, each with the place it had.
@@ -309,19 +314,52 @@ impl Tabs {
         self.list.get(at.min(last)).map(|tab| tab.id)
     }
 
-    /// Another in front, or none.
+    /// Another in front, or none. A look at the desktop changes nothing about which two somebody goes between.
     fn turn(&mut self, id: Option<u32>) {
-        if self.active != id {
-            self.before = self.active.or(self.before);
-            self.active = id;
+        if self.active == id {
+            return;
         }
+        let under = self.under.take();
+        if self.on_desktop() {
+            let desktop = self.active;
+            self.list.retain(|tab| Some(tab.id) != desktop);
+            self.active = under;
+            if under.is_some() && under == id {
+                return;
+            }
+        } else if under.is_some() {
+            // A page was opened on it since.
+            self.before = under;
+        }
+        if id.is_some_and(|id| self.is_desktop(id)) {
+            self.under = self.active;
+        } else {
+            self.before = self.active.or(self.before);
+        }
+        self.active = id;
     }
 
     /// The one that was in front before this one, where it is still there.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn before(&self) -> Option<u32> {
-        self.before
+        self.under
+            .or(self.before)
             .filter(|id| Some(*id) != self.active && self.at(*id).is_some())
+    }
+
+    /// From now on a new tab by itself is the desktop here.
+    pub fn with_desktop(&mut self) {
+        self.has_desktop = true;
+        self.settle();
+    }
+
+    fn is_desktop(&self, id: u32) -> bool {
+        let is_its = |tab: &Tab| tab.is_new() && tab.split.is_none();
+        self.has_desktop && self.get(id).is_some_and(is_its)
+    }
+
+    /// Whether the desktop is what is in front.
+    pub fn on_desktop(&self) -> bool {
+        self.active.is_some_and(|id| self.is_desktop(id))
     }
 
     pub fn active(&self) -> Option<u32> {
@@ -357,7 +395,8 @@ impl Tabs {
         last.map_or(self.list.len(), |last| last + 1)
     }
 
-    /// The strip as it is to be whatever was done to it: the pinned ones first, and a split of one tab is none.
+    /// The strip as it is to be whatever was done to it: the pinned ones first, a split of one tab is none, and nor is a desktop
+    /// that is not in front, as what an empty half of a split leaves.
     fn settle(&mut self) {
         let mut many: HashMap<u32, usize> = HashMap::new();
         for split in self.list.iter().filter_map(|tab| tab.split) {
@@ -368,6 +407,13 @@ impl Tabs {
                 (tab.split, tab.share) = (None, None);
             }
         }
+        let gone: HashSet<u32> = self
+            .list
+            .iter()
+            .filter(|tab| self.active != Some(tab.id) && self.is_desktop(tab.id))
+            .map(|tab| tab.id)
+            .collect();
+        self.list.retain(|tab| !gone.contains(&tab.id));
         let leads: HashSet<u32> = self
             .list
             .iter()
@@ -384,8 +430,9 @@ impl Tabs {
     /// A tab opened by the person: at the strip's end, in front.
     pub fn open(&mut self, tab: Tab) {
         self.opened_after = None;
-        self.turn(Some(tab.id));
+        let id = tab.id;
         self.list.push(tab);
+        self.turn(Some(id));
     }
 
     /// The editor's page `tab` in front: in the place of the new tab it was asked for on, under that one's id, or at the
@@ -451,7 +498,12 @@ impl Tabs {
         let Some(at) = self.at(id) else {
             return false;
         };
-        for held in [&mut self.active, &mut self.before, &mut self.opened_after] {
+        for held in [
+            &mut self.active,
+            &mut self.before,
+            &mut self.under,
+            &mut self.opened_after,
+        ] {
             if *held == Some(id) {
                 *held = Some(tab.id);
             }
@@ -503,17 +555,19 @@ impl Tabs {
     }
 
     /// Takes tab `id` off the strip. In front of it now, if it was: what stood beside it, or its right-hand neighbour, or the
-    /// left one at the strip's end.
+    /// left one at the strip's end; and of the desktop what it came over.
     fn remove(&mut self, id: u32) -> Option<(usize, Tab)> {
         let at = self.at(id)?;
-        let next = self.next_beside(id);
+        let under = self.under.filter(|_| self.is_desktop(id));
+        let next = self.next_beside(id).or(under);
         let tab = self.list.remove(at);
         if self.active == Some(id) {
             self.active = next.or_else(|| self.near(at));
         }
-        for held in [&mut self.before, &mut self.opened_after] {
+        for held in [&mut self.before, &mut self.under, &mut self.opened_after] {
             *held = held.filter(|held| *held != id);
         }
+        self.under = self.under.filter(|under| Some(*under) != self.active);
         self.settle();
         Some((at, tab))
     }
@@ -1369,6 +1423,50 @@ mod tests {
         assert_eq!(tabs.reopen(None, 9), Some(4));
         assert_eq!(on(&tabs, Some("a")), Some(9));
         assert!(tabs.get(9).is_some_and(|tab| !tab.loading));
+    }
+
+    #[test]
+    fn the_desktop_is_there_while_it_is_in_front_and_leaves_the_tabs_as_they_were() {
+        let mut tabs = three();
+        tabs.with_desktop();
+        tabs.select(1);
+        tabs.open(Tab::new(4, ""));
+        assert_eq!((tabs.on_desktop(), tabs.before()), (true, Some(1)));
+        // A look at it, and the one gone from last is still the one before that.
+        tabs.select(1);
+        assert_eq!((ids(&tabs), tabs.before()), (vec![1, 2, 3], Some(3)));
+        // Gone on from there to another, that is what it came over.
+        tabs.open(Tab::new(5, ""));
+        tabs.select(2);
+        assert_eq!((ids(&tabs), tabs.before()), (vec![1, 2, 3], Some(1)));
+        // Closed, it gives way to what it came over too, and not to its neighbour.
+        tabs.open(Tab::new(6, ""));
+        tabs.close(6);
+        assert_eq!((tabs.active(), tabs.before()), (Some(2), Some(1)));
+    }
+
+    #[test]
+    fn a_page_opened_on_the_desktop_is_a_tab_and_half_of_a_split_is_no_desktop() {
+        let mut tabs = three();
+        tabs.with_desktop();
+        tabs.open(Tab::new(4, ""));
+        tabs.get_mut(4).unwrap().url = "https://4.test/".into();
+        assert_eq!((tabs.on_desktop(), tabs.before()), (false, Some(3)));
+        tabs.select(1);
+        assert_eq!((ids(&tabs), tabs.before()), (vec![1, 2, 3, 4], Some(4)));
+
+        tabs.open(Tab::new(5, ""));
+        assert!(tabs.join(5, 1, Side::Right, 9));
+        assert!(!tabs.on_desktop());
+        tabs.select(2);
+        assert_eq!(ids(&tabs), vec![1, 5, 2, 3, 4], "it waits beside the page");
+        tabs.separate(1);
+        assert_eq!(ids(&tabs), vec![1, 2, 3, 4]);
+        // Anywhere else a new tab is one like any other.
+        let mut plain = three();
+        plain.open(Tab::new(4, ""));
+        plain.select(1);
+        assert_eq!((plain.on_desktop(), ids(&plain)), (false, vec![1, 2, 3, 4]));
     }
 
     #[test]

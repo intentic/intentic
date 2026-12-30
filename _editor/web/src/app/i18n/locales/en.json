@@ -7499,8 +7499,7 @@
                 "beside": "Beside",
                 "noRoom": "No room beside",
                 "open": "Open",
-                "openBeside": "Open {name} beside",
-                "emptyTab": "Empty tab"
+                "openBeside": "Open {name} beside"
             },
             "history": {
                 "moreFrom": "More from {site}",

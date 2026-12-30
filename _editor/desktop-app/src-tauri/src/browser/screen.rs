@@ -8,7 +8,7 @@
 //! What is private has a strip of its own, which has the screen to itself while the person is at it ([`private`]): its tabs
 //! share a session apart from every other's, and it is gone with the last of them.
 
-use super::tabs::Tab;
+use super::tabs::{Tab, Tabs};
 use super::{
     accounts, act_on, apart, ask, changed, editor, moving, pinned, put_up, view, Act, Ask, Browser,
     Host, Kept, Permissions, WINDOW,
@@ -245,6 +245,10 @@ fn begin(app: &AppHandle) {
 fn open(app: &AppHandle, host: Host, on: Option<Monitor>) -> String {
     let browser = app.state::<Browser>();
     let label = format!("{WINDOW}{}", browser.id());
+    let mut host = host;
+    if on.is_some() {
+        host.tabs.with_desktop();
+    }
     // Whoever finds the strip finds its tabs.
     browser.hosts().insert(label.clone(), host);
     screens().add(label.clone(), on);
@@ -583,42 +587,66 @@ pub fn close(app: &AppHandle, id: u32) {
     }
 }
 
-/// The desktop tab: the empty one already on this strip, or a new one. Pure.
-fn desktop_act(tabs: &super::tabs::Tabs) -> Act {
-    match tabs.list().iter().find(|tab| tab.is_new()) {
-        Some(tab) => Act::Select { id: tab.id },
-        None => Act::Open {
-            url: None,
-            beside: None,
-            account: None,
-        },
-    }
-}
-
-/// The desktop (an empty tab, reusing one already on the strip), with the keyboard in its address bar.
+/// What a new tab can be, listed over what is in front there; a new tab that stands there has all of it itself, and the
+/// keyboard in its address bar.
 pub fn new_tab(app: &AppHandle) {
     let Some(label) = up(app) else {
         return;
     };
+    let is_new = {
+        let browser = app.state::<Browser>();
+        let hosts = browser.hosts();
+        let host = hosts.get(&label);
+        let front = host.and_then(|host| host.tabs.get(host.tab()?));
+        front.is_none_or(|front| front.url.is_empty())
+    };
+    moving::raise(app, &label);
+    // After that, which gives the keyboard to the page in front.
+    apart(app, move |app| {
+        ask(app, &label, if is_new { Ask::Address } else { Ask::NewTab });
+    });
+}
+
+/// The desktop of the monitor the person is at, with the keyboard in its address bar; asked for there, what it came over is
+/// back. From the private tabs it is the way out as well.
+pub fn desktop(app: &AppHandle) {
+    let Some(label) = up(app) else {
+        return;
+    };
+    let is_there = screens().at.as_ref().is_none_or(|at| *at == label);
     let asked = {
         let browser = app.state::<Browser>();
         let hosts = browser.hosts();
-        hosts.get(&label).map_or(
-            Act::Open {
-                url: None,
-                beside: None,
-                account: None,
-            },
-            |host| desktop_act(&host.tabs),
-        )
+        hosts
+            .get(&label)
+            .and_then(|host| to_desktop(&host.tabs, is_there))
     };
-    if let Some(label) = act_on(app, &label, asked) {
-        moving::raise(app, &label);
+    let is_back = matches!(asked, Some(Act::Select { .. }));
+    if let Some(asked) = asked {
+        act_on(app, &label, asked);
+    }
+    moving::raise(app, &label);
+    if !is_back {
         // After that, which gives the keyboard to the page in front.
         apart(app, move |app| {
             ask(app, &label, Ask::Address);
         });
     }
+}
+
+/// What the desktop's mark does to `tabs`, pressed by somebody who `is_there` or is among the private ones; nothing where the
+/// desktop is there already and came over nothing. The person's usual account has it, whatever the tab in front is signed in
+/// with. Pure.
+fn to_desktop(tabs: &Tabs, is_there: bool) -> Option<Act> {
+    if tabs.on_desktop() {
+        let back = tabs.before().filter(|_| is_there);
+        return back.map(|id| Act::Select { id });
+    }
+    Some(Act::Open {
+        url: None,
+        beside: None,
+        account: Some(accounts::USUAL),
+    })
 }
 
 /// The tab along from the one in front there, or the one that was before it.
@@ -681,21 +709,21 @@ mod tests {
     }
 
     #[test]
-    fn a_desktop_press_reuses_an_empty_tab_or_opens_one() {
-        let mut tabs = super::super::tabs::Tabs::default();
+    fn the_desktops_mark_goes_there_and_back() {
+        let mut tabs = Tabs::default();
+        tabs.with_desktop();
         tabs.open(Tab::new(1, "https://example.com/"));
-        tabs.open(Tab::standing(2, super::super::tabs::Program::App, 7, "App"));
-        assert_eq!(
-            desktop_act(&tabs),
-            Act::Open {
-                url: None,
-                beside: None,
-                account: None,
-            }
-        );
-        tabs.open(Tab::new(3, ""));
-        tabs.select(1);
-        assert_eq!(desktop_act(&tabs), Act::Select { id: 3 });
+        let there = Act::Open {
+            url: None,
+            beside: None,
+            account: Some(accounts::USUAL),
+        };
+        assert_eq!(to_desktop(&tabs, true), Some(there));
+        tabs.open(Tab::new(2, ""));
+        assert_eq!(to_desktop(&tabs, true), Some(Act::Select { id: 1 }));
+        assert_eq!(to_desktop(&tabs, false), None, "it is shown, not left");
+        tabs.close(1);
+        assert_eq!(to_desktop(&tabs, true), None, "there is nothing under it");
     }
 
     #[test]

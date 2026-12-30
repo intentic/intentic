@@ -1733,6 +1733,8 @@ pub enum Act {
     },
     /// To the private tabs of Intentic OS's screen, or back from them (screen.rs).
     Private,
+    /// On Intentic OS, to the desktop; or back from it to what it came over.
+    Desktop,
 }
 
 /// Does `act`, asked for in window `label`: the window it was done in, where that is one with a strip or its own.
@@ -1748,6 +1750,12 @@ fn act_on(app: &AppHandle, label: &str, act: Act) -> Option<String> {
         }
         Act::Private => {
             screen::private(app, label);
+            return None;
+        }
+        Act::Desktop => {
+            if screen::is(label) {
+                screen::desktop(app);
+            }
             return None;
         }
         Act::Bar {
@@ -2144,6 +2152,7 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
             | Act::Bar { .. }
             | Act::ToWindow { .. }
             | Act::Private
+            | Act::Desktop
             | Act::PinSandbox { .. }
             | Act::Read { .. }
             | Act::ReadLink { .. }

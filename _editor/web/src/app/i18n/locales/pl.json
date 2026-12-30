@@ -18550,8 +18550,7 @@
                 "beside": "Obok",
                 "noRoom": "Brak miejsca obok",
                 "open": "Otwórz",
-                "openBeside": "Otwórz obok: {name}",
-                "emptyTab": "Pusta karta"
+                "openBeside": "Otwórz obok: {name}"
             },
             "history": {
                 "moreFrom": "Więcej z {site}",

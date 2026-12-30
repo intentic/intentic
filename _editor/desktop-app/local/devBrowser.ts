@@ -28,6 +28,7 @@ import { accountOf, accountsSaid, accountVerbs } from "./devAccounts";
 import { answerBar, barOf } from "./devBar";
 import { articleHtml, articlePicture } from "./devArticle";
 import { downloadVerbs } from "./devDownloads";
+import { deskLeft, onDesk, underDesk } from "./devDesk";
 import { dialogsPicture, layDialogs } from "./devDialog";
 import { looked } from "./devFind";
 import { foldSaid, placeWith, turnFold } from "./devFold";
@@ -624,7 +625,29 @@ const pinSandbox = (sandbox: string, pinned: boolean): void => {
     void emit(`browser://roster`, roster());
 };
 
+const toPrivate = (): void => {
+    isPrivate = !isPrivate;
+    [state, apart] = [apart, state];
+    if (state.tabs.length === 0) {
+        Array.from({ length: Math.max(1, privateTabs) }).forEach(() => open(undefined));
+        privateTabs = state.tabs.length;
+    }
+};
+
+const toDesk = (): void => {
+    if (isPrivate) {
+        toPrivate();
+    } else if (onDesk(state)) {
+        state = { ...state, active: underDesk(state) ?? state.active };
+        return;
+    }
+    if (!onDesk(state)) {
+        open(undefined, undefined, 0);
+    }
+};
+
 const act = (asked: LocalBrowserAct): void => {
+    const was = state;
     switch (asked.do) {
         case `sandbox`:
             goInto(asked.path, asked.beside);
@@ -693,12 +716,10 @@ const act = (asked: LocalBrowserAct): void => {
             close(asked.id);
             break;
         case `private`:
-            isPrivate = !isPrivate;
-            [state, apart] = [apart, state];
-            if (state.tabs.length === 0) {
-                Array.from({ length: Math.max(1, privateTabs) }).forEach(() => open(undefined));
-                privateTabs = state.tabs.length;
-            }
+            toPrivate();
+            break;
+        case `desktop`:
+            toDesk();
             break;
         case `select`:
             state = { ...state, active: state.tabs.some((tab) => tab.id === asked.id) ? asked.id : state.active };
@@ -757,6 +778,9 @@ const act = (asked: LocalBrowserAct): void => {
         case `stop`:
             load(asked.id, asked.do === `reload`);
             break;
+    }
+    if (query.has(`os`) && !isPrivate) {
+        state = deskLeft(was, state);
     }
     tell();
 };

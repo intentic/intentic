@@ -33,7 +33,17 @@ import { useSwitchable } from "../useSwitchable";
 import OpenLegend from "./OpenLegend.vue";
 import OpenMark from "./OpenMark.vue";
 import OpenRow from "./OpenRow.vue";
-import { folderThings, namedThings, type OpenSection, openSections, type OpenThing, placeThings, siteThing, stepOver, thingOfRow } from "./openThings";
+import {
+    folderThings,
+    namedThings,
+    type OpenSection,
+    openSections,
+    type OpenThing,
+    placeThings,
+    siteThing,
+    stepOver,
+    thingOfRow,
+} from "./openThings";
 import { useOpener } from "./useOpener";
 import { useThingCarry } from "./useThingCarry";
 
@@ -58,10 +68,6 @@ const emit = defineEmits<{
     pin: [sandbox: string, on: boolean];
     /** The thing that would come beside what is in front if it were pressed now. */
     aim: [thing: OpenThing | undefined];
-    /** Show the desktop (empty tab, reused on Intentic OS). */
-    desktop: [];
-    /** Open an empty new tab. */
-    newTab: [];
 }>();
 
 const t = useT();
@@ -92,15 +98,6 @@ const toSettings = (): void => {
 const toPasswords = (): void => {
     isOpen.value = false;
     void host.openPasswords(`kept`);
-};
-
-const toMain = (): void => {
-    isOpen.value = false;
-    if (state?.screen === true) {
-        emit(`desktop`);
-    } else {
-        emit(`newTab`);
-    }
 };
 
 /* WHAT THERE IS. */
@@ -261,7 +258,8 @@ const items = computed((): MenuItem[] => {
             ...foldRows(
                 { label: t(`browsers.browsers.openIn`), icon: `box` },
                 app.elsewhere.map((other) => ({
-                    label: app.elsewhere.length > 1 ? other.box.name : t(`local.browser.newTab.openThere`, { app: app.app.name, name: other.box.name }),
+                    label:
+                        app.elsewhere.length > 1 ? other.box.name : t(`local.browser.newTab.openThere`, { app: app.app.name, name: other.box.name }),
                     icon: `box`,
                     command: () => go(appPath(other.box.id, other.app)),
                 })),
@@ -271,7 +269,9 @@ const items = computed((): MenuItem[] => {
     return menuGroups(
         [
             { label: t(`local.browser.opener.open`), icon: `arrow-up-right`, command: () => choose(thing, false) },
-            ...(besideOf(thing) === undefined ? [] : [{ label: t(`local.browser.tabPlace.beside`), icon: `split-columns`, command: () => choose(thing, true) }]),
+            ...(besideOf(thing) === undefined
+                ? []
+                : [{ label: t(`local.browser.tabPlace.beside`), icon: `split-columns`, command: () => choose(thing, true) }]),
         ],
         more,
     );
@@ -478,18 +478,8 @@ defineExpose({
                 </template>
             </div>
 
-            <footer class="flex min-h-9 shrink-0 flex-wrap items-center gap-x-5 gap-y-1 border-t border-line py-1 pl-4 pr-2 text-2xs text-muted" @mousedown.prevent>
+            <footer class="flex h-9 shrink-0 items-center gap-5 border-t border-line px-4 text-2xs text-muted" @mousedown.prevent>
                 <OpenLegend :kept="kept" :beside="besideFront" :lit="aimed !== undefined || (isShift && picked !== undefined)" />
-                <Button
-                    v-if="!kept && state?.private !== true"
-                    class="ml-auto"
-                    size="small"
-                    tier="quiet"
-                    :label="t(state?.screen === true ? `shared.desktop` : `local.browser.opener.emptyTab`)"
-                    @click="toMain"
-                >
-                    <template #icon><Icon :name="state?.screen === true ? `screen` : `plus`" /></template>
-                </Button>
             </footer>
         </div>
     </AnchoredOverlay>

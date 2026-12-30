@@ -348,7 +348,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
             :class="roams ? `` : `overflow-x-auto overflow-y-hidden`"
             @wheel="wheelSideways($event, stripEl)"
         >
-            <StripLift v-if="lift.at" :left="lift.at.left" :width="lift.at.width" :alone="lift.alone" :glide="lift.glides" />
+            <StripLift v-if="lift.at" :at="lift.at" :alone="lift.alone" :glide="lift.glides" />
             <TransitionGroup name="tab">
                 <template v-for="item in items" :key="item.key">
                     <!-- A window's mark: whose tabs follow, and the one press that puts that window in front. A glyph or
@@ -375,10 +375,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                         >
                             <Icon v-if="item.group.mark.kind === `icon`" :name="item.group.mark.icon" data-select-glyph class="text-xs" />
                             <template v-else>{{ item.group.mark.letter }}</template>
-                            <span
-                                v-if="item.group.dot"
-                                :class="ui.dot({ cut: `canvas` }, `absolute -right-0.5 -top-0.5`, item.group.dot)"
-                            />
+                            <span v-if="item.group.dot" :class="ui.dot({ cut: `canvas` }, `absolute -right-0.5 -top-0.5`, item.group.dot)" />
                         </span>
                     </button>
                     <!-- The tab and its close are siblings, not nested: a button cannot hold one. -->

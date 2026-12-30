@@ -14,7 +14,6 @@ const made = (tab: Partial<LocalBrowserTab> = {}, more: Partial<LocalBrowserStat
         {
             act: says,
             toPage: says,
-            newTab: () => void said.push(`tab`),
             newWindow: (isPrivate) => void said.push(isPrivate ? `private` : `window`),
             history: () => void said.push(`history`),
             passwords: (view) => void said.push(view),
@@ -32,20 +31,24 @@ it(`has in the menu what has no sign of its own on the bar`, () => {
 it(`offers only what can be done now`, () => {
     expect(made().ids).toEqual([`newTab`, `newWindow`, `newPrivate`, `history`, `find`, `passwords`, `importPasswords`, `pin`]);
     // On a screen there is one window, a new tab has no words and nothing to pin, and a private one takes no passwords in.
-    expect(made({ url: `` }, { screen: true, private: true }).ids).toEqual([`newTab`, `newPrivate`, `history`, `passwords`]);
+    expect(made({ url: `` }, { screen: true, private: true }).ids).toEqual([`desktop`, `newTab`, `newPrivate`, `history`, `passwords`]);
     expect(made({}, { hides: { count: 0 } }).ids).toContain(`hide`);
     const open = (): void => {};
     expect(made({}, {}, { translate: open, downloads: open, accounts: open, video: open }).ids).toEqual(
         expect.arrayContaining([`translate`, `downloads`, `accounts`, `video`]),
     );
-    // On Intentic OS, Desktop is offered when not private and not already on an empty tab.
-    const onScreen = made({}, { screen: true }, { desktop: open });
-    expect(onScreen.ids).toContain(`desktop`);
-    expect(onScreen.commands.find(({ id }) => id === `desktop`)?.listed).toBe(true);
-    onScreen.run(`desktop`);
-    expect(made({ url: `` }, { screen: true }, { desktop: open }).ids).not.toContain(`desktop`);
-    expect(made({}, { screen: true, private: true }, { desktop: open }).ids).not.toContain(`desktop`);
-    expect(made({}, { screen: false }, { desktop: open }).ids).not.toContain(`desktop`);
+});
+
+it(`has one row for a new tab, which on a screen is the desktop`, () => {
+    const rowsOf = (...given: Parameters<typeof made>) => made(...given).ids.filter((id) => id === `newTab` || id === `desktop`);
+    expect([rowsOf(), rowsOf({}, { screen: true }), rowsOf({ url: `` }, { screen: true })]).toEqual([[`newTab`], [`desktop`], []]);
+    // Half of a split is no desktop, so the way there is still offered.
+    expect(rowsOf({ url: ``, split: 1 }, { screen: true })).toEqual([`desktop`]);
+    const { said, run } = made({}, { screen: true });
+    run(`desktop`);
+    const plain = made();
+    plain.run(`newTab`);
+    expect([said, plain.said]).toEqual([[{ do: `desktop` }], [{ do: `open` }]]);
 });
 
 it(`does the reverse of what is so already`, () => {

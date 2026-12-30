@@ -1,7 +1,18 @@
 import "@intentic/testing/dom";
 import type { LocalBrowserState, LocalBrowserTab } from "../../app/environments/localHost";
 import { stripItems } from "../../features/browsers/stripTab";
-import { addressShown, desktopAct, fileIconOf, frequentSites, isNewTab, placeOnStrip, pressedOf, programIconOf, sandboxPressed, stripTabOf } from "./localTabs";
+import {
+    addressShown,
+    desktopOf,
+    fileIconOf,
+    frequentSites,
+    placeOnStrip,
+    pressedOf,
+    programIconOf,
+    sandboxPressed,
+    stripTabOf,
+    tabsOnStrip,
+} from "./localTabs";
 
 const tab = (id: number, more: Partial<LocalBrowserTab> = {}): LocalBrowserTab => ({
     id,
@@ -128,13 +139,18 @@ it(`draws a sandbox's files as a folder, where its other tabs wear its logo`, ()
     expect(named(BLENDER, SHOP).place).toEqual({ name: `Shop`, image: null });
 });
 
-it(`recognises an empty tab and reuses it or opens one for the desktop`, () => {
+it(`takes a new tab by itself for the desktop on Intentic OS, which is no tab of the strip and has no number`, () => {
     const empty = tab(7, { url: `` });
-    const app = tab(8, { url: ``, program: `app` });
-    expect([isNewTab(empty), isNewTab(app), isNewTab(tab(1))]).toEqual([true, false, false]);
-    expect(desktopAct(undefined)).toEqual({ do: `open` });
-    expect(desktopAct(state(1, tab(1), app))).toEqual({ do: `open` });
-    expect(desktopAct(state(1, tab(1), empty))).toEqual({ do: `select`, id: 7 });
+    const on = (more: Partial<LocalBrowserState>, own = empty) => {
+        const now = { ...state(7, tab(1), tab(2), own), ...more };
+        return { desktop: desktopOf(now)?.id, strip: tabsOnStrip(now).map(({ id }) => id), last: pressedOf(press(`Ctrl+9`), now) };
+    };
+    expect(on({ screen: true })).toEqual({ desktop: 7, strip: [1, 2], last: { act: { do: `select`, id: 2 } } });
+    // In a window, among the private tabs, and as the empty half of a split it is a tab like any other.
+    for (const now of [on({}), on({ screen: true, private: true }), on({ screen: true }, { ...empty, split: 4 })]) {
+        expect(now).toEqual({ desktop: undefined, strip: [1, 2, 7], last: { act: { do: `select`, id: 7 } } });
+    }
+    expect(on({ screen: true, active: 1 }).desktop).toBeUndefined();
 });
 
 it(`tells a folder of this computer from a file, and either from a site`, () => {

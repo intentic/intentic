@@ -590,7 +590,9 @@ export type LocalBrowserAct =
     /** To the strip `window`; to whichever is under the pointer `at`, or a new window there; or, with neither, a new window. */
     | { readonly do: `toWindow`; readonly id: number; readonly window?: string; readonly at?: LocalBrowserPointer }
     /** On Intentic OS, to the private tabs, or back from them. */
-    | { readonly do: `private` };
+    | { readonly do: `private` }
+    /** There, to the desktop, from the private tabs too; or back from it to what it came over. */
+    | { readonly do: `desktop` };
 
 export type LocalBrowserSide = `left` | `right`;
 

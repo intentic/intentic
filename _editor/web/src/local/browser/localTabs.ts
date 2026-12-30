@@ -112,13 +112,17 @@ export const closedOf = (tab: LocalBrowserTab, account?: string): BrowserClosedT
     ...(tab.favicon === undefined ? {} : { favicon: tab.favicon }),
 });
 
-/** Whether `tab` is an empty new tab (the desktop on Intentic OS), not a program's window. */
-export const isNewTab = (tab: Pick<LocalBrowserTab, `url` | `program`>): boolean => tab.url === `` && tab.program === undefined;
+/** The tab that is the desktop, while that is in front: on Intentic OS a new tab by itself is no tab but a place, which the strip
+ *  has a mark of its own for. The app has it only for as long (its browser/tabs.rs). */
+export const desktopOf = (state: LocalBrowserState | undefined): LocalBrowserTab | undefined =>
+    state?.screen === true && state.private !== true
+        ? state.tabs.find((tab) => tab.id === state.active && tab.url === `` && tab.program === undefined && tab.split === undefined)
+        : undefined;
 
-/** Shows the empty new tab (the desktop on Intentic OS): the one already on this strip, or a new one. */
-export const desktopAct = (state: LocalBrowserState | undefined): LocalBrowserAct => {
-    const empty = state?.tabs.find(isNewTab);
-    return empty === undefined ? { do: `open` } : { do: `select`, id: empty.id };
+/** What stands on the strip. */
+export const tabsOnStrip = (state: LocalBrowserState | undefined): readonly LocalBrowserTab[] => {
+    const desktop = desktopOf(state);
+    return (state?.tabs ?? []).filter((tab) => tab !== desktop);
 };
 
 /** Whether there is a page or a document in `tab` to look for words in. */
@@ -193,8 +197,8 @@ const CHORDS: ReadonlyMap<string, Answers> = new Map([
     [`mod+shift+t`, () => ({ act: { do: `reopen` } })],
     [`mod+shift+n`, show(`privateWindow`)],
     [`mod+shift+tab`, along(-1)],
-    [`mod+9`, ({ tabs }) => front(tabs.at(-1))],
-    ...[0, 1, 2, 3, 4, 5, 6, 7].map((at): [string, Answers] => [`mod+${at + 1}`, ({ tabs }) => front(tabs[at])]),
+    [`mod+9`, (state) => front(tabsOnStrip(state).at(-1))],
+    ...[0, 1, 2, 3, 4, 5, 6, 7].map((at): [string, Answers] => [`mod+${at + 1}`, (state) => front(tabsOnStrip(state)[at])]),
 ]);
 
 /** The chords the app answers while a page has the keyboard (its browser/keys.rs), here while this page has it: all of them,

@@ -7499,8 +7499,7 @@
                 "beside": "Daneben",
                 "noRoom": "Daneben ist kein Platz",
                 "open": "Öffnen",
-                "openBeside": "{name} daneben öffnen",
-                "emptyTab": "Leerer Tab"
+                "openBeside": "{name} daneben öffnen"
             },
             "history": {
                 "moreFrom": "Mehr von {site}",

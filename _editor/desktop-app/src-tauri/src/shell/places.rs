@@ -250,7 +250,9 @@ enum Key {
     Back,
     /// Super+Right and Super+Left, along the strip: a program has every other key.
     Along(isize),
-    /// Super+D.
+    /// Super+D: to the desktop, and back.
+    Desktop,
+    /// Super+T: what Ctrl+T lists, over a program too, which has that key itself.
     NewTab,
     /// Super+Space.
     NewChat,
@@ -269,7 +271,8 @@ fn key(event: &Value) -> Option<Key> {
         return Some(Key::Attention);
     }
     match command.strip_prefix("nop intentic-")? {
-        "desktop" => Some(Key::NewTab),
+        "desktop" => Some(Key::Desktop),
+        "new-tab" => Some(Key::NewTab),
         "chat" => Some(Key::NewChat),
         "settings" => Some(Key::Settings),
         "tab back" => Some(Key::Back),
@@ -302,6 +305,7 @@ fn pressed(app: &AppHandle, key: Key) {
         Key::Place(digit) => screen::show_nth(app, digit),
         Key::Back => screen::turn(app, None),
         Key::Along(step) => screen::turn(app, Some(step)),
+        Key::Desktop => screen::desktop(app),
         Key::NewTab => screen::new_tab(app),
         Key::NewChat => screen::new_chat(app),
         Key::Settings => {
@@ -1056,7 +1060,8 @@ mod tests {
             ("Mod4+Tab nop intentic-tab back", Key::Back),
             ("Mod4+Right nop intentic-tab next", Key::Along(1)),
             ("Mod4+Left nop intentic-tab previous", Key::Along(-1)),
-            ("Mod4+d nop intentic-desktop", Key::NewTab),
+            ("Mod4+d nop intentic-desktop", Key::Desktop),
+            ("Mod4+t nop intentic-new-tab", Key::NewTab),
             ("Mod4+space nop intentic-chat", Key::NewChat),
             ("Mod4+i nop intentic-settings", Key::Settings),
         ] {
