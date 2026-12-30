@@ -243,8 +243,10 @@ priv fn bring_back(app: i32, asked: Js) needs { Kernel } fails { No } {
     try {
         new_folder("next.new")?
         unpack(folder, from, size, s)?
-        // The app's half has to be on its disk before this one is what comes next.
+        // Both halves have to be on their disks before this is what comes next. That takes as long as it does, so not with `places`
+        // held: an app that starts meanwhile would wait for it.
         sync_disk_of("/proc/self/fd/$folder")?
+        sync_disk_of(VAULT)?
         comes_next(state, app)?
     } catch { std.os.Errno { code } => { throw_away("next.new"); let no = in_short(code); fail if code == EIO { No { why: "damaged" } } else { no } } }
     say("browser", "a backup is what it keeps from its next start on")

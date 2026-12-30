@@ -455,6 +455,12 @@ fn sync(folder: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// The names in `folder`, and every name that changed before on its disk: XFS writes them down in the order they came. The app
+/// waits for this as it starts, and [`sync`] waits for what every other program writes, which can be minutes' worth.
+fn sync_names(folder: &Path) -> io::Result<()> {
+    File::open(folder)?.sync_all()
+}
+
 fn restore(app: &AppHandle, path: &Path) -> io::Result<()> {
     state(app)?;
     may_end()?;
@@ -610,10 +616,10 @@ fn follow(folder: &Path, system: &Settled) -> io::Result<PathBuf> {
                 }
             }
             // Its folder says that it is done.
-            sync(folder)?;
+            sync_names(folder)?;
         }
         fs::create_dir(&kept)?;
-        sync(folder)?;
+        sync_names(folder)?;
     }
     if let Err(error) = tidy(folder, system, &kept) {
         eprintln!("intentic: something the browser kept before is there still: {error}");

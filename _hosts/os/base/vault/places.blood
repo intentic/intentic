@@ -82,11 +82,11 @@ pub fn settle_vault(app: i32) -> Settled needs { Kernel } fails { std.os.Errno }
                 changes_places("profile", "before-${left_as(was)}")?
             }
             // Never the name of the new one while the old one is there still.
-            sync_disk_of(VAULT)?
+            sync_names_in(VAULT)?
         }
         save_file("$VAULT/now", next, 0o600)?
         // And never the new one under the name of the old.
-        sync_disk_of(VAULT)?
+        sync_names_in(VAULT)?
         changes_places("next-$next", "profile")?
     }
     let (is, before) = (state_now()?, before_now()?)
@@ -120,9 +120,9 @@ priv fn changes_places(from: str, to: str) needs { Kernel } fails { std.os.Errno
 
 /// Whether the disk has all that is decided. That it cannot say so is no error by then: after a power cut it is as it was.
 priv fn is_on_disk() -> bool needs { Kernel } {
-    // It may take long when others write much, so not for nothing.
     if !there_is(UNSURE) { return true }
-    try { sync_disk_of(VAULT)?; unlink(UNSURE)? } catch { std.os.Errno { code } => { warn("browser", "the disk may not have it all yet: ${errno_text(code)}"); return false } }
+    // The app that starts waits for this, so it is only the names: all that is in there was on the disk before it got one.
+    try { sync_names_in(VAULT)?; unlink(UNSURE)? } catch { std.os.Errno { code } => { warn("browser", "the disk may not have it all yet: ${errno_text(code)}"); return false } }
     true
 }
 
@@ -141,16 +141,14 @@ priv fn browser_is_gone() needs { Kernel } fails { std.os.Errno } {
     }
 }
 
-/// What came back and is all there now is the browser's from the next start on. Not while something else is to be that: it may
-/// have taken part of the place already. An error is said only while nothing is decided, for the app drops its half then.
+/// What came back and is all on the disk now is the browser's from the next start on. Not while something else is to be that: it
+/// may have taken part of the place already. An error is said only while nothing is decided, for the app drops its half then.
 pub fn comes_next(name: str, app: i32) needs { Kernel } fails { std.os.Errno } {
     let places = open_lock("places", true)?
     defer close(places)
     still_asks(app)?
     if state_named("next")? != "" { fail std.os.Errno { code: EBUSY } }
     if name == left_as(state_now()?) || all_named("before")?.contains(name) { fail std.os.Errno { code: EEXIST } }
-    // It has to be on the disk before its name is.
-    sync_disk_of(VAULT)?
     changes_places("next.new", "next-$name")?
     let _ = is_on_disk()
 }

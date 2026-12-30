@@ -65,7 +65,7 @@ fn read(file: &Path) -> Vec<Paired> {
         .unwrap_or_default()
 }
 
-/// Written for its owner's eyes alone, whole or not at all.
+/// Written for its owner's eyes alone, whole or not at all: on the disk before it has the name (history.rs `save`).
 fn write(file: &Path, paired: &[Paired]) -> Result<(), String> {
     use std::io::Write;
     let bytes = serde_json::to_vec(paired).map_err(|error| error.to_string())?;
@@ -79,7 +79,7 @@ fn write(file: &Path, paired: &[Paired]) -> Result<(), String> {
     }
     options
         .open(&next)
-        .and_then(|mut to| to.write_all(&bytes))
+        .and_then(|mut to| to.write_all(&bytes).and_then(|()| to.sync_all()))
         .and_then(|()| std::fs::rename(&next, file))
         .map_err(|error| format!("The pairing could not be saved: {error}"))
 }

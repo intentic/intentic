@@ -2267,8 +2267,21 @@ def test_backup():
             assert visits() == first
             assert asks(vm, {"asks": "kept"})["before"] is True
             is_in(state, "{}", before=used)
+            # Nor does it wait for others on a slow disk, which has half a minute's worth of theirs to write. An app that is not told in
+            # time leaves the browser closed, and starts once more later.
+            nowhere = "/run/user/1000/intentic-browser-nowhere"
+            rates = dict.fromkeys(("bps", "bps_rd", "bps_wr", "iops", "iops_rd", "iops_wr"), 0)
+            vm.qmp("block_set_io_throttle", id="/machine/peripheral/dev-main", **rates | {"bps_wr": 12_000_000})
+            vm.run(f"rm -r {nowhere}; " + owner(f"(setsid dd if=/dev/urandom of={home}/large bs=1M count=3000 > /dev/null 2>&1 &)"))
+            vm.until("[ $(awk '/^(Dirty|Writeback):/ { all += $2 } END { print all }' /proc/meminfo) -gt 350000 ]", 30)
+            began = time.time()
             assert asks(vm, {"asks": "undo"}) == made
             starts_again()
+            assert time.time() - began < 60, "it waited for what others write"
+            assert not vm.run(f"ls -d {nowhere} 2> /dev/null || true"), "the app was not told in time"
+            vm.run("pkill -x dd")
+            vm.qmp("block_set_io_throttle", id="/machine/peripheral/dev-main", **rates)
+            vm.run(f"rm {home}/large")
             assert visits() == second
             is_in(used, "{ }", before=state)
 

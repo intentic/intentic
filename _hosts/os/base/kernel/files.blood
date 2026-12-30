@@ -57,6 +57,13 @@ pub fn sync_disk_of(path: str) needs { Kernel } fails { std.os.Errno } {
     defer close(fd)
     let _ = Kernel.w6(306, fd.to_u64(), 0, 0, 0, 0, 0)?
 }
+/// The names in a folder of ours, and every name that changed before on that disk: XFS writes them down in the order they came.
+/// Unlike the one above it waits for nothing that others write, which can be minutes' worth.
+pub fn sync_names_in(folder: str) needs { Kernel } fails { std.os.Errno } {
+    let fd = open(folder, O_RDONLY | O_DIRECTORY, 0)?
+    defer close(fd)
+    fsync(fd)?
+}
 
 /// Gives an open file so many bytes of the disk without writing them.
 pub fn hold(fd: i32, bytes: u64) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.w6(285, fd.to_u64(), 0, 0, bytes, 0, 0)? }

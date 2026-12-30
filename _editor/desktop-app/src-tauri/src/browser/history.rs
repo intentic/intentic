@@ -9,6 +9,7 @@
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
@@ -140,13 +141,17 @@ pub struct Answer<'a> {
     profiles: [&'static str; 1],
 }
 
-/// Written beside and renamed over, so a stop half-way leaves the old one whole. One at a time: two of one file have the
-/// one beside it between them, and whichever is renamed second finds it gone.
-pub fn save(file: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+/// Written beside and renamed over, so a stop half-way leaves the old one whole, and so does a power cut: a disk may have the new
+/// one's name before what is in it, so that goes there first. One at a time: two of one file have the one beside it between
+/// them, and whichever is renamed second finds it gone.
+pub fn save(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
     static ONE: Mutex<()> = Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
     let next = file.with_extension("json.next");
-    std::fs::write(&next, bytes)?;
+    let mut new = std::fs::File::create(&next)?;
+    new.write_all(bytes)?;
+    new.sync_all()?;
+    drop(new);
     crate::state::rename_over(&next, file)
 }
 
