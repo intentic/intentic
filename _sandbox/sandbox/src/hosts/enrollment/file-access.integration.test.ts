@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { queueOnFile } from "@intentic/base/fs";
 import { unstubbed } from "@intentic/testing";
 import type { DeviceReport } from "@intentic/sandbox-contract/schemas/devices";
 import type { MachineIdentity } from "@intentic/sandbox-contract/schemas/hosts";
@@ -296,9 +297,13 @@ test("a first report that says which computer it is from folds the record into t
 
 // Verification is the only signal a live sync gives; if it doesn't stamp, nothing marks the machine as here.
 test("a watcher's poll stamps the record at most once a minute; the transport and a stranger never do", async () => {
-    const { services, grant, verify } = world();
+    const { services, hosts, grant, verify } = world();
     const token = await grant(key("laptop-a"), "sync");
-    const seenAt = async () => (await fileInstalls(services))[0]?.sync.seenAt;
+    // Read once the write behind the last poll has had its turn.
+    const seenAt = async () => {
+        await hosts.update(() => undefined);
+        return (await fileInstalls(services))[0]?.sync.seenAt;
+    };
     await verify(token, false);
     await verify("ist_not-enrolled");
     // No seenAt yet: the UI reads that as setup not finished, not as healthy.
@@ -308,6 +313,71 @@ test("a watcher's poll stamps the record at most once a minute; the transport an
     expect(first).toEqual(expect.any(Number));
     await verify(token);
     expect(await seenAt()).toBe(first);
+});
+
+// (2026-12-30) A poll waited for its own stamp to be flushed to the disk, up to 29 seconds while agents were writing, and
+// its computer, which waits ten, took the sandbox for unreachable.
+describe("a poll whose stamp is slow, or cannot be written", () => {
+    afterEach(() => jest.useRealTimers());
+
+    // A disk that takes no write of the records until `release`, and how many writes were asked for.
+    const slow = async () => {
+        const at = world();
+        await at.pair("rog", ROG.machineId);
+        const token = await at.grant(key("ROG"), "mirror", ROG);
+        const gate = Promise.withResolvers<void>();
+        void queueOnFile(join(at.history, "host-enrollments.json"), () => gate.promise);
+        const update = jest.spyOn(at.hosts, "update");
+        return { ...at, token, update, release: gate.resolve, landed: () => at.hosts.update(() => undefined) };
+    };
+
+    it("is answered at once, starts no second write, and the stamp lands", async () => {
+        const { services, verify, token, update, release, landed } = await slow();
+        const seenAt = async () => (await fileInstalls(services))[0]?.sync.seenAt;
+        for (let poll = 0; poll < 3; poll += 1) {
+            expect((await verify(token)).kind).toBe("enrolled");
+        }
+        expect([update.mock.calls.length, await seenAt()]).toEqual([1, undefined]);
+        release();
+        await landed();
+        expect(await seenAt()).toEqual(expect.any(Number));
+    });
+
+    it("does not bring back a grant revoked, or a name changed, while its stamp was being written", async () => {
+        for (const stampFirst of [true, false]) {
+            const { services, hosts, verify, authorized, token, release, landed } = await slow();
+            const stamp = async () => expect((await verify(token)).kind).toBe("enrolled");
+            await (stampFirst ? stamp() : undefined);
+            const renamed = hosts.relabelCard("rog", "desk");
+            const revoked = revokeFilesByToken(services, token);
+            await (stampFirst ? undefined : stamp());
+            release();
+            await renamed;
+            expect(await revoked).toBe(true);
+            expect(await verify(token)).toEqual({ kind: "unknown" });
+            await landed();
+            expect((await hosts.records()).value.map(({ id, files }) => [id, files])).toEqual([["desk", undefined]]);
+            expect(await authorized()).toEqual([]);
+        }
+    });
+
+    it("is answered all the same when the write fails, which is tried and logged once a minute", async () => {
+        const { services, hosts, grant } = world();
+        const token = await grant(key("laptop"), "mirror");
+        const full = new Error("ENOSPC: no space left on device");
+        const update = jest.fn(async () => await Promise.reject(full));
+        const warn = jest.fn();
+        const failing = { ...services, hosts: { ...hosts, update }, logger: unstubbed<Services["logger"]>("logger", { warn }) };
+        jest.useFakeTimers();
+        for (const minute of [1, 2]) {
+            for (let poll = 0; poll < 3; poll += 1) {
+                expect((await verifySyncToken(failing, token, true)).kind).toBe("enrolled");
+            }
+            expect([update.mock.calls.length, warn.mock.calls.length]).toEqual([minute, minute]);
+            jest.advanceTimersByTime(60_000);
+        }
+        expect(warn.mock.calls[0]?.[0]).toEqual({ err: full, id: "files:laptop" });
+    });
 });
 
 describe("ninety days without a use", () => {

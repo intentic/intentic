@@ -123,6 +123,22 @@ test("the control grant admits with its actor and marks the use, only when it le
     expect(touched).toEqual(["ct-1"]);
 });
 
+// (2026-12-30) Each request waited for that mark to be flushed to the disk, seconds of it while agents were writing.
+test("a key is let in without waiting for its mark, whose write is one at a time and may fail", async () => {
+    let gate = Promise.withResolvers<void>();
+    const touch = jest.fn(async () => await gate.promise);
+    const resolve = async () => ({ id: "ct-slow", label: "nightly CI", scope: "read" as const });
+    // SAFETY: a grant only resolves and touches a control token.
+    const controlTokens = { resolve, touch } as unknown as ControlTokens;
+    const ask = async () => (await admit({ "x-intentic-control": "ict_ci" }, "GET", "/agents", { controlTokens }))?.admitted;
+    expect([await ask(), await ask(), touch.mock.calls.length]).toEqual([true, true, 1]);
+    gate.reject(new Error("ENOSPC: no space left on device"));
+    await new Promise(setImmediate);
+    gate = Promise.withResolvers<void>();
+    expect([await ask(), touch.mock.calls.length]).toEqual([true, 2]);
+    gate.resolve();
+});
+
 // (2026-12-28) A key minted to act as a bot reached every folder: nothing told the routes whose it was.
 describe("a key that acts as a bot", () => {
     const reach: Reach = { tier: "viewer", edits: "none", areas: ["support/"] };

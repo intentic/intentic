@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { queueOnFile } from "@intentic/base/fs";
 import { ManifestUnreadableError } from "../../store/json-file.js";
 import { ControlTokensUnreadableError, fileControlTokens } from "./control-tokens.js";
 
@@ -59,6 +60,21 @@ test("list echoes every field but the hash; revoke takes effect immediately", as
     expect(await store.revoke(id)).toBe(true);
     expect(await store.resolve(token)).toBeUndefined();
     expect(await store.revoke(id)).toBe(false);
+});
+
+test("a token revoked while its last use is being written stays revoked", async () => {
+    const path = await storePath();
+    const store = fileControlTokens(path);
+    const { id, token } = await store.mint("zed", "editor");
+    const gate = Promise.withResolvers<void>();
+    void queueOnFile(path, () => gate.promise);
+    const touched = store.touch(id);
+    const revoked = store.revoke(id);
+    gate.resolve();
+    expect(await revoked).toBe(true);
+    await touched;
+    expect(await store.resolve(token)).toBeUndefined();
+    expect(await store.list()).toEqual([]);
 });
 
 // A token file this build cannot read says nothing about any token in it. Resolving through its empty fallback answered

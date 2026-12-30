@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { SingleFlight, sleep } from "@intentic/base/async";
 import { queueOnFile, writeFileAtomic } from "@intentic/base/fs";
 import { loopbackProof, proofKeyOf } from "@intentic/sandbox-contract/protocol/doors/loopback-proof";
 import { type DeviceReport, type DeviceSync, environmentOf } from "@intentic/sandbox-contract/schemas/devices";
@@ -201,12 +202,18 @@ export const noteInstall = async ({ hosts }: Hosts, id: string, said: MachineIde
     return learned;
 };
 
+// The stamps being written behind the polls they are about, one per install: by its token's digest, which a rename keeps. One
+// that failed stays a minute longer, so a full disk is tried again, and logged, once a minute rather than at every poll.
+const stamping = new SingleFlight<string, void>();
+
 // Who presents a sync token: the install whose file grant it opens. Only the watcher's own periodic calls should mean
 // "still on the job", so `checkedIn` gates whether a match stamps it; the transport authorizes but never stamps.
 // A grant whose person does not hold the access it takes is refused without being called unknown, which an agent takes for
 // a revoke and throws its pairing away over: a removal drops the grant itself (take-back.ts), so one still here is a roster
 // edited by hand, or not read yet.
-export const verifySyncToken = async (services: Stored & Pick<Services, "members" | "ownerEmail">, presented: string, checkedIn: boolean): Promise<Presented> => {
+// The answer never waits for the stamp: its file is flushed to the disk, which took up to 29 seconds while agents were
+// writing (2026-12-30), and a computer gives up on a poll after ten.
+export const verifySyncToken = async (services: Stored & Pick<Services, "members" | "ownerEmail" | "logger">, presented: string, checkedIn: boolean): Promise<Presented> => {
     const stored = await services.hosts.records();
     if (stored.unreadable) {
         return { kind: "unreadable", detail: stored.detail };
@@ -221,7 +228,12 @@ export const verifySyncToken = async (services: Stored & Pick<Services, "members
         return { kind: "unreadable", detail: refused };
     }
     if (checkedIn && Date.now() - (held.seenAt ?? 0) >= SEEN_THROTTLE_MS) {
-        await noteInstall(services, held.id);
+        void stamping.run(sha256Hex(presented), async () => {
+            await noteInstall(services, held.id).catch(async (err: Error) => {
+                services.logger.warn({ err, id: held.id }, "hosts: could not record when this computer was last seen; trying again in a minute");
+                await sleep(SEEN_THROTTLE_MS, { unref: true });
+            });
+        });
     }
     return { kind: "enrolled", id: held.id, card: held.card, ...opt("files", held.files?.mode) };
 };

@@ -1,3 +1,4 @@
+import { SingleFlight } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { opt } from "../opt.js";
 import { type ExtensionReach, extensionRouteReach, listenerSegmentOf } from "@intentic/extension-manifest";
@@ -169,6 +170,9 @@ const standingOf = async (
     }
 };
 
+// The last-used stamps being written behind the requests they are about, one per key.
+const touching = new SingleFlight<string, void>();
+
 export const grantsOf = ({ panelToken, agentToken, controlTokens, reachOfKey, verifySync, verifyExtension }: GrantSources): readonly Grant[] => [
     fixedSecretGrant("x-intentic-panel", "panel token", toolActor("panel"), panelReach, panelToken),
     fixedSecretGrant("x-intentic-agent", "agent token", toolActor("agent"), agentReach, agentToken),
@@ -222,8 +226,9 @@ export const grantsOf = ({ panelToken, agentToken, controlTokens, reachOfKey, ve
             if (token.runAs !== undefined && path.startsWith("/x/")) {
                 return { verdict: "out-of-scope", why: `this API key acts as the bot "${token.runAs}", and an extension cannot hold a bot to its limits: use a key that acts for the owner` };
             }
-            // a failed last-used stamp must not reject an otherwise valid request.
-            await controlTokens.touch(token.id).catch(() => undefined);
+            // Neither waited for nor able to refuse an otherwise valid request: its file is flushed to the disk, which takes
+            // seconds when that is busy.
+            void touching.run(token.id, () => controlTokens.touch(token.id).catch(() => undefined));
             return { verdict: "ok", actor: { kind: "key", id: token.id, label: token.label, scope: token.scope, ...opt("runAs", token.runAs), reach: standing.reach } };
         },
     },
