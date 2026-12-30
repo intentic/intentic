@@ -280,7 +280,7 @@ onMounted(() => {
     if (!frameless) {
         return;
     }
-    // What turns the reserve on for every bar in this window, and clears the corner on the entry screens (styles.css, @intentic/entry-css).
+    // What turns the reserve on for every bar in this window, and clears the corner on a screen before the editor (styles.css, features/auth/entry/EntryScreen.vue).
     document.documentElement.setAttribute(`data-frameless`, drawn ? `` : `bare`);
     if (drawn) {
         holdCorner();

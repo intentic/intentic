@@ -1,12 +1,14 @@
-<!-- Where the browser's handoff lands, inside the app: the same entry material, at the size of a two-second wait. -->
+<!-- Where the browser's handoff lands, inside the app: /login's screen at the size of a two-second wait. -->
 <script setup lang="ts">
-import { AppBrand, Button, Notice, type NoticeModel } from "@intentic/ui";
+import { Button, Card, Notice, type NoticeModel } from "@intentic/ui";
 import { onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { tellSignedInOnThisComputer } from "../../app/environments/desktop";
 import { useT } from "@intentic/ui/i18n";
 import { toTop } from "../../lib/routes/links";
 import { takeBrowserHandoffDestination } from "./browserHandoff";
+import EntryScreen from "./entry/EntryScreen.vue";
+import EntryWait from "./entry/EntryWait.vue";
 import { readDesktopHandoff, redeemDesktopHandoff } from "./redeemHandoff";
 
 // The hand-off's landing in a workspace page that had nothing on screen yet: a sign-in begun on This computer before the
@@ -40,69 +42,19 @@ onMounted(() => void complete());
 </script>
 
 <template>
-    <div class="entry arrival">
-        <div class="entry-plate" aria-hidden="true"><div class="entry-plate-img"></div></div>
+    <EntryScreen>
+        <!-- No card while it works: nothing is being asked, so there is nothing to put one round. -->
+        <EntryWait v-if="error === undefined">{{ t(`auth.desktopAuthComplete.signingIn`) }}</EntryWait>
 
-        <main class="shell">
-            <header class="mark"><AppBrand /></header>
-
-            <!-- No frame and no rail while it works: nothing is being asked, so there is nothing to put a frame round. -->
-            <template v-if="error === undefined">
-                <div class="entry-seal entry-seal-turning" aria-hidden="true">
-                    <span class="entry-seal-ring"></span>
-                    <span class="entry-seal-sweep"></span>
-                    <AppBrand shape="mark" class="entry-seal-mark" />
-                </div>
-                <p class="say" role="status">{{ t(`auth.desktopAuthComplete.signingIn`) }}</p>
-            </template>
-
-            <!-- A failure is terminal for this link, so the frame comes up around the one thing left to do. -->
-            <section v-else class="entry-frame gate">
-                <span class="entry-corner entry-corner-tl"></span>
-                <span class="entry-corner entry-corner-tr"></span>
-                <span class="entry-corner entry-corner-bl"></span>
-                <span class="entry-corner entry-corner-br"></span>
-                <Notice :of="error" class="rounded-none text-left" />
-                <Button
-                    :label="t(`auth.desktopAuthComplete.backToSignIn`)"
-                    tier="accent"
-                    class="mt-4 self-center"
-                    @click="void router.replace(toTop(`login`))"
-                />
-            </section>
-        </main>
-    </div>
+        <!-- A failure is terminal for this link, so the card comes up around the one thing left to do. -->
+        <Card v-else class="flex w-full flex-col p-6">
+            <Notice :of="error" class="text-left" />
+            <Button
+                :label="t(`auth.desktopAuthComplete.backToSignIn`)"
+                tier="accent"
+                class="mt-4 self-center"
+                @click="void router.replace(toTop(`login`))"
+            />
+        </Card>
+    </EntryScreen>
 </template>
-
-<style scoped>
-/* Layout only; the plate, metals and seal are shared material in styles/entry.css. */
-.arrival {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding: clamp(1rem, 2.5vw, 2rem) 1.5rem;
-}
-.shell {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    width: 100%;
-    max-width: 30rem;
-    margin: auto;
-    text-align: center;
-}
-.mark {
-    font-size: 1.375rem;
-    margin-bottom: clamp(1.5rem, 5vh, 2.75rem);
-}
-.say {
-    font-size: 0.9375rem;
-    color: var(--ink-muted);
-}
-.gate {
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    padding: 1.75rem 1.75rem 1.5rem;
-}
-</style>

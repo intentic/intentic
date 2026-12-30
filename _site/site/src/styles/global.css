@@ -1,5 +1,5 @@
 @import "tailwindcss";
-/* House metals stay shared with the app's entry screens and its Sanctum skin. */
+/* House metals stay shared with the app's loud button and its Sanctum skins. */
 @import "../../../../_shared/entry-css/house.css";
 /* The design system's scales, and the materials every look derives the same way (DESIGN.md). */
 @import "./system.css";

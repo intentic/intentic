@@ -18,8 +18,8 @@ namespace IntenticKeyring {
   }
 
   // HOW EVERY BOX LOOKS: the app's own small dialog, not Windows' stock one. The colours are the editor's tokens
-  // (_editor/ui semantic-colors.css, _editor/web/src/skins/sanctum.css) worked out to sRGB, in the look the app wears for
-  // the same app mode: Sanctum's warm stone and gold in dark, the warm paper and orange in light. One rounded sheet with
+  // (_editor/ui semantic-colors.css, _editor/web/src/skins/sunset.css over sanctum.css) worked out to sRGB, in the look the
+  // app opens in for the same app mode: Sunset's slate and gold in dark, the warm paper and orange in light. One rounded sheet with
   // the Intentic mark at its head and no title bar, a heading and one quiet line, fields that are soft wells with the
   // accent's rim and halo when focused, a limestone (dark) or orange-tinted (light) plate for the answer beside a quiet
   // Cancel. Drawn at the screen's real DPI; sizes are the app's in logical pixels, scaled by S.
@@ -86,34 +86,34 @@ namespace IntenticKeyring {
     public static void Colors(bool dark) {
       Dark = dark;
       if (dark) {
-        Back = Hex(0x282421);        // --ui-dialog-fill: Sanctum's overlay slab
-        Line = Hex(0x37322d);        // --ui-dialog-line: the hairline of light
+        Back = Hex(0x1e2433);        // --ui-dialog-fill: Sunset's overlay slate
+        Line = Hex(0x293040);        // --ui-dialog-line: the sky's light along the edge
         Title = Hex(0xfaf8f6);       // --sanctum-stone-ink
         Ink = Hex(0xefe3cd);         // --role-content
         Muted = Hex(0xb7a68d);       // --role-muted
-        Subtle = Hex(0x9c8b73);      // --role-subtle
-        Well = Hex(0x080605);        // --sanctum-cut: a field is a well cut into the stone
-        WellLine = Hex(0x2a2520);    // its faint rim
-        WellHover = Hex(0x3a342d);
+        Subtle = Hex(0xa8977c);      // --role-subtle
+        Well = Hex(0x04060c);        // --sanctum-cut: a field is a well cut into the slate
+        WellLine = Hex(0x2a3142);    // --color-line: its faint rim
+        WellHover = Hex(0x363d50);   // --color-line-strong
         Focus = Hex(0xc9a05c);       // --sanctum-gold
-        Glow = Hex(0x453a2c);        // --ui-field-focus-ring: the gold at 18%
-        Danger = Hex(0xc67c6f);      // --role-danger
-        DangerTint = Hex(0x382d29);  // --role-danger-tint
+        Glow = Hex(0x3c3a3a);        // --ui-field-focus-ring: the gold at 18%
+        Danger = Hex(0xd3887b);      // --role-danger
+        DangerTint = Hex(0x302e3a);  // --role-danger-tint
         AccentFill = Hex(0xbfb39f);  // the committing limestone plate
         AccentHover = Hex(0xcbc0ac);
         AccentPress = Hex(0xb1a590);
         AccentInk = Hex(0x1d160e);
-        AccentLine = Hex(0x231e19);
+        AccentLine = Hex(0x1e1e22);
         AccentLip = Hex(0xdad2c3);
-        BoringFill = Hex(0x443d35);  // the quiet tiers' basalt
-        BoringHover = Hex(0x534b42);
-        BoringPress = Hex(0x36312a);
-        BoringLine = Hex(0x5a5248);
-        BoringLip = Hex(0x4c453d);
+        BoringFill = Hex(0x343b4a);  // the quiet tiers' slate
+        BoringHover = Hex(0x444a59);
+        BoringPress = Hex(0x282e3c);
+        BoringLine = Hex(0x4a5164);  // --sanctum-rule-strong on it, which an empty tick is drawn in too
+        BoringLip = Hex(0x444a56);
         QuietInk = Muted;
-        QuietHover = Hex(0x403b36);  // the ink at 12%
-        QuietPress = Hex(0x4c4640);
-        TickInk = Hex(0x0f0d0a);     // --role-fill-content
+        QuietHover = Hex(0x373b45);  // the ink at 12%
+        QuietPress = Hex(0x44464f);  // and at 18%
+        TickInk = Hex(0x090c15);     // --role-fill-content
       } else {
         Back = Hex(0xfdf9f6);        // --role-card: warm paper
         Line = Hex(0xded9d6);        // --role-line

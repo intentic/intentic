@@ -1,4 +1,4 @@
-import { startI18n, t } from "@intentic/ui/i18n";
+import { t } from "@intentic/ui/i18n";
 import { accountKey, sandboxKeys, storedValue, storeValue } from "@intentic/ui/storage";
 import { invoke } from "@tauri-apps/api/core";
 import { registerDesktopCatalog } from "../src/i18n";
@@ -42,22 +42,6 @@ const loadEditor = async (): Promise<void> => {
 };
 
 const machineFace = (): Promise<MachineFace> => invoke(`machine_face`);
-
-// A plain page in the editor's place when no sandbox here can be opened: the editor would only send the reader to a
-// setup that needs the internet. Its words are the desktop catalog's, in the reader's language.
-const sayNothingHere = async (): Promise<void> => {
-    await startI18n();
-    const main = document.createElement(`main`);
-    main.setAttribute(`style`, `max-width:28rem;margin:20vh auto;padding:2rem;font:15px/1.5 system-ui,sans-serif;display:grid;gap:.75rem`);
-    const title = document.createElement(`h1`);
-    title.setAttribute(`style`, `font-size:1.125rem;font-weight:600;margin:0`);
-    title.textContent = t(`desktop.machineFace.nothingHere`);
-    const body = document.createElement(`p`);
-    body.setAttribute(`style`, `margin:0;opacity:.75`);
-    body.textContent = t(`desktop.machineFace.nothingHereBody`);
-    main.append(title, body);
-    document.body.replaceChildren(main);
-};
 
 // The online workspace answers again: offered, never imposed, since the reader may be in the middle of something here.
 // It appears only once the editor is up, so it wears the editor's own look: the theme's role tokens for the surface
@@ -186,7 +170,8 @@ const boot = async (): Promise<void> => {
         });
     }, EVERY_MS);
     if (rowsOf(face, new Date()).length === 0) {
-        await sayNothingHere();
+        const { openNothingHere } = await import(`../src/machineFace/open`);
+        await openNothingHere();
         return;
     }
     const opening = openingSandbox(face, storedValue(ACTIVE_KEY) ?? null);

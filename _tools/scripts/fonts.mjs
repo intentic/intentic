@@ -22,7 +22,6 @@ const SUBSETS = ["latin", "latin-ext"];
  */
 const FAMILIES = {
     "public-sans": { family: "Public+Sans", weights: "100..900", css: "Public Sans", ascent: 0.95, descent: 0.225, cap: 0.723 },
-    spectral: { family: "Spectral", weights: "200;300;400;500;600;700;800", css: "Spectral", ascent: 1.059, descent: 0.463, cap: 0.66 },
     lora: { family: "Lora", weights: "400..700", css: "Lora", ascent: 1.006, descent: 0.274, cap: 0.7 },
     "baloo-2": { family: "Baloo+2", weights: "400..800", css: "Baloo 2", ascent: 1.078, descent: 0.524, cap: 0.613 },
     // The site prints one word in this face, its own name: these five letters are 2 KB, where the face was 33 KB of every
@@ -56,7 +55,7 @@ const TARGETS = [
         fonts: "_editor/web/public/fonts",
         css: "_editor/web/src/styles/faces.css",
         url: "/fonts",
-        families: ["public-sans", "spectral", "baloo-2", "jetbrains-mono"],
+        families: ["public-sans", "baloo-2", "jetbrains-mono"],
     },
     {
         label: "site",
@@ -71,7 +70,6 @@ const TARGETS = [
         fonts: "_editor/desktop-app/public/fonts",
         css: "_editor/desktop-app/src/styles/faces.css",
         url: "/fonts",
-        // The launcher wears the entry skin but draws no carved headline, so it needs no display serif.
         families: ["public-sans", "baloo-2", "jetbrains-mono"],
     },
     {

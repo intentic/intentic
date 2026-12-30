@@ -14,7 +14,7 @@ await mkdir(previewDir, { recursive: true });
 await writeFile(
     join(previewDir, "index.html"),
     `<!doctype html>
-<html lang="en" data-mode="dark" data-skin="sanctum">
+<html lang="en" data-mode="dark" data-skin="sanctum-sunset" data-wallpaper="sunset">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />

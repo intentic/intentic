@@ -243,7 +243,7 @@ it(`asks for another account on a switch from an email-only one, by Google or by
     expect(handoff).not.toHaveBeenCalled();
     expect(renderButton).toHaveBeenCalledTimes(1);
     // The code signs in beside this browser's account, and comes back with nothing left to pick.
-    const link = new URL(el.querySelector<HTMLAnchorElement>(`a.escape`)?.href ?? ``, `https://app.test`);
+    const link = new URL(el.querySelector<HTMLAnchorElement>(`a[href^="/login"]`)?.href ?? ``, `https://app.test`);
     expect({ page: link.pathname, add: link.searchParams.get(`add`), returnTo: link.searchParams.get(`returnTo`) }).toEqual({
         page: `/login`,
         add: `1`,

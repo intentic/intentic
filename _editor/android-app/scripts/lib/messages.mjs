@@ -105,7 +105,7 @@ export const render = (form, order, formatted) => {
     return /^\s|\s$| {2}/.test(referenced) ? `"${referenced}"` : referenced;
 };
 
-/** `auth.login.welcomeToIntentic` → `auth_login_welcome_to_intentic`, a resource name. */
+/** `auth.login.sharedAgents` → `auth_login_shared_agents`, a resource name. */
 export const resourceName = (key) => {
     const name = key.replaceAll(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`).replaceAll(/[.-]/g, `_`);
     if (!/^[a-z][a-z\d_]*$/.test(name)) {

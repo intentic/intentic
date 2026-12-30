@@ -66,7 +66,7 @@ class Ui(val context: Context) {
         fun weighted(weight: Int) = Type(sp, weight, line, font)
 
         companion object {
-            /** The sign-in screen's welcome. */
+            /** The sign-in screen's headline. */
             val DISPLAY = Type(26.4f, 600, 1.24f)
             /** A screen's name in its bar (`.pg-title`, text-base). */
             val PAGE_TITLE = Type(17.6f, 600, 1.3f)
@@ -76,7 +76,7 @@ class Ui(val context: Context) {
             val COMPOSER = Type(16.5f, 400, 1.5f)
             /** A conversation's or a sheet's title, the sandbox's name (`.ctitle`, `.sh-title`, `.sbx-name`; text-sm). */
             val HEADER = Type(15.4f, 600, 1.3f)
-            /** The line under a screen's welcome, and words typed into a field. */
+            /** The line under a screen's headline, and words typed into a field. */
             val LEAD = Type(15.4f, 400, 1.5f)
             /** A wide button's label (the sign-in screen's ways in). */
             val WIDE_BUTTON = Type(15.4f, 500, 1.3f)
@@ -169,7 +169,7 @@ class Ui(val context: Context) {
 
     fun sp(value: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, context.resources.displayMetrics)
 
-    /** The sign-in screen's welcome, a heading to TalkBack. */
+    /** The sign-in screen's headline, a heading to TalkBack. */
     fun title(text: CharSequence): TextView = text(text, Type.DISPLAY).apply {
         setPadding(0, 0, 0, dp(8))
         ViewCompat.setAccessibilityHeading(this, true)

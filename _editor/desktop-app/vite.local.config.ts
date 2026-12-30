@@ -94,8 +94,10 @@ export const LOCAL_ALIASES = {
     "@intentic/web/local-host": fromRoot(`_editor/web/src/app/environments/localHost.ts`),
     // Intentic Browser's own window (local/browser.ts).
     "@intentic/web/browser-window": fromRoot(`_editor/web/src/local/browser/browserWindow.ts`),
-    // The reader's look on <html>, for a page drawn without the editor (src/copySignIn/open.ts).
+    // The reader's look on <html>, for a page drawn without the editor (src/copySignIn/open.ts, src/machineFace/open.ts).
     "@intentic/web/appearance": fromRoot(`_editor/web/src/features/settings/documentAppearance.ts`),
+    // The sign-in's screen, which the pages this app draws in the editor's place stand on (src/copySignIn, src/machineFace).
+    "@intentic/web/entry": fromRoot(`_editor/web/src/features/auth/entry/index.ts`),
     // The process list both faces draw (src/processes.ts).
     "@intentic/web/process-report": fromRoot(`_editor/web/src/app/environments/processes/processReport.ts`),
 };

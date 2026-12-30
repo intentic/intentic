@@ -1,6 +1,6 @@
-<!-- Sign-in screen; shares its visual material with /setup via @intentic/entry-css so the two stay in one style. -->
+<!-- The sign-in screen. -->
 <script setup lang="ts">
-import { AppBrand, Button, vAction } from "@intentic/ui";
+import { Button, Card, Notice, ui, vAction } from "@intentic/ui";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useGoogleReturn } from "../../client/auth/googleReturn";
@@ -8,6 +8,10 @@ import { useAuth } from "../../client/auth/useAuth";
 import type { SignInOptions } from "@intentic/api-contract";
 import { useBrowserHandoff } from "./browserHandoff";
 import EmailCodeSignIn from "./EmailCodeSignIn.vue";
+import EntryHeadline from "./entry/EntryHeadline.vue";
+import EntryOr from "./entry/EntryOr.vue";
+import EntryScreen from "./entry/EntryScreen.vue";
+import EntrySteps from "./entry/EntrySteps.vue";
 import PhoneSignIn from "./phone/PhoneSignIn.vue";
 import LoginAccounts from "./LoginAccounts.vue";
 import { useLoginAccounts } from "./loginAccounts";
@@ -154,8 +158,8 @@ const signInWithCredential = async (): Promise<void> => {
 
 onMounted(() => void signInWithCredential());
 
-// Always rendered in light theme, never following the app's scheme: this screen has one near-black ground, and a
-// light button is the only light-on-dark object needing the visitor's attention.
+// Always rendered in light theme, never following the app's scheme: in a dark look, a light button is the one object
+// needing the visitor's attention.
 watch(
     googleButton,
     async () => {
@@ -169,390 +173,112 @@ watch(
 </script>
 
 <template>
-    <div class="entry door">
-        <!-- Pinned to a fixed 16:9 across the full width so the two figures stay whole; the bottom crops instead, into the fade below. -->
-        <div class="entry-plate" aria-hidden="true"><div class="entry-plate-img"></div></div>
-
-        <!-- The way back in the desktop app, whose workspace window opens here when it holds no session (the local
-             window's "Your workspace"): this screen is outside the shell and its sandbox switcher, and the window has
-             no frame of its own, so without this the only way off it is a sign-in. In the band the window's own
-             buttons sit in, at the other end. -->
-        <div v-if="adding" class="back-band">
-            <!-- Adding an account is a step the reader may take back: to where they were, as the account still signed in. -->
-            <Button :label="t(`auth.accounts.addBack`, { email: adding.email })" tier="quiet" class="back" data-test="add-back" @click="accounts.back">
+    <EntryScreen>
+        <!-- The way back: this screen is outside the shell and its sandbox switcher, and the desktop app's window has no frame of
+             its own, so without this the only way off it is a sign-in. -->
+        <template #corner>
+            <Button v-if="adding" :label="t(`auth.accounts.addBack`, { email: adding.email })" tier="quiet" size="small" data-test="add-back" @click="accounts.back">
                 <template #icon><Icon name="arrow-left" /></template>
             </Button>
-        </div>
-        <div v-else-if="desktop && !inIntenticBrowser()" class="back-band">
-            <Button :label="t(`shared.backToThisComputer`)" tier="quiet" class="back" @click="openThisComputer()">
+            <Button v-else-if="desktop && !inIntenticBrowser()" :label="t(`shared.backToThisComputer`)" tier="quiet" size="small" @click="openThisComputer()">
                 <template #icon><Icon name="arrow-left" /></template>
             </Button>
-        </div>
+        </template>
 
-        <main class="shell">
-            <header class="mark"><AppBrand /></header>
+        <EntryHeadline v-if="adding" :beats="[t(`auth.accounts.addTitle`)]" data-test="add-title" />
+        <EntryHeadline v-else :beats="[t(`ui.action.signIn`), hosted ? t(`hostedStart.loginTitle`) : t(`auth.login.buildAgents`)]" />
+        <p class="mt-3 max-w-[40ch] text-balance text-base text-muted">
+            <template v-if="adding">{{ t(`auth.accounts.addDetail`, { email: adding.email }) }}</template>
+            <template v-else>{{ hosted ? t(`hostedStart.loginDetail`) : t(`auth.login.sharedAgents`) }}</template>
+        </p>
 
-            <!-- Flanked, not underlined: a trailing hairline would tip sideways on this centred axis. -->
-            <p class="entry-eyebrow">
-                <span class="entry-lozenge"></span>
-                <span>{{ t(`auth.login.welcomeToIntentic`) }}</span>
-                <span class="entry-lozenge"></span>
-            </p>
+        <Card class="mt-7 w-full p-6">
+            <LoginAccounts v-if="!addAsked" :accounts="remaining" :failure="accounts.failure.value" class="mb-4" @continue="accounts.continueWith" />
 
-            <h1 v-if="adding" class="headline" data-test="add-title">
-                <span class="beat"
-                    ><span class="entry-display">{{ t(`auth.accounts.addTitle`) }}</span
-                    ><span class="entry-stop">.</span></span
-                >
-            </h1>
-            <h1 v-else class="headline">
-                <span class="beat"
-                    ><span class="entry-display">{{ t(`ui.action.signIn`) }}</span
-                    ><span class="entry-stop">.</span></span
-                >
-                <span class="beat"
-                    ><span class="entry-display">{{ hosted ? t(`hostedStart.loginTitle`) : t(`auth.login.buildAgents`) }}</span
-                    ><span class="entry-stop">.</span></span
-                >
-            </h1>
+            <!-- A live region standing from the first frame, so a note that appears in it is read out, not just drawn. -->
+            <div role="status">
+                <Notice v-if="error ?? stallNote" tone="warning" class="mb-4 text-left">{{ error ?? stallNote }}</Notice>
+            </div>
 
-            <p v-if="adding" class="hero-sub">{{ t(`auth.accounts.addDetail`, { email: adding.email }) }}</p>
-            <p v-else class="hero-sub">{{ hosted ? t(`hostedStart.loginDetail`) : t(`auth.login.sharedAgents`) }}</p>
-
-            <!-- The one framed object here; the turned corner and lotus finial only appear on a panel big enough to carry them. -->
-            <section class="entry-frame gate">
-                <span class="entry-corner entry-corner-tl"></span>
-                <span class="entry-corner entry-corner-tr"></span>
-                <span class="entry-corner entry-corner-bl"></span>
-                <span class="entry-corner entry-corner-br"></span>
-                <span class="entry-finial" aria-hidden="true"><AppBrand shape="mark" /></span>
-                <LoginAccounts
-                    v-if="!addAsked"
-                    :accounts="remaining"
-                    :failure="accounts.failure.value"
-                    class="mb-4"
-                    @continue="accounts.continueWith"
-                />
-
-                <!-- A live region standing from the first frame, so a note that appears in it is read out, not just drawn. -->
-                <div role="status">
-                    <p v-if="error" class="gate-error">{{ error }}</p>
-                    <p v-else-if="stallNote" class="gate-error">{{ stallNote }}</p>
+            <!-- Google's button also supplies the sandbox credential, one sign-in for both. Left out only on a platform
+                 that says it offers no Google sign-in at all. -->
+            <template v-if="options.google">
+                <!-- Google draws its button to the scheme it finds, and this one is always the light one. The slot is full
+                     width, or it is 0px wide until Google renders something inside it. -->
+                <div v-show="googleReady" class="scheme-light">
+                    <div ref="googleButton" class="flex w-full justify-center" data-google-button></div>
                 </div>
 
-                <!-- Google's button also supplies the sandbox credential, one sign-in for both. Left out only on a platform
-                     that says it offers no Google sign-in at all. -->
-                <template v-if="options.google">
-                    <div v-show="googleReady" class="entry-socket">
-                        <div ref="googleButton" class="entry-socket-slot"></div>
-                    </div>
-
-                    <!-- The desktop app after the press: the sign-in is in the browser now, and this window says so until it returns. -->
-                    <div v-if="desktop && handoffWaiting" class="handoff" role="status">
-                        <p class="handoff-title">{{ t(`auth.words.finishInBrowser`) }}</p>
-                        <p class="handoff-detail">{{ t(`auth.words.finishInBrowserDetail`) }}</p>
-                        <Button :label="t(`auth.words.openBrowserAgain`)" tier="boring" class="w-full justify-center" @click="handoff.start(destination)">
-                            <template #icon><Icon name="google" /></template>
-                        </Button>
-                        <button type="button" class="escape" @click="handoff.cancel">{{ t(`ui.action.cancel`) }}</button>
-                    </div>
-
-                    <!-- The site's primary button style (@intentic/entry-css), shown only when Google's embedded button could not render. -->
-                    <Button
-                        tier="accent"
-                        v-else-if="!googleReady"
-                        :label="desktop ? t(`auth.words.continueGoogleInBrowser`) : t(`auth.words.continueGoogle`)"
-                        class="w-full justify-center"
-                        @click="redirectSignIn"
-                    >
+                <!-- The desktop app after the press: the sign-in is in the browser now, and this window says so until it returns. -->
+                <div v-if="desktop && handoffWaiting" class="flex flex-col gap-2" role="status">
+                    <p class="text-base font-semibold text-content">{{ t(`auth.words.finishInBrowser`) }}</p>
+                    <p class="text-sm text-muted">{{ t(`auth.words.finishInBrowserDetail`) }}</p>
+                    <Button :label="t(`auth.words.openBrowserAgain`)" tier="boring" class="mt-2 w-full justify-center" @click="handoff.start(destination)">
                         <template #icon><Icon name="google" /></template>
                     </Button>
+                    <Button :label="t(`ui.action.cancel`)" tier="quiet" class="w-full justify-center" @click="handoff.cancel" />
+                </div>
 
-                    <!-- The road around Google's button as a real button: the page's primary action once that button has failed
-                         in front of the reader, and a secondary one from the start where it can only open a pop-up. -->
-                    <Button
-                        v-else-if="!desktop && (stallNote || popupOnly)"
-                        :label="t(`auth.words.continueOnGooglesPage`)"
-                        :tier="stallNote ? `accent` : `boring`"
-                        class="mt-4 w-full justify-center"
-                        @click="redirectSignIn"
-                    >
-                        <template #icon><Icon name="google" /></template>
-                    </Button>
+                <!-- Shown only when Google's embedded button could not render. -->
+                <Button
+                    v-else-if="!googleReady"
+                    tier="accent"
+                    :label="desktop ? t(`auth.words.continueGoogleInBrowser`) : t(`auth.words.continueGoogle`)"
+                    class="w-full justify-center"
+                    @click="redirectSignIn"
+                >
+                    <template #icon><Icon name="google" /></template>
+                </Button>
 
-                    <!-- Embedded-button failures are handled by the direct login path. -->
-                    <button v-else-if="googleReady && !desktop" type="button" class="escape" v-action="redirectSignIn">
-                        {{ t(`auth.words.troubleSigningInUse`) }}
-                    </button>
-                </template>
+                <!-- The road around Google's button as a real button: the page's primary action once that button has failed
+                     in front of the reader, and a secondary one from the start where it can only open a pop-up. -->
+                <Button
+                    v-else-if="!desktop && (stallNote || popupOnly)"
+                    :label="t(`auth.words.continueOnGooglesPage`)"
+                    :tier="stallNote ? `accent` : `boring`"
+                    class="mt-3 w-full justify-center"
+                    @click="redirectSignIn"
+                >
+                    <template #icon><Icon name="google" /></template>
+                </Button>
 
-                <!-- Intentic OS's screen, which has no browser: Google on the reader's phone, which this screen follows. An
-                     account being added is not: the phone's hand-off signs this window in, it does not add a second one. -->
-                <PhoneSignIn v-if="options.phone && !addAsked" :destination="destination" />
+                <!-- Embedded-button failures are handled by the direct login path. -->
+                <button v-else-if="googleReady && !desktop" type="button" :class="ui.textButton({ tone: `quiet`, size: `xs` }, `mx-auto mt-3`)" v-action="redirectSignIn">
+                    {{ t(`auth.words.troubleSigningInUse`) }}
+                </button>
+            </template>
 
-                <!-- The second way in, under Google's: a code mailed to any address. Inside the app it runs in place (the
-                     code is typed), so it stays while Google's sign-in waits in the browser. -->
-                <template v-if="options.email">
-                    <p v-if="options.google || (options.phone && !addAsked)" class="or" aria-hidden="true">
-                        <span>{{ t(`auth.login.or`) }}</span>
-                    </p>
-                    <EmailCodeSignIn
-                        surface="login"
-                        :in-app="inApp"
-                        :google-offered="options.google"
-                        :adding="addAsked"
-                        :return-to="destination"
-                        :for-cloud="hosted"
-                        @signed-in="accounts.arrive"
-                    />
-                </template>
+            <!-- Intentic OS's screen, which has no browser: Google on the reader's phone, which this screen follows. An
+                 account being added is not: the phone's hand-off signs this window in, it does not add a second one. -->
+            <PhoneSignIn v-if="options.phone && !addAsked" :destination="destination" />
 
-                <p class="fine">
-                    {{ t(`auth.login.weKeepEmailAddress`) }}
-                    <!-- Named separately from Terms since breaching it can destroy a hosted machine without notice. -->
-                    <a href="https://intentic.dev/terms/" target="_blank" rel="noopener">{{ t(`auth.login.terms`) }}</a
-                    >, <a href="https://intentic.dev/acceptable-use/" target="_blank" rel="noopener">{{ t(`auth.login.acceptableUsePolicy`) }}</a>
-                    {{ t(`auth.login.and`) }}
-                    <a href="https://intentic.dev/privacy/" target="_blank" rel="noopener">{{ t(`auth.login.privacyPolicy`) }}</a
-                    >.
-                </p>
-            </section>
+            <!-- The second way in, under Google's: a code mailed to any address. Inside the app it runs in place (the
+                 code is typed), so it stays while Google's sign-in waits in the browser. -->
+            <template v-if="options.email">
+                <EntryOr v-if="options.google || (options.phone && !addAsked)" />
+                <EmailCodeSignIn
+                    surface="login"
+                    :in-app="inApp"
+                    :google-offered="options.google"
+                    :adding="addAsked"
+                    :return-to="destination"
+                    :for-cloud="hosted"
+                    @signed-in="accounts.arrive"
+                />
+            </template>
 
-            <!-- Not while adding an account: the reader is past the first steps, with an account already here. -->
-            <section v-if="!adding" class="rail">
-                <p class="entry-eyebrow eyebrow-bare">{{ desktop ? t(`auth.login.twoStepsToFirst`) : t(`auth.login.threeStepsToFirst`) }}</p>
-                <ol class="steps" :style="{ '--steps': steps.length }">
-                    <li v-for="(step, index) in steps" :key="step" class="step" :aria-current="index === 0 ? `step` : undefined">
-                        <span class="entry-lozenge"></span>
-                        <h2>{{ step }}</h2>
-                    </li>
-                </ol>
-            </section>
-        </main>
-    </div>
+            <p class="mt-5 text-pretty text-xs text-subtle [&_a]:underline [&_a:hover]:text-content">
+                {{ t(`auth.login.weKeepEmailAddress`) }}
+                <!-- Named separately from Terms since breaching it can destroy a hosted machine without notice. -->
+                <a href="https://intentic.dev/terms/" target="_blank" rel="noopener">{{ t(`auth.login.terms`) }}</a
+                >, <a href="https://intentic.dev/acceptable-use/" target="_blank" rel="noopener">{{ t(`auth.login.acceptableUsePolicy`) }}</a>
+                {{ t(`auth.login.and`) }}
+                <a href="https://intentic.dev/privacy/" target="_blank" rel="noopener">{{ t(`auth.login.privacyPolicy`) }}</a
+                >.
+            </p>
+        </Card>
+
+        <!-- Not while adding an account: the reader is past the first steps, with an account already here. -->
+        <EntrySteps v-if="!adding" :steps="steps" :at="0" :aria-label="desktop ? t(`auth.login.twoStepsToFirst`) : t(`auth.login.threeStepsToFirst`)" />
+    </EntryScreen>
 </template>
-
-<style scoped>
-/* This file contains only login layout; shared materials live in @intentic/entry-css — the desktop window's title strip
-   included, which both entry screens clear there rather than each for itself. */
-.door {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding: clamp(1rem, 2.5vw, 2rem) 1.5rem;
-}
-
-/* Out of the flow, so it costs the door none of the height a short window has to spare, and centred on the title band's
-   height, level with the window's own buttons in the opposite corner. */
-.back-band {
-    position: absolute;
-    top: 0.25rem;
-    left: 1rem;
-    display: flex;
-    align-items: center;
-    height: var(--bar-height);
-}
-.back {
-    font-size: 0.8125rem;
-}
-
-/* The empty axis in the art. */
-.shell {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    width: 100%;
-    max-width: 46rem;
-    margin: auto;
-    text-align: center;
-}
-
-.mark {
-    font-size: 1.375rem;
-    margin-bottom: clamp(1rem, 3vh, 1.75rem);
-}
-
-/* Two one-sentence beats; capped well below the site's own display size, since this screen has a door to fit under
-   it, not a whole screen. The `vh` arm only binds on a SHORT window — 6.4vh passes 3.4rem at 850px of height — so a
-   desktop window the user has dragged flat shrinks the display instead of growing a scrollbar. */
-.headline {
-    margin: 1.25rem 0 0;
-    font-family: var(--face-display);
-    font-size: clamp(1.75rem, min(7.2vw, 6.4vh), 3.4rem);
-    line-height: 1.24;
-    font-weight: var(--font-weight-semibold);
-}
-/* Splits on the sentence, not just wraps, so each ember stop lands at the end of a thought. */
-.beat {
-    display: block;
-    text-wrap: balance;
-}
-
-/* Ported verbatim from `.home .hero-sub` in home.css. */
-.hero-sub {
-    margin: 0.9rem auto 0;
-    max-width: 36ch;
-    font-size: 1.15rem;
-    line-height: 1.6;
-    color: var(--ink-lede);
-    text-wrap: balance;
-}
-
-/* The frame kit's box at this screen's size; the double rule, plate, and drop belong to `.entry-frame`. */
-.gate {
-    width: 100%;
-    max-width: 27rem;
-    margin-top: clamp(1.25rem, 3.5vh, 2rem);
-    padding: 1.75rem 2rem 1.25rem;
-}
-
-/* The desktop window's wait for the browser: the gate's own words, then the two ways on. */
-.handoff {
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-}
-.handoff-title {
-    font-size: 1rem;
-    font-weight: var(--font-weight-semibold);
-    color: var(--ink);
-}
-.handoff-detail {
-    font-size: 0.8125rem;
-    line-height: 1.5;
-    color: var(--ink-subtle);
-}
-
-/* The ember wash alone marks it, a shade deeper for having no edge stripe to lean on. */
-.gate-error {
-    margin-bottom: 1.25rem;
-    padding: 0.7rem 0.9rem;
-    background: color-mix(in srgb, var(--ember) 12%, transparent);
-    font-size: 0.8125rem;
-    line-height: 1.5;
-    text-align: left;
-    color: var(--ink);
-}
-
-/* Why Google is not among the ways in on Intentic OS's screen: small print over the email form. */
-/* A hairline either side of the word, as the eyebrow's lozenges flank theirs: the two ways in are peers, not a list. */
-.or {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    margin: 1.25rem 0 1rem;
-    font-size: 0.6875rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--ink-subtle);
-}
-.or::before,
-.or::after {
-    content: "";
-    flex: 1;
-    border-top: 1px solid var(--rule);
-}
-
-.escape {
-    display: block;
-    width: 100%;
-    margin-top: 1rem;
-    font-size: 0.75rem;
-    color: var(--ink-subtle);
-    cursor: pointer;
-    transition: color var(--motion-hover);
-}
-.escape:hover {
-    color: var(--ink);
-}
-
-.fine {
-    margin-top: 1.1rem;
-    padding-top: 1rem;
-    border-top: 1px solid var(--rule);
-    font-size: 0.75rem;
-    line-height: 1.7;
-    color: var(--ink-subtle);
-    text-wrap: pretty;
-}
-.fine a {
-    color: var(--gold-bright);
-    text-decoration: underline;
-}
-.fine a:hover {
-    text-decoration: underline;
-}
-
-/* Three stations on one hairline; ember marks the current step, quiet gold marks the ones ahead. */
-.rail {
-    width: 100%;
-    margin-top: clamp(1.5rem, 4vh, 2.25rem);
-}
-.eyebrow-bare {
-    color: var(--ink-subtle);
-}
-.steps {
-    display: grid;
-    grid-template-columns: repeat(var(--steps, 3), minmax(0, 1fr));
-    gap: 1.75rem;
-    margin-top: 1.25rem;
-    padding-top: 1.25rem;
-    border-top: 1px solid var(--rule-strong);
-    text-align: left;
-}
-.step {
-    position: relative;
-}
-/* The mark sits on the rail, not under it, so the row reads as one line with three stops rather than separate cards. */
-.step .entry-lozenge {
-    position: absolute;
-    top: calc(-1.25rem - 0.325rem);
-    left: 0;
-    width: 0.65rem;
-    height: 0.65rem;
-    color: var(--ink-subtle);
-}
-.step[aria-current="step"] .entry-lozenge {
-    color: var(--ember);
-    filter: var(--house-ember-mark-glow);
-}
-.step h2 {
-    font-family: var(--face-mark);
-    font-size: 0.9375rem;
-    font-weight: var(--font-weight-semibold);
-    color: var(--ink);
-}
-.step[aria-current="step"] h2 {
-    color: var(--gold-bright);
-}
-
-@media (max-width: 40rem) {
-    .steps {
-        grid-template-columns: minmax(0, 1fr);
-        gap: 1.5rem;
-        padding-top: 0;
-        border-top: 0;
-        /* No rail to hang marks off in one column, so each station gets its own left-hand rule instead. */
-        border-left: 1px solid var(--rule);
-        padding-left: 1.5rem;
-    }
-    .step .entry-lozenge {
-        position: absolute;
-        top: 0.3rem;
-        left: calc(-1.5rem - 0.275rem);
-    }
-    /* Google's own button sizes itself and is the widest fixed element; narrowing the slot keeps it a comfortable width on a phone. */
-    .door {
-        padding-left: 1rem;
-        padding-right: 1rem;
-    }
-    .gate {
-        padding-left: 1.25rem;
-        padding-right: 1.25rem;
-    }
-    .entry-socket {
-        padding-left: 0.5rem;
-        padding-right: 0.5rem;
-    }
-}
-</style>

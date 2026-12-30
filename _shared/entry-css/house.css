@@ -1,4 +1,4 @@
-/* Shared house materials for the site, entry screens, and Sanctum skin. */
+/* The cast bronze of the loud button, shared by the site and the app (its dark looks, and every gilded button). */
 
 :root {
     /* Gold labels keep dark ink through hover, focus and press. */
@@ -21,19 +21,7 @@
     --house-bronze-bevel-pressed: inset 0 2px 3px rgb(79 43 9 / 0.32), inset 0 -1px 0 rgb(255 232 181 / 0.4);
     --house-bronze-sheen: linear-gradient(110deg, transparent 36%, rgb(255 244 209 / 0.28) 49%, rgb(255 244 209 / 0.08) 54%, transparent 66%);
 
-    /* Cartouche frames use two concentric rules with notched corners. */
-    --house-cartouche: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Cpath d='M6.7 0.6H33.3M39.4 6.7V33.3M33.3 39.4H6.7M0.6 33.3V6.7' fill='none' stroke='rgba(201,160,92,0.5)' stroke-width='1.2'/%3E%3Cpath d='M33.3 0.6L39.4 6.7M39.4 33.3L33.3 39.4M6.7 39.4L0.6 33.3M0.6 6.7L6.7 0.6' fill='none' stroke='rgba(201,160,92,0.5)' stroke-width='2.34'/%3E%3Cpath d='M8.6 4.5H31.4M35.5 8.6V31.4M31.4 35.5H8.6M4.5 31.4V8.6' fill='none' stroke='rgba(201,160,92,0.24)' stroke-width='1.15'/%3E%3Cpath d='M31.4 4.5L35.5 8.6M35.5 31.4L31.4 35.5M8.6 35.5L4.5 31.4M4.5 8.6L8.6 4.5' fill='none' stroke='rgba(201,160,92,0.24)' stroke-width='2.24'/%3E%3C/svg%3E");
-    --house-cartouche-lit: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Cpath d='M6.7 0.6H33.3M39.4 6.7V33.3M33.3 39.4H6.7M0.6 33.3V6.7' fill='none' stroke='rgba(222,188,126,0.92)' stroke-width='1.2'/%3E%3Cpath d='M33.3 0.6L39.4 6.7M39.4 33.3L33.3 39.4M6.7 39.4L0.6 33.3M0.6 6.7L6.7 0.6' fill='none' stroke='rgba(222,188,126,0.92)' stroke-width='2.34'/%3E%3Cpath d='M8.6 4.5H31.4M35.5 8.6V31.4M31.4 35.5H8.6M4.5 31.4V8.6' fill='none' stroke='rgba(222,188,126,0.45)' stroke-width='1.15'/%3E%3Cpath d='M31.4 4.5L35.5 8.6M35.5 31.4L31.4 35.5M8.6 35.5L4.5 31.4M4.5 8.6L8.6 4.5' fill='none' stroke='rgba(222,188,126,0.45)' stroke-width='2.24'/%3E%3C/svg%3E");
+    /* Its frame: two concentric rules with notched corners. */
     --house-cartouche-bronze: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Cpath d='M7 .65H33L39.35 7V33L33 39.35H7L.65 33V7Z' fill='none' stroke='rgba(75,41,9,.65)' stroke-width='1.3'/%3E%3Cpath d='M1.5 13V7.5L7.5 1.5H32.5L38.5 7.5V13' fill='none' stroke='rgba(255,235,190,.55)' stroke-width='.8'/%3E%3Cpath d='M12 4.5H31L35.5 9V28M28 35.5H9L4.5 31V12' fill='none' stroke='rgba(78,43,10,.5)' stroke-width='.8'/%3E%3Cpath d='M12 5.4H30.6L34.6 9.4V28M28 36.4H8.6L3.6 31.4V12' fill='none' stroke='rgba(255,232,175,.55)' stroke-width='.65'/%3E%3Cpath d='M7.5 4.5L10.5 7.5L7.5 10.5L4.5 7.5ZM32.5 29.5L35.5 32.5L32.5 35.5L29.5 32.5Z' fill='rgba(89,49,10,.5)'/%3E%3Cpath d='M7.5 6L9 7.5L7.5 9L6 7.5ZM32.5 31L34 32.5L32.5 34L31 32.5Z' fill='rgba(255,232,175,.55)'/%3E%3C/svg%3E");
     --house-cartouche-bronze-lit: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Cpath d='M7 .65H33L39.35 7V33L33 39.35H7L.65 33V7Z' fill='none' stroke='rgba(75,41,9,.65)' stroke-width='1.3'/%3E%3Cpath d='M1.5 13V7.5L7.5 1.5H32.5L38.5 7.5V13' fill='none' stroke='rgba(255,235,190,.9)' stroke-width='.8'/%3E%3Cpath d='M12 4.5H31L35.5 9V28M28 35.5H9L4.5 31V12' fill='none' stroke='rgba(78,43,10,.65)' stroke-width='.8'/%3E%3Cpath d='M12 5.4H30.6L34.6 9.4V28M28 36.4H8.6L3.6 31.4V12' fill='none' stroke='rgba(255,232,175,.9)' stroke-width='.65'/%3E%3Cpath d='M7.5 4.5L10.5 7.5L7.5 10.5L4.5 7.5ZM32.5 29.5L35.5 32.5L32.5 35.5L29.5 32.5Z' fill='rgba(89,49,10,.65)'/%3E%3Cpath d='M7.5 6L9 7.5L7.5 9L6 7.5ZM32.5 31L34 32.5L32.5 34L31 32.5Z' fill='rgba(255,232,175,.9)'/%3E%3C/svg%3E");
-/* Unlit: what a plaque nobody may press wears. */
-    --house-cartouche-dim: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Cpath d='M6.7 0.6H33.3M39.4 6.7V33.3M33.3 39.4H6.7M0.6 33.3V6.7' fill='none' stroke='rgba(201,160,92,0.34)' stroke-width='1.2'/%3E%3Cpath d='M33.3 0.6L39.4 6.7M39.4 33.3L33.3 39.4M6.7 39.4L0.6 33.3M0.6 6.7L6.7 0.6' fill='none' stroke='rgba(201,160,92,0.34)' stroke-width='2.34'/%3E%3Cpath d='M8.6 4.5H31.4M35.5 8.6V31.4M31.4 35.5H8.6M4.5 31.4V8.6' fill='none' stroke='rgba(201,160,92,0.16)' stroke-width='1.15'/%3E%3Cpath d='M31.4 4.5L35.5 8.6M35.5 31.4L31.4 35.5M8.6 35.5L4.5 31.4M4.5 8.6L8.6 4.5' fill='none' stroke='rgba(201,160,92,0.16)' stroke-width='2.24'/%3E%3C/svg%3E");
-
-    /* Ember is reserved for small marks, never broad fills. */
-    /* The full stop that ends a headline beat. */
-    --house-ember-stop-glow: drop-shadow(0 0 14px rgba(224, 123, 39, 0.55));
-    /* The lozenge on the step you are standing on, or the rung you have chosen. */
-    --house-ember-mark-glow: drop-shadow(0 0 5px rgba(224, 123, 39, 0.9)) drop-shadow(0 0 12px rgba(224, 123, 39, 0.55));
-/* The lotus finial astride a frame's top rail. */
-    --house-finial-glow: drop-shadow(0 0 6px rgba(12, 9, 7, 0.95)) drop-shadow(0 0 16px rgba(224, 123, 39, 0.35));
 }

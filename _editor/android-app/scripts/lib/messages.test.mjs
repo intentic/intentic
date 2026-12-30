@@ -38,7 +38,7 @@ test(`a linked message or an unknown construct stops the run`, () => {
 });
 
 test(`a dotted camelCase key becomes a snake_case resource name`, () => {
-    assert.equal(resourceName(`auth.login.welcomeToIntentic`), `auth_login_welcome_to_intentic`);
+    assert.equal(resourceName(`auth.login.sharedAgents`), `auth_login_shared_agents`);
     assert.equal(resourceName(`organisations.section.data-protection`), `organisations_section_data_protection`);
     assert.throws(() => resourceName(`9lives`), /no resource name/);
 });

@@ -280,8 +280,9 @@
         "backOnlineBody": "Ihr vollständiger Arbeitsbereich kann wieder öffnen. Was Sie hier tun, bleibt so, bis Sie wechseln.",
         "openWorkspace": "Meinen Arbeitsbereich öffnen",
         "notNow": "Nicht jetzt",
-        "nothingHere": "Noch keine Sandbox auf diesem Computer öffnet ohne Intentic.",
-        "nothingHereBody": "Eine Sandbox öffnet sich hier von selbst, sobald sich ihr Besitzer einmal bei ihr angemeldet hat, während Intentic erreichbar war."
+        "nothingHere": "Hier öffnet sich noch keine Sandbox offline",
+        "nothingHereBody": "Melden Sie sich einmal bei einer an, während Intentic erreichbar ist, dann öffnet sie sich.",
+        "thisComputer": "Zurück zu „Dieser Computer“"
     },
     "copySignIn": {
         "offline": "Intentic ist offline",

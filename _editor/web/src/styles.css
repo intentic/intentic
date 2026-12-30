@@ -8,7 +8,7 @@
 /* The design-system stylesheet loads after the cascade-layer order is declared. */
 @import "../../../_editor/ui/src/styles/index.css";
 
-/* THE HOUSE METALS — cast bronze, the cartouche frame kit and the ember glows, as `--house-*` properties on `:root`. */
+/* THE HOUSE METALS: the loud button's cast bronze and its cartouche, as `--house-*` properties on `:root`. */
 @import "../../../_shared/entry-css/house.css";
 
 /* Rendered markdown, then the conversation column that is its biggest consumer. */
@@ -26,9 +26,6 @@
 @import "./skins/silver.css";
 /* WALLPAPERS — a picture behind the agents board and supported extension pages, scoped to `data-wallpaper` on <html>; inert until one is picked. */
 @import "./skins/wallpapers.css";
-
-/* THE ENTRY SKIN — the site's metals, ground, frame kit and two button plaques, worn by /login, /setup and the launcher window. */
-@import "../../../_shared/entry-css/entry.css";
 
 /* What Tailwind reads for class names: the kit, this app and the extensions built into it. The classes promised to an
    extension that is installed instead (extension-surface.css) are thousands no screen here uses, and each was a rule the

@@ -143,7 +143,7 @@ it(`says a cancel on Google's own page, and why that page would not open`, async
     expect(el.textContent).toContain(`You left Google's page before it finished.`);
 
     signInWithGoogle.mockRejectedValueOnce(new Error(`Couldn't start Google's sign-in.`));
-    [...el.querySelectorAll(`button`)].find((button) => button.classList.contains(`escape`))?.click();
+    [...el.querySelectorAll(`button`)].find((button) => button.textContent.includes(`Trouble signing in`))?.click();
     await new Promise((resolve) => setTimeout(resolve));
     expect(el.textContent).toContain(`Couldn't start Google's sign-in.`);
 });

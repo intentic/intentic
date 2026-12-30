@@ -51,18 +51,9 @@ const steps = computed<readonly { readonly icon: IconName; readonly label: strin
 
         <ol class="flex min-w-0 flex-1 flex-col gap-2.5">
             <li v-for="step in steps" :key="step.icon" class="flex items-center gap-3">
-                <span class="phone-glyph flex size-8 shrink-0 items-center justify-center rounded-full"><Icon :name="step.icon" /></span>
+                <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent/12 text-accent"><Icon :name="step.icon" /></span>
                 <span class="min-w-0 text-sm leading-snug text-content">{{ step.label }}</span>
             </li>
         </ol>
     </div>
 </template>
-
-<style scoped>
-/* The glyphs wear the surface's own signal colour: the entry material's metal on the sign-in's plate, the accent on a
-   sandbox's wall. */
-.phone-glyph {
-    color: var(--gold, var(--color-accent));
-    background: color-mix(in oklab, currentColor 12%, transparent);
-}
-</style>

@@ -9,11 +9,8 @@
 
 @import "../../../_editor/ui/src/styles/index.css";
 
-/* THE HOUSE METALS — cast bronze, the cartouche frame kit and the ember glows. */
+/* THE HOUSE METALS: the loud button's cast bronze and its cartouche. */
 @import "../../../_shared/entry-css/house.css";
-
-/* THE ENTRY SKIN — what /setup was wearing when it handed this window the install. */
-@import "../../../_shared/entry-css/entry.css";
 
 /* THE LOOKS a card is handed (windows/mode.rs), as the editor under it wears them. */
 @import "../../web/src/skins/sanctum.css";

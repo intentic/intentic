@@ -7,7 +7,7 @@
 //   2. a colour, or a question about the reader's scheme, written outside src/styles/looks,
 //   3. a look that has parted from the app's look of the same name: the site says it wears the app's material, and the two live
 //      in different packages behind different Tailwind themes,
-//   4. a look without its picture, and the sign-in screens' light metals, copied from Paper, once they differ.
+//   4. a look without its picture.
 import { existsSync, globSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { blockTokens, lookColour, lookScheme, lookTokens } from "../src/lib/look/look.ts";
@@ -195,7 +195,7 @@ for (const [look, tokens] of answers) {
     );
 }
 
-// ── 4. pictures, and the sign-in screens ─────────────────────────────────────────────────────────────────────────
+// ── 4. pictures ──────────────────────────────────────────────────────────────────────────────────────────────────
 fail(
     "a look has no picture. Put its master at src/assets/plate/<look>.png and run node scripts/plate-art.mjs <look>",
     looks
@@ -207,19 +207,6 @@ fail(
     worn
         .filter(({ look, media }) => media !== undefined && !media.includes(lookScheme(look, sheets)))
         .map(({ look, media }) => `${look} under ${media}`),
-);
-// The entry screens keep their own copy of the metals Paper deepens, behind the app's selector.
-const entry = blockTokens(read("_shared/entry-css/entry.css"), 'html:not([data-mode="dark"]) .entry');
-const paper = answers.get("paper");
-fail(
-    "_shared/entry-css/entry.css (its light block) has parted from src/styles/looks/paper.css",
-    [
-        ["--house-bronze-fill", "--house-bronze-fill"],
-        ["--house-bronze-body", "--house-bronze-body"],
-        ["--scrim", "--role-scrim"],
-    ].flatMap(([there = "", here = ""]) =>
-        entry.get(there) === paper?.get(here) ? [] : [`${there}: ${entry.get(there) ?? "(missing)"}`, `  paper: ${paper?.get(here) ?? "(missing)"}`],
-    ),
 );
 
 if (failures.length > 0) {

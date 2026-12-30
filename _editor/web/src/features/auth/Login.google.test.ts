@@ -136,7 +136,7 @@ it(`tells the reader a press came back with nothing, and offers Google's own pag
     let focused = true;
     jest.spyOn(Document.prototype, `hasFocus`).mockImplementation(() => focused);
 
-    el.querySelector(`.entry-socket-slot [role="button"]`)!.dispatchEvent(new Event(`pointerdown`, { bubbles: true }));
+    el.querySelector(`[data-google-button] [role="button"]`)!.dispatchEvent(new Event(`pointerdown`, { bubbles: true }));
     focused = false;
     await advanceTimersByTimeAsync(2_000);
     focused = true;
@@ -148,7 +148,7 @@ it(`tells the reader a press came back with nothing, and offers Google's own pag
     googlesPage?.click();
     expect(signInWithGoogle).toHaveBeenCalledWith(`/`);
     // Google's button stays: it is still the one road that signs in to the platform and the sandbox at once.
-    expect(el.querySelector(`.entry-socket-slot [role="button"]`)).not.toBeNull();
+    expect(el.querySelector(`[data-google-button] [role="button"]`)).not.toBeNull();
 });
 
 // Adding an account beside the one signed in: Google's answer is the new account's, spent on the platform as an addition
@@ -170,7 +170,7 @@ it(`sends Google's own page an add as one that asks which account`, async () => 
     const el = await mount();
     // The road around Google's button, whichever form this browser draws it in.
     const road = [...el.querySelectorAll<HTMLButtonElement>(`button`)].find(
-        (button) => button.classList.contains(`escape`) || button.textContent?.includes(`Continue on Google's page`) === true,
+        (button) => button.textContent?.includes(`Trouble signing in`) === true || button.textContent?.includes(`Continue on Google's page`) === true,
     );
     road?.click();
     await flush();

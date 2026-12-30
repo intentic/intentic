@@ -3,7 +3,7 @@
 # plural as R.plurals.<…>. Run scripts/strings.mjs after editing this.
 
 # Sign-in.
-auth.login.welcomeToIntentic
+auth.login.buildAgents
 auth.login.sharedAgents
 auth.words.continueGoogle
 auth.login.or

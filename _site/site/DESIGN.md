@@ -75,7 +75,7 @@ The site uses the app's elevation tokens, answered by each look: `--ui-lip`, `--
 | Well | `--role-code-fill` or `--ui-well` | A command or editable field. |
 | Picked | `.card-picked`: `--role-picked-fill` ringed in `--role-picked-ring` | The reader's own system, the step they are on, a comparison's verdict. |
 
-Use [house.css](../../_shared/entry-css/house.css) for the bronze shared with the entry screens and the app's loud button. Keep the app's reset, layout and theme selectors in the app.
+Use [house.css](../../_shared/entry-css/house.css) for the bronze shared with the app's loud button. Keep the app's reset, layout and theme selectors in the app.
 
 ## Actions
 

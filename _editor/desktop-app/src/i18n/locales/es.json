@@ -280,8 +280,9 @@
         "backOnlineBody": "Tu espacio de trabajo completo puede abrirse de nuevo. Lo que haces aquí sigue igual hasta que cambies.",
         "openWorkspace": "Abrir mi espacio de trabajo",
         "notNow": "Ahora no",
-        "nothingHere": "Ningún sandbox de este ordenador se abre todavía sin Intentic.",
-        "nothingHereBody": "Un sandbox se abre aquí solo en cuanto su propietario haya iniciado sesión en él al menos una vez mientras Intentic estaba disponible."
+        "nothingHere": "Aquí ningún sandbox se abre todavía sin conexión",
+        "nothingHereBody": "Inicia sesión en uno una vez mientras Intentic responde, y se abrirá.",
+        "thisComputer": "Volver a Este ordenador"
     },
     "copySignIn": {
         "offline": "Intentic está sin conexión",

@@ -6440,10 +6440,6 @@
           "what": ": the shared variables."
         },
         {
-          "path": "_shared/entry-css/entry.css",
-          "what": ": the .entry styles, with their light version."
-        },
-        {
           "path": "_site/site/scripts/check-looks.mjs",
           "what": ": the drift check."
         }

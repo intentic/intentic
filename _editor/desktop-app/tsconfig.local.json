@@ -11,6 +11,7 @@
             "@intentic/web/local": ["../../_editor/web/src/app/environments/local.ts"],
             "@intentic/web/local-host": ["../../_editor/web/src/app/environments/localHost.ts"],
             "@intentic/web/appearance": ["../../_editor/web/src/features/settings/documentAppearance.ts"],
+            "@intentic/web/entry": ["../../_editor/web/src/features/auth/entry/index.ts"],
             // The process list both faces draw (src/processes.ts mirrors it to the app).
             "@intentic/web/process-report": ["../../_editor/web/src/app/environments/processes/processReport.ts"],
             "@intentic/api-contract": ["../../_shared/api-contract/src/index.ts"],

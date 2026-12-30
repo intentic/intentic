@@ -322,7 +322,7 @@
         "_sandbox/*": {
             "entry": ["src/index.ts", "src/**/*.test.{ts,mts,mjs}"]
         },
-        // Stylesheets, not modules: no `src/`, no TypeScript. Empty rather than `["entry.css", "house.css"]` because knip's
+        // Stylesheets, not modules: no `src/`, no TypeScript. Empty rather than `["house.css"]` because knip's
         // own defaults already find the file — what has to be overridden is the `_shared/*` default below, which
         // would look for a `src/index.ts` that does not exist and report the package as unreachable.
         "_shared/entry-css": {

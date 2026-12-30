@@ -1,6 +1,6 @@
-<!-- The desktop app's sign-in seen from the browser; wears /login's material (@intentic/entry-css), being the same door. -->
+<!-- The desktop app's sign-in seen from the browser; wears /login's screen, being the same door. -->
 <script setup lang="ts">
-import { AppBrand, Button, Notice, type NoticeModel, vAction } from "@intentic/ui";
+import { Button, Card, Notice, type NoticeModel, ui, vAction } from "@intentic/ui";
 import { noticeFrom, noticeOf } from "@intentic/ui/async";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
@@ -13,7 +13,10 @@ import { useAuth } from "../../client/auth/useAuth";
 import { emailOnly } from "../../client/auth/signInMethods";
 import { useGoogleIdentity } from "../../client/auth/useGoogleIdentity";
 import { useOtherWays } from "./desktopOtherWays";
-import DesktopAuthRail from "./DesktopAuthRail.vue";
+import EntryHeadline from "./entry/EntryHeadline.vue";
+import EntryScreen from "./entry/EntryScreen.vue";
+import EntrySteps from "./entry/EntrySteps.vue";
+import EntryWait from "./entry/EntryWait.vue";
 import { openedOnPhone } from "./phone/phoneLink";
 import { desktopAuthLinkParts } from "./redeemHandoff";
 import { desktopAuthLink, signInThroughBrowser } from "../../app/environments/desktop";
@@ -281,337 +284,133 @@ onMounted(() => {
     }
     void hand();
 });
+
+// The three waits, in the order they happen. A beat the flow SKIPPED counts as reached: the platform already holding the
+// credential satisfies Google's beat without asking.
+const BEATS = [`checking`, `signin`, `handing`] as const;
+const reached = computed(() => (stage.value === `done` ? BEATS.length : BEATS.indexOf(stage.value)));
+const beats = computed(() => [t(`auth.desktopAuth.beatCheckBrowser`), t(`auth.desktopAuth.beatConfirmGoogle`), t(`auth.desktopAuth.beatHandOver`)]);
 </script>
 
 <template>
-    <div class="entry relay">
-        <!-- /login's plate, whole: this screen is the same doorway, reached from the app instead of the address bar. -->
-        <div class="entry-plate" aria-hidden="true"><div class="entry-plate-img"></div></div>
+    <EntryScreen>
+        <!-- Turns over on arrival: the same two beats end the sentence the page opened with. -->
+        <EntryHeadline
+            :beats="
+                stage === `done` && !error
+                    ? [t(`auth.desktopAuth.signedIn`), onPhone ? t(`auth.desktopAuth.backToComputer`) : t(`auth.desktopAuth.backToApp`)]
+                    : [t(`auth.desktopAuth.finishHere`), onPhone ? t(`auth.desktopAuth.computerWaiting`) : t(`auth.desktopAuth.appWaiting`)]
+            "
+        />
+        <!-- The reason this tab exists. -->
+        <p v-if="stage !== `done` || error" class="mt-3 max-w-[40ch] text-balance text-base text-muted">
+            {{ onPhone ? t(`auth.desktopAuth.phoneSignsInComputer`) : t(`auth.desktopAuth.appCantShowGoogles`) }}
+        </p>
 
-        <main class="shell">
-            <header class="mark"><AppBrand /></header>
-
-            <p class="entry-eyebrow">
-                <span class="entry-lozenge"></span>
-                <span>{{ t(`auth.desktopAuth.desktopApp`) }}</span>
-                <span class="entry-lozenge"></span>
+        <!-- Whichever single thing this moment asks of the reader. -->
+        <Card class="mt-7 flex w-full flex-col p-6">
+            <!-- The account actually crossing, which is the Google one as soon as there is a credential: naming the
+                 Intentic account here while another Google account's token shipped is what made the mismatch in the
+                 app unreadable. Held back while the two disagree, since the fork below names them both. -->
+            <p v-if="handingEmail && !disagreement" class="mb-5 flex flex-col gap-0.5">
+                <span class="text-xs text-subtle">{{ t(`auth.desktopAuth.signingIn`) }}</span>
+                <span class="text-sm font-medium text-content wrap-anywhere">{{ handingEmail }}</span>
             </p>
 
-            <!-- Turns over on arrival: the same two beats end the sentence the page opened with. -->
-            <h1 class="headline">
-                <template v-if="stage === `done` && !error">
-                    <span class="beat"
-                        ><span class="entry-display">{{ t(`auth.desktopAuth.signedIn`) }}</span
-                        ><span class="entry-stop">.</span></span
-                    >
-                    <span class="beat"
-                        ><span class="entry-display">{{ onPhone ? t(`auth.desktopAuth.backToComputer`) : t(`auth.desktopAuth.backToApp`) }}</span
-                        ><span class="entry-stop">.</span></span
-                    >
-                </template>
-                <template v-else>
-                    <span class="beat"
-                        ><span class="entry-display">{{ t(`auth.desktopAuth.finishHere`) }}</span
-                        ><span class="entry-stop">.</span></span
-                    >
-                    <span class="beat"
-                        ><span class="entry-display">{{ onPhone ? t(`auth.desktopAuth.computerWaiting`) : t(`auth.desktopAuth.appWaiting`) }}</span
-                        ><span class="entry-stop">.</span></span
-                    >
-                </template>
-            </h1>
+            <template v-if="error">
+                <Notice :of="error" class="text-left" />
+                <div class="mt-4 flex flex-wrap items-center justify-center gap-3">
+                    <Button :label="t(`ui.action.tryAgain`)" tier="accent" :loading="working" @click="hand" />
+                </div>
+                <!-- Offered with the retry, since retrying alone repeats what just failed (often the platform refusing the token). -->
+                <button type="button" :class="ui.textButton({ tone: `quiet`, size: `xs` }, `mx-auto mt-3`)" v-action="useGooglesOwnPage">{{ t(`auth.desktopAuth.useGooglesOwnPage`) }}</button>
+            </template>
 
-            <!-- The reason this tab exists, at the size that answers it; it used to be the smallest print on the page. -->
-            <p v-if="stage !== `done` || error" class="hero-sub">{{ onPhone ? t(`auth.desktopAuth.phoneSignsInComputer`) : t(`auth.desktopAuth.appCantShowGoogles`) }}</p>
+            <!-- THE PAIR THAT WOULD NOT NAME ONE PERSON. Handing it over is what put the app in front of a sandbox
+                 it could never open, with no screen able to say why; so both names are shown and the reader says
+                 which of them this is. -->
+            <template v-else-if="disagreement">
+                <p class="text-pretty text-sm text-muted">{{ t(`auth.desktopAuth.twoAccountsHere`) }}</p>
+                <dl class="my-4 flex flex-col gap-3 text-left">
+                    <div>
+                        <dt class="text-xs text-subtle">{{ t(`auth.desktopAuth.googleAccount`) }}</dt>
+                        <dd class="text-sm text-content wrap-anywhere">{{ disagreement.google }}</dd>
+                    </div>
+                    <div>
+                        <dt class="text-xs text-subtle">{{ t(`auth.desktopAuth.intenticAccount`) }}</dt>
+                        <dd class="text-sm text-content wrap-anywhere">{{ disagreement.intentic }}</dd>
+                    </div>
+                </dl>
+                <p class="mt-1.5 text-pretty text-xs text-subtle">{{ t(`auth.desktopAuth.sandboxOpensForGoogle`) }}</p>
+                <div class="mt-4 flex flex-wrap items-center justify-center gap-3">
+                    <Button
+                        :label="t(`auth.desktopAuth.continueAs`, { email: disagreement.google })"
+                        class="w-full justify-center"
+                        :loading="working" tier="accent"
+                        @click="continueAsGoogle"
+                    />
+                    <Button
+                        :label="t(`auth.desktopAuth.useDifferentGoogle`)"
+                        tier="boring"
+                        class="w-full justify-center"
+                        :disabled="working"
+                        @click="pickAnother"
+                    />
+                </div>
+            </template>
 
-            <!-- The one framed object, as on /login: whichever single thing this moment asks of the reader. -->
-            <section class="entry-frame gate">
-                <span class="entry-corner entry-corner-tl"></span>
-                <span class="entry-corner entry-corner-tr"></span>
-                <span class="entry-corner entry-corner-bl"></span>
-                <span class="entry-corner entry-corner-br"></span>
-                <span class="entry-finial" aria-hidden="true"><AppBrand shape="mark" /></span>
+            <!-- The ring is this page's one moving part: it turns while the handoff runs and closes when it lands. -->
+            <template v-else-if="stage === `done`">
+                <EntryWait done>{{ spent ? t(`auth.desktopAuth.alreadyHandedOver`) : t(`auth.desktopAuth.closeTab`) }}</EntryWait>
+                <p class="mt-1.5 text-pretty text-xs text-subtle">{{ onPhone ? t(`auth.desktopAuth.computerDidntSignIn`) : t(`auth.desktopAuth.appDidntComeForward`) }}</p><!-- spent too: Chrome may have refused its link without a click -->
+                <div class="mt-4 flex flex-wrap items-center justify-center gap-3">
+                    <Button :label="t(`auth.words.sendItAgain`)" tier="boring" :loading="working" @click="hand" />
+                </div>
+            </template>
 
-                <!-- The account actually crossing, which is the Google one as soon as there is a credential: naming the
-                     Intentic account here while another Google account's token shipped is what made the mismatch in the
-                     app unreadable. Held back while the two disagree, since the fork below names them both. -->
-                <p v-if="handingEmail && !disagreement" class="whom">
-                    <span class="whom-label">{{ t(`auth.desktopAuth.signingIn`) }}</span>
-                    <span class="whom-mail">{{ handingEmail }}</span>
+            <template v-else-if="stage === `checking` || stage === `handing`">
+                <EntryWait>{{ stage === `handing` ? t(`auth.desktopAuth.handingSignInTo`) : t(`auth.desktopAuth.checkingWhatBrowserAlready`) }}</EntryWait>
+            </template>
+
+            <!-- Google may resolve this silently, or need this button; it's on screen from the start either way. -->
+            <template v-else>
+                <p class="text-pretty text-sm text-muted">
+                    <template v-if="!googleReady">{{ t(`auth.desktopAuth.pageToRunIn`) }}</template>
+                    <!-- A switch press: the button is the whole of this beat, since nothing here may answer silently. -->
+                    <template v-else-if="picking">{{ t(`auth.desktopAuth.pickAccountForSandbox`) }}</template>
+                    <template v-else>{{ t(`auth.desktopAuth.continueGoogleAppTakes`) }}</template>
                 </p>
-
-                <template v-if="error">
-                    <!-- The shared failure box, squared and set left: every other edge inside this frame is a straight rule. -->
-                    <Notice :of="error" class="rounded-none text-left" />
-                    <div class="gate-actions">
-                        <Button :label="t(`ui.action.tryAgain`)" tier="accent" :loading="working" @click="hand" />
-                    </div>
-                    <!-- Offered with the retry, since retrying alone repeats what just failed (often the platform refusing the token). -->
-                    <button type="button" class="escape" v-action="useGooglesOwnPage">{{ t(`auth.desktopAuth.useGooglesOwnPage`) }}</button>
-                </template>
-
-                <!-- THE PAIR THAT WOULD NOT NAME ONE PERSON. Handing it over is what put the app in front of a sandbox
-                     it could never open, with no screen able to say why; so both names are shown and the reader says
-                     which of them this is. -->
-                <template v-else-if="disagreement">
-                    <p class="gate-say">{{ t(`auth.desktopAuth.twoAccountsHere`) }}</p>
-                    <dl class="pair">
-                        <div class="pair-row">
-                            <dt>{{ t(`auth.desktopAuth.googleAccount`) }}</dt>
-                            <dd>{{ disagreement.google }}</dd>
-                        </div>
-                        <div class="pair-row">
-                            <dt>{{ t(`auth.desktopAuth.intenticAccount`) }}</dt>
-                            <dd>{{ disagreement.intentic }}</dd>
-                        </div>
-                    </dl>
-                    <p class="gate-aside">{{ t(`auth.desktopAuth.sandboxOpensForGoogle`) }}</p>
-                    <div class="gate-actions">
-                        <Button
-                            :label="t(`auth.desktopAuth.continueAs`, { email: disagreement.google })"
-                            class="w-full justify-center"
-                            :loading="working" tier="accent"
-                            @click="continueAsGoogle"
-                        />
-                        <Button
-                            :label="t(`auth.desktopAuth.useDifferentGoogle`)"
-                            tier="boring"
-                            class="w-full justify-center"
-                            :disabled="working"
-                            @click="pickAnother"
-                        />
-                    </div>
-                </template>
-
-                <!-- The seal is this page's one moving part: it turns while the handoff runs and locks when it lands. -->
-                <template v-else-if="stage === `done`">
-                    <div class="entry-seal entry-seal-lit" aria-hidden="true">
-                        <span class="entry-seal-ring"></span>
-                        <AppBrand shape="mark" class="entry-seal-mark" />
-                    </div>
-                    <p class="gate-say" role="status">{{ spent ? t(`auth.desktopAuth.alreadyHandedOver`) : t(`auth.desktopAuth.closeTab`) }}</p>
-                    <p class="gate-aside">{{ onPhone ? t(`auth.desktopAuth.computerDidntSignIn`) : t(`auth.desktopAuth.appDidntComeForward`) }}</p><!-- spent too: Chrome may have refused its link without a click -->
-                    <div class="gate-actions">
-                        <Button :label="t(`auth.words.sendItAgain`)" tier="boring" :loading="working" @click="hand" />
-                    </div>
-                </template>
-
-                <template v-else-if="stage === `checking` || stage === `handing`">
-                    <div class="entry-seal entry-seal-turning" aria-hidden="true">
-                        <span class="entry-seal-ring"></span>
-                        <span class="entry-seal-sweep"></span>
-                        <AppBrand shape="mark" class="entry-seal-mark" />
-                    </div>
-                    <p class="gate-say" role="status">
-                        <template v-if="stage === `handing`">{{ t(`auth.desktopAuth.handingSignInTo`) }}</template>
-                        <template v-else>{{ t(`auth.desktopAuth.checkingWhatBrowserAlready`) }}</template>
-                    </p>
-                </template>
-
-                <!-- Google may resolve this silently, or need this button; it's on screen from the start either way. -->
+                <div v-show="googleReady" class="mt-4 scheme-light">
+                    <div ref="googleButton" class="flex w-full justify-center" data-google-button></div>
+                </div>
+                <div v-if="!googleReady" class="mt-4 flex flex-wrap items-center justify-center gap-3">
+                    <Button tier="accent" :label="t(`auth.desktopAuth.openInBrowser`)" class="w-full justify-center" @click="openInBrowser">
+                        <template #icon><Icon name="external-link" /></template>
+                    </Button>
+                </div>
                 <template v-else>
-                    <p class="gate-say">
-                        <template v-if="!googleReady">{{ t(`auth.desktopAuth.pageToRunIn`) }}</template>
-                        <!-- A switch press: the button is the whole of this beat, since nothing here may answer silently. -->
-                        <template v-else-if="picking">{{ t(`auth.desktopAuth.pickAccountForSandbox`) }}</template>
-                        <template v-else>{{ t(`auth.desktopAuth.continueGoogleAppTakes`) }}</template>
-                    </p>
-                    <div v-show="googleReady" class="entry-socket">
-                        <div ref="googleButton" class="entry-socket-slot"></div>
-                    </div>
-                    <div v-if="!googleReady" class="gate-actions">
-                        <Button tier="accent" :label="t(`auth.desktopAuth.openInBrowser`)" class="w-full justify-center" @click="openInBrowser">
-                            <template #icon><Icon name="external-link" /></template>
+                    <!-- Google's button failed in front of the reader: said, and its road around promoted to the primary action. -->
+                    <Notice v-if="stallNotice" :of="stallNotice" class="mt-4 text-left" />
+                    <div v-if="stallNotice || popupOnly" class="mt-4 flex flex-wrap items-center justify-center gap-3">
+                        <Button
+                            :label="t(`auth.words.continueOnGooglesPage`)"
+                            :tier="stallNotice ? `accent` : `boring`"
+                            class="w-full justify-center"
+                            @click="useGooglesOwnPage"
+                        >
+                            <template #icon><Icon name="google" /></template>
                         </Button>
                     </div>
-                    <template v-else>
-                        <!-- Google's button failed in front of the reader: said, and its road around promoted to the primary action. -->
-                        <Notice v-if="stallNotice" :of="stallNotice" class="mt-4 rounded-none text-left" />
-                        <div v-if="stallNotice || popupOnly" class="gate-actions">
-                            <Button
-                                :label="t(`auth.words.continueOnGooglesPage`)"
-                                :tier="stallNotice ? `accent` : `boring`"
-                                class="w-full justify-center"
-                                @click="useGooglesOwnPage"
-                            >
-                                <template #icon><Icon name="google" /></template>
-                            </Button>
-                        </div>
-                        <!-- The escape is always rendered because blocked frames are indistinguishable. -->
-                        <button v-else type="button" class="escape" v-action="useGooglesOwnPage">
-                            {{ t(`auth.words.troubleSigningInUse`) }}
-                        </button>
-                    </template>
-                    <!-- No Google account for this sign-in: an emailed code on /login, which brings the reader back here. -->
-                    <a v-if="emailOffered" class="escape" :href="emailSignInLink">{{ t(`auth.desktopAuth.useEmailCode`) }}</a>
+                    <!-- The escape is always rendered because blocked frames are indistinguishable. -->
+                    <button v-else type="button" :class="ui.textButton({ tone: `quiet`, size: `xs` }, `mx-auto mt-3`)" v-action="useGooglesOwnPage">
+                        {{ t(`auth.words.troubleSigningInUse`) }}
+                    </button>
                 </template>
-            </section>
+                <!-- No Google account for this sign-in: an emailed code on /login, which brings the reader back here. -->
+                <a v-if="emailOffered" :class="ui.textButton({ tone: `quiet`, size: `xs` }, `mx-auto mt-3`)" :href="emailSignInLink">{{ t(`auth.desktopAuth.useEmailCode`) }}</a>
+            </template>
+        </Card>
 
-            <!-- /login's rail of stations, made live: the same three stops, lit as this page passes them. -->
-            <DesktopAuthRail :stage="stage" :stalled="stalled" />
-        </main>
-    </div>
+        <EntrySteps :steps="beats" :at="reached" :stalled="stalled" />
+    </EntryScreen>
 </template>
-
-<style scoped>
-/* Layout only; the metals, plate, type and button tiers are shared material in styles/entry.css. */
-.relay {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding: clamp(1rem, 2.5vw, 2rem) 1.5rem;
-}
-
-/* The empty axis in the art, which both entry screens stand in. */
-.shell {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    width: 100%;
-    max-width: 46rem;
-    margin: auto;
-    text-align: center;
-}
-
-.mark {
-    font-size: 1.375rem;
-    margin-bottom: clamp(1rem, 3vh, 1.75rem);
-}
-
-/* /login's headline, one step down: this screen carries a frame AND a rail under it. The `vh` arm binds only on a
-   short window, so a flattened desktop window shrinks the display rather than growing a scrollbar. */
-.headline {
-    margin: 1.25rem 0 0;
-    font-family: var(--face-display);
-    font-size: clamp(1.6rem, min(6.4vw, 5.6vh), 3rem);
-    line-height: 1.24;
-    font-weight: var(--font-weight-semibold);
-}
-.beat {
-    display: block;
-    text-wrap: balance;
-}
-
-.hero-sub {
-    margin: 0.9rem auto 0;
-    max-width: 44ch;
-    font-size: 1.0625rem;
-    line-height: 1.6;
-    color: var(--ink-lede);
-    text-wrap: balance;
-}
-
-.gate {
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    max-width: 27rem;
-    margin-top: clamp(1.25rem, 3.5vh, 2rem);
-    padding: 1.75rem 2rem 1.25rem;
-}
-
-/* The account this handoff is about, set as a plate caption above the action it explains. */
-.whom {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
-    margin-bottom: 1.25rem;
-    padding-bottom: 1rem;
-    border-bottom: 1px solid var(--rule);
-}
-.whom-label {
-    font-size: 0.6875rem;
-    font-weight: var(--font-weight-semibold);
-    letter-spacing: 0.18em;
-    text-transform: uppercase;
-    color: var(--gold);
-}
-/* `anywhere`: a long address must break inside the frame rather than push its rule out. */
-.whom-mail {
-    font-size: 0.875rem;
-    color: var(--ink);
-    overflow-wrap: anywhere;
-}
-
-/* The two names, set as facts between rules rather than inside a warning box: this is a question about who the
-   reader is, and the plate caption above is the same object with one name in it. */
-.pair {
-    display: flex;
-    flex-direction: column;
-    gap: 0.6rem;
-    margin: 1rem 0 0;
-    padding: 0.9rem 0;
-    border-top: 1px solid var(--rule);
-    border-bottom: 1px solid var(--rule);
-    text-align: left;
-}
-.pair dt {
-    font-size: 0.6875rem;
-    font-weight: var(--font-weight-semibold);
-    letter-spacing: 0.18em;
-    text-transform: uppercase;
-    color: var(--gold);
-}
-.pair dd {
-    margin: 0.15rem 0 0;
-    font-size: 0.875rem;
-    color: var(--ink);
-    overflow-wrap: anywhere;
-}
-
-.gate-say {
-    font-size: 0.875rem;
-    line-height: 1.55;
-    color: var(--ink-muted);
-    text-wrap: pretty;
-}
-.gate-aside {
-    margin-top: 0.4rem;
-    font-size: 0.75rem;
-    line-height: 1.55;
-    color: var(--ink-subtle);
-    text-wrap: pretty;
-}
-.gate-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 0.9rem;
-    margin-top: 1.1rem;
-}
-
-/* The slot itself is shared material (entry.css); only its place in this gate's stack is this screen's business. */
-.entry-socket {
-    margin-top: 1rem;
-}
-
-.escape {
-    display: block;
-    width: 100%;
-    margin-top: 1rem;
-    font-size: 0.75rem;
-    color: var(--ink-subtle);
-    cursor: pointer;
-    transition: color var(--motion-hover);
-}
-.escape:hover {
-    color: var(--ink);
-}
-
-@media (max-width: 40rem) {
-    .relay {
-        padding-left: 1rem;
-        padding-right: 1rem;
-    }
-    /* Google's own button sizes itself and is the widest fixed element here; a narrower slot keeps it comfortable. */
-    .gate {
-        padding-left: 1.25rem;
-        padding-right: 1.25rem;
-    }
-    .entry-socket {
-        padding-left: 0.5rem;
-        padding-right: 0.5rem;
-    }
-}
-</style>

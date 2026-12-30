@@ -9,7 +9,7 @@ The wire contracts, extension SDKs, shared stylesheets and pure helpers that mor
 | [capability-catalog](capability-catalog) | Capability tiles, their add forms and what connecting one does. |
 | [connector-runtime](connector-runtime) | Gateway shell the chat connector extensions run on. |
 | [contract-serve](contract-serve) | Answers sandbox-contract requests from typed handlers, for stand-ins for the daemon. |
-| [entry-css](entry-css) | The house materials the site and app share, and the site's look for the sign-in and setup screens. |
+| [entry-css](entry-css) | The cast bronze the site and the app's loud button share. |
 | [extension-api](extension-api) | Versioned host API an extension's code programs against. |
 | [extension-manifest](extension-manifest) | Schema of `intentic-extension.json`, what an extension declares. |
 | [extension-ui](extension-ui) | Host-provided UI kit extensions render with. |

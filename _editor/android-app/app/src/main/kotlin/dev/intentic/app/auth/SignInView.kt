@@ -128,13 +128,12 @@ class SignInView(private val activity: ComponentActivity, private val browser: B
         ways.visibility = if (sent == null) View.VISIBLE else View.GONE
         agreement.visibility = ways.visibility
         title.labelFor = if (sent == null) View.NO_ID else email.digits
-        title.text = activity.getString(
-            when {
-                sent != null -> R.string.auth_email_sign_in_code_label
-                lapsed != null -> R.string.auth_sign_in_dialog_sign_in_again
-                else -> R.string.auth_login_welcome_to_intentic
-            },
-        )
+        title.text = when {
+            sent != null -> activity.getString(R.string.auth_email_sign_in_code_label)
+            lapsed != null -> activity.getString(R.string.auth_sign_in_dialog_sign_in_again)
+            // The web login's headline, a sentence to a line as it sets them (EntryHeadline.vue).
+            else -> "${activity.getString(R.string.ui_action_sign_in)}.\n${activity.getString(R.string.auth_login_build_agents)}."
+        }
         lead.text = when {
             sent != null -> "$sent ${activity.getString(R.string.auth_email_sign_in_type_it_here_in_app)}"
             lapsed != null -> activity.getString(R.string.auth_sign_in_dialog_session_ended)
