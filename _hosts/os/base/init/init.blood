@@ -74,7 +74,7 @@ priv fn take_data(mut me: Init) needs { Kernel } {
         return ()
     }
     me.data = there
-    if me.data { take_up_language(); say("init", "data after ${now_ms()} ms"); note_running(); look_at_trial(); if has_desktop() { keep_screens() }
+    if me.data { take_up_language(); say("init", "data after ${now_ms()} ms"); note_running(); look_at_trial(); move_crashes(); if has_desktop() { keep_screens() }
         me.room = make_engine_room() catch { std.os.Errno { code } => { warn("init", "no view of the files for the engine: ${errno_text(code)}"); -1i32 } } }
     name_machine(me.data)
     let _ = try save_file(DATA_KNOWN, if me.data { "yes" } else { "no" }, 0o644)

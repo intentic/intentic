@@ -1,0 +1,42 @@
+namespace base
+
+/// The pieces of one crash, each by the second it was written in.
+fn left_by(nth: u64, seconds: Vec<u64>) -> Vec<Piece> {
+    let all: Vec<Piece> = []
+    for i in 0..seconds.len() { if piece_of("dmesg-efi_pstore-${(seconds[i] * 100 + i + 1) * 1000 + nth}") is .Some(p) { all.push(p) } }
+    all
+}
+
+test "a piece's name says when it was written, where in the crash it belongs and which crash it is of" {
+    // 2026-12-30 01:02:03, the 12th piece from the end, the second crash since that start.
+    assert piece_of("dmesg-efi_pstore-179859252312002") == .Some(Piece { name: "dmesg-efi_pstore-179859252312002", at: 1_798_592_523, part: 12, nth: 2 })
+    assert piece_of("dmesg-efi_pstore-179859252301001.enc.z").is_some()
+    assert piece_of("console-ramoops-0").is_none() && piece_of("dmesg-efi_pstore-").is_none() && piece_of("dmesg-efi_pstore-x1").is_none()
+}
+
+test "a crash is put together from its last piece to its first, though it took more than a second" {
+    // As a virtual machine left it on 2026-12-30: ten pieces in one second and five in the next.
+    let seconds: Vec<u64> = []
+    for i in 0..15 { seconds.push(if i < 10 { 1_798_641_297 } else { 1_798_641_298 }) }
+    let found = crashes_in(left_by(1, seconds))
+    assert found.len() == 1 && found[0].name == "1798641297-1.log" && found[0].pieces.len() == 15
+    assert found[0].pieces[0] == "dmesg-efi_pstore-179864129815001" && found[0].pieces[14] == "dmesg-efi_pstore-179864129701001"
+}
+
+test "crashes are kept apart, one right after another too" {
+    let all = left_by(1, [1_798_641_310, 1_798_641_310])
+    for more in [left_by(1, [1_798_641_297, 1_798_641_298, 1_798_641_298]), left_by(2, [1_798_641_298])] { for p in more { all.push(p.clone()) } }
+    let names: Vec<str> = []
+    for c in crashes_in(all) { names.push("${c.name} ${c.pieces.len()}") }
+    assert names == ["1798641297-1.log 3", "1798641310-1.log 2", "1798641298-2.log 1"]
+    assert crashes_in([]).len() == 0
+}
+
+test "only the newest are kept, by their number and not by their letters" {
+    let names: Vec<str> = ["999-1.log"]
+    for i in 0..CRASHES_KEPT { names.push("${1_798_592_500 + i}-1.log") }
+    assert too_many(names) == ["999-1.log"]
+    names.push("1798592600-1.log")
+    assert too_many(names) == ["1798592500-1.log", "999-1.log"]
+    assert too_many(["1-1.log"]).len() == 0
+}

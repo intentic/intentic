@@ -1,0 +1,65 @@
+/// A start of the container engine that is cut short leaves nothing behind.
+///
+/// As it starts, the engine takes its own network out of its list and puts it in anew, in several steps. Ended between two of
+/// them, by the power or anything else, it found half a network at every start after that and gave up ("networks have same
+/// bridge name"). Nobody has had a word with an engine that has not answered yet. So the list from before such a start has all
+/// there was, every network the owner made included, and the next start goes on from it.
+///
+/// All of it is beside the list, and goes where that goes when somebody has the engine begin anew (../recovery.blood).
+namespace base
+
+const NETWORKS: str = "/var/lib/docker/network/files"
+/// How often it is asked whether it is up.
+const ASKED_EVERY_MS: u64 = 50
+
+/// Before the engine is started by this process, which becomes it.
+pub fn mark_engine_start() needs { Kernel } {
+    let engine = getpid()
+    let told: Result<(), std.os.Errno> = try {
+        mkdir_all(NETWORKS, 0o750)?
+        if begin_start(NETWORKS)? { warn("engine", "its last start was cut short, and its networks are as they were before that one") }
+        // The engine never collects a child it knows nothing of, so the one that waits is PID 1's.
+        let f = fork_into(-1, 0)?
+        if f.pid == 0 {
+            let waiting = fork_into(-1, 0) catch { std.os.Errno { .. } => { end_start(NETWORKS); exit(1); return () } }
+            if waiting.pid == 0 {
+                while exists("/proc/$engine") { if engine_answers() { end_start(NETWORKS); break }; sleep_ms(ASKED_EVERY_MS) }
+            }
+            exit(0)
+        }
+        let _ = wait_for(f.pid)
+        close(f.pidfd)
+    }
+    if told is .Err(e) {
+        end_start(NETWORKS)
+        warn("engine", "a start that is cut short may leave half a network: ${errno_text(e.code)}")
+    }
+}
+
+/// Keeps the list in `folder` as it is before a start, or puts it back when the last start never came to its end. Says whether
+/// it did that.
+pub fn begin_start(folder: str) -> bool needs { Kernel } fails { std.os.Errno } {
+    let list = "$folder/local-kv.db"
+    let before = "$folder/before"
+    let starting = "$folder/starting"
+    let was_cut = is_there(starting)?
+    let (from, to) = if was_cut { (before, list) } else { (list, before) }
+    // There is no list before the first start of all.
+    if is_there(from)? { save_file(to, read_file(from)?.view_of(), 0o600)? } else { if is_there(to)? { unlink(to)? } }
+    if was_cut { return true }
+    save_file(starting, "", 0o600)?
+    keep_names(folder)?
+    false
+}
+
+/// The engine answers, and what it does to its list from here on is what somebody asked for.
+pub fn end_start(folder: str) needs { Kernel } {
+    let _ = try { unlink("$folder/starting")?; keep_names(folder)? }
+}
+
+/// Has the disk know which names are in a folder. The engine writes its list without that, and could be ahead of them.
+priv fn keep_names(folder: str) needs { Kernel } fails { std.os.Errno } {
+    let fd = open(folder, O_RDONLY | O_DIRECTORY, 0)?
+    defer close(fd)
+    fsync(fd)?
+}

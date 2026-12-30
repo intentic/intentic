@@ -164,6 +164,7 @@ pub fn engine_service() needs { Kernel } {
     if graphics_cards().len() > 0 {
         while !exists("/run/os/devices") && now_ms() < CARD_LIMIT_MS { sleep_ms(5) }
     }
+    mark_engine_start()
     exec("/usr/bin/dockerd", ["dockerd", "--config-file", "/usr/lib/os/docker.json"], foreign_environment()) catch {
         std.os.Errno { code } => warn("engine", errno_text(code))
     }

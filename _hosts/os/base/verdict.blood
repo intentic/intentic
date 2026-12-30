@@ -23,10 +23,10 @@ pub fn verdict_service() needs { Kernel } {
     let trial = exists("/run/os/trial")
     let since = now_ms()
     // An engine that keeps ending will not come right by waiting for it, nor one whose containerd does.
-    let works = engine_answers()
+    let works = service_up("engine") && engine_answers()
     while !works && may_come(now_ms() - since, crashes_of("engine"), crashes_of("containerd")) {
         sleep_ms(if trial { 50 } else { 500 })
-        works = engine_answers()
+        works = service_up("engine") && engine_answers()
     }
     let problem: Option<str> = if !works {
         let _ = try save_file(NO_ENGINE, "", 0o644)
@@ -91,8 +91,7 @@ pub fn service_up(name: str) -> bool needs { Kernel } {
 /// Whether the engine works. Its socket takes connections from the moment its program begins, long before it has reached
 /// containerd and read what it keeps, and one that cannot do that ends without a word, after a second or a minute. So it is
 /// asked something, and only an answer counts.
-priv fn engine_answers() -> bool needs { Kernel } {
-    if !service_up("engine") { return false }
+pub fn engine_answers() -> bool needs { Kernel } {
     let fd = socket(AF_UNIX, SOCK_STREAM, 0) catch { std.os.Errno { .. } => return false }
     defer close(fd)
     let got: [u8; 64] = [0; 64]

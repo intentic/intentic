@@ -3049,7 +3049,7 @@ def test_new_engine():
         started(vm)
         engine(vm)
         container(vm)
-        vm.run("docker volume create --label sandbox=box work; docker run --rm -v work:/w tiny /bin/busybox sh -c 'echo mine > /w/file'; docker create --name box tiny; sync", 60)
+        vm.run("docker volume create --label sandbox=box work; docker run --rm -v work:/w tiny /bin/busybox sh -c 'echo mine > /w/file'; docker create --name box tiny /bin/busybox true > /dev/null && sync", 60)
         # Docker takes connections in both and never answers one: it ends again and again itself, or waits for containerd, which does.
         known, images_of_it = "/var/lib/containerd/io.containerd.metadata.v1.bolt/meta.db", "/var/lib/containerd"
         for there, instead, away in (known, "mkdir", "rmdir"), (images_of_it, "touch", "rm"):
@@ -3064,7 +3064,17 @@ def test_new_engine():
             vm.restarted()
             engine(vm)
             vm.until("! test -e /var/lib/os/engine-failed", 30)
-        for lost in (known, "/var/lib/docker/network/files/local-kv.db"):
+        # The power goes while it starts, and what it wrote of its networks until then is of no use. It has them all again.
+        networks = "/var/lib/docker/network/files"
+        vm.until(f"! test -e {networks}/starting", 10)
+        vm.run(f"docker network create mine; cd {networks}; cp local-kv.db before; touch starting; dd if=/dev/zero of=local-kv.db bs=4096 count=8 conv=notrunc,fsync; sync")
+        vm.qmp("system_reset")
+        vm.restarted()
+        engine(vm)
+        vm.until(f"! test -e {networks}/starting", 10)
+        assert {"mine", "bridge"} <= set(vm.run("docker network ls --format '{{.Name}}'").split()), vm.run("docker network ls")
+        assert vm.run("docker ps -a --format '{{.Names}}'") == "box", vm.run("docker ps -a")
+        for lost in (known, f"{networks}/local-kv.db"):
             vm.run(f"dd if=/dev/zero of={lost} bs=4096 count=8 conv=notrunc,fsync")
         vm.qmp("system_reset")
         vm.restarted()
@@ -3284,6 +3294,13 @@ def failing(name, patience):
         note(f"back from {name}", time.time() - began)
         assert version(vm) == good, version(vm)
         assert vm.os("status")["Status"]["failed"]
+        if name == "dead":
+            # What its kernel said last is on the disk, in the order it was said, and gone from the firmware.
+            # The names there are from before that, so each is asked for.
+            vm.until("ls /var/log/os/crashes/*.log && [ $(cat /sys/firmware/efi/efivars/dump-type* 2> /dev/null | wc -c) = 0 ]", 30)
+            said = vm.run("cat $(ls -t /var/log/os/crashes/*.log | head -n 1)")
+            parts = [int(n) for n in re.findall(r"^Panic#\d+ Part(\d+)$", said, re.M)]
+            assert parts and parts == list(range(len(parts), 0, -1)) and "Kernel panic - not syncing" in said, said
         off(vm)
 
 
@@ -3387,8 +3404,9 @@ def test_bad():
 
 def test_dead():
     """So is one that does not start at all."""
-    # 52 s as a rule, most of it the kernel waiting for a root that is on no disk. On a hosted runner one took 93 s.
-    failing("dead", 240)
+    # 52 s as a rule, most of it the kernel waiting for a root that is on no disk. On a hosted runner one took 93 s. The machine's
+    # firmware now and then rewrites its whole store before it starts anything, which took up to 261 s beside nine busy processes.
+    failing("dead", 420)
 
 
 tests = {k[5:]: v for k, v in list(globals().items()) if k.startswith("test_")}

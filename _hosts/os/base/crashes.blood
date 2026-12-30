@@ -1,0 +1,90 @@
+/// The end of the kernel's log, which the kernel leaves in the firmware's store when it crashes (`pstore`). Nothing else ever
+/// clears that away, a store may hold little more than 60 KB, and an update needs room in it to choose what starts next. So
+/// each start moves what is there onto the disk.
+namespace base
+
+const CRASHES: str = "/var/log/os/crashes"
+const PSTORE: str = "/sys/fs/pstore"
+/// A PC that crashes again and again keeps the last of them.
+const CRASHES_KEPT: u64 = 20
+
+/// One piece of a crash's log. They count from its end, so the last of them comes first in time.
+@derive(std.Eq) struct Piece { name: str, at: u64, part: u64, nth: u64 }
+/// Its file's name, and the names of its pieces in the order the kernel said what is in them.
+@derive(std.Eq) struct Crash { name: str, pieces: Vec<str> }
+
+/// Beside the start and not before it: a firmware may take its time over each piece.
+pub fn move_crashes() needs { Kernel } {
+    let f = fork_into(-1, 0) catch { std.os.Errno { code } => { warn("crashes", "cannot look for any: ${errno_text(code)}"); return () } }
+    if f.pid == 0 {
+        // A machine with no such store has nothing to mount, or nothing in it.
+        let there = try { mount("pstore", PSTORE, "pstore", MS_NOSUID | MS_NOEXEC | MS_NODEV, "")?; true } catch { std.os.Errno { .. } => false }
+        if there {
+            move_from(PSTORE, CRASHES) catch { std.os.Errno { code } => warn("crashes", "what is left of one stays in the firmware: ${errno_text(code)}") }
+            let _ = try unmount(PSTORE)
+        }
+        exit(0)
+    }
+    close(f.pidfd)
+}
+
+/// A crash leaves the firmware only once it is whole on the disk.
+fn move_from(left: str, to: str) needs { Kernel } fails { std.os.Errno } {
+    let pieces: Vec<Piece> = []
+    for name in list_dir(left) { if piece_of(name) is .Some(p) { pieces.push(p) } }
+    if pieces.len() == 0 { return () }
+    mkdir(to, 0o750)?
+    for crash in crashes_in(pieces) {
+        let text = std.bytes.Bytes.new()
+        for p in crash.pieces { text.push_bytes(read_file("$left/$p")?.view_of()) }
+        save_file("$to/${crash.name}", text.view_of(), 0o640)?
+        sync_disk_of(to)?
+        for p in crash.pieces { unlink("$left/$p")? }
+        warn("crashes", "the kernel crashed before this start: $to/${crash.name}")
+    }
+    for old in too_many(list_dir(to)) { let _ = try unlink("$to/$old") }
+}
+
+/// `dmesg-efi_pstore-<number>`: the second it was written, two digits for the piece and three for which crash since that start.
+fn piece_of(name: str) -> Option<Piece> {
+    if !name.starts_with("dmesg-efi_pstore-") { return .None }
+    let rest = name[17..name.len()].clone()
+    // `.enc.z` where the kernel could not unpack it.
+    let end = rest.find(".") catch { NotFound { .. } => rest.len() }
+    let id = std.num.parse_u64(rest[0..end].clone()) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }
+    .Some(Piece { name: name.clone(), at: id / 100_000, part: id / 1000 % 100, nth: id % 1000 })
+}
+
+/// The crashes these are of. Writing one down can take seconds, so its pieces are not all of one time; but they come one after
+/// the other, and the next crash begins to count anew.
+fn crashes_in(pieces: Vec<Piece>) -> Vec<Crash> {
+    let all = pieces.clone()
+    all.sort_by({ a, b => if a.nth != b.nth { a.nth.cmp(b.nth) } else { if a.at != b.at { a.at.cmp(b.at) } else { a.part.cmp(b.part) } } })
+    let out: Vec<Crash> = []
+    for i in 0..all.len() {
+        if i == 0 || all[i].nth != all[i - 1].nth || all[i].part <= all[i - 1].part { out.push(Crash { name: "${all[i].at}-${all[i].nth}.log", pieces: [] }) }
+        let last = out.len() - 1
+        let from_here: Vec<str> = [all[i].name.clone()]
+        for later in out[last].pieces { from_here.push(later.clone()) }
+        out[last].pieces = from_here
+    }
+    out
+}
+
+/// All of these files but the newest.
+fn too_many(names: Vec<str>) -> Vec<str> {
+    let all = names.clone()
+    all.sort_by({ a, b => when(b).cmp(when(a)) })
+    let old: Vec<str> = []
+    for i in CRASHES_KEPT..all.len() { old.push(all[i].clone()) }
+    old
+}
+
+/// The second in the name of a crash's file, and which it was of those since that start.
+fn when(name: str) -> u64 {
+    let at: u64 = 0
+    for part in name.split(".")[0].split("-") {
+        at = at * 1000 + (std.num.parse_u64(part) catch { std.Malformed { .. } => 0u64, std.Overflow { .. } => 0u64 })
+    }
+    at
+}

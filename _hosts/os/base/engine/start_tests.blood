@@ -1,0 +1,31 @@
+namespace base
+
+test "a start of the engine that is cut short is as if it had not been" {
+    provide { std.sys.Host, Kernel } {
+        let left = ran_starts("/tmp/engine-start-${getpid()}") catch { std.os.Errno { code } => { assert code == 0; return } }
+        // None before the first of all, and half a one is none.
+        assert left[0] == .None
+        // Undone as often as it takes.
+        assert left[1] == .Some("the engine's own and mine") && left[2] == left[1]
+        // And what came to its end is what the next one begins with.
+        assert left[3] == .Some("one more")
+    }
+}
+
+/// What the list says as the starts after the first go on from it.
+priv fn ran_starts(at: str) -> Vec<Option<str>> needs { Kernel } fails { std.os.Errno } {
+    let list = "$at/local-kv.db"
+    let left: Vec<Option<str>> = []
+    mkdir_new(at, 0o700)?
+    // Each writes this to its list, and comes to its end or not.
+    for (wrote, ends) in [("half", false), ("the engine's own and mine", true), ("half", false), ("half", false), ("one more", true), ("half", false)] {
+        let was_cut = begin_start(at)?
+        if was_cut { left.push(read_text(list)) }
+        save_file(list, wrote, 0o600)?
+        if ends { end_start(at) }
+    }
+    if begin_start(at)? { left.push(read_text(list)) }
+    for name in list_dir(at) { unlink("$at/$name")? }
+    rmdir(at)?
+    left
+}
