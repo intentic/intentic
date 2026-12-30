@@ -84,6 +84,11 @@ html[data-frameless] .entry {
     outline-offset: 3px;
 }
 
+/* A field wears its ring on its own rim: standing off it, the ring drew a second box round the first. */
+.entry .ui-field-box:focus-visible {
+    outline-offset: -1px;
+}
+
 /* Clipped gold controls need an inset ring in the same layer as entry focus. */
 .entry .p-button:where(:not(.p-button-secondary, .p-button-text, .p-button-outlined, .p-button-link, .p-button-danger, .p-button-warn, .p-button-success)):focus-visible {
     outline: 2px solid var(--house-bronze-ink);
@@ -345,6 +350,13 @@ html[data-frameless] .entry {
     transform: translate(-50%, -52%);
     filter: var(--house-finial-glow);
     pointer-events: none;
+}
+
+/* A field is cut into this page's own ground, whatever skin the app wears: Sunset's slate was a navy hole in warm stone. */
+@layer components {
+    .entry .ui-field-box:not(.ui-field-inline) {
+        background-color: var(--canvas);
+    }
 }
 
 /* Cartouches use two concentric rules with notched corners. */

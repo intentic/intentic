@@ -281,19 +281,17 @@
         "openWorkspace": "Otwórz moje miejsce pracy",
         "notNow": "Nie teraz",
         "nothingHere": "Żaden sandbox na tym komputerze nie otworzy się jeszcze bez Intentic.",
-        "nothingHereBody": "Sandbox otwiera się tu sam, gdy jego właściciel choć raz zaloguje się do niego, kiedy Intentic był dostępny.",
-        "copyOffline": "Serwery Intentic są niedostępne.",
-        "copyCommandHere": "Na komputerze, na którym działa ten sandbox, uruchom:",
-        "copyFromOutage": "Możesz też otworzyć ten sandbox z ekranu awarii app.intentic.dev w przeglądarce, która już korzystała z Intentic.",
-        "copy": "Kopiuj",
-        "copied": "Skopiowano",
-        "copyEnterCode": "Następnie wpisz tutaj pokazany kod:",
-        "copyCodeLabel": "Kod logowania",
-        "copySignIn": "Zaloguj się",
-        "copyCodeRefused": "Ten kod nie zadziałał. Kod działa raz, przez dziesięć minut: utwórz nowy i spróbuj ponownie.",
-        "copyCodeThrottled": "Przed chwilą wypróbowano zbyt wiele kodów. Odczekaj minutę i spróbuj ponownie.",
-        "copyCodeFailed": "Sandbox nie odpowiedział. Spróbuj ponownie.",
-        "copyOnThatComputer": "Na tym komputerze polecenie ic sandbox open otwiera go już zalogowanego."
+        "nothingHereBody": "Sandbox otwiera się tu sam, gdy jego właściciel choć raz zaloguje się do niego, kiedy Intentic był dostępny."
+    },
+    "copySignIn": {
+        "offline": "Intentic jest offline",
+        "sandboxIsnt": "Twój sandbox działa",
+        "runThere": "Uruchom to na komputerze ze swoim sandboxem",
+        "typeCode": "Wpisz pokazany kod",
+        "useThisBrowser": "Użyj logowania Intentic z tej przeglądarki",
+        "refused": "Ten kod nie zadziałał. Utwórz nowy.",
+        "throttled": "Zbyt wiele prób. Odczekaj minutę.",
+        "failed": "Sandbox nie odpowiedział. Spróbuj ponownie."
     },
     "engine": {
         "runsOn": {

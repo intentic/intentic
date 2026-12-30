@@ -281,19 +281,17 @@
         "openWorkspace": "Open my workspace",
         "notNow": "Not now",
         "nothingHere": "No sandbox on this computer can open without Intentic yet.",
-        "nothingHereBody": "A sandbox opens here on its own once its owner has signed in to it at least once while Intentic was reachable.",
-        "copyOffline": "Intentic's servers can't be reached.",
-        "copyCommandHere": "On the computer running this sandbox, run:",
-        "copyFromOutage": "Or open this sandbox from app.intentic.dev's outage screen in a browser that has used Intentic before.",
-        "copy": "Copy",
-        "copied": "Copied",
-        "copyEnterCode": "Then type the code it shows here:",
-        "copyCodeLabel": "Sign-in code",
-        "copySignIn": "Sign in",
-        "copyCodeRefused": "That code didn't work. A code works once, for ten minutes: make a new one and try again.",
-        "copyCodeThrottled": "Too many codes were tried just now. Wait a minute and try again.",
-        "copyCodeFailed": "The sandbox didn't answer. Try again.",
-        "copyOnThatComputer": "On that computer itself, ic sandbox open opens it already signed in."
+        "nothingHereBody": "A sandbox opens here on its own once its owner has signed in to it at least once while Intentic was reachable."
+    },
+    "copySignIn": {
+        "offline": "Intentic is offline",
+        "sandboxIsnt": "Your sandbox isn’t",
+        "runThere": "Run this on your sandbox's computer",
+        "typeCode": "Type the code it shows",
+        "useThisBrowser": "Use this browser's Intentic sign-in",
+        "refused": "That code didn't work. Make a new one.",
+        "throttled": "Too many tries. Wait a minute.",
+        "failed": "The sandbox didn't answer. Try again."
     },
     "engine": {
         "runsOn": {
