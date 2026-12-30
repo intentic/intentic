@@ -18,17 +18,121 @@
 .chat-page-host {
     content-visibility: visible;
 }
-/* The prompt stays on screen for as long as its answer does: it pins to the top of the transcript while the turn scrolls beneath it. */
+/* THE PROMPT STAYS ON SCREEN FOR AS LONG AS ITS ANSWER DOES: as the turn scrolls up, its bubble rolls up under its first line
+   at the transcript's top edge, and rolled up it stands there as the turn's title until the answer has passed. Scrolled
+   back, the same in reverse.
+   NOTHING HERE CHANGES HEIGHT. The pinned prompt used to be the row itself, drawn as one line while it was stuck: every time
+   it opened or shut, the transcript was laid out again a hundred pixels taller or shorter and scrolled to make up for it,
+   which showed as a jump at each prompt the reader passed (2026-12-30, the owner). Now the row keeps its height whatever it
+   looks like, the rolling is the browser's own `position: sticky`, and the title lies over the turn. */
 .chat-prompt {
-    position: sticky;
-    top: -1px;
-    z-index: 5;
-    margin-block: calc(-1 * var(--chat-gap));
-    padding-top: calc(var(--chat-gap) + 1px);
-    padding-bottom: var(--chat-gap);
     content-visibility: visible;
 }
-/* WHAT A STUCK ROW HIDES THE TRANSCRIPT WITH — and the only thing it may paint. Opaque to just above the bubble's last
+.chat-turns {
+    /* One line of a prompt, box and all: the bubble's own line (`text-xs leading-relaxed`) and its `py-2.5`. */
+    --chat-prompt-size: var(--text-xs);
+    --chat-prompt-line: calc(var(--chat-prompt-size) * 1.625 + 1.25rem);
+    /* Where a prompt's first line comes to rest, below the pane's top edge. */
+    --chat-fold-top: var(--chat-gap);
+}
+/* THE ROLL. The bubble's face sticks at the fold and its frame goes on scrolling, so the frame's foot cuts the face from below
+   until one line is left. A sticky box stops at its container's end counting its margins, and the negative one makes the face
+   count as that one line; `::after` gives the frame back the height the margin took. The frame keeps the bubble's corners
+   (`.chat-surface`) and lift and draws no fill: above the face's own top edge there is nothing left of the bubble. */
+.chat-prompt-fold {
+    --chat-fold: max(0px, var(--chat-prompt-tall) - var(--chat-prompt-line));
+    position: relative;
+    overflow: clip;
+}
+.chat-prompt-fold::after {
+    content: "";
+    display: block;
+    height: var(--chat-fold);
+}
+.chat-prompt-face {
+    position: sticky;
+    top: var(--chat-fold-top);
+    margin-bottom: calc(-1 * var(--chat-fold));
+    border-radius: inherit;
+}
+/* A line going under the foot fades out over the bubble's own bottom padding, which at rest has nothing in it to fade. */
+.chat-prompt-fold::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    z-index: 1;
+    height: 0.625rem;
+    background: linear-gradient(to top, var(--chat-prompt-fill) 25%, transparent);
+    pointer-events: none;
+}
+/* Where the transcript's edge meets the prompt once there is one line of it left at the fold, or once it is there at all, if
+   one line is more than it has (a picture sent alone). */
+.chat-prompt-mark {
+    position: absolute;
+    top: calc(max(0px, 100% - var(--chat-prompt-line)) - var(--chat-fold-top));
+    pointer-events: none;
+}
+/* THE TITLE, in a track as long as its turn, so it is carried off with the turn's last line and takes no room in it. */
+.chat-title-track {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    pointer-events: none;
+}
+/* It reaches over the spine's gutter, or the figures slide up beside it instead of under. */
+.chat-title {
+    position: sticky;
+    top: 0;
+    margin-left: calc(-1 * var(--chat-spine-gutter));
+    padding-block: var(--chat-gap);
+    padding-left: var(--chat-spine-gutter);
+    pointer-events: auto;
+}
+/* ONE LINE, not the text a second time, and the rest a click away: this is where the answer's reading room comes from. Not a
+   banner either: on a wide pane, 85% of the row spent on one line reads as a bar across the top. Tiles stand in the strip a
+   prompt leaves free on its left. */
+.chat-title-line {
+    max-width: 85%;
+}
+.chat-title-line:has(.chat-prompt-tile) {
+    max-width: 100%;
+}
+.chat-title:not(.chat-prompt-open) .chat-surface {
+    max-width: 34rem;
+}
+/* COMING AND GOING. Where the title stands on the very line it replaces, it fades in over it: both begin with the same words,
+   so only what one line adds appears. Where the two are apart it is that line, travelling: solid from the start
+   (`--glide-ink`, titleGlide.ts) and gone as it arrives back. Opacity and translate alone, so the compositor's. The first rule
+   draws nothing: it is how long Vue keeps a title that is going. */
+.chat-title-enter-active,
+.chat-title-leave-active {
+    transition: opacity var(--motion-base);
+}
+:is(.chat-title-enter-active, .chat-title-leave-active) .chat-title::before,
+:is(.chat-title-enter-active, .chat-title-leave-active) .chat-title > * {
+    transition:
+        opacity var(--motion-base) var(--ease-smooth),
+        translate var(--motion-base) var(--ease-sheet);
+}
+.chat-title-leave-active .chat-title > .chat-title-line {
+    transition:
+        opacity calc(var(--motion-base) * 0.6) linear calc(var(--motion-base) * 0.4),
+        translate var(--motion-base) var(--ease-sheet);
+}
+:is(.chat-title-enter-from, .chat-title-leave-to) .chat-title::before,
+:is(.chat-title-enter-from, .chat-title-leave-to) .chat-title > * {
+    opacity: 0;
+}
+:is(.chat-title-enter-from, .chat-title-leave-to) .chat-title > .chat-title-line {
+    translate: var(--glide-x, 0) var(--glide-y, 0);
+}
+.chat-title-enter-from .chat-title > .chat-title-line {
+    opacity: var(--glide-ink, 0);
+}
+.chat-title-leave-active .chat-title {
+    pointer-events: none;
+}
+/* WHAT THE TITLE HIDES THE TRANSCRIPT WITH. Opaque to just above the bubble's last
    pixel, then gone on an eased curve across `--chat-pin-fade`, reaching `--chat-pin-reach` past the row: the answer
    dissolves as it passes under instead of being sliced at the bubble's edge, which an 8px fade did (2026-12-21, the
    owner). A rule across the pane instead of this fade reads as a header's bottom edge, which is the one thing a held
@@ -37,7 +141,7 @@
    whose pane is more than a colour (Silver's glass, silver.css) can paint the band with the pane's own ground and the
    band stays part of it instead of a flat patch laid over it. The mask's stops are a cosine ease: a linear ramp this
    long shows its two ends as edges. */
-.chat-prompt-pinned::before {
+.chat-title::before {
     content: "";
     position: absolute;
     inset: 0 0 calc(-1 * var(--chat-pin-reach)) 0;
@@ -65,7 +169,7 @@
     inherits: false;
     initial-value: 0px;
 }
-.chat-prompt-pinned::before,
+.chat-title::before,
 .fade-ends[data-runs-on] {
     mask-composite: intersect;
     mask-image: linear-gradient(
@@ -96,7 +200,7 @@
    takes a soft lift under it, a contact shadow and a wide one pulled in so it pools under the bubble rather than
    haloing it. Mixed from the scale's own tint, so it follows the scheme — a shadow mixed from `--color-content` is a
    light halo in a dark one. */
-.chat-prompt-pinned .chat-surface {
+.chat-title .chat-surface {
     box-shadow:
         var(--chat-prompt-lift),
         0 1px 2px rgb(var(--ui-shadow-tint) / 0.25),
@@ -109,53 +213,35 @@
     text-decoration-color: currentColor;
     transition: opacity 120ms ease-out;
 }
-/* A prompt is pinned for as long as its answer runs, so its height is charged against the room that answer has to be read in.
-   Six lines plus the bubble's own `py-2.5`. */
+/* Six lines plus the bubble's own `py-2.5`. */
 .chat-prompt-text {
     max-height: calc(6lh + 1.25rem);
     overflow: hidden;
 }
-/* STUCK, THE PROMPT IS THE TITLE OF WHAT IS RUNNING UNDER IT, not the text a second time: one line for as long as the
-   turn lasts, and the rest is a click away. This is where the answer's reading room comes from.
-   `nowrap` rather than a one-line clamp: `-webkit-line-clamp` paints the line it discards OUTSIDE the box `overflow`
+/* `nowrap` rather than a one-line clamp: `-webkit-line-clamp` paints the line it discards OUTSIDE the box `overflow`
    clips, and folding the prompt's own newlines into spaces is what a one-line title wants anyway. */
-.chat-prompt-pinned:not(.chat-prompt-open) .chat-prompt-text {
+.chat-title:not(.chat-prompt-open) .chat-prompt-text {
     white-space: nowrap;
     text-overflow: ellipsis;
 }
-/* A TITLE IS NOT A BANNER: on a wide pane, 85% of the row spent on one line reads as a bar across the top, which is the
-   shape this whole treatment is trying to get away from. Bites only where the pane is wider than the cap. */
-.chat-prompt-pinned:not(.chat-prompt-open) .chat-surface {
-    max-width: 34rem;
-}
-/* A TITLE CARRIES ITS PICTURES AT ITS OWN HEIGHT. Stacked above the bubble they doubled the band's height, and beside it a
-   thumbnail taller than the one line stood the bubble off-centre in its own band, so every pinned prompt sat in a band of
-   a different size. Shut and stuck, the band is one line and the gap around it, whatever the prompt carried: the sent
-   attachments give way to tiles exactly that tall (ChatPinnedAttachments). With none drawn at all, a prompt short enough
-   to have no chevron had no way to its picture, and one of only pictures pinned as an empty band (2026-12-23). */
-.chat-prompt-pinned:not(.chat-prompt-open) .chat-prompt-attachments {
-    display: none;
-}
-/* One line of a prompt, box and all: the bubble's own line and its `py-2.5`, as .chat-prompt-text counts its six. */
+/* A TITLE CARRIES ITS PICTURES AT ITS OWN HEIGHT (ChatPinnedAttachments): tiles exactly as tall as its one line. With none
+   drawn at all, a prompt short enough to have no chevron had no way to its picture, and one of only pictures was an empty
+   band (2026-12-23). */
 .chat-prompt-tile {
     width: calc(1lh + 1.25rem);
     height: calc(1lh + 1.25rem);
 }
-/* Room for the chevron, which centres on that line rather than sitting under it — on a row that HAS one, or a prompt
-   short enough to need no chevron pins as a lopsided bubble. */
-.chat-prompt-pinned:not(.chat-prompt-open) .chat-prompt-clamped .chat-prompt-text {
+/* Room for the chevron, which centres on that line rather than sitting under it, on a title that HAS one, or a prompt short
+   enough to need no chevron stands as a lopsided bubble. The ellipsis already says there is more; the fade below is for a
+   prompt with a cut line to fade. */
+.chat-title:not(.chat-prompt-open) .chat-prompt-clamped .chat-prompt-text {
     padding-right: 1.75rem;
-    /* The chevron's padding plus the ellipsis: text there is hidden, and find-in-page must scroll to show it. */
-    scroll-padding: 0 2.5rem 0 0;
+    mask-image: none;
 }
-.chat-prompt-pinned:not(.chat-prompt-open) .chat-prompt-toggle {
+.chat-title:not(.chat-prompt-open) .chat-prompt-toggle {
     top: 50%;
     bottom: auto;
     translate: 0 -50%;
-}
-/* The ellipsis already says there is more; the fade below is for a row with a cut line to fade. */
-.chat-prompt-pinned:not(.chat-prompt-open) .chat-prompt-clamped .chat-prompt-text {
-    mask-image: none;
 }
 /* The open/close control, inset from the corner so it stays inside the bubble's curve. It paints nothing at rest: in
    every state the words keep out of its column (the padding-right of each), so a fill of its own would only show as a
@@ -225,9 +311,15 @@
     --chat-prompt-face: none;
     --chat-prompt-lift: 0 1px 2px rgb(var(--ui-shadow-tint) / 0.08);
     border-radius: 1.125rem 0.375rem 1.125rem 1.125rem;
+}
+.chat-surface,
+.chat-prompt-face {
     background-color: var(--chat-prompt-fill);
     background-image: var(--chat-prompt-face);
     box-shadow: var(--chat-prompt-lift);
+}
+.chat-surface.chat-prompt-fold {
+    background: none;
 }
 /* IN THE DARK THE STEP IS LIGHTNESS ALONE, AND IT IS FLAT. The accent at any weight that shows turns to mud this far
    down the lightness scale (it was read as a brown slab), and a lift as large as the overlay step made a long prompt
@@ -288,6 +380,9 @@
     font-size: var(--text-2xs);
 }
 /* THE PROMPT READS A TIER UNDER THE ANSWER IT STANDS OVER. */
+.chat-panel-wide .chat-turns {
+    --chat-prompt-size: var(--text-2xs);
+}
 .chat-panel-wide .chat-turns .chat-prompt-text {
     font-size: var(--text-2xs);
 }
@@ -344,8 +439,8 @@
 /* THE ONE GAP THE WHOLE TRANSCRIPT IS SPACED BY, and the only place it is written down. */
 .chat-turns {
     --chat-gap: 0.5rem;
-/* How far a pinned prompt's band reaches past its row, and how long its fade runs (it starts above the bubble's last
-   pixel). Whatever parks under the pinned prompt parks past the reach, or the band covers it. */
+/* How far a title's band reaches past it, and how long its fade runs (it starts above the bubble's last
+   pixel). Whatever parks under the title parks past the reach, or the band covers it. */
     --chat-pin-reach: 3.25rem;
     --chat-pin-fade: 4.75rem;
 }
@@ -595,13 +690,6 @@
 .chat-message:has(> .chat-spine-open) {
     content-visibility: visible;
 }
-/* THE PINNED PROMPT REACHES OVER THE SPINE'S GUTTER, or the figures slide up beside it instead of under. Only while
-   pinned: in its place the row is sticky (z-index 5), and reaching over the gutter there took the press meant for a
-   figure standing in it. Negative margin then equal padding, so pinning moves nothing. */
-.chat-prompt-pinned {
-    margin-left: calc(-1 * var(--chat-spine-gutter));
-    padding-left: var(--chat-spine-gutter);
-}
 /* A MESSAGE'S ADDED CONTEXT (ChatNotes) is a row of its own, so it never rides in the pinned band. Shut, it is no row at
    all: it takes back the gap below it. Under the reader's own bubble it is opened by the paperclip beside that bubble
    (ChatMessageView); a message with no bubble has the row ABOVE it, in the order the model read them, with its paperclip in
@@ -617,8 +705,8 @@
 }
 /* WHAT SCROLLS UP DISSOLVES UNDER THE BAR rather than being cut at its edge: the chat's bar draws no rule (ChatTabs.vue),
    so the transcript's top edge is this fade, as its foot is the composer's (`.chat-footer::after`). Always there and
-   never in the way: at rest it lies over the transcript's own top padding, and it is exactly the band a pinned prompt
-   keeps above its bubble (`.chat-prompt-pinned`, `--chat-gap` + 1px), so it never dims the prompt it passes over. Clear
+   never in the way: at rest it lies over the transcript's own top padding, and it is exactly the band a title
+   keeps above its bubble (`.chat-title`, `--chat-gap`), so it never dims the prompt it passes over. Clear
    of the scroller's reserved gutters, so the scrollbar is not faded with the text. A layer faded by a mask, like the
    pinned prompt's band, so Silver can paint it with the pane's own glass (silver.css). */
 .chat-pane::before {

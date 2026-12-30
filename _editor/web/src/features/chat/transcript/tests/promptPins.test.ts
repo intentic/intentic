@@ -2,8 +2,8 @@ import "@intentic/testing/dom";
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import { pinPrompt, watchLine } from "../promptPins";
 
-// The scroller's one watcher over its prompts: which is stuck, told to each row, and `--chat-pin` written on its turn —
-// measured together, so a render mounting many prompts costs one layout rather than one per prompt.
+// The scroller's one watcher over its prompts: which stands as its turn's title, told to each row and measured together, so a
+// render mounting many prompts costs one layout rather than one per prompt.
 
 type Callback = (entries: { target: Element; isIntersecting?: boolean }[]) => void;
 const intersections: { callback: Callback; observed: Set<Element> }[] = [];
@@ -32,31 +32,41 @@ class FakeResize extends FakeIntersection {
     }
 }
 
-// A box whose top, and a row whose height, the test sets; each read is counted.
-const reads = { scroller: 0, rows: 0 };
+// A box whose top, and a turn whose ends and mark, the test sets; each read of a turn is counted.
+const reads = { scroller: 0, turns: 0 };
 const scrollerAt = (top: number): HTMLElement => {
     const scroller = document.createElement(`div`);
     scroller.append(document.createElement(`div`));
     scroller.getBoundingClientRect = () => {
         reads.scroller += 1;
-        // SAFETY: the watcher reads only `top` off the scroller's box.
-        return { top } as DOMRect;
+        return new DOMRect(0, top, 0, 0);
     };
+    scroller.scrollTop = 1_000;
     document.body.append(scroller);
     return scroller;
 };
-const promptAt = (scroller: HTMLElement, box: { top: number; height: number }) => {
-    const host = document.createElement(`section`);
-    const element = document.createElement(`div`);
-    host.append(element);
-    scroller.firstElementChild!.append(host);
-    element.getBoundingClientRect = () => {
-        reads.rows += 1;
-        // SAFETY: the watcher reads only `top` and `height` off a prompt's box.
-        return { top: box.top, height: box.height } as DOMRect;
+// `mark` is where the prompt has one line left, `bottom` where its answer ends.
+const promptAt = (scroller: HTMLElement, box: { top: number; mark: number; bottom: number }) => {
+    const turn = document.createElement(`section`);
+    const mark = document.createElement(`i`);
+    turn.append(mark);
+    scroller.firstElementChild!.append(turn);
+    turn.getBoundingClientRect = () => {
+        reads.turns += 1;
+        return new DOMRect(0, box.top, 0, box.bottom - box.top);
     };
+    mark.getBoundingClientRect = () => new DOMRect(0, box.mark, 0, 0);
     const said: boolean[] = [];
-    return { host, element, box, said, pinned: (value: boolean) => said.push(value) };
+    return { turn, mark, box, said, pinned: (value: boolean) => said.push(value) };
+};
+const scrolledBy = (scroller: HTMLElement, by: number, prompts: readonly { box: { top: number; mark: number; bottom: number } }[]): void => {
+    scroller.scrollTop += by;
+    for (const { box } of prompts) {
+        box.top -= by;
+        box.mark -= by;
+        box.bottom -= by;
+    }
+    scroller.dispatchEvent(new Event(`scroll`));
 };
 const settle = (): Promise<void> => new Promise((resolve) => queueMicrotask(resolve));
 
@@ -64,7 +74,7 @@ beforeEach(() => {
     intersections.length = 0;
     resizes.length = 0;
     reads.scroller = 0;
-    reads.rows = 0;
+    reads.turns = 0;
     stubGlobal(`IntersectionObserver`, FakeIntersection);
     stubGlobal(`ResizeObserver`, FakeResize);
 });
@@ -76,8 +86,8 @@ afterEach(() => {
 
 it(`measures the prompts one render mounted together, reading the scroller's edge once`, async () => {
     const scroller = scrollerAt(100);
-    const above = promptAt(scroller, { top: 90, height: 40 });
-    const below = promptAt(scroller, { top: 400, height: 30 });
+    const above = promptAt(scroller, { top: 20, mark: 90, bottom: 380 });
+    const below = promptAt(scroller, { top: 400, mark: 470, bottom: 900 });
     pinPrompt(scroller, above);
     pinPrompt(scroller, below);
     await settle();
@@ -86,212 +96,100 @@ it(`measures the prompts one render mounted together, reading the scroller's edg
     expect(reads.scroller).toBe(1);
     expect(intersections).toHaveLength(1);
     expect(resizes).toHaveLength(1);
-    // The turn is told what its prompt covers while pinned: the row's height, less its 1px sticky offset.
-    expect(above.host.style.getPropertyValue(`--chat-pin`)).toBe(`39px`);
 });
 
-it(`measures only the prompts on screen when the transcript scrolls`, async () => {
+it(`measures only the turns near the screen when the transcript scrolls`, async () => {
     const scroller = scrollerAt(100);
-    const shown = promptAt(scroller, { top: 300, height: 40 });
-    const hidden = promptAt(scroller, { top: 5_000, height: 40 });
+    const shown = promptAt(scroller, { top: 150, mark: 220, bottom: 900 });
+    const hidden = promptAt(scroller, { top: 5_000, mark: 5_070, bottom: 6_000 });
     pinPrompt(scroller, shown);
     pinPrompt(scroller, hidden);
     await settle();
     intersections[0]!.callback([
-        { target: shown.element, isIntersecting: true },
-        { target: hidden.element, isIntersecting: false },
+        { target: shown.turn, isIntersecting: true },
+        { target: hidden.turn, isIntersecting: false },
     ]);
-    reads.rows = 0;
+    reads.turns = 0;
     hidden.said.length = 0;
 
-    shown.box.top = 99;
-    scroller.dispatchEvent(new Event(`scroll`));
+    scrolledBy(scroller, 130, [shown]);
 
     expect(shown.said.at(-1)).toBe(true);
     expect(hidden.said).toEqual([]);
-    expect(reads.rows).toBe(1);
+    expect(reads.turns).toBe(1);
 });
 
-// Pinning collapses the prompt to one line, which shortens the transcript and drops the row by what it freed; below the
-// edge by less than that, it is still the pinned one, or it would flip at frame rate at the foot of a turn.
-it(`keeps a collapsed prompt pinned while it sits below the edge by less than its collapse freed`, async () => {
+// The prompt's bubble goes on rolling up until one line of it is left: titled any sooner, it would be drawn twice.
+it(`makes a prompt the title once it has rolled up, and gives it back at the same place`, async () => {
     const scroller = scrollerAt(100);
-    const prompt = promptAt(scroller, { top: 90, height: 80 });
-    pinPrompt(scroller, prompt);
-    await settle();
-    intersections[0]!.callback([{ target: prompt.element, isIntersecting: true }]);
-
-    prompt.element.classList.add(`chat-prompt-pinned`);
-    prompt.box.height = 30;
-    prompt.box.top = 140;
-    scroller.dispatchEvent(new Event(`scroll`));
-    expect(prompt.said.at(-1)).toBe(true);
-
-    // Past what it freed by more than the slack the scroll's rounding needs.
-    prompt.box.top = 152;
-    scroller.dispatchEvent(new Event(`scroll`));
-    expect(prompt.said.at(-1)).toBe(false);
-});
-
-// The 2026-11-25 flicker, in the numbers it was reproduced with: 97.5px freed, but the clamped scroll position snaps to
-// whole pixels and dropped the row 98. Measured against exactly what it freed, the row sat 0.06px past the line: loose
-// it is stuck, collapsed it is not, at frame rate.
-it(`keeps a collapsed prompt pinned when the scroll's pixel snap drops it a little further than it freed`, async () => {
-    const scroller = scrollerAt(100);
-    const prompt = promptAt(scroller, { top: 99.06, height: 154 });
-    pinPrompt(scroller, prompt);
-    await settle();
-    intersections[0]!.callback([{ target: prompt.element, isIntersecting: true }]);
-    expect(prompt.said.at(-1)).toBe(true);
-
-    prompt.element.classList.add(`chat-prompt-pinned`);
-    prompt.box.height = 56.5;
-    prompt.box.top = 99.06 + 98;
-    resizes[0]!.callback([{ target: prompt.element }]);
-    expect(prompt.said.at(-1)).toBe(true);
-});
-
-// A long first prompt, pinned at the foot, scrolled back to the very top: it sits below the edge by less than its
-// collapse freed, but nothing up there can carry it back over the edge, so it opens again.
-it(`lets a collapsed prompt go at the top of a transcript taller than the pane`, async () => {
-    const scroller = scrollerAt(100);
-    Object.defineProperty(scroller, `scrollHeight`, { value: 3_000 });
-    Object.defineProperty(scroller, `clientHeight`, { value: 800 });
-    const prompt = promptAt(scroller, { top: 50, height: 200 });
-    pinPrompt(scroller, prompt);
-    await settle();
-    intersections[0]!.callback([{ target: prompt.element, isIntersecting: true }]);
-    expect(prompt.said.at(-1)).toBe(true);
-
-    prompt.element.classList.add(`chat-prompt-pinned`);
-    prompt.box.height = 60;
-    // Scrolled all the way up: the row stands where it is laid out, 40px under the edge, well inside the 142px it freed.
-    scroller.scrollTop = 0;
-    prompt.box.top = 140;
-    scroller.dispatchEvent(new Event(`scroll`));
-    expect(prompt.said.at(-1)).toBe(false);
-});
-
-// The 2026-12-14 trap, in the numbers it was reproduced with: a first prompt 195px tall, 86px down. A 100px wheel step
-// stuck it; anchoring scrolled back by the 132px its collapse freed, which from 100 is 0, where the row opened again —
-// every step short of 132 came to nothing. Its collapse is drawn without anchoring, which comes back with the reader's
-// next scroll: on again any sooner, Chromium made up the collapse after all and the trap was back (2026-12-28).
-it(`draws a collapse near the top without scroll anchoring, so it cannot scroll the reader back to the top`, async () => {
-    const scroller = scrollerAt(100);
-    Object.defineProperty(scroller, `scrollHeight`, { value: 7_000 });
-    Object.defineProperty(scroller, `clientHeight`, { value: 800 });
-    Object.defineProperty(scroller, `scrollTop`, { value: 0, writable: true });
-    const prompt = promptAt(scroller, { top: 186, height: 195 });
-    pinPrompt(scroller, prompt);
-    await settle();
-    intersections[0]!.callback([{ target: prompt.element, isIntersecting: true }]);
-    expect(prompt.said.at(-1)).toBe(false);
-
-    scroller.scrollTop = 100;
-    prompt.box.top = 99;
-    scroller.dispatchEvent(new Event(`scroll`));
-    expect(prompt.said.at(-1)).toBe(true);
-    expect(scroller.style.getPropertyValue(`overflow-anchor`)).toBe(`none`);
-
-    // Drawn collapsed where the reader scrolled to, stuck at the edge.
-    prompt.element.classList.add(`chat-prompt-pinned`);
-    prompt.box.height = 63;
-    resizes[0]!.callback([{ target: prompt.element }]);
-    expect(prompt.said.at(-1)).toBe(true);
-    expect(scroller.style.getPropertyValue(`overflow-anchor`)).toBe(`none`);
-
-    scroller.scrollTop = 140;
-    scroller.dispatchEvent(new Event(`scroll`));
-    expect(prompt.said.at(-1)).toBe(true);
-    expect(scroller.style.getPropertyValue(`overflow-anchor`)).toBe(``);
-});
-
-// Scrolled further down than the row is tall, anchoring can take back all it frees, and holds the words under it still.
-it(`leaves scroll anchoring on for a collapse the scroll position can absorb`, async () => {
-    const scroller = scrollerAt(100);
-    Object.defineProperty(scroller, `scrollTop`, { value: 1_600, writable: true });
-    const prompt = promptAt(scroller, { top: 99, height: 196 });
+    const prompt = promptAt(scroller, { top: 110, mark: 180, bottom: 900 });
     pinPrompt(scroller, prompt);
     await settle();
 
-    expect(prompt.said.at(-1)).toBe(true);
-    expect(scroller.style.getPropertyValue(`overflow-anchor`)).toBe(``);
+    const at = (by: number): boolean | undefined => {
+        scrolledBy(scroller, by, [prompt]);
+        return prompt.said.at(-1);
+    };
+    expect([at(60), at(20), at(1), at(-1)]).toEqual([false, false, true, false]);
+});
+
+// Every turn above the view has rolled up; a chat of a hundred would draw a hundred titles.
+it(`titles a turn only while its answer is on screen or about to be`, async () => {
+    const scroller = scrollerAt(100);
+    const far = promptAt(scroller, { top: -3_000, mark: -2_900, bottom: -1_000 });
+    const near = promptAt(scroller, { top: -900, mark: -800, bottom: 50 });
+    pinPrompt(scroller, far);
+    pinPrompt(scroller, near);
+    await settle();
+    expect([far.said.at(-1), near.said.at(-1)]).toEqual([false, true]);
 });
 
 it(`remeasures when the content grows, and lets go of everything with its last prompt`, async () => {
     const scroller = scrollerAt(100);
-    const prompt = promptAt(scroller, { top: 300, height: 40 });
+    const prompt = promptAt(scroller, { top: 300, mark: 370, bottom: 900 });
     const release = pinPrompt(scroller, prompt);
     await settle();
-    intersections[0]!.callback([{ target: prompt.element, isIntersecting: true }]);
 
-    prompt.box.top = 50;
+    prompt.box.mark = 50;
     resizes[0]!.callback([{ target: scroller.firstElementChild! }]);
     expect(prompt.said.at(-1)).toBe(true);
 
     release();
-    expect(prompt.host.style.getPropertyValue(`--chat-pin`)).toBe(``);
     expect({ intersection: intersections[0]!.observed.size, resize: resizes[0]!.observed.size }).toEqual({ intersection: 0, resize: 0 });
     const before = prompt.said.length;
     scroller.dispatchEvent(new Event(`scroll`));
     expect(prompt.said).toHaveLength(before);
 });
 
-// A turn is restyled by every write of `--chat-pin`, and only what sticks under a stuck prompt reads it.
-it(`tells a turn what its prompt covers once it sticks, at one line, and not again as it lets go`, async () => {
-    const scroller = scrollerAt(100);
-    const first = promptAt(scroller, { top: 90, height: 80 });
-    const second = promptAt(scroller, { top: 400, height: 80 });
-    pinPrompt(scroller, first);
-    pinPrompt(scroller, second);
-    await settle();
-    expect(second.host.style.getPropertyValue(`--chat-pin`)).toBe(``);
-
-    first.element.classList.add(`chat-prompt-pinned`);
-    first.box.height = 30;
-    resizes[0]!.callback([{ target: first.element }]);
-    expect(first.host.style.getPropertyValue(`--chat-pin`)).toBe(`29px`);
-
-    // The next to stick has not drawn its one line yet, and is told it all the same.
-    second.box.top = 90;
-    scroller.dispatchEvent(new Event(`scroll`));
-    expect(second.host.style.getPropertyValue(`--chat-pin`)).toBe(`29px`);
-
-    first.element.classList.remove(`chat-prompt-pinned`);
-    first.box.height = 80;
-    first.box.top = 300;
-    resizes[0]!.callback([{ target: first.element }]);
-    expect(first.host.style.getPropertyValue(`--chat-pin`)).toBe(`29px`);
-});
-
-// The bar over the transcript gives its line to a stuck prompt (panel/line/barLine.ts).
+// The bar over the transcript gives its line to a title (panel/line/barLine.ts).
 it(`says how far below the edge the topmost prompt in view starts, until it is let go`, async () => {
     const scroller = scrollerAt(100);
+    scroller.scrollTop = 0;
     const told: number[] = [];
     const release = watchLine(scroller, (top) => told.push(top));
     expect(told).toEqual([Number.POSITIVE_INFINITY]);
 
-    const first = promptAt(scroller, { top: 144, height: 40 });
-    const second = promptAt(scroller, { top: 400, height: 40 });
+    const first = promptAt(scroller, { top: 144, mark: 200, bottom: 390 });
+    const second = promptAt(scroller, { top: 400, mark: 456, bottom: 900 });
     pinPrompt(scroller, first);
     pinPrompt(scroller, second);
     await settle();
     // Nothing scrolled: a prompt there is where the transcript begins.
     expect(told.at(-1)).toBe(Number.POSITIVE_INFINITY);
 
-    const at = (scrolled: number, tops: [number, number]): number => {
-        scroller.scrollTop = scrolled;
-        [first.box.top, second.box.top] = tops;
-        scroller.dispatchEvent(new Event(`scroll`));
+    const by = (px: number): number => {
+        scrolledBy(scroller, px, [first, second]);
         return told.at(-1)!;
     };
-    expect(at(20, [124, 380])).toBe(24);
-    expect(at(60, [99, 340])).toBe(0);
+    expect(by(20)).toBe(24);
+    // Rolling up at the edge, it does not have the line yet.
+    expect(by(60)).toBe(1);
+    expect(by(40)).toBe(0);
     // Its turn carried the first one off the top, and the next is on its way up.
-    expect(at(340, [40, 160])).toBe(60);
+    expect(by(175)).toBe(5);
 
     release();
     const before = told.length;
-    at(400, [-20, 99]);
+    by(40);
     expect(told).toHaveLength(before);
 });

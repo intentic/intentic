@@ -4,7 +4,7 @@ import { formatClock, formatDateTime } from "@intentic/ui/format";
 import { copyCodeFromEvent } from "@intentic/ui/markdown";
 import { basename } from "@intentic/ui/path";
 import { REQUEST_FIELDS } from "@intentic/sandbox-contract/events/transcript";
-import { computed, defineAsyncComponent, nextTick, reactive, ref, useTemplateRef, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, ref, useTemplateRef, watch } from "vue";
 import { loadChunk } from "@intentic/ui/chunk";
 import { attachmentPreview } from "../drafts/attachmentPreviews";
 import { errandBody, errandLine, errandOf } from "../../../models/conversations/run/errands";
@@ -18,13 +18,14 @@ import { prosePicture } from "../../../models/workspace/home/thumbnails";
 import { useShieldedMarks } from "../panel/privacy/useShieldedWords";
 import { claimInText, openClaimed } from "../../../workbench/side/sideLinks";
 import { usePaneView } from "../../../models/conversations/panel/useChat-view";
-import { useAccess } from "../../../client/sandbox/access/useAccess";
 import { useAudience } from "../../../app/useAudience";
 import ChatAttachmentStrip from "../composer/ChatAttachmentStrip.vue";
 import ChatReadAloud from "../voice/ChatReadAloud.vue";
-import ChatPinnedAttachments from "./attachments/ChatPinnedAttachments.vue";
 import ChatViewingChip from "./attachments/ChatViewingChip.vue";
+import ChatPromptEdit from "./prompt/ChatPromptEdit.vue";
+import ChatPromptTitle from "./prompt/ChatPromptTitle.vue";
 import ChatSystemPrompt from "./prompt/ChatSystemPrompt.vue";
+import { glide } from "./prompt/titleGlide";
 import NeedCard from "../../needs/NeedCard.vue";
 import { CARDS } from "./cards/cardComponents";
 import ChatAskStub from "../panel/asks/ChatAskStub.vue";
@@ -109,7 +110,7 @@ const showsTodos = computed(
     () => (props.message.todos?.length ?? 0) > 0 && !(props.checklistView !== undefined && changedNothing(props.checklistView)),
 );
 
-const { conversation, editing, streaming: conversationStreaming, ending } = usePaneView();
+const { conversation, ending } = usePaneView();
 
 // The card this row holds, if any: every button on it answers through the chat's one reply (CardReplies).
 const requestId = computed(() => requestIdOf(props.message));
@@ -164,40 +165,29 @@ const onMarkdownClick = (event: MouseEvent): void => pressProse(event, conversat
 // drawn all the same.
 const live = computed(() => props.streaming && ending.value === undefined);
 
-// Edit pencil shows only for a user prompt with a rewindIndex, never mid-turn (agent/rewind.ts), and never while this
-// message's own edit is open. Nor for a person whose assistant somebody else set up, who takes nothing back (`guided`).
-const access = useAccess();
-const editable = computed(
-    () =>
-        props.message.role === `user` &&
-        access.refusal(`agent.rewind`)?.kind !== `guided` &&
-        props.message.rewindIndex !== undefined &&
-        !conversationStreaming.value &&
-        editing.value?.id !== props.message.id,
-);
-
-// Clamp overflow (.chat-prompt-text) depends on wrap width, so it's measured via ResizeObserver, not guessed from text.
+// The bubble's height and whether the clamp (.chat-prompt-text) cut it: both depend on wrap width, so they are measured with
+// every other prompt's in one pass (clampWatch.ts), not guessed from the text. An open one is not asked whether it is cut:
+// the box always fits then, and the answer would take its collapse away.
 const bubble = useTemplateRef<HTMLElement>(`bubble`);
-// Kept for each shape the prompt is drawn in, six wrapped lines or one while stuck, so scrolling it to the top and back
-// draws at once what it measured last time. One answer for both took the chevron off and put it back a second render
-// and layout later, on every pass (2026-12-22).
-const cut = reactive<{ wrapped: boolean | undefined; stuck: boolean | undefined }>({ wrapped: undefined, stuck: undefined });
-const pinned = ref(false);
-const overflowing = computed(() => (pinned.value ? (cut.stuck ?? cut.wrapped) : cut.wrapped) ?? false);
+const overflowing = ref(false);
+const tall = ref(0);
 const expanded = ref(false);
-// Measured with every other prompt's in one pass (clampWatch.ts), skipped while expanded: the box always fits then, and
-// remeasuring would clear the collapse flag.
 watch(
     bubble,
     (element, _previous, onCleanup) => {
         if (element === null) {
-            cut.wrapped = undefined;
-            cut.stuck = undefined;
+            overflowing.value = false;
+            tall.value = 0;
             return;
         }
-        // Filed under the shape on screen, which `pinned` leads by a render.
-        const answer = (value: boolean): void => void (cut[element.closest(`.chat-prompt-pinned`) === null ? `wrapped` : `stuck`] = value);
-        onCleanup(watchClamp(element, { skip: () => expanded.value, answer }));
+        onCleanup(
+            watchClamp(element, (size) => {
+                tall.value = size.height;
+                if (!expanded.value) {
+                    overflowing.value = size.overflowing;
+                }
+            }),
+        );
     },
     { immediate: true, flush: `post` },
 );
@@ -223,8 +213,7 @@ const promptText = (message: ChatMessage): string => {
     return kind === `afterDenial` ? t(`chat.chatMessageView.continueWithoutDeclined`) : message.text;
 };
 
-// Trailer naming the latest thing keeping this turn going, and how many said the same; shown in-flow so it can't shift
-// the pinned row's height.
+// Trailer naming the latest thing keeping this turn going, and how many said the same.
 const foldedLabel = (message: ChatMessage): string => errandOf(message)?.label ?? promptText(message).trim();
 const trailer = computed(() => {
     const folded = props.folded ?? [];
@@ -233,28 +222,26 @@ const trailer = computed(() => {
         return undefined;
     }
     const label = foldedLabel(last);
-    return { label, count: folded.filter((message) => foldedLabel(message) === label).length };
+    const count = folded.filter((message) => foldedLabel(message) === label).length;
+    return count > 1 ? `↳ ${label} ×${count}` : `↳ ${label}`;
 });
 
-// Pinned state (.chat-prompt-pinned): whether the prompt is actually stuck, which CSS can't ask. Measured by the
-// scroller's one watcher over all its prompts (promptPins.ts), not by one per prompt.
-const row = useTemplateRef<HTMLElement>(`row`);
+// Whether the prompt has rolled up behind the top edge and stands there as its turn's title (ChatPromptTitle), which CSS
+// can't ask. Measured by the scroller's one watcher over all its prompts (promptPins.ts), not by one per prompt.
+const pinned = ref(false);
+const mark = useTemplateRef<HTMLElement>(`mark`);
 
 watch(
-    row,
+    mark,
     (element, _previous, onCleanup) => {
         pinned.value = false;
-        if (element === null || props.message.role !== `user` || defers.value) {
+        // One prompt is a turn's title: the one the others in it are folded onto.
+        const scroller = element?.closest<HTMLElement>(`.chat-scroller`);
+        const turn = element?.closest<HTMLElement>(`.chat-pin-host`);
+        if (!element || !scroller || !turn || defers.value) {
             return;
         }
-        // The row's only valid pin anchor is `.chat-scroller`.
-        const scroller = element.closest<HTMLElement>(`.chat-scroller`);
-        if (scroller === null) {
-            return;
-        }
-        // One prompt pins per turn, so the turn's `--chat-pin` has one writer.
-        const host = element.closest<HTMLElement>(`.chat-pin-host`);
-        onCleanup(pinPrompt(scroller, { element, host, pinned: (value) => (pinned.value = value) }));
+        onCleanup(pinPrompt(scroller, { turn, mark: element, pinned: (value) => (pinned.value = value) }));
     },
     { immediate: true, flush: `post` },
 );
@@ -289,7 +276,7 @@ const middleOf = (element: HTMLElement): Range | undefined => {
 };
 
 // A clamped box has no scrollbar, so any scroll event means find-in-page or a screen reader jumped inside it: open it
-// and scroll the spot it jumped to back into the middle, since opening re-wraps a stuck prompt's one line.
+// and scroll the spot it jumped to back into the middle.
 const onBubbleScroll = (): void => {
     const element = bubble.value;
     if (expanded.value || element === null || (element.scrollTop === 0 && element.scrollLeft === 0)) {
@@ -341,10 +328,6 @@ const attachmentsAside = computed(
     () => props.message.text.length > 0 && attachmentThumbs.value.length === 1 && attachmentThumbs.value[0]?.previewUrl !== undefined,
 );
 
-// Pinned and shut, the prompt is one line and its attachments are tiles of that line's height (ChatPinnedAttachments);
-// the strips above are hidden by chat.css rather than taken out, so a sound playing in one plays on.
-const tiled = computed(() => pinned.value && !expanded.value && attachmentThumbs.value.length > 0);
-
 // Absolute wall-clock minute label ("14:32"); day is omitted since ChatPane's day markers already show it (full
 // date/time in the tooltip). Undefined with no sentAt.
 const sentClock = computed(() => (props.message.sentAt === undefined ? undefined : formatClock(props.message.sentAt)));
@@ -369,7 +352,6 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
     <!-- Blocks within a message share the transcript's own gap (.chat-stack, --chat-gap). -->
     <!-- `data-ask-row` names the ask this row was made in, so the dock above the composer can bring it on screen (ChatAskDock). -->
     <div
-        ref="row"
         class="chat-message chat-stack flex flex-col"
         :class="{
             'chat-prompt': message.role === 'user' && !defers,
@@ -413,41 +395,36 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
                 <Markdown :source="errandBody(message)" class="chat-inset chat-markdown chat-markdown-compact chat-sent-prose px-3 py-2" />
             </template>
         </ChatAsideLane>
-        <!-- Tiled, the column may take the strip a prompt leaves free on its left: that is where the tiles stand. -->
-        <div v-else-if="message.role === 'user'" class="group relative flex flex-col items-end gap-1.5" :class="tiled ? `max-w-full` : `max-w-[85%]`">
+        <div v-else-if="message.role === 'user'" class="group relative flex max-w-[85%] flex-col items-end gap-1.5">
             <ChatViewingChip v-if="message.editorContext" :context="message.editorContext" />
             <!-- Attachments stack above the prompt when they cannot fit beside it. -->
             <ChatAttachmentStrip
                 v-if="attachmentThumbs.length"
                 :attachments="attachmentThumbs"
-                class="chat-prompt-attachments flex-wrap justify-end"
+                class="flex-wrap justify-end"
                 :class="attachmentsAside && '@lg:hidden'"
             />
-            <!-- A stuck prompt is ONE NOWRAP LINE, whose min-content is the whole prompt — and min-content is the floor
-                 of `fit-content`, so this row would size itself to the entire message and paint across the pane.
-                 `max-w-full` is the definite clamp that beats that floor (percentages resolve against the column
-                 above); `min-w-0` on the frame is what then lets it shrink to the clamp. Both inert while it wraps. -->
             <div class="flex max-w-full items-center gap-1">
                 <!-- Beside-prompt thumbnail once the panel is wide enough (attachmentsAside gates it): costs only the taller element. -->
-                <ChatAttachmentStrip v-if="attachmentsAside" :attachments="attachmentThumbs" class="chat-prompt-attachments mr-1 hidden shrink-0 self-start @lg:flex" />
-                <ChatPinnedAttachments v-if="tiled" :attachments="attachmentThumbs" class="mr-1" />
-                <!-- The frame owns positioning for the fade and toggle chip. -->
-                <div
-                    v-if="message.text"
-                    class="chat-surface relative min-w-0"
-                    :class="{ 'chat-prompt-clamped': overflowing && !expanded }"
-                >
-                    <!-- `data-message-text`: the words of one message as drawn, the stretch a selection must stay inside to
-                         be reported as a leak (LeakSelectionReport.vue), here and on the reply below. -->
-                    <div
-                        ref="bubble"
-                        data-message-text
-                        class="chat-prompt-text whitespace-pre-wrap px-4 py-2.5 text-xs leading-relaxed text-content"
-                        :class="{ 'cursor-pointer': overflowing && !expanded }"
-                        @scroll="onBubbleScroll"
-                        @click="onBubbleClick"
-                    >
-                        {{ promptText(message) }}
+                <ChatAttachmentStrip v-if="attachmentsAside" :attachments="attachmentThumbs" class="mr-1 hidden shrink-0 self-start @lg:flex" />
+                <!-- The frame owns positioning for the toggle chip, which rides the bubble's bottom edge as it rolls up. -->
+                <div v-if="message.text" class="relative min-w-0" :class="{ 'chat-prompt-clamped': overflowing && !expanded }">
+                    <!-- At the top edge the bubble rolls up under its first line at the pace of the scroll, by position alone (chat.css). -->
+                    <div class="chat-surface chat-prompt-fold" :style="{ '--chat-prompt-tall': `${tall}px` }">
+                        <div class="chat-prompt-face">
+                            <!-- `data-message-text`: the words of one message as drawn, the stretch a selection must stay inside to
+                                 be reported as a leak (LeakSelectionReport.vue), here and on the reply below. -->
+                            <div
+                                ref="bubble"
+                                data-message-text
+                                class="chat-prompt-text whitespace-pre-wrap px-4 py-2.5 text-xs leading-relaxed text-content"
+                                :class="{ 'cursor-pointer': overflowing && !expanded }"
+                                @scroll="onBubbleScroll"
+                                @click="onBubbleClick"
+                            >
+                                {{ promptText(message) }}
+                            </div>
+                        </div>
                     </div>
                     <!-- Shown only when the clamp cut the text. -->
                     <button
@@ -471,7 +448,6 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
             <div
                 v-if="(sentClock && !mobile) || notes || opening"
                 class="chat-prompt-aside absolute inset-y-0 right-full mr-2 flex items-center gap-1 text-2xs whitespace-nowrap text-subtle"
-                :class="tiled && `@max-lg:hidden`"
             >
                 <span
                     v-if="sentClock && !mobile"
@@ -492,19 +468,9 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
                 </button>
                 <ChatSystemPrompt v-else-if="opening" :conversation-id="conversation.conversationId" :notes="message.notes" :class="asideFade" />
             </div>
-            <!-- Edit pencil sits in the gutter's own column (the fork mark's lane), costing no width. Taller on a phone rather than a
-                 touch-target: an overlay would reach back over the bubble's own expand press. -->
-            <button
-                v-if="editable"
-                type="button"
-                class="absolute top-0 left-full flex h-7 w-[var(--chat-gutter)] cursor-pointer items-center justify-center rounded-md text-subtle transition hover:bg-overlay hover:text-content max-md:h-10"
-                :class="mobile ? `opacity-40` : `opacity-0 focus-visible:opacity-100 group-hover:opacity-100`"
-                v-tooltip.right="{ title: t(`chat.chatMessageView.editMessageShort`), note: t(`chat.chatMessageView.replacesWhatFollows`) }"
-                :aria-label="t(`chat.words.editMessage`)"
-                @click.stop="conversation.transcript.beginEdit(message)"
-            >
-                <Icon name="pencil" class="text-2xs" />
-            </button>
+            <ChatPromptEdit :message="message" />
+            <!-- Crosses the pane's edge as the prompt above it has rolled up (promptPins.ts). -->
+            <i ref="mark" class="chat-prompt-mark" aria-hidden="true"></i>
         </div>
         <!-- A background job: its own row, since what matters about it (running, done, failed) is still changing. What the
              sandbox told the agent about it while it ran opens under it. -->
@@ -565,13 +531,23 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
         </template>
 
         <!-- Trailer belongs to the turn's opener, whatever it turned out to be (prompt, errand, or restored assistant text). -->
-        <span v-if="trailer" class="text-2xs text-subtle"
-            >↳ {{ trailer.label }}<template v-if="trailer.count > 1"> ×{{ trailer.count }}</template></span
-        >
+        <span v-if="trailer" class="text-2xs text-subtle">{{ trailer }}</span>
     </div>
 
-    <!-- The notes of a message with a bubble, opened from the paperclip beside it: a row of its own, since a pinned prompt
-         charges its whole height against reading room. Mounted while shut too, so find-in-page reaches a note. -->
+    <!-- The prompt as its turn's title while it is rolled up at the top. -->
+    <Transition name="chat-title" @enter="glide($event, bubble)" @before-leave="glide($event, bubble)">
+        <ChatPromptTitle
+            v-if="pinned"
+            :message="message"
+            :text="promptText(message)"
+            :attachments="attachmentThumbs"
+            :trailer="trailer"
+            :class="{ 'chat-doomed': doomed }"
+        />
+    </Transition>
+
+    <!-- The notes of a message with a bubble, opened from the paperclip beside it: a row of its own, under the bubble and
+         not part of what rolls up. Mounted while shut too, so find-in-page reaches a note. -->
     <div v-if="notes && bubbled" class="chat-message chat-notes-row chat-stack flex flex-col" :class="{ 'chat-doomed': doomed }">
         <ChatNotes v-model:open="notesOpen" :notes="notes" />
     </div>

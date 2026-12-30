@@ -68,8 +68,8 @@ const retry = (): void => {
                         <span class="flex h-[1lh] items-center"><span class="skeleton block h-2 w-20" /></span>
                     </div>
                     <section v-for="(turn, index) in TURNS" :key="index" class="chat-stack flex shrink-0 flex-col">
-                        <!-- Padding here matches .chat-prompt's own; the bubble is .chat-prompt-text's type and padding. -->
-                        <div class="flex justify-end pt-3 pb-2">
+                        <!-- The bubble is .chat-prompt-text's type and padding. -->
+                        <div class="flex justify-end">
                             <div class="chat-surface flex max-w-[85%] flex-col px-4 py-2.5 text-xs leading-relaxed">
                                 <span v-for="(line, lineIndex) in turn.prompt" :key="lineIndex" class="flex h-[1lh] items-center">
                                     <span class="skeleton block h-2.5" :class="line" />

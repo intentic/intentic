@@ -206,25 +206,34 @@ describe(`a prompt`, () => {
         expect(bubble.scrollTop).toBe(40);
     });
 
-    // A pinned prompt hid its attachments outright: one too short for a chevron left no way to its picture, and one of
-    // only pictures pinned as an empty band (2026-12-23). When a prompt counts as pinned is promptPins.test's.
-    it.each([`fix this`, ``])(`draws its attachments as tiles while it is pinned, and gives them back in flow (%p)`, async (text) => {
-        document.body.className = `chat-scroller`;
+    // Pinning used to draw the row itself as one line: the transcript was laid out again at every prompt the reader passed,
+    // and jumped by the difference (2026-12-30). With no attachment drawn on it, a prompt of only pictures was an empty band
+    // (2026-12-23). When a prompt counts as pinned is promptPins.test's.
+    it.each([`fix this`, ``])(`stands as its turn's title, attachments and all, while the row it was sent in stays as it is (%p)`, async (text) => {
+        document.body.className = `chat-scroller chat-pin-host`;
         const { element } = draw({ ...PROMPT, text, attachments: [`shots/before.png`, `notes/plan.md`] });
         await nextTick();
-        const row = element.querySelector<HTMLElement>(`.chat-prompt`)!;
-        const tilesAt = async (top: number): Promise<(string | undefined)[]> => {
-            row.getBoundingClientRect = () => new DOMRect(0, top, 0, 0);
-            expect(watching(element).length).toBeGreaterThan(0);
-            for (const resizer of watching(element)) {
-                resizer.fire(element);
-            }
+        const mark = element.querySelector<HTMLElement>(`.chat-prompt-mark`)!;
+        const sent = (): string => element.querySelector(`.chat-prompt`)!.innerHTML;
+        const [before, whole] = [sent(), element.querySelector(`.chat-prompt`)!.textContent];
+        const titled = async (top: number): Promise<{ words: string; tiles: (string | undefined)[] } | undefined> => {
+            mark.getBoundingClientRect = () => new DOMRect(0, top, 0, 0);
+            expect(watching(document.body)).toHaveLength(1);
+            watching(document.body)[0]!.fire(document.body);
             await nextTick();
-            return [...row.querySelectorAll(`.chat-prompt-tile`)].map((tile) => tile.textContent?.trim());
+            const title = element.querySelector(`.chat-title-track:not(.chat-title-leave-active)`);
+            return title === null
+                ? undefined
+                : {
+                      words: title.querySelector(`.chat-prompt-text`)?.textContent?.trim() ?? ``,
+                      tiles: [...title.querySelectorAll(`.chat-prompt-tile`)].map((tile) => tile.textContent?.trim()),
+                  };
         };
-        expect(await tilesAt(8)).toEqual([]);
-        expect(await tilesAt(-1)).toEqual([`png`, `md`]);
-        expect(await tilesAt(8)).toEqual([]);
+        expect(await titled(8)).toBeUndefined();
+        expect(await titled(-1)).toEqual({ words: text, tiles: [`png`, `md`] });
+        expect(sent()).toBe(before);
+        expect(await titled(8)).toBeUndefined();
+        expect(element.querySelector(`.chat-prompt`)!.textContent).toBe(whole);
     });
 
     it(`wears its author's face only once several people speak here`, () => {

@@ -42,7 +42,9 @@
    than its bubble says (below), so its fade reaches that much less past it. */
 .chat-panel[data-chat-line] .chat-turns {
     --chat-pin-reach: 2.5rem;
-    padding-top: calc(var(--bar-height) + 0.25rem);
+    /* A prompt rolls up under the bar, where the turns begin: its title is what stands on the line. */
+    --chat-fold-top: calc(var(--bar-height) + 0.25rem);
+    padding-top: var(--chat-fold-top);
 }
 .chat-panel[data-chat-line] .chat-scroller {
     scroll-padding-top: calc(var(--bar-height) + 0.5rem);
@@ -53,61 +55,53 @@
     display: none;
 }
 
-/* A PROMPT'S BAND KEEPS THE LINE'S OWN MARGIN over its bubble instead of the turns' gap, so stuck at the top it stands level
-   with the presses. The 1px is its sticky offset (`.chat-prompt`, chat.css). */
-.chat-panel[data-chat-line] .chat-prompt {
-    margin-top: calc(-1 * (var(--line-rest) + 1px));
-    padding-top: calc(var(--line-rest) + 1px);
-}
-/* Held, it is a press's height, the words centred in it; what that takes off the bubble the band keeps, so the turn does not
-   move as it sticks. */
-.chat-panel[data-chat-line] .chat-prompt-pinned:not(.chat-prompt-open) {
+/* A TITLE STANDS LEVEL WITH THE PRESSES, as tall as one with its words centred, in the place of the head's: all but the
+   glyph's, which keeps the strip the tiles may take elsewhere. */
+.chat-panel[data-chat-line] .chat-title {
+    padding-top: var(--line-rest);
     padding-bottom: calc(var(--chat-gap) + 0.75rem);
 }
-.chat-panel[data-chat-line] .chat-prompt-pinned:not(.chat-prompt-open) .chat-prompt-text {
+.chat-panel[data-chat-line] .chat-title:not(.chat-prompt-open) .chat-prompt-text {
     padding-block: calc((var(--line-press) - 1lh) / 2);
 }
-.chat-panel[data-chat-line] .chat-prompt-pinned:not(.chat-prompt-open) .chat-prompt-tile {
+.chat-panel[data-chat-line] .chat-title .chat-prompt-tile {
     width: var(--line-press);
     height: var(--line-press);
 }
-/* Its margin is the glyph's now: when it was sent and what went with it are read where it was said. */
-.chat-panel[data-chat-line] .chat-prompt-pinned .chat-prompt-aside {
-    display: none;
-}
-/* Its pictures' tiles may not take the strip the glyph stands in, as they do where nothing does (ChatMessageView `tiled`). */
-.chat-panel[data-chat-line="beside"] .chat-prompt-pinned > .group {
+.chat-panel[data-chat-line="beside"] .chat-title-line {
     max-width: 85%;
 }
-
-/* UNDER THE CORNER THERE IS NO ROOM FOR A WHOLE MESSAGE, so one on its way up passes behind the line's ground, and is drawn
-   on the line once it holds it: narrower by the corner, over the ground, in the head's place. */
-.chat-panel[data-chat-line="under"] .chat-prompt:not(.chat-prompt-pinned) {
-    z-index: auto;
-}
-.chat-panel[data-chat-line="under"] .chat-prompt-pinned > .group {
+/* Under the corner there is no room for a whole one: it is narrower by the corner. */
+.chat-panel[data-chat-line="under"] .chat-title-line {
     max-width: min(100% - var(--line-inset), var(--line-held));
     margin-right: var(--line-inset);
-    animation: chat-line-taken 140ms ease-out;
 }
-@keyframes chat-line-taken {
-    from {
-        opacity: 0;
-    }
+/* The rolled-up line under the bar IS the title from the moment that sets off for its place on it, and is itself again as the
+   title comes back down. Clear, not hidden: find-in-page does not look in what is hidden. */
+.chat-panel[data-chat-line] .chat-prompt > .group {
+    transition: opacity calc(var(--motion-base) * 0.6) linear calc(var(--motion-base) * 0.4);
+}
+.chat-panel[data-chat-line] .chat-prompt-pinned > .group {
+    opacity: 0;
+    transition: none;
 }
 
 /* A NEW CHAT BEGINS ON THE LINE, between the head and the corner, where nothing comes before its first message (a gate, a
    fork's line) and the head leaves it the room (`opens`). `.chat-line-opens` is whatever draws that message: the turns, or
    the words still on their way to being one. */
 .chat-panel[data-line-opens] .chat-turns > .chat-line-opens:first-child {
-    margin-top: calc(1px - var(--bar-height));
+    margin-top: calc(var(--line-rest) - var(--bar-height) - 0.25rem);
 }
-/* It ends short of the corner and may run as far as the head: over the ground from the start, so it is held where it stands
-   and nothing fades in. */
+/* It ends short of the corner and may run as far as the head: over the ground from the start, so it rolls up where it stands
+   and its title takes its very place. */
+.chat-panel[data-line-opens] .chat-turns > .chat-line-opens:first-child > :first-child {
+    --chat-fold-top: var(--line-rest);
+}
 .chat-panel[data-line-opens] .chat-turns > .chat-line-opens:first-child > :first-child .chat-prompt {
+    position: relative;
     z-index: 5;
 }
-.chat-panel[data-line-opens] .chat-turns > .chat-line-opens:first-child > :first-child .chat-prompt:not(.chat-prompt-pinned) > .group,
+.chat-panel[data-line-opens] .chat-turns > .chat-line-opens:first-child > :first-child .chat-prompt > .group,
 .chat-panel[data-line-opens] .chat-turns > .chat-line-opens:first-child:not(.chat-stack) > * {
     max-width: min(85%, var(--line-first));
     margin-right: var(--line-inset);
@@ -117,9 +111,6 @@
     position: relative;
     z-index: 5;
     padding-top: 0;
-}
-.chat-panel[data-line-opens] .chat-turns > .chat-line-opens:first-child > :first-child .chat-prompt-pinned > .group {
-    animation: none;
 }
 /* Its time and its paperclip stand on its first line, or go down to the second, under the head, when the bubble is so wide
    that the head leaves them no room there; one over the other where the margin is too narrow for both. A percentage here is
