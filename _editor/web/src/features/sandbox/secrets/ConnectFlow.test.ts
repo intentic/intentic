@@ -19,6 +19,7 @@ interface Flow {
     flow?: `device` | `redirect` | `paste`;
     handshake?: string;
     redeemed?: boolean;
+    landed?: boolean;
     catchers?: { kind: `device` | `browser`; label: string }[];
 }
 
@@ -237,7 +238,7 @@ const WATCHED_CLAUDE = {
 
 it(`a watched sign-in still takes the address back from a browser nothing watches`, async () => {
     const host = await mount({ ...WATCHED_CLAUDE, catchers: [...WATCHED_CLAUDE.catchers] });
-    const elsewhere = [...host.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Signing in elsewhere`))!;
+    const elsewhere = [...host.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`page didn't load`))!;
     elsewhere.click();
     await nextTick();
     const field = host.querySelector<HTMLInputElement>(`input[name="connectCode"]`)!;
@@ -262,22 +263,34 @@ it(`a watcher that went away stops the wait and asks for the address at once`, a
     expect(field!.placeholder).toContain(`address`);
 });
 
-it(`a watched sign-in still waiting half a minute after the trip brings the field forward by itself`, async () => {
+// Half a minute was how long a password and a second factor take, so readers came back from a sign-in that had worked to a
+// field asking for an address, which then vanished as the account arrived (2026-12-30).
+it(`a watched sign-in goes on waiting however long it takes, and only offers the paste more plainly`, async () => {
     jest.useFakeTimers();
     try {
         const host = await mount({ ...WATCHED_CLAUDE, catchers: [...WATCHED_CLAUDE.catchers] });
-        // Nothing counts down before the reader has gone.
-        await advanceTimersByTimeAsync(60_000);
-        expect(host.querySelector(`input[name="connectCode"]`)).toBeNull();
         host.querySelector(`a`)!.click();
         await nextTick();
-        await advanceTimersByTimeAsync(29_000);
-        expect(host.querySelector(`input[name="connectCode"]`), `the field came forward before the patience ran out`).toBeNull();
-        await advanceTimersByTimeAsync(1_000);
-        expect(host.querySelector(`input[name="connectCode"]`), `still only behind "Signing in elsewhere?" after 30 s`).not.toBeNull();
+        await advanceTimersByTimeAsync(5 * 60_000);
+        expect(host.textContent).toContain(`Waiting for the sign-in on rog`);
+        expect(host.querySelector(`input[name="connectCode"]`), `asked for an address while somebody was still watching for it`).toBeNull();
+        [...host.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`page didn't load`))!.click();
+        await nextTick();
+        expect(host.querySelector(`input[name="connectCode"]`)).not.toBeNull();
     } finally {
         jest.useRealTimers();
     }
+});
+
+it(`a landing the device caught is finishing, not a reason to ask for the address, even with the field already out`, async () => {
+    connectSent.value = true;
+    const host = await mount({ ...WATCHED_CLAUDE, catchers: [] });
+    expect(host.querySelector(`input[name="connectCode"]`)).not.toBeNull();
+    nativeConnectFlow.value = { ...WATCHED_CLAUDE, catchers: [], landed: true };
+    await nextTick();
+    expect(host.textContent).toContain(`Finishing sign-in with Anthropic`);
+    expect(host.querySelector(`input[name="connectCode"]`), `asked for an address the sandbox already held`).toBeNull();
+    expect(host.querySelector(`a`), `offered another trip to the provider mid-exchange`).toBeNull();
 });
 
 // Claude's page shows `code#state`, the state being the attempt the sandbox handed back as its handshake. Readers pasted it

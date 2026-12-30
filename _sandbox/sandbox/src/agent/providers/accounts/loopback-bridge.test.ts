@@ -121,18 +121,40 @@ test("who still watches follows each peer: one that drops leaves the list, and a
         async () => {},
     );
     await armed.ready;
-    expect(armed.live()).toEqual([
+    expect(armed.standing().catchers).toEqual([
         { kind: "device", label: "rog" },
         { kind: "browser", label: "Brave 154 on Windows" },
     ]);
     rog.drop();
     await settle();
-    expect(armed.live(), "a device whose link dropped still counted as watching").toEqual([{ kind: "browser", label: "Brave 154 on Windows" }]);
+    expect(armed.standing(), "a device whose link dropped still counted as watching").toEqual({
+        catchers: [{ kind: "browser", label: "Brave 154 on Windows" }],
+    });
     brave.drop();
     await settle();
-    expect(armed.live()).toEqual([]);
+    expect(armed.standing()).toEqual({ catchers: [] });
     armed.disarm();
-    expect(armed.live()).toEqual([]);
+    expect(armed.standing()).toEqual({ catchers: [] });
+});
+
+// The watches stop the moment one catches the landing, and the exchange behind it takes seconds more. Said as nobody
+// watching any more, every caught sign-in had the card ask for the address it had just been given (2026-12-30).
+test("a caught landing stands as landed while it is finished, and is taken back only when it is refused", async () => {
+    const rog = fakeCatcher();
+    const door = Promise.withResolvers<void>();
+    const armed = armLoopbackCatch(depsOf({ rog: { facts: CAN_CATCH, catcher: rog } }), TARGET, () => door.promise);
+    await armed.ready;
+    rog.push({ type: "landed", url: "http://localhost:54321/callback?code=real&state=the-state" });
+    await settle();
+    expect(rog.aborted()).toBe(true);
+    expect(armed.standing()).toEqual({ landed: true });
+    door.reject(new Error("refused"));
+    await settle();
+    expect(armed.standing()).toEqual({ catchers: [] });
+});
+
+test("an attempt nobody was asked to watch says nothing of its landing", () => {
+    expect(armLoopbackCatch(depsOf({}), TARGET, async () => {}).standing()).toEqual({});
 });
 
 test("readiness confirms only listening peers, excluding a busy callback port", async () => {

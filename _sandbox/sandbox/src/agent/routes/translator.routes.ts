@@ -9,7 +9,7 @@ import type { Services } from "../../composition.js";
 import type { OrpcContext } from "../../app-env.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 import { nudgeCapacity } from "../../usage/serviceability/capacity-watch.js";
-import { type ArmedCatch, armLoopbackCatch, liveCatchersOf, loopbackRedirectOf, loopbackWatchers } from "../providers/accounts/loopback-bridge.js";
+import { type ArmedCatch, armLoopbackCatch, loopbackRedirectOf, loopbackWatchers } from "../providers/accounts/loopback-bridge.js";
 import { usageKey } from "../providers/translator.js";
 import { logPins } from "../providers/translator-prefixes.js";
 
@@ -72,14 +72,19 @@ export const createTranslatorRoutes = (services: TranslatorRoutesDeps) => {
     // landing failed, since the translator's own status says ok for a credential `complete` went on to refuse.
     const watches = new Map<string, { readonly provider: KeyedProvider; readonly caught: ArmedCatch }>();
     const caughtFailures = new Map<string, string>();
+    // The attempts `cliProxy.complete` is still judging, by state.
+    const judging = new Set<string>();
     const unwatch = (state: string): void => {
         watches.get(state)?.caught.disarm();
         watches.delete(state);
     };
-    const complete = async (input: { readonly provider: KeyedProvider; readonly redirectUrl: string; readonly state: string }): Promise<void> => {
-        unwatch(input.state);
-        caughtFailures.delete(input.state);
-        await services.cliProxy.complete(input);
+    const redeem = async (input: { readonly provider: KeyedProvider; readonly redirectUrl: string; readonly state: string }): Promise<void> => {
+        judging.add(input.state);
+        try {
+            await services.cliProxy.complete(input);
+        } finally {
+            judging.delete(input.state);
+        }
     };
     return {
         accounts: i.accounts.handler(async () => {
@@ -115,7 +120,7 @@ export const createTranslatorRoutes = (services: TranslatorRoutesDeps) => {
                 },
                 async (url) => {
                     try {
-                        await complete({ provider: input.provider, redirectUrl: url, state: login.state });
+                        await redeem({ provider: input.provider, redirectUrl: url, state: login.state });
                     } catch (error) {
                         caughtFailures.set(login.state, errorMessage(error));
                         throw error;
@@ -135,6 +140,12 @@ export const createTranslatorRoutes = (services: TranslatorRoutesDeps) => {
             return { ...login, catchers: [...catchers] };
         }),
         status: i.status.handler(async ({ input }): Promise<TranslatorStatus> => {
+            // A watch this attempt started with, re-read each time: whether it caught the landing, or who is left watching.
+            const standing = watches.get(input.state)?.caught.standing();
+            // Not asked of the translator yet: it says ok for a credential `complete` may still refuse.
+            if (judging.has(input.state)) {
+                return { status: "wait", ...standing };
+            }
             const failed = caughtFailures.get(input.state);
             const status =
                 failed === undefined
@@ -146,12 +157,12 @@ export const createTranslatorRoutes = (services: TranslatorRoutesDeps) => {
                 publishRuntimeChange("needs-you");
                 return status;
             }
-            // A watch this attempt started with, re-read: a card stops promising the sign-in finishes by itself once
-            // nobody of the owner's is listening for the landing any more.
-            return { ...status, ...liveCatchersOf(watches.get(input.state)?.caught) };
+            return { ...status, ...standing };
         }),
         complete: i.complete.handler(async ({ input }) => {
-            await upstream(complete(input));
+            unwatch(input.state);
+            caughtFailures.delete(input.state);
+            await upstream(redeem(input));
             publishRuntimeChange("needs-you");
             return { ok: true } as const;
         }),

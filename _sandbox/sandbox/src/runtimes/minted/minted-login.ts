@@ -4,7 +4,7 @@ import { type MintedProvider, type MintedVariant, mintedVariant } from "@intenti
 import type { AllowanceGroup } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { SignInCatcher } from "@intentic/sandbox-contract/schemas/loopback-catch";
 import type { Logger } from "pino";
-import { type ArmedCatch, armLoopbackCatch, liveCatchersOf, type LoopbackBridgeDeps, type LoopbackTarget } from "../../agent/providers/accounts/loopback-bridge.js";
+import { type ArmedCatch, armLoopbackCatch, type LoopbackBridgeDeps, type LoopbackTarget } from "../../agent/providers/accounts/loopback-bridge.js";
 import { signInOutcomes } from "../../agent/providers/accounts/sign-in-outcomes.js";
 import { opt } from "../../opt.js";
 import type { MintedStore } from "./minted-credentials.js";
@@ -71,7 +71,7 @@ interface PendingLogin {
     // The authorization code a redirect driver waits for: resolved with the parsed one, or rejected outright for an address
     // that carried the vendor's error instead, so the card says so at once rather than spinning until the deadline.
     readonly grant: PromiseWithResolvers<string>;
-    // The watch on the owner's machines for a redirect flow's landing, read by status for who still watches.
+    // The watch on the owner's machines for a redirect flow's landing, read by status for where it stands.
     readonly caught: ArmedCatch | undefined;
 }
 
@@ -197,7 +197,7 @@ export const startMintedLogin = async (deps: MintedLoginDeps): Promise<StartedMi
 export const mintedLoginStatus = (provider: MintedProvider, handshake: string): LoginStatus => {
     const entry = pending.get(handshake);
     if (entry !== undefined && entry.provider === provider) {
-        return { status: "wait", ...liveCatchersOf(entry.caught) };
+        return { status: "wait", ...entry.caught?.standing() };
     }
     return outcomes.of(handshake) ?? { status: "error", error: NOT_WAITING };
 };

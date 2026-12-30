@@ -8104,7 +8104,7 @@
             "copyCode": "Skopiuj kod",
             "finishesOn": "Zakończy się samo na {where}.",
             "nameAccount": "Nazwij to konto…",
-            "notThere": "Logujesz się gdzie indziej? Wklej adres",
+            "didntLoad": "Ostatnia strona się nie wczytała? Wklej jej adres",
             "openAgain": "Otwórz ponownie",
             "pasteAddress": "Wklej adres, na który przekierował Cię {destination}",
             "pasteAddressPlaceholder": "Wklej adres, na który trafi {destination}…",

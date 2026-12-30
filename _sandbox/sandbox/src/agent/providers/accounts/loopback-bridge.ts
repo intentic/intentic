@@ -14,6 +14,7 @@ import {
     type LoopbackCatchEvent,
     type SignInCatcher,
 } from "@intentic/sandbox-contract/schemas/loopback-catch";
+import type { LoginStatus } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { WebExtFacts } from "@intentic/sandbox-contract/schemas/webext";
 import type { Logger } from "pino";
 
@@ -57,15 +58,22 @@ export interface LoopbackTarget {
     readonly title: string;
 }
 
+// What an attempt's `wait` status says of its landing, beside the status itself.
+export type LandingStanding = Omit<Extract<LoginStatus, { readonly status: "wait" }>, "status">;
+
 export interface ArmedCatch {
     // Candidates asked to watch; `ready` confirms which actually started before a door promises them to its caller.
     readonly catchers: readonly SignInCatcher[];
     // A candidate may have a taken port or disconnect: only a listening acknowledgement confirms this attempt.
     readonly ready: Promise<readonly SignInCatcher[]>;
-    // Who is still watching now: confirmed by `ready` and not dropped since. A device whose link to this daemon broke, or
-    // whose agent restarted, stops listening on the port; the card reads this through the attempt's status so it stops
-    // promising the sign-in finishes by itself and offers the paste instead. Empty once disarmed.
-    readonly live: () => readonly SignInCatcher[];
+    // Where the landing stands now, which every door spreads into the attempt's `wait` status:
+    // nothing, for an attempt nobody was asked to watch;
+    // who is still watching, confirmed by `ready` and not dropped since. A device whose link to this daemon broke, or whose
+    // agent restarted, stops listening on the port; empty once every one has gone, which is the card's cue to stop
+    // promising the sign-in finishes by itself and ask for the paste;
+    // `landed`, from the landing being caught until the door is done with it. The watches stop at that moment, and saying
+    // only that nobody watches any more had the card ask for an address already in hand. Taken back if the door refuses it.
+    readonly standing: () => LandingStanding;
     // Stops every watch. Idempotent; a door calls it on cancel, on a paste that finished first, and on expiry.
     readonly disarm: () => void;
 }
@@ -141,7 +149,7 @@ export const loopbackWatchers = (deps: LoopbackBridgeDeps): SignInCatcher[] => c
 export const armLoopbackCatch = (deps: LoopbackBridgeDeps, target: LoopbackTarget, deliver: (url: string) => Promise<void>): ArmedCatch => {
     const catchers = catchersOf(deps);
     if (catchers.length === 0) {
-        return { catchers: [], ready: Promise.resolve([]), live: () => [], disarm: () => {} };
+        return { catchers: [], ready: Promise.resolve([]), standing: () => ({}), disarm: () => {} };
     }
     const abort = new AbortController();
     const disarm = (): void => abort.abort();
@@ -158,6 +166,7 @@ export const armLoopbackCatch = (deps: LoopbackBridgeDeps, target: LoopbackTarge
         title: target.title,
     };
     let delivered = false;
+    let landed = false;
     // Each catcher from its `listening` until its stream ends, whichever way it ends.
     const watching = new Set<SignInCatcher>();
     const land = async (catcher: SignInCatcher, url: string): Promise<void> => {
@@ -166,12 +175,14 @@ export const armLoopbackCatch = (deps: LoopbackBridgeDeps, target: LoopbackTarge
             return;
         }
         delivered = true;
+        landed = true;
         disarm();
         log.info({ catcher: catcher.label }, "loopback bridge: the sign-in landed, finishing it");
         // The door records its failure where the card reads it; this only logs.
         try {
             await deliver(url);
         } catch (error) {
+            landed = false;
             log.warn({ err: errorMessage(error) }, "loopback bridge: finishing the sign-in failed");
         }
     };
@@ -233,15 +244,10 @@ export const armLoopbackCatch = (deps: LoopbackBridgeDeps, target: LoopbackTarge
     return {
         catchers: catchers.map(({ catcher }) => catcher),
         ready,
-        live: () => (abort.signal.aborted ? [] : [...watching]),
+        standing: () => (landed ? { landed: true } : { catchers: abort.signal.aborted ? [] : [...watching] }),
         disarm,
     };
 };
-
-// What an attempt's `wait` status says about who still watches it: nothing for an attempt nobody was asked to watch, and
-// otherwise the live list, empty once every watcher has gone, which is the card's cue to stop waiting and ask for the paste.
-export const liveCatchersOf = (armed: ArmedCatch | undefined): { readonly catchers?: SignInCatcher[] } =>
-    armed === undefined || armed.catchers.length === 0 ? {} : { catchers: [...armed.live()] };
 
 // Where an authorize URL sends the browser, when that is a loopback address: its `redirect_uri`, read off the URL the
 // vendor (or the translator on its behalf) built, so a flow whose redirect this daemon never chose can still be

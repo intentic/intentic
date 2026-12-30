@@ -9243,7 +9243,7 @@
             "copyCode": "Copier le code",
             "finishesOn": "Se termine tout seul sur {where}.",
             "nameAccount": "Nommez ce compte…",
-            "notThere": "Connexion ailleurs ? Collez l'adresse",
+            "didntLoad": "La dernière page ne charge pas ? Collez son adresse",
             "openAgain": "Rouvrir",
             "pasteAddress": "Coller l'adresse sur laquelle {destination} aboutit",
             "pasteAddressPlaceholder": "Collez l'adresse où aboutit {destination}…",

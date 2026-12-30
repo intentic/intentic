@@ -133,8 +133,16 @@ const LiveCatchersSchema = z
     .describe(
         "Who is still watching for where the browser lands, for an attempt that started with somebody watching. Empty means every watcher has gone (a device disconnected, a browser closed): the sign-in will not finish by itself any more, and the address the browser landed on has to be handed back. Absent for an attempt nobody watched.",
     );
+// The watchers are let go the moment one of them catches the landing, seconds before the account is on file: without this
+// those seconds read as "every watcher has gone", and the card asked for an address the sandbox already held.
+const LandedSchema = z
+    .boolean()
+    .optional()
+    .describe(
+        "The browser landed where somebody was watching, and what it brought back is being redeemed: nothing is left to hand back, and the attempt ends by itself in a moment. `catchers` is absent then, since nobody has to watch any more.",
+    );
 export const LoginStatusSchema = z.discriminatedUnion("status", [
-    z.object({ status: z.literal("wait"), catchers: LiveCatchersSchema }),
+    z.object({ status: z.literal("wait"), catchers: LiveCatchersSchema, landed: LandedSchema }),
     z.object({
         status: z.literal("ok"),
         account: OauthAccountSchema.optional().describe("The account it connected. Absent where the row lands in the account list a little later."),
@@ -164,7 +172,7 @@ export const TranslatorStartSchema = z.object({
         ),
 });
 export const TranslatorStatusSchema = z.discriminatedUnion("status", [
-    z.object({ status: z.literal("wait"), catchers: LiveCatchersSchema }),
+    z.object({ status: z.literal("wait"), catchers: LiveCatchersSchema, landed: LandedSchema }),
     z.object({ status: z.literal("ok") }),
     z.object({ status: z.literal("error"), error: z.string().min(1) }),
 ]);

@@ -48,6 +48,8 @@ export const translatorConnectFlow = sandboxRef<
           state: string;
           flow: "device" | "redirect";
           catchers: readonly SignInCatcher[];
+          // One of them caught the landing and the sandbox is finishing the sign-in (signInWatchers.ts).
+          landed: boolean;
           expiresAt: number;
       }
     | undefined
@@ -121,7 +123,7 @@ const pollTranslator = async (target: KeyedProvider, state: string, until: numbe
         async () => {
             const result = await sandboxRpc.translator.status({ provider: target, state }, { signal });
             if (result.status === `wait`) {
-                keepWatchers(result.catchers, translatorConnectFlow, (flow) => flow.state === state);
+                keepWatchers(result, translatorConnectFlow, (flow) => flow.state === state);
                 return undefined;
             }
             return result;
@@ -174,7 +176,7 @@ export const connectTranslator = async (target: KeyedProvider, tab?: SignInTab):
         const expiresAt = Date.now() + CODEX_POLL_DEADLINE_MS;
         const before = new Set((translatorAccounts.value[target] ?? []).map((account) => account.name));
         translatorBefore = before;
-        translatorConnectFlow.value = { provider: target, ...started, catchers: started.catchers ?? [], expiresAt };
+        translatorConnectFlow.value = { provider: target, ...started, catchers: started.catchers ?? [], landed: false, expiresAt };
         // By the attempt's own state, as the poll reads it: the ref hands back a proxy, never the object put in.
         handOff(tab, started.url, started.code, () => translatorConnectFlow.value?.state === started.state);
         void pollTranslator(target, started.state, expiresAt, before);
@@ -203,8 +205,9 @@ export const completeTranslator = async (redirectUrl: string): Promise<boolean> 
         if (translatorAccounts.value[flow.provider].length === 0) {
             return false;
         }
-        // Only if this is still the same attempt: a restarted sign-in owns the panel now.
-        if (translatorConnectFlow.value === flow) {
+        // Only if this is still the same attempt: a restarted sign-in owns the panel now. By its state, since a poll
+        // answered meanwhile may have rewritten the object (keepWatchers).
+        if (translatorConnectFlow.value?.state === flow.state) {
             settleTranslator();
             landSignIn(flow.provider, translatorArrival(flow.provider, translatorBefore));
         }
@@ -247,6 +250,8 @@ interface NativeConnectFlow {
     readonly handshake: string;
     // The owner's devices and browsers watching where this sign-in's redirect lands; empty when nobody is.
     readonly catchers: readonly SignInCatcher[];
+    // One of them caught the landing and the sandbox is finishing the sign-in (signInWatchers.ts).
+    readonly landed: boolean;
     // The grant came back and was accepted, but the credential behind it is still being minted: there is nothing
     // left to ask the user for, and nothing to show yet either.
     readonly redeemed: boolean;
@@ -376,7 +381,7 @@ const pollNativeStatus = async (target: AgentProvider, handshake: string, until:
                 throw result;
             }
             if (result.status === `wait`) {
-                keepWatchers(result.catchers, nativeConnectFlow, (flow) => flow.handshake === handshake);
+                keepWatchers(result, nativeConnectFlow, (flow) => flow.handshake === handshake);
                 return undefined;
             }
             return result;
@@ -465,6 +470,7 @@ export const startConnect = async (variant?: string, tab?: SignInTab): Promise<v
             variant: body.variant,
             handshake: body.handshake,
             catchers: body.catchers ?? [],
+            landed: false,
             redeemed: false,
             expiresAt: body.expiresAt,
         };

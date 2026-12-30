@@ -238,6 +238,29 @@ describe("with a device watching", () => {
         await expect(claude.complete!({ handshake: started.handshake, redirectUrl: landing })).rejects.toThrow(/start the connection again/);
     });
 
+    // Seconds pass between the landing and the account: every status in them says it landed, never that nobody watches or
+    // that it expired, and the address pasted meanwhile joins the exchange instead of being turned away.
+    test("a caught landing reads as landed until its account is on file, and a paste of it meanwhile connects with it", async () => {
+        const answer = Promise.withResolvers<Response>();
+        const exchange = anthropic(() => answer.promise);
+        const { claude, accounts, rog, started, redirect } = await watched();
+        const landing = `${redirect}?code=caught-code&state=${started.handshake}`;
+        rog.push({ type: "landed", url: landing });
+        await waitFor(() => expect(exchange).toHaveBeenCalledTimes(1));
+        const pasted = claude.complete!({ handshake: started.handshake, redirectUrl: landing });
+
+        const said = new Set<string>();
+        answer.resolve(tokens());
+        await waitFor(() => {
+            const status = claude.status!(started.handshake);
+            said.add(JSON.stringify(status.status === "wait" ? status : status.status));
+            expect(status.status).toBe("ok");
+        }, { interval: 0 });
+        expect([...said]).toEqual([JSON.stringify({ status: "wait", landed: true }), JSON.stringify("ok")]);
+        expect(await pasted).toMatchObject({ id: [...accounts.keys()][0] });
+        expect([exchange.mock.calls.length, accounts.size]).toEqual([1, 1]);
+    });
+
     // Its link to the sandbox dropped, or its agent restarted: the card stops waiting on it and asks for the address.
     test("a watcher that drops is said on the attempt's status, and the dead-end address pasted still finishes it", async () => {
         anthropic(() => tokens());

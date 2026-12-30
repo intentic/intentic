@@ -132,23 +132,27 @@ const watchedOn = computed(() => {
     const labels = catchers.value.map((catcher) => catcher.label);
     return labels.length <= 2 ? formatList(labels, `disjunction`) : t(`sandbox.connectFlow.yourDevices`, { count: labels.length });
 });
-// Asked for by the reader signing in somewhere nothing watches; until then the paste field stays out of the way.
+// Asked for by the reader whose browser nothing watches; until then the paste field stays out of the way, however long the
+// wait runs: nothing here can tell a sign-in that takes its time (a password, a second factor) from one that landed out of
+// reach, and a field put up on a guess asked readers for an address that was about to arrive, or already had. Only the
+// reader saw whether the last page loaded, so the offer asks that. A watcher gone altogether is no guess, and ends the wait
+// at once (keepWatchers, useChat-connect.ts).
 const pasteInstead = ref(false);
 const bringItBack = (): void => {
     pasteInstead.value = true;
     connectSent.value = true;
 };
-// Still watched this long after the trip, the landing may never reach the watcher (another machine's browser, a port the
-// browser could not reach): the field comes forward rather than staying behind "Signing in elsewhere?", and the watch
-// carries on beside it. A watcher gone altogether ends the wait at once instead (keepWatchers, useChat-connect.ts).
+// Still waiting this long after the trip, the offer steps up from a quiet link to a button.
 const WATCH_PATIENCE_MS = 30_000;
+const overdue = ref(false);
 let patience: ReturnType<typeof setTimeout> | undefined;
 const waitingOnWatch = computed(() => watching.value && connectSent.value && !pasteInstead.value);
 // When that wait began, for the time it has run, said beside it: a wait that visibly counts is one that is still alive.
 const waitingSince = ref<number | undefined>(undefined);
 watch(waitingOnWatch, (waiting) => {
     clearTimeout(patience);
-    patience = waiting ? setTimeout(bringItBack, WATCH_PATIENCE_MS) : undefined;
+    overdue.value = false;
+    patience = waiting ? setTimeout(() => (overdue.value = true), WATCH_PATIENCE_MS) : undefined;
     waitingSince.value = waiting ? Date.now() : undefined;
 }, { immediate: true });
 onUnmounted(() => clearTimeout(patience));
@@ -174,8 +178,8 @@ const namesTheAccount = computed(
 // account through the poll rather than the response, so accepted is not yet connected.
 const redeemed = computed(() => kind === `native` && nativeConnectFlow.value?.provider === provider && nativeConnectFlow.value.redeemed);
 
-// Nothing here is the user's to do: what they brought back is being redeemed, or already has been.
-const redeeming = computed(() => submitting.value || redeemed.value);
+// Nothing here is the user's to do: what they brought back, or a watcher caught, is being redeemed or already has been.
+const redeeming = computed(() => submitting.value || redeemed.value || flow.value?.landed === true);
 
 // Waiting for something to be brought back; the only state the paste listener or clipboard read applies in. A
 // grant already in hand is not waiting: a second arrival has nothing left to finish.
@@ -467,7 +471,7 @@ watch(flow, (live) => {
             </div>
         </div>
 
-        <!-- Watched on the owner's own machine: sign in over there, and it finishes by itself; the paste is behind "elsewhere". -->
+        <!-- Watched on the owner's own machine: sign in over there, and it finishes by itself; the paste is behind "page didn't load?". -->
         <div v-else-if="step === `watched`" key="watched" class="ui-enter flex flex-col gap-3">
             <div class="flex items-center gap-3">
                 <SignInRing motion="pulse"><Icon name="desktop" /></SignInRing>
@@ -487,8 +491,11 @@ watch(flow, (live) => {
             </div>
             <div class="flex flex-wrap items-center gap-2">
                 <OpenProvider v-if="openIsTheStep || openAgain" :url="flow.url" :provider="provider" :destination="destination" :again="!openIsTheStep" @open="onOpen" />
-                <button type="button" :class="ui.textButton({ tone: `subtle`, size: `xs` })" @click="bringItBack">
-                    <Icon name="link" />{{ t(`sandbox.connectFlow.notThere`) }}
+                <Button v-if="overdue" size="small" tier="boring" :label="t(`sandbox.connectFlow.didntLoad`)" @click="bringItBack">
+                    <template #icon><Icon name="link" /></template>
+                </Button>
+                <button v-else type="button" :class="ui.textButton({ tone: `subtle`, size: `xs` })" @click="bringItBack">
+                    <Icon name="link" />{{ t(`sandbox.connectFlow.didntLoad`) }}
                 </button>
             </div>
             <p v-if="expiryNear && expiryWords" class="text-warning">{{ t(`sandbox.connectFlow.signInExpiresIn`, { time: expiryWords }) }}</p>

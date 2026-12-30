@@ -1,7 +1,9 @@
-import type { LoginStatus, OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
+import { SingleFlight } from "@intentic/base/async";
+import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { Services } from "../../../composition.js";
 import { forgetAccountState, sameAccount, signInIdentity } from "../../../agent/providers/accounts/account-identity.js";
-import { type ArmedCatch, armLoopbackCatch, liveCatchersOf, loopbackWatchers } from "../../../agent/providers/accounts/loopback-bridge.js";
+import { type ArmedCatch, armLoopbackCatch, loopbackWatchers } from "../../../agent/providers/accounts/loopback-bridge.js";
+import { signInOutcomes } from "../../../agent/providers/accounts/sign-in-outcomes.js";
 import type { AccountDoor } from "../../../agent/providers/provider-module.js";
 import { opt } from "../../../opt.js";
 import { devinAgentId, ensureDevinCli } from "../devin-cli.js";
@@ -14,9 +16,6 @@ import { cancelDevinLogin, devinLoginOpen, finishDevinLogin, startDevinLogin } f
 // landing is caught on that machine and finished here unasked, and the dead-end address is what a person pastes from
 // anywhere else; where nothing watches, Devin's page shows a code and the person pastes that. Devin publishes no
 // allowance a key can read, so a row carries no usage.
-
-// How long an attempt's outcome stays readable once it ended, for a card polling it to learn how it ended.
-const OUTCOME_KEPT_MS = 15 * 60_000;
 
 // What the door reads: the account store, the overlay it recomposes (the pack follows an account onto disk), the ACP
 // pool a forgotten account's process is ended in, the catalog a new first account changes, the stores a forgotten
@@ -36,24 +35,17 @@ export type DevinAccountDeps = Pick<
 
 export const devinAccountDoor = (services: DevinAccountDeps): AccountDoor => {
     const caught = new Map<string, ArmedCatch>();
-    const outcomes = new Map<string, { readonly status: LoginStatus; readonly at: number }>();
-    const settled = (handshake: string, status: LoginStatus): void => {
-        const now = Date.now();
-        for (const [id, outcome] of outcomes) {
-            if (now - outcome.at > OUTCOME_KEPT_MS) {
-                outcomes.delete(id);
-            }
-        }
-        outcomes.set(handshake, { status, at: now });
-    };
+    const outcomes = signInOutcomes();
+    // The redeeming in flight, by handshake: a paste and a caught landing share one, and the attempt reads as waiting for as
+    // long as it runs. The CLI's own attempt closes some seconds sooner, with the account not yet on file, and a card asking
+    // in between was told the sign-in had expired.
+    const redeeming = new SingleFlight<string, OauthAccount>();
     const disarm = (handshake: string): void => {
         caught.get(handshake)?.disarm();
         caught.delete(handshake);
     };
-    // The one ending, whether the code or landing was pasted or the landing was caught.
-    const finish = async (handshake: string, grant: string, label: string): Promise<OauthAccount> => {
+    const redeem = async (handshake: string, grant: string, label: string): Promise<OauthAccount> => {
         const redeemed = await finishDevinLogin(handshake, grant);
-        disarm(handshake);
         // The one connect rule (account-identity.ts): the same person signing in again lands on their account's id and
         // keeps its name and place, so every conversation pinned to it carries on; anyone else is new.
         const match = sameAccount(await services.devinStore.list(), opt("email", redeemed.email));
@@ -72,9 +64,32 @@ export const devinAccountDoor = (services: DevinAccountDeps): AccountDoor => {
         await services.composeEnvironment();
         services.devinStore.logger.info({ account: stored.id, reconnected: kept !== undefined }, "devin: account connected");
         const row = toAccount(stored);
-        settled(handshake, { status: "ok", account: row });
+        outcomes.settled(handshake, { status: "ok", account: row });
+        disarm(handshake);
         return row;
     };
+    // Ends an attempt that connected nothing, with why, where a card polling it reads it.
+    const refuse = (handshake: string, error: unknown): void => {
+        disarm(handshake);
+        outcomes.settled(handshake, {
+            status: "error",
+            error: error instanceof Error && error.message !== "" ? error.message : "Devin refused that sign-in.",
+        });
+    };
+    // The one ending, whether the code or landing was pasted or the landing was caught. A paste the CLI never saw (another
+    // sign-in's address) leaves it waiting for the next one; whatever it did see is spent, and the attempt with it.
+    const finish = (handshake: string, grant: string, label: string): Promise<OauthAccount> =>
+        redeeming.run(handshake, async () => {
+            const open = devinLoginOpen(handshake);
+            try {
+                return await redeem(handshake, grant, label);
+            } catch (error) {
+                if (open && !devinLoginOpen(handshake)) {
+                    refuse(handshake, error);
+                }
+                throw error;
+            }
+        });
     return {
         start: async () => {
             const binary = await ensureDevinCli();
@@ -95,11 +110,8 @@ export const devinAccountDoor = (services: DevinAccountDeps): AccountDoor => {
                     try {
                         await finish(handshake, url, "");
                     } catch (error) {
-                        disarm(handshake);
-                        settled(handshake, {
-                            status: "error",
-                            error: error instanceof Error && error.message !== "" ? error.message : "Devin refused that sign-in.",
-                        });
+                        cancelDevinLogin(handshake);
+                        refuse(handshake, error);
                         throw error;
                     }
                 },
@@ -110,12 +122,10 @@ export const devinAccountDoor = (services: DevinAccountDeps): AccountDoor => {
         },
         complete: async ({ handshake, code, redirectUrl, label }) => finish(handshake, redirectUrl?.trim() || code?.trim() || "", label ?? ""),
         status: (handshake) => {
-            if (devinLoginOpen(handshake)) {
-                return { status: "wait", ...liveCatchersOf(caught.get(handshake)) };
+            if (devinLoginOpen(handshake) || redeeming.joined(handshake) !== undefined) {
+                return { status: "wait", ...caught.get(handshake)?.standing() };
             }
-            return (
-                outcomes.get(handshake)?.status ?? { status: "error", error: "That sign-in has expired or was never started here: start it again." }
-            );
+            return outcomes.of(handshake) ?? { status: "error", error: "That sign-in has expired or was never started here: start it again." };
         },
         cancel: (handshake) => {
             disarm(handshake);

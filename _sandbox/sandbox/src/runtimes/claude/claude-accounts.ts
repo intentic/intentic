@@ -3,7 +3,7 @@ import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/
 import type { Services } from "../../composition.js";
 import type { AccountDoor } from "../../agent/providers/provider-module.js";
 import { forgetAccountState, sameAccount, signInIdentity } from "../../agent/providers/accounts/account-identity.js";
-import { type ArmedCatch, armLoopbackCatch, liveCatchersOf } from "../../agent/providers/accounts/loopback-bridge.js";
+import { type ArmedCatch, armLoopbackCatch } from "../../agent/providers/accounts/loopback-bridge.js";
 import { signInOutcomes } from "../../agent/providers/accounts/sign-in-outcomes.js";
 import {
     authorizeUrlFor,
@@ -63,8 +63,9 @@ interface PendingAttempt {
     // The redirect this attempt's authorize URL named; the exchange names it again.
     readonly redirectUri: string;
     readonly caught: ArmedCatch;
-    // Set while an exchange is in flight, so a paste and a caught landing never redeem one grant twice.
-    finishing: boolean;
+    // The exchange in flight, if one is: a paste and a caught landing share it, so one grant is never redeemed twice and
+    // whichever came second is not turned away from a sign-in that is about to land.
+    finishing: Promise<OauthAccount> | undefined;
 }
 
 // What a sign-in landing makes stale. The model list cached before it was asked with no token (or another one), and holds
@@ -82,6 +83,26 @@ export const claudeAccountDoor = (services: ClaudeAccountDeps): AccountDoor => {
     const drop = (handshake: string): void => {
         pending.get(handshake)?.caught.disarm();
         pending.delete(handshake);
+    };
+    const redeem = async (handshake: string, attempt: PendingAttempt, grant: string, label: string): Promise<OauthAccount> => {
+        const tokens = await exchangeCode(grant, attempt.verifier, handshake, attempt.redirectUri);
+        // Cancelled while Anthropic answered: the person backed out, so nothing is signed in.
+        if (pending.get(handshake) !== attempt) {
+            throw new Error("That sign-in was cancelled.");
+        }
+        // Reconnect and "add another" are the same sign-in; which one it was is decided by whose account came back
+        // (the one connect rule, account-identity.ts): the same identity lands on the same id, so its row, usage
+        // history and every chat or automation pinned to it carry on.
+        const match = sameAccount(await services.claudeStore.list(), tokens);
+        const stored = match === undefined ? undefined : await services.claudeStore.read(match.id);
+        const account = stored === undefined ? newAccount(tokens, label) : reconnectAccount(stored, tokens, label);
+        await services.claudeStore.write(account);
+        signedIn(services, account.id);
+        const row = toAccount(account);
+        // Closed only once how it ended is on file: closed any sooner, a card asking in between was told it had expired.
+        outcomes.settled(handshake, { status: "ok", account: row });
+        drop(handshake);
+        return row;
     };
     // The one exchange, whether the grant was pasted or caught. A failed paste leaves the attempt open, since a mistyped
     // code deserves another go and the card says why right there; success closes it and stops every watch.
@@ -105,31 +126,10 @@ export const claudeAccountDoor = (services: ClaudeAccountDeps): AccountDoor => {
         if (parsed.state !== "" && parsed.state !== handshake) {
             throw new Error("That belongs to a different sign-in: use the one this attempt opened.");
         }
-        if (attempt.finishing) {
-            throw new Error("This sign-in is already finishing.");
-        }
-        attempt.finishing = true;
-        try {
-            const tokens = await exchangeCode(grant, attempt.verifier, handshake, attempt.redirectUri);
-            // Cancelled while Anthropic answered: the person backed out, so nothing is signed in.
-            if (pending.get(handshake) !== attempt) {
-                throw new Error("That sign-in was cancelled.");
-            }
-            drop(handshake);
-            // Reconnect and "add another" are the same sign-in; which one it was is decided by whose account came back
-            // (the one connect rule, account-identity.ts): the same identity lands on the same id, so its row, usage
-            // history and every chat or automation pinned to it carry on.
-            const match = sameAccount(await services.claudeStore.list(), tokens);
-            const stored = match === undefined ? undefined : await services.claudeStore.read(match.id);
-            const account = stored === undefined ? newAccount(tokens, label) : reconnectAccount(stored, tokens, label);
-            await services.claudeStore.write(account);
-            signedIn(services, account.id);
-            const row = toAccount(account);
-            outcomes.settled(handshake, { status: "ok", account: row });
-            return row;
-        } finally {
-            attempt.finishing = false;
-        }
+        attempt.finishing ??= redeem(handshake, attempt, grant, label).finally(() => {
+            attempt.finishing = undefined;
+        });
+        return await attempt.finishing;
     };
     const forget = async (id: string): Promise<void> => {
         await Promise.all([services.claudeStore.clear(id), services.claudeSeats.clear(id), forgetAccountState(services, "claude", id)]);
@@ -167,7 +167,7 @@ export const claudeAccountDoor = (services: ClaudeAccountDeps): AccountDoor => {
             const catchers = await caught.ready;
             const watched = catchers.length > 0;
             const redirectUri = watched ? loopback.redirectUri : CLAUDE_PASTE_REDIRECT;
-            pending.set(state, { verifier, expiresAt, redirectUri, caught, finishing: false });
+            pending.set(state, { verifier, expiresAt, redirectUri, caught, finishing: undefined });
             return {
                 url: watched ? loopback.authorizeUrl : authorizeUrlFor(loopback, CLAUDE_PASTE_REDIRECT),
                 code: "",
@@ -187,7 +187,7 @@ export const claudeAccountDoor = (services: ClaudeAccountDeps): AccountDoor => {
         status: (handshake) => {
             const attempt = pending.get(handshake);
             if (attempt !== undefined && attempt.expiresAt > Date.now()) {
-                return { status: "wait", ...liveCatchersOf(attempt.caught) };
+                return { status: "wait", ...attempt.caught.standing() };
             }
             return outcomes.of(handshake) ?? { status: "error", error: "That sign-in has expired or was never started here: start it again." };
         },

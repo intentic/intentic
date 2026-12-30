@@ -379,6 +379,7 @@ describe(`useChat provider reconciliation`, () => {
         const added = { id: `claude-2`, label: `Home`, connectedAt: 2 };
         let accounts: unknown[] = [existing];
         let landed = false;
+        let standing: object = { catchers: [{ kind: `device`, label: `rog` }] };
         daemonAnswers((procedure, input) => {
             if (procedure === `accounts.start` && field(input, `provider`) === `claude`) {
                 return Promise.resolve({
@@ -393,7 +394,7 @@ describe(`useChat provider reconciliation`, () => {
                 });
             }
             if (procedure === `accounts.status` && field(input, `handshake`) === `st-c`) {
-                return Promise.resolve(landed ? { status: `ok`, account: added } : { status: `wait` });
+                return Promise.resolve(landed ? { status: `ok`, account: added } : { status: `wait`, ...standing });
             }
             return undefined;
         });
@@ -404,16 +405,19 @@ describe(`useChat provider reconciliation`, () => {
         await advanceTimersByTimeAsync(3_000);
         expect(chat.nativeConnectFlow.value?.handshake, `settled on the account that was already there`).toBe(`st-c`);
 
+        // Caught, and still being finished: the attempt says so, and nobody is said to have stopped watching.
+        standing = { landed: true };
+        await advanceTimersByTimeAsync(3_000);
+        expect(chat.nativeConnectFlow.value?.landed).toBe(true);
+        expect(chat.nativeConnectFlow.value?.catchers).toEqual([{ kind: `device`, label: `rog` }]);
+
         landed = true;
         accounts = [existing, added];
         await advanceTimersByTimeAsync(3_000);
         expect(chat.nativeConnectFlow.value).toBeUndefined();
         expect(chat.managedAccounts.value).toEqual([existing, added]);
         const reads = daemon.mock.calls.filter(([procedure]) => procedure === `accounts.status`);
-        expect(reads.map(([procedure, input]) => [procedure, input])).toEqual([
-            [`accounts.status`, { provider: `claude`, handshake: `st-c` }],
-            [`accounts.status`, { provider: `claude`, handshake: `st-c` }],
-        ]);
+        expect(reads.map(([, input]) => input)).toEqual(Array.from({ length: 3 }, () => ({ provider: `claude`, handshake: `st-c` })));
         // Each read rides the attempt's own signal, so a cancel can take back the one in flight.
         expect(reads.every(([, , options]) => options?.signal instanceof AbortSignal)).toBe(true);
     });

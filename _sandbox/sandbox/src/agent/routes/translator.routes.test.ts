@@ -134,6 +134,22 @@ test("a Google sign-in watched on the owner's device finishes from the caught la
     await waitFor(() => expect(completed).toEqual([{ provider: "gemini", redirectUrl, state: "g-1" }]));
 });
 
+// The proxy reads a credential it saved as ok while `complete` is still judging whether it can serve a turn.
+test("a caught landing reads as landed while it is judged, whatever the translator says, and then as it ended", async () => {
+    const judged = Promise.withResolvers<void>();
+    const rog = fakeCatcher();
+    const complete = jest.fn(() => judged.promise);
+    const client = watchedBy(rog, { connect: async () => GOOGLE, complete, status: async () => ({ status: "ok" }) });
+    await client.translator.connect({ provider: "gemini" });
+    rog.push({ type: "landed", url: "http://localhost:51121/oauth-callback?code=google-code&state=g-1" });
+    await waitFor(() => expect(complete).toHaveBeenCalled());
+    await expect(client.translator.status({ provider: "gemini", state: "g-1" })).resolves.toEqual({ status: "wait", landed: true });
+    judged.reject(new Error("Google saved that account without a project"));
+    await waitFor(async () =>
+        expect(await client.translator.status({ provider: "gemini", state: "g-1" })).toEqual({ status: "error", error: "Google saved that account without a project" }),
+    );
+});
+
 // Codex has a device code and a loopback redirect; with a device of the owner's watching, the redirect is one click.
 const codex: Proxy = { connect: async (_provider, options) => (options?.redirect === true ? CODEX_REDIRECT : CODEX_DEVICE) };
 

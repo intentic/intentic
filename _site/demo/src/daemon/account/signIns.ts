@@ -18,6 +18,8 @@ import { askVerification } from "./verify";
 // How long a device code or a watched redirect waits before the visitor's approval "arrives": long enough to see the
 // card holding its code, short enough that nobody gives up on it.
 const APPROVED_AFTER_MS = 6_000;
+// How long a watched redirect the machine has caught is then being finished, as the real one's exchange takes a few seconds.
+const FINISHES_IN_MS = 4_000;
 
 // Who a new account signs in as, in order: the owner first, then the shop's other addresses.
 const WHO = [`ada@acme.dev`, `ops@acme.dev`, `lin@acme.dev`, `grace@acme.dev`, `alan@acme.dev`];
@@ -99,10 +101,12 @@ const land = (attempt: Attempt, now: number, label?: string): OauthAccount => {
 };
 
 // Lands every attempt that finishes by itself and whose approval has had time to arrive.
+const watchedRedirect = (attempt: Attempt): boolean => attempt.flow === `redirect` && attempt.provider === `devin`;
 const settle = (now: number): void => {
     for (const attempt of attempts.values()) {
-        const watched = attempt.flow === `device` || (attempt.flow === `redirect` && attempt.provider === `devin`);
-        if (attempt.account === undefined && watched && now - attempt.startedAt >= APPROVED_AFTER_MS) {
+        const byItself = attempt.flow === `device` || watchedRedirect(attempt);
+        const after = watchedRedirect(attempt) ? APPROVED_AFTER_MS + FINISHES_IN_MS : APPROVED_AFTER_MS;
+        if (attempt.account === undefined && byItself && now - attempt.startedAt >= after) {
             land(attempt, now);
         }
     }
@@ -129,7 +133,10 @@ export const nativeSignInStatus = (handshake: string): LoginStatus => {
     if (attempt === undefined) {
         return { status: `error`, error: `That sign-in is no longer waiting. Start it again.` };
     }
-    return attempt.account === undefined ? { status: `wait` } : { status: `ok`, account: attempt.account };
+    if (attempt.account !== undefined) {
+        return { status: `ok`, account: attempt.account };
+    }
+    return watchedRedirect(attempt) && Date.now() - attempt.startedAt >= APPROVED_AFTER_MS ? { status: `wait`, landed: true } : { status: `wait` };
 };
 
 // A paste lands the account here and answers with it; a redirect's address is accepted and the row lands for the poll.
