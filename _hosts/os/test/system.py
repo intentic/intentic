@@ -962,6 +962,20 @@ def over_limits(used, limits):
     return found
 
 
+# What a part's memory is made of, then each of its processes: the second after the system's start it began at, its own MB, and what it is.
+HELD = r"""cd /sys/fs/cgroup/os/%s && awk '/^(anon|shmem|kernel) / { printf "%%s %%d MB  ", $1, $2 / 1000000 } END { print "" }' memory.stat
+for p in $(find . -name cgroup.procs -exec cat {} +); do
+  [ -e /proc/$p ] && echo "$(sed 's/.*) //' /proc/$p/stat | awk '{ print int($20 / 100) }') s, $(awk '/^Pss_(Anon|Shmem):/ { kb += $2 } END { print int(kb * 1.024 / 1000) }' /proc/$p/smaps_rollup) MB, $(tr '\0' ' ' < /proc/$p/cmdline | cut -c1-140)"
+done 2> /dev/null | sort -n"""
+
+
+def held_by(vm, part):
+    """Which processes have a part's memory. Told each time, as what had too much in one run may not in the next: a release was
+    stopped by 134 MB in the app that nobody could name afterwards (2026-12-30)."""
+    for line in vm.run(HELD % part, check=False).splitlines():
+        print(f"    {part}, {line}", flush=True)
+
+
 def at_rest(image):
     """What each part takes in a minute, once the machine has been left alone for a while."""
     folder = work / ("desktop" if image == "desktop" else "stick")
@@ -993,6 +1007,8 @@ def at_rest(image):
         # The desktop received 10 MB in one run, most likely what its browser fetches for itself. An image would be far more.
         assert fetched < 50e6, f"{image} is not at rest: it received {fetched / 1e6:.0f} MB meanwhile"
         loop = (before + yardstick(vm)) / 2
+        for part in ("session/app", "session/browser") if image == "desktop" else ():
+            held_by(vm, part)
         vm.run("rm /etc/intentic/os.json")
         off(vm)
         vm.ended()
