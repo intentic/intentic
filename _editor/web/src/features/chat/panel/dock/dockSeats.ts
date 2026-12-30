@@ -12,6 +12,7 @@ import {
     shallowRef,
     watch,
 } from "vue";
+import type { QuestionPicks } from "../../../../models/conversations/session/cardReplies";
 import type { PendingAttachment } from "../../drafts/useChatAttachments";
 
 // ONE LINE OVER THE COMPOSER, THE REST AS ICONS ON IT. Every panel over the message box is a line of the dock, and until
@@ -67,6 +68,21 @@ export interface DockAlong {
     readonly store: (() => Promise<boolean>) | undefined;
     /** The message with those before it, and the files given with them; the answers are spent by this. */
     readonly carry: (message: string) => { readonly text: string; readonly files: readonly PendingAttachment[] };
+}
+
+/**
+ * What is in the message box, for a press on a line that sends: it takes that along, as the box's own send takes the
+ * answers given on the line (`DockAlong`), so both go in one message whichever of the two is pressed (dockAnswer.ts).
+ */
+export interface DockBox {
+    /** Whether something is in it, for the agent and for now: not a command, an edit, or words with a time of their own. */
+    readonly rides: ComputedRef<boolean>;
+    /** It cannot go yet, for a file on its way up or one that failed, so no press that takes it can; the line under the box says why. */
+    readonly stuck: ComputedRef<boolean>;
+    /** Sends it with the answers given over it. */
+    readonly send: () => void;
+    /** Answers the card `requestId` with what was picked on it and what is in the box beside that; whether the card took it. */
+    readonly answer: (requestId: string, picked: QuestionPicks) => Promise<boolean>;
 }
 
 export interface DockEntry {
@@ -128,6 +144,8 @@ export interface Dock {
     readonly stand: (entry: () => DockEntry | undefined) => void;
     /** The other strips over the composer, and the press that brings the dock back in front of one of them. */
     readonly strips: ShallowRef<{ readonly marks: readonly StripMark[]; readonly bring: () => void } | undefined>;
+    /** The message box under it, which the pane hands in; none where nothing is typed there. */
+    readonly box: ShallowRef<DockBox | undefined>;
 }
 
 // What the reader did with each chat's dock, for this window's life: switching tabs and back keeps it as they left it.
@@ -145,6 +163,7 @@ export const createDock = (conversationId: () => string): Dock => {
     const kept = computed(() => keptOf.get(conversationId()));
     const shown = computed(() => standingLine(lines.value, kept.value));
     const strips: Dock["strips"] = shallowRef();
+    const box: Dock["box"] = shallowRef();
     return {
         lines,
         shown,
@@ -161,6 +180,7 @@ export const createDock = (conversationId: () => string): Dock => {
             onScopeDispose(() => void entries.delete(own));
         },
         strips,
+        box,
     };
 };
 

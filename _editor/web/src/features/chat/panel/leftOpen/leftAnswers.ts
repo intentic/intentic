@@ -164,11 +164,12 @@ const listed = (given: readonly GivenAnswer[]): string => given.map(({ item, ans
 /**
  * The message: each question with its answer under it, one still unanswered said to be, so the agent can ask again; then
  * the offers to take up and the ones not to. An offer left alone is not named, and stays on the record. Undefined where
- * there is nothing to tell the agent: no answer at all, or only ones that settle by themselves (`isSettled`).
+ * there is nothing to tell the agent: no answer at all, or only ones that settle by themselves (`isSettled`). With the
+ * reader's own words sent along (`noted`) a no or a done is what those are about, so only skips are left unsaid.
  */
-export const answersMessage = (given: readonly GivenAnswer[]): string | undefined => {
+export const answersMessage = (given: readonly GivenAnswer[], noted = false): string | undefined => {
     const answered = given.filter(({ answer }) => isAnswered(answer));
-    if (answered.every(isSettled)) {
+    if (answered.every(noted ? isSkipped : isSettled)) {
         return undefined;
     }
     const offers = answered.filter(({ item }) => isOffer(item));

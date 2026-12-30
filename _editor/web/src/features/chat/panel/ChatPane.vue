@@ -56,7 +56,7 @@ import ChatQueue from "../composer/later/ChatQueue.vue";
 import ComposerMentionMarks from "../composer/mentions/ComposerMentionMarks.vue";
 import ComposerSandboxMark from "../composer/ComposerSandboxMark.vue";
 import { provideAskDock } from "./asks/askDock";
-import { useDockAnswer } from "./dock/dockAnswer";
+import { dockBoxOf, useDockAnswer } from "./dock/dockAnswer";
 import ChatDockSeats from "./dock/ChatDockSeats.vue";
 import { provideDock } from "./dock/dockSeats";
 import ChatFoot from "../transcript/held/ChatFoot.vue";
@@ -221,7 +221,7 @@ const { pin } = usePaneScroll({
     grow,
 });
 const dock = provideDock(() => props.conversation.conversationId); // which one line stands over the composer
-const askDock = provideAskDock({ view: paneView, canDrive: () => readOnly.value === undefined, pin, raise: () => dock.pick(`ask`), toChat: () => (inRoom.value ? () => emit(`talk`) : undefined) }); // every ask, for the dock over the composer and the rows it stubs
+const askDock = provideAskDock({ view: paneView, canDrive: () => readOnly.value === undefined, pin, box: () => dock.box.value, raise: () => dock.pick(`ask`), toChat: () => (inRoom.value ? () => emit(`talk`) : undefined) }); // every ask, for the dock over the composer and the rows it stubs
 const { takeFocus, closeHint } = usePaneFocus({
     focused: () => props.focused,
     raise: () => emit(`focus`),
@@ -360,7 +360,7 @@ const dockAnswer = useDockAnswer({
     view: paneView,
     dock,
     asks: askDock,
-    taken: () => voiceAgent.value || runThroughState.value !== `idle`,
+    taken: () => !composing.value || voiceAgent.value || runThroughState.value !== `idle`,
 });
 // This chat's answer to a spent allowance, which a scheduled press sets and a stopped turn's bare press may find set.
 const limitResend = useLimitResend(() => props.conversation);
@@ -431,6 +431,7 @@ const {
     approvePlan,
     keepPlanning,
 } = composerSend;
+dock.box.value = dockBoxOf(dockAnswer, composerSend);
 
 // A spent account turns Send into a schedule; the caret beside it offers the ways that skip the wait.
 const scheduledWays = useScheduledWays({

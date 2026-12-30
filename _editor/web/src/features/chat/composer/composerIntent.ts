@@ -109,7 +109,7 @@ export interface ComposerWords {
     readonly reopens?: string;
     /** A turn already waits on the limit here: it goes first when the allowance reopens, and the booked message after it. */
     readonly followsWaiting?: boolean;
-    /** What an ordinary send also takes with it (dockSeats.ts DockAlong); `idle` only. */
+    /** What else goes with it: the answers given on the line over the box (dockSeats.ts DockAlong), or picked on the card; `idle` and `answer` only. */
     readonly along?: string | undefined;
     /** When a message booked for later goes, as its pill says it (a time, or after which agent lands); `later` only. */
     readonly later?: string;
@@ -207,8 +207,8 @@ const SEND_HINT: Record<SendIntent, (words: ComposerWords) => TooltipValue> = {
         return replaced.length === 0 ? t(`chat.composerIntent.hintEditOne`) : { title: t(`chat.composerIntent.hintEditOne`), rows: replaced };
     },
     plan: () => ({ title: t(`chat.composerIntent.hintPlan`), note: t(`chat.composerIntent.hintPlanNote`) }),
-    // Says the words go now and settle the card, so nobody expects a pick above to still be taken after.
-    answer: () => ({ title: t(`chat.composerIntent.hintAnswer`), note: t(`chat.composerIntent.hintAnswerNote`) }),
+    // Says the words go now and settle the card, so nobody expects a pick above to still be taken after; one made already goes along.
+    answer: (words) => words.along ?? { title: t(`chat.composerIntent.hintAnswer`), note: t(`chat.composerIntent.hintAnswerNote`) },
     // When it goes, and that it can still be re-timed or taken back from where it waits.
     later: (words) => ({
         title: t(`chat.composerIntent.hintLater`),

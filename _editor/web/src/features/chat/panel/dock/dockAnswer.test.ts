@@ -5,8 +5,9 @@ import type { PendingAsk } from "../../../../models/conversations/panel/pendingA
 import { conversationView } from "../../../../models/conversations/panel/useChat-view";
 import { Conversation } from "../../../../models/conversations/session/conversation";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
-import { useDockAnswer } from "./dockAnswer";
+import { dockBoxOf, useDockAnswer } from "./dockAnswer";
 import { createDock, type DockAlong, type DockSeat } from "./dockSeats";
+import type { PendingAttachment } from "../../drafts/useChatAttachments";
 
 // What the message box is to the question over it: its reply, whenever the words in it were begun.
 
@@ -155,5 +156,51 @@ describe(`a card the turn waits on`, () => {
         ask();
         selected.value = undefined;
         expect([answer.askMessage.value?.question?.requestId, answer.replies.value]).toEqual([`q1`, true]);
+    });
+});
+
+// 2026-12-30: "Yes" pressed over words in the box sent the answer alone, and the words were gone with it.
+describe(`what a press on the line takes with it`, () => {
+    const FILE: PendingAttachment = { id: `u1`, name: `shot.png`, path: `a/shot.png`, status: `done`, progress: 100 };
+    const EDITED: ChatMessage = { id: 1, role: `user`, text: `original`, rewindIndex: 0 };
+
+    it(`is whatever is in the box, words or a file`, () => {
+        const { answer, chat } = box();
+        expect(answer.rides.value).toBe(false);
+        chat.draft.value = `but keep the old logo`;
+        expect(answer.rides.value).toBe(true);
+        chat.draft.value = ``;
+        chat.attachments.value = [FILE];
+        expect(answer.rides.value).toBe(true);
+    });
+
+    it.each<[string, (it: ReturnType<typeof box>) => void]>([
+        [`a slash command`, ({ chat }) => void (chat.draft.value = `/usage`)],
+        [`what the box is armed for`, ({ taken }) => void (taken.value = true)],
+        [`words with a time of their own`, ({ chat }) => void (chat.sendLater.value = { kind: `at`, at: Date.now() + 60_000 })],
+        [
+            `an edit of an earlier message`,
+            ({ chat }) => {
+                chat.transcript.adopt([EDITED]);
+                chat.transcript.beginEdit(chat.transcript.messages.value[0]!);
+            },
+        ],
+    ])(`is never %s`, (_what, act) => {
+        const made = box();
+        made.chat.draft.value = `but keep the old logo`;
+        act(made);
+        expect(made.answer.rides.value).toBe(false);
+    });
+
+    it(`has to wait while the box may not be sent, which an empty one never holds up`, () => {
+        const { answer, chat } = box();
+        const refusal = ref<string | undefined>(`Uploading`);
+        const sends = { refusal: computed(() => refusal.value), submit: jest.fn(), answerWith: jest.fn(async () => true) };
+        const under = dockBoxOf(answer, sends);
+        expect(under.stuck.value).toBe(false);
+        chat.draft.value = `see the shot`;
+        expect(under.stuck.value).toBe(true);
+        refusal.value = undefined;
+        expect(under.stuck.value).toBe(false);
     });
 });

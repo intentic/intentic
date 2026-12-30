@@ -14,7 +14,7 @@ import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { onChatNote, postChatNote } from "../run/chatChannel";
 import { readStoredTabs, type StoredTab } from "../tabs/tabSnapshot";
 import { type DraftPreviews, draftPreview } from "./draftPreview";
-import { answered, type DraftWords, type HeldDraft, holdsWords, pulled } from "./heldDraft";
+import { answered, type DraftWords, goesWith, type HeldDraft, holdsWords, pulled } from "./heldDraft";
 
 // THE ONE PLACE A COMPOSER'S UNSENT WORDS LIVE IN THIS BROWSER, per sandbox: an optimistic copy of the drafts the sandbox
 // holds (schemas/composer-drafts.ts, heldDraft.ts for the rules). Every composer reads and writes through it
@@ -280,8 +280,15 @@ const takeBackMarks = (conversationId: string): void => {
     }
 };
 
-/** The revision of the sandbox's draft a message sent now goes out from, which the sandbox clears as it takes it. */
-export const sentFrom = (conversationId: string): number | undefined => held.value.drafts.get(conversationId)?.synced?.revision;
+/**
+ * The revision of the sandbox's draft this message goes out from, which the sandbox clears as it takes it: only where the
+ * draft is in the message. Until 2026-12-30 every message named it, so a "Yes" pressed over the box, a press on a card or an
+ * errand took the words standing in it and sent them nowhere.
+ */
+export const sentFrom = (conversationId: string, sent: Parameters<typeof goesWith>[1]): number | undefined => {
+    const draft = held.value.drafts.get(conversationId);
+    return draft !== undefined && goesWith(draft, sent) ? draft.synced?.revision : undefined;
+};
 
 /* ---- writing back to the sandbox ---- */
 

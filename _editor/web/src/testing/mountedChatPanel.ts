@@ -39,6 +39,7 @@ jest.doMock(`../models/fleet/useAgents`, () => ({
         restore: () => {},
         busyIds: ref([]),
         setBreakPolicy,
+        setAsideLeftOpen: () => Promise.resolve(),
     }),
 }));
 

@@ -16,6 +16,7 @@ import { noteHarnessAccountsRead } from "../../../../../models/providers/compute
 import { endpointsLoaded, nativeReady, perProvider } from "../../../../../models/providers/providerCatalog";
 import { accountsLoaded, providerAccounts, translatorAccounts, providerRefusals } from "../../../../../models/providers/providerAccounts";
 import { inputHistoryFor } from "../../../drafts/inputHistory";
+import { openQuestion, releaseQuestion } from "../../../drafts/questionAnswer";
 import { type PendingAttachment, stagedFiles } from "../../../drafts/useChatAttachments";
 import { Conversation } from "../../../../../models/conversations/session/conversation";
 import type { OpeningRead } from "../../../../../models/conversations/session/unsent/takeBack";
@@ -710,6 +711,43 @@ describe(`while the sandbox is away`, () => {
         expect([send.intent.value, send.replies.value]).toEqual([`answer`, true]);
         send.submit();
         expect([went(), box()]).toEqual([{ reply: [[`q1`, { kind: `question`, answers: { "Which?": [`neither`] } }]] }, [``, []]]);
+    });
+
+    // 2026-12-30: the option went alone, and what was typed beside it was lost.
+    it(`answers a card with an option pressed on it and what is in the box, given back where the card did not take it`, async () => {
+        const { chat, doors, send, went, box } = composerOf();
+        raise(chat, QUESTION);
+        for (const landed of [false, true]) {
+            doors.reply.mockResolvedValueOnce(landed);
+            chat.draft.value = `but only here`;
+            chat.attachments.value = [CHIP];
+            expect(await send.answerWith(`q1`, { answers: { "Which?": [`A`] } })).toBe(landed);
+            expect(went()).toEqual({ reply: [[`q1`, { kind: `question`, answers: { "Which?": [`A`, `but only here`] }, attachments: { "Which?": [CHIP.path] } }]] });
+            expect(box()).toEqual(landed ? [``, []] : [`but only here`, [SENT_CHIP]]);
+        }
+    });
+
+    it(`keeps an option pressed on a card with its words until the sandbox answers, and says it has not gone`, async () => {
+        const { chat, send, went, box } = composerOf();
+        raise(chat, QUESTION);
+        sandboxIs(`away`);
+        chat.draft.value = `but only here`;
+        expect(await send.answerWith(`q1`, { answers: { "Which?": [`A`] } })).toBe(false);
+        expect([went(), ...box(), send.held.value]).toEqual([{}, `but only here`, [], true]);
+        await answers();
+        expect([went(), ...box()]).toEqual([{ reply: [[`q1`, { kind: `question`, answers: { "Which?": [`A`, `but only here`] } }]] }, ``, []]);
+    });
+
+    it(`replies with what is picked on the card already, and says so`, () => {
+        const { chat, send, went } = composerOf();
+        raise(chat, QUESTION);
+        chat.draft.value = `but only here`;
+        const before = send.sendHint.value;
+        openQuestion(`q1`, QUESTION.question!.questions, chat.box.value, undefined).selections.value = { 0: [`A`] };
+        expect([before, send.sendHint.value].map((hint) => JSON.stringify(hint)?.includes(`Send with your answers`))).toEqual([false, true]);
+        send.submit();
+        expect(went()).toEqual({ reply: [[`q1`, { kind: `question`, answers: { "Which?": [`A`, `but only here`] } }]] });
+        releaseQuestion(`q1`, chat.box.value, true);
     });
 
     it(`books the reply for the reopen on a spent account, whose press says when and not what it is`, () => {

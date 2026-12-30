@@ -7,6 +7,7 @@ import { dockedBody, type PendingAsk } from "../../../../models/conversations/pa
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import { retryHydrate } from "../../../../models/conversations/run/useChat-sessions";
 import ChatDockLine from "../dock/ChatDockLine.vue";
+import { useBoxBeside } from "../dock/dockAnswer";
 import { useAskDock } from "./askDock";
 import NeedsYouList from "../needsYou/NeedsYouList.vue";
 import { lineOptions } from "./askOptions";
@@ -20,6 +21,7 @@ const emit = defineEmits<{ approve: []; keepPlanning: [] }>();
 
 const dock = useAskDock();
 const { conversation, staged } = usePaneView();
+const { hint: withBox, stuck } = useBoxBeside();
 
 const plan = computed(() => props.ask.source === `card` && props.ask.field === `plan`);
 const page = computed(() => props.ask.source === `card` && props.ask.field === `pageAsk`);
@@ -94,7 +96,7 @@ const fetchIt = (): void => {
             </template>
             <!-- None of them bright: the agent put them side by side, and which is right is the reader's to say. -->
             <template v-else-if="options">
-                <Button v-for="label in options.labels" :key="label" tier="boring" size="small" thumb :disabled="replying" @click="choose(label)">{{ label }}</Button>
+                <Button v-for="label in options.labels" :key="label" tier="boring" size="small" thumb :disabled="replying || stuck" v-tooltip.top="withBox" @click="choose(label)">{{ label }}</Button>
             </template>
             <Button v-else-if="page" tier="accent" size="small" thumb @click="dock?.showInChat(ask.key)">
                 <Icon name="arrow-up" />{{ t(`chat.askDock.openPage`) }}

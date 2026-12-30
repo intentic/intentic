@@ -8,7 +8,7 @@ import { type DockAlong, type DockSeat, type DockTone, useDock } from "./dockSea
 
 // THE LINE JOINS THE MESSAGE BOX, which is its field: with `reply`, an empty box invites one and what is sent from it is the
 // reply (dockAnswer.ts), so no line carries a field or a pencil of its own. Its presses stand as they are while words are
-// typed, and leave them where they are.
+// typed, and one that sends takes them along.
 
 defineOptions({ inheritAttrs: false });
 

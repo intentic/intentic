@@ -8,6 +8,7 @@ import type { ConversationView } from "../../../../models/conversations/panel/us
 import type { CardAnswer } from "../../../../models/conversations/session/cardReplies";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { useNeeds } from "../../../../models/needs/useNeeds";
+import type { DockBox } from "../dock/dockSeats";
 import { useAskEnding } from "./askEnding";
 import { lineOptions } from "./askOptions";
 import { openChatOf } from "./openChat";
@@ -47,6 +48,8 @@ export interface AskDock {
     readonly answer: (key: string) => void;
     /** From the dock: the row the ask was made in, brought on screen above the footer, read back to where it is not loaded yet. */
     readonly showInChat: (key: string) => Promise<void>;
+    /** Answers a card, a question with what is in the message box beside its picks; whether it took it. */
+    readonly give: (requestId: string, answer: CardAnswer) => Promise<boolean>;
     /** Answers a card the dock carries, then follows the turn it lets go on. */
     readonly reply: (requestId: string, answer: CardAnswer) => Promise<void>;
     readonly settling: (requestId: string) => boolean;
@@ -65,6 +68,8 @@ export interface AskDockHost {
     readonly toChat?: () => (() => void) | undefined;
     /** Stands the asks in the dock again, whichever line has their place (dockSeats.ts). */
     readonly raise?: () => void;
+    /** The message box under the dock, where there is one. */
+    readonly box?: () => DockBox | undefined;
 }
 
 // The reader's fold, per conversation, for this window's life: switching tabs and back keeps it.
@@ -286,8 +291,14 @@ export const provideAskDock = (host: AskDockHost): AskDock => {
             revealRow(row, scroller, footer());
         }
     };
+    const give = (requestId: string, choice: CardAnswer): Promise<boolean> => {
+        const box = host.box?.();
+        return choice.kind === `question` && choice.cancelled !== true && box?.rides.value === true
+            ? box.answer(requestId, choice)
+            : view.conversation.value.requests.reply(requestId, choice);
+    };
     const reply = async (requestId: string, choice: CardAnswer): Promise<void> => {
-        if (await view.conversation.value.requests.reply(requestId, choice)) {
+        if (await give(requestId, choice)) {
             answered.value = new Set(answered.value).add(requestId);
             host.pin();
         }
@@ -310,6 +321,7 @@ export const provideAskDock = (host: AskDockHost): AskDock => {
         find,
         answer,
         showInChat,
+        give,
         reply,
         settling: (requestId) => view.conversation.value.requests.isReplying(requestId),
         element,

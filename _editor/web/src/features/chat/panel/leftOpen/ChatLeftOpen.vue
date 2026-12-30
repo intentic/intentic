@@ -12,7 +12,7 @@ import ChatDockLine from "../dock/ChatDockLine.vue";
 import { type DockAlong, useDock } from "../dock/dockSeats";
 import type { NeedsYou } from "../needsYou/needsYou";
 import NeedsYouList from "../needsYou/NeedsYouList.vue";
-import { isAnswered, isOffer, isSettled, type LeftAnswer, leftFilesAt, leftKind, type LeftPick, picksOf, pickWord } from "./leftAnswers";
+import { isAnswered, isOffer, type LeftAnswer, leftFilesAt, leftKind, type LeftPick, picksOf, pickWord } from "./leftAnswers";
 
 // ANSWERED WHERE IT IS READ. A question the turn only wrote into its reply is no ask card: nothing holds the turn open for
 // it, and answering meant scrolling back and typing "1. yes 2. you decide" against a list.
@@ -26,7 +26,7 @@ import { isAnswered, isOffer, isSettled, type LeftAnswer, leftFilesAt, leftKind,
 //
 // WORDS IN THE MESSAGE BOX ARE THE REPLY TO ALL OF IT, SENT AT THE PRESS (dockAnswer.ts), with the answers given so far
 // before them. Until 2026-12-28 they were kept as the answer to the one question on the line and nothing was sent, so what
-// the box did went by how many were left.
+// the box did went by how many were left. A press here that sends takes them along just the same (DockBox).
 //
 // AN OFFER NEVER ASKS. With offers alone the line is quiet and says the first of them; beside a question they are in the
 // list, and the line mentions them once the questions are answered.
@@ -42,7 +42,7 @@ const props = defineProps<{ needs: NeedsYou }>();
 
 const t = useT();
 const { left, front } = props.needs;
-const { id, run, forYou, couldDo, items, asks, given, answered, takesAll, sendWords, sendLabel, icon, hint, doLabel, secrets, waits } = left;
+const { id, run, forYou, couldDo, items, asks, given, answered, takesAll, sendWords, sendLabel, icon, hint, doLabel, secrets, waits, stuck } = left;
 
 const only = computed(() => (items.value.length === 1 ? items.value[0] : undefined));
 const waiting = computed(() => given.value.filter(({ item, answer }) => !isOffer(item) && !isAnswered(answer)).map(({ item }) => item));
@@ -106,7 +106,7 @@ const toggleSecret = async (): Promise<void> => {
 };
 const isLast = (pick: LeftPick): boolean => pick === presses.value.at(-1);
 /** Whether a press on the one thing there is goes to the agent. */
-const goes = (pick: LeftPick): boolean => only.value !== undefined && !isSettled({ item: only.value, answer: { pick, words: `` } });
+const goes = (pick: LeftPick): boolean => only.value !== undefined && !left.settles({ item: only.value, answer: { pick, words: `` } });
 const pressLabel = (pick: LeftPick): string => {
     if (!goes(pick)) {
         return pickWord(pick);
@@ -157,7 +157,13 @@ const store = computed(() =>
         ? left.store.value
         : async (): Promise<boolean> => {
               underSecret = takeTyped();
-              return (await left.store.value?.()) ?? true;
+              const value = typedSecret.value;
+              const stored = (await left.store.value?.()) ?? true;
+              // The answer names it from here: left in its field, it would be one more to store.
+              if (stored && typedSecret.value === value) {
+                  typedSecret.value = ``;
+              }
+              return stored;
           },
 );
 // The question before the reader as they send, where the message would not say which of several it is about.
@@ -166,7 +172,19 @@ const carry = (message: string): ReturnType<DockAlong["carry"]> => {
     underSecret = false;
     return left.carry(message, about);
 };
-const along = computed((): DockAlong => ({ hint: answered.value.length > 0 ? t(`chat.dock.noteHint`) : undefined, uploading: left.uploading.value, store: store.value, carry }));
+// Each read as it is asked for: an answer sent with the box at the press that gives it is among them before this is drawn again.
+const along: DockAlong = {
+    get hint() {
+        return answered.value.length > 0 ? t(`chat.dock.noteHint`) : undefined;
+    },
+    get uploading() {
+        return left.uploading.value;
+    },
+    get store() {
+        return store.value;
+    },
+    carry,
+};
 const { staged } = usePaneView();
 </script>
 
@@ -228,21 +246,22 @@ const { staged } = usePaneView();
                 size="small"
                 thumb
                 :tier="only === undefined || staged ? `boring` : `accent`"
-                :disabled="!secretGiven(typedSecret)"
+                :disabled="!secretGiven(typedSecret) || (only !== undefined && stuck)"
                 :loading="waits"
                 v-tooltip.top="only === undefined ? undefined : hint"
                 @click="giveSecret"
             >
                 {{ only === undefined ? t(`chat.answer.next`) : sendLabel(t(`chat.chatLeftOpen.send`, { count: 1 }, 1)) }}
             </Button>
-            <!-- Bright only where the press sends: one of several is an answer on its way to the next question. With words in the box
-                 the bright press is the box's own, which Enter does. -->
+            <!-- Bright only where the press sends: one of several is an answer on its way to the next question. With words in the box,
+                 which such a press takes along, the bright press is the box's own, which Enter does. -->
             <Button
                 v-for="pick in masks ? [] : presses"
                 :key="pick"
                 size="small"
                 thumb
                 :tier="asks && only !== undefined && isLast(pick) && !staged ? `accent` : `boring`"
+                :disabled="stuck && goes(pick)"
                 v-tooltip.top="goes(pick) ? hint : undefined"
                 @click="give({ pick, words: `` })"
             >
@@ -254,7 +273,7 @@ const { staged } = usePaneView();
                 size="small"
                 thumb
                 :tier="takesAll || staged ? `boring` : `accent`"
-                :disabled="!takesAll && answered.length === 0"
+                :disabled="stuck || (!takesAll && answered.length === 0)"
                 :loading="waits"
                 v-tooltip.top="hint"
                 @click="left.sendAll()"

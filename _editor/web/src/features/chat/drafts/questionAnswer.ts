@@ -2,11 +2,12 @@ import { sandboxShallowRef } from "@intentic/extension-api";
 import type { AskQuestion } from "@intentic/sandbox-contract/events/requests";
 import type { QuestionDraft } from "@intentic/sandbox-contract/schemas/composer-drafts";
 import { ref, shallowReactive, shallowRef } from "vue";
+import { FILES_ONLY_ANSWER, type QuestionPicks } from "../../../models/conversations/session/cardReplies";
 import { supportsRouteAt } from "../../../client/sandbox/useDaemonRoutes";
 import { uuid } from "../../../lib/uuid";
 import { forgetAutosave } from "../../../workbench/autosave/autosave";
 import { sameDraft } from "../../../workbench/autosave/rebase";
-import { clearQuestionDraft, forgetQuestionFiles, questionFiles, readQuestionDraft } from "./questionDraft";
+import { clearQuestionDraft, forgetQuestionFiles, OTHER_LABEL, questionFiles, readQuestionDraft } from "./questionDraft";
 
 const empty = (): QuestionDraft => ({ selections: {}, otherTexts: {} });
 const address = (id: string, at: string | undefined): string => (at === undefined ? id : `${at}/${id}`);
@@ -80,6 +81,37 @@ export const openQuestion = (id: string, questions: readonly AskQuestion[], at: 
     held.readers.value += 1;
     answers.value.set(key, held);
     return held;
+};
+
+/** Whether question `index` is answered in the reader's own words: Other is picked, or there is nothing to pick from. */
+export const inOwnWords = ({ questions, selections }: QuestionAnswer, index: number): boolean =>
+    questions[index]?.options.length === 0 || (selections.value[index] ?? []).includes(OTHER_LABEL);
+
+/** What question `index` is answered with so far: its picks, Other's words in its place, and the files of those that are up. */
+export const answeredWith = (answer: QuestionAnswer, index: number): { readonly picks: string[]; readonly files: string[] } => {
+    const labels = (answer.selections.value[index] ?? []).filter((label) => label !== OTHER_LABEL);
+    if (!inOwnWords(answer, index)) {
+        return { picks: labels, files: [] };
+    }
+    const files = (answer.files[index]?.value ?? []).filter(({ status }) => status === `done`).map(({ path }) => path);
+    const typed = (answer.otherTexts.value[index] ?? ``).trim();
+    return { picks: [...labels, ...(typed.length > 0 ? [typed] : files.length > 0 ? [FILES_ONLY_ANSWER] : [])], files };
+};
+
+/** Everything a card's questions are answered with so far, as its answer says it. */
+export const picksOf = (answer: QuestionAnswer): QuestionPicks => {
+    const given = answer.questions.map(({ question }, index) => ({ question, ...answeredWith(answer, index) }));
+    const attached = given.filter(({ files }) => files.length > 0);
+    return {
+        answers: Object.fromEntries(given.map(({ question, picks }) => [question, picks])),
+        ...(attached.length > 0 ? { attachments: Object.fromEntries(attached.map(({ question, files }) => [question, files])) } : {}),
+    };
+};
+
+/** What was picked on a card this page has open, for an answer sent from the message box under it. */
+export const picksOn = (id: string, at: string | undefined): QuestionPicks => {
+    const answer = answers.value.get(address(id, at));
+    return answer === undefined ? {} : picksOf(answer);
 };
 
 export const releaseQuestion = (id: string, at: string | undefined, settled: boolean): void => {

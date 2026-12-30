@@ -11,6 +11,7 @@ import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
 import { provided } from "../../../../../testing/inSetup";
 import { mounting } from "../../../../../testing/mounting";
 import type { NeedReach } from "../../../../needs/needReach";
+import type { DockBox } from "../../dock/dockSeats";
 
 // The asks in the dock above the composer: ONE at a time, answered in place, the others behind its count. A short
 // question's options and a plan's answers are on the line; a longer card is drawn whole. The cards themselves are their
@@ -126,7 +127,7 @@ const PLAN: ChatMessage = { id: 2, role: `assistant`, text: ``, plan: { requestI
 
 const mount = mounting();
 /** The dock over a chat holding these rows, as the reader sees it once drawn. */
-const dockOver = async (rows: ChatMessage[], { card, canDrive = true }: { card?: AgentStanding; canDrive?: boolean } = {}) => {
+const dockOver = async (rows: ChatMessage[], { card, canDrive = true, box }: { card?: AgentStanding; canDrive?: boolean; box?: DockBox } = {}) => {
     const chat = new Conversation(`c1`);
     chat.transcript.adopt(rows);
     const view = conversationView(
@@ -144,7 +145,7 @@ const dockOver = async (rows: ChatMessage[], { card, canDrive = true }: { card?:
         return () => h(ChatAskDock, { onApprove: approve, onKeepPlanning: keepPlanning });
     });
     const Host = defineComponent(() => {
-        dock = provideAskDock({ view, canDrive: () => canDrive, pin });
+        dock = provideAskDock({ view, canDrive: () => canDrive, pin, box: () => box });
         return () => h(Lines);
     });
     const element = mount(Host, {}, { provides: [provided(PANE_VIEW, view)] });
@@ -195,6 +196,21 @@ it(`answers a short question by its options, on the line`, async () => {
     expect(lines()).toEqual([`Which licence? MIT`]);
     await press(`MIT`);
     expect(reply.mock.calls).toEqual([[`q1`, { kind: `question`, answers: { [`Which licence?`]: [`MIT`] } }]]);
+});
+
+// 2026-12-30: the option went alone, and the words typed beside it were lost.
+it(`answers a question with what is in the message box beside the option pressed, and nothing else with it`, async () => {
+    const given = jest.fn<DockBox["answer"]>(async () => true);
+    const box: DockBox = { rides: computed(() => true), stuck: computed(() => false), send: jest.fn(), answer: given };
+    const { chat, pin, press, settle, dock } = await dockOver([QUESTION, RUN], { box });
+    const reply = jest.spyOn(chat.requests, `reply`).mockResolvedValue(true);
+    await press(`MIT`);
+    expect([given.mock.calls, reply.mock.calls, pin.mock.calls.length]).toEqual([[[`q1`, { kind: `question`, answers: { [`Which licence?`]: [`MIT`] } }]], [], 1]);
+    // A permission is a yes or a no: words for the agent are none of it, and stay in the box.
+    dock.pick(`card:r1`);
+    await settle();
+    await press(`Answer r1`);
+    expect([given.mock.calls.length, reply.mock.calls]).toEqual([1, [[`r1`, { kind: `permission`, decision: `once` }]]]);
 });
 
 it(`opens a question whose options have to be read as its card, and a short one's from its title`, async () => {

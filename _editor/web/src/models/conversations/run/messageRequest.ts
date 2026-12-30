@@ -52,7 +52,7 @@ export const messageRequestBody = (host: TurnHost, message: OutgoingMessage, occ
         errand: occasion.errand,
         booking: occasion.booking,
         ...openingAnswers(host),
-        // Read as the words leave: the draft they were typed into, which the daemon clears with them.
-        draft: sentFrom(host.conversationId),
+        // Read as the words leave: the draft they were typed into, where they were, which the daemon clears with them.
+        draft: sentFrom(host.conversationId, { text: message.text, paths: attachmentPaths }),
     });
 };

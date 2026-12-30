@@ -1,8 +1,9 @@
+import { useT } from "@intentic/ui/i18n";
 import { computed, type ComputedRef } from "vue";
 import type { ConversationView } from "../../../../models/conversations/panel/useChat-view";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 import type { AskDock } from "../asks/askDock";
-import type { Dock, DockAlong } from "./dockSeats";
+import { type Dock, type DockAlong, type DockBox, useDock } from "./dockSeats";
 
 // THE MESSAGE BOX IS WHERE A QUESTION OVER IT IS ANSWERED IN THE READER'S OWN WORDS, so no line of the dock needs a field.
 // ONE SEND, AND NOTHING TO CHOOSE: whatever is in the box goes at the press as the reader's reply to the agent that asked,
@@ -12,6 +13,12 @@ import type { Dock, DockAlong } from "./dockSeats";
 // | ---------------------------------------------- | --------------------------------------------------------------------- |
 // | A card the turn waits on (`askMessage`)        | Answer it, and the turn goes on                                       |
 // | One the last reply asked (the dock's `reply`)  | Go as the next message, with what was answered on the line (`along`)  |
+//
+// A PRESS ON THE LINE THAT SENDS TAKES THE BOX WITH IT (2026-12-30), the same message the other way round: "Yes" pressed over
+// "but keep the old logo" is one reply, whichever of the two was given last. For two days such a press sent the answer alone
+// and left the words (and `sentFrom` then lost them), so what the reader meant to add never reached the agent. A press that
+// sends nothing (one of several answers, Skip) leaves the box as it is, and so does any press while the box is for something
+// else: a command, an armed edit, the agent's voice, a run, words with a time of their own.
 //
 // Only what is on screen counts, never when the words were begun. For a day (2026-12-27) words begun under a question were
 // its answer and older ones a message, which nothing on screen said; then both presses stood at the box's end, Answer and
@@ -24,6 +31,8 @@ export interface DockAnswer {
     readonly askMessage: ComputedRef<ChatMessage | undefined>;
     /** A question stands over the box, so what is sent is the reply to it: the send button says so. */
     readonly replies: ComputedRef<boolean>;
+    /** What is in the box goes with a press on a line that sends (DockBox). */
+    readonly rides: ComputedRef<boolean>;
     /** What the next message takes with it from the line of what the last reply asked. */
     readonly along: ComputedRef<DockAlong | undefined>;
     /** What an empty box says under such a line. */
@@ -31,10 +40,10 @@ export interface DockAnswer {
 }
 
 export interface DockAnswerHost {
-    readonly view: Pick<ConversationView, "draft" | "connected" | "editing" | "ending" | "pendingAskMessage">;
+    readonly view: Pick<ConversationView, "conversation" | "draft" | "staged" | "connected" | "editing" | "ending" | "pendingAskMessage">;
     readonly dock: Pick<Dock, "lines" | "shown">;
     readonly asks: Pick<AskDock, "selected">;
-    /** Whether something else has the box: the agent's voice, a workflow or a loop the next message goes through. */
+    /** Whether something else has the box: the agent's voice, a workflow or a loop the next message goes through, a bar in its place. */
     readonly taken: () => boolean;
 }
 
@@ -49,7 +58,7 @@ const upMessage = ({ view, dock, asks }: DockAnswerHost): ChatMessage | undefine
 };
 
 export const useDockAnswer = (host: DockAnswerHost): DockAnswer => {
-    const { draft, connected, editing } = host.view;
+    const { conversation, draft, staged, connected, editing } = host.view;
     const askMessage = computed(() => upMessage(host));
     const own = computed(() => connected.value && editing.value === undefined && !host.taken());
     // A slash command is for the chat, not for whoever asked.
@@ -58,7 +67,29 @@ export const useDockAnswer = (host: DockAnswerHost): DockAnswer => {
     return {
         askMessage,
         replies: computed(() => own.value && !slash.value && (askMessage.value !== undefined || invite.value !== undefined)),
+        rides: computed(() => own.value && !slash.value && staged.value && conversation.value.sendLater.value === undefined),
         along: computed(() => (slash.value ? undefined : host.dock.lines.value.find((entry) => entry.along !== undefined)?.along)),
         invite,
+    };
+};
+
+/** The box as a press over it takes it along: by the composer's own send, with what refuses that (composerSend.ts). */
+export const dockBoxOf = (
+    { rides }: Pick<DockAnswer, "rides">,
+    send: { readonly refusal: ComputedRef<string | undefined>; readonly submit: () => void; readonly answerWith: DockBox["answer"] },
+): DockBox => ({
+    rides,
+    stuck: computed(() => rides.value && send.refusal.value !== undefined),
+    send: () => send.submit(),
+    answer: send.answerWith,
+});
+
+/** What a press that answers a card says of the box it takes along, and whether it has to wait for it (DockBox). */
+export const useBoxBeside = () => {
+    const t = useT();
+    const dock = useDock();
+    return {
+        hint: computed(() => (dock?.box.value?.rides.value === true ? t(`chat.dock.withBox`) : undefined)),
+        stuck: computed(() => dock?.box.value?.stuck.value === true),
     };
 };

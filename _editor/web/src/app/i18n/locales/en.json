@@ -6473,7 +6473,8 @@
             "ownWords": "Or reply in your own words…",
             "reply": "Reply",
             "note": "Add a note to your answers…",
-            "noteHint": "Send with your answers"
+            "noteHint": "Send with your answers",
+            "withBox": "Send with your message"
         }
     },
     "common": {

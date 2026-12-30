@@ -62,6 +62,16 @@ export const holdsWords = (words: Pick<DraftWords, "text" | "attachments">): boo
 export const sameWords = (left: Pick<DraftWords, "text" | "attachments">, right: Pick<SyncedDraft, "text" | "paths">): boolean =>
     left.text === right.text && samePaths(pathsOf(left), right.paths);
 
+/**
+ * Whether a message going out has everything this draft holds in it: its words the whole of the message, or the end of it
+ * after what else the send says (the answers given over the box), and its files among the ones sent. Nothing in the draft is
+ * everything it holds.
+ */
+export const goesWith = (draft: Pick<DraftWords, "text" | "attachments">, sent: { readonly text: string; readonly paths: readonly string[] }): boolean => {
+    const [words, said] = [draft.text.trim(), sent.text.trim()];
+    return (words === `` || said === words || said.endsWith(`\n\n${words}`)) && pathsOf(draft).every((path) => sent.paths.includes(path));
+};
+
 const syncedOf = (draft: ComposerDraft): SyncedDraft => ({ revision: draft.revision, text: draft.text, paths: draft.attachments ?? [] });
 
 /** The sandbox's draft as this browser keeps it, its files named as this copy already named them where it can. */

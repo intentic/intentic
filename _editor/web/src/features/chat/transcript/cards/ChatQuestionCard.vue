@@ -7,16 +7,17 @@ import { AWAY_MINUTES_DEFAULT } from "@intentic/sandbox-contract/schemas/when-aw
 import { type ComponentPublicInstance, computed, inject, nextTick, ref, shallowRef, watch } from "vue";
 import ChatAnswerField from "../../composer/answer/ChatAnswerField.vue";
 import { type SecretToKeep, secretGiven, useSecretAnswer } from "../../composer/answer/secretAnswer";
-import { openQuestion, type QuestionAnswer, releaseQuestion } from "../../drafts/questionAnswer";
+import { answeredWith, inOwnWords as ownWordsOf, openQuestion, picksOf, type QuestionAnswer, releaseQuestion } from "../../drafts/questionAnswer";
 import { answerStarted, OTHER_LABEL } from "../../drafts/questionDraft";
 import type { PendingAttachment } from "../../drafts/useChatAttachments";
 import ChatAttachmentStrip from "../../composer/ChatAttachmentStrip.vue";
+import { useBoxBeside } from "../../panel/dock/dockAnswer";
 import { PANE_VIEW } from "../../../../models/conversations/panel/useChat-view";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import ChatCard, { CARD_ANSWERS_WITHHELD } from "../../../../components/ChatCard.vue";
 import ChatDecisionButton from "../../../../components/ChatDecisionButton.vue";
 import ChatDocumentBody from "./ChatDocumentBody.vue";
-import { type CardAnswer, FILES_ONLY_ANSWER } from "../../../../models/conversations/session/cardReplies";
+import type { CardAnswer } from "../../../../models/conversations/session/cardReplies";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 import { documentDrawn, questionStatus } from "./cardStatus";
 import { useT } from "@intentic/ui/i18n";
@@ -107,14 +108,13 @@ const setSecret = (index: number, value: string | undefined): void => {
     answer.value!.secrets.value = value === undefined ? others : { ...others, [index]: value };
 };
 // A question with nothing to pick from is its field, with no row to pick first.
-const inOwnWords = (index: number): boolean => card.value.questions[index]?.options.length === 0 || isSelected(index, OTHER_LABEL);
+const inOwnWords = (index: number): boolean => answer.value !== undefined && ownWordsOf(answer.value, index);
 const secretFor = (index: number): string | undefined => {
     const value = inOwnWords(index) ? secrets.value[index] : undefined;
     return secretGiven(value) ? value : undefined;
 };
 
-// The row's files that are on disk; one still uploading or failed holds Submit back instead (filesSettled).
-const landedFiles = (index: number): PendingAttachment[] => filesOf(index).filter((file) => file.status === `done`);
+// A file still uploading or failed holds Submit back.
 const filesSettled = (index: number): boolean => filesOf(index).every((file) => file.status === `done`);
 
 // Other picked but blank counts as unfinished, blocking Submit rather than being dropped silently; a file alone is an
@@ -122,22 +122,14 @@ const filesSettled = (index: number): boolean => filesOf(index).every((file) => 
 const otherPending = (index: number): boolean =>
     inOwnWords(index) && otherValue(index).trim().length === 0 && secretFor(index) === undefined && filesOf(index).length === 0;
 
-// Resolves picks to answer values, swapping the Other sentinel for its typed text.
-const picksFor = (index: number): string[] => {
-    const typed = otherValue(index).trim();
-    const own = typed.length > 0 ? [typed] : landedFiles(index).length > 0 ? [FILES_ONLY_ANSWER] : [];
-    return [...(selections.value[index] ?? []).filter((label) => label !== OTHER_LABEL), ...(inOwnWords(index) ? own : [])];
-};
-
-// The files an answer carries: only an Other row's, and only while Other is picked.
-const filesFor = (index: number): string[] => (inOwnWords(index) ? landedFiles(index).map((file) => file.path) : []);
+const answered = (index: number): boolean => answer.value !== undefined && answeredWith(answer.value, index).picks.length > 0;
 
 const { busy: keeping, keep } = useSecretAnswer(() => pane?.conversation.value);
 const canSubmit = computed(
     () =>
         !keeping.value &&
         card.value.questions.every(
-            (_, index) => (picksFor(index).length > 0 || inOwnWords(index)) && !otherPending(index) && (!inOwnWords(index) || filesSettled(index)),
+            (_, index) => (answered(index) || inOwnWords(index)) && !otherPending(index) && (!inOwnWords(index) || filesSettled(index)),
         ),
 );
 // Each value goes to the store and its reference into the answer; one that cannot be stored holds the answer back, with why under its field.
@@ -160,20 +152,13 @@ const storeSecrets = (): Promise<boolean> =>
         }),
     );
 
+// What is in the message box under it goes with the picks.
+const { hint: withBox, stuck } = useBoxBeside();
 const submitAnswers = async (): Promise<void> => {
-    if (!canSubmit.value || props.settling || !(await storeSecrets())) {
+    if (!canSubmit.value || stuck.value || props.settling || !(await storeSecrets()) || answer.value === undefined) {
         return;
     }
-    const answers: Record<string, string[]> = {};
-    const attachments: Record<string, string[]> = {};
-    card.value.questions.forEach((question, index) => {
-        answers[question.question] = picksFor(index);
-        const files = filesFor(index);
-        if (files.length > 0) {
-            attachments[question.question] = files;
-        }
-    });
-    await props.reply({ kind: `question`, answers, ...(Object.keys(attachments).length > 0 ? { attachments } : {}) });
+    await props.reply({ kind: `question`, ...picksOf(answer.value) });
 };
 
 // Dismiss ends the turn and drops whatever was picked, so with an answer under way it asks once first; picking again
@@ -394,9 +379,16 @@ const decidedFiles = (question: AskQuestion): { name: string; path: string }[] =
             <ChatDecisionButton v-else tone="secondary" :disabled="settling" v-tooltip.bottom="t(`chat.words.stopsTurn`)" @click="dismiss">{{
                 t(`ui.action.dismiss`)
             }}</ChatDecisionButton>
-            <ChatDecisionButton tone="primary" icon="check" :disabled="!canSubmit || settling" :loading="keeping" @click="submitAnswers">{{
-                t(`chat.chatQuestionCard.submit`)
-            }}</ChatDecisionButton>
+            <!-- With words in the box, which it takes along, the bright press is the box's own, which Enter does. -->
+            <ChatDecisionButton
+                :tone="withBox === undefined ? `primary` : `secondary`"
+                icon="check"
+                :disabled="!canSubmit || settling || stuck"
+                :loading="keeping"
+                v-tooltip.top="withBox"
+                @click="submitAnswers"
+                >{{ t(`chat.chatQuestionCard.submit`) }}</ChatDecisionButton
+            >
         </template>
     </ChatCard>
 </template>

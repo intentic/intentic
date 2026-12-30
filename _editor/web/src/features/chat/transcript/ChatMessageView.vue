@@ -118,7 +118,7 @@ const requestId = computed(() => requestIdOf(props.message));
 const settling = computed(() => requestId.value !== undefined && conversation.value.requests.isReplying(requestId.value));
 const reply = async (answer: CardAnswer): Promise<void> => {
     if (requestId.value !== undefined) {
-        await conversation.value.requests.reply(requestId.value, answer);
+        await (dock?.give(requestId.value, answer) ?? conversation.value.requests.reply(requestId.value, answer));
     }
 };
 

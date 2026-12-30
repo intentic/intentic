@@ -343,7 +343,7 @@ export const useComposerSend = (host: SendHost) => {
     const words = computed<ComposerWords>(() => {
         // Only a sandbox that books the whole queue lets a booking go with an ordinary send (`scheduled` is a hold only
         // there, bookings.ts holdOfQueue); one that books each message keeps every booking on its time.
-        const base: ComposerWords = { ...host.words.value, heldGoesToo: view.queuePaused.value === `scheduled`, along: host.dockAnswer?.along.value?.hint };
+        const base: ComposerWords = { ...host.words.value, heldGoesToo: view.queuePaused.value === `scheduled`, along: askAnswer.hasPicks.value ? t(`chat.dock.noteHint`) : host.dockAnswer?.along.value?.hint };
         const picked = later.value;
         const own: ComposerWords = picked === undefined ? base : { ...base, later: laterLabel(picked, paneNow.value, host.titleOf) };
         const until = spentUntil.value;
@@ -596,6 +596,7 @@ export const useComposerSend = (host: SendHost) => {
         }),
         ...stopPress(host, words, awaitingDecision),
         submit,
+        answerWith: askAnswer.answerWith,
         // A press made here waits for the sandbox, its words still in the box, and what lets go of it.
         held,
         dropHeld: (): void => view.conversation.value.held.drop(),

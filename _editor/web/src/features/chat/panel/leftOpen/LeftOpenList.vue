@@ -14,7 +14,7 @@ const props = defineProps<{ left: LeftSending }>();
 const emit = defineEmits<{ over: [] }>();
 
 const t = useT();
-const { id, forYou, couldDo, items, given, answered, takesAll, sendWords, icon, hint, waits } = props.left;
+const { id, forYou, couldDo, items, given, answered, takesAll, sendWords, icon, hint, waits, stuck } = props.left;
 const sections = computed(() =>
     [
         { key: `asked`, items: forYou.value },
@@ -22,7 +22,7 @@ const sections = computed(() =>
     ].filter((section) => section.items.length > 0),
 );
 
-// Words in the message box take the answers with them (ChatLeftOpen's `along`), so then its Send is the bright one.
+// Words in the message box go with the answers whichever of the two is sent (DockBox), so then its Send is the bright one.
 const { staged } = usePaneView();
 
 // One of them a secret: the list stays while it is stored, so that where it cannot be its row says why.
@@ -75,7 +75,7 @@ const next = (): void => {
                 size="small"
                 thumb
                 :tier="takesAll || staged ? `boring` : `accent`"
-                :disabled="!takesAll && answered.length === 0"
+                :disabled="stuck || (!takesAll && answered.length === 0)"
                 :loading="waits"
                 v-tooltip.top="hint"
                 @click="sendAll"

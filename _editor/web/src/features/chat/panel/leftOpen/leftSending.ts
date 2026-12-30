@@ -6,6 +6,7 @@ import { useAgents } from "../../../../models/fleet/useAgents";
 import { type SecretToKeep, secretGiven, useSecretAnswer } from "../../composer/answer/secretAnswer";
 import { freshOffered } from "../../composer/next/composerNext";
 import { type PendingAttachment, uploading } from "../../drafts/useChatAttachments";
+import { useDock } from "../dock/dockSeats";
 import {
     answersMessage,
     forgetLeftAnswers,
@@ -46,8 +47,18 @@ export const useLeftSending = (reads: () => boolean, answeredHere: () => void) =
     const given = computed(() => items.value.map((item): GivenAnswer => ({ item, answer: leftAnswer(id.value, item) })));
     const answered = computed(() => given.value.filter(({ answer }) => isAnswered(answer)));
     const sendsFile = computed(() => given.value.some(({ answer }) => uploading(answer.files ?? [])));
+
+    // What is in the message box goes with a press that sends, as the answers go with it at the box's own send (`carry`).
+    // Where the press only writes them into the box, they join it there.
+    const dock = useDock();
+    const box = computed(() => {
+        const under = dock?.box.value;
+        return way.value !== `draft` && under?.rides.value === true ? under : undefined;
+    });
+    // With words of the reader's own to go beside it, only a skip still ends there.
+    const settles = (one: GivenAnswer): boolean => (box.value === undefined ? isSettled(one) : isSkipped(one));
     // Nothing in them for the agent, so the press over them sends nothing.
-    const onlySettled = computed(() => answered.value.length > 0 && answered.value.every(isSettled));
+    const onlySettled = computed(() => answered.value.length > 0 && answered.value.every(settles));
 
     // Off the record with the answer it got, which the sandbox keeps: the next reply goes on mentioning what was turned
     // down, and read without it that was asked again.
@@ -64,8 +75,9 @@ export const useLeftSending = (reads: () => boolean, answeredHere: () => void) =
     // What a send takes off the record, before the message goes: from then on a turn streams here, and nothing is held
     // (useLeftOpen). What settles by itself goes whatever becomes of the message. An offer taken up stays on it, since the next
     // closing reads the selection from the message that actually ran. A question drafted into the box (`written`) waits too.
-    const spend = (from: readonly GivenAnswer[], written: boolean): { readonly text: string; readonly files: readonly PendingAttachment[] } => {
-        const text = answersMessage(from) ?? ``;
+    // `noted`: the reader's own words go out with them.
+    const spend = (from: readonly GivenAnswer[], { written = false, noted = false }): { readonly text: string; readonly files: readonly PendingAttachment[] } => {
+        const text = answersMessage(from, noted) ?? ``;
         const sent = from.filter(({ answer }) => isAnswered(answer));
         const files = sent.flatMap(({ answer }) => answer.files ?? []).filter(({ status }) => status === `done`);
         setAside(sent.filter((one) => isSettled(one) || (!isOffer(one.item) && !written)));
@@ -101,9 +113,20 @@ export const useLeftSending = (reads: () => boolean, answeredHere: () => void) =
         return from.map((one) => ({ item: one.item, answer: { ...one.answer, ...stored.get(one.item.id), secret: undefined } }));
     };
 
-    // Whether it went.
+    // Whether it went; with a value of one still being stored, not yet.
     const send = async (from: readonly GivenAnswer[]): Promise<boolean> => {
         const chat = conversation.value;
+        const under = from.some((one) => isAnswered(one.answer) && !settles(one)) ? box.value : undefined;
+        if (under !== undefined) {
+            if (under.stuck.value) {
+                return false;
+            }
+            for (const { item, answer } of from.filter((one) => isAnswered(one.answer))) {
+                setLeftAnswer(id.value, item, answer);
+            }
+            under.send();
+            return !from.some(hasSecret);
+        }
         // Gone at the press where there is nothing to store first.
         const stored = from.some(hasSecret) ? await store(from) : from;
         // Another chat in this pane meanwhile: the answers stand on the one they were given in, for its own press.
@@ -113,7 +136,7 @@ export const useLeftSending = (reads: () => boolean, answeredHere: () => void) =
         // Offers alone need little of what the last turn read, so where the chat has grown large the next one starts fresh,
         // as picked on the composer's own pill. An answer is to a question that session asked.
         const fresh = !asks.value && freshOffered(agent.value, Date.now());
-        const { text, files } = spend(stored, way.value === `draft`);
+        const { text, files } = spend(stored, { written: way.value === `draft` });
         if (text === ``) {
             return true;
         }
@@ -152,7 +175,11 @@ export const useLeftSending = (reads: () => boolean, answeredHere: () => void) =
         sendWords,
         /** The glyph of a send that does not go now, and why. */
         icon: computed(() => (onlySettled.value ? undefined : icon.value)),
-        hint: computed(() => (onlySettled.value ? undefined : hint.value)),
+        hint: computed(() => (onlySettled.value ? undefined : (hint.value ?? (box.value === undefined ? undefined : t(`chat.dock.withBox`))))),
+        /** Whether an answer ends at the press that gives it, with nothing sent. */
+        settles,
+        /** What is in the message box would go with them and cannot yet (DockBox). */
+        stuck: computed(() => !onlySettled.value && box.value?.stuck.value === true),
         doLabel,
         sendLabel,
         /** Whether an answer may be a secret here, and why the last one given could not be stored. */
@@ -167,7 +194,7 @@ export const useLeftSending = (reads: () => boolean, answeredHere: () => void) =
         /** Once no question is left that the agent has to hear about, they come off the record there and then. */
         settle: (): void => {
             const questions = given.value.filter(({ item }) => !isOffer(item));
-            if (questions.every(isSettled)) {
+            if (questions.every(settles)) {
                 setAside(questions);
             }
         },
@@ -187,7 +214,7 @@ export const useLeftSending = (reads: () => boolean, answeredHere: () => void) =
          * answers alone (`send`): the words may well answer it, and what still needs one is asked again.
          */
         carry: (message: string, about?: LeftOpenItem): ReturnType<typeof spend> => {
-            const { text, files } = spend(answered.value, false);
+            const { text, files } = spend(answered.value, { noted: true });
             return { text: [text, about === undefined ? `` : `> ${about.text}`, message].filter(Boolean).join(`\n\n`), files };
         },
     };

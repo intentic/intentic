@@ -1,4 +1,5 @@
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { AskQuestion } from "@intentic/sandbox-contract/events/requests";
 import type { RequestField, TranscriptRequests } from "@intentic/sandbox-contract/events/transcript";
 import { settledRequests } from "@intentic/sandbox-contract/policy/request-status";
 import { isNeedId } from "@intentic/sandbox-contract/schemas/needs";
@@ -22,6 +23,10 @@ type WithoutRequest<R> = R extends unknown ? Omit<R, "requestId"> : never;
 
 // A card's answer as the contract types it, less the request id `reply` is addressed by.
 export type CardAnswer = WithoutRequest<AgentReply>;
+type QuestionReply = Extract<CardAnswer, { kind: "question" }>;
+
+/** What was picked on a question card, as its answer says it: each question's picks, and the files given with one. */
+export type QuestionPicks = Pick<QuestionReply, "answers" | "attachments">;
 
 // The board's flag each kind of answer clears (AgentAttention), where the card has one; a payment or a hand-off has none.
 const parkOf = (kind: CardAnswer["kind"]): AnsweredPark | undefined => {
@@ -112,31 +117,48 @@ export const planFeedback = (text: string | undefined, attachments: readonly Cha
 // What an own-words answer with files and no words says, so the answer is never blank (the question card's Other row too).
 export const FILES_ONLY_ANSWER = `(see the attached file)`;
 
+// The words answer every ask nothing was picked for, whole, since they are one reply to the card rather than to any one of
+// them; where each has its pick they stand beside the last one's. The files go with the first ask that takes the words.
+const questionReply = (questions: readonly AskQuestion[], words: string, files: readonly ChatAttachment[], picked: QuestionPicks): QuestionReply => {
+    const picksOf = ({ question }: AskQuestion): readonly string[] => picked.answers?.[question] ?? [];
+    const unpicked = questions.filter((ask) => picksOf(ask).length === 0);
+    const takers = unpicked.length > 0 ? unpicked : questions.slice(-1);
+    const said = words.length > 0 ? [words] : unpicked.length > 0 ? [FILES_ONLY_ANSWER] : [];
+    const answer: QuestionReply = {
+        kind: `question`,
+        answers: Object.fromEntries(questions.map((ask) => [ask.question, [...picksOf(ask), ...(takers.includes(ask) ? said : [])]])),
+    };
+    const attachments = { ...picked.attachments };
+    const first = takers[0]?.question;
+    if (first !== undefined && files.length > 0) {
+        attachments[first] = [...(attachments[first] ?? []), ...files.map((file) => file.path)];
+    }
+    if (Object.keys(attachments).length > 0) {
+        answer.attachments = attachments;
+    }
+    return answer;
+};
+
 /**
  * The composer's words as the answer to the question or page card `message` holds, in the reader's own words, the way
  * the card's own Other row answers (2026-11-03: words typed while a card waited were held until a pick, so a reader who
- * meant "neither" had to pick one). A question takes them as every one of its asks' answer, whole, with the staged files
- * on the first, since the words are one reply to the card rather than to any one ask; the daemon says a shared answer
- * once (question-answers.ts). A page takes them as a JSON string, its answer's one form, the files named in it as a plan's
- * notes name them. Undefined with nothing to say, or no such card waiting.
+ * meant "neither" had to pick one), with what was `picked` on a question's card (questionReply); the daemon says an answer
+ * every ask shares once (question-answers.ts). A page takes them as a JSON string, its answer's one form, the files named
+ * in it as a plan's notes name them. Undefined with nothing to say, or no such card waiting.
  */
-export const composerAnswer = (message: ChatMessage | undefined, text: string, attachments: readonly ChatAttachment[] = []): CardAnswer | undefined => {
+export const composerAnswer = (
+    message: ChatMessage | undefined,
+    text: string,
+    attachments: readonly ChatAttachment[] = [],
+    picked: QuestionPicks = {},
+): CardAnswer | undefined => {
     const words = text.trim();
     if (words.length === 0 && attachments.length === 0) {
         return undefined;
     }
     const question = message?.question;
     if (question?.status === `pending`) {
-        const said = words.length > 0 ? words : FILES_ONLY_ANSWER;
-        const answer: Extract<CardAnswer, { kind: "question" }> = {
-            kind: `question`,
-            answers: Object.fromEntries(question.questions.map((ask) => [ask.question, [said]])),
-        };
-        const first = question.questions[0]?.question;
-        if (first !== undefined && attachments.length > 0) {
-            answer.attachments = { [first]: attachments.map((file) => file.path) };
-        }
-        return answer;
+        return questionReply(question.questions, words, attachments, picked);
     }
     if (message?.pageAsk?.status === `pending`) {
         return { kind: `page_ask`, value: JSON.stringify(planFeedback(words, attachments)) };

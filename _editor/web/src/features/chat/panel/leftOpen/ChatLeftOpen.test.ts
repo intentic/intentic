@@ -38,6 +38,7 @@ jest.doMock("../../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSa
 const { default: ChatLeftOpen } = await import("./ChatLeftOpen.vue");
 const { default: ChatDock } = await import("../dock/ChatDock.vue");
 const { provideDock } = await import("../dock/dockSeats");
+type DockBox = import("../dock/dockSeats").DockBox;
 const { provideNeedsYou } = await import("../needsYou/needsYou");
 const { forgetLeftAnswers, isAnswered, leftAnswer } = await import("./leftAnswers");
 
@@ -136,6 +137,26 @@ const draw = (items: readonly LeftOpenItem[], on: { spentReopensAt?: number; ser
         stores: async (): Promise<boolean | undefined> => dock.shown.value?.along?.store?.(),
         carryHint: () => dock.shown.value?.along?.hint,
         dock: () => dock,
+        /** Words in the message box under the line, which its own send puts after the line's answers as the composer does (composerSend.ts). */
+        write: async (words: string, { stuck = false } = {}): Promise<void> => {
+            chat.draft.value = words;
+            const send = async (): Promise<void> => {
+                const along = dock.lines.value.find((line) => line.along !== undefined)?.along;
+                if ((await along?.store?.()) === false) {
+                    return;
+                }
+                const text = chat.draft.value;
+                chat.draft.value = ``;
+                void chat.turn.say(along?.carry(text).text ?? text, []);
+            };
+            dock.box.value = {
+                rides: computed(() => chat.draft.value !== ``),
+                stuck: computed(() => stuck),
+                send: () => void send(),
+                answer: async () => true,
+            } satisfies DockBox;
+            await nextTick();
+        },
     };
 };
 
@@ -454,14 +475,6 @@ describe(`with something asked`, () => {
         scope.stop();
     });
 
-    // Until 2026-12-28 a press took the words typed under the line with it, so what was in the box went or stayed by when it was begun.
-    it(`leaves what is in the message box where it is at a press on an answer`, async () => {
-        const { chat, sent, press } = draw([DROP]);
-        chat.draft.value = `do the docs too`;
-        await press(`Yes`);
-        expect([sent(), chat.draft.value]).toEqual([[`${DROP.text}\n→ Yes.`], `do the docs too`]);
-    });
-
     it(`takes a pick back when it is pressed again in the list, and asks it again`, async () => {
         const { words, open, press, pick } = draw([DROP, WHICH]);
         await press(`Yes`);
@@ -469,6 +482,84 @@ describe(`with something asked`, () => {
         await pick(DROP, `Yes`);
         expect(isAnswered(leftAnswer(`c1`, DROP))).toBe(false);
         expect(words()).toContain(DROP.text);
+    });
+});
+
+// 2026-12-30: "Yes" pressed over words in the box sent the answer alone, and the words were gone with it.
+describe(`with words in the message box`, () => {
+    const WORDS = `but keep the old logo`;
+
+    it(`sends them with the answer to the one thing asked, as one message, and says so`, async () => {
+        const { chat, sent, aside, press, write } = draw([DROP]);
+        await write(WORDS);
+        await press(`Yes`);
+        await settled();
+        expect([sent(), aside(), chat.draft.value]).toEqual([[`${DROP.text}\n→ Yes.\n\n${WORDS}`], [[`q1`]], ``]);
+    });
+
+    it(`keeps them in the box while answers are only being given, and sends them with the last press`, async () => {
+        const { chat, sent, press, write } = draw([DROP, WHICH]);
+        await write(WORDS);
+        await press(`No`);
+        await press(`You decide`);
+        expect([sent(), chat.draft.value]).toEqual([[], WORDS]);
+        await press(`Send 2 answers`);
+        await settled();
+        expect([sent(), chat.draft.value]).toEqual([[`${DROP.text}\n→ No.\n\n${WHICH.text}\n→ You decide.\n\n${WORDS}`], ``]);
+    });
+
+    it(`leaves them where they are at a press that tells the agent nothing`, async () => {
+        const { chat, sent, aside, open, pick, pressListed, write } = draw([EXCEL, PROGRESS]);
+        await write(WORDS);
+        await open();
+        await pick(EXCEL, `Skip`);
+        await pressListed(`Skip 1`);
+        await settled();
+        expect([sent(), aside(), chat.draft.value]).toEqual([[], [[`w1`]], WORDS]);
+    });
+
+    // Alone, "Done" to a thing of the reader's own to do ends there and starts no turn.
+    it(`tells the agent an answer that would otherwise have ended there`, async () => {
+        const alone = draw([BELL]);
+        await alone.press(`Done`);
+        await settled();
+        expect([alone.sent(), alone.aside()]).toEqual([[], [[`e1`]]]);
+        setAsideLeftOpen.mockClear();
+        const { sent, aside, press, write } = draw([BELL]);
+        await write(WORDS);
+        await press(`Done, go on`);
+        await settled();
+        expect([sent(), aside()]).toEqual([[`${BELL.text}\n→ Done.\n\n${WORDS}`], [[`e1`]]]);
+    });
+
+    it(`takes up every offer with them`, async () => {
+        const { sent, press, write } = draw([EXCEL, PROGRESS]);
+        await write(WORDS);
+        await press(`Do all`);
+        await settled();
+        expect(sent()).toEqual([`Do this too:\n- ${EXCEL.text}\n- ${PROGRESS.text}\n\n${WORDS}`]);
+    });
+
+    it(`stores a secret once, and sends its reference with them`, async () => {
+        const { sent, masked, type, press, write } = draw([SUDO]);
+        await write(WORDS);
+        await type(masked(), `hunter2`);
+        await press(`Send answer`);
+        await settled();
+        expect(keepSecret).toHaveBeenCalledTimes(1);
+        expect(sent()).toEqual([`${SUDO.text}\n→ {{${`secret:SUDO_PASSWORD`}}}\n\n${WORDS}`]);
+    });
+
+    it(`waits with them where the box may not be sent yet, and only at a press that would take them`, async () => {
+        const one = draw([DROP]);
+        await one.write(WORDS, { stuck: true });
+        expect([one.button(`Yes`)?.disabled, one.button(`No`)?.disabled]).toEqual([true, true]);
+        const several = draw([DROP, WHICH]);
+        await several.write(WORDS, { stuck: true });
+        expect(several.button(`Yes`)?.disabled).toBe(false);
+        await several.press(`Yes`);
+        await several.press(`You decide`);
+        expect(several.button(`Send 2 answers`)?.disabled).toBe(true);
     });
 });
 

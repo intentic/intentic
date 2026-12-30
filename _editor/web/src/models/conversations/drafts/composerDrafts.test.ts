@@ -104,6 +104,8 @@ const { discardDraft, draftOf, draftReactions, draftsMoved, heldDrafts, markDraf
 const settled = (): Promise<void> => advanceTimersByTimeAsync(500);
 
 const words = (text: string) => ({ text, attachments: [] });
+/** What a message saying what the box holds would name. */
+const sentNow = (id: string): number | undefined => sentFrom(id, { text: draftOf(id)?.text ?? ``, paths: [] });
 
 beforeEach(() => {
     jest.useFakeTimers();
@@ -133,7 +135,7 @@ test(`writes what a composer holds to the sandbox once typing pauses, and agrees
 
     expect(writes).toEqual([expect.objectContaining({ id: `c1`, text: `fix the login`, since: 1_700, base: undefined })]);
     // What a message sent now names, for the sandbox to clear as it takes it.
-    expect(sentFrom(`c1`)).toBe(1);
+    expect(sentNow(`c1`)).toBe(1);
 });
 
 // The sandbox's copy has no place for them, and a chat kept separate must not open on the message as one that lands.
@@ -172,7 +174,7 @@ test(`shows words written on another device, and drops words sent from one`, asy
 test(`keeps both sets of words when another device wrote over the revision this composer edited from`, async () => {
     writeDraft(`c1`, words(`fix the login`));
     await settled();
-    expect(sentFrom(`c1`)).toBe(1);
+    expect(sentNow(`c1`)).toBe(1);
     // The phone writes in between; this window then types on from what it last agreed with.
     sandbox = [{ conversationId: `c1`, text: `fix the logout`, since: 1, revision: 2 }];
     revision = 2;
@@ -212,7 +214,7 @@ test(`leaves a draft another window is typing to that window, however often the 
     revision = 1;
     draftsMoved();
     await settled();
-    expect(sentFrom(`c1`)).toBe(1);
+    expect(sentNow(`c1`)).toBe(1);
 
     // The window typing writes from revision 1 itself; this one writing too raced it, and the loser's conflict joined
     // both sets of words into the composer.
@@ -229,7 +231,7 @@ test(`writes a draft another window left waiting once nobody has edited it for a
     revision = 1;
     draftsMoved();
     await settled();
-    expect(sentFrom(`c1`)).toBe(1);
+    expect(sentNow(`c1`)).toBe(1);
 
     // The window that typed it closed before it wrote it.
     typedElsewhere(`c1`, `fix the login`, { revision: 1, text: `fix the` });
@@ -243,7 +245,7 @@ test(`writes a draft another window left waiting once nobody has edited it for a
 test(`hands the writing to another window once it edits the draft after this one`, async () => {
     writeDraft(`c1`, words(`fix the`));
     await settled();
-    expect(sentFrom(`c1`)).toBe(1);
+    expect(sentNow(`c1`)).toBe(1);
     writes.length = 0;
 
     typedElsewhere(`c1`, `fix the login`, { revision: 1, text: `fix the` }, draftOf(`c1`)!.editedAt + 1);
@@ -265,7 +267,7 @@ test(`does not bring words back as a draft when they are sent while their first 
     await settled();
     expect(writes).toHaveLength(1);
     // Sent now: the send names no revision, since none has come back yet, so it clears nothing in the sandbox.
-    expect(sentFrom(`c1`)).toBeUndefined();
+    expect(sentNow(`c1`)).toBeUndefined();
     writeDraft(`c1`, words(``));
     expect(draftOf(`c1`)).toBeUndefined();
 
@@ -295,7 +297,7 @@ test(`takes over from another window whose write was still out without doubling 
     revision = 1;
     draftsMoved();
     await settled();
-    expect(sentFrom(`c1`)).toBe(1);
+    expect(sentNow(`c1`)).toBe(1);
 
     // The other window typed on and wrote from revision 1; its answer has not reached this window yet.
     typedElsewhere(`c1`, `fix the login page now`, { revision: 1, text: `fix the login page` });

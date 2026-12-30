@@ -344,6 +344,25 @@ describe(`composerAnswer`, () => {
         });
     });
 
+    // 2026-12-30: an option pressed over words in the box sent the option alone.
+    it(`adds the words to what was picked: to every question with nothing picked, else to the last one's`, () => {
+        const two = [...QUESTIONS, { question: `Where?`, header: `Place`, multiSelect: true, options: [{ label: `Here`, description: `h` }] }];
+        const row = parkedOn({ kind: `question`, requestId: `r1`, questions: two }).host.transcript.messages.value[1];
+        const file = { name: `shot.png`, path: `notes/shot.png` };
+        const some = composerAnswer(row, `and be quick`, [file], { answers: { "Which?": [`A`], "Where?": [] } });
+        expect(some).toEqual({ kind: `question`, answers: { "Which?": [`A`], "Where?": [`and be quick`] }, attachments: { "Where?": [file.path] } });
+        const every = { answers: { "Which?": [`A`], "Where?": [`Here`] }, attachments: { "Where?": [`notes/map.png`] } };
+        const all = composerAnswer(row, `and be quick`, [file], every);
+        expect(all).toEqual({
+            kind: `question`,
+            answers: { "Which?": [`A`], "Where?": [`Here`, `and be quick`] },
+            attachments: { "Where?": [`notes/map.png`, file.path] },
+        });
+        // A file beside a pick needs no words of its own to say it is there.
+        expect(composerAnswer(row, ``, [file], every)).toMatchObject({ answers: { "Which?": [`A`], "Where?": [`Here`] } });
+        expect(AgentReplySchema.safeParse({ ...all, requestId: `r1` }).success).toBe(true);
+    });
+
     it(`answers a page with the words as a JSON string, the files named in them`, () => {
         const answer = composerAnswer(cardRow(`page_ask`), `none of these`, [{ name: `a.png`, path: `docs/a.png` }]);
         expect(answer).toEqual({ kind: `page_ask`, value: JSON.stringify(`none of these\n@docs/a.png`) });

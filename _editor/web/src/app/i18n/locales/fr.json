@@ -6473,7 +6473,8 @@
             "ownWords": "Ou répondez avec vos mots…",
             "reply": "Répondre",
             "note": "Ajouter une note à vos réponses…",
-            "noteHint": "Envoyer avec vos réponses"
+            "noteHint": "Envoyer avec vos réponses",
+            "withBox": "Envoyer avec votre message"
         }
     },
     "common": {
