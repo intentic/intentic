@@ -1078,8 +1078,8 @@ def at_rest(image):
         # The desktop received 10 MB in one run, most likely what its browser fetches for itself. An image would be far more.
         assert fetched < 50e6, f"{image} is not at rest: it received {fetched / 1e6:.0f} MB meanwhile"
         loop = (before + yardstick(vm)) / 2
-        for part in ("session/app", "session/browser") if image == "desktop" else ():
-            held_by(vm, part)
+        for held in ("session/app", "session/browser") if image == "desktop" else ():
+            held_by(vm, held)
         vm.run("rm /etc/intentic/os.json")
         off(vm)
         vm.ended()
@@ -1840,8 +1840,9 @@ def test_release():
         wait(vm, "the disk's own partitions", partitioned, 60)
 
         def app():
-            # The key stays on the screen until somebody presses Enter, and nothing says from outside when it is there.
-            vm.type("\n")
+            # The key stays on the screen until somebody presses Esc, and nothing says from outside when it is there. Enter asks
+            # for one of its groups back, which nobody here has read.
+            vm.press("esc")
             return colours(vm) > 600
 
         wait(vm, "the app after an install", app, 300)
