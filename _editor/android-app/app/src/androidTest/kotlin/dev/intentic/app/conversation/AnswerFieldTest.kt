@@ -72,7 +72,7 @@ class AnswerFieldTest {
     @Test
     fun aSecretAskedForIsSentApartAndKeptInTheFieldWhenRefused() = onMain {
         val sent = ArrayList<List<LeftAnswer>>()
-        val item = LeftItem("i1", "The password of the build machine", LeftKind.Secret, secret = true)
+        val item = LeftItem("i1", "The password of the build machine", LeftKind.Secret, secret = true, ends = false)
         val view = LeftOverView(ui, LeftOver("run", listOf(item)), secrets = true, callbacks = object : LeftCallbacks {
             override fun answer(answers: List<LeftAnswer>, done: (failed: String?) -> Unit) {
                 sent += answers
@@ -96,7 +96,7 @@ class AnswerFieldTest {
     @Test
     fun anOfferTakesASecretBesideItsYes() = onMain {
         val sent = ArrayList<LeftAnswer>()
-        val item = LeftItem("i1", "Publish the package", LeftKind.Offer, secret = true)
+        val item = LeftItem("i1", "Publish the package", LeftKind.Offer, secret = true, ends = false)
         val view = LeftOverView(ui, LeftOver("run", listOf(item)), secrets = true, callbacks = object : LeftCallbacks {
             override fun answer(answers: List<LeftAnswer>, done: (failed: String?) -> Unit) = Unit.also { sent += answers }
 

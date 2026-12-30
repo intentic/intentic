@@ -473,6 +473,7 @@ export const pushHome = async (
  * note it opens with, on a turn that carries its brief, and the schema its parent asked its result in, on every turn.
  */
 export interface DispatchedChild {
+    // On a turn of no child, what its reader answered with no message (placement/runner-child-note.ts dispatchedNote).
     readonly note?: TurnNote;
     readonly resultSchema?: RunnerTurn["resultSchema"];
     // How deep it sits under the spawns above it, on every turn: the runner offers and tells it what a child here is.

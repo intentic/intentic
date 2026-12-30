@@ -2,6 +2,7 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { Services } from "../../../composition.js";
+import { answeredNote } from "../../../conversations/left-open/answered-note.js";
 import type { ConversationWorktree } from "../../../conversations/worktrees/worktrees.js";
 import { isIsolated, worktreeOf } from "../../../conversations/registry/agents-store.js";
 import { parentOfActor } from "../../../auth/principal.js";
@@ -63,10 +64,15 @@ const followedBase = (services: Services, conversationId: string): DispatchedChi
         : entry.placement.repos.map(({ repo, base }) => ({ repo, base }));
 };
 
+// The note a dispatched turn is sent with, one at most: a spawned child's, or for a conversation a person answers, what they
+// answered since its last reply, which only this sandbox's record holds (conversations/left-open/ reads no child's closing).
+const dispatchedNote = async (services: Services, input: RoutedTurn, worktree: ConversationWorktree): Promise<TurnNote | undefined> =>
+    (await runnerChildNote(services, input, input.conversationId, worktree)) ?? answeredNote(services.agents.entry(input.conversationId), input.prompt);
+
 // What a spawned child's turn is sent with: its note, its parent's result schema, how deep it sits, and where it is
 // pinned, each where it has one. Read after the pull, so the pin is where following the parent left the branch.
 const dispatchedChild = async (services: Services, input: RoutedTurn, worktree: ConversationWorktree): Promise<DispatchedChild> => ({
-    ...opt("note", await runnerChildNote(services, input, input.conversationId, worktree)),
+    ...opt("note", await dispatchedNote(services, input, worktree)),
     ...opt("resultSchema", services.conversations.holdings(CHILDREN).get(input.conversationId)?.spec.result?.schema),
     ...opt("spawnDepth", spawnDepthOf(services.conversations, input.conversationId) || undefined),
     ...opt("worktreeBase", followedBase(services, input.conversationId)),

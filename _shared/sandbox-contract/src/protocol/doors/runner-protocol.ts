@@ -732,7 +732,8 @@ export const RunnerTurnSchema = z.object({
     // What the sandbox tells a spawned child with its brief (the "You are a subagent" note), written by the parent: the
     // runner holds no record of the child, its siblings or where its work lands, so a child placed there went without
     // one (shinobi-society, 2026-11-21). A runner older than this field ignores it. A TurnNote (events/transcript.ts),
-    // spelled out here: importing that module from this one closes a load cycle through schemas/agent.ts.
+    // spelled out here: importing that module from this one closes a load cycle through schemas/agent.ts. On a turn of no
+    // child, since 2026-12-30, what its reader answered with no message (the parent's left-open/answered-note.ts).
     childNote: z.object({ title: z.string(), text: z.string() }).optional(),
     // The JSON Schema a spawned child's parent asked its result in (the spawn's `schema`), on every turn of such a child,
     // written by the parent: the runner holds no record of the child to mount its `result` tool from, so the four

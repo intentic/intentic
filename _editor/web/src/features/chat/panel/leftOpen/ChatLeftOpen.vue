@@ -12,7 +12,7 @@ import ChatDockLine from "../dock/ChatDockLine.vue";
 import { type DockAlong, useDock } from "../dock/dockSeats";
 import type { NeedsYou } from "../needsYou/needsYou";
 import NeedsYouList from "../needsYou/NeedsYouList.vue";
-import { isAnswered, isOffer, isSkipped, type LeftAnswer, leftFilesAt, leftKind, type LeftPick, picksOf, pickWord } from "./leftAnswers";
+import { isAnswered, isOffer, isSettled, type LeftAnswer, leftFilesAt, leftKind, type LeftPick, picksOf, pickWord } from "./leftAnswers";
 
 // ANSWERED WHERE IT IS READ. A question the turn only wrote into its reply is no ask card: nothing holds the turn open for
 // it, and answering meant scrolling back and typing "1. yes 2. you decide" against a list.
@@ -30,6 +30,11 @@ import { isAnswered, isOffer, isSkipped, type LeftAnswer, leftFilesAt, leftKind,
 //
 // AN OFFER NEVER ASKS. With offers alone the line is quiet and says the first of them; beside a question they are in the
 // list, and the line mentions them once the questions are answered.
+//
+// AN ANSWER THE AGENT HAS NOTHING TO DO ABOUT ENDS THERE (2026-12-30). "Done" went out as a message like any other, and for a step
+// nothing followed from ("Turn on phone notifications") the turn it opened only looked whether the reader had really done it: a
+// few minutes' wait and one more reply to read. The sandbox says where that is so (`ends`), and there the press takes the thing
+// off, as Skip does. Where the agent goes on from it the press says so before it is made: "Done, go on".
 //
 // A SECRET IS TYPED ON THE LINE, masked, and never in the message box: what is typed there is a message, and is kept as one.
 
@@ -100,29 +105,31 @@ const toggleSecret = async (): Promise<void> => {
     field.value?.focus();
 };
 const isLast = (pick: LeftPick): boolean => pick === presses.value.at(-1);
-const pressLabel = (pick: LeftPick): string => (only.value !== undefined && pick === `do` ? doLabel(pickWord(pick)) : pickWord(pick));
-// One alone goes at the press; one of several is kept, and the next comes up.
+/** Whether a press on the one thing there is goes to the agent. */
+const goes = (pick: LeftPick): boolean => only.value !== undefined && !isSettled({ item: only.value, answer: { pick, words: `` } });
+const pressLabel = (pick: LeftPick): string => {
+    if (!goes(pick)) {
+        return pickWord(pick);
+    }
+    return pick === `do` ? doLabel(pickWord(pick)) : pick === `done` ? t(`chat.chatLeftOpen.doneGoOn`) : pickWord(pick);
+};
+// One alone goes at the press; one of several is kept, which the message says beside the others', and the next comes up. With
+// every one of them settled there is nothing to tell the agent, so nothing to send.
 const give = (answer: LeftAnswer): void => {
     const item = current.value;
-    if (item !== undefined) {
-        (only.value === undefined ? left.answer : left.reply)(item, answer);
+    if (item === undefined) {
+        return;
     }
+    if (only.value !== undefined) {
+        left.reply(item, answer);
+        return;
+    }
+    left.answer(item, answer);
+    left.settle();
 };
 const giveSecret = (): void => {
     if (secretGiven(typedSecret.value) && !waits.value) {
         give({ pick: undefined, words: ``, secret: typedSecret.value });
-    }
-};
-// Skipping one of several is its answer, which the message says beside the others'. One alone comes off the record at the
-// press, and so do questions all skipped: there is nothing to tell the agent, so nothing to send.
-const skip = (): void => {
-    if (only.value !== undefined) {
-        left.skip([only.value]);
-        return;
-    }
-    give({ pick: `skip`, words: `` });
-    if (given.value.every((one) => isOffer(one.item) || isSkipped(one))) {
-        left.skip(forYou.value);
     }
 };
 const listed = ref(false);
@@ -204,7 +211,7 @@ const { staged } = usePaneView();
         </template>
         <template #tail><NeedsYouList v-model="listed" :at="at" /></template>
         <template #actions>
-            <Button v-if="single" size="small" thumb tier="quiet" :disabled="waits" @click="skip">{{ t(`chat.chatLeftOpen.skip`) }}</Button>
+            <Button v-if="single" size="small" thumb tier="quiet" :disabled="waits" @click="give({ pick: `skip`, words: `` })">{{ t(`chat.chatLeftOpen.skip`) }}</Button>
             <Button v-else-if="takesAll" size="small" thumb tier="quiet" @click="left.skip(items)">{{ t(`chat.chatLeftOpen.skipAll`) }}</Button>
             <button
                 v-if="mayBeSecret"
@@ -237,10 +244,10 @@ const { staged } = usePaneView();
                 size="small"
                 thumb
                 :tier="asks && only !== undefined && isLast(pick) && !staged ? `accent` : `boring`"
-                v-tooltip.top="only === undefined ? undefined : hint"
+                v-tooltip.top="goes(pick) ? hint : undefined"
                 @click="give({ pick, words: `` })"
             >
-                <Icon v-if="only !== undefined && icon && isLast(pick)" :name="icon" class="mr-1 text-2xs" />{{ pressLabel(pick) }}
+                <Icon v-if="goes(pick) && icon && isLast(pick)" :name="icon" class="mr-1 text-2xs" />{{ pressLabel(pick) }}
             </Button>
             <!-- Every question answered, or offers alone: the one message for all of it. -->
             <Button

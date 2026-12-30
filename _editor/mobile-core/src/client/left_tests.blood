@@ -62,6 +62,25 @@ test "what is only turned down sends no message" {
     assert said.set_aside.items == ["merge", "tests"]
 }
 
+test "an answer nothing follows from sends no message, unless it says more" {
+    let ends: str = "\"ends\":true"
+    let left = left_over(card("landed", [
+        more("bell", "Turn on notifications in the app", "owner", ends)
+        more("cache", "Should I also clear the caches?", "owner", "\"asks\":\"yes-no\",$ends")
+        item("phone", "Plug the phone in", "owner", "")
+        item("docs", "Write the docs", "work", "")
+    ])?, [], true)
+    let .Some(left) = left else { assert false }
+    let .Some(settled) = answered("a", left, [answer("bell", .Some(.Done), ""), answer("cache", .Some(.No), ""), answer("docs", .Some(.Skip), "")], .En) else { assert false }
+    assert settled.message is .None
+    assert settled.set_aside.items == ["bell", "cache", "docs"]
+    // The step the agent goes on from, a yes, and words beside the press are all for the agent.
+    for said in [answer("phone", .Some(.Done), ""), answer("cache", .Some(.Yes), ""), answer("bell", .Some(.Done), "Is it on?")] {
+        let .Some(sent) = answered("a", left, [said.clone()], .En) else { assert false }
+        assert sent.message is .Some(_)
+    }
+}
+
 test "an answer to nothing that is left is none" {
     let .Some(left) = left_over(asked()?, [], true) else { assert false }
     assert answered("a", left, [answer("gone", .Some(.Yes), "")], .En) is .None

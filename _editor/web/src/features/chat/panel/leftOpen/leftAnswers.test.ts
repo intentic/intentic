@@ -63,6 +63,18 @@ it(`says which question it leaves unanswered, names no offer left alone, and say
     expect(answersMessage([{ item: DROP, answer: none }, skipped])).toBeUndefined();
 });
 
+it(`says nothing for an answer the agent has nothing to do about, until words or a file go with it`, () => {
+    const bell: LeftOpenItem = { id: `e1`, kind: `owner`, ends: true, text: `Turn on notifications in the app` };
+    const extra: LeftOpenItem = { ...DROP, ends: true };
+    const done = { pick: `done`, words: `` } as const;
+    expect(answersMessage([{ item: bell, answer: done }, { item: extra, answer: { pick: `no`, words: `` } }, { item: DOCS, answer: { pick: `skip`, words: `` } }])).toBeUndefined();
+    expect(answersMessage([{ item: bell, answer: { ...done, words: `Is it on?` } }])).toBe(`${bell.text}\n→ Done. Is it on?`);
+    expect(answersMessage([{ item: bell, answer: { ...done, files: [{ id: `f1`, name: `phone.png`, path: `/up/phone.png`, status: `done`, progress: 1 }] } }])).toContain(`phone.png`);
+    // A yes to it, and the same answers where the agent goes on from them, are for the agent.
+    expect(answersMessage([{ item: extra, answer: { pick: `yes`, words: `` } }])).toBeDefined();
+    expect(answersMessage([{ item: SIGN, answer: done }, { item: DROP, answer: { pick: `no`, words: `` } }])).toBeDefined();
+});
+
 it(`reads a sent selection back across a multiline note, stopping before skips and the reader's own list`, () => {
     const next: LeftOpenItem = { id: `w2`, kind: `work`, text: `${DOCS.text} → Examples` };
     const skipped: LeftOpenItem = { id: `w3`, kind: `work`, text: `Add a screenshot` };

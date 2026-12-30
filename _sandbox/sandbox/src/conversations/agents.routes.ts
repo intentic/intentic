@@ -295,7 +295,7 @@ export const createAgentsRoutes = (services: Services) => {
         // Legal on any conversation the reader may answer for, archived ones too: what a turn left open outlives the board.
         setAsideLeftOpen: i.setAsideLeftOpen.handler(async ({ input, context }) => {
             const entry = entryFor(input.id, context);
-            await services.agents.amendLeftOpen(entry.id, (held) => answered(held, input));
+            await services.agents.amendLeftOpen(entry.id, (held) => answered(held, input, Date.now()));
             return framed(context, services.agents.get(entry.id));
         }),
         // Legal on any conversation, mid-turn too: it is read as each turn is planned (agent/run/decide/proceed.ts).

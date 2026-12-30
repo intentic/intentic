@@ -224,6 +224,9 @@ pub struct LeftOpenItem {
     /// It takes a password, a key or a code: what an owner's item asks for, or what the agent needs to do a work one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secret: Option<True>,
+    /// Nothing follows from it for the agent: Done, or No to a question, is the end of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends: Option<True>,
     /// The card it only asks to have answered: that card stands in its place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<LeftOpenCard>,

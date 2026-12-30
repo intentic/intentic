@@ -1,5 +1,5 @@
 import { sandboxValue } from "@intentic/extension-api";
-import { leftOpenAnswerIsErrand } from "@intentic/sandbox-contract/schemas/agents";
+import { leftOpenAnswerIsErrand, leftOpenSettles } from "@intentic/sandbox-contract/schemas/agents";
 import type { LeftOpenItem, LeftOpenPick } from "@intentic/sandbox-contract/schemas/agents";
 import type { QuestionDraft } from "@intentic/sandbox-contract/schemas/composer-drafts";
 import { t } from "@intentic/ui/i18n";
@@ -144,8 +144,13 @@ export interface GivenAnswer {
 /** Not needed, which one press says of any item. */
 export const skipOf = (item: LeftOpenItem): GivenAnswer => ({ item, answer: { pick: `skip`, words: `` } });
 
-/** Turned down: it comes off the record on the press, and by itself is nothing to send a message about. */
 export const isSkipped = ({ answer }: GivenAnswer): boolean => answer.pick === `skip`;
+
+/**
+ * Answered with nothing for the agent to do about it: turned down, a step done that nothing follows from, a no to an offer. It comes
+ * off the record on the press, and by itself is nothing to send a message about. What is written or attached beside it is.
+ */
+export const isSettled = ({ item, answer }: GivenAnswer): boolean => leftOpenSettles(item, answer) && (isSkipped({ item, answer }) || (answer.files ?? []).length === 0);
 
 // What was given besides the press, a file by its name: which of several questions a picture answers is said nowhere else.
 const inWords = ({ words, files = [] }: LeftAnswer): string =>
@@ -159,11 +164,11 @@ const listed = (given: readonly GivenAnswer[]): string => given.map(({ item, ans
 /**
  * The message: each question with its answer under it, one still unanswered said to be, so the agent can ask again; then
  * the offers to take up and the ones not to. An offer left alone is not named, and stays on the record. Undefined where
- * there is nothing to tell the agent: no answer at all, or only offers turned down.
+ * there is nothing to tell the agent: no answer at all, or only ones that settle by themselves (`isSettled`).
  */
 export const answersMessage = (given: readonly GivenAnswer[]): string | undefined => {
     const answered = given.filter(({ answer }) => isAnswered(answer));
-    if (answered.every(isSkipped)) {
+    if (answered.every(isSettled)) {
         return undefined;
     }
     const offers = answered.filter(({ item }) => isOffer(item));

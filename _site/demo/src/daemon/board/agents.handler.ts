@@ -1,3 +1,4 @@
+import { leftOpenForYou } from "@intentic/sandbox-contract/schemas/agents";
 import { subagentTranscriptFor } from "../../fixture/subagentTranscripts";
 import { homeSandboxOf } from "../../fixture/home/sandboxAt";
 import { documentsFor } from "../../fixture/transcripts";
@@ -83,14 +84,13 @@ export const agentsDoors = {
     autoLand: ({ id, autoLand }) =>
         agentAnswer(amendAgent(id, ({ autoLand: _held, ...card }) => (autoLand === null ? card : { ...card, autoLand }))),
     // As the registry does: the named items off what the last turn left open (all when none is named), and the card out
-    // of Attention once none is left.
+    // of Attention once none that waits on its reader is left.
     setAsideLeftOpen: ({ id, items }) =>
         agentAnswer(
             amendAgent(id, ({ leftOpen: held, ...card }) => {
                 const [first, ...rest] = items === undefined ? [] : (held?.items ?? []).filter((item) => !items.includes(item.id));
-                return first === undefined
-                    ? { ...card, attention: { ...card.attention, leftOpen: false } }
-                    : { ...card, leftOpen: { at: held?.at ?? Date.now(), run: held?.run ?? ``, items: [first, ...rest] } };
+                const leftOpen = first === undefined ? undefined : { at: held?.at ?? Date.now(), run: held?.run ?? ``, items: [first, ...rest] };
+                return { ...card, leftOpen, attention: { ...card.attention, leftOpen: leftOpenForYou(leftOpen).length > 0 } };
             }),
         ),
     // As the daemon does: the mark on, or off, each card named, worn as its own (a subagent following its parent's is the

@@ -142,6 +142,13 @@ describe("onlyShips", () => {
         "Should I land it?",
         "OK to push this now?",
         "Do you want me to commit and push the changes?",
+        // Pressed on a card of the same chat, and asked for all the same (2026-12-29 and 30).
+        `Press Accept on the "Kept separate" card in the chat so the lock screen and PIN change can land on its branch.`,
+        "Press Accept on this conversation's card so the finished work can land.",
+        "Press Accept on this chat's card once to land the work and corrected instructions.",
+        `Press "Accept" on the "Kept separate" line (or on the conversation's card under Agents) to accept the change before the OS release.`,
+        `Accept the kept-separate change using the "Kept separate" line above the message box or the Accept button on this conversation's card under Agents.`,
+        "Press **Land now** on its card",
     ])("drops %s", (text) => {
         expect(onlyShips(text)).toBe(true);
     });
@@ -159,6 +166,11 @@ describe("onlyShips", () => {
         "Should I push the release back a week?",
         "Update the GitHub About box, organization description and social preview image",
         "It drops the last line when nothing is committed yet",
+        "Press Accept on the card, then retry the release",
+        "Press Accept in this chat before the release is retried",
+        "Press Accept on the cookie dialog",
+        "Accept the changed terms on the provider's site",
+        "Press Retry on the Intentic OS beta card to start the release",
     ])("keeps %s", (text) => {
         expect(onlyShips(text)).toBe(false);
     });

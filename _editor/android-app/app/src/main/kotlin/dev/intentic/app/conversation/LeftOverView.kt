@@ -99,7 +99,7 @@ class LeftOverView(private val ui: Ui, private val over: LeftOver, private val s
         val skip = press(word(LeftPick.Skip), Ui.Tier.QUIET) { send(listOf(LeftAnswer(item.id, LeftPick.Skip, ""))) }
         val picks = PICKS.getValue(item.kind).reversed().filter { it != LeftPick.Skip }.map { pick ->
             val bright = item.kind != LeftKind.Offer && item.kind != LeftKind.Open && pick == PICKS.getValue(item.kind).first()
-            press(word(pick), if (bright) Ui.Tier.ACCENT else Ui.Tier.BORING) { send(listOf(LeftDrafts[over.run, item].copy(pick = pick).answer(item))) }
+            press(if (pick == LeftPick.Done && !item.ends) context.getString(R.string.chat_chat_left_open_done_go_on) else word(pick), if (bright) Ui.Tier.ACCENT else Ui.Tier.BORING) { send(listOf(LeftDrafts[over.run, item].copy(pick = pick).answer(item))) }
         }
         val go = press(context.resources.getQuantityString(R.plurals.chat_chat_left_open_send, 1, "1"), Ui.Tier.ACCENT) {
             send(listOf(LeftDrafts[over.run, item].answer(item)))
@@ -154,6 +154,7 @@ class LeftOverView(private val ui: Ui, private val over: LeftOver, private val s
             val label = when {
                 given.isEmpty() && asked.isEmpty() -> context.getString(R.string.chat_chat_left_open_do_all)
                 given.isNotEmpty() && given.all { it.pick == LeftPick.Skip } -> context.getString(R.string.chat_chat_left_open_skip_count, given.size.toString())
+                given.isNotEmpty() && given.all(::settles) -> word(LeftPick.Done)
                 else -> given.size.coerceAtLeast(1).let { context.resources.getQuantityString(R.plurals.chat_chat_left_open_send, it, it.toString()) }
             }
             if (go.text.toString() != label) go.text = label
@@ -163,6 +164,11 @@ class LeftOverView(private val ui: Ui, private val over: LeftOver, private val s
         }
         refresh()
     }
+
+    // As the core reads it (left.blood `is_settled`): nothing goes to the agent.
+    private fun settles(answer: LeftAnswer): Boolean =
+        answer.pick == LeftPick.Skip ||
+            (answer.pick == LeftPick.Done || answer.pick == LeftPick.No) && answer.words.isEmpty() && answer.secret == null && over.items.any { it.id == answer.id && it.ends }
 
     private fun given(): List<LeftAnswer> =
         over.items.mapNotNull { item -> LeftDrafts[over.run, item].takeIf { it.answered }?.answer(item) }

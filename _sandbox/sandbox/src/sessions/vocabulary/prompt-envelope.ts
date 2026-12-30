@@ -50,6 +50,9 @@ const LEGACY_HOME_NOTE_HEADER = `## ${LEGACY_HOME_NOTE_TITLE}`;
 // Whose words the message is, in a sandbox several people write in (agent/context/speaker-note.ts).
 export const SPEAKER_NOTE_TITLE = "Who is speaking";
 export const SPEAKER_NOTE_HEADER = `## ${SPEAKER_NOTE_TITLE}`;
+// What the reader answered with a press since the last reply (conversations/left-open/answered-note.ts).
+export const ANSWERED_NOTE_TITLE = "Answered since your last reply";
+export const ANSWERED_NOTE_HEADER = `## ${ANSWERED_NOTE_TITLE}`;
 // Who else is changing the files a conversation changed and has not landed (conversations/files-in-flight.ts).
 export const IN_FLIGHT_NOTE_TITLE = "Files other conversations are changing";
 export const IN_FLIGHT_NOTE_HEADER = `## ${IN_FLIGHT_NOTE_TITLE}`;
@@ -100,6 +103,8 @@ export const INJECTED: readonly { readonly header: string; readonly title: strin
     { header: CHECKPOINT_NOTE_HEADER, title: CHECKPOINT_NOTE_TITLE },
     // Which other live conversations change the same files, named once each (conversations/files-in-flight.ts).
     { header: IN_FLIGHT_NOTE_HEADER, title: IN_FLIGHT_NOTE_TITLE },
+    // The presses no message told the agent of (conversations/left-open/answered-note.ts).
+    { header: ANSWERED_NOTE_HEADER, title: ANSWERED_NOTE_TITLE },
     // The person who wrote the message and what they are to this sandbox (agent/context/speaker-note.ts).
     { header: SPEAKER_NOTE_HEADER, title: SPEAKER_NOTE_TITLE },
     // A subagent's checkout, landing state, siblings and tools (agent/subagents/starting/child-preamble.ts).

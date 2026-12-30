@@ -302,6 +302,7 @@ chat.chatLeftOpen.yes
 chat.chatLeftOpen.no
 chat.chatLeftOpen.youDecide
 chat.chatLeftOpen.done
+chat.chatLeftOpen.doneGoOn
 chat.chatLeftOpen.youDoIt
 chat.chatLeftOpen.doIt
 chat.chatLeftOpen.doAll

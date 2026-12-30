@@ -49,6 +49,7 @@ import { resolveGuardrail } from "@intentic/sandbox-contract/policy/guardrails/r
 import type { GuardrailPosture, GuardrailRule } from "@intentic/sandbox-contract/schemas/guardrails";
 import { childNoteFor } from "../../subagents/starting/child-preamble.js";
 import { speakerNoteIfDue } from "../../context/speaker-note.js";
+import { answeredNote } from "../../../conversations/left-open/answered-note.js";
 import { awayEditorPresence, type AwayEditorPresence } from "../../../runners/parent-editor-presence.js";
 import { admitTurn } from "../turn/holds/turn-room.js";
 
@@ -108,6 +109,8 @@ export interface AdmittedTurnFacts {
     // The other live conversations changing files this one changed and has not landed, those it was not told of yet
     // (conversations/files-in-flight.ts); absent when there are none.
     readonly inFlightNote?: TurnNote;
+    // What its reader answered since its last reply with no message to say so (conversations/left-open/answered-note.ts).
+    readonly answeredNote?: TurnNote;
     // What the sandbox tells a spawned child with its brief (subagents/starting/child-preamble.ts); absent on every other turn.
     readonly childNote?: TurnNote;
     readonly gates: readonly CredentialGate[];
@@ -509,6 +512,7 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
         ...opt("speakerNote", speakerNote),
         // Read off the index in memory, no git: who else is changing what this conversation already changed.
         ...opt("inFlightNote", await services.inFlight?.turnNote(input.conversationId)),
+        ...opt("answeredNote", answeredNote(entry, input.prompt)),
         ...opt("childNote", childNote),
         gates,
         releases: releasesOf(services.grants, gates, input.conversationId),

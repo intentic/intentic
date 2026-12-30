@@ -183,3 +183,12 @@ test.each([
 
     expect(facts.landingChecksNote).toBeUndefined();
 });
+
+test("a step answered with a press since the last reply is among what the next turn is told", async () => {
+    const entry = { ...conversationAfter(1), answeredAt: 10, leftOpenAnswered: [{ text: "Turn on notifications", pick: "done" as const, at: 20 }] };
+    const services = servicesWith({ agents: unstubbed<Services["agents"]>("agents", { entry: () => entry }) });
+
+    const facts = admitted(await gatherTurnFacts(services, turn({ conversationId: "c-pressed" }), context));
+
+    expect(facts.answeredNote?.text).toContain("- Turn on notifications → I have done it");
+});

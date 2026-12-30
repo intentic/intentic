@@ -330,7 +330,9 @@ export const PersistedAgentSchema = z.object({
     // How a person answered what earlier closings left open, newest last and few (left-open.ts ANSWERS_KEPT): a closing goes
     // on mentioning what was turned down, and read without this it was asked again. One answered in a message has that
     // message's opening as its words. Added 2026-12-26, optional: before it, an item answered was only taken off.
-    leftOpenAnswered: z.array(LeftOpenAnswerSchema.extend({ text: z.string() })).optional(),
+    // `at`: when one that settles by itself was pressed (leftOpenSettles), which no message told the agent, so its next turn
+    // is told (left-open/answered-note.ts). Added 2026-12-30, optional: absent on one a message carried.
+    leftOpenAnswered: z.array(LeftOpenAnswerSchema.extend({ text: z.string(), at: z.number().optional() })).optional(),
     // What the last turn that touched code showed of its work, read off its tool calls; a turn that touched none leaves
     // it standing, since the work on the branch has not moved.
     proof: TurnProofSchema.optional(),

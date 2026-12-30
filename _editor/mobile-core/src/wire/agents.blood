@@ -155,6 +155,8 @@ pub struct LeftOpenItem {
     @jsonx.Json(omit: true) pub asks: Option<LeftOpenAsks> = .None
     /// It takes a password, a key or a code: what an owner's item asks for, or what the agent needs to do a work one.
     @jsonx.Json(omit: true) pub secret: Option<True> = .None
+    /// Nothing follows from it for the agent: Done, or No to a question, is the end of it.
+    @jsonx.Json(omit: true) pub ends: Option<True> = .None
     /// The card it only asks to have answered: that card stands in its place.
     @jsonx.Json(omit: true) pub card: Option<LeftOpenCard> = .None
 }

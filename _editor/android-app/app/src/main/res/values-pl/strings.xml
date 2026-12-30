@@ -344,6 +344,7 @@
     <string name="chat_chat_left_open_no">Nie</string>
     <string name="chat_chat_left_open_you_decide">Ty zdecyduj</string>
     <string name="chat_chat_left_open_done">Zrobione</string>
+    <string name="chat_chat_left_open_done_go_on">Zrobione, działaj dalej</string>
     <string name="chat_chat_left_open_you_do_it">Ty to zrób</string>
     <string name="chat_chat_left_open_do_it">Zrób to</string>
     <string name="chat_chat_left_open_do_all">Zrób wszystko</string>

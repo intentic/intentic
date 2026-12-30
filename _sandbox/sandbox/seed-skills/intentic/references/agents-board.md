@@ -75,7 +75,9 @@ A finished turn's closing words are read for what they ask. A question, or a ste
 **Attention** with those words on it. What the agent left or offered and nobody waits for keeps the card in **Finished**
 with a count in its corner. The line over the chat's composer goes through the questions one at a time: **Yes**, **No**
 or **You decide**, or the owner's own words typed into the composer. Once each has its answer, **Send N answers** sends
-them all as one message, and says there what the agent **Could also do**. Offers with no question beside them show the
+them all as one message, and says there what the agent **Could also do**. **Done** on a step nothing follows from, **No** to
+an offer and **Skip** send nothing and start no turn: the thing comes off the card at the press, and the agent's next turn
+is told. Where the agent waits for the step, the press reads **Done, go on**. Offers with no question beside them show the
 first, with **Skip all** and **Do all**. The count at the line's end (**1/3**, **+2**) opens **Needs you**, everything
 this chat waits on its reader for in one list: the cards, what the last reply asked, and a card of another chat that reply
 asked them to answer, which is answered right there. There a question can be answered in any order or changed, and **Do

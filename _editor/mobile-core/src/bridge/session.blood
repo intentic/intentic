@@ -77,6 +77,8 @@ pub struct LeftItem {
     pub kind: LeftKind
     /// Its own-words field opens as a secret's, for a reader who may give one.
     pub secret: bool
+    /// Done, or No to a question, ends it: the agent has nothing to do about it, so by itself it sends no message.
+    pub ends: bool
 }
 
 /// What an item wants of the person, which says the answers one press gives.

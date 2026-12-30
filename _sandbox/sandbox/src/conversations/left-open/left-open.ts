@@ -1,5 +1,5 @@
 import { oneLine } from "@intentic/base/one-line";
-import { type AgentSetAsideLeftOpen, type LeftOpen, type LeftOpenCard, leftOpenAnswerIsErrand, leftOpenAsks, leftOpenAsksChoice, leftOpenForYou, type LeftOpenItem, type LeftOpenPick } from "@intentic/sandbox-contract/schemas/agents";
+import { type AgentSetAsideLeftOpen, type LeftOpen, type LeftOpenCard, leftOpenAnswerIsErrand, leftOpenAsks, leftOpenAsksChoice, leftOpenForYou, type LeftOpenItem, type LeftOpenPick, leftOpenSettles } from "@intentic/sandbox-contract/schemas/agents";
 import { spokenByPerson } from "@intentic/sandbox-contract/schemas/speaker";
 import type { Logger } from "pino";
 import type { DomainEventMap } from "../../seams/domain-events.js";
@@ -80,6 +80,15 @@ import {
    A SECRET IS GIVEN, NEVER TYPED (2026-12-28). "Provide sudo password" stood with a text field, whose words go out as a chat
    message. An item that takes one says so (`secret`), and its field gives the value to the store and writes only the reference.
 
+   AN ANSWER NOTHING FOLLOWS FROM OPENS NO TURN (2026-12-30, a-tracked-check-my9trkas1g). Every answer but Skip was a message,
+   so "Turn on phone notifications → Done." was a turn that looked whether they were on. Of the seven messages with a Done in
+   the conversations read, four held nothing else: 1 to 5 minutes and $0.18 to $0.53 each, to be told "your publish worked".
+   But "Plug the phone in → Done." is what the agent waits for. The reply says which it is, so the job writes what the agent
+   does next behind each step, and behind each yes-or-no question what it does after a no, and "nothing" there is `ends`.
+   Kinds of their own for the two (`last`, `extra`) were tried on 60 closings first: the model that does this job wrote none
+   of some 30 offers as one. Asked this way it was right on all but the odd one, which goes as a message still. The agent is
+   told with its next turn, whatever starts it (answered-note.ts), or it would ask again.
+
    A CARD IS SHOWN, NOT RETOLD (2026-12-28). "Answer fawn-8r92's approval card" was a row with Done and You do it beside it, while
    the card stood in another chat. The job is told which cards wait (`cards`): one this conversation raised is in its chat
    already, so the item goes, and one of another conversation the reply names is kept as that card (`card`), off the list once
@@ -138,8 +147,11 @@ const KINDS = {
 type SortedKind = keyof typeof KINDS;
 const isKind = (word: string | undefined): word is SortedKind => word !== undefined && Object.hasOwn(KINDS, word);
 
-/** An item and what kind it is, or the number an earlier one that still stands, or a card that waits, was listed under. */
-export type SortedItem = { readonly kind: SortedKind; readonly text: string } | { readonly kept: number } | { readonly card: number };
+/**
+ * An item and what kind it is, with `ends` where the agent does nothing after its answer, or the number an earlier one that still
+ * stands, or a card that waits, was listed under.
+ */
+export type SortedItem = { readonly kind: SortedKind; readonly text: string; readonly ends?: true } | { readonly kept: number } | { readonly card: number };
 /** What is still open; `none` when the reply says nothing is. */
 export type Sorted = readonly SortedItem[] | "none";
 
@@ -148,6 +160,11 @@ const SORTED_LINE = /^\s*(?:[-*•]|\d+[.)])?\s*\**(yesno|ask|secret|owner|work|
 const NUMBERS = /^\W*(\d+(?:(?:\s*,\s*|\s+(?:and|&)\s+)\d+)*)(?!\d)/u;
 
 const EMPTY = /^\W*(?:none|nothing|n\/a)\W*$/iu;
+// What the agent does next, at the end of a question or a step: "Turn on notifications => nothing".
+const AFTER = /\s*=>\s*((?:(?!=>).)*)$/u;
+const NOTHING = /^\W*(?:(?:does )?nothing|none|n\/a)\b/iu;
+// How a no that changes nothing is written as well: "=> leaves the header as it is".
+const AS_IT_IS = /^\W*(?:leaves|keeps|makes no changes?)\b/iu;
 
 export const SORT_ANSWER = {
     what: `a list of what is still open`,
@@ -166,7 +183,14 @@ export const SORT_ANSWER = {
                 const numbers = (NUMBERS.exec(text)?.[1]?.match(/\d+/gu) ?? [text]).map(Number);
                 return numbers.map((number) => (kind === `kept` ? { kept: number } : { card: number }));
             }
-            return isKind(kind) ? [{ kind, text }] : [];
+            if (!isKind(kind)) {
+                return [];
+            }
+            const after = AFTER.exec(text);
+            const next = after?.[1] ?? ``;
+            const item = { kind, text: after === null ? text : text.slice(0, after.index) };
+            const ends = kind === `yesno` ? NOTHING.test(next) || AS_IT_IS.test(next) : kind === `owner` && NOTHING.test(next);
+            return [ends ? { ...item, ends } : item];
         });
         // Small models fill in every kind ("work: None"); a list of nothing else says nothing is open.
         const named = listed.filter((item) => {
@@ -197,19 +221,20 @@ const PICKED = {
     do: `do it`,
     skip: `not needed`,
 } as const satisfies Record<LeftOpenPick, string>;
-const answerWords = ({ text, pick, words }: LeftOpenAnswered): string =>
+/** An answer as a model is told it, a line of a list. */
+export const answerWords = ({ text, pick, words }: LeftOpenAnswered): string =>
     `- ${text} → ${[pick === undefined ? `` : PICKED[pick], words ?? ``].filter((part) => part !== ``).join(`. `) || `answered or turned down`}`;
 
 export const sortPrompt = ({ closing, earlier, goesOn, said, answers = [], asked = [], cards = [] }: SortAsk): string =>
     [
         `A coding agent ended a turn with the reply below. List what is left for its reader to answer, do or ask for, one item per line, each as one of:`,
-        `yesno: <question> a question the reply itself asks the reader that yes or no answers ("Should I…?", "Can I…?"), written as that question`,
+        `yesno: <question> => <what the agent does after a no>   a question the reply itself asks the reader that yes or no answers ("Should I…?", "Can I…?"), written as that question. A no that only leaves things as they are is "nothing": "Should I also clear the caches? => nothing", but "Do you still use the old runner? => removes it"`,
         `ask: <question>   a question, choice or decision it leaves to the reader that yes or no does not answer, written as a question that names the choices`,
         `secret: <item>    a password, key, token or code it asks the reader to give it now, naming what it opens`,
-        `owner: <item>     something it asks the reader to do now that only their own hands can: sign in, pay, press or try something on their own device. Never a decision, a look it only says nobody has had, nor what it only advises, says would help or puts under an "if": those are work`,
+        `owner: <item> => <the agent's own next step once the reader has done it>   something it asks the reader to do now that only their own hands can: sign in, pay, press or try something on their own device. Never a decision, a look it only says nobody has had, nor what it only advises, says would help or puts under an "if": those are work. The next step is what the agent itself then does, never what the reader's step brings about, and "nothing" where the reply names none: "Turn on notifications in the app => nothing", "Switch the nightly job to automatic => nothing", but "Plug the phone in => installs the app", "Tell me when the parcel arrives => closes the order"`,
         `work: <item>      something more it will not do unless told and has no question about: an offer in passing, also one worded as a question ("I can also…", "Want me to also…?"), advice, work it left out, or a bug or wrong text it found and left as it is, whoever caused it. Where it says what that needs from the reader (a password, a restart), so does the item`,
         `plan: <item>      something it is doing, has queued or says comes next or later: its own steps, and what its subagents are at or will be`,
-        `ship: <item>      its finished work still to commit, land, merge, push, deploy, release, update, rebuild or restart, whoever does it, and asking whether to`,
+        `ship: <item>      its finished work still to accept, commit, land, merge, push, deploy, release, update, rebuild or restart, whoever does it, and asking whether to`,
         `check: <item>     a check, test or look it did not do, on the reader's own device too, a check that was failing already, a limit it only mentions`,
         ...(earlier.length === 0
             ? []
@@ -271,11 +296,14 @@ const itemsOf = (listed: readonly Candidate[], closed?: (item: Candidate) => boo
         if (items.has(id)) {
             continue;
         }
+        const { ends, ...rest } = item;
+        const secret = item.card === undefined && item.asks !== `yes-no` && asksForSecret(item.text, item.kind === `work`);
         const candidate: LeftOpenItem = {
             id,
-            ...item,
+            ...rest,
             ...(item.asks === `open` && asksYesNo(item.text) ? { asks: `yes-no` } : {}),
-            ...(item.card === undefined && item.asks !== `yes-no` && asksForSecret(item.text, item.kind === `work`) ? { secret: true } : {}),
+            // What is handed over is for the agent to use.
+            ...(secret ? { secret: true } : opt("ends", ends)),
         };
         if (!closed?.(candidate)) {
             items.set(id, candidate);
@@ -292,14 +320,14 @@ const cardItem = (card: WaitingCard | undefined): Omit<LeftOpenItem, "id"> | und
 
 // How a sorted item is kept, undefined for one that is not. A decision a model filed as an errand is still a question, and
 // one that is only the answering of a card that waits is that card.
-const writtenDown = ({ kind, text }: Extract<SortedItem, { readonly kind: SortedKind }>, cards: readonly WaitingCard[]): Omit<LeftOpenItem, "id"> | undefined => {
+const writtenDown = ({ kind, text, ends }: Extract<SortedItem, { readonly kind: SortedKind }>, cards: readonly WaitingCard[]): Omit<LeftOpenItem, "id"> | undefined => {
     const asksAnswer = kind === `owner` || kind === `ask` || kind === `yesno`;
     const named = asksAnswer ? namesCard(text, cards.map(({ words }) => words)) : undefined;
     if (named !== undefined) {
         return cardItem(cards[named]);
     }
     const as = (kind === `owner` || kind === `ask`) && leftOpenAnswerIsErrand(text) ? KINDS.owner : kind === `owner` && leftOpenAsksChoice(text) ? KINDS.ask : KINDS[kind];
-    return as === undefined || onlyShips(text) ? undefined : { text, ...as };
+    return as === undefined || onlyShips(text) ? undefined : { text, ...as, ...opt("ends", as === KINDS.ask ? undefined : ends) };
 };
 
 /**
@@ -435,16 +463,20 @@ const setAside = (held: LeftOpen | undefined, items?: readonly string[]): LeftOp
 const remembered = (held: readonly LeftOpenAnswered[] | undefined, given: readonly LeftOpenAnswered[]): LeftOpenAnswered[] =>
     [...(held ?? []).filter(({ text }) => !given.some((answer) => answer.text === text)), ...given].slice(-ANSWERS_KEPT);
 
-/** A person's answer to what was left open, "not needed" among them: the items taken off, and how each was answered remembered. */
-export const answered = (held: LeftOpenHeld, { items, answers }: Omit<AgentSetAsideLeftOpen, "id">): LeftOpenHeld => {
+/**
+ * A person's answer to what was left open, "not needed" among them: the items taken off, and how each was answered remembered,
+ * with when for one that settles by itself, which no message says (answered-note.ts).
+ */
+export const answered = (held: LeftOpenHeld, { items, answers }: Omit<AgentSetAsideLeftOpen, "id">, at: number): LeftOpenHeld => {
     const leftOpen = setAside(held.leftOpen, items);
     const off = held.leftOpen?.items.filter(({ id }) => !leftOpen?.items.some((item) => item.id === id)) ?? [];
     if (off.length === 0) {
         return held;
     }
-    const given = off.map(({ id, text }): LeftOpenAnswered => {
-        const { pick, words = `` } = answers?.[id] ?? {};
-        return { text, ...opt("pick", pick), ...opt("words", words.trim() === `` ? undefined : oneLine(words, ANSWER_CHARS)) };
+    const given = off.map((item): LeftOpenAnswered => {
+        const { pick, words = `` } = answers?.[item.id] ?? {};
+        const answer = { text: item.text, ...opt("pick", pick), ...opt("words", words.trim() === `` ? undefined : oneLine(words, ANSWER_CHARS)) };
+        return leftOpenSettles(item, answer) ? { ...answer, at } : answer;
     });
     return { leftOpen, leftOpenAnswered: remembered(held.leftOpenAnswered, given) };
 };

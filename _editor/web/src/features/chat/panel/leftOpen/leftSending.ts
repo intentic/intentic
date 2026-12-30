@@ -12,6 +12,7 @@ import {
     type GivenAnswer,
     isAnswered,
     isOffer,
+    isSettled,
     isSkipped,
     type LeftAnswer,
     leftAnswer,
@@ -45,7 +46,8 @@ export const useLeftSending = (reads: () => boolean, answeredHere: () => void) =
     const given = computed(() => items.value.map((item): GivenAnswer => ({ item, answer: leftAnswer(id.value, item) })));
     const answered = computed(() => given.value.filter(({ answer }) => isAnswered(answer)));
     const sendsFile = computed(() => given.value.some(({ answer }) => uploading(answer.files ?? [])));
-    const onlySkips = computed(() => answered.value.length > 0 && answered.value.every(isSkipped));
+    // Nothing in them for the agent, so the press over them sends nothing.
+    const onlySettled = computed(() => answered.value.length > 0 && answered.value.every(isSettled));
 
     // Off the record with the answer it got, which the sandbox keeps: the next reply goes on mentioning what was turned
     // down, and read without it that was asked again.
@@ -60,13 +62,13 @@ export const useLeftSending = (reads: () => boolean, answeredHere: () => void) =
     };
 
     // What a send takes off the record, before the message goes: from then on a turn streams here, and nothing is held
-    // (useLeftOpen). What is skipped goes whatever becomes of the message. An offer taken up stays on it, since the next
+    // (useLeftOpen). What settles by itself goes whatever becomes of the message. An offer taken up stays on it, since the next
     // closing reads the selection from the message that actually ran. A question drafted into the box (`written`) waits too.
     const spend = (from: readonly GivenAnswer[], written: boolean): { readonly text: string; readonly files: readonly PendingAttachment[] } => {
         const text = answersMessage(from) ?? ``;
         const sent = from.filter(({ answer }) => isAnswered(answer));
         const files = sent.flatMap(({ answer }) => answer.files ?? []).filter(({ status }) => status === `done`);
-        setAside(sent.filter((one) => isSkipped(one) || (!isOffer(one.item) && !written)));
+        setAside(sent.filter((one) => isSettled(one) || (!isOffer(one.item) && !written)));
         if (text !== `` && !written) {
             forgetLeftAnswers(
                 id.value,
@@ -130,8 +132,8 @@ export const useLeftSending = (reads: () => boolean, answeredHere: () => void) =
             return doLabel(t(`chat.chatLeftOpen.doAll`));
         }
         const count = Math.max(answered.value.length, 1);
-        if (onlySkips.value) {
-            return t(`chat.chatLeftOpen.skipCount`, { count });
+        if (onlySettled.value) {
+            return answered.value.every(isSkipped) ? t(`chat.chatLeftOpen.skipCount`, { count }) : t(`chat.chatLeftOpen.done`);
         }
         // Offers aren't part of the question counter beside this press.
         return sendLabel(answered.value.some(({ item }) => isOffer(item)) ? t(`ui.action.send`) : t(`chat.chatLeftOpen.send`, { count }, count));
@@ -149,8 +151,8 @@ export const useLeftSending = (reads: () => boolean, answeredHere: () => void) =
         takesAll,
         sendWords,
         /** The glyph of a send that does not go now, and why. */
-        icon: computed(() => (onlySkips.value ? undefined : icon.value)),
-        hint: computed(() => (onlySkips.value ? undefined : hint.value)),
+        icon: computed(() => (onlySettled.value ? undefined : icon.value)),
+        hint: computed(() => (onlySettled.value ? undefined : hint.value)),
         doLabel,
         sendLabel,
         /** Whether an answer may be a secret here, and why the last one given could not be stored. */
@@ -162,6 +164,13 @@ export const useLeftSending = (reads: () => boolean, answeredHere: () => void) =
         /** Sends the answer to one item alone, there and then. */
         reply: (item: LeftOpenItem, answer: LeftAnswer): void => void send([{ item, answer }]),
         skip: (from: readonly LeftOpenItem[]): void => setAside(from.map(skipOf)),
+        /** Once no question is left that the agent has to hear about, they come off the record there and then. */
+        settle: (): void => {
+            const questions = given.value.filter(({ item }) => !isOffer(item));
+            if (questions.every(isSettled)) {
+                setAside(questions);
+            }
+        },
         /** Sends every answer there is, or takes every offer while none is picked; whether it went. */
         sendAll: async (): Promise<boolean> => {
             if (takesAll.value) {

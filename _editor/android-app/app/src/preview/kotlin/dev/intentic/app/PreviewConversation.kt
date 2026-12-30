@@ -173,14 +173,14 @@ class PreviewConversation : ConversationActivity() {
 
     // What the last reply left (`--es left one|open|errand|secret|offers|several`), said as long as real ones are.
     private fun leftOver(which: String): LeftOver {
-        val one = LeftItem("q1", "Should the retired rows be deleted for good after 90 days, or kept for the audit log?", LeftKind.YesNo, secret = false)
-        val open = LeftItem("q2", "Which customers should get the new export first?", LeftKind.Open, secret = false)
-        val errand = LeftItem("q3", "Sign in to the staging database once, so the nightly check can read it.", LeftKind.Errand, secret = false)
-        val secret = LeftItem("q4", "The sudo password of the build machine, to install the new compiler.", LeftKind.Secret, secret = true)
+        val one = LeftItem("q1", "Should the retired rows be deleted for good after 90 days, or kept for the audit log?", LeftKind.YesNo, secret = false, ends = false)
+        val open = LeftItem("q2", "Which customers should get the new export first?", LeftKind.Open, secret = false, ends = false)
+        val errand = LeftItem("q3", "Sign in to the staging database once, so the nightly check can read it.", LeftKind.Errand, secret = false, ends = false)
+        val secret = LeftItem("q4", "The sudo password of the build machine, to install the new compiler.", LeftKind.Secret, secret = true, ends = false)
         val offers = listOf(
-            LeftItem("o1", "Move the remaining three callers of `allUsers()` over to `liveUsers()`.", LeftKind.Offer, secret = false),
-            LeftItem("o2", "Add an index on `deleted_at`, which the nightly export would use.", LeftKind.Offer, secret = false),
-            LeftItem("o3", "Publish the package, which needs the registry's token.", LeftKind.Offer, secret = true),
+            LeftItem("o1", "Move the remaining three callers of `allUsers()` over to `liveUsers()`.", LeftKind.Offer, secret = false, ends = false),
+            LeftItem("o2", "Add an index on `deleted_at`, which the nightly export would use.", LeftKind.Offer, secret = false, ends = false),
+            LeftItem("o3", "Publish the package, which needs the registry's token.", LeftKind.Offer, secret = true, ends = false),
         )
         return LeftOver("run-$which", when (which) {
             "one" -> listOf(one)

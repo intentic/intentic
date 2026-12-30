@@ -20,6 +20,8 @@ const SIGN: LeftOpenItem = { id: `q3`, kind: `owner`, text: `Sign in to the regi
 const EXCEL: LeftOpenItem = { id: `w1`, kind: `work`, text: `Stream the Excel export` };
 const PROGRESS: LeftOpenItem = { id: `w2`, kind: `work`, text: `Show progress` };
 const SUDO: LeftOpenItem = { id: `s1`, kind: `owner`, secret: true, text: `Give the sudo password for the worker` };
+const BELL: LeftOpenItem = { id: `e1`, kind: `owner`, ends: true, text: `Turn on notifications in the app` };
+const CACHE: LeftOpenItem = { id: `e2`, kind: `owner`, asks: `yes-no`, ends: true, text: `Should I also clear the caches?` };
 const APPROVAL: LeftOpenItem = { id: `q4`, kind: `owner`, asks: `open`, text: `answer fawn-8r92's approval card for deleting its leftover test files on jurek` };
 
 const card = ref<Partial<FleetAgent>>({});
@@ -144,7 +146,7 @@ const settled = async (): Promise<void> => {
 
 beforeEach(() => {
     setAsideLeftOpen.mockClear();
-    forgetLeftAnswers(`c1`, [DROP, WHICH, SIGN, EXCEL, PROGRESS, SUDO, APPROVAL]);
+    forgetLeftAnswers(`c1`, [DROP, WHICH, SIGN, EXCEL, PROGRESS, SUDO, BELL, CACHE, APPROVAL]);
     keepSecret.mockClear();
     localStorage.clear();
 });
@@ -283,6 +285,52 @@ describe(`with something asked`, () => {
         await pick(SIGN, `Skip`);
         await pressListed(`Skip 2`);
         expect([aside(), chat.draft.value]).toEqual([[[`q1`, `q3`]], ``]);
+    });
+
+    // 2026-12-30: "Done" to a step nothing followed from opened a turn that only looked whether it was.
+    it.each([
+        [BELL, `Done`, `done`],
+        [CACHE, `No`, `no`],
+    ] as const)(`takes $text off the record at "%s", with nothing sent`, async (item, label, pick) => {
+        const { chat, sent, answered, press } = draw([item], { servingState: { kind: `spent` } as AccountState });
+        await press(label);
+        expect(answered()).toEqual([{ [item.id]: { pick, words: `` } }]);
+        expect([sent(), chat.draft.value]).toEqual([[], ``]);
+    });
+
+    it(`says before the press that Done sends the agent on, where it waits for the step`, async () => {
+        const { sent, press, button } = draw([SIGN]);
+        expect(button(`Done`)).toBeUndefined();
+        await press(`Done, go on`);
+        expect(sent()).toEqual([`${SIGN.text}\n→ Done.`]);
+        const { press: agree, sent: said } = draw([CACHE]);
+        await agree(`Yes`);
+        expect(said().at(-1)).toBe(`${CACHE.text}\n→ Yes.`);
+    });
+
+    it(`settles several at the last press, leaving the offers, and sends them where one is for the agent`, async () => {
+        const quiet = draw([BELL, CACHE, EXCEL]);
+        await quiet.press(`Done`);
+        expect(quiet.aside()).toEqual([]);
+        await quiet.press(`No`);
+        expect([quiet.sent(), quiet.aside()]).toEqual([[], [[`e1`, `e2`]]]);
+        const told = draw([BELL, DROP]);
+        await told.press(`Done`);
+        await told.press(`No`);
+        await told.press(`Send 2 answers`);
+        expect(told.sent()).toEqual([`${BELL.text}\n→ Done.\n\n${DROP.text}\n→ No.`]);
+    });
+
+    it(`names the list's press for what it does with answers that only settle`, async () => {
+        const { sent, aside, open, pick, listed, element } = draw([BELL, CACHE, EXCEL]);
+        await open();
+        await pick(BELL, `Done`);
+        await pick(CACHE, `No`);
+        await pick(EXCEL, `Skip`);
+        expect(listed()).toMatch(/Done$/u);
+        [...element.querySelectorAll<HTMLElement>(`[data-left-open-list] button`)].at(-1)!.click();
+        await nextTick();
+        expect([sent(), aside()]).toEqual([[], [[`e1`, `e2`, `w1`]]]);
     });
 
     it(`lets an approval-card errand be handed back, rather than offering only You decide`, async () => {

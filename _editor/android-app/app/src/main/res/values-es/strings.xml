@@ -332,6 +332,7 @@
     <string name="chat_chat_left_open_no">No</string>
     <string name="chat_chat_left_open_you_decide">Decide tú</string>
     <string name="chat_chat_left_open_done">Hecho</string>
+    <string name="chat_chat_left_open_done_go_on">Hecho, sigue</string>
     <string name="chat_chat_left_open_you_do_it">Hazlo tú</string>
     <string name="chat_chat_left_open_do_it">Hacerlo</string>
     <string name="chat_chat_left_open_do_all">Hacer todo</string>

@@ -23,7 +23,7 @@ class DeckItemTest {
     private val land = DeckItem.Land(files = 7, added = 64, removed = 12, separate = false, words = Vocabulary.DEVELOPER)
 
     private fun left(vararg kinds: LeftKind) =
-        DeckItem.Left(LeftOver("run", kinds.mapIndexed { at, kind -> LeftItem("i$at", "", kind, secret = false) }), secrets = true)
+        DeckItem.Left(LeftOver("run", kinds.mapIndexed { at, kind -> LeftItem("i$at", "", kind, secret = false, ends = false) }), secrets = true)
 
     @Test
     fun whatParksTheTurnComesFirstAndWhatHoldsNothingUpLast() {

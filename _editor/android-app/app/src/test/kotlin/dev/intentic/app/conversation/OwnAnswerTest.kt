@@ -12,7 +12,7 @@ import org.junit.Test
 
 /** The reader's own answer: words, or a secret's value in their place, which never comes back as words. */
 class OwnAnswerTest {
-    private val item = LeftItem("i1", "The password of the build machine", LeftKind.Secret, secret = true)
+    private val item = LeftItem("i1", "The password of the build machine", LeftKind.Secret, secret = true, ends = false)
 
     @After
     fun forget() = LeftDrafts.forget("run")

@@ -781,7 +781,9 @@ data class LeftItem (
 	val text: String,
 	val kind: LeftKind,
 	/// Its own-words field opens as a secret's, for a reader who may give one.
-	val secret: Boolean
+	val secret: Boolean,
+	/// Done, or No to a question, ends it: the agent has nothing to do about it, so by itself it sends no message.
+	val ends: Boolean
 )
 
 /// What a reply asked of the person and offered to do besides (the web's `ChatLeftOpen`).

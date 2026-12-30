@@ -115,6 +115,51 @@ describe("as a turn settles", () => {
         ]);
     });
 
+    // 2026-12-30, a-tracked-check-my9trkas1g: "Done" to a step nothing followed from opened a turn that only checked it.
+    test("a step or a no that nothing follows from says so, and one the agent goes on from does not", async () => {
+        const { deps, recorded } = harness(conversationEntry(), [
+            { kind: "owner", text: "Turn on notifications in the phone app", ends: true },
+            { kind: "owner", text: "Plug the phone in so the build can be installed" },
+            { kind: "yesno", text: "Should I also clear the caches?", ends: true },
+            { kind: "yesno", text: "Should the release wait for the review?" },
+            { kind: "owner", text: "Decide which account the export uses", ends: true },
+            { kind: "owner", text: "Provide the sudo password for the build machine", ends: true },
+        ]);
+        await onRunSettled(deps, settledOf("Built it. Should I also clear the caches?"));
+        expect(recorded[0]?.items).toEqual([
+            { ...item("Turn on notifications in the phone app", "owner"), ends: true },
+            item("Plug the phone in so the build can be installed", "owner"),
+            { ...item("Should I also clear the caches?", "owner", "yes-no"), ends: true },
+            item("Should the release wait for the review?", "owner", "yes-no"),
+            // An answer and a value are what the agent waits for, whatever the model called them.
+            item("Decide which account the export uses", "owner", "open"),
+            { ...item("Provide the sudo password for the build machine", "owner"), secret: true },
+        ]);
+    });
+
+    test("what the agent does next is read off the end of a step or a question, and never kept in its words", () => {
+        const lines = [
+            "owner: Turn on notifications under More > Notifications => nothing",
+            "owner: Add the runner under Devices → Runners → Add runner => checks that it answers",
+            "yesno: Should I also clear the caches? => **Nothing**, they stay.",
+            "yesno: Should the header show it as live? => leaves the header as it is",
+            "yesno: Should I remove the icon? => makes no changes",
+            "yesno: Do you still use the old runner?=>removes it",
+            "owner: Sign in to the registry",
+            "work: Fold the other pages => nothing",
+        ];
+        expect(SORT_ANSWER.read(lines.join("\n"))).toEqual([
+            { kind: "owner", text: "Turn on notifications under More > Notifications", ends: true },
+            { kind: "owner", text: "Add the runner under Devices → Runners → Add runner" },
+            { kind: "yesno", text: "Should I also clear the caches?", ends: true },
+            { kind: "yesno", text: "Should the header show it as live?", ends: true },
+            { kind: "yesno", text: "Should I remove the icon?", ends: true },
+            { kind: "yesno", text: "Do you still use the old runner?" },
+            { kind: "owner", text: "Sign in to the registry" },
+            { kind: "work", text: "Fold the other pages" },
+        ]);
+    });
+
     // 2026-12-26, radio-d48f: both questions stood again under "Could also do", as the same two things to press Do it on.
     test("what a question already asks about is not offered beside it", async () => {
         const { deps, recorded } = harness(conversationEntry(), [
@@ -250,7 +295,7 @@ describe("what the reader has answered", () => {
     const RESTART = item("Can I restart everything on rog now to add the 80 GB?", "owner", "yes-no");
     const MENTIONED = "I cleared the caches.\n\n**Still open:** the extra 80 GB needs everything on rog to stop. Tell me when a restart suits you.";
     const after = (pick: "no" | "yes" | "skip", words?: string) =>
-        conversationEntry(answered({ leftOpen: { at: 1, run: "run-1", items: [RESTART] } }, { items: [RESTART.id], answers: { [RESTART.id]: { pick, ...(words === undefined ? {} : { words }) } } }) as Partial<PersistedAgent>);
+        conversationEntry(answered({ leftOpen: { at: 1, run: "run-1", items: [RESTART] } }, { items: [RESTART.id], answers: { [RESTART.id]: { pick, ...(words === undefined ? {} : { words }) } } }, 5) as Partial<PersistedAgent>);
     const AGAIN: Sorted = [{ kind: "ask", text: "When to restart everything on rog to add 80 GB" }, { kind: "work", text: "Remove the motion files" }];
     const left = async (entry: PersistedAgent, closing: string) => {
         const { deps, recorded, asked, held } = harness(entry, AGAIN);
@@ -357,13 +402,24 @@ describe("what the reader has answered", () => {
     });
 
     test("by an older editor, which says no answer, is remembered as dealt with", () => {
-        expect(answered({ leftOpen: { at: 1, run: "run-1", items: [RESTART] } }, {})).toEqual({ leftOpen: undefined, leftOpenAnswered: [{ text: RESTART.text }] });
+        expect(answered({ leftOpen: { at: 1, run: "run-1", items: [RESTART] } }, {}, 5)).toEqual({ leftOpen: undefined, leftOpenAnswered: [{ text: RESTART.text }] });
+    });
+
+    test("is dated where no message says it, for the next turn to be told", () => {
+        const bell = { ...item("Turn on notifications", "owner"), ends: true as const };
+        const held = { leftOpen: { at: 1, run: "r", items: [bell, item("Plug the phone in", "owner"), item("Add an index", "work")] } };
+        const answers = { [bell.id]: { pick: "done" }, [leftOpenId("Plug the phone in")]: { pick: "done" }, [leftOpenId("Add an index")]: { pick: "skip" } } as const;
+        expect(answered(held, { answers }, 5).leftOpenAnswered).toEqual([
+            { text: "Turn on notifications", pick: "done", at: 5 },
+            { text: "Plug the phone in", pick: "done" },
+            { text: "Add an index", pick: "skip", at: 5 },
+        ]);
     });
 
     test("keeps the last few, each once", () => {
         const many = Array.from({ length: 20 }, (_, index) => item(`Offer ${String(index)}`, "work"));
-        const once = answered({ leftOpen: { at: 1, run: "r", items: [RESTART, ...many] } }, {});
-        const twice = answered({ ...once, leftOpen: { at: 2, run: "r2", items: [many[19]!] } }, {});
+        const once = answered({ leftOpen: { at: 1, run: "r", items: [RESTART, ...many] } }, {}, 5);
+        const twice = answered({ ...once, leftOpen: { at: 2, run: "r2", items: [many[19]!] } }, {}, 6);
         expect(twice.leftOpenAnswered).toHaveLength(12);
         expect(twice.leftOpenAnswered?.at(-1)).toEqual({ text: "Offer 19" });
         expect(twice.leftOpenAnswered?.filter(({ text }) => text === "Offer 19")).toHaveLength(1);
@@ -523,7 +579,7 @@ describe("while the closing is read", () => {
     });
 
     test("an item answered meanwhile stays off", async () => {
-        const skipped = (held: LeftOpenHeld) => answered(held, { items: [before.items[1]!.id], answers: { [before.items[1]!.id]: { pick: "done" } } });
+        const skipped = (held: LeftOpenHeld) => answered(held, { items: [before.items[1]!.id], answers: { [before.items[1]!.id]: { pick: "done" } } }, 5);
         const { deps, recorded } = harness(conversationEntry({ leftOpen: before }), [{ kept: 1 }, { kept: 2 }], { meanwhile: skipped });
         await onRunSettled(deps, settledOf());
         expect(recorded[0]?.items).toEqual([before.items[0]!]);

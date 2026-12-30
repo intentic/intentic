@@ -36,6 +36,14 @@ export const LeftOpenItemSchema = z.object({
         .describe(
             "It takes a password, a key, a token or a code: on an `owner` item that is what it asks for, on `work` what the agent would need to do it. The value is given through needs.keepSecret and only its reference is written into the answer.",
         ),
+    // (2026-12-30) Of the "Done" messages of the week before, four of seven said nothing else, and each opened a turn that only
+    // looked whether the reader had really pressed what they said they had. The daemon's sort says where nothing follows.
+    ends: z
+        .literal(true)
+        .optional()
+        .describe(
+            "Nothing follows from it for the agent: `done` on a step, or `no` to a question, leaves it nothing to do. That answer alone takes the item off through agents.setAsideLeftOpen, with no message and no turn, and the conversation's next turn is told of it. Absent where the agent goes on from the answer, where nobody knows, and from a sandbox older than it.",
+        ),
     card: LeftOpenCardSchema.optional().describe("The card this item only asks to have answered, waiting in another conversation. Off the list once that card is answered."),
 });
 export type LeftOpenItem = z.infer<typeof LeftOpenItemSchema>;
@@ -70,6 +78,9 @@ export const LeftOpenAnswerSchema = z.object({
     words: z.string().optional().describe("What the person wrote beside it, or instead of it."),
 });
 export type LeftOpenAnswer = z.infer<typeof LeftOpenAnswerSchema>;
+/** Whether an answer leaves the agent nothing to do: it takes the item off by itself, and no turn is opened to say so. Words beside it are for the agent. */
+export const leftOpenSettles = ({ ends }: Pick<LeftOpenItem, "ends">, { pick, words = "" }: LeftOpenAnswer): boolean =>
+    pick === "skip" || (ends === true && (pick === "done" || pick === "no") && words.trim() === "");
 // What the message a card's answers go out in says under an item left without one (`chat.chatLeftOpen.noAnswerYet`), in each
 // language the editor speaks: the sandbox reads that message back, and these words are the card's, not the person's.
 export const LEFT_OPEN_NO_ANSWER: readonly string[] = ["No answer yet.", "Noch keine Antwort.", "Aún sin respuesta.", "Pas encore de réponse.", "Jeszcze bez odpowiedzi."];

@@ -945,7 +945,7 @@ export const busyFleet = (now: number): AgentSummary[] => [
         leftOpen: {
             at: now - minutes(31),
             run: `run_busy_mocks`,
-            items: [{ id: `open_busy_mocks`, kind: `owner`, asks: `yes-no`, text: `Should the recorded fixtures go too?` }],
+            items: [{ id: `open_busy_mocks`, kind: `owner`, asks: `yes-no`, ends: true, text: `Should the recorded fixtures go too?` }],
         },
     }),
     busyWorking(now, `cnv_busy_chips`, `Redesign the sandbox environment section with chips`, 12, `Edit`, `web/src/features/sandbox/EnvironmentSection.vue`),
@@ -1011,7 +1011,7 @@ export const busyFleet = (now: number): AgentSummary[] => [
             items: [
                 { id: `open_invites_expire`, kind: `owner`, asks: `yes-no`, text: `Should invites that expired before this change be resendable too?` },
                 { id: `open_invites_limit`, kind: `owner`, asks: `open`, text: `How many times may one invite be sent again before it is blocked?` },
-                { id: `open_invites_sender`, kind: `owner`, text: `Verify the sender address mail@acme.dev at the mail provider.` },
+                { id: `open_invites_sender`, kind: `owner`, ends: true, text: `Verify the sender address mail@acme.dev at the mail provider.` },
                 { id: `open_invites_key`, kind: `owner`, secret: true, text: `Give the API key of the mail provider's acme-mail account.` },
                 { id: `open_invites_ssh`, kind: `owner`, text: `Connect SSH for staging.acme.dev`, card: { conversationId: AWAITING_AGENT_ID, need: `need-3m9xd` } },
                 { id: `open_invites_docs`, kind: `work`, text: `Describe the resend button in the admin guide.` },

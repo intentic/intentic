@@ -161,10 +161,19 @@ const SHIPS = [
     /^(?:rebuild|restart|update)(?:ing)? (?:(?:and|or) \w+ )?(?:the |your )?(?:sandbox|daemon|editor|app|image)(?:$| (?:so|to|for)\b)/iu,
     /^(?:nothing|none of (?:it|this)|it|this|all of (?:it|this))\b.{0,20}\b(?:committed|landed|landing|deployed|pushed|merged|released)\b/iu,
 ] as const;
+// The press that lands it, on a card that stands in the chat with it: "Press Accept on this conversation's card so the finished work
+// can land" stayed asked after the press, and was answered Done as well (a-tracked-check-my8ebpn3d). What it is for may follow.
+const PRESSES_LAND =
+    /^(?:please |to )?(?:press|click|tap|hit|use) (?:the )?(?:accept|land(?: now)?)(?: button)?(?: (?:on|in|for|under) [^,;:.!?]*\b(?:cards?|line|chat|conversation|board|branch|work)\b[^,;:.!?]*)?[.!]?$|^accept (?:the|this|its) [^.;!?]*\b(?:changes?|work|fix(?:es)?|branch)\b[^.;!?]*\bcards?\b[^.;!?]*[.!]?$/iu;
+const SO_IT_LANDS = /,? (?:so (?:that )?[^.;!?]*\b(?:land|lands|go in|goes in|merge|merges|reach(?:es)? main)\b|to (?:land|accept|merge)\b)[^.;!?]*(?=[.!]?$)/iu;
 const CONDITION = /\b(?:before|unless|if|whether|by hand|manually|conflicts?|breaking|into one)\b|[.!?]\s+\S/iu;
+const pressesLand = (text: string): boolean => {
+    const press = text.replaceAll(/["“”*]| \([^)]*\)/gu, ``).trim().replace(SO_IT_LANDS, ``);
+    return PRESSES_LAND.test(press) && !CONDITION.test(press);
+};
 
 /** Whether an item says only that finished work is yet to be landed, committed or deployed. */
-export const onlyShips = (text: string): boolean => SHIPS_ASKED.test(text.trim()) || (!CONDITION.test(text) && SHIPS.some((form) => form.test(text.trim())));
+export const onlyShips = (text: string): boolean => SHIPS_ASKED.test(text.trim()) || pressesLand(text) || (!CONDITION.test(text) && SHIPS.some((form) => form.test(text.trim())));
 
 // A question yes or no answers, by its words: one that opens on its verb ("Should I…", "Can I…"; Polish asks with "czy"),
 // or an English order put as a question ("Remove the other three too?"). One that names alternatives, or asks what, which

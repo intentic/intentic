@@ -320,6 +320,7 @@
     <string name="chat_chat_left_open_no">No</string>
     <string name="chat_chat_left_open_you_decide">You decide</string>
     <string name="chat_chat_left_open_done">Done</string>
+    <string name="chat_chat_left_open_done_go_on">Done, go on</string>
     <string name="chat_chat_left_open_you_do_it">You do it</string>
     <string name="chat_chat_left_open_do_it">Do it</string>
     <string name="chat_chat_left_open_do_all">Do all</string>

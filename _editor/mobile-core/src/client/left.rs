@@ -35,6 +35,7 @@ pub(super) fn left_over(
                 text: item.text.clone(),
                 kind: kind_of(item, secret),
                 secret,
+                ends: item.ends.is_some(),
             }
         })
         .partition(|item| item.kind == LeftKind::Offer);
@@ -80,9 +81,17 @@ impl Given<'_> {
         self.pick.is_some() || !self.words.is_empty()
     }
 
-    /// Turned down: it comes off the record, and by itself is nothing to send a message about.
     fn is_skipped(&self) -> bool {
         self.pick == Some(LeftPick::Skip)
+    }
+
+    /// Answered with nothing for the agent to do about it: turned down, or what `ends` says. It comes off the record, and by
+    /// itself is nothing to send a message about. Words beside it are.
+    fn is_settled(&self) -> bool {
+        self.is_skipped()
+            || self.item.ends
+                && self.words.is_empty()
+                && matches!(self.pick, Some(LeftPick::Done | LeftPick::No))
     }
 
     fn is_offer(&self) -> bool {
@@ -178,12 +187,11 @@ pub(super) fn answered(agent: &str, left: &LeftOver, answers: &[LeftAnswer]) -> 
 }
 
 /// Each question with its answer under it, one still unanswered said to be, so the agent can ask again; then the offers
-/// to take up and the ones not to. An offer left alone is not named. `None` where all that was said is what is not
-/// needed.
+/// to take up and the ones not to. An offer left alone is not named. `None` where every answer settles by itself.
 fn message(given: &[Given]) -> Option<String> {
     if !given
         .iter()
-        .any(|one| one.is_answered() && !one.is_skipped())
+        .any(|one| one.is_answered() && !one.is_settled())
     {
         return None;
     }
