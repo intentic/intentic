@@ -51,7 +51,7 @@ const deps = (over: Partial<CapacityFeedDeps> = {}): CapacityFeedDeps =>
 test("a provider's capacity is every fact judged, each verdict, where an unnamed turn runs and when the clock changes it", async () => {
     const capacity = await providerCapacity(deps(), "claude", now, { placementOf: async () => "a", degradedOf: () => undefined });
     expect(capacity.accounts.map(({ account, label, state }) => ({ account, label, state }))).toEqual([
-        { account: "a", label: "Work", state: { kind: "ready", room: 60, renewsAt: later } },
+        { account: "a", label: "Work", state: { kind: "ready", room: 60, renewsAt: later, spend: "closing" } },
         { account: "b", label: "Home", state: { kind: "spent", reopensAt: soon } },
     ]);
     expect(capacity).toMatchObject({ provider: "claude", judgedAt: now, refusals: [refused], placement: "a", validUntil: soon * 1000 });
@@ -59,8 +59,8 @@ test("a provider's capacity is every fact judged, each verdict, where an unnamed
     // Judged again past the reset, the window and the refusal are both over.
     const after = await providerCapacity(deps(), "claude", soon * 1000 + 1, {});
     expect(after.accounts.map((account) => account.state)).toEqual([
-        { kind: "ready", room: 60, renewsAt: later },
-        { kind: "ready", room: 80, renewsAt: later },
+        { kind: "ready", room: 60, renewsAt: later, spend: "closing" },
+        { kind: "ready", room: 80, renewsAt: later, spend: "closing" },
     ]);
     expect(after.seq).toBeGreaterThan(capacity.seq);
     expect(after.validUntil).toBe(later * 1000);

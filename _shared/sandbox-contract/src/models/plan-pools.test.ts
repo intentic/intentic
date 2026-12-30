@@ -17,6 +17,7 @@ import {
     namedPeriod,
     NEARLY_OUT_ROOM,
     PLAN_GROUP,
+    PLENTY_LEFT,
     preferredAccount,
     readingHeadroom,
     refusalAppliesToModel,
@@ -29,6 +30,7 @@ import {
     type ServiceFacts,
     serviceState,
     serviceStates,
+    type Spend,
     stampedRefusal,
     uncoveredModels,
     usageAt,
@@ -70,7 +72,7 @@ const at = (measuredAt: number, ...meters: MeterSpec[]): AccountUsage => ({ grou
 const usage = (...meters: MeterSpec[]): AccountUsage => at(0, ...meters);
 const refusal = (over: Partial<ProviderRefusal> = {}): ProviderRefusal => ({ kind: "limit", at: 1_000, message: "no.", ...over });
 
-const ready = (room: number, renewsAt?: number): AccountState => ({ kind: "ready", room, ...(renewsAt === undefined ? {} : { renewsAt }) });
+const ready = (room: number, renewsAt?: number, spend?: Spend): AccountState => ({ kind: "ready", room, ...(renewsAt === undefined ? {} : { renewsAt }), ...(spend === undefined ? {} : { spend }) });
 const spent = (reopensAt?: number, named?: string): AccountState => ({ kind: "spent", ...(reopensAt === undefined ? {} : { reopensAt }), ...(named === undefined ? {} : { pool: named }) });
 const RECONNECT: AccountState = { kind: "blocked", fix: "reconnect", reason: "no." };
 // The verdict on one account `a`, and what a refusal is judged to be over it.
@@ -100,14 +102,14 @@ describe("which pool gates a model", () => {
         expect(scopedWindow(reading, astra)?.id).toBe(group.id);
         expect(stateOf(reading, [], astra.id)).toEqual(spent(1_000, name));
         for (const id of ["gpt-6.2-sol", "gpt-6-luna", "gpt-7.1-astra", "gpt-6.3-astral"]) {
-            expect(stateOf(reading, [], id)).toEqual(ready(76, 9_000));
+            expect(stateOf(reading, [], id)).toEqual(ready(76, 9_000, "closing"));
         }
         expect(gatesModel({ models: ["gpt-6.2-astra"] }, astra)).toBe(false);
-        expect(stateOf(reading, [], astra.id, 1_000_000)).toEqual(ready(76, 9_000));
+        expect(stateOf(reading, [], astra.id, 1_000_000)).toEqual(ready(76, 9_000, "closing"));
         // Older snapshots carried the restriction even after the plan reopened early.
         const carried = usage(week(24, 9_000), { ...restriction, missingSince: 5 });
         expect(windowsOf(usageAt(carried, SOON)).map((window) => window.id)).toEqual(["plan:7d"]);
-        expect(stateOf(carried, [], astra.id)).toEqual(ready(76, 9_000));
+        expect(stateOf(carried, [], astra.id)).toEqual(ready(76, 9_000, "closing"));
     });
 
     test.each([
@@ -218,8 +220,8 @@ describe("how long a window runs, and when it is over", () => {
         const held = at(read, fiveHours(100, reset), week(40, reset + 4 * DAY));
         const refused = refusal({ at: read + 60_000, resetsAt: reset });
         const after = (reset + 5 * 60) * 1000;
-        expect(stateOf(held, [refused], undefined, after)).toEqual(ready(60, reset + 4 * DAY));
-        expect(stateOf(usageAt(held, after), [refused], undefined, after)).toEqual(ready(60, reset + 4 * DAY));
+        expect(stateOf(held, [refused], undefined, after)).toEqual(ready(60, reset + 4 * DAY, "paced"));
+        expect(stateOf(usageAt(held, after), [refused], undefined, after)).toEqual(ready(60, reset + 4 * DAY, "paced"));
         expect(stateOf(held, [refused], undefined, reset * 1000 - 1000)).toEqual(spent(reset));
         expect(stateOf(at(read, fiveHours(100, reset)), [], undefined, after)).toEqual({ kind: "unknown" });
     });
@@ -260,7 +262,7 @@ test("a revoked sign-in outranks a lost seat, which outranks a bench, whatever t
     expect(judged({ cooling: { until: 2_000 } })).toMatchObject({ kind: "blocked", fix: "wait", until: 2_000 });
     // Neither waiting nor reconnecting lifts one its owner must verify, so the row carries the page.
     expect(judged({ cooling: { reason: "Verify.", verify: "https://accounts.google.com/v" } })).toEqual({ kind: "blocked", fix: "verify", reason: "Verify.", url: "https://accounts.google.com/v" });
-    expect(judged({ cooling: { until: 999 } })).toEqual(ready(100));
+    expect(judged({ cooling: { until: 999 } })).toEqual(ready(100, undefined, "paced"));
     // 2026-10-17: a credential benched for thirty minutes, its five-hour window two hours from reopening, was re-run at
     // thirty minutes and refused again.
     expect(judged({ usage: at(500, fiveHours(100, 9_000)), cooling: { until: 2_000 } })).toMatchObject({ fix: "wait", until: 9_000 });
@@ -275,7 +277,7 @@ describe("a refusal on file", () => {
         expect(on({ kind: "auth" })).toEqual(RECONNECT);
         expect(on({ kind: "entitlement" })).toMatchObject({ kind: "blocked", fix: "admin" });
         expect(on({ model: "claude-haiku-4-5" }, "claude-haiku-4-5")).toEqual(spent());
-        expect(on({ model: "claude-opus-4-6" }, "claude-haiku-4-5")).toEqual(ready(70));
+        expect(on({ model: "claude-opus-4-6" }, "claude-haiku-4-5")).toEqual(ready(70, undefined, "paced"));
     });
 
     test("with no reading at all is a pool of its own, for its own model and no other's", () => {
@@ -340,7 +342,7 @@ describe("a refusal on file", () => {
         const [freeBefore, teamBefore] = read(filed - 1);
         const [freeSince, teamSince] = read(now - 7_000);
         expect(refusalVerdict(codex, [freeSince!, teamSince!], now)).toBe("answered");
-        expect(Object.fromEntries(serviceStates([freeBefore!, teamSince!], [codex], undefined, now))).toEqual({ free: spent(until), team: ready(100) });
+        expect(Object.fromEntries(serviceStates([freeBefore!, teamSince!], [codex], undefined, now))).toEqual({ free: spent(until), team: ready(100, undefined, "paced") });
         expect([now, until * 1000].map((instant) => refusalVerdict(codex, [freeBefore!, teamBefore!], instant))).toEqual(["standing", "answered"]);
     });
 
@@ -422,7 +424,7 @@ describe("a refusal naming no instant", () => {
         const lapsed = at(500, fiveHours(0, undefined, { lapsedAt: 10 }), week(40, 900));
         const filed = refusal({ account: "a", poolResetsAt: 10 });
         expect(stateOf(filling, [filed], undefined, 9_999)).toEqual(spent(10));
-        expect(stateOf(lapsed, [filed], undefined, 10_000)).toEqual(ready(60, 900));
+        expect(stateOf(lapsed, [filed], undefined, 10_000)).toEqual(ready(60, 900, "closing"));
         // Unstamped, it stands until a reading answers it.
         expect(verdict(refusal({ account: "a" }), filling, 9e12)).toBe("standing");
     });
@@ -436,7 +438,7 @@ describe("a refusal naming no instant", () => {
         const since = (used: number) => at((reset + 600) * 1000, fiveHours(4, reset + 18_000, ROUNDED), week(used, weekly, ROUNDED));
         expect(stateOf(since(100), [stamped], undefined, now)).toEqual(spent(weekly));
         expect(stateOf(since(60), [stamped], undefined, now)).toMatchObject(ready(40));
-        expect(stateOf(at(1_799_989_000_000, fiveHours(98, reset, ROUNDED), week(97, weekly, ROUNDED)), [stamped], undefined, now)).toEqual(ready(3, weekly));
+        expect(stateOf(at(1_799_989_000_000, fiveHours(98, reset, ROUNDED), week(97, weekly, ROUNDED)), [stamped], undefined, now)).toEqual(ready(3, weekly, "paced"));
     });
 
     // 2026-12-03: Google's summary stopped naming its Gemini pool, and that next reading brought a Gemini refusal its stamp
@@ -468,8 +470,8 @@ describe("the pool a refusal's instant belongs to", () => {
 
     test.each<[string, AccountUsage, ReturnType<typeof refusedInstant>, AccountState, AccountState]>([
         ["a published window's reset: that window's, for every model", since(instant + 60), "published", spent(instant), spent(instant)],
-        ["a window opened since, with room: renewed early, and over", since(renewal), "renewed", ready(64, renewal), ready(64, renewal)],
-        ["no window's reset: a pool of the refused model alone", since(elsewhere), "unpublished", spent(instant, "GPT 6.1 Sol"), ready(64, elsewhere)],
+        ["a window opened since, with room: renewed early, and over", since(renewal), "renewed", ready(64, renewal, "paced"), ready(64, renewal, "paced")],
+        ["no window's reset: a pool of the refused model alone", since(elsewhere), "unpublished", spent(instant, "GPT 6.1 Sol"), ready(64, elsewhere, "paced")],
         ["nothing read since: the pool the model spends", codex(filed - 1, elsewhere), "unjudged", spent(instant), spent(instant)],
     ])("unresolved, it is judged by a reading since: %s", (_name, reading, judged, onSol, onLuna) => {
         expect(refusedInstant(sol, reading)).toBe(judged);
@@ -483,7 +485,7 @@ describe("the pool a refusal's instant belongs to", () => {
         const claude = filing(fiveHours(20, filed / 1000 + HOUR), week(60, instant), week(100, instant, OPUS_SLICE));
         const opus = stampedRefusal({ ...sol, model: "claude-opus-5-5" }, claude);
         expect(opus.pool).toBe("plan:7d:opus");
-        expect(stateOf(claude[0]!.usage, [opus], "claude-haiku-5", filed)).toEqual(ready(40, instant));
+        expect(stateOf(claude[0]!.usage, [opus], "claude-haiku-5", filed)).toEqual(ready(40, instant, "paced"));
         expect(stateOf(claude[0]!.usage, [opus], "claude-opus-5-5", filed)).toEqual(spent(instant, "Opus"));
     });
 
@@ -508,10 +510,10 @@ describe("the pool a refusal's instant belongs to", () => {
         const [weekly, unpublished] = [{ ...sol, pool: "plan:7d" }, { ...sol, poolUnpublished: true as const }];
         // 40 minutes off: outside the half hour that names one reset, so unresolved it would be read as Sol's own.
         const moved = since(instant + 40 * 60);
-        expect([stateOf(moved, [sol], LUNA, now), stateOf(moved, [weekly], LUNA, now)]).toEqual([ready(64, instant + 40 * 60), spent(instant)]);
+        expect([stateOf(moved, [sol], LUNA, now), stateOf(moved, [weekly], LUNA, now)]).toEqual([ready(64, instant + 40 * 60, "paced"), spent(instant)]);
         // On the instant by chance: unresolved it would hold every model.
         const chance = since(instant + 60);
-        expect([stateOf(chance, [sol], LUNA, now), stateOf(chance, [unpublished], LUNA, now)]).toEqual([spent(instant), ready(64, instant + 60)]);
+        expect([stateOf(chance, [sol], LUNA, now), stateOf(chance, [unpublished], LUNA, now)]).toEqual([spent(instant), ready(64, instant + 60, "paced")]);
         expect(stateOf(chance, [unpublished], SOL, now)).toEqual(spent(instant, "GPT 6.1 Sol"));
     });
 
@@ -543,9 +545,9 @@ describe("the pool a refusal's instant belongs to", () => {
         const held = stampedRefusal(refusal({ account: "a", model: "claude-opus-5-6", resetsAt: reopens, at: refusedAt }), [{ account: "a", usage: claude(refusedAt - 15_000, 100, reopens) }]);
         const on = (reading: AccountUsage) => stateOf(reading, [held], "claude-opus-5-6", later);
         expect(held.pool).toBe("plan:5h");
-        expect(on(claude(later - 50_000, 0))).toEqual(ready(100, weekly));
+        expect(on(claude(later - 50_000, 0))).toEqual(ready(100, weekly, "closing"));
         // Claude counts a window from the ten minutes it opened in, so it can seem to open just before the refusal.
-        expect(on(claude(later - 5_000, 3, seconds("2026-12-25T07:00:00Z")))).toEqual(ready(97, weekly));
+        expect(on(claude(later - 5_000, 3, seconds("2026-12-25T07:00:00Z")))).toEqual(ready(97, weekly, "closing"));
         // Room in the very window refused, a reading from before, and use beside no reset, which is a reading that lost it.
         for (const reading of [claude(later - 5_000, 97, reopens), claude(refusedAt - 1, 0), claude(later - 5_000, 40)]) {
             expect(on(reading)).toEqual(spent(reopens));
@@ -656,6 +658,8 @@ describe("what a provider's accounts serve together", () => {
         expect(validUntil({}, [refusal({ account: "a", at: now - 1_000, resetsAt: s + 600 })])).toBe((s + 600) * 1000);
         expect(validUntil({ cooling: { until: s + 300 } })).toBe((s + 300) * 1000);
         expect(validUntil({}, [], { a: [now - FLAPPING_WINDOW_MS + 120_000] })).toBe(now + 120_000);
+        // 80% of a week left starts closing with 0.4 of it to go, an hour from here.
+        expect(validUntil({ usage: at(now - 60_000, week(20, s + 0.4 * WEEK + HOUR)) })).toBe((s + HOUR) * 1000);
         expect(validUntil({ usage: undefined }, [refusal({ resetsAt: s - 1 })])).toBeUndefined();
     });
 });
@@ -680,12 +684,39 @@ describe("which account an unnamed turn takes", () => {
         ["the one that renews first", { later: ready(70, now + 6 * DAY), sooner: ready(40, now + 10 * HOUR) }, ["sooner", "sooner"], []],
         ["not one nearly out, however soon it renews", { out: ready(NEARLY_OUT_ROOM, now + HOUR), later: ready(70, now + 6 * DAY) }, ["later", "later"], []],
         ["a known renewal over an unknown one", { unknown: ready(90), sooner: ready(40, now + 10 * HOUR) }, ["sooner", "sooner"], []],
+        // 2026-12-30: how each allowance stands outranks its reset, whatever their room (spend-order.ts).
+        ["one about to reset unspent, then a paced one, a weekly one and one whose five-hour window is short", { short: ready(40, now + HOUR, "short"), week: ready(90, now + 2 * HOUR), paced: ready(60, now + 3 * HOUR, "paced"), closing: ready(20, now + 4 * HOUR, "closing") }, ["closing", "closing"], []],
+        ["a weekly one before one whose five-hour window is short", { short: ready(40, now + HOUR, "short"), week: ready(27, now + 6 * DAY) }, ["week", "week"], []],
+        ["not one nearly out, however it stands", { out: ready(NEARLY_OUT_ROOM, now + HOUR, "closing"), short: ready(40, now + 6 * DAY, "short") }, ["short", "short"], []],
         ["the roomier of two renewing together", { less: ready(40, now + HOUR), more: ready(80, now + HOUR) }, ["more", "more"], []],
         // 2026-10-27: an account switched off, served for an evening with the most room, then switched off again.
         ["a steady one over a flapping one", { flapping: ready(90), steady: ready(5) }, ["steady", "steady"], ["flapping"]],
         ["a flapping one over a worse tier", { flapping: ready(90), UNREAD, line: ready(0) }, ["flapping", "flapping"], ["flapping"]],
     ])("%s", (_name, states, picks, flapping) => {
         expect(pick(states, flapping)).toEqual(picks);
+    });
+
+    // 2026-12-30: every new agent went to the account metered by the week alone, whose week reset eleven hours before the
+    // other's, while the other's five-hour windows reset unspent.
+    describe("between an account with a five-hour window and one metered by the week alone", () => {
+        const placed = (fiveHour: { used: number; week: number; renewsIn: number }, weekAlone: { used: number; renewsIn: number }) => {
+            const accounts: ServiceFacts[] = [
+                { account: "weekAlone", usage: at(now * 1000, week(weekAlone.used, now + weekAlone.renewsIn * HOUR)) },
+                { account: "fiveHour", usage: at(now * 1000, fiveHours(fiveHour.used, now + 2 * HOUR), week(fiveHour.week, now + fiveHour.renewsIn * HOUR)) },
+            ];
+            const states = serviceStates(accounts, [], { id: "claude-opus-5-6" }, now * 1000);
+            return preferredAccount(accounts.map(({ account }) => ({ account, state: states.get(account)! })))?.account;
+        };
+
+        test.each([
+            ["the five-hour one that day, though its week resets later", { used: 35, week: 30, renewsIn: 124 }, { used: 73, renewsIn: 113 }, "fiveHour"],
+            ["the five-hour one with days left on a week still mostly full", { used: 0, week: 0, renewsIn: 168 }, { used: 40, renewsIn: 100 }, "fiveHour"],
+            ["the weekly one once the five-hour window is past half", { used: 100 - PLENTY_LEFT + 1, week: 30, renewsIn: 60 }, { used: 73, renewsIn: 113 }, "weekAlone"],
+            ["the weekly one once what is left of it would reset unspent", { used: 0, week: 30, renewsIn: 124 }, { used: 73, renewsIn: 22 }, "weekAlone"],
+            ["the five-hour one again once the week is nearly spent before its reset", { used: 0, week: 30, renewsIn: 124 }, { used: 85, renewsIn: 22 }, "fiveHour"],
+        ])("takes %s", (_name, fiveHour, weekAlone, picked) => {
+            expect(placed(fiveHour, weekAlone)).toBe(picked);
+        });
     });
 
     test("an allowance renews when the longest pool the turn spends resets, never when a five-hour one does", () => {

@@ -46,7 +46,13 @@ export const AccountStateSchema = z.discriminatedUnion("kind", [
             .number()
             .optional()
             .describe(
-                "When the longest pool that gates the turn resets, in epoch seconds: the moment what is left of it goes unspent for good. Pickers take the account that renews soonest among those not nearly out, then the most room. Absent where no such pool publishes a reset.",
+                "When the longest pool that gates the turn resets, in epoch seconds: the moment what is left of it goes unspent for good. Between accounts alike in `spend` and not nearly out, pickers take the one that renews soonest, then the most room. Absent where no such pool publishes a reset.",
+            ),
+        spend: z
+            .enum(["closing", "paced", "short"])
+            .optional()
+            .describe(
+                "How the account stands in the order pickers spend accounts not nearly out in (models/verdict/spend-order.ts). `closing` first: so much is left of its longest pool that it resets unspent unless it is used now. Then `paced`: a pool that refills within the day (a five-hour one) has at least half left. Then absent: only longer pools, which keep. Last `short`: the pool that refills within the day has less than half left.",
             ),
     }),
     z.object({

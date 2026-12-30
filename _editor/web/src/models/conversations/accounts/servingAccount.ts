@@ -9,9 +9,9 @@ import type { DaemonPlacement } from "../../providers/capacity/daemonPlacement";
 
 /* ONE RULE FOR EVERY PROVIDER WHOSE ACCOUNTS A PERSON CAN PICK. Each runtime that holds its accounts' own credentials
    (Claude, Cursor, Devin, the minted keys, a vendor CLI's sign-ins) places a turn naming none by the daemon's one
-   placement (placement.ts unnamedPlacement, over preferredAccount): room (the allowance that renews first, unless nearly
+   placement (placement.ts unnamedPlacement, over preferredAccount): room (the allowance to spend first, unless nearly
    out), then unmeasured, then spent. Claude's pick also counts what already runs on each account, which this cannot see:
-   while children crowd the account renewing first, the turn may go on the next. So a daemon that answers where it would
+   while children crowd the account to spend first, the turn may go on the next. So a daemon that answers where it would
    place the turn (usage.placement, daemonPlacement.ts) is asked, and this rule only stands in for one that does not. A routed subscription is the
    translator's to balance, and the picker lists it read-only, never through here. Before 2026-10-29 only Claude and
    Cursor read that way here, so the composer read a spent first Devin account as where the turn ran, called the send

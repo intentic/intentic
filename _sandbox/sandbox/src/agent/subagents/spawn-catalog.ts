@@ -471,7 +471,7 @@ const modelsText = (models: readonly SpawnableModel[], now: number, named: numbe
 // sentence says what it does with it. Where nothing has measured what a child costs, the count is a guess, and the
 // sandbox measures one first (budget-planner.ts, 2026-12-14).
 const SHARED_POOL =
-    "Each figure is one account's, and subagents started together spend together. The sandbox places each subagent on the account whose allowance renews first among those that can carry it, and one the accounts cannot carry through their windows waits as pending and starts by itself when room is back. Where nothing has measured yet what a child costs of an allowance, the first child goes alone and the rest wait as pending until a reading shows what it spent.";
+    "Each figure is one account's, and subagents started together spend together. The sandbox picks the account each subagent runs on among those that can carry it, and one the accounts cannot carry through their windows waits as pending and starts by itself when room is back. Where nothing has measured yet what a child costs of an allowance, the first child goes alone and the rest wait as pending until a reading shows what it spent.";
 
 /** Every unmetered model and older release named rather than counted, for `agents providers --all`. */
 export interface CatalogTextOptions {

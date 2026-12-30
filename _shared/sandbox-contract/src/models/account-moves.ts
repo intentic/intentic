@@ -28,7 +28,7 @@ const refused = (state: AccountState): boolean => state.kind === "spent" || stat
 
 /**
  * The account a turn moves to among `others` (the account it leaves already left out). That is the best with proven room
- * (plan-pools.ts bestWithRoom: the first to renew unless nearly out, then the most room), else the steadiest unmeasured one where `readable` is false (the provider publishes no allowance) or every
+ * (plan-pools.ts bestWithRoom), else the steadiest unmeasured one where `readable` is false (the provider publishes no allowance) or every
  * account with a reading is refused. Ties keep the caller's order. Undefined: nowhere to go.
  */
 export const moveDestination = <T extends MovableAccount>(others: readonly T[], readable: boolean): T | undefined => {

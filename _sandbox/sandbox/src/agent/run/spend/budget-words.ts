@@ -77,7 +77,7 @@ export const budgetHeldWords = (claim: Extract<BudgetClaim, { readonly go: false
     const why = `no ${lane.provider} account carries one more ${lane.model} child through its allowance windows right now (${accounts}${beside})`;
     return moving
         ? `${why}. Send it again naming ${lane.provider} once one of the running ones ends, a reading shows room again, or the window that holds it reopens (\`agents providers\` says how many fit)`
-        : `it waits for room: ${why}. It starts by itself, on the account renewing first of those that can carry it, when one of the running ones ends, a reading shows room again, or the window that holds it reopens`;
+        : `it waits for room: ${why}. It starts by itself, on the first account that can carry it, when one of the running ones ends, a reading shows room again, or the window that holds it reopens`;
 };
 
 /** The same hold as facts, for the child's row to draw (subagent-wait.ts): the child it goes after where every account is
@@ -105,6 +105,19 @@ export const budgetWait = (claim: Extract<BudgetClaim, { readonly go: false }>, 
 // What a probe's siblings do, for the words of the probe itself and of the listing.
 const PROBE_RULE = `any siblings you start on it wait as pending until a reading shows what this one spent, then start as many at once as that leaves room for`;
 
+// Why the planner took that account of those that carry the child (spend-order.ts), as its spawn result says it.
+const standsFirst = ({ spend }: Projection): string => {
+    switch (spend) {
+        case "closing":
+            return `which resets with much of it unspent unless it is used now`;
+        case "paced":
+            return `whose allowance refills within the day`;
+        case "short":
+        case undefined:
+            return `the first to renew of those that carry it`;
+    }
+};
+
 /** Where a child that goes was placed, when the planner placed it or let it go short; undefined for nothing worth saying. */
 export const budgetPlacedWords = (claim: Extract<BudgetClaim, { readonly go: true }>): string | undefined => {
     const projection = claim.projection;
@@ -123,7 +136,7 @@ export const budgetPlacedWords = (claim: Extract<BudgetClaim, { readonly go: tru
     if (claim.account === undefined) {
         return probe === `` ? undefined : probe.trim();
     }
-    return `Placed on ${standingWords(projection)}, the account whose allowance renews first of those that carry it.${probe}`;
+    return `Placed on ${standingWords(projection)}, ${standsFirst(projection)}.${probe}`;
 };
 
 // How many more children start now, as the listing says it: the planner's count, or, where nothing has measured what a

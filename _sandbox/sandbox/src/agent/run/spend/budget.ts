@@ -1,3 +1,4 @@
+import { renewsInHours, type Spend, spendOf, spendOrder } from "@intentic/sandbox-contract/models/plan-pools";
 import { CHILD_RERUN_HORIZON_HOURS } from "../../subagents/starting/limits.js";
 
 /* Pure account-capacity projection: usable = points left - owner reserve; burn includes running agents plus the proposed child.
@@ -12,12 +13,11 @@ import { CHILD_RERUN_HORIZON_HOURS } from "../../subagents/starting/limits.js";
  * The bound keeps out what this planner was built against: thirteen agents on one account emptied it in 41 minutes
  * (2026-10-20), and two refilled windows lasted 34 and 42 (2026-12-19).
  *
- * Among the accounts that carry it, a child goes on the one whose allowance renews first (`choose`): what is left of a
- * pool at its reset is lost, so the pool that resets first is the one to spend, and the fit above already keeps it from
- * being emptied under the child. The longest window decides, since a shorter one refills within the day wherever the child
- * goes (plan-pools.ts renewalOf, the same rule every pick reads). On 2026-11-17, with Claude's Ultra plan metering only
- * weekly windows, picking by most room kept the work on an account renewing six days out while another's 40% reset
- * unspent ten hours later. Margin decides between accounts renewing at the same moment, as it did before for all.
+ * Among the accounts that carry it, a child goes on the one to spend first (`choose`), by the order every pick reads
+ * (spend-order.ts): an allowance about to reset with much of it left, then one whose five-hour window has plenty, then one
+ * metered by the week alone, then one whose five-hour window is short. Here plenty is what runs everything on the window
+ * to its end or to the reset, not merely the good start above: a child it would cut off starts on another account that
+ * carries it, where there is one. Margin decides between accounts that stand alike and renew at the same moment.
  *
  * MEASURED BEFORE MULTIPLIED. An account whose every window is priced by the planner's prior, nothing here having learned
  * what one of its points costs, carries one child beyond what already runs on it, its probe, and no second one while the
@@ -82,11 +82,15 @@ export interface WindowProjection {
     readonly lastsHours: number | undefined;
     readonly full: boolean;
     readonly fits: boolean;
+    // Whether it runs everything on it and the child to their ends, or to its reset.
+    readonly finishes: boolean;
 }
 
 export interface Projection {
     readonly account: BudgetAccount;
     readonly fits: boolean;
+    // How its allowance stands in the order accounts are spent in (spend-order.ts).
+    readonly spend: Spend | undefined;
     // The share of the tightest window's usable points left once the child's horizon is spent; negative when it does not fit.
     readonly margin: number;
     // The window that decides it: the one with the least margin.
@@ -99,10 +103,11 @@ const projectWindow = (window: BudgetWindow, account: BudgetAccount, child: Chil
     const price = Math.max(1, window.tokensPerPoint);
     const burn = account.load.reduce((total, turn) => total + turn.tokensPerHour, child.tokensPerHour) / price;
     const untilReset = Math.max(0, window.resetsInHours ?? Number.POSITIVE_INFINITY);
-    const horizon = Math.min(untilReset, untilReset <= CHILD_RERUN_HORIZON_HOURS ? LEAST_RUN_HOURS : Number.POSITIVE_INFINITY);
-    const need = [...account.load, child].reduce((sum, turn) => sum + turn.tokensPerHour * Math.min(horizon, turn.hours), 0) / price;
+    const needWithin = (hours: number): number => [...account.load, child].reduce((sum, turn) => sum + turn.tokensPerHour * Math.min(hours, turn.hours), 0) / price;
+    const need = needWithin(untilReset <= CHILD_RERUN_HORIZON_HOURS ? Math.min(untilReset, LEAST_RUN_HOURS) : untilReset);
     const full = window.maxAgents !== undefined && account.load.length >= window.maxAgents;
-    return { window, usable, burn, need, lastsHours: burn > 0 ? usable / burn : undefined, full, fits: need <= usable && !full };
+    const fits = need <= usable && !full;
+    return { window, usable, burn, need, lastsHours: burn > 0 ? usable / burn : undefined, full, fits, finishes: fits && needWithin(untilReset) <= usable };
 };
 
 const marginOf = (projection: WindowProjection): number => (projection.usable - projection.need) / Math.max(1, projection.usable);
@@ -117,6 +122,7 @@ export const project = (account: BudgetAccount, child: ChildCost, reserve: numbe
         account,
         // An account still being measured takes no second child, whatever its prior says.
         fits: account.probedBy === undefined && windows.every((window) => window.fits),
+        spend: spendOf(account.windows, (window) => windows.some((projected) => projected.window === window && projected.finishes)),
         // An account no window meters carries anything as far as the figures know.
         margin: binding === undefined ? 1 : marginOf(binding),
         binding,
@@ -124,26 +130,19 @@ export const project = (account: BudgetAccount, child: ChildCost, reserve: numbe
     };
 };
 
-/** Hours until the account's longest window reopens (the first of several that long); undefined where none says. */
-export const renewsInHours = (account: BudgetAccount): number | undefined => {
-    const known = account.windows.flatMap((window) => (window.periodHours === undefined ? [] : [window.periodHours]));
-    const longest = known.length === 0 ? undefined : Math.max(...known);
-    const deciding = longest === undefined ? account.windows : account.windows.filter((window) => window.periodHours === longest);
-    const hours = deciding.flatMap((window) => (window.resetsInHours === undefined ? [] : [window.resetsInHours]));
-    return hours.length === 0 ? undefined : Math.min(...hours);
-};
-
-// Steady before flapping, then the allowance that renews first, then the most room left after the child.
+// Steady before flapping, then the allowance to spend first (spend-order.ts), then the most room left after the child.
 const placesBefore = (next: Projection, best: Projection): boolean => {
     if ((next.account.flapping === true) !== (best.account.flapping === true)) {
         return best.account.flapping === true;
     }
-    const nextRenews = renewsInHours(next.account) ?? Number.POSITIVE_INFINITY;
-    const bestRenews = renewsInHours(best.account) ?? Number.POSITIVE_INFINITY;
-    return nextRenews === bestRenews ? next.margin > best.margin : nextRenews < bestRenews;
+    const order = spendOrder(
+        { spend: next.spend, renews: renewsInHours(next.account.windows) },
+        { spend: best.spend, renews: renewsInHours(best.account.windows) },
+    );
+    return order === 0 ? next.margin > best.margin : order < 0;
 };
 
-/** The account a child should go on: of those that carry it, the one renewing first (placesBefore); undefined when none does. */
+/** The account a child should go on: of those that carry it, the one to spend first (placesBefore); undefined when none does. */
 export const choose = (accounts: readonly BudgetAccount[], child: ChildCost, reserve: number): Projection | undefined =>
     accounts
         .map((account) => project(account, child, reserve))

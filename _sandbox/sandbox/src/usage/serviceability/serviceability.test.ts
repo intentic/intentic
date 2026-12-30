@@ -104,8 +104,8 @@ test("an account its organisation keeps switching off is marked on its row, and 
     const usage = { flapping: reading(window({ utilization: 5 })), steady: reading(window({ utilization: 80 })) };
     const services = deps({ accounts: [account("flapping"), account("steady")], usage, flapping: ["flapping"] });
     expect(await serviceabilities(services, "claude")).toEqual([
-        { id: "flapping", state: { kind: "ready", room: 95 }, flapping: true },
-        { id: "steady", state: { kind: "ready", room: 20 } },
+        { id: "flapping", state: { kind: "ready", room: 95, spend: "paced" }, flapping: true },
+        { id: "steady", state: { kind: "ready", room: 20, spend: "short" } },
     ]);
     expect(await pick(services)).toBe("steady");
     // Still ahead of an account nothing has measured, and still the pick where it is the only one with room.
@@ -126,7 +126,7 @@ test("a model an account's plan was refused takes that account out of the pick f
     expect(await serviceability(services, "claude", "small", { id: "claude-opus-5-5" })).toMatchObject({ kind: "blocked", fix: "plan" });
     expect(await pick(services, "claude-haiku-4-5")).toBe("small");
     expect(await pick(services)).toBe("small");
-    expect(await serviceability(services, "claude", "small")).toEqual({ kind: "ready", room: 95 });
+    expect(await serviceability(services, "claude", "small")).toEqual({ kind: "ready", room: 95, spend: "paced" });
     // Naming no account, nothing says whose plan it was: the catalog hides the model (provider-registry.ts), and no account
     // is judged by it.
     expect(await pick(deps({ accounts, usage, offPlan: { claude: [lacks()] } }), "claude-opus-5-5")).toBe("small");

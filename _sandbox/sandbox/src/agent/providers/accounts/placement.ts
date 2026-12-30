@@ -14,7 +14,7 @@ import { cutShort, notePlaced as noteTurnPlaced, pickAccount, type PlanAccount, 
    serve is serviceability.ts's (the verdicts); which of the ones that can a turn goes on is this module's, over those
    verdicts, in four variants, because the four questions genuinely differ:
    - a turn naming no account (unnamedPlacement, unnamedAmong): the account the sandbox's rule prefers (plan-pools.ts
-     preferredAccount: room, the allowance that renews first unless nearly out, then unmeasured, then spent), where the
+     preferredAccount: room, the allowance to spend first unless nearly out, then unmeasured, then spent), where the
      fan-out planner carries the provider (PLANNED_PLACEMENT) the one it places the turn on once what already runs on
      each account is counted, and between accounts the rule ranks alike, the one fewer turns run on (leastBusyFirst).
      Every runtime that holds its accounts' credentials asks it (Claude, Cursor, Devin, the
@@ -60,8 +60,8 @@ const PLANNED_PLACEMENT: ReadonlySet<AgentProvider> = new Set(["claude"]);
    nothing had refused, and stayed there until it refused one of them (2026-10-29). What this sandbox runs on each
    account it does know: every turn whose runtime is running, and every turn placed in the seconds before its runtime
    starts (budget-planner.ts turnsByAccount, notePlaced). That count orders the accounts the rule ranks alike, before the
-   provider's order does; it never lifts an account over one the rule ranks above it (more room, an earlier renewal, a
-   steadier organisation), which only the planner weighs against load. */
+   provider's order does; it never lifts an account over one the rule ranks above it (more room, an allowance to spend
+   first, a steadier organisation), which only the planner weighs against load. */
 
 /** The providers whose placement moves as turns start and end, so boot-schedulers.ts says their capacity again: every
  *  provider some loop of which runs a turn on one of its own accounts rather than each request pinned by the gateway. */

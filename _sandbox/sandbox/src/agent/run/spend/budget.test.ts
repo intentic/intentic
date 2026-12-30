@@ -1,4 +1,5 @@
-import { type BudgetAccount, capacity, choose, LEAST_RUN_HOURS, leastShort, project, renewsInHours } from "./budget.js";
+import { renewsInHours } from "@intentic/sandbox-contract/models/plan-pools";
+import { type BudgetAccount, capacity, choose, LEAST_RUN_HOURS, leastShort, project } from "./budget.js";
 
 /* 2026-10-20, 15:37: radarsu and artur both read five-hour 84% left; radarsu's weekly read 45%, artur's 29%. Two agents
    ran on radarsu and the parent on artur. One point of a five-hour window cost about 1.1M meter units, a weekly one
@@ -69,7 +70,7 @@ describe("whether an account carries one more agent", () => {
     /* 2026-11-17: Claude's Ultra plan meters no five-hour window. Two accounts, one with 70 weekly points left renewing
        in six days, one with 40 renewing in ten hours: the most-room pick spent the first and let the second's reset
        unspent. The one renewing first takes children while it carries them, the rest go on the other. */
-    it("places a child on the account whose allowance renews first while it carries it, then on the next", () => {
+    it("places a child on the account whose allowance renews first of two alike while it carries it, then on the next", () => {
         const weekly = (id: string, left: number, resetsIn: number, agents: number): BudgetAccount => ({
             id,
             windows: [{ id: "plan:7d", pool: "weekly", leftPoints: left, resetsInHours: resetsIn, tokensPerPoint: 9.3 * M, periodHours: 168 }],
@@ -85,11 +86,49 @@ describe("whether an account carries one more agent", () => {
     it("reads renewal off the longest window, so a five-hour reset never decides it, and puts a flapping account last", () => {
         const sooner = account("sooner", 84, 4.5, 40, 0, 20);
         const later = account("later", 84, 0.5, 70, 0, 140);
-        expect(renewsInHours(sooner)).toBe(20);
+        expect(renewsInHours(sooner.windows)).toBe(20);
         expect(choose([later, sooner], OPUS, RESERVE)?.account.id).toBe("sooner");
         expect(choose([later, { ...sooner, flapping: true }], OPUS, RESERVE)?.account.id).toBe("later");
         // With no window naming its length, the first to reset decides.
         const unnamed = (id: string, resetsIn: number): BudgetAccount => ({ id, windows: [{ id: "pool", leftPoints: 50, resetsInHours: resetsIn, tokensPerPoint: 9.3 * M }], load: [] });
         expect(choose([unnamed("b", 30), unnamed("a", 3)], OPUS, RESERVE)?.account.id).toBe("a");
+    });
+
+    /* 2026-12-30: radarsu's plan metered the week alone, 27% of it left for 113 hours; rkrohmorath's had 65% of its five
+       hours and 70% of a week that reset eleven hours later. Every new agent went to radarsu. The costs per point are what
+       the sandbox had learned that day. */
+    describe("between an account with a five-hour window and one metered by the week alone", () => {
+        const child = { tokensPerHour: 2.7 * M, hours: 0.85 };
+        const weekAlone = (left: number, resetsInHours: number): BudgetAccount => ({
+            id: "radarsu",
+            windows: [{ id: "plan:7d", pool: "weekly", leftPoints: left, resetsInHours, tokensPerPoint: 1.18 * M, periodHours: 168 }],
+            load: [child],
+        });
+        const withFiveHours = (fiveHour: number, agents: number): BudgetAccount => ({
+            id: "rkrohmorath",
+            windows: [
+                { id: "plan:5h", pool: "five-hour", leftPoints: fiveHour, resetsInHours: 2.3, tokensPerPoint: 122_000, periodHours: 5 },
+                { id: "plan:7d", pool: "weekly", leftPoints: 70, resetsInHours: 124, tokensPerPoint: 1.7 * M, periodHours: 168 },
+            ],
+            load: Array.from({ length: agents }, () => child),
+        });
+        const placed = (...accounts: BudgetAccount[]) => choose(accounts, child, RESERVE)?.account.id;
+
+        it("spends the five-hour window while it runs everything on it to the end", () => {
+            expect(placed(weekAlone(27, 113), withFiveHours(65, 1))).toBe("rkrohmorath");
+            // Three turns take 56 points to finish and it may spend 55: a good start for the child, and then cut off.
+            expect(project(withFiveHours(65, 2), child, RESERVE)).toMatchObject({ fits: true, spend: "short" });
+            expect(placed(weekAlone(27, 113), withFiveHours(65, 2))).toBe("radarsu");
+            // Back to it once the window has reset.
+            expect(placed(weekAlone(27, 113), withFiveHours(100, 2))).toBe("rkrohmorath");
+        });
+
+        it("still goes on a five-hour window that only gives it a good start where nothing else carries it", () => {
+            expect(placed(weekAlone(11, 113), withFiveHours(65, 2))).toBe("rkrohmorath");
+        });
+
+        it("spends the week first once what is left of it would reset unspent", () => {
+            expect(placed(weekAlone(27, 22), withFiveHours(100, 0))).toBe("radarsu");
+        });
     });
 });

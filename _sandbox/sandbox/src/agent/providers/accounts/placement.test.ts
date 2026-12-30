@@ -121,6 +121,15 @@ describe("a turn naming no account", () => {
         expect((await unnamedPlacement(nearlyOut, "claude", await nearlyOut.claudeStore.list(), OPUS))?.id).toBe("later");
     });
 
+    // 2026-12-30: what the picker draws for a new agent. The week alone reset eleven hours before the other's.
+    it("runs on the account with a five-hour window that has plenty left, before one metered by the week alone", async () => {
+        const rkrohmorath = claudeReading({ five_hour: { utilization: 35, resetsAt: NOW_S + 2 * 3_600 }, seven_day: { utilization: 30, resetsAt: NOW_S + 124 * 3_600 } });
+        for (const planner of [true, false]) {
+            const services = deps({ claude: [account("radarsu"), account("rkrohmorath")], usage: { radarsu: weekly(73, 113), rkrohmorath }, planner });
+            expect(await placementFor(services, "claude", OPUS)).toBe("rkrohmorath");
+        }
+    });
+
     it("counts what already runs on each account where the planner carries the provider", async () => {
         await crowding("crowded", async () => {
             const verdictsAlone = deps(CROWDED);

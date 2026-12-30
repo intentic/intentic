@@ -76,6 +76,31 @@ describe("a cold conversation and when the allowances renew", () => {
     });
 });
 
+// 2026-12-30: the account with a five-hour window is the one to spend while that window has plenty left; the one metered
+// by the week alone keeps.
+describe("a cold conversation between an account with a five-hour window and one metered by the week alone", () => {
+    const NOW = Date.now();
+    const S = Math.floor(NOW / 1000);
+    const week = (utilization: number, renewsInHours: number) => ({ utilization, resetsAt: S + renewsInHours * 3_600 });
+    const weekAlone = (used: number, renewsInHours: number): AccountUsage => claudeReading({ seven_day: week(used, renewsInHours) }, NOW);
+    const withFiveHours = (used: number): AccountUsage => claudeReading({ five_hour: week(used, 2), seven_day: week(30, 124) }, NOW);
+
+    test("moves onto the five-hour one, though its week resets later, only while that window has plenty left", async () => {
+        expect(await placeCold(deps({ home: weekAlone(73, 113), spare: withFiveHours(35) }), cold, NOW)).toMatchObject({
+            kind: "move",
+            to: "spare",
+            reason: `"spare" had 65% left and refills within the day, and "home" does not; the cache had gone cold, so moving cost nothing`,
+        });
+        expect(await placeCold(deps({ home: weekAlone(73, 113), spare: withFiveHours(60) }), cold, NOW)).toEqual({ kind: "keep" });
+    });
+
+    test("leaves the five-hour one only once it is nearly out, or for a week about to reset unspent", async () => {
+        expect(await placeCold(deps({ home: withFiveHours(60), spare: weekAlone(20, 90) }), cold, NOW)).toEqual({ kind: "keep" });
+        expect(await placeCold(deps({ home: withFiveHours(95), spare: weekAlone(73, 113) }), cold, NOW)).toMatchObject({ kind: "move", to: "spare" });
+        expect(await placeCold(deps({ home: withFiveHours(35), spare: weekAlone(60, 10) }), cold, NOW)).toMatchObject({ kind: "move", to: "spare" });
+    });
+});
+
 test("a warm cache, a pinned account, a named one and none on file all stay where routing points", async () => {
     const roomier = deps({ home: reading(90), spare: reading(10) });
     expect(await placeCold(roomier, { ...cold, cold: false })).toEqual({ kind: "keep" });

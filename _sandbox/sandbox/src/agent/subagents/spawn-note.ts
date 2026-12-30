@@ -18,8 +18,8 @@ export const spawnNote = (): string =>
     "the same as a promise: a provider that publishes no allowance is listed as `not metered`, and the only thing that " +
     "ever measures one of those is a turn it has already refused. Each figure is one account's, and subagents started " +
     "together spend together, so the sandbox does the arithmetic: a provider with metered accounts carries a budget line " +
-    "saying how many more children of its usual model fit through their windows now. Each child is placed on the " +
-    "account whose allowance renews first among those that can carry it, and one the accounts cannot carry waits as pending and starts by itself " +
+    "saying how many more children of its usual model fit through their windows now. The sandbox picks the account each " +
+    "child runs on among those that can carry it, and one the accounts cannot carry waits as pending and starts by itself " +
     "as running ones end or a window reopens. Where " +
     "nothing has measured yet what a child costs of an allowance, the first child goes alone and the rest wait as " +
     "pending until a reading shows what it spent, then start as many at once as that leaves room for. " +

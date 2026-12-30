@@ -3,6 +3,7 @@ import { humanizeModelId } from "./model-label.js";
 import { gatesModel, gatingWindows, type ModelRef, pinnedFull, provenFull, SPENT_UTILIZATION } from "./verdict/pool-gates.js";
 import { factsAt, usageLapsesAt } from "./verdict/current-windows.js";
 import { type RefusalsOnFile, refusedInstant, refusedWindow, type ServiceFacts, standingOver } from "./verdict/refusal-verdict.js";
+import { closesInHours, longestWindows, PLENTY_LEFT, spendOf, spendOrder, type SpendWindow } from "./verdict/spend-order.js";
 import { windowPeriod } from "./verdict/window-period.js";
 import { groupOfWindow, mapWindows, withWindows } from "./allowances/walk.js";
 import { windowFor } from "./allowances/flat-readings.js";
@@ -38,6 +39,7 @@ export {
     standingOver,
 } from "./verdict/refusal-verdict.js";
 export { namedPeriod, periodWords, statedPeriod, type WindowPeriod, windowPeriod } from "./verdict/window-period.js";
+export { PLENTY_LEFT, renewsInHours, type Spend, spendOf, spendOrder } from "./verdict/spend-order.js";
 export { factsAt, isModelEntitlement, usageAt, usageLapsesAt, windowLive } from "./verdict/current-windows.js";
 export { RESET_GRACE_MS, sendableAt } from "./verdict/reset-grace.js";
 export * from "./allowances/index.js";
@@ -91,18 +93,14 @@ const holdingPools = (full: readonly UsageWindow[], open: readonly UsageWindow[]
     return open.length === 0 ? full : [];
 };
 
-/* WHEN AN ACCOUNT'S ALLOWANCE RENEWS, which is what a pick between accounts with room weighs first (preferredAccount).
-   What is left of a pool when it resets is gone: on 2026-11-17, with Claude's Ultra plan metering no five-hour window,
-   the pick kept every turn on the account with the most weekly room, resetting six days out, while another account's
-   40% reset unspent ten hours later. The pool that decides is the longest the turn spends, since a shorter one refills
-   within the day whichever account is picked; among several of that length (Claude's weekly pool beside its weekly Opus
-   slice), the first to reset. Undefined where those publish no reset, or no pool names its length and none resets. */
+/* WHEN AN ACCOUNT'S ALLOWANCE RENEWS, which decides a pick between two accounts with room that are otherwise alike
+   (preferredAccount; spend-order.ts says what makes them differ). What is left of a pool when it resets is gone: on
+   2026-11-17, with Claude's Ultra plan metering no five-hour window, the pick kept every turn on the account with the most
+   weekly room, resetting six days out, while another account's 40% reset unspent ten hours later. The pool that decides is
+   the longest the turn spends; among several of that length (Claude's weekly pool beside its weekly Opus slice), the first
+   to reset. Undefined where those publish no reset, or no pool names its length and none resets. */
 export const renewalOf = (windows: readonly UsageWindow[]): number | undefined => {
-    const periods = windows.map((window) => windowPeriod(window)?.seconds);
-    const known = periods.filter((seconds) => seconds !== undefined);
-    const longest = known.length === 0 ? undefined : Math.max(...known);
-    const deciding = longest === undefined ? windows : windows.filter((_, index) => periods[index] === longest);
-    const resets = deciding.flatMap((window) => (window.resetsAt === undefined ? [] : [window.resetsAt]));
+    const resets = longestWindows(windows, (window) => windowPeriod(window)?.seconds).flatMap((window) => window.resetsAt ?? []);
     return resets.length === 0 ? undefined : Math.min(...resets);
 };
 
@@ -306,8 +304,33 @@ const stateOf = (facts: ServiceFacts, standing: RefusalsOnFile, model: ModelRef 
     if (newest?.kind === "entitlement") {
         return { kind: "blocked", fix: "admin", reason: newest.message };
     }
-    const plan = readingHeadroom(judgedReading(facts.usage, standing, model), model);
+    const reading = judgedReading(facts.usage, standing, model);
+    const plan = inOrder(readingHeadroom(reading, model), reading, model, now);
     return facts.cooling === undefined ? plan : benched(facts.cooling, plan, now);
+};
+
+const HOUR_SECONDS = 3_600;
+
+// The pools with room a turn on the model spends, as the order between accounts reads them at `now`.
+const spendWindows = (usage: AccountUsage | undefined, model: ModelRef | undefined, now: number): readonly SpendWindow[] =>
+    gatingWindows(usage, model)
+        .filter((window) => !provenFull(window))
+        .map((window) => {
+            const period = windowPeriod(window);
+            return {
+                leftPoints: Math.max(0, SPENT_UTILIZATION - window.utilization),
+                periodHours: period === undefined ? undefined : period.seconds / HOUR_SECONDS,
+                resetsInHours: window.resetsAt === undefined ? undefined : (window.resetsAt - now / 1000) / HOUR_SECONDS,
+            };
+        });
+
+// A ready verdict with how its allowance stands in the order between accounts (spend-order.ts).
+const inOrder = (state: AccountState, usage: AccountUsage | undefined, model: ModelRef | undefined, now: number): AccountState => {
+    if (state.kind !== "ready") {
+        return state;
+    }
+    const spend = spendOf(spendWindows(usage, model, now), (window) => window.leftPoints >= PLENTY_LEFT);
+    return spend === undefined ? state : { ...state, spend };
 };
 
 // A translator bench over the plan verdict. One the provider wants a person for: the account's owner confirms it on the
@@ -531,9 +554,9 @@ const ranksAbove = (next: RankedAccount, best: RankedAccount): boolean => {
 /** Room at or below this, in points of the fullest pool, is an account nearly out: it ranks after every one with more. */
 export const NEARLY_OUT_ROOM = 10;
 
-/* BETWEEN TWO ACCOUNTS WITH ROOM, THE ONE WHOSE ALLOWANCE RENEWS FIRST (renewalOf), unless it is nearly out. Points left
-   in a pool at its reset are lost, so spending the pool that resets first wastes the least of what the plans pay for,
-   and the later one is still there when the first has renewed. Most room decides only between accounts renewing at the
+/* BETWEEN TWO ACCOUNTS WITH ROOM, THE ONE TO SPEND FIRST (spend-order.ts), unless it is nearly out: an allowance about to
+   reset with much of it left, then one whose five-hour window has plenty, then one metered by the week alone, then one whose
+   five-hour window is short; between two alike, the first to renew. Most room decides only between accounts renewing at the
    same moment, between accounts no reset is known for, and among accounts nearly out, where room is what keeps the next
    turn from being refused. This reads no load: the daemon's own Claude pick (budget-planner.ts pickAccount) orders the
    same way among the accounts its projection says carry the turn with what already runs on them. */
@@ -542,18 +565,14 @@ const readyAbove = (next: AccountState & { kind: "ready" }, best: AccountState &
     if (nextOpen !== best.room > NEARLY_OUT_ROOM) {
         return nextOpen;
     }
-    const nextRenews = next.renewsAt ?? Number.POSITIVE_INFINITY;
-    const bestRenews = best.renewsAt ?? Number.POSITIVE_INFINITY;
-    if (nextOpen && nextRenews !== bestRenews) {
-        return nextRenews < bestRenews;
-    }
-    return next.room > best.room;
+    const order = nextOpen ? spendOrder({ spend: next.spend, renews: next.renewsAt }, { spend: best.spend, renews: best.renewsAt }) : 0;
+    return order === 0 ? next.room > best.room : order < 0;
 };
 
 /**
  * The account an unnamed turn runs on: ready, then unmeasured, then at the line, then spent, blocked only when that is
- * all there is; within each, a flapping account after the steady ones; among ready ones, the first to renew of those not
- * nearly out, then the most room (readyAbove). Ties keep the caller's order.
+ * all there is; within each, a flapping account after the steady ones; among ready ones, the one to spend first of those
+ * not nearly out, then the most room (readyAbove). Ties keep the caller's order.
  */
 export const preferredAccount = <T extends RankedAccount>(entries: readonly T[]): T | undefined =>
     entries.reduce<T | undefined>((best, next) => (best === undefined || ranksAbove(next, best) ? next : best), undefined);
@@ -568,9 +587,14 @@ export const bestWithRoom = <T extends RankedAccount>(entries: readonly T[]): T 
 
 /* WHEN THE CLOCK ALONE NEXT CHANGES A PROVIDER'S PICTURE, so whoever holds it judges again then rather than on its next
    read: a window resetting (or outliving the length it is trusted for), an account's reopening, a translator bench ending,
-   a refusal's own instant or the stamped reset of the pool it was refused in, and a switch-off ageing out of the week
-   that ranks an account as flapping. A refusal's own end (`until`) is not here: the ledger forgets it on read and
-   says so as it does (provider-refusals.ts horizonWatch). Every instant at or before `now` is already judged. */
+   a refusal's own instant or the stamped reset of the pool it was refused in, an allowance that starts `closing`
+   (spend-order.ts), and a switch-off ageing out of the week that ranks an account as flapping. A refusal's own end
+   (`until`) is not here: the ledger forgets it on read and says so as it does (provider-refusals.ts horizonWatch). Every instant at or before `now` is already judged. */
+
+const closesAt = (usage: AccountUsage | undefined, now: number): number | undefined => {
+    const hours = closesInHours(spendWindows(usage, undefined, now));
+    return hours === undefined ? undefined : Math.ceil(now + hours * HOUR_SECONDS * 1000);
+};
 
 /** The soonest instant after `now` at which the clock alone changes any verdict on these facts, in epoch ms. */
 export const capacityValidUntil = (
@@ -586,6 +610,7 @@ export const capacityValidUntil = (
             usageLapsesAt(facts.usage, now),
             seconds(facts.cooling?.until),
             ...(facts.cooldowns ?? []).map((cooldown) => cooldown.until * 1000),
+            closesAt(facts.usage, now),
         ]),
         ...[...states.values()].map((state) => seconds(reopensAtOf(state))),
         ...refusals.flatMap((refusal) => [seconds(refusal.resetsAt), seconds(refusal.poolResetsAt)]),

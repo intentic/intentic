@@ -9,7 +9,7 @@ import { coldTarget, judgedOnLoop, moveTarget, type PlaceDeps } from "./placemen
    provider's prompt cache, which lives on that account. Once the cache has expired, nothing ties the conversation to the
    account any more. The session is carried to wherever the turn runs (turn-plan.ts: the move is the conversation's, and
    the session frame binds it there), so moving costs no more than staying. A conversation nobody pinned is then run on
-   the account the sandbox's placement prefers (placement.ts coldTarget: the allowance that renews first, unless it is
+   the account the sandbox's placement prefers (placement.ts coldTarget: the allowance to spend first, unless it is
    nearly out, and where the fan-out planner carries the provider, with what already runs on each account counted),
    rather than on whichever one it happened to start on. That spends what would otherwise reset unspent,
    and it moves conversations off an account about to run out before that account refuses them.
@@ -20,10 +20,12 @@ import { coldTarget, judgedOnLoop, moveTarget, type PlaceDeps } from "./placemen
      places each on an account (a routed subscription, translator-gateway.ts) is left where routing points;
    - an account a person pinned (switch-account.ts) stays while it can serve, warm or cold;
    - a warm cache stays, since moving would throw away what it holds;
-   - a cold cache moves only for a clear gain: any gain over an account nearly out; onto an account not nearly out whose
-     allowance renews at least RENEW_GAP_HOURS sooner; or, between two that renew within that of each other, at least
-     REPLACE_GAP points more room. Small differences are ignored, so the chat does not fill up with move lines, and
-     never toward an account renewing later than this one, which would leave this one's allowance to reset unspent.
+   - a cold cache moves only for a clear gain. Any gain over an account nearly out; else onto an account not nearly out,
+     by the order accounts are spent in (spend-order.ts): one about to reset with much of it left, or off one metered by
+     the week alone onto one whose five-hour window has plenty. Between two of a kind, one whose allowance renews at least
+     RENEW_GAP_HOURS sooner, or, where they renew within that of each other, at least REPLACE_GAP points more room. Small
+     differences are ignored, so the chat does not fill up with move lines. Never off an account with a five-hour window
+     onto one without for less than that: the window is back within hours, and the conversation with it.
    An account nothing has measured is usable but never read as room, so it neither moves nor is moved onto. */
 
 // How much more room, in percentage points of the fullest pool, makes a cold move worth a line in the chat.
@@ -79,18 +81,46 @@ const renewWords = (renewsAt: number | undefined, now: number): string => {
 
 type Ready = AccountState & { kind: "ready" };
 
+// Accounts alike enough for a reset or room to be weighed between them: one about to reset unspent, one with a five-hour
+// window, whatever is left of it, or one metered by longer windows alone.
+const kindOf = ({ spend }: Ready): string => (spend === "short" ? "paced" : (spend ?? "longer"));
+
 // Why a cold conversation is worth moving from `here` to `there`, or undefined to keep it (the rules in the header).
-const coldGain = (here: Ready, there: Ready): "nearly-out" | "renews-sooner" | "room" | undefined => {
+const coldGain = (here: Ready, there: Ready): "nearly-out" | "renews-sooner" | "paced" | "room" | undefined => {
     if (here.room <= NEAR_SPENT && there.room > here.room) {
         return "nearly-out";
     }
     // How many hours sooner the destination renews; undefined where either reset is unknown, which reads as no difference.
     const sooner = here.renewsAt === undefined || there.renewsAt === undefined ? undefined : (here.renewsAt - there.renewsAt) / 3_600;
-    if (sooner !== undefined && sooner >= RENEW_GAP_HOURS && there.room > NEAR_SPENT) {
+    if (there.room <= NEAR_SPENT) {
+        return undefined;
+    }
+    if (kindOf(here) !== kindOf(there)) {
+        if (there.spend === "closing") {
+            return sooner !== undefined && sooner > 0 ? "renews-sooner" : "room";
+        }
+        return there.spend === "paced" && kindOf(here) === "longer" ? "paced" : undefined;
+    }
+    if (sooner !== undefined && sooner >= RENEW_GAP_HOURS) {
         return "renews-sooner";
     }
     const alike = sooner === undefined || Math.abs(sooner) < RENEW_GAP_HOURS;
     return alike && there.room - here.room >= REPLACE_GAP ? "room" : undefined;
+};
+
+interface Weighed {
+    readonly label: string;
+    readonly state: Ready;
+}
+
+const gainWords = (gain: NonNullable<ReturnType<typeof coldGain>>, here: Weighed, there: Weighed, now: number): string => {
+    if (gain === "renews-sooner") {
+        return `"${there.label}" had ${roomWords(there.state.room)}, ${renewWords(there.state.renewsAt, now)}, and "${here.label}" ${renewWords(here.state.renewsAt, now)}`;
+    }
+    if (gain === "paced") {
+        return `"${there.label}" had ${roomWords(there.state.room)} and refills within the day, and "${here.label}" does not`;
+    }
+    return `"${here.label}" had ${roomWords(here.state.room)} and "${there.label}" ${roomWords(there.state.room)}`;
 };
 
 /** Where a cold, unpinned conversation goes: keep, or a move onto an account clearly better to spend now. */
@@ -117,10 +147,7 @@ export const placeCold = async (deps: PlaceDeps, turn: ColdTurn, now: number = D
     if (gain === undefined) {
         return { kind: "keep" };
     }
-    const why =
-        gain === "renews-sooner"
-            ? `"${best.label}" had ${roomWords(best.state.room)}, ${renewWords(best.state.renewsAt, now)}, and "${current.label}" ${renewWords(current.state.renewsAt, now)}`
-            : `"${current.label}" had ${roomWords(current.state.room)} and "${best.label}" ${roomWords(best.state.room)}`;
+    const why = gainWords(gain, { label: current.label, state: current.state }, { label: best.label, state: best.state }, now);
     return {
         kind: "move",
         from: remembered,

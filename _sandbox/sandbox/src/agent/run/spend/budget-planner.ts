@@ -27,8 +27,8 @@ import { SUBAGENT_RESERVE_PERCENT } from "../../subagents/starting/limits.js";
    unnamedPlacement). A routed provider's requests are each placed by the daemon's gateway (translator-gateway.ts), which
    no turn is bound to, so its ready accounts are judged as one pool, and a child is only admitted or held.
 
-   Among the accounts that carry a child, it goes on the one whose allowance renews first (budget.ts choose), steady
-   accounts before flapping ones; a turn naming no account, and a turn moved off an account that cannot serve it, are
+   Among the accounts that carry a child, it goes on the one to spend first (budget.ts choose), steady accounts before
+   flapping ones; a turn naming no account, and a turn moved off an account that cannot serve it, are
    placed the same way (pickAccount, read through agent/providers/accounts/placement.ts).
 
    Claims are made one at a time per provider: a fan-out of ten spawns in a few seconds, and each must see the ones
@@ -457,8 +457,8 @@ export const forecastBudget = async (deps: PlannerDeps, input: PlanInput, now: n
 };
 
 /**
- * Where a Claude turn the planner places should run, among `accounts`: the account renewing first of those that carry it
- * with what already runs on them (budget.ts choose), else the one that holds out longest. Only an account with proven
+ * Where a Claude turn the planner places should run, among `accounts`: the one to spend first of those that carry it with
+ * what already runs on them (budget.ts choose), else the one that holds out longest. Only an account with proven
  * room is ever picked. Asked through agent/providers/accounts/placement.ts, for a turn naming no account and for one
  * moved off an account that cannot serve it. Undefined where nothing is placed.
  */

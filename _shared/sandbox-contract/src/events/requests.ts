@@ -90,7 +90,7 @@ export const ChildRunSchema = z.object({
         .string()
         .optional()
         .describe(
-            "Which of that provider's connected accounts pays for it. Absent is the sandbox's pick when it starts: the one whose allowance renews first among those not nearly out, then the most room.",
+            "Which of that provider's connected accounts pays for it. Absent is the sandbox's pick when it starts: among those not nearly out, one whose allowance would otherwise reset unspent, then one whose five-hour window has plenty left, then one metered by the week alone; between two alike, the first to renew.",
         ),
     effort: z.string().optional().describe("How hard it thinks, where the model offers a choice. Absent is the model's own default."),
     thinking: z.boolean().optional().describe("Whether it reasons before it answers, where the model offers the choice."),
