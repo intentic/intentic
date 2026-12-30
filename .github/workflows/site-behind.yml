@@ -1,0 +1,42 @@
+# The site change Cloudflare did not build. Its git integration builds intentic.dev until the month's build minutes run
+# out, and then fails every build in the second it starts; this looks hourly and, when the newest change to the site is one
+# of those and nobody has published it since, starts site-publish.yml. While Cloudflare builds, it does nothing.
+# site-behind.mjs says what it reads and when it stands down.
+#
+# To stop it: Disable workflow on its page in Actions, or `gh workflow disable site-behind.yml`.
+#
+# ON GITHUB'S RUNNERS: it reads two or three API answers and maybe sends one, and the fleet's runners are the scarce thing.
+name: Publish the site when it is behind
+
+on:
+  schedule:
+    # Hourly, off the hour.
+    - cron: "37 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-behind
+  cancel-in-progress: false
+
+jobs:
+  look:
+    if: ${{ github.ref == 'refs/heads/main' && !github.event.repository.fork }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # Reads site-publish.yml's runs and starts it: a dispatch is the one event GITHUB_TOKEN may start a run with.
+      actions: write
+      # Cloudflare's result on each push, which it leaves as a check run.
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: _tools/scripts/platform
+      - env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node _tools/scripts/platform/site-behind.mjs

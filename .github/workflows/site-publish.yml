@@ -4,9 +4,10 @@
 # they did, and the site stayed on December 26's build until the month turned. This does the same build and the same
 # `wrangler deploy` on GitHub's runner, which only uploads the result, and an upload costs no build minutes.
 #
-# By hand, for whenever that happens again: the `site-publish` job in Apps (.intentic/run.json, which runs
-# _tools/scripts/platform/publish-site.mjs), or `gh workflow run site-publish.yml`. It is not on every site push, because
-# Cloudflare builds those while it has minutes, and two builds finishing out of order would leave the older one live.
+# site-behind.yml starts it, hourly, for a site change Cloudflare did not build. By hand, for not waiting that hour: the
+# `site-publish` job in Apps (.intentic/run.json, which runs _tools/scripts/platform/publish-site.mjs), or
+# `gh workflow run site-publish.yml`. It is not on every site push, because Cloudflare builds those while it has minutes,
+# and two builds finishing out of order would leave the older one live.
 #
 # publish-site.mjs knows a run by this name.
 name: Publish the site
