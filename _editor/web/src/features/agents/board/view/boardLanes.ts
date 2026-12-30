@@ -14,7 +14,7 @@ import { type BoardView, windowedIn } from "./boardView";
 import { useBoardTrays } from "../../../../models/fleet/board/boardTrays";
 import { type HitRanks, leadWith, useLaneHits } from "./laneHits";
 import type { ActiveReading } from "../../../../models/fleet/board/activePhase";
-import { draftsUnderAttention, type FoldKey, isRoutine, LANE_ORDER, type LaneGroupsHost, useLaneGroups } from "./laneGroups";
+import { type BesideCards, draftsUnderAttention, type FoldKey, isRoutine, LANE_ORDER, type LaneGroupsHost, useLaneGroups } from "./laneGroups";
 import { cardKey } from "../../../../models/fleet/board/childFold";
 
 // What each lane draws and what the board says about it: runs above their lane's cards, Finished capped at its window
@@ -125,6 +125,10 @@ export interface LanesHost {
     readonly folds?: Readonly<Ref<ReadonlySet<FoldKey>>>;
     // The visible stack name, with this host's extension-job labels: Finished's routines sort by it.
     readonly routineTitle?: (card: FleetAgent) => string;
+    // The work done in batches that waits for its hour, which Up next holds beside its cards (boardBatches.ts).
+    readonly next?: Readonly<Ref<BesideCards>>;
+    // How many cards of what that work asks Attention holds under its agents'.
+    readonly asking?: Readonly<Ref<number>>;
     // This sandbox's roster is neither heard nor remembered yet, so the lanes hold only this browser's drafts, and the
     // board is no first run either, lest a busy sandbox be greeted as new; a board that is never waiting when absent.
     readonly waiting?: Readonly<Ref<boolean>>;
@@ -166,6 +170,8 @@ const useBoardGroups = (
         archive: computed(() => host.view.value.archive),
         routine,
         routineTitle: host.routineTitle,
+        next: host.next,
+        asking: host.asking,
         trayFor,
         scope: host.scope,
     });

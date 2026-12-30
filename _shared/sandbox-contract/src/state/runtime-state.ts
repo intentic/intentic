@@ -193,6 +193,10 @@ const RUNTIME_DOMAINS = [
     // mark on what it stopped.
     { domain: "blocks", invalidates: [["blocks"]] },
 
+    // What waits for the night's agents moved: a source said what it is owed, one was left out, the hour came
+    // (extensions/problems/findings-night.ts).
+    { domain: "findings", invalidates: [["findings"]] },
+
     // The organisation's policy moved (org/org-policy.ts): a rule its admins changed, a section they opened for a while and
     // the moment it closes again, an answer to something asked. Held under the auth root, which no file push watches.
     { domain: "org-policy", invalidates: [["org-policy"]] },

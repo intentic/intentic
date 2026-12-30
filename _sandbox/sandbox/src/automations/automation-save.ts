@@ -12,7 +12,8 @@ import { reconcileListenerProcesses } from "../extensions/extension-processes.js
 import { keyedDoorProviders } from "../extensions/backend/public-door-keys.js";
 import { ensureVisitorChatRole } from "../roles/visitor-chat.js";
 import { automationCatalog, triggerSourceEvents } from "./catalog.js";
-import { nextRunOf, sandboxZone, zoneOf } from "./schedule-zone.js";
+import { nextRunOf, zoneOf } from "./schedule-zone.js";
+import { sandboxZone } from "../workload/zone-clock.js";
 import { parentOfActor } from "../auth/principal.js";
 import { checkHostPowerFor } from "../hosts/power/host-power.js";
 import { watchSourceProblem } from "./watch/watch-kinds.js";

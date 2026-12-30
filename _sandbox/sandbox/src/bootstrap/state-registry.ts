@@ -39,6 +39,7 @@ import { listenerInboxDocument, workspaceInboxDocument } from "../automations/du
 import { heldWakesDocument, heldWakesOffWorkspaceStep } from "../automations/held-wakes-store.js";
 import { scheduleCoverageDocument } from "../automations/schedule-coverage.js";
 import { sendersDocument } from "../automations/senders-store.js";
+import { backlogLedgersDocument, backlogsDocument } from "../backlogs/backlogs-store.js";
 import { blocksDocument } from "../blocks/blocks-store.js";
 import { inputsDocument } from "../blocks/inputs-store.js";
 import { bookmarksDocument } from "../browser/bookmarks/bookmarks-store.js";
@@ -73,6 +74,7 @@ import { extensionUpdatePolicyDocument } from "../extensions/extension-update-po
 import { extensionUpdatesDocument } from "../extensions/extension-updates.js";
 import { extensionUsageDocument } from "../extensions/extension-usage.js";
 import { listenerOutboxDocument } from "../extensions/listener/listener-outbox.js";
+import { findingsDocument } from "../extensions/problems/findings-night.js";
 import { extensionConversationsDocument } from "../extensions/runtime/extension-conversations.js";
 import { filingDocument } from "../filing/filing-store.js";
 import { memberCommitIdentityDocument } from "../git/attribution/commit-attribution.js";
@@ -236,6 +238,8 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     heldWakesDocument,
     scheduleCoverageDocument,
     sendersDocument,
+    backlogLedgersDocument,
+    backlogsDocument,
     blocksDocument,
     inputsDocument,
     bookmarksDocument,
@@ -248,11 +252,11 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     capabilitiesDocument,
     capabilitySecretsDocument,
     extensionSecretsDocument,
-    extensionHoldsDocument,
-    extensionDevDocument,
 ];
 
 const documentsPart2 = (): readonly DocumentSpec[] => [
+    extensionHoldsDocument,
+    extensionDevDocument,
     extensionEnablementDocument,
     dismissalsDocument,
     ciDocument,
@@ -273,6 +277,7 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     extensionUpdatesDocument,
     extensionUsageDocument,
     listenerOutboxDocument,
+    findingsDocument,
     extensionConversationsDocument,
     filingDocument,
     memberCommitIdentityDocument,
@@ -299,12 +304,12 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     needsDocument,
     noteUsesDocument,
     orgJoinedDocument,
-    hostEnrollmentsDocument,
-    hostPairConsumedDocument,
-    phoneEnrollmentsDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
+    hostEnrollmentsDocument,
+    hostPairConsumedDocument,
+    phoneEnrollmentsDocument,
     phonePairConsumedDocument,
     runnerEnrollmentsDocument,
     runnerPairConsumedDocument,
@@ -351,12 +356,12 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     keyringDevicesDocument,
     keyringSyncMailboxDocument,
     secretHostGuardsDocument,
-    secretProgramGuardsDocument,
-    secretMarksDocument,
-    secretNotesDocument,
 ];
 
 const documentsPart4 = (): readonly DocumentSpec[] => [
+    secretProgramGuardsDocument,
+    secretMarksDocument,
+    secretNotesDocument,
     sandboxSecretsDocument,
     secretUsesDocument,
     threadSessionsDocument,

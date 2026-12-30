@@ -48,6 +48,9 @@ export interface OwedProblem {
     readonly title?: string | undefined;
     readonly url?: string | undefined;
     readonly parameters?: readonly InputParameter[] | undefined;
+    // (2.107.0) It cannot wait for the night, when the sandbox starts on what was found through the day: a failed
+    // pipeline, an outage. Absent, it waits with the rest while the owner keeps it so.
+    readonly urgent?: boolean | undefined;
     // What its agent is told, asked only once there is room for one; undefined for a problem that needs none after all.
     problem(): Promise<Problem | undefined>;
 }
@@ -132,12 +135,13 @@ const answeredOr = async (answered: Response): Promise<Response> => {
     return answered;
 };
 
-const owedRow = ({ id, since, title, url, parameters }: OwedProblem): NonNullable<ExtensionOwedAnswer["owed"]>[number] => ({
+const owedRow = ({ id, since, title, url, parameters, urgent }: OwedProblem): NonNullable<ExtensionOwedAnswer["owed"]>[number] => ({
     id,
     since,
     title,
     url,
     parameters: parameters === undefined ? undefined : [...parameters],
+    urgent,
 });
 
 // A source that stands, and what it last said was owed, by id, for the one the daemon then opens.

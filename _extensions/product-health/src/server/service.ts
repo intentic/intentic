@@ -125,6 +125,7 @@ export const createService = (deps: ServiceDeps): Service => {
                     title: titleOf(finding),
                     url: finding.link,
                     parameters: cameInAs(finding),
+                    urgent: finding.severity === `critical`,
                     problem: async () => problemOf(finding, await context(finding)),
                 }));
         },

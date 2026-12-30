@@ -56,7 +56,17 @@ export const ExtensionOwedAnswerSchema = z.object({
     // `parameters` and `title` (2026-12-24): what each came in as, so a blocked one is passed over without its brief being
     // asked for, and what the list of what was stopped calls it.
     owed: z
-        .array(z.object({ id: ConversationIdSchema, since: z.number(), title: z.string().optional(), url: z.string().optional(), parameters: InputParametersSchema.optional() }))
+        .array(
+            z.object({
+                id: ConversationIdSchema,
+                since: z.number(),
+                title: z.string().optional(),
+                url: z.string().optional(),
+                parameters: InputParametersSchema.optional(),
+                // (2026-12-30) One that cannot wait for the night's batch (schemas/findings.ts) and starts at once.
+                urgent: z.boolean().optional(),
+            }),
+        )
         .optional(),
     problem: ExtensionProblemSchema.optional(),
 });

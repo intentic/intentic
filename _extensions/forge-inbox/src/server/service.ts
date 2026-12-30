@@ -7,7 +7,7 @@ import { type ForgeDaemon, type ForgeItem, itemRefOf } from "./daemon.js";
 import type { Git } from "./fixed-by.js";
 import { closedItem } from "./lanes.js";
 import { titleOf } from "./brief.js";
-import { FORGE_FIX, problemOf, startsUnasked, type Transition, wakeMessageOf } from "./problems.js";
+import { FORGE_FIX, problemOf, startsUnasked, type Transition, urgent, wakeMessageOf } from "./problems.js";
 import { type RoundOutcome, runRound, withBlocks } from "./round.js";
 import { fixBase, itemIn, snapshotOf } from "./snapshot.js";
 import type { StateDocument } from "./state.js";
@@ -238,7 +238,7 @@ const agentDesk = (deps: ServiceDeps, snapshot: Service[`snapshot`], given: Serv
         owed: async () =>
             (await snapshot()).items
                 .filter((item) => !turned.has(item.id) && startsUnasked(item))
-                .map((item) => ({ id: fixBase(item.id), since: item.updatedAt, title: titleOf(item), url: item.url, parameters: item.parameters ?? [], problem: () => problem(item) })),
+                .map((item) => ({ id: fixBase(item.id), since: item.updatedAt, title: titleOf(item), url: item.url, parameters: item.parameters ?? [], urgent: urgent(item), problem: () => problem(item) })),
     });
 
     // The conversation the wake opened is kept by item, so the row shows that agent too.

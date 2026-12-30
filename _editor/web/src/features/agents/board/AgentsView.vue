@@ -56,6 +56,7 @@ import HeldWakeCard from "./cards/HeldWakeCard.vue";
 import LaunchCards from "./cards/LaunchCards.vue";
 import AttentionElsewhere from "./cards/AttentionElsewhere.vue";
 import WorkflowRunCard from "./cards/WorkflowRunCard.vue";
+import LaneBatches from "./batches/LaneBatches.vue";
 import LaneCards from "./LaneCards.vue";
 import LaneGroupBlock from "./LaneGroupBlock.vue";
 import FinishedLaneActions from "./FinishedLaneActions.vue";
@@ -72,6 +73,7 @@ import BoardMetrics from "../metrics/BoardMetrics.vue";
 import BoardAway from "../away/BoardAway.vue";
 import { LIVE_METRICS_KEY } from "../../../models/sandbox/liveMetrics";
 import { usePhoneLanes } from "./view/phoneLanes";
+import { useBoardBatches } from "./view/boardBatches";
 import { useBoardLaunches } from "./view/boardLaunches";
 import { useAttentionAsk } from "./view/attentionAsk";
 import { useBoardPresses } from "./view/boardPresses";
@@ -134,7 +136,8 @@ const { user } = useAuth();
 // How much of the archive is other people's, for the one press that deletes all of it (the purge confirm below).
 const othersArchived = computed(() => foreignShare(archived.value, user.value?.email, presenceOthers.value));
 const { sharedAccess } = useSandboxSharedAccess();
-const scope = useBoardScope({ agents, runs: workflows.runs, roles, me: computed(() => user.value?.email), sharedAccess });
+const batches = useBoardBatches(computed(() => view.value.archive || filtering.value));
+const scope = useBoardScope({ agents, runs: workflows.runs, batchChats: batches.chats, roles, me: computed(() => user.value?.email), sharedAccess });
 const { ownerOptions, ownerScope, projectHidden, attentionElsewhere } = scope;
 const ring = useCardRing({ mobile, strip: chatStrip, wide: chatWide, runs: workflows.runs });
 const { highlightId, inPane } = ring;
@@ -157,7 +160,7 @@ const { connection, activeSandboxId } = useSandbox();
 const waiting = computed(() => !agents.rosterKnown.value && connection.value.phase !== `blocked` && !view.value.archive);
 const boardEl = ref<HTMLElement | undefined>(undefined);
 const anchored = computed(() => withCorner);
-const lanes = useBoardLanes({ view, scope, filter, drag, agents, roster, selected: highlightId, waiting, routineTitle });
+const lanes = useBoardLanes({ view, scope, filter, drag, agents, roster, selected: highlightId, waiting, next: batches.next, asking: computed(() => batches.asking.value.length), routineTitle });
 const { boardLanes, draftsUnder, cardsFor, runsFor, needingYou, archivedCards, archiveSize, archiveHidden, hiddenFinished, archivedHits, laneDropClass } = lanes;
 const { childrenOf, subagentsOf, callOf, familyOf, familyIds, held, keptIn, foundAs } = lanes;
 const { beyondVisible, beyondCount, beyondLabel, beyondOnly, noMatches, answered, clearable, first } = lanes;
@@ -209,6 +212,13 @@ const focus = useCardFocus({
     summon: summonChat,
 });
 const { focusAgent, focusSubagent, drillIn, reviewAgent, enterAgent, closeAgent, openSession } = focus;
+// The chat a list's batches run in, which has no card of its own while one does.
+const openBatches = (id: string): void => {
+    const agent = agents.agentById(id);
+    if (agent !== undefined) {
+        focusAgent(agent);
+    }
+};
 // A card's archive and restore take the children riding under it (boardTrays.familyOf), from the card and its menu alike;
 // an archive that takes any asks first, with the count (familyArchive.ts).
 const withFamilies = (ids: readonly string[]): string[] => lanes.withFamilies(ids, agents.agentById);
@@ -303,7 +313,7 @@ useAttentionAsk({
     inArchive: computed(() => view.value.archive),
     leaveArchive: toggleArchive,
     // Not the drafts at the lane's foot, which nobody is waiting on.
-    rows: () => ({ cards: cardsFor(`attention`).filter((agent) => agent.status !== `draft`), runs: runsFor(`attention`), wakes: held.value.length }),
+    rows: () => ({ cards: cardsFor(`attention`).filter((agent) => agent.status !== `draft`), runs: runsFor(`attention`), wakes: held.value.length + batches.asking.value.length }),
     openCard: (agent) => focusAgent(agent),
     openRun,
 });
@@ -311,7 +321,7 @@ useAttentionAsk({
 const starters = useStarters();
 const launching = useBoardLaunches(computed(() => view.value.archive || filtering.value));
 // A phone draws only the lanes with something in them (phoneLanes.ts).
-const { drawnLanes, bareLane, saysEmpty, content } = usePhoneLanes({ mobile, heads: LANES, view, lanes, scope, dragging, filtering, launching, waiting });
+const { drawnLanes, bareLane, saysEmpty, content } = usePhoneLanes({ mobile, heads: LANES, view, lanes, scope, dragging, filtering, launching, batches, waiting });
 // The lanes' grid at the board's width and by which in-flight lanes are empty, and Finished's fold (boardGrid.ts).
 const { narrow, fit, placed, laneGrid, placeOf, above, spans, sayInHeader, toggleFinished } = useBoardGrid({ board: boardEl, view, move, content, saysEmpty, filtering, first, waiting, dragging, anchored });
 // A panel's cards are rows where a row has the width (LaneGroupBlock): a mini or tile card is already slimmer than one.
@@ -599,6 +609,7 @@ onMounted(() => markHinted(`board`, `visited`));
                             @reject="releaseWake(entry.id, `reject`)"
                         />
                     </div>
+                    <LaneBatches v-if="lane.key === 'active'" part="running" :batches="batches" :fit="fit" @open="openBatches" />
                     <LaunchCards v-if="lane.key === 'active'" :launching="launching" :dense="narrow" :fit="fit" />
                     <!-- Runs sit above their lane's agent cards, since a run is a container of several of them and a container belongs above its contents, not among them. -->
                     <div v-if="runsFor(lane.key).length > 0" class="flex flex-col gap-4" :class="onSheet(lane.key) ? 'pb-5' : 'pb-4'">
@@ -654,6 +665,7 @@ onMounted(() => markHinted(`board`, `visited`));
                         class="relative flex flex-col gap-5 pb-2.5"
                     >
                         <LaneGroupBlock v-for="group in opening.groupsFor(lane.key)" :key="group.key" :group="group" :rows="rowFit" :spans="spans(lane.key)" :sheet="onSheet(lane.key)" :fill="fills[lane.key]">
+                            <template #beside><LaneBatches :part="lane.key === `attention` ? `asking` : `waiting`" :batches="batches" :fit="fit" @open="openBatches" /></template>
                             <LaneCards
                                 v-slot="{ card, card: { agent } }"
                                 :cards="(group.headed ? group.shown : fills[lane.key].drawn(group.shown)).map(cardIn(lane.key, group))"

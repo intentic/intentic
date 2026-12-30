@@ -18,7 +18,7 @@ type Counts = Record<FleetLane, readonly number[]>;
 const groupsOf = (lane: FleetLane, sizes: readonly number[]): readonly LaneGroup[] =>
     sizes.map((size, at) => {
         const cards = Array.from({ length: size }, (_unused, card) => ({ id: `${lane}-${at}-${card}` }) as FleetAgent);
-        return { key: at === 0 ? `lane` : `routines`, cards, shown: cards, headed: at > 0, folded: false, goesAt: 0 };
+        return { key: at === 0 ? `lane` : `routines`, cards, shown: cards, headed: at > 0, folded: false, goesAt: 0, beside: 0 };
     });
 
 // Each lane as groups of so many cards.

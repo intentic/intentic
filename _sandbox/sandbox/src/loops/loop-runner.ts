@@ -60,26 +60,33 @@ const release = (loops: Holdings<{ readonly abort: AbortController }>, conversat
 /**
  * Marks each next round of a conversation's loop on its way from the round before it ending: between the two the loop reads
  * the tree and runs its checks, minutes of them on some, and the card read finished, or failed, for the length of it at
- * every round. Not once the loop's Stop was pressed, nor for a round its wall holds, whose card says what it waits for.
- * Answers what ends the watch, once nothing runs another round.
+ * every round. Not once the loop's Stop was pressed (`goesOn`), nor for a round its wall holds, whose card says what it
+ * waits for. Answers what ends the watch, once nothing runs another round; where another is still to be begun by somebody
+ * else, the mark stands `forMs` longer, and that round's begin takes it.
  */
 export const roundsMarked = (
     conversations: Pick<ConversationActors, "observe" | "holdings" | "state" | "queued" | "archived" | "send">,
     conversationId: string,
-): (() => void) => {
+    why = "loop",
+    goesOn: () => boolean = () => conversations.holdings(LOOPS).get(conversationId)?.abort.signal.aborted !== true,
+): ((forMs?: number) => void) => {
     let marked: (() => void) | undefined;
     const unobserve = conversations.observe((id, event, before, after) => {
         const ended = id === conversationId && event.kind === "settle" && before.phase.kind === "running";
-        if (!ended || after.resume.held?.fired === false || conversations.holdings(LOOPS).get(id)?.abort.signal.aborted === true) {
+        if (!ended || after.resume.held?.fired === false || !goesOn()) {
             return;
         }
         const earlier = marked;
-        marked = expectTurn(conversations, id, "loop");
+        marked = expectTurn(conversations, id, why);
         earlier?.();
     });
-    return () => {
+    return (forMs = 0) => {
         unobserve();
-        marked?.();
+        if (forMs > 0) {
+            setTimeout(() => marked?.(), forMs).unref();
+        } else {
+            marked?.();
+        }
     };
 };
 

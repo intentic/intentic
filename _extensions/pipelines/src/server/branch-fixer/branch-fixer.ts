@@ -156,6 +156,8 @@ export const branchFixer = (repair: Repair): BranchFixer => {
                 title: failure.run.title ?? `${failure.run.repo} ${failure.run.branch}`,
                 url: failure.run.url,
                 parameters: failure.run.parameters,
+                // Somebody is waiting on that branch now.
+                urgent: true,
                 problem: () => problem(failure),
             }));
         },

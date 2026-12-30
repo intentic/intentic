@@ -60,6 +60,8 @@ const heldUntil = async (now: number, reopensAt: number, limitPolicy: TurnBreakP
             automations: { list: async () => [] },
             approvals: { list: async () => ({ approvals: [] }) },
             heldWakes: { list: async () => [] },
+            backlogs: { nextAt: async () => undefined },
+            findings: { nextAt: async () => undefined },
         } as unknown as Services,
     };
 };
@@ -142,6 +144,9 @@ const promising = (promises: {
     readonly approvals?: readonly ApprovalSummary[];
     readonly holds?: readonly AutomationApproval[];
     readonly runner?: boolean;
+    // When a backlog's next batch and the night's agents are due.
+    readonly batchAt?: number;
+    readonly findingsAt?: number;
 }): Services => {
     const { agents, conversations } = memoryFleet();
     return unstubbed<Services>("services", {
@@ -153,6 +158,8 @@ const promising = (promises: {
         automations: memoryAutomationsStore([...(promises.automations ?? [])]),
         heldWakes: unstubbed<Services["heldWakes"]>("heldWakes", { list: async () => [...(promises.holds ?? [])] }),
         approvals: unstubbed<Services["approvals"]>("approvals", { list: async () => ({ approvals: [...(promises.approvals ?? [])], invalid: [] }) }),
+        backlogs: unstubbed<Services["backlogs"]>("backlogs", { nextAt: async () => promises.batchAt }),
+        findings: unstubbed<Services["findings"]>("findings", { nextAt: async () => promises.findingsAt }),
     });
 };
 
@@ -190,6 +197,13 @@ describe("the one list of promised wakes", () => {
         const asking: AutomationApproval = { id: "hold-2", automationId: "nightly", createdAt: NOW };
         expect(await nextPromisedWake(promising({ holds: [asking, counting] }), "idle-stop")).toBe(inMinutes(3));
         expect(await nextPromisedWake(promising({ holds: [asking] }), "idle-stop")).toBeUndefined();
+    });
+
+    it("a backlog's next batch and the night's agents wake a machine that sleeps, and hold no restart, being kept on file", async () => {
+        const services = promising({ batchAt: inMinutes(50), findingsAt: inMinutes(30) });
+        expect(await nextPromisedWake(services, "idle-stop")).toBe(inMinutes(30));
+        expect(await nextPromisedWake(promising({ batchAt: inMinutes(50) }), "idle-stop")).toBe(inMinutes(50));
+        expect(await nextPromisedWake(services, "restart")).toBeUndefined();
     });
 
     // Kept on file by the extension and promised again as it starts, so an update does not wait for it (promised-wakes.ts).

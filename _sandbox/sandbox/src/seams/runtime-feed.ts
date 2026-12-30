@@ -71,6 +71,8 @@ const THROTTLE_MS: Record<RuntimeDomain, number> = {
     endpoints: 250,
     // A download publishes on every chunk; a second is how often its bar needs to move.
     "local-models": 1000,
+    // A round of reading a forge says what is owed once; several sources reading side by side fold into one frame.
+    findings: 1000,
     // An ask, or a person's answer to it: one press each.
     "keyring-needs": 250,
     // The directory's answer to one announce.

@@ -5,6 +5,7 @@ import type { WorkflowRun } from "@intentic/sandbox-contract/schemas/workflows";
 import { type EffectScope, effectScope, ref, shallowRef } from "vue";
 import { projectScope } from "../../../app/projectScope";
 import { childAgent, fleetAgent, idsOf } from "../../../testing/fleetAgent";
+import { NO_ATTENTION } from "../../agent-status/agentStatus-lanes";
 import { type FleetAgent, laneGroups } from "../useAgents-fleet";
 import { useBoardScope } from "./boardScope";
 import { ownerFilter } from "./ownerFilter";
@@ -22,10 +23,10 @@ const elsewhere = fleetAgent(`api`, { startIn: `api`, owner: { email: ME, since:
 const draft = fleetAgent(`draft`, { status: `draft` });
 
 let effects: EffectScope;
-const scopeOf = (fleet: FleetAgent[], over: { runs?: WorkflowRun[]; held?: AutomationApproval[] } = {}) => {
+const scopeOf = (fleet: FleetAgent[], over: { runs?: WorkflowRun[]; held?: AutomationApproval[]; batchChats?: ReadonlySet<string> } = {}) => {
     const agents = { fleet: shallowRef(fleet), lanes: shallowRef(laneGroups(fleet)), heldWakes: shallowRef(over.held ?? []) };
     const sharedAccess = ref(true);
-    const scope = effects.run(() => useBoardScope({ agents, runs: shallowRef(over.runs ?? []), roles: shallowRef([]), me: ref(ME), sharedAccess }))!;
+    const scope = effects.run(() => useBoardScope({ agents, runs: shallowRef(over.runs ?? []), ...(over.batchChats === undefined ? {} : { batchChats: shallowRef(over.batchChats) }), roles: shallowRef([]), me: ref(ME), sharedAccess }))!;
     return { agents, sharedAccess, scope };
 };
 
@@ -51,6 +52,13 @@ it(`hands the store's own lanes back while nothing narrows the board`, () => {
     const { agents, scope } = scopeOf([inShop, elsewhere]);
     expect(scope.boardLanes.value).toBe(agents.lanes.value);
     expect([scope.projectHidden.value, scope.attentionElsewhere.value]).toEqual([0, 0]);
+});
+
+it(`leaves the chat a list's batches run in to that list's card, unless it asks something itself`, () => {
+    const batch = fleetAgent(`batch`, { status: `running` });
+    const asks = fleetAgent(`asks`, { status: `awaiting`, attention: { ...NO_ATTENTION, question: true } });
+    const { scope } = scopeOf([batch, asks, fleetAgent(`other`, { status: `running` })], { batchChats: new Set([`batch`, `asks`]) });
+    expect([idsOf(scope.boardLanes.value.active), idsOf(scope.boardLanes.value.attention)]).toEqual([[`other`], [`asks`]]);
 });
 
 // A run's steps live in its row whatever hides the row, and a hidden family counts once, as the board would draw it.

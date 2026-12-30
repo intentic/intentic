@@ -84,6 +84,7 @@ const sayAs = async (services: Services, context: OrpcContext, press: Press, tur
 /** What putting agents on problems asks of the rest of the daemon. */
 export const problemsDeps = (services: Services): ProblemsDeps => ({
     services,
+    night: services.findings,
     stop: async (conversationId) => {
         await services.turns.stop({ conversationId, live: true });
     },

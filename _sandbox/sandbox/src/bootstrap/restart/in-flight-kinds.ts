@@ -5,6 +5,7 @@ import { interruptedTurnsInFlight } from "../../agent/run/turn/recovery/cut-turn
 import { backgroundJobsInFlight, jailedJobsInFlight, keptJobsInFlight } from "../../agent/tools/jobs/jobs-in-flight.js";
 import { watchesInFlight } from "../../agent/verification/watchers.js";
 import { automationInboxesInFlight, interruptedFiresInFlight } from "../../automations/fire-resume.js";
+import { backlogBatchesInFlight } from "../../backlogs/backlogs-slice.js";
 import type { Services } from "../../composition.js";
 import { owedFiresInFlight } from "../../extensions/backend/extension-fires.js";
 import { owedRepliesInFlight } from "../../extensions/listener/listener-outbox.js";
@@ -35,6 +36,8 @@ const IN_FLIGHT: readonly InFlight<Services>[] = [
     // After the background jobs, whose lost ends a watch on one reads at its first look.
     watchesInFlight,
     workflowsInFlight,
+    // After the turns, one of which a cut batch may go on in.
+    backlogBatchesInFlight,
     keptJobsInFlight,
 ];
 

@@ -24,6 +24,8 @@ import { guardrailsDoors } from "./account/guardrails.handler";
 import { historyDoors } from "./git/history.handler";
 import { hubDoors } from "./account/hub.handler";
 import { logsDoors } from "./machine/logs.handler";
+import { backlogsDoors } from "./board/backlogs.handler";
+import { findingsDoors } from "./board/findings.handler";
 import { loopsDoors } from "./board/loops.handler";
 import { alertsDoors } from "./alerts/alerts.handler";
 import { needsDoors } from "./board/needs.handler";
@@ -121,6 +123,9 @@ export const procedures = {
     blocks: blocksDoors,
     workflows: workflowsDoors,
     loops: loopsDoors,
+    // Long lists worked through in batches, and the problems found that wait for the night (board/backlogs.ts).
+    backlogs: backlogsDoors,
+    findings: findingsDoors,
     capabilities: capabilitiesDoors,
     skills: skillDoors,
     roles: rolesDoors,

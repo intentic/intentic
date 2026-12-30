@@ -73,6 +73,12 @@ export const LANE_ORDER: readonly FleetLane[] = [`attention`, `active`, `finishe
 // What a head folds: one of Active's waiting groups, or Finished's routines.
 export type FoldKey = ActivePhase | `routines`;
 
+// What a group holds that is no agent's card (boardBatches.ts): how many rows, and when the first of them goes.
+export interface BesideCards {
+    readonly count: number;
+    readonly goesAt: number;
+}
+
 export interface LaneGroup {
     // `lane` for a lane drawn as one run (Attention's or Finished's own order, what stands under it aside); the phase for one
     // of Active's groups, its drafts under Attention; `routines` for the stacks Finished draws as rows at its foot (isRoutine).
@@ -87,6 +93,8 @@ export interface LaneGroup {
     readonly folded: boolean;
     // Up next's soonest instant (goesAt), which its folded head names: ANY_MOMENT reads as due now, Infinity as no time.
     readonly goesAt: number;
+    // What it holds that is no agent's card: over a panel's rows, under the cards of a lane's own order.
+    readonly beside: number;
 }
 
 // WHICH GROUPS ARE FOLDED: the account's setting (@intentic/ui/storage), and the same on every visit, as a folded tray
@@ -118,6 +126,10 @@ export interface LaneGroupsHost {
     readonly filtering: Readonly<Ref<boolean>>;
     // The card wearing the ring, which a folded group keeps in sight.
     readonly selected: Readonly<Ref<string | undefined>>;
+    // The work the sandbox does in batches that waits for its hour, up next with the cards that do; none when absent.
+    readonly next?: Readonly<Ref<BesideCards>>;
+    // The cards Attention holds that no agent waits on (what a list's batches ask), under those one does; none when absent.
+    readonly asking?: Readonly<Ref<number>>;
     // The folded groups; this browser's own when absent.
     readonly folds?: Readonly<Ref<ReadonlySet<FoldKey>>>;
     // Finished is the archive's page, a pile with no routines aside; never when absent.
@@ -133,6 +145,8 @@ export interface LaneGroupsHost {
     readonly scope?: { readonly boardFamilies: Readonly<Ref<ReadonlyMap<string, ActiveReading>>> };
 }
 
+const NONE_BESIDE: BesideCards = { count: 0, goesAt: Number.POSITIVE_INFINITY };
+
 export const useLaneGroups = (host: LaneGroupsHost) => {
     const folded = host.folds ?? folds;
     const readingOf = (card: FleetAgent): ActiveReading => host.scope?.boardFamilies.value.get(cardKey(card)) ?? ownReading(card);
@@ -145,11 +159,12 @@ export const useLaneGroups = (host: LaneGroupsHost) => {
         headed: false,
         folded: false,
         goesAt: Number.POSITIVE_INFINITY,
+        beside: 0,
     });
     // A panel of rows at a lane's foot. Folded, it keeps only the one wearing the ring.
-    const panel = (key: FoldKey, cards: readonly FleetAgent[], goesAt = Number.POSITIVE_INFINITY): LaneGroup => {
+    const panel = (key: FoldKey, cards: readonly FleetAgent[], { goesAt, count }: BesideCards = NONE_BESIDE): LaneGroup => {
         const shut = folded.value.has(key);
-        return { key, cards, shown: shut ? cards.filter((card) => card.id === host.selected.value) : cards, headed: true, folded: shut, goesAt };
+        return { key, cards, shown: shut ? cards.filter((card) => card.id === host.selected.value) : cards, headed: true, folded: shut, goesAt, beside: count };
     };
     const active = computed((): readonly LaneGroup[] => {
         const all = host.cardsFor(`active`);
@@ -157,19 +172,24 @@ export const useLaneGroups = (host: LaneGroupsHost) => {
             // Under the key of the run Active always leads with, so the turns under way stay mounted as a query comes and goes.
             return all.length === 0 ? [] : [{ ...whole(all), key: `working` }];
         }
-        return activeGroups(all, (card) => readingOf(card).phase).map(({ phase, cards }) => {
+        const beside = host.next?.value ?? NONE_BESIDE;
+        const groups = activeGroups(all, (card) => readingOf(card).phase).map(({ phase, cards }) => {
             // Working takes no head, so it has no fold either: the turns under way are what the folds give the screen back to.
             if (phase === `working`) {
                 return { ...whole(cards), key: phase };
             }
-            return panel(phase, cards, phase === `next` ? Math.min(...cards.map((card) => readingOf(card).goesAt)) : undefined);
+            return panel(phase, cards, phase === `next` ? { count: beside.count, goesAt: Math.min(beside.goesAt, ...cards.map((card) => readingOf(card).goesAt)) } : undefined);
         });
+        // Up next with nothing in it but that work stands where its cards would: under Working, over what drafts are left here.
+        const at = groups.findIndex(({ key }) => key !== `working`);
+        return beside.count === 0 || groups.some(({ key }) => key === `next`) ? groups : groups.toSpliced(at === -1 ? groups.length : at, 0, panel(`next`, [], beside));
     });
     // What asks something, then the drafts under it (draftsUnderAttention).
     const attention = computed((): readonly LaneGroup[] => {
         const all = host.cardsFor(`attention`);
         const drafts = host.filtering.value ? [] : all.filter((card) => isDraft(card, host.scope?.boardFamilies.value));
-        return drafts.length === 0 ? [whole(all)] : [whole(all.filter((card) => !drafts.includes(card))), panel(`draft`, drafts)];
+        const asks = { ...whole(drafts.length === 0 ? all : all.filter((card) => !drafts.includes(card))), beside: host.asking?.value ?? 0 };
+        return drafts.length === 0 ? [asks] : [asks, panel(`draft`, drafts)];
     });
     const routine = host.routine ?? isRoutine;
     const byRoutine = routineOrder(host.routineTitle ?? defaultRoutineTitle);

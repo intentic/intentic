@@ -627,6 +627,7 @@
             "oneLiner": "Starts agents without you, on a schedule or an event.",
             "tasks": [
                 "schedule-work",
+                "long-lists",
                 "autonomous-employees",
                 "blocked-senders"
             ],
@@ -637,7 +638,8 @@
                 "_sandbox/sandbox/src/automations",
                 "_sandbox/sandbox/src/blocks",
                 "_sandbox/sandbox/src/workflows",
-                "_sandbox/sandbox/src/loops"
+                "_sandbox/sandbox/src/loops",
+                "_sandbox/sandbox/src/backlogs"
             ],
             "facts": [
                 "A quick check can decide whether to start an agent, at no cost.",

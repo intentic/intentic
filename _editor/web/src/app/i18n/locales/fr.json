@@ -1328,6 +1328,59 @@
         "conversationSettings": {
             "open": "Réglages de la conversation…",
             "title": "Réglages de la conversation"
+        },
+        "batches": {
+            "off": "Arrêté",
+            "daily": "Chaque jour",
+            "going": "En continu",
+            "pace": "Rythme",
+            "source": "Quelle source",
+            "everySource": "Toutes les sources",
+            "running": "{settled} sur {of}",
+            "lastRunning": "{settled} sur {of}, puis arrêt",
+            "soon": "démarre",
+            "caughtUp": "à jour",
+            "goesIn": "dans {when}",
+            "done": "{count} faits",
+            "nothing": "{count} sans rien à faire",
+            "left": "{count} restants",
+            "ask": "{count} question | {count} questions",
+            "dailyAt": "à {time}",
+            "dailyTitle": "Un lot par jour à",
+            "endTitle": "En continu",
+            "untilStopped": "jusqu'à ce que je l'arrête",
+            "untilBatches": "encore {count} lot | encore {count} lots",
+            "untilTime": "jusqu'à {when}",
+            "untilMonth": "jusqu'à finir {month}",
+            "endStopped": "Jusqu'à ce que je l'arrête",
+            "endBatches": "Pour un nombre de lots",
+            "endTime": "Jusqu'à une heure",
+            "endMonth": "Jusqu'à finir un mois",
+            "ofItems": "lots de {count} élément | lots de {count} éléments",
+            "lastBatch": "Ouvrir son chat",
+            "notSet": "Ce n'est pas enregistré.",
+            "notAnswered": "Cette réponse n'est pas enregistrée.",
+            "asks": "Questions de {title}",
+            "doIt": "Le faire",
+            "doAll": "Tout faire",
+            "leaveAll": "Tout laisser",
+            "doOne": "Le faire : {title}",
+            "leaveOne": "Le laisser : {title}",
+            "showAll": "Afficher les {count}",
+            "findings": "Trouvailles",
+            "findingsCount": "{count} trouvaille | {count} trouvailles",
+            "allLeftOut": "toutes écartées",
+            "startNow": "Démarrer",
+            "leaveOut": "Écarter : {title}",
+            "leaveOutShort": "Écarter",
+            "takeBack": "Reprendre : {title}",
+            "takeBackShort": "Reprendre"
+        },
+        "findingsTime": {
+            "title": "Les agents se mettent aux trouvailles",
+            "nightlyAt": "chaque nuit à {time}",
+            "nightly": "Ensemble, chaque nuit",
+            "atOnce": "Chacune dès qu'elle est trouvée"
         }
     },
     "app": {
@@ -13097,6 +13150,10 @@
             "folderLines": {
                 "label": "Suggestions de dossiers",
                 "blurb": "Écrit à quoi sert chaque dossier et en suggère de nouveaux, quand vous le demandez dans Téléchargements."
+            },
+            "backlogBatch": {
+                "label": "Lots d'une liste",
+                "blurb": "Chaque lot d'une liste traitée au rythme que vous fixez."
             }
         },
         "roleBounds": {
@@ -14244,7 +14301,8 @@
             "overviewReach": "connexions comptes ordinateurs serveurs outils portée connecté",
             "guardrailsExceptions": "exceptions à part dérogations retenu autorisé accord en vigueur",
             "copyFrom": "copier des apps, copier des fichiers, connexions, comptes, depuis mon autre sandbox, cloner, rendre pareil",
-            "copyFile": "emménager, restaurer, migrer, apporter, envoyer, archive, sandbox.toml, Hermes, OpenClaw"
+            "copyFile": "emménager, restaurer, migrer, apporter, envoyer, archive, sandbox.toml, Hermes, OpenClaw",
+            "agentFindings": "trouvailles, tickets, alertes, vulnérabilités, boîte de réception, lot nocturne, la nuit, lancer des agents seuls"
         },
         "agentTools": {
             "simple": "Simple",
@@ -15991,6 +16049,9 @@
             "getCommand": "Obtenir la commande",
             "started": "La synchronisation a commencé.",
             "couldntCheck": "Impossible de vérifier si ce sandbox peut se synchroniser ({reason})."
+        },
+        "agentFindings": {
+            "group": "Trouvailles"
         }
     },
     "settings": {

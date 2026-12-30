@@ -1328,6 +1328,59 @@
         "conversationSettings": {
             "open": "Einstellungen der Unterhaltung…",
             "title": "Einstellungen der Unterhaltung"
+        },
+        "batches": {
+            "off": "Aus",
+            "daily": "Täglich",
+            "going": "Weitermachen",
+            "pace": "Tempo",
+            "source": "Welche Quelle",
+            "everySource": "Alle Quellen",
+            "running": "{settled} von {of}",
+            "lastRunning": "{settled} von {of}, dann Schluss",
+            "soon": "startet gleich",
+            "caughtUp": "alles aufgeholt",
+            "goesIn": "in {when}",
+            "done": "{count} erledigt",
+            "nothing": "{count} nichts zu tun",
+            "left": "{count} übrig",
+            "ask": "{count} Frage | {count} Fragen",
+            "dailyAt": "um {time}",
+            "dailyTitle": "Ein Stapel am Tag um",
+            "endTitle": "Weitermachen",
+            "untilStopped": "bis ich es stoppe",
+            "untilBatches": "noch {count} Stapel | noch {count} Stapel",
+            "untilTime": "bis {when}",
+            "untilMonth": "bis {month} fertig ist",
+            "endStopped": "Bis ich es stoppe",
+            "endBatches": "Für eine Anzahl Stapel",
+            "endTime": "Bis zu einem Zeitpunkt",
+            "endMonth": "Bis ein Monat fertig ist",
+            "ofItems": "Stapel mit je {count} Eintrag | Stapel mit je {count} Einträgen",
+            "lastBatch": "Chat öffnen",
+            "notSet": "Das wurde nicht gespeichert.",
+            "notAnswered": "Diese Antwort wurde nicht gespeichert.",
+            "asks": "Fragen von {title}",
+            "doIt": "Machen",
+            "doAll": "Alle machen",
+            "leaveAll": "Alle lassen",
+            "doOne": "Machen: {title}",
+            "leaveOne": "Lassen: {title}",
+            "showAll": "Alle {count} zeigen",
+            "findings": "Funde",
+            "findingsCount": "{count} Fund | {count} Funde",
+            "allLeftOut": "alle ausgelassen",
+            "startNow": "Jetzt starten",
+            "leaveOut": "Auslassen: {title}",
+            "leaveOutShort": "Auslassen",
+            "takeBack": "Wieder aufnehmen: {title}",
+            "takeBackShort": "Wieder aufnehmen"
+        },
+        "findingsTime": {
+            "title": "Agenten beginnen mit Funden",
+            "nightlyAt": "jede Nacht um {time}",
+            "nightly": "Zusammen, jede Nacht",
+            "atOnce": "Jeden, sobald er gefunden wird"
         }
     },
     "app": {
@@ -13097,6 +13150,10 @@
             "folderLines": {
                 "label": "Ordnervorschläge",
                 "blurb": "Schreibt, wofür jeder Ordner da ist, und schlägt neue vor, wenn Sie in Downloads darauf drücken."
+            },
+            "backlogBatch": {
+                "label": "Listen in Stapeln",
+                "blurb": "Jeder Stapel einer Liste, die im von Ihnen gewählten Tempo abgearbeitet wird."
             }
         },
         "roleBounds": {
@@ -14244,7 +14301,8 @@
             "overviewReach": "Verbindungen Konten Computer Server Werkzeuge Reichweite verbunden",
             "guardrailsExceptions": "Ausnahmen abweichend festgehalten erlaubt dauerhafte Zusage",
             "copyFrom": "Apps kopieren, Dateien kopieren, Anmeldungen, Logins, aus meiner anderen Sandbox, klonen, gleich aussehen",
-            "copyFile": "einziehen, wiederherstellen, migrieren, übernehmen, hochladen, Bundle, sandbox.toml, Hermes, OpenClaw"
+            "copyFile": "einziehen, wiederherstellen, migrieren, übernehmen, hochladen, Bundle, sandbox.toml, Hermes, OpenClaw",
+            "agentFindings": "funde, issues, warnungen, schwachstellen, eingang, nächtlich, nachts, agenten von selbst starten"
         },
         "agentTools": {
             "simple": "Einfach",
@@ -15991,6 +16049,9 @@
             "getCommand": "Befehl anzeigen",
             "started": "Die Synchronisierung läuft.",
             "couldntCheck": "Es ließ sich nicht prüfen, ob diese Sandbox synchronisieren kann ({reason})."
+        },
+        "agentFindings": {
+            "group": "Funde"
         }
     },
     "settings": {

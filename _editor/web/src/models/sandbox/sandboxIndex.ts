@@ -274,6 +274,12 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
         terms: () => [t(`sandbox.agentClock.scheduleTimesAreIn`), t(`sandbox.search.agentClock`)],
     },
     {
+        id: `agent-findings`,
+        ...FINISHING,
+        title: () => t(`sandbox.agentFindings.group`),
+        terms: () => [t(`agents.findingsTime.title`), t(`sandbox.search.agentFindings`)],
+    },
+    {
         id: `agent-when-away`,
         ...FINISHING,
         title: () => t(`sandbox.agentWhenAway.group`),

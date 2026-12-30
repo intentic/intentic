@@ -10,6 +10,8 @@ import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { account, memoryBlocks } from "../../blocks/blocks-slice.testing.js";
 import type { Services } from "../../composition.js";
 import { recordExtensionConversation } from "../runtime/extension-conversations.js";
+import type { FindingsNight } from "./findings-night.js";
+import { everyFindingAtOnce, memoryNight } from "./findings-slice.testing.js";
 import { type AttemptTurn, createProblems, type ProblemSource } from "./problems.js";
 
 /* What a press on a problem does, whichever extension found it, and what the sandbox starts on by itself: over every
@@ -27,7 +29,7 @@ const minutesAgo = (minutes: number): number => Date.now() - minutes * 60_000;
 
 type OwedRow = NonNullable<ExtensionOwedAnswer["owed"]>[number];
 
-const world = (options: { readonly historyRoot?: string } = {}) => {
+const world = (options: { readonly historyRoot?: string; readonly night?: FindingsNight } = {}) => {
     const historyRoot = options.historyRoot ?? mkdtempSync(join(tmpdir(), "problems-"));
     const live = new Map<string, AgentSummary>();
     const archived: string[] = [];
@@ -52,6 +54,7 @@ const world = (options: { readonly historyRoot?: string } = {}) => {
     });
     const problems = createProblems({
         services,
+        night: options.night ?? everyFindingAtOnce(),
         stop: async (id) => void calls.push(`stop ${id}`),
         archive: async (id) => {
             calls.push(`archive ${id}`);
@@ -292,4 +295,21 @@ describe("a problem somebody blocked brought", () => {
         expect(started()).toEqual(["forge-1"]);
         expect((await blocks.flaggable("forge-1")).map(({ value }) => value)).toEqual(["66", "1"]);
     });
+});
+
+test("what was found waits for the night, an urgent one starts at once, and a press on the night starts the rest", async () => {
+    const night = memoryNight();
+    const { problems, owed, started, live } = world({ night });
+    owed["forge-fix"] = [
+        { id: "forge-1", since: minutesAgo(3), title: "An issue" },
+        { id: "forge-2", since: minutesAgo(2), title: "A failing pull request", urgent: true },
+        // An attempt was made at it, so it is nobody's to start and nothing to show.
+        { id: "forge-3", since: minutesAgo(1) },
+    ];
+    live.set("forge-3", agent("forge-3", { status: "idle" }));
+    problems.owedChanged(FORGE);
+    await waitFor(() => expect(started()).toEqual(["forge-2"]), SETTLES);
+    expect((await night.view()).waiting).toMatchObject([{ id: "forge-1", title: "An issue", source: "intentic.forge-inbox" }]);
+    await night.startNow();
+    await waitFor(() => expect(started()).toEqual(["forge-2", "forge-1"]), SETTLES);
 });

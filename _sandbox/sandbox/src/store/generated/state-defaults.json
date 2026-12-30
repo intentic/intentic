@@ -313,6 +313,20 @@
       }
     ]
   },
+  "workspace:.intentic/config/backlogs.json": {
+    "batch": [
+      {
+        "value": 5,
+        "since": "unreleased"
+      }
+    ],
+    "order": [
+      {
+        "value": "oldest",
+        "since": "unreleased"
+      }
+    ]
+  },
   "workspace:.intentic/config/filing.json": {
     "folders": [
       {

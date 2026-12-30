@@ -1,0 +1,146 @@
+#!/usr/bin/env node
+// The in-sandbox backlogs command: long lists one chat works through a batch at a time (src/backlogs/). A batch's agent
+// records what came of each item with it, and whatever finds new items adds them with it: a script, an automation, a chat.
+
+import { readFileSync } from "node:fs";
+import { call, die, parseArgs, refusalOf } from "./needs-cli.mjs";
+
+const COMMAND = "backlogs";
+
+const USAGE = `backlogs — long lists worked through a batch at a time
+
+  backlogs                    every list: its pace, how many items stand where, when the next batch starts
+  backlogs show <list> [--state waiting|working|done|nothing|ask] [--from <source>] [--limit <n>] [--json]
+                              its items, in the order they are taken
+  backlogs add <list> [<file>]
+                              add items: JSON, one object a line or a list of them, from the file or from stdin.
+                              {"id","title"} and, where known, "url", "group" (its source), "at" (ms or a date),
+                              "rank" (higher matters more), "detail". One already on the list is passed over.
+  backlogs settle <list> <item>... done|nothing|ask|waiting --why "..."
+                              record what came of them: done, nothing to do, a question for the owner, or put back
+
+Making a list and setting its pace are the owner's:
+  manage backlogs.save --json '{"id":"videos","title":"Videos","brief":"What to do with each one","batch":5}'
+  manage backlogs.pace --json '{"id":"videos","pace":{"kind":"daily","at":"08:00"}}'
+A pace is off, daily, or going, with "until" {"kind":"batches","left":10}, {"kind":"time","at":<ms>} or
+{"kind":"month","month":"2026-07"}. The owner sets it on the Agents board too.`;
+
+const send = async (method, path, body) => {
+    const { status, text } = await call(COMMAND, method, path, body === undefined ? undefined : JSON.stringify(body));
+    if (status < 200 || status >= 300) {
+        return die(COMMAND, refusalOf(text));
+    }
+    return JSON.parse(text);
+};
+
+const print = (text) => process.stdout.write(`${text}\n`);
+const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+const minute = (ms) => `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+const pathOf = (list, rest = "") => `/backlogs/${encodeURIComponent(list)}${rest}`;
+
+const UNTIL = {
+    batches: ({ left }) => `for ${left} more ${left === 1 ? "batch" : "batches"}`,
+    time: ({ at }) => `until ${minute(at)}`,
+    month: ({ month }) => `through ${month}`,
+};
+const paceWords = (pace) =>
+    ({ off: () => "off", daily: () => `one batch a day at ${pace.at}`, going: () => `batch after batch${pace.until === undefined ? "" : ` ${UNTIL[pace.until.kind](pace.until)}`}` })[pace.kind]();
+
+const list = async () => {
+    const { backlogs } = await send("GET", "/backlogs");
+    if (backlogs.length === 0) {
+        print("There is no backlog.");
+        return;
+    }
+    for (const { id, title, pace, group, counts, batchNow, nextAt, trouble } of backlogs) {
+        const now = batchNow.length > 0 ? `, a batch of ${batchNow.length} is running` : nextAt === undefined ? "" : `, next batch ${minute(nextAt)}`;
+        print(`${id}  "${title}"  ${paceWords(pace)}${group === undefined ? "" : `, only ${group}`}${now}`);
+        print(`    ${counts.waiting} waiting, ${counts.ask} for the owner, ${counts.done} done, ${counts.nothing} nothing to do`);
+        if (trouble !== undefined) {
+            print(`    ${trouble}`);
+        }
+    }
+};
+
+const show = async (args) => {
+    const { flags, rest } = parseArgs(COMMAND, args, { values: ["state", "from", "limit"], switches: ["json"] });
+    const [id] = rest;
+    if (id === undefined) {
+        return die(COMMAND, "name the list, as `backlogs` prints it");
+    }
+    const query = new URLSearchParams(Object.entries({ state: flags.state, group: flags.from, limit: flags.limit ?? "50" }).filter(([, value]) => value !== undefined));
+    const { items, total } = await send("GET", pathOf(id, `/items?${query}`));
+    if (flags.json === true) {
+        for (const item of items) {
+            print(JSON.stringify(item));
+        }
+        return;
+    }
+    for (const { id: item, state, title, url, group, at, note } of items) {
+        print(`${state.padEnd(8)}${day(at)}  ${item}${group === undefined ? "" : `  [${group}]`}  ${title}`);
+        for (const line of [url, note]) {
+            if (line !== undefined) {
+                print(`        ${line}`);
+            }
+        }
+    }
+    print(items.length === total ? `${total} in all.` : `${items.length} of ${total}; --limit shows more.`);
+};
+
+const itemsIn = (text) => {
+    const whole = text.trim();
+    try {
+        return whole.startsWith("[") ? JSON.parse(whole) : whole.split("\n").filter((line) => line.trim() !== "").map((line) => JSON.parse(line));
+    } catch (error) {
+        return die(COMMAND, `the items are not JSON, one object a line or one list: ${error.message}`);
+    }
+};
+
+const AT_ONCE = 1000;
+
+const add = async (args) => {
+    const [id, file] = parseArgs(COMMAND, args).rest;
+    if (id === undefined) {
+        return die(COMMAND, "name the list to add to, as `backlogs` prints it");
+    }
+    const items = itemsIn(readFileSync(file ?? 0, "utf8")).map((item) => (typeof item.at === "string" ? { ...item, at: Date.parse(item.at) } : item));
+    if (items.length === 0) {
+        print("No items were given.");
+        return;
+    }
+    let added = 0;
+    for (let from = 0; from < items.length; from += AT_ONCE) {
+        added += (await send("POST", pathOf(id, "/items"), { items: items.slice(from, from + AT_ONCE) })).added;
+    }
+    print(`${added} added, ${items.length - added} on the list already.`);
+};
+
+const STATES = ["done", "nothing", "ask", "waiting"];
+
+const settle = async (args) => {
+    const { flags, rest } = parseArgs(COMMAND, args, { values: ["why"] });
+    const [id, ...items] = rest;
+    const state = items.pop();
+    if (id === undefined || items.length === 0 || !STATES.includes(state)) {
+        return die(COMMAND, `say it as \`backlogs settle <list> <item>... ${STATES.join("|")} --why "..."\``);
+    }
+    if (state !== "waiting" && (flags.why ?? "").trim() === "") {
+        return die(COMMAND, "--why is required: one line for the person who reads the list");
+    }
+    const { settled, unknown } = await send("POST", pathOf(id, "/settle"), { items, state, ...(flags.why === undefined ? {} : { note: flags.why }) });
+    print(`${settled.length} recorded as ${state}.${unknown.length === 0 ? "" : ` Not on the list: ${unknown.join(", ")}.`}`);
+    process.exit(unknown.length === 0 ? 0 : 1);
+};
+
+const VERBS = { list, show, add, settle };
+
+const main = async () => {
+    const [verb = "list", ...args] = process.argv.slice(2);
+    if (Object.hasOwn(VERBS, verb)) {
+        return VERBS[verb](args);
+    }
+    print(USAGE);
+    process.exit(verb === "--help" || verb === "-h" ? 0 : 2);
+};
+
+main().catch((error) => die(COMMAND, error?.message ?? String(error)));

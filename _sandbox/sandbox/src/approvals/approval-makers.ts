@@ -15,29 +15,51 @@ import { approvalsDocument } from "./approvals-store.js";
 // Past anything still worth a look back, and what bounds the walk in a workspace with a long history.
 const LOOK_BACK = "1 year ago";
 
-// The conversation each item's file was last added by, by its path; undefined where the commit names none (the owner's own
-// edit) or the file was removed since, so an earlier item of the same name never lends this one its maker.
-const addedBy = async (dir: string): Promise<ReadonlyMap<string, { readonly added: boolean; readonly by: string | undefined }>> => {
+interface FileStanding {
+    readonly there: boolean;
+    readonly by: string | undefined;
+    // Who made each version the file has had, so a version that comes back is still theirs.
+    readonly versions: Map<string, string | undefined>;
+}
+
+// Who made each item's file, by its path. Adding a file makes it the commit's conversation's (nobody's where the commit names
+// none), and a later change of it by somebody else does not. An earlier item of the same name never lends this one its maker.
+// A removed file that comes back exactly as it once was is the same item: an agent put the Intentic OS release back out of
+// git by hand (2026-12-28), and the commit that recorded it called it the owner's own edit.
+const filesMade = async (dir: string): Promise<ReadonlyMap<string, FileStanding>> => {
     const { stdout } = await defaultGit(dir, [
         "log",
+        "--reverse",
         `--since=${LOOK_BACK}`,
         "--no-renames",
-        "--diff-filter=AD",
-        "--name-status",
+        "--diff-filter=AMD",
+        "--raw",
+        "--no-abbrev",
         `--format=%x1e%(trailers:key=${CONVERSATION_TRAILER},valueonly,separator=%x2c)`,
         "--",
         approvalsDocument.path,
     ]);
-    const files = new Map<string, { added: boolean; by: string | undefined }>();
+    const files = new Map<string, FileStanding>();
     for (const record of stdout.split("\x1e")) {
         const [ids = "", ...changes] = record.split("\n");
-        const by = ids.split(",").findLast((id) => id.trim() !== "")?.trim();
+        const named = ids.split(",").findLast((id) => id.trim() !== "")?.trim();
         for (const change of changes) {
-            const [status, path] = change.split("\t");
-            // Newest first, so the first word on a file is the last.
-            if (path !== undefined && !files.has(path)) {
-                files.set(path, { added: status === "A", by });
+            // `:100644 100644 <blob before> <blob after> M\t<path>`
+            const [facts = "", path] = change.split("\t");
+            const [, , , blob = "", status] = facts.split(" ");
+            if (path === undefined) {
+                continue;
             }
+            const before = files.get(path);
+            const versions = before?.versions ?? new Map<string, string | undefined>();
+            if (status === "D") {
+                files.set(path, { there: false, by: undefined, versions });
+                continue;
+            }
+            // A change to a file older than the look back says nothing of who made it.
+            const maker = status === "A" ? (versions.has(blob) ? versions.get(blob) : named) : before?.by;
+            versions.set(blob, maker);
+            files.set(path, { there: true, by: maker, versions });
         }
     }
     return files;
@@ -56,8 +78,8 @@ export const approvalMakers = async (
     const makerOf = new Map<string, string | undefined>();
     try {
         const dir = agentWorktrees.mainDir("root");
-        const files = await addedBy(dir);
-        const pending = items.filter((item) => files.get(pathOf(item))?.added !== true);
+        const files = await filesMade(dir);
+        const pending = items.filter((item) => files.get(pathOf(item))?.there !== true);
         // Landed and not committed yet: the land's own claim on the file, whose oldest is who brought it.
         const claims = pending.length === 0 ? {} : await agentOrigins.forRepo("root", dir);
         for (const item of items) {

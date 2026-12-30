@@ -62,7 +62,7 @@ const when = computed(() => {
     >
         <span class="font-semibold" :class="panel ? `shrink-0` : `min-w-0 truncate`">{{ label }}</span>
         <!-- Over a column of rings, only what the cards in sight do not say themselves. -->
-        <span v-if="panel || group.folded" class="shrink-0 tabular-nums text-subtle">{{ group.cards.length }}</span>
+        <span v-if="panel || group.folded" class="shrink-0 tabular-nums text-subtle">{{ group.cards.length + group.beside }}</span>
         <span v-if="when !== undefined" class="min-w-0 truncate text-subtle">· {{ when }}</span>
         <!-- Rotation, not an icon swap, as every disclosure in the app turns (DisclosureRow). -->
         <Icon

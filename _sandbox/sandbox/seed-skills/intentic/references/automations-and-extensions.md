@@ -87,6 +87,26 @@ What a person presses still runs.
   names. Five new senders of one service flagged within an hour stop every new sender there for a day.
 - The owner sees them all in the Automations view, on **Blocked**, and keeps, lifts or hands over from there.
 
+### Backlogs: a long list in batches
+
+A **backlog** is a list that arrives faster than one run gets through (another project's commits, articles, videos). One
+chat takes it a batch at a time, each batch in a fresh session, and the list keeps what came of every item: `done`,
+`nothing` to do, or `ask`, a question for the owner.
+
+- `backlogs` lists them, `backlogs show <list>` its items, `backlogs add <list>` takes new ones as JSON lines (an id already
+  there is passed over), `backlogs settle <list> <item>… done|nothing|ask --why "…"` records one (`backlogs --help`).
+- `manage backlogs.save` makes one: its `brief` (what to do with an item), `batch` and `order` (`oldest` first unless said).
+- The owner sets its pace on its card on the Agents board: **Off**, **Daily**, or **Keep going** until stopped, for a number
+  of batches, until a time or until a month is done, and may keep it to one source. Questions of all its batches share one
+  card in Attention, and a yes goes first in the next batch.
+
+### What was found waits for the night
+
+Problems extensions find (issues, vulnerable packages, errors in production) start their agents together, at 02:00 unless
+the owner says otherwise; a failed pipeline, a pull request, malware or an outage starts one at once. What waits stands in
+**Up next** on the Agents board, where the owner leaves one out, changes the hour or presses **Start now**. The same hour is
+under Sandbox ▸ Agent ▸ Finishing.
+
 ### Loops, fan-outs and chains of steps
 
 A **loop** repeats one conversation's prompt in fresh sessions until it is done: from a composer, or

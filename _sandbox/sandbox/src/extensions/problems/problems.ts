@@ -9,6 +9,7 @@ import { opt } from "../../opt.js";
 import { otherInput } from "../../blocks/inputs.js";
 import type { ArrivingInput } from "../../blocks/inputs-store.js";
 import { extensionConversations, noteUnasked } from "../runtime/extension-conversations.js";
+import type { FindingsNight } from "./findings-night.js";
 import { startable, type UnaskedRoom, unaskedRoom } from "./unasked-rule.js";
 
 /* A PROBLEM WAS FOUND: PUT AN AGENT ON IT (2026-12-21), once for every extension that finds problems (`api.problems`).
@@ -17,8 +18,8 @@ import { startable, type UnaskedRoom, unaskedRoom } from "./unasked-rule.js";
 
    - One problem, many attempts, one live answer, on the contract's plan (state/fix-attempt-plan.ts): a second press
      continues the attempt in play rather than opening a rival, and "Start over" files the last one away first.
-   - The starts nobody pressed for, by one rule and one set of bounds over every source together (unasked-rule.ts). The
-     day's count is read off the record of who started which conversation, so a restart forgets nothing.
+   - The starts nobody pressed for, by one rule and one set of bounds over every source together (unasked-rule.ts), the
+     ones that can wait together at night (findings-night.ts). The day's count is read off the record of who started which conversation, so a restart forgets nothing.
 
    How an attempt goes is heard as any conversation of the extension's is: its runs end on `api.events.onRunSettled`. */
 
@@ -46,6 +47,8 @@ export interface AttemptTurn {
 type Say = (turn: AttemptTurn) => Promise<MessageReceipt>;
 
 export interface ProblemsDeps {
+    // What was found through the day and waits for the night (findings-night.ts).
+    readonly night: Pick<FindingsNight, "admit" | "onOpen">;
     readonly services: Pick<Services, "agents" | "blocks" | "config" | "events" | "logger">;
     // Hard-stops whatever turn runs there: the archive refuses a conversation still running.
     readonly stop: (conversationId: string) => Promise<void>;
@@ -223,7 +226,7 @@ export const createProblems = (deps: ProblemsDeps): Problems => {
         serially(async () => {
             short = false;
             ended = false;
-            const owed = startable((await Promise.all([...sources.values()].map(owedBy))).flat(), agents.ids(), Date.now());
+            const owed = await deps.night.admit(startable((await Promise.all([...sources.values()].map(owedBy))).flat(), agents.ids(), Date.now()));
             if (owed.length === 0) {
                 return;
             }
@@ -265,6 +268,7 @@ export const createProblems = (deps: ProblemsDeps): Problems => {
                 });
                 // What a block kept back is owed its agent again.
                 events.subscribe("block.lifted", () => passSoon());
+                deps.night.onOpen(passSoon);
             }
             sources.set(keyOf(source), source);
             passSoon();

@@ -1328,6 +1328,59 @@
         "conversationSettings": {
             "open": "Ustawienia rozmowy…",
             "title": "Ustawienia rozmowy"
+        },
+        "batches": {
+            "off": "Wyłączone",
+            "daily": "Codziennie",
+            "going": "Bez przerwy",
+            "pace": "Tempo",
+            "source": "Które źródło",
+            "everySource": "Wszystkie źródła",
+            "running": "{settled} z {of}",
+            "lastRunning": "{settled} z {of}, potem koniec",
+            "soon": "rusza",
+            "caughtUp": "wszystko nadrobione",
+            "goesIn": "za {when}",
+            "done": "{count} zrobione",
+            "nothing": "{count} bez pracy",
+            "left": "zostało {count}",
+            "ask": "{count} pytanie | {count} pytania | {count} pytań",
+            "dailyAt": "o {time}",
+            "dailyTitle": "Jedna partia dziennie o",
+            "endTitle": "Bez przerwy",
+            "untilStopped": "aż to zatrzymam",
+            "untilBatches": "jeszcze {count} partia | jeszcze {count} partie | jeszcze {count} partii",
+            "untilTime": "do {when}",
+            "untilMonth": "aż skończy się {month}",
+            "endStopped": "Aż to zatrzymam",
+            "endBatches": "Przez kilka partii",
+            "endTime": "Do wybranej chwili",
+            "endMonth": "Aż skończy się miesiąc",
+            "ofItems": "partii po {count} pozycji | partii po {count} pozycje | partii po {count} pozycji",
+            "lastBatch": "Otwórz czat",
+            "notSet": "Nie udało się tego zapisać.",
+            "notAnswered": "Nie udało się zapisać tej odpowiedzi.",
+            "asks": "Pytania z listy {title}",
+            "doIt": "Zrób to",
+            "doAll": "Zrób wszystkie",
+            "leaveAll": "Zostaw wszystkie",
+            "doOne": "Zrób to: {title}",
+            "leaveOne": "Zostaw: {title}",
+            "showAll": "Pokaż wszystkie {count}",
+            "findings": "Znaleziska",
+            "findingsCount": "{count} znalezisko | {count} znaleziska | {count} znalezisk",
+            "allLeftOut": "wszystkie pominięte",
+            "startNow": "Zacznij teraz",
+            "leaveOut": "Pomiń: {title}",
+            "leaveOutShort": "Pomiń",
+            "takeBack": "Przywróć: {title}",
+            "takeBackShort": "Przywróć"
+        },
+        "findingsTime": {
+            "title": "Agenci zaczynają znaleziska",
+            "nightlyAt": "co noc o {time}",
+            "nightly": "Razem, co noc",
+            "atOnce": "Każde zaraz po znalezieniu"
         }
     },
     "app": {
@@ -11958,6 +12011,10 @@
             "folderLines": {
                 "label": "Sugestie folderów",
                 "blurb": "Pisze, do czego służy każdy folder, i proponuje nowe, gdy naciśniesz to w Pobranych."
+            },
+            "backlogBatch": {
+                "label": "Partie z listy",
+                "blurb": "Każda partia listy przerabianej w tempie, które ustawisz."
             }
         },
         "roleBounds": {
@@ -13105,7 +13162,8 @@
             "overviewReach": "połączenia konta komputery serwery narzędzia zasięg połączone",
             "guardrailsExceptions": "wyjątki osobno nadpisania wstrzymane dozwolone stała zgoda",
             "copyFrom": "kopiuj aplikacje, kopiuj pliki, logowania, konta, z mojego drugiego sandboxa, sklonuj, upodobnij",
-            "copyFile": "przeprowadzka, przywróć, migracja, przenieś, wgraj, paczka, sandbox.toml, Hermes, OpenClaw"
+            "copyFile": "przeprowadzka, przywróć, migracja, przenieś, wgraj, paczka, sandbox.toml, Hermes, OpenClaw",
+            "agentFindings": "znaleziska, zgłoszenia, alerty, podatności, skrzynka, partia nocna, w nocy, agenci sami startują"
         },
         "agentTools": {
             "simple": "Prosty",
@@ -14852,6 +14910,9 @@
             "getCommand": "Pokaż polecenie",
             "started": "Synchronizacja ruszyła.",
             "couldntCheck": "Nie udało się sprawdzić, czy ten sandbox może synchronizować ({reason})."
+        },
+        "agentFindings": {
+            "group": "Znaleziska"
         }
     },
     "settings": {

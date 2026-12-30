@@ -39,6 +39,10 @@ const WRITERS: ReadonlySet<string> = new Set([`OWNER`, `MEMBER`, `COLLABORATOR`]
 export const startsUnasked = (item: Item): boolean =>
     item.agent === undefined && agentAsked(item) && (item.own || item.alerts !== undefined || WRITERS.has(item.association ?? ``));
 
+/** Whether it cannot wait for the night's batch: a pull request, which somebody waits on, and malware. An issue and the
+ *  day's vulnerable packages and code scanning alerts can. */
+export const urgent = (item: Item): boolean => item.kind === `pull` || item.kind === `malware`;
+
 // Who brought it, and the others whose words its agent is given: an agent that meets abuse flags one of these, and the
 // sandbox then starts none on what comes in as it.
 const cameInAs = (item: Item, detail: ForgeItem | undefined): Pick<Problem, `parameters` | `others`> => {

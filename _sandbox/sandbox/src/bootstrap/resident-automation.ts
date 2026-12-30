@@ -57,6 +57,13 @@ const startAutomations = ({ services, shutdown }: Resident): void => {
     shutdown.push(services.automations.onSaved(scheduler.nudge));
 };
 
+// The lists worked through in batches (backlogs/): the due ones start, and one held while somebody talked in its chat is
+// looked at as that turn ends.
+const startBacklogs = ({ services, shutdown }: Resident): void => {
+    services.backlogs.start();
+    shutdown.push(services.events.subscribe("run.settled", ({ conversationId }) => services.backlogs.turnEnded(conversationId)));
+};
+
 // Armed, not polled: the deadline is the item's own scheduledAt on disk, so dropping the timer loses nothing.
 const startApprovals = ({ services, logger, shutdown }: Resident): void => {
     const approvalsExecutor = approvalsExecutorFor(services);
@@ -120,6 +127,8 @@ export const startResidentAutomation = ({ role, traits, ...phase }: Resident & P
         return;
     }
     startAutomations(phase);
+    startBacklogs(phase);
+    phase.services.findings.start();
     startAcrossSandboxes(phase);
     startApprovals(phase);
     startCi(phase);

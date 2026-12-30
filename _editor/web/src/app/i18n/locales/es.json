@@ -1328,6 +1328,59 @@
         "conversationSettings": {
             "open": "Ajustes de la conversación…",
             "title": "Ajustes de la conversación"
+        },
+        "batches": {
+            "off": "Apagado",
+            "daily": "Cada día",
+            "going": "Sin parar",
+            "pace": "Ritmo",
+            "source": "Qué fuente",
+            "everySource": "Todas las fuentes",
+            "running": "{settled} de {of}",
+            "lastRunning": "{settled} de {of}, y se detiene",
+            "soon": "empezando",
+            "caughtUp": "al día",
+            "goesIn": "en {when}",
+            "done": "{count} hechos",
+            "nothing": "{count} sin nada que hacer",
+            "left": "{count} pendientes",
+            "ask": "{count} pregunta | {count} preguntas",
+            "dailyAt": "a las {time}",
+            "dailyTitle": "Un lote al día a las",
+            "endTitle": "Sin parar",
+            "untilStopped": "hasta que lo pares",
+            "untilBatches": "{count} lote más | {count} lotes más",
+            "untilTime": "hasta {when}",
+            "untilMonth": "hasta acabar {month}",
+            "endStopped": "Hasta que lo pares",
+            "endBatches": "Durante unos lotes",
+            "endTime": "Hasta una hora",
+            "endMonth": "Hasta acabar un mes",
+            "ofItems": "lotes de {count} elemento | lotes de {count} elementos",
+            "lastBatch": "Abrir su chat",
+            "notSet": "No se ha guardado.",
+            "notAnswered": "Esa respuesta no se ha guardado.",
+            "asks": "Preguntas de {title}",
+            "doIt": "Hazlo",
+            "doAll": "Hacer todo",
+            "leaveAll": "Dejar todo",
+            "doOne": "Hazlo: {title}",
+            "leaveOne": "Déjalo: {title}",
+            "showAll": "Mostrar los {count}",
+            "findings": "Hallazgos",
+            "findingsCount": "{count} hallazgo | {count} hallazgos",
+            "allLeftOut": "todos fuera",
+            "startNow": "Empezar ya",
+            "leaveOut": "Dejar fuera: {title}",
+            "leaveOutShort": "Dejar fuera",
+            "takeBack": "Volver a incluir: {title}",
+            "takeBackShort": "Volver a incluir"
+        },
+        "findingsTime": {
+            "title": "Los agentes empiezan con los hallazgos",
+            "nightlyAt": "cada noche a las {time}",
+            "nightly": "Juntos, cada noche",
+            "atOnce": "Cada uno al encontrarse"
         }
     },
     "app": {
@@ -13097,6 +13150,10 @@
             "folderLines": {
                 "label": "Sugerencias de carpetas",
                 "blurb": "Escribe para qué es cada carpeta y sugiere otras nuevas, cuando lo pides en Descargas."
+            },
+            "backlogBatch": {
+                "label": "Lotes de una lista",
+                "blurb": "Cada lote de una lista que se recorre al ritmo que fijas."
             }
         },
         "roleBounds": {
@@ -14244,7 +14301,8 @@
             "overviewReach": "conexiones cuentas ordenadores servidores herramientas alcance conectado",
             "guardrailsExceptions": "excepciones aparte anulaciones retenido permitido sí vigente",
             "copyFrom": "copiar apps, copiar archivos, sesiones iniciadas, cuentas, de mi otro sandbox, clonar, dejar igual",
-            "copyFile": "mudarse, restaurar, migrar, traer, subir, paquete, sandbox.toml, Hermes, OpenClaw"
+            "copyFile": "mudarse, restaurar, migrar, traer, subir, paquete, sandbox.toml, Hermes, OpenClaw",
+            "agentFindings": "hallazgos, incidencias, alertas, vulnerabilidades, bandeja, lote nocturno, de noche, iniciar agentes solos"
         },
         "agentTools": {
             "simple": "Sencillo",
@@ -15991,6 +16049,9 @@
             "getCommand": "Obtener el comando",
             "started": "La sincronización ha empezado.",
             "couldntCheck": "No se ha podido comprobar si este sandbox puede sincronizarse ({reason})."
+        },
+        "agentFindings": {
+            "group": "Hallazgos"
         }
     },
     "settings": {

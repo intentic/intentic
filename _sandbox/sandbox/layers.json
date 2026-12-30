@@ -83,6 +83,7 @@
             "about": "what starts and steers turns on its own: automations, loops, workflows, CI ingestion, needs, settings, and what reconciles the connections hub",
             "units": [
                 "automations",
+                "backlogs",
                 "compliance",
                 "loops",
                 "workflows",

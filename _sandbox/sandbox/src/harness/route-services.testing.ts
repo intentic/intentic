@@ -10,6 +10,8 @@ import { jailMayRun } from "../agent/run/placement/jail-placement.js";
 import { appStateSliceFake } from "../app-state/app-state-slice.testing.js";
 import { type AuthFakeOverrides, authSliceFake } from "../auth/auth-slice.testing.js";
 import { automationsSliceFake } from "../automations/automations-slice.testing.js";
+import { backlogsSliceFake } from "../backlogs/backlogs-slice.testing.js";
+import { findingsSliceFake } from "../extensions/problems/findings-slice.testing.js";
 import { blocksSliceFake } from "../blocks/blocks-slice.testing.js";
 import { brokerSliceFake } from "../capabilities/broker/broker-slice.testing.js";
 import { capabilitiesSliceFake } from "../capabilities/capabilities-slice.testing.js";
@@ -185,7 +187,9 @@ export const services = (overrides: ServiceOverrides = {}): Services => {
         ...automationsSliceFake((conversationId) => conversationsFake.agents.entry(conversationId)?.archivedAt !== undefined),
         ...capabilitiesSliceFake(),
         ...brokerSliceFake(),
+        ...backlogsSliceFake(context),
         ...blocksSliceFake(),
+        ...findingsSliceFake(),
         ...conversationsFake,
         ...extensionsSliceFake(),
         ...loopsSliceFake(context),

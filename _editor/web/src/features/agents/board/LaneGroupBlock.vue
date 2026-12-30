@@ -36,13 +36,14 @@ const run = computed(() => (props.sheet ? `lane-sheet ground-rows flex flex-col`
         :data-routines="group.key === `routines` ? `` : undefined"
     >
         <ActiveGroupHead :group="group" :panel="rows" />
+        <slot v-if="group.beside > 0 && !group.folded" name="beside" />
         <div v-if="group.shown.length > 0" :class="[rows ? `gap-px` : `gap-4`, spans ? `grid grid-cols-2 items-start` : `flex flex-col`]">
             <slot />
         </div>
     </div>
     <!-- With no card of its own (Attention holding only drafts, Finished only routines) it gives back the gap under it (AgentsView's
          `gap-5`), so the panel stands level with the other lanes' first card. -->
-    <div v-else :class="[run, group.shown.length === 0 ? `not-last:-mb-5` : ``]">
+    <div v-else :class="[run, group.shown.length + group.beside === 0 ? `not-last:-mb-5` : ``]">
         <slot />
         <!-- Where the cards not drawn yet will stand. -->
         <div
@@ -54,5 +55,6 @@ const run = computed(() => (props.sheet ? `lane-sheet ground-rows flex flex-col`
             :style="{ height: `${fill.rest(group.shown)}px` }"
             aria-hidden="true"
         />
+        <slot v-if="group.beside > 0" name="beside" />
     </div>
 </template>

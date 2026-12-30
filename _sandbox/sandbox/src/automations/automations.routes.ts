@@ -25,7 +25,8 @@ import { callingExtensionIdentity } from "../extensions/runtime/calling-extensio
 import { type AutomationRecord, automationRevision } from "./automations-store.js";
 import { staleAs } from "../store/record-revision.js";
 import { opt } from "../opt.js";
-import { nextRunOf, sandboxZone } from "./schedule-zone.js";
+import { nextRunOf } from "./schedule-zone.js";
+import { sandboxZone } from "../workload/zone-clock.js";
 import { declineHeldWake, withdrawApprovalPush } from "./held-wake-answers.js";
 import { HeldWakeNotApproved } from "./held-wakes-store.js";
 import { heldWakesShown } from "./held-wakes-shown.js";

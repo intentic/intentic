@@ -49,6 +49,10 @@ const PROMISED_WAKES: readonly PromisedWake[] = [
     { holds: EVERY, nextAt: (services) => nextApprovedAt(services) },
     { holds: EVERY, nextAt: (services) => instant(nextCountdownWakeAt(services)) },
     { holds: EVERY, nextAt: (services) => instant(nextCronWakeAt(services)) },
+    // A backlog's next batch, kept on its ledger, so one a restart passed runs as the sandbox is back.
+    { holds: SLEEPS, nextAt: (services) => services.backlogs.nextAt() },
+    // The night's agents, where any finding waits for them.
+    { holds: SLEEPS, nextAt: (services) => services.findings.nextAt() },
     { holds: SLEEPS, nextAt: () => Promise.resolve(nextSetTimeAt()) },
     { holds: SLEEPS, nextAt: () => Promise.resolve(nextPromisedWorkAt()) },
     // Mail its owner lets wait: always a while off, so it holds no restart, and a hosted machine never stayed up to hear it.

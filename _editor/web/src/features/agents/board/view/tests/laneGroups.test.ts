@@ -3,19 +3,19 @@ import { type FleetLane, NO_ATTENTION } from "../../../../../models/agent-status
 import { ANY_MOMENT } from "../../../../../models/fleet/board/activePhase";
 import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
 import { fleetAgent, idsOf } from "../../../../../testing/fleetAgent";
-import { draftsUnderAttention, type FoldKey, isRoutine, useLaneGroups } from "../laneGroups";
+import { type BesideCards, draftsUnderAttention, type FoldKey, isRoutine, useLaneGroups } from "../laneGroups";
 
 const card = (id: string): FleetAgent => fleetAgent(id, { status: `running`, startedAt: 1 });
 const booked = (id: string, at: number): FleetAgent => fleetAgent(id, { status: `idle`, next: { kind: `send`, at, count: 1 } });
 const draft = (id: string): FleetAgent => fleetAgent(id, { status: `draft` });
 const run = (id: string, over: Partial<FleetAgent> = {}): FleetAgent => fleetAgent(id, { origin: { automationId: id, provider: `watch` }, ...over });
 
-const boardOf = (lanes: Partial<Record<FleetLane, FleetAgent[]>>, folded: FoldKey[] = []) => {
+const boardOf = (lanes: Partial<Record<FleetLane, FleetAgent[]>>, folded: FoldKey[] = [], beside: { next?: BesideCards; asking?: number } = {}) => {
     const filtering = ref(false);
     const archive = ref(false);
     const selected = ref<string | undefined>(undefined);
     const folds = shallowRef<ReadonlySet<FoldKey>>(new Set(folded));
-    const groups = useLaneGroups({ cardsFor: (lane) => lanes[lane] ?? [], filtering, selected, folds, archive, trayFor: () => undefined });
+    const groups = useLaneGroups({ cardsFor: (lane) => lanes[lane] ?? [], filtering, selected, folds, archive, next: ref(beside.next ?? { count: 0, goesAt: Number.POSITIVE_INFINITY }), asking: ref(beside.asking ?? 0), trayFor: () => undefined });
     const drawn = (lane: FleetLane) => groups.groupsFor(lane).map((group) => [group.key, group.headed, group.folded, idsOf(group.shown)]);
     return { ...groups, drawn, filtering, archive, selected };
 };
@@ -54,6 +54,29 @@ describe(`the Active lane's groups`, () => {
         const { drawn, filtering } = boardOf({ active: [booked(`b`, 9), card(`r`)] }, [`next`]);
         filtering.value = true;
         expect(drawn(`active`)).toEqual([[`working`, false, false, [`b`, `r`]]]);
+    });
+});
+
+describe(`work done in batches`, () => {
+    const besides = (board: ReturnType<typeof boardOf>, lane: FleetLane) => board.groupsFor(lane).map((group) => [group.key, group.beside, group.goesAt]);
+    const NEVER = Number.POSITIVE_INFINITY;
+
+    it(`waits up next, with the cards that do or alone, and says when the first of them goes`, () => {
+        const next = { count: 2, goesAt: 200 };
+        expect(besides(boardOf({ active: [card(`r`), booked(`b`, 300), draft(`d`)] }, [], { next }), `active`)).toEqual([[`working`, 0, NEVER], [`next`, 2, 200], [`draft`, 0, NEVER]]);
+        expect(besides(boardOf({ active: [card(`r`), draft(`d`)] }, [], { next }), `active`)).toEqual([[`working`, 0, NEVER], [`next`, 2, 200], [`draft`, 0, NEVER]]);
+        expect(besides(boardOf({}, [], { next }), `active`)).toEqual([[`next`, 2, 200]]);
+    });
+
+    it(`asks under the agents that stand still, over the drafts`, () => {
+        const board = boardOf({ attention: [card(`x`), draft(`d`)] }, [], { asking: 1 });
+        expect(besides(board, `attention`)).toEqual([[`lane`, 1, NEVER], [`draft`, 0, NEVER]]);
+    });
+
+    it(`is no match of a query`, () => {
+        const board = boardOf({ active: [card(`r`)] }, [], { next: { count: 1, goesAt: 200 } });
+        board.filtering.value = true;
+        expect(besides(board, `active`)).toEqual([[`working`, 0, NEVER]]);
     });
 });
 

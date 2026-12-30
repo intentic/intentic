@@ -28,6 +28,10 @@ export const withoutSteps = (lanes: Record<FleetLane, FleetAgent[]>, ledger: Rea
     return { attention: lanes.attention.filter(outside), active: lanes.active.filter(outside), finished: lanes.finished.filter(outside) };
 };
 
+// What a list's card says already. In Attention its chat asks something of its own, and in Finished it is what the last batch did.
+const withoutBatches = (lanes: Record<FleetLane, FleetAgent[]>, chats: ReadonlySet<string> | undefined): Record<FleetLane, FleetAgent[]> =>
+    chats === undefined || chats.size === 0 ? lanes : { ...lanes, active: lanes.active.filter((agent) => !chats.has(agent.id)) };
+
 // What the project put out of sight, said on its chip so a quiet board is never mistaken for an empty fleet. Rows, not
 // conversations: a hidden run's steps hide with it and count once, as the run does on the board, and a hidden
 // parent's children count with it, riding under its card as they would (childFold).
@@ -80,6 +84,8 @@ export interface ScopeHost {
     readonly runs: Readonly<Ref<readonly WorkflowRun[]>>;
     readonly roles: Readonly<Ref<readonly Role[]>>;
     readonly me: Readonly<Ref<string | undefined>>;
+    // The chats a list's own card stands for while its batch runs (boardBatches.ts): Active draws no second card for them.
+    readonly batchChats?: Readonly<Ref<ReadonlySet<string>>>;
     // Anyone but the reader can hold work here; without it, Everyone and Mine say the same thing.
     readonly sharedAccess: Readonly<Ref<boolean>>;
 }
@@ -134,7 +140,9 @@ export const useBoardScope = (host: ScopeHost) => {
     );
     // The cards, less every run step and every child riding under its parent's card; the children the fold took, by card,
     // and the ones calling the reader through it.
-    const folded = computed<ChildFold>((previous) => steadyFold(previous, foldChildren(withoutSteps(scopedLanes.value, ledgerRunIds.value))));
+    const folded = computed<ChildFold>((previous) =>
+        steadyFold(previous, foldChildren(withoutBatches(withoutSteps(scopedLanes.value, ledgerRunIds.value), host.batchChats?.value))),
+    );
     const boardLanes = computed(() => folded.value.lanes);
     const boardChildren = computed(() => folded.value.children);
     const boardHosts = computed(() => folded.value.hosts);

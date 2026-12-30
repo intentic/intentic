@@ -1839,6 +1839,12 @@
       "since": "v1.312.0"
     }
   ],
+  "workspace:.intentic/config/backlogs.json": [
+    {
+      "type": "{ actsAs?: string; batch?: number; brief: string; id: string; order?: \"oldest\" | \"newest\" | \"top\"; title: string }",
+      "since": "unreleased"
+    }
+  ],
   "workspace:.intentic/config/capabilities.json": [
     {
       "type": "{ config: {}; id: string; kind: \"devops\" } | { config: {}; id: string; kind: \"monorepo\" } | { config: { token?: string; url: string }; id: string; kind: \"mcp\" } | { config: { domain: string; expose: string; on: string; service: \"signoz\" | \"outline\" | \"paperless\" | \"openproject\" | \"invoiceninja\" | \"infisical\" }; id: string; kind: \"service\" } | { config: { provider: \"stripe\" }; id: string; kind: \"integration\" } | { config: { provider: string }; id: string; kind: \"cli\" } | { config: { path?: string; ref?: string; token?: string; url: string }; id: string; kind: \"plugin\" } | { config: { path?: string; ref: string; token?: string; url: string }; id: string; kind: \"extension\" } | { config: { auth: \"key\"; host: string; port: number; privateKey: string; user: string } | { auth: \"password\"; host: string; password: string; port: number; user: string }; id: string; kind: \"ssh\" } | { config: { autoConnect: \"on\" | \"off\"; config: string; provider: \"wireguard\" } | { autoConnect: \"on\" | \"off\"; password: string; port: number; provider: \"fortinet\"; realm?: string; server: string; trustedCert?: string; username: string } | { aggressive: \"on\" | \"off\"; autoConnect: \"on\" | \"off\"; dhGroup: \"2\" | \"5\" | \"14\" | \"15\" | \"16\" | \"19\" | \"20\"; ikeVersion: \"1\" | \"2\"; localId?: string; password?: string; pfs: \"on\" | \"off\"; presharedKey: string; provider: \"ipsec\"; remoteId?: string; routedNetworks: string; server: string; username?: string }; id: string; kind: \"vpn\" } | { config: { addressPool?: string; gpu: \"on\" | \"off\"; insecureRegistries?: string; registryMirror?: string }; id: string; kind: \"docker\" } | { config: { identity?: string; password?: string; platform: string; username?: string }; id: string; kind: \"browser\" } | { config: { email: string; loginUrl?: string; mailbox?: string; openAccounts: \"on\" | \"off\"; password?: string }; id: string; kind: \"identity\" } | { config: { control: \"on\" | \"off\"; platform: string; roots?: string; sandboxRemove: \"on\" | \"off\"; sandboxes: \"on\" | \"off\"; screen: \"on\" | \"off\"; shell: \"on\" | \"off\"; write: \"on\" | \"off\" }; id: string; kind: \"host\" } | { config: { command: string; env?: string; loginCommand?: string; name?: string }; id: string; kind: \"agent\" } | { config: { apiKey?: string; baseUrl: string; headers?: string; protocol: \"openai\" | \"anthropic\" }; id: string; kind: \"endpoint\" }",
@@ -2547,6 +2553,12 @@
       "since": "v1.332.0"
     }
   ],
+  "workspace:.intentic/records/backlogs": [
+    {
+      "type": "{ batch?: { conversationId: string; items: string[]; resumed: number; startedAt: number }; chat?: { batches: number; conversationId: string }; dayAt?: number; empty: number; group?: string; items: ({ approved?: true; at: number; conversationId?: string; detail?: string; group?: string; id: string; note?: string; rank?: number; settledAt?: number; state: \"waiting\" | \"working\" | \"done\" | \"nothing\" | \"ask\"; title: string; tries: number; url?: string })[]; lastAt?: number; pace: { kind: \"off\" } | { at: string; kind: \"daily\" } | { kind: \"going\"; until?: { kind: \"batches\"; left: number } | { at: number; kind: \"time\" } | { kind: \"month\"; month: string } }; paceAt: number; trouble?: string }",
+      "since": "unreleased"
+    }
+  ],
   "workspace:.intentic/records/camera/watching/<session>/events.jsonl": [
     {
       "type": "{ at: string; camera: string; height: number; label: string; type: \"started\"; width: number } | { at: string; change?: number; file: string; type: \"frame\"; why: \"interval\" | \"change\" } | { end: string; reason: \"reconnecting\" | \"paused\"; start: string; type: \"gap\" } | { at: string; text: string; type: \"note\" } | { at: string; message?: string; reason: \"asked\" | \"time-limit\" | \"revoked\" | \"lost\" | \"error\"; type: \"stopped\" }",
@@ -2609,6 +2621,12 @@
     {
       "type": "Record<string, { calls: number; last: string }>",
       "since": "v1.312.0"
+    }
+  ],
+  "workspace:.intentic/records/findings.json": [
+    {
+      "type": "{ left: { at: number; id: string }[]; nightAt?: number; open?: { ids?: string[]; until: number }; start: { at: string; kind: \"nightly\" } | { kind: \"at-once\" }; startAt: number }",
+      "since": "unreleased"
     }
   ],
   "workspace:.intentic/records/issue-installs.json": [

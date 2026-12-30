@@ -3,7 +3,9 @@ import { t } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { projectScope } from "../../../app/projectScope";
 import { useAuth } from "../../../client/auth/useAuth";
+import { useAccess } from "../../../client/sandbox/access/useAccess";
 import { useRoles } from "../../sandbox/roles/useRoles";
+import { trackBacklogAsks } from "../batches/useBacklogs";
 import { watchRemoteSeen } from "../fleetScope";
 import { useAgents } from "../useAgents";
 import { attentionOutsideProject, trackScopeInputs } from "./attentionOutside";
@@ -11,7 +13,7 @@ import { attentionOutsideProject, trackScopeInputs } from "./attentionOutside";
 // What the agents tile shows, wherever it is drawn (the desktop rail's tile, the phone rail's): this sandbox's Attention
 // count. What other sandboxes need is Home's to show.
 
-// Attention cards and automation wakes held at the door.
+// Attention cards, automation wakes held at the door, and lists whose agent asks something.
 export const agentsAttention = computed<number>(() => useAgents().attention.value);
 
 // The badge shown by every rail tile and tab.
@@ -33,6 +35,8 @@ export const watchAgentsScope = (): void => {
     // Marks a chat placed in another sandbox read while it's open in front of the user, as that sandbox's own board
     // would.
     watchRemoteSeen();
+    const { can } = useAccess();
+    trackBacklogAsks(computed(() => can(`backlogs.answer`)));
     const { roles } = useRoles();
     const { user } = useAuth();
     trackScopeInputs(

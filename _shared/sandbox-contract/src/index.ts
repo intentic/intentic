@@ -17,6 +17,7 @@ import { audioContract } from "./contracts/audio.contract.js";
 import { auditContract } from "./contracts/audit.contract.js";
 import { automationsContract } from "./contracts/automations.contract.js";
 import { basesContract } from "./contracts/bases.contract.js";
+import { backlogsContract } from "./contracts/backlogs.contract.js";
 import { blocksContract } from "./contracts/blocks.contract.js";
 import { bookmarksContract } from "./contracts/bookmarks.contract.js";
 import { browserContract } from "./contracts/browser.contract.js";
@@ -40,6 +41,7 @@ import { enginesContract } from "./contracts/engines.contract.js";
 import { environmentContract } from "./contracts/environment.contract.js";
 import { exitContract } from "./contracts/exit.contract.js";
 import { extensionsContract } from "./contracts/extensions.contract.js";
+import { findingsContract } from "./contracts/findings.contract.js";
 import { forgeContract } from "./contracts/forge.contract.js";
 import { gitContract } from "./contracts/git.contract.js";
 import { guardrailsContract } from "./contracts/guardrails.contract.js";
@@ -115,6 +117,7 @@ export const sandboxContract: {
     audit: typeof auditContract;
     automations: typeof automationsContract;
     bases: typeof basesContract;
+    backlogs: typeof backlogsContract;
     blocks: typeof blocksContract;
     bookmarks: typeof bookmarksContract;
     browser: typeof browserContract;
@@ -138,6 +141,7 @@ export const sandboxContract: {
     environment: typeof environmentContract;
     exit: typeof exitContract;
     extensions: typeof extensionsContract;
+    findings: typeof findingsContract;
     forge: typeof forgeContract;
     git: typeof gitContract;
     guardrails: typeof guardrailsContract;
@@ -207,6 +211,7 @@ export const sandboxContract: {
     audit: auditContract,
     automations: automationsContract,
     bases: basesContract,
+    backlogs: backlogsContract,
     blocks: blocksContract,
     bookmarks: bookmarksContract,
     browser: browserContract,
@@ -230,6 +235,7 @@ export const sandboxContract: {
     environment: environmentContract,
     exit: exitContract,
     extensions: extensionsContract,
+    findings: findingsContract,
     forge: forgeContract,
     git: gitContract,
     guardrails: guardrailsContract,

@@ -50,6 +50,8 @@ export interface PhoneLanesHost {
     readonly filtering: Readonly<Ref<boolean>>;
     // Agents a press elsewhere is starting, drawn at the head of Active (boardLaunches.ts): rows of that lane.
     readonly launching?: Readonly<Ref<readonly unknown[]>>;
+    // The rows a lane holds for work done in batches (boardBatches.ts).
+    readonly batches?: { readonly rowsIn: (lane: FleetLane) => number };
     // The roster is not read yet (boardLanes' `waiting`): every lane draws its placeholder, since none is known empty.
     readonly waiting?: Readonly<Ref<boolean>>;
 }
@@ -60,7 +62,7 @@ export interface PhoneLanesHost {
 export const usePhoneLanes = (host: PhoneLanesHost) => {
     const { mobile, view, lanes, scope, dragging, filtering } = host;
     const launched = (key: FleetLane): number => (key === `active` ? (host.launching?.value.length ?? 0) : 0);
-    const rows = (key: FleetLane): number => lanes.cardsFor(key).length + lanes.runsFor(key).length + launched(key);
+    const rows = (key: FleetLane): number => lanes.cardsFor(key).length + lanes.runsFor(key).length + launched(key) + (host.batches?.rowsIn(key) ?? 0);
     const content = (key: FleetLane): LaneContent => {
         const elsewhere = !filtering.value && scope.attentionElsewhere.value > 0;
         const held = key === `attention` && !view.value.archive && (lanes.held.value.length > 0 || elsewhere);

@@ -1328,6 +1328,59 @@
         "conversationSettings": {
             "open": "Conversation settings…",
             "title": "Conversation settings"
+        },
+        "batches": {
+            "off": "Off",
+            "daily": "Daily",
+            "going": "Keep going",
+            "pace": "Pace",
+            "source": "Which source",
+            "everySource": "Every source",
+            "running": "{settled} of {of}",
+            "lastRunning": "{settled} of {of}, then stops",
+            "soon": "starting",
+            "caughtUp": "caught up",
+            "goesIn": "in {when}",
+            "done": "{count} done",
+            "nothing": "{count} nothing to do",
+            "left": "{count} left",
+            "ask": "{count} question | {count} questions",
+            "dailyAt": "at {time}",
+            "dailyTitle": "One batch a day at",
+            "endTitle": "Keep going",
+            "untilStopped": "until I stop it",
+            "untilBatches": "for {count} more batch | for {count} more batches",
+            "untilTime": "until {when}",
+            "untilMonth": "until {month} is done",
+            "endStopped": "Until I stop it",
+            "endBatches": "For a number of batches",
+            "endTime": "Until a time",
+            "endMonth": "Until a month is done",
+            "ofItems": "batches of {count} item | batches of {count} items",
+            "lastBatch": "Open its chat",
+            "notSet": "That was not saved.",
+            "notAnswered": "That answer was not saved.",
+            "asks": "Questions from {title}",
+            "doIt": "Do it",
+            "doAll": "Do all",
+            "leaveAll": "Leave all",
+            "doOne": "Do it: {title}",
+            "leaveOne": "Leave it: {title}",
+            "showAll": "Show all {count}",
+            "findings": "Findings",
+            "findingsCount": "{count} finding | {count} findings",
+            "allLeftOut": "all left out",
+            "startNow": "Start now",
+            "leaveOut": "Leave out: {title}",
+            "leaveOutShort": "Leave out",
+            "takeBack": "Take back in: {title}",
+            "takeBackShort": "Take back"
+        },
+        "findingsTime": {
+            "title": "Agents start on findings",
+            "nightlyAt": "every night at {time}",
+            "nightly": "Together, every night",
+            "atOnce": "Each as it is found"
         }
     },
     "app": {
@@ -13097,6 +13150,10 @@
             "folderLines": {
                 "label": "Folder suggestions",
                 "blurb": "Writes what each folder is for and suggests new ones, when you press for it in Downloads."
+            },
+            "backlogBatch": {
+                "label": "Backlog batches",
+                "blurb": "Each batch of a list worked through at the pace you set."
             }
         },
         "roleBounds": {
@@ -14244,7 +14301,8 @@
             "overviewReach": "connections accounts computers servers tools reach connected",
             "guardrailsExceptions": "exceptions set apart overrides held allowed standing yes",
             "copyFrom": "copy apps, copy files, sign-ins, logins, from my other sandbox, clone, look alike",
-            "copyFile": "move in, restore, migrate, bring over, upload, bundle, sandbox.toml, Hermes, OpenClaw"
+            "copyFile": "move in, restore, migrate, bring over, upload, bundle, sandbox.toml, Hermes, OpenClaw",
+            "agentFindings": "findings, issues, alerts, vulnerabilities, inbox, nightly batch, at night, start agents by itself"
         },
         "agentTools": {
             "simple": "Simple",
@@ -15991,6 +16049,9 @@
             "getCommand": "Get the command",
             "started": "Syncing has started.",
             "couldntCheck": "Couldn't check whether this sandbox can sync ({reason})."
+        },
+        "agentFindings": {
+            "group": "Findings"
         }
     },
     "settings": {

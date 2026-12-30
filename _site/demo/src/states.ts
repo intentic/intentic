@@ -61,6 +61,12 @@ export const DEMO_STATES = {
         what: `the Posts & actions board holding an item in every state it draws, only failures at each step of being put right, only what was done, or nothing at all (mode full, which has the board on)`,
         at: `fixture/approvals.ts`,
     },
+    batches: {
+        key: `intentic.demo.batches`,
+        values: [`daily`, `going`, `off`, `caught-up`, `stopped`, `empty`],
+        what: `where a long list worked through in batches stands on the board (mode full and busy have it daily, beside a second one that is off)`,
+        at: `fixture/backlogs.ts`,
+    },
     verify: {
         key: `intentic.demo.verify`,
         values: [`many`, `slow`, `never`],

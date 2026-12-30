@@ -22,6 +22,7 @@ import { workspacePaths } from "../../workspace/workspace.js";
 import { createExtensionBackend, type ExtensionBackend } from "../backend/backend-supervisor.js";
 import { writeExtension } from "../extensions-slice.testing.js";
 import { extensionConversations } from "../runtime/extension-conversations.js";
+import { everyFindingAtOnce } from "./findings-slice.testing.js";
 import { createProblems } from "./problems.js";
 import { pressedFix, problemsDeps } from "./problems.routes.js";
 
@@ -176,7 +177,7 @@ test("an extension that did not declare POST /agent puts no agent on anything, b
 test("what the backend is owed an agent on starts as the extension, on its job's setup, marked as nobody's press; asked again it starts nothing more", async () => {
     const { svc, specs, history } = world;
     // The daemon's own wiring, a pass asked for by hand rather than ten seconds after the source spoke.
-    const problems = createProblems({ ...problemsDeps(svc), passDelayMs: 60_000 });
+    const problems = createProblems({ ...problemsDeps(svc), night: everyFindingAtOnce(), passDelayMs: 60_000 });
     problems.owedChanged({ id: "acme.nightly", extension: "acme.nightly", job: "nightly-fix" });
     await problems.pass();
     await waitFor(() => expect(specs.get("flaky")).toMatchObject({ model: "claude-sonnet-4-6", effort: "low" }), SETTLES);

@@ -28,6 +28,7 @@ import { parentOf } from "../agent-status/ownership";
 import { boardReader } from "./boardReader";
 import { newsUnder } from "./endingNews";
 import { readInFront } from "./readInFront";
+import { backlogsAsking } from "./batches/backlogsAsking";
 import { archived, fingerprintOf, heldWakes, markSeen, registry, sameEntries } from "./useAgents-registry";
 import { sandboxNow } from "../agent-status/sandboxClock";
 import { activeLaneOrder } from "./board/activePhase";
@@ -337,7 +338,8 @@ export const withKeptWords = (agent: FleetAgent): FleetAgent => {
 
 // The rail badge names the Attention lane as it waits on this reader (board/places.ts needsReader): unread updates in
 // Active or Finished keep their card chip but do not claim the reader is needed.
-export const attention = computed(() => needsReader(fleet.value, heldWakes.value, boardReader.value));
+// The one card a list's questions stand on counts once.
+export const attention = computed(() => needsReader(fleet.value, heldWakes.value, boardReader.value) + backlogsAsking.value);
 
 // Marks the focused conversation seen the moment it updates, or something riding under its card ends (endingNews.ts), but
 // only while the reader is at this window (readInFront.ts); otherwise it stays unread for the badge.

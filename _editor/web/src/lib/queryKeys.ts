@@ -72,6 +72,8 @@ const PUSHED_READS: Readonly<Record<string, readonly ProcedureName[]>> = {
     alerts: [`alerts.list`],
     // The automations extension's manifest names its own files by this.
     automations: [`automations.list`],
+    // The lists worked through in batches: what one is, or its ledger moving with a batch.
+    backlogs: [`backlogs.list`, `backlogs.items`],
     // Who no agent is started on by itself: one flagged, lifted or kept, or an input stopped (the `blocks` domain).
     blocks: [`blocks.list`, `blocks.inputs`],
     // A profile's bookmarks moving, from any window: the star, the bar and the manager read them.
@@ -91,6 +93,8 @@ const PUSHED_READS: Readonly<Record<string, readonly ProcedureName[]>> = {
     // A model connection's tool-call test starting or landing (the `endpoints` domain).
     "endpoint-tool-calls": [`endpoints.toolCalls`],
     extensions: [`extensions.list`],
+    // What waits for tonight's agents (the `findings` domain, and the file that keeps when they start).
+    findings: [`findings.list`],
     "git/changes": WORKING_REVIEW,
     // Whether the work is backed up moved (the `backup` domain): the restore points, the review banner and the attention list.
     "git-backup": [`git.backup`],

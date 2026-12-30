@@ -204,6 +204,14 @@ export const CORE_MODEL_ROLES = [
         icon: "repeat",
         setup: "high",
     },
+    {
+        id: "backlog-batch",
+        label: "Backlog batches",
+        blurb: "Each batch of a list worked through at the pace you set.",
+        kind: "run",
+        icon: "list-check",
+        setup: "high",
+    },
 ] as const satisfies readonly ModelRoleSpec[];
 
 // One of the sandbox's own jobs.

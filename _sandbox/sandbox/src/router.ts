@@ -3,6 +3,8 @@ import type { sandboxContract } from "@intentic/sandbox-contract";
 import type { OrpcContext } from "./app-env.js";
 import { createActivityRoutes } from "./activity/activity.routes.js";
 import { createAlertsRoutes } from "./alerts/alerts.routes.js";
+import { createBacklogsRoutes } from "./backlogs/backlogs.routes.js";
+import { createFindingsRoutes } from "./extensions/problems/findings.routes.js";
 import { createBlocksRoutes } from "./blocks/blocks.routes.js";
 import { createAuditRoutes } from "./audit/audit.routes.js";
 import { servedModelRoles } from "./capabilities/extension-inventory/declared-roles.js";
@@ -396,7 +398,9 @@ const proceduresOf = (services: Services, router: () => SandboxRouter): SandboxR
     translator: createTranslatorRoutes(services),
     undertakings: createUndertakingsRoutes(services),
     alerts: createAlertsRoutes(services),
+    backlogs: createBacklogsRoutes(services),
     blocks: createBlocksRoutes(services),
+    findings: createFindingsRoutes(services),
     secrets: createSecretsRoutes(services, () => providerSecretEntries(services)),
     nativeApps: createNativeAppsRoutes(services),
     // Files that arrived here, and files the person sends elsewhere (sends/).

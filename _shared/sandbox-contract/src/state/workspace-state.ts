@@ -256,6 +256,12 @@ const STATE_FILES = [
     // invalidates `workflows` since `GET /workflows` embeds each design's runs.
     { path: ".intentic/config/workflows.json", invalidates: ["workflows"], portability: "carry", versioned: true },
     { path: ".intentic/records/workflow-runs.json", invalidates: ["workflows", "workflow-runs"], portability: "carry" },
+    // Backlogs: what each is and what an agent does with its items, as somebody wrote it; and, one file each, its items,
+    // its pace and its batch in progress, which move with every batch and stay out of Changes.
+    { path: ".intentic/config/backlogs.json", invalidates: ["backlogs"], portability: "carry", versioned: true },
+    { path: ".intentic/records/backlogs/", invalidates: ["backlogs"], portability: "carry" },
+    // When agents start on findings, and the ones left out. The list itself is what their sources last said, in memory.
+    { path: ".intentic/records/findings.json", invalidates: ["findings"], portability: "carry" },
     // Saved loops: a manifest read by both the workflows page and every chat composer's loop picker, often in
     // different windows, so an edit on one must reach the other. Core key for the same reason workflow designs are.
     { path: ".intentic/config/loop-designs.json", invalidates: ["loop-designs"], portability: "carry", versioned: true },
