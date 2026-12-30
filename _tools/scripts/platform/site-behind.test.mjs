@@ -1,4 +1,4 @@
-// Pins when the hourly pass publishes the site by itself: only for a change Cloudflare did not build and nobody has
+// Pins when a look at main publishes the site by itself: only for a change Cloudflare did not build and nobody has
 // published since, never beside a build that is going or was good, and not over and over when the site does not build.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -35,8 +35,20 @@ test("nothing is started beside a build that is going, was good, or says nothing
     assert.match(going.why, /still building/u);
     assert.equal(publishes(build("SUCCESS")), false);
     assert.equal(publishes(build("CANCELLED")), false);
-    assert.equal(publishes(build("FAILURE"), [published("older", { status: "in_progress", conclusion: null })]), false);
     assert.equal(decide({ commits: [{ sha: "later" }], runs: [], now: NOW }).publish, false);
+});
+
+test("a publish that is going holds the change it was started on, and one started before it is followed by another", () => {
+    const going = (sha, status) => published(sha, { status, conclusion: null });
+    assert.equal(publishes(build("FAILURE"), [going("site", "in_progress")]), false);
+    assert.equal(publishes(build("FAILURE"), [going("later", "queued")]), false);
+    assert.equal(publishes(build("FAILURE"), [going("older", "in_progress")]), true);
+    assert.equal(publishes(build("SUCCESS"), [going("older", "in_progress")]), true, "it would replace Cloudflare's newer build");
+    assert.match(
+        readFileSync(join(ROOT, ".github/workflows/site-publish.yml"), "utf8"),
+        /^concurrency:\n {2}group: site-publish\n {2}cancel-in-progress: false$/mu,
+        "two at once would leave whichever ended last live",
+    );
 });
 
 test("an older publish that finished after Cloudflare's newer build is put right", () => {
@@ -91,5 +103,6 @@ test("the workflow runs this script and may start the one it names", () => {
     const workflow = readFileSync(join(ROOT, ".github/workflows/site-behind.yml"), "utf8");
     assert.match(workflow, /run: node _tools\/scripts\/platform\/site-behind\.mjs$/mu);
     assert.match(workflow, /^ {6}actions: write$/mu);
+    assert.match(workflow, /^ {2}check_run:\n(?: {4}#.*\n)* {4}types: \[completed\]$/mu, "GitHub's schedule alone is hours late");
     assert.match(readFileSync(join(ROOT, ".github/workflows/site-publish.yml"), "utf8"), /^ {2}workflow_dispatch:$/mu);
 });

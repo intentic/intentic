@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-// site-behind.yml, hourly: when Cloudflare did not build the newest change to the site, start site-publish.yml, which
-// builds main's site on GitHub and uploads it. Without it every site change waits for a person once Cloudflare's monthly
-// build minutes are gone: from 2026-12-27 its builds failed in the second they started, and each publish was by hand.
+// site-behind.yml, on each result Cloudflare leaves: when it did not build the newest change to the site, start
+// site-publish.yml, which builds main's site on GitHub and uploads it. Without it every site change waits for a person once
+// Cloudflare's monthly build minutes are gone: from 2026-12-27 its builds failed in the second they started, and each
+// publish was by hand.
 //
 // Which commits change the site is Cloudflare's to say: its check run is on the head of every push it took for one, so its
 // list of folders is not kept a second time here. It starts nothing while Cloudflare is still building or did build, since
 // two builds finishing out of order would leave the older one live. The one upload it makes after a good Cloudflare build
-// is the repair of exactly that: a publish of an older commit that finished after it.
+// is the repair of exactly that: a publish of an older commit that finished after it, or is about to. A publish it starts
+// beside one that is going waits its turn (site-publish.yml's concurrency group).
 //
 // GITHUB_TOKEN (actions: write, checks: read) and GITHUB_REPOSITORY come from the workflow. `--dry-run` says what it would
 // do and starts nothing.
@@ -49,14 +51,15 @@ export const decide = ({ commits, runs, now }) => {
     if (build.status !== "COMPLETED") {
         return { publish: false, why: `Cloudflare is still building ${short(sha)}` };
     }
-    const active = runs.find(({ status }) => status !== "completed");
-    if (active !== undefined) {
-        return { publish: false, why: `a publish is already going: ${active.html_url}` };
-    }
 
     const holding = new Set(commits.slice(0, at + 1).map((commit) => commit.sha));
     const holds = (run) => holding.has(run.head_sha);
+    const going = runs.filter(({ status }) => status !== "completed");
     const published = runs.filter(({ conclusion }) => conclusion === "success");
+    const publishing = going.find(holds);
+    if (publishing !== undefined) {
+        return { publish: false, why: `${short(sha)}, the newest change to the site, is being published: ${publishing.html_url}` };
+    }
     const held = published.find(holds);
     if (held !== undefined) {
         return { publish: false, why: `${short(sha)}, the newest change to the site, was published from ${short(held.head_sha)}` };
@@ -64,11 +67,11 @@ export const decide = ({ commits, runs, now }) => {
 
     let because;
     if (build.conclusion === "SUCCESS") {
-        const over = published.find((run) => Date.parse(run.updated_at) > Date.parse(build.completedAt));
+        const over = going[0] ?? published.find((run) => Date.parse(run.updated_at) > Date.parse(build.completedAt));
         if (over === undefined) {
             return { publish: false, why: `Cloudflare built ${short(sha)}, the newest change to the site` };
         }
-        because = `the publish of ${short(over.head_sha)} finished after Cloudflare's build of the newer ${short(sha)} and replaced it`;
+        because = `the publish of ${short(over.head_sha)} finishes after Cloudflare's build of the newer ${short(sha)} and replaces it`;
     } else if (build.conclusion === "FAILURE" || build.conclusion === "TIMED_OUT") {
         because = `Cloudflare did not build ${short(sha)}, the newest change to the site`;
     } else {
