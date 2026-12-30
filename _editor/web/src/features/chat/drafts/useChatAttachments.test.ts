@@ -20,12 +20,10 @@ afterEach(() => {
     sandboxUpload.mockClear();
 });
 
-// The picker is emptied, so picking the same file again is still a pick.
-it(`uploads every picked file to a place of its own, and empties the picker`, () => {
-    const { attachments, onPick } = composer();
-    const picker = { files: [`notes.txt`, `todo.txt`].map((name) => new File([`bytes`], name)), value: `C:\\fakepath\\todo.txt` };
-    onPick({ target: picker } as unknown as Event);
-    expect([attachments.value.map(({ name }) => name), picker.value]).toEqual([[`notes.txt`, `todo.txt`], ``]);
+it(`uploads every file to a place of its own`, () => {
+    const { attachments, attachAll } = composer();
+    attachAll([`notes.txt`, `todo.txt`].map((name) => new File([`bytes`], name)));
+    expect(attachments.value.map(({ name }) => name)).toEqual([`notes.txt`, `todo.txt`]);
     expect(uploaded()).toEqual(placesOf(attachments.value));
 });
 

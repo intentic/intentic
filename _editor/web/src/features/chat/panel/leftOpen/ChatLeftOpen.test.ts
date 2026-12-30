@@ -118,6 +118,8 @@ const draw = (items: readonly LeftOpenItem[], on: { spentReopensAt?: number; ser
         pressListed: (label: string | RegExp) => pressIn(list(), label),
         listedButton: (label: string) => buttons(list()).find((button) => named(button) === label),
         pick: (item: LeftOpenItem, label: string) => pressIn(rowOf(item), label),
+        buttonsOf: (item: LeftOpenItem) => buttons(rowOf(item)).map(named),
+        keyOn: (item: LeftOpenItem): boolean => buttons(rowOf(item)).some((button) => named(button) === `Give as secret`),
         fields: () => [...list().querySelectorAll(`textarea`)],
         /** The field that is up on the line or in the list, typed into as a reader does. */
         type: async (field: HTMLInputElement | HTMLTextAreaElement | null, typed: string): Promise<void> => {
@@ -563,23 +565,54 @@ describe(`where a secret is the answer`, () => {
         expect(masked()?.value).toBe(`hunt`);
     });
 
-    it(`takes one for a question asked in words, by the key on its line or on its row`, async () => {
-        const line = draw([WHICH]);
-        expect(line.masked()).toBeNull();
-        await line.press(`Give as secret`);
-        await line.type(line.masked(), `hunter2`);
-        await line.press(`Send answer`);
+    it(`takes one for a question asked in words, by the key on its line`, async () => {
+        const { sent, masked, type, press } = draw([WHICH]);
+        expect(masked()).toBeNull();
+        await press(`Give as secret`);
+        await type(masked(), `hunter2`);
+        await press(`Send answer`);
         await settled();
-        expect(line.sent()).toEqual([`${WHICH.text}\n→ ${REFERENCE}`]);
+        expect(sent()).toEqual([`${WHICH.text}\n→ ${REFERENCE}`]);
+    });
 
-        const list = draw([DROP, WHICH]);
-        await list.open();
-        await list.pick(WHICH, `Give as secret`);
-        await list.type(list.masked(), `hunter2`);
-        await list.pick(DROP, `Yes`);
-        await list.pressListed(`Send 2 answers`);
+    it(`has a key on the row of a question that asks for one, and of one half typed on the line, which goes back to words`, async () => {
+        const { masked, type, press, open, pick, keyOn } = draw([WHICH, SUDO, DROP]);
+        await press(`Give as secret`);
+        await type(masked(), `hunt`);
+        await open();
+        expect([WHICH, SUDO].map(keyOn)).toEqual([true, true]);
+        await pick(WHICH, `Give as secret`);
+        expect([leftAnswer(`c1`, WHICH).secret, keyOn(WHICH)]).toEqual([undefined, true]);
+    });
+});
+
+// 2026-12-30: a key and a paperclip came up beside a row's field while it had the caret, which narrowed it and wrapped its words anew.
+describe(`a row's field for words`, () => {
+    const carrying = (kind: `paste` | `drop`, name: string): Event => {
+        const event = new Event(kind, { bubbles: true, cancelable: true });
+        const file = new File([`bytes`], name);
+        const carried = { files: [file], items: [{ kind: `file`, webkitGetAsEntry: () => null, getAsFile: () => file }], types: [`Files`] };
+        Object.defineProperty(event, kind === `paste` ? `clipboardData` : `dataTransfer`, { value: carried });
+        return event;
+    };
+
+    it(`has the answers beside it and nothing else, with the caret in it or not`, async () => {
+        const { open, fields, buttonsOf } = draw([WHICH, DROP]);
+        await open();
+        const [field] = fields();
+        expect(buttonsOf(WHICH)).toEqual([`You decide`, `Skip`]);
+        field!.focus();
+        await nextTick();
+        expect(buttonsOf(WHICH)).toEqual([`You decide`, `Skip`]);
+    });
+
+    it.each([`paste`, `drop`] as const)(`takes a file by %s, as part of its answer`, async (kind) => {
+        const { open, fields, buttonsOf } = draw([WHICH, DROP]);
+        await open();
+        fields()[0]!.dispatchEvent(carrying(kind, `shot.png`));
         await settled();
-        expect(list.sent()).toEqual([`${DROP.text}\n→ Yes.\n\n${WHICH.text}\n→ ${REFERENCE}`]);
+        expect(leftAnswer(`c1`, WHICH).files?.map(({ name }) => name)).toEqual([`shot.png`]);
+        expect(buttonsOf(WHICH)).not.toEqual([`You decide`, `Skip`]);
     });
 });
 

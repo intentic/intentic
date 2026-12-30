@@ -197,14 +197,6 @@ export const useChatAttachments = (composer: {
             }
             composer.attachments.value = composer.attachments.value.filter((entry) => entry.id !== attachment.id);
         },
-        // A card's own picker. Cleared after, so picking the same file twice fires `change` twice.
-        onPick: (event: Event): void => {
-            const picker = event.target as HTMLInputElement;
-            for (const file of picker.files ?? []) {
-                attach(file);
-            }
-            picker.value = ``;
-        },
         // Read like a drop, synchronously while the paste's items are alive: a copied folder's bare File is an empty
         // stand-in, so the folder is walked and attached flat instead.
         onPaste: (event: ClipboardEvent): void => {

@@ -13,6 +13,10 @@ import { useSecretAnswer } from "./secretAnswer";
 
 // ONE FIELD FOR BOTH. A card's took files and no secret, a row's took neither, and which of them a question came on is the
 // agent's doing, not the reader's.
+//
+// FILES COME BY PASTE AND BY DROP, WITH NO BUTTON (2026-12-30). A paperclip and a key came up beside a row's field as it took the
+// caret and went as it lost it, so the field changed width and its words wrapped anew at every press. The message box under it
+// has a paperclip, for a phone; nothing here may come and go with the caret.
 
 const {
     at,
@@ -20,7 +24,7 @@ const {
     placeholder,
     tray = false,
     lines = 8,
-    onlySecret = false,
+    switches = false,
 } = defineProps<{
     /** What the answer's files are held under (questionFiles), with the question's place among several. */
     at: string;
@@ -30,8 +34,8 @@ const {
     tray?: boolean;
     /** How many lines it grows to before it scrolls. */
     lines?: number;
-    /** A secret and nothing else, with what turns it back into words outside the field, if anything does. */
-    onlySecret?: boolean;
+    /** A key beside it turns words into a secret and back; without one it is what it opened as. */
+    switches?: boolean;
 }>();
 /** Enter: the answer is given. */
 const emit = defineEmits<{ enter: [] }>();
@@ -46,7 +50,7 @@ const { offered, notice } = useSecretAnswer(() => pane?.conversation.value);
 const masked = computed(() => offered.value && secret.value !== undefined);
 
 const root = useTemplateRef<HTMLElement>(`root`);
-const focus = (): void => root.value?.querySelector<HTMLElement>(`textarea, input:not([type="file"])`)?.focus();
+const focus = (): void => root.value?.querySelector<HTMLElement>(`textarea, input`)?.focus();
 defineExpose({ focus });
 
 // A masked line drops the breaks of what is pasted into it, which makes a key file no key.
@@ -93,7 +97,6 @@ const onEnter = (event: KeyboardEvent): void => {
 const connected = computed(() => pane?.connected.value === true);
 const files = questionFiles(at, index);
 const staging = useChatAttachments({ attachments: files, connected, at: computed(() => pane?.conversation.value.box.value) });
-const picker = useTemplateRef<HTMLInputElement>(`picker`);
 // Taken here, and claimed so the pane round the field does not stage the same files in its composer.
 const onDrop = (event: DragEvent): void => {
     if (connected.value && !masked.value) {
@@ -109,7 +112,7 @@ const onPaste = (event: ClipboardEvent): void => {
 </script>
 
 <template>
-    <div ref="root" class="group/answer flex min-w-0 flex-col gap-1" @dragover.prevent @drop.prevent="onDrop" @keydown.enter="onEnter">
+    <div ref="root" class="flex min-w-0 flex-col gap-1" @dragover.prevent @drop.prevent="onDrop" @keydown.enter="onEnter">
         <div class="flex min-w-0 items-start gap-0.5">
             <SecretField
                 v-if="masked"
@@ -138,11 +141,9 @@ const onPaste = (event: ClipboardEvent): void => {
                 @input="typed"
                 @paste="onPaste"
             ></textarea>
-            <!-- `mousedown.prevent`: the caret stays in the field, which is what keeps these two up on a tray. -->
             <!-- `h-10` under a thumb: the height its larger type gives the field's one line. -->
-            <span v-if="!onlySecret" class="shrink-0 items-center max-md:h-10" :class="tray && !masked ? `hidden group-focus-within/answer:flex` : `flex`" @mousedown.prevent>
+            <span v-if="switches && offered" class="flex shrink-0 items-center max-md:h-10">
                 <button
-                    v-if="offered"
                     type="button"
                     :class="ui.iconButton({ size: `md`, on: masked })"
                     :aria-pressed="masked"
@@ -152,18 +153,6 @@ const onPaste = (event: ClipboardEvent): void => {
                 >
                     <Icon name="key" class="text-xs" />
                 </button>
-                <template v-if="connected && !masked">
-                    <button
-                        type="button"
-                        :class="ui.iconButton({ size: `md` })"
-                        :aria-label="t(`chat.chatQuestionCard.attachFiles`)"
-                        v-tooltip.top="t(`chat.chatQuestionCard.attachFiles`)"
-                        @click="picker?.click()"
-                    >
-                        <Icon name="paperclip" class="text-xs" />
-                    </button>
-                    <input ref="picker" type="file" multiple class="hidden" tabindex="-1" aria-hidden="true" @change="staging.onPick" />
-                </template>
             </span>
         </div>
         <ChatAttachmentStrip v-if="files.length > 0" :attachments="files" staged class="flex-wrap pt-1" :class="tray && `px-2.5 pb-1`" @remove="staging.remove" />

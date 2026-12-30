@@ -47,7 +47,7 @@ const next = (): void => {
         return;
     }
     const row = list.value?.querySelectorAll(`[data-left-open-item]`)[at];
-    row?.querySelector<HTMLElement>(`textarea, input:not([type="file"]), button`)?.focus();
+    row?.querySelector<HTMLElement>(`textarea, input, button`)?.focus();
 };
 </script>
 

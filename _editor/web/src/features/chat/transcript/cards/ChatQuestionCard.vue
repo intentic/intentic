@@ -320,6 +320,7 @@ const decidedFiles = (question: AskQuestion): { name: string; path: string }[] =
                             :words="otherValue(index)"
                             :secret="secrets[index]"
                             :placeholder="t(`chat.chatQuestionCard.typeAnswer`)"
+                            switches
                             @update:words="setOther(index, $event)"
                             @update:secret="setSecret(index, $event)"
                             @enter="submitAnswers"

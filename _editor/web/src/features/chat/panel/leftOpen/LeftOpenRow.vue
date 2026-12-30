@@ -50,11 +50,14 @@ const toggleWriting = async (): Promise<void> => {
     await nextTick();
     field.value?.focus();
 };
-const bound = computed(() => ({ at: filesAt, placeholder: t(`chat.chatLeftOpen.ownWords`), tray: true, lines: 4 }));
+// Only where a secret is asked for, or was typed on the line before the list opened over it: any other is turned into one by the
+// line's own key, and a field for words is nothing but the field.
+const switches = props.item.secret === true || answer.value.secret !== undefined;
+const bound = computed(() => ({ at: filesAt, placeholder: t(`chat.chatLeftOpen.ownWords`), tray: true, lines: 4, switches }));
 </script>
 
 <template>
-    <li class="grid min-w-0 gap-y-1.5 @lg:col-span-full @lg:grid-cols-subgrid @lg:items-start" data-left-open-item>
+    <li class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-y-1.5 @lg:col-span-full @lg:grid-cols-subgrid @lg:items-start" data-left-open-item>
         <p class="min-w-0 text-xs transition-colors" :class="[ink, wordsOnly ? `@lg:col-span-full` : `@lg:py-1.5`]">{{ item.text }}</p>
         <LeftOpenPicks
             :picks="picksOf(item)"

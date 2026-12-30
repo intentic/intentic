@@ -204,7 +204,6 @@ const { staged } = usePaneView();
                 v-model:secret="typedSecret"
                 :at="leftFilesAt(id, current)"
                 :placeholder="t(`chat.chatLeftOpen.ownWords`)"
-                only-secret
                 class="pt-1"
                 @enter="giveSecret"
             />
