@@ -73,11 +73,13 @@ const SETUP = {
     "files:.env": "new",
     "files:notes": "new",
 };
+// The role every sandbox starts with is on both already, so there is nothing of it to bring.
+const AT_FIRST = { ...SETUP, "role:teni": "same" };
 
 test("a set-up sandbox goes to an empty one with its keys, is the same there, and comes back out", async () => {
     const [from, to] = [await filled(), await copyDaemon("target")];
     open.push(to);
-    expect(statesOf(await planned(from, to, true))).toEqual(SETUP);
+    expect(statesOf(await planned(from, to, true))).toEqual(AT_FIRST);
     const job = await everythingNew(from, to, true);
     expect(await to.services.sandboxSecrets.get("SHOP_KEY")).toBe("hunter2-secret");
     expect(await to.services.capabilities.get("fly")).toEqual(await from.services.capabilities.get("fly"));
@@ -88,14 +90,14 @@ test("a set-up sandbox goes to an empty one with its keys, is the same there, an
 
     await to.client.copies.undo({ job, items: Object.keys(SETUP) });
     await until(async () => (await jobEnded(to, job)).items.every(({ phase }) => phase === "undone"), 30_000);
-    expect(statesOf(await planned(from, to, true))).toEqual(SETUP);
+    expect(statesOf(await planned(from, to, true))).toEqual(AT_FIRST);
     // Two whole daemons are composed, copy over HTTP and wait on the disk: seconds on a quiet machine, many on a busy one.
 }, 90_000);
 
 test("without credentials no key leaves, and what is nothing but a key stays", async () => {
     const [from, to] = [await filled(), await copyDaemon("target")];
     open.push(to);
-    expect(statesOf(await planned(from, to, false))).toEqual({ ...SETUP, "secret:SHOP_KEY": "blocked", "files:.env": "blocked" });
+    expect(statesOf(await planned(from, to, false))).toEqual({ ...AT_FIRST, "secret:SHOP_KEY": "blocked", "files:.env": "blocked" });
     await everythingNew(from, to, false);
     expect(await to.services.capabilities.get("fly")).toEqual({ id: "fly", kind: "cli", config: { provider: "fly", org: "shop" } });
     expect(holding(to.history) + holding(to.workspace)).toBe("");

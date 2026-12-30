@@ -77,10 +77,10 @@ test("an unreadable entry survives writes instead of being quietly deleted", asy
     expect(onDisk).toContainEqual(stale);
     expect(await store.list()).toHaveLength(1);
 
-    // Still addressable: re-adding that id (the fix path) replaces it rather than duplicating.
+    // Still addressable: re-adding that id (the fix path) replaces it where it stands rather than duplicating.
     await store.upsert({ id: "office", kind: "vpn", config: { provider: "wireguard", config: "[Interface]\n", autoConnect: "on" } });
     expect(JSON.parse(await readFile(path, "utf8")) as unknown[]).toHaveLength(2);
-    expect((await store.list()).map((capability) => capability.id)).toEqual(["linear", "office"]);
+    expect((await store.list()).map((capability) => capability.id)).toEqual(["office", "linear"]);
 });
 
 test("removing an unreadable entry works: the escape hatch when re-adding isn't wanted", async () => {

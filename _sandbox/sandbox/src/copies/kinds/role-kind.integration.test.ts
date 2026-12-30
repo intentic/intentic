@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AccessProfile } from "@intentic/sandbox-contract/schemas/access-profiles";
-import type { Role } from "@intentic/sandbox-contract/schemas/roles";
+import { type Role, STARTING_ROLE } from "@intentic/sandbox-contract/schemas/roles";
 import { writeRolePrompt } from "../../roles/role-kit.js";
 import { carry, itemOf, LISTING, removeSandboxes, sandboxAt, stateOf, takeBack, type TestSandbox } from "./kinds.testing.js";
 import { roleKind } from "./role-kind.js";
@@ -49,7 +49,8 @@ test("a role arrives with its prompt, its models and its limits, and undoing lea
     expect(stateOf((await itemOf(source, ID))!, await itemOf(target, ID))).toBe("same");
 
     await takeBack(target, ID, placed);
-    expect(await target.list(LISTING)).toEqual([]);
+    // Only the role every sandbox starts with.
+    expect((await target.list(LISTING)).map(({ id }) => id)).toEqual([`role:${STARTING_ROLE.id}`]);
     expect(await promptOf(to)).toBe(undefined);
     expect(await profilesOf(to)).toEqual([]);
     expect((await to.services.sandboxSettings.get()).roleSetups?.["role-writer"]).toBe(undefined);
