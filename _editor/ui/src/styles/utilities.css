@@ -732,8 +732,23 @@
         box-shadow: var(--ui-lip), var(--ui-drop);
     }
 
+    /* The foot of a panel, over its own list: what passes under is a few words on the panel's own colour, which the full
+       recipe averages away to a plain slab. A thinner veil and a shorter blur keep it glass, a breath of light sets it off. */
+    .ui-glass-foot {
+        --ui-ground: color-mix(in oklab, color-mix(in oklab, var(--ui-light) 8%, var(--ui-anchored-fill, var(--color-card))) 42%, transparent);
+        background: var(--ui-ground);
+        -webkit-backdrop-filter: blur(10px) saturate(1.5);
+        backdrop-filter: blur(10px) saturate(1.5);
+        box-shadow: var(--ui-lip);
+    }
+
     /* A reader who asks for less transparency gets the fill whole. */
     @media (prefers-reduced-transparency: reduce) {
+        .ui-glass-foot {
+            --ui-ground: var(--ui-anchored-fill, var(--color-card));
+            -webkit-backdrop-filter: none;
+            backdrop-filter: none;
+        }
         .ui-glass,
         .ui-chip-float {
             --ui-ground: var(--ui-glass-fill, var(--color-card));

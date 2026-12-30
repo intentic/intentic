@@ -46,6 +46,7 @@ import { useT } from "@intentic/ui/i18n";
 import { browsingCatalog } from "../../../models/providers/loadBrowsingCatalog";
 import PickerCatalogStatus from "./PickerCatalogStatus.vue";
 import { useOutsidePick } from "./useOutsidePick";
+import { useGlassFoot } from "./useGlassFoot";
 import RowStartMark from "./several/RowStartMark.vue";
 import type { RowStart } from "../../../models/conversations/session/picks/severalStarts";
 
@@ -472,6 +473,7 @@ const retrySection = (providers: readonly AgentProvider[]): void => {
 };
 
 const list = ref<HTMLElement>();
+const { foot, height: footHeight } = useGlassFoot();
 const { picked } = useOutsidePick(() => provider, { el: list, rows: flat, isSelected, query, rail, lanes: railLanes, activeIndex, move });
 
 onMounted(() => {
@@ -512,144 +514,162 @@ onMounted(() => {
         />
 
         <!-- Fixed height so the rail's filter states never resize the panel; min-h-40, not 0, since the footer's height depends on what's connected. -->
-        <div class="flex h-80 min-h-40 flex-col max-md:h-auto max-md:min-h-0">
+        <div class="flex h-80 min-h-40 flex-col max-md:h-auto max-md:min-h-0" :style="{ '--picker-foot': `${footHeight}px` }">
             <PickerRail :lanes="railLanes" :rail="rail" :provider="provider" :source="source" @select="railTo" />
 
-            <div
-                id="model-picker-list"
-                ref="list"
-                class="min-h-0 min-w-0 flex-1 overflow-y-auto py-1 max-md:overflow-visible"
-                role="listbox"
-                :aria-label="t(`shared.models`)"
-            >
-                <PickerConnectFirst v-if="nothingConnected && !searching" @navigate="closeOnPlainClick" />
-                <PickerNothingShared v-else-if="nothingYours && !searching" />
-                <PickerFoldRow v-if="foldFirst" v-model="othersOpen" />
-                <template v-for="section in sections" :key="section.key">
-                    <!-- Group header doubles as the access line (cost + way out); absent once connected, since a usable provider needs no annotation. -->
-                    <PickerLaneHeader
-                        v-if="section.label !== undefined"
-                        :label="section.label"
-                        :provider="section.provider"
-                        :badge="section.badge"
-                        :withheld="section.withheld"
-                        :promote-free="promoteFree"
-                        @navigate="closeOnPlainClick"
-                    />
-                    <PickerCatalogStatus v-if="!searching && section.label !== undefined" :provider="section.provider" :withheld="section.withheld" :row-count="section.rowCount" :state="stateFor(section.providers)" @retry="retrySection(section.providers)" @navigate="closeOnPlainClick" />
-                    <template v-for="block in section.blocks" :key="block.key">
-                        <!-- Family header, shown only for older-version blocks; the latest band needs none, since the section header above already names the group. -->
-                        <p v-if="block.label !== undefined" class="px-3 pb-0.5 pt-1.5 pl-8 text-2xs text-subtle" role="presentation">
-                            {{ shortModelLabel(block.label) }}
-                        </p>
-                        <div v-for="row in block.rows" :key="row.entry.key" role="presentation" class="relative" @mouseenter="activeIndex = row.index">
-                            <button
-                                :id="`model-picker-opt-${row.index}`"
-                                :ref="(el) => setRowEl(row.entry.key, el)"
-                                type="button"
-                                role="option"
-                                :aria-selected="row.index === activeIndex"
-                                :aria-label="rowAriaLabel(row.entry)"
-                                class="ui-row-select ui-off flex w-full items-center gap-2 px-3 py-1.5 text-left max-md:min-h-11"
-                                :class="{
-                                    'ui-row-cursor': row.index === activeIndex,
-                                    'ui-row-select-on': isPicked(row.entry),
-                                    'pr-8': startOf !== undefined && !isLead(row.entry),
-                                    'opacity-60': isLocked(row.entry) || isCooling(row.entry) || isHelperOnly(row.entry) || isWithheld(row.entry),
-                                }"
-                                :disabled="isDisabled(row.entry)"
-                                @click="press(row.entry, $event)"
-                            >
-                                <!-- A brand mark is a plain svg the kit's pick ink does not reach, so it takes the accent here. -->
-                                <ProviderLogo
-                                    :provider="row.entry.provider"
-                                    data-select-glyph
-                                    class="shrink-0 text-xs"
-                                    :class="isPicked(row.entry) ? 'text-accent' : 'text-muted'"
-                                />
-                                <span data-select-title class="max-w-[55%] shrink-0 truncate text-sm text-content md:text-xs">
-                                    {{ row.entry.latest === undefined ? shortModelLabel(row.entry.label) : shortLineLabel(row.entry.latest) }}
-                                </span>
-                                <span
-                                    v-if="source.older(row.entry)"
-                                    class="shrink-0 rounded-sm border border-line px-1 text-2xs leading-4 text-subtle"
-                                    aria-hidden="true"
-                                    v-tooltip.top="olderWords(row.entry)[0]"
-                                    >{{ t(`chat.modelPicker.older`) }}</span
+            <!-- The list keeps this room and scrolls on under the footer's glass, by exactly the footer's height: its last row, its
+                 scrollbar and a row the arrows reach all stop above it. A phone's sheet scrolls everything, so nothing runs under. -->
+            <div class="relative min-h-0 min-w-0 flex-1">
+                <div
+                    id="model-picker-list"
+                    ref="list"
+                    class="picker-list overflow-y-auto py-1 max-md:overflow-visible md:absolute md:inset-x-0 md:top-0 md:-bottom-(--picker-foot) md:scroll-pb-(--picker-foot) md:pb-[calc(var(--picker-foot)+0.25rem)]"
+                    role="listbox"
+                    :aria-label="t(`shared.models`)"
+                >
+                    <PickerConnectFirst v-if="nothingConnected && !searching" @navigate="closeOnPlainClick" />
+                    <PickerNothingShared v-else-if="nothingYours && !searching" />
+                    <PickerFoldRow v-if="foldFirst" v-model="othersOpen" />
+                    <template v-for="section in sections" :key="section.key">
+                        <!-- Group header doubles as the access line (cost + way out); absent once connected, since a usable provider needs no annotation. -->
+                        <PickerLaneHeader
+                            v-if="section.label !== undefined"
+                            :label="section.label"
+                            :provider="section.provider"
+                            :badge="section.badge"
+                            :withheld="section.withheld"
+                            :promote-free="promoteFree"
+                            @navigate="closeOnPlainClick"
+                        />
+                        <PickerCatalogStatus v-if="!searching && section.label !== undefined" :provider="section.provider" :withheld="section.withheld" :row-count="section.rowCount" :state="stateFor(section.providers)" @retry="retrySection(section.providers)" @navigate="closeOnPlainClick" />
+                        <template v-for="block in section.blocks" :key="block.key">
+                            <!-- Family header, shown only for older-version blocks; the latest band needs none, since the section header above already names the group. -->
+                            <p v-if="block.label !== undefined" class="px-3 pb-0.5 pt-1.5 pl-8 text-2xs text-subtle" role="presentation">
+                                {{ shortModelLabel(block.label) }}
+                            </p>
+                            <div v-for="row in block.rows" :key="row.entry.key" role="presentation" class="relative" @mouseenter="activeIndex = row.index">
+                                <button
+                                    :id="`model-picker-opt-${row.index}`"
+                                    :ref="(el) => setRowEl(row.entry.key, el)"
+                                    type="button"
+                                    role="option"
+                                    :aria-selected="row.index === activeIndex"
+                                    :aria-label="rowAriaLabel(row.entry)"
+                                    class="ui-row-select ui-off flex w-full items-center gap-2 px-3 py-1.5 text-left max-md:min-h-11"
+                                    :class="{
+                                        'ui-row-cursor': row.index === activeIndex,
+                                        'ui-row-select-on': isPicked(row.entry),
+                                        'pr-8': startOf !== undefined && !isLead(row.entry),
+                                        'opacity-60': isLocked(row.entry) || isCooling(row.entry) || isHelperOnly(row.entry) || isWithheld(row.entry),
+                                    }"
+                                    :disabled="isDisabled(row.entry)"
+                                    @click="press(row.entry, $event)"
                                 >
-                                <span class="min-w-0 flex-1 truncate text-2xs text-subtle">{{
-                                    refusedWhy(row.entry) ?? (row.entry.latest === undefined ? row.entry.description : latestWords(row.entry.latest))
-                                }}</span>
-                                <!-- No account can serve this model until then; the instant, not a dot, since the wait is the decision. -->
-                                <span v-if="isCooling(row.entry)" class="shrink-0 whitespace-nowrap text-2xs text-warning">
-                                    {{ coolingBadge(row.entry) }}
-                                </span>
-                                <Icon
-                                    v-for="badge in (row.entry.badges ?? []).slice(0, 3)"
-                                    :key="badge"
-                                    :name="badgeMeta()[badge].icon"
-                                    class="shrink-0 text-2xs text-subtle"
-                                    :aria-label="badgeMeta()[badge].label"
+                                    <!-- A brand mark is a plain svg the kit's pick ink does not reach, so it takes the accent here. -->
+                                    <ProviderLogo
+                                        :provider="row.entry.provider"
+                                        data-select-glyph
+                                        class="shrink-0 text-xs"
+                                        :class="isPicked(row.entry) ? 'text-accent' : 'text-muted'"
+                                    />
+                                    <span data-select-title class="max-w-[55%] shrink-0 truncate text-sm text-content md:text-xs">
+                                        {{ row.entry.latest === undefined ? shortModelLabel(row.entry.label) : shortLineLabel(row.entry.latest) }}
+                                    </span>
+                                    <span
+                                        v-if="source.older(row.entry)"
+                                        class="shrink-0 rounded-sm border border-line px-1 text-2xs leading-4 text-subtle"
+                                        aria-hidden="true"
+                                        v-tooltip.top="olderWords(row.entry)[0]"
+                                        >{{ t(`chat.modelPicker.older`) }}</span
+                                    >
+                                    <span class="min-w-0 flex-1 truncate text-2xs text-subtle">{{
+                                        refusedWhy(row.entry) ?? (row.entry.latest === undefined ? row.entry.description : latestWords(row.entry.latest))
+                                    }}</span>
+                                    <!-- No account can serve this model until then; the instant, not a dot, since the wait is the decision. -->
+                                    <span v-if="isCooling(row.entry)" class="shrink-0 whitespace-nowrap text-2xs text-warning">
+                                        {{ coolingBadge(row.entry) }}
+                                    </span>
+                                    <Icon
+                                        v-for="badge in (row.entry.badges ?? []).slice(0, 3)"
+                                        :key="badge"
+                                        :name="badgeMeta()[badge].icon"
+                                        class="shrink-0 text-2xs text-subtle"
+                                        :aria-label="badgeMeta()[badge].label"
+                                    />
+                                    <!-- The per-row lock, redundant with the section chip while browsing; in search the row is all there is to go on. -->
+                                    <Icon
+                                        v-if="isLocked(row.entry)"
+                                        name="lock"
+                                        class="shrink-0 text-2xs text-subtle"
+                                        v-tooltip.top="source.chip(row.entry.provider)"
+                                    />
+                                    <Icon v-if="isSelected(row.entry) && startMark(row.entry) === undefined" name="check" class="shrink-0 text-2xs text-accent" aria-hidden="true" />
+                                </button>
+                                <RowStartMark
+                                    v-if="startMark(row.entry) !== undefined"
+                                    :start="startMark(row.entry)!"
+                                    :model="row.entry.label"
+                                    :active="row.index === activeIndex"
+                                    @also="also(row.entry)"
                                 />
-                                <!-- The per-row lock, redundant with the section chip while browsing; in search the row is all there is to go on. -->
-                                <Icon
-                                    v-if="isLocked(row.entry)"
-                                    name="lock"
-                                    class="shrink-0 text-2xs text-subtle"
-                                    v-tooltip.top="source.chip(row.entry.provider)"
-                                />
-                                <Icon v-if="isSelected(row.entry) && startMark(row.entry) === undefined" name="check" class="shrink-0 text-2xs text-accent" aria-hidden="true" />
-                            </button>
-                            <RowStartMark
-                                v-if="startMark(row.entry) !== undefined"
-                                :start="startMark(row.entry)!"
-                                :model="row.entry.label"
-                                :active="row.index === activeIndex"
-                                @also="also(row.entry)"
-                            />
-                        </div>
+                            </div>
+                        </template>
+                        <!-- Group disclosure: a group opens at one row per family so Claude's catalog doesn't bury others. -->
+                        <button
+                            v-if="section.label !== undefined && section.collapsible"
+                            type="button"
+                            class="ui-row-select flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-2xs text-subtle max-md:min-h-11"
+                            :aria-expanded="section.expanded"
+                            :aria-label="
+                                section.expanded
+                                    ? t(`chat.modelPicker.showFewerModels`, { label: section.label })
+                                    : section.lined
+                                      ? t(`chat.modelPicker.showExactVersions`, { hidden: section.hidden, label: section.label })
+                                      : t(`chat.modelPicker.showOlderModels`, { hidden: section.hidden, label: section.label })
+                            "
+                            @click="toggleExpanded(section.key)"
+                        >
+                            <Icon :name="section.expanded ? `chevron-up` : `chevron-down`" class="shrink-0 text-[0.6rem]" aria-hidden="true" />
+                            <span>{{
+                                section.expanded
+                                    ? t(`ui.action.showFewer`)
+                                    : section.lined
+                                      ? t(`chat.modelPicker.exactVersions`, { hidden: section.hidden })
+                                      : t(`chat.modelPicker.showOlder`, { hidden: section.hidden })
+                            }}</span>
+                        </button>
+                        <PickerFoldRow v-if="section.key === foldAfter" v-model="othersOpen" />
                     </template>
-                    <!-- Group disclosure: a group opens at one row per family so Claude's catalog doesn't bury others. -->
-                    <button
-                        v-if="section.label !== undefined && section.collapsible"
-                        type="button"
-                        class="ui-row-select flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-2xs text-subtle max-md:min-h-11"
-                        :aria-expanded="section.expanded"
-                        :aria-label="
-                            section.expanded
-                                ? t(`chat.modelPicker.showFewerModels`, { label: section.label })
-                                : section.lined
-                                  ? t(`chat.modelPicker.showExactVersions`, { hidden: section.hidden, label: section.label })
-                                  : t(`chat.modelPicker.showOlderModels`, { hidden: section.hidden, label: section.label })
-                        "
-                        @click="toggleExpanded(section.key)"
-                    >
-                        <Icon :name="section.expanded ? `chevron-up` : `chevron-down`" class="shrink-0 text-[0.6rem]" aria-hidden="true" />
-                        <span>{{
-                            section.expanded
-                                ? t(`ui.action.showFewer`)
-                                : section.lined
-                                  ? t(`chat.modelPicker.exactVersions`, { hidden: section.hidden })
-                                  : t(`chat.modelPicker.showOlder`, { hidden: section.hidden })
-                        }}</span>
-                    </button>
-                    <PickerFoldRow v-if="section.key === foldAfter" v-model="othersOpen" />
-                </template>
-                <div v-if="searching && flat.length === 0" class="px-3 py-3 text-center text-2xs text-subtle">
-                    <p>{{ t(`chat.modelPicker.noModelsMatch`) }}</p>
-                    <button v-if="rail !== undefined" type="button" :class="ui.textButton({ size: `xs`, flush: true }, `mt-1`)" @click="railTo(undefined)">
-                        {{ t(`chat.modelPicker.searchAllProviders`) }}
-                    </button>
+                    <div v-if="searching && flat.length === 0" class="px-3 py-3 text-center text-2xs text-subtle">
+                        <p>{{ t(`chat.modelPicker.noModelsMatch`) }}</p>
+                        <button v-if="rail !== undefined" type="button" :class="ui.textButton({ size: `xs`, flush: true }, `mt-1`)" @click="railTo(undefined)">
+                            {{ t(`chat.modelPicker.searchAllProviders`) }}
+                        </button>
+                    </div>
+                    <PickerConnectMore v-if="connectMore" :provider="namedUnconnected" @navigate="closeOnPlainClick" @reveal="othersOpen = true" />
                 </div>
-                <PickerConnectMore v-if="connectMore" :provider="namedUnconnected" @navigate="closeOnPlainClick" @reveal="othersOpen = true" />
             </div>
         </div>
 
         <div class="sr-only" aria-live="polite">{{ t(`chat.modelPicker.models2`, { count: flat.length }) }}</div>
 
-        <!-- Whatever the caller configures beside the model; empty for a caller that only chooses one. -->
-        <slot name="footer" />
-        <!-- And the press that spends it, for a caller whose answer starts something. See the header. -->
-        <slot name="commit" />
+        <!-- FROSTED GLASS over the list (`ui-glass-foot`). No box on a phone: what sticks there sticks to the sheet. -->
+        <div
+            ref="foot"
+            class="ui-glass-foot relative z-1 flex min-h-0 flex-col empty:hidden max-md:contents"
+        >
+            <!-- Whatever the caller configures beside the model; empty for a caller that only chooses one. -->
+            <slot name="footer" />
+            <!-- And the press that spends it, for a caller whose answer starts something. See the header. -->
+            <slot name="commit" />
+        </div>
     </div>
 </template>
+
+<style scoped>
+@media (min-width: 768px) {
+    .picker-list::-webkit-scrollbar-track {
+        margin-bottom: var(--picker-foot);
+    }
+}
+</style>

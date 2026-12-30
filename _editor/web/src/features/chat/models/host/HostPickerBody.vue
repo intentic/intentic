@@ -165,7 +165,7 @@ const choose = (entry: PickerEntry): void => {
             </PickerFooter>
         </template>
 
-        <!-- THE END OF THE PANEL, and the whole reason it now has one. On the overlay's own slab like the footer above it
+        <!-- THE END OF THE PANEL, and the whole reason it now has one. On the same glass as the footer above it
              (PickerFooter says why not the canvas); filled only on a phone, where the sheet scrolls under it, in the sheet's card. -->
         <template #commit>
             <div class="sticky bottom-0 z-10 flex shrink-0 flex-col gap-1.5 border-t border-line px-3 py-2 max-md:bg-card">

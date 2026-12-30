@@ -4,7 +4,8 @@
         position: fixed;
         display: flex;
         flex-direction: column;
-        animation: ui-fade-in 0.12s ease-out both;
+        /* Never held once it has run: beside the rounded corner a held fade lets sharp text through any glass inside. */
+        animation: ui-fade-in 0.12s ease-out;
     }
 
     .ui-anchored-surface {
