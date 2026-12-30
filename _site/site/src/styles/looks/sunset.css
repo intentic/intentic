@@ -11,7 +11,7 @@
     --sunset-900: #171c29;
     --sunset-950: oklch(15.6% 0.02 267);
 
-    --night-light: 214 224 255;
+    --night-light: 206 216 250;
     --night-edge: 196 208 245;
 
     --color-canvas: var(--sunset-950);
@@ -35,13 +35,7 @@
     --role-picked-fill: color-mix(in oklab, rgb(206 216 250) 7%, var(--color-card));
     --role-node-active-fill: color-mix(in oklab, rgb(206 216 250) 9%, var(--color-card));
 
-    --ui-lip: inset 0 1px 0 rgb(214 224 255 / 0.055);
-    --ui-lip-bright: inset 0 1px 0 rgb(214 224 255 / 0.09);
-    --ui-edge: 0 0 0 1px rgb(196 208 245 / 0.04);
     --ui-room-light: none;
-    --ui-plate: linear-gradient(180deg, rgb(206 216 250 / 0.075), rgb(206 216 250 / 0.05));
-    --ui-plate-shadow: inset 0 1px 0 rgb(214 224 255 / 0.05), 0 1px 2px rgb(6 4 2 / 0.3), 0 2px 8px -3px rgb(6 4 2 / 0.42);
-    --ui-card-shadow: inset 0 1px 0 rgb(214 224 255 / 0.05), 0 1px 2px rgb(6 4 2 / 0.4), 0 12px 28px -14px rgb(6 4 2 / 0.7);
 
     /* ── The room ─────────────────────────────────────────────────────────────────────── */
     --role-window-light: none;

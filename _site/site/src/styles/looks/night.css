@@ -42,21 +42,21 @@
     /* ── Light and shade ──────────────────────────────────────────────────────────────── */
     --night-shade: 6 4 2;
     --ui-radius: 0.875rem;
-    --ui-lip: inset 0 1px 0 rgb(var(--night-light) / 0.06);
-    --ui-lip-bright: inset 0 1px 0 rgb(var(--night-light) / 0.1);
-    --ui-edge: 0 0 0 1px rgb(var(--night-edge) / 0.045);
-    --ui-edge-line: rgb(var(--night-edge) / 0.07);
+    --ui-lip: inset 0 1px 0 color-mix(in oklab, rgb(var(--night-light)) 5.5%, transparent);
+    --ui-lip-bright: inset 0 1px 0 color-mix(in oklab, rgb(var(--night-light)) 9.5%, transparent);
+    --ui-edge: 0 0 0 1px color-mix(in oklab, rgb(var(--night-light)) 4.5%, transparent);
+    --ui-edge-line: color-mix(in oklab, rgb(var(--night-light)) 7%, transparent);
     --ui-drop-sm: 0 1px 2px rgb(var(--night-shade) / 0.4), 0 3px 8px -4px rgb(var(--night-shade) / 0.5);
     --ui-drop-lg: 0 2px 6px rgb(var(--night-shade) / 0.35), 0 28px 64px -20px rgb(var(--night-shade) / 0.85);
-    --ui-card-shadow: inset 0 1px 0 rgb(var(--night-edge) / 0.05), 0 1px 2px rgb(var(--night-shade) / 0.4), 0 12px 28px -14px rgb(var(--night-shade) / 0.7);
+    --ui-card-shadow: inset 0 1px 0 color-mix(in oklab, rgb(var(--night-light)) 5.5%, transparent), 0 1px 2px rgb(var(--night-shade) / 0.35), 0 12px 28px -14px rgb(var(--night-shade) / 0.7);
     --ui-card-shadow-lit:
         inset 0 1px 0 rgb(var(--night-edge) / 0.09), 0 0 0 1px rgb(var(--night-edge) / 0.06), 0 2px 4px rgb(var(--night-shade) / 0.4),
         0 18px 36px -16px rgb(var(--night-shade) / 0.8);
     /* A field or a command: a soft well cut into the stone. */
     --ui-well: color-mix(in oklab, var(--color-canvas) 78%, black);
     /* The plate a picked thing stands on: the stone a breath lighter, never gold. */
-    --ui-plate: linear-gradient(180deg, rgb(var(--night-light) / 0.06), rgb(var(--night-light) / 0.038));
-    --ui-plate-shadow: inset 0 1px 0 rgb(var(--night-edge) / 0.045), 0 1px 2px rgb(var(--night-shade) / 0.3), 0 2px 8px -3px rgb(var(--night-shade) / 0.42);
+    --ui-plate: linear-gradient(180deg, color-mix(in oklab, rgb(var(--night-light)) 7%, transparent), color-mix(in oklab, rgb(var(--night-light)) 4.5%, transparent));
+    --ui-plate-shadow: inset 0 1px 0 color-mix(in oklab, rgb(var(--night-light)) 4.5%, transparent), 0 1px 2px rgb(var(--night-shade) / 0.3), 0 2px 8px -3px rgb(var(--night-shade) / 0.42);
     --ui-hover-wash: rgb(var(--night-light) / 0.035);
     --ui-overlay-fill: color-mix(in oklab, var(--color-card) 50%, var(--color-overlay));
     --ui-overlay-line: rgb(var(--night-edge) / 0.08);

@@ -84,6 +84,22 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
             "Scheduled and triggered work: what can trigger one here, what is configured, and switching one on or off, deleting it or firing it by hand. The other half is the approval queue — an automation set to ask first lands there each time it would have run.",
     },
     {
+        name: "backlogs",
+        shelf: "agents",
+        label: "Backlogs",
+        summary: "Long lists an agent works through a batch at a time, at the pace you set",
+        description:
+            "A backlog is a list with a brief: what to do with each item and what counts as done. Agents take a few items at a time, once a day or batch after batch until you say stop, and record what came of each. Reading the lists and their items, making one, adding to it, setting its pace, and answering what an agent asked about an item. Only a person answers a question; a yes goes into the next batch.",
+    },
+    {
+        name: "findings",
+        shelf: "agents",
+        label: "Findings",
+        summary: "The problems found that agents will start on by themselves, and when",
+        description:
+            "An issue, a vulnerable package or an error in production that nobody has to look at now waits here for one start a night. Reading what waits and when it starts, changing the hour or starting on each as it is found, leaving one out, and starting on all of them now. Whatever is urgent, such as a failed pipeline, is never on this list: an agent was started on it already.",
+    },
+    {
         name: "blocks",
         shelf: "agents",
         label: "Blocks",

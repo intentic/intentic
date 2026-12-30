@@ -95,6 +95,10 @@ export const DEFINITION_WORKSPACE: readonly { readonly path: string; readonly no
         path: ".intentic/config/workflows.json",
         note: "Workflow designs are inert until someone runs one. A release gate mints a fresh token here; the URL its pipelines were taught stays behind with the source.",
     },
+    {
+        path: ".intentic/config/backlogs.json",
+        note: "What each list is and what an agent does with its items. Arrives with nothing on it and its pace off: the items and the pace are records, which stay behind.",
+    },
     { path: ".intentic/config/loop-designs.json", note: "Loop designs are inert until someone runs one." },
     { path: ".intentic/config/extension-settings.json", note: "Per-extension settings, beside the extensions they configure." },
     {

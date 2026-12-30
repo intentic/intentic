@@ -41,6 +41,9 @@ const FORMATS = new Map([
     [`uppercase`, `A`],
 ]);
 
+// What a string held to a pattern may be, tried in turn where the plain guess does not match it: a wall clock's `HH:MM`.
+const PATTERNED = [`00:00`, ...FORMATS.values()];
+
 // A bare string under a moment's name (`expiresAt`, `renewsAt`) is a timestamp far ahead: an empty one parses to NaN,
 // and a past one reads as lapsed, either of which sends a renewal round at once and again, which no backend answers.
 const MOMENT_FIELD = /(?:At|Until|expires)$/u;
@@ -64,9 +67,13 @@ const resolved = (node: Node, root: Schema): Schema | undefined => {
     return ref === `#` ? root : root.$defs?.[ref.replace(/^#\/\$defs\//u, ``)];
 };
 
-const sampleString = (schema: Schema, at: Place): string =>
-    (schema.format === undefined ? undefined : FORMATS.get(schema.format)) ??
-    (at.field !== undefined && MOMENT_FIELD.test(at.field) ? FAR_AHEAD : `x`.repeat(schema.minLength ?? 0));
+const sampleString = (schema: Schema, at: Place): string => {
+    const guess =
+        (schema.format === undefined ? undefined : FORMATS.get(schema.format)) ??
+        (at.field !== undefined && MOMENT_FIELD.test(at.field) ? FAR_AHEAD : `x`.repeat(schema.minLength ?? 0));
+    const pattern = schema.pattern === undefined ? undefined : new RegExp(schema.pattern, `u`);
+    return pattern === undefined || pattern.test(guess) ? guess : (PATTERNED.find((value) => pattern.test(value)) ?? guess);
+};
 
 const sampleNumber = (schema: Schema): number => {
     const least = Math.max(0, schema.minimum ?? 0);

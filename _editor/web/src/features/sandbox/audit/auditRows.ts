@@ -29,6 +29,8 @@ const SUBJECTS: Readonly<Record<Subject, IconName>> = {
     grant: `shield`,
     safety: `shield`,
     guardrails: `shield`,
+    backlog: `list-check`,
+    findings: `search`,
     block: `eye-slash`,
     role: `id-card`,
     automation: `automations`,
