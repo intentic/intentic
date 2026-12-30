@@ -408,10 +408,11 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
                 <!-- Beside-prompt thumbnail once the panel is wide enough (attachmentsAside gates it): costs only the taller element. -->
                 <ChatAttachmentStrip v-if="attachmentsAside" :attachments="attachmentThumbs" class="mr-1 hidden shrink-0 self-start @lg:flex" />
                 <!-- The frame owns positioning for the toggle chip, which rides the bubble's bottom edge as it rolls up. -->
-                <div v-if="message.text" class="relative min-w-0" :class="{ 'chat-prompt-clamped': overflowing && !expanded }">
+                <div v-if="message.text" class="chat-surface chat-prompt-frame" :class="{ 'chat-prompt-clamped': overflowing && !expanded }">
                     <!-- At the top edge the bubble rolls up under its first line at the pace of the scroll, by position alone (chat.css). -->
-                    <div class="chat-surface chat-prompt-fold" :style="{ '--chat-prompt-tall': `${tall}px` }">
-                        <div class="chat-prompt-face">
+                    <div class="chat-prompt-fold" :style="tall > 0 && { '--chat-prompt-tall': `${tall}px` }">
+                        <div class="chat-prompt-face" aria-hidden="true"></div>
+                        <div class="chat-prompt-words">
                             <!-- `data-message-text`: the words of one message as drawn, the stretch a selection must stay inside to
                                  be reported as a leak (LeakSelectionReport.vue), here and on the reply below. -->
                             <div
@@ -445,28 +446,27 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
                  sandbox sent along (its paperclip, or on a chat's first message the Context glyph). It costs no row height. A
                  docked pane has no margin left beside the tiles, and would cut it off. On a phone, where nothing hovers, the
                  glyph alone stands there, dimmed as the pencil is. An open list keeps its paperclip lit. -->
-            <div
-                v-if="(sentClock && !mobile) || notes || opening"
-                class="chat-prompt-aside absolute inset-y-0 right-full mr-2 flex items-center gap-1 text-2xs whitespace-nowrap text-subtle"
-            >
-                <span
-                    v-if="sentClock && !mobile"
-                    v-tooltip.top="sentExact"
-                    class="tabular-nums opacity-0 transition-opacity group-hover:opacity-100"
-                    >{{ sentClock }}</span
-                >
-                <button
-                    v-if="notes"
-                    type="button"
-                    :class="ui.iconButton({ size: `xs`, tone: `subtle`, on: notesOpen }, asideFade)"
-                    :aria-expanded="notesOpen"
-                    :aria-label="t(`chat.chatNotes.sentMessage`)"
-                    v-tooltip.top="{ title: t(`chat.chatNotes.addedContext`), note: t(`chat.chatNotes.sentMessage`) }"
-                    @click="notesOpen = !notesOpen"
-                >
-                    <Icon name="paperclip" class="text-2xs" />
-                </button>
-                <ChatSystemPrompt v-else-if="opening" :conversation-id="conversation.conversationId" :notes="message.notes" :class="asideFade" />
+            <div v-if="(sentClock && !mobile) || notes || opening" class="chat-prompt-margin pointer-events-none absolute inset-0 flex items-center">
+                <div class="chat-prompt-aside chat-prompt-beside pointer-events-auto flex shrink-0 items-center gap-1 text-2xs whitespace-nowrap text-subtle">
+                    <span
+                        v-if="sentClock && !mobile"
+                        v-tooltip.top="sentExact"
+                        class="tabular-nums opacity-0 transition-opacity group-hover:opacity-100"
+                        >{{ sentClock }}</span
+                    >
+                    <button
+                        v-if="notes"
+                        type="button"
+                        :class="ui.iconButton({ size: `xs`, tone: `subtle`, on: notesOpen }, asideFade)"
+                        :aria-expanded="notesOpen"
+                        :aria-label="t(`chat.chatNotes.sentMessage`)"
+                        v-tooltip.top="{ title: t(`chat.chatNotes.addedContext`), note: t(`chat.chatNotes.sentMessage`) }"
+                        @click="notesOpen = !notesOpen"
+                    >
+                        <Icon name="paperclip" class="text-2xs" />
+                    </button>
+                    <ChatSystemPrompt v-else-if="opening" :conversation-id="conversation.conversationId" :notes="message.notes" :class="asideFade" />
+                </div>
             </div>
             <ChatPromptEdit :message="message" />
             <!-- Crosses the pane's edge as the prompt above it has rolled up (promptPins.ts). -->

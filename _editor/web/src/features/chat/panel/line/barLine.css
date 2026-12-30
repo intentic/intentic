@@ -58,6 +58,7 @@
 /* A TITLE STANDS LEVEL WITH THE PRESSES, as tall as one with its words centred, in the place of the head's: all but the
    glyph's, which keeps the strip the tiles may take elsewhere. */
 .chat-panel[data-chat-line] .chat-title {
+    --chat-fold-top: var(--line-rest);
     padding-top: var(--line-rest);
     padding-bottom: calc(var(--chat-gap) + 0.75rem);
 }
@@ -78,12 +79,24 @@
 }
 /* The rolled-up line under the bar IS the title from the moment that sets off for its place on it, and is itself again as the
    title comes back down. Clear, not hidden: find-in-page does not look in what is hidden. */
-.chat-panel[data-chat-line] .chat-prompt > .group {
+.chat-panel[data-chat-line] .chat-prompt :is(.chat-prompt-frame, .chat-prompt-frame ~ *, .chat-prompt-margin, .chat-prompt-edit) {
     transition: opacity calc(var(--motion-base) * 0.6) linear calc(var(--motion-base) * 0.4);
 }
-.chat-panel[data-chat-line] .chat-prompt-pinned > .group {
+.chat-panel[data-chat-line] .chat-prompt-pinned :is(.chat-prompt-frame, .chat-prompt-frame ~ *, .chat-prompt-margin, .chat-prompt-edit) {
     opacity: 0;
     transition: none;
+    pointer-events: none;
+}
+.chat-panel[data-chat-line] .chat-prompt-pinned :is(.chat-prompt-margin, .chat-prompt-edit) {
+    visibility: hidden;
+}
+/* What a prompt has beside and above its bubble passes behind the line's ground. The bubble itself never gets that far, and
+   lies over the ground's edge, which would take the light off its top. */
+.chat-panel[data-chat-line] .chat-prompt {
+    z-index: auto;
+}
+.chat-panel[data-chat-line] .chat-prompt-frame {
+    z-index: 5;
 }
 
 /* A NEW CHAT BEGINS ON THE LINE, between the head and the corner, where nothing comes before its first message (a gate, a
@@ -115,8 +128,10 @@
 /* Its time and its paperclip stand on its first line, or go down to the second, under the head, when the bubble is so wide
    that the head leaves them no room there; one over the other where the margin is too narrow for both. A percentage here is
    the bubble's own width, so the margin's sum is over 0 only then, and the factor makes it all or nothing. */
+.chat-panel[data-line-opens] .chat-turns > .chat-line-opens:first-child > :first-child .chat-prompt-margin {
+    align-items: flex-start;
+}
 .chat-panel[data-line-opens] .chat-turns > .chat-line-opens:first-child > :first-child .chat-prompt-aside {
-    bottom: auto;
     flex-wrap: wrap;
     place-content: center flex-end;
     width: max-content;

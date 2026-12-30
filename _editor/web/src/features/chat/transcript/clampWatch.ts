@@ -19,7 +19,7 @@ let observer: ResizeObserver | undefined;
 
 // Both axes, because the clamp has two shapes: six wrapped lines in the turn, one nowrap line with an ellipsis as its title.
 const sizeOf = (element: HTMLElement): BubbleSize => ({
-    height: element.offsetHeight,
+    height: element.getBoundingClientRect().height,
     overflowing: element.scrollHeight > element.clientHeight + 1 || element.scrollWidth > element.clientWidth + 1,
 });
 

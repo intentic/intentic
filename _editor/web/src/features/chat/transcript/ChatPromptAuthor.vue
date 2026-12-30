@@ -34,5 +34,5 @@ const face = computed(() => {
 </script>
 
 <template>
-    <Avatar v-if="face" :size="20" :name="face.name" :src="face.picture" :hue="face.hue" class="ml-1 shrink-0 self-start" v-tooltip.top="face.tip" />
+    <Avatar v-if="face" :size="20" :name="face.name" :src="face.picture" :hue="face.hue" class="chat-prompt-beside ml-1 shrink-0 self-start" v-tooltip.top="face.tip" />
 </template>

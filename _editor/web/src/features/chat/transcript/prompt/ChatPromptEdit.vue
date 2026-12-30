@@ -29,15 +29,16 @@ const editable = computed(
 <template>
     <!-- In the gutter's own column (the fork mark's lane), costing no width. Taller on a phone rather than a touch-target: an
          overlay would reach back over the bubble's own expand press. -->
-    <button
-        v-if="editable"
-        type="button"
-        class="absolute top-0 left-full flex h-7 w-[var(--chat-gutter)] cursor-pointer items-center justify-center rounded-md text-subtle transition hover:bg-overlay hover:text-content max-md:h-10"
-        :class="mobile ? `opacity-40` : `opacity-0 focus-visible:opacity-100 group-hover:opacity-100`"
-        v-tooltip.right="{ title: t(`chat.chatMessageView.editMessageShort`), note: t(`chat.chatMessageView.replacesWhatFollows`) }"
-        :aria-label="t(`chat.words.editMessage`)"
-        @click.stop="conversation.transcript.beginEdit(message)"
-    >
-        <Icon name="pencil" class="text-2xs" />
-    </button>
+    <div v-if="editable" class="chat-prompt-edit pointer-events-none absolute inset-y-0 left-full">
+        <button
+            type="button"
+            class="chat-prompt-beside pointer-events-auto flex h-7 w-[var(--chat-gutter)] cursor-pointer items-center justify-center rounded-md text-subtle transition hover:bg-overlay hover:text-content max-md:h-10"
+            :class="mobile ? `opacity-40` : `opacity-0 focus-visible:opacity-100 group-hover:opacity-100`"
+            v-tooltip.right="{ title: t(`chat.chatMessageView.editMessageShort`), note: t(`chat.chatMessageView.replacesWhatFollows`) }"
+            :aria-label="t(`chat.words.editMessage`)"
+            @click.stop="conversation.transcript.beginEdit(message)"
+        >
+            <Icon name="pencil" class="text-2xs" />
+        </button>
+    </div>
 </template>

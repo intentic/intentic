@@ -27,6 +27,9 @@
    looks like, the rolling is the browser's own `position: sticky`, and the title lies over the turn. */
 .chat-prompt {
     content-visibility: visible;
+    /* Over the title of the turn above it, whose fade reaches past that turn's end: under it, the fade slid over the bubble as
+       the two moved apart. Its own title comes after it, and so lies over it. */
+    z-index: 5;
 }
 .chat-turns {
     /* One line of a prompt, box and all: the bubble's own line (`text-xs leading-relaxed`) and its `py-2.5`. */
@@ -35,35 +38,77 @@
     /* Where a prompt's first line comes to rest, below the pane's top edge. */
     --chat-fold-top: var(--chat-gap);
 }
-/* THE ROLL. The bubble's face sticks at the fold and its frame goes on scrolling, so the frame's foot cuts the face from below
-   until one line is left. A sticky box stops at its container's end counting its margins, and the negative one makes the face
-   count as that one line; `::after` gives the frame back the height the margin took. The frame keeps the bubble's corners
-   (`.chat-surface`) and lift and draws no fill: above the face's own top edge there is nothing left of the bubble. */
+/* THE ROLL. The bubble's face and its words stick at the fold and their frame goes on scrolling, so the frame's foot cuts them
+   from below until one line is left. A sticky box stops at its container's end counting its margins, and the negative one
+   makes each count as that one line; `::after` gives the frame back the height the margin took.
+   THE TOP OF THE BUBBLE IS THE FACE'S ALONE, and does not change by a pixel while it rolls. The frame's own top goes on up past
+   it, so it may draw nothing: its hairline and shadow did, and a second, fainter corner slid off over the bubble (2026-12-30,
+   the owner). What the lift throws outside the bubble is thrown by a box of one line at the foot, which is never taller than
+   what is left, and is as much narrower as the shadow is soft, or it would start partway down the bubble's sides. */
+.chat-surface.chat-prompt-frame {
+    position: relative;
+    min-width: 0;
+    background: none;
+    box-shadow: none;
+}
+.chat-prompt-frame::before {
+    content: "";
+    position: absolute;
+    inset: auto 2px 0;
+    height: min(100%, var(--chat-prompt-line));
+    border-radius: inherit;
+    box-shadow: var(--chat-prompt-lift);
+    pointer-events: none;
+}
+/* `--chat-prompt-tall` is the bubble's height as measured (ChatMessageView). Until it has been, all of this falls back to a
+   bubble that does not roll. */
 .chat-prompt-fold {
     --chat-fold: max(0px, var(--chat-prompt-tall) - var(--chat-prompt-line));
     position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, auto);
+    border-radius: inherit;
+    /* The top corners are the face's and the bottom ones the frame's: cut twice, a corner's edge is drawn twice as thin. */
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
     overflow: clip;
 }
-.chat-prompt-fold::after {
+.chat-prompt-face,
+.chat-prompt-words {
+    grid-area: 1 / 1;
+    min-width: 0;
+}
+/* A pixel over, cut by the frame: the height it is told is measured, and may have been rounded down. */
+.chat-prompt-face {
+    position: sticky;
+    top: var(--chat-fold-top);
+    height: calc(var(--chat-prompt-tall) + 1px);
+    margin-bottom: calc(-1 * var(--chat-fold) - 1px);
+    border-radius: 1.125rem 0.375rem 0 0;
+}
+/* A line going under the foot fades out over the bubble's own bottom padding, which at rest has nothing in it to fade. The
+   WORDS fade, as where the clamp cuts them (below): the face under them is more than one colour. */
+.chat-prompt-words {
+    mask-image: linear-gradient(to top, transparent 0.125rem, #000 0.625rem);
+}
+.chat-prompt-words > .chat-prompt-text {
+    position: sticky;
+    top: var(--chat-fold-top);
+    margin-bottom: calc(-1 * var(--chat-fold));
+}
+.chat-prompt-words::after {
     content: "";
     display: block;
     height: var(--chat-fold);
 }
-.chat-prompt-face {
+/* What stands beside the bubble (when it was sent, its pencil, its author) stays beside its first line. */
+.chat-prompt-beside {
     position: sticky;
     top: var(--chat-fold-top);
-    margin-bottom: calc(-1 * var(--chat-fold));
-    border-radius: inherit;
 }
-/* A line going under the foot fades out over the bubble's own bottom padding, which at rest has nothing in it to fade. */
-.chat-prompt-fold::before {
-    content: "";
-    position: absolute;
-    inset: auto 0 0;
-    z-index: 1;
-    height: 0.625rem;
-    background: linear-gradient(to top, var(--chat-prompt-fill) 25%, transparent);
-    pointer-events: none;
+.chat-prompt-aside {
+    min-height: var(--chat-prompt-line);
+    translate: calc(-100% - 0.5rem);
 }
 /* Where the transcript's edge meets the prompt once there is one line of it left at the fold, or once it is there at all, if
    one line is more than it has (a picture sent alone). */
@@ -81,6 +126,7 @@
 }
 /* It reaches over the spine's gutter, or the figures slide up beside it instead of under. */
 .chat-title {
+    --chat-fold-top: var(--chat-gap);
     position: sticky;
     top: 0;
     margin-left: calc(-1 * var(--chat-spine-gutter));
@@ -317,9 +363,6 @@
     background-color: var(--chat-prompt-fill);
     background-image: var(--chat-prompt-face);
     box-shadow: var(--chat-prompt-lift);
-}
-.chat-surface.chat-prompt-fold {
-    background: none;
 }
 /* IN THE DARK THE STEP IS LIGHTNESS ALONE, AND IT IS FLAT. The accent at any weight that shows turns to mud this far
    down the lightness scale (it was read as a brown slab), and a lift as large as the overlay step made a long prompt
