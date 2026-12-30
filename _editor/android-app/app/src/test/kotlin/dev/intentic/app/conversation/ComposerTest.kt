@@ -1,7 +1,6 @@
 package dev.intentic.app.conversation
 
 import dev.intentic.app.boardCard
-import dev.intentic.app.core.AgentMode
 import dev.intentic.app.core.ModelProvider
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestSendInner
@@ -52,7 +51,9 @@ class ComposerTest {
         assertEquals(LocalCommand.CLEAR, LocalCommand.of("reset"))
         assertEquals(LocalCommand.USAGE, LocalCommand.of("cost"))
         assertNull(LocalCommand.of("review"))
-        assertNull(LocalCommand.of("plan", agent = listOf("plan")))
+        assertNull(LocalCommand.of("status", agent = listOf("status")))
+        // "/plan …" is the reader's own ask, the agent's to read.
+        assertNull(LocalCommand.of("plan"))
         // The list offers only what this app answers, the named one first.
         assertEquals(listOf(LocalCommand.STATUS, LocalCommand.STOP), LocalCommand.matching("st"))
         assertEquals(LocalCommand.MODEL, LocalCommand.matching("model").first())
@@ -77,7 +78,6 @@ class ComposerTest {
         assertEquals(StartBranch("root", "feature"), opening.fromBranch)
         // A branch start wins over another agent's copy.
         assertNull(opening.fromCopy)
-        assertEquals(AgentMode.BypassPermissions, opening.mode)
         val later = picks.options(emptyList(), opening = false)
         assertNull(later.isolated)
         assertNull(later.runner)
@@ -153,16 +153,17 @@ class ComposerTest {
         val picks = Picks()
         assertEquals(emptyList<Control>(), picks.chips(opening = true, landing = true))
         assertEquals(Control.entries.toList(), picks.overflow(opening = true, landing = true, plain = false))
-        picks.mode = AgentMode.Plan
+        picks.actsAs = Picks.NO_ACCOUNTS
         picks.lands = true
-        assertEquals(listOf(Control.MODE, Control.LAND), picks.chips(opening = true, landing = true))
-        assertEquals(listOf(Control.PLACEMENT, Control.START, Control.ROLE), picks.overflow(opening = true, landing = true, plain = false))
+        assertEquals(listOf(Control.ROLE, Control.LAND), picks.chips(opening = true, landing = true))
+        assertEquals(listOf(Control.PLACEMENT, Control.START), picks.overflow(opening = true, landing = true, plain = false))
         // How work lands is not offered until the sandbox has said, nor to who may not land there.
-        assertEquals(listOf(Control.MODE), picks.chips(opening = true, landing = false))
-        assertEquals(listOf(Control.PLACEMENT, Control.START, Control.ROLE), picks.overflow(opening = true, landing = false, plain = false))
+        assertEquals(listOf(Control.ROLE), picks.chips(opening = true, landing = false))
+        assertEquals(listOf(Control.PLACEMENT, Control.START), picks.overflow(opening = true, landing = false, plain = false))
         // After the first message, where it runs, starts and lands is settled, so none of them is offered.
         picks.runner = "build-1"
-        assertEquals(listOf(Control.MODE), picks.chips(opening = false, landing = true))
+        assertEquals(listOf(Control.ROLE), picks.chips(opening = false, landing = true))
+        picks.actsAs = null
         assertEquals(listOf(Control.ROLE), picks.overflow(opening = false, landing = true, plain = false))
     }
 
@@ -171,13 +172,11 @@ class ComposerTest {
     @Test
     fun moreHoldsOnlyThePlainControlsInAHandsOffSandbox() {
         val picks = Picks()
-        assertEquals(listOf(Control.MODE, Control.LAND), picks.overflow(opening = true, landing = true, plain = true))
-        assertEquals(listOf(Control.MODE), picks.overflow(opening = false, landing = true, plain = true))
+        assertEquals(listOf(Control.LAND), picks.overflow(opening = true, landing = true, plain = true))
+        assertEquals(emptyList<Control>(), picks.overflow(opening = false, landing = true, plain = true))
         // Picked from the "@" list all the same: said on the row.
         picks.runner = "build-1"
         assertEquals(listOf(Control.PLACEMENT), picks.chips(opening = true, landing = true))
-        picks.mode = AgentMode.Plan
-        assertEquals(emptyList<Control>(), picks.overflow(opening = false, landing = true, plain = true))
     }
 
     @Test
@@ -185,12 +184,11 @@ class ComposerTest {
         val options = Picks().apply {
             provider = "codex"
             model = "gpt-5"
-            mode = AgentMode.Plan
         }.options(listOf("src/a.rs"), opening = true).copy(sendAt = 1.8e12)
         // The same JSON the Rust side reads in its own test (src/bridge/messages.rs).
         assertEquals(
             """{"type":"Send","content":{"text":"hi","attachments":[".intentic/records/artifacts/attachments/u/a.png"],""" +
-                """"options":{"mentions":["src/a.rs"],"provider":"codex","model":"gpt-5","auto":false,"mode":"plan","isolated":true,""" +
+                """"options":{"mentions":["src/a.rs"],"provider":"codex","model":"gpt-5","auto":false,"isolated":true,""" +
                 """"sendAt":1.8E12,"sendAfterTurn":false}}}""",
             Wire.encode(Request.Send(RequestSendInner(text = "hi", attachments = listOf(".intentic/records/artifacts/attachments/u/a.png"), options = options))),
         )

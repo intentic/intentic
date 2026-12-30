@@ -84,7 +84,7 @@ pub enum Request {
         attachments: Vec<str>
         /// A fork's first send: the conversation it was cut from (area 4, conversation chrome).
         @jsonx.Json(rename: "forkOf") fork_of: Option<ForkOf> = .None
-        /// Every choice the composer made for this message: model, mode, where it runs, when it goes.
+        /// Every choice the composer made for this message: model, where it runs, when it goes.
         @jsonx.Json(default: true) options: SendOptions
     }
     /// Says something into `agent`'s running turn between its tool calls; sent as a message when none runs.

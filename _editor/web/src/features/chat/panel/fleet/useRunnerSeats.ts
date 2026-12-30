@@ -5,11 +5,10 @@ import { useFleetAdvice } from "./fleetAdvice";
 import { seatOf } from "./runnerSeats";
 import { useRunnerUpdate } from "./runnerUpdate";
 
-// This sandbox's runners as one chat could use them (runnerSeats.ts), for the composer's menu and the picker behind it.
-// `wanted` holds the reads of how full they are to while somebody is looking.
-export const useRunnerSeats = (of: MaybeRefOrGetter<Conversation>, wanted?: () => boolean) => {
+// This sandbox's runners as one chat could use them (runnerSeats.ts), for the picker of where it runs.
+export const useRunnerSeats = (of: MaybeRefOrGetter<Conversation>) => {
     const { runners, error, refetch } = useRunners();
-    const { advice } = useFleetAdvice(of, wanted);
+    const { advice } = useFleetAdvice(of);
     const update = useRunnerUpdate();
     const updating = computed(() => (update.last.value?.kind === `running` ? update.last.value.runner : undefined));
     const seats = computed(() =>

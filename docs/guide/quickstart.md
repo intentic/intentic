@@ -12,7 +12,7 @@ A sandbox is your agents' own computer. It runs on a machine: one we run, your o
 3. Open **Sandbox ▸ Models** and sign in to a provider, or add an API key.
 4. In **Workspace**, paste a repository address and press **Clone**. You can also press **Upload files** or **Start from scratch**.
 5. Press **New agent**, or on a phone the line at the foot of the board. Write the task and how to check it.
-6. For a first try, set **More composer settings ▸ Agent mode** to **Plan**, then send. Press **Approve** when the plan looks right.
+6. For a first try, add "make a plan first and wait for my yes", then send. Say yes when the plan looks right.
 7. When the bar reads **Ready to land**, press **Review** and read the changes.
 8. Press **Land now**. The work arrives as uncommitted changes under **Workspace ▸ Changes**.
 9. Press **Commit**.

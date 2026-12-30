@@ -218,9 +218,6 @@ export const synthesizeSessions = async (): Promise<SynthesisAsk> => {
         const conversation = new Conversation();
         conversation.isolated.value = false;
         conversation.draft.value = synthesisPrompt(refs);
-        // An analysis chat, not an implementation one: the main-tree default of plan mode would drive toward a plan
-        // approval instead of an answer.
-        conversation.selection.apply({ kind: `set`, picks: { modePick: `default` } });
         // Already uploaded, so the chips arrive `done`, the same shape a restored draft's attachments carry.
         conversation.attachments.value = attachments.map((attachment) => ({
             id: uuid(),

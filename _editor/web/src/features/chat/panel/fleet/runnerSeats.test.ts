@@ -1,8 +1,7 @@
-// What each runner is to one chat, and what they come to together: every one is listed, and one that cannot take the chat
-// says why, under its own name in the picker and in one line on the menu's row.
+// What each runner is to one chat: every one is listed, and one that cannot take the chat says why, under its own name.
 import { type RunnerSummary, RunnerSummarySchema } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import type { FleetMachine, FleetUnfit, MachineLoad } from "@intentic/sandbox-contract/schemas/offload";
-import { seatLine, seatsLine } from "./fleetWords";
+import { seatLine } from "./fleetWords";
 import { seatOf } from "./runnerSeats";
 
 const LOAD: MachineLoad = { standing: `calm`, strain: [], cpus: 16, load: 0.2, memoryFreeMb: 24_576, agents: 1, slots: 8, headroom: 0.8 };
@@ -51,22 +50,4 @@ it.each<[string, ReturnType<typeof seatOf>, boolean, string]>([
     ],
 ])(`says how a runner stands to the chat: %s`, (_name, each, held, line) => {
     expect([each.hold !== undefined, seatLine(each)]).toEqual([held, line]);
-});
-
-it.each<[string, ReturnType<typeof seatOf>[], string | undefined]>([
-    [`no runners`, [], undefined],
-    [`one with room among others`, [seat(`omen`, CPU), seat(`marta`, LOAD), asleep(`old`)], `marta has room`],
-    [`several with room`, [seat(`omen`, LOAD), seat(`marta`, LOAD), asleep(`old`)], `2 runners have room`],
-    [`every one busy`, [seat(`omen`, CPU), seat(`marta`, SLOTS)], `All runners are busy`],
-    [`the only one busy`, [seat(`omen`, CPU)], `omen is busy`],
-    [`every one asleep`, [asleep(`omen`), asleep(`marta`)], `All runners are offline`],
-    [`the only one asleep`, [asleep(`omen`)], `omen is offline`],
-    [`the only one a build behind`, [seat(`omen`, LOAD, `outdated`)], `omen needs an update`],
-    [`a reason each`, [seat(`omen`, CPU), asleep(`old`)], `No runner is free right now`],
-    // The chat's own reason keeps it off a sleeping runner too, so waking that one would be no way on.
-    [`a model that signs in here alone`, [seat(`omen`, LOAD, `credentials`), asleep(`old`)], `This sign-in only works here`],
-    // Nothing is claimed of a runner nobody has measured.
-    [`one not read yet`, [seatOf(listed(`omen`), undefined, false), asleep(`old`)], undefined],
-])(`says what they come to in one line: %s`, (_name, seats, line) => {
-    expect(seatsLine(seats)).toBe(line);
 });

@@ -1,6 +1,5 @@
 package dev.intentic.app.conversation
 
-import dev.intentic.app.core.AgentMode
 import dev.intentic.app.core.StartBranch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -8,7 +7,7 @@ import org.junit.Test
 
 class PicksTest {
     private val chosen = Picks(
-        provider = "claude", model = "claude-opus-4-5", effort = "high", account = "work", mode = AgentMode.Plan, runner = "z440",
+        provider = "claude", model = "claude-opus-4-5", effort = "high", account = "work", runner = "z440",
         actsAs = "sales", private = true, lands = true, fromBranch = StartBranch("root", "develop"), fromCopy = "a1",
     )
 

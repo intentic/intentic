@@ -724,27 +724,6 @@ describe(`Conversation`, () => {
         expect(isAcknowledgment({ id: 1, role: `assistant`, text: `continue` })).toBe(false);
     });
 
-    // A native Codex/Grok/ACP turn has no approval channel, so a `Manual` pick would run every tool call regardless;
-    // clamp the effective posture (like effort), not the pick itself.
-    it(`a permission mode the runtime can't hold reads as the one it runs, and the pick survives`, () => {
-        const conversation = new Conversation(`c-modes`);
-        conversation.selection.apply({ kind: `set`, picks: { modePick: `default` } });
-
-        // Pi's own loop holds no approval modes: the ask-each-tool pick reads as the posture it runs.
-        conversation.selection.apply({ kind: `selectProvider`, provider: `pi` });
-        expect(conversation.selection.mode.value).toBe(`bypassPermissions`);
-
-        // Claude Code honours modes directly; the pick was never overwritten, so it returns untouched.
-        conversation.selection.apply({ kind: `selectProvider`, provider: `claude` });
-        expect(conversation.selection.mode.value).toBe(`default`);
-        expect(conversation.selection.capabilities.value.permissions).toBe(`modes`);
-
-        // `plan`, which every runtime has (emulated or not), rides through unchanged.
-        conversation.selection.apply({ kind: `set`, picks: { modePick: `plan` } });
-        conversation.selection.apply({ kind: `selectProvider`, provider: `pi` });
-        expect(conversation.selection.mode.value).toBe(`plan`);
-    });
-
     // A steer absorbed mid-turn produces no `usage` boundary; the model finishes the sentence it was writing, above the
     // steer, and the reply opens a new bubble below it.
     it(`steers mid-turn: the message lands where the turn took it and the answer opens below it`, async () => {
@@ -1061,29 +1040,18 @@ describe(`Conversation`, () => {
         expect(conversation.transcript.awaitingDecision.value).toBe(false);
     });
 
-    it(`keeps the user's posture when the AGENT enters plan mode mid-turn`, async () => {
+    // The sandbox runs a message that names no mode without asking, whatever the agent moved itself to the turn before.
+    it(`names no permission mode, after a turn the agent took into planning by itself too`, async () => {
         const conversation = new Conversation(`c1`);
-        // An isolated conversation (its own worktree in the sandbox container) runs unattended by default.
-        expect(conversation.selection.mode.value).toBe(`bypassPermissions`);
         daemon.mockImplementation(
             turnDaemon([
                 { kind: `mode`, mode: `plan` },
                 { kind: `delta`, text: `planning` },
             ]),
         );
-
         await conversation.turn.send(`something big`, settings);
-
-        // The composer follows the running turn, but the pick for the next turn is untouched; an agent entering plan
-        // mode
-        // must not cost the user their permissions.
-        expect(conversation.turn.liveMode.value).toBe(`plan`);
-        expect(conversation.selection.mode.value).toBe(`bypassPermissions`);
-
         await conversation.turn.send(`carry on`, settings);
-        const [first, second] = turnBodies();
-        expect(first![`permissionMode`]).toBe(`bypassPermissions`);
-        expect(second![`permissionMode`]).toBe(`bypassPermissions`);
+        expect(turnBodies().map((body) => `permissionMode` in body)).toEqual([false, false]);
     });
 
     it(`dismissing a question stops the turn: the fork the agent could not call is not one it may now guess at`, async () => {
@@ -1979,29 +1947,5 @@ describe(`a turn relayed from a runner`, () => {
         applyTurnEntry(chat, { kind: `fact`, seq: 1, fact: { kind: `terminal`, session: `agent-9`, runner: `rog` } }, TURN, false);
         applyTurnEntry(chat, { kind: `fact`, seq: 2, fact: { kind: `browser`, session: `browser-9`, runner: `rog` } }, TURN, false);
         expect([chat.agentTerminal.value, chat.agentBrowser.value]).toEqual([`runner~rog~conv-1~agent-9`, `rog~browser-9`]);
-    });
-});
-
-// On this computer the pick that asked for a plan is spent by its approval: left standing, the next message planned again.
-describe(`a plan approved with an agent on this computer`, () => {
-    afterEach(() => {
-        window.__INTENTIC_LOCAL__ = undefined;
-    });
-    const TURN: TurnContext = { run: `run-1`, provider: `claude`, account: undefined, harness: `native` };
-    const planned = (): Conversation => {
-        const chat = new Conversation(`conv-1`);
-        chat.selection.apply({ kind: `set`, picks: { modePick: `plan` } });
-        applyTurnEntry(chat, { kind: `fact`, seq: 1, fact: { kind: `mode`, mode: `plan` } }, TURN, false);
-        applyTurnEntry(chat, { kind: `fact`, seq: 2, fact: { kind: `mode`, mode: `default` } }, TURN, false);
-        return chat;
-    };
-
-    it(`leaves the next message on the posture the turn moved to`, () => {
-        window.__INTENTIC_LOCAL__ = { daemonUrl: `http://127.0.0.1:4100`, token: `t`, id: `f`, name: `notes`, path: `/home/me/notes` };
-        expect(planned().selection.mode.value).toBe(`default`);
-    });
-
-    it(`keeps the pick in a sandbox, where a chat's mode is its own`, () => {
-        expect(planned().selection.mode.value).toBe(`plan`);
     });
 });

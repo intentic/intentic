@@ -1017,20 +1017,6 @@ data class SandboxWaiting (
 	val asleep: Boolean
 )
 
-/// How much a turn may do before asking (the contract's `permissionMode`).
-@Serializable
-enum class AgentMode(val string: String) {
-	/// Manual: asks before each tool.
-	@SerialName("default")
-	Default("default"),
-	/// Proposes a plan and waits for approval.
-	@SerialName("plan")
-	Plan("plan"),
-	/// Auto: runs everything without asking.
-	@SerialName("bypassPermissions")
-	BypassPermissions("bypassPermissions"),
-}
-
 @Serializable
 data class StartBranch (
 	/// `root` for the workspace itself, else a repository's folder.
@@ -1060,8 +1046,6 @@ data class SendOptions (
 	val account: String? = null,
 	/// Which role the turn acts as; every account when absent.
 	val actsAs: String? = null,
-	/// How much it may do before asking.
-	val mode: AgentMode? = null,
 	/// Work in the conversation's own copy of the repositories rather than the shared tree.
 	val isolated: Boolean? = null,
 	/// First message: one of this sandbox's runners to run on, by id; this sandbox when absent.
@@ -1873,7 +1857,7 @@ data class RequestSendInner (
 	val attachments: List<String>,
 	/// A fork's first send: the conversation it was cut from (area 4, conversation chrome).
 	val forkOf: ForkOf? = null,
-	/// Every choice the composer made for this message: model, mode, where it runs, when it goes.
+	/// Every choice the composer made for this message: model, where it runs, when it goes.
 	val options: SendOptions? = null
 )
 

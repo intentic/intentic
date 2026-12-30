@@ -1281,7 +1281,7 @@
         "fixWithAgent": {
             "label": "Fix with agent",
             "title": "Start an agent on this",
-            "sharedNote": "It works in your own checkout, where the problem is, and proposes a plan before it changes anything.",
+            "sharedNote": "It works in your own checkout, where the problem is.",
             "ownNote": "It works in a copy of its own; its fix lands as changes you review."
         },
         "beyondResults": {
@@ -1296,7 +1296,7 @@
             "markHintComputer": "It runs commands and edits files without asking you",
             "inheritedHint": "Already auto-approved through the conversation that started it",
             "ownTip": "Auto-approves every permission, your hard rules included. Take it off in this conversation's settings.",
-            "ownTipComputer": "Runs without asking you. Turn it off in the chat's mode or in this conversation's settings.",
+            "ownTipComputer": "Runs without asking you. Turn it off in this conversation's settings.",
             "inheritedTip": "Auto-approves every permission, because the conversation that started it does.",
             "label": "Auto-approve",
             "failed": "Couldn't change auto-approve"
@@ -3792,16 +3792,10 @@
             "noCard": "No card"
         },
         "catalog": {
-            "askBeforeEachEdit": "Ask before each edit and command.",
-            "auto": "Auto",
             "error": "Error",
             "fast": "Fast",
             "idle": "Idle",
-            "manual": "Manual",
-            "plan": "Plan",
-            "proposePlanWaitApproval": "Propose a plan and wait for your approval before running.",
             "reasoning": "Reasoning",
-            "runEverythingWithoutAsking": "Run everything without asking.",
             "working": "Working"
         },
         "chatAccountPanel": {
@@ -3882,7 +3876,6 @@
             "context": "Show how full this chat's context window is",
             "model": "Switch the model, or open the model picker",
             "effort": "Set how much the model thinks",
-            "plan": "Switch to plan mode; with a task, send it to be planned",
             "status": "Show this chat's model, effort and mode",
             "todos": "Show the agent's current checklist",
             "clear": "Start a new chat; this one stays where it is",
@@ -3893,7 +3886,6 @@
             "hint": {
                 "model": "[model]",
                 "effort": "[level]",
-                "plan": "[task]",
                 "rename": "[new title]"
             },
             "title": {
@@ -3904,7 +3896,6 @@
                 "todos": "Checklist",
                 "effort": "Effort"
             },
-            "mode": "Mode",
             "dismiss": "Dismiss",
             "inThisChat": "Answered here, nothing sent",
             "noAgentCommands": "{provider} has published no commands of its own here yet.",
@@ -3919,8 +3910,6 @@
             "noEffort": "This model has no effort setting.",
             "noEffortMatch": "“{level}” isn't a level here. Try: {levels}.",
             "effortSet": "Effort set to {level}.",
-            "noPlanMode": "This agent has no plan mode.",
-            "planOn": "Plan mode is on: the agent plans and waits for your approval before it changes anything.",
             "renameUsage": "Type the new title after /rename.",
             "renamed": "Renamed to “{title}”.",
             "nothingToCopy": "There's no reply to copy yet.",
@@ -4514,7 +4503,6 @@
             "writingAgent": "Writing as the agent",
             "landsWhenDone": "Lands when done",
             "holdsOnBranch": "Holds on branch",
-            "appliesAfterTurn": "Applies when this turn ends",
             "enterToContinueAt": "Enter to continue at {when}",
             "enterToContinueIn": "Enter to continue in {when}",
             "enterToSendAgainAt": "Enter to send again at {when}",
@@ -5054,29 +5042,14 @@
             }
         },
         "composerMore": {
-            "howMuchMayDo": "How much it may do before asking.",
-            "landsInTranscriptNo": "Lands in the transcript, no reply.",
-            "loopRunWorkflow": "Loop it, or run a chain of steps.",
-            "oneRolesAccountsOnly": "One role's accounts only.",
-            "whereRunsFixedNote": "Set by its first message.",
-            "whereRunsNote": "Which computer its agent runs on.",
-            "runThrough": "Run through",
             "writeAgent": "Write as agent",
             "landWhenDone": "Land when done",
             "on": "On",
             "off": "Off",
-            "landWhenDoneNote": "Its finished work lands by itself.",
-            "holdOnBranchNote": "Hold its finished work on the branch.",
             "plain": {
-                "keepSeparate": "Keep separate",
-                "keepSeparateNote": "Its changes stay out of your files.",
-                "mode": "How much it does on its own",
-                "modeNote": "When it stops to ask you first."
+                "keepSeparate": "Keep changes out of your files"
             },
-            "startFrom": "Start from",
-            "startFromNote": "Or a branch, or another agent's copy.",
-            "startPrivateNote": "Start it private: only you read it.",
-            "startSharedNote": "Start it shared: others here read it."
+            "startFrom": "Start from"
         },
         "composerSet": {
             "label": "Set for this chat",
@@ -5084,7 +5057,7 @@
         },
         "composerQuickPick": {
             "plain": {
-                "keepSeparate": "Keep separate",
+                "keepSeparate": "Keep changes out of your files",
                 "goesInItself": "Goes in by itself",
                 "badgeSeparate": "Separate"
             },
@@ -5359,7 +5332,6 @@
             "stopsTurn": "Stops turn",
             "keepsGoing": "Keeps going",
             "watchInTerminal": "Watch in terminal",
-            "agentMode": "Agent mode",
             "watchTerminal": "Watch terminal",
             "whereRuns": "Where this runs",
             "acts": "Acts as",
@@ -5898,21 +5870,9 @@
             "updating": "Updating {machine}…"
         },
         "runnerSeats": {
-            "areas": "Runners can't fence off your folders",
-            "busyAll": "All runners are busy",
-            "busyOne": "{runner} is busy",
-            "mixed": "No runner is free right now",
-            "offlineAll": "All runners are offline",
-            "offlineOne": "{runner} is offline",
-            "outdatedAll": "All runners need an update",
             "outdatedInUse": "Updates for this model once it's idle",
-            "outdatedOne": "{runner} needs an update",
-            "room": "{count} runner has room | {count} runners have room",
-            "roomOne": "{runner} has room",
             "unread": "Couldn't read your runners",
-            "updating": "Updating, back in a few minutes",
-            "updatingAll": "All runners are updating",
-            "updatingOne": "{runner} is updating"
+            "updating": "Updating, back in a few minutes"
         },
         "messageMenu": {
             "selectText": "Select text",
@@ -6416,12 +6376,6 @@
             "sandboxWay": {
                 "lead": "Nothing to install here?",
                 "press": "Use a sandbox"
-            },
-            "mode": {
-                "ask": "Ask first",
-                "askNote": "Asks before anything its own settings don't already allow.",
-                "planNote": "Reads and proposes a plan. Changes nothing until you approve.",
-                "autoNote": "Runs commands and edits files without asking. Kept for new chats."
             },
             "allowAll": "Allow all",
             "allowAllTip": "Stops asking",

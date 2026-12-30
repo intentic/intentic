@@ -440,7 +440,7 @@ export const guidePages: GuidePage[] = [
         verdict: [
             "Two habits carry most of the value. Approve the plan before the work starts, and read the diff rather than the description before it lands.",
             "Everything else is about making those two affordable: smaller tasks, tests on the branch, and one agent's work at a time so each diff is attributable.",
-            "intentic arranges the workflow that way by default. Every agent starts in plan mode, permission is a per-turn decision, finished work waits on its own branch, and the changes are reviewed hunk by hunk before anything reaches your working tree.",
+            "intentic arranges the workflow that way. Ask for a plan and the agent waits for your yes, finished work waits on its own branch, and the changes are reviewed hunk by hunk before anything reaches your working tree.",
         ],
         sections: [
             {
@@ -805,7 +805,7 @@ export const guidePages: GuidePage[] = [
                 name: "A self-hosted workspace",
                 what: "intentic: a Docker sandbox on your laptop, desktop or VPS that runs Claude Code, Codex, Grok, Kimi Code and Gemini, reached from any browser through a tunnel it dials outward.",
                 goodFor:
-                    "The shape of the cloud products on your own hardware: runs that continue with the browser closed, a worktree per agent, plan mode and per-hunk review, on the subscriptions you already have.",
+                    "The shape of the cloud products on your own hardware: runs that continue with the browser closed, a worktree per agent and per-hunk review, on the subscriptions you already have.",
                 breaksWhen:
                     "You do not want to keep a machine on. A sandbox on a laptop stops when the laptop sleeps, like any other local tool. It is also new, and says so.",
             },
@@ -1116,7 +1116,7 @@ export const guidePages: GuidePage[] = [
                 name: "intentic",
                 what: "MIT-licensed workspace: a Docker sandbox on your laptop, desktop or VPS, a git worktree per agent inside it, reached from any browser. Runs Claude Code, Codex, Grok, Kimi Code and Gemini on your own accounts.",
                 goodFor:
-                    "Agents that keep running on a machine you own after the browser closes, with a board of who needs you, plan mode, per-hunk review and automations.",
+                    "Agents that keep running on a machine you own after the browser closes, with a board of who needs you, per-hunk review and automations.",
                 breaksWhen:
                     "You want a native desktop app or zero setup. Agents in one sandbox share its environment, so different tools or credentials mean separate sandboxes. It is new, and says so.",
             },

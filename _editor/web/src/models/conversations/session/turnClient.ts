@@ -1,5 +1,5 @@
 import { Latest, sleep, within } from "@intentic/base/async";
-import type { ConversationQueue, EditorContext, MessageReceipt, PermissionMode, QueuedMessage } from "@intentic/sandbox-contract/schemas/agent";
+import type { ConversationQueue, EditorContext, MessageReceipt, QueuedMessage } from "@intentic/sandbox-contract/schemas/agent";
 import { deriveTitle } from "@intentic/sandbox-contract/text/title";
 import { errandOfPrompt } from "@intentic/sandbox-contract/events/errands";
 import type { ResumeRouting } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
@@ -81,8 +81,6 @@ export class TurnClient {
     // Whether that start is the sandbox's own stamp (a run attached to) rather than this browser's (one it opened): an
     // elapsed count then runs against the sandbox's clock, `sandboxNow()`, or a clock that is off shows it as time.
     readonly turnOnSandboxClock = computed(() => this.phase.value.kind === `running` && this.phase.value.clock === `sandbox`);
-    // Posture the running turn is actually in (the agent's own mode frames); display-only, cleared at each send.
-    readonly liveMode = ref<PermissionMode | undefined>();
     // Harness retrying inside the live turn; nothing has failed. Cleared once the turn produces anything or settles.
     readonly providerRetry = ref<Extract<TurnFact, { kind: `provider_retry` }> | undefined>();
     // Why the last words sent here were turned away unsent, until this conversation sends again: said by the chat they were
@@ -416,8 +414,6 @@ export class TurnClient {
         this.host.selection.apply({ kind: `sent`, account: settings.account });
         // The user's bubble, drawn now so the send reads as sent, replaced once the daemon's row arrives, same id.
         const bubble = this.host.transcript.append(sentBubble(text, attachments, how.editorContext));
-        // This turn starts from the user's pick; the previous turn's live posture is history by the time this runs.
-        this.liveMode.value = undefined;
         const controller = new AbortController();
         this.beginTurn({ kind: `open`, composing: how.composing === true, controller, startedAt: Date.now() });
         return { bubble, controller, session };
@@ -839,7 +835,6 @@ export class TurnClient {
             isolated: host.isolated.value,
             runner: host.runner.value,
             box: host.box.value,
-            mode: host.selection.mode.value,
             settings,
             // An offer is on the sandbox's own card for the conversation, whether or not a roster frame has said so here yet.
             registered: from.offer !== undefined || host.registered.value,

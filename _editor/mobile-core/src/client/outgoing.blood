@@ -69,12 +69,6 @@ pub fn Outgoing.message(o: Outgoing, pick: Option<mobile.wire.ModelPick>) -> mob
     message.account = options.account.clone()
     message.account_picked = if options.account is .Some(_) { .Some(true) } else { .None }
     message.acts_as = options.acts_as.clone()
-    message.permission_mode = match options.mode {
-        .Some(.Default) => .Some("default")
-        .Some(.Plan) => .Some("plan")
-        .Some(.BypassPermissions) => .Some("bypassPermissions")
-        .None => .None
-    }
     // A start from a branch or another agent's copy needs a private copy of its own.
     message.isolated = if options.from_branch is .Some(_) || options.from_copy is .Some(_) { .Some(true) } else { options.isolated }
     if options.runner is .Some(id) { message.placement = .Some(.Runner { id: id.clone() }) }
@@ -104,7 +98,7 @@ pub fn Outgoing.message(o: Outgoing, pick: Option<mobile.wire.ModelPick>) -> mob
 pub fn Outgoing.to_route(o: Outgoing) -> mobile.wire.RouteChat {
     let paths = o.attachments.clone()
     paths.append_move(o.options.mentions.clone())
-    mobile.wire.RouteChat { prompt: o.text.clone(), paths, model: true, plan_mode: if o.options.mode is .Some(.Plan) { .Some(true) } else { .None } }
+    mobile.wire.RouteChat { prompt: o.text.clone(), paths, model: true }
 }
 
 /// The row that shows the message until the daemon's own row for it comes.

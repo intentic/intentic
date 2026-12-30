@@ -1,7 +1,7 @@
 import { drawingLoop, providerHas, providerTraits } from "./providers/provider-traits.js";
 import { ACP, type AgentCapabilities, CLAUDE_CODE, CODEX, MUSE, OPENCODE, PI } from "./agent-runtimes.js";
 import { type LoopTerms, type NativeProvider, PROVIDER_SPECS, type ProviderAccess, type ProviderLoops, providerSpec } from "./provider-specs.js";
-import type { AgentHarness, AgentLoop, AgentProvider, PermissionMode } from "../schemas/agent.js";
+import type { AgentHarness, AgentLoop, AgentProvider } from "../schemas/agent.js";
 import type { Model, ModelBadge } from "../schemas/providers/provider-oauth.js";
 import { EFFORT_TIER_VALUES } from "../schemas/endpoint-reasoning.js";
 
@@ -256,16 +256,6 @@ export const pairHealthKey = (runtime: AgentCapabilities["runtime"], provider: A
 export const termsOf = (provider: AgentProvider, harness: AgentHarness): LoopTerms | undefined =>
     providerLoops(provider).offered[loopOf(provider, harness)]?.terms;
 
-// Which permission modes a runtime can actually be put in. Under "plan" every other mode collapses onto the autonomous
-// posture the runtime already runs, so offering them would be three names for two behaviours.
-export const modesFor = (capabilities: AgentCapabilities): readonly PermissionMode[] =>
-    capabilities.permissions === "modes" ? ["default", "plan", "bypassPermissions"] : ["plan", "bypassPermissions"];
-
-// The mode a selection falls back to when the runtime can't hold it, the same shape as clampEffort: a provider switch
-// must not leave the composer showing a posture nothing applies.
-export const clampMode = (mode: PermissionMode, capabilities: AgentCapabilities): PermissionMode =>
-    modesFor(capabilities).includes(mode) ? mode : "bypassPermissions";
-
 // What each reach of `mcp` leaves out, said once per answer.
 const MCP_LIMITS = {
     none: ["no MCP tools or plugins"],
@@ -277,7 +267,6 @@ const MCP_LIMITS = {
 // What this pair cannot do, phrased for the sender; empty means the full ceiling. `fastMode` is deliberately not
 // disclosed here, since it also depends on the route and model; fastAllowed answers that instead.
 export const limitationsOf = (capabilities: AgentCapabilities): string[] => [
-    ...(capabilities.permissions === "plan" ? ["no per-tool approvals"] : []),
     ...(capabilities.questions ? [] : ["no clarifying questions"]),
     ...(capabilities.steering ? [] : ["no mid-turn steering"]),
     ...MCP_LIMITS[capabilities.mcp],

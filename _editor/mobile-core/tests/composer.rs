@@ -4,7 +4,7 @@
 
 use intentic_mobile::Core;
 use intentic_mobile::bridge::{
-    AgentMode, Config, Event, LinkState, Outcome, Request, SendOptions, SessionState,
+    Config, Event, LinkState, Outcome, Request, SendOptions, SessionState,
 };
 use serde_json::{Value, json};
 use std::sync::Mutex;
@@ -191,7 +191,6 @@ async fn attaches_files_and_sends_on_auto() {
             auto: true,
             provider: Some("claude".into()),
             model: Some("claude-sonnet-5".into()),
-            mode: Some(AgentMode::Plan),
             private: Some(true),
             ..SendOptions::default()
         },
@@ -209,7 +208,7 @@ async fn attaches_files_and_sends_on_auto() {
         .unwrap();
     assert_eq!(
         asked,
-        json!({"prompt": "Refactor the invoice export", "paths": [uploaded], "model": true, "planMode": true})
+        json!({"prompt": "Refactor the invoice export", "paths": [uploaded], "model": true})
     );
     let message: Value = requests
         .iter()
@@ -220,7 +219,6 @@ async fn attaches_files_and_sends_on_auto() {
     assert_eq!(message["model"], "claude-opus-5-5");
     assert_eq!(message["effort"], "high");
     assert_eq!(message["autoPicked"], true);
-    assert_eq!(message["permissionMode"], "plan");
     assert_eq!(message["private"], true);
     assert_eq!(message["attachments"], json!([uploaded]));
 }

@@ -1281,7 +1281,7 @@
         "fixWithAgent": {
             "label": "Napraw z agentem",
             "title": "Uruchom agenta do tego",
-            "sharedNote": "Pracuje w Twojej własnej kopii, tam gdzie jest problem, i przed jakąkolwiek zmianą proponuje plan.",
+            "sharedNote": "Pracuje w Twojej własnej kopii, tam gdzie jest problem.",
             "ownNote": "Pracuje we własnej kopii; poprawka trafia do Ciebie jako zmiany do przejrzenia."
         },
         "beyondResults": {
@@ -1296,7 +1296,7 @@
             "markHintComputer": "Uruchamia polecenia i zmienia pliki bez pytania cię",
             "inheritedHint": "Już zatwierdzana automatycznie przez rozmowę, która ją uruchomiła",
             "ownTip": "Automatycznie zatwierdza każdą zgodę, także twoje twarde reguły. Wyłącz to w ustawieniach tej rozmowy.",
-            "ownTipComputer": "Działa bez pytania. Wyłączysz to w trybie czatu albo w ustawieniach tej rozmowy.",
+            "ownTipComputer": "Działa bez pytania. Wyłączysz to w ustawieniach tej rozmowy.",
             "inheritedTip": "Automatycznie zatwierdza każdą zgodę, bo robi to rozmowa, która ją uruchomiła.",
             "label": "Automatyczne zatwierdzanie",
             "failed": "Nie udało się zmienić automatycznego zatwierdzania"
@@ -3792,16 +3792,10 @@
             "noCard": "Brak karty"
         },
         "catalog": {
-            "askBeforeEachEdit": "Pytaj przed każdą zmianą i każdym poleceniem.",
-            "auto": "Automatycznie",
             "error": "Błąd",
             "fast": "Szybko",
             "idle": "Bezczynny",
-            "manual": "Ręcznie",
-            "plan": "Plan",
-            "proposePlanWaitApproval": "Zaproponuj plan i poczekaj na Twoją zgodę przed uruchomieniem.",
             "reasoning": "Rozumowanie",
-            "runEverythingWithoutAsking": "Rób wszystko bez pytania.",
             "working": "Pracuje"
         },
         "chatAccountPanel": {
@@ -3882,7 +3876,6 @@
             "context": "Pokaż, jak pełne jest okno kontekstu tego czatu",
             "model": "Zmień model albo otwórz wybór modelu",
             "effort": "Ustaw, ile model ma myśleć",
-            "plan": "Przełącz na tryb planu; z zadaniem wyślij je do zaplanowania",
             "status": "Pokaż model, wysiłek i tryb tego czatu",
             "todos": "Pokaż bieżącą listę zadań agenta",
             "clear": "Zacznij nowy czat; ten zostaje na swoim miejscu",
@@ -3893,7 +3886,6 @@
             "hint": {
                 "model": "[model]",
                 "effort": "[poziom]",
-                "plan": "[zadanie]",
                 "rename": "[nowy tytuł]"
             },
             "title": {
@@ -3904,7 +3896,6 @@
                 "todos": "Lista zadań",
                 "effort": "Wysiłek"
             },
-            "mode": "Tryb",
             "dismiss": "Zamknij",
             "inThisChat": "Obsługiwane tutaj, nic nie jest wysyłane",
             "noAgentCommands": "{provider} nie opublikował tu jeszcze własnych poleceń.",
@@ -3919,8 +3910,6 @@
             "noEffort": "Ten model nie ma ustawienia wysiłku.",
             "noEffortMatch": "„{level}” nie jest tu poziomem. Spróbuj: {levels}.",
             "effortSet": "Ustawiono wysiłek: {level}.",
-            "noPlanMode": "Ten agent nie ma trybu planu.",
-            "planOn": "Tryb planu jest włączony: agent planuje i czeka na Twoją zgodę, zanim cokolwiek zmieni.",
             "renameUsage": "Wpisz nowy tytuł po /rename.",
             "renamed": "Zmieniono nazwę na „{title}”.",
             "nothingToCopy": "Nie ma jeszcze odpowiedzi do skopiowania.",
@@ -4514,7 +4503,6 @@
             "writingAgent": "Piszesz jako agent",
             "landsWhenDone": "Scali po zakończeniu",
             "holdsOnBranch": "Czeka na gałęzi",
-            "appliesAfterTurn": "Zadziała po tej turze",
             "enterToContinueAt": "Enter, aby kontynuować o {when}",
             "enterToContinueIn": "Enter, aby kontynuować za {when}",
             "enterToSendAgainAt": "Enter, aby wysłać ponownie o {when}",
@@ -5054,29 +5042,14 @@
             }
         },
         "composerMore": {
-            "howMuchMayDo": "Ile może zrobić, zanim zapyta.",
-            "landsInTranscriptNo": "Ląduje w zapisie rozmowy, bez odpowiedzi.",
-            "loopRunWorkflow": "Zapętl to albo uruchom łańcuch kroków.",
-            "oneRolesAccountsOnly": "Tylko konta jednej roli.",
-            "whereRunsFixedNote": "Ustalone przy pierwszej wiadomości.",
-            "whereRunsNote": "Na którym komputerze działa agent.",
-            "runThrough": "Przepuść przez",
             "writeAgent": "Pisz jako agent",
             "landWhenDone": "Scal po zakończeniu",
             "on": "Wł.",
             "off": "Wył.",
-            "landWhenDoneNote": "Gotowa praca scali się sama.",
-            "holdOnBranchNote": "Zatrzymaj gotową pracę na gałęzi.",
             "plain": {
-                "keepSeparate": "Trzymaj osobno",
-                "keepSeparateNote": "Zmiany nie trafią do Twoich plików.",
-                "mode": "Ile robi sam",
-                "modeNote": "Kiedy najpierw Cię zapyta."
+                "keepSeparate": "Trzymaj poza Twoimi plikami"
             },
-            "startFrom": "Zacznij od",
-            "startFromNote": "Albo gałąź, albo kopia innego agenta.",
-            "startPrivateNote": "Zacznij prywatnie: czytasz tylko ty.",
-            "startSharedNote": "Zacznij wspólnie: czytają też inni."
+            "startFrom": "Zacznij od"
         },
         "composerSet": {
             "label": "Ustawione dla tego czatu",
@@ -5084,7 +5057,7 @@
         },
         "composerQuickPick": {
             "plain": {
-                "keepSeparate": "Trzymaj osobno",
+                "keepSeparate": "Trzymaj poza Twoimi plikami",
                 "goesInItself": "Trafia samo do plików",
                 "badgeSeparate": "Osobno"
             },
@@ -5299,7 +5272,6 @@
             "stopsTurn": "Zatrzymuje turę",
             "keepsGoing": "Kontynuuje",
             "watchInTerminal": "Obserwuj w terminalu",
-            "agentMode": "Tryb agenta",
             "watchTerminal": "Podgląd terminala",
             "whereRuns": "Gdzie to działa",
             "acts": "Działa jako",
@@ -5898,21 +5870,9 @@
             "updating": "Aktualizowanie {machine}…"
         },
         "runnerSeats": {
-            "areas": "Runnery nie odgrodzą twoich folderów",
-            "busyAll": "Wszystkie runnery są zajęte",
-            "busyOne": "{runner} jest zajęty",
-            "mixed": "Żaden runner nie jest teraz wolny",
-            "offlineAll": "Wszystkie runnery są offline",
-            "offlineOne": "{runner} jest offline",
-            "outdatedAll": "Wszystkie runnery wymagają aktualizacji",
             "outdatedInUse": "Zaktualizuje się dla tego modelu, gdy nic tam nie będzie działać",
-            "outdatedOne": "{runner} wymaga aktualizacji",
-            "room": "{count} runner ma zapas | {count} runnery mają zapas | {count} runnerów ma zapas",
-            "roomOne": "{runner} ma zapas",
             "unread": "Nie udało się odczytać runnerów",
-            "updating": "Aktualizuje się, wróci za kilka minut",
-            "updatingAll": "Wszystkie runnery się aktualizują",
-            "updatingOne": "{runner} się aktualizuje"
+            "updating": "Aktualizuje się, wróci za kilka minut"
         },
         "messageMenu": {
             "selectText": "Zaznacz tekst",
@@ -6416,12 +6376,6 @@
             "sandboxWay": {
                 "lead": "Nie chcesz nic instalować?",
                 "press": "Użyj sandboxa"
-            },
-            "mode": {
-                "ask": "Najpierw pytaj",
-                "askNote": "Pyta przed wszystkim, na co nie pozwalają już jego własne ustawienia.",
-                "planNote": "Czyta i proponuje plan. Niczego nie zmienia, dopóki nie zatwierdzisz.",
-                "autoNote": "Uruchamia polecenia i zmienia pliki bez pytania. Obowiązuje też w nowych czatach."
             },
             "allowAll": "Zezwól na wszystko",
             "allowAllTip": "Przestaje pytać",

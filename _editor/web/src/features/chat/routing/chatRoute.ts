@@ -212,7 +212,6 @@ export const useChatRoute = (conversation: () => Conversation): ChatRouting => {
                     prompt: text,
                     paths: pathsOf(chat, text),
                     editorContext,
-                    planMode: chat.selection.modePick.value === `plan`,
                     model: want.model,
                     role: want.role,
                 },

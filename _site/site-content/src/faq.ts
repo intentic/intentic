@@ -116,7 +116,7 @@ export const faqGroups: FaqGroup[] = [
                 id: "production-ready",
                 question: "Is it production-ready?",
                 answer: [
-                    "It is a working product, but it is new. Start with low-risk work and review the results. Every agent proposes a plan first, and every file change is shown as a diff before you accept it.",
+                    "It is a working product, but it is new. Start with low-risk work and review the results. Every agent proposes a plan first if you ask for one, and every file change is shown as a diff before you accept it.",
                 ],
             },
         ],

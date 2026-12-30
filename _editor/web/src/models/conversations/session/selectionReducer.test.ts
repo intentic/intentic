@@ -321,13 +321,12 @@ describe(`the session`, () => {
         expect(reduceSelection(onKey, { kind: `bindSession`, session: moved }, { ...WORLD, local: false }).selection).toBe(onKey);
     });
 
-    it(`resumes a history session on Claude, on auto, in the native loop, planning first`, () => {
+    it(`resumes a history session on Claude, on auto, in the native loop`, () => {
         const away = { ...SENT, provider: `codex` as const, account: `codex-account`, model: `codex-model`, displacedModel: `gpt-4` };
 
         expect(reduceSelection(away, { kind: `resumeHistory`, sessionId: `s-9` }, WORLD)).toEqual({
             selection: {
                 ...away,
-                modePick: `plan`,
                 provider: `claude`,
                 harness: `native`,
                 account: undefined,
@@ -386,7 +385,6 @@ describe(`what a fork and a restore write`, () => {
             effortPick: `max`,
             thinking: false,
             fast: true,
-            modePick: `plan`,
             auto: true,
             displacedModel: `gpt-4`,
             switchedMidTurn: true,
@@ -401,7 +399,6 @@ describe(`what a fork and a restore write`, () => {
             effortPick: `max`,
             thinking: false,
             fast: true,
-            modePick: `plan`,
         });
     });
 
@@ -410,8 +407,8 @@ describe(`what a fork and a restore write`, () => {
             selection: { ...SEEDED, actsAs: `maya`, account: `second` },
             effects: { divider: `refresh` },
         });
-        expect(reduceSelection(SEEDED, { kind: `set`, picks: { actsAs: `maya`, modePick: `plan` } }, LIVE)).toEqual({
-            selection: { ...SEEDED, actsAs: `maya`, modePick: `plan` },
+        expect(reduceSelection(SEEDED, { kind: `set`, picks: { actsAs: `maya`, startIn: `shop` } }, LIVE)).toEqual({
+            selection: { ...SEEDED, actsAs: `maya`, startIn: `shop` },
             effects: {},
         });
     });

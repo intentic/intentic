@@ -432,28 +432,17 @@ chat.effortScale.medium
 chat.effortScale.high
 chat.effortMeter.reasoningEffort2
 chat.pickerRunSettings.defaultEffort
-chat.words.agentMode
-chat.composerMore.howMuchMayDo
-chat.catalog.manual
-chat.catalog.plan
-chat.catalog.auto
-chat.catalog.askBeforeEachEdit
-chat.catalog.proposePlanWaitApproval
-chat.catalog.runEverythingWithoutAsking
 chat.words.whereRuns
-chat.composerMore.whereRunsNote
 shared.thisSandbox
 chat.chatPlacementMenu.runnerOffline
 chat.chatPlacementMenu.runnerReady
 chat.chatPlacementMenu.noRunnersYetAdd
 chat.composerMore.startFrom
-chat.composerMore.startFromNote
 workspace.workspaceScopeChip.mainLine
 workspace.workspaceScopeChip.findCopy
 workspace.workspaceScopeChip.branches
 workspace.workspaceScopeChip.noCopyMatches
 chat.words.acts
-chat.composerMore.oneRolesAccountsOnly
 sandbox.builtInRoles.fullAccess
 sandbox.builtInRoles.fullAccessNote
 sandbox.builtInRoles.noAccounts
@@ -461,9 +450,6 @@ sandbox.builtInRoles.noAccountsNote
 chat.words.manageRoles
 chat.composerMore.landWhenDone
 chat.composerMore.plain.keepSeparate
-chat.composerMore.plain.keepSeparateNote
-chat.composerMore.landWhenDoneNote
-chat.composerMore.holdOnBranchNote
 chat.composerMore.on
 chat.composerMore.off
 chat.seal.shared
@@ -487,15 +473,12 @@ chat.chatCommandPopover.commands
 chat.slashCommands.help
 chat.slashCommands.model
 chat.slashCommands.effort
-chat.slashCommands.plan
 chat.slashCommands.status
 chat.slashCommands.clear
 chat.slashCommands.stop
 chat.slashCommands.hint.model
 chat.slashCommands.hint.effort
-chat.slashCommands.hint.plan
 chat.slashCommands.title.status
-chat.slashCommands.mode
 chat.slashCommands.inThisChat
 chat.slashCommands.unavailable
 chat.slashCommands.modelSet
@@ -503,7 +486,6 @@ chat.slashCommands.noModelMatch
 chat.slashCommands.effortSet
 chat.slashCommands.noEffortMatch
 chat.slashCommands.effortDefault
-chat.slashCommands.planOn
 chat.slashCommands.nothingRunning
 chat.chatMentionPopover.mentionFileChangeSetting
 chat.chatMentionPopover.keepTypingToSearch
@@ -700,8 +682,6 @@ chat.composerIntent.plain.placeholderIdle
 chat.composerIntent.plain.placeholderSteer
 chat.composerIntent.plain.placeholderEdit
 chat.composerIntent.plain.hintSteer
-chat.composerMore.plain.mode
-chat.composerMore.plain.modeNote
 
 # ONLY THE APP SAYS THESE: a word of its own, for something the web has no view of. Every word above is said by a web
 # view too, and the i18n-keys check says so when one stops: the app then follows what the web says instead.

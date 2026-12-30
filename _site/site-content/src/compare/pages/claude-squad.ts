@@ -20,7 +20,7 @@ const page = {
         differences: [
             { title: "A TUI on one machine or a browser workspace", body: "Claude Squad is one terminal. You attach to a tmux session, detach, and move between tasks with the keyboard. intentic shows the runs on a board in the browser, including from a phone, while the host stays up." },
             { title: "Windows support and requirements", body: "v1.0.20 includes Windows amd64 and arm64 zips. The install script still exits on Windows and tells you to install tmux through WSL, and to install the GitHub CLI yourself. intentic opens in a browser, and the sandbox needs a Docker host." },
-            { title: "Review, permissions and recurring work", body: "Press s to commit and push to GitHub, or c to commit and pause. The --autoyes flag is experimental and only accepts prompts for Claude Code and Aider. The README describes no schedule. intentic starts the agent in plan mode, and you review the change before it is merged." },
+            { title: "Review, permissions and recurring work", body: "Press s to commit and push to GitHub, or c to commit and pause. The --autoyes flag is experimental and only accepts prompts for Claude Code and Aider. The README describes no schedule. intentic runs agents on a schedule too, and you review the change before it is merged." },
         ],
         table: [
             { label: "Licence", intentic: "MIT, free to self-host", them: "AGPL-3.0, free" },

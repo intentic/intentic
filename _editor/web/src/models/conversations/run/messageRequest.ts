@@ -40,7 +40,6 @@ export const messageRequestBody = (host: TurnHost, message: OutgoingMessage, occ
         isolated: host.isolated.value,
         runner: host.runner.value,
         box: host.box.value,
-        mode: host.selection.mode.value,
         settings: occasion.opened?.settings ?? host.selection.turnSettings(),
         registered: host.registered.value,
         session: occasion.opened === undefined ? host.session.value : occasion.opened.session,

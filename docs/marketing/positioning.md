@@ -37,7 +37,7 @@ exactly this:
 
 - the **IDE** surfaces (editor, file tree, diff review, terminal) where you *configure* an agent
   and read its work;
-- the **observability** surfaces: the fleet board, plan mode, per-edit permission modes, changes
+- the **observability** surfaces: the fleet board, plans to approve, changes
   review, transcripts: where you *watch and steer* the agents you run.
 
 The shape of the product: you sign in with Google or an emailed code and run a sandbox on a machine you control (your
@@ -89,7 +89,7 @@ payment event, a GitHub push, a new email: with a guard command deciding whether
 | P1 | Cloud AI dev environments want your code, secrets, and prod access on their servers | The agent's sandbox runs on your machine; the platform stores only identity + a sandbox URL, sits off the command path, and cannot reach your daemon | `README.md`, `ARCHITECTURE.md` |
 | P2 | A generic chat box isn't an autonomous employee, no real tools, no persistent context, no way to supervise it on real work | A specialized agent: dev-tools really installed, wired to your systems, context curated for one job, configured and steered from a real workspace (IDE + observability), not a prompt window | `_editor/web/src/features/workspace/`, `_editor/web/src/features/agents/fleet/Agents.vue`, `_shared/capability-catalog/src/index.ts` |
 | P3 | Setting up a private agent environment is an evening of DevOps | Minutes to a live sandbox: Google sign-in → one copy-paste command. No Cloudflare account required; Docker auto-installed; no open inbound ports | `_editor/web/src/features/setup/Setup.vue` |
-| P4 | Agent autonomy is scary on real systems, you can't just fire-and-forget | Co-piloting: every agent works in its own branch and lands nothing until you accept it, a changes-review panel (diff → discard or commit), per-turn permission modes (plan, the default on the shared tree / auto / manual, which asks per tool), owner-approved environment changes, a transcript per run | `_editor/web/src/features/chat/models/catalog.ts`, `_editor/web/src/features/workspace/changes/ReviewPanel.vue`, `_editor/web/src/features/sandbox/environment/EnvironmentCard.vue` |
+| P4 | Agent autonomy is scary on real systems, you can't just fire-and-forget | Co-piloting: every agent works in its own branch and lands nothing until you accept it, a changes-review panel (diff → discard or commit), a plan to approve whenever you ask for one, owner-approved environment changes, a transcript per run | `_editor/web/src/features/workspace/changes/ReviewPanel.vue`, `_editor/web/src/features/sandbox/environment/EnvironmentCard.vue` |
 | P5 | Wiring the agent to your tools (repos, DBs, chat, monitoring) is N one-off integrations | A capabilities catalog: GitHub/GitLab/Redmine, SQL databases, Sentry/SigNoz, Discord/IMAP, Stripe, SSH/VPN, custom MCP servers, Claude plugins, credentials stay inside the sandbox | `_shared/capability-catalog/src/index.ts` (CAPABILITY_CATALOG), `_editor/web/src/features/capabilities/Capabilities.vue` |
 | P6 | The agent only works while you sit there, close the laptop and the session dies with the tab | The runs live on your machine, not in the browser: close every window and the agents keep working; reopen from any device onto the same board. Automations go further and start them without you, a schedule, a webhook, or live events (GitHub/GitLab push, Sentry alert, Stripe payments, new email, Discord), each run a fresh session with a transcript, optionally gated by a guard command | `_sandbox/sandbox/src/agent/`, `_shared/api-contract/src/schemas.ts` (Automation schemas) |
 | P7 | AI SaaS lock-in: models, data, exit | BYO agent (Claude Code, Codex, or Grok), your repos are plain git on your machine, GDPR export + account deletion, MIT sandbox + CLI on GitHub if you leave the app entirely | `_editor/web/src/models/conversations/session/conversation.ts`, `_platform/api/src/router.ts` (me.export), `LICENSE` |
@@ -127,7 +127,7 @@ below, so that is what the page now claims and proves; the rest support it or li
    make it better informed and better equipped. One workspace, two operators. (P2)
 4. **Co-piloted, not fire-and-forget**: AI still needs its context configured, its work
    supervised, and a human in the loop. The IDE surfaces (editor, files, diffs, terminal) and the
-   observability surfaces (fleet board, plan mode, permission modes, changes review, transcripts)
+   observability surfaces (fleet board, plans to approve, changes review, transcripts)
    exist for exactly that. Trust is a UX feature, not a policy PDF. (P4)
 5. **Economics that don't punish usage**: bring your own model subscription, self-hosted,
    pay us nothing. Never a meter on model tokens. It earns its band because "ten agents"

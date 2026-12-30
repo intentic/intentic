@@ -8,8 +8,7 @@ import { fnvDigest } from "@intentic/sandbox-contract/ids/conversation-ids";
 
 // Where the agent works. `shared`: the owner's own checkout, for a fix whose subject IS that checkout: its git state (its
 // commits, its index, its remote, a rebase left half done), or what runs from it (a dev server that crashed, a start
-// refused); a copy would fix a branch nobody asked about, or a tree nothing runs from. Such a conversation proposes its
-// plan before it touches anything, as every turn on the shared tree does. `own`: a worktree of its own, for a fix to a
+// refused); a copy would fix a branch nobody asked about, or a tree nothing runs from. `own`: a worktree of its own, for a fix to a
 // file, which lands as a reviewable diff like any other agent's work.
 export type FixTree = `shared` | `own`;
 

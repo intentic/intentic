@@ -11,7 +11,6 @@ import { spentUntilOf } from "../conversations/accounts/runServing";
 import { reopenBooking, type TurnBooking } from "../conversations/drafts/sendLater";
 import { markDraft } from "../conversations/drafts/composerDrafts";
 import { useChat } from "../conversations/run/useChat";
-import { startingMode } from "../conversations/run/turnDefaults";
 import { chipOf } from "../conversations/session/queueCalls";
 import { planFixAttempt } from "@intentic/sandbox-contract/state/fix-attempt-plan";
 import { type AgentFix, fixBase, fixNudge, fixPrompt } from "../fixes/agentFix";
@@ -65,8 +64,7 @@ const openingBooking = (conversation: Conversation): TurnBooking | undefined => 
 // `opening` answers what the opening message carries for the conversation as a whole: whether its finished work lands by
 // itself (a session opened by voice from across the room does not, unless the reader says so on its card), and the files
 // staged with it (a composer's Cmd/Ctrl+Enter carrying its chips into the new agent), and whether it works in the owner's
-// own tree rather than a worktree of its own (`shared`: a fix to that tree's git state, agentFix.ts), which then
-// proposes its plan first as every turn on the shared tree does (startingMode). `box` opens it in another of the reader's
+// own tree rather than a worktree of its own (`shared`: a fix to that tree's git state, agentFix.ts). `box` opens it in another of the reader's
 // sandboxes instead (a redirect card sending a message where it was meant to go), where this one's open project means nothing.
 // `id` is the conversation it opens, for a session whose id says what it is about (startFix). `caret: false` leaves the
 // caret where the reader has it, for a prompt that was spoken rather than typed. `inPlace`: the surface that pressed draws
@@ -86,7 +84,6 @@ export const startAgent = (
     }
     if (opening?.shared === true) {
         conversation.isolated.value = false;
-        conversation.selection.apply({ kind: `set`, picks: { modePick: startingMode(false) } });
     }
     if (opening?.autoLand !== undefined) {
         conversation.autoLandDraft.value = opening.autoLand;

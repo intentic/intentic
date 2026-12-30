@@ -25,7 +25,6 @@ describe(`turnRequestBody`, () => {
         conversationId: `c1`,
         title: null,
         isolated: false,
-        mode: `plan`,
         settings,
         registered: false,
         session: undefined,

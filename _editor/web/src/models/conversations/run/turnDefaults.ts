@@ -1,7 +1,6 @@
 import { parseJsonOr } from "@intentic/base/json";
-import { type AgentHarness, AgentHarnessSchema, type AgentProvider, type PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
+import { type AgentHarness, AgentHarnessSchema, type AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { isEndpointProvider } from "@intentic/sandbox-contract/models/agent-catalog";
-import { isApprovalRun } from "@intentic/sandbox-contract/policy/approvals-execution";
 import { NATIVE_PROVIDERS, type NativeProvider } from "@intentic/sandbox-contract/models/provider-specs";
 import { definePreference } from "@intentic/ui/preference";
 import { accessKnown, firstReadyProvider, providerRunnable } from "../../providers/access";
@@ -48,8 +47,7 @@ const writeHarnesses = (picks: HarnessPicks): string =>
         .map(([provider, harness]) => `${provider}=${harness}`)
         .join(`,`);
 
-// Turn prefs a new conversation seeds from. In a sandbox permission mode is not one of them (see startingMode, per
-// conversation); on this computer, whether an agent asks is.
+// Turn prefs a new conversation seeds from.
 export const turnDefaults = {
     provider: definePreference<AgentProvider | undefined>({
         key: TURN_DEFAULT_KEYS.provider,
@@ -92,13 +90,6 @@ export const turnDefaults = {
         key: TURN_DEFAULT_KEYS.auto,
         read: (raw) => raw === `true`,
         write: String,
-    }),
-    // Whether a new chat with an agent on this computer itself asks before it acts (startingMode): the reader's last pick
-    // between the two, made in the mode menu. Asking until they have made one.
-    computerMode: definePreference<`default` | `bypassPermissions`>({
-        key: TURN_DEFAULT_KEYS.computerMode,
-        read: (raw) => (raw === `bypassPermissions` ? raw : `default`),
-        write: (mode) => mode,
     }),
 };
 
@@ -172,18 +163,3 @@ export const rememberHarness = (provider: AgentProvider, harness: AgentHarness):
 // of this computer there is no such copy: an agent there works in the reader's own folder as it is (_devices/host-agents),
 // so nothing it starts is isolated, and nothing about landing ever applies to it.
 export const startsIsolated = (): boolean => localFace() === undefined;
-
-// An isolated conversation (its own throwaway worktree) runs unattended; a main-tree one proposes a plan first. Not
-// persisted with the turn prefs: this is a per-task posture the agent can escalate mid-turn, and remembering it would
-// leak one agent's escalation onto the next agent's start. On this computer, outside every sandbox, nothing contains the
-// agent, so a conversation starts by asking until the reader has once picked otherwise in the mode menu, and then as they
-// picked: whether agents may act unasked on this computer is about the computer and the reader, not about one task.
-//
-// A run carrying out what the owner approved works in the main tree and has its yes already, so a message in it goes on
-// doing it rather than asking for a second one (2026-12-25: "Go for it", sent to an approved action, came back as a plan).
-export const startingMode = (isolated: boolean, conversationId?: string): PermissionMode => {
-    if (localFace() !== undefined) {
-        return turnDefaults.computerMode.value;
-    }
-    return isolated || (conversationId !== undefined && isApprovalRun(conversationId)) ? `bypassPermissions` : `plan`;
-};

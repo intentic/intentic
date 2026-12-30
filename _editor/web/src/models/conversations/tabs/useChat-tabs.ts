@@ -8,7 +8,7 @@ import { chatRun } from "../run/chatRun";
 import { traceFocus } from "../run/focusTrace";
 import { Conversation } from "../session/conversation";
 import type { Picks } from "../session/selectionReducer";
-import { rememberedModelFor, startingMode } from "../run/turnDefaults";
+import { rememberedModelFor } from "../run/turnDefaults";
 import { untouchedDraft } from "./tabFacts";
 import { forgetTabSnapshot, readTabSnapshot, snapshotTab, type StoredTab, type TabSnapshot, writeTabSnapshot } from "./tabSnapshot";
 import { dropTranscript, mirrorKeyOf } from "../transcript/transcriptCache";
@@ -184,8 +184,6 @@ export const active = computed<Conversation>(() => {
 // How the next turn runs, restored per tab: these describe THIS chat, never picks made in another tab since. The
 // stopped-turn offer itself doesn't restore here; only the daemon knows if it's still held (useChat-sessions).
 const restoredPicks = (tab: StoredTab): Partial<Picks> => ({
-    // Posture isn't part of the snapshot; a restored tab starts from its tree's mode, like a fresh one.
-    modePick: startingMode(tab.isolated, tab.conversationId),
     ...(tab.harness === undefined ? {} : { harness: tab.harness }),
     ...(tab.provider === undefined
         ? {}

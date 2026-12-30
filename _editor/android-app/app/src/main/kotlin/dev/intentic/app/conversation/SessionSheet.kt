@@ -129,8 +129,7 @@ class SessionSheet(
             val keeps = words.plain
             sheet.toggle(if (keeps) R.drawable.ic_branch else R.drawable.ic_session_land,
                 activity.getString(if (keeps) R.string.chat_composer_more_plain_keep_separate else R.string.chat_composer_more_land_when_done),
-                activity.getString(if (keeps) R.string.chat_composer_more_plain_keep_separate_note else R.string.chat_composer_more_land_when_done_note),
-                on = lands != keeps) { on, back ->
+                null, on = lands != keeps) { on, back ->
                 set(Request.SetAutoLand(RequestSetAutoLandInner(agent, own(on != keeps, defaults?.landsByDefault))), back)
             }
         }

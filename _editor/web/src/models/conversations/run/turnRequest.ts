@@ -1,4 +1,4 @@
-import type { AgentHarness, AgentProvider, EditorContext, PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
+import type { AgentHarness, AgentProvider, EditorContext } from "@intentic/sandbox-contract/schemas/agent";
 import { clipTitle } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { TurnErrand } from "@intentic/sandbox-contract/schemas/speaker";
@@ -183,7 +183,6 @@ export const turnRequestBody = (input: {
     //   editorContext – a path in this workspace, meaningless on another box.
     // Model and provider do cross: the target daemon resolves the model against its own catalog.
     readonly box?: string | undefined;
-    readonly mode: PermissionMode;
     readonly settings: TurnSettings;
     // The daemon has this conversation on record, so a turn naming no account runs on the one it is on (accountIntent).
     readonly registered: boolean;
@@ -249,12 +248,6 @@ export const turnRequestBody = (input: {
         effort: input.settings.effort,
         thinking: input.settings.thinking,
         ...setFlags(input.settings),
-        // Always sent: unlike the flags above, unset would leave an earlier turn's veto standing on the conversation.
-        // Starting permission posture, passed straight to the SDK:
-        //   plan – proposes then executes
-        //   default – prompts per tool
-        //   bypassPermissions – asks nothing
-        permissionMode: input.mode,
         // Opt-in file/selection chip; a path in this workspace, so it stays here.
         ...(here && input.editorContext !== undefined ? { editorContext: input.editorContext } : {}),
     };

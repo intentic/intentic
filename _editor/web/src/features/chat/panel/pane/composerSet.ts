@@ -1,15 +1,12 @@
-import type { PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
 import type { RoleLike, Tip } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import { computed, type Ref } from "vue";
-import { startingMode } from "../../../../models/conversations/run/turnDefaults";
 import type { Conversation } from "../../../../models/conversations/session/conversation";
 import { startOnMainLine } from "../../../../models/fleet/branches/branchStart";
 import type { Operation } from "../../../../workbench/operations/operationRun";
 import { type ComposerControl, type ComposerMoreRow, NAMED_ORDER, rowFor, WORKFLOW_LEAVES } from "../../composer/composerMore";
 import type { useStartFrom } from "../../composer/composerStartFrom";
 import type { SetControl } from "../../composer/set/setControl";
-import { loopDesignWords } from "../../models/run-settings/loopDesignWords";
 import type { RunThrough } from "../../models/run-settings/useRunThrough";
 import { unplace, type useComposerControls } from "./composerControls";
 
@@ -32,18 +29,15 @@ export interface SetHost {
         | "controlSituation"
         | "placementLabel"
         | "remote"
-        | "modeLabel"
         | "landing"
         | "voiceAgent"
-        | "modeOpen"
         | "placementOpen"
         | "roleOpen"
         | "moreOpen"
         | "moreHint"
     >;
-    readonly mode: Ref<PermissionMode>;
     readonly startFrom: ReturnType<typeof useStartFrom>;
-    readonly runThrough: Pick<RunThrough, "open" | "icon" | "name" | "hint" | "loop" | "running" | "clear" | "end">;
+    readonly runThrough: Pick<RunThrough, "open" | "icon" | "name" | "hint" | "running" | "clear" | "end">;
     readonly role: { readonly face: Readonly<Ref<RoleLike>>; readonly name: Readonly<Ref<string>>; readonly pick: (id: string | undefined) => void };
     /** The move back to this sandbox under way or refused (chatPresses.ts moveHereKey). */
     readonly move: Readonly<Ref<Operation<void> | undefined>>;
@@ -76,21 +70,20 @@ export const useComposerSet = (host: SetHost) => {
             spin: moving,
             failed,
             press: controls.placementOpen,
-            // Its first message fixed it; the menu says so and offers what can still be done (ChatPlacementMenu).
+            // Its first message fixed it; its picker says so and offers what can still be done (ChatPlacementMenu).
             ...(controlSituation.value.placementFixed === true ? {} : { clear: back(`placement`, () => unplace(conversation())) }),
         };
     };
 
     const run = (): SetControl => {
         const running = runThrough.running.value;
-        const loop = runThrough.loop.value;
         const icon = runThrough.icon.value;
         if (running !== undefined) {
             const name = `${t(`chat.runThrough.loop`)} ${running.iteration}/${running.maxIterations}`;
             return {
                 key: `runThrough`,
                 name,
-                row: row(`runThrough`, { icon, value: name, description: t(`chat.runThrough.repeatsUntilMet`) }),
+                row: row(`runThrough`, { icon, value: name }),
                 spin: true,
                 clear: {
                     label: t(`chat.runThrough.stopLooping`),
@@ -104,8 +97,7 @@ export const useComposerSet = (host: SetHost) => {
         return {
             key: `runThrough`,
             name,
-            // A loop spends every round unattended, so what ends it and its ceilings are read before the send.
-            row: row(`runThrough`, { icon, value: name, description: loop === undefined ? t(`chat.runThrough.messageIsRequest`) : loopDesignWords(loop) }),
+            row: row(`runThrough`, { icon, value: name }),
             press: runThrough.open,
             clear: back(`runThrough`, runThrough.clear),
         };
@@ -124,20 +116,13 @@ export const useComposerSet = (host: SetHost) => {
         return {
             key: `land`,
             name,
-            row: row(`land`, landing.midTurn.value ? { description: t(`chat.chatPane.appliesAfterTurn`) } : {}),
+            row: row(`land`, {}),
             press: `turnBack`,
             clear: back(`land`, landing.toggle),
         };
     };
 
     const say: Readonly<Record<ComposerControl, () => SetControl>> = {
-        mode: () => ({
-            key: `mode`,
-            name: controls.modeLabel.value,
-            row: row(`mode`, {}),
-            press: controls.modeOpen,
-            clear: back(`mode`, () => (host.mode.value = startingMode(conversation().isolated.value))),
-        }),
         placement,
         startFrom: () => ({
             key: `startFrom`,
@@ -145,7 +130,6 @@ export const useComposerSet = (host: SetHost) => {
             row: row(`startFrom`, {
                 icon: startFrom.icon.value,
                 value: startFrom.name.value,
-                ...(startFrom.scope.value.branch === undefined ? {} : { description: t(`agents.branchStart.fromNote`) }),
             }),
             press: startFrom.open,
             clear: back(`startFrom`, () => startOnMainLine(conversation())),
@@ -178,8 +162,7 @@ export const useComposerSet = (host: SetHost) => {
     };
 
     const set = computed((): readonly SetControl[] =>
-        // On a computer's own agent the mode is a standing control on the row, set or not (ChatPane).
-        NAMED_ORDER.filter((control) => controls.inRow.value[control] && !(control === `mode` && controlSituation.value.computer === true)).map((control) => ({
+        NAMED_ORDER.filter((control) => controls.inRow.value[control]).map((control) => ({
             ...say[control](),
             steered: host.steered.value && !WORKFLOW_LEAVES.has(control),
         })),

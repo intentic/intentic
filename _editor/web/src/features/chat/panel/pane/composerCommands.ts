@@ -21,7 +21,6 @@ import { effortsFor, reasoningOf } from "../../../../models/providers/effortScal
 import { endpointIdOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { InputHistory } from "../../drafts/inputHistory";
-import { modeOptions } from "../../models/catalog";
 import { pickableEntries } from "./composerPopovers";
 
 // THE COMPOSER'S OWN `/` COMMANDS AT WORK (slashCommands.ts says which, and why they never reach the agent). Send runs one
@@ -80,7 +79,7 @@ const noLevelsNote = (provider: AgentProvider, model: string): string => {
 // readouts are named only: the card reads them live from the pane.
 const answersOf = (
     host: CommandsHost,
-    seams: { readonly openSettings: () => void; readonly send: () => void; readonly rows: () => readonly SlashRow[] },
+    seams: { readonly openSettings: () => void; readonly rows: () => readonly SlashRow[] },
 ) => {
     const { view } = host;
     const selection = () => view.conversation.value.selection;
@@ -123,19 +122,6 @@ const answersOf = (
             }
             selection().apply({ kind: `setEffort`, effort: level.value });
             return note(typed, t(`chat.slashCommands.effortSet`, { level: level.label }));
-        },
-        plan: (args: string, typed: string): CommandResult | undefined => {
-            if (!modeOptions(view.capabilities.value).some((mode) => mode.value === `plan`)) {
-                return note(typed, t(`chat.slashCommands.noPlanMode`), `warning`);
-            }
-            view.mode.value = `plan`;
-            if (args === ``) {
-                return note(typed, t(`chat.slashCommands.planOn`));
-            }
-            // The task goes as this chat's next message, now planned: the CLI's `/plan <task>`.
-            view.draft.value = args;
-            seams.send();
-            return undefined;
         },
         // The New agent press's own: the chat left stays on the board, as Claude Code keeps a cleared one resumable.
         clear: () => {
@@ -182,11 +168,8 @@ export const useComposerCommands = (host: CommandsHost) => {
     // What the `/` list offers and what Enter runs: ours beside the provider's, a clash settled as Claude Code settles it.
     const rows = computed(() => slashRows(offered.value, view.availableCommands.value));
     const result = computed(() => commandResultOf(view.conversation.value));
-    // The composer's own send, which `/plan <task>` hands its task to once the mode is set.
-    let sendOn: () => void = () => undefined;
     const answers = answersOf(host, {
         openSettings: () => void router.push(here(page.sandboxSettings(`agent`))),
-        send: () => sendOn(),
         rows: () => rows.value,
     });
 
@@ -211,17 +194,14 @@ export const useComposerCommands = (host: CommandsHost) => {
     return {
         rows,
         // The send with our commands answered ahead of it; anything else clears the last answer and goes as before.
-        intercept: <S extends { readonly submit: (options?: { readonly now?: boolean }) => void }>(send: S): S => {
-            sendOn = () => send.submit();
-            return {
-                ...send,
-                submit: (options?: { readonly now?: boolean }) => {
-                    if (!runTyped()) {
-                        result.value.value = undefined;
-                        send.submit(options);
-                    }
-                },
-            };
-        },
+        intercept: <S extends { readonly submit: (options?: { readonly now?: boolean }) => void }>(send: S): S => ({
+            ...send,
+            submit: (options?: { readonly now?: boolean }) => {
+                if (!runTyped()) {
+                    result.value.value = undefined;
+                    send.submit(options);
+                }
+            },
+        }),
     };
 };

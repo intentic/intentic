@@ -1,8 +1,8 @@
 import { effortWithoutThinking, sendableThinking } from "@intentic/sandbox-contract/models/agent-catalog";
-import type { AgentHarness, AgentProvider, ModelPin, PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
+import type { AgentHarness, AgentProvider, ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { isAutoPick } from "../accounts/modelPickerState";
-import { startingMode, type TurnPick } from "../run/turnDefaults";
+import type { TurnPick } from "../run/turnDefaults";
 import type { SessionRef } from "../run/turnRequest";
 
 // What a conversation's next turn runs on, as one value and one pure function: `reduceSelection` takes the selection, a
@@ -72,8 +72,6 @@ export interface Selection {
     readonly startIn: string | undefined;
     // Reasoning effort asked for; not always runnable, since the effort scale belongs to the model.
     readonly effortPick: string;
-    // The user's permission posture, the composer's own pick.
-    readonly modePick: PermissionMode;
     // What a switch is measured against; undefined before anything went out from this window.
     readonly sent: SentTurn | undefined;
     // A switch made while parked on a card, owed a divider it could not get then; the settle draws it.
@@ -279,7 +277,6 @@ export const UNPICKED: Selection = {
     actsAs: undefined,
     startIn: undefined,
     effortPick: ``,
-    modePick: startingMode(true),
     sent: undefined,
     switchedMidTurn: false,
 };
@@ -594,7 +591,6 @@ const REDUCERS: Reducers = {
             effortPick: from.effortPick,
             thinking: from.thinking,
             fast: from.fast,
-            modePick: from.modePick,
         },
         effects: {},
     }),
@@ -602,8 +598,6 @@ const REDUCERS: Reducers = {
     resumeHistory: (selection, { sessionId }, world) => ({
         selection: {
             ...selection,
-            // A turn on the tree the user is looking at plans before it touches anything.
-            modePick: startingMode(false),
             provider: `claude`,
             harness: `native`,
             account: undefined,

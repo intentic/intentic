@@ -35,12 +35,10 @@ enum class Vocabulary(
     @StringRes val discardBodyTail: Int,
     @StringRes val review: Int,
     @StringRes val changes: Int,
-    // The rest is not in the web's table: the composer's hints, presses and mode row, whose plain words stand beside their
+    // The rest is not in the web's table: the composer's hints and presses, whose plain words stand beside their
     // git ones (`composerIntent.ts`, `composerSend.ts`, `composerControls.ts`, `composerMore.ts`).
     @StringRes val steer: Int,
     @StringRes val askAgain: Int,
-    @StringRes val mode: Int,
-    @StringRes val modeNote: Int,
     @StringRes val moreSettings: Int,
     @StringRes val stop: Int,
 ) {
@@ -67,8 +65,6 @@ enum class Vocabulary(
         changes = R.string.shared_changes,
         steer = R.string.chat_composer_intent_hint_steer,
         askAgain = R.string.chat_composer_intent_placeholder_edit,
-        mode = R.string.chat_words_agent_mode,
-        modeNote = R.string.chat_composer_more_how_much_may_do,
         moreSettings = R.string.chat_chat_pane_more_composer_settings,
         stop = R.string.chat_composer_intent_stop_turn,
     ),
@@ -95,8 +91,6 @@ enum class Vocabulary(
         changes = R.string.views_vocabulary_what_changed,
         steer = R.string.chat_composer_intent_plain_hint_steer,
         askAgain = R.string.chat_composer_intent_plain_placeholder_edit,
-        mode = R.string.chat_composer_more_plain_mode,
-        modeNote = R.string.chat_composer_more_plain_mode_note,
         moreSettings = R.string.chat_chat_pane_plain_more_settings,
         stop = R.string.ui_action_stop,
     ),

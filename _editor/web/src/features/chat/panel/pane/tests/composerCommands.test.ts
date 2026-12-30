@@ -100,10 +100,11 @@ describe(`a command the composer answers itself`, () => {
         expect(effects.rename.mock.calls).toEqual([[`c1`, `Login bug`]]);
     });
 
-    it(`sends a /plan task as the next message, in plan mode`, () => {
+    // There is one mode, so asking for a plan is words like any other (2026-12-30).
+    it(`leaves /plan to the agent, as the reader wrote it`, () => {
         const { chat, submit, run } = composerOf();
-        run(`/plan add a login page`);
-        expect([chat.selection.mode.value, submit.mock.calls.length, chat.draft.value]).toEqual([`plan`, 1, `add a login page`]);
+        expect(run(`/plan add a login page`)).toBeUndefined();
+        expect([submit.mock.calls.length, chat.draft.value]).toEqual([1, `/plan add a login page`]);
     });
 });
 

@@ -45,8 +45,6 @@ pub struct SendMessage {
     @jsonx.Json(omit: true) pub account: Option<str> = .None
     /// Which role the turn speaks as.
     @jsonx.Json(omit: true) pub acts_as: Option<str> = .None
-    /// `default` (ask before each tool), `plan` (propose a plan first) or `bypassPermissions`.
-    @jsonx.Json(omit: true) pub permission_mode: Option<str> = .None
     /// Work in the conversation's own copy of the repos rather than the shared tree.
     @jsonx.Json(omit: true) pub isolated: Option<bool> = .None
     /// Where this conversation was cut from, on its first turn only.
@@ -115,7 +113,6 @@ pub struct RouteChat {
     /// Workspace paths the message names: its attachments and mentions.
     pub paths: Vec<str>
     pub model: bool
-    @jsonx.Json(omit: true) pub plan_mode: Option<bool> = .None
 }
 
 /// The sandbox's reading (`ChatRouteSchema`), of which the app reads the model half.

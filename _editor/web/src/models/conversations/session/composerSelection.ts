@@ -1,5 +1,5 @@
-import { capabilitiesOf, clampMode, fastAllowed, loopLabel, loopOf, providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
-import type { AgentHarness, AgentProvider, PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
+import { capabilitiesOf, fastAllowed, loopLabel, loopOf, providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
+import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { AccountState, ResumeRouting } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { SPENT_UTILIZATION } from "@intentic/sandbox-contract/models/plan-pools";
 import { t } from "@intentic/ui/i18n";
@@ -181,7 +181,6 @@ export class ComposerSelection {
     readonly actsAs = computed(() => this.state.value.actsAs);
     readonly startIn = computed(() => this.state.value.startIn);
     readonly effortPick = computed(() => this.state.value.effortPick);
-    readonly modePick = computed(() => this.state.value.modePick);
 
     // What this provider/harness pair can actually do (capabilitiesOf), the record the daemon plans the turn against; for
     // an agent on this computer itself, what its harness can do there (computerRuntime.ts).
@@ -213,9 +212,6 @@ export class ComposerSelection {
     readonly thinking = computed<boolean>(
         () => thinkingInForce(this.provider.value, this.model.value, this.effort.value, this.thinkingPick.value) !== false,
     );
-
-    // Posture the next turn starts in: the pick clamped to what this conversation's runtime can hold.
-    readonly mode = computed<PermissionMode>(() => clampMode(this.modePick.value, this.capabilities.value));
 
     // The account the chat is on and its verdict for this selection's model (runServing), the reading every press that
     // starts an agent shares, so the composer's Send and a run button cannot judge one model differently. Whether the

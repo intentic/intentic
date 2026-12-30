@@ -146,13 +146,13 @@ describe(`a chat that takes one model`, () => {
 it(`dresses a start in what the composer holds beside the model, and remembers its picks again from then`, () => {
     const chat = chatOn();
     const gpt = alsoStart(chat, GPT)!;
-    chat.selection.apply({ kind: `set`, picks: { actsAs: `reviewer`, startIn: `shop`, modePick: `plan` } });
+    chat.selection.apply({ kind: `set`, picks: { actsAs: `reviewer`, startIn: `shop` } });
     chat.runner.value = `r1`;
     chat.autoLandDraft.value = false;
     chat.privateDraft.value = true;
     chat.title.value = `Compare`;
     dressAs(gpt, chat);
-    expect([gpt.selection.actsAs.value, gpt.selection.startIn.value, gpt.selection.modePick.value, gpt.runner.value]).toEqual([`reviewer`, `shop`, `plan`, `r1`]);
+    expect([gpt.selection.actsAs.value, gpt.selection.startIn.value, gpt.runner.value]).toEqual([`reviewer`, `shop`, `r1`]);
     expect([gpt.autoLandDraft.value, gpt.privateDraft.value, gpt.title.value, gpt.selection.model.value]).toEqual([false, true, `Compare`, GPT.value]);
     gpt.selection.apply({ kind: `selectModel`, pick: { provider: `codex`, value: `gpt-6` } });
     expect(turnDefaults.models.value[`codex`]).toBe(`gpt-6`);

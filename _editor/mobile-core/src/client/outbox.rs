@@ -5,7 +5,7 @@
 use super::Client;
 use super::act::{Outgoing, message_for, uuid};
 use super::daemon::Way;
-use crate::bridge::{AgentMode, Outcome, SendOptions};
+use crate::bridge::{Outcome, SendOptions};
 use crate::net::{HttpError, refusal_names};
 use crate::session::SessionError;
 use crate::wire::act::{ChatRoute, MessageReceipt, ModelPick, ROUTE_CHAT, RouteChat, SEND};
@@ -300,7 +300,6 @@ impl Client {
                 .cloned()
                 .collect(),
             model: true,
-            plan_mode: (outgoing.options.mode == Some(AgentMode::Plan)).then_some(true),
         };
         let reading = tokio::time::timeout(
             ROUTE_WAIT,

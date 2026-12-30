@@ -53,16 +53,16 @@ a new one. Character counts are exact.
 | 300 | Shared AI agents. Your team can automate routine work, organize files and build apps with your Claude, Codex, Gemini or Grok plan. Each agent works in a sandbox, on your computer or in the cloud. It keeps running when you close the browser, and you review changes before they land. MIT and free. | 295 |
 | 10 words | Shared AI agents that automate work and build your apps. | 10w |
 
-Long description, for the sites that give you a paragraph (764 chars):
+Long description, for the sites that give you a paragraph (742 chars):
 
 > intentic is a workspace for shared AI agents. Your team can automate routine work, organize files and
 > build apps with them. Each agent works in a sandbox, on your computer or in the cloud, in a git worktree
 > of its own. Runs continue after you close the browser, and you reopen from any device, phone included,
-> onto the same fleet, sorted by which agent needs you. Plan mode by default, per-hunk diff review, an
-> environment Dockerfile the agent proposes for your approval, credentials held inside the sandbox and
-> injected per turn, and automations that wake an agent on a schedule, a webhook or a live event. Works with
-> Claude Code, Codex, Grok, Kimi Code and Gemini on your own subscriptions. MIT licensed and free: no
-> per-token metering, no markup on model usage.
+> onto the same fleet, sorted by which agent needs you. Per-hunk diff review, an environment Dockerfile
+> the agent proposes for your approval, credentials held inside the sandbox and injected per turn, and
+> automations that wake an agent on a schedule, a webhook or a live event. Works with Claude Code, Codex,
+> Grok, Kimi Code and Gemini on your own subscriptions. MIT licensed and free: no per-token metering, no
+> markup on model usage.
 
 ### Categories, tags, competitors
 
@@ -245,7 +245,7 @@ Body, in the repo's template #2 format:
 >   worktree of its own, and keeps running when you close the browser.
 > - Similarity Score: 70
 > - Notes: Where Cursor puts you at the keyboard with AI assistance, intentic puts the agent there and gives
->   you the surfaces to supervise it: a fleet board, plan-mode approvals, per-hunk diff review and the same
+>   you the surfaces to supervise it: a fleet board, per-hunk diff review and the same
 >   terminal the agent types into. Runs survive the browser closing and resume from any device. MIT, free, and
 >   it drives Claude Code, Codex, Grok, Kimi Code and Gemini on your own subscriptions.
 >
@@ -281,8 +281,8 @@ First comment, posted immediately after submitting:
 > desktop or VPS: in a git worktree of its own, and the browser is just a window onto it. Close it, reopen on a
 > phone, the run is still going.
 >
-> The parts I actually care about: plan mode before it acts, every change landed per hunk from a diff panel, and
-> the sandbox image being a Dockerfile the agent proposes and I approve rather than a fixed environment.
+> The parts I actually care about: a branch of its own for every agent, every change landed per hunk from a diff
+> panel, and the sandbox image being a Dockerfile the agent proposes and I approve rather than a fixed environment.
 > Credentials sit inside the sandbox and get injected per turn, so they are never in the file tree.
 >
 > It works with Claude Code, Codex, Grok, Kimi Code and Gemini on your own subscription: intentic charges

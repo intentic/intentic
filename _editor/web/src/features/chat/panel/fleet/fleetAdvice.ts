@@ -20,12 +20,12 @@ import type { Conversation } from "../../../../models/conversations/session/conv
 const POLL_MS = 10_000;
 
 // The advice for one conversation, read while the draft could still be placed: `advice` is this
-// draft's, `fleet` the machines' read every draft shares. `wanted` holds both reads to while it is true.
-export const useFleetAdvice = (of: MaybeRefOrGetter<Conversation>, wanted: () => boolean = () => true) => {
+// draft's, `fleet` the machines' read every draft shares.
+export const useFleetAdvice = (of: MaybeRefOrGetter<Conversation>) => {
     const { ready } = useRunners();
     const open = computed(() => {
         const conversation = toValue(of);
-        return wanted() && !conversation.registered.value && conversation.box.value === undefined && ready.value.length > 0;
+        return !conversation.registered.value && conversation.box.value === undefined && ready.value.length > 0;
     });
     const session = () => {
         const conversation = toValue(of);

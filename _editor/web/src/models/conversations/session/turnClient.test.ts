@@ -143,7 +143,6 @@ const clientOf = (settings: TurnSettings = SETTINGS, selection: Partial<Composer
             unplace: jest.fn(),
             turnSettings: () => settings,
             apply: jest.fn(),
-            mode: computed(() => `default` as const),
             provider: computed(() => `claude` as const),
             account: computed(() => undefined),
             harness: computed(() => `native` as const),

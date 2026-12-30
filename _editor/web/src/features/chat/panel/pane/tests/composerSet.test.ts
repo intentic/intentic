@@ -3,8 +3,6 @@
 import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
 import { RunnerSummarySchema } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
-import type { PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
-import { LoopDesignSchema } from "@intentic/sandbox-contract/schemas/loops";
 import { type Rule, RuleSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { installI18n } from "@intentic/ui/i18n";
 import { computed, defineComponent, h, nextTick, ref } from "vue";
@@ -34,17 +32,6 @@ const { draftFleet } = await import("../../fleet/fleetPlacement");
 const { default: ComposerSettingsButton } = await import("../../../composer/set/ComposerSettingsButton.vue");
 const { default: ComposerMoreMenu } = await import("../../../composer/ComposerMoreMenu.vue");
 
-const LOOP = LoopDesignSchema.parse({
-    id: `green`,
-    name: `Until green`,
-    checks: [{ kind: `command`, command: `pnpm test` }],
-    maxIterations: 8,
-    maxSpendUsd: 5,
-    output: { kind: `none` },
-    context: `fresh`,
-    stallLimit: 2,
-});
-
 const mount = mounting();
 afterEach(() => {
     settings.value = { rules: [] };
@@ -53,14 +40,12 @@ afterEach(() => {
 
 const composer = ({ plain = false }: { plain?: boolean } = {}) => {
     const chat: ConversationType = new Conversation(`c1`);
-    const mode = ref<PermissionMode>(`bypassPermissions`);
     const steered = ref(false);
     const move = ref<Operation<void>>();
     const landSaid = ref(false);
     const run = {
         state: ref<RunThroughState>(`idle`),
         name: ref<string>(),
-        loop: ref<typeof LOOP>(),
         running: ref<{ iteration: number; maxIterations: number }>(),
         end: jest.fn(async () => {}),
     };
@@ -68,13 +53,12 @@ const composer = ({ plain = false }: { plain?: boolean } = {}) => {
     const element = mount(
         defineComponent(() => {
             const startFrom = useStartFrom(() => chat);
-            const runThrough: Pick<RunThrough, "open" | "state" | "icon" | "name" | "hint" | "loop" | "running" | "clear" | "end"> = {
+            const runThrough: Pick<RunThrough, "open" | "state" | "icon" | "name" | "hint" | "running" | "clear" | "end"> = {
                 open: ref(false),
                 state: computed(() => run.state.value),
                 icon: computed(() => `repeat` as const),
                 name: computed(() => run.name.value),
                 hint: computed(() => ({ title: `Loop` })),
-                loop: computed(() => run.loop.value),
                 running: computed(() => run.running.value),
                 clear: () => (run.state.value = `idle`),
                 end: run.end,
@@ -82,7 +66,6 @@ const composer = ({ plain = false }: { plain?: boolean } = {}) => {
             const controls = useComposerControls({
                 conversation: () => chat,
                 startFrom,
-                mode,
                 provider: chat.selection.provider,
                 model: chat.selection.model,
                 runThrough,
@@ -95,7 +78,6 @@ const composer = ({ plain = false }: { plain?: boolean } = {}) => {
             const { set, said, hint, press, clear } = useComposerSet({
                 conversation: () => chat,
                 controls,
-                mode,
                 startFrom,
                 runThrough,
                 role: {
@@ -126,7 +108,6 @@ const composer = ({ plain = false }: { plain?: boolean } = {}) => {
     const row = (key: string) => element.querySelector<HTMLElement>(`[data-set="${key}"]`);
     return {
         chat,
-        mode,
         steered,
         move,
         landSaid,
@@ -163,26 +144,22 @@ it.each([false, true])(`names the computer the next message goes to, and brings 
 });
 
 it(`names what matters most to the send and counts the rest, which the menu lists first, each with its own way back`, async () => {
-    const { chat, mode, run, said, back, row, element } = composer();
+    const { chat, run, said, back, element } = composer();
     chat.pendingFromBranch.value = { repo: `root`, branch: `feature/login` };
     chat.selection.apply({ kind: `set`, picks: { actsAs: `maya` } });
     chat.runner.value = `r1`;
-    mode.value = `plan`;
     run.state.value = `loop`;
-    run.name.value = LOOP.name;
-    run.loop.value = LOOP;
-    expect(await said()).toEqual([`radarsu-omen+4`, [`radarsu-omen`, `Until green`, `maya`, `feature/login`, `Plan`]]);
+    run.name.value = `Until green`;
+    expect(await said()).toEqual([`radarsu-omen+3`, [`radarsu-omen`, `Until green`, `maya`, `feature/login`]]);
     expect(element.querySelector(`[data-composer-settings]`)!.getAttribute(`aria-label`)).toBe(
-        `Settings, radarsu-omen, Until green, maya, feature/login, Plan`,
+        `Settings, radarsu-omen, Until green, maya, feature/login`,
     );
-    // What it may spend unattended is read before the send.
-    expect(row(`runThrough`)!.textContent).toContain(`pnpm test · 8 rounds · $5`);
-    for (const key of [`mode`, `startFrom`, `role`, `runThrough`]) {
+    for (const key of [`startFrom`, `role`, `runThrough`]) {
         back(key)!.click();
         await nextTick();
     }
     expect(await said()).toEqual([`radarsu-omen`, [`radarsu-omen`]]);
-    expect([mode.value, chat.pendingFromBranch.value, chat.selection.actsAs.value]).toEqual([`bypassPermissions`, undefined, undefined]);
+    expect([chat.pendingFromBranch.value, chat.selection.actsAs.value]).toEqual([undefined, undefined]);
 });
 
 // The owner, of the lit chip this was (2026-12-25): "ugly and too loud".
@@ -210,7 +187,7 @@ it(`locks where a chat runs once its first message fixed it, and says a move und
     chat.registered.value = true;
     expect((await said())[0]).toBe(`radarsu-omen`);
     expect(back(`placement`)).toBeUndefined();
-    expect(row(`placement`)!.textContent).toContain(`Set by its first message.`);
+    expect(row(`placement`)!.querySelector(`[aria-label="Fixed"]`)).not.toBeNull();
     move.value = { state: `failed`, failure: { title: `It could not be moved here.` } } as Operation<void>;
     await nextTick();
     expect(element.querySelectorAll(`.text-danger`)).toHaveLength(2);
@@ -226,14 +203,14 @@ it(`stops a running loop by its × alone, and offers no picker for it`, async ()
     expect(run.end).toHaveBeenCalledTimes(1);
 });
 
-// A workflow's steps have a mode and a role of their own; the machine and the workflow itself stay this chat's.
+// A workflow's steps have a role of their own; the machine and the workflow itself stay this chat's.
 it(`greys what a picked workflow decides instead of the chat, set or not, and leaves it off the button`, async () => {
-    const { chat, mode, steered, run, said, element } = composer();
+    const { chat, steered, run, said, element } = composer();
     chat.runner.value = `r1`;
-    mode.value = `plan`;
+    chat.selection.apply({ kind: `set`, picks: { actsAs: `maya` } });
     run.state.value = `workflow`;
     run.name.value = `Ship it`;
     steered.value = true;
-    expect(await said()).toEqual([`radarsu-omen+1`, [`radarsu-omen`, `Ship it`, `Plan`]]);
-    expect([...element.querySelectorAll<HTMLElement>(`.composer-steered`)].map((each) => each.dataset[`row`])).toEqual([`mode`, `role`, `land`]);
+    expect(await said()).toEqual([`radarsu-omen+1`, [`radarsu-omen`, `Ship it`, `maya`]]);
+    expect([...element.querySelectorAll<HTMLElement>(`.composer-steered`)].map((each) => each.dataset[`row`])).toEqual([`role`, `land`]);
 });

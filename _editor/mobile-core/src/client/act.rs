@@ -5,7 +5,7 @@ use super::Client;
 use super::daemon::Way;
 use super::id_words::{LETTERS, WORDS};
 use crate::bridge::{
-    AgentHit, AgentMode, CardAnswer, OfferKind, Outcome, PermissionDecision, SendOptions,
+    AgentHit, CardAnswer, OfferKind, Outcome, PermissionDecision, SendOptions,
 };
 use crate::net::HttpError;
 use crate::session::SessionError;
@@ -225,14 +225,6 @@ pub(super) fn message_for(outgoing: &Outgoing, pick: Option<ModelPick>) -> SendM
         account: options.account.clone(),
         account_picked: options.account.as_ref().map(|_| true),
         acts_as: options.acts_as.clone(),
-        permission_mode: options.mode.map(|mode| {
-            match mode {
-                AgentMode::Default => "default",
-                AgentMode::Plan => "plan",
-                AgentMode::BypassPermissions => "bypassPermissions",
-            }
-            .to_owned()
-        }),
         // A start from a branch or another agent's copy needs a private copy of its own.
         isolated: if starts_elsewhere {
             Some(true)
@@ -683,7 +675,6 @@ mod tests {
             harness: Some("codex".into()),
             account: Some("codex-pro".into()),
             acts_as: Some("perf-reviewer".into()),
-            mode: Some(AgentMode::Plan),
             runner: Some("build-server".into()),
             private: Some(true),
             lands: Some(false),
@@ -711,7 +702,6 @@ mod tests {
                 "account": "codex-pro",
                 "accountPicked": true,
                 "actsAs": "perf-reviewer",
-                "permissionMode": "plan",
                 "isolated": true,
                 "placement": {"kind": "runner", "id": "build-server"},
                 "private": true,

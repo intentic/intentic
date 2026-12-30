@@ -1,15 +1,10 @@
 import type { IconName } from "@intentic/ui";
-import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-runtimes";
 import type { ModelBadge } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
-import { modesFor } from "@intentic/sandbox-contract/models/agent-catalog";
-import type { PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
-import { localFace } from "../../../app/environments/local";
 import { agentStatusMeta } from "../../../models/agent-status/agentStatus-meta";
 import type { ConversationStatus } from "../../../models/conversations/session/conversation";
 import { t } from "@intentic/ui/i18n";
 
-// Chat UI metadata shared across surfaces: permission modes and small presentational helpers (tab status icon,
-// relative time). Model/provider/harness catalog lives in @intentic/sandbox-contract; live per-provider state
+// Chat UI metadata shared across surfaces: small presentational helpers (a model's badges, a tab's status icon). Model/provider/harness catalog lives in @intentic/sandbox-contract; live per-provider state
 // and effort scale live in conversation.ts.
 
 // Icon-only chips, label on the tooltip; the set matches the flags a provider actually reports.
@@ -17,33 +12,6 @@ export const badgeMeta = (): Record<ModelBadge, { label: string; icon: IconName 
     reasoning: { label: t(`chat.catalog.reasoning`), icon: `sparkles` },
     fast: { label: t(`chat.catalog.fast`), icon: `bolt` },
 });
-
-type ModeTable = Record<PermissionMode, { label: string; icon: IconName; description: string }>;
-
-// How each mode reads in the selector; which modes a runtime may pick is `modesFor(capabilities)`, not here.
-const sandboxModes = () =>
-    ({
-        default: { label: t(`chat.catalog.manual`), icon: `question-circle`, description: t(`chat.catalog.askBeforeEachEdit`) },
-        plan: { label: t(`chat.catalog.plan`), icon: `list-check`, description: t(`chat.catalog.proposePlanWaitApproval`) },
-        bypassPermissions: { label: t(`chat.catalog.auto`), icon: `forward`, description: t(`chat.catalog.runEverythingWithoutAsking`) },
-    }) satisfies ModeTable;
-
-// The same three, as they read for an agent that runs on this computer itself (local/agents/, _devices/host-agents).
-// The first is what a chat there starts on until the reader picks otherwise, and says what it does rather than "Manual";
-// the third is the sandbox's Auto, worded for what it reaches here.
-const computerModes = () =>
-    ({
-        default: { label: t(`chat.computer.mode.ask`), icon: `question-circle`, description: t(`chat.computer.mode.askNote`) },
-        plan: { label: t(`chat.catalog.plan`), icon: `list-check`, description: t(`chat.computer.mode.planNote`) },
-        bypassPermissions: { label: t(`chat.catalog.auto`), icon: `forward`, description: t(`chat.computer.mode.autoNote`) },
-    }) satisfies ModeTable;
-
-// A desktop window on a folder has no sandbox behind it: every chat it draws is with an agent on this computer.
-export const modeMeta = (mode: PermissionMode): { label: string; icon: IconName; description: string } => (localFace() === undefined ? sandboxModes() : computerModes())[mode];
-
-// The modes this conversation's runtime can actually be put in, in the contract's order, dressed for the menu.
-export const modeOptions = (capabilities: AgentCapabilities): { value: PermissionMode; label: string; icon: IconName; description: string }[] =>
-    modesFor(capabilities).map((value) => ({ value, ...modeMeta(value) }));
 
 // The status icon classes for a conversation tab (live spinner / needs-input / error / idle dot).
 // A tab's status glyph, bound straight onto an Icon.

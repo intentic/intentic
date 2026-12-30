@@ -90,7 +90,6 @@ enum class LocalCommand(val word: String, val aliases: List<String> = emptyList(
     CONTEXT("context", native = false),
     MODEL("model", hinted = true),
     EFFORT("effort", hinted = true),
-    PLAN("plan", hinted = true),
     STATUS("status"),
     TODOS("todos", native = false),
     CLEAR("clear", listOf("new", "reset")),

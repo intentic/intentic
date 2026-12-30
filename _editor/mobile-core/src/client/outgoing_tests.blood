@@ -47,7 +47,6 @@ test "sends every choice the composer made" {
     options.harness = .Some("codex")
     options.account = .Some("codex-pro")
     options.acts_as = .Some("perf-reviewer")
-    options.mode = .Some(.Plan)
     options.runner = .Some("build-server")
     options.private = .Some(true)
     options.lands = .Some(false)
@@ -59,7 +58,7 @@ test "sends every choice the composer made" {
         "prompt":"Profile the export","conversationId":"cnv_1","messageId":"msg_1",
         "attachments":[".intentic/records/artifacts/attachments/a/shot.png"],"mentions":["src/export.ts"],
         "agent":"codex","model":"gpt-6.1","effort":"high","harness":"codex","account":"codex-pro",
-        "actsAs":"perf-reviewer","permissionMode":"plan","isolated":true,"accountPicked":true,"placement":{"kind":"runner","id":"build-server"},
+        "actsAs":"perf-reviewer","isolated":true,"accountPicked":true,"placement":{"kind":"runner","id":"build-server"},
         "private":true,"conversationAutoLand":false,"fromBranch":{"repo":"root","branch":"feature/annual-copy"},
         "sendAt":1765000000000,"sendAfter":"cnv_auth","sendAfterTurn":true}"#)
 }

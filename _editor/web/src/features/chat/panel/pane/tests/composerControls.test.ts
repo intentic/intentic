@@ -2,7 +2,6 @@
 // hand-off to the picker that owns the choice, and what an armed edit or a workflow badge takes back.
 import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
-import type { PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { type RunnerSummary, RunnerSummarySchema } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { computed, nextTick, ref } from "vue";
@@ -25,8 +24,6 @@ const { useStartFrom } = await import("../../../composer/composerStartFrom");
 let unmount: () => void;
 const rowOf = () => {
     const chat = new Conversation(`c1`);
-    // An isolated chat's own untouched posture.
-    const mode = ref<PermissionMode>(`bypassPermissions`);
     const runState = ref<RunThroughState>(`idle`);
     const runThrough = { open: ref(false), state: computed(() => runState.value), clear: jest.fn() };
     const steered = ref(false);
@@ -34,7 +31,7 @@ const rowOf = () => {
     const { provider, model } = chat.selection;
     const { result, stop } = inSetup(() => {
         const startFrom = useStartFrom(() => chat);
-        const row = useComposerControls({ conversation: () => chat, mode, provider, model, runThrough, steered, editing, plain: ref(false), guest: ref(false), startFrom });
+        const row = useComposerControls({ conversation: () => chat, provider, model, runThrough, steered, editing, plain: ref(false), guest: ref(false), startFrom });
         return { row, startFrom };
     });
     const { row, startFrom } = result;
@@ -44,7 +41,7 @@ const rowOf = () => {
         Object.entries(row.inRow.value).filter(([, rides]) => rides).map(([control]) => control).join(` `),
         row.moreRows.value.map(({ key }) => key).join(` `),
     ];
-    return { chat, mode, runState, runThrough, steered, editing, startFrom, row, places };
+    return { chat, runState, runThrough, steered, editing, startFrom, row, places };
 };
 
 afterEach(() => {
@@ -55,31 +52,30 @@ afterEach(() => {
 });
 
 it(`moves a control over the rest once this chat sets it, and books no later send into a loop`, () => {
-    const { chat, mode, runState, row, places } = rowOf();
-    expect(places()).toEqual([``, `mode startFrom role runThrough land`]);
-    mode.value = `plan`;
+    const { chat, runState, row, places } = rowOf();
+    expect(places()).toEqual([``, `startFrom role runThrough land`]);
     chat.selection.apply({ kind: `set`, picks: { actsAs: `backend` } });
     chat.autoLandDraft.value = true;
-    expect([...places(), row.laterOffered.value]).toEqual([`mode role land`, `startFrom runThrough`, true]);
+    expect([...places(), row.laterOffered.value]).toEqual([`role land`, `startFrom runThrough`, true]);
     runState.value = `loop`;
-    expect([...places(), row.laterOffered.value]).toEqual([`mode role runThrough land`, `startFrom`, false]);
+    expect([...places(), row.laterOffered.value]).toEqual([`role runThrough land`, `startFrom`, false]);
 });
 
 it(`offers only what where the chat stands allows`, () => {
     const { chat, places } = rowOf();
     // On the roster, the daemon has an entry to place the agent's words into, whatever this tab has latched.
     registry.value = [{ id: `c1`, status: `idle`, attention: NO_ATTENTION } as AgentSummary];
-    expect(places()[1]).toBe(`mode startFrom role runThrough voice land`);
+    expect(places()[1]).toBe(`startFrom role runThrough voice land`);
     // Registered, the start is taken and landing is the card's to answer: with no card, it is not offered.
     registry.value = [];
     chat.registered.value = true;
-    expect(places()[1]).toBe(`mode role runThrough voice`);
+    expect(places()[1]).toBe(`role runThrough voice`);
     chat.registered.value = false;
     chat.isolated.value = false;
     expect(places()[1]).not.toContain(`startFrom`);
     chat.isolated.value = true;
     chat.box.value = `box-2`;
-    expect(places()).toEqual([`placement`, `mode runThrough`]);
+    expect(places()).toEqual([`placement`, `runThrough`]);
 });
 
 it(`offers a runner to place it on, and says a chat placed elsewhere, registered or not`, () => {
@@ -92,14 +88,15 @@ it(`offers a runner to place it on, and says a chat placed elsewhere, registered
     expect(places()[0]).toBe(`placement`);
 });
 
-// (2026-12-29) The owner, over a menu that left them out: "it would be cleaner if we named reason".
-it(`offers where it runs with every runner asleep, or their list unread, and says which`, () => {
-    const { row, places } = rowOf();
-    const note = () => row.moreRows.value.find(({ key }) => key === `placement`)?.description;
+// (2026-12-29) The owner, over a menu that left them out. Which one is asleep, and why none takes the chat, is said by its
+// picker, runner by runner.
+it(`offers where it runs with every runner asleep, or their list unread`, () => {
+    const { places } = rowOf();
     runnersUnread.value = `502`;
-    expect([places()[1], note()]).toEqual([expect.stringContaining(`placement`), `Couldn't read your runners`]);
+    expect(places()[1]).toContain(`placement`);
+    runnersUnread.value = undefined;
     runners.value = [RunnerSummarySchema.parse({ id: `r1`, label: `omen`, online: false, parity: `unknown` })];
-    expect(note()).toBe(`omen is offline`);
+    expect(places()[1]).toContain(`placement`);
 });
 
 it(`says so once a new agent starts from a branch or another agent's copy, but not for a check on one`, () => {
@@ -121,7 +118,7 @@ it(`says so once a new agent starts from a branch or another agent's copy, but n
 it(`hands a row at its default to the picker that owns it, closing itself first; the voice and landing rows are the press`, () => {
     const { chat, runThrough, startFrom, row } = rowOf();
     const picks = {
-        mode: row.modeOpen, placement: row.placementOpen, startFrom: startFrom.open, role: row.roleOpen,
+        placement: row.placementOpen, startFrom: startFrom.open, role: row.roleOpen,
         runThrough: runThrough.open, voice: row.voiceAgent, land: chat.autoLandDraft,
     };
     for (const [control, opened] of Object.entries(picks)) {
@@ -145,7 +142,7 @@ it(`drops the agent's voice, the run-through pick and a picked time once an edit
 // Where the chat runs is not something a workflow decides.
 it(`gives a workflow badge the composer: the voice disarms and every panel but placement's closes`, async () => {
     const { steered, row } = rowOf();
-    const taken = [row.voiceAgent, row.modelOpen, row.modeOpen, row.roleOpen, row.laterOpen, row.moreOpen];
+    const taken = [row.voiceAgent, row.modelOpen, row.roleOpen, row.laterOpen, row.moreOpen];
     for (const open of [...taken, row.placementOpen]) {
         open.value = true;
     }

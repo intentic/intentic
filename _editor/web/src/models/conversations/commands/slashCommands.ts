@@ -19,7 +19,6 @@ export const LOCAL_COMMANDS = [
     { name: `context`, aliases: [] },
     { name: `model`, aliases: [], hint: true },
     { name: `effort`, aliases: [], hint: true },
-    { name: `plan`, aliases: [], hint: true },
     { name: `status`, aliases: [] },
     { name: `todos`, aliases: [] },
     { name: `clear`, aliases: [`new`, `reset`] },

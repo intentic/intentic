@@ -1,4 +1,4 @@
-import type { AgentProvider, PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
+import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { Tip } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import { computed, type Ref, ref, watch } from "vue";
@@ -8,17 +8,13 @@ import { placedRunner } from "../../../../models/placement/runnerPlacement";
 import { runnerNameOf, useRunners } from "../../../../models/sandbox/devices/useRunners";
 import { providerDisplayLabel } from "../../../../models/providers/providerCatalog";
 import { draftFleet } from "../fleet/fleetPlacement";
-import { seatLine, seatsLine } from "../fleet/fleetWords";
-import { useRunnerSeats } from "../fleet/useRunnerSeats";
 import { rosterCard } from "../../session/chatQueues";
 import { useComposerLanding } from "../../composer/composerLanding";
 import type { useStartFrom } from "../../composer/composerStartFrom";
 import { type ComposerControl, type ComposerControlSituation, overflowRows, ridesRow } from "../../composer/composerMore";
 import { computerAgents, supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 import { composerModelName, composerModelReading } from "../../composer/composerModelLabel";
-import { modeMeta } from "../../models/catalog";
 import type { RunThrough } from "../../models/run-settings/useRunThrough";
-import { startingMode } from "../../../../models/conversations/run/turnDefaults";
 import type { Conversation } from "../../../../models/conversations/session/conversation";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 import { useSealHouse } from "../../../../models/conversations/seal/useSealHouse";
@@ -66,8 +62,6 @@ const placedElsewhere = (conversation: Conversation): boolean => placedRunner(co
 
 export interface ControlsHost {
     readonly conversation: () => Conversation;
-    // The posture the mode pill names: the live turn's own when it moved itself, else the pick.
-    readonly mode: Readonly<Ref<PermissionMode>>;
     readonly provider: Readonly<Ref<AgentProvider>>;
     readonly model: Readonly<Ref<string>>;
     readonly runThrough: Pick<RunThrough, "open" | "state" | "clear">;
@@ -81,11 +75,9 @@ export interface ControlsHost {
     readonly startFrom: ReturnType<typeof useStartFrom>;
 }
 
-// What a pane's own refs say beside its host: where else it could run and how that stands, whether the agent's voice is
-// armed, whether it lives in another sandbox, whether it has a transcript to write into, and its answer about landing.
+// What a pane's own refs say beside its host: whether it could run elsewhere, whether the agent's voice is armed, whether it lives in another sandbox, whether it has a transcript to write into, and its answer about landing.
 interface PaneFacts {
     readonly placementShown: boolean;
-    readonly placementNote: string | undefined;
     readonly voiceAgent: boolean;
     readonly remote: boolean;
     readonly placeable: boolean;
@@ -105,10 +97,7 @@ interface SealReading {
 const situationOf = (host: ControlsHost, facts: PaneFacts): ComposerControlSituation => {
     const conversation = host.conversation();
     return {
-        mode: host.mode.value,
-        startingMode: startingMode(conversation.isolated.value, conversation.conversationId),
         placementOffered: facts.placementShown,
-        placementNote: facts.placementNote,
         placed: placedElsewhere(conversation),
         placementFixed: conversation.registered.value,
         ...host.startFrom.situation.value,
@@ -125,7 +114,7 @@ const situationOf = (host: ControlsHost, facts: PaneFacts): ComposerControlSitua
         landOwn: facts.landing.own.value,
         plain: host.plain.value,
         guest: host.guest.value,
-        // An agent on this computer itself, outside every sandbox: only its mode is shaped here (composerMore.ts).
+        // An agent on this computer itself, outside every sandbox: nothing of it is shaped here (composerMore.ts).
         computer: computerAgents.value,
     };
 };
@@ -134,7 +123,6 @@ export const useComposerControls = (host: ControlsHost) => {
     const { conversation, runThrough } = host;
     // One open flag per picker menu (desktop panel or mobile sheet), not one per surface: they drifted apart once.
     const modelOpen = useModelOpen(conversation);
-    const modeOpen = ref(false);
     const roleOpen = ref(false);
     const placementOpen = ref(false);
     // The send's caret menu: when the message goes (a time, another agent's land), and the ways around a spent allowance.
@@ -151,29 +139,12 @@ export const useComposerControls = (host: ControlsHost) => {
     const remoteName = computed(() =>
         conversationBox.value === undefined ? undefined : (boxNameOf.value.get(conversationBox.value) ?? t(`chat.chatPlacementMenu.anotherSandbox`)),
     );
-    const { runners: pairedRunners } = useRunners();
-    // How full they are is read while the menu is open, which is where it is said.
-    const { seats, unread } = useRunnerSeats(conversation, () => moreOpen.value);
+    const { runners: pairedRunners, error: runnersUnread } = useRunners();
     // Offered where there is somewhere else to run, whether or not it can take this chat now, or once the chat is placed. A
     // list of runners that could not be read is no list without any.
     const placementShown = computed(
-        () => pairedRunners.value.length > 0 || unread.value || sandboxesElsewhere.value || placedRunner(conversation()) !== undefined || remote.value,
+        () => pairedRunners.value.length > 0 || runnersUnread.value !== undefined || sandboxesElsewhere.value || placedRunner(conversation()) !== undefined || remote.value,
     );
-    // The runner it is placed on as it stands, else what they all come to; nothing of them for a chat in another sandbox.
-    const placementNote = computed((): string | undefined => {
-        if (remote.value) {
-            return undefined;
-        }
-        if (unread.value) {
-            return t(`chat.runnerSeats.unread`);
-        }
-        const at = placedRunner(conversation());
-        if (at === undefined) {
-            return seatsLine(seats.value);
-        }
-        const seat = seats.value.find(({ runner }) => runner === at);
-        return seat === undefined ? undefined : seatLine(seat);
-    });
     // Writing as the agent needs a registry entry to place into, which the chat has from its first turn on.
     const placeable = computed(() => conversation().registered.value || rosterCard(conversation()) !== undefined);
     // Whether its finished work lands by itself, as this chat answers it (composerLanding.ts); where a new agent starts.
@@ -200,14 +171,14 @@ export const useComposerControls = (host: ControlsHost) => {
     );
 
     const controlSituation = computed(() =>
-        situationOf(host, { placementShown: placementShown.value, placementNote: placementNote.value, voiceAgent: voiceAgent.value, remote: remote.value, placeable: placeable.value, landing, seal: seal.value }),
+        situationOf(host, { placementShown: placementShown.value, voiceAgent: voiceAgent.value, remote: remote.value, placeable: placeable.value, landing, seal: seal.value }),
     );
     // Whether the send's caret may book this message for later: a booking is held by this sandbox's own daemon, for a
     // send nothing else claims (a workflow or a loop takes the message somewhere a booking cannot follow).
     const laterOffered = computed(() => supportsRoute(`agent.queueSchedule`) && !remote.value && runThrough.state.value === `idle`);
     const inRow = computed(() => ridesRow(controlSituation.value));
     const moreRows = computed(() => overflowRows(controlSituation.value));
-    const flags = { mode: modeOpen, placement: placementOpen, startFrom: host.startFrom.open, role: roleOpen, runThrough: runThrough.open, voice: voiceAgent };
+    const flags = { placement: placementOpen, startFrom: host.startFrom.open, role: roleOpen, runThrough: runThrough.open, voice: voiceAgent };
 
     // Only one answer to "what does send do" can hold, and an armed edit wins as the most specific act; cleared visibly
     // rather than disabled, so the precedence is seen rather than discovered by pressing Send.
@@ -226,14 +197,13 @@ export const useComposerControls = (host: ControlsHost) => {
             return;
         }
         voiceAgent.value = false;
-        for (const open of [modelOpen, modeOpen, roleOpen, laterOpen, moreOpen, host.startFrom.open]) {
+        for (const open of [modelOpen, roleOpen, laterOpen, moreOpen, host.startFrom.open]) {
             open.value = false;
         }
     });
 
     return {
         modelOpen,
-        modeOpen,
         roleOpen,
         placementOpen,
         laterOpen,
@@ -251,8 +221,6 @@ export const useComposerControls = (host: ControlsHost) => {
         modelLabelText: computed(() => composerModelName(modelReading.value)),
         // Our own text, always a real model name; `providerDisplayLabel` covers capability-derived providers too.
         providerName: computed(() => providerDisplayLabel(host.provider.value)),
-        modeLabel: computed(() => modeMeta(host.mode.value).label),
-        modeIcon: computed(() => modeMeta(host.mode.value).icon),
         inRow,
         moreRows,
         // What's behind the overflow button, said on the button: the one thing it owes a reader before the press.

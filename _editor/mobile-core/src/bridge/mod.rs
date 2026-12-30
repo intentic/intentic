@@ -18,7 +18,7 @@ pub use messages::{
 };
 // Area 3, the composer.
 pub use messages::{
-    AccountChoice, AgentMode, BranchChoice, CommandChoice, DraftWords, ModelChoice, ModelProvider,
+    AccountChoice, BranchChoice, CommandChoice, DraftWords, ModelChoice, ModelProvider,
     RoleChoice, RunnerChoice, SendOptions, StartBranch,
 };
 // What accounts have left, and the drafts on their own.

@@ -1,6 +1,6 @@
 import { computed } from "vue";
 import { isHomeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
-import { effectiveAutoLand, turnInFlight } from "../../../models/agent-status/agentStatus-standing";
+import { effectiveAutoLand } from "../../../models/agent-status/agentStatus-standing";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { landsByDefault } from "../../../models/sandbox/environment/rules";
 import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
@@ -74,8 +74,6 @@ export const useComposerLanding = (conversation: () => Conversation) => {
         lands,
         // Whether the answer is the conversation's own rather than the sandbox's: what puts it on the settings button.
         own: computed(() => own.value !== undefined),
-        // A turn is running, so a change now holds or lands that turn's work when it finishes.
-        midTurn: computed(() => card.value !== undefined && turnInFlight(card.value)),
         // A home's fixed answer, said on the row where this chat's own would be offered (ComposerLandPill).
         home: computed(() => homeLandingOf({ conversationId: conversation().conversationId, box: conversation().box.value }, canLandHome.value)),
         sandboxLands,

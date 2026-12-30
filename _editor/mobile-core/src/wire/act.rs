@@ -62,9 +62,6 @@ pub struct SendMessage {
     /// Which role the turn speaks as.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acts_as: Option<String>,
-    /// `default` (ask before each tool), `plan` (propose a plan first) or `bypassPermissions`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub permission_mode: Option<String>,
     /// Work in the conversation's own copy of the repos rather than the shared tree.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub isolated: Option<bool>,
@@ -146,8 +143,6 @@ pub struct RouteChat {
     /// Workspace paths the message names: its attachments and mentions.
     pub paths: Vec<String>,
     pub model: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub plan_mode: Option<bool>,
 }
 
 /// The sandbox's reading (`ChatRouteSchema`), of which the app reads the model half.

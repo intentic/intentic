@@ -65,7 +65,6 @@ import ChatMentionPopover from "../composer/ChatMentionPopover.vue";
 import ChatModelPicker from "../models/ChatModelPicker.vue";
 import StartChips from "../models/several/StartChips.vue";
 import ChatStartsNote from "./several/ChatStartsNote.vue";
-import ChatModeMenu from "../models/run-settings/ChatModeMenu.vue";
 import { moveHereKey } from "../session/chatPresses";
 import { operationAt } from "../../../workbench/operations/operations";
 import ChatPlacementMenu from "./ChatPlacementMenu.vue";
@@ -152,7 +151,7 @@ const chat = computed(() => props.conversation);
 const paneView = boardPaneView(chat);
 provide(PANE_VIEW, paneView);
 // A failure that comes back the same however often it is sent (wayOut.ts): its ways out stand where Continue would.
-const { messages, streaming, turnStoppable, ending, mode, provider, model, draft, attachments, staged, connected, editing, wayOut } = paneView;
+const { messages, streaming, turnStoppable, ending, provider, model, draft, attachments, staged, connected, editing, wayOut } = paneView;
 const { reachable, connection } = useSandbox();
 // The daemon refused this account outright, unlike "not connected yet": waiting won't fix it.
 const denied = computed(() => connection.value.failure?.kind === `forbidden`);
@@ -173,8 +172,6 @@ const input = ref<HTMLTextAreaElement | null>(null);
 const footer = ref<HTMLElement | null>(null);
 // The pill anchors the model panel, so a popped-out window's overlay still lands on it.
 const modelPill = ref<InstanceType<typeof ComposerModelPill>>();
-// The mode's own pill, on the row only for an agent on this computer; elsewhere the mode is one of the settings.
-const modePill = ref<HTMLElement>();
 // Only the menu can show the full refusal. Reading here leaves the receipt for a move that ends with the menu closed.
 const placementMove = computed(() => operationAt(moveHereKey(props.conversation.conversationId)));
 // The settings' button, which its menu and every picker a row hands off to open over; or the box itself, where there is no
@@ -252,7 +249,6 @@ const nextStart = useComposerNext(paneView, card, () => props.strip === true || 
 const controls = useComposerControls({
     conversation: () => props.conversation,
     startFrom,
-    mode,
     provider,
     model,
     runThrough,
@@ -263,14 +259,12 @@ const controls = useComposerControls({
 });
 const {
     modelOpen,
-    modeOpen,
     roleOpen,
     placementOpen,
     laterOpen,
     moreOpen,
     voiceAgent,
     landing,
-    controlSituation,
     conversationBox,
     remote,
     pairedRunners,
@@ -278,9 +272,6 @@ const {
     modelReading,
     modelLabelText,
     providerName,
-    modeLabel,
-    modeIcon,
-    inRow,
     moreRows,
     laterOffered,
     openFromMore,
@@ -344,7 +335,6 @@ const {
 } = useComposerSet({
     conversation: () => props.conversation,
     controls,
-    mode,
     startFrom,
     runThrough,
     role: { face: roleFace, name: roleName, pick: pickRole },
@@ -819,24 +809,6 @@ defineExpose({ listen: toggleVoice });
                                         <div
                                             class="composer-chips scrollbar-none contents @max-md:flex @max-md:min-w-0 @max-md:items-center @max-md:gap-0.5 @max-md:overflow-x-auto"
                                         >
-                                            <!-- With an agent on this computer the mode is a standing control and keeps its word in a narrow row:
-                                                 nothing else says whether the next command asks first. Elsewhere the mode is one of the settings. -->
-                                            <button
-                                                v-if="inRow.mode && controlSituation.computer"
-                                                ref="modePill"
-                                                type="button"
-                                                class="composer-ghost h-8 shrink-0 gap-1.5 px-2.5 text-2xs font-medium whitespace-nowrap max-md:h-11"
-                                                :class="{ 'composer-steered': pickedWorkflow !== undefined }"
-                                                :disabled="pickedWorkflow !== undefined"
-                                                @click="modeOpen = !modeOpen"
-                                                :aria-expanded="modeOpen"
-                                                :aria-label="plainWords ? t(`chat.composerMore.plain.mode`) : t(`chat.words.agentMode`)"
-                                            >
-                                                <Icon :name="modeIcon" class="text-2xs text-link" />
-                                                <span>{{ modeLabel }}</span>
-                                                <Icon name="chevron-down" class="text-2xs text-subtle @max-md:hidden" />
-                                            </button>
-
                                             <ComposerNextPill :next="nextStart" :steered="steered" :plain="plainWords" />
 
                                             <!-- A home's landing, which is nobody's to answer: said on the row, never pressed. -->
@@ -997,9 +969,6 @@ defineExpose({ listen: toggleVoice });
              A called-back note grows the footer; it does not move the model picker's anchor away from the pill that opened it. -->
         <ResponsiveOverlay v-if="!isGuest" v-model="modelOpen" :anchor="modelPill?.el ?? settingsAnchor" :header="t(`shared.model`)" beside="[data-account-pick]" panel-class="w-[26rem]">
             <ChatModelPicker :conversation="conversation" :opens-at="modelAt" @selected="modelOpen = false" />
-        </ResponsiveOverlay>
-        <ResponsiveOverlay v-model="modeOpen" :anchor="modePill ?? settingsAnchor" cross="end" :header="plainWords ? t(`chat.composerMore.plain.mode`) : t(`chat.words.agentMode`)" panel-class="w-56 p-1">
-            <ChatModeMenu @selected="modeOpen = false" />
         </ResponsiveOverlay>
         <ResponsiveOverlay v-model="roleOpen" :anchor="settingsAnchor" cross="end" :header="t(`chat.words.acts`)" panel-class="w-80 p-1">
             <ChatRoleMenu :picked="conversation.selection.actsAs.value" @picked="pickRole($event)" />

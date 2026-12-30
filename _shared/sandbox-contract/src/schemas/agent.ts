@@ -62,8 +62,9 @@ export const AgentOriginSchema = z.object({
     author: z.string().optional(),
 });
 export type AgentOrigin = z.infer<typeof AgentOriginSchema>;
-// How tool calls are gated, the Claude Agent SDK's PermissionMode narrowed to the three the composer offers. Both a
-// turn input and the payload of the `mode` frame, since the agent can move itself between them mid-turn. The SDK's
+// How tool calls are gated, the Claude Agent SDK's PermissionMode narrowed to three. The composer offers none of them
+// (2026-12-30): a turn that names no mode runs without asking, and an older app or an outside editor (ACP) may still
+// name one. Also the payload of the `mode` frame, since the agent can move itself between them mid-turn. The SDK's
 // acceptEdits is not one of them: only `default` asks a person here, so it would differ from bypassPermissions in name
 // alone.
 export const PermissionModeSchema = z.enum(["default", "plan", "bypassPermissions"]);

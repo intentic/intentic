@@ -50,7 +50,7 @@ const JUDGE = `claude:claude-haiku-4-5-20251001`;
 const scope = effectScope();
 afterAll(() => scope.stop());
 
-const fresh = (picks: { auto?: boolean; actsAs?: string; modePick?: `plan` } = {}) => {
+const fresh = (picks: { auto?: boolean; actsAs?: string } = {}) => {
     const chat = new Conversation(`c-1`);
     chat.selection.apply({ kind: `set`, picks: { auto: true, ...picks } });
     const routing = scope.run(() => useChatRoute(() => chat))!;
@@ -83,7 +83,7 @@ beforeEach(() => {
 afterEach(() => jest.useRealTimers());
 
 test(`asks both questions in one call, on the message sent and never on the draft, and wears both answers`, async () => {
-    const { chat, send, worn, said } = fresh({ modePick: `plan` });
+    const { chat, send, worn, said } = fresh();
     chat.attachments.value = [{ id: `u1`, name: `spec.md`, path: `docs/spec.md`, status: `done`, progress: 1 }];
     await advanceTimersByTimeAsync(60_000);
     expect(routeChat).not.toHaveBeenCalled();
@@ -91,7 +91,7 @@ test(`asks both questions in one call, on the message sent and never on the draf
     expect(chatRouteWait(chat)).toEqual({ since: expect.any(Number) });
     await reading?.done;
     expect(routeChat.mock.calls.map(([input]) => input)).toEqual([
-        { prompt: WORK, paths: [`docs/spec.md`, `api/src/totals.ts`], editorContext: true, planMode: true, model: true, role: true },
+        { prompt: WORK, paths: [`docs/spec.md`, `api/src/totals.ts`], editorContext: true, model: true, role: true },
     ]);
     expect(worn()).toMatchObject({ role: `social`, model: PICK.model, effort: `high`, account: `work`, auto: false, autoPicked: true });
     // The row it spun on now says what was decided, and which model was paid to.

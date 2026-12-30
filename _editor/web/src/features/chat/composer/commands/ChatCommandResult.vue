@@ -15,7 +15,6 @@ import { modelChoiceLabel } from "../../../../models/providers/modelPins";
 import { providerDisplayLabel } from "../../../../models/providers/providerCatalog";
 import { poolResetNote } from "../../../../models/providers/usage/usageNotes";
 import { formatRemaining, planHeadroom, poolGroups, spendablePools, usageStatusFor } from "../../../../models/providers/usage/usageStatus";
-import { modeMeta } from "../../models/catalog";
 import ChatTodoList from "../../transcript/ChatTodoList.vue";
 
 // The answer to a `/` command the composer ran itself (composerCommands.ts), over the box it was typed in: what Claude
@@ -24,7 +23,7 @@ import ChatTodoList from "../../transcript/ChatTodoList.vue";
 
 const t = useT();
 const view = usePaneView();
-const { conversation, provider, account, model, contextUsage, mode, messages, availableCommands } = view;
+const { conversation, provider, account, model, contextUsage, messages, availableCommands } = view;
 const { canShip } = useTier();
 
 const held = computed(() => commandResultOf(conversation.value));
@@ -50,7 +49,6 @@ const status = computed(() => [
     ...(selection.value.capabilities.value.effort && !selection.value.auto.value
         ? [{ label: t(`shared.effort`), value: selection.value.effort.value }]
         : []),
-    { label: t(`chat.slashCommands.mode`), value: modeMeta(mode.value).label },
     ...(context.value === undefined ? [] : [{ label: t(`chat.chatPaneStatus.context`), value: `${context.value.pct}%` }]),
 ]);
 

@@ -107,7 +107,7 @@ of surfaces earn the "workspace" claim, and every band on the page ladders up to
 
 - **IDE**, editor, file tree, diff review, terminal: the surfaces that let you *configure* an agent
   and read its work.
-- **observability**: the fleet board, plan mode, per-edit permission modes, changes review,
+- **observability**: the fleet board, plans to approve, changes review,
   transcripts: the surfaces that let you *watch and steer* the agents you run.
 
 **Ownership** is the trust foundation under both (agent on your machine, platform off the
@@ -231,10 +231,9 @@ free column is your machine, the other is ours.
   specific capability).
 - **automation**: a rule that wakes the agent (schedule / event / listen), optionally gated by a
   **guard command**. Never "cron job" or "workflow".
-- **plan mode**: the permission mode where the agent proposes and waits for approval; the default
-  for a chat on the shared workspace tree, one click away everywhere else. An agent working in its
-  own branch defaults to **auto** (it owns that worktree; its output is reviewed as a diff, not
-  approved command by command). The third is **manual**, the only mode that asks per tool.
+- **plan**: what an agent proposes and waits on when a person asks for one. Never "plan mode": there
+  are no agent modes (2026-12-30). Every agent works without asking per step, and its output is
+  reviewed as a diff, not approved command by command.
 - **desktop sync**: two-way near-real-time folder sync between the user's editor and the sandbox.
 - **agent**: the coding agent working inside the sandbox (Claude Code, Codex, Grok, …). Name
   providers as examples; never "our AI", never one provider as the brand.
@@ -272,10 +271,10 @@ free column is your machine, the other is ours.
    for a Cloudflare token, is gone.
 6. **What do I need to run a sandbox?**: A machine with Docker (installed automatically if
    missing, with your confirmation) and a Google account or any email address. No open inbound ports, nothing deployed.
-7. **Can the agent break my stuff?**: No, because it's co-piloted, not fire-and-forget. It starts
-   in plan mode: it proposes, you approve. Every file change is reviewable as a diff you can discard
-   or commit; environment (Dockerfile) changes require your explicit approval; stricter and looser
-   modes are one click away.
+7. **Can the agent break my stuff?**: No, because it's co-piloted, not fire-and-forget. It works
+   on a branch of its own, and every file change is reviewable as a diff you can discard or commit.
+   Environment (Dockerfile) changes require your explicit approval. Ask for a plan first, and it waits
+   for your yes.
 8. **Is any of it paid?**: The product is not. Every sandbox you run yourself, every capability,
    the agent, automations and team sharing are free, with no feature tiers and no card, and the whole
    product is MIT on GitHub. You pay your own model provider, directly. The one paid thing is a
@@ -293,7 +292,7 @@ free column is your machine, the other is ours.
     deletion cascades sandboxes, sessions, and grants.
 12. **Is it production-ready?**: The app is new and says so. Because the sandbox and CLI are MIT on
     GitHub, you can read exactly what runs on your machine before you trust it with anything you
-    care about: and because the agent is co-piloted (plan mode, reviewable diffs, owner-approved
+    care about: and because the agent is co-piloted (its own branch, reviewable diffs, owner-approved
     environment changes), you stay in control of every change. Verify test counts and prices at
     build time: never hardcode stale numbers.
 13. **How does this compare to Conductor, Cursor, OpenCode or Nimbalyst?**: For most of that list it

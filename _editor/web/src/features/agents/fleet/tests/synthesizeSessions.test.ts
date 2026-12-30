@@ -243,7 +243,6 @@ describe(`synthesizeSessions`, () => {
         expect(composed.attachments.value).toHaveLength(2);
         expect(composed.attachments.value[0]).toMatchObject({ name: `source-A-approach-one.md`, status: `done` });
         expect(composed.attachments.value[1]).toMatchObject({ name: `source-B-approach-two.md`, status: `done` });
-        expect(composed.selection.modePick.value).toBe(`default`);
         expect(composed.transcript.messages.value).toHaveLength(0);
         expect(composed.turn.streaming.value).toBe(false);
         // The sources are untouched: a synthesis reads them, it never rewrites them.

@@ -10,7 +10,6 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import dev.intentic.app.R
 import dev.intentic.app.board.SandboxSheet
-import dev.intentic.app.core.AgentMode
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.BranchChoice
 import dev.intentic.app.core.Calls
@@ -236,7 +235,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
                 }
             }
             later?.let { book ->
-                sheet.row(words(R.string.chat_send_later_title), words(R.string.chat_send_later_caret_note), R.drawable.ic_clock) {
+                sheet.row(words(R.string.chat_send_later_title), icon = R.drawable.ic_clock) {
                     sheet.dismiss()
                     this.later(book = book)
                 }
@@ -244,7 +243,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
             waiting(opening, elsewhere).forEach { control ->
                 // Its name is the question, so the answer is yes or no: a hands-off sandbox asks it the other way round.
                 val value = if (control == Control.LAND) words(if (lands != vocabulary.plain) R.string.chat_composer_more_on else R.string.chat_composer_more_off) else value(control)
-                sheet.row(title(control), note(control), icon(control), value = value) {
+                sheet.row(title(control), icon = icon(control), value = value) {
                     sheet.dismiss()
                     open(control)
                 }
@@ -254,7 +253,6 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
 
     fun open(control: Control) =
         when (control) {
-            Control.MODE -> mode()
             Control.PLACEMENT -> placement()
             Control.START -> start()
             Control.ROLE -> role()
@@ -264,7 +262,6 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
     fun title(control: Control): String =
         words(
             when (control) {
-                Control.MODE -> vocabulary.mode
                 Control.PLACEMENT -> R.string.chat_words_where_runs
                 Control.START -> R.string.chat_composer_more_start_from
                 Control.ROLE -> R.string.chat_words_acts
@@ -272,20 +269,8 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
             },
         )
 
-    private fun note(control: Control): String =
-        words(
-            when (control) {
-                Control.MODE -> vocabulary.modeNote
-                Control.PLACEMENT -> R.string.chat_composer_more_where_runs_note
-                Control.START -> R.string.chat_composer_more_start_from_note
-                Control.ROLE -> R.string.chat_composer_more_one_roles_accounts_only
-                Control.LAND -> if (vocabulary.plain) R.string.chat_composer_more_plain_keep_separate_note else R.string.chat_composer_more_land_when_done_note
-            },
-        )
-
     fun icon(control: Control): Int =
         when (control) {
-            Control.MODE -> R.drawable.ic_mode
             Control.PLACEMENT -> R.drawable.ic_desktop
             Control.START -> R.drawable.ic_branch
             Control.ROLE -> R.drawable.ic_users
@@ -295,7 +280,6 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
     /** What [control] is set to, as its chip says it. */
     fun value(control: Control): String =
         when (control) {
-            Control.MODE -> modeLabel(picks.mode)
             Control.PLACEMENT -> picks.runner?.let { runnerLabels[it] ?: it } ?: words(R.string.chat_composer_quick_pick_here)
             Control.START -> picks.fromBranch?.branch ?: picks.fromCopy?.let(::cardTitle) ?: words(R.string.workspace_workspace_scope_chip_main_line)
             Control.ROLE -> when (val role = picks.actsAs) {
@@ -321,27 +305,6 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
                 else -> R.string.agents_agent_status_kept_separate
             },
         )
-
-    fun modeLabel(mode: AgentMode): String =
-        words(
-            when (mode) {
-                AgentMode.Default -> R.string.chat_catalog_manual
-                AgentMode.Plan -> R.string.chat_catalog_plan
-                AgentMode.BypassPermissions -> R.string.chat_catalog_auto
-            },
-        )
-
-    fun mode() {
-        PickSheet(activity, ui, title(Control.MODE)).fill { sheet ->
-            MODES.forEach { (mode, note) ->
-                sheet.row(modeLabel(mode), words(note), checked = picks.mode == mode) {
-                    picks.mode = mode
-                    changed()
-                    sheet.dismiss()
-                }
-            }
-        }.show()
-    }
 
     // Where an agent runs, read from the message that opens it. The New agent sheet's "where" (redesign area 6) lists the
     // account's [sandboxes] first when there are several, each by the logo the board's switcher knows it by: [pickSandbox]
@@ -495,18 +458,18 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
     fun land() {
         val landing = landing ?: return
         PickSheet(activity, ui, title(Control.LAND)).fill { sheet ->
-            fun choice(on: Boolean, said: Int, note: Int?) =
-                sheet.row(words(said), note?.let(::words), checked = picks.landsIn(landing) == on) {
+            fun choice(on: Boolean, said: Int) =
+                sheet.row(words(said), checked = picks.landsIn(landing) == on) {
                     picks.land(on, landing, fork)
                     changed()
                     sheet.dismiss()
                 }
             if (vocabulary.plain) {
-                choice(true, R.string.chat_composer_quick_pick_plain_goes_in_itself, null)
-                choice(false, R.string.agents_agent_status_kept_separate, R.string.chat_composer_more_plain_keep_separate_note)
+                choice(true, R.string.chat_composer_quick_pick_plain_goes_in_itself)
+                choice(false, R.string.agents_agent_status_kept_separate)
             } else {
-                choice(true, R.string.chat_composer_more_on, R.string.chat_composer_more_land_when_done_note)
-                choice(false, R.string.chat_composer_more_off, R.string.chat_composer_more_hold_on_branch_note)
+                choice(true, R.string.chat_composer_more_on)
+                choice(false, R.string.chat_composer_more_off)
             }
         }.show()
     }
@@ -639,11 +602,6 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
 
     private companion object {
         const val ROOT = "root"
-        val MODES = listOf(
-            AgentMode.Default to R.string.chat_catalog_ask_before_each_edit,
-            AgentMode.Plan to R.string.chat_catalog_propose_plan_wait_approval,
-            AgentMode.BypassPermissions to R.string.chat_catalog_run_everything_without_asking,
-        )
         const val PER_LINE = 4
         /** A sandbox's logo in the list of where a new agent runs. */
         const val SANDBOX_LOGO = 28

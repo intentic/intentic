@@ -4,7 +4,7 @@ import { formatBytes, type Tip } from "@intentic/ui";
 import { formatFixed } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 import type { DraftUnfit, UnfitRunner } from "./fleetPlacement";
-import { type RunnerSeat, type SeatHold, seatsVerdict } from "./runnerSeats";
+import type { RunnerSeat, SeatHold } from "./runnerSeats";
 
 // The words for the fleet advice (GET /offload/placement): how full a machine is, why, and why a session could not start
 // on a runner. Kept apart from the components so each sentence is pinned without mounting anything; every key is
@@ -130,36 +130,6 @@ export const seatLine = (seat: RunnerSeat): string => {
               ? t(`chat.chatPlacementMenu.runnerReady`)
               : t(`chat.chatPlacementMenu.runnerLoad`, { cpus: facts.cpus, load: facts.load.toFixed(2) });
     return seat.behind ? `${line} · ${t(`chat.chatPlacementMenu.runnerOutdated`)}` : line;
-};
-
-// Why no runner has room, by the runner's name where there is only one. A reason of the chat's own is the same for any.
-const NONE = {
-    busy: (only) => (only === undefined ? t(`chat.runnerSeats.busyAll`) : t(`chat.runnerSeats.busyOne`, { runner: only })),
-    offline: (only) => (only === undefined ? t(`chat.runnerSeats.offlineAll`) : t(`chat.runnerSeats.offlineOne`, { runner: only })),
-    updating: (only) => (only === undefined ? t(`chat.runnerSeats.updatingAll`) : t(`chat.runnerSeats.updatingOne`, { runner: only })),
-    outdated: (only) => (only === undefined ? t(`chat.runnerSeats.outdatedAll`) : t(`chat.runnerSeats.outdatedOne`, { runner: only })),
-    credentials: () => t(`chat.fleetAdvice.unfitCredentialsShort`),
-    privacy: () => t(`chat.fleetAdvice.unfitPrivacyShort`),
-    areas: () => t(`chat.runnerSeats.areas`),
-} as const satisfies Readonly<Record<SeatHold | `busy`, (only: string | undefined) => string>>;
-
-// What the runners come to, on the menu's own row before the picker is opened; undefined with nothing to say of them.
-export const seatsLine = (seats: readonly RunnerSeat[]): string | undefined => {
-    const verdict = seatsVerdict(seats);
-    switch (verdict?.kind) {
-        case undefined:
-            return undefined;
-        case `room`: {
-            const [first, ...more] = verdict.seats;
-            return first !== undefined && more.length === 0
-                ? t(`chat.runnerSeats.roomOne`, { runner: first.name })
-                : t(`chat.runnerSeats.room`, { count: verdict.seats.length }, verdict.seats.length);
-        }
-        case `none`:
-            return NONE[verdict.why](verdict.only?.name);
-        case `mixed`:
-            return t(`chat.runnerSeats.mixed`);
-    }
 };
 
 // What the strip says of this machine while it is not calm, the same line above every draft: led by the computer under it

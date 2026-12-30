@@ -38,15 +38,13 @@ test "keeps drafts, attaches files and sends on Auto" {
             options.auto = true
             options.provider = .Some("claude")
             options.model = .Some("claude-sonnet-5")
-            options.mode = .Some(.Plan)
             options.private = .Some(true)
             let went = s.call(.Send { agent: .None, text: "Refactor the invoice export", attachments: [uploaded.clone()], fork_of: .None, options })
             assert went is .Sent { queued: false, .. }
-            assert s.fake.asked("/sbx_1/agent/route-chat")[0].body == "{\"prompt\":\"Refactor the invoice export\",\"paths\":[\"$uploaded\"],\"model\":true,\"planMode\":true}"
+            assert s.fake.asked("/sbx_1/agent/route-chat")[0].body == "{\"prompt\":\"Refactor the invoice export\",\"paths\":[\"$uploaded\"],\"model\":true}"
             let message = jsonx.decode<std.json.Value>(s.fake.asked("/sbx_1/agent")[0].body) ?? .Null
             assert mobile.wire.text_in(message, "model") == .Some("claude-opus-5-5")
             assert mobile.wire.text_in(message, "effort") == .Some("high")
-            assert mobile.wire.text_in(message, "permissionMode") == .Some("plan")
             assert message.get_view("autoPicked") is .Some(picked) && picked.as_bool() == .Some(true)
             assert message.get_view("private") is .Some(private) && private.as_bool() == .Some(true)
             assert message.get_view("attachments") is .Some(files) && files.len() == 1 && files.at_view(0) is .Some(file) && file.as_str() == .Some(uploaded)

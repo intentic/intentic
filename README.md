@@ -58,7 +58,7 @@ One board, sorted by who needs you. Each agent has its own git worktree.
 
 ### Approve the plan first
 
-Agents write a plan and wait for you.
+Ask for a plan, and the agent waits for your yes.
 
 <img src="docs/marketing/readme/plan.webp" alt="A plan in the chat with Approve and Keep planning." width="100%">
 
@@ -110,7 +110,7 @@ See the [comparison pages](https://intentic.dev/compare/).
 
 ## Cost and safety
 
-The software is free. You pay your AI provider; an optional [hosted sandbox](https://intentic.dev/pricing/) is the one paid thing. Agents can make mistakes, so they plan first, work on their own branch and wait for you before landing.
+The software is free. You pay your AI provider; an optional [hosted sandbox](https://intentic.dev/pricing/) is the one paid thing. Agents can make mistakes, so they work on their own branch and wait for you before landing.
 
 ## Community and contributing
 

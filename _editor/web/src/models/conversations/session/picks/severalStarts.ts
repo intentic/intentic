@@ -128,10 +128,10 @@ export const startOnly = (chat: Conversation, pick: TurnPick): void => {
 
 /**
  * Dresses a further start in what the chat's composer holds beside the model: where it runs and starts from, the role, the
- * project, the posture. Before the chat's own words leave, which spends some of it.
+ * project. Before the chat's own words leave, which spends some of it.
  */
 export const dressAs = (start: Conversation, chat: Conversation): void => {
-    const { actsAs, startIn, modePick } = chat.selection.state.value;
+    const { actsAs, startIn } = chat.selection.state.value;
     start.title.value = chat.title.value;
     start.isolated.value = chat.isolated.value;
     start.runner.value = chat.runner.value;
@@ -143,7 +143,7 @@ export const dressAs = (start: Conversation, chat: Conversation): void => {
     start.pendingForkOf.value = chat.pendingForkOf.value;
     start.pendingFreshOf.value = chat.pendingFreshOf.value;
     start.pendingFromBranch.value = chat.pendingFromBranch.value;
-    start.selection.apply({ kind: `set`, picks: { actsAs, startIn, modePick } });
+    start.selection.apply({ kind: `set`, picks: { actsAs, startIn } });
     // A conversation like any other from here: what is picked in it is its person's choice again.
     start.selection.remembers = true;
 };

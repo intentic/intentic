@@ -29,8 +29,7 @@ const emit = defineEmits<{ started: [conversationId: string] }>();
 const picker = useAgentRunPick(shellModelPicking, FIX_JOB);
 const shown = computed(() => label ?? t(`agents.fixWithAgent.label`));
 
-// Whose tree the run touches is the one thing a reader should know before pressing: their own checkout, planned first,
-// or a copy that lands as a reviewable diff.
+// Whose tree the run touches is the one thing a reader should know before pressing: their own checkout, or a copy that lands as a reviewable diff.
 const hint = computed(
     (): TooltipValue => ({
         title: t(`agents.fixWithAgent.title`),

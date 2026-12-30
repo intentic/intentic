@@ -1281,7 +1281,7 @@
         "fixWithAgent": {
             "label": "Corriger avec un agent",
             "title": "Lancer un agent là-dessus",
-            "sharedNote": "Il travaille dans votre propre copie, là où se trouve le problème, et propose un plan avant de modifier quoi que ce soit.",
+            "sharedNote": "Il travaille dans votre propre copie, là où se trouve le problème.",
             "ownNote": "Il travaille dans sa propre copie ; sa correction arrive sous forme de changements que vous relisez."
         },
         "beyondResults": {
@@ -1296,7 +1296,7 @@
             "markHintComputer": "Il exécute des commandes et modifie des fichiers sans vous demander",
             "inheritedHint": "Déjà approuvée automatiquement par la conversation qui l'a lancée",
             "ownTip": "Approuve automatiquement chaque permission, vos règles strictes comprises. Retirez-le dans les réglages de cette conversation.",
-            "ownTipComputer": "Travaille sans vous demander. À désactiver dans le mode du chat ou dans les réglages de cette conversation.",
+            "ownTipComputer": "Travaille sans vous demander. À désactiver dans les réglages de cette conversation.",
             "inheritedTip": "Approuve automatiquement chaque permission, car la conversation qui l'a lancée le fait.",
             "label": "Approbation automatique",
             "failed": "Impossible de modifier l'approbation automatique"
@@ -3792,16 +3792,10 @@
             "noCard": "Pas de carte"
         },
         "catalog": {
-            "askBeforeEachEdit": "Demander avant chaque modification et chaque commande.",
-            "auto": "Auto",
             "error": "Erreur",
             "fast": "Rapide",
             "idle": "Inactif",
-            "manual": "Manuel",
-            "plan": "Plan",
-            "proposePlanWaitApproval": "Proposer un plan et attendre votre approbation avant d'exécuter.",
             "reasoning": "Raisonnement",
-            "runEverythingWithoutAsking": "Tout exécuter sans demander.",
             "working": "En cours"
         },
         "chatAccountPanel": {
@@ -3882,7 +3876,6 @@
             "context": "Afficher le remplissage de la fenêtre de contexte de ce chat",
             "model": "Changer de modèle ou ouvrir le sélecteur de modèles",
             "effort": "Régler combien le modèle réfléchit",
-            "plan": "Passer en mode plan ; avec une tâche, l'envoyer pour qu'elle soit planifiée",
             "status": "Afficher le modèle, l'effort et le mode de ce chat",
             "todos": "Afficher la liste de tâches actuelle de l'agent",
             "clear": "Commencer un nouveau chat ; celui-ci reste où il est",
@@ -3893,7 +3886,6 @@
             "hint": {
                 "model": "[modèle]",
                 "effort": "[niveau]",
-                "plan": "[tâche]",
                 "rename": "[nouveau titre]"
             },
             "title": {
@@ -3904,7 +3896,6 @@
                 "todos": "Liste de tâches",
                 "effort": "Effort"
             },
-            "mode": "Mode",
             "dismiss": "Ignorer",
             "inThisChat": "Traité ici, rien n'est envoyé",
             "noAgentCommands": "{provider} n'a encore publié aucune commande propre ici.",
@@ -3919,8 +3910,6 @@
             "noEffort": "Ce modèle n'a pas de réglage d'effort.",
             "noEffortMatch": "« {level} » n'est pas un niveau ici. Essayez : {levels}.",
             "effortSet": "Effort réglé sur {level}.",
-            "noPlanMode": "Cet agent n'a pas de mode plan.",
-            "planOn": "Le mode plan est activé : l'agent planifie et attend votre accord avant de modifier quoi que ce soit.",
             "renameUsage": "Tapez le nouveau titre après /rename.",
             "renamed": "Renommé en « {title} ».",
             "nothingToCopy": "Il n'y a pas encore de réponse à copier.",
@@ -4514,7 +4503,6 @@
             "writingAgent": "Écrire en tant qu'agent",
             "landsWhenDone": "S'intègre une fois fini",
             "holdsOnBranch": "Reste sur la branche",
-            "appliesAfterTurn": "S'applique à la fin de ce tour",
             "enterToContinueAt": "Entrée pour continuer à {when}",
             "enterToContinueIn": "Entrée pour continuer dans {when}",
             "enterToSendAgainAt": "Entrée pour renvoyer à {when}",
@@ -5054,29 +5042,14 @@
             }
         },
         "composerMore": {
-            "howMuchMayDo": "Ce qu'il peut faire avant de demander.",
-            "landsInTranscriptNo": "Se dépose dans la transcription, sans réponse.",
-            "loopRunWorkflow": "Mettez-le en boucle, ou lancez une chaîne d'étapes.",
-            "oneRolesAccountsOnly": "Les comptes d'un seul rôle.",
-            "whereRunsFixedNote": "Fixé par son premier message.",
-            "whereRunsNote": "L'ordinateur sur lequel son agent s'exécute.",
-            "runThrough": "Faire passer par",
             "writeAgent": "Écrire en tant qu'agent",
             "landWhenDone": "Intégrer une fois terminé",
             "on": "Activé",
             "off": "Désactivé",
-            "landWhenDoneNote": "Son travail terminé s'intègre automatiquement.",
-            "holdOnBranchNote": "Garder son travail terminé sur la branche.",
             "plain": {
-                "keepSeparate": "Garder à part",
-                "keepSeparateNote": "Rien n'entre dans vos fichiers.",
-                "mode": "Ce qu'il fait seul",
-                "modeNote": "Quand il vous demande d'abord."
+                "keepSeparate": "Garder hors de vos fichiers"
             },
-            "startFrom": "Partir de",
-            "startFromNote": "Ou une branche, ou la copie d'un agent.",
-            "startPrivateNote": "La commencer privée : vous seul.",
-            "startSharedNote": "La commencer partagée : d'autres lisent."
+            "startFrom": "Partir de"
         },
         "composerSet": {
             "label": "Réglé pour ce chat",
@@ -5084,7 +5057,7 @@
         },
         "composerQuickPick": {
             "plain": {
-                "keepSeparate": "Garder à part",
+                "keepSeparate": "Garder hors de vos fichiers",
                 "goesInItself": "Entre tout seul",
                 "badgeSeparate": "À part"
             },
@@ -5359,7 +5332,6 @@
             "stopsTurn": "Arrête le tour",
             "keepsGoing": "Continue",
             "watchInTerminal": "Suivre dans le terminal",
-            "agentMode": "Mode agent",
             "watchTerminal": "Voir le terminal",
             "whereRuns": "Où cela tourne",
             "acts": "Agit en tant que",
@@ -5898,21 +5870,9 @@
             "updating": "Mise à jour de {machine}…"
         },
         "runnerSeats": {
-            "areas": "Un runner ne peut pas isoler vos dossiers",
-            "busyAll": "Tous les runners sont occupés",
-            "busyOne": "{runner} est occupé",
-            "mixed": "Aucun runner n'est libre pour l'instant",
-            "offlineAll": "Tous les runners sont hors ligne",
-            "offlineOne": "{runner} est hors ligne",
-            "outdatedAll": "Tous les runners sont à mettre à jour",
             "outdatedInUse": "Se mettra à jour pour ce modèle une fois inactif",
-            "outdatedOne": "{runner} est à mettre à jour",
-            "room": "{count} runner est disponible | {count} runners sont disponibles",
-            "roomOne": "{runner} est disponible",
             "unread": "Impossible de lire vos runners",
-            "updating": "Mise à jour en cours, de retour dans quelques minutes",
-            "updatingAll": "Tous les runners se mettent à jour",
-            "updatingOne": "{runner} se met à jour"
+            "updating": "Mise à jour en cours, de retour dans quelques minutes"
         },
         "messageMenu": {
             "selectText": "Sélectionner le texte",
@@ -6416,12 +6376,6 @@
             "sandboxWay": {
                 "lead": "Rien à installer ici ?",
                 "press": "Utiliser un sandbox"
-            },
-            "mode": {
-                "ask": "Demander d'abord",
-                "askNote": "Demande avant tout ce que ses propres réglages n'autorisent pas déjà.",
-                "planNote": "Lit et propose un plan. Ne modifie rien avant votre accord.",
-                "autoNote": "Exécute des commandes et modifie des fichiers sans demander. Conservé pour les nouveaux chats."
             },
             "allowAll": "Tout autoriser",
             "allowAllTip": "Ne demande plus",

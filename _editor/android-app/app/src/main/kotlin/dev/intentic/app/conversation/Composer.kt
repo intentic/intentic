@@ -31,7 +31,6 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.Accessibilit
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import dev.intentic.app.R
-import dev.intentic.app.core.AgentMode
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.CommandChoice
@@ -790,7 +789,7 @@ class Composer(
         Catalog.providers = emptyList()
         // Nor is what was picked for the one before this one's, which has its own.
         if (sheet) {
-            picks.become(Picks(mode = picks.mode, private = picks.private, lands = picks.lands))
+            picks.become(Picks(private = picks.private, lands = picks.lands))
             started = Picks()
             start()
         }
@@ -1138,16 +1137,6 @@ class Composer(
             } else {
                 setEffort(args)
             }
-            LocalCommand.PLAN -> {
-                picks.mode = AgentMode.Plan
-                redraw()
-                if (args.isEmpty()) {
-                    input.text.clear()
-                    tell(words(R.string.chat_slash_commands_plan_on))
-                } else {
-                    send(compose(args))
-                }
-            }
             LocalCommand.STATUS -> {
                 input.text.clear()
                 tell(status())
@@ -1208,7 +1197,6 @@ class Composer(
             words(R.string.chat_slash_commands_title_status),
             "${words(R.string.shared_model)}: $modelLabel",
             "${words(R.string.chat_words_reasoning_effort)}: ${menus.effortInForce(opening)?.let(menus::effortLabel) ?: menus.defaultEffort()}",
-            "${words(R.string.chat_slash_commands_mode)}: ${menus.modeLabel(picks.mode)}",
         ).joinToString("\n")
     }
 
@@ -1242,7 +1230,6 @@ class Composer(
             LocalCommand.HELP -> R.string.chat_slash_commands_help
             LocalCommand.MODEL -> R.string.chat_slash_commands_model
             LocalCommand.EFFORT -> R.string.chat_slash_commands_effort
-            LocalCommand.PLAN -> R.string.chat_slash_commands_plan
             LocalCommand.STATUS -> R.string.chat_slash_commands_status
             LocalCommand.CLEAR -> R.string.chat_slash_commands_clear
             LocalCommand.STOP -> R.string.chat_slash_commands_stop
@@ -1253,7 +1240,6 @@ class Composer(
         when (command) {
             LocalCommand.MODEL -> R.string.chat_slash_commands_hint_model
             LocalCommand.EFFORT -> R.string.chat_slash_commands_hint_effort
-            LocalCommand.PLAN -> R.string.chat_slash_commands_hint_plan
             else -> null
         }?.let(::words)
 

@@ -3,7 +3,6 @@ import {
     accountServesLoop,
     canonicalHarness,
     capabilitiesOf,
-    clampMode,
     effortWithoutThinking,
     endpointIdOf,
     endpointProvider,
@@ -14,7 +13,6 @@ import {
     loopOf,
     loopSignedIn,
     loopsOf,
-    modesFor,
     PROVIDERS,
     sendableThinking,
     signedInHarness,
@@ -70,20 +68,12 @@ test("every Claude Code turn is spelled in the two values every runner build kno
     expect(strange).toEqual([]);
 });
 
-test("a runtime is offered only the modes it holds, and falls back to one it does", () => {
-    const planOnly: AgentCapabilities = { ...CEILING, permissions: "plan" };
-    expect(modesFor(planOnly)).toEqual(["plan", "bypassPermissions"]);
-    expect(clampMode("default", planOnly)).toBe("bypassPermissions");
-    expect(clampMode("plan", planOnly)).toBe("plan");
-    expect(clampMode("default", CEILING)).toBe("default");
-});
-
 // Every answer short of the ceiling, by field; a field added to the record has to be placed here to compile. Left out:
-// which loop it is, and what is no limit on the turn or is said elsewhere (fastAllowed, the shield's own refusal).
-type Disclosed = Exclude<keyof AgentCapabilities, "runtime" | "fastMode" | "warm" | "privacy" | "skillDiscovery">;
+// which loop it is, and what is no limit on the turn (a chat has one mode, whatever a loop's own can do) or is said
+// elsewhere (fastAllowed, the shield's own refusal).
+type Disclosed = Exclude<keyof AgentCapabilities, "runtime" | "permissions" | "fastMode" | "warm" | "privacy" | "skillDiscovery">;
 const SHORT_OF_CEILING: { readonly [Field in Disclosed]: readonly AgentCapabilities[Field][] } = {
     steering: [false],
-    permissions: ["plan"],
     questions: [false],
     mcp: ["tools", "http", "none"],
     execution: [["shell"]],

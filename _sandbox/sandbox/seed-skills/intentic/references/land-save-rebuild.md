@@ -74,8 +74,9 @@ where the sandbox is made, and a maintainer changes it on Overview. While hands-
 and Back up stand on whatever a setting says. Switching back changes no rule.
 
 1. **An agent's clean turn is accepted, saved under the subject written for it, and backed up**, also one that ran on
-   another of the owner's machines, once its work is back here. A failed or stopped turn waits. So does a conversation the owner keeps separate (**Keep separate** in the composer's More options, for
-   questions, trials or a weaker model): its work stays on its branch, its card reads **Kept separate** and asks for
+   another of the owner's machines, once its work is back here. A failed or stopped turn waits. So does a conversation the
+   owner keeps separate (**Keep changes out of your files** in the composer's More options, for questions, trials or a
+   weaker model): its work stays on its branch, its card reads **Kept separate** and asks for
    nothing, and **Accept** on it still applies the work. A fork of it opens separate too, and its subagents' work is
    held with it. The switch can change mid-conversation and counts when the turn ends. It covers the conversation's own
    copy only, not what a turn does elsewhere (accounts, devices, messages).

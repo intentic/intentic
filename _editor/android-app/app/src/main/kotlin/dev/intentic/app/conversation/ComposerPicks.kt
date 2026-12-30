@@ -1,6 +1,5 @@
 package dev.intentic.app.conversation
 
-import dev.intentic.app.core.AgentMode
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.ModelChoice
 import dev.intentic.app.core.ModelProvider
@@ -24,7 +23,7 @@ fun noOptions(): SendOptions = SendOptions(mentions = emptyList(), auto = false,
 data class Landing(val byDefault: Boolean)
 
 /** The controls the composer's row and its More menu share (`composerMore.ts`), in the order both read them. */
-enum class Control { MODE, PLACEMENT, START, ROLE, LAND }
+enum class Control { PLACEMENT, START, ROLE, LAND }
 
 /**
  * What a conversation's next message goes on while nothing is picked here, by its card: what a person picked for it since
@@ -77,7 +76,6 @@ data class Picks(
     var auto: Boolean = false,
     var effort: String? = null,
     var account: String? = null,
-    var mode: AgentMode = STARTING_MODE,
     var runner: String? = null,
     var actsAs: String? = null,
     var private: Boolean? = null,
@@ -93,7 +91,6 @@ data class Picks(
         auto = other.auto
         effort = other.effort
         account = other.account
-        mode = other.mode
         runner = other.runner
         actsAs = other.actsAs
         private = other.private
@@ -104,8 +101,8 @@ data class Picks(
 
     /**
      * What the next new conversation starts with, this one's first message sent: the model and its effort, which the web
-     * remembers too. Which account pays, how much it may do, where it runs and starts, who it acts as, who reads it and
-     * how its work lands were said of the one that was sent, and are at their defaults again.
+     * remembers too. Which account pays, where it runs and starts, who it acts as, who reads it and how its work lands were
+     * said of the one that was sent, and are at their defaults again.
      */
     fun next(): Picks = Picks(provider = provider, model = model, auto = auto, effort = effort)
 
@@ -156,7 +153,6 @@ data class Picks(
             effort = effort.takeUnless { auto },
             account = account.takeUnless { auto },
             actsAs = actsAs,
-            mode = mode,
             isolated = if (opening) true else null,
             runner = runner.takeIf { opening },
             private = private.takeIf { opening },
@@ -181,7 +177,7 @@ data class Picks(
      */
     fun offered(control: Control, opening: Boolean, landing: Boolean): Boolean =
         when (control) {
-            Control.MODE, Control.ROLE -> true
+            Control.ROLE -> true
             // Read only from the message that opens it: afterwards there is nothing to choose.
             Control.PLACEMENT, Control.START -> opening
             Control.LAND -> opening && landing
@@ -190,7 +186,6 @@ data class Picks(
     /** Whether [control] is set to something other than its default, which moves it from More onto the row. */
     fun set(control: Control): Boolean =
         when (control) {
-            Control.MODE -> mode != STARTING_MODE
             Control.PLACEMENT -> runner != null
             Control.START -> fromBranch != null || fromCopy != null
             Control.ROLE -> actsAs != null
@@ -201,9 +196,8 @@ data class Picks(
     fun chips(opening: Boolean, landing: Boolean): List<Control> = Control.entries.filter { offered(it, opening, landing) && set(it) }
 
     /**
-     * The controls waiting in More: offered, at their default. To a reader of [plain] words only how much it does before
-     * asking and whether its work stays out of the files, as the web's More; one of the others set all the same (an "@"
-     * pick) still rides the row.
+     * The controls waiting in More: offered, at their default. To a reader of [plain] words only whether its work stays out
+     * of the files; one of the others set all the same (an "@" pick) still rides the row.
      */
     fun overflow(opening: Boolean, landing: Boolean, plain: Boolean): List<Control> =
         Control.entries.filter { offered(it, opening, landing) && !set(it) && (!plain || it in PLAIN_OFFERS) }
@@ -212,11 +206,8 @@ data class Picks(
         /** What [write] kept, or no choice at all when this build cannot read it. */
         fun read(kept: String?): Picks = kept?.let { runCatching { Json.decodeFromString(serializer(), it) }.getOrNull() } ?: Picks()
 
-        /** What More offers in a hands-off sandbox (`composerMore.ts`); who reads the conversation is on the row already. */
-        private val PLAIN_OFFERS = setOf(Control.MODE, Control.LAND)
-
-        /** What a new agent starts in: Auto on its own copy, as the web starts one (`startingMode`). */
-        val STARTING_MODE = AgentMode.BypassPermissions
+        /** What More offers in a hands-off sandbox; who reads the conversation is on the row already. */
+        private val PLAIN_OFFERS = setOf(Control.LAND)
 
         /** The tier a new conversation runs at until one is picked: the web's (`DEFAULT_EFFORT`, pickerRunSettings.ts). */
         const val STARTING_EFFORT = "xhigh"

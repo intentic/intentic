@@ -24,8 +24,6 @@ pub struct SendOptions {
     pub account: Option<str> = .None
     /// Which role the turn acts as; every account when absent.
     pub acts_as: Option<str> = .None
-    /// How much it may do before asking.
-    pub mode: Option<AgentMode> = .None
     /// Work in the conversation's own copy of the repositories rather than the shared tree.
     pub isolated: Option<bool> = .None
     /// First message: one of this sandbox's runners to run on, by id; this sandbox when absent.
@@ -44,18 +42,6 @@ pub struct SendOptions {
     pub send_after: Option<str> = .None
     /// With `send_after`: wait only for that conversation's turn to end, not for its work to land.
     pub send_after_turn: bool = false
-}
-
-/// How much a turn may do before asking (the contract's `permissionMode`).
-@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
-@jsonx.Json(rename_all: "camelCase")
-pub enum AgentMode {
-    /// Manual: asks before each tool.
-    Default
-    /// Proposes a plan and waits for approval.
-    Plan
-    /// Auto: runs everything without asking.
-    BypassPermissions
 }
 
 @derive(jsonx.Json, jsonx.Schema, Eq, Show)

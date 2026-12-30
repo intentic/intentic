@@ -91,7 +91,7 @@ pub enum Request {
         /// A fork's first send: the conversation it was cut from (area 4, conversation chrome).
         #[serde(default, rename = "forkOf")]
         fork_of: Option<ForkOf>,
-        /// Every choice the composer made for this message: model, mode, where it runs, when it goes.
+        /// Every choice the composer made for this message: model, where it runs, when it goes.
         #[serde(default)]
         options: SendOptions,
     },
@@ -465,8 +465,6 @@ pub struct SendOptions {
     pub account: Option<String>,
     /// Which role the turn acts as; every account when absent.
     pub acts_as: Option<String>,
-    /// How much it may do before asking.
-    pub mode: Option<AgentMode>,
     /// Work in the conversation's own copy of the repositories rather than the shared tree.
     pub isolated: Option<bool>,
     /// First message: one of this sandbox's runners to run on, by id; this sandbox when absent.
@@ -485,19 +483,6 @@ pub struct SendOptions {
     pub send_after: Option<String>,
     /// With `send_after`: wait only for that conversation's turn to end, not for its work to land.
     pub send_after_turn: bool,
-}
-
-/// How much a turn may do before asking (the contract's `permissionMode`).
-#[typeshare]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum AgentMode {
-    /// Manual: asks before each tool.
-    Default,
-    /// Proposes a plan and waits for approval.
-    Plan,
-    /// Auto: runs everything without asking.
-    BypassPermissions,
 }
 
 #[typeshare]
@@ -1940,7 +1925,7 @@ mod tests {
     fn a_send_carries_the_composers_choices_as_the_app_writes_them() {
         let request: Request = serde_json::from_str(concat!(
             r#"{"type":"Send","content":{"text":"hi","attachments":[".intentic/records/artifacts/attachments/u/a.png"],"#,
-            r#""options":{"mentions":["src/a.rs"],"provider":"codex","model":"gpt-5","auto":false,"mode":"plan","isolated":true,"#,
+            r#""options":{"mentions":["src/a.rs"],"provider":"codex","model":"gpt-5","auto":false,"isolated":true,"#,
             r#""sendAt":1.8E12,"sendAfterTurn":false}}}"#
         ))
         .unwrap();
@@ -1954,7 +1939,6 @@ mod tests {
                 mentions: vec!["src/a.rs".into()],
                 provider: Some("codex".into()),
                 model: Some("gpt-5".into()),
-                mode: Some(AgentMode::Plan),
                 isolated: Some(true),
                 send_at: Some(1.8e12),
                 ..SendOptions::default()

@@ -8,9 +8,6 @@ import { localFace } from "../../../app/environments/local";
 //
 // - `steering`: a message sent while a turn runs is said into it only where the harness takes one over the protocol, by an
 //   extension of its own (STEERS). For the rest it waits and goes out as the next turn, and the composer says so.
-// - `permissions`: whether an agent asks is the sidecar's to hold for every harness, so all three postures are offered,
-//   the asking one included, for a provider whose sandbox loop has only two. Without this a chat on such a provider would
-//   clamp to the unattended posture (clampMode), which nothing here contains.
 // - `fastMode`, `warm`: a sandbox's levers on the provider's API, which the reader's own harness does not hand over.
 
 // The harnesses that take words into a running turn, in the versions the sidecar runs (_devices/host-agents harnesses.ts).
@@ -21,7 +18,6 @@ const STEERS: ReadonlySet<AgentProvider> = new Set([`claude`]);
 const computerCapabilities = (provider: AgentProvider, sandbox: AgentCapabilities): AgentCapabilities => ({
     ...sandbox,
     steering: STEERS.has(provider),
-    permissions: `modes`,
     fastMode: false,
     warm: false,
 });
