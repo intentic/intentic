@@ -2,7 +2,6 @@
     "features/agents/board -> features/agents/fleet": "standing when the check arrived (2026-10-16)",
     "features/agents/fleet -> features/agents/board": "standing when the check arrived (2026-10-16)",
     "features/chat/accounts -> features/chat/models": "standing when the check arrived (2026-10-16)",
-    "features/chat/composer -> features/chat/models": "standing when the check arrived (2026-10-16)",
     "features/chat/composer -> features/chat/transcript": "standing when the check arrived (2026-10-16)",
     "features/chat/models -> features/chat/accounts": "standing when the check arrived (2026-10-16)",
     "features/chat/models -> features/chat/composer": "standing when the check arrived (2026-10-16)",
