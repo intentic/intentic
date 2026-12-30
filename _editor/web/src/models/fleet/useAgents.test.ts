@@ -47,7 +47,7 @@ jest.doMock("../../client/sandbox/sandboxRpc", () => ({
     }),
 }));
 
-import { AgentsListSchema } from "@intentic/sandbox-contract/schemas/agents-list";
+import { type AgentsArchive, AgentsListSchema } from "@intentic/sandbox-contract/schemas/agents-list";
 import type { AgentSummary, LeftOpen } from "@intentic/sandbox-contract/schemas/agents";
 import type { AutomationApproval } from "@intentic/sandbox-contract/schemas/automations";
 import { nextTick, ref } from "vue";
@@ -930,6 +930,57 @@ describe("the archive list", () => {
         expect(reading()).toEqual([[`a`], `The archive index is unreadable.`, false]);
         await loadArchived();
         expect(reading()).toEqual([[], undefined, false]);
+    });
+
+    // The archive is thousands of cards, asked for at every load and reconnect: what is held is named, and only what moved
+    // in it comes back.
+    it("names the copy it holds, and lays only what moved over it", async () => {
+        const answers = (over: Partial<AgentsArchive>) => daemon.archived.mockResolvedValueOnce({ agents: [], rev: 1, held: [], ...over });
+        const titled = (id: string, title: string): AgentSummary => ({ ...filed(id), title });
+        answers({ tag: `t1`, agents: [filed(`a`), filed(`b`), filed(`c`)] });
+        await loadArchived();
+        const [a, b] = archived.value;
+
+        answers({ tag: `t1`, since: `t1`, gone: [] });
+        const listed = archived.value;
+        await loadArchived();
+        expect(archived.value).toBe(listed);
+
+        answers({ tag: `t2`, since: `t1`, agents: [titled(`b`, `Renamed`), filed(`d`)], gone: [`c`] });
+        await loadArchived();
+        expect(archived.value.map(({ id, title }) => [id, title])).toEqual([[`a`, a?.title], [`b`, `Renamed`], [`d`, filed(`d`).title]]);
+        // One that did not move is the same card to everything drawn from it.
+        expect(archived.value[0]).toBe(a);
+        expect(archived.value[1]).toMatchObject({ open: false, unread: false, unsent: false });
+        expect(archived.value[1]).not.toBe(b);
+
+        // A read that broke off changes nothing of what is held, and the next one asks from the same copy.
+        daemon.archived.mockRejectedValueOnce(new Error(`cut off`));
+        await loadArchived();
+        // A sandbox that no longer knows the copy answers whole, and one older than tags names none.
+        answers({ agents: [filed(`e`)] });
+        await loadArchived();
+        expect(idsOf(archived.value)).toEqual([`e`]);
+        answers({ agents: [filed(`e`)] });
+        await loadArchived();
+        expect(daemon.archived.mock.calls.map(([asked]) => asked?.since)).toEqual([undefined, `t1`, `t1`, `t2`, `t2`, undefined]);
+    });
+
+    it("puts right what a press here moved and the daemon did not, though nothing moved in the copy", async () => {
+        daemon.archived.mockResolvedValueOnce({ agents: [filed(`a`), filed(`b`)], rev: 1, held: [], tag: `t1` });
+        await loadArchived();
+        archived.value = [asFiled(`a`)];
+        daemon.archived.mockResolvedValueOnce({ agents: [], rev: 1, held: [], tag: `t1`, since: `t1`, gone: [] });
+        await loadArchived();
+        expect(idsOf(archived.value)).toEqual([`a`, `b`]);
+    });
+
+    it("never names one sandbox's copy to another", async () => {
+        daemon.archived.mockResolvedValue({ agents: [filed(`a`)], rev: 1, held: [], tag: `t1` });
+        await loadArchived();
+        resetSandboxScope();
+        await loadArchived();
+        expect(daemon.archived.mock.calls.map(([asked]) => asked?.since)).toEqual([undefined, undefined]);
     });
 
     // Its words wait with the archived card, which wears the mark, rather than lifting it back where Clear can't take it.

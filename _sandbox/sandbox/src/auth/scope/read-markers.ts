@@ -1,5 +1,5 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
-import type { Reach } from "../actor.js";
+import type { Viewer } from "../actor.js";
 import { opt } from "../../opt.js";
 import type { Social } from "../../conversations/registry/agents-store.js";
 
@@ -35,7 +35,7 @@ export type Reader = { readonly owner: true } | { readonly email: string };
 
 export const OWNER_READER: Reader = { owner: true };
 
-export const readerOf = (caller: Reach): Reader =>
+export const readerOf = (caller: Viewer): Reader =>
     caller.email === undefined || caller.tier === "owner" ? OWNER_READER : { email: caller.email.toLowerCase() };
 
 /** When this reader last opened it: newer activity than this is what makes it unread for them. */
@@ -56,7 +56,7 @@ export const markedSeen = (social: Social, reader: Reader, now: number): Social 
  * The card as this caller is shown it: `seenAt` is their own marker, and nobody else's crosses the wire. The card itself
  * when no person-by-person marker was ever written to it, since its `seenAt` is then everybody's.
  */
-export const ownSeen = (caller: Reach, summary: MarkedSummary): AgentSummary => {
+export const ownSeen = (caller: Viewer, summary: MarkedSummary): AgentSummary => {
     if (summary.seenBy === undefined && summary.seenBefore === undefined) {
         return summary;
     }

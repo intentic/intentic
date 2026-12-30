@@ -120,7 +120,11 @@ export const daemonOf = (doors: ExtensionServerApi["daemon"]): PipelinesDaemon =
             }
         },
         roster: async () => (await rpc.agents.list()).agents,
-        archivedIds: async () => (await rpc.agents.archived()).agents.map((agent) => agent.id),
+        archivedIds: async () => {
+            const { ids, agents } = await rpc.agents.archived({ only: "ids" });
+            // A sandbox older than `only` answers the cards.
+            return ids ?? agents.map((agent) => agent.id);
+        },
         latestTurn: async (id) => (await rpc.agents.transcript({ id, turns: 1 })).messages,
         jobs: async () => (await rpc.settings.modelRoles()).roles,
         placeOwnJob: async (placement) => {

@@ -5,7 +5,7 @@ import type { SubagentSession } from "@intentic/sandbox-contract/schemas/termina
 import { ORPCError } from "@orpc/server";
 import type { PersistedAgent } from "../conversations/registry/agents-store.js";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
-import { isOwnersTool, type Reach } from "./actor.js";
+import { isOwnersTool, type Reach, type Viewer } from "./actor.js";
 import { sameEmail } from "./members/member-caller.js";
 import { readerView, type SealHold, sealedCard, sealedFrom, readVia } from "./seal-scope.js";
 import { homeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
@@ -51,20 +51,20 @@ export const provenanceOf = ({ identity, social, seal }: Pick<PersistedAgent, "i
 });
 
 // Whether the caller answers for or started it: a guest's whole reach, and whose work a member's own count of what is working reads (attention.routes.ts).
-export const theirs = (caller: Reach, agent: Provenance): boolean =>
+export const theirs = (caller: Viewer, agent: Provenance): boolean =>
     caller.email !== undefined &&
     ((agent.owner !== undefined && sameEmail(agent.owner.email, caller.email)) || (agent.startedBy !== undefined && sameEmail(agent.startedBy, caller.email)));
 
 // The one rule behind both narrowings that involve a fence, what a fenced member may read of the fleet and who a
 // conversation may be handed to: the work's folders lie inside the holder's (`accessCovers`), read off the two lists alone
 // so every route and every event frame can afford to ask it.
-const withinFence = (caller: Reach, agent: Provenance): boolean => accessCovers(caller.areas, agent.areas);
+const withinFence = (caller: Viewer, agent: Provenance): boolean => accessCovers(caller.areas, agent.areas);
 
 // Whether the caller is shown this conversation at all: its card on the board, its diff for whoever lands it. The owner's
 // own tools (a panel, loopback) are shown everything. A home conversation is its owner's own chat with the sandbox: the
 // sandbox's owner is shown it, and no other member or bot is (its subagents' work stays on the board like anyone's).
 // Whether they may also READ it is `visibleTo`, which a seal narrows.
-export const listedTo = (caller: Reach, agent: Provenance): boolean => {
+export const listedTo = (caller: Viewer, agent: Provenance): boolean => {
     // A home-only member sees their home and what it started or opened to judge, the sessions its ledger names, and nothing
     // else: the rest of the sandbox is no part of their access (conversations/home/home-conversation.ts).
     if (caller.agents === "home") {
@@ -86,7 +86,7 @@ export const visibleTo = (caller: Reach, agent: Provenance): boolean => listedTo
  * Either way with their own read marker as its `seenAt` and nobody else's (scope/read-markers.ts): the
  * roster's pushes are built once for every listener, and this is where each one becomes a reader's.
  */
-export const framedSummary = (caller: Reach, summary: RosterCard, now: number = Date.now()): AgentSummary | undefined => {
+export const framedSummary = (caller: Viewer, summary: RosterCard, now: number = Date.now()): AgentSummary | undefined => {
     if (!listedTo(caller, summary)) {
         return undefined;
     }
@@ -99,11 +99,11 @@ export const framedSummary = (caller: Reach, summary: RosterCard, now: number = 
 };
 
 /** The caller as the board's rules read them; a program is no person, so everything it is shown is its to hear. */
-export const boardReader = (caller: Reach): Reader => (caller.email === undefined ? EVERYONES : { email: caller.email, operates: tierAtLeast(caller.tier, "maintainer") });
+export const boardReader = (caller: Viewer): Reader => (caller.email === undefined ? EVERYONES : { email: caller.email, operates: tierAtLeast(caller.tier, "maintainer") });
 
 // What of its news is this reader's to hear, and what it has to tell them now, worked out here from everybody's answers and
 // from what was told of it, neither of which crosses the wire (scope/card-news.ts).
-const ownNews = (caller: Reach, summary: RosterCard): AgentSummary => {
+const ownNews = (caller: Viewer, summary: RosterCard): AgentSummary => {
     const { told: _told, askedOn: _people, ...marked } = summary;
     const card = ownSeen(caller, marked);
     const reader = boardReader(caller);
@@ -112,7 +112,7 @@ const ownNews = (caller: Reach, summary: RosterCard): AgentSummary => {
 
 // How much of a conversation reaches a person is their own business: each reader is shown their own answer alone. The
 // owner's own tools are shown every answer, as they are shown everything, and a bot nobody's.
-const ownNotify = (caller: Reach, summary: AgentSummary): AgentSummary => {
+const ownNotify = (caller: Viewer, summary: AgentSummary): AgentSummary => {
     if (isOwnersTool(caller) || (summary.notify === undefined && summary.tellWhenDone === undefined)) {
         return summary;
     }

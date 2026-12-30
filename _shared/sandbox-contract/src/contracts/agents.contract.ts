@@ -6,7 +6,7 @@ import { AgentFamilyStoppedSchema, AgentStopFamilySchema } from "../schemas/agen
 import { TellWhenDoneSchema } from "../schemas/agent-people.js";
 import { AgentAssignSchema, AgentAutoLandSchema, AgentNotifySchema, AgentBreakPolicySchema, AgentFileDiffQuerySchema, AgentIdSchema, AgentToolChildrenQuerySchema, AgentTranscriptQuerySchema, AgentIdsSchema, AgentLandSchema, AgentReactSchema, AgentRenameSchema, AgentSetAsideLeftOpenSchema, AgentStopAnswerSchema, AgentStopJobSchema, AgentStopWatchingSchema, AgentSubagentQuerySchema, AgentsArchivedSchema, AgentsMovedSchema, AgentsRemovedSchema, AgentSummarySchema, AgentUnsentSchema, LandResultSchema } from "../schemas/agents.js";
 import { AgentSearchQuerySchema, AgentSearchResultSchema } from "../schemas/agent-search.js";
-import { AgentsAttentionSchema, AgentsListSchema, HomeConversationSchema } from "../schemas/agents-list.js";
+import { AgentsArchivedQuerySchema, AgentsArchiveSchema, AgentsAttentionSchema, AgentsListSchema, HomeConversationSchema } from "../schemas/agents-list.js";
 import { AgentChangesSchema, AgentConflictsSchema, AgentIgnoredSchema, AgentScratchSchema, AgentHistorySchema } from "../schemas/git/git.js";
 import { AgentCloneSchema } from "../schemas/git/clone.js";
 import { AgentFileDiffsSchema, FileDiffsSchema } from "../schemas/git/file-diffs.js";
@@ -102,10 +102,11 @@ export const agentsContract = {
             path: "/agents/archived",
             summary: "Conversations put away",
             description:
-                "The same shape as the live fleet, for the conversations somebody has decided are finished. Their work is kept, and any one of them can be brought back.",
+                "The same shape as the live fleet, for the conversations somebody has decided are finished. Their work is kept, and any one of them can be brought back. Name the copy you hold (`since`) to be sent only what changed in it.",
         })
         .meta({ guest: true })
-        .output(AgentsListSchema),
+        .input(AgentsArchivedQuerySchema.optional())
+        .output(AgentsArchiveSchema),
     // Never-carded conversations (neither live nor archived) are `sessions.list`'s query, matching by the same rule.
     search: procedure
         .route({

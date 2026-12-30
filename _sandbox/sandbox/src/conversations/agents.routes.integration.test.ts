@@ -916,3 +916,24 @@ test.each(["discard", "purge"] as const)("while a conversation is being deleted 
     expect(await errorCode(client.agents.unarchive({ ids: ["conv1"] }))).toBe("NOT_FOUND");
     expect((await client.agents.list()).agents).toEqual([]);
 });
+
+test("the archive goes out as the JSON it is, compressed for a browser, and as what moved to whoever names the copy they hold", async () => {
+    const app = createApp(services());
+    const client = clientFor(app);
+    // Enough of them that the answer is worth compressing.
+    const filed = ["conv-a", "conv-b", "conv-c", "conv-d"];
+    for (const conversationId of [...filed, "conv-e"]) {
+        await runAgentTurn(client, { prompt: `Look at ${conversationId}`, conversationId });
+    }
+    await client.agents.archive({ ids: filed });
+    const sent = await app.request("/agents/archived", { headers: { "accept-encoding": "gzip", "x-forwarded-for": "10.0.0.1" } });
+    expect([sent.headers.get("content-type"), sent.headers.get("content-encoding")]).toEqual(["application/json", "gzip"]);
+
+    const whole = await client.agents.archived();
+    expect([whole.agents.map((card) => card.id), whole.since, whole.held]).toEqual([filed, undefined, []]);
+    await client.agents.archive({ ids: ["conv-e"] });
+    await client.agents.unarchive({ ids: ["conv-a"] });
+    const moved = await client.agents.archived({ since: whole.tag });
+    expect([moved.agents.map((card) => card.id), moved.gone, moved.since]).toEqual([["conv-e"], ["conv-a"], whole.tag]);
+    expect((await client.agents.archived({ only: "ids" })).ids?.toSorted()).toEqual(["conv-b", "conv-c", "conv-d", "conv-e"]);
+});

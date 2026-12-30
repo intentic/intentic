@@ -5,10 +5,12 @@ import { joinedEntry, notifiedEntry, type Person, personAsking, tellWhenDoneEntr
 import { markedSeen, type Reader } from "../../auth/scope/read-markers.js";
 import { isTurnBreakPolicy, type TurnBreak, type TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import { planParts } from "@intentic/sandbox-contract/text/title";
+import { byFiled } from "@intentic/sandbox-contract/models/archive-copy";
 import type { LandingDelivery } from "@intentic/sandbox-contract/schemas/project-delivery";
 import type { RosterFrames } from "@intentic/sandbox-contract/events/system-events";
 import { type RosterListener, rosterSends } from "./projection/roster-sends.js";
 import { placedRoster, type RosterCard } from "./projection/board-places.js";
+import { type ArchiveJournal, archiveJournal } from "./archive-journal.js";
 import type { NewsMarks } from "../news/news-marks.js";
 import { withGitCallerPart } from "@intentic/base/git";
 import { freshness } from "@intentic/base/held";
@@ -18,10 +20,11 @@ import { settingsOf } from "./pick/profile-settings.js";
 import { openedOnPick, pickedEntry, repointedEntry } from "./pick/pick-entries.js";
 import { pickedRouting } from "./pick/standing-pick.js";
 import type { AgentPick } from "@intentic/sandbox-contract/schemas/agent-pick";
+import type { AutoApproveMark } from "@intentic/sandbox-contract/schemas/auto-approve";
 import type { JournalledTurn, TurnJournalRows } from "../../store/journals/turn-journal.js";
 import { opt } from "../../opt.js";
 import type { RepoBranch } from "@intentic/sandbox-contract/schemas/shared";
-import { parentOfActor } from "../../auth/principal.js";
+import { parentOfActor, supervisorOf } from "../../auth/principal.js";
 import { turnComing } from "../actor/conversation-holdings.js";
 import { restoredLimitHold } from "../actor/limit-hold.js";
 import { nextOf } from "../actor/next/conversation-next.js";
@@ -365,6 +368,17 @@ const restored = (entry: PersistedAgent): PersistedAgent => {
         : rest;
 };
 
+/** The archive for a reader that keeps a copy of it up (conversations/archived-cards.ts). */
+export interface ArchiveSource extends Pick<ArchiveJournal, "version" | "since"> {
+    readonly ids: () => Iterable<string>;
+    // The conversation's card as the registry builds it, the same object for as long as it reads the same; undefined
+    // for one that is not filed.
+    readonly card: (id: string) => RosterCard | undefined;
+    // The filed conversations whose card also reads what moves without a line in the journal (a turn on its way, a
+    // subagent's record, an actor of its own at all): few, and looked at on every read.
+    readonly restless: () => string[];
+}
+
 export interface AgentsRegistry {
     readonly init: () => Promise<void>;
     // Takes in the rows an arrival just wrote for `ids`, each read back as a boot reads it and replacing what this process
@@ -375,6 +389,7 @@ export interface AgentsRegistry {
     readonly list: () => RosterCard[];
     // The archive, newest first; read on demand, never broadcast.
     readonly listArchived: () => AgentSummary[];
+    readonly archive: ArchiveSource;
     // How many conversations (live and archived) carry a seal, maintained in O(1) so seal-jail checks never project every summary.
     readonly sealedCount: () => number;
     readonly get: (id: string) => AgentSummary | undefined;
@@ -674,13 +689,11 @@ export const createFleet = (
         marks: marksSource,
     }: { readonly rosterWindowMs?: number; readonly refusalRecheckMs?: number; readonly settings?: WallAnswersSource; readonly marks?: AutoApproveSource } = {},
 ): Fleet => {
-    // Monotonic versions for shared inputs that `summaryOf` reads outside the entry and actor state.
+    // Moves with the sandbox's answers, which `summaryOf` reads outside the entry and actor state.
     let answersVersion = 0;
-    let marksVersion = 0;
-    let archivedVersion = 0;
 
     // Per-card memo of `summaryOf(entry)` keyed by conversation id. Every input `summaryOf` reads is either
-    // checked directly by reference/value here or gated by one of the versions above. Cards whose `press`/`chat`
+    // checked directly by reference/value here or gated by the version above. Cards whose `press`/`chat`
     // depend on wall-clock time or an active provider outage hold (`state?.resume.held !== undefined`) bypass the
     // cache so time-sensitive fields (`nextAt`, `restsUntil`, provider outage backoff) stay exact.
     interface SummaryCache {
@@ -696,16 +709,11 @@ export const createFleet = (
         readonly subRunning: number;
         readonly subTotal: number;
         readonly answersVersion: number;
-        readonly marksVersion: number;
+        readonly mark: AutoApproveMark;
         readonly summary: AgentSummary;
     }
     const summaryCache = new Map<string, SummaryCache>();
-    let archivedCache: { readonly version: number; readonly summaries: readonly AgentSummary[] } | undefined;
-
-    const invalidateArchived = (): void => {
-        archivedVersion += 1;
-        archivedCache = undefined;
-    };
+    const filed = archiveJournal();
 
     const EMPTY_CONFLICT_CAUSES: readonly LandConflictReason[] = [];
     const sameCauses = (left: readonly LandConflictReason[], right: readonly LandConflictReason[]): boolean =>
@@ -717,11 +725,17 @@ export const createFleet = (
         marksSource,
         (id) => entryOf(id),
         () => {
-            marksVersion += 1;
-            invalidateArchived();
+            filed.allMoved();
             broadcast();
         },
     );
+    // A mark reaches down from whoever started a conversation, so one whose starter reads otherwise than it did can move
+    // the mark of any below it, the filed ones too.
+    const starterMoved = (previous: PersistedAgent | undefined, next: PersistedAgent | undefined): void => {
+        if (marks.any() && supervisorOf(previous?.identity ?? {}) !== supervisorOf(next?.identity ?? {})) {
+            filed.allMoved();
+        }
+    };
     // Insertion-ordered by last write (oldest first, newest last), matching the array order it replaced: O(1) lookup,
     // replace and dirty flush without copying all archived conversations or rebuilding the index map on every write.
     // `boardIds` tracks only non-archived ids in the same order so `list`, `refusing` and standing probes never scan
@@ -742,23 +756,12 @@ export const createFleet = (
         entries.set(next.id, next);
         boardIds.delete(next.id);
         const wasArchived = archivedIds.delete(next.id);
-        if (next.archivedAt === undefined) {
-            boardIds.add(next.id);
-            if (wasArchived) {
-                invalidateArchived();
-            }
-        } else {
-            archivedIds.add(next.id);
-            invalidateArchived();
+        (next.archivedAt === undefined ? boardIds : archivedIds).add(next.id);
+        if (wasArchived || next.archivedAt !== undefined) {
+            filed.moved(next.id);
         }
         summaryCache.delete(next.id);
-        // If a conversation was renamed, invalidate `archivedCache` only if its title could be reflected in an
-        // archived card's `landedPresence.removedBy`.
-        if (next.archivedAt === undefined && previous?.social.title?.text !== next.social.title?.text && archivedIds.size > 0) {
-            invalidateArchived();
-        }
-        // Invalidate any cached summary if an archived conversation's own metadata changed above, and if this entry
-        // gained a new parent/identity during `adopted` or `init`, invalidate any descendant summary if marks exist.
+        starterMoved(previous, next);
     };
     const deleteEntry = (id: string): void => {
         const previous = entries.get(id);
@@ -768,15 +771,10 @@ export const createFleet = (
         entries.delete(id);
         boardIds.delete(id);
         if (archivedIds.delete(id)) {
-            invalidateArchived();
+            filed.moved(id);
         }
-        // Dropping an ancestor clears any inherited auto-approve mark on descendants.
-        if (previous !== undefined && marksVersion > 0) {
-            summaryCache.clear();
-            invalidateArchived();
-        } else {
-            summaryCache.delete(id);
-        }
+        summaryCache.delete(id);
+        starterMoved(previous, undefined);
     };
     const boardEntries = (): PersistedAgent[] => {
         const result: PersistedAgent[] = [];
@@ -889,6 +887,12 @@ export const createFleet = (
         const writers = mainTreeWriters([...entries.values()], conversations, probedAt);
         probedAt = Date.now();
         const [presence] = await Promise.allSettled([presences.refresh(live, writers)]);
+        // One archived while the probe read it: its card shows what was just read of its landed work too.
+        for (const { id } of live) {
+            if (archivedIds.has(id)) {
+                filed.moved(id);
+            }
+        }
         const [standing] = await Promise.allSettled([standings.refresh(live, (id) => presences.of(id) !== undefined)]);
         const probes = [standing, presence];
         if (probes.some((probe) => probe.status === "rejected")) {
@@ -1070,13 +1074,6 @@ export const createFleet = (
         },
     };
     const conversations = createConversationActors(books);
-    // An actor state change on an archived conversation (rare, e.g. a queued-message or watch clear) invalidates
-    // `archivedCache` immediately so a cached archive array can never serve pre-event state.
-    conversations.observe((id) => {
-        if (archivedIds.has(id)) {
-            invalidateArchived();
-        }
-    });
 
     // What the checkout has landed and how that stands: the base it sits on, the drafted message and its live account,
     // the diffstat, and whether what landed is still in the tree. Worktree conversations only.
@@ -1121,6 +1118,7 @@ export const createFleet = (
         const stale = staleLeftOpen.has(entry.id);
         const coming = turnComing(conversations, entry.id);
         const subagents = subagentCountsOf(conversations, entry.id);
+        const mark = marks.of(entry);
         const cacheable = state?.resume.held === undefined;
         if (cacheable) {
             const cached = summaryCache.get(entry.id);
@@ -1138,7 +1136,7 @@ export const createFleet = (
                 cached.subRunning === subagents.running &&
                 cached.subTotal === subagents.total &&
                 cached.answersVersion === answersVersion &&
-                cached.marksVersion === marksVersion
+                cached.mark === mark
             ) {
                 return cached.summary;
             }
@@ -1186,7 +1184,7 @@ export const createFleet = (
             ...opt("next", next),
             ...(byItself && standing === "ready" && status === "idle" ? { landsWithNextTurn: true as const } : {}),
             ...postures(entry.postures),
-            ...opt("autoApprove", marks.of(entry)),
+            ...opt("autoApprove", mark),
             ...held,
             // Only while its turn runs: a settled card must not name the run it just finished as under way.
             ...(state?.phase.kind === "running" ? opt("run", state.phase.run) : {}),
@@ -1217,7 +1215,7 @@ export const createFleet = (
                 subRunning: subagents.running,
                 subTotal: subagents.total,
                 answersVersion,
-                marksVersion,
+                mark,
                 summary,
             });
         } else {
@@ -1247,31 +1245,9 @@ export const createFleet = (
         return cardOf(next);
     };
 
-    const listArchived = (): AgentSummary[] => {
-        if (archivedCache !== undefined && archivedCache.version === archivedVersion) {
-            return [...archivedCache.summaries];
-        }
-        const archived: PersistedAgent[] = [];
-        for (const id of archivedIds) {
-            const entry = entries.get(id);
-            if (entry !== undefined && entry.archivedAt !== undefined) {
-                archived.push(entry);
-            }
-        }
-        archived.sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0));
-        const summaries = archived.map(summaryOf);
-        const cacheable = archived.every((entry) => {
-            const state = conversations.state(entry.id);
-            return (
-                state === undefined &&
-                (entry.placement.kind === "main" || (presences.of(entry.id) === undefined && messageDrafts.get(entry.id) === undefined)) &&
-                !staleLeftOpen.has(entry.id) &&
-                !turnComing(conversations, entry.id) &&
-                subagentCountsOf(conversations, entry.id).total === 0
-            );
-        });
-        archivedCache = cacheable ? { version: archivedVersion, summaries } : undefined;
-        return [...summaries];
+    const filedCard = (id: string): RosterCard | undefined => {
+        const entry = archivedIds.has(id) ? entryOf(id) : undefined;
+        return entry === undefined ? undefined : summaryOf(entry);
     };
 
     const agents: AgentsRegistry = {
@@ -1280,23 +1256,22 @@ export const createFleet = (
             boardIds.clear();
             archivedIds.clear();
             summaryCache.clear();
-            invalidateArchived();
             sealedTotal = 0;
             const loaded = store.agents.load().map(restored).map(withHomeTitle);
             for (const entry of loaded) {
                 putEntry(entry);
             }
             activateLoadedFleet(loaded, conversations, broadcast, reprobe);
-            await answers.follow(() => {
+            const answersMoved = (): void => {
                 answersVersion += 1;
-                invalidateArchived();
+                filed.allMoved();
+            };
+            await answers.follow(() => {
+                answersMoved();
                 broadcast();
             });
-            answersVersion += 1;
-            invalidateArchived();
+            answersMoved();
             await marks.follow();
-            marksVersion += 1;
-            invalidateArchived();
         },
         adopted: (ids) => {
             const arrived = new Set(ids);
@@ -1335,7 +1310,14 @@ export const createFleet = (
         },
         ids: () => [...entries.keys()],
         list,
-        listArchived,
+        listArchived: () => [...archivedIds].flatMap((id) => filedCard(id) ?? []).sort(byFiled),
+        archive: {
+            version: filed.version,
+            since: filed.since,
+            ids: () => archivedIds,
+            card: filedCard,
+            restless: () => [...conversations.heardFrom()].filter((id) => archivedIds.has(id)),
+        },
         sealedCount: () => sealedTotal,
         get: (id) => {
             const entry = entryOf(id);
@@ -1425,7 +1407,7 @@ export const createFleet = (
             }
             summaryCache.delete(id);
             if (archivedIds.has(id)) {
-                invalidateArchived();
+                filed.moved(id);
             }
             broadcast();
         },
@@ -1487,7 +1469,7 @@ export const createFleet = (
             }
             summaryCache.delete(id);
             if (archivedIds.has(id)) {
-                invalidateArchived();
+                filed.moved(id);
             }
             if (entryOf(id)?.leftOpen !== undefined) {
                 broadcast();

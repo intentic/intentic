@@ -1,5 +1,5 @@
 import { heardBy, type Reader } from "../../schemas/agent-people.js";
-import { asksReader, attentionCalls, callersUnder, callsFor, cardIn, EVERYONES, needsReader, type PlacedAgent, placeShown, placesOf } from "./places.js";
+import { asksReader, attentionCalls, callersUnder, callsFor, cardIn, EVERYONES, kinOf, needsReader, type PlacedAgent, placeShown, placesOf } from "./places.js";
 import { NO_ATTENTION } from "../agent-lanes.js";
 
 describe("placesOf", () => {
@@ -53,6 +53,46 @@ describe("placesOf", () => {
         expect(callersUnder(places, "deep")).toEqual([]);
         // The same ones that put its card in Attention, whoever is asked.
         expect(attentionCalls(roster).flatMap(({ id, card }) => (card === "p" ? [id] : []))).toEqual(["needs", "deep"]);
+    });
+
+    // What lets a long roster be placed a family at a time (the daemon's archive).
+    it("places a card as it stands among the whole roster from the cards its kin's names reach, and those alone", () => {
+        const run = (id: string, at: number, over: Partial<PlacedAgent> = {}) => agent(id, { origin: { automationId: "nightly" }, updatedAt: at, ...over });
+        const asks = { status: "awaiting", attention: { ...NO_ATTENTION, question: true } } as const;
+        const roster = [
+            agent("p", { status: "running" }),
+            child("c", "p", { status: "running" }),
+            child("cc", "c", asks),
+            // A review the parent opened on its child's child: the parent supervises it.
+            child("review", "cc", { ...stopped, fresh: { of: "cc", by: "p" } }),
+            child("orphan", "elsewhere", asks),
+            child("sibling", "elsewhere"),
+            // Runs of one automation ride the latest, and what each started rides with it.
+            run("run1", 1, stopped),
+            run("run2", 3),
+            child("run1-child", "run1", asks),
+            agent("a-nightly-9", { updatedAt: 2 }),
+            agent("job1", { extension: { id: "acme.fixer", job: "fix" }, updatedAt: 1 }),
+            agent("job2", { extension: { id: "acme.fixer", job: "fix" }, updatedAt: 2 }),
+            agent("job3", { extension: { id: "acme.fixer", job: "scan" } }),
+            agent("alone", asks),
+            // Records naming each other as parents.
+            child("ring1", "ring2"),
+            child("ring2", "ring1"),
+        ];
+        const familyOf = (first: PlacedAgent): PlacedAgent[] => {
+            const names = new Set([first.id, ...kinOf(first)]);
+            const reached = (one: PlacedAgent) => [one.id, ...kinOf(one)].some((name) => names.has(name));
+            for (let size = 0; size !== names.size; ) {
+                size = names.size;
+                roster.filter(reached).forEach((one) => [one.id, ...kinOf(one)].forEach((name) => names.add(name)));
+            }
+            return roster.filter(reached);
+        };
+        const places = placesOf(roster);
+        expect(roster.map((one) => placesOf(familyOf(one)).get(one.id))).toEqual(roster.map((one) => places.get(one.id)));
+        const families = new Set(roster.map((one) => familyOf(one).map(({ id }) => id).join(" ")));
+        expect([...families]).toEqual(["p c cc review", "orphan sibling", "run1 run2 run1-child a-nightly-9", "job1 job2", "job3", "alone", "ring1 ring2"]);
     });
 
     // A spawned child's land goes into its parent's checkout, so no card asks the owner for it (2026-12-22); one the owner

@@ -9,7 +9,7 @@ import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog"
 import { FILED_QUOTES, matchOf, searchTermOf } from "@intentic/sandbox-contract/schemas/agent-search";
 import { newRowId } from "@intentic/sandbox-contract/ids/row-ids";
 import { implement, ORPCError } from "@orpc/server";
-import { archivedCards } from "./archived-cards.js";
+import { createArchiveReads } from "./archived-cards.js";
 import { withBaseText } from "../agent/prompt/prompt-disclosure.js";
 import { opt } from "../opt.js";
 import { transcriptPageAnswer } from "./transcript-page-answer.js";
@@ -104,6 +104,7 @@ export const createAgentsRoutes = (services: Services) => {
     // Every tab and panel showing a conversation asks for its review at once; one reading under way serves them all.
     const reviewsUnderway = new Map<string, Promise<AgentChanges>>();
     const reader = createReviewReader(services);
+    const archiveFor = createArchiveReads(services);
     // A conflict fix pressed mid-turn, asked by the sandbox once the turn ends (land/settle/queued-fixes.ts).
     const queuedFixes = createAgentQueuedFixes(services);
     const notRunning = (id: string): void => {
@@ -145,11 +146,8 @@ export const createAgentsRoutes = (services: Services) => {
             const held = caller.tier === "guest" ? [] : (await services.heldWakes.list()).filter((wake) => reads(wake.conversationId));
             return { agents, rev: services.agents.revision(), held };
         }),
-        // Off `list` by construction, pulled on demand since /events never carries it; newest-archived first (listArchived).
-        archived: i.archived.handler(async ({ context }) => ({
-            agents: await archivedCards(services.agents, context.actor.reach),
-            rev: services.agents.revision(),
-        })),
+        // Off `list` by construction, pulled on demand since /events never carries it; newest-archived first.
+        archived: i.archived.handler(async ({ input, context }) => archiveFor(context.actor.reach, input)),
         // Answers over the live roster and the archive, since the board hides finished/archived agents from the live
         // list. Matches the title or either side's said lines; a title hit carries no snippet.
         search: i.search.handler(async ({ input, context, signal }) => {

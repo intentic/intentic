@@ -14,6 +14,8 @@ export type AutoApproveSource = Pick<Grants, "read" | "onChange">;
 export interface AutoApproveMarks {
     // Where the mark reaches this conversation from, as last read.
     readonly of: (entry: Pick<PersistedAgent, "id">) => AutoApproveMark;
+    // Whether any mark stands at all; none is the ordinary sandbox.
+    readonly any: () => boolean;
     // Reads them now, and again on every write.
     readonly follow: () => Promise<void>;
     // Reads them again now, for a write whose answer must carry the cards as they read after it.
@@ -44,6 +46,7 @@ export const autoApproveMarks = (
     };
     return {
         of: (entry) => (marked.size === 0 ? undefined : autoApproveOf((id) => marked.has(id), parentOf, entry.id)),
+        any: () => marked.size > 0,
         follow: async () => {
             await reload();
             source?.onChange(() => void reload());

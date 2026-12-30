@@ -35,11 +35,18 @@ export interface Reach {
     readonly name?: string;
 }
 
+/**
+ * What of a reach decides which conversations somebody is shown and how each card reads to them (fleet-scope.ts
+ * `framedSummary`). The framing takes no more than this, so two readers alike in it are shown the very same cards, which is
+ * what lets the archive be kept once for both (conversations/archived-cards.ts).
+ */
+export type Viewer = Pick<Reach, "tier" | "agents" | "areas" | "email">;
+
 /** The whole sandbox, held by no person in particular: what the owner's own tools reach. */
 export const OWNER_REACH: Reach = { tier: "owner" };
 
 /** Whether this is the owner's own tool rather than the owner: shown everything, and nobody's own answers apart. */
-export const isOwnersTool = (reach: Reach): boolean => reach.tier === "owner" && reach.email === undefined;
+export const isOwnersTool = (reach: Pick<Reach, "tier" | "email">): boolean => reach.tier === "owner" && reach.email === undefined;
 
 // What acts with the owner's reach because the owner runs it: a sandbox nobody signs in to, a repository's panel, the
 // agent's own CLIs, an extension (each held to its declared routes, grants.ts), a computer syncing its files.

@@ -172,6 +172,24 @@ export const placesOf = (agents: readonly PlacedAgent[]): ReadonlyMap<string, Bo
     );
 };
 
+/**
+ * What joins a card to the ones its place is read off, besides its own id: its parent's id, its supervisor's, and the
+ * stack its run is in, for a run nobody started. A place follows from the cards these names join, however far that goes,
+ * and from no others: placed on their own they are placed as they are among the whole roster. So a roster too long to
+ * place whole at every change (the daemon's archive) is placed one family at a time.
+ */
+export const kinOf = (agent: PlacedAgent): readonly string[] => {
+    const parent = parentOf(agent.startedBy);
+    const supervisor = supervisorIdOf(agent);
+    const stack = parent === undefined ? runStackOf(agent) : undefined;
+    return [
+        ...(parent === undefined ? [] : [parent]),
+        ...(supervisor === undefined || supervisor === parent ? [] : [supervisor]),
+        // No conversation's id holds the character this starts with.
+        ...(stack === undefined ? [] : [`\u0000stack\u0000${stack}`]),
+    ];
+};
+
 // The conversations one rides under, nearest first. Stops at an id already met: a press on one of a ring of records can
 // leave the others' said places closing it.
 const ridesUp = (places: ReadonlyMap<string, BoardPlace>, id: string): readonly string[] => {

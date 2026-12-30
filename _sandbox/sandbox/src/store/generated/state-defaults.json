@@ -317,25 +317,25 @@
     "folders": [
       {
         "value": {},
-        "since": "unreleased"
+        "since": "v1.493.0"
       }
     ],
     "mixed": [
       {
         "value": [],
-        "since": "unreleased"
+        "since": "v1.493.0"
       }
     ],
     "on": [
       {
         "value": false,
-        "since": "unreleased"
+        "since": "v1.493.0"
       }
     ],
     "rules": [
       {
         "value": [],
-        "since": "unreleased"
+        "since": "v1.493.0"
       }
     ]
   },

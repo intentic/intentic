@@ -2,6 +2,7 @@ import type { AgentChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import { observeLandFailure } from "../agent-status/landFailureTelemetry";
 import { turnFailureTelemetry } from "../agent-status/turnFailureTelemetry";
 import { invalidatePushedQueries } from "../../lib/pushInvalidation";
+import { archiveAfter } from "@intentic/sandbox-contract/models/archive-copy";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { AutomationApproval } from "@intentic/sandbox-contract/schemas/automations";
 import { sandboxRef, sandboxScopeGuard, sandboxShallowRef, sandboxValue } from "@intentic/extension-api";
@@ -519,13 +520,22 @@ export const releaseHeld = async (id: string, verb: `approve` | `reject`): Promi
 // joining the outgoing sandbox's read would hand this one that daemon's archive.
 const archiveInFlight = sandboxValue<Promise<void> | undefined>(() => undefined);
 
+// The archive as the daemon last answered it, and the tag it named that copy by. The next read says which copy is held
+// and is answered what changed in it, laid over these very cards, so one that did not change stays the same object to
+// everything drawn from it. Kept apart from `filed`, which a press here moves before the daemon has answered.
+const archiveCopy = sandboxValue<{ readonly tag?: string | undefined; readonly agents: readonly FleetAgent[] }>(() => ({ agents: [] }));
+
+// Widened to FleetAgent here: nothing archived is unread; an open entry gets its live fields from `fleet` instead.
+const asFiled = (agent: AgentSummary): FleetAgent => Object.assign(agent, { open: false, unread: false, unsent: false });
+
 export const loadArchived = async (): Promise<void> => {
     const current = sandboxScopeGuard();
     archiveInFlight.value ??= (async () => {
         archiveLoading.value = true;
-        let agents: ProcedureOutput<`agents.archived`>[`agents`];
+        const copy = archiveCopy.value;
+        let answer: ProcedureOutput<`agents.archived`>;
         try {
-            ({ agents } = await sandboxRpc.agents.archived());
+            answer = await sandboxRpc.agents.archived(copy.tag === undefined ? undefined : { since: copy.tag });
         } catch (error) {
             // Leave whatever was listed last, and say why: an empty archive view would claim nothing was ever filed.
             if (current()) {
@@ -542,8 +552,11 @@ export const loadArchived = async (): Promise<void> => {
             return;
         }
         archiveFailure.value = undefined;
-        // Widened to FleetAgent here: nothing archived is unread; an open entry gets its live fields from `fleet` instead.
-        archived.value = agents.map((agent) => Object.assign(agent, { open: false, unread: false, unsent: false }));
+        const agents = archiveAfter(copy.agents, { ...answer, agents: answer.agents.map(asFiled) });
+        archiveCopy.value = { tag: answer.tag, agents };
+        if (!sameEntries(filed.value, agents)) {
+            archived.value = [...agents];
+        }
     })();
     await archiveInFlight.value;
 };

@@ -24,6 +24,28 @@ export const AgentsListSchema = z.object({
 });
 export type AgentsList = z.infer<typeof AgentsListSchema>;
 
+// The archive read (`agents.archived`), which only grows: a reader that holds a copy names it and is sent what moved
+// since, and one that wants only the ids is sent those. An older daemon reads neither word and answers whole.
+export const AgentsArchivedQuerySchema = z.object({
+    since: z
+        .string()
+        .max(200)
+        .optional()
+        .describe("The `tag` of the copy you hold. The answer is then only what changed since it, or everything when the sandbox no longer knows that copy."),
+    only: z.enum(["ids"]).optional().describe("`ids` leaves the cards out and answers `ids` instead, for a reader that only asks which conversations are put away."),
+});
+export type AgentsArchivedQuery = z.infer<typeof AgentsArchivedQuerySchema>;
+export const AgentsArchiveSchema = AgentsListSchema.extend({
+    tag: z.string().optional().describe("Names this copy of the archive, as you are shown it. Send it back as `since` on the next read. Absent from a sandbox older than it."),
+    since: z
+        .string()
+        .optional()
+        .describe("Set when `agents` holds only the cards that changed or arrived since the copy of this `tag`, which is the one you named. Absent, `agents` is the whole archive."),
+    gone: z.array(z.string()).optional().describe("With `since`: the conversations of that copy which are no longer in the archive you are shown."),
+    ids: z.array(z.string()).optional().describe("The conversations put away, when only their ids were asked for."),
+});
+export type AgentsArchive = z.infer<typeof AgentsArchiveSchema>;
+
 // What the fleet owes its owner, counted by the board's own rules (models/board/places.ts `fleetAttention`): what the
 // desktop app's status bar and `ic sandbox attention` read over the loopback port, so neither has to fetch the whole
 // roster and fold it the way the board does.

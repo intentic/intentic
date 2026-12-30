@@ -22,7 +22,8 @@ export type RosterCard = MarkedSummary & {
 /** What a roster says of one card's place. */
 export type CardPlacing = Pick<RosterCard, "board" | "askedOn">;
 
-const same = (a: BoardPlace, b: BoardPlace | undefined): boolean => a.lane === b?.lane && a.why === b.why && a.rides?.under === b.rides?.under && a.rides?.asks === b.rides?.asks;
+/** Whether two readings of one card's place say the same. */
+export const samePlace = (a: BoardPlace, b: BoardPlace | undefined): boolean => a.lane === b?.lane && a.why === b.why && a.rides?.under === b.rides?.under && a.rides?.asks === b.rides?.asks;
 
 const peopleOf = ({ owner, startedBy, participants, notify, tellWhenDone }: AudienceFacts): AudienceFacts => ({ owner, startedBy, participants, notify, tellWhenDone });
 
@@ -37,7 +38,7 @@ const placing = (cards: readonly RosterCard[]): ((card: RosterCard) => CardPlaci
     };
 };
 
-/** A roster with each card's place on it: the live one, or the archive's. */
+/** The live roster with each card's place on it; the archive is placed a family at a time (conversations/archive-view.ts). */
 export const placedRoster = (cards: readonly RosterCard[]): RosterCard[] => {
     const placeOf = placing(cards);
     return cards.map((card) => ({ ...card, ...placeOf(card) }));
@@ -53,6 +54,6 @@ export const placedAmong = (held: ReadonlyMap<string, RosterCard>, moved: readon
     const placeOf = placing(roster);
     return roster.flatMap((card) => {
         const placed = placeOf(card);
-        return placed.board === undefined || same(placed.board, card.board) ? [] : [{ ...card, ...placed }];
+        return placed.board === undefined || samePlace(placed.board, card.board) ? [] : [{ ...card, ...placed }];
     });
 };

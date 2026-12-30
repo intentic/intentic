@@ -3,7 +3,7 @@ import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { Seal, SealAsk, SealGrant, SealOpen, SealPerson, SealVia, SealView } from "@intentic/sandbox-contract/schemas/seal";
 import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
 import { opt } from "../opt.js";
-import type { Reach } from "./actor.js";
+import type { Reach, Viewer } from "./actor.js";
 import { sameEmail as same } from "./members/member-caller.js";
 
 /* WHO READS A PRIVATE CONVERSATION (schemas/seal.ts), as one rule for every door: the board, every route that hands out a
@@ -121,7 +121,7 @@ const asPerson = (person: SealPerson): SealPerson => ({ email: person.email, ...
  * it, and the one thing the caller can do about it. The owner may open it without asking; whoever could be the second
  * person sees the opening waiting on them, with its reason, since that is what they are asked to judge.
  */
-export const sealedCard = (summary: AgentSummary, caller: Reach): AgentSummary => {
+export const sealedCard = (summary: AgentSummary, caller: Viewer): AgentSummary => {
     const seal: SealHold = summary.seal ?? {};
     const pending = pendingOpen(seal);
     // Only a person opens one, agrees to an opening or asks for one: a program is offered none of it.

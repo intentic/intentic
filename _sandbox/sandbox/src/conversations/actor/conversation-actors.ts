@@ -79,6 +79,8 @@ export interface ConversationActors {
     readonly observe: (listener: ConversationObserver) => () => void;
     // The actor's state, or undefined for a conversation this daemon has not heard from.
     readonly state: (conversationId: string) => ConversationState | undefined;
+    // Every conversation with a state, so with anything held beside it either.
+    readonly heardFrom: () => Iterable<string>;
     // What waits for the conversation's next turn, read back from its entry by the first ask after a restart.
     readonly queued: (conversationId: string) => TurnQueue;
     readonly running: (conversationId: string) => boolean;
@@ -370,6 +372,7 @@ export const createConversationActors = (books: ConversationBooks): Conversation
         send,
         observe: observing.observe,
         state: (id) => actors.get(id)?.state,
+        heardFrom: () => actors.keys(),
         queued: queuedIn(actors, books, actorOf),
         running,
         picked: books.picked,
