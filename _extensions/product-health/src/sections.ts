@@ -1,7 +1,7 @@
 import { formatCount, formatDate, timeAgo } from "@intentic/extension-ui/format";
 import { fixStanceWords } from "@intentic/extension-ui/tone";
 import { t } from "./i18n.js";
-import { clearing, isSnoozed, owedOf, stillFound } from "./owed";
+import { clearing, isSnoozed, owedOf, settled, stillFound } from "./owed";
 import type { Finding, FindingAgent } from "./wire";
 
 /* HOW THE VIEW READS THE SNAPSHOT: which section a finding sits in, in the order they owe a decision, and the one line
@@ -69,24 +69,36 @@ const describers = {
 // Once a fix is in, the line says what takes the finding away in place of what PostHog measured before it.
 const leavesOf = (finding: Finding, now: number): string | undefined => {
     if (clearing(finding, now)) {
+        const by = finding.agent?.clears?.by;
+        if (by !== undefined) {
+            return t(`describe.clearsBy`, { when: formatDate(by) });
+        }
         return finding.source === `alert` ? t(`describe.clearsAlert`) : t(`describe.clearsHealth`);
     }
     return owedOf(finding, now) === `landed` ? t(`describe.markFixed`) : undefined;
 };
 
-/** When the fix that line is about landed; undefined while the line is PostHog's own. */
-export const landedAtOf = (finding: Finding, now: number): number | undefined => (leavesOf(finding, now) === undefined ? undefined : finding.agent?.landedAt);
+/** Since when the fix that line is about is in; undefined while the line is PostHog's own. */
+export const settledAtOf = (finding: Finding, now: number): number | undefined => (leavesOf(finding, now) === undefined ? undefined : settled(finding)?.since);
 
-/** The agent's chip: its stance, but for a step it left the owner and for a landed fix that did not hold. */
+/** The agent's chip: its stance, but for a step it left the owner, for word that nothing is left to do, and for a fix that did
+ *  not hold. */
 export const agentSaid = (finding: Finding, now: number): { readonly stance: FindingAgent["stance"]; readonly label: string; readonly hint: string } | undefined => {
     const { agent } = finding;
     if (agent === undefined) {
         return undefined;
     }
     if (stillFound(finding, now)) {
-        return { stance: `ended`, label: t(`describe.stillFound`), hint: t(`describe.stillFoundHint`, { when: timeAgo(agent.landedAt ?? 0, { now }) }) };
+        const when = timeAgo(settled(finding)?.since ?? 0, { now });
+        return { stance: `ended`, label: t(`describe.stillFound`), hint: agent.stance === `landed` ? t(`describe.stillFoundHint`, { when }) : t(`describe.didNotClear`, { when }) };
     }
-    return { stance: agent.ownerStep === undefined ? agent.stance : `needs-you`, ...fixStanceWords(agent) };
+    if (agent.stance !== `ended` && agent.stance !== `landed`) {
+        return { stance: agent.stance, ...fixStanceWords(agent) };
+    }
+    if (agent.ownerStep !== undefined) {
+        return { stance: `needs-you`, label: t(`section.step`), hint: `` };
+    }
+    return agent.stance === `ended` && settled(finding) !== undefined ? { stance: `waiting`, label: t(`describe.nothingToDo`), hint: `` } : { stance: agent.stance, ...fixStanceWords(agent) };
 };
 
 export const descriptionOf = (finding: Finding, now: number, otherConnection: boolean): string =>

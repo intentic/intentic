@@ -1,5 +1,6 @@
 import type { ServerDocument } from "@intentic/extension-api";
-import { fnvDigest } from "@intentic/sandbox-contract/ids/conversation-ids";
+import { fixAttemptOf, fnvDigest } from "@intentic/sandbox-contract/ids/conversation-ids";
+import { closingsOfSteps, type KeptFixClosing, KeptFixClosingSchema } from "@intentic/sandbox-contract/state/fix-closing";
 import { z } from "zod";
 import { SeveritySchema } from "../wire.js";
 import type { FeedProblem } from "./feeds.js";
@@ -29,21 +30,31 @@ const StandingSchema = z.object({
     okSince: z.number().optional(),
 });
 
-export const StateSchema = z.object({
-    watches: z.record(z.string(), StandingSchema).default({}),
-    open: z.array(OpenSchema).default([]),
-    // Put out of sight by the owner, by problem.
-    hidden: z.array(z.string()).default([]),
-    // The `Owner step:` line an agent's last turn ended on, by conversation.
-    ownerSteps: z.record(z.string(), z.string()).default({}),
-});
+const BeforeSchema = z.object({ conversationId: z.string(), closedAt: z.number(), closing: KeptFixClosingSchema });
+export type Before = z.infer<typeof BeforeSchema>;
+
+export const StateSchema = z
+    .object({
+        watches: z.record(z.string(), StandingSchema).default({}),
+        open: z.array(OpenSchema).default([]),
+        // Put out of sight by the owner, by problem.
+        hidden: z.array(z.string()).default([]),
+        // What an agent's last turn came to, by conversation.
+        closings: z.record(z.string(), KeptFixClosingSchema).default({}),
+        // What the last agent on a problem that has closed came to, by what went wrong (`matterOf`): the same thing going
+        // wrong again starts from it.
+        before: z.record(z.string(), BeforeSchema).default({}),
+        // Until 2026-12-30 the step alone was kept.
+        ownerSteps: z.record(z.string(), z.string()).default({}),
+    })
+    .transform(({ ownerSteps, ...state }) => ({ ...state, closings: { ...closingsOfSteps(ownerSteps), ...state.closings } }));
 export type State = z.infer<typeof StateSchema>;
 export type StateDocument = ServerDocument<State>;
 
 export const STATE_FILE = `state.json`;
 export const stateOptions = {
     parse: (raw: Parameters<typeof StateSchema.safeParse>[0]): State | undefined => StateSchema.safeParse(raw).data,
-    fallback: (): State => ({ watches: {}, open: [], hidden: [], ownerSteps: {} }),
+    fallback: (): State => ({ watches: {}, open: [], hidden: [], closings: {}, before: {} }),
 };
 
 /** Something watched, as far as a read of it is judged. */
@@ -105,6 +116,32 @@ const listed = (state: State, { watched, problems }: Reading, now: number): read
           });
 };
 
+/** What went wrong, whichever time it is: a check, or one thing a feed tells. */
+const matterOf = ({ watch, told }: Open): string => (told === undefined ? watch : `${watch}\n${told}`);
+export const beforeOf = (state: State, open: Open): Before | undefined => state.before[matterOf(open)];
+
+/** What each agent on this occurrence came to, the first one first. */
+export const closingsOn = (state: State, id: string): { readonly conversationId: string; readonly closing: KeptFixClosing }[] =>
+    Object.entries(state.closings)
+        .flatMap(([conversationId, closing]) => {
+            const attempt = fixAttemptOf(id, conversationId);
+            return attempt === undefined ? [] : [{ attempt, conversationId, closing }];
+        })
+        .toSorted((left, right) => left.attempt - right.attempt)
+        .map(({ conversationId, closing }) => ({ conversationId, closing }));
+
+const BEFORE_KEPT_MS = 31 * 24 * 60 * 60_000;
+
+// A problem that closes leaves what its last agent came to; one nobody was on leaves what stood before it.
+const rememberedOf = (state: State, ids: ReadonlySet<string>, live: ReadonlySet<string>, now: number): State["before"] => {
+    const closed = state.open.flatMap((open) => {
+        const last = ids.has(open.id) ? undefined : closingsOn(state, open.id).at(-1);
+        return last === undefined ? [] : [[matterOf(open), { ...last, closedAt: now }] as const];
+    });
+    const watchOf = (matter: string): string => matter.split(`\n`)[0] ?? matter;
+    return Object.fromEntries([...Object.entries(state.before), ...closed].filter(([matter, { closedAt }]) => live.has(watchOf(matter)) && now - closedAt < BEFORE_KEPT_MS));
+};
+
 /** The state after a round. `live` is every watch there is: what is no longer watched leaves with its problems. */
 export const after = (state: State, readings: readonly Reading[], live: ReadonlySet<string>, now: number): State => {
     const watches = Object.fromEntries(Object.entries(state.watches).filter(([key]) => live.has(key)));
@@ -121,6 +158,7 @@ export const after = (state: State, readings: readonly Reading[], live: Readonly
         watches,
         open,
         hidden: state.hidden.filter((id) => ids.has(id)),
-        ownerSteps: Object.fromEntries(Object.entries(state.ownerSteps).filter(([conversationId]) => standing(conversationId))),
+        closings: Object.fromEntries(Object.entries(state.closings).filter(([conversationId]) => standing(conversationId))),
+        before: rememberedOf(state, ids, live, now),
     };
 };

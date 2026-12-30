@@ -5,13 +5,20 @@
     },
     "row": {
         "fix": "Investigar",
+        "doStep": "Que lo haga un agente",
         "starting": "Asignando un agente",
         "hide": "Ocultar hasta que vuelva a pasar",
         "show": "Dejar de ocultar",
         "openAddress": "Abrir dirección",
         "ownerStep": "Tu paso",
+        "lastTime": "Última vez",
+        "stepBefore": "Paso de la última vez",
+        "stepBeforeHint": "Esto ya falló antes, y el agente que lo vio dejó este paso {when}.",
+        "nothingToDo": "Nada que hacer",
         "stillFailing": "Sigue fallando",
         "stillFailingHint": "Su arreglo se integró {when} y esto se sigue notificando. Publícalo si aún no está en producción, o vuelve a investigarlo.",
+        "didNotClear": "Un agente dijo {when} que esto desaparecería solo, y se sigue notificando.",
+        "clearsBy": "debería desaparecer antes del {when}",
         "clears": {
             "check": "desaparece cuando la comprobación pase",
             "feed": "desaparece cuando deje de notificarse"

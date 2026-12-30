@@ -18922,7 +18922,7 @@
         "move": {
             "you": "Du bist dran",
             "agent": "Ein Agent ist dran",
-            "clearing": "Fix ist drin, wartet auf Entwarnung",
+            "clearing": "Wartet auf Entwarnung",
             "others": "Wartet auf andere"
         },
         "badge": {

@@ -1,4 +1,5 @@
 import { AgentRunPickSchema } from "@intentic/sandbox-contract/schemas/agent";
+import { fixCameToShape } from "@intentic/sandbox-contract/state/fix-closing";
 import { z } from "zod";
 
 /* THE WIRE BETWEEN THE TWO HALVES. The backend (src/server) reads PostHog and answers these shapes at /x/<id>/…; the
@@ -51,8 +52,7 @@ const FindingAgentSchema = z.object({
     said: z.string().optional(),
     failure: z.string().optional(),
     files: z.number().optional(),
-    // The line its last turn opened its closing message with, when no commit fixes it: the owner's step.
-    ownerStep: z.string().optional(),
+    ...fixCameToShape,
     // When its fix landed, while that is its last word.
     landedAt: z.number().optional(),
 });
@@ -138,6 +138,8 @@ export const FixRequestSchema = z.object({
     // A spent allowance's reopen, as the button that was pressed said it would book the run.
     sendAt: z.number().optional(),
     sendAtReopen: z.boolean().optional(),
+    // The owner's yes to the step an agent left them, in the words they read: this agent takes it.
+    step: z.string().optional(),
 });
 export type FixRequest = z.infer<typeof FixRequestSchema>;
 

@@ -18922,7 +18922,7 @@
         "move": {
             "you": "Te toca",
             "agent": "Un agente se ocupa",
-            "clearing": "Arreglo integrado, a la espera de confirmarse",
+            "clearing": "A la espera de confirmarse",
             "others": "Esperando a otros"
         },
         "badge": {

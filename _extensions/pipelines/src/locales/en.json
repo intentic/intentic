@@ -168,7 +168,7 @@
         "fixAriaFacts": "Fix agent: {state}, {facts} — open the conversation",
         "afterTheStep": "Do the step first",
         "ownerStepAria": "Step for you outside the repository: {step} — open the conversation",
-        "ownerStepChip": "Step for you",
+        "ownerStepChip": "Your step",
         "ownerStepNote": "Do it, then Re-run",
         "ownerStepTitle": "No commit fixes this",
         "fixAnyway": "Fix anyway",

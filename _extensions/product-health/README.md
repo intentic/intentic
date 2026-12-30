@@ -8,7 +8,9 @@ What needs you also appears in the Inbox. The extension also carries the PostHog
 ## Rules
 
 - The PostHog card lives here because the daemon gives a connection's key only to the extension that owns its card.
-- A landed fix waits for PostHog to clear a health check (8 days) or an alert (1 day). An error stays until marked fixed.
+- A landed fix waits for PostHog to clear a health check (8 days) or an alert (1 day), and so does one an agent found
+  already in, until the day it named. An error stays until marked fixed.
+- A step only you can take is shown whole, with why. **Have agent do it** is a maintainer's yes to that step and nothing else.
 - Nothing writes to PostHog by itself. Marking fixed, dismissing, snoozing and claiming are presses.
 - Error messages and frames come from users' browsers. The brief fences them off from the agent's instructions.
 - A PostHog Inbox report never starts an agent by itself, because starting claims it in PostHog.
@@ -23,6 +25,7 @@ What needs you also appears in the Inbox. The extension also carries the PostHog
 - [src/server/problems.ts](src/server/problems.ts): which findings start an agent by themselves.
 - [src/server/brief.ts](src/server/brief.ts): what an agent is told.
 - [src/owed.ts](src/owed.ts): what waits for you.
+- [fix-closing.ts](../../_shared/sandbox-contract/src/state/fix-closing.ts): how an agent's last message is read.
 
 ## Commands
 

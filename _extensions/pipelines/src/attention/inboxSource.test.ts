@@ -36,6 +36,13 @@ it(`offers no second press where an agent works, or its fix has landed`, () => {
     expect(findings({ runs: [failed] }, [fixer(`landed`)])).toMatchObject([{ move: `you`, severity: `info`, fix: undefined }]);
 });
 
+it(`says a step outside the repository whole under the row`, () => {
+    const stopped = fixer(`idle`);
+    expect(findings({ runs: [failed], ownerSteps: [{ conversationId: stopped.id, step: "Rotate `DEPLOY_KEY`.", at: 1 }] }, [stopped])).toMatchObject([
+        { move: `you`, outcome: { step: `Rotate DEPLOY_KEY.` }, agent: { stance: `needs-you`, label: `Your step` } },
+    ]);
+});
+
 // 2026-12-22: main's Mobile run found no macOS runner twice, and the row offered an agent the press would have refused.
 it(`leaves a run the CI runners failed to its next re-run, and to the reader without a Fix once none is left`, () => {
     const failedByRunners = (retryAt?: number) =>

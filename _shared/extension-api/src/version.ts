@@ -438,4 +438,7 @@
 // under a heading of its own, with `owes` naming what takes it away, and `done` with `InboxSource.done` draws the press that
 // takes away one that does not leave by itself. Additive: an older host ignores both and files the finding by its `move`,
 // so neither needs a higher `engines.intentic` floor. The recorded surface is unchanged.
-export const extensionApiVersion = "2.105.0";
+// 2.106.0 (2026-12-30) says why a finding is still in the Inbox after an agent was on it: `outcome` on an `InboxFinding` is
+// the step the agent left the reader and its reason, drawn whole under the row. Additive: an older host ignores it and draws
+// `owes`, so it needs no higher `engines.intentic` floor. The recorded surface is unchanged.
+export const extensionApiVersion = "2.106.0";

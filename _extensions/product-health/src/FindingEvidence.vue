@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import { appLink, formatCount, formatDateTime, InfoTable, Markdown, Notice } from "@intentic/extension-ui";
+import { fixOutcomeOf } from "@intentic/sandbox-contract/state/fix-closing";
 import { computed } from "vue";
 import { host } from "./host";
 import { t } from "./i18n.js";
 import type { CodeLink, Finding } from "./wire";
 
-// What opens under a row: what PostHog measured, where it points in the workspace, PostHog's own guidance, and, set
+// What opens under a row: what the agent on it came to, what PostHog measured, where it points in the workspace, PostHog's own guidance, and, set
 // apart, what came from users' browsers. Deciding whether a finding deserves an agent means reading this, and a decision
 // that needs a navigation is one people make from the title alone.
 
 const { finding } = defineProps<{ finding: Finding }>();
 
 const api = host();
+
+const outcome = computed(() => fixOutcomeOf(finding.agent));
 
 const measured = computed<string[][]>(() => {
     const impact = finding.impact;
@@ -39,6 +42,7 @@ const evidence = computed(() => Object.entries(finding.untrusted));
         <Notice v-if="finding.agent?.ownerStep" tone="warning" :title="t(`evidence.ownerStep`)">
             <span class="whitespace-pre-wrap break-words">{{ finding.agent.ownerStep }}</span>
         </Notice>
+        <p v-if="outcome?.why" class="text-sm break-words">{{ outcome.why }}</p>
 
         <section v-if="measured.length > 0" class="flex flex-col gap-1">
             <h4 class="text-xs font-medium text-muted">{{ t(`evidence.measured`) }}</h4>

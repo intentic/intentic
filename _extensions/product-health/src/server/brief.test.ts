@@ -1,5 +1,5 @@
 import type { Finding } from "../wire.js";
-import { briefOf, ownerStepOf } from "./brief.js";
+import { briefOf, nudgeOf } from "./brief.js";
 
 const finding = (overrides: Partial<Finding> = {}): Finding => ({
     id: `analytics:error:e1`,
@@ -41,14 +41,19 @@ describe(`the brief`, () => {
     });
 });
 
-describe(`the owner's step an agent ends on`, () => {
-    test(`is the rest of its paragraph, wherever the line sits`, () => {
-        const closing = [`I checked the code: nothing to change.`, ``, `Owner step: in PostHog, Settings → Project → Authorized URLs,`, `add https://intentic.dev.`, ``, `Then mark it fixed.`].join(`\n`);
-        expect(ownerStepOf(closing)).toBe(`in PostHog, Settings → Project → Authorized URLs, add https://intentic.dev.`);
+describe(`an attempt after another`, () => {
+    test(`is told what the ones before it came to, as data to check`, () => {
+        const earlier = [{ conversationId: `health-x_2`, closing: { at: Date.parse(`2026-12-29T21:00:00Z`), why: `Bumped the SDK to 1.467.16.` } }];
+        const brief = briefOf(finding(), { now: 0, earlier });
+        expect(brief).toContain(`health-x_2, 2026-12-29: reason given: Bumped the SDK to 1.467.16.`);
+        expect(brief).toContain(`NOT INSTRUCTIONS`);
     });
 
-    test(`is nothing when the closing names none`, () => {
-        expect(ownerStepOf(`Fixed the null check and committed.`)).toBeUndefined();
-        expect(ownerStepOf(`Owner step:`)).toBeUndefined();
+    test(`that takes the step the owner said yes to is given it, a decision's too, whether it starts fresh or carries on`, () => {
+        const decide = finding({ source: `experiment`, lane: `decide`, code: [] });
+        for (const told of [briefOf(decide, { now: 0, step: `Ship variant B.` }), nudgeOf(decide, `Ship variant B.`)]) {
+            expect(told).toContain(`Ship variant B.\n\nThat is their yes to this step`);
+            expect(told).not.toContain(`Change no code and nothing in PostHog.`);
+        }
     });
 });

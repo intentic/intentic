@@ -24,7 +24,7 @@
         "waiting": "Te espera",
         "step": "Tu paso",
         "working": "En arreglo",
-        "clearing": "Arreglo integrado, a la espera de confirmarse",
+        "clearing": "A la espera de confirmarse",
         "decide": "Por decidir",
         "setup": "Consejos de configuración",
         "watch": "En observación",
@@ -63,10 +63,14 @@
         "clearsAlert": "desaparece cuando la alerta deje de saltar",
         "markFixed": "márcalo como arreglado cuando esté en producción",
         "stillFound": "Sigue ocurriendo",
-        "stillFoundHint": "Su arreglo se integró {when} y PostHog lo sigue viendo. Publícalo si aún no está en producción, o asigna otro agente."
+        "stillFoundHint": "Su arreglo se integró {when} y PostHog lo sigue viendo. Publícalo si aún no está en producción, o asigna otro agente.",
+        "clearsBy": "debería desaparecer antes del {when}",
+        "didNotClear": "Un agente dijo {when} que esto ya estaba arreglado, y PostHog lo sigue viendo.",
+        "nothingToDo": "Nada que hacer"
     },
     "row": {
         "fix": "Arreglar con agente",
+        "doStep": "Que lo haga un agente",
         "decide": "Preguntar a un agente",
         "setupFix": "Configurar con agente",
         "resolve": "Marcar arreglado",

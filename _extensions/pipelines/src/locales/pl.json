@@ -168,7 +168,7 @@
         "fixAriaFacts": "Agent naprawy: {state}, {facts} — otwórz rozmowę",
         "afterTheStep": "Najpierw wykonaj krok",
         "ownerStepAria": "Krok dla Ciebie poza repozytorium: {step} — otwórz rozmowę",
-        "ownerStepChip": "Krok dla Ciebie",
+        "ownerStepChip": "Twój krok",
         "ownerStepNote": "Zrób to, potem uruchom ponownie",
         "ownerStepTitle": "Żaden commit tego nie naprawi",
         "fixAnyway": "Napraw mimo to",

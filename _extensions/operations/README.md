@@ -32,7 +32,11 @@ A problem feed is a card on the Connections page. [Its skill](skills/problem-fee
 - What a service answers is fenced in the brief as data.
 - When none of several hosts answers, this sandbox is offline, and nothing is reported.
 - A feed that cannot be read keeps its problems open.
-- A landed fix has a day to clear its problem and asks nobody meanwhile. After that the problem is yours again.
+- A landed fix has a day to clear its problem and asks nobody meanwhile. After that the problem is yours again. An agent
+  that finds nothing left to do ends on `Clears by itself: <day>, <why>`, and the problem waits until that day.
+- A step only you can take (`Owner step: …`) is shown whole, with why. **Have agent do it** is a maintainer's yes to that
+  step and nothing else.
+- What went wrong before opens with the step it was left with then, for a month.
 
 ## Key files
 
@@ -40,6 +44,7 @@ A problem feed is a card on the Connections page. [Its skill](skills/problem-fee
 - [src/server/watches.ts](src/server/watches.ts): one round of reading.
 - [src/server/brief.ts](src/server/brief.ts): what an agent is told.
 - [src/owed.ts](src/owed.ts): whose move it is.
+- [fix-closing.ts](../../_shared/sandbox-contract/src/state/fix-closing.ts): how an agent's last message is read.
 
 ## Commands
 

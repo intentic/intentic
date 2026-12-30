@@ -20,7 +20,18 @@ interface DemoProblem {
     readonly url?: string;
     readonly since: number;
     readonly hidden: boolean;
-    readonly agent?: { readonly conversationId: string; readonly stance: string; readonly label: string; readonly said?: string; readonly hint: string; readonly ownerStep?: string; readonly landedAt?: number };
+    readonly agent?: {
+        readonly conversationId: string;
+        readonly stance: string;
+        readonly label: string;
+        readonly said?: string;
+        readonly hint: string;
+        readonly ownerStep?: string;
+        readonly clears?: { readonly at: number; readonly by: number };
+        readonly why?: string;
+        readonly landedAt?: number;
+    };
+    readonly before?: { readonly conversationId: string; readonly step: string; readonly why?: string; readonly at: number };
 }
 
 const seed = (now: number): DemoProblem[] => [
@@ -44,7 +55,7 @@ const seed = (now: number): DemoProblem[] => [
         detail: `412 GB of 450 GB used. It grows by about 6 GB a day.`,
         since: now - 5 * HOUR,
         hidden: false,
-        agent: { conversationId: `ops-disk`, stance: `ended`, label: `Gave it back`, said: `ended`, hint: ``, ownerStep: `Delete the snapshots from before November on db-2, or give the volume 200 GB more.` },
+        agent: { conversationId: `ops-disk`, stance: `ended`, label: `Nothing changed`, said: `unchanged`, hint: ``, ownerStep: `Delete the snapshots from before November on db-2, or give the volume 200 GB more.`, why: `Nightly snapshots are kept for good since the October migration, and they now take 290 GB of the volume.` },
     },
     {
         id: `ops-backup`,
@@ -69,6 +80,43 @@ const seed = (now: number): DemoProblem[] => [
         since: now - 9 * HOUR,
         hidden: false,
         agent: { conversationId: `ops-leftovers`, stance: `landed`, label: `Fix landed`, said: `landed`, hint: ``, landedAt: now - 2 * HOUR },
+    },
+    // It went wrong last week too, and nobody has been on it this time.
+    {
+        id: `ops-website`,
+        where: `Website build`,
+        from: `check`,
+        severity: `warning`,
+        title: `Website build`,
+        detail: `buildId is 2026-12-29T20:31:04.368Z, older than the commit of 2026-12-29T22:38:24.000Z`,
+        url: `https://acme.example/build.json`,
+        since: now - 8 * HOUR,
+        hidden: false,
+        before: { conversationId: `ops-website-before`, step: `Press Run on site-publish in Apps, or Run workflow on https://github.com/acme/web/actions/workflows/site-publish.yml.`, why: `The host stopped building the website because the account's monthly build minutes ran out on December 27.`, at: now - 26 * HOUR },
+    },
+    // Its agent found it already fixed: nothing is left but for the feed to see it.
+    {
+        id: `ops-certificate`,
+        where: `warehouse`,
+        from: `feed`,
+        severity: `warning`,
+        title: `Certificate expires in 3 days`,
+        detail: `warehouse.acme.example, renewed by certbot.`,
+        since: now - 7 * HOUR,
+        hidden: false,
+        agent: { conversationId: `ops-certificate`, stance: `ended`, label: `Nothing changed`, said: `unchanged`, hint: ``, clears: { at: now - 4 * HOUR, by: now + 20 * HOUR }, why: `The renewal went through at 06:10. The warehouse reads certificates once a day, at noon.` },
+    },
+    // Its agent came back with nothing.
+    {
+        id: `ops-latency`,
+        where: `Orders API`,
+        from: `check`,
+        severity: `warning`,
+        title: `Orders API`,
+        detail: `p95 is 2140, over 800`,
+        since: now - 30 * HOUR,
+        hidden: false,
+        agent: { conversationId: `ops-latency`, stance: `ended`, label: `Nothing changed`, said: `unchanged`, hint: ``, why: `I could not reproduce it: the slow requests all come between 02:00 and 03:00, and the log for that hour is already rotated away.` },
     },
     // Its fix landed two days ago, and the check still fails.
     {

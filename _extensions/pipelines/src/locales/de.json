@@ -168,7 +168,7 @@
         "fixAriaFacts": "Reparaturagent: {state}, {facts} — Unterhaltung öffnen",
         "afterTheStep": "Erst den Schritt erledigen",
         "ownerStepAria": "Schritt für Sie außerhalb des Repositorys: {step} — Unterhaltung öffnen",
-        "ownerStepChip": "Schritt für Sie",
+        "ownerStepChip": "Ihr Schritt",
         "ownerStepNote": "Erledigen, dann neu starten",
         "ownerStepTitle": "Kein Commit behebt das",
         "fixAnyway": "Trotzdem beheben",

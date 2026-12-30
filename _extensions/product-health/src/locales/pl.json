@@ -24,7 +24,7 @@
         "waiting": "Czeka na ciebie",
         "step": "Twój krok",
         "working": "W naprawie",
-        "clearing": "Poprawka jest, czeka na potwierdzenie",
+        "clearing": "Czeka na potwierdzenie",
         "decide": "Do decyzji",
         "setup": "Porady konfiguracyjne",
         "watch": "Obserwowane",
@@ -63,10 +63,14 @@
         "clearsAlert": "zniknie, gdy alert ucichnie",
         "markFixed": "oznacz jako naprawione po wdrożeniu",
         "stillFound": "Nadal występuje",
-        "stillFoundHint": "Poprawka wylądowała {when}, a PostHog wciąż to widzi. Wdróż ją, jeśli jeszcze nie działa na produkcji, albo skieruj agenta ponownie."
+        "stillFoundHint": "Poprawka wylądowała {when}, a PostHog wciąż to widzi. Wdróż ją, jeśli jeszcze nie działa na produkcji, albo skieruj agenta ponownie.",
+        "clearsBy": "powinno zniknąć do {when}",
+        "didNotClear": "Agent napisał {when}, że to już naprawione, a PostHog wciąż to widzi.",
+        "nothingToDo": "Nic do zrobienia"
     },
     "row": {
         "fix": "Napraw z agentem",
+        "doStep": "Niech zrobi to agent",
         "decide": "Zapytaj agenta",
         "setupFix": "Skonfiguruj z agentem",
         "resolve": "Oznacz jako naprawione",

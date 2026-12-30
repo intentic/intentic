@@ -1,5 +1,8 @@
+import type { IntenticApi } from "@intentic/extension-api";
 import { extensionIdOf } from "@intentic/extension-manifest";
 import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
+import { unstubbed } from "@intentic/testing";
+import { bindHost } from "./host.js";
 import { messages } from "./i18n.js";
 import { findingOf } from "./inboxSource.js";
 import { manifest } from "./manifest.js";
@@ -22,8 +25,37 @@ it(`is the reader's until an agent works on it, and again when it stops`, () => 
     expect(findingOf(problem({ agent: agent({ stance: `ended` }) }), NOW)).toMatchObject({ move: `you`, fix: { attempt: { continuable: true } } });
 });
 
-it(`says the step an agent left for the owner, and offers no other agent for it`, () => {
-    expect(findingOf(problem({ agent: agent({ ownerStep: `Raise the limit.` }) }), NOW)).toMatchObject({ move: `you`, owes: `Raise the limit.`, agent: { stance: `needs-you` }, fix: undefined });
+const bindTier = (tier: ReturnType<IntenticApi[`sandbox`][`tier`]>) =>
+    bindHost(unstubbed<IntenticApi>(`host`, { sandbox: unstubbed<IntenticApi[`sandbox`]>(`sandbox`, { tier: () => tier }) }));
+
+it(`says the step an agent left for the owner and why, and lets a maintainer have an agent take it`, () => {
+    const left = problem({ agent: agent({ ownerStep: `Raise the limit.`, why: `It is full.` }) });
+    bindTier(`owner`);
+    expect(findingOf(left, NOW)).toMatchObject({ move: `you`, owes: `Raise the limit.`, outcome: { step: `Raise the limit.`, why: `It is full.` }, agent: { stance: `needs-you`, label: `Your step` }, fix: { label: `Have agent do it` } });
+    // An agent already at it is not asked twice.
+    expect(findingOf(problem({ agent: agent({ stance: `working`, ownerStep: `Raise the limit.` }) }), NOW)).toMatchObject({ move: `agent`, outcome: undefined, fix: undefined });
+    bindTier(`collaborator`);
+    expect(findingOf(left, NOW).fix).toBeUndefined();
+});
+
+// 2026-12-30: the website's build stopped twice in two days for one reason, and a second agent was sent to find it again.
+it(`starts what went wrong before from the step it was left with then, until an agent is on it`, () => {
+    const before = { conversationId: `ops-0`, step: `Press Run on site-publish.`, why: `The build minutes are spent.`, at: NOW - HOUR };
+    bindTier(`maintainer`);
+    expect(findingOf(problem({ before }), NOW)).toMatchObject({ move: `you`, outcome: { step: `Press Run on site-publish.`, why: `The build minutes are spent.` }, agent: { conversationId: `ops-0`, label: `Last time` }, fix: { label: `Have agent do it` } });
+    bindTier(`writer`);
+    expect(findingOf(problem({ before }), NOW).fix).toMatchObject({ label: `Investigate` });
+});
+
+it(`waits where its agent found nothing left to do, and hands it back once the day it named is over`, () => {
+    const clears = (by: number) => problem({ agent: agent({ clears: { at: NOW - HOUR, by }, why: `It was renewed at noon.` }) });
+    expect(findingOf(clears(NOW + HOUR), NOW)).toMatchObject({ move: `others`, clearing: true, severity: `info`, agent: { stance: `waiting`, label: `Nothing to do` }, outcome: { why: `It was renewed at noon.` }, fix: undefined });
+    expect(findingOf(clears(NOW), NOW)).toMatchObject({ move: `you`, clearing: undefined, agent: { stance: `ended`, label: `Still failing` }, fix: { label: `Investigate` } });
+});
+
+it(`says why an agent came back with nothing`, () => {
+    expect(findingOf(problem({ agent: agent({ why: `The log is rotated away.` }) }), NOW)).toMatchObject({ move: `you`, owes: `50 of 50.`, outcome: { why: `The log is rotated away.` }, fix: { attempt: { continuable: true } } });
+    expect(findingOf(problem({ agent: agent({ failure: `no capacity` }) }), NOW).outcome).toEqual({ step: undefined, why: `no capacity` });
 });
 
 it(`names a check once when it is what the problem is called`, () => {

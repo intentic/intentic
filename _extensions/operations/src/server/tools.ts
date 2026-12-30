@@ -1,6 +1,7 @@
 import type { ToolDefinition } from "@intentic/extension-api";
+import { fixOutcomeOf } from "@intentic/sandbox-contract/state/fix-closing";
 import { z } from "zod";
-import { owesReader } from "../owed.js";
+import { owesReader, stepLeft } from "../owed.js";
 import type { Problem, Watch } from "../wire.js";
 import type { Service } from "./service.js";
 
@@ -17,8 +18,10 @@ const utc = (ms: number): string => new Date(ms).toISOString();
 
 const lineOf = (problem: Problem): string => {
     const agent = problem.agent === undefined ? `` : ` · agent ${problem.agent.conversationId}: ${problem.agent.label}`;
-    const step = problem.agent?.ownerStep === undefined ? `` : ` · owner step: ${problem.agent.ownerStep}`;
-    return `- [${problem.severity}${problem.hidden ? `, hidden` : ``}] ${problem.where}: "${problem.title}" since ${utc(problem.since)} · ${problem.detail.replaceAll(/\s+/g, ` `).slice(0, 300)}${agent}${step} · id ${problem.id}`;
+    const left = stepLeft(problem);
+    const step = left === undefined ? `` : ` · owner step${problem.agent === undefined ? ` last time (${problem.before?.conversationId ?? ``})` : ``}: ${left}`;
+    const why = fixOutcomeOf(problem.agent)?.why;
+    return `- [${problem.severity}${problem.hidden ? `, hidden` : ``}] ${problem.where}: "${problem.title}" since ${utc(problem.since)} · ${problem.detail.replaceAll(/\s+/g, ` `).slice(0, 300)}${agent}${step}${why === undefined ? `` : ` · why it is still open: ${why}`} · id ${problem.id}`;
 };
 
 const watchedLine = (watches: readonly Watch[]): string =>

@@ -5,13 +5,20 @@
     },
     "row": {
         "fix": "Zbadaj",
+        "doStep": "Niech zrobi to agent",
         "starting": "Kieruję agenta",
         "hide": "Ukryj, aż się powtórzy",
         "show": "Przestań ukrywać",
         "openAddress": "Otwórz adres",
         "ownerStep": "Twój krok",
+        "lastTime": "Poprzednio",
+        "stepBefore": "Krok z poprzedniego razu",
+        "stepBeforeHint": "To już się zdarzyło, a agent, który się tym zajmował, zostawił ten krok {when}.",
+        "nothingToDo": "Nic do zrobienia",
         "stillFailing": "Nadal nie działa",
         "stillFailingHint": "Poprawka wylądowała {when}, a to wciąż jest zgłaszane. Wdróż ją, jeśli jeszcze nie działa na produkcji, albo zbadaj to ponownie.",
+        "didNotClear": "Agent napisał {when}, że to zniknie samo, a wciąż jest zgłaszane.",
+        "clearsBy": "powinno zniknąć do {when}",
         "clears": {
             "check": "zniknie, gdy kontrola przejdzie",
             "feed": "zniknie, gdy przestanie być zgłaszane"

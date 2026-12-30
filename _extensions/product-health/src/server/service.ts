@@ -1,15 +1,17 @@
 import { errorMessage } from "@intentic/base/errors";
 import type { ExtensionCaller, ExtensionHealth, ExtensionServerApi, ProblemAttempt, RunSettled } from "@intentic/extension-api";
+import { fixClosingOf } from "@intentic/sandbox-contract/state/fix-closing";
+import { stepLeft } from "../owed.js";
 import type { Finding, FixRequest, Snapshot } from "../wire.js";
 import { dismissFinding, resolveFinding, snoozeFinding, wireAlerts } from "./actions.js";
-import { ownerStepOf, titleOf } from "./brief.js";
+import { briefOf, titleOf } from "./brief.js";
 import type { HealthDaemon } from "./daemon.js";
 import type { Workspace } from "./joins.js";
 import { forgetGone, pollConnection, type Transition } from "./poller.js";
 import type { PostHogClient, PostHogConnection } from "./posthog.js";
 import { cameInAs, PRODUCT_HEALTH_FIX, problemOf, startsUnasked, wakeMessageOf } from "./problems.js";
 import { roundScheduler } from "./scheduler.js";
-import { findingIn, fixBase, snapshotOf } from "./snapshot.js";
+import { closingsOn, findingIn, fixBase, snapshotOf } from "./snapshot.js";
 import type { State, StateDocument } from "./state.js";
 
 /* THE BACKEND'S ONE SERVICE, which the view's routes, the agent's tools and the alert door all call: the rounds of
@@ -36,6 +38,7 @@ export interface ServiceDeps {
 export interface Service {
     readonly snapshot: () => Promise<Snapshot>;
     readonly finding: (id: string) => Promise<Finding | undefined>;
+    readonly brief: (finding: Finding) => Promise<string>;
     // A round now, answered when it ends.
     readonly refresh: () => Promise<void>;
     // A round soon, for a caller that does not wait.
@@ -67,21 +70,19 @@ const healthOf = (round: RoundReport | undefined): ExtensionHealth => {
     return { state: `ok` };
 };
 
-// The `Owner step:` line an attempt of this extension ended on, kept by conversation; a later turn without one clears it.
-const notedOwnerStep = (state: State, run: RunSettled): State | undefined => {
+// What an attempt of this extension ended on, kept by conversation, in place of what its turn before said. A turn somebody
+// stopped has not said its last word, and one that failed said none: its failure is the reason.
+const noted = (state: State, run: RunSettled, at: number): State | undefined => {
     const ours = run.conversationId.startsWith(`health-`) || Object.values(state.woken).includes(run.conversationId);
-    if (!ours) {
+    if (!ours || run.outcome === `stopped`) {
         return undefined;
     }
-    const step = ownerStepOf(run.closing);
-    const ownerSteps = { ...state.ownerSteps };
-    if (step === undefined) {
-        delete ownerSteps[run.conversationId];
-    } else {
-        ownerSteps[run.conversationId] = step;
-    }
-    return { ...state, ownerSteps };
+    const { [run.conversationId]: _before, ...rest } = state.closings;
+    const closing = run.outcome === `done` ? fixClosingOf(run.closing) : undefined;
+    return { ...state, closings: closing === undefined ? rest : { ...rest, [run.conversationId]: { ...closing, at } } };
 };
+
+const STEP_MOVED = `that step has changed since you read it`;
 
 // PostHog's Inbox keeps who works a report, so a second agent (PostHog's own, or another sandbox's) does not start on it
 // too. A refused claim is said in the log, never in the way of the fix.
@@ -103,7 +104,10 @@ export const createService = (deps: ServiceDeps): Service => {
 
     const snapshot = async (): Promise<Snapshot> => snapshotOf(await deps.state.read(), await deps.daemon.roster(), await deps.daemon.postHogConnections());
 
-    const context = async (finding: Finding) => ({ project: (await deps.state.read()).connections[finding.connection]?.project, now: deps.now() });
+    const context = async (finding: Finding) => {
+        const held = await deps.state.read();
+        return { project: held.connections[finding.connection]?.project, now: deps.now(), earlier: closingsOn(held, finding.id) };
+    };
 
     // What the last round turned up, left to the listener first: an automation woken on it is joined to the finding by the
     // next round, which then starts nothing; with none listening, the next round's agent is this finding's.
@@ -134,8 +138,12 @@ export const createService = (deps: ServiceDeps): Service => {
         }
     };
 
-    const fix = async (finding: Finding, request: FixRequest, caller: ExtensionCaller | undefined): Promise<ProblemAttempt> => {
-        const attempt = await desk.start(problemOf(finding, await context(finding)), { as: caller, ...request });
+    const fix = async (finding: Finding, { step, ...press }: FixRequest, caller: ExtensionCaller | undefined): Promise<ProblemAttempt> => {
+        // The yes is to the words the owner read, never to whatever stands there by now.
+        if (step !== undefined && stepLeft(finding) !== step) {
+            return { kind: `refused`, reason: STEP_MOVED };
+        }
+        const attempt = await desk.start(problemOf(finding, { ...(await context(finding)), step }), { as: caller, ...press });
         if (attempt.kind === `started` && finding.source === `report`) {
             await claimReport(deps, clientFor, finding);
         }
@@ -168,6 +176,7 @@ export const createService = (deps: ServiceDeps): Service => {
     return {
         snapshot,
         finding: async (id) => findingIn(await deps.state.read(), await deps.daemon.roster(), id),
+        brief: async (finding) => briefOf(finding, await context(finding)),
         refresh: scheduler.refresh,
         nudge: scheduler.nudge,
         fix,
@@ -180,7 +189,7 @@ export const createService = (deps: ServiceDeps): Service => {
             return wireAlerts(await clientFor(connection), deps.state, connection, url, token);
         },
         settled: async (run) => {
-            await deps.state.update((state) => notedOwnerStep(state, run) ?? state);
+            await deps.state.update((state) => noted(state, run, deps.now()) ?? state);
         },
         start: scheduler.start,
         stop: () => {

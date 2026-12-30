@@ -24,7 +24,7 @@
         "waiting": "Wartet auf dich",
         "step": "Dein Schritt",
         "working": "Wird behoben",
-        "clearing": "Fix ist drin, wartet auf Entwarnung",
+        "clearing": "Wartet auf Entwarnung",
         "decide": "Zu entscheiden",
         "setup": "Einrichtungshinweise",
         "watch": "Beobachtet",
@@ -63,10 +63,14 @@
         "clearsAlert": "verschwindet, sobald der Alarm verstummt",
         "markFixed": "als behoben markieren, sobald es live ist",
         "stillFound": "Tritt weiter auf",
-        "stillFoundHint": "Der Fix ist {when} gelandet und PostHog sieht das weiterhin. Bring ihn live, falls er es noch nicht ist, oder setz erneut einen Agenten darauf an."
+        "stillFoundHint": "Der Fix ist {when} gelandet und PostHog sieht das weiterhin. Bring ihn live, falls er es noch nicht ist, oder setz erneut einen Agenten darauf an.",
+        "clearsBy": "verschwindet voraussichtlich bis {when}",
+        "didNotClear": "Ein Agent hat {when} gesagt, dass das schon behoben ist, und PostHog sieht es weiterhin.",
+        "nothingToDo": "Nichts zu tun"
     },
     "row": {
         "fix": "Mit Agent beheben",
+        "doStep": "Agent machen lassen",
         "decide": "Agent fragen",
         "setupFix": "Mit Agent einrichten",
         "resolve": "Als behoben markieren",

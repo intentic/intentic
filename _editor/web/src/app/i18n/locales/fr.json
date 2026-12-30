@@ -18922,7 +18922,7 @@
         "move": {
             "you": "À vous",
             "agent": "Un agent s'en occupe",
-            "clearing": "Correctif intégré, en attente de confirmation",
+            "clearing": "En attente de confirmation",
             "others": "En attente d'autres"
         },
         "badge": {

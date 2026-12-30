@@ -136,6 +136,31 @@ test(`a feed that answers an error keeps its problems, and says so in the watche
     expect(await refreshed(it)).toMatchObject({ problems: [{ title: `Out of machines` }], watches: [{ name: `platform`, kind: `feed`, state: `failing` }] });
 });
 
+test(`a check that fails again shows the step it was left with, and an agent takes it on a maintainer's yes to those very words`, async () => {
+    const it = await ready({ checks: (origin) => ({ checks: [{ name: `Status page`, url: `${origin}/status`, for: `0s`, expect: [{ at: `overall`, is: `operational` }] }] }) });
+    it.service.overall = `major_outage`;
+    const [first] = (await refreshed(it)).problems;
+    it.agents.push(agent(first!.id, `idle`));
+    it.fake.emit({ kind: `run`, conversationId: first!.id, run: `r`, outcome: `done`, closing: `Owner step: Press Run on publish.\n\nCause: the minutes are spent.` });
+    await waitFor(async () => expect((await refreshed(it)).problems[0]?.agent).toMatchObject({ ownerStep: `Press Run on publish.`, why: `The minutes are spent.` }), SETTLES);
+    it.service.overall = `operational`;
+    expect((await refreshed(it)).problems).toEqual([]);
+    it.service.overall = `major_outage`;
+    const [again] = (await refreshed(it)).problems;
+    expect(again?.id).not.toBe(first!.id);
+    expect(again).toMatchObject({ before: { conversationId: first!.id, step: `Press Run on publish.`, why: `The minutes are spent.` } });
+    expect(String(await it.fake.callTool(`problem_brief`, { id: again!.id }))).toContain(`(the last time it went wrong, over by `);
+    const take = (step: string, tier: `collaborator` | `maintainer`) =>
+        it.fake.route(`/problems/${again!.id}/fix`, { method: `POST`, body: JSON.stringify({ step }) }, { caller: { kind: `person`, email: `dev@example.com`, tier } });
+    expect((await take(`Press Run on publish.`, `collaborator`)).status).toBe(403);
+    expect((await take(`Delete the site.`, `maintainer`)).status).toBe(424);
+    expect(it.fake.attempts).toEqual([]);
+    expect((await take(`Press Run on publish.`, `maintainer`)).status).toBe(200);
+    const brief = it.fake.attempts[0]?.problem.brief ?? ``;
+    expect(brief).toContain(`Press Run on publish.\n\nThat is their yes to this step`);
+    expect(brief).toContain(`BEYOND THAT STEP, CHANGE NOTHING THAT RUNS IN PRODUCTION`);
+});
+
 test(`investigating starts as the presser, and the step its agent ends on is shown until a later turn drops it`, async () => {
     const it = await ready({ feed: true });
     it.service.problems = [CAPACITY];

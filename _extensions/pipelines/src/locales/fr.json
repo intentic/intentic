@@ -168,7 +168,7 @@
         "fixAriaFacts": "Agent de correction : {state}, {facts} — ouvrir la conversation",
         "afterTheStep": "Faites d'abord l'étape",
         "ownerStepAria": "Étape pour vous hors du dépôt : {step} — ouvrir la conversation",
-        "ownerStepChip": "Étape pour vous",
+        "ownerStepChip": "Votre étape",
         "ownerStepNote": "Faites-la, puis relancez",
         "ownerStepTitle": "Aucun commit ne corrige cela",
         "fixAnyway": "Corriger quand même",

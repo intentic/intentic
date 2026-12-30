@@ -5,7 +5,7 @@ import type { Finding } from "./wire";
    So a finding counts only when its next move is the reader's: nobody is on it, its agent stopped or handed it back,
    its agent waits on an answer or a review, its fix landed and only a press marks it fixed, or no commit fixes it and the
    step is the owner's. An agent working on it, or waiting on its allowance, needs nobody, and neither does a landed fix
-   that PostHog sees for itself, until it has had the time to. Decisions, setup advice and alerts that
+   that PostHog sees for itself, or one its agent found already in, until it has had the time to. Decisions, setup advice and alerts that
    are not firing are shown, never counted. */
 
 export type Owed =
@@ -29,20 +29,29 @@ const DAY_MS = 24 * 60 * 60_000;
 export const HEALTH_SETTLE_MS = 8 * DAY_MS;
 // The findings PostHog takes back by itself, and how long it has to once a fix landed. An error or a report stays open until
 // somebody marks it fixed.
-const CLEARS_WITHIN_MS: Partial<Record<Finding["source"], number>> = { health: HEALTH_SETTLE_MS, alert: DAY_MS };
+export const CLEARS_WITHIN_MS: Partial<Record<Finding["source"], number>> = { health: HEALTH_SETTLE_MS, alert: DAY_MS };
 
-const fixLanded = ({ lane, agent }: Finding): boolean => lane === `fix` && agent?.stance === `landed` && agent.ownerStep === undefined;
+/** Since when a fix is in (its agent's landed, or it found one already there), and until when PostHog has to see it, for a
+ *  finding PostHog takes back by itself. */
+export const settled = ({ source, lane, agent }: Finding): { readonly since: number; readonly by?: number | undefined } | undefined => {
+    if (lane !== `fix` || agent === undefined || agent.ownerStep !== undefined) {
+        return undefined;
+    }
+    const since = agent.stance === `landed` ? (agent.landedAt ?? 0) : agent.stance === `ended` ? agent.clears?.at : undefined;
+    const within = CLEARS_WITHIN_MS[source];
+    return since === undefined ? undefined : { since, by: agent.clears?.by ?? (within === undefined ? undefined : since + within) };
+};
 
 /** A fix is in, and PostHog closes the finding by itself once it sees that: nobody owes anything meanwhile. */
-export const clearing = (finding: Finding, now: number): boolean =>
-    fixLanded(finding) && now - (finding.agent?.landedAt ?? 0) < (CLEARS_WITHIN_MS[finding.source] ?? 0);
+export const clearing = (finding: Finding, now: number): boolean => now < (settled(finding)?.by ?? 0);
 
-/** Its fix landed long enough ago, and PostHog still finds it. */
+/** Its fix has been in long enough, and PostHog still finds it. */
 export const stillFound = (finding: Finding, now: number): boolean => {
-    if (!fixLanded(finding) || clearing(finding, now)) {
+    const fix = settled(finding);
+    if (fix === undefined || clearing(finding, now)) {
         return false;
     }
-    return CLEARS_WITHIN_MS[finding.source] !== undefined || (finding.source === `error` && (finding.lastSeen ?? 0) > (finding.agent?.landedAt ?? 0) + DAY_MS);
+    return fix.by !== undefined || (finding.source === `error` && (finding.lastSeen ?? 0) > fix.since + DAY_MS);
 };
 
 export const isSnoozed = (finding: Finding, now: number): boolean => finding.snoozedUntil !== undefined && finding.snoozedUntil > now;
@@ -57,6 +66,9 @@ export const owedOf = (finding: Finding, now: number): Owed | undefined => {
     if (finding.lane !== `fix`) {
         return undefined;
     }
+    if (settled(finding) !== undefined) {
+        return clearing(finding, now) ? undefined : stillFound(finding, now) ? `handed-back` : `landed`;
+    }
     switch (finding.agent?.stance) {
         case undefined:
             return `unowned`;
@@ -68,7 +80,7 @@ export const owedOf = (finding: Finding, now: number): Owed | undefined => {
         case `ready`:
             return `review`;
         case `landed`:
-            return clearing(finding, now) ? undefined : stillFound(finding, now) ? `handed-back` : `landed`;
+            return `landed`;
         case `ended`:
             return `handed-back`;
     }
@@ -77,6 +89,10 @@ export const owedOf = (finding: Finding, now: number): Owed | undefined => {
 /** Whether the fix is on offer: no agent yet, or the last one ended or landed without the finding clearing. */
 export const fixFree = (finding: Finding): boolean =>
     finding.actions.includes(`fix`) && finding.agent?.ownerStep === undefined && (finding.agent === undefined || finding.agent.stance === `ended` || finding.agent.stance === `landed`);
+
+/** The step the reader can have an agent take: one its agent left, once that agent is done. */
+export const stepLeft = ({ actions, agent }: Finding): string | undefined =>
+    actions.includes(`fix`) && (agent?.stance === `ended` || agent?.stance === `landed`) ? agent.ownerStep : undefined;
 
 interface Attention {
     readonly owed: number;

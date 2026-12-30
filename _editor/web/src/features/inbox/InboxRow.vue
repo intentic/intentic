@@ -1,6 +1,7 @@
 <!-- One finding, the same way whichever source found it: its source's glyph in its severity's ink, its title as its author
      wrote it, one line of where, its handle, the reader's move and since when, then the agent on it and the press that puts
-     one on it, or that takes the finding away. The row opens the source's own view on it, where its detail and every other
+     one on it, or that takes the finding away. Under it, for one still here after an agent was on it, what that agent came
+     to: the step it left, whole, since the press beside it has an agent take that step, and why. The row opens the source's own view on it, where its detail and every other
      press live. -->
 <script setup lang="ts">
 import type { InboxFinding } from "@intentic/extension-api";
@@ -31,7 +32,8 @@ const description = computed(() =>
     [
         finding.value.where,
         finding.value.ref,
-        finding.value.owes,
+        // Said whole under the row.
+        finding.value.outcome?.step === undefined ? finding.value.owes : undefined,
         finding.value.since === undefined ? undefined : timeAgo(finding.value.since, { now, days: true }),
     ]
         .filter((part) => part !== undefined && part !== ``)
@@ -85,6 +87,7 @@ const open = (): void => row.source.open(finding.value.id);
         :title="finding.title"
         :description="description"
         interactive
+        indent
         header-button
         chevron
         controls="under"
@@ -114,6 +117,13 @@ const open = (): void => row.source.open(finding.value.id);
                 />
                 <Button v-else :label="finding.fix.label" :tier="bright ? `accent` : `quiet`" size="small" :loading="pressing" @click="fix" />
             </template>
+        </template>
+        <!-- Text, never markup: an agent wrote it after reading what others did. -->
+        <template v-if="finding.outcome" #below>
+            <div class="flex max-w-prose flex-col gap-1 text-sm break-words">
+                <p v-if="finding.outcome.step" class="text-content">{{ finding.outcome.step }}</p>
+                <p v-if="finding.outcome.why" v-tooltip.overflow="finding.outcome.why" class="line-clamp-2 text-muted">{{ finding.outcome.why }}</p>
+            </div>
         </template>
     </Row>
 </template>

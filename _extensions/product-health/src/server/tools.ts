@@ -1,8 +1,9 @@
 import type { ToolDefinition } from "@intentic/extension-api";
+import { fixOutcomeOf } from "@intentic/sandbox-contract/state/fix-closing";
 import { z } from "zod";
 import { owedOf } from "../owed.js";
 import { type Finding, FindingLaneSchema } from "../wire.js";
-import { briefOf, impactWords } from "./brief.js";
+import { impactWords } from "./brief.js";
 import type { Service } from "./service.js";
 
 /* THE AGENT'S TWO TOOLS, part of the one `inbox` server in every turn holding a PostHog card (`contributes.tools` with
@@ -27,9 +28,11 @@ const utcDay = (ms: number | undefined): string => (ms === undefined ? `` : ` si
 const findingLine = (finding: Finding, now: number): string => {
     const owes = owedOf(finding, now);
     const agent = finding.agent === undefined ? `` : ` · agent ${finding.agent.conversationId}: ${finding.agent.label}`;
+    const { step, why } = fixOutcomeOf(finding.agent) ?? {};
+    const came = `${step === undefined ? `` : ` · owner step: ${step}`}${why === undefined ? `` : ` · why it is still open: ${why}`}`;
     const code = finding.code.length === 0 ? `` : ` · points at ${finding.code.map((link) => `${link.repo}/${link.path}${link.line === undefined ? `` : `:${link.line}`}`).join(`, `)}`;
     const impact = impactWords(finding.impact);
-    return `- [${finding.severity}] ${finding.source} "${finding.title}" (${finding.lane}${owes === undefined ? `` : `, owed: ${owes}`})${utcDay(finding.since)}${impact === undefined ? `` : ` · ${impact}`}${code}${agent} · id ${finding.id} · ${finding.link}`;
+    return `- [${finding.severity}] ${finding.source} "${finding.title}" (${finding.lane}${owes === undefined ? `` : `, owed: ${owes}`})${utcDay(finding.since)}${impact === undefined ? `` : ` · ${impact}`}${code}${agent}${came} · id ${finding.id} · ${finding.link}`;
 };
 
 export const toolsOf = (service: Service, now: () => number): readonly ToolDefinition[] => [
@@ -66,7 +69,7 @@ export const toolsOf = (service: Service, now: () => number): readonly ToolDefin
             if (finding === undefined) {
                 return { content: [{ type: `text`, text: `No finding with that id: list them with \`findings\`.` }], isError: true };
             }
-            return briefOf(finding, { now: now() });
+            return service.brief(finding);
         },
     },
 ];

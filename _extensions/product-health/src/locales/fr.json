@@ -24,7 +24,7 @@
         "waiting": "Vous attend",
         "step": "Votre étape",
         "working": "En cours de correction",
-        "clearing": "Correctif intégré, en attente de confirmation",
+        "clearing": "En attente de confirmation",
         "decide": "À décider",
         "setup": "Conseils de configuration",
         "watch": "Sous surveillance",
@@ -63,10 +63,14 @@
         "clearsAlert": "disparaît quand l'alerte retombe",
         "markFixed": "à marquer corrigé une fois en ligne",
         "stillFound": "Toujours présent",
-        "stillFoundHint": "Son correctif a été intégré {when} et PostHog le voit encore. Mettez-le en ligne si ce n'est pas fait, ou relancez un agent."
+        "stillFoundHint": "Son correctif a été intégré {when} et PostHog le voit encore. Mettez-le en ligne si ce n'est pas fait, ou relancez un agent.",
+        "clearsBy": "devrait disparaître d'ici le {when}",
+        "didNotClear": "Un agent a dit {when} que c'était déjà corrigé, et PostHog le voit encore.",
+        "nothingToDo": "Rien à faire"
     },
     "row": {
         "fix": "Corriger avec un agent",
+        "doStep": "Confier à un agent",
         "decide": "Demander à un agent",
         "setupFix": "Configurer avec un agent",
         "resolve": "Marquer corrigé",

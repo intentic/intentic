@@ -19,7 +19,7 @@ import { computed } from "vue";
 import FindingEvidence from "./FindingEvidence.vue";
 import { host } from "./host";
 import { t } from "./i18n.js";
-import { fixFree } from "./owed";
+import { fixFree, stepLeft } from "./owed";
 import { agentSaid, descriptionOf, type SectionId, titleOf } from "./sections";
 import type { Finding } from "./wire";
 
@@ -61,7 +61,7 @@ const api = host();
 const picker = useAgentRunPick(
     () => api.models,
     `product-health-fix`,
-    () => (finding.agent === undefined ? undefined : { summary: fixStanceWords(finding.agent).label, continuable: finding.agent.stance === `ended` }),
+    () => (finding.agent === undefined || takesStep.value ? undefined : { summary: fixStanceWords(finding.agent).label, continuable: finding.agent.stance === `ended` }),
 );
 
 // The agent's chip: its stance in the reader's words, linked to its conversation. A step the agent named outranks it.
@@ -75,8 +75,10 @@ const agentChip = computed(() => {
     return { ...fixStanceLook(said.stance), link, label: said.label, hint: said.hint };
 });
 
-const showFix = computed(() => fixFree(finding));
-const fixLabel = computed(() => (finding.lane === `decide` ? t(`row.decide`) : finding.lane === `setup` ? t(`row.setupFix`) : t(`row.fix`)));
+// The step its agent left, which a maintainer's yes has an agent take.
+const takesStep = computed(() => canWrite && stepLeft(finding) !== undefined);
+const showFix = computed(() => takesStep.value || fixFree(finding));
+const fixLabel = computed(() => (takesStep.value ? t(`row.doStep`) : finding.lane === `decide` ? t(`row.decide`) : finding.lane === `setup` ? t(`row.setupFix`) : t(`row.fix`)));
 // The accent goes to what owes the reader most: a fix nobody is on that is not merely informational.
 const loud = computed(() => section === `fix` && finding.severity !== `info`);
 

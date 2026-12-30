@@ -22,7 +22,8 @@ import { computed, ref } from "vue";
 import { host } from "./host";
 import { t } from "./i18n.js";
 import ProblemRow from "./ProblemRow.vue";
-import { fixCardOf, fixRequestOf, OPERATIONS_FIX, useOperations } from "./useOperations";
+import { stepLeft } from "./owed";
+import { fixCardOf, fixRequestOf, maintainer, OPERATIONS_FIX, useOperations } from "./useOperations";
 import type { Problem, Watch } from "./wire";
 
 // What is wrong with the things that run, then everything watched and how it stands.
@@ -31,7 +32,7 @@ const { snapshot, error, isPending, refresh, fix, hide } = useOperations();
 const api = host();
 const now = useNow(true, 60_000);
 const { notice: pressNotice, run } = useAsyncAction();
-const canHide = computed(() => api.sandbox.tier() === `owner` || api.sandbox.tier() === `maintainer`);
+const maintains = computed(maintainer);
 
 const problems = computed(() => (snapshot.value?.problems ?? []).filter((problem) => !problem.hidden));
 const hidden = computed(() => (snapshot.value?.problems ?? []).filter((problem) => problem.hidden));
@@ -54,7 +55,7 @@ const busy = ref<string | undefined>(undefined);
 const startFix = async (problem: Problem, pick: AgentRunChoice | undefined, resume: FixResume | undefined, booking: AgentRunBooking | undefined): Promise<void> => {
     busy.value = problem.id;
     try {
-        const request = fixRequestOf(pick, api.models.agentRun(OPERATIONS_FIX), resume, booking);
+        const request = { ...fixRequestOf(pick, api.models.agentRun(OPERATIONS_FIX), resume, booking), step: maintains.value ? stepLeft(problem) : undefined };
         await api.chat.launchAgent(fixCardOf(problem), () => fix.mutateAsync({ problem, request }));
     } catch (failure) {
         pressNotice.value = { tone: `danger`, title: t(`view.pressFailed`), detail: messageOr(failure, ``) };
@@ -101,7 +102,7 @@ const toggleHidden = (problem: Problem): void => {
                         :key="problem.id"
                         :problem="problem"
                         :now="now"
-                        :can-hide="canHide"
+                        :maintains="maintains"
                         :busy="busy"
                         :open="opened === problem.id"
                         @update:open="(open: boolean) => (opened = open ? problem.id : undefined)"
@@ -116,7 +117,7 @@ const toggleHidden = (problem: Problem): void => {
                         :key="problem.id"
                         :problem="problem"
                         :now="now"
-                        :can-hide="canHide"
+                        :maintains="maintains"
                         :busy="busy"
                         :open="opened === problem.id"
                         @update:open="(open: boolean) => (opened = open ? problem.id : undefined)"

@@ -168,14 +168,22 @@ test(`after a round the sandbox is told what may start an agent without a press,
     expect(it.ph.writes).toEqual([]);
 });
 
-test(`the owner step a fix agent's run ends on is shown with it`, async () => {
+test(`the step a fix agent's run ends on is shown with it, and an agent takes it on a maintainer's yes to those very words`, async () => {
     const it = await ready();
     const id = fixBase(H1);
     it.daemon.agents.push({ ...running(id), status: `idle` });
-    it.fake.emit({ kind: `run`, conversationId: id, run: `r1`, outcome: `done`, closing: `Owner step: raise the project's quota in PostHog.` });
+    it.fake.emit({ kind: `run`, conversationId: id, run: `r1`, outcome: `done`, closing: `Owner step: raise the project's quota in PostHog.\n\nIt is spent.` });
     await waitFor(async () => {
-        expect((await snapshotOf(it)).findings.find((finding) => finding.id === H1)?.agent?.ownerStep).toBe(`raise the project's quota in PostHog.`);
+        expect((await snapshotOf(it)).findings.find((finding) => finding.id === H1)?.agent).toMatchObject({ ownerStep: `raise the project's quota in PostHog.`, why: `It is spent.` });
     }, SETTLES);
+    expect(String(await it.fake.callTool(`findings`, {}))).toContain(`owner step: raise the project's quota in PostHog. · why it is still open: It is spent.`);
+    const take = (step: string, tier: `writer` | `maintainer`) =>
+        it.fake.route(`/findings/${encodeURIComponent(H1)}/fix`, { method: `POST`, body: JSON.stringify({ step }) }, { caller: { kind: `person`, email: `dev@example.com`, tier } });
+    expect((await take(`raise the project's quota in PostHog.`, `writer`)).status).toBe(403);
+    expect((await take(`delete the project.`, `maintainer`)).status).toBe(424);
+    expect(it.fake.attempts).toEqual([]);
+    expect((await take(`raise the project's quota in PostHog.`, `maintainer`)).status).toBe(200);
+    expect(it.fake.attempts[0]?.problem.nudge).toContain(`raise the project's quota in PostHog.\n\nThat is their yes to this step`);
 });
 
 test(`marking fixed is a maintainer's, and lands in PostHog`, async () => {

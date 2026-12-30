@@ -49,6 +49,9 @@ export const badge = (): ViewBadge | undefined => {
     return { count: attention.owed, tooltip, tone: attention.tone };
 };
 
+/** Whether the reader may change what PostHog holds, and say yes to a step in production. */
+export const maintainer = (): boolean => [`owner`, `maintainer`].includes(host().sandbox.tier());
+
 // The card the agents board draws while an agent is started on `finding`, from its press until the agent's own card arrives.
 export const fixCardOf = (finding: Finding): AgentLaunchCard => ({ title: titleOf(finding), note: finding.lane === `decide` ? t(`row.deciding`) : t(`row.starting`) });
 

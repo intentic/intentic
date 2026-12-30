@@ -33,6 +33,9 @@ const finding = (overrides: Partial<Finding> = {}): Finding => ({
 });
 const agent = (stance: FindingAgent[`stance`], ownerStep?: string): FindingAgent => ({ conversationId: `health-x`, attempt: 1, stance, label: stance, hint: ``, ownerStep });
 
+const bindTier = (tier: ReturnType<IntenticApi[`sandbox`][`tier`]>) =>
+    bindHost(unstubbed<IntenticApi>(`host`, { sandbox: unstubbed<IntenticApi[`sandbox`]>(`sandbox`, { tier: () => tier }) }));
+
 describe(`PostHog's findings`, () => {
     test(`something critical nobody is on is danger; with an agent on it, it is the agent's move and takes no second press`, () => {
         expect(findingOf(finding({ severity: `critical` }), NOW)).toMatchObject({ move: `you`, severity: `danger`, fix: { loud: true } });
@@ -41,10 +44,32 @@ describe(`PostHog's findings`, () => {
         expect(working.fix).toBeUndefined();
     });
 
-    test(`a step the agent named is the reader's move, in its words, and reads as waiting on them`, () => {
-        const step = findingOf(finding({ agent: agent(`ended`, `Add the URL in PostHog's settings.`) }), NOW);
-        expect(step).toMatchObject({ move: `you`, owes: `Add the URL in PostHog's settings.`, agent: { stance: `needs-you` } });
-        expect(step.fix).toBeUndefined();
+    test(`a step the agent named is the reader's move, said whole with why, and a maintainer can have an agent take it`, () => {
+        const left = finding({ agent: { ...agent(`ended`, `Add the URL in PostHog's settings.`), why: `The domain is new.` } });
+        bindTier(`maintainer`);
+        expect(findingOf(left, NOW)).toMatchObject({
+            move: `you`,
+            owes: `Add the URL in PostHog's settings.`,
+            outcome: { step: `Add the URL in PostHog's settings.`, why: `The domain is new.` },
+            agent: { stance: `needs-you`, label: `Your step` },
+            fix: { label: `Have agent do it`, role: `product-health-fix` },
+        });
+        bindTier(`writer`);
+        expect(findingOf(left, NOW).fix).toBeUndefined();
+    });
+
+    // 2026-12-30: the third agent on an outdated SDK found it replaced two days before, and the row stayed the owner's move.
+    test(`one its agent found already fixed waits for PostHog, by the day it named, and is the reader's again after it`, () => {
+        const already = (by: number) => finding({ source: `health`, severity: `critical`, agent: { ...agent(`ended`), clears: { at: NOW - 1, by }, why: `The SDK was replaced before.` } });
+        expect(findingOf(already(NOW + 1), NOW)).toMatchObject({ move: `others`, clearing: true, severity: `info`, agent: { stance: `waiting`, label: `Nothing to do` }, outcome: { why: `The SDK was replaced before.` }, fix: undefined });
+        expect(findingOf(already(NOW), NOW)).toMatchObject({ move: `you`, clearing: undefined, severity: `danger`, agent: { stance: `ended`, label: `Still happening` } });
+        bindTier(`maintainer`);
+        const error = finding({ actions: [`fix`, `resolve`], agent: { ...agent(`ended`), clears: { at: NOW - 1 } } });
+        expect(findingOf(error, NOW)).toMatchObject({ move: `you`, done: { label: `Mark fixed` } });
+    });
+
+    test(`an agent that came back with nothing says why, and the press carries on from it`, () => {
+        expect(findingOf(finding({ agent: { ...agent(`ended`), why: `I could not reproduce it.` } }), NOW)).toMatchObject({ move: `you`, outcome: { why: `I could not reproduce it.` }, fix: { label: `Fix with agent`, attempt: { continuable: true } } });
     });
 
     test(`leaves out decisions, setup advice, quiet alerts and anything snoozed`, () => {
@@ -61,8 +86,6 @@ describe(`PostHog's findings`, () => {
 
     test(`a landed fix PostHog sees for itself says when it clears; one it never closes gets the press that does, for a maintainer`, () => {
         const landed = { ...agent(`landed`), landedAt: NOW - 1 };
-        const bindTier = (tier: ReturnType<IntenticApi[`sandbox`][`tier`]>) =>
-            bindHost(unstubbed<IntenticApi>(`host`, { sandbox: unstubbed<IntenticApi[`sandbox`]>(`sandbox`, { tier: () => tier }) }));
         bindTier(`maintainer`);
         expect(findingOf(finding({ source: `health`, agent: landed }), NOW)).toMatchObject({
             move: `others`,

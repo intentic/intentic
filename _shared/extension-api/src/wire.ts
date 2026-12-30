@@ -78,6 +78,8 @@ export const EXTENSION_WIRE = [
     // (2026-12-22) The incremental parser of a streamed answer, which the Visitor chat's widget reads its replies with.
     "@intentic/sandbox-contract/sse",
     "@intentic/sandbox-contract/state/fix-attempt-plan",
+    // (2026-12-30) What an agent's closing message says it came to, and how the next one is told of it.
+    "@intentic/sandbox-contract/state/fix-closing",
     "@intentic/sandbox-contract/state/fix-stance",
     // (2026-12-21) Whether one of its own jobs is on a rung (`jobOnLadder`), the owner's switch for what it starts by itself.
     "@intentic/sandbox-contract/state/fixes/job-on-ladder",

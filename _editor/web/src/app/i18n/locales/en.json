@@ -18922,7 +18922,7 @@
         "move": {
             "you": "Your move",
             "agent": "An agent is on it",
-            "clearing": "Fix is in, waiting to clear",
+            "clearing": "Waiting to clear",
             "others": "Waiting on others"
         },
         "badge": {

@@ -1,5 +1,5 @@
 import type { FeedProblem } from "./feeds.js";
-import { after, type Reading, type State, stateOptions, type Watched } from "./state.js";
+import { after, beforeOf, type Reading, type State, stateOptions, type Watched } from "./state.js";
 
 /* When a problem opens, stays the same one, and closes. */
 
@@ -56,8 +56,28 @@ test(`a feed's problems open and close as it lists them, stand while it cannot b
 test(`what is no longer watched leaves with its problems, and what was kept about them`, () => {
     let state = round(round(stateOptions.fallback(), 1, bad), 6, bad);
     const id = state.open[0]!.id;
-    state = { ...state, hidden: [id], ownerSteps: { [id]: `renew it`, [`${id}_2`]: `renew it again` } };
+    state = { ...state, hidden: [id], closings: { [id]: { step: `renew it` }, [`${id}_2`]: { step: `renew it again` } } };
     expect(round(state, 7).hidden).toEqual([id]);
-    expect(round(state, 7).ownerSteps).toEqual(state.ownerSteps);
+    expect(round(state, 7).closings).toEqual(state.closings);
     expect(after(state, [], new Set(), 8 * MIN)).toEqual(stateOptions.fallback());
+});
+
+test(`a problem that closes leaves what its last agent came to for the next time, one nobody was on leaves what stood, and a month later it is forgotten`, () => {
+    const during = round(round(stateOptions.fallback(), 1, bad), 6, bad);
+    const first = during.open[0]!;
+    const said = { ...during, closings: { [first.id]: { why: `Unclear.` }, [`${first.id}_2`]: { step: `Renew it.` } } };
+    const over = round(round(said, 7, good), 12, good);
+    expect(over).toMatchObject({ open: [], closings: {} });
+    expect(beforeOf(over, first)).toEqual({ conversationId: `${first.id}_2`, closedAt: 12 * MIN, closing: { step: `Renew it.` } });
+    const again = round(round(over, 20, bad), 25, bad);
+    expect(again.open[0]?.id).not.toBe(first.id);
+    expect(beforeOf(again, again.open[0]!)?.closing).toEqual({ step: `Renew it.` });
+    const overAgain = round(round(again, 26, good), 31, good);
+    expect(beforeOf(overAgain, first)?.closing).toEqual({ step: `Renew it.` });
+    expect(beforeOf(round(overAgain, 32 * 24 * 60), first)).toBeUndefined();
+});
+
+test(`the bare steps kept until 2026-12-30 are read as what they were`, () => {
+    const read = stateOptions.parse({ ownerSteps: { "ops-1": `Press Run.`, "ops-2": `No action is needed. It shipped.` } });
+    expect(read).toEqual({ ...stateOptions.fallback(), closings: { "ops-1": { step: `Press Run.` }, "ops-2": { clears: {}, why: `It shipped.` } } });
 });

@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { ServerDocument } from "@intentic/extension-api";
+import { closingsOfSteps, KeptFixClosingSchema } from "@intentic/sandbox-contract/state/fix-closing";
 import { z } from "zod";
 import { ConnectionStateSchema, FindingSchema } from "../wire.js";
 
@@ -28,7 +29,7 @@ const ErrorDetailSchema = z.object({
 });
 export type ErrorDetail = z.infer<typeof ErrorDetailSchema>;
 
-export const StateSchema = z.object({
+const HeldSchema = z.object({
     // The secret path segment PostHog's alerts post to (door.ts): anyone without it is refused before a poll is spent.
     hookToken: z.string().min(32),
     // Findings marked fixed from here, with when: one active again came back.
@@ -37,7 +38,9 @@ export const StateSchema = z.object({
     snoozed: z.record(z.string(), z.number()).default({}),
     // The claim PostHog handed out when an agent of this sandbox took an Inbox report, by finding.
     claims: z.record(z.string(), z.string()).default({}),
-    // The `Owner step:` line an attempt's last turn ended on, by conversation (service.ts).
+    // What an attempt's last turn came to, by conversation (service.ts).
+    closings: z.record(z.string(), KeptFixClosingSchema).default({}),
+    // Until 2026-12-30 the step alone was kept.
     ownerSteps: z.record(z.string(), z.string()).default({}),
     // The conversation an automation's wake on a finding opened (service.ts): its agent, when no Fix press started one.
     woken: z.record(z.string(), z.string()).default({}),
@@ -48,6 +51,7 @@ export const StateSchema = z.object({
     connections: z.record(z.string(), ConnectionStateSchema).default({}),
     findings: z.record(z.string(), z.array(FindingSchema)).default({}),
 });
+export const StateSchema = HeldSchema.transform(({ ownerSteps, ...state }) => ({ ...state, closings: { ...closingsOfSteps(ownerSteps), ...state.closings } }));
 export type State = z.infer<typeof StateSchema>;
 
 export const freshState = (): State => ({
@@ -55,7 +59,7 @@ export const freshState = (): State => ({
     resolved: {},
     snoozed: {},
     claims: {},
-    ownerSteps: {},
+    closings: {},
     woken: {},
     seen: {},
     healthDetails: {},
@@ -87,6 +91,7 @@ export const pruned = (state: State, now: number): State => {
         seen: keep(state.seen, (key, at) => live.has(key) || now - at < GONE_FOR_MS),
         snoozed: keep(state.snoozed, (_key, until) => until > now),
         resolved: keep(state.resolved, (key, at) => live.has(key) || now - at < GONE_FOR_MS),
+        closings: keep(state.closings, (_key, { at }) => at === undefined || now - at < GONE_FOR_MS),
         woken: keep(state.woken, (key) => live.has(key)),
         healthDetails: keep(state.healthDetails, (_key, detail) => now - detail.at < GONE_FOR_MS),
         errorDetails: keep(state.errorDetails, (_key, detail) => now - detail.at < GONE_FOR_MS),

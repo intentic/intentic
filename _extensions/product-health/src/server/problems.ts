@@ -37,7 +37,7 @@ export const problemOf = (finding: Finding, ctx: BriefContext): Problem => ({
     id: fixBase(finding.id),
     title: titleOf(finding),
     brief: briefOf(finding, ctx),
-    nudge: nudgeOf(finding),
+    nudge: nudgeOf(finding, ctx.step),
     outside: `PostHog`,
     parameters: cameInAs(finding),
     url: finding.link,

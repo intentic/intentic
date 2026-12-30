@@ -1,4 +1,5 @@
 import { AgentRunPickSchema } from "@intentic/sandbox-contract/schemas/agent";
+import { fixCameToShape } from "@intentic/sandbox-contract/state/fix-closing";
 import { z } from "zod";
 
 /* THE WIRE BETWEEN THE TWO HALVES: what the backend (src/server) answers at /x/<id>/…, read by the view, the Inbox's rows
@@ -15,8 +16,7 @@ const ProblemAgentSchema = z.object({
     said: z.string().optional(),
     failure: z.string().optional(),
     files: z.number().optional(),
-    // What its last turn said only the owner can do.
-    ownerStep: z.string().optional(),
+    ...fixCameToShape,
     // When its fix landed, while that is its last word.
     landedAt: z.number().optional(),
 });
@@ -37,6 +37,8 @@ export const ProblemSchema = z.object({
     // Put out of sight by the owner until it happens again.
     hidden: z.boolean(),
     agent: ProblemAgentSchema.optional(),
+    // The step an agent left the last time this went wrong, while nobody has been on it this time.
+    before: z.object({ conversationId: z.string(), step: z.string(), why: z.string().optional(), at: z.number() }).optional(),
 });
 export type Problem = z.infer<typeof ProblemSchema>;
 
@@ -62,6 +64,8 @@ export const FixRequestSchema = z.object({
     mode: z.enum([`continue`, `start-over`]).optional(),
     sendAt: z.number().optional(),
     sendAtReopen: z.boolean().optional(),
+    // The owner's yes to the step an agent left them, in the words they read: this agent takes it.
+    step: z.string().optional(),
 });
 export type FixRequest = z.infer<typeof FixRequestSchema>;
 export interface FixResponse {

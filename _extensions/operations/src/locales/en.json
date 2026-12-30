@@ -5,13 +5,20 @@
     },
     "row": {
         "fix": "Investigate",
+        "doStep": "Have agent do it",
         "starting": "Putting an agent on it",
         "hide": "Hide until it happens again",
         "show": "Stop hiding",
         "openAddress": "Open address",
         "ownerStep": "Your step",
+        "lastTime": "Last time",
+        "stepBefore": "Step from last time",
+        "stepBeforeHint": "This went wrong before, and the agent on it left this step {when}.",
+        "nothingToDo": "Nothing to do",
         "stillFailing": "Still failing",
         "stillFailingHint": "Its fix landed {when} and this is still reported. Ship the fix if it is not live yet, or look into it again.",
+        "didNotClear": "An agent said {when} that this would clear by itself, and it is still reported.",
+        "clearsBy": "should clear by {when}",
         "clears": {
             "check": "clears when the check passes",
             "feed": "clears when it is no longer reported"

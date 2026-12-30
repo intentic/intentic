@@ -43,7 +43,10 @@ export const routesOf = (service: Service, callerOf: (request: Request) => Exten
         if (action === `fix`) {
             const input = FixRequestSchema.safeParse(await bodyOf(request));
             if (!input.success) {
-                return json({ error: `a fix names an optional pick, mode and booking` }, 400);
+                return json({ error: `a fix names an optional pick, mode, booking and step` }, 400);
+            }
+            if (input.data.step !== undefined && !mayWrite(caller)) {
+                return json({ error: `having an agent take the owner's step is for a maintainer of this sandbox` }, 403);
             }
             const attempt = await service.fix(finding, input.data, caller);
             if (attempt.kind === `refused`) {

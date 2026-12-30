@@ -105,7 +105,10 @@ others: users' and other sandboxes' bug reports (the issues extension), the repo
 requests, failing CI, what PostHog measured. A side rail picks one source. Each row names the agent on it, offers
 **Fix with agent** (or Review, or Investigate), and opens its source's own board on it: **Issues & PRs**, **Product
 health**, **Issues**, or a failed run's graph in **Pipelines** (CI runs with rerun, cancel and Fix, and main's fix
-agent above them, `checks-and-ci.md`). Those boards have no rail tile of their own. Asks are not listed there. A
+agent above them, `checks-and-ci.md`). Those boards have no rail tile of their own. Asks are not listed there. A row
+still there after an agent was on it says why under it: the step it left the owner, which **Have agent do it** (a
+maintainer's yes to that step alone) has an agent take, or its reason. One whose fix is in, or that an agent found
+nothing left to do on, waits under **Waiting to clear** until the day it should be gone, then is the owner's again. A
 source also presses its own Fix or Review on a fresh finding nobody was ever on, once, while its job is on a rung of
 the model ladder (Agent ▸ **Jobs**); a job under **Not assigned** waits for the press. It never does on a stranger's
 issue or pull request, a fork's pull request's run, or a PostHog Inbox report, and at most three run at once. An

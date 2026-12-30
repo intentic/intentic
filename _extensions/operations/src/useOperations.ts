@@ -42,6 +42,9 @@ export const badge = (): ViewBadge | undefined => {
         : { count: owed.length, tooltip: t(`badge.owed`, { count: owed.length }, owed.length), tone: owed.some(({ severity }) => severity === `danger`) ? `danger` : `warning` };
 };
 
+/** Whether the reader may hide a problem for everybody, and say yes to a step in production. */
+export const maintainer = (): boolean => [`owner`, `maintainer`].includes(host().sandbox.tier());
+
 export const fixCardOf = (problem: Problem): AgentLaunchCard => ({ title: problem.title, note: t(`row.starting`) });
 
 /** What a press of the run button asks: the caret's pick (or the standing model, for a booked run), its verb, its booking. */

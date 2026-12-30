@@ -56,20 +56,29 @@ const owesOf = (breakage: Breakage): string | undefined => {
         }
         return breakage.rerunAt === undefined ? undefined : t(`attention.runnersRerun`, { when: when(breakage.rerunAt) });
     }
-    return breakage.kind === `outside` && breakage.step !== undefined ? breakage.step : moveWords(breakage);
+    return stepOf(breakage) ?? moveWords(breakage);
 };
 
-// The agent's stance on its row; "Fix landed" is not the word for a fix a newer run has failed on.
-const saidOf = ({ agent, pushed, fixed }: Breakage): FixStance | undefined => {
+// The step outside the repository its agent left the reader, which is what is left whatever that agent changed.
+const stepOf = ({ kind, step }: Breakage): string | undefined => (kind === `outside` ? step : undefined);
+
+// The agent's stance on its row; "Fix landed" is not the word for a fix a newer run has failed on, nor "Nothing changed" for
+// a step it left the reader.
+const saidOf = (breakage: Breakage): FixStance | undefined => {
+    const { agent, pushed, fixed } = breakage;
     if (agent === undefined) {
         return undefined;
     }
     const stance = stanceSaid(agent, pushed);
+    if (stepOf(breakage) !== undefined) {
+        return { ...stance, kind: `needs-you`, label: t(`pipelineRunRow.ownerStepChip`), hint: t(`pipelineRunRow.ownerStepNote`) };
+    }
     return fixed === `failed-again` ? { ...stance, kind: `waiting`, label: t(`attention.failedAgainChip`), hint: t(`attention.failedAgain`) } : stance;
 };
 
 export const findingOf = (breakage: Breakage): InboxFinding => {
     const stance = saidOf(breakage);
+    const step = stepOf(breakage);
     const offered = (breakage.kind === `unowned` || breakage.kind === `handed-back`) && breakage.run !== undefined;
     return {
         id: breakageId(breakage),
@@ -79,6 +88,8 @@ export const findingOf = (breakage: Breakage): InboxFinding => {
         ref: breakage.run?.title,
         move: moveOf(breakage),
         owes: owesOf(breakage),
+        // Drawn as plain text, so without the marks an agent puts around a name.
+        outcome: step === undefined ? undefined : { step: step.replaceAll("`", ``) },
         severity: clears(breakage) ? `info` : toneOf(breakage),
         since: clears(breakage) ? breakage.agent?.updatedAt : breakage.since,
         clearing: clears(breakage) ? true : undefined,

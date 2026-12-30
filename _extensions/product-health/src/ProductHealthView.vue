@@ -24,7 +24,8 @@ import FindingRow from "./FindingRow.vue";
 import { host } from "./host";
 import { t } from "./i18n.js";
 import { sectionsOf } from "./sections";
-import { fixCardOf, fixRequestOf, useHealth } from "./useHealth";
+import { stepLeft } from "./owed";
+import { fixCardOf, fixRequestOf, maintainer, useHealth } from "./useHealth";
 import type { ConnectionState, Finding } from "./wire";
 
 // What PostHog finds wrong in the product, in the order it owes a decision: what nobody is fixing, what an agent waits on
@@ -37,7 +38,7 @@ const now = useNow(true, 60_000);
 const { notice: pressNotice, run } = useAsyncAction();
 
 // Changing what PostHog holds is the maintainer floor, as the backend holds it; below it the page reads and fixes.
-const canWrite = computed(() => api.sandbox.tier() === `owner` || api.sandbox.tier() === `maintainer`);
+const canWrite = computed(maintainer);
 
 const connections = computed<readonly ConnectionState[]>(() => snapshot.value?.connections ?? []);
 const many = computed(() => connections.value.length > 1);
@@ -88,7 +89,7 @@ const busy = ref<string | undefined>(undefined);
 const startFix = async (finding: Finding, pick: AgentRunChoice | undefined, resume: FixResume | undefined, booking: AgentRunBooking | undefined): Promise<void> => {
     busy.value = finding.id;
     try {
-        const request = fixRequestOf(pick, api.models.agentRun(`product-health-fix`), resume, booking);
+        const request = { ...fixRequestOf(pick, api.models.agentRun(`product-health-fix`), resume, booking), step: canWrite.value ? stepLeft(finding) : undefined };
         await api.chat.launchAgent(fixCardOf(finding), () => fix.mutateAsync({ finding, request }));
     } catch (failure) {
         pressNotice.value = { tone: `danger`, title: t(`view.pressFailed`), detail: messageOr(failure, ``) };

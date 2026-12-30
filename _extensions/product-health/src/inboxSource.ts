@@ -2,9 +2,10 @@ import type { InboxFinding, InboxFixPress, InboxSeverity, InboxSource } from "@i
 import { fixStanceWords } from "@intentic/extension-ui/tone";
 import { host } from "./host";
 import { t } from "./i18n.js";
-import { clearing, fixFree, isSnoozed, type Owed, owedOf } from "./owed";
-import { agentSaid, descriptionOf, landedAtOf, titleOf } from "./sections";
-import { fixCardOf, fixRequestOf, polled, post, refreshPoll, snapshotQuery } from "./useHealth";
+import { fixOutcomeOf } from "@intentic/sandbox-contract/state/fix-closing";
+import { clearing, fixFree, isSnoozed, type Owed, owedOf, stepLeft } from "./owed";
+import { agentSaid, descriptionOf, settledAtOf, titleOf } from "./sections";
+import { fixCardOf, fixRequestOf, maintainer, polled, post, refreshPoll, snapshotQuery } from "./useHealth";
 import { type Finding, type FixResponse, routes } from "./wire";
 
 /* POSTHOG'S FINDINGS AS THE INBOX'S (2.81.0): what owes the reader by the board's own rule (owed.ts), and what an agent is
@@ -26,7 +27,7 @@ const severityOf = (finding: Finding, owes: Owed | undefined): InboxSeverity => 
 };
 
 // Marking fixed changes what PostHog holds, which the backend takes from a maintainer alone.
-const mayMarkFixed = (finding: Finding): boolean => finding.actions.includes(`resolve`) && [`owner`, `maintainer`].includes(host().sandbox.tier());
+const mayMarkFixed = (finding: Finding): boolean => finding.actions.includes(`resolve`) && maintainer();
 
 // `many`: more than one PostHog connection has findings, so each row names its own, as the board's rows do.
 export const findingOf = (finding: Finding, now: number, many = false): InboxFinding => {
@@ -34,6 +35,7 @@ export const findingOf = (finding: Finding, now: number, many = false): InboxFin
     const agent = finding.agent;
     const said = agentSaid(finding, now);
     const clears = clearing(finding, now);
+    const outcome = fixOutcomeOf(agent);
     return {
         id: finding.id,
         facet: `posthog`,
@@ -42,21 +44,25 @@ export const findingOf = (finding: Finding, now: number, many = false): InboxFin
         ref: t(`source.${finding.source}`),
         move: owes !== undefined ? `you` : clears ? `others` : `agent`,
         // A step the agent named is the reader's move, in its words; otherwise the line PostHog's numbers make.
-        owes: agent?.ownerStep ?? descriptionOf(finding, now, false),
+        owes: outcome?.step ?? descriptionOf(finding, now, false),
+        outcome,
         severity: clears ? `info` : severityOf(finding, owes),
-        since: landedAtOf(finding, now) ?? (TIMED.has(finding.source) ? undefined : finding.since),
+        since: settledAtOf(finding, now) ?? (TIMED.has(finding.source) ? undefined : finding.since),
         agent: agent === undefined || said === undefined ? undefined : { conversationId: agent.conversationId, ...said },
         clearing: clears ? true : undefined,
         done: owes === `landed` && mayMarkFixed(finding) ? { label: t(`row.resolve`) } : undefined,
         // Another agent on a fix that is in is the board's to offer.
-        fix: fixFree(finding) && !clears && owes !== `landed`
-            ? {
-                  label: t(`row.fix`),
-                  role: `product-health-fix`,
-                  attempt: agent === undefined ? undefined : { summary: fixStanceWords(agent).label, continuable: agent.stance === `ended` },
-                  loud: owes === `unowned` && finding.severity !== `info`,
-              }
-            : undefined,
+        fix:
+            stepLeft(finding) !== undefined && maintainer()
+                ? { label: t(`row.doStep`), role: `product-health-fix` }
+                : fixFree(finding) && !clears && owes !== `landed`
+                  ? {
+                        label: t(`row.fix`),
+                        role: `product-health-fix`,
+                        attempt: agent === undefined ? undefined : { summary: fixStanceWords(agent).label, continuable: agent.stance === `ended` },
+                        loud: owes === `unowned` && finding.severity !== `info`,
+                    }
+                  : undefined,
     };
 };
 
@@ -84,7 +90,7 @@ export const productHealthSource = (): InboxSource => ({
         if (finding === undefined) {
             throw new Error(t(`view.pressFailed`));
         }
-        const request = fixRequestOf(press.pick, api.models.agentRun(`product-health-fix`), press.resume, press.booking);
+        const request = { ...fixRequestOf(press.pick, api.models.agentRun(`product-health-fix`), press.resume, press.booking), step: maintainer() ? stepLeft(finding) : undefined };
         try {
             await api.chat.launchAgent(fixCardOf(finding), () => post<FixResponse>(routes.finding(finding.id, `fix`), request));
         } finally {

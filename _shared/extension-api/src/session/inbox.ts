@@ -32,7 +32,7 @@ export interface InboxAgent {
 
 // The press that puts an agent on a finding, drawn by the host as the app's run button over the source's model job.
 export interface InboxFix {
-    // The verb: "Fix with agent", "Review with agent", "Investigate".
+    // The verb: "Fix with agent", "Review with agent", "Investigate", "Have agent do it".
     readonly label: string;
     // The model job the run is started under (a `contributes.modelRoles` id), which the button's caret re-points. Absent
     // for a source whose backend picks the model itself: the press is then a plain button, with no caret to promise a pick.
@@ -42,6 +42,14 @@ export interface InboxFix {
     // Trouble nobody is on, which may take the bright tier: the Inbox lights the topmost such press on its page and draws
     // every other press quiet, since presses repeat down the list.
     readonly loud?: boolean | undefined;
+}
+
+// (2.106.0) What the agent on a finding came to, for one that is still here after it ended: in its own words, as plain text.
+export interface InboxOutcome {
+    // What it left the reader to do, and where. The source's `fix` beside it is the press that has an agent do it.
+    readonly step?: string | undefined;
+    // Why the finding is still here.
+    readonly why?: string | undefined;
 }
 
 // One problem, in the Inbox's one row grammar. Plain values only: the host draws every row the same way.
@@ -64,9 +72,12 @@ export interface InboxFinding {
     // first within a move and a severity; absent sorts last.
     readonly since?: number | undefined;
     readonly agent?: InboxAgent | undefined;
+    // (2.106.0) Drawn whole under the row, where `owes` is one line that is cut: a step the reader is about to say yes to is
+    // read first. A `step` is drawn in place of `owes`, which still carries it for an older host.
+    readonly outcome?: InboxOutcome | undefined;
     // Present when a press would put an agent on it now.
     readonly fix?: InboxFix | undefined;
-    // (2.105.0) A fix is in and nothing is left but for the source to see it. The host files the finding apart from what
+    // (2.105.0) A fix is in, or none is needed, and nothing is left but for the source to see it. The host files the finding apart from what
     // still needs somebody; `owes` then says what takes it away ("clears once the check passes") and `since` when the fix
     // landed. A source hands it back as the reader's move once it has been long enough and it is still there. An older
     // host files it by its `move`, which is never the reader's.

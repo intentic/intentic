@@ -1,6 +1,8 @@
-import { fnvDigest, latestFixAttempt } from "@intentic/sandbox-contract/ids/conversation-ids";
+import { fixAttemptOf, fnvDigest, latestFixAttempt } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import { fixCameTo, type KeptFixClosing } from "@intentic/sandbox-contract/state/fix-closing";
 import { fixStance } from "@intentic/sandbox-contract/state/fix-stance";
+import { CLEARS_WITHIN_MS } from "../owed.js";
 import type { Finding, FindingAgent, FindingLane, FindingSeverity, Snapshot } from "../wire.js";
 import type { State } from "./state.js";
 
@@ -12,6 +14,16 @@ import type { State } from "./state.js";
 /** The conversation id every attempt at a finding derives from: two FNV digests of its id, so a finding never needs a
  *  table to find its agent, and attempt 2 onward is `<base>_<n>` (the contract's fixAttemptId). */
 export const fixBase = (findingId: string): string => `health-${fnvDigest(findingId)}${fnvDigest(`health:${findingId}`)}`;
+
+/** What each attempt at a finding came to, the first one first. */
+export const closingsOn = (state: State, findingId: string): { readonly conversationId: string; readonly closing: KeptFixClosing }[] =>
+    Object.entries(state.closings)
+        .flatMap(([conversationId, closing]) => {
+            const attempt = conversationId === state.woken[findingId] ? 0 : fixAttemptOf(fixBase(findingId), conversationId);
+            return attempt === undefined ? [] : [{ attempt, conversationId, closing }];
+        })
+        .toSorted((left, right) => left.attempt - right.attempt)
+        .map(({ conversationId, closing }) => ({ conversationId, closing }));
 
 const LANE_ORDER = { fix: 0, step: 1, decide: 2, setup: 3, watch: 4 } satisfies Record<FindingLane, number>;
 const SEVERITY_ORDER = { critical: 0, warning: 1, info: 2 } satisfies Record<FindingSeverity, number>;
@@ -34,7 +46,7 @@ const agentOf = (finding: Finding, roster: readonly AgentSummary[], state: State
         said,
         failure,
         files,
-        ownerStep: state.ownerSteps[agent.id],
+        ...fixCameTo(state.closings[agent.id], agent.updatedAt, CLEARS_WITHIN_MS[finding.source]),
         landedAt: kind === `landed` ? agent.updatedAt : undefined,
     };
 };
