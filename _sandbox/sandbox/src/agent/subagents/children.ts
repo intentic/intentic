@@ -143,7 +143,8 @@ export interface ChildSpawnSpec {
     // Siblings it starts after: it waits, filed, until each has finished and its work is in the parent's checkout
     // (child-after.ts). Taken off the spec as the spawn files it.
     readonly after?: readonly string[];
-    // Workspace-relative folders this child needs; persisted with its conversation and applied on every checkout.
+    // Workspace-relative folders this child needs; persisted with its conversation and applied on every checkout. Empty for
+    // one that answers from its prompt alone (waiting/workspace-paths.ts foldersAsked).
     readonly paths?: readonly string[];
     // The settled child of the same parent this spawn retries, and the task id of the chain they share: the id of its
     // first child, set by the spawn (retry-chains.ts retryLink), never by the caller.

@@ -4,7 +4,7 @@ import { opt } from "../../../opt.js";
 import type { ChildSpawnAsk } from "../children.js";
 import { ResultSchemaSchema } from "../child-result.js";
 import { AFTER_WORDS } from "../starting/child-after.js";
-import { workspacePaths } from "./workspace-paths.js";
+import { ANSWER_ONLY_WORDS, foldersAsked, workspacePaths } from "./workspace-paths.js";
 
 // The spawn tool's arguments (subagent-wait.ts mounts the tool): their schema as the model is shown it, and what a call
 // asks the child engine for, one child per prompt.
@@ -38,6 +38,7 @@ const MORE_CHILD = z.object({
     prompt: z.string().min(1).describe("Its whole task, self-contained."),
     description: z.string().max(200).nullish(),
     paths: workspacePaths.nullable(),
+    answerOnly: z.boolean().nullish(),
     provider: AgentProviderSchema.nullish(),
     model: z.string().min(1).nullish(),
 });
@@ -80,6 +81,7 @@ export const SPAWN_FIELDS = {
     after: z.array(z.string().min(1)).max(16).nullish().describe(AFTER_WORDS),
     retryOf: z.string().min(1).nullish().describe("The failed or cancelled subagent of yours this one retries."),
     paths: workspacePaths.nullable().describe("The workspace folders its checkout holds (and repository root files), for a fan-out over a large workspace."),
+    answerOnly: z.boolean().nullish().describe(ANSWER_ONLY_WORDS),
     freshOf: z
         .object({
             conversationId: z.string().min(1).describe("The child whose work it judges."),
@@ -118,6 +120,13 @@ export const spawnAsked = (args: Omit<SpawnArgs, "more">, task: string | undefin
     if ("refused" in quoted) {
         return quoted;
     }
+    if (args.answerOnly === true && args.freshOf !== undefined) {
+        return { refused: "A review or test pass reads the work it judges, so `freshOf` cannot be `answerOnly`." };
+    }
+    const folders = foldersAsked(args);
+    if ("refused" in folders) {
+        return folders;
+    }
     return {
         prompt: quoted.prompt,
         ...opt("provider", args.provider),
@@ -132,13 +141,21 @@ export const spawnAsked = (args: Omit<SpawnArgs, "more">, task: string | undefin
         ...opt("freshOf", args.freshOf),
         ...opt("after", args.after),
         ...opt("retryOf", args.retryOf),
-        ...opt("paths", args.paths),
+        ...folders,
     };
 };
 
 // Every child one spawn call asks for: the call's own, then each of `more` on the call's fields with its own over them.
-// A retry and a fresh session each name one child, so neither carries over to the rest.
+// A retry and a fresh session each name one child, so neither carries over to the rest. Which files a child gets is one
+// choice in two fields, so a child that makes it takes neither of the call's.
 export const spawnsAsked = ({ more, ...first }: SpawnArgs): readonly Omit<SpawnArgs, "more">[] => {
-    const { retryOf: _retry, freshOf: _fresh, ...shared } = first;
-    return [first, ...(more ?? []).map((child) => ({ ...shared, ...Object.fromEntries(Object.entries(child).filter(([, value]) => value !== undefined)) }))];
+    const { retryOf: _retry, freshOf: _fresh, paths, answerOnly, ...shared } = first;
+    return [
+        first,
+        ...(more ?? []).map((child) => ({
+            ...shared,
+            ...(child.paths === undefined && child.answerOnly === undefined ? { ...opt("paths", paths), ...opt("answerOnly", answerOnly) } : {}),
+            ...Object.fromEntries(Object.entries(child).filter(([, value]) => value !== undefined)),
+        })),
+    ];
 };

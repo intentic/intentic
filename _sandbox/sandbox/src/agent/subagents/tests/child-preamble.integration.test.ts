@@ -92,6 +92,19 @@ describe("the note a spawned child's turn opens with", () => {
         expect((await childNoteFor(family(asking).deps, childTurn(root, { prompt: asking })))?.text).toContain(childArtifactsDir("sub-kid"));
     });
 
+    it("tells a child that only answers that it was given no files, and nothing of builds it cannot run", async () => {
+        const root = await workspace();
+        await writeFile(join(root, "Makefile"), "all:\n");
+        const { deps, kid } = family();
+        kid.spec = { ...kid.spec, paths: ["game"] };
+        expect((await childNoteFor(deps, childTurn(root)))?.text).toContain("- Checkout scope: only `game` and repository root-level files are present.");
+        kid.spec = { ...kid.spec, paths: [] };
+        const text = (await childNoteFor(deps, childTurn(root)))?.text ?? "";
+        expect(text).toContain("without a copy of the workspace's files, to answer from the task alone");
+        expect(text).not.toContain("Checkout scope");
+        expect(text).not.toContain("Builds and tests");
+    });
+
     it("rides every turn that carries the brief, a re-sent one included, and no other", async () => {
         const root = await workspace();
         const { deps, kid } = family();

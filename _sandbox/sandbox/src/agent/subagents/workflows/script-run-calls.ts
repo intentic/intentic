@@ -9,7 +9,7 @@ import { type ChildParent, childReportOf, sendToChild, spawnChild } from "../chi
 import { cancelChild } from "../family/child-cancel.js";
 import { type ChildSettlement, childResultOf, childSettlementOf, childSubmittedOf, onChildSettled } from "../child-records.js";
 import { type Cache, keepRun, type LiveRun, type ScriptCall, type ScriptDefaults } from "./script-run-store.js";
-import { workspacePaths } from "../waiting/workspace-paths.js";
+import { foldersAsked, workspacePaths } from "../waiting/workspace-paths.js";
 import { appendSpawnCostNote } from "./run-cost-note.js";
 
 // One agent() call of a fan-out (script-runs.ts): what it asks, read and keyed; handed back from the cache where the
@@ -30,6 +30,7 @@ const AgentOptionsSchema = z.object({
     fallbacks: z.array(RehomeSchema).max(4).optional(),
     avoidAccounts: z.array(z.string().min(1)).max(8).optional(),
     paths: workspacePaths,
+    answerOnly: z.boolean().optional(),
 });
 type AgentOptions = z.infer<typeof AgentOptionsSchema>;
 
@@ -186,6 +187,10 @@ const workCall = async (context: RunContext, call: ScriptCall, prompt: string, o
         if (live.stop.signal.aborted) {
             throw new Error(OVERTAKEN);
         }
+        const folders = foldersAsked(options);
+        if ("refused" in folders) {
+            throw new Error(`${call.label}: ${folders.refused}`);
+        }
         const spawned = await spawnChild(services, parent, {
             prompt,
             description: `${live.record.name}: ${call.label}`.slice(0, 200),
@@ -195,7 +200,7 @@ const workCall = async (context: RunContext, call: ScriptCall, prompt: string, o
             ...opt("effort", route.effort),
             ...opt("fallbacks", options.fallbacks),
             ...opt("avoidAccounts", options.avoidAccounts),
-            ...opt("paths", options.paths),
+            ...folders,
             ...opt("result", schema === undefined ? undefined : { schema }),
             run: { id: live.id },
         });

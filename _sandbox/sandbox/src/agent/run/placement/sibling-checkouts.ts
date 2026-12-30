@@ -4,6 +4,7 @@ import { landTargetOf } from "../../../conversations/land/land-target.js";
 import { isIsolated, type PersistedAgent, reposOf, worktreeOf } from "../../../conversations/registry/agents-store.js";
 import { overlaysDir } from "../../../conversations/worktrees/isolation.js";
 import { recordedSiblings } from "../../../conversations/worktrees/siblings/sibling-repos.js";
+import { scopedComposition } from "../../../conversations/worktrees/worktree-cone.js";
 import { CheckoutSpaceRefused } from "../../../system/resources/storage/checkout-space.js";
 import { checkpointWorktree } from "../../checkpoints/checkpoint-worktree.js";
 
@@ -112,13 +113,15 @@ export const giveCheckouts = async (deps: CheckoutDeps, conversationId: string, 
 };
 
 /**
- * Checks out for a child's parent every repository the parent only reads, ahead of a child composed for all of them. One
- * that cannot be costs the child's way back into the parent's checkout, not its turn, except for want of disk, which a
- * child waits out (child-disk-room.ts).
+ * Checks out for a child's parent every repository the parent only reads, ahead of a child composed for all of them, or
+ * those of them its folders reach where its spawn named some (none, for a child that only answers). One that cannot be
+ * costs the child's way back into the parent's checkout, not its turn, except for want of disk, which a child waits out
+ * (child-disk-room.ts).
  */
 export const giveParentAll = async (deps: CheckoutDeps, childId: string): Promise<void> => {
-    const parent = await parentOf(deps, deps.agents.entry(childId));
-    const lacking = parent === undefined ? [] : await siblingsOf(deps, parent);
+    const child = deps.agents.entry(childId);
+    const parent = await parentOf(deps, child);
+    const lacking = parent === undefined ? [] : scopedComposition(undefined, child?.identity.checkoutPaths, await siblingsOf(deps, parent));
     if (parent === undefined || lacking.length === 0) {
         return;
     }

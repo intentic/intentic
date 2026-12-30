@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HookEvent, HookInput } from "@anthropic-ai/claude-agent-sdk";
@@ -52,12 +52,12 @@ const sandbox = async () => {
     const settled: WorkspaceEvent[] = [];
     deps.events.subscribe("workspace", (event) => void settled.push(event));
 
-    const turn = async (id: string, prompt: string, body: (run: WorktreeRun) => Promise<void>, more: Partial<RoutedAgentTurn> & { index?: number; by?: string; namespaced?: boolean } = {}): Promise<AgentEvent[]> => {
-        const { index = 0, by, namespaced = true, ...fields } = more;
+    const turn = async (id: string, prompt: string, body: (run: WorktreeRun) => Promise<void>, more: Partial<RoutedAgentTurn> & { index?: number; by?: string; namespaced?: boolean; checkoutPaths?: readonly string[] } = {}): Promise<AgentEvent[]> => {
+        const { index = 0, by, namespaced = true, checkoutPaths, ...fields } = more;
         const input: RoutedAgentTurn = { prompt, conversationId: id, agent: "claude", harness: "native", isolated: true, autoLand: true, ...fields };
         await beginTurn(
             deps.conversations,
-            { conversationId: id, isolated: true, prompt, profile: { agent: input.agent, harness: input.harness }, ...(by === undefined ? {} : { startedBy: `agent:${by}` }) },
+            { conversationId: id, isolated: true, prompt, profile: { agent: input.agent, harness: input.harness }, ...(by === undefined ? {} : { startedBy: `agent:${by}` }), ...(checkoutPaths === undefined ? {} : { checkoutPaths }) },
             1,
         );
         const placement = worktreePlacement(
@@ -193,6 +193,46 @@ test("a child whose view cannot open repositories as it goes has its parent give
     );
     expect(reposIn("parent").toSorted()).toEqual(["root", ...NESTED].toSorted());
     expect(reposIn("codex").toSorted()).toEqual(["root", ...NESTED].toSorted());
+});
+
+// 2026-12-30: 83 workers that only answered a question were each checked out in all twelve repositories, their parent first.
+test.each([
+    ["codex", false],
+    ["claude", true],
+] as const)("a child on %s that only answers is checked out in no repository but the root's top level, and costs its parent none", async (agent, namespaced) => {
+    const { turn, write, reposIn, worktrees, worktreeOps } = await sandbox();
+    await turn(
+        "parent",
+        "work in alpha",
+        async (parent) => {
+            await write(parent, "alpha/file.txt", "alpha, the parent's\n");
+            const alpha = await sh(worktrees.worktreeDir("parent", "alpha"), "rev-parse", "HEAD");
+            worktreeOps();
+            await turn(
+                "answers",
+                "which of alpha and beta is the better name?",
+                async (run) => {
+                    expect(worktreeOps()).toEqual(["add root"]);
+                    expect((await readdir(run.cwd)).filter((name) => !name.startsWith("."))).toEqual(["notes.md"]);
+                    await writeFile(join(run.cwd, "answer.md"), "alpha\n");
+                },
+                { by: "parent", agent, namespaced, checkoutPaths: [] },
+            );
+            // What it writes all the same comes back to its parent, whose other repositories were left alone.
+            expect(await readFile(join(parent.cwd, "answer.md"), "utf8")).toBe("alpha\n");
+            expect(await sh(worktrees.worktreeDir("parent", "alpha"), "rev-parse", "HEAD")).toBe(alpha);
+        },
+        { autoLand: false },
+    );
+    expect(reposIn("answers")).toEqual(["root"]);
+    expect(reposIn("parent")).toEqual(["root", "alpha"]);
+});
+
+test("a child asked for some folders has its parent given only the repositories they reach", async () => {
+    const { turn, reposIn } = await sandbox();
+    await turn("parent", "work in alpha", async () => void (await turn("codex", "help", async () => {}, { by: "parent", agent: "codex", namespaced: false, checkoutPaths: ["beta"] })), { autoLand: false });
+    expect(reposIn("parent")).toEqual(["root", "alpha", "beta"]);
+    expect(reposIn("codex")).toEqual(["root", "beta"]);
 });
 
 test("a repository a conversation does not read as a sibling is refused, with nothing made", async () => {

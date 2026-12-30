@@ -129,6 +129,19 @@ describe("a fan-out", () => {
         expect(await waitForSubagent(actors, parent.conversationId, { until: ["finished"], timeoutMs: 100 })).toMatchObject({ outcome: "unknown-target" });
     });
 
+    it("starts a worker that only answers with no folders, and fails a call that names some as well", async () => {
+        const turns: TurnInput[] = [];
+        const { services } = await daemon(echoing(turns));
+        const run = await started(
+            services,
+            `export const meta = { name: "sort" };
+             const said = await agent("sort this", { answerOnly: true });
+             return { said, both: await agent("sort that", { answerOnly: true, paths: ["ui"] }).catch((error) => error.message) };`,
+        );
+        expect(await finished(services, run)).toMatchObject({ state: "done", result: { said: "Checked: sort this", both: expect.stringContaining("pass one of them") } });
+        expect(turns.map(({ prompt, checkoutPaths }) => ({ prompt, checkoutPaths }))).toEqual([{ prompt: "sort this", checkoutPaths: [] }]);
+    });
+
     it("hands the script the value a worker submitted before its provider refused the rest of its turn", async () => {
         const { services } = await daemon(async function* (input: TurnInput): AsyncGenerator<AgentEvent> {
             if (input.prompt.startsWith("hand it in")) {

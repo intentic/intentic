@@ -139,6 +139,16 @@ const EVIDENCE = /\b(?:screenshots?|screen captures?|recordings?|videos?|artifac
 /** Whether the parent's brief asks for evidence, the one case the note names a folder for it. */
 const asksForEvidence = (brief: string): boolean => EVIDENCE.test(brief);
 
+// What of the workspace its checkout holds, where its parent chose: some folders, or none for a child that only answers.
+const scopeLines = ({ scope }: ChildPreambleFacts): string[] => {
+    if (scope === undefined) {
+        return [];
+    }
+    return scope.length === 0
+        ? ["- Files: your parent started you without a copy of the workspace's files, to answer from the task alone. If it needs a file you were not given, say which in your answer."]
+        : [`- Checkout scope: only ${listed(scope)} and repository root-level files are present.`];
+};
+
 /** The note's text, from facts already read. */
 const childPreambleText = (facts: ChildPreambleFacts): string =>
     [
@@ -156,8 +166,8 @@ const childPreambleText = (facts: ChildPreambleFacts): string =>
                   `- You started once ${listed(facts.after)} had finished: ${facts.after.length === 1 ? "its" : "their"} work is in your checkout already.`,
               ]),
         ...siblingLines(facts),
-        ...(facts.scope === undefined ? [] : [`- Checkout scope: only ${listed(facts.scope)} and repository root-level files are present.`]),
-        ...toolLines(facts),
+        ...scopeLines(facts),
+        ...(facts.scope?.length === 0 ? [] : toolLines(facts)),
     ].join("\n");
 
 /** Where a subagent keeps what it makes while it works, beside every other conversation's artifacts. */

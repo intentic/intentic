@@ -49,6 +49,10 @@ const calculateNote = async (services: Services, parent: string, id: string, spe
 
 /** Adds a bounded, best-effort estimate to an accepted local spawn; storage trouble never holds the spawn. */
 export const spawnCheckoutCostNote = async (services: Services, parent: string, id: string, spec: ChildSpawnSpec): Promise<string | undefined> => {
+    // One that takes no folders has nothing to price.
+    if (spec.paths?.length === 0) {
+        return undefined;
+    }
     try {
         return await within(calculateNote(services, parent, id, spec), NOTE_BUDGET_MS, undefined, { unref: true });
     } catch (err) {

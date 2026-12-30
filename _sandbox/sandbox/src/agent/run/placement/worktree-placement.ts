@@ -323,9 +323,10 @@ const versionEdited = async (deps: Pick<Services, "agentWorktrees">, steps: Pick
 
 // The sandbox's generated skills, which git does not carry, handed to the checkout (generated-skills.ts). After the
 // rebase, which can take a branch's committed copies away, so the turn opens on the live ones. A fenced checkout is cut
-// to its folders and never held `.agents`, so it is left as it is. Best-effort: a turn without them still runs.
-const carrySkills = async (deps: Pick<LandingDeps, "agentWorktrees" | "logger">, conversationId: string, fence: Fence): Promise<void> => {
-    if (fence !== undefined) {
+// to its folders and never held `.agents`, so it is left as it is, as is the checkout of a child that only answers, which
+// holds no folder at all. Best-effort: a turn without them still runs.
+const carrySkills = async (deps: Pick<LandingDeps, "agents" | "agentWorktrees" | "logger">, conversationId: string, fence: Fence): Promise<void> => {
+    if (fence !== undefined || deps.agents.entry(conversationId)?.identity.checkoutPaths?.length === 0) {
         return;
     }
     try {

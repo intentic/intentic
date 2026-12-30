@@ -118,6 +118,20 @@ test("one spawn with more starts every child at once, null fields as left out, o
     expect(reply).toMatchObject({ ok: true, children: [{ child: "sub-1" }, { child: "sub-2" }, { ok: false, message: "No such model." }] });
 });
 
+test("a spawn that is `answerOnly` asks for no folders, and a child of `more` makes that choice for itself", async () => {
+    const { asked, children } = spawning();
+    const call = await caller({ children, lane: { provider: "claude", model: "claude-opus-5-5" } });
+    await call("spawn", { prompt: "Sort one.", answerOnly: true, more: [{ prompt: "Sort two." }, { prompt: "Port the UI.", paths: ["ui"] }, { prompt: "Port it all.", answerOnly: false }] });
+    expect(asked).toEqual([{ prompt: "Sort one.", paths: [] }, { prompt: "Sort two.", paths: [] }, { prompt: "Port the UI.", paths: ["ui"] }, { prompt: "Port it all." }]);
+    asked.length = 0;
+    await call("spawn", { prompt: "Port the UI.", paths: ["ui"], more: [{ prompt: "Sort one.", answerOnly: true }] });
+    expect(asked).toEqual([{ prompt: "Port the UI.", paths: ["ui"] }, { prompt: "Sort one.", paths: [] }]);
+    asked.length = 0;
+    expect(await call("spawn", { prompt: "Sort one.", answerOnly: true, paths: ["ui"] })).toMatchObject({ ok: false, message: expect.stringContaining("pass one of them") });
+    expect(await call("spawn", { prompt: "Judge it.", answerOnly: true, freshOf: { conversationId: "sub-1", kind: "review" } })).toMatchObject({ ok: false, message: expect.stringContaining("`freshOf`") });
+    expect(asked).toEqual([]);
+});
+
 /* A lead copied the person's four items out again as its briefs, about 30 s of output before any child started
    (2026-12-08): `quoteTask` appends the turn's own words to each child's prompt instead. */
 test("quoteTask hands every child the words that started the turn under its own prompt, and starts nothing where there are none", async () => {

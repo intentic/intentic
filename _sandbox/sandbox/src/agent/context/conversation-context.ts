@@ -7,7 +7,7 @@ import { compactedSinceLastTurn, type Composition, isIsolated, type PersistedAge
 import type { ConversationWorktree } from "../../conversations/worktrees/worktrees.js";
 import type { Services } from "../../composition.js";
 import { discoverRepos } from "../../workspace/layout/repo-discovery.js";
-import { fencedComposition } from "../../conversations/worktrees/worktree-cone.js";
+import { fencedComposition, scopedComposition } from "../../conversations/worktrees/worktree-cone.js";
 import { headSha } from "../../git/changes/changes.js";
 import { isEmptyUnborn } from "../../git/remote/first-commit.js";
 import { conversationFence } from "../../auth/caller-fence.js";
@@ -54,7 +54,11 @@ const parentCut = async (services: Services, entry: PersistedAgent | undefined, 
     if (target.kind !== "parent") {
         return undefined;
     }
-    const repos = worktreeOf(services.agents.entry(target.parent))?.repos ?? [];
+    // Only what the child will hold is captured: a parent of twelve repositories was committed in each, under its land lock,
+    // for every child that asked for one folder or for none.
+    const carried = worktreeOf(services.agents.entry(target.parent))?.repos ?? [];
+    const reached = new Set(scopedComposition(undefined, checkoutPathsOf(entry), carried.map(({ repo }) => repo)));
+    const repos = carried.filter(({ repo }) => reached.has(repo));
     const base = await services.conversations.withLandLock(target.parent, () =>
         checkpointWorktree(services, target.parent, repos, `Agent: before starting ${childId}`),
     );
