@@ -21,8 +21,8 @@ const emit = defineEmits<{ pick: [measure: Measure] }>();
             type="button"
             :aria-pressed="measure === picked"
             :data-measure="measure"
-            class="flex min-w-0 flex-col gap-0.5 rounded-lg px-1.5 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary-500"
-            :class="measure === picked ? `bg-content/8` : `hover:bg-content/5`"
+            class="ui-row-select flex min-w-0 flex-col gap-0.5 rounded-lg px-1.5 py-1.5 text-left"
+            :class="{ 'ui-row-select-on': measure === picked }"
             @click="emit(`pick`, measure)"
         >
             <span class="truncate text-xs" :class="measure === picked ? `text-content` : `text-muted`">{{ t(`desktop.os.usage.measure.${measure}`) }}</span>

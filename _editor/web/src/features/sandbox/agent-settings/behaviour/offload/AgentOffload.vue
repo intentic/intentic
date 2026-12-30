@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Notice, Picker, Row, RowGroup, RowNote } from "@intentic/ui";
+import { Notice, Picker, Row, RowGroup, RowNote, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
@@ -51,7 +51,7 @@ const setKind = (kind: string, runner: string | undefined): void => {
         <RowNote v-if="noRunners" icon="exclamation-circle" tone="warning">
             <i18n-t keypath="sandbox.agentOffload.noRunners" tag="span" scope="global">
                 <template #devices
-                    ><RouterLink :to="here(page.devices())" class="underline">{{ t(`sandbox.words.devicesSection`) }}</RouterLink></template
+                    ><RouterLink :to="here(page.devices())" :class="ui.textButton({ dotted: true, inline: true })">{{ t(`sandbox.words.devicesSection`) }}</RouterLink></template
                 >
             </i18n-t>
         </RowNote>

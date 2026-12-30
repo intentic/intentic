@@ -285,7 +285,7 @@ const onRowClick = (event: MouseEvent, item: MenuItem): void => {
                 <Icon v-if="item.items?.length" name="chevron-right" class="text-sm text-muted" />
                 <kbd
                     v-if="item['shortcut']"
-                    class="shrink-0 rounded border border-line bg-overlay px-1 py-px font-mono text-3xs leading-none text-muted"
+                    class="ui-keycap"
                     >{{ item["shortcut"] }}</kbd
                 >
             </a>

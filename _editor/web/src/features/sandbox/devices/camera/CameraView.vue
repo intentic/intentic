@@ -5,7 +5,7 @@
 <script setup lang="ts">
 import type { Camera } from "@intentic/sandbox-contract/schemas/camera";
 import { errorMessage } from "@intentic/base/errors";
-import { Button, Icon, Notice } from "@intentic/ui";
+import { Button, Icon, Notice, ui } from "@intentic/ui";
 import { noticeOf, useNow } from "@intentic/ui/async";
 import { formatElapsed, formatTime } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -102,7 +102,7 @@ const idleWords = computed(() => t(IDLE[view.value.kind]));
                     </div>
                     <!-- Solid under it, since a badge's tint is lost on a picture. -->
                     <span v-if="view.kind === `live`" class="absolute left-2 top-2 flex items-center gap-1 rounded-sm bg-canvas/85 px-1.5 py-0.5 text-2xs font-medium text-danger">
-                        <span class="h-1.5 w-1.5 rounded-full bg-danger" aria-hidden="true"></span>{{ t(`sandbox.deviceCamera.liveBadge`) }}
+                        <span :class="ui.dot({ tone: `danger` })" aria-hidden="true"></span>{{ t(`sandbox.deviceCamera.liveBadge`) }}
                     </span>
                     <span v-if="staleFor !== undefined" class="absolute inset-x-2 bottom-2 rounded-sm bg-canvas/80 px-2 py-1 text-center text-2xs text-content">
                         {{ t(`sandbox.deviceCamera.stale`, { time: formatElapsed(staleFor) }) }}

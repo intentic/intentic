@@ -4,7 +4,7 @@
      then remote access to it. Everything this side would say while its agent is being restarted or updated is that
      run's own side effect, so it all stands down until the run ends, and the run says itself once, in the head. -->
 <script setup lang="ts">
-import { agentLines, BrandMark, Button, CopyButton, DeviceAgentNotes, DeviceRunLog, Icon, useDevice } from "@intentic/ui";
+import { agentLines, BrandMark, Button, CopyButton, DeviceAgentNotes, DeviceRunLog, Icon, StandsAs, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
 import AgentRunStrip from "./health/AgentRunStrip.vue";
@@ -18,7 +18,7 @@ import { REACH_CHECK } from "@intentic/sandbox-contract/schemas/host-reach";
 import { type DeviceRow, deviceState, deviceTone } from "../../../models/sandbox/devices/deviceRows";
 import { deviceDoors, lastSeenNote, osMark, osTitle, syncNote, syncStopped } from "../../../models/sandbox/devices/deviceFacts";
 import { environmentAddressed, environmentIdentity, environmentTitle } from "./machineEnvironments";
-import { BAND, DOT, FACT_LABEL, FACT_ROW, FACT_VALUE, PANEL, STATUS_DOT, strip, WORD } from "./map/panel";
+import { BAND, FACT_LABEL, FACT_ROW, FACT_VALUE, PANEL, strip } from "./map/panel";
 import RemoteSideRow from "./remote/RemoteSideRow.vue";
 import type { DeviceOps } from "./runners/deviceOps";
 
@@ -141,7 +141,7 @@ const running = computed(() => ops.agentOp(environment));
                         <span v-if="working" class="inline-flex items-center gap-1.5 text-content tabular-nums" role="status">
                             <Icon name="spinner" spin class="text-2xs text-info" aria-hidden="true" />{{ working }}
                         </span>
-                        <span v-else :class="[STATUS_DOT, DOT[state.variant], WORD[state.variant]]"><span class="inline-block" :class="mobile ? `first-letter:uppercase` : ``">{{ state.word }}</span></span>
+                        <StandsAs v-else :tone="state.variant" :word="state.word" :capital="mobile" />
                         <span v-if="seen && !working" class="text-subtle">{{ seen }}</span>
                         <span v-if="panel?.version" class="text-subtle">{{ t(`sandbox.machineMap.agent`, { version: panel.version }) }}</span>
                     </p>

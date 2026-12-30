@@ -1,6 +1,6 @@
 <!-- A secret kept in the keyring on one of the owner's computers, as facts on its open row: where it is and how it is shared, or the rules it goes by there. Read here, never changed: it is changed in Passwords on that computer, or with a command there. -->
 <script setup lang="ts">
-import { CopyButton } from "@intentic/ui";
+import { CopyButton, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import type { SecretRow } from "../../../sandbox/secrets/secretRows";
@@ -41,7 +41,7 @@ const typedNote = computed<string | undefined>(() => {
             <a
                 v-if="opensPasswords()"
                 :href="passwordsLink(row.entry.key)"
-                class="self-start pt-1 text-sm leading-5 text-link hover:underline"
+                :class="ui.textButton({ size: `md`, inline: true }, `self-start pt-1`)"
                 data-open-passwords
                 >{{ t(`sandbox.sandboxSecrets.openInPasswords`) }}</a
             >

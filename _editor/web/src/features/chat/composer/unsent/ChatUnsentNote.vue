@@ -24,5 +24,5 @@ const line = computed(() => {
 </script>
 
 <template>
-    <p v-if="line !== undefined" class="rounded-xl border border-line bg-card px-3 py-2 text-2xs text-muted shadow-sm" role="status">{{ line }}</p>
+    <p v-if="line !== undefined" class="ui-card px-3 py-2 text-2xs text-muted" role="status">{{ line }}</p>
 </template>

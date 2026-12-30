@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
-import { Button, ui, ContextMenu, ResizeSeam, SegmentedControl, SideColumn, type Tip, useNarrow } from "@intentic/ui";
+import { Button, ContextMenu, DropZone, ResizeSeam, SegmentedControl, SideColumn, type Tip, ui, useNarrow } from "@intentic/ui";
 import type { Disposable } from "@intentic/extension-api";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
@@ -749,7 +749,7 @@ const homeTooltip = computed((): Tip => ({
                         <RouterLink
                             v-if="rootRuns > 0"
                             :to="runViewLink('root')"
-                            class="flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-muted transition-colors hover:text-content"
+                            :class="ui.textButton({ tone: `quiet`, inline: true }, `flex shrink-0 items-center rounded-md px-1.5 py-0.5`)"
                             v-tooltip.bottom="t(`workspace.workspaceDesktop.runWorkspace`)"
                             :aria-label="t(`workspace.workspaceDesktop.runWorkspace`)"
                         >
@@ -815,10 +815,7 @@ const homeTooltip = computed((): Tip => ({
                 <WorkspaceScopeNote v-if="layout.sidebarPanel.value === 'files'" />
                 <!-- Root drop hint over the whole panel; files mode only, since review/history aren't drop targets. -->
                 <!-- A folder row shows its own inset ring instead of this one. -->
-                <div
-                    v-if="rootDragging && layout.sidebarPanel.value === 'files'"
-                    class="pointer-events-none absolute inset-1 z-10 rounded-sm border-2 border-dashed border-primary-500/60 bg-primary-500/6"
-                ></div>
+                <DropZone v-if="rootDragging && layout.sidebarPanel.value === 'files'" />
             </SideColumn>
 
             <!-- Dismisses the drawer by clicking the file it covers, the only affordance the toggle doesn't already provide. -->
@@ -905,13 +902,7 @@ const homeTooltip = computed((): Tip => ({
                     <EditorPane pane="side" @select="selectTab" @keep="keepTab" @close="closeTab" @contextmenu="openTabMenu" />
                 </div>
                 <!-- Drop-to-root hint for OS files; a row or tile on the move lights the folder it is over instead. -->
-                <div
-                    v-if="rootDragging"
-                    class="pointer-events-none absolute inset-2 z-10 flex flex-col items-center justify-center gap-2 rounded-sm border-2 border-dashed border-primary-500/60 bg-primary-500/6 text-accent"
-                >
-                    <Icon name="upload" class="text-2xl" />
-                    <span class="text-xs font-medium">{{ t(`workspace.workspaceDesktop.dropFilesToAdd`) }}</span>
-                </div>
+                <DropZone v-if="rootDragging" :label="t(`workspace.workspaceDesktop.dropFilesToAdd`)" />
             </div>
         </div>
 

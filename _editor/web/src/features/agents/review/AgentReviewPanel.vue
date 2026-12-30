@@ -849,7 +849,7 @@ const seamWidth = computed<number>({
                                                 />
                                                 <span
                                                     v-else-if="mixedLanding && file.carriedBy === undefined && !file.change.landed"
-                                                    class="h-1.5 w-1.5 shrink-0 rounded-full bg-warning"
+                                                    :class="ui.dot({ tone: `warning` })"
                                                     v-tooltip.right="t(`agents.agentReviewPanel.unlanded`)"
                                                 ></span>
                                                 <!-- `of` turns the badge into a rail: weight against the heaviest file on screen, scanned rather than read digit by digit. -->

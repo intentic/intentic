@@ -86,7 +86,7 @@ const granted = computed(() => {
             <Icon v-if="shown" name="check-circle" class="ml-1 text-2xs text-success" />
         </span>
         <!-- Signed in, unless a Reconnect is under way: its waiting line and Stop take the row until it ends. -->
-        <div v-if="shown && phase === `idle`" class="flex items-center gap-3 rounded-lg bg-card px-3 py-2 shadow-sm">
+        <div v-if="shown && phase === `idle`" class="ui-card flex items-center gap-3 px-3 py-2">
             <BrandMark :size="24" :name="shown.server" :logo="logo" icon="plug" />
             <span class="min-w-0 flex-1">
                 <span class="block truncate text-xs text-content">

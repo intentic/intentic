@@ -1,7 +1,7 @@
 <!-- WHAT THE NEXT MESSAGE STARTS FROM, on the composer's row beside the Send it is about (composerNext.ts says when it
      shows), and behind its press the ways to go on, each with its size drawn against the others'. -->
 <script setup lang="ts">
-import { ChoiceRows, formatTokens, Icon, ResponsiveOverlay } from "@intentic/ui";
+import { ChoiceRows, formatTokens, Icon, Meter, ResponsiveOverlay } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import type { ComposerNext } from "./composerNext";
@@ -51,9 +51,7 @@ const measured = computed(() => next.rows.value.some((row) => row.tokens !== und
             <template v-if="measured" #lead="{ option, on }">
                 <span class="flex w-12 flex-col gap-1.5">
                     <span v-if="sizeOf(option.value).text !== undefined" class="text-xs tabular-nums" :class="on ? `text-content` : `text-muted`">{{ sizeOf(option.value).text }}</span>
-                    <span class="h-1 w-full overflow-hidden rounded-full bg-content/10">
-                        <span class="block h-full min-w-1 rounded-full" :class="on ? `bg-accent` : `bg-content/40`" :style="{ width: `${sizeOf(option.value).share * 100}%` }" />
-                    </span>
+                    <Meter :value="sizeOf(option.value).share" :tone="on ? `accent` : `muted`" />
                 </span>
             </template>
         </ChoiceRows>

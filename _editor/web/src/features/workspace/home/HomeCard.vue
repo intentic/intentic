@@ -1,7 +1,7 @@
 <!-- A file read from its start (a document, code, a stylesheet) as a card: a miniature of that start over its name, the way a file manager's grid shows a page rather than a glyph. -->
 <script setup lang="ts">
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
-import { explorerColorClass, formatBytes, type IconName, iconForEntry, Markdown } from "@intentic/ui";
+import { explorerColorClass, formatBytes, iconForEntry, type IconName, Markdown, ui } from "@intentic/ui";
 import { focusInput } from "@intentic/ui/inline-rename";
 import { useT } from "@intentic/ui/i18n";
 import { fileAge } from "./homeDates";
@@ -158,7 +158,7 @@ onBeforeUnmount(forget);
             ></span>
             <span
                 v-if="pending"
-                class="pointer-events-none absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-full bg-card/85 ring-1 ring-line/60"
+                :class="ui.disc({ plate: true, size: `xs` }, `pointer-events-none absolute top-1.5 right-1.5`)"
                 aria-hidden="true"
             >
                 <Icon name="spinner" :spin="true" class="text-[0.65rem] text-subtle" />

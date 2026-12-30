@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ModelRole } from "@intentic/sandbox-contract/models/model-roles";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
-import { Button, SectionHeader } from "@intentic/ui";
+import { Button, SectionHeader, ui } from "@intentic/ui";
 import { computed, inject } from "vue";
 import { RouterLink } from "vue-router";
 import { providerReady } from "../../../../models/providers/access";
@@ -121,7 +121,7 @@ const choices = computed<readonly Choice[]>(() => [
         <!-- The judge can be switched off elsewhere, which is said where its setup is picked. -->
         <p v-if="role === `safety-judge` && judgeOff" class="text-2xs text-subtle">
             {{ t(`sandbox.agentModels.nothingJudgingCommandsAt`) }}
-            <RouterLink :to="here(page.sandboxSettings(`guardrails`))" class="text-link hover:underline">{{
+            <RouterLink :to="here(page.sandboxSettings(`guardrails`))" :class="ui.textButton({ inline: true })">{{
                 t(`sandbox.agentModels.turnJudgeOn`)
             }}</RouterLink>
             {{ t(`sandbox.agentModels.inGuardrails`) }}
@@ -132,7 +132,7 @@ const choices = computed<readonly Choice[]>(() => [
             <span
                 >{{ drawWarning }}
                 <!-- Nothing connected draws: the way out is connecting one; a setup that only lacks one is fixed right here. -->
-                <RouterLink v-if="ownDrawer?.kind === `none` && !ownDrawer.offered" :to="modelsHref()" class="text-link hover:underline">{{ t(`sandbox.agentModels.modelsLink`) }}</RouterLink></span
+                <RouterLink v-if="ownDrawer?.kind === `none` && !ownDrawer.offered" :to="modelsHref()" :class="ui.textButton({ inline: true })">{{ t(`sandbox.agentModels.modelsLink`) }}</RouterLink></span
             >
         </p>
 

@@ -61,7 +61,7 @@ const EXAMPLE = `{
             </RowGroup>
 
             <template v-else>
-                <pre class="overflow-x-auto rounded-lg bg-canvas px-3 py-2 font-mono text-2xs text-content">{{ EXAMPLE }}</pre>
+                <pre :class="ui.output()">{{ EXAMPLE }}</pre>
                 <i18n-t keypath="workspace.directoryChecks.whenIsEditOrTurn" tag="p" class="text-2xs text-subtle" scope="global">
                     <template #when><span class="font-mono">when</span></template>
                     <template #edit><span class="font-mono">edit</span></template>

@@ -4,7 +4,7 @@
      the account (the desktop app's browser/editor.rs), so it is told here whether or not any sandbox can be reached. -->
 <script setup lang="ts">
 import { homePath, page } from "@intentic/sandbox-contract/app-routes";
-import { AnchoredOverlay, Avatar, Button } from "@intentic/ui";
+import { AnchoredOverlay, Avatar, Button, ui } from "@intentic/ui";
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -40,7 +40,6 @@ const from = (verb: () => void): void => {
     verb();
 };
 const toAccount = (): void => emit(`go`, homePath(undefined, page.account()));
-const ROW = `flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-xs text-content transition-colors hover:bg-content/5`;
 </script>
 
 <template>
@@ -49,7 +48,7 @@ const ROW = `flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2 py-
         <button
             ref="trigger"
             type="button"
-            class="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-content/10 focus-visible:outline-2 focus-visible:outline-primary-500 aria-expanded:bg-content/10"
+            :class="ui.iconButton({ size: `md`, round: true, on: open })"
             aria-haspopup="menu"
             :aria-expanded="open"
             :aria-label="t(`shell.words.account`)"
@@ -69,15 +68,15 @@ const ROW = `flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2 py-
                         <p class="truncate text-2xs text-muted">{{ where }}</p>
                     </div>
                 </div>
-                <button type="button" :class="ROW" @click="from(toAccount)">
+                <button type="button" :class="ui.menuRow({ size: `md` })" @click="from(toAccount)">
                     <Icon name="user" class="shrink-0 text-2xs text-muted" />
                     <span class="min-w-0 flex-1 truncate">{{ t(`shell.words.account`) }}</span>
                 </button>
-                <button type="button" :class="ROW" @click="from(() => emit(`passwords`))">
+                <button type="button" :class="ui.menuRow({ size: `md` })" @click="from(() => emit(`passwords`))">
                     <Icon name="key" class="shrink-0 text-2xs text-muted" />
                     <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.passwords`) }}</span>
                 </button>
-                <button v-if="hasSystemSettings()" type="button" :class="ROW" @click="from(() => openSystemSettings())">
+                <button v-if="hasSystemSettings()" type="button" :class="ui.menuRow({ size: `md` })" @click="from(() => openSystemSettings())">
                     <Icon name="sliders-h" class="shrink-0 text-2xs text-muted" />
                     <span class="min-w-0 flex-1 truncate">{{ t(`shell.os.systemSettings`) }}</span>
                 </button>

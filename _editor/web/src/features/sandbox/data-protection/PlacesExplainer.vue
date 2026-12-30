@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Icon, InfoHint, type Tone, toneDot, toneFill, toneInk, toneRim } from "@intentic/ui";
+import { Icon, InfoHint, type Tone, toneFill, toneInk, toneRim, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { BOX, FIGURE, LANE } from "../../../components/explainerAtoms";
@@ -49,7 +49,7 @@ const FACT = `flex min-w-0 items-center gap-1 text-[0.625rem] leading-none`;
                                 ><Icon :name="place.icon" class="shrink-0 text-subtle" /><span class="truncate">{{ place.label }}</span></span
                             >
                             <span :class="FACT" class="text-muted"
-                                ><span :class="toneDot(`neutral`, `size-1.5 shrink-0 rounded-full`)" />{{ REGION_IN }}</span
+                                ><span :class="ui.dot({ tone: `neutral` })" />{{ REGION_IN }}</span
                             >
                         </span>
                     </div>
@@ -64,7 +64,7 @@ const FACT = `flex min-w-0 items-center gap-1 text-[0.625rem] leading-none`;
                                 }}</span></span
                             >
                             <span :class="[FACT, toneInk(abroad)]"
-                                ><span :class="toneDot(abroad, `size-1.5 shrink-0 rounded-full`)" /><span class="truncate">{{
+                                ><span :class="ui.dot({ tone: abroad })" /><span class="truncate">{{
                                     t(`sandbox.dataProtection.outsideEeaIn`, { region: REGION_OUT })
                                 }}</span></span
                             >

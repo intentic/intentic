@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Icon } from "@intentic/ui";
+import { Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { isShared, SHARED_SCOPE, workspaceView } from "../../../app/workspaceScope";
@@ -23,7 +23,7 @@ const onBranch = computed(() => workspaceView.value.branch !== undefined);
             <span class="min-w-0 flex-1 truncate">{{ t(`workspace.workspaceViewNote.readOnly`, { name: title }) }}</span>
             <button
                 type="button"
-                class="shrink-0 cursor-pointer rounded-sm px-1 text-muted transition-colors hover:bg-content/5 hover:text-content"
+                :class="ui.textButton({ tone: `quiet`, inline: true }, `shrink-0`)"
                 @click="workspaceView = SHARED_SCOPE"
             >
                 {{ t(`workspace.workspaceViewNote.backToShared`) }}

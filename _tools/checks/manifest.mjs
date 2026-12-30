@@ -388,6 +388,14 @@ export const CHECKS = [
     },
     { id: "agent-runs", file: "agent-runs.mjs", needs: "checkout", gate: "tidy", scoped: true, about: "a press that starts an agent says which model it runs on and lets it be another" },
     { id: "recipes", file: "recipe-tiers.mjs", needs: "checkout", gate: "tidy", scoped: true, about: "a kit recipe's variant is chosen by name, never by overriding its classes, and a selection is marked one way" },
+    {
+        id: "drawn-roles",
+        file: "drawn-roles.mjs",
+        needs: "checkout",
+        gate: "tidy",
+        scoped: true,
+        about: "a role the kit draws (a dot, a disc, a menu's row, a link, a floating panel, a card) is named, never spelled out in classes",
+    },
     { id: "tones", file: "doors.rules.mjs", needs: "checkout", gate: "tidy", scoped: true, about: "a tone at a strength is named in tone.ts, never written as an opacity" },
     {
         id: "extension-kit",

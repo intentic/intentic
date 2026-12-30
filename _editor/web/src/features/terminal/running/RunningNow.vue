@@ -41,7 +41,7 @@ const mark = computed(() => {
         @click="open = true"
     >
         <Icon name="wave-pulse" class="text-base" :class="rows.length > 0 ? 'text-link' : 'text-muted'" />
-        <span v-if="mark" class="absolute top-2 right-2 size-2 rounded-full" :class="mark"></span>
+        <span v-if="mark" :class="ui.dot({ size: `md` }, `absolute top-2 right-2`, mark)"></span>
     </button>
     <ResponsiveOverlay v-model="open" :anchor="trigger ?? undefined" side="bottom" cross="end" panel-class="w-80 p-1">
         <div class="flex flex-col">

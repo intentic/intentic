@@ -2,7 +2,7 @@
 import { Icon, type IconName, InfoHint, toneTint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { LANE, SEGMENT } from "../../../components/explainerAtoms";
+import { FIGURE_LOOSE, GLYPH, LANE, SEGMENT } from "../../../components/explainerAtoms";
 import type { Rung } from "./planLadder";
 
 // The (i) beside "Cloud sandboxes": what a plan is and when a change bites. The plans themselves, read off the ladder
@@ -36,7 +36,6 @@ const OLD = `bg-line-strong text-content`;
 const NEW = toneTint(`success`, `strong`, `border text-content`);
 // A dashed guide down a track at a moment, so today and the renewal read across both lanes.
 const GUIDE = `pointer-events-none absolute -inset-y-1 w-px border-l border-dashed border-content/40`;
-const GLYPH = `grid size-5 shrink-0 place-items-center rounded-md border border-line-subtle bg-card text-2xs text-muted`;
 </script>
 
 <template>
@@ -44,7 +43,7 @@ const GLYPH = `grid size-5 shrink-0 place-items-center rounded-md border border-
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`settings.plans.explainer.title`) }}</p>
 
-            <figure class="m-0 flex flex-col gap-3 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE_LOOSE" class="gap-3">
                 <!-- The ladder, cheapest first. -->
                 <div class="grid grid-cols-3 gap-1.5">
                     <span

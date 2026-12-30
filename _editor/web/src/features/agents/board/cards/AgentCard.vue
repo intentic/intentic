@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { type ActionItem, Button, ResponsiveOverlay, toneWash, ui, useDevice } from "@intentic/ui";
+import { type ActionItem, Button, ResponsiveOverlay, ui, useDevice } from "@intentic/ui";
 import { createInlineRename } from "@intentic/ui/inline-rename";
 import { computed, ref, useTemplateRef } from "vue";
 import { useTier } from "../../../../client/sandbox/useTier";
@@ -915,10 +915,8 @@ const grab = (event: PointerEvent): void => {
             @dblclick.stop="openPage"
         >
             <CardRing :agent="agent" :rim="rim" :family="tally" :stacked="stack !== undefined" :title="displayTitle">
-                <!-- The chip's own tone, washed, as a dot: the word it stands for is the peek's. -->
-                <span v-if="chip !== undefined" class="absolute -right-1 -top-1 flex size-3 items-center justify-center rounded-full" :class="toneWash(chip.variant)" data-tile-ask>
-                    <span class="block size-1.5 rounded-full bg-current" />
-                </span>
+                <!-- The chip's own tone as a dot: the word it stands for is the peek's. -->
+                <span v-if="chip !== undefined" :class="ui.dot({ tone: chip.variant, cut: `card` }, `absolute -right-0.5 -top-0.5`)" data-tile-ask />
             </CardRing>
             <span class="hidden @[3.25rem]:flex"><AgentCardWhen :agent="agent" :clock="clock" :activity-text="activityText" /></span>
         </button>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from "vue";
 import { useT } from "@intentic/ui/i18n";
 import { stopWaiting, whenNear } from "../../../../models/workspace/home/nearViewport";
@@ -154,7 +155,7 @@ const tiles = computed(() =>
             <span aria-hidden="true">·</span>
             <button
                 type="button"
-                class="touch-target cursor-pointer text-subtle underline-offset-2 transition-colors hover:text-content hover:underline"
+                :class="ui.textButton({ tone: `subtle`, inline: true })"
                 :aria-pressed="revealed"
                 @click="emit(`reveal`, !revealed)"
             >

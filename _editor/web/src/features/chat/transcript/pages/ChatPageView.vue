@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Page } from "@intentic/sandbox-contract/events/requests";
-import { Icon } from "@intentic/ui";
+import { Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { useChatSurface } from "../../../../models/conversations/tools/chatToolSurface";
@@ -40,7 +40,7 @@ const askFix = (): void => {
         <div v-if="folded" class="flex min-w-0 items-center gap-1.5 px-3.5 text-2xs text-subtle">
             <Icon name="history" class="shrink-0 text-2xs" />
             <span class="min-w-0 truncate">{{ t(`chat.chatPages.superseded`, { title: page.title }) }}</span>
-            <button type="button" class="touch-target shrink-0 cursor-pointer font-medium text-link hover:underline" @click="earlierOpen = true">
+            <button type="button" :class="ui.textButton({ inline: true }, `shrink-0 font-medium`)" @click="earlierOpen = true">
                 {{ t(`chat.chatPages.showEarlier`) }}
             </button>
         </div>
@@ -73,7 +73,7 @@ const askFix = (): void => {
                 <button
                     v-else-if="errors.length > 0"
                     type="button"
-                    class="touch-target cursor-pointer font-medium text-link hover:underline"
+                    :class="ui.textButton({ inline: true }, `font-medium`)"
                     @click="askFix"
                 >
                     {{ t(`chat.chatPages.askFix`) }}

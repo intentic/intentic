@@ -139,7 +139,7 @@ const arrivals = new Map(
             <button
                 v-if="settings && hasSystemSettings()"
                 type="button"
-                class="mt-1 flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-xs text-content transition-colors hover:bg-content/5"
+                :class="ui.menuRow({ size: `md` }, `mt-1`)"
                 @click="toSettings"
             >
                 <span class="flex w-3.5 shrink-0 justify-center text-2xs text-muted"><Icon name="sliders-h" /></span>

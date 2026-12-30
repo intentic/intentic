@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import { computed } from "vue";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { usePaneView } from "../../../models/conversations/panel/useChat-view";
@@ -38,7 +39,7 @@ const openSource = (): void => {
             <button
                 v-if="source"
                 type="button"
-                class="touch-target cursor-pointer underline decoration-dotted underline-offset-2 hover:text-content"
+                :class="ui.textButton({ tone: `quiet`, dotted: true, inline: true })"
                 @click="openSource"
             >
                 {{ label }}

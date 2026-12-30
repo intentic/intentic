@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Icon } from "@intentic/ui";
+import { Button, Icon, ui } from "@intentic/ui";
 import type { DeviceAgentOp } from "@intentic/sandbox-contract/schemas/devices";
 import { inject } from "vue";
 import { type RouteLocationRaw, RouterLink } from "vue-router";
@@ -51,7 +51,7 @@ const jump = (): void => {
             <!-- Kept on one line and in the content ink: a command broken across a wrap can't be copied by eye. -->
             <template v-if="concern.command">
                 {{ t(`sandbox.deviceConcern.run`) }}
-                <code class="rounded bg-content/10 px-1 py-0.5 font-mono text-2xs whitespace-nowrap text-content">{{ concern.command }}</code>
+                <code :class="ui.token({ tone: `content` }, `whitespace-nowrap`)">{{ concern.command }}</code>
                 {{ t(`sandbox.deviceConcern.onDevice`) }}
             </template>
         </p>

@@ -18,7 +18,7 @@ defineProps<{
 </script>
 
 <template>
-    <div class="overflow-hidden rounded-lg bg-card shadow-sm">
+    <div class="ui-card overflow-hidden p-0">
         <!-- The head is a tile's height, so the mark's band is a tile's size however long the body runs. Its band is square
              to the head's height, which only a definite height gives it: a grid cell's stretch is one (as a tile's grid row
              is), where a flex row sized by its text is not, and the band would shrink to its glyph. One `minmax(0, 1fr)`

@@ -1,7 +1,7 @@
 <!-- The emoji one can react with, as a grid in eights: a panel hung off the press that opened it, a sheet on a phone. A
      conversation on the board and a message in a chat are reacted to from the same one, each with its own `emojis`. -->
 <script setup lang="ts">
-import { ResponsiveOverlay } from "@intentic/ui";
+import { ResponsiveOverlay, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { PICKER_EMOJI } from "./pickerEmoji";
 
@@ -33,8 +33,7 @@ const t = useT();
                 v-for="emoji in emojis"
                 :key="emoji"
                 type="button"
-                class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-base transition-colors hover:bg-overlay max-md:h-10 max-md:w-10 max-md:text-xl"
-                :class="worn.has(emoji) ? `bg-overlay` : ``"
+                :class="ui.iconButton({ size: `lg`, on: worn.has(emoji) }, `text-base max-md:text-xl`)"
                 :aria-label="emoji"
                 :aria-pressed="worn.has(emoji)"
                 @click="emit(`pick`, emoji)"

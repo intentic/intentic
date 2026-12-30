@@ -132,7 +132,7 @@ defineExpose({ open, sandboxes, isOn, turn });
         @click="shown ? (shown = false) : open()"
     >
         <Icon name="robot" class="text-2xs" :class="agents.paused ? `text-subtle` : allowed ? `text-link` : ``" />
-        <span v-if="asks.length > 0" class="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-warning" />
+        <span v-if="asks.length > 0" :class="ui.dot({ tone: `warning` }, `absolute top-0.5 right-0.5`)" />
     </button>
     <AnchoredOverlay v-model="shown" :anchor="button ?? menu" side="bottom" cross="end">
         <div class="flex w-80 flex-col gap-2 p-3">

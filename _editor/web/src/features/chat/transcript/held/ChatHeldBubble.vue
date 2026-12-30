@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { QueuedMessage } from "@intentic/sandbox-contract/schemas/agent";
-import { Icon, type TooltipValue, useDevice } from "@intentic/ui";
+import { Icon, type TooltipValue, ui, useDevice } from "@intentic/ui";
 import { formatClock, formatDateTime } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { basename } from "@intentic/ui/path";
@@ -140,8 +140,7 @@ const queuedExact = computed(() => formatDateTime(props.message.queuedAt));
         >
             <button
                 type="button"
-                class="flex h-6 cursor-pointer items-center justify-center rounded-md text-subtle hover:bg-overlay hover:text-content max-md:h-9"
-                :class="compact ? `w-6 max-md:w-9` : `w-full`"
+                :class="ui.iconButton({ tone: `subtle`, size: mobile ? `lg` : `sm` })"
                 v-tooltip.right="doorTip"
                 :aria-label="own ? t(`chat.chatQueue.editLabel`) : t(`chat.chatQueue.removeLabel`)"
                 @click="takeBack()"

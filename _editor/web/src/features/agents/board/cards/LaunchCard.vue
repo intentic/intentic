@@ -3,7 +3,7 @@
      so it never passes for an agent you can open; what the start waits on and for how long is its one line. Refused, it
      goes solid and says why, in the sandbox's words, with the way back to where the press was made. -->
 <script setup lang="ts">
-import { Button, formatElapsed, Icon, StatusBadge, toneRim, toneWash, ui } from "@intentic/ui";
+import { Button, formatElapsed, Icon, StatusBadge, toneRim, ui } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onMounted, ref } from "vue";
@@ -79,8 +79,7 @@ const back = computed(() => {
             <!-- In the seat of an agent card's mark (CardLead): only the wait or the refusal yet. -->
             <span
                 v-tooltip.right="fit === `tile` ? launch.title : undefined"
-                class="-mx-0.5 flex h-5.5 w-5.5 shrink-0 items-center justify-center rounded-full"
-                :class="refused ? toneWash(`danger`) : 'text-muted'"
+                :class="refused ? ui.disc({ size: `xs`, tone: `danger` }) : `grid size-5 shrink-0 place-items-center text-muted`"
             >
                 <Icon :name="refused ? `exclamation-circle` : `spinner`" :spin="!refused" class="text-xs" />
             </span>

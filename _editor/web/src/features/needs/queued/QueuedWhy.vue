@@ -4,7 +4,7 @@
      what it does not, with the daemon's whole sentence under it where the line's words leave a figure out. -->
 <script setup lang="ts">
 import type { QueuedNeed } from "@intentic/sandbox-contract/schemas/needs";
-import { InfoHint } from "@intentic/ui";
+import { InfoHint, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
@@ -45,7 +45,7 @@ const guardrail = computed(() => useCaseTitle(subject.source === `outside` ? `ou
         </InfoHint>
         <RouterLink
             :to="here(page.sandboxSettings(`guardrails`))"
-            class="flex min-w-0 items-center gap-1.5 rounded-sm text-muted transition-colors hover:text-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link"
+            :class="ui.textButton({ tone: `quiet`, inline: true }, `flex min-w-0 items-center`)"
             :aria-label="t(`needs.queued.guardrailNamed`, { guardrail })"
             v-tooltip.top="t(`needs.queued.guardrail`)"
             data-queued-rule

@@ -4,7 +4,7 @@
      Link customers in the US and Canada, which the row says while nothing is connected. -->
 <script setup lang="ts">
 import type { WalletLinkState } from "@intentic/api-contract";
-import { Button, CopyButton, Notice, type NoticeModel, Row } from "@intentic/ui";
+import { Button, CopyButton, Notice, type NoticeModel, Row, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
@@ -111,7 +111,7 @@ const verificationHost = computed(() => {
                         :href="state.verificationUrl"
                         target="_blank"
                         rel="noopener noreferrer"
-                        class="flex items-baseline gap-1 text-xs text-link hover:underline"
+                        :class="ui.textButton({ flush: true })"
                         data-link-open
                         ><Icon name="external-link" />{{ t(`wallet.cards.linkOpen`, { host: verificationHost }) }}</a
                     >

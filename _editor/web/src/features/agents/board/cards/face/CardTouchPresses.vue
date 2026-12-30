@@ -3,7 +3,7 @@
      it: with no hover to reveal it on, a hidden press is one nobody finds. Its parent draws it only while it holds
      something. -->
 <script setup lang="ts">
-import { type ActionItem, OverflowActions, useDevice } from "@intentic/ui";
+import { type ActionItem, OverflowActions, ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 
 defineProps<{
@@ -17,8 +17,7 @@ const emit = defineEmits<{ menu: [event: MouseEvent] }>();
 
 const t = useT();
 const { coarse } = useDevice();
-// 20px ink, a 44px hit (`touch-target`), an ink-tint hover, since `bg-overlay` vanishes on a selected card and in the light scheme.
-const PRESS = `touch-target flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted opacity-60 transition hover:bg-content/10 hover:text-content`;
+const PRESS = ui.iconButton({ size: `xs`, tone: `subtle` });
 </script>
 
 <template>

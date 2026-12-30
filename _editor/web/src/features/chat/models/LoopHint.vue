@@ -5,7 +5,7 @@
 import { computed } from "vue";
 import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { loopLabel, termsOf } from "@intentic/sandbox-contract/models/agent-catalog";
-import { InfoHint } from "@intentic/ui";
+import { InfoHint, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { liftingLoop, limitationsOn, offeredLoops, selectedLoop } from "../../../models/providers/offeredLoops";
 
@@ -34,7 +34,7 @@ const page = computed(() => terms.value?.source.replace(/^https:\/\//, ``).repla
             <span class="block text-xs font-medium text-content">{{ t(`chat.words.notAvailableHere`) }}</span>
             <ul class="mt-1 flex flex-col gap-1 text-xs">
                 <li v-for="limit in limitations" :key="limit" class="flex items-start gap-1.5">
-                    <span class="mt-[0.4rem] h-1 w-1 shrink-0 rounded-full bg-line-strong" aria-hidden="true"></span>
+                    <span :class="ui.dot({ tone: `neutral`, size: `xs` }, `mt-[0.4rem]`)" aria-hidden="true"></span>
                     <span class="text-muted">{{ limit }}</span>
                 </li>
             </ul>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BrandMark, Icon, RoleFace, toneDot, ui } from "@intentic/ui";
+import { BrandMark, Icon, RoleFace, ui } from "@intentic/ui";
 import { isIconName } from "@intentic/ui/icons";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -105,12 +105,11 @@ const body = computed(() =>
         /></span>
         <span v-if="node.live" class="relative flex size-2 shrink-0" :title="t(`sandbox.sandboxMap.live`)">
             <span class="map-live absolute inset-0 rounded-full bg-success opacity-60" />
-            <span class="relative size-2 rounded-full bg-success" />
+            <span :class="ui.dot({ size: `md`, tone: `success` }, `relative`)" />
         </span>
         <span
             v-else-if="variant === `row` && node.state !== undefined && node.tone !== `success`"
-            class="size-1.5 shrink-0 rounded-full"
-            :class="toneDot(node.tone)"
+            :class="ui.dot({ tone: node.tone })"
             :title="node.state"
         />
     </button>

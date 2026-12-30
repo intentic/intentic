@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import { formatDuration } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useTemplateRef, watch } from "vue";
@@ -125,15 +126,15 @@ const { save } = useSaveFile(() => props.message);
                 data-video-play
                 @click="play(file.name)"
             >
-                <span class="flex size-12 items-center justify-center rounded-full bg-black/60 text-white transition-[background-color] group-hover/play:bg-black/75">
+                <span :class="ui.disc({ size: `2xl`, film: true })">
                     <Icon :name="asked.has(file.name) ? `spinner` : `play`" :spin="asked.has(file.name)" :class="asked.has(file.name) ? `` : `translate-x-px`" />
                 </span>
-                <span v-if="file.frame?.seconds" class="absolute right-2 bottom-2 rounded-full bg-black/60 px-1.5 py-0.5 text-2xs font-medium text-white tabular-nums">{{ formatDuration(file.frame.seconds) }}</span>
+                <span v-if="file.frame?.seconds" class="ui-caption absolute right-2 bottom-2">{{ formatDuration(file.frame.seconds) }}</span>
             </button>
             <!-- In the corner the message's own bar (MessageBar) never stands in; always in sight where nothing hovers. -->
             <button
                 type="button"
-                class="absolute top-2 left-2 flex size-8 cursor-pointer items-center justify-center rounded-lg bg-card/85 text-muted opacity-0 shadow-sm transition-[opacity,color] pointer-coarse:opacity-100 group-hover/video:opacity-100 group-hover/video:backdrop-blur-sm hover:text-content focus-visible:opacity-100 focus-visible:backdrop-blur-sm"
+                :class="ui.iconButton({ size: `lg`, float: true }, `absolute top-2 left-2 opacity-0 transition-[opacity,color] pointer-coarse:opacity-100 group-hover/video:opacity-100 focus-visible:opacity-100`)"
                 :aria-label="t(`sandbox.messages.thread.download`, { name: file.name })"
                 v-tooltip.right="t(`chat.pictureViewer.download`)"
                 data-video-download

@@ -6,7 +6,7 @@
      older than guardrails, which serves no posture. -->
 <script setup lang="ts">
 import type { GuardrailPosture } from "@intentic/sandbox-contract/schemas/guardrails";
-import { Button, Notice, ResponsiveOverlay } from "@intentic/ui";
+import { Button, Notice, ResponsiveOverlay, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useTemplateRef, watch } from "vue";
 import { RouterLink } from "vue-router";
@@ -88,7 +88,7 @@ const save = async (): Promise<void> => {
                     <PostureChoice v-model="draft" :labelled-by="titleId ?? ``" />
                     <Notice v-if="refusal" :of="refusal" />
                     <div class="flex items-center justify-between gap-2 border-t border-line-subtle pt-3">
-                        <RouterLink :to="toGuardrails" class="text-xs text-link hover:underline" @click="open = false">
+                        <RouterLink :to="toGuardrails" :class="ui.textButton({ flush: true })" @click="open = false">
                             {{ t(`sandbox.guardrails.posture.everyAnswer`) }}
                         </RouterLink>
                         <div class="flex items-center gap-2">

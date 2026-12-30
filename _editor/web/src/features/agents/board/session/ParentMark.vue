@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
@@ -21,7 +22,7 @@ const to = computed(() => here(page.agent(props.parent, { query: { sandbox: prop
 <template>
     <RouterLink
         :to="to"
-        class="flex min-w-0 max-w-full items-center gap-1.5 self-start text-2xs text-muted transition-colors hover:text-content"
+        :class="ui.textButton({ tone: `quiet`, size: `xs`, flush: true }, `min-w-0 max-w-full self-start`)"
         :aria-label="t(`agents.parentMark.startedBy`, { title: title ?? parent })"
         @click.stop
     >

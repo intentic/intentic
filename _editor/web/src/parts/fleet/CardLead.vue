@@ -1,7 +1,7 @@
 <!-- The mark a session's line starts with, on the board's card and the chat list's row: how it stands (cardLead.ts). Its seat is
      one width whatever it holds, so the titles under each other share an edge; the host gives it its line's height. -->
 <script setup lang="ts">
-import { SegmentRing } from "@intentic/ui";
+import { SegmentRing, ui } from "@intentic/ui";
 import type { CardLead } from "../../models/agent-status/cardLead";
 
 defineProps<{ lead: CardLead }>();
@@ -21,8 +21,8 @@ defineProps<{ lead: CardLead }>();
             :class="lead.rim.tone"
         />
         <!-- Still: its elapsed ticks at the line's end, and a lane of moving marks is one nobody can read. -->
-        <span v-else-if="lead.kind === `live`" class="flex size-4 items-center justify-center rounded-full bg-accent/25" aria-hidden="true">
-            <span class="size-1.75 rounded-full bg-accent" />
+        <span v-else-if="lead.kind === `live`" :class="ui.disc({ tone: `primary`, size: `2xs` })" aria-hidden="true">
+            <span :class="ui.dot({ tone: `primary`, size: `md` })" />
         </span>
         <Icon
             v-else

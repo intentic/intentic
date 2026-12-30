@@ -199,7 +199,7 @@
        its veil averages to; glass is for surfaces large enough to show the room through them. */
     [data-skin="silver"] .composer-frame,
     [data-skin="silver"] :is(.p-dialog, .ui-dialog-surface),
-    [data-skin="silver"] :is(.p-popover, .p-menu, .p-select-overlay, .p-multiselect-overlay, .p-autocomplete-overlay, .ui-anchored-surface) {
+    [data-skin="silver"] :is(.p-popover, .p-menu, .p-select-overlay, .p-multiselect-overlay, .p-autocomplete-overlay, .ui-anchored-surface, .ui-panel) {
         background-image:
             linear-gradient(var(--silver-veil-raised), var(--silver-veil-raised)),
             var(--silver-ground);
@@ -226,7 +226,7 @@
         --card-drop: 0 1px 2px rgb(0 0 0 / 0.3), 0 10px 22px -14px rgb(0 0 0 / 0.55);
     }
 
-    [data-skin="silver"] :is(.p-popover, .p-menu, .p-select-overlay, .p-multiselect-overlay, .p-autocomplete-overlay, .ui-anchored-surface) {
+    [data-skin="silver"] :is(.p-popover, .p-menu, .p-select-overlay, .p-multiselect-overlay, .p-autocomplete-overlay, .ui-anchored-surface, .ui-panel) {
         border: 1px solid var(--silver-hairline);
         box-shadow:
             var(--silver-glint),

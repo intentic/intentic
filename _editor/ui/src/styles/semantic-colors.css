@@ -261,11 +261,9 @@
     /* Half the original 6% highlight; keep it translucent so the enclosing surface and its texture remain visible. */
     --ui-row-open-wash: color-mix(in oklab, var(--ui-light) 3%, transparent);
 
-    /* Hover surfaces warm the current semantic surface. */
-    --ui-hover-wash: color-mix(in oklab, var(--color-primary-600) 8%, transparent);
+    /* What the pointer draws, and a press: in the accent, since 5% of the ink on paper is 1.06:1 against the card under it. */
+    --ui-point-wash: color-mix(in oklab, var(--color-primary-600) 8%, transparent);
     --ui-press-wash: color-mix(in oklab, var(--color-primary-600) 13%, transparent);
-    /* What the pointer draws on a row, a rail tile or a menu's line: the hover wash, where the look has one. */
-    --ui-point-wash: var(--ui-hover-wash);
 
 /* THE PILL THAT IS ON, in a <SegmentedControl>: a raised knob of the whitest paper, in the accent's ink (utilities.css). */
     --ui-pill-on: color-mix(in oklab, var(--color-surface-0) 96%, var(--paper-tint));
@@ -371,7 +369,6 @@
     --ui-tooltip-content: var(--color-surface-0);
 
 /* GUARANTEED-INVALID, ON PURPOSE — the four states the light scheme re-answers in hue are answered here in lightness, and were already. */
-    --ui-hover-wash: initial;
     --ui-press-wash: initial;
     --ui-point-wash: color-mix(in oklab, var(--ui-light) 5%, transparent);
     --ui-pill-on: initial;

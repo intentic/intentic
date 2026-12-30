@@ -41,7 +41,7 @@ const done = (event: KeyboardEvent): void => {
             <ProseField
                 id="role-brief"
                 v-model="text"
-                class="-mx-2 -my-1.5 rounded-md transition-colors hover:bg-content/3"
+                class="-mx-2 -my-1.5 rounded-md transition-colors hover:bg-overlay"
                 :maxlength="LIMIT"
                 :placeholder="t(`sandbox.roleIdentity.placeholder`)"
                 :aria-label="t(`sandbox.roleForm.what`)"

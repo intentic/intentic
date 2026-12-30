@@ -8,6 +8,7 @@ import { provideRowDensity, ROW_TIERS } from "../rows/row.js";
 import SectionHeader from "../rows/SectionHeader.vue";
 import { seriesColor } from "../charts/seriesAccent.js";
 import { useT } from "../../i18n/index.js";
+import { ui } from "../../lib/ui.js";
 
 const t = useT();
 // Publishes the rail's dense tier so a <RowNote> in `#empty` matches the rail instead of falling back to comfortable.
@@ -61,7 +62,7 @@ const query = defineModel<string>({ default: `` });
                     :class="[ROW_TIERS.dense.headingGap, ROW_TIERS.dense.headingInset]"
                 >
                     <template v-if="group.accent !== undefined" #mark>
-                        <span class="size-1.5 shrink-0 rounded-full" :style="{ background: seriesColor(group.accent) }" aria-hidden="true"></span>
+                        <span :class="ui.dot()" :style="{ background: seriesColor(group.accent) }" aria-hidden="true"></span>
                     </template>
                 </SectionHeader>
                 <!-- A HAIRLINE BETWEEN ROWS, because these rows are ROUNDED AND TINTED. -->

@@ -6,7 +6,7 @@
      What translates is this page's to run (translator.ts), so without it none of this is drawn. -->
 <script setup lang="ts">
 import { errorMessage } from "@intentic/base/errors";
-import { AnchoredOverlay, Button, Icon, Picker, SegmentedControl, ToggleSwitch, ui } from "@intentic/ui";
+import { AnchoredOverlay, Button, Icon, Meter, Picker, SegmentedControl, ToggleSwitch, ui } from "@intentic/ui";
 import { activeLocale, useT } from "@intentic/ui/i18n";
 import { formatBytes } from "@intentic/ui/format";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
@@ -149,9 +149,7 @@ watch(
                         @update:model-value="turn"
                     />
                 </label>
-                <div v-if="page.came !== null" class="h-1 overflow-hidden rounded-full bg-overlay" role="progressbar" :aria-label="note">
-                    <div class="h-full bg-link transition-[width]" :style="{ width: `${(100 * page.came) / Math.max(page.fetch, 1)}%` }" />
-                </div>
+                <Meter v-if="page.came !== null" role="progressbar" :label="note" :value="page.came / Math.max(page.fetch, 1)" />
                 <div class="flex items-center gap-2">
                     <Picker
                         :model-value="from"
@@ -188,7 +186,7 @@ watch(
             </div>
             <div v-if="state.kept > 0" class="flex items-center gap-3 border-t border-line pt-3 text-2xs text-muted">
                 <span class="min-w-0 flex-1">{{ t(`local.browser.translate.kept`, { size: formatBytes(state.kept) }) }}</span>
-                <button type="button" class="cursor-pointer text-link hover:underline" @click="does({ does: `forget` })">
+                <button type="button" :class="ui.textButton({ inline: true })" @click="does({ does: `forget` })">
                     {{ t(`ui.action.remove`) }}
                 </button>
             </div>

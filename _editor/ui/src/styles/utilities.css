@@ -5,24 +5,45 @@
         background-color: var(--ui-row-open-wash);
     }
 
-    /* Hover utilities use the scheme's overlay surface. */
-    /* The hover half answers a pointer only, as Tailwind's own `hover:` does: on a touch screen :hover lands on the tap
-       and stays after the finger has gone, which reads as a row still being pointed at. The press is `active:`. */
+    /* THE POINTER'S ONE WASH is `hover:bg-overlay`: what a <Row>, a menu's line and a quiet button draw
+       (`--ui-point-wash`), on anything that answers the pointer. A strength picked by hand beside it
+       (`hover:bg-content/5`) fails the `drawn-roles` check: there were eleven of them (2026-12-30).
+       It answers a pointer only, as Tailwind's own `hover:` does: on a touch screen :hover lands on the tap and stays
+       after the finger has gone, which reads as a row still being pointed at. The press is `active:`. */
     @media (hover: hover) {
         .hover\:bg-overlay:hover {
-            background-color: var(--ui-hover-wash, var(--color-overlay));
+            background-color: var(--ui-point-wash);
         }
     }
 
     .focus\:bg-overlay:focus,
     .focus-visible\:bg-overlay:focus-visible {
-        background-color: var(--ui-hover-wash, var(--color-overlay));
+        background-color: var(--ui-point-wash);
     }
 
     /* No fade: a press is drawn in the frame the finger lands on, not 150ms into a transition behind the screen it opens. */
     .active\:bg-overlay:active {
-        background-color: var(--ui-press-wash, var(--color-overlay));
+        background-color: var(--ui-press-wash, var(--ui-point-wash));
         transition-duration: 0s;
+    }
+
+    /* What stands on a ground of its own keeps it, the wash laid over: a card or a sticky head let the page through. */
+    .bg-card {
+        --ui-ground: var(--color-card);
+    }
+    .bg-canvas {
+        --ui-ground: var(--color-canvas);
+    }
+    .bg-content\/5 {
+        --ui-ground: color-mix(in oklab, var(--ui-light) 5%, transparent);
+    }
+    .bg-content\/8 {
+        --ui-ground: color-mix(in oklab, var(--ui-light) 8%, transparent);
+    }
+    @media (hover: hover) {
+        :is(.bg-card, .bg-canvas, .bg-content\/5, .bg-content\/8, .ui-glass).hover\:bg-overlay:hover {
+            background: linear-gradient(var(--ui-point-wash), var(--ui-point-wash)), var(--ui-ground);
+        }
     }
 
     :is(.group\/item, .group\/row, .group\/card, .group\/bar, .group\/tile, .group\/cell, .group\/a, .group\/b, .group\/run):hover
@@ -37,7 +58,7 @@
             .group-hover\/b\:bg-overlay,
             .group-hover\/run\:bg-overlay
         ) {
-        background-color: var(--ui-hover-wash, var(--color-overlay));
+        background-color: var(--ui-point-wash);
     }
 
 /* THE PICKED PILL of a <SegmentedControl> stands on the plate every pick stands on (`.ui-row-select-on`, below): the
@@ -469,7 +490,6 @@
         transition: background-color var(--motion-hover);
     }
 
-/* Light re-answers this in the accent, for the reason `--ui-hover-wash` gives: 5% of the ink on paper is 1.06:1 against the card under it. */
     @media (hover: hover) {
         .ui-row-select:where(:not(.ui-row-select-on)):hover:not(:disabled) {
             background: var(--ui-point-wash);
@@ -704,8 +724,9 @@
    thing is tinted with is `--ui-glass-fill`. */
     .ui-glass,
     .ui-chip-float {
+        --ui-ground: color-mix(in oklab, var(--ui-glass-fill, var(--color-card)) 70%, transparent);
         border: 1px solid var(--color-line);
-        background: color-mix(in oklab, var(--ui-glass-fill, var(--color-card)) 70%, transparent);
+        background: var(--ui-ground);
         -webkit-backdrop-filter: blur(24px) saturate(1.5);
         backdrop-filter: blur(24px) saturate(1.5);
         box-shadow: var(--ui-lip), var(--ui-drop);
@@ -715,7 +736,7 @@
     @media (prefers-reduced-transparency: reduce) {
         .ui-glass,
         .ui-chip-float {
-            background: var(--ui-glass-fill, var(--color-card));
+            --ui-ground: var(--ui-glass-fill, var(--color-card));
             -webkit-backdrop-filter: none;
             backdrop-filter: none;
         }
@@ -726,6 +747,39 @@
             border-color: var(--color-line-strong);
             background: var(--color-overlay);
         }
+    }
+
+/* WHERE A DROP LANDS (<DropZone>): the app's one dashed accent edge, over a breath of the accent. Six panes had drawn it in five
+   radii and three fills (2026-12-30). With words on it the ground frosts, or what it covers reads through them. */
+    .ui-drop-zone {
+        border: 2px dashed color-mix(in oklab, var(--color-primary-500) 60%, transparent);
+        border-radius: var(--ui-radius);
+        background: color-mix(in oklab, var(--color-primary-500) 6%, transparent);
+    }
+
+    .ui-drop-zone-said {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: calc(var(--spacing) * 2);
+        padding: calc(var(--spacing) * 4);
+        text-align: center;
+        background: color-mix(in oklab, var(--color-primary-500) 6%, color-mix(in oklab, var(--color-canvas) 88%, transparent));
+        -webkit-backdrop-filter: blur(4px);
+        backdrop-filter: blur(4px);
+    }
+
+/* WORDS ON A PICTURE OR A FILM (a length, a count, a tab's name): the same dark film in every look, since what is under it
+   is the picture's own light. */
+    .ui-caption {
+        border-radius: 9999px;
+        padding: 1px calc(var(--spacing) * 2);
+        background: rgb(0 0 0 / 0.6);
+        font-size: var(--text-2xs);
+        line-height: var(--text-2xs--line-height);
+        font-weight: var(--font-weight-medium);
+        color: #fff;
     }
 
     /* Meter fills show usage against their track. */
@@ -1017,7 +1071,7 @@
 /* THE FRESHNESS EDGE (FreshnessFrame.vue): while a newer answer is slow to come, a 1px hairline along the pane's top edge
    in the ink's own hue, faded out toward both ends, that breathes in opacity and never travels. What it stands over is
    already readable, so it is ambient, not an alert: no accent colour, nothing crossing the eye's periphery. Its
-   companion is the dot of a resting pill (ChatQuickBar.vue), breathing on the same clock.
+   companion is the live dot (`ui.dot({ live: true })`), breathing on the same clock.
 
    Drawn as SMIL inside a mask, like the skeleton's sheen and for the same reason (_tools/checks/reduced-motion.mjs). Under reduced
    motion it breathes slower rather than standing still, since a still mark beside a slow request reads as a hung one. */
@@ -1048,8 +1102,8 @@
     .ui-freshness-edge-warn {
         background-color: color-mix(in oklab, var(--color-warning) 70%, transparent);
     }
-    .ui-freshness-dot {
-        background-color: currentColor;
+    /* `ui.dot({ live: true })`: happening now. */
+    .ui-dot-live {
         mask-image: var(--ui-freshness-breath);
         mask-size: 100% 100%;
     }

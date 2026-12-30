@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { githubRepoOf } from "@intentic/registry";
-import { type AgentRunChoice, Button, formatCount, type IconName, Notice, type NoticeModel, Row, RowGroup, StatusBadge, type StatusVariant } from "@intentic/ui";
+import { type AgentRunChoice, Button, Checkbox, formatCount, type IconName, Notice, type NoticeModel, Row, RowGroup, StatusBadge, type StatusVariant } from "@intentic/ui";
 import { computed, ref } from "vue";
 import type { DiscoverListing, InstallOutcome } from "../../../models/sandbox/discoverListing";
 import DiscoverTrust from "./detail/DiscoverTrust.vue";
@@ -191,7 +191,7 @@ const facts = computed<ProfileFact[]>(() => [
         <template v-if="(unaudited && actionable) || installWait || (listing.state.action !== undefined && !canInstall)" #hero>
             <div class="flex flex-col gap-2.5">
                 <label v-if="unaudited && actionable" class="flex cursor-pointer items-start gap-2 text-xs text-content">
-                    <input v-model="acknowledged" type="checkbox" class="mt-0.5 shrink-0 accent-primary-600" />
+                    <Checkbox v-model="acknowledged" binary size="small" class="shrink-0" />
                     <span>{{ t(`sandbox.discoverDetail.understandNobodyAudited`) }}</span>
                 </label>
                 <ProgressMeter v-if="installWait" :progress="installWait" :what="t(`sandbox.discoverDetail.installingWhat`)" :details="run?.lines ?? []" />

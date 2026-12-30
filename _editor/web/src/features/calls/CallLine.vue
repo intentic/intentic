@@ -32,7 +32,7 @@ const muted = computed(() => call.media.muted.value || call.media.unheard.value)
         </button>
         <button
             type="button"
-            :class="ui.iconButton({ size: `xl`, round: true }, muted && `bg-content text-canvas hover:bg-content/85 hover:text-canvas`)"
+            :class="ui.iconButton({ size: `xl`, round: true, ...(muted ? { solid: `ink` } : {}) })"
             :aria-label="muted ? t(`calls.unmute`) : t(`calls.mute`)"
             :aria-pressed="muted"
             data-call-mute
@@ -42,7 +42,7 @@ const muted = computed(() => call.media.muted.value || call.media.unheard.value)
         </button>
         <button
             type="button"
-            :class="ui.iconButton({ size: `xl`, round: true }, `bg-danger-fill text-fill-content hover:bg-danger-fill hover:text-fill-content hover:brightness-110`)"
+            :class="ui.iconButton({ size: `xl`, round: true, solid: `danger` })"
             :aria-label="t(`calls.hangUp`)"
             data-call-hang-up
             @click="call.session.hangUp()"

@@ -29,6 +29,7 @@ import {
     SandboxLogo,
     type SandboxMenuVerb,
     SandboxVerbs,
+    StandsAs,
     stateCopyNews,
     type Tip,
     toneInk,
@@ -59,7 +60,7 @@ import { type ConflictAsk, conflictAsk } from "../sync/conflictAsk";
 import { pairingVerbs } from "../sync/pairingVerbs";
 import SandboxSyncToggles from "../sync/SandboxSyncToggles.vue";
 import type { MapPart } from "./machineMap";
-import { BAND, DOT, FACT_LABEL, FACT_ROW, FACT_VALUE, homeShort, PANEL, STATUS_DOT, strip, WORD } from "./panel";
+import { BAND, FACT_LABEL, FACT_ROW, FACT_VALUE, homeShort, PANEL, strip } from "./panel";
 
 const t = useT();
 
@@ -187,9 +188,7 @@ const exactId = computed(() => group.subtitle ?? (untitled.value ? group.title :
                     {{ untitled ? t(`ui.deviceDetail.unnamed`) : group.title }}
                 </h3>
                 <p class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
-                    <span :class="[WORD[status.variant], busy ? `inline-flex items-center gap-1.5` : [STATUS_DOT, DOT[status.variant]]]" v-tooltip.top="status.hint">
-                        <Icon v-if="busy" name="spinner" spin class="text-2xs text-info" aria-hidden="true" /><span class="inline-block" :class="mobile ? `first-letter:uppercase` : ``">{{ status.label }}</span>
-                    </span>
+                    <StandsAs :tone="status.variant" :word="status.label" :busy="busy" :capital="mobile" v-tooltip.top="status.hint" />
                     <span v-if="group.sandbox?.tunnelRunning === false" class="text-warning">{{ t(`ui.deviceDetail.tunnelOff`) }}</span>
                     <span v-if="runner" class="text-muted" v-tooltip.top="runner.hint">{{ runner.text }}</span>
                     <span v-if="self" class="text-info" v-tooltip.top="t(`sandbox.words.youreHere`)">{{ t(`sandbox.devicePage.thisSandbox`) }}</span>

@@ -118,7 +118,7 @@ const reveal = async (): Promise<void> => {
                     >
                         {{ t(`phoneRules.manage.letReach`) }}
                     </button>
-                    <RouterLink v-else :to="here(page.sandboxSettings(`access`, { query: { open: carrier.email } }))" class="whitespace-nowrap text-link hover:underline">{{
+                    <RouterLink v-else :to="here(page.sandboxSettings(`access`, { query: { open: carrier.email } }))" :class="ui.textButton({ inline: true }, `whitespace-nowrap`)">{{
                         t(`phoneRules.manage.openAccess`)
                     }}</RouterLink>
                 </template>

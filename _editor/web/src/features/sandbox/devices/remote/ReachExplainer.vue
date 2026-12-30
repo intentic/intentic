@@ -3,7 +3,7 @@ import { REACH_CHECK } from "@intentic/sandbox-contract/schemas/host-reach";
 import { Icon, InfoHint, toneInk, toneTint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { ARROW, LANE } from "../../../../components/explainerAtoms";
+import { ARROW, FIGURE, LANE } from "../../../../components/explainerAtoms";
 
 // The (i) beside "Remote access readiness": what the checks under it protect, drawn rather than told. You walk away and
 // the computer must still answer; three things have to hold for that, one per way a risk cuts you off (host-reach.ts
@@ -52,7 +52,7 @@ const PILLARS = computed(
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`sandbox.deviceReach.explainer.title`) }}</p>
 
-            <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE">
                 <!-- You go; the computer stays behind and must still answer. -->
                 <div class="flex min-w-0 items-center gap-1.5 text-2xs">
                     <span class="flex shrink-0 items-center gap-1 text-muted"

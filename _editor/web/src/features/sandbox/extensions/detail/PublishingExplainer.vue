@@ -2,7 +2,7 @@
 import { Icon, type IconName, InfoHint, toneInk, toneTint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { BOX, BOX_GOOD } from "../../../../components/explainerAtoms";
+import { BOX, BOX_GOOD, FIGURE_LOOSE } from "../../../../components/explainerAtoms";
 
 // The (i) beside "Publishing": the road from a workspace folder to something any sandbox can install, drawn as a rail
 // of four stops, since it is a sequence and a commit is where it ends. Checks read the files and never run them
@@ -28,7 +28,7 @@ const VERDICT = (tone: `success` | `warning` | `danger`): string =>
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`sandbox.extensionRow.publishingExplainer.title`) }}</p>
 
-            <figure class="m-0 flex flex-col rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE_LOOSE">
                 <!-- Each stop: its node on the rail, the rail on to the next, and what happens there. -->
                 <div class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5">
                     <span class="flex flex-col items-center">

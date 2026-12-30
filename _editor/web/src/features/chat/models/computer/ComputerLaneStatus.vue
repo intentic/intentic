@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { cancelHarness } from "../../../../models/conversations/accounts/computerSignIn";
@@ -23,10 +24,10 @@ const named = computed(() => ({ harness: harness.label }));
     <p v-if="!harness.asked" class="px-3 py-1.5 text-2xs text-subtle">{{ t(`chat.computer.harness.terminal`, named) }}</p>
     <div v-else-if="busy" class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 text-2xs text-subtle" role="status">
         <span class="flex min-w-0 flex-1 items-baseline gap-2"><Icon name="spinner" spin class="shrink-0" /><span class="min-w-0">{{ working }}</span></span>
-        <a v-if="pageUrl !== undefined" :href="pageUrl" target="_blank" rel="noopener noreferrer" class="text-link hover:underline">
+        <a v-if="pageUrl !== undefined" :href="pageUrl" target="_blank" rel="noopener noreferrer" :class="ui.textButton({ inline: true })">
             {{ t(`chat.computer.harness.openPage`) }}
         </a>
-        <button type="button" class="text-link hover:underline" @click="cancelHarness(harness.id)">{{ t(`ui.action.cancel`) }}</button>
+        <button type="button" :class="ui.textButton({ inline: true })" @click="cancelHarness(harness.id)">{{ t(`ui.action.cancel`) }}</button>
     </div>
     <p v-else-if="failure !== undefined" class="px-3 py-1.5 text-2xs text-danger" role="alert">{{ failure }}</p>
     <p v-else class="px-3 py-1.5 text-2xs text-subtle">

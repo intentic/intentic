@@ -262,7 +262,7 @@ const onClockKey = (event: KeyboardEvent): void => {
                                 >{{ formatMonthShort(cell.day) }}</span
                             >
                             {{ cell.date }}
-                            <span v-if="cell.today" class="absolute bottom-1 size-1 rounded-full bg-current" aria-hidden="true" />
+                            <span v-if="cell.today" :class="ui.dot({ size: `xs` }, `absolute bottom-1`)" aria-hidden="true" />
                         </button>
                     </span>
                 </div>

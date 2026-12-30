@@ -96,7 +96,7 @@ watch(
         tabindex="0"
         data-quiet-focus
         :style="placement"
-        class="absolute z-30 overflow-y-auto rounded-md border border-line bg-card py-1 text-sm text-content shadow-lg outline-none"
+        class="ui-panel absolute z-30 overflow-y-auto py-1 text-sm text-content outline-none"
         @keydown="onKeydown"
         @mousedown.stop
     >

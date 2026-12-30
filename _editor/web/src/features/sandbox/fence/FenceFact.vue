@@ -5,7 +5,7 @@
 <script setup lang="ts">
 import { deviceEnvironment } from "@intentic/sandbox-contract/schemas/devices";
 import { HOST_NATIVE_ENVIRONMENT } from "@intentic/sandbox-contract/schemas/hosts";
-import { type DeviceSandboxGroup, Icon } from "@intentic/ui";
+import { type DeviceSandboxGroup, Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { canFence, fenceLine } from "../../../models/sandbox/devices/egressFlow";
@@ -59,7 +59,7 @@ const target = computed(() => ({
             <button
                 v-if="editable"
                 type="button"
-                class="rounded text-muted underline decoration-dotted underline-offset-2 transition-colors hover:text-content"
+                :class="ui.textButton({ tone: `quiet`, dotted: true, inline: true })"
                 @click="show"
             >
                 {{ t(`sandbox.networkFence.change`) }}

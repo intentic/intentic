@@ -12,6 +12,7 @@ import {
     type IconName,
     StatusBadge,
     type Tip,
+    ui,
     vAction,
 } from "@intentic/ui";
 import { useLoaded } from "@intentic/extension-api";
@@ -608,7 +609,7 @@ defineExpose({ focusTree });
                 <li v-for="branch in barrenBranches" :key="branch.path" class="flex items-start gap-2 pr-2 pl-3">
                     <button
                         type="button"
-                        class="min-w-0 flex-1 cursor-pointer py-0.5 text-left text-2xs text-subtle hover:text-content"
+                        :class="ui.textButton({ tone: `subtle`, size: `xs`, inline: true }, `min-w-0 flex-1 py-0.5`)"
                         v-action="() => revealBarren(branch.path)"
                         @mouseenter="pointedBarren = branch.path"
                         @mouseleave="pointedBarren = undefined"
@@ -621,7 +622,7 @@ defineExpose({ focusTree });
                     </button>
                     <button
                         type="button"
-                        class="shrink-0 cursor-pointer py-0.5 text-2xs text-subtle underline-offset-2 hover:text-content hover:underline"
+                        :class="ui.textButton({ tone: `subtle`, size: `xs`, inline: true }, `shrink-0 py-0.5`)"
                         v-tooltip.top="{ title: t(`workspace.entryMenu.keepFolder`), note: t(`workspace.workspaceTree.stopsCountingEmpty`) }"
                         @click="keepFolder(branch.path)"
                     >

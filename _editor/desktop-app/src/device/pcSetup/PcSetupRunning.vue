@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Notice, ui } from "@intentic/ui";
+import { Button, Meter, Notice, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import type { LocalPcSetup } from "@intentic/web/local-host";
 import { computed } from "vue";
@@ -45,16 +45,7 @@ const detail = computed(() => setupDetail(props.setup, nameOf));
                 <template v-if="left !== undefined">{{ t(`desktop.pcSetup.minutesLeft`, { count: left }) }} · </template>{{ t(`desktop.pcSetup.percent`, { percent }) }}
             </span>
         </div>
-        <div
-            class="h-1.5 overflow-hidden rounded-full bg-line"
-            role="progressbar"
-            :aria-valuenow="percent"
-            aria-valuemin="0"
-            aria-valuemax="100"
-            :aria-label="t(`desktop.pcSetup.pc.title`)"
-        >
-            <div class="h-full rounded-full bg-primary-500 transition-[width] duration-700 ease-smooth" :style="{ width: `${percent}%` }"></div>
-        </div>
+        <Meter role="progressbar" :value="percent / 100" :label="t(`desktop.pcSetup.pc.title`)" />
         <p v-if="detail && !setup.needsYou" class="text-2xs break-words tabular-nums text-muted">{{ detail }}</p>
     </div>
     <p v-if="setup.moving" class="max-w-read-sm text-2xs leading-relaxed text-subtle">{{ t(`desktop.engine.whileMoving`) }}</p>

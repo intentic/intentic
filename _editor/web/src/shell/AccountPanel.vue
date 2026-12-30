@@ -11,6 +11,7 @@ import {
     ConfirmDialog,
     Notice,
     StatusBadge,
+    ui,
     useDevice,
     useHoverMenu,
     vAction,
@@ -263,7 +264,7 @@ const communityPressed = (): void => {
             ref="trigger"
             type="button"
             class="relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-line transition-colors"
-            :class="onAccountPage ? `text-link` : `text-muted hover:border-line-strong hover:bg-content/5 hover:text-content`"
+            :class="onAccountPage ? `text-link` : `text-muted hover:border-line-strong hover:bg-overlay hover:text-content`"
             :aria-label="accountHint"
             :aria-current="onAccountPage ? 'page' : undefined"
             aria-haspopup="dialog"
@@ -282,7 +283,7 @@ const communityPressed = (): void => {
         </button>
         <span
             v-if="invite.dot.value"
-            class="pointer-events-none absolute -right-0.5 -top-0.5 size-2.5 rounded-full bg-accent ring-2 ring-canvas"
+            :class="ui.dot({ size: `lg`, tone: `primary`, cut: `canvas` }, `pointer-events-none absolute -right-0.5 -top-0.5`)"
             aria-hidden="true"
             data-test="community-dot"
         ></span>
@@ -333,7 +334,7 @@ const communityPressed = (): void => {
                     type="button"
                     data-menu-row
                     data-test="other-account"
-                    class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-content transition-colors hover:bg-content/5 pointer-coarse:py-2.5 pointer-coarse:text-sm"
+                    :class="ui.menuRow()"
                     :aria-label="t(`auth.accounts.switchTo`, { email: other.user.email })"
                     :title="other.user.email"
                     :aria-busy="switchingTo === other.token || undefined"
@@ -350,7 +351,7 @@ const communityPressed = (): void => {
                 type="button"
                 data-menu-row
                 data-test="add-account"
-                class="group flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-content transition-colors hover:bg-content/5 disabled:cursor-default disabled:text-subtle disabled:hover:bg-transparent pointer-coarse:py-2.5 pointer-coarse:text-sm"
+                :class="ui.menuRow(`group`)"
                 :disabled="!canAddAccount || switchingTo !== undefined"
                 :title="canAddAccount ? undefined : t(`auth.accounts.limit`, { count: MAX_DEVICE_ACCOUNTS })"
                 @click="addAccount"
@@ -371,7 +372,7 @@ const communityPressed = (): void => {
                 v-if="tour.reopenable.value"
                 type="button"
                 data-menu-row
-                class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-content transition-colors hover:bg-content/5 pointer-coarse:py-2.5 pointer-coarse:text-sm"
+                :class="ui.menuRow()"
                 @click="reopenTour"
             >
                 <span class="flex h-5 w-5 shrink-0 items-center justify-center"><Icon name="circle" class="text-base text-muted" /></span>
@@ -381,7 +382,7 @@ const communityPressed = (): void => {
                 :to="settingsTo"
                 data-menu-row
                 :data-current="onSettings || undefined"
-                class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-content transition-colors hover:bg-content/5 pointer-coarse:py-2.5 pointer-coarse:text-sm"
+                :class="ui.menuRow()"
                 @click="dismiss"
             >
                 <span class="flex h-5 w-5 shrink-0 items-center justify-center"><Icon name="cog" class="text-base text-muted" /></span>
@@ -393,7 +394,7 @@ const communityPressed = (): void => {
                 data-menu-row
                 data-test="phone-row"
                 :data-current="onPhone || undefined"
-                class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-content transition-colors hover:bg-content/5 pointer-coarse:py-2.5 pointer-coarse:text-sm"
+                :class="ui.menuRow()"
                 @click="dismiss"
             >
                 <span class="flex h-5 w-5 shrink-0 items-center justify-center"><Icon name="mobile" class="text-base text-muted" /></span>
@@ -404,7 +405,7 @@ const communityPressed = (): void => {
                 :to="here(page.deletedSandboxes())"
                 data-menu-row
                 :data-current="onDeleted || undefined"
-                class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-content transition-colors hover:bg-content/5 pointer-coarse:py-2.5 pointer-coarse:text-sm"
+                :class="ui.menuRow()"
                 :aria-label="`${t(`sandbox.words.recentlyDeleted`)}, ${t(`sandbox.recentlyDeleted.toRestore`, { count: deletedCount }, deletedCount)}`"
                 @click="dismiss"
             >
@@ -418,7 +419,7 @@ const communityPressed = (): void => {
                 rel="noopener"
                 data-menu-row
                 data-test="community-row"
-                class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-content transition-colors hover:bg-content/5 pointer-coarse:py-2.5 pointer-coarse:text-sm"
+                :class="ui.menuRow()"
                 @click="communityPressed"
             >
                 <span class="flex h-5 w-5 shrink-0 items-center justify-center"><Icon name="discord" class="text-base text-muted" /></span>
@@ -428,7 +429,7 @@ const communityPressed = (): void => {
             <button
                 type="button"
                 data-menu-row
-                class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-content transition-colors hover:bg-content/5 pointer-coarse:py-2.5 pointer-coarse:text-sm"
+                :class="ui.menuRow()"
                 data-test="sign-out"
                 v-action="askSignOut"
             >

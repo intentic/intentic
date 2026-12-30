@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Avatar, Icon, InfoHint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { ARROW, BOX, BOX_GOOD, LANE } from "../../../components/explainerAtoms";
+import { ARROW, BOX, BOX_GOOD, FIGURE, LANE } from "../../../components/explainerAtoms";
 import { sandboxFace } from "../../../models/messages/sandboxFace";
 
 // The (i) beside "Add contact": the pane's one field, and the two ways a contact is made from it, drawn as a fork. One
@@ -30,7 +30,7 @@ const BRANCH = [
                 {{ manages ? t(`sandbox.messages.add.explainer.title`) : t(`sandbox.messages.add.explainer.titleOwn`) }}
             </p>
 
-            <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE">
                 <!-- The pane's field, as it reads before anything is typed. -->
                 <span class="flex min-w-0 items-center gap-1.5 rounded-md border border-line bg-card px-2 py-1 text-2xs text-subtle">
                     <Icon name="search" class="shrink-0" />

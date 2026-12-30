@@ -99,7 +99,7 @@ const hint = computed(() =>
         <button
             v-if="delta"
             type="button"
-            class="chat-meta group/todo flex w-full items-center gap-2 rounded-md py-1 pr-3 text-left text-2xs transition-colors hover:bg-overlay max-md:py-2.5"
+            class="ui-row-select chat-meta group/todo flex w-full items-center gap-2 rounded-md py-1 pr-3 text-left text-2xs max-md:py-2.5"
             :aria-expanded="expanded"
             :aria-label="hint"
             @click="toggle"

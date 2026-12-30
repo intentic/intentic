@@ -1,7 +1,7 @@
 <!-- What an owner's removal takes along and what it promises back, under the dialog's one line: the takings as words, the promise as the dialog's one mark. -->
 <script setup lang="ts">
 import { SANDBOX_RECOVERY_DAYS as RECOVERY_DAYS } from "@intentic/api-contract";
-import { SectionHeader, toneWash } from "@intentic/ui";
+import { SectionHeader, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { formatDayShort } from "../../../../models/hosted-plan/hostedHours";
@@ -48,7 +48,7 @@ const planEnds = computed(() => {
         <!-- The promise the deletion makes. The lanes differ in what comes back: a hosted machine keeps its disk,
              an own-machine sandbox comes back as a name with a new address. -->
         <div class="flex items-start gap-2.5">
-            <span :class="toneWash(`success`, `grid size-8 shrink-0 place-items-center rounded-lg`)">
+            <span :class="ui.disc({ size: `lg`, tone: `success`, square: true })">
                 <Icon name="history" />
             </span>
             <span class="flex min-w-0 flex-col">

@@ -110,7 +110,7 @@ onBeforeUnmount(() => window.removeEventListener(`message`, onMessage));
 </script>
 
 <template>
-    <div class="flex w-full min-w-0 flex-col overflow-hidden rounded-xl border border-line-subtle bg-card" data-message-page>
+    <div class="ui-card flex w-full min-w-0 flex-col overflow-hidden p-0" data-message-page>
         <div class="flex h-9 min-w-0 items-center gap-1 pr-1 pl-3">
             <span class="flex min-w-0 flex-1 items-baseline gap-2 pr-2 text-xs">
                 <Icon :name="iconForEntry(name, `file`)" class="shrink-0" :class="explorerColorClass(name, `file`, false)" />
@@ -151,7 +151,7 @@ onBeforeUnmount(() => window.removeEventListener(`message`, onMessage));
         <!-- Where a link on the page goes, whole, for the reader to follow or not. -->
         <p v-if="asked" class="flex items-baseline gap-1.5 border-t border-line-subtle px-3 py-2 text-xs text-muted" data-page-link>
             <Icon name="external-link" class="shrink-0" />
-            <a :href="asked.href" target="_blank" rel="noopener noreferrer nofollow" class="min-w-0 break-all text-link hover:underline">{{ asked.href }}</a>
+            <a :href="asked.href" target="_blank" rel="noopener noreferrer nofollow" :class="ui.textButton({ inline: true }, `min-w-0 break-all`)">{{ asked.href }}</a>
         </p>
     </div>
 </template>

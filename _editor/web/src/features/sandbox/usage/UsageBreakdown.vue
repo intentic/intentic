@@ -127,7 +127,7 @@ const turnFigure = (entry: BreakdownEntry): string => {
                             :is="pressable(entry) ? `button` : `div`"
                             :type="pressable(entry) ? `button` : undefined"
                             class="grid w-full grid-cols-[minmax(0,1fr)_auto_2.5rem] items-center gap-x-3 rounded-md px-2 py-2 text-left @2xl:grid-cols-[minmax(0,1fr)_4.5rem_5rem_5.5rem_3rem] @2xl:gap-x-4"
-                            :class="pressable(entry) ? `cursor-pointer hover:bg-content/5` : ``"
+                            :class="pressable(entry) ? `cursor-pointer hover:bg-overlay` : ``"
                             v-tooltip.top="pressable(entry) ? t(`sandbox.usageBreakdown.focusAgent`) : undefined"
                             @click="press(entry)"
                         >
@@ -141,6 +141,7 @@ const turnFigure = (entry: BreakdownEntry): string => {
                                     }}</span>
                                 </span>
                                 <!-- Scaled to the leader, so the top entry fills its track and the rest read against it. -->
+                                <!-- allow(drawn-roles): a bar of a chart, in its series' colour, against the leader and not a limit -->
                                 <span class="block h-1.5 overflow-hidden rounded-full bg-content/6">
                                     <span
                                         class="ui-grow-x block h-full rounded-full"

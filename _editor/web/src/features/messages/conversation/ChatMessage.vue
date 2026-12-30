@@ -336,7 +336,7 @@ const said = computed(() => saveFailure.value ?? resendNotice.value ?? reactFail
                         v-for="action in offered"
                         :key="action.id"
                         type="button"
-                        class="touch-target flex cursor-pointer items-baseline gap-1.5 text-2xs font-medium text-subtle transition-colors hover:text-content"
+                        :class="ui.textButton({ tone: `subtle`, size: `xs`, flush: true }, `font-medium`)"
                         :data-offer="action.id"
                         @click="action.run($event.currentTarget as HTMLElement)"
                     >
@@ -345,7 +345,7 @@ const said = computed(() => saveFailure.value ?? resendNotice.value ?? reactFail
                     <button
                         v-if="standing"
                         type="button"
-                        class="touch-target flex cursor-pointer items-baseline gap-1.5 text-2xs font-medium text-muted transition-colors hover:text-content"
+                        :class="ui.textButton({ tone: `quiet`, size: `xs`, flush: true }, `font-medium`)"
                         :data-agent-standing="agent?.status"
                         @click="toAgent"
                     >
@@ -371,14 +371,13 @@ const said = computed(() => saveFailure.value ?? resendNotice.value ?? reactFail
                     :key="emoji"
                     type="button"
                     role="menuitem"
-                    class="flex size-11 cursor-pointer items-center justify-center rounded-full text-2xl transition-colors active:bg-overlay"
-                    :class="worn.has(emoji) ? `bg-primary-600/20` : ``"
+                    :class="ui.iconButton({ size: `xl`, round: true, on: worn.has(emoji) }, `text-2xl`)"
                     :aria-label="t(`agents.agentReactions.markWith`, { emoji })"
                     @click="choose(asAction(emoji))"
                 >
                     <span aria-hidden="true">{{ emoji }}</span>
                 </button>
-                <button type="button" role="menuitem" class="flex size-11 cursor-pointer items-center justify-center rounded-full bg-overlay text-muted" :aria-label="more.label" @click="choose(more)">
+                <button type="button" role="menuitem" :class="ui.iconButton({ size: `xl`, round: true, solid: `soft` })" :aria-label="more.label" @click="choose(more)">
                     <Icon name="plus" />
                 </button>
             </div>

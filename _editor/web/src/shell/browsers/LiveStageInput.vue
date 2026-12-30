@@ -33,7 +33,7 @@ const listeners = {
         :listeners="listeners"
         :dot="interactive ? input.trackpadDot.value : undefined"
     />
-    <div v-if="touch && !phone && interactive" class="absolute bottom-3 right-3 z-[2] flex rounded-lg border border-line bg-card shadow-lg">
+    <div v-if="touch && !phone && interactive" class="ui-glass absolute bottom-3 right-3 z-[2] flex rounded-lg">
         <StageTouch :field="input.field" :trackpad="{ on: view.trackpad.value, set: view.setTrackpad }" />
     </div>
 </template>

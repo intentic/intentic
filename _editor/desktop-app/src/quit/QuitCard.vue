@@ -54,7 +54,7 @@ onUnmounted(() => window.removeEventListener(`keydown`, onKey));
 <template>
     <div class="h-dvh overflow-auto text-content" :class="{ 'bg-canvas': !ownShadow }">
         <div ref="content" :class="{ 'p-6': ownShadow }">
-            <div class="flex flex-col gap-4 p-5" :class="{ 'rounded-lg border border-line bg-canvas shadow-lg': ownShadow }">
+            <div class="flex flex-col gap-4 p-5" :class="{ 'ui-panel bg-canvas': ownShadow }">
                 <!-- The header is the title bar: every press on it that isn't the × moves the window (dragWindow.ts). -->
                 <header class="flex items-start gap-3 select-none" @mousedown="dragWindow">
                     <div class="flex min-w-0 flex-1 flex-col gap-1">
@@ -87,10 +87,10 @@ onUnmounted(() => window.removeEventListener(`keydown`, onKey));
                         :key="choice.key"
                         type="button"
                         data-answer
-                        class="flex w-full cursor-pointer items-start gap-3 rounded-lg bg-card shadow-sm p-3 text-left transition-colors hover:bg-overlay focus-visible:border-primary-500 focus-visible:outline-none text-xs"
+                        class="ui-card ui-card-press flex w-full items-start gap-3 p-3 text-left text-xs"
                         v-action="() => choose(choice)"
                     >
-                        <span :class="toneWash(answerTone(choice, index), `grid size-8 shrink-0 place-items-center rounded-lg text-base`)">
+                        <span :class="ui.disc({ tone: answerTone(choice, index), size: `lg`, square: true })">
                             <Icon :name="choice.icon" />
                         </span>
                         <span class="min-w-0 flex-1 self-center">

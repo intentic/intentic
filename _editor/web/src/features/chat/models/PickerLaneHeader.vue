@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { SectionHeader } from "@intentic/ui";
+import { SectionHeader, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { termsOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
@@ -71,7 +71,7 @@ const lit = (target: AgentProvider): boolean => promoteFree && accessStateFor(ta
             <ComputerLaneAction v-if="computer" :provider="provider" />
             <!-- Sandbox ▸ Models, opened on this provider's lane with its sign-in already starting. A real link, so hover shows
                  the destination and Ctrl/Cmd-click opens it in another tab. -->
-            <RouterLink v-else :to="modelsPath({ provider })" class="text-2xs text-link hover:underline" @click="emit(`navigate`, $event)">
+            <RouterLink v-else :to="modelsPath({ provider })" :class="ui.textButton({ size: `xs`, flush: true })" @click="emit(`navigate`, $event)">
                 {{ t(`ui.action.connect`) }}
             </RouterLink>
         </template>

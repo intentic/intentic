@@ -37,7 +37,7 @@ const close = (): void => {
             :class="
                 fixed
                     ? ``
-                    : `touch-target -mx-1.5 cursor-pointer rounded-md px-1.5 transition-colors hover:bg-content/5 hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent`
+                    : `touch-target -mx-1.5 cursor-pointer rounded-md px-1.5 transition-colors hover:bg-overlay hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent`
             "
             :aria-haspopup="fixed ? undefined : `dialog`"
             :aria-expanded="fixed ? undefined : open"

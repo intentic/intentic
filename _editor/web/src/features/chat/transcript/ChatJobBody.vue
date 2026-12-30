@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import type { TranscriptJobNews } from "@intentic/sandbox-contract/events/transcript";
 import { computed, reactive } from "vue";
@@ -43,7 +44,7 @@ const isOpen = (at: number): boolean => pressed.get(at) ?? at === said.value.len
         <section v-for="(each, at) in said" :key="at" :class="{ 'chat-inset-rule': at < said.length - 1 || waiting !== undefined }" data-job-news>
             <button
                 type="button"
-                class="flex min-h-7 w-full items-center gap-2 px-2.5 text-left text-subtle transition-colors hover:text-content max-md:min-h-9"
+                :class="ui.textButton({ tone: `subtle`, inline: true }, `flex min-h-7 w-full items-center px-2.5 max-md:min-h-9`)"
                 :aria-expanded="isOpen(at)"
                 @click="pressed.set(at, !isOpen(at))"
             >

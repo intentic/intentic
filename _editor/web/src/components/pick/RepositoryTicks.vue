@@ -2,7 +2,7 @@
      its own under it, found by name past a screenful. What else a line says of a repository (its size) is `#note`, and what
      the ticks come to together is `#foot`. -->
 <script setup lang="ts">
-import { Checkbox, SearchBar } from "@intentic/ui";
+import { Checkbox, SearchBar, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 
@@ -47,7 +47,7 @@ const found = computed(() => {
 });
 const ticked = computed(() => new Set(held));
 
-const LINE = `ui-row-select flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-sm text-content max-md:min-h-11`;
+const LINE = ui.menuRow({ size: `md` }, `text-sm`);
 </script>
 
 <template>

@@ -3,6 +3,7 @@
 import { ref } from "vue";
 import Icon from "../primitives/Icon.vue";
 import Modal from "./Modal.vue";
+import { ui } from "../../lib/ui.js";
 
 // `lg` for a body that IS a table, whose columns need the room `md` would fold into lines.
 const { size = `md` } = defineProps<{ title: string; size?: `md` | `lg` }>();
@@ -13,7 +14,7 @@ const open = ref(false);
 <template>
     <button
         type="button"
-        class="inline-flex cursor-pointer items-center text-subtle transition-colors hover:text-content"
+        :class="ui.textButton({ tone: `subtle`, inline: true }, `inline-flex items-center`)"
         :aria-label="title"
         v-tooltip.top="title"
         @click="open = true"

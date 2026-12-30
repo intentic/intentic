@@ -3,7 +3,7 @@
      by the seconds its subject takes to draft, so until then the row says it is being written; a land older than the
      few the card keeps says nothing more than its sentence. -->
 <script setup lang="ts">
-import { ConfirmDialog, Icon } from "@intentic/ui";
+import { ConfirmDialog, Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watchEffect } from "vue";
 import { useAudience } from "../../../../app/useAudience";
@@ -91,7 +91,7 @@ const count = computed(() => commit.value?.commits.length ?? 0);
         <button
             v-else-if="canShip"
             type="button"
-            class="touch-target inline-flex shrink-0 items-center gap-1 font-medium text-link hover:underline disabled:cursor-default disabled:no-underline"
+            :class="ui.textButton({ inline: true }, `inline-flex shrink-0 items-center font-medium`)"
             :disabled="reverting"
             @click="confirming = true"
         >

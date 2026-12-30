@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { formatAge, formatMoney, Icon, StatusBadge, toneWash, ui, useDevice } from "@intentic/ui";
+import { formatAge, formatMoney, Icon, StatusBadge, ui, useDevice } from "@intentic/ui";
 import { quoteOf } from "@intentic/sandbox-contract/schemas/agent-search";
 import type { BoardSnippet } from "../useAgentFilter";
 import type { WorkflowRun } from "@intentic/sandbox-contract/schemas/workflows";
@@ -129,9 +129,7 @@ const TONE: Record<WorkflowRun["state"], string> = {
             <span class="flex h-7 w-7 items-center justify-center rounded-full ring-(length:--ring-track) ring-inset ring-content/12">
                 <Icon name="sitemap" class="text-xs text-link" />
             </span>
-            <span v-if="needsYou" class="absolute -right-1 -top-1 flex size-3 items-center justify-center rounded-full" :class="toneWash(`warning`)">
-                <span class="block size-1.5 rounded-full bg-current" />
-            </span>
+            <span v-if="needsYou" :class="ui.dot({ tone: `warning`, cut: `card` }, `absolute -right-0.5 -top-0.5`)" />
         </button>
         <div v-else class="flex items-center gap-2.5" :class="slim ? 'flex-wrap gap-y-2' : ''">
             <!-- Graph glyph in the seat of an agent card's mark (CardLead): one look says this row is a shape, not a session. -->
@@ -162,8 +160,7 @@ const TONE: Record<WorkflowRun["state"], string> = {
                 type="button"
                 :aria-label="t(`agents.workflowRunCard.openRunsGraph`)"
                 v-tooltip.top="t(`agents.workflowRunCard.openGraph`)"
-                class="shrink-0 rounded p-1 text-subtle hover:text-content"
-                :class="[graphAction, slim ? 'ml-auto' : '']"
+                :class="ui.iconButton({ size: `xs`, tone: `subtle` }, graphAction, slim && `ml-auto`)"
                 @click.stop="emit(`graph`)"
             >
                 <Icon name="external-link" class="text-2xs" />
@@ -175,8 +172,7 @@ const TONE: Record<WorkflowRun["state"], string> = {
                 :aria-label="t(`agents.workflowRunCard.archiveRun`)"
                 v-tooltip.top="{ title: t(`agents.workflowRunCard.archive`), note: t(`agents.words.allKept`) }"
                 :disabled="stopping"
-                class="shrink-0 rounded p-1 text-subtle hover:bg-content/10 hover:text-content"
-                :class="hoverAction"
+                :class="ui.iconButton({ size: `xs`, tone: `subtle` }, hoverAction)"
                 @click.stop="emit(`archive`)"
             >
                 <Icon name="archive" class="text-2xs" />
@@ -188,8 +184,7 @@ const TONE: Record<WorkflowRun["state"], string> = {
                 :aria-label="t(`agents.workflowRunCard.restoreRun`)"
                 v-tooltip.top="t(`agents.workflowRunCard.restore`)"
                 :disabled="stopping"
-                class="shrink-0 rounded p-1 text-subtle hover:bg-content/10 hover:text-content"
-                :class="hoverAction"
+                :class="ui.iconButton({ size: `xs`, tone: `subtle` }, hoverAction)"
                 @click.stop="emit(`restore`)"
             >
                 <Icon name="undo" class="text-2xs" />

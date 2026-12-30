@@ -29,7 +29,7 @@ const questions = computed(() => [
             <Icon name="question-circle" class="text-base text-subtle" />
             {{ t(`settings.hostedPlanFaq.title`) }}
         </h2>
-        <div class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-card">
+        <div class="ui-card divide-y divide-line overflow-hidden p-0">
             <details v-for="item in questions" :key="item.q" class="group">
                 <summary
                     class="flex cursor-pointer list-none items-center justify-between gap-4 px-4 py-3 text-xs font-medium text-content transition-colors hover:bg-content/[0.03] [&::-webkit-details-marker]:hidden"

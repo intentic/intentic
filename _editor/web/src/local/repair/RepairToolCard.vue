@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, CopyButton, Icon, StatusBadge, type Tone, toneInk, toneRim, toneTint, toneWash, ui } from "@intentic/ui";
+import { Button, CopyButton, Icon, StatusBadge, type Tone, toneInk, toneRim, toneTint, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import type { LocalRepairTool } from "../../app/environments/localHost";
@@ -107,7 +107,7 @@ const engineState = (engine: EngineReport): string => {
 <template>
     <article class="overflow-hidden rounded-xl border bg-card" :class="toneRim(asking ? `warning` : `neutral`, asking ? `strong` : `soft`)">
         <header class="flex items-center gap-3 px-4 py-3">
-            <span class="grid size-8 shrink-0 place-items-center rounded-full" :class="toneWash(look.tone)">
+            <span :class="ui.disc({ size: `lg`, tone: look.tone })">
                 <Icon :name="look.icon" :spin="tool.state === `running`" class="text-sm" aria-hidden="true" />
             </span>
             <div class="min-w-0 flex-1">
@@ -173,7 +173,7 @@ const engineState = (engine: EngineReport): string => {
                             <p v-if="check.problem" class="text-xs text-muted">{{ sentence(check.problem) }}</p>
                             <p v-if="check.remedy" class="flex flex-wrap items-center gap-1.5 text-xs text-muted">
                                 <span class="text-subtle">{{ t(`local.repair.remedy`) }}</span>
-                                <code v-if="isCommand(check.remedy)" class="rounded bg-overlay px-1.5 py-0.5 font-mono text-2xs text-content">{{
+                                <code v-if="isCommand(check.remedy)" :class="ui.token({ tone: `content` })">{{
                                     check.remedy
                                 }}</code>
                                 <span v-else class="text-content">{{ sentence(check.remedy) }}</span>
@@ -209,7 +209,7 @@ const engineState = (engine: EngineReport): string => {
             <template v-if="reading.engine.engine === `intentic`">
                 <dt class="text-subtle">{{ t(`local.repair.engine.state`) }}</dt>
                 <dd class="flex items-center gap-1.5" :class="toneInk(engineTone(reading.engine))">
-                    <span class="size-1.5 rounded-full bg-current" aria-hidden="true" />
+                    <span :class="ui.dot()" aria-hidden="true" />
                     {{ engineState(reading.engine) }}
                 </dd>
             </template>

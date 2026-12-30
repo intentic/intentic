@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Icon } from "@intentic/ui";
+import { Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, shallowRef, watch } from "vue";
 import { RouterLink } from "vue-router";
@@ -185,7 +185,7 @@ const EASED_LINES = 60;
                 </div>
                 <div v-if="map.groups.length === 0" class="flex flex-col items-start gap-2 rounded-xl border border-dashed border-line-strong p-4">
                     <span class="text-sm text-muted">{{ t(`sandbox.sandboxMap.nothingConnected`) }}</span>
-                    <RouterLink :to="here(page.capabilities())" class="text-sm font-medium text-link hover:underline">{{ t(`sandbox.sandboxMap.connect`) }}</RouterLink>
+                    <RouterLink :to="here(page.capabilities())" :class="ui.textButton({ size: `md`, inline: true }, `font-medium`)">{{ t(`sandbox.sandboxMap.connect`) }}</RouterLink>
                 </div>
             </section>
         </div>

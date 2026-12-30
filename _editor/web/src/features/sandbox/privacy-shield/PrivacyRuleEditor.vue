@@ -129,7 +129,7 @@ const VALUE_GROUP = `(?<value>…)`;
             :maxlength="PRIVACY_TITLE_MAX"
             :aria-label="t(`sandbox.agentPrivacyShield.rule.titleField`)"
             :placeholder="t(`sandbox.agentPrivacyShield.rule.titleField`)"
-            class="field-bare -mx-1 w-full rounded px-1 py-0.5 text-xs font-medium text-content hover:bg-content/5"
+            class="field-bare -mx-1 w-full rounded px-1 py-0.5 text-xs font-medium text-content hover:bg-overlay"
             @input="local = { ...local, title: ($event.target as HTMLInputElement).value }"
             @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
             @blur="commit((current) => ({ ...current, title: current.title.trim() }))"

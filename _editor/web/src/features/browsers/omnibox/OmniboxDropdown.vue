@@ -3,7 +3,7 @@
      keyboard stays in the field, which names the highlighted row as its active descendant, and a press on a row never
      takes the focus away from it. -->
 <script setup lang="ts">
-import { Icon } from "@intentic/ui";
+import { Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import OmniboxRowFace from "./OmniboxRowFace.vue";
 import type { OmniboxRow } from "./rank";
@@ -27,7 +27,7 @@ const t = useT();
         role="listbox"
         data-over-page
         :aria-label="t(`browsers.omnibox.suggestions`)"
-        class="absolute inset-x-0 top-full z-40 mt-1 flex max-h-[min(28rem,60vh)] flex-col gap-px overflow-y-auto rounded-xl border border-line bg-card p-1 shadow-lg"
+        class="ui-panel absolute inset-x-0 top-full z-40 mt-1 flex max-h-[min(28rem,60vh)] flex-col gap-px overflow-y-auto p-1"
         @mousedown.prevent
     >
         <div
@@ -47,8 +47,7 @@ const t = useT();
                 v-if="row.kind === `history`"
                 type="button"
                 tabindex="-1"
-                class="flex size-5 shrink-0 items-center justify-center rounded-full text-subtle opacity-0 transition-opacity hover:bg-content/10 hover:text-content group-hover/row:opacity-100"
-                :class="index === highlight ? 'opacity-100' : ''"
+                :class="ui.iconButton({ size: `xs`, tone: `subtle`, round: true }, `opacity-0 transition-opacity group-hover/row:opacity-100`, index === highlight ? 'opacity-100' : '')"
                 :aria-label="t(`browsers.omnibox.remove`)"
                 v-tooltip.bottom="t(`ui.action.remove`)"
                 @click.stop="emit(`remove`, row)"

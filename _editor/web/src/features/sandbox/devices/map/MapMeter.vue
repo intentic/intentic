@@ -24,6 +24,7 @@ const width = (share: number) => ({ width: `${(share * 100).toFixed(2)}%` });
 </script>
 
 <template>
+    <!-- allow(drawn-roles): a meter in parts, each one a sandbox to point at -->
     <span class="relative block h-1.5 overflow-hidden rounded-full bg-content/8">
         <span v-if="ceiling !== undefined" class="absolute inset-y-0 left-0 rounded-full bg-content/10" :style="width(ceiling)" />
         <span class="relative flex h-full gap-px">

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Avatar, Button, InlineRename, Row, RowGroup, RowNote, StatusBadge } from "@intentic/ui";
+import { Avatar, Button, InlineRename, Row, RowGroup, RowNote, StatusBadge, ui } from "@intentic/ui";
 import { messageOr } from "@intentic/ui/async";
 import { computed, ref } from "vue";
 import { fileToSquareDataUrl } from "../../lib/imageDataUrl";
@@ -107,7 +107,7 @@ const linkGoogle = async (): Promise<void> => {
                         <!-- A finger never points, so there the picture says it can be changed by a mark of its own. -->
                         <span
                             v-if="!avatarBusy"
-                            class="absolute -bottom-0.5 -right-0.5 hidden size-5 items-center justify-center rounded-full border border-line bg-overlay text-2xs text-muted pointer-coarse:flex"
+                            :class="ui.disc({ plate: true, size: `xs` }, `absolute -bottom-0.5 -right-0.5 hidden pointer-coarse:grid`)"
                         >
                             <Icon name="camera" />
                         </span>

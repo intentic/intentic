@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { MEMORY_FILE } from "@intentic/constants";
-import { Button, Icon, Modal, Notice, ProseField, toneInk, toneTint, useCopied } from "@intentic/ui";
+import { Button, Icon, Modal, Notice, ProseField, ui, useCopied } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
 import ProviderLogo from "../../../../parts/providers/ProviderLogo.vue";
 import { IMPORT_PROMPT } from "../../../extensions/memoryImport";
@@ -48,13 +48,10 @@ const submit = async (): Promise<void> => {
 };
 
 // The step badge, as the setup wizard draws it (StepSection): its number, or a check once it is done.
-const badge = (done: boolean): string =>
-    `relative flex size-6 shrink-0 items-center justify-center rounded-full border text-2xs font-medium ${
-        done ? toneTint(`success`, `strong`, toneInk(`success`)) : toneTint(`neutral`, `soft`, `text-muted`)
-    }`;
+const badge = (done: boolean): string => ui.disc({ tone: done ? `success` : `neutral` }, `relative text-2xs font-medium`);
 const TILE = [
     `relative flex flex-col items-center justify-center gap-2 rounded-lg border px-2 py-3 text-xs transition-colors outline-none`,
-    `hover:border-line-strong hover:bg-content/5 hover:text-content focus-visible:ring-2 focus-visible:ring-primary-500/60`,
+    `hover:border-line-strong hover:bg-overlay hover:text-content focus-visible:ring-2 focus-visible:ring-primary-500/60`,
 ].join(` `);
 </script>
 

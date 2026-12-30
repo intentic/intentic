@@ -43,7 +43,7 @@ const offered = computed(() => answered.value && job.value === undefined && !isN
         </span>
         <button
             type="button"
-            class="touch-target flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-2xs text-subtle hover:text-content focus-visible:outline-2 focus-visible:outline-primary-500"
+            :class="ui.iconButton({ size: `xs`, tone: `subtle` })"
             :aria-label="t(`ui.action.dismiss`)"
             v-tooltip.top="t(`ui.action.dismiss`)"
             @click="stopOffering(activeSandboxId ?? ``)"

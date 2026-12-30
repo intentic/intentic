@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { composingKey } from "@intentic/ui/keys";
-import { Button, CopyButton, growTextarea, Icon, Markdown, Notice, SegmentedControl, toneRim, toneWash } from "@intentic/ui";
+import { Button, CopyButton, growTextarea, Icon, Markdown, Notice, SegmentedControl, toneRim, toneWash, ui } from "@intentic/ui";
 import { formatClock, formatWhen } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from "vue";
@@ -166,7 +166,7 @@ const modes = computed(() => [
             <div class="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 md:px-8 md:py-8">
                 <!-- Who this is and what it may do, then the two ways to look at it and the way to begin again. -->
                 <header class="flex flex-wrap items-start gap-x-4 gap-y-3">
-                    <span class="grid size-10 shrink-0 place-items-center rounded-xl border" :class="toneRim(`primary`, `soft`, toneWash(`primary`))">
+                    <span :class="ui.disc({ size: `xl`, tone: `primary`, square: true })">
                         <Icon name="wrench" class="text-lg" aria-hidden="true" />
                     </span>
                     <div class="flex min-w-0 flex-1 flex-col gap-1">
@@ -203,17 +203,17 @@ const modes = computed(() => [
                 <!-- What it was opened for, as the opener said it. -->
                 <p v-if="context.slug || context.reason" class="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs text-muted">
                     <span class="text-subtle">{{ t(`local.repair.openedFor`) }}</span>
-                    <code v-if="context.slug" class="rounded bg-overlay px-1.5 py-0.5 font-mono text-2xs text-content">{{ context.slug }}</code>
+                    <code v-if="context.slug" :class="ui.token({ tone: `content` })">{{ context.slug }}</code>
                     <span v-if="context.reason" class="text-content">{{ context.reason }}</span>
                 </p>
 
                 <!-- THE HEADLINE: one sentence over everything below, the one spinner while Repair works, and the first press when there is nothing yet. -->
                 <section
-                    class="flex items-center gap-4 rounded-xl border bg-card p-4 md:p-5"
+                    class="ui-card flex items-center gap-4 border p-4 md:p-5"
                     :class="toneRim(verdict.tone, `soft`)"
                     aria-live="polite"
                 >
-                    <span class="grid size-11 shrink-0 place-items-center rounded-full" :class="toneWash(verdict.tone)">
+                    <span :class="ui.disc({ size: `xl`, tone: verdict.tone })">
                         <Icon :name="verdict.icon" :spin="verdict.busy" class="text-lg" aria-hidden="true" />
                     </span>
                     <div class="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -242,7 +242,7 @@ const modes = computed(() => [
                             {{ message.text }}
                         </p>
                         <div v-else class="flex gap-3">
-                            <span class="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full border border-line bg-card text-muted">
+                            <span :class="ui.disc({ plate: true, size: `md` }, `mt-0.5`)">
                                 <Icon name="wrench" class="text-xs" aria-hidden="true" />
                             </span>
                             <Markdown :source="message.text" class="min-w-0 flex-1 text-sm leading-relaxed text-content" />
@@ -268,8 +268,8 @@ const modes = computed(() => [
         <!-- THE COMPOSER, pinned to the foot. Signed out it is the sign-in it needs, not a box that ignores clicks. -->
         <footer class="shrink-0 border-t border-line bg-canvas">
             <div class="mx-auto w-full max-w-3xl px-4 py-3 md:px-8">
-                <div v-if="signedOut" class="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-card px-4 py-3">
-                    <span class="grid size-8 shrink-0 place-items-center rounded-full" :class="toneWash(`info`)">
+                <div v-if="signedOut" class="ui-card flex flex-wrap items-center gap-3 px-4 py-3">
+                    <span :class="ui.disc({ size: `lg`, tone: `info` })">
                         <Icon name="user" class="text-sm" aria-hidden="true" />
                     </span>
                     <div class="flex min-w-0 flex-1 flex-col gap-0.5">

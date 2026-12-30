@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { sandboxScopeGuard } from "@intentic/extension-api";
-import { basePx, Button, Icon, Notice, Row, RowGroup, RowNote, Section, vTooltip } from "@intentic/ui";
+import { basePx, Button, Icon, Notice, Row, RowGroup, RowNote, Section, ui, vTooltip } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
@@ -109,7 +109,7 @@ watch(() => pairs.all.value.at(-1)?.value?.id, (id) => {
                 <span class="relative" :class="pairing !== undefined && pairing !== sandbox.id ? `opacity-50` : ``">
                     <OwnSandboxFace :sandbox="sandbox" :size="FACE" />
                     <!-- What the press does, on the face it does it to. -->
-                    <span class="absolute -right-1 -bottom-1 flex size-4 items-center justify-center rounded-full bg-overlay text-3xs text-muted ring-2 ring-canvas">
+                    <span :class="ui.disc({ plate: true, size: `2xs` }, `absolute -right-1 -bottom-1`)">
                         <Icon :name="pairing === sandbox.id ? `spinner` : `plus`" :spin="pairing === sandbox.id" />
                     </span>
                 </span>

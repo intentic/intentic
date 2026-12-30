@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { S2sContact } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Loaded } from "@intentic/extension-api";
-import { Avatar, Await, NavRail, type NavGroup, Row, RowNote, SkeletonRows, useRemembered } from "@intentic/ui";
+import { Avatar, Await, type NavGroup, NavRail, Row, RowNote, SkeletonRows, ui, useRemembered } from "@intentic/ui";
 import { countBadgePlate, countBadgeText } from "@intentic/ui/count-badge";
 import { formatAge } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -126,7 +126,7 @@ const TONES = { danger: `text-danger`, warning: `text-warning`, link: `text-link
                         <Avatar :size="mark" :name="item.contact.name" :src="sandboxFace(item.contact.fingerprint)" />
                     </template>
                     <template #meta>
-                        <span class="inline-flex size-2 rounded-full bg-primary" :aria-label="t(`sandbox.messages.list.waitsOnYou`)" />
+                        <span :class="ui.dot({ size: `md`, tone: `primary` })" :aria-label="t(`sandbox.messages.list.waitsOnYou`)" />
                     </template>
                 </Row>
             </RouterLink>

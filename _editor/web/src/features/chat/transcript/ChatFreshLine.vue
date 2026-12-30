@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import { computed } from "vue";
 import { useT } from "@intentic/ui/i18n";
 import { agentDisplayTitle } from "../../../models/agent-status/agentStatus-meta";
@@ -37,7 +38,7 @@ const openOrigin = (): void => {
                     <button
                         v-if="origin"
                         type="button"
-                        class="touch-target cursor-pointer underline decoration-dotted underline-offset-2 hover:text-content"
+                        :class="ui.textButton({ tone: `quiet`, dotted: true, inline: true })"
                         @click="openOrigin"
                     >
                         {{ agentDisplayTitle(origin) }}

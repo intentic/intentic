@@ -3,6 +3,7 @@
      composer, for the reader to change and send. (2026-12-21) Both of those opened on one grey sentence, "Start a
      conversation", and six of the 21 people who reached a cloud sandbox in four weeks never asked it for anything. -->
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { onBeforeUnmount } from "vue";
 import { RouterLink } from "vue-router";
@@ -29,7 +30,7 @@ onBeforeUnmount(mark.release);
                 {{ starter.label }}
             </button>
         </div>
-        <RouterLink :to="here(page.workspace())" class="touch-target text-xs text-link hover:underline">{{ t(`chat.firstTasks.bringProject`) }}</RouterLink>
+        <RouterLink :to="here(page.workspace())" :class="ui.textButton({ flush: true })">{{ t(`chat.firstTasks.bringProject`) }}</RouterLink>
         <CopyOffer v-if="!startersOnBoard" />
     </div>
 </template>

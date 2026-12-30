@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ContextMenu, foldRows, menuGroups, type TooltipValue, useDevice } from "@intentic/ui";
+import { ContextMenu, foldRows, menuGroups, type TooltipValue, ui, useDevice } from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, nextTick, ref } from "vue";
 import { useQueryClient } from "@tanstack/vue-query";
@@ -220,14 +220,17 @@ const open = (event: Event): void => {
     <!-- Negative top margin cancels the flex gap so this zero-height strip doesn't change the transcript's height. -->
     <!-- Arming survives the pointer leaving this strip, since the menu opens beside it; only the timeout disarms it. -->
     <div v-if="forkable" class="relative z-[6] -mt-1 h-0">
+        <!-- allow(recipes): as wide as the gutter, whose column it is -->
         <button
             type="button"
-            class="touch-target absolute right-[calc(-1*var(--chat-gutter))] bottom-0 flex h-7 w-[var(--chat-gutter)] cursor-pointer items-center justify-center rounded-md transition hover:bg-overlay hover:text-content"
-            :class="[
-                forks.length > 0 ? `text-link opacity-100` : `text-subtle`,
-                // Lit by a hover over the answer above it, its own hover or focus (`.chat-fork-mark` in chat.css).
-                forks.length > 0 ? `` : mobile ? `opacity-40` : `chat-fork-mark opacity-0`,
-            ]"
+            :class="
+                ui.iconButton(
+                    { size: `md`, tone: `subtle` },
+                    `absolute right-[calc(-1*var(--chat-gutter))] bottom-0 w-[var(--chat-gutter)] transition`,
+                    // Lit by a hover over the answer above it, its own hover or focus (`.chat-fork-mark` in chat.css).
+                    forks.length > 0 ? `text-link opacity-100` : mobile ? `opacity-40` : `chat-fork-mark opacity-0`,
+                )
+            "
             v-tooltip.left="tip"
             :aria-label="label"
             @click.stop="open"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import type { AccessLine } from "./accessDiff";
 import { changeMethod, readsOnly, routeVerb } from "./extensionRoutes";
 
@@ -20,7 +21,7 @@ const { lines, gone = false } = defineProps<{
                 <span class="flex min-w-0 flex-wrap items-baseline gap-1 font-mono">
                     <span v-if="changeMethod(line.method)" :class="gone ? `` : `text-muted`">{{ changeMethod(line.method) }}</span>
                     <span class="break-all" :class="gone ? `` : `text-muted`">{{ line.parent }}</span>
-                    <span v-for="leaf in line.leaves" :key="leaf" class="rounded bg-content/5 px-1.5" :class="gone ? `` : `text-content`">{{ leaf }}</span>
+                    <span v-for="leaf in line.leaves" :key="leaf" :class="ui.token({ words: true }, gone ? `` : `text-content`)">{{ leaf }}</span>
                 </span>
             </template>
             <template v-else>

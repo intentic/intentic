@@ -27,7 +27,7 @@ const spoken = (option: ComputerHarness): string => [harnessFamily(option.id), o
 </script>
 
 <template>
-    <section class="flex flex-col gap-2.5 rounded-2xl bg-card px-4 py-3 shadow-sm" data-harness-strip data-harness-chooser>
+    <section class="ui-card flex flex-col gap-2.5 px-4 py-3" data-harness-strip data-harness-chooser>
         <h3 class="text-xs font-medium text-content">{{ t(`chat.computer.harness.choose`) }}</h3>
         <div :key="nudge" class="flex flex-wrap gap-2" :class="{ 'ui-shake': nudge > 0 }">
             <Button

@@ -1,6 +1,6 @@
 <!-- Whom to bring into the call: the contacts of the sandbox it was started at that may be rung, a press each. -->
 <script setup lang="ts">
-import { Avatar, ResponsiveOverlay } from "@intentic/ui";
+import { Avatar, ResponsiveOverlay, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { callableInto, type CurrentCall, inviteToCall } from "../../models/calls/useCalls";
@@ -22,7 +22,7 @@ const ring = (contact: string): void => {
             <li v-for="contact in contacts" :key="contact.id">
                 <button
                     type="button"
-                    class="flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-md px-2 text-left text-sm text-content transition-colors hover:bg-content/6 max-md:h-12"
+                    :class="ui.menuRow({ size: `lg` })"
                     :data-invite="contact.id"
                     @click="ring(contact.id)"
                 >

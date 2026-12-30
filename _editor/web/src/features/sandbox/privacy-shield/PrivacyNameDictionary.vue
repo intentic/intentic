@@ -277,7 +277,7 @@ const INERT = `pointer-events-none opacity-60`;
                             <span class="block text-2xs text-muted">
                                 {{ row.note }}
                                 <template v-if="row.host !== undefined">
-                                    <a :href="row.list.url" target="_blank" rel="noreferrer noopener" class="text-link hover:underline">{{ row.host }}</a
+                                    <a :href="row.list.url" target="_blank" rel="noreferrer noopener" :class="ui.textButton({ inline: true })">{{ row.host }}</a
                                     ><span v-if="row.list.license !== undefined" class="text-subtle"> · {{ row.list.license }}</span>
                                 </template>
                                 <span v-else class="text-subtle">· {{ t(`sandbox.agentPrivacyShield.dictionaryHandWritten`) }}</span>
@@ -343,7 +343,7 @@ const INERT = `pointer-events-none opacity-60`;
                                         type="button"
                                         tabindex="-1"
                                         aria-hidden="true"
-                                        class="flex shrink-0 cursor-pointer items-center text-subtle transition-colors hover:text-content"
+                                        :class="ui.textButton({ tone: `subtle`, inline: true }, `flex shrink-0 items-center`)"
                                         @click="editing = editing === row.list.id ? undefined : row.list.id"
                                     >
                                         <Icon name="chevron-right" class="text-2xs transition-transform" :class="editing === row.list.id ? `rotate-90` : ``" />
@@ -379,7 +379,7 @@ const INERT = `pointer-events-none opacity-60`;
                     <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
                         <span v-for="(word, index) in lookup.words" :key="index" class="inline-flex flex-wrap items-center gap-1">
                             <span class="text-xs font-medium text-content">{{ word.word }}</span>
-                            <span v-for="trait in traitsOf(word)" :key="trait" class="rounded bg-content/5 px-1.5 py-0.5 text-3xs text-subtle">{{
+                            <span v-for="trait in traitsOf(word)" :key="trait" :class="ui.token({ words: true })">{{
                                 TRAITS[trait]
                             }}</span>
                         </span>
@@ -396,7 +396,7 @@ const INERT = `pointer-events-none opacity-60`;
                                 v-for="match in matches"
                                 :key="match.key"
                                 v-tooltip.top="match.held"
-                                class="rounded bg-content/5 px-1.5 py-0.5 text-2xs text-content"
+                                :class="ui.token({ tone: `content`, words: true })"
                                 >{{ match.word }}</span
                             >
                         </div>

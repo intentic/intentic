@@ -370,15 +370,14 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                             :class="
                                 item.group.current
                                     ? 'ui-row-select-on text-link'
-                                    : 'text-subtle group-hover/mark:bg-content/5 group-hover/mark:text-content'
+                                    : 'text-subtle group-hover/mark:bg-overlay group-hover/mark:text-content'
                             "
                         >
                             <Icon v-if="item.group.mark.kind === `icon`" :name="item.group.mark.icon" data-select-glyph class="text-xs" />
                             <template v-else>{{ item.group.mark.letter }}</template>
                             <span
                                 v-if="item.group.dot"
-                                class="absolute -right-0.5 -top-0.5 size-1.5 rounded-full ring-2 ring-canvas"
-                                :class="item.group.dot"
+                                :class="ui.dot({ cut: `canvas` }, `absolute -right-0.5 -top-0.5`, item.group.dot)"
                             />
                         </span>
                     </button>
@@ -481,7 +480,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                             >
                                 <Icon name="chevron-down" class="text-2xs transition-transform" :class="item.tab.folded.open ? `rotate-180` : ``" />
                                 <template v-if="item.tab.folded.news">
-                                    <span class="absolute inset-x-0 -top-1.5 mx-auto size-1.5 rounded-full bg-primary-500" aria-hidden="true" />
+                                    <span :class="ui.dot({ tone: `primary` }, `absolute inset-x-0 -top-1.5 mx-auto`)" aria-hidden="true" />
                                     <span class="sr-only">, {{ item.tab.folded.news }}</span>
                                 </template>
                             </span>
@@ -489,7 +488,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                         <!-- The window's picture is being recorded, and this tab is what it shows. -->
                         <span
                             v-if="item.tab.recording === true"
-                            class="size-1.5 shrink-0 animate-pulse rounded-full bg-danger @max-[6.5rem]:hidden"
+                            :class="ui.dot({ tone: `danger`, live: true }, `@max-[6.5rem]:hidden`)"
                             role="img"
                             :aria-label="t(`browsers.tools.recording`)"
                             v-tooltip.bottom="t(`browsers.tools.recording`)"

@@ -81,7 +81,7 @@ const openSettings = (): void => {
             <RowGroup v-for="family in families" :key="family.name" :label="family.name || t(`shell.shortcutSheet.general`)">
                 <Row v-for="row in family.rows" :key="row.command" :title="row.title">
                     <template #meta>
-                        <kbd class="rounded border border-line bg-overlay px-1.5 py-0.5 font-mono text-muted">{{ row.keys }}</kbd>
+                        <kbd class="ui-keycap">{{ row.keys }}</kbd>
                     </template>
                 </Row>
             </RowGroup>

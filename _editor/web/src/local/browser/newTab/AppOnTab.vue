@@ -2,7 +2,7 @@
      at, the other thing that can be done with it: bring one from another sandbox to this PC, or open the one another sandbox
      has too. -->
 <script setup lang="ts">
-import { ContextMenu, Icon } from "@intentic/ui";
+import { ContextMenu, Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, ref } from "vue";
@@ -57,14 +57,14 @@ const press = (event: Event): void => {
         >
             <span class="relative flex">
                 <AppMark :mark="of.app.mark" :name="of.app.name" :size="48" class="tab-app-mark" />
-                <span v-if="running" class="absolute -bottom-2 left-1/2 size-1.5 -translate-x-1/2 rounded-full bg-success" data-running></span>
+                <span v-if="running" :class="ui.dot({ tone: `success` }, `absolute -bottom-2 left-1/2 -translate-x-1/2`)" data-running></span>
             </span>
             <span class="max-w-full truncate text-xs text-content">{{ of.app.name }}</span>
         </button>
         <button
             v-if="words !== undefined"
             type="button"
-            class="tab-app-corner absolute top-0 left-1/2 ml-3.5 flex size-6 cursor-pointer items-center justify-center rounded-full bg-card text-2xs text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:text-content focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-primary-500 pointer-coarse:opacity-100"
+            :class="ui.iconButton({ round: true, float: true }, `tab-app-corner absolute top-0 left-1/2 ml-3.5 text-2xs opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100`)"
             :aria-label="words"
             :aria-haspopup="of.elsewhere.length > 1 ? `menu` : undefined"
             v-tooltip.top="words"

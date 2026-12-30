@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
 import type { TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
-import { Icon } from "@intentic/ui";
+import { Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { usePollWhile } from "@intentic/ui/async";
 import { computed, nextTick, onBeforeUnmount, provide, ref, watch } from "vue";
@@ -195,7 +195,7 @@ const takeFocus = (): void => {
         <button
             v-if="closable"
             type="button"
-            class="touch-target absolute top-2 right-2 z-20 flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg bg-card/70 text-subtle backdrop-blur-sm transition-colors hover:bg-overlay hover:text-content"
+            :class="ui.iconButton({ tone: `subtle`, float: true }, `absolute top-2 right-2 z-20`)"
             :aria-label="t(`chat.chatPane.closePane`)"
             @pointerdown.stop
             @focusin.stop

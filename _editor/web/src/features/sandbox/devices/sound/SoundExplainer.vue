@@ -2,7 +2,8 @@
 import { Icon, InfoHint, toneDot, toneTint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { ARROW, BOX, BOX_FADED, LANE } from "../../../../components/explainerAtoms";
+import { ARROW, BOX, BOX_FADED, FIGURE, LANE } from "../../../../components/explainerAtoms";
+import HintSwitch from "../../../../components/hint/HintSwitch.vue";
 
 // The (i) beside a computer's Sound: what this sandbox may hear there, drawn rather than told. Each source on the
 // computer passes through its switch on the computer's card (hearOutput, hearMic, the Permissions link beside the card):
@@ -17,10 +18,6 @@ defineProps<{ label: string }>();
 const notice = computed(() =>
     t(`sandbox.deviceSound.explainer.notice`, { sandbox: `alpha.example.dev`, what: t(`sandbox.deviceSound.explainer.speakers`) }),
 );
-
-// A card switch drawn small, on and off.
-const TRACK = `relative inline-flex h-3 w-5 shrink-0 justify-self-center rounded-full`;
-const KNOB = `absolute top-0.5 size-2 rounded-full bg-card shadow-sm`;
 </script>
 
 <template>
@@ -28,7 +25,7 @@ const KNOB = `absolute top-0.5 size-2 rounded-full bg-card shadow-sm`;
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`sandbox.deviceSound.explainer.title`) }}</p>
 
-            <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE">
                 <!-- Source, its switch, what crosses, what it becomes here: one row per source. The Permissions lane spans
                      the switch and the line after it, so the switch column is a switch wide and a phone keeps the sources' names. -->
                 <div class="grid grid-cols-[minmax(0,auto)_auto_minmax(2.5rem,1fr)_minmax(0,auto)] items-center gap-x-1.5 gap-y-2">
@@ -39,7 +36,7 @@ const KNOB = `absolute top-0.5 size-2 rounded-full bg-card shadow-sm`;
                     <span :class="BOX" class="min-w-0"
                         ><Icon name="volume-up" class="text-subtle" /><span class="truncate">{{ t(`sandbox.listening.output`) }}</span></span
                     >
-                    <span :class="TRACK" class="bg-primary-fill"><span :class="KNOB" class="right-0.5" /></span>
+                    <HintSwitch on class="justify-self-center" />
                     <span class="flex min-w-0 items-center gap-0.5 text-primary">
                         <svg viewBox="0 0 24 12" preserveAspectRatio="none" class="block h-3 min-w-0 flex-1" aria-hidden="true">
                             <path
@@ -62,9 +59,7 @@ const KNOB = `absolute top-0.5 size-2 rounded-full bg-card shadow-sm`;
                     <span :class="BOX_FADED" class="min-w-0"
                         ><Icon name="microphone" /><span class="truncate">{{ t(`sandbox.listening.mic`) }}</span></span
                     >
-                    <span :class="TRACK" class="border border-line-strong"
-                        ><span :class="KNOB" class="left-px top-px bg-line-strong shadow-none"
-                    /></span>
+                    <HintSwitch class="justify-self-center" />
                     <span class="h-px min-w-0 border-t border-dashed border-line-strong" />
                     <span :class="BOX_FADED" class="justify-self-start"><Icon name="ban" />{{ t(`sandbox.deviceSound.explainer.notHeard`) }}</span>
                 </div>

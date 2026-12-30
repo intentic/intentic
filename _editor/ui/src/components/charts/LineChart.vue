@@ -5,6 +5,7 @@ import { computed, ref } from "vue";
 import { figureNumber } from "./figureNumber.js";
 import { labelledPlaces, leftOf, limitScale, linePath, lineScale, type LineSeries, topOf } from "./lineChart.js";
 import { seriesColor } from "./seriesAccent.js";
+import { ui } from "../../lib/ui.js";
 import { FIGURE_ACCENTS } from "../../markdown/figures.js";
 
 const {
@@ -131,12 +132,12 @@ const labels = computed(() => labelledPlaces(x, ROOM[size]).map((index) => ({ in
                     <template v-for="line in lines" :key="line.name">
                         <span
                             v-if="line.values[here.at] !== null && line.values[here.at] !== undefined"
-                            class="pointer-events-none absolute size-2 -translate-1/2 rounded-full ring-2 ring-canvas"
+                            :class="ui.dot({ size: `md`, cut: `canvas` }, `pointer-events-none absolute -translate-1/2`)"
                             :style="{ left: `${here.left}%`, top: `${topOf(line.values[here.at]!, scale)}%`, background: line.colour }"
                         ></span>
                     </template>
                     <div
-                        class="pointer-events-none absolute top-0 z-10 flex min-w-24 flex-col gap-1 rounded-md border border-line bg-overlay px-2 py-1.5 shadow-md"
+                        class="ui-panel pointer-events-none absolute top-0 z-10 flex min-w-24 flex-col gap-1 px-2 py-1.5"
                         :style="here.left > 50 ? { right: `calc(${100 - here.left}% + 0.5rem)` } : { left: `calc(${here.left}% + 0.5rem)` }"
                         role="status"
                     >

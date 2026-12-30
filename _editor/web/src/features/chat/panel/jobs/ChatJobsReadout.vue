@@ -39,7 +39,7 @@ const watchJob = (session: string): void => {
         :aria-label="t(`chat.chatJobsReadout.running`, { count: jobs.length }, jobs.length)"
         @click="open = !open"
     >
-        <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-link motion-safe:animate-pulse"></span>
+        <span :class="ui.dot({ tone: `primary`, live: true })"></span>
         <span class="tabular-nums @max-xs:hidden">{{ t(`chat.chatJobsReadout.running`, { count: jobs.length }, jobs.length) }}</span>
         <span class="tabular-nums @xs:hidden">{{ jobs.length }}</span>
     </button>
@@ -54,7 +54,7 @@ const watchJob = (session: string): void => {
                 <span class="shrink-0 text-2xs tabular-nums text-subtle">{{ formatElapsed((now - job.startedAt) / 1000) }}</span>
                 <button
                     type="button"
-                    :class="ui.iconButton(`hover:bg-content/10`)"
+                    :class="ui.iconButton()"
                     v-tooltip.top="t(`chat.words.showTerminal`)"
                     :aria-label="t(`chat.words.watchInTerminal`)"
                     @click="watchJob(job.session)"

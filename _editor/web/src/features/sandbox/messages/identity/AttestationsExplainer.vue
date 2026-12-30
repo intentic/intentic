@@ -2,7 +2,7 @@
 import { Avatar, Icon, InfoHint, toneInk, toneTint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { LANE } from "../../../../components/explainerAtoms";
+import { FIGURE, LANE } from "../../../../components/explainerAtoms";
 import { sandboxFace } from "../../../../models/messages/sandboxFace";
 
 // The (i) beside "Vouched for by": another sandbox's signed word, drawn as a stamp on this sandbox's identity card,
@@ -27,7 +27,7 @@ const STAMP = toneTint(`info`, `soft`, `flex min-w-0 flex-col gap-0.5 rounded-md
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`sandbox.messages.attestations.explainer.title`) }}</p>
 
-            <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE">
                 <div class="grid grid-cols-[minmax(0,1.15fr)_1.75rem_minmax(0,1fr)] items-center">
                     <span :class="LANE" class="pb-1.5">{{ t(`sandbox.messages.attestations.explainer.carries`) }}</span>
                     <span />

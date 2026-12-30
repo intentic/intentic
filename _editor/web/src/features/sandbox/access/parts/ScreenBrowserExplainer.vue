@@ -2,7 +2,7 @@
 import { Icon, InfoHint, toneInk, toneTint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { ARROW, BOX, BOX_FADED, LANE } from "../../../../components/explainerAtoms";
+import { ARROW, BOX, BOX_FADED, FIGURE, LANE } from "../../../../components/explainerAtoms";
 
 // The (i) beside "Sandbox browser on your screen": that browser drawn as a window with one allowed site. Its tab strip
 // is the rule: a tab on the site and one on its subdomain are the agent's, so is a blank tab the agent opened, and a tab
@@ -46,7 +46,7 @@ const MARKER = toneTint(`primary`, `soft`, `flex items-center gap-1 rounded-sm b
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`sandbox.screenBrowser.explainer.title`) }}</p>
 
-            <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE">
                 <!-- The list this page holds, which the tabs below are read against. -->
                 <span class="flex min-w-0 items-center gap-1.5">
                     <span :class="LANE">{{ t(`sandbox.screenBrowser.explainer.allowed`) }}</span>

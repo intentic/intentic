@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { opensPasswords, passwordsLink, passwordsRequestsLink } from "../../capabilities/connect/secrets/keyringWords";
 
@@ -15,7 +16,7 @@ const { entry, requests = false } = defineProps<{ entry?: string | undefined; re
     <a
         v-if="opensPasswords()"
         :href="requests ? passwordsRequestsLink : passwordsLink(entry)"
-        class="touch-target text-2xs text-link hover:underline"
+        :class="ui.textButton({ size: `xs`, flush: true })"
         data-open-passwords
         >{{ t(`sandbox.sandboxSecrets.openInPasswords`) }}</a
     >

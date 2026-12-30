@@ -321,7 +321,7 @@ const edited = computed((): Area => own.value ?? scene.again?.area ?? { x: 0, y:
                     <Transition name="capture-hangs">
                         <span
                             v-if="goes && sandbox"
-                            class="absolute flex size-11 items-center justify-center rounded-xl bg-card p-1.5 shadow-lg outline-2 outline-link"
+                            class="ui-panel absolute flex size-11 items-center justify-center p-1.5 outline-2 outline-link"
                             :class="[
                                 frame.x + frame.width > room[0] - 24 ? `right-2` : `-right-5`,
                                 frame.y + frame.height > room[1] - 24 ? `bottom-2` : `-bottom-5`,

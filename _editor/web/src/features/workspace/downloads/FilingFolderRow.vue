@@ -42,7 +42,7 @@ const choices = computed(() => [
                 v-model="line"
                 type="text"
                 :maxlength="FILING_LINE_MAX"
-                class="-mx-1 w-full rounded-sm bg-transparent px-1 text-muted placeholder:text-subtle hover:bg-content/5 focus:bg-content/5 focus:text-content focus:outline-none"
+                class="-mx-1 w-full rounded-sm bg-transparent px-1 text-muted placeholder:text-subtle hover:bg-overlay focus:bg-content/5 focus:text-content focus:outline-none"
                 :placeholder="t(`downloads.filing.lineHere`)"
                 :aria-label="`${t(`downloads.filing.lineHere`)} ${folder.path}`"
                 :title="folder.holds.join(`\n`)"

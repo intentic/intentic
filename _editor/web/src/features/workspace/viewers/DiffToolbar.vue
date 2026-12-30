@@ -136,7 +136,7 @@ const readingOpen = ref(false);
 
 // One row shape for every setting, and for whatever a host hangs below them: label left, control right.
 const ROW = `flex items-center justify-between gap-3 rounded-lg px-2 py-1.5`;
-const ITEM = `${ROW} w-full cursor-pointer text-left transition-colors hover:bg-overlay max-md:py-3`;
+const ITEM = ui.menuRow({ size: `md` }, `justify-between gap-3`);
 const LABEL = `text-2xs text-content max-md:text-sm`;
 </script>
 

@@ -18,6 +18,7 @@ const NOT_FOR_READERS = new Set([
     "_editor/web/src/features/settings/DesignKitAssistants.vue", // a section of that kit, mounted only inside it
     "_editor/web/src/features/settings/DesignKitDock.vue", // another section of that kit, mounted only inside it
     "_editor/web/src/features/settings/DesignKitDockSeats.vue", // that section's working example
+    "_editor/web/src/features/settings/DesignKitRoles.vue", // the kit's first section, mounted only inside it
     "_editor/web/src/local/repair/RepairKitSection.vue", // the local Repair view's states, routed only under DEV (/kit/repair)
 ]);
 

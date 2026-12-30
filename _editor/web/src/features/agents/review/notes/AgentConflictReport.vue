@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { LandConflict } from "@intentic/sandbox-contract/schemas/agents";
-import { Button, toneTint, useDevice } from "@intentic/ui";
+import { Button, ui, useDevice } from "@intentic/ui";
 import { computed } from "vue";
 import { agentBlockers, blockersOf, causeLine, settingsOrigin, settingsPageName, userBlockers } from "../../../../models/conversations/review/conflictResolution";
 import { workspaceOverlap } from "../../../../models/agent-status/agentStatus-attention";
@@ -72,7 +72,7 @@ const ROW = `flex flex-wrap items-center gap-x-2 gap-y-1`;
 
 <template>
     <!-- Nothing was written yet: the agent's copy still holds every change, so this is a decision point, not a failure. -->
-    <div class="flex shrink-0 flex-col gap-1 rounded-md border px-2 py-1.5" :class="toneTint(`warning`, `strong`)">
+    <div :class="ui.region({ tone: `warning` }, `flex shrink-0 flex-col gap-1`)">
         <div :class="ROW">
             <Icon name="exclamation-triangle" class="shrink-0 text-2xs text-warning" />
             <span class="text-2xs font-medium text-content">
@@ -86,7 +86,7 @@ const ROW = `flex flex-wrap items-center gap-x-2 gap-y-1`;
             <button
                 v-if="blockedCount > 0"
                 type="button"
-                class="text-2xs text-link underline-offset-2 hover:underline"
+                :class="ui.textButton({ size: `xs`, flush: true })"
                 @click="emit('show')"
             >
                 {{ t(`agents.agentConflictReport.show`) }}

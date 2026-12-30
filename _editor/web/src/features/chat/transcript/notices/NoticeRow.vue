@@ -97,7 +97,7 @@ const detailsId = useId();
                 :is="opens ? `button` : `div`"
                 :type="opens ? `button` : undefined"
                 class="group/line -ml-1.5 flex min-h-7 min-w-0 flex-1 items-center gap-x-2 rounded-md pl-1.5 text-left"
-                :class="opens && `cursor-pointer hover:bg-overlay/60`"
+                :class="opens && `cursor-pointer hover:bg-overlay`"
                 :aria-expanded="opens ? open : undefined"
                 :aria-controls="opens ? detailsId : undefined"
                 data-notice-line

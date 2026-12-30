@@ -3,7 +3,7 @@
 import type { IconName } from "../../icons/iconSets.js";
 import Icon from "../primitives/Icon.vue";
 import { useT } from "../../i18n/index.js";
-import { toneInk, toneTint } from "../../lib/tone.js";
+import { ui } from "../../lib/ui.js";
 
 const t = useT();
 
@@ -16,8 +16,7 @@ const { step, icon, title, done = false } = defineProps<{ step?: number; icon?: 
         <div class="flex items-center gap-2.5">
             <span
                 v-if="done || step !== undefined || icon !== undefined"
-                class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-2xs font-medium"
-                :class="done ? toneTint(`success`, `strong`, toneInk(`success`)) : toneTint(`neutral`, `soft`, `text-muted`)"
+                :class="ui.disc({ tone: done ? `success` : `neutral` }, `text-2xs font-medium`)"
             >
                 <Icon name="check" v-if="done" :aria-label="t(`ui.stepSection.done`, { title })" />
                 <template v-else-if="step !== undefined">{{ step }}</template>

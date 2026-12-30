@@ -3,7 +3,7 @@
      and the line then says that one. -->
 <script setup lang="ts">
 import type { DiffPayload } from "@intentic/extension-api";
-import { Icon, type IconName, Picker, type Tone, toneWash, useDevice } from "@intentic/ui";
+import { Icon, type IconName, Picker, type Tone, ui, useDevice } from "@intentic/ui";
 import { formatClock, formatTimestamp } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
@@ -81,10 +81,10 @@ const onContextMenu = (event: Event): void => {
             >
                 <!-- As tall as the words' first line, so the node is level with it whatever its own size. -->
                 <span class="flex h-4 w-5 shrink-0 items-center justify-center">
-                    <span v-if="headline" class="flex size-5 shrink-0 items-center justify-center rounded-full" :class="toneWash(KIND[row.kind].tone)" v-tooltip.right="kindWord">
+                    <span v-if="headline" :class="ui.disc({ size: `xs`, tone: KIND[row.kind].tone })" v-tooltip.right="kindWord">
                         <Icon :name="KIND[row.kind].icon" class="text-3xs" :aria-label="kindWord" />
                     </span>
-                    <span v-else class="size-1.5 rounded-full bg-subtle" aria-hidden="true"></span>
+                    <span v-else :class="ui.dot({ tone: `neutral` })" aria-hidden="true"></span>
                 </span>
                 <span class="flex min-w-0 flex-1 items-baseline gap-2">
                     <span

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Icon, toneFill, toneInk } from "@intentic/ui";
+import { Button, Icon, toneInk, ui } from "@intentic/ui";
 import { formatBinaryBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -110,7 +110,7 @@ const title = computed(() => {
 </script>
 
 <template>
-    <section :class="toneFill(tone, `soft`, `@container flex flex-col gap-3 rounded-xl px-4 py-3`)" :aria-label="title">
+    <section :class="ui.region({ tone, size: `lg` }, `@container flex flex-col gap-3`)" :aria-label="title">
         <div class="flex flex-col gap-3 @2xl:flex-row @2xl:items-start">
             <div class="flex min-w-0 flex-1 flex-col gap-0.5">
                 <p class="text-sm font-medium text-content" :role="run ? `status` : undefined">{{ title }}</p>
@@ -157,7 +157,7 @@ const title = computed(() => {
             <li v-for="entry in marked" :key="entry.slug" class="flex min-w-0 items-baseline gap-2 text-xs">
                 <span class="flex size-3 shrink-0 items-center justify-center self-center">
                     <Icon v-if="entry.mark.icon" :name="entry.mark.icon" :spin="entry.mark.icon === `spinner`" :class="toneInk(entry.mark.tone, `text-2xs`)" aria-hidden="true" />
-                    <span v-else class="size-1.5 rounded-full border border-line-strong" aria-hidden="true" />
+                    <span v-else :class="ui.dot({ hollow: true })" aria-hidden="true" />
                 </span>
                 <span class="min-w-0 shrink-0 truncate font-medium text-content">{{ entry.label }}</span>
                 <span class="min-w-0 break-words" :class="entry.mark.icon === `exclamation-triangle` ? `text-content` : `text-muted`">{{ entry.mark.words }}</span>

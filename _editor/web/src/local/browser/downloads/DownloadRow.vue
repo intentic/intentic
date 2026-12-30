@@ -1,7 +1,7 @@
 <!-- One download in the list: its name opens the file, and what else can be done with it stands beside it. The sandboxes it can
      be sent to open under it; one is connected from there only by a reader with none. -->
 <script setup lang="ts">
-import { Icon, iconForEntry, SandboxLogo, ui } from "@intentic/ui";
+import { Icon, iconForEntry, Meter, SandboxLogo, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import type { LocalBrowserDownload } from "../../../app/environments/localHost";
@@ -26,12 +26,11 @@ const send = (at: string): void => {
     emit(`send`, at);
 };
 const QUIET = `relative opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100`;
-const CHOICE = `flex w-full cursor-pointer items-center gap-2 rounded-md py-1 pr-1.5 pl-8 text-left text-xs text-content transition-colors hover:bg-content/5`;
 </script>
 
 <template>
     <li class="flex flex-col" data-download>
-        <div class="group/row relative flex items-center gap-0.5 rounded-md px-1.5 py-1 hover:bg-content/5">
+        <div class="group/row relative flex items-center gap-0.5 rounded-md px-1.5 py-1 hover:bg-overlay">
             <div class="flex min-w-0 flex-1 items-center gap-2.5">
                 <Icon :name="iconForEntry(download.name, `file`)" class="shrink-0 text-xs" :class="isHere ? `text-muted` : `text-subtle`" />
                 <span class="flex min-w-0 flex-1 flex-col">
@@ -53,7 +52,7 @@ const CHOICE = `flex w-full cursor-pointer items-center gap-2 rounded-md py-1 pr
                         <button
                             v-else-if="download.suggested !== undefined"
                             type="button"
-                            class="relative max-w-[60%] cursor-pointer truncate text-link hover:underline"
+                            :class="ui.textButton({ inline: true }, `max-w-[60%] truncate`)"
                             :title="t(`downloads.filing.moveInto`, { folder: download.suggested })"
                             data-suggested
                             @click="emit(`file`, download.suggested)"
@@ -67,14 +66,7 @@ const CHOICE = `flex w-full cursor-pointer items-center gap-2 rounded-md py-1 pr
                     <span v-if="line" class="truncate text-2xs" :class="download.sent?.state === `failed` ? `text-danger` : `text-muted`" :title="line">{{
                         line
                     }}</span>
-                    <span
-                        v-if="download.state === `going`"
-                        class="mt-1 h-0.5 overflow-hidden rounded-full bg-content/10"
-                        role="progressbar"
-                        :aria-valuenow="percent === undefined ? undefined : Math.round(percent)"
-                    >
-                        <span class="block h-full bg-link transition-[width]" :style="{ width: `${percent ?? 0}%` }" />
-                    </span>
+                    <Meter v-if="download.state === `going`" role="progressbar" class="mt-1" :label="download.name" :value="percent === undefined ? undefined : percent / 100" />
                 </span>
             </div>
             <button
@@ -132,11 +124,11 @@ const CHOICE = `flex w-full cursor-pointer items-center gap-2 rounded-md py-1 pr
             </template>
         </div>
         <div v-if="picking && isHere" class="flex flex-col" role="group" :aria-label="t(`local.browser.downloads.send`)">
-            <button v-for="place in places" :key="place.at" type="button" :class="CHOICE" @click="send(place.at)">
+            <button v-for="place in places" :key="place.at" type="button" :class="ui.menuRow({}, `pl-8`)" @click="send(place.at)">
                 <SandboxLogo :image="place.image ?? null" :name="place.name" :size="16" class="shrink-0" />
                 <span class="min-w-0 truncate">{{ place.name }}</span>
             </button>
-            <button v-if="places?.length === 0" type="button" :class="CHOICE" @click="emit(`connect`)">
+            <button v-if="places?.length === 0" type="button" :class="ui.menuRow({}, `pl-8`)" @click="emit(`connect`)">
                 <Icon name="plus" class="shrink-0 text-2xs text-muted" />
                 <span class="min-w-0 truncate">{{ t(`local.browser.sandboxes.connect`) }}</span>
             </button>

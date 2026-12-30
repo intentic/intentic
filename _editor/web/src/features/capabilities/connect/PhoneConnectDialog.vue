@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { phonePairingCode, phonePairingLink, watchPairingLink } from "@intentic/sandbox-contract/protocol/doors/phone-links";
-import { Button, Code, formatElapsed, Notice, ui, useDevice, useNow } from "@intentic/ui";
+import { Button, Code, formatElapsed, Meter, Notice, ui, useDevice, useNow } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import type { IconName } from "@intentic/ui/icons";
 import { renderSVG } from "uqr";
@@ -162,7 +162,7 @@ pairWhileOpen(props, peers, {
                         "
                     />
                 </a>
-                <a v-if="install !== `` && !pairsHere" :href="install" target="_blank" rel="noreferrer" class="text-xs text-muted underline hover:text-content">{{
+                <a v-if="install !== `` && !pairsHere" :href="install" target="_blank" rel="noreferrer" :class="ui.textButton({ tone: `quiet`, size: `sm`, dotted: true, inline: true })">{{
                     t(`capabilities.phoneConnectDialog.getApp`)
                 }}</a>
                 <button v-if="!forWatch" type="button" :class="ui.textButton({ tone: `quiet` })" @click="another = true">
@@ -198,9 +198,7 @@ pairWhileOpen(props, peers, {
                         :title="t(`capabilities.phoneConnectDialog.singleUse`)"
                         data-pair-expiry
                     >
-                        <span class="h-0.5 flex-1 overflow-hidden rounded-full bg-line">
-                            <span class="block h-full rounded-full bg-accent/70 transition-[width] duration-1000 ease-linear" :style="{ width: `${remaining * 100}%` }" />
-                        </span>
+                        <Meter :value="remaining" class="flex-1" />
                         <span>{{ formatElapsed(Math.ceil(msLeft / 1000)) }}</span>
                     </div>
                 </div>
@@ -213,7 +211,7 @@ pairWhileOpen(props, peers, {
                                     :href="step.link.href"
                                     target="_blank"
                                     rel="noreferrer"
-                                    class="inline-flex items-center gap-1 text-xs text-muted hover:text-content"
+                                    :class="ui.textButton({ tone: `quiet`, flush: true }, `inline-flex`)"
                                 >
                                     <Icon name="download" class="text-2xs" />{{ step.link.label }}
                                 </a>
@@ -223,10 +221,10 @@ pairWhileOpen(props, peers, {
                     <!-- A code not made yet or lapsed is neither waited on nor offered for pasting. -->
                     <template v-if="link !== `` && !expired">
                         <p class="flex items-center gap-2 text-xs text-muted" role="status">
-                            <span class="size-1.5 rounded-full bg-accent motion-safe:animate-pulse" aria-hidden="true" />
+                            <span :class="ui.dot({ tone: `primary`, live: true })" aria-hidden="true" />
                             {{ forWatch ? t(`capabilities.phoneConnectDialog.waitingWatch`) : t(`capabilities.phoneConnectDialog.waiting`) }}
                         </p>
-                        <button type="button" class="self-start text-2xs text-subtle underline hover:text-content" @click="showCode = !showCode">
+                        <button type="button" :class="ui.textButton({ tone: `subtle`, size: `xs`, dotted: true, inline: true }, `self-start`)" @click="showCode = !showCode">
                             {{ t(`capabilities.phoneConnectDialog.cantScan`) }}
                         </button>
                         <Code v-if="showCode" :code="code" :wrap="true" @copied="emit(`handed`, `pairing`)" />

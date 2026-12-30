@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { BackupState } from "@intentic/sandbox-contract/schemas/git/backup";
-import { Icon, type IconName } from "@intentic/ui";
+import { Icon, type IconName, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { useAudience } from "../../../../app/useAudience";
@@ -63,7 +63,7 @@ const LEAD = `flex w-2.5 shrink-0 items-center justify-center`;
                 :href="line.pullRequest.url"
                 target="_blank"
                 rel="noopener"
-                class="flex shrink-0 items-center gap-1 text-2xs text-link hover:underline"
+                :class="ui.textButton({ size: `xs`, flush: true }, `shrink-0`)"
                 data-backup-review
                 >{{ reviewLabel }}<Icon name="external-link" class="text-[0.6rem]"
             /></a>
@@ -76,7 +76,7 @@ const LEAD = `flex w-2.5 shrink-0 items-center justify-center`;
             <button
                 v-if="details !== ``"
                 type="button"
-                class="flex items-center gap-0.5 text-2xs text-muted hover:text-content"
+                :class="ui.textButton({ tone: `quiet`, size: `xs`, flush: true })"
                 :aria-expanded="detailsOpen"
                 data-backup-details
                 @click="detailsOpen = !detailsOpen"
@@ -86,7 +86,7 @@ const LEAD = `flex w-2.5 shrink-0 items-center justify-center`;
         </div>
         <pre
             v-if="detailsOpen && details !== ``"
-            class="ml-5 max-h-40 overflow-auto rounded bg-canvas px-2 py-1.5 font-mono text-2xs whitespace-pre-wrap break-words text-muted"
+            :class="ui.output(`ml-5 max-h-40 text-muted`)"
             >{{ details }}</pre
         >
         <p v-if="refusal && line.problem" class="pl-5 text-2xs break-words text-danger">{{ refusal }}</p>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { keyBeside } from "@intentic/sandbox-contract/models/key-providers";
 import { providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
-import { Icon } from "@intentic/ui";
+import { Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import ProviderLogo from "../../../parts/providers/ProviderLogo.vue";
@@ -120,7 +120,7 @@ const LINE = { live: `text-accent`, danger: `text-danger` } as const satisfies R
             <span v-if="line" class="truncate" :class="LINE[line.tone]">{{ line.text }}</span>
             <template v-else-if="known && count !== undefined">
                 <Icon v-if="mark?.icon" :name="mark.icon" class="shrink-0" :class="mark.class" />
-                <span v-else-if="mark" class="size-2 shrink-0 rounded-full" :class="mark.class" />
+                <span v-else-if="mark" :class="ui.dot({ size: `md` }, mark.class)" />
                 <span class="tabular-nums text-muted">{{ count }}</span>
             </template>
             <span v-else-if="known" class="truncate">{{ terms }}</span>

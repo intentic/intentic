@@ -24,7 +24,7 @@ const pinned = computed(() => sticky && !scroll);
 <template>
     <!-- A @container, because whether the header's title and actions fit on one line is a fact about the PANEL. -->
     <section
-        class="@container flex min-h-0 flex-col rounded-lg bg-card shadow-sm"
+        class="ui-card @container flex min-h-0 flex-col p-0"
         :class="[grow ? `flex-1` : ``, scroll ? `overflow-hidden` : `overflow-clip`]"
     >
         <!-- THE HEAD AND THE STRIPS PIN AS ONE BLOCK when pinned, rather than as two stacked `sticky` elements at hand-computed offsets. -->

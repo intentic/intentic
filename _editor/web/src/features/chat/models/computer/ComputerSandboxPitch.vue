@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Icon, RoleFace, tonePlate, toneTint } from "@intentic/ui";
+import { Button, Icon, RoleFace, toneTint, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { inject } from "vue";
 import { SANDBOX_PITCH } from "./sandboxPitch";
@@ -36,7 +36,7 @@ const create = (): void => {
             <span class="flex flex-col items-center gap-1.5">
                 <span class="relative grid size-12 place-items-center rounded-xl border text-warning" :class="toneTint(`warning`, `soft`)">
                     <Icon name="desktop" class="text-xl" aria-hidden="true" />
-                    <span class="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full shadow-sm" :class="tonePlate(`warning`)">
+                    <span :class="ui.disc({ size: `xs`, tone: `warning`, solid: true }, `absolute -right-1.5 -top-1.5`)">
                         <Icon name="exclamation-triangle" class="text-2xs" aria-hidden="true" />
                     </span>
                 </span>

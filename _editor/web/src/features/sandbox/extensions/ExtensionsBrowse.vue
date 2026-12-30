@@ -294,11 +294,11 @@ const showSource = computed(() => needle.value === `` && (advanced.value || !isO
         <!-- Where the list came from, stated rather than asked for; changing it is one click, not a blocking field. -->
         <div v-if="showSource" class="flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs">
             <span class="text-subtle">{{ t(`sandbox.words.source`) }}</span>
-            <!-- The source's name is where it is changed: a hover wash says so, and the press opens its fields beside it. -->
+            <!-- The source's name is where it is changed: the press opens its fields beside it. -->
             <button
                 ref="sourceAnchor"
                 type="button"
-                class="-mx-1 cursor-pointer rounded px-1 font-medium text-content transition-colors hover:bg-content/5"
+                :class="ui.textButton({ tone: `content`, dotted: true, inline: true }, `font-medium`)"
                 aria-haspopup="dialog"
                 :aria-expanded="changing"
                 v-tooltip.bottom="t(`sandbox.extensionsBrowse.change`)"
@@ -307,7 +307,7 @@ const showSource = computed(() => needle.value === `` && (advanced.value || !isO
                 {{ isOfficial ? (registryName ?? t(`sandbox.extensionsBrowse.officialRegistry`)) : (registryName ?? url) }}
             </button>
             <span v-if="!isOfficial" class="truncate font-mono text-subtle">{{ url }}</span>
-            <button v-if="!isOfficial" type="button" class="text-link hover:underline" @click="backToOfficial">
+            <button v-if="!isOfficial" type="button" :class="ui.textButton({ inline: true })" @click="backToOfficial">
                 {{ t(`sandbox.extensionsBrowse.backToOfficialOne`) }}
             </button>
         </div>
@@ -383,7 +383,7 @@ const showSource = computed(() => needle.value === `` && (advanced.value || !isO
         <p v-if="advanced && needle === ``" class="text-2xs leading-relaxed text-muted">
             {{ t(`sandbox.extensionsBrowse.builtOnePut`) }} <code class="ui-code">intentic-extension</code>
             {{ t(`sandbox.extensionsBrowse.topicOnRepositoryNightly`) }}
-            <a href="https://intentic.dev/docs/publish-extension/" target="_blank" rel="noreferrer noopener" class="ml-1 text-link hover:underline">
+            <a href="https://intentic.dev/docs/publish-extension/" target="_blank" rel="noreferrer noopener" :class="ui.textButton({ inline: true }, `ml-1`)">
                 {{ t(`sandbox.extensionsBrowse.howPublishingWorks`) }}
             </a>
             <a
@@ -391,7 +391,7 @@ const showSource = computed(() => needle.value === `` && (advanced.value || !isO
                 :href="OFFICIAL_REGISTRY_URL"
                 target="_blank"
                 rel="noreferrer noopener"
-                class="ml-2 whitespace-nowrap text-link hover:underline"
+                :class="ui.textButton({ inline: true }, `ml-2 whitespace-nowrap`)"
             >
                 {{ t(`sandbox.extensionsBrowse.registry`) }}
             </a>

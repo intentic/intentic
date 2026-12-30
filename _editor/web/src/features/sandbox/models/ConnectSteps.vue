@@ -49,6 +49,7 @@ const DOT = {
                 <span v-if="standingOf(index) === `done`" class="sr-only">{{ t(`connect.connectSteps.done`) }}</span>
             </li>
             <!-- The bar after a step fills once that step is done, from its left end. -->
+            <!-- allow(drawn-roles): the line from one step to the next, not an amount -->
             <li v-if="index < steps.length - 1" class="mt-3 h-0.5 min-w-4 flex-1 overflow-hidden rounded-full bg-line" aria-hidden="true">
                 <span
                     class="block h-full origin-left rounded-full bg-success transition-transform duration-500 ease-smooth"

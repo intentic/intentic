@@ -30,7 +30,6 @@ const choose = (item: string, choice: string): void => {
     open.value = false;
     emit(`choose`, item, choice);
 };
-const ROW = `flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-content transition-colors hover:bg-content/5 ui-off`;
 </script>
 
 <template>
@@ -45,7 +44,7 @@ const ROW = `flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 
         @click="open = !open"
     >
         <Icon name="chevron-down" class="text-2xs" />
-        <span v-if="waiting" class="absolute end-1 top-1 size-1.5 rounded-full bg-accent" aria-hidden="true"></span>
+        <span v-if="waiting" :class="ui.dot({ tone: `primary` }, `absolute end-1 top-1`)" aria-hidden="true"></span>
     </button>
     <AnchoredOverlay v-model="open" :anchor="trigger ?? undefined" side="bottom" cross="end">
         <div class="flex w-60 flex-col gap-0.5 p-1">
@@ -55,7 +54,7 @@ const ROW = `flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 
                         v-for="choice in item.choices"
                         :key="choice.id"
                         type="button"
-                        :class="ROW"
+                        :class="ui.menuRow()"
                         :disabled="item.off"
                         @click="choose(item.id, choice.id)"
                     >
@@ -63,7 +62,7 @@ const ROW = `flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 
                         <span class="min-w-0 flex-1 truncate">{{ choice.label }}</span>
                     </button>
                 </template>
-                <button v-else type="button" :class="ROW" :disabled="item.off" @click="press(item.id)">
+                <button v-else type="button" :class="ui.menuRow()" :disabled="item.off" @click="press(item.id)">
                     <Icon v-if="glyphOf(item)" :name="glyphOf(item) ?? `ellipsis`" class="shrink-0 text-2xs text-muted" />
                     <span class="flex min-w-0 flex-1 flex-col">
                         <span class="truncate">{{ item.label }}</span>

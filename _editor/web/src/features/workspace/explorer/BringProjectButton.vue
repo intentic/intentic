@@ -33,7 +33,7 @@ const bring = (): void => {
     <button
         v-if="offered && look === `home`"
         type="button"
-        class="inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-2xs font-medium text-muted transition-colors hover:text-content"
+        :class="ui.textButton({ tone: `quiet`, flush: true, size: `xs` }, `inline-flex h-6 shrink-0 rounded-md px-2 font-medium`)"
         @click.stop="bring"
     >
         <Icon :name="icon" class="text-[0.7rem]" aria-hidden="true" />{{ label }}

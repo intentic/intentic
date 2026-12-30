@@ -323,7 +323,7 @@ const OUTLINE_LANES = [[`week`, `session`], [`month`]] as const;
                 <button
                     v-tooltip.left="t(`chat.chatCapacityRail.showAll`)"
                     type="button"
-                    class="absolute inset-0 rounded-[inherit] transition-colors hover:bg-content/4 motion-reduce:transition-none"
+                    class="absolute inset-0 rounded-[inherit] transition-colors hover:bg-overlay motion-reduce:transition-none"
                     :aria-label="glanceLabel"
                     aria-expanded="false"
                     @click="open"

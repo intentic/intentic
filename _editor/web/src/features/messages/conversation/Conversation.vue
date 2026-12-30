@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { S2sSentBy, S2sThreadMessage } from "@intentic/sandbox-contract/schemas/s2s";
-import { Avatar, Await, Button, toneFill, useBackDismiss, useDevice } from "@intentic/ui";
+import { Avatar, Await, Button, DropZone, toneFill, useBackDismiss, useDevice } from "@intentic/ui";
 import { formatDayHeading } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useTemplateRef, watch } from "vue";
@@ -362,14 +362,6 @@ const sent = (): void => {
         />
 
         <!-- Where dropped files go, said while they are carried over the conversation. -->
-        <div
-            v-if="dragDepth > 0"
-            class="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-2xl border-2 border-dashed border-primary-500 bg-canvas/80 backdrop-blur-xs"
-            data-drop-zone
-        >
-            <p class="flex items-baseline gap-2 text-base font-medium text-content">
-                <Icon name="paperclip" class="text-muted" />{{ t(`sandbox.messages.composer.dropHere`, { name: partner.name }) }}
-            </p>
-        </div>
+        <DropZone v-if="dragDepth > 0" :label="t(`sandbox.messages.composer.dropHere`, { name: partner.name })" data-drop-zone />
     </section>
 </template>

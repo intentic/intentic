@@ -4,7 +4,7 @@
      sandboxes (2026-11-26), or the plan of a sandbox deleted before its month ran out. -->
 <script setup lang="ts">
 import type { HostedPlanMachine } from "@intentic/api-contract";
-import { Button, Notice, toneFill } from "@intentic/ui";
+import { Button, Notice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useId } from "vue";
 import { useRouter } from "vue-router";
@@ -58,10 +58,10 @@ const listId = useId();
 
 <template>
     <div class="flex flex-col gap-3" data-open-seat>
-        <p class="rounded-lg px-3 py-2 text-xs text-content" :class="toneFill(`warning`, `strong`)">
+        <Notice tone="warning">
             <span class="font-medium">{{ t(`settings.plans.seat.title`, { name: rung.name, count }, count) }}</span>
             {{ t(`settings.plans.seat.detail`, { price: rung.priceUsd }) }}
-        </p>
+        </Notice>
         <div :id="listId" role="radiogroup" :aria-label="t(`settings.plans.seat.where`)" class="-mx-2.5 grid grid-cols-1 gap-0.5">
             <button
                 v-for="option in options"

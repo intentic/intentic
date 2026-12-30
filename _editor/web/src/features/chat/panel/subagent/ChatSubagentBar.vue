@@ -66,7 +66,7 @@ const clock = computed(() =>
 </script>
 
 <template>
-    <div role="group" :aria-label="t(`shared.subagent`)" class="flex flex-col rounded-2xl border border-line bg-overlay shadow-lg">
+    <div role="group" :aria-label="t(`shared.subagent`)" class="ui-panel flex flex-col">
         <div class="flex min-w-0 flex-col gap-1 px-3 pt-2 pb-2.5">
             <!-- Whose it is, first and smallest: the breadcrumb a reader follows out of the subagent they stepped into. -->
             <button

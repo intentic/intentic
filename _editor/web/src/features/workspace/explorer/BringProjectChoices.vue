@@ -2,7 +2,7 @@
      workspace and the "Bring a project in" dialog, so the choices read the same wherever they are asked. -->
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { type AgentRunChoice, Button } from "@intentic/ui";
+import { type AgentRunChoice, Button, ui } from "@intentic/ui";
 import { useRouter } from "vue-router";
 import { useAudience } from "../../../app/useAudience";
 import { here, page } from "../../../lib/routes/links";
@@ -105,7 +105,7 @@ const connectHost = (): void => {
             </span>
             <p class="text-2xs text-subtle">
                 {{ t(`workspace.bringProject.privateRepository`) }}
-                <button type="button" class="text-link hover:underline" @click="connectHost">{{ t(`workspace.bringProject.connectAccount`) }}</button>
+                <button type="button" :class="ui.textButton({ inline: true })" @click="connectHost">{{ t(`workspace.bringProject.connectAccount`) }}</button>
             </p>
         </form>
 
@@ -136,7 +136,7 @@ const connectHost = (): void => {
         <button
             v-if="clones && !asksAddress"
             type="button"
-            class="touch-target self-center text-xs text-link hover:underline"
+            :class="ui.textButton({ flush: true }, `self-center`)"
             @click="isAddressOpen = true"
         >
             {{ t(`workspace.workspaceEmptyState.plain.fromAddress`) }}

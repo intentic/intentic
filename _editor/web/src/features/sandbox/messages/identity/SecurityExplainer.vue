@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Avatar, Icon, InfoHint, toneInk, toneTint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { BOX, BOX_FADED, LANE } from "../../../../components/explainerAtoms";
+import { BOX, BOX_FADED, FIGURE, LANE } from "../../../../components/explainerAtoms";
 import { sandboxFace } from "../../../../models/messages/sandboxFace";
 
 // The (i) beside "Security": who holds what. A message leaves this sandbox signed and sealed with its key, reaches a
@@ -22,7 +22,7 @@ const STOP = `relative z-10 grid size-6 place-items-center rounded-full border b
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`sandbox.messages.security.explainer.title`) }}</p>
 
-            <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE">
                 <!-- The message's way: this sandbox to the contact, over the platform. -->
                 <div class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-1.5 gap-y-1">
                     <span :class="BOX"><Icon name="key" :class="toneInk(`primary`)" />{{ t(`sandbox.messages.security.explainer.here`) }}</span>

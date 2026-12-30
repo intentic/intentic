@@ -344,13 +344,13 @@ const wantsCode = (id: string): boolean => spec.value.otp && /one-time code|2FA|
                      text an ellipsis should hide. -->
                 <p v-if="row.note === 'rebuild'" class="text-2xs text-warning">
                     {{ t(`common.vpnConnections.needsSandboxRebuildTo`) }}
-                    <RouterLink :to="here(page.sandboxSettings(`environment`))" class="text-link hover:underline">{{ t(`common.vpnConnections.finishSetup`) }}</RouterLink>
+                    <RouterLink :to="here(page.sandboxSettings(`environment`))" :class="ui.textButton({ inline: true })">{{ t(`common.vpnConnections.finishSetup`) }}</RouterLink>
                 </p>
                 <p v-else-if="row.note === 'drifted'" class="text-2xs text-danger">{{ t(`common.netdiskMounts.mountedWritableThoughReadOnly`) }}</p>
                 <p v-else-if="row.note === 'auto'" class="text-2xs text-muted">{{ spec.autoNote() }}</p>
                 <p v-if="progressOf(row.id)" class="break-all font-mono text-2xs text-subtle">
                     <template v-for="(part, index) in progressParts(progressOf(row.id) ?? ``)" :key="index">
-                        <a v-if="part.url" :href="part.text" target="_blank" rel="noopener noreferrer" class="text-link hover:underline">{{ part.text }}</a>
+                        <a v-if="part.url" :href="part.text" target="_blank" rel="noopener noreferrer" :class="ui.textButton({ inline: true })">{{ part.text }}</a>
                         <template v-else>{{ part.text }}</template>
                     </template>
                 </p>

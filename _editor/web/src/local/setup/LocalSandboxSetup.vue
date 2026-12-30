@@ -85,7 +85,7 @@ const signedIn = computed(() => (setup.value === undefined ? preview.value?.kind
 <template>
     <div class="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 md:px-8 md:py-10">
         <!-- The picture and what is happening, the one thing to do next under it. -->
-        <section class="overflow-hidden rounded-xl border border-line bg-card" :aria-busy="tone === `working`">
+        <section class="ui-card overflow-hidden p-0" :aria-busy="tone === `working`">
             <div class="flex items-center justify-center border-b border-line bg-canvas px-6 pb-3 pt-6">
                 <AgentHouse
                     v-if="view === undefined || view.hero.kind === `house`"
@@ -149,7 +149,7 @@ const signedIn = computed(() => (setup.value === undefined ? preview.value?.kind
 
         <!-- The way there, step by step, beside what is known about the folder. Neither for a folder that cannot have one. -->
         <div v-if="view !== undefined && view.steps.length > 0" class="grid gap-5 md:grid-cols-2">
-            <section class="flex flex-col gap-3 rounded-xl border border-line bg-card p-5">
+            <section class="ui-card flex flex-col gap-3 p-5">
                 <h2 class="text-xs font-semibold text-content">{{ started ? t(`local.sandboxSetup.stepsHeading`) : t(`local.journey.heading`) }}</h2>
                 <JourneySteps :steps="view.steps" />
             </section>
@@ -160,7 +160,7 @@ const signedIn = computed(() => (setup.value === undefined ? preview.value?.kind
                 :account="user?.email"
                 :signed-in="signedIn"
                 :started="started"
-                class="rounded-xl border border-line bg-card p-5"
+                class="ui-card p-5"
             />
         </div>
 

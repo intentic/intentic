@@ -81,7 +81,7 @@ const findTip = computed(() => tipWithShortcut(t(`sandbox.messages.chat.find`), 
                 <h2 class="flex min-w-0">
                     <button
                         type="button"
-                        class="flex min-w-0 cursor-pointer items-center gap-3 rounded-full text-left transition-colors hover:bg-overlay"
+                        class="ui-row-select flex min-w-0 items-center gap-3 rounded-full text-left"
                         :class="mobile ? `h-10` : `h-7 pr-3`"
                         :aria-expanded="infoOpen"
                         data-conversation-who

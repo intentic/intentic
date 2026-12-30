@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Notice } from "@intentic/ui";
+import { Notice, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
@@ -86,7 +86,7 @@ const facts = computed<CardFact[]>(() => [
             <span v-else-if="card.receipt?.outcome === `uncertain`" class="flex min-w-0 items-baseline gap-1.5 text-warning" data-payment-uncertain
                 ><Icon name="clock" class="shrink-0" /><span class="min-w-0"
                     >{{ t(`chat.chatMessageView.paymentUncertain`) }}
-                    <RouterLink :to="here(page.capabilities(`wallet`))" class="text-link hover:underline">{{
+                    <RouterLink :to="here(page.capabilities(`wallet`))" :class="ui.textButton({ inline: true })">{{
                         t(`chat.chatMessageView.walletHistory`)
                     }}</RouterLink></span
                 ></span

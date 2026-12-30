@@ -49,7 +49,7 @@ const SETUP_NAMES = [`w-10`, `w-16`, `w-12`];
                 <!-- SetupCard's frame: its name and its Add model, its models in order as plain rows (ModelPinList, bare),
                      then the jobs it runs as chips on the card. -->
                 <div class="flex flex-col gap-3" aria-hidden="true">
-                    <section v-for="(width, card) in SETUP_NAMES" :key="card" class="flex flex-col gap-3 rounded-xl bg-card px-4 py-3 shadow-sm">
+                    <section v-for="(width, card) in SETUP_NAMES" :key="card" class="ui-card flex flex-col gap-3 px-4 py-3">
                         <header class="flex min-h-8 items-center gap-2">
                             <span class="flex h-[1lh] items-center text-sm"><span class="skeleton block h-3" :class="width" /></span>
                             <span class="ml-auto"><Button size="small" tier="boring" :label="t(`sandbox.agentModels.addModel`)" disabled><template #icon><Icon name="plus" /></template></Button></span>

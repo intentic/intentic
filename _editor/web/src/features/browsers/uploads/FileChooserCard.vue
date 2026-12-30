@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { BrowserFileChooser } from "@intentic/sandbox-contract/schemas/browser-tools";
-import { Button, Icon } from "@intentic/ui";
+import { Button, DropZone, Icon } from "@intentic/ui";
 import { formatBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onMounted, ref, watch } from "vue";
@@ -57,11 +57,9 @@ const onCancel = (): void => {
 </script>
 
 <template>
-    <div v-if="dragging" class="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-lg border-2 border-dashed border-primary-500 bg-canvas/40">
-        <span class="rounded-md bg-card px-3 py-1.5 text-xs text-content shadow-lg">{{ t(`browsers.tools.dropHere`) }}</span>
-    </div>
+    <DropZone v-if="dragging" :label="t(`browsers.tools.dropHere`)" />
     <div v-if="chooser || tools.sending.value.length > 0 || tools.error.value" class="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-3">
-        <div class="pointer-events-auto flex w-full max-w-md flex-col gap-3 rounded-lg border border-line bg-card p-4 shadow-lg">
+        <div class="ui-panel pointer-events-auto flex w-full max-w-md flex-col gap-3 p-4">
             <input
                 ref="input"
                 type="file"

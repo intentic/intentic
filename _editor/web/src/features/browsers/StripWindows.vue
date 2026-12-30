@@ -97,7 +97,7 @@ const agentAsking = computed(() => agents.find((session) => session.help !== und
                     :class="{ 'ui-row-select-on': session.name === selected && webInFront }"
                     @click="pick(session.name)"
                 >
-                    <span class="size-1.5 shrink-0 rounded-full" :class="dotOf(session)" />
+                    <span :class="ui.dot({}, dotOf(session))" />
                     <img v-if="activePageOf(session.pages, undefined)?.favicon" :src="activePageOf(session.pages, undefined)?.favicon" alt="" class="size-4 shrink-0" />
                     <span class="min-w-0 flex-1">
                         <span data-select-title class="block truncate text-xs text-content">{{ nameOf(session) }}</span>

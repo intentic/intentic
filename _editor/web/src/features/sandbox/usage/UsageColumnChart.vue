@@ -132,7 +132,7 @@ const ticks = computed(() => {
                         :aria-current="index === pinned ? `true` : undefined"
                         class="flex h-full min-w-0 flex-1 cursor-pointer items-end justify-center rounded-sm transition-[background-color,opacity] duration-150"
                         :class="[
-                            index === active ? `bg-content/8` : `hover:bg-content/5`,
+                            index === active ? `bg-content/8` : `hover:bg-overlay`,
                             active !== undefined && index !== active ? `opacity-45` : ``,
                         ]"
                         @pointerenter="emit(`point`, index)"

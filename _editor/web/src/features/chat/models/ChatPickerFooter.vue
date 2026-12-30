@@ -1,5 +1,6 @@
 <!-- The chat picker's footer: who serves one conversation's next turn, and how it runs. The picked one's, or, where a new chat starts on several models, the start whose settings are being picked (StartChips). -->
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import { computed } from "vue";
 import { useT } from "@intentic/ui/i18n";
 import { computerAgents } from "../../../client/sandbox/useDaemonRoutes";
@@ -136,7 +137,7 @@ const footerVisible = computed(() =>
         <div v-if="auto" class="flex flex-col gap-1 py-2">
             <span class="text-2xs text-subtle">{{ t(`chat.chatModelPicker.autoArmed`) }}</span>
             <!-- The one part of Auto a sandbox configures: which model does the reading; a maintainer's page to open. -->
-            <RouterLink v-if="canShip" :to="here(page.sandboxSettings(`agent`, { hash: `models` }))" class="text-2xs text-link hover:underline" @click="emit(`selected`)">
+            <RouterLink v-if="canShip" :to="here(page.sandboxSettings(`agent`, { hash: `models` }))" :class="ui.textButton({ size: `xs`, flush: true })" @click="emit(`selected`)">
                 {{ t(`chat.chatModelPicker.chooseWhichModelReads`) }}
             </RouterLink>
         </div>

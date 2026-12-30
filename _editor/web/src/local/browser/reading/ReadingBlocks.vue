@@ -51,7 +51,7 @@ const INNER = `flex flex-col gap-2`;
             v-else-if="block.kind === `media`"
             :href="block.url"
             :data-ids="block.ids?.join(` `)"
-            class="flex items-center gap-3 rounded-md bg-content/5 px-4 py-3 text-base hover:bg-content/8"
+            class="flex items-center gap-3 rounded-md bg-content/5 px-4 py-3 text-base hover:bg-overlay"
             @click.prevent="follow(block.url, $event)"
             @auxclick.prevent="follow(block.url, $event)"
         >

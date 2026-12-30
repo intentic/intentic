@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { sandboxNoticeOf } from "@intentic/sandbox-contract/events/sandbox-notice";
-import { formatElapsed, toneDot, toneInk } from "@intentic/ui";
+import { formatElapsed, toneInk, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useId } from "vue";
 import { useAudience } from "../../../../app/useAudience";
@@ -132,7 +132,7 @@ const listId = useId();
                 <button
                     v-if="time"
                     type="button"
-                    class="relative -mx-1 flex h-6 shrink-0 cursor-pointer items-center rounded-md px-1 text-muted tabular-nums transition-colors hover:bg-overlay"
+                    :class="ui.iconButton({ wide: true }, `relative -mx-1 px-1 tabular-nums`)"
                     :aria-expanded="timeOpen"
                     :aria-controls="timeId"
                     :aria-label="time.said"
@@ -160,13 +160,13 @@ const listId = useId();
             <button
                 v-if="count > 0"
                 type="button"
-                class="flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 transition-colors hover:bg-overlay hover:text-muted"
+                :class="ui.iconButton({ tone: `subtle`, wide: true })"
                 :aria-expanded="open"
                 :aria-controls="listId"
                 data-notice-receipt-count
                 @click="open = !open"
             >
-                <span v-if="mark" :class="toneDot(mark, `size-1.5 rounded-full`)" aria-hidden="true" />
+                <span v-if="mark" :class="ui.dot({ tone: mark })" aria-hidden="true" />
                 <span class="tabular-nums">{{ t(`chat.noticeReceipt.events`, { count }, count) }}</span>
                 <span v-if="marked" class="sr-only">{{ marked }}</span>
                 <Icon name="chevron-down" class="text-2xs transition" :class="open && `rotate-180`" aria-hidden="true" />

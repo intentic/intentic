@@ -2,7 +2,7 @@
 import { Icon, InfoHint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import ProviderLogo from "../../../parts/providers/ProviderLogo.vue";
-import { ARROW, AREA_GOOD, BOX, BOX_FADED, LANE } from "../../../components/explainerAtoms";
+import { AREA_GOOD, ARROW, BOX, BOX_FADED, FIGURE, LANE } from "../../../components/explainerAtoms";
 import { KEY_FILES_READ } from "./providerGrid";
 
 // The (i) beside "All providers": where what you connect is kept, drawn rather than told. A miniature of the grid with
@@ -27,7 +27,7 @@ const BAR = `h-1 rounded-full bg-line-strong`;
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`connect.providerGrid.explainer.title`) }}</p>
 
-            <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE">
                 <!-- The grid in small, one tile pressed, its panel beside it. -->
                 <span :class="LANE">{{ t(`connect.providerGrid.explainer.pick`) }}</span>
                 <div class="grid grid-cols-[repeat(3,minmax(0,2.5rem))_auto_minmax(0,1fr)] items-center gap-1.5">

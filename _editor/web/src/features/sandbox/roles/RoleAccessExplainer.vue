@@ -2,6 +2,7 @@
 import { Icon, InfoHint, tonePlate } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
+import { FIGURE_LOOSE } from "../../../components/explainerAtoms";
 
 // The (i) beside a role's "What it may reach": how far that goes, and what can move it. Three spans on one axis: its
 // people's reach, its access's, and the role's own, which is where the two overlap (a role never widens what the people
@@ -29,7 +30,7 @@ const ROWS = [`row-start-1`, `row-start-2`, `row-start-3`] as const;
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`sandbox.roleAccess.explainer.title`) }}</p>
 
-            <figure class="m-0 flex flex-col gap-3 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE_LOOSE" class="gap-3">
                 <div class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5">
                     <!-- Faint guides where the overlap starts and ends, down all three spans. -->
                     <span class="relative col-start-2 row-span-3 row-start-1 self-stretch" aria-hidden="true">

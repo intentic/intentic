@@ -352,8 +352,7 @@ onMounted(async () => {
                         v-for="place in places"
                         :key="place.path"
                         type="button"
-                        class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors"
-                        :class="litPlace?.path === place.path ? `ui-row-select-on text-link` : `hover:bg-content/5`"
+                        :class="ui.menuRow({ size: `sm`, on: litPlace?.path === place.path })"
                         :title="place.path"
                         @click="goPlace(place)"
                     >
@@ -394,7 +393,7 @@ onMounted(async () => {
                             :aria-disabled="!selectable(entry, want)"
                             class="flex items-center gap-2 rounded-md px-2 py-0.5 text-xs"
                             :class="[
-                                isChosen(index) ? `ui-row-select-on text-link` : selectable(entry, want) ? `hover:bg-content/5` : ``,
+                                isChosen(index) ? `ui-row-select-on text-link` : selectable(entry, want) ? `hover:bg-overlay` : ``,
                                 selectable(entry, want) ? `cursor-default` : `text-subtle opacity-60`,
                             ]"
                             :title="entry.broken ? t(`desktop.picker.brokenLink`) : undefined"

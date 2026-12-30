@@ -156,7 +156,7 @@ onUnmounted(() => clearTimeout(goes));
                 <img :src="url" alt="" class="size-full" :class="isNear ? `object-cover` : `object-contain`" draggable="false" />
                 <span
                     v-if="scene.video"
-                    class="absolute inset-0 m-auto flex size-11 items-center justify-center rounded-full bg-black/60 text-xl text-white"
+                    :class="ui.disc({ film: true, size: `xl` }, `absolute inset-0 m-auto`)"
                 >
                     <Icon name="play" />
                 </span>
@@ -168,7 +168,7 @@ onUnmounted(() => clearTimeout(goes));
             </button>
             <button
                 type="button"
-                class="absolute top-2 right-2 flex size-6 cursor-pointer items-center justify-center rounded-full bg-card text-content opacity-0 shadow-sm transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                :class="ui.iconButton({ float: true, round: true }, `absolute top-2 right-2 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100`)"
                 :aria-label="t(`ui.action.close`)"
                 data-test="capture-close"
                 @click="act(`close`)"

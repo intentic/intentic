@@ -10,7 +10,7 @@
      hangs from under it. -->
 <script setup lang="ts">
 import type { SandboxMetrics } from "@intentic/sandbox-contract/schemas/metrics";
-import { ResponsiveOverlay } from "@intentic/ui";
+import { ResponsiveOverlay, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onMounted, ref, watch } from "vue";
 import type { BrowserBarUnder } from "../../../app/environments/presence/intenticBrowser";
@@ -91,8 +91,7 @@ watch(metricsAsked, takeAsk);
         data-board-metrics
         :aria-expanded="open"
         aria-haspopup="dialog"
-        class="flex h-7 min-w-0 shrink items-center overflow-hidden rounded-md px-1.5 transition-colors"
-        :class="open ? `bg-content/8 text-content` : `text-muted hover:bg-content/5 hover:text-content`"
+        :class="ui.iconButton({ size: `md`, on: open, wide: true }, `min-w-0 shrink overflow-hidden`)"
         v-tooltip.bottom="open ? undefined : tip"
         @click="open = !open"
     >

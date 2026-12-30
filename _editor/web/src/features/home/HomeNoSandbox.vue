@@ -26,7 +26,7 @@
        the page for an account with no sandbox in a browser, where there is no This computer, and for a desktop reader
        who goes to the workspace with nothing in it. -->
 <script setup lang="ts">
-import { Button, Meter } from "@intentic/ui";
+import { Button, Meter, ui } from "@intentic/ui";
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
 import { desktopApp, openThisComputer } from "../../app/environments/desktop";
@@ -106,7 +106,7 @@ const inDesktopApp = desktopApp() !== undefined && !inIntenticBrowser();
             </div>
             <p v-if="inDesktopApp" class="text-xs text-subtle" data-home-this-computer>
                 {{ t(`home.firstRun.thisComputerLead`) }}
-                <button type="button" class="rounded text-link hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-link" @click="goToThisComputer(`unrolled`, (rail) => openThisComputer(rail, `agents`))">
+                <button type="button" :class="ui.textButton({ inline: true })" @click="goToThisComputer(`unrolled`, (rail) => openThisComputer(rail, `agents`))">
                     {{ t(`home.firstRun.thisComputerLink`) }}
                 </button>
             </p>

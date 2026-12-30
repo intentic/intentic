@@ -480,8 +480,7 @@ const confirmHandOver = async (): Promise<void> => {
             <RouterLink
                 v-if="!inApp"
                 :to="here(page.agents())"
-                class="touch-target flex shrink-0 items-center justify-center text-muted transition-colors hover:bg-overlay hover:text-content active:bg-overlay"
-                :class="mobile ? `h-11 w-11 rounded-full` : `h-7 w-7 rounded-md`"
+                :class="ui.iconButton({ size: mobile ? `xl` : `md`, round: mobile })"
                 :aria-label="t(`agents.agentDetail.backToAgents`)"
             >
                 <Icon name="arrow-left" :class="mobile ? `text-lg` : `text-sm`" />
@@ -509,7 +508,7 @@ const confirmHandOver = async (): Promise<void> => {
                 <button
                     v-else-if="mobile && !inApp"
                     type="button"
-                    class="flex h-11 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1.5 text-left active:bg-overlay"
+                    :class="ui.menuRow({ size: `lg` }, `flex-1`)"
                     :aria-expanded="switcherOpen"
                     @click="switcherOpen = true"
                 >

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import type { TipRow, TooltipValue } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import type { TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
@@ -120,7 +121,7 @@ const tip = computed((): TooltipValue => {
                 <button
                     v-if="folds && open && !jobsOnly && group.tail === undefined"
                     type="button"
-                    class="touch-target self-start text-2xs text-subtle transition-colors hover:text-content"
+                    :class="ui.textButton({ tone: `subtle`, size: `xs`, flush: true }, `self-start`)"
                     @click="setShowToolCalls"
                 >
                     {{ t(`chat.chatTurnAsides.alwaysShowSteps`) }}

@@ -301,7 +301,7 @@ const save = () => submit({ hostId, target }, status, draft.value);
                 <Notice tone="warning" size="sm">{{ blockedWhy }}</Notice>
                 <ol class="flex list-decimal flex-col gap-2 pl-5 text-xs text-muted">
                     <li v-if="standing === `no-passkey`">
-                        <RouterLink :to="accessPath(`ways-in`)" class="text-link hover:underline">{{
+                        <RouterLink :to="accessPath(`ways-in`)" :class="ui.textButton({ inline: true })">{{
                             t(`sandbox.networkFence.addPasskey`, { slug: target.slug })
                         }}</RouterLink>
                     </li>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import type { Tip } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import type { OutsideCheckout } from "@intentic/sandbox-contract/schemas/git/git";
@@ -62,7 +63,7 @@ const strandedTip = computed(
         <button
             v-if="at === undefined"
             type="button"
-            class="shrink-0 text-link underline-offset-2 hover:underline"
+            :class="ui.textButton({ inline: true }, `shrink-0`)"
             @click="draftStrayAsk(agentId, stranded)"
         >
             {{ t(`agents.agentReviewPanel.askAgent`) }}

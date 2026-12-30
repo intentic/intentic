@@ -7,6 +7,15 @@ import { onScopeDispose } from "vue";
 const HOLD_MS = 350;
 const REPEAT_MS = 70;
 
+/**
+ * How such a key is drawn: 44px high, for a thumb at the screen's foot, lit while it is armed for the next press. `width`
+ * is the row's own, since how many keys are in sight is each row's question.
+ */
+export const heldKeyLook = (width: string, armed = false): string =>
+    `inline-flex h-11 shrink-0 select-none items-center justify-center rounded-md border text-xs font-medium active:bg-overlay ${width} ${
+        armed ? `border-primary-500/60 bg-primary-500/16 text-accent` : `border-line bg-canvas text-content`
+    }`;
+
 export const heldKey = <Key extends { readonly repeats?: true }>(type: (key: Key) => void) => {
     let repeating: ReturnType<typeof setTimeout> | undefined;
     // A hold already typed it: the click that ends it is not one more.

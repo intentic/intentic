@@ -2,7 +2,7 @@
 import { Icon, InfoHint, RoleFace } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { ARROW, BOX, BOX_FADED, LANE } from "../../../components/explainerAtoms";
+import { ARROW, BOX, BOX_FADED, FIGURE, GLYPH, LANE } from "../../../components/explainerAtoms";
 
 // The (i) beside "Your roles": what a role is, drawn rather than told. Who wears one (a chat, an automation, the
 // people granted the folder it starts in) converges on one sample card holding the four things the editor below asks,
@@ -30,8 +30,6 @@ const ACCOUNTS = [`discord`, `slack`, `github`, `envelope`] as const;
 // One facet tile's frame and its heading, shared by the four.
 const TILE = `flex min-w-0 flex-col gap-1.5 rounded-md border border-line-subtle bg-canvas/60 p-1.5`;
 const TILE_HEAD = `flex items-center gap-1 text-[0.625rem] font-medium leading-none text-subtle`;
-// An account's glyph on a plate, the size a chip's mark is.
-const GLYPH = `grid size-5 shrink-0 place-items-center rounded-md border border-line-subtle bg-card text-2xs text-muted`;
 </script>
 
 <template>
@@ -40,7 +38,7 @@ const GLYPH = `grid size-5 shrink-0 place-items-center rounded-md border border-
             <p class="m-0 text-content">{{ t(`sandbox.accessProfiles.posture`) }}</p>
             <p class="m-0 font-medium text-content">{{ t(`sandbox.sandboxRoles.explainer.title`) }}</p>
 
-            <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE">
                 <!-- Who wears it: three columns, so each box's centre is where its line leaves from. -->
                 <span :class="LANE">{{ t(`sandbox.sandboxRoles.explainer.wornBy`) }}</span>
                 <div class="grid grid-cols-3 gap-1.5">

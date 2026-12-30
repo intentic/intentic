@@ -203,7 +203,7 @@ onBeforeUnmount(hide);
                 :id="tipId"
                 ref="card"
                 role="tooltip"
-                class="pointer-events-none fixed z-[1200] rounded-xl border border-line-strong bg-overlay p-4 text-left shadow-xl shadow-black/30"
+                class="ui-panel pointer-events-none fixed z-[1200] p-4 text-left"
                 :style="{ top: `${pos.top}px`, left: `${pos.left}px`, width: `${width}px` }"
             >
                 <slot />

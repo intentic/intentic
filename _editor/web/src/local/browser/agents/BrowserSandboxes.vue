@@ -47,7 +47,7 @@ const stateOf = ({ state, why }: LocalBrowserSandbox): string => {
     <button
         v-else
         type="button"
-        class="-mx-1 flex cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-left text-xs text-content transition-colors hover:bg-content/5"
+        :class="ui.menuRow({}, `-mx-1 w-auto px-1`)"
         @click="emit(`connect`)"
     >
         <Icon name="box" class="shrink-0 text-2xs text-muted" />

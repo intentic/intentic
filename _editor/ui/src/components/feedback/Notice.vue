@@ -19,7 +19,7 @@ const {
     of?: NoticeModel;
     /** The authored case for slot content; ignored when `of` is given, which carries its own tone. */
     tone?: NoticeTone;
-    // Tone already picks the glyph; pass one only when it carries information the tone alone doesn't.
+    /** Tone already picks the glyph; pass one only when it carries information the tone alone doesn't. `spinner` spins. */
     icon?: IconName;
     size?: NoticeSize;
     /** Laid along a pane's top edge rather than standing in it: full width, square, a rule only underneath. */
@@ -47,7 +47,7 @@ const role = computed(() => (attrs[`role`] as string | undefined) ?? (shown.valu
 
 <template>
     <div v-bind="{ ...attrs, class: undefined }" :class="boxClass()" :role="role">
-        <Icon :name="icon ?? NOTICE_ICON[shown]" :class="look().icon" aria-hidden="true" />
+        <Icon :name="icon ?? NOTICE_ICON[shown]" :spin="icon === `spinner`" :class="look().icon" aria-hidden="true" />
         <div :class="slots.actions ? `flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1` : `contents`">
             <!-- With actions beside it, start from natural width (clamped to 100%) and don't shrink: short lines stay on one row while longer ones wrap actions below without squeezing the sentence or stranding dismiss. -->
             <span class="break-words" :class="slots.actions ? `min-w-0 max-w-full grow shrink-0 basis-auto` : `min-w-0 flex-1`">
@@ -68,7 +68,7 @@ const role = computed(() => (attrs[`role`] as string | undefined) ?? (shown.valu
         <button
             v-if="dismissLabel !== ``"
             type="button"
-            class="-m-1 shrink-0 cursor-pointer rounded p-1 text-subtle hover:text-content"
+            :class="ui.iconButton({ size: `xs`, tone: `subtle` }, `-m-0.5`)"
             :aria-label="dismissLabel"
             @click="emit(`dismiss`)"
         >

@@ -40,7 +40,7 @@ import { modelLabelFor } from "../../../../models/providers/providerCatalog";
 import { providerReady } from "../../../../models/providers/access";
 import { centreInPane } from "../../../../workbench/hub/settingAnchor";
 import { roleLabel, setupName } from "./roleWords";
-import { type DropTarget, useJobDrag } from "./useJobDrag";
+import { type DropTarget, dropTray, useJobDrag } from "./useJobDrag";
 import { useT } from "@intentic/ui/i18n";
 
 // Every model choice the sandbox makes: the jobs that pick a model, and the setups they run on (named, ordered lists of
@@ -352,8 +352,8 @@ const draggedName = computed(() => {
                 <div
                     v-if="drag.dragging.value"
                     data-setup-drop="new"
-                    class="flex items-center justify-center gap-2 rounded-xl border border-dashed p-4 text-xs transition-colors"
-                    :class="drag.isOver({ kind: `new` }) ? `border-link bg-link/10 text-link` : `border-line text-subtle`"
+                    class="flex items-center justify-center gap-2 rounded-lg p-4 text-xs"
+                    :class="[dropTray(drag.isOver({ kind: `new` }), true), drag.isOver({ kind: `new` }) ? `text-link` : `text-subtle`]"
                 >
                     <Icon name="plus" class="text-2xs" aria-hidden="true" />
                     {{ t(`sandbox.agentModels.dropForNew`) }}
@@ -386,7 +386,7 @@ const draggedName = computed(() => {
     <Teleport to="body">
         <div
             v-if="drag.dragging.value && drag.dragged.value !== undefined"
-            class="pointer-events-none fixed left-0 top-0 z-50 rotate-2 rounded-full bg-card px-2 py-1 text-xs text-content shadow-lg ring-1 ring-line"
+            class="ui-glass pointer-events-none fixed left-0 top-0 z-50 rotate-2 rounded-full px-2 py-1 text-xs text-content"
             :style="drag.ghostStyle.value"
             aria-hidden="true"
         >

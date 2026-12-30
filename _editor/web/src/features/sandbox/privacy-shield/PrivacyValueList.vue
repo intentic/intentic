@@ -273,7 +273,7 @@ const cancelEdit = (): void => {
                             ? `bg-overlay ring-1 ring-inset ring-primary-500`
                             : fresh.has(allowKey(value))
                               ? `bg-primary-500/15 text-link`
-                              : `bg-content/5 text-content hover:bg-content/10`
+                              : `bg-content/5 text-content hover:bg-overlay`
                     "
                 >
                     <input

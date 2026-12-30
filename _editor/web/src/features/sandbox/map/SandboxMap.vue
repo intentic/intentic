@@ -126,7 +126,7 @@ const { mobile } = useDevice();
              the foot of the screen, under the thumb, where it never moves the map. -->
         <div
             v-if="mobile && focus !== undefined"
-            class="sticky bottom-3 z-10 flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-xl border border-line bg-card px-4 py-3 shadow-lg"
+            class="ui-panel sticky bottom-3 z-10 flex flex-wrap items-center gap-x-2.5 gap-y-1 px-4 py-3"
             aria-live="polite"
         >
             <MapCaption foot :map :focus :lighting :pinned="pinned !== undefined" :role-name @clear="clear" />

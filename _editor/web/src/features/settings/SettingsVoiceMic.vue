@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Picker, type PickerOption, Row, RowNote } from "@intentic/ui";
+import { Meter, Picker, type PickerOption, Row, RowNote } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onBeforeUnmount, shallowRef, watch } from "vue";
 import { chooseMic, chosenMic, listMics, type MicList, onMicsChanged } from "../../models/voice/micChoice";
@@ -99,17 +99,9 @@ const heardLine = computed(() => {
         <Row icon="wave-pulse" :title="using" indent>
             <template #hint><LevelHint :mark /></template>
             <template #control>
-                <div
-                    role="meter"
-                    aria-valuemin="0"
-                    aria-valuemax="100"
-                    :aria-valuenow="share"
-                    :aria-label="using"
-                    class="relative h-1.5 w-32 overflow-hidden rounded-full bg-content/10"
-                >
-                    <div class="h-full rounded-full bg-primary-500" :style="{ width: `${share}%` }" />
+                <Meter class="w-32" size="md" :value="share / 100" :label="using">
                     <div class="absolute inset-y-0 w-px bg-content/70 transition-[left] duration-300 ease-linear" :style="{ left: mark }" />
-                </div>
+                </Meter>
             </template>
         </Row>
         <Row icon="comments" :title="t(`settings.settingsVoice.lastHeard`)" :description="heardLine" indent />

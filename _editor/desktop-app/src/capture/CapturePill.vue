@@ -34,7 +34,7 @@ const ICONS = { none: `volume-off`, computer: `volume-up`, microphone: `micropho
             :class="isClear ? [SMALL_PLATE, `rounded-full`] : `size-full justify-between bg-card pr-1.5`"
             data-test="capture-pill"
         >
-            <span class="capture-on size-2.5 rounded-full bg-danger" :class="{ 'animate-none': isEnding || began === undefined }" />
+            <span :class="ui.dot({ tone: `danger`, size: `lg`, live: !isEnding && began !== undefined })" />
             <time class="ml-1.5 min-w-11 text-sm font-medium tabular-nums">{{ clock(seconds) }}</time>
             <Icon :name="ICONS[scene.sound]" class="mx-1.5 text-sm text-subtle" :aria-label="t(`desktop.capture.sound.${scene.sound}`)" />
             <button
@@ -50,7 +50,7 @@ const ICONS = { none: `volume-off`, computer: `volume-up`, microphone: `micropho
             </button>
             <button
                 type="button"
-                class="flex size-8 cursor-pointer items-center justify-center rounded-full bg-danger-fill text-fill-content transition-[filter] hover:brightness-110"
+                :class="ui.iconButton({ size: `lg`, round: true, solid: `danger` })"
                 :disabled="isEnding"
                 :aria-label="t(`desktop.capture.stop`)"
                 v-tooltip.left="t(`desktop.capture.stop`)"
@@ -62,16 +62,3 @@ const ICONS = { none: `volume-off`, computer: `volume-up`, microphone: `micropho
         </div>
     </div>
 </template>
-
-<style scoped>
-@media (prefers-reduced-motion: no-preference) {
-    .capture-on {
-        animation: capture-on 1.6s ease-in-out infinite;
-    }
-    @keyframes capture-on {
-        50% {
-            opacity: 0.35;
-        }
-    }
-}
-</style>

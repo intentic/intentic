@@ -1,6 +1,7 @@
 <!-- The orientation line atop an operations board: one measure split by state ("3 running · 1 stopped"), colour-coded via StatusVariant. -->
 <script setup lang="ts">
 import type { StatusVariant } from "../feedback/StatusBadge.vue";
+import { ui } from "../../lib/ui.js";
 
 export interface TallyItem {
     readonly label: string;
@@ -52,7 +53,7 @@ const visibleItems = (list: readonly TallyItem[]): readonly TallyItem[] => list.
         <template v-for="(item, index) in visibleItems(items)" :key="item.label">
             <span v-if="index > 0" class="sr-only">{{ ` · ` }}</span>
             <span class="flex items-center gap-1.5">
-                <span class="h-2 w-2 shrink-0 rounded-full" :class="DOT[item.variant]" aria-hidden="true"></span>
+                <span :class="ui.dot({ size: `md` }, DOT[item.variant])" aria-hidden="true"></span>
                 <span class="text-sm font-semibold" :class="TEXT[item.variant]">{{ item.value }}</span>
                 <span class="sr-only">{{ ` ` }}</span>
                 <span class="text-xs text-muted">{{ item.label }}</span>

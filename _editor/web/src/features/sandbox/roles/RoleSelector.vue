@@ -59,7 +59,7 @@ const description = computed(() =>
             <template #badges>
                 <Icon v-if="builtIn" name="lock" class="absolute bottom-0 right-0 text-2xs text-subtle" aria-hidden="true" />
                 <Icon v-else-if="saving" name="spinner" spin class="absolute bottom-0 right-0 text-2xs text-subtle" />
-                <span v-else-if="offline" class="absolute bottom-1 right-0 size-2 rounded-full bg-warning ring-2 ring-canvas" aria-hidden="true" />
+                <span v-else-if="offline" :class="ui.dot({ size: `md`, tone: `warning`, cut: `canvas` }, `absolute bottom-1 right-0`)" aria-hidden="true" />
             </template>
             <span v-if="description !== ``" :id="descriptionId" class="sr-only">{{ description }}</span>
         </RoleTile>

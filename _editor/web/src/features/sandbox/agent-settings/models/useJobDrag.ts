@@ -107,3 +107,7 @@ export function useJobDrag(drop: (role: ModelRole, target: DropTarget) => void) 
 
     return { dragged, dragging, ghostStyle, begin, consumeClick, isOver };
 }
+
+/** A drop target's edge: nothing at rest, a dashed outline while a job is in flight, the app's one drop zone under it. */
+export const dropTray = (over: boolean, dropping: boolean): string =>
+    over ? `ui-drop-zone` : `border-2 border-dashed ${dropping ? `border-line` : `border-transparent`}`;

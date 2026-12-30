@@ -406,7 +406,7 @@ const barAt = computed(() => {
             <Transition name="capture-hangs">
                 <span
                     v-if="drawnOn && sandbox"
-                    class="absolute -right-5 -bottom-5 flex size-11 items-center justify-center rounded-xl bg-card p-1.5 shadow-lg outline-2 outline-link"
+                    class="ui-panel absolute -right-5 -bottom-5 flex size-11 items-center justify-center p-1.5 outline-2 outline-link"
                     :class="{ 'right-2! bottom-2!': frame.x + frame.width > room[0] - 24 || frame.y + frame.height > room[1] - 24 }"
                     data-test="capture-goes"
                 >

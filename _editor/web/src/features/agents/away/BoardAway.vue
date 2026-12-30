@@ -8,7 +8,7 @@
      in the owner's name (AwayFigure), and holds the switch and the wait, changed where they are read. -->
 <script setup lang="ts">
 import { leaving, returned, type ServedWhenAway, type WhenAway } from "@intentic/sandbox-contract/schemas/when-away";
-import { Button, Notice, ResponsiveOverlay, type Tip, ToggleSwitch } from "@intentic/ui";
+import { Button, Notice, ResponsiveOverlay, type Tip, ToggleSwitch, ui } from "@intentic/ui";
 import { formatClock } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -98,8 +98,7 @@ const toSettings = (): void => {
             :aria-expanded="open"
             aria-haspopup="dialog"
             :aria-label="heading"
-            class="touch-target flex h-7 shrink-0 items-center gap-1.5 rounded-md px-1.5 transition-colors"
-            :class="open ? `bg-content/8 text-content` : `text-muted hover:bg-content/5 hover:text-content`"
+            :class="ui.iconButton({ size: `md`, on: open, wide: true })"
             v-tooltip.bottom="tip"
             @click="open = !open"
         >
@@ -115,7 +114,7 @@ const toSettings = (): void => {
                 <AwayFigure :questions="questions" />
                 <RouterLink
                     :to="here(page.sandboxSettings(`guardrails`))"
-                    class="self-center text-2xs text-link hover:underline"
+                    :class="ui.textButton({ size: `xs`, flush: true }, `self-center`)"
                     @click="open = false"
                 >
                     {{ t(`sandbox.agentProceed.changeInGuardrails`) }}

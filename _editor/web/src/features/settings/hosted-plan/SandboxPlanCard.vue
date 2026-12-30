@@ -6,7 +6,7 @@
      next plan up, bright, with its price. Every change goes through the one dialog (PlanDialog.vue). Where no plan can be
      bought (`offered`: the Android app), it says the plan and nothing that would change what is paid. -->
 <script setup lang="ts">
-import { Button, Card, Notice, toneFill } from "@intentic/ui";
+import { Button, Card, Notice, ui } from "@intentic/ui";
 import { formatCount } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -90,7 +90,7 @@ const failure = computed(() => direct.failure.value);
                     <span v-if="priceWords && move.kind !== `moving`" class="text-sm font-normal text-muted"> · {{ priceWords }}</span>
                 </h3>
             </div>
-            <RouterLink v-if="offered" :to="here(page.account(`billing`))" class="shrink-0 text-xs text-link hover:underline">{{ t(`settings.plans.billing`) }}</RouterLink>
+            <RouterLink v-if="offered" :to="here(page.account(`billing`))" :class="ui.textButton({ flush: true }, `shrink-0`)">{{ t(`settings.plans.billing`) }}</RouterLink>
         </div>
 
         <!-- The restart onto a new plan, in its steps, in place of everything the plan says while settled. -->
@@ -105,7 +105,7 @@ const failure = computed(() => direct.failure.value);
                 <p v-if="resetsOn && hours.meter" class="text-2xs text-subtle">{{ t(`settings.plans.hoursBack`, { day: resetsOn }) }}</p>
             </div>
 
-            <p v-if="memoryLine" class="rounded-lg px-3 py-2 text-xs text-content" :class="toneFill(`warning`, `strong`)" data-plan-memory>{{ memoryLine }}</p>
+            <Notice v-if="memoryLine" tone="warning" data-plan-memory>{{ memoryLine }}</Notice>
 
             <div v-if="move.kind === `scheduled`" class="flex flex-wrap items-center justify-between gap-2" data-plan-scheduled>
                 <p class="text-xs text-content">
@@ -116,16 +116,16 @@ const failure = computed(() => direct.failure.value);
 
             <p v-if="move.kind === `waiting`" class="text-xs text-content">{{ t(`settings.plans.waitingLine`, { name: rungOf(ladder, move.tier).name }) }}</p>
 
-            <p v-if="lapsed" class="rounded-lg px-3 py-2 text-xs text-content" :class="toneFill(`warning`, `strong`)">
+            <Notice v-if="lapsed" tone="warning">
                 {{ offered ? t(`settings.plans.lapsedLine`, { name: plan.name }) : t(`settings.plans.lapsedShort`, { name: plan.name }) }}
-            </p>
+            </Notice>
 
-            <div v-if="move.kind === `failed`" class="flex flex-col items-start gap-2 rounded-lg px-3 py-2" :class="toneFill(`danger`, `strong`)" data-plan-failed>
-                <p class="text-xs text-content">
-                    {{ move.error ? t(`settings.plans.failedLine`, { error: move.error }) : t(`settings.plans.failedBare`) }}
-                </p>
-                <Button size="small" tier="accent" :label="t(`settings.plans.act.retry`)" :loading="direct.busy.value" @click="press(move.tier)" />
-            </div>
+            <Notice v-if="move.kind === `failed`" tone="danger" data-plan-failed>
+                {{ move.error ? t(`settings.plans.failedLine`, { error: move.error }) : t(`settings.plans.failedBare`) }}
+                <template #actions>
+                    <Button size="small" tier="accent" :label="t(`settings.plans.act.retry`)" :loading="direct.busy.value" @click="press(move.tier)" />
+                </template>
+            </Notice>
 
             <Notice v-if="failure" :of="failure" />
 

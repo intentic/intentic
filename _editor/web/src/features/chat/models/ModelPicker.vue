@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { browserOwnsClick, SearchBar, useDevice, useListNavigation } from "@intentic/ui";
+import { browserOwnsClick, SearchBar, ui, useDevice, useListNavigation } from "@intentic/ui";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
@@ -637,7 +637,7 @@ onMounted(() => {
                 </template>
                 <div v-if="searching && flat.length === 0" class="px-3 py-3 text-center text-2xs text-subtle">
                     <p>{{ t(`chat.modelPicker.noModelsMatch`) }}</p>
-                    <button v-if="rail !== undefined" type="button" class="mt-1 text-2xs text-link hover:underline" @click="railTo(undefined)">
+                    <button v-if="rail !== undefined" type="button" :class="ui.textButton({ size: `xs`, flush: true }, `mt-1`)" @click="railTo(undefined)">
                         {{ t(`chat.modelPicker.searchAllProviders`) }}
                     </button>
                 </div>

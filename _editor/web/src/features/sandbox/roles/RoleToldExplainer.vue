@@ -2,7 +2,7 @@
 import { AppBrand, Icon, type IconName, InfoHint, RoleFace } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { BOX, BOX_FADED } from "../../../components/explainerAtoms";
+import { BOX, BOX_FADED, FIGURE_LOOSE } from "../../../components/explainerAtoms";
 
 // The (i) beside a role's system prompt: everything a turn on it reads, drawn as the one sheet it is, top to bottom, with
 // the reader's own message last. The three layers this tab sets carry a sample of what is in them; the one that is always
@@ -31,7 +31,7 @@ const LAYERS = computed((): readonly Layer[] => [
     <InfoHint :label="t(`sandbox.roleKitFields.explainer.label`)" wide>
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`sandbox.roleKitFields.explainer.title`) }}</p>
-            <figure class="m-0 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE_LOOSE">
                 <div class="flex flex-col overflow-hidden rounded-lg border border-line bg-card">
                     <div v-for="layer in LAYERS" :key="layer.key" class="flex flex-col gap-1.5 border-b border-line-subtle px-2.5 py-2">
                         <div class="flex items-center gap-1.5">

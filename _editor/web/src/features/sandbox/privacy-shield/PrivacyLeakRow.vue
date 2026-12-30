@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { PersonalDataClass } from "@intentic/sandbox-contract/schemas/privacy";
 import type { PrivacyLeakCaught, PrivacyLeakState, PrivacyLeakView } from "@intentic/sandbox-contract/schemas/privacy-leaks";
-import { Button, formatDate, formatDateTime, type IconName, Row, type TooltipValue } from "@intentic/ui";
+import { Button, formatDate, formatDateTime, type IconName, Row, type TooltipValue, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { ledgerTime } from "./privacyShield";
@@ -76,7 +76,7 @@ const time = computed(() => ledgerTime(leak.at));
         <template #title>
             <span class="flex min-w-0 items-baseline gap-1.5" :class="{ 'opacity-60': leak.state === `dismissed` }">
                 <span v-tooltip.top="peek" class="truncate font-mono text-xs">{{ shown }}</span>
-                <span class="shrink-0 rounded bg-content/5 px-1.5 py-0.5 text-3xs text-subtle">{{ kinds[leak.class] }}</span>
+                <span :class="ui.token({ words: true }, `shrink-0`)">{{ kinds[leak.class] }}</span>
             </span>
         </template>
         <template #description

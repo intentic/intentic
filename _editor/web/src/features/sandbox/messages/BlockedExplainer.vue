@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Avatar, Icon, InfoHint, toneInk } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { ARROW, BOX, BOX_FADED, LANE } from "../../../components/explainerAtoms";
+import { ARROW, BOX, BOX_FADED, FIGURE, LANE } from "../../../components/explainerAtoms";
 import { sandboxFace } from "../../../models/messages/sandboxFace";
 
 // The (i) beside "Blocked": a quiet block, drawn as a wall with a side each. A message from the blocked sandbox crosses
@@ -22,7 +22,7 @@ const STEP = `flex items-center gap-1`;
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`sandbox.messages.blocked.explainer.title`) }}</p>
 
-            <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE">
                 <!-- Its side, the wall, this side. -->
                 <div class="grid grid-cols-[minmax(0,1fr)_1px_minmax(0,1fr)] gap-x-2 gap-y-1.5">
                     <span :class="LANE">{{ t(`sandbox.messages.blocked.explainer.itSees`) }}</span>

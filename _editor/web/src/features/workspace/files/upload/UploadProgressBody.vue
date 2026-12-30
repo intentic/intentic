@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Checkbox, formatBytes, formatElapsed } from "@intentic/ui";
+import { Checkbox, formatBytes, formatElapsed, Meter } from "@intentic/ui";
 import { computed } from "vue";
 import { useUploadQueue } from "./useUploadQueue";
 import { useT } from "@intentic/ui/i18n";
@@ -75,9 +75,7 @@ const drawn = computed(() => scanLine.value || breakdown.value || setupSummary.v
         <p v-else-if="scanning && scanningName !== ``" class="truncate text-2xs text-subtle">{{ scanningName }}</p>
 
         <template v-if="breakdown">
-            <div class="h-1 overflow-hidden rounded bg-overlay">
-                <div class="h-full rounded bg-primary-500 transition-[width] duration-200" :style="{ width: `${pct}%` }"></div>
-            </div>
+            <Meter :value="pct / 100" />
             <div class="mt-1 flex items-center justify-between gap-2 text-2xs text-subtle">
                 <span>{{ formatBytes(bytesDone) }} / {{ formatBytes(bytesTotal) }}</span>
                 <span v-if="!finished" class="truncate">

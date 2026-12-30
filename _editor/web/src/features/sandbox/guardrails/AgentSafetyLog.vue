@@ -16,6 +16,7 @@ import {
     StatusBadge,
     type StatusVariant,
     timeAgo,
+    ui,
     useRemembered,
 } from "@intentic/ui";
 import { computed, ref } from "vue";
@@ -270,7 +271,7 @@ const commandSummary = (program: string): string => {
                                             <span
                                                 v-for="cls in entry.classes"
                                                 :key="cls"
-                                                class="rounded bg-content/5 px-1.5 py-0.5 font-mono text-3xs text-subtle"
+                                                :class="ui.token()"
                                             >
                                                 {{ cls }}
                                             </span>

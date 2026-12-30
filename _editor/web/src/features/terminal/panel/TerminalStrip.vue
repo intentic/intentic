@@ -390,7 +390,7 @@ onBeforeUnmount(() => {
                             :can-force="forceQuitBusy !== undefined"
                             @force-quit="forceQuitBusy?.(name)"
                         />
-                        <span v-else-if="hasWork(tabByName.get(name))" class="size-1.5 shrink-0 rounded-full bg-link" aria-hidden="true"></span>
+                        <span v-else-if="hasWork(tabByName.get(name))" :class="ui.dot({ tone: `primary` })" aria-hidden="true"></span>
                         <span
                             v-if="closeTabs !== undefined && renamingName !== name"
                             class="relative flex h-3 w-3 shrink-0 items-center justify-center"
@@ -428,8 +428,7 @@ onBeforeUnmount(() => {
             <button
                 v-if="newTab !== undefined"
                 type="button"
-                class="flex h-6 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-overlay hover:text-content"
-                :class="vertical ? 'w-full' : 'w-6'"
+                :class="ui.iconButton({ wide: vertical })"
                 @click="newTab()"
                 v-tooltip.top="tipWithShortcut(t(`terminal.terminalPanel.newTerminal`), 'terminal.new')"
                 :aria-label="t(`terminal.terminalPanel.newTerminal`)"

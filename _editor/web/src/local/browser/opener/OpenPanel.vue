@@ -6,7 +6,7 @@
      like it, and be of no use half the time: in a narrow window, and with three side by side. -->
 <script setup lang="ts">
 import { OWN_BROWSING_PROFILE } from "@intentic/sandbox-contract/schemas/browsing";
-import { AnchoredOverlay, Button, ContextMenu, foldRows, Icon, menuGroups, SandboxLogo } from "@intentic/ui";
+import { AnchoredOverlay, Button, ContextMenu, foldRows, Icon, menuGroups, SandboxLogo, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { composingKey, primaryHeld } from "@intentic/ui/keys";
 import type { MenuItem } from "primevue/menuitem";
@@ -457,7 +457,7 @@ defineExpose({
                                 <OpenMark :face="thing.face" />
                                 <span class="min-w-0 truncate">{{ thing.face.label }}</span>
                                 <span v-if="thing.within" class="min-w-0 truncate text-muted">{{ thing.within }}</span>
-                                <span v-if="thing.running" class="size-1.5 shrink-0 rounded-full bg-success" data-running></span>
+                                <span v-if="thing.running" :class="ui.dot({ tone: `success` })" data-running></span>
                                 <ViewBadgeChip v-else-if="waits(thing) > 0" :badge="{ count: waits(thing) }" class="shrink-0" />
                                 <SandboxPresenceDot v-else-if="thing.box && !thing.app" :presence="thing.box.presence" class="opener-dot shrink-0" />
                             </OpenRow>

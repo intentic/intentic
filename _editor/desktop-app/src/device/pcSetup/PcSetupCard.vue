@@ -319,7 +319,7 @@ const retryTask = (): Promise<void> =>
         <span>{{ t(`desktop.app.pcSetupChecking`) }}</span>
     </p>
 
-    <section v-else-if="phase !== `hidden`" class="flex flex-col gap-5 rounded-xl bg-card p-5 shadow-sm">
+    <section v-else-if="phase !== `hidden`" class="ui-card flex flex-col gap-5 p-5">
         <!-- WHAT THIS IS FOR, before any step: agents, what they do, and where they run. -->
         <header class="flex items-start gap-3">
             <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" :class="toneWash(`primary`)">

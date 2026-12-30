@@ -1,6 +1,6 @@
 <!-- One fact of this sandbox's profile as a pair: its name quiet on the left, its value on the right, pressed to change it in a panel hanging off it (a sheet on a phone) with the change's own Save. -->
 <script setup lang="ts">
-import { Button, LeaveAsk, Notice, type NoticeModel, ResponsiveOverlay } from "@intentic/ui";
+import { Button, LeaveAsk, Notice, type NoticeModel, ResponsiveOverlay, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { primaryHeld } from "@intentic/ui/keys";
 import { nextTick, ref, watch } from "vue";
@@ -60,14 +60,13 @@ const onKey = (event: KeyboardEvent): void => {
 <template>
     <div class="flex min-w-0 items-baseline gap-3" :data-profile-field="field">
         <dt class="w-24 shrink-0 py-1 text-xs text-subtle">{{ label }}</dt>
-        <!-- Pulled out by its own padding, so the words line up with the label's column edge and the wash runs past them. -->
-        <dd class="-ml-2 min-w-0 flex-1">
+        <dd class="min-w-0 flex-1">
             <button
                 ref="anchor"
                 type="button"
                 :aria-label="header"
                 :aria-expanded="open"
-                class="flex w-full min-w-0 cursor-pointer flex-col items-start rounded-md px-2 py-1 text-left text-sm text-content transition-colors hover:bg-content/5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary-500"
+                :class="ui.value(`w-[calc(100%+1rem)] text-sm text-content`)"
                 data-profile-value
                 @click="open = true"
             >

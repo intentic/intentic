@@ -18,7 +18,7 @@ const site = computed(() => siteName(ask.value?.origin) ?? ``);
 
 <template>
     <div v-if="ask" class="pointer-events-none absolute left-3 top-3 z-20 flex max-w-sm">
-        <div class="pointer-events-auto flex w-80 flex-col gap-3 rounded-lg border border-line bg-card p-3.5 shadow-lg" role="dialog" :aria-label="site">
+        <div class="ui-panel pointer-events-auto flex w-80 flex-col gap-3 p-3.5" role="dialog" :aria-label="site">
             <template v-if="ask.unavailable">
                 <div class="flex items-start gap-2 text-xs">
                     <Icon :name="PERMISSION_ICONS[ask.permission]" class="shrink-0 text-muted" />

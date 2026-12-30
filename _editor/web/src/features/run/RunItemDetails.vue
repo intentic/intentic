@@ -1,6 +1,7 @@
 <!-- What an app's card keeps behind Details for one place: in the sandbox its address and ports, what it runs, and on a
      computer what its build was made from and the log of its run there, followed while open. -->
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { inject } from "vue";
 import FixWithAgent from "../../parts/fleet/FixWithAgent.vue";
@@ -33,7 +34,7 @@ const { job, inSandbox, built, command, logged, address, ports, lines, failedFix
         <div v-if="logged" class="flex flex-col gap-1">
             <span class="text-2xs text-subtle">{{ t(`run.view.log`) }}</span>
             <pre
-                class="max-h-60 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-canvas px-3 py-2 font-mono text-2xs text-content"
+                :class="ui.output(`max-h-60 break-all`)"
                 aria-live="polite"
                 >{{ lines.length === 0 ? t(`run.view.logEmpty`) : lines.join(`\n`) }}</pre
             >

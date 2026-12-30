@@ -2,7 +2,7 @@
 import { Icon, InfoHint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, useId } from "vue";
-import { BOX, LANE } from "../../../../components/explainerAtoms";
+import { BOX, FIGURE, LANE } from "../../../../components/explainerAtoms";
 
 // The (i) beside "Services": what a service is, drawn rather than told. What starts work with nobody watching (an
 // automation, a message, a linked sandbox, a control token) converges on one sample service holding the two things its
@@ -37,7 +37,7 @@ const clip = `services-reach-${useId()}`;
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`sandbox.accessServices.explainer.title`) }}</p>
 
-            <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE">
                 <!-- What starts unattended work: four columns, so each box's centre is where its line leaves from. -->
                 <span :class="LANE">{{ t(`sandbox.accessServices.explainer.startedBy`) }}</span>
                 <div class="grid grid-cols-4 gap-1.5">

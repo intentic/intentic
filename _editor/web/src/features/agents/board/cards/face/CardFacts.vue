@@ -3,7 +3,7 @@
      A slim card (boardGrid.ts `CardFit`) draws none of it: the card's chat says it whole. -->
 <script setup lang="ts">
 import { shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
-import { SandboxLogo } from "@intentic/ui";
+import { SandboxLogo, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, useTemplateRef } from "vue";
 import { useAuth } from "../../../../../client/auth/useAuth";
@@ -84,7 +84,7 @@ useFactFit(useTemplateRef<HTMLElement>(`line`), props.cuts);
         <!-- Which sandbox this agent is in, shown only when it isn't the reader's own; leads the line since it changes what every other number means. -->
         <span
             v-if="box !== undefined"
-            class="flex shrink-0 items-center gap-1 rounded bg-content/10 px-2.5 py-1 text-muted"
+            :class="ui.token({ words: true }, `flex shrink-0 items-center gap-1`)"
         >
             <SandboxLogo :size="12" :image="box.image ?? null" :name="box.name" class="shrink-0" />
             <CutFact step="sandbox" :cuts="cuts" class="max-w-36 truncate">{{ box.name }}</CutFact>

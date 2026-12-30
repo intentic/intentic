@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { useTier } from "../../../../client/sandbox/useTier";
@@ -38,7 +39,7 @@ const { busy, failed, settle, pending } = useCloneSettlement(() => props.agent.i
         <div v-for="clone in clones" :key="clone.dir" class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
             <button
                 type="button"
-                class="text-link underline-offset-2 hover:underline"
+                :class="ui.textButton({ inline: true })"
                 :disabled="busy"
                 data-fold
                 @click.stop="settle(clone.dir, `fold`, clone.commits, clone.fold)"
@@ -47,7 +48,7 @@ const { busy, failed, settle, pending } = useCloneSettlement(() => props.agent.i
             </button>
             <button
                 type="button"
-                class="text-link underline-offset-2 hover:underline"
+                :class="ui.textButton({ inline: true })"
                 :disabled="busy"
                 data-adopt
                 @click.stop="settle(clone.dir, `adopt`, undefined, t(`agents.cardReach.adopt`))"

@@ -2,6 +2,7 @@
 import { Avatar, Icon, InfoHint, toneInk } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
+import { FIGURE } from "../../../../components/explainerAtoms";
 import { sandboxFace } from "../../../../models/messages/sandboxFace";
 import { GRANT_ICONS } from "../../../../models/messages/grantWords";
 
@@ -28,7 +29,7 @@ const MARK = `flex min-w-0 items-center gap-1 text-2xs leading-tight`;
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`sandbox.messages.profile.explainer.title`) }}</p>
 
-            <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE">
                 <div class="grid grid-cols-[minmax(0,1fr)_7.5rem] gap-x-2">
                     <!-- The identity's half: what no one edits here, since a contact adds the sandbox by it. -->
                     <div :class="HALF" class="flex items-center gap-2 rounded-t-lg border-t">

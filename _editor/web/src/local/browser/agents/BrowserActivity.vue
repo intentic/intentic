@@ -23,7 +23,7 @@ const where = ({ site, by }: LocalBrowserDone): string =>
     <div class="flex items-center gap-1">
         <button
             type="button"
-            class="-mx-1 flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-left text-xs text-content transition-colors hover:bg-content/5"
+            :class="ui.menuRow({}, `-mx-1 flex-1 px-1`)"
             :aria-expanded="open"
             @click="open = !open"
         >

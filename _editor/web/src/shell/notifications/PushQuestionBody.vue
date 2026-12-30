@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Code, CopyButton, Icon, timeAgo } from "@intentic/ui";
+import { Button, Code, CopyButton, Icon, timeAgo, ui } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { computed } from "vue";
 import { useRouter } from "vue-router";
@@ -83,7 +83,7 @@ const memoryLine = computed<string | undefined>(() => {
                 <button
                     v-if="pushFlow.terminal.value !== undefined"
                     type="button"
-                    class="flex items-center gap-1.5 rounded text-2xs text-muted transition-colors hover:text-content"
+                    :class="ui.textButton({ tone: `quiet`, size: `xs`, flush: true })"
                     @click="pushFlow.showTerminal"
                 >
                     <Icon name="terminal" class="text-2xs" />

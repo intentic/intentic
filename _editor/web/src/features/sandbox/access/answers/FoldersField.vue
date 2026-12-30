@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { SegmentedControl } from "@intentic/ui";
+import { SegmentedControl, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { roleHome } from "@intentic/sandbox-contract/policy/role-home";
 import { computed } from "vue";
@@ -65,7 +65,7 @@ const nobodyAnywhere = computed(() => chat && roles.value.every((role) => roleHo
             />
             <p v-if="nobodyAnywhere" class="text-xs text-muted">
                 {{ t(`sandbox.sandboxAccess.noRoleAnywhere`) }}
-                <RouterLink :to="here(page.sandboxSettings(`roles`))" class="text-content underline">{{ t(`sandbox.sandboxAccess.giveAssistantFolder`) }}</RouterLink>
+                <RouterLink :to="here(page.sandboxSettings(`roles`))" :class="ui.textButton({ tone: `content`, dotted: true, inline: true })">{{ t(`sandbox.sandboxAccess.giveAssistantFolder`) }}</RouterLink>
             </p>
         </template>
     </div>

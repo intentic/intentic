@@ -2,7 +2,7 @@
      done with it stands beside it, or behind a ⋯ on a phone. -->
 <script setup lang="ts">
 import type { DownloadedFile } from "@intentic/sandbox-contract/schemas/sends";
-import { type ActionItem, ActionSheet, explorerColorClass, Icon, iconForEntry, ui, useDevice } from "@intentic/ui";
+import { type ActionItem, ActionSheet, explorerColorClass, Icon, iconForEntry, Meter, ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useTemplateRef } from "vue";
 import { downloadLine } from "../../../models/downloads/useDownloads";
@@ -58,7 +58,7 @@ const place = (pressed?: HTMLElement): void => {
 </script>
 
 <template>
-    <li class="group/row relative flex items-center gap-0.5 rounded-md px-1.5 py-1 hover:bg-content/5" data-download :data-state="file.state">
+    <li class="group/row relative flex items-center gap-0.5 rounded-md px-1.5 py-1 hover:bg-overlay" data-download :data-state="file.state">
         <div class="flex min-w-0 flex-1 items-center gap-2.5">
             <Icon
                 :name="iconForEntry(file.name, `file`)"
@@ -81,7 +81,7 @@ const place = (pressed?: HTMLElement): void => {
                     <button
                         v-if="file.folder !== undefined"
                         type="button"
-                        class="relative min-w-0 max-w-[60%] cursor-pointer truncate text-content hover:underline disabled:cursor-default disabled:no-underline"
+                        :class="ui.textButton({ tone: `content`, inline: true }, `min-w-0 max-w-[60%] truncate`)"
                         :title="file.folder"
                         :disabled="!moves"
                         data-folder
@@ -92,7 +92,7 @@ const place = (pressed?: HTMLElement): void => {
                     <button
                         v-else-if="moves && file.suggested !== undefined"
                         type="button"
-                        class="relative min-w-0 max-w-[60%] cursor-pointer truncate text-link hover:underline"
+                        :class="ui.textButton({ inline: true }, `min-w-0 max-w-[60%] truncate`)"
                         :title="t(`downloads.filing.moveInto`, { folder: file.suggested })"
                         data-suggested
                         @click="emit(`move`, file.suggested)"
@@ -105,18 +105,11 @@ const place = (pressed?: HTMLElement): void => {
                 </span>
                 <span v-if="taught" class="flex items-baseline gap-2 text-2xs text-muted" role="status" data-taught>
                     <span class="min-w-0">{{ taught }}</span>
-                    <button type="button" class="relative shrink-0 cursor-pointer text-link hover:underline" @click="emit(`forget`)">
+                    <button type="button" :class="ui.textButton({ inline: true }, `shrink-0`)" @click="emit(`forget`)">
                         {{ t(`downloads.filing.forget`) }}
                     </button>
                 </span>
-                <span
-                    v-if="file.state === `arriving`"
-                    class="mt-1 h-0.5 overflow-hidden rounded-full bg-content/10"
-                    role="progressbar"
-                    :aria-valuenow="percent === undefined ? undefined : Math.round(percent)"
-                >
-                    <span class="block h-full bg-link transition-[width]" :style="{ width: `${percent ?? 0}%` }" />
-                </span>
+                <Meter v-if="file.state === `arriving`" role="progressbar" class="mt-1" :label="file.name" :value="percent === undefined ? undefined : percent / 100" />
             </span>
         </div>
         <button

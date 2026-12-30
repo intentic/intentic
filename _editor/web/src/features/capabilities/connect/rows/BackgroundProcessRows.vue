@@ -1,6 +1,6 @@
 <!-- The gateway serving a tile's connections, answering "is this still working" where the connector page is actually read. -->
 <script setup lang="ts">
-import { Button, Row, RowGroup } from "@intentic/ui";
+import { Button, Row, RowGroup, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { type BackgroundProcessRow, viewProcessLogs } from "../../../../models/terminal/useBackgroundProcesses";
 import RelayExplainer from "../../kinds/RelayExplainer.vue";
@@ -26,8 +26,7 @@ const emit = defineEmits<{ start: [row: BackgroundProcessRow]; stop: [row: Backg
             <!-- State dot goes in `#lead`, where every other list in the app puts one. -->
             <template #lead>
                 <span
-                    class="h-1.5 w-1.5 shrink-0 rounded-full"
-                    :class="row.running ? 'bg-success' : 'bg-content/25'"
+                    :class="ui.dot({ tone: row.running ? `success` : `neutral` })"
                     aria-hidden="true"
                 />
             </template>

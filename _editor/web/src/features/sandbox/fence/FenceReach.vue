@@ -5,7 +5,7 @@
      internet lane draws its edges as top borders of its lower half, the private lane as bottom borders of its upper
      half, so the branch, the wires and the elbow meet without a sub-pixel seam. -->
 <script setup lang="ts">
-import { Icon, toneDot } from "@intentic/ui";
+import { Icon, toneDot, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 
 const { fenced, machine } = defineProps<{
@@ -35,7 +35,7 @@ const half = (end: `top` | `bottom`): string =>
             <div class="flex min-w-0 items-stretch">
                 <span class="h-1/2 w-3 shrink-0 self-end rounded-tl-lg border-l border-t" :class="WIRE" aria-hidden="true"></span>
                 <span class="h-1/2 min-w-4 flex-1 self-end border-t" :class="WIRE" aria-hidden="true"></span>
-                <span class="size-1.5 shrink-0 self-center rounded-full bg-muted" aria-hidden="true"></span>
+                <span :class="ui.dot({ tone: `neutral` }, `self-center`)" aria-hidden="true"></span>
                 <div class="flex w-1/2 shrink-0 flex-col justify-center py-2 pl-3">
                     <span class="text-xs font-medium text-content">{{ t(`sandbox.networkFence.reachInternet`) }}</span>
                     <span class="text-2xs text-muted">{{ t(`sandbox.networkFence.reachAlways`) }}</span>
@@ -55,8 +55,7 @@ const half = (end: `top` | `bottom`): string =>
                     aria-hidden="true"
                 ></span>
                 <span
-                    class="size-1.5 shrink-0 self-center rounded-full transition-colors duration-300"
-                    :class="fenced ? `border border-line-strong` : `bg-muted`"
+                    :class="ui.dot({}, `self-center transition-colors duration-300`, fenced ? `border border-line-strong` : `bg-muted`)"
                     aria-hidden="true"
                 ></span>
                 <div class="flex w-1/2 shrink-0 flex-col justify-center py-2 pl-3">

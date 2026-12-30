@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, FilterBar, Row, RowGroup, RowNote, type Tip, ToggleSwitch, toneRim, ui, useRemembered } from "@intentic/ui";
+import { Button, FilterBar, Row, RowGroup, RowNote, type Tip, ToggleSwitch, ui, useRemembered } from "@intentic/ui";
 import { computed, onUnmounted, ref } from "vue";
 import { keymapCommands } from "../../workbench/commands/builtinCommands";
 import { commandLabel } from "../../workbench/commands/useCommands";
@@ -180,7 +180,7 @@ onUnmounted(stopRecording);
                         <span class="truncate"
                             ><span v-if="row.category" class="text-muted">{{ row.category }}: </span>{{ row.title }}</span
                         >
-                        <span v-if="row.owner !== 'builtin'" class="shrink-0 rounded bg-overlay px-1 text-2xs font-normal text-subtle">{{
+                        <span v-if="row.owner !== 'builtin'" :class="ui.token({ words: true }, `shrink-0`)">{{
                             t(`settings.settingsKeybindings.ext`)
                         }}</span>
                     </span>
@@ -205,8 +205,8 @@ onUnmounted(stopRecording);
                             </span>
                             <kbd
                                 v-if="row.chord"
-                                class="rounded border px-1.5 py-0.5 font-mono text-muted"
-                                :class="conflicting(row.chord) ? toneRim(`warning`, `strong`, `bg-overlay`) : `border-line bg-overlay`"
+                                class="ui-keycap"
+                                :class="{ 'text-warning': conflicting(row.chord) }"
                                 >{{ formatChord(row.chord, isMac) }}</kbd
                             >
                             <span v-else>{{ t(`settings.settingsKeybindings.unbound`) }}</span>

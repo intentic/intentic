@@ -4,7 +4,6 @@ import { providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
 import type { IconName } from "@intentic/ui";
 import { Button, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { toneWash } from "@intentic/ui/tone";
 import { computed, nextTick, ref, useId, useTemplateRef } from "vue";
 import type { SignInFailureKind } from "../../../models/conversations/run/signInOutcome";
 import ConnectFlow from "../secrets/ConnectFlow.vue";
@@ -155,7 +154,7 @@ defineExpose({ reveal });
 
             <!-- How it ended, as a cause and the fix that matches it; the provider's own sentence below when it said one. -->
             <div v-else-if="phase === `failed`" key="failed" class="ui-enter flex items-start gap-3" role="alert">
-                <span :class="toneWash(FAILED[failure].tone, `flex size-10 shrink-0 items-center justify-center rounded-full text-base`)">
+                <span :class="ui.disc({ size: `xl`, tone: FAILED[failure].tone })">
                     <Icon :name="FAILED[failure].icon" />
                 </span>
                 <div class="flex min-w-0 flex-col gap-0.5 pt-0.5">

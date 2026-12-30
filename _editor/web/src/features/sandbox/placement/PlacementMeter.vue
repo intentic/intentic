@@ -45,6 +45,7 @@ const spoken = computed(() =>
                 {{ t(`sandbox.placement.ofTotal`, { total: formatBinaryBytes(capacity.totalBytes) }) }}
             </span>
         </div>
+        <!-- allow(drawn-roles): a meter in parts, what a move adds and takes laid on it -->
         <div
             v-if="shares"
             class="flex h-1.5 overflow-hidden rounded-full bg-content/10"

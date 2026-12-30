@@ -1,7 +1,7 @@
 <!-- A folder, or a file with nothing inside worth showing (a lockfile, a config, an archive): its glyph and its name on one line, a chip in a grid of chips, with what a reader checks at its end: a folder's tree icons, a file's size and age. -->
 <script setup lang="ts">
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
-import { explorerColorClass, formatBytes, type IconName, iconForEntry } from "@intentic/ui";
+import { explorerColorClass, formatBytes, iconForEntry, type IconName, ui } from "@intentic/ui";
 import { computed } from "vue";
 import { focusInput } from "@intentic/ui/inline-rename";
 import { useT } from "@intentic/ui/i18n";
@@ -104,7 +104,7 @@ const run = (action: RowAction, event: MouseEvent): void => {
             'ui-row-select-on': selected,
             'ui-row-select-drop': dropTarget,
             'bg-content/[0.045]': resting,
-            'hover:bg-content/[0.08]': resting && !selected,
+            'hover:bg-overlay': resting && !selected,
             'opacity-60': pending,
             'opacity-40': dragging,
         }"
@@ -156,8 +156,7 @@ const run = (action: RowAction, event: MouseEvent): void => {
             v-for="action in renaming ? [] : actions"
             :key="action.id"
             type="button"
-            class="-mx-0.5 flex size-5 shrink-0 items-center justify-center rounded text-2xs text-subtle transition hover:text-content"
-            :class="actionClass(action)"
+            :class="ui.iconButton({ size: `xs`, tone: `subtle` }, `-mx-0.5 transition`, actionClass(action))"
             :aria-label="action.tooltip"
             v-tooltip.bottom="action.tip ?? action.tooltip"
             @click.stop="run(action, $event)"

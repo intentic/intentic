@@ -12,7 +12,7 @@ const t = useT();
 
 <template>
     <div class="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-3">
-        <div class="pointer-events-auto flex items-center gap-2 rounded-full border border-line bg-card px-3.5 py-1.5 text-xs shadow-lg">
+        <div class="ui-glass pointer-events-auto flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs">
             <slot />
             <button v-if="!lasts" type="button" :class="ui.iconButton()" :aria-label="t(`ui.action.dismiss`)" @click="emit(`dismiss`)">
                 <Icon name="times" class="text-3xs" />

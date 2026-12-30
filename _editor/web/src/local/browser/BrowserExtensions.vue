@@ -140,7 +140,7 @@ const stores = computed(() =>
                 v-for="store in stores"
                 :key="store.url"
                 type="button"
-                class="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-left text-xs text-content transition-colors hover:bg-content/5"
+                :class="ui.menuRow()"
                 @click="leave(() => emit(`go`, store.url))"
             >
                 <Icon name="plus" class="shrink-0 text-2xs text-muted" />

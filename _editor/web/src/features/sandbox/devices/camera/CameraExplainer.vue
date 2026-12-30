@@ -2,7 +2,7 @@
 import { Icon, InfoHint, toneDot } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { LANE } from "../../../../components/explainerAtoms";
+import { FIGURE, LANE } from "../../../../components/explainerAtoms";
 
 // The (i) beside a computer's Camera: when this sandbox sees through it, drawn as a stretch of time rather than told.
 // Three ways to open a camera, each on its own lane (a preview for as long as it runs, a snapshot for an instant, a
@@ -35,7 +35,7 @@ const BAR = `absolute inset-y-0 rounded-full`;
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`sandbox.deviceCamera.explainer.title`) }}</p>
 
-            <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE">
                 <div class="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
                     <!-- The computer's side: lit wherever anything below reads the camera. -->
                     <span class="flex min-w-0 items-center gap-1 text-2xs text-content">

@@ -50,7 +50,7 @@ onUnmounted(() => {
         <div ref="content" :class="{ 'p-6': ownShadow }">
             <div
                 class="flex flex-col gap-4 p-5"
-                :class="{ 'rounded-lg border border-line bg-canvas shadow-lg': ownShadow }"
+                :class="{ 'ui-panel bg-canvas': ownShadow }"
                 role="alertdialog"
                 aria-modal="true"
                 :aria-label="view.title"

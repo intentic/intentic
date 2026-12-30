@@ -2,7 +2,7 @@
      slice as the connections themselves. -->
 <script setup lang="ts">
 import type { CapabilityCatalogEntry } from "@intentic/capability-catalog";
-import { Button, FilterBar, Section, toneTint, ui, useDevice } from "@intentic/ui";
+import { Button, FilterBar, Section, ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import CatalogGrid from "../../../components/catalog/CatalogGrid.vue";
@@ -40,7 +40,7 @@ const filterable = computed(
 <template>
     <div class="flex min-h-0 flex-1 flex-col gap-3">
         <!-- Offered as one action rather than badges to hunt for, above the filter since it's not one. -->
-        <div v-if="walkCount > 0" :class="toneTint(`info`, `soft`, `flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3`)">
+        <div v-if="walkCount > 0" :class="ui.region({ tone: `info`, size: `lg` }, `flex flex-wrap items-center gap-3`)">
             <Icon name="sparkles" class="text-info" />
             <div class="min-w-0 flex-1">
                 <div class="text-sm text-content">

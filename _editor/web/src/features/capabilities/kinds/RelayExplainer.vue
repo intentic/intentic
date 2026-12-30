@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Icon, InfoHint, toneDot, toneInk } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { ARROW, BOX, BOX_FADED, LANE } from "../../../components/explainerAtoms";
+import { ARROW, BOX, BOX_FADED, FIGURE, LANE } from "../../../components/explainerAtoms";
 
 // The (i) beside a connector's "Background process": what the gateway under it is for, drawn rather than told. A relay
 // connector (Discord, email) keeps one process running that hears the service and hands each event to the agent
@@ -22,7 +22,7 @@ const EVENT = `grid size-4 shrink-0 place-items-center rounded-sm border border-
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`capabilities.capabilities.relayExplainer.title`) }}</p>
 
-            <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE">
                 <!-- Running: the connection's events cross the process to the agent. -->
                 <span :class="LANE">{{ t(`capabilities.capabilities.relayExplainer.whileRunning`) }}</span>
                 <div class="flex min-w-0 flex-wrap items-center gap-1">

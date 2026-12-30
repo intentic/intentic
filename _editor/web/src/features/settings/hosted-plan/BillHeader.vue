@@ -5,7 +5,7 @@
      A comped account is told it pays nothing, and an account that pays for nothing says so instead of a figure. -->
 <script setup lang="ts">
 import type { HostedPlanState } from "@intentic/api-contract";
-import { Button, toneFill } from "@intentic/ui";
+import { Button, Notice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { formatDayShort, RECOVERABLE } from "../../../models/hosted-plan/hostedHours";
@@ -68,25 +68,21 @@ const nextLine = computed(() => {
         </div>
 
         <!-- What is true of the subscription now, each with its one fix. -->
-        <div v-if="lapsed" class="flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2" :class="toneFill(`warning`, `strong`)">
-            <p class="text-xs text-content">{{ t(`settings.plans.bill.paymentFailed`) }}</p>
-            <Button size="small" tier="accent" :label="t(`settings.plans.bill.updateCard`)" :loading="working" @click="emit(`portal`)" />
-        </div>
-        <div v-else-if="cancelling" class="flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2" :class="toneFill(`warning`, `strong`)">
-            <p class="text-xs text-content">{{ t(`settings.plans.bill.ending`, { date }) }}</p>
-            <Button size="small" tier="loud" :label="t(`settings.plans.bill.resume`)" :loading="working" @click="emit(`portal`)" />
-        </div>
-        <p v-else-if="activating" class="flex items-center gap-2 rounded-lg px-3 py-2 text-xs text-content" :class="toneFill(`info`, `strong`)">
-            <Icon name="spinner" spin class="text-info" />
-            {{ t(`settings.settingsBilling.paymentReceivedActivatingPlan`) }}
-        </p>
-        <div v-if="away" class="flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2" :class="toneFill(`info`, `strong`)">
-            <p class="flex min-w-0 items-center gap-2 text-xs text-content">
-                <Icon name="spinner" spin class="shrink-0 text-info" />
-                {{ away === `checkout` ? t(`settings.settingsBilling.checkoutOpenInBrowser`) : t(`settings.settingsBilling.stripeOpenInBrowser`) }} ·
-                {{ away === `checkout` ? t(`settings.settingsBilling.finishPayingThereNothing`) : t(`settings.settingsBilling.whateverChangeThereShows`) }}
-            </p>
-            <Button v-if="away === `checkout`" size="small" tier="quiet" :label="t(`settings.settingsBilling.didntPayAfterAll`)" @click="emit(`drop`)" />
-        </div>
+        <Notice v-if="lapsed" tone="warning">
+            {{ t(`settings.plans.bill.paymentFailed`) }}
+            <template #actions><Button size="small" tier="accent" :label="t(`settings.plans.bill.updateCard`)" :loading="working" @click="emit(`portal`)" /></template>
+        </Notice>
+        <Notice v-else-if="cancelling" tone="warning">
+            {{ t(`settings.plans.bill.ending`, { date }) }}
+            <template #actions><Button size="small" tier="loud" :label="t(`settings.plans.bill.resume`)" :loading="working" @click="emit(`portal`)" /></template>
+        </Notice>
+        <Notice v-else-if="activating" tone="info" icon="spinner">{{ t(`settings.settingsBilling.paymentReceivedActivatingPlan`) }}</Notice>
+        <Notice v-if="away" tone="info" icon="spinner">
+            {{ away === `checkout` ? t(`settings.settingsBilling.checkoutOpenInBrowser`) : t(`settings.settingsBilling.stripeOpenInBrowser`) }} ·
+            {{ away === `checkout` ? t(`settings.settingsBilling.finishPayingThereNothing`) : t(`settings.settingsBilling.whateverChangeThereShows`) }}
+            <template v-if="away === `checkout`" #actions>
+                <Button size="small" tier="quiet" :label="t(`settings.settingsBilling.didntPayAfterAll`)" @click="emit(`drop`)" />
+            </template>
+        </Notice>
     </section>
 </template>

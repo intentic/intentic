@@ -52,7 +52,7 @@ const running = computed(() => steps.value.find((entry) => entry.state === `runn
 
 <template>
     <!-- Not a live region as a whole: the clock would be read out every second. The step is, below, once per step. -->
-    <section class="flex flex-col gap-2.5 rounded-2xl bg-card px-4 py-3 shadow-sm" data-harness-strip data-harness-progress :data-step="step">
+    <section class="ui-card flex flex-col gap-2.5 px-4 py-3" data-harness-strip data-harness-progress :data-step="step">
         <div class="flex items-center gap-2">
             <ProviderLogo :provider="harness.id" class="shrink-0 text-sm text-content" />
             <span class="min-w-0 flex-1 truncate text-xs font-medium text-content">{{ harness.label }}</span>

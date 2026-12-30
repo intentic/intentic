@@ -4,7 +4,7 @@ import Button from "../primitives/Button.vue";
 import type { ButtonTone } from "../primitives/button.js";
 import type { IconName } from "../../icons/iconSets.js";
 import { useT } from "../../i18n/index.js";
-import { toneWash } from "../../lib/tone.js";
+import { ui } from "../../lib/ui.js";
 import Icon from "../primitives/Icon.vue";
 import Modal from "./Modal.vue";
 import { provide } from "vue";
@@ -86,7 +86,7 @@ const NAMED = 5;
         @hide="emit(`hide`)"
     >
         <template v-if="headerIcon !== undefined" #icon>
-            <span :class="toneWash(destructive ? `danger` : `primary`, `grid size-9 place-items-center rounded-full`)">
+            <span :class="ui.disc({ size: `lg`, tone: destructive ? `danger` : `primary` })">
                 <Icon :name="headerIcon" />
             </span>
         </template>

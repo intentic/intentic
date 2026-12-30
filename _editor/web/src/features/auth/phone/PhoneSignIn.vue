@@ -2,7 +2,7 @@
      this screen follows by itself (phoneSignIn.ts). Drawn as PhoneConnectDialog draws a pairing: the code, and the steps
      as glyphs beside it. -->
 <script setup lang="ts">
-import { Button } from "@intentic/ui";
+import { Button, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import type { IconName } from "@intentic/ui/icons";
 import { computed } from "vue";
@@ -51,7 +51,7 @@ const steps = computed<readonly { readonly icon: IconName; readonly label: strin
 
         <ol class="flex min-w-0 flex-1 flex-col gap-2.5">
             <li v-for="step in steps" :key="step.icon" class="flex items-center gap-3">
-                <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent/12 text-accent"><Icon :name="step.icon" /></span>
+                <span :class="ui.disc({ tone: `primary`, size: `lg` })"><Icon :name="step.icon" /></span>
                 <span class="min-w-0 text-sm leading-snug text-content">{{ step.label }}</span>
             </li>
         </ol>

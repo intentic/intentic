@@ -25,7 +25,7 @@ const answer = (accept: boolean): void => emit(`answer`, accept, dialog.kind ===
 
 <template>
     <div class="absolute inset-0 z-20 flex items-start justify-center bg-canvas/40 p-6">
-        <div class="flex w-full max-w-md flex-col gap-3 rounded-lg border border-line bg-card p-4 shadow-lg">
+        <div class="ui-panel flex w-full max-w-md flex-col gap-3 p-4">
             <div class="text-xs font-medium text-content">
                 {{ dialog.kind === `beforeunload` ? t(`browsers.browsers.leavePage`) : t(`browsers.browsers.pageSays`) }}
             </div>

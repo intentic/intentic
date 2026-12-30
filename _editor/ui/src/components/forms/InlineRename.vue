@@ -7,7 +7,6 @@ import Icon from "../primitives/Icon.vue";
 import { createInlineRename } from "../../composables/inlineRename.js";
 import { useT } from "../../i18n/index.js";
 import { placeAnchored } from "../../lib/anchorPlacement.js";
-import { toneRim } from "../../lib/tone.js";
 import { ui } from "../../lib/ui.js";
 
 const t = useT();
@@ -218,20 +217,13 @@ defineExpose({ begin: (): void => rename.begin() });
             </button>
         </template>
 
-        <!-- Floats: a failure that pushed the page down would move the very thing being renamed. The danger rim, on an
-             opaque card rather than the tint's own fill, since it lies over whatever is under the field. -->
+        <!-- Floats: a failure that pushed the page down would move the very thing being renamed. -->
         <Teleport v-if="rename.error !== undefined && field" :to="field.ownerDocument.body">
             <span
                 ref="chip"
                 role="alert"
                 :style="at"
-                :class="
-                    toneRim(
-                        `danger`,
-                        `strong`,
-                        `fixed z-30 max-w-64 rounded-md border bg-card px-2 py-1 text-2xs font-normal leading-snug text-danger shadow-md`,
-                    )
-                "
+                class="ui-panel fixed z-30 max-w-64 px-2 py-1 text-2xs font-normal leading-snug text-danger"
                 >{{ rename.error }}</span
             >
         </Teleport>

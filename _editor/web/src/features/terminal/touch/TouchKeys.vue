@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useT } from "@intentic/ui/i18n";
-import { heldKey } from "../../../components/heldKey";
+import { heldKey, heldKeyLook } from "../../../components/heldKey";
 import { arrowFor, type TouchKey, useTouchKeys } from "./useTouchKeys";
 
 // The keys a phone's keyboard has not got, along the terminal's foot. Pressed on the way up, so a swipe along the row
@@ -36,10 +36,8 @@ const giveBack = (event: FocusEvent): void => {
     }
 };
 
-// 44px high at the screen's bottom edge, where aim is worst, and narrow enough that the eighth, the last arrow, is in
-// sight on a small phone with the ninth looking in from the edge.
-const KEY = `inline-flex h-11 min-w-[calc((100vw-2.5rem)/8.6)] shrink-0 select-none items-center justify-center rounded-md border px-1 text-xs font-medium active:bg-overlay`;
-const PLAIN = `border-line bg-canvas text-content`;
+// Narrow enough that the eighth, the last arrow, is in sight on a small phone with the ninth looking in from the edge.
+const WIDTH = `min-w-[calc((100vw-2.5rem)/8.6)] px-1`;
 </script>
 
 <template>
@@ -49,12 +47,12 @@ const PLAIN = `border-line bg-canvas text-content`;
         @contextmenu.prevent
         @focusin="giveBack"
     >
-        <button type="button" :class="[KEY, PLAIN]" :aria-label="KEYS.interrupt.name" @click="press(KEYS.interrupt)">
+        <button type="button" :class="heldKeyLook(WIDTH)" :aria-label="KEYS.interrupt.name" @click="press(KEYS.interrupt)">
             {{ KEYS.interrupt.label }}
         </button>
         <button
             type="button"
-            :class="[KEY, ctrlArmed ? 'border-primary-500/60 bg-primary-500/16 text-accent' : PLAIN]"
+            :class="heldKeyLook(WIDTH, ctrlArmed)"
             :aria-pressed="ctrlArmed"
             @click="armCtrl"
         >
@@ -64,7 +62,7 @@ const PLAIN = `border-line bg-canvas text-content`;
             v-for="key in KEYS.rest"
             :key="key.label"
             type="button"
-            :class="[KEY, PLAIN]"
+            :class="heldKeyLook(WIDTH)"
             @pointerdown="hold(key)"
             @pointercancel="release"
             @pointerleave="release"

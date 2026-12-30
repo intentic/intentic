@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Avatar, Button, Icon, SandboxLogo, type Tip, toneDot, ui } from "@intentic/ui";
+import { Avatar, Button, Icon, SandboxLogo, type Tip, ui } from "@intentic/ui";
 import type { IconName } from "@intentic/ui/icons";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -173,12 +173,11 @@ const frame = computed(() => {
                     <Icon name="key" />
                 </span>
                 <!-- The read's words are on the card's second line already; the dot only colours them. -->
-                <span v-if="readTone !== undefined" class="size-1.5 shrink-0 rounded-full" :class="toneDot(readTone)" />
+                <span v-if="readTone !== undefined" :class="ui.dot({ tone: readTone })" />
                 <span
                     v-else-if="machine?.online !== undefined"
                     v-tooltip.top="machine.online ? t(`settings.accessMap.connected`) : t(`settings.accessMap.notConnected`)"
-                    class="size-1.5 shrink-0 rounded-full"
-                    :class="machine.online ? toneDot(`success`) : toneDot(`neutral`)"
+                    :class="ui.dot({ tone: machine.online ? `success` : `neutral` })"
                 />
             </span>
 

@@ -3,7 +3,7 @@
      it sits in used to say this in four sentences nobody read. The phone app draws the same one (AwayFigure.kt). -->
 <script setup lang="ts">
 import type { NightQuestions } from "@intentic/sandbox-contract/schemas/when-away";
-import { Icon, type IconName, toneWash } from "@intentic/ui";
+import { Icon, type IconName, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { ARROW } from "../../../components/explainerAtoms";
@@ -26,7 +26,6 @@ const paths = computed((): readonly Path[] => [
     { id: `permissions`, asks: `shield`, what: t(`agents.boardAway.permissions`), you: true, then: t(`agents.boardAway.waitForYou`) },
 ]);
 
-const WHO = `flex size-9 items-center justify-center rounded-full`;
 </script>
 
 <template>
@@ -35,7 +34,7 @@ const WHO = `flex size-9 items-center justify-center rounded-full`;
             <span class="flex items-center gap-2" aria-hidden="true">
                 <Icon :name="path.asks" class="text-lg text-muted" />
                 <Icon name="arrow-right" :class="ARROW" />
-                <span :class="path.you ? toneWash(`warning`, WHO) : [WHO, `bg-content/8 text-content`]">
+                <span :class="ui.disc({ size: `lg`, tone: path.you ? `warning` : `neutral` })">
                     <Icon :name="path.you ? `user` : `robot`" class="text-base" />
                 </span>
             </span>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TranscriptChildNews } from "@intentic/sandbox-contract/events/transcript";
-import { Button, toneDot } from "@intentic/ui";
+import { Button, ui } from "@intentic/ui";
 import { formatClock } from "@intentic/ui/format";
 import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
@@ -100,13 +100,13 @@ const openFix = (): void => {
             <li v-for="line in lines" :key="line.row.id" class="min-w-0" data-notice-news-line>
                 <button
                     type="button"
-                    class="group/line flex min-h-6 w-full min-w-0 items-center gap-2.5 rounded-md px-1.5 text-left text-2xs hover:bg-overlay/60"
+                    :class="ui.menuRow({}, `group/line min-h-6 gap-2.5 px-1.5 py-0 text-2xs`)"
                     :aria-expanded="open === line.row.id"
                     @click="toggle(line)"
                 >
                     <!-- On the name's line: in a narrow column, where the word wraps under it, the top line's middle. -->
                     <span class="flex h-5 w-4 shrink-0 items-center justify-center self-start @md:h-4 @md:self-center" aria-hidden="true">
-                        <span v-if="!block.sentence" :class="toneDot(newsTone(line.news), `size-1.5 rounded-full`)" />
+                        <span v-if="!block.sentence" :class="ui.dot({ tone: newsTone(line.news) })" />
                     </span>
                     <!-- Name and word share a line in a wide column; in a narrow one the word goes under the name, on its
                          edge, rather than both being cut to a few letters. -->

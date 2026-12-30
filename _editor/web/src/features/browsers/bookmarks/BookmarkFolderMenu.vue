@@ -3,7 +3,7 @@
      or in a new tab of the person's own with Ctrl, ⌘ or the middle button. -->
 <script setup lang="ts">
 import type { BookmarkNode } from "@intentic/sandbox-contract/schemas/bookmarks";
-import { Icon } from "@intentic/ui";
+import { Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { childrenOf, wantsNewTab } from "./bookmarkTree";
@@ -39,7 +39,7 @@ const pick = (node: BookmarkNode, event: MouseEvent): void => {
             v-if="trail.length > 0"
             type="button"
             role="menuitem"
-            class="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-muted transition-colors hover:bg-content/5"
+            :class="ui.menuRow({ tone: `muted` })"
             @click="trail = trail.slice(0, -1)"
         >
             <Icon name="arrow-left" class="shrink-0 text-2xs" />
@@ -51,7 +51,7 @@ const pick = (node: BookmarkNode, event: MouseEvent): void => {
             type="button"
             role="menuitem"
             :title="node.url"
-            class="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-content transition-colors hover:bg-content/5"
+            :class="ui.menuRow()"
             @click="pick(node, $event)"
             @auxclick="pick(node, $event)"
         >

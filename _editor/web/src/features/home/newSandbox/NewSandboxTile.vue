@@ -6,7 +6,7 @@
      in the chat's place, or the dialog again for a press the platform refused. -->
 <script setup lang="ts">
 import type { ViewBadge } from "@intentic/extension-api";
-import { SandboxLogo } from "@intentic/ui";
+import { Meter, SandboxLogo } from "@intentic/ui";
 import type { TipRow } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -73,13 +73,8 @@ const show = (): void => {
             <SandboxLogo :image="null" :name="name" class="rounded-md" />
         </span>
         <ViewBadgeChip :badge="corner" class="icon-rail-mark absolute right-0.5 top-0.5" />
-        <span
-            v-if="share !== undefined"
-            class="pointer-events-none absolute inset-x-1.5 bottom-1 h-1 overflow-hidden rounded-full bg-content/15"
-            aria-hidden="true"
-            data-new-sandbox-bar
-        >
-            <span class="block h-full rounded-full bg-link transition-[width] duration-500 ease-out" :style="{ width: `${Math.max(share * 100, 6)}%` }"></span>
+        <span v-if="share !== undefined" class="pointer-events-none absolute inset-x-1.5 bottom-1" data-new-sandbox-bar>
+            <Meter :value="Math.max(share, 0.06)" />
         </span>
         <TileMark v-else-if="turning" name="spinner" spin :class="[RUNNING_MARK_CLASS, `icon-rail-mark absolute bottom-0.5 right-0.5`]" />
     </button>

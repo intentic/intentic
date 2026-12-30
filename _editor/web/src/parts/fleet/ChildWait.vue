@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { SubagentWait } from "@intentic/sandbox-contract/schemas/subagent-wait";
-import { formatWhen, Icon, type IconName, Meter } from "@intentic/ui";
+import { formatWhen, Icon, type IconName, Meter, ui } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { formatBinaryBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -11,7 +11,7 @@ import { subagentTitle } from "../../models/fleet/board/childFold";
 import { waitAccountName, waitLeft, waitLine } from "../../models/fleet/launches/childWait";
 import { useSubagentRoster } from "../../models/fleet/subagentRoster";
 import { useAgents } from "../../models/fleet/useAgents";
-import { meterFill, meterTint, meterTrack, usageTone } from "../../models/providers/usage/usageStatus";
+import AllowanceMeter from "../providers/AllowanceMeter.vue";
 
 // WHY A SUBAGENT HAS NOT STARTED, DRAWN: one short line saying what it starts on, and under it the one picture of that
 // reason: each account's meter as every allowance in the app is drawn, with what holds it back in the warning ink; the
@@ -88,7 +88,7 @@ const MOST_PIPS = 12;
             </span>
             <span v-if="seats !== undefined" class="flex items-center gap-1.5 text-subtle tabular-nums">
                 <span v-if="seats.most <= MOST_PIPS" class="flex items-center gap-1" aria-hidden="true">
-                    <span v-for="seat in seats.most" :key="seat" class="size-1.5 rounded-full" :class="seat <= seats.running ? `bg-warning` : `bg-content/15`" />
+                    <span v-for="seat in seats.most" :key="seat" :class="ui.dot({ tone: seat <= seats.running ? `warning` : `neutral` })" />
                 </span>
                 {{ seats.running }}/{{ seats.most }}
             </span>
@@ -102,13 +102,7 @@ const MOST_PIPS = 12;
                 <span class="min-w-0 flex-1 truncate" v-tooltip.top.overflow="account.name">{{ account.name }}</span>
                 <span class="flex w-8 shrink-0 items-center gap-2 @xs:w-24">
                     <template v-if="account.spent !== undefined">
-                        <span class="hidden h-1 flex-1 overflow-hidden @xs:block rounded-full" :class="meterTrack(account.spent)" aria-hidden="true">
-                            <span
-                                class="ui-meter-fill block h-full rounded-full"
-                                :class="account.full ? `text-subtle` : usageTone(account.spent)"
-                                :style="{ width: `${meterFill(account.spent)}%`, ...(account.full ? {} : meterTint(account.spent)) }"
-                            />
-                        </span>
+                        <AllowanceMeter :spent="account.spent" thin :quiet="account.full" class="flex-1 @max-xs:hidden" />
                         <span class="w-8 text-right" :class="account.full ? `` : `text-content`">{{ account.left }}%</span>
                     </template>
                 </span>

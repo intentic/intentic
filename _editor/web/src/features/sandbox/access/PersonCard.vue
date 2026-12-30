@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Avatar } from "@intentic/ui";
+import { Avatar, ui } from "@intentic/ui";
 import { computed, ref } from "vue";
 import { identityHue } from "../../../lib/identityHue";
 
@@ -61,8 +61,7 @@ const measure = (): void => {
             <Avatar :size="avatar" :name="email" :src="image" :hue="identityHue(email)" />
             <span
                 v-if="dot !== undefined"
-                class="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full ring-2 ring-canvas"
-                :class="dot === `danger` ? `bg-danger` : `bg-info`"
+                :class="ui.dot({ size: `lg`, cut: `canvas`, tone: dot === `danger` ? `danger` : `info` }, `absolute -bottom-0.5 -right-0.5`)"
                 aria-hidden="true"
             />
         </span>

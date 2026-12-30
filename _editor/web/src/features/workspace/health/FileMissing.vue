@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { artifactPathOf } from "@intentic/sandbox-contract/text/files/artifacts-dir";
-import { Button, EmptyState, Icon } from "@intentic/ui";
+import { Button, EmptyState, Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { basename, parentDir } from "@intentic/ui/path";
 import { computed, ref, watch } from "vue";
@@ -80,7 +80,7 @@ const suggestions = computed(() => (nearby ?? asked.value ?? []).filter((path) =
                 v-for="path in suggestions"
                 :key="path"
                 type="button"
-                class="flex min-w-0 items-baseline gap-2 rounded-md px-2 py-1 text-left text-xs hover:bg-overlay focus-visible:bg-overlay"
+                :class="ui.menuRow(`items-baseline`)"
                 :title="path"
                 @click="emit(`pick`, path)"
             >

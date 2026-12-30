@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Icon, StatusBadge, timeAgo, toneWash, ui } from "@intentic/ui";
+import { Button, Icon, StatusBadge, timeAgo, ui } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { quoteOf } from "@intentic/sandbox-contract/schemas/agent-search";
 import type { AutomationApproval } from "@intentic/sandbox-contract/schemas/automations";
@@ -76,8 +76,7 @@ const autoRunLabel = computed(() => {
         <template v-if="fit === `tile`">
             <span
                 v-tooltip.right="`${title} · ${t(`agents.heldWakeCard.held`)}`"
-                class="flex h-7 w-7 items-center justify-center rounded-full"
-                :class="toneWash(`warning`)"
+                :class="ui.disc({ size: `md`, tone: `warning` })"
             >
                 <Icon name="pause" class="text-xs" />
             </span>

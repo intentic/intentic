@@ -2,7 +2,7 @@
 import type { SandboxSummary } from "@intentic/api-contract";
 import { sandboxSubdomain } from "@intentic/sandbox-contract/ids/hostnames";
 import { oneLinerFits } from "@intentic/constants";
-import { Button, type CommandOs, Meter, Modal, Notice, toneInk } from "@intentic/ui";
+import { Button, Checkbox, type CommandOs, Meter, Modal, Notice, toneInk } from "@intentic/ui";
 import { type NoticeModel, useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, ref, watch } from "vue";
@@ -360,8 +360,7 @@ const confirmLabel = computed(() => {
                              is named, and its note says what each state of the box means there, so the consequence is
                              read beside the choice that makes it. -->
                         <label v-if="cleanupDoor !== undefined" class="flex cursor-pointer items-start gap-2.5">
-                            <!-- Same plain box the extension cards use; the kit has no checkbox component, on purpose. -->
-                            <input v-model="alsoDeleteThere" type="checkbox" class="mt-1 shrink-0" />
+                            <Checkbox v-model="alsoDeleteThere" binary size="small" class="mt-0.5 shrink-0" />
                             <span class="flex min-w-0 flex-col">
                                 <span class="text-content">
                                     {{ t(`sandbox.removeAsk.alsoDelete`) }} <span class="font-medium">{{ cleanupDoor.machineLabel }}</span>

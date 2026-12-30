@@ -1,6 +1,6 @@
 <!-- A call the two had, or one nobody took, as a line of their conversation: on its caller's side, with the way to call again where nobody talked. -->
 <script setup lang="ts">
-import { Icon, tonePlate, ui } from "@intentic/ui";
+import { Icon, ui } from "@intentic/ui";
 import { formatClock, formatDateTime } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -17,7 +17,7 @@ const callable = computed(() => told.value.again && served.value && current.valu
 
 <template>
     <div class="flex min-h-7 items-center gap-3 text-xs" :class="entry.direction === `out` ? `flex-row-reverse` : ``" :data-call-log="entry.log.outcome">
-        <span class="flex size-7 shrink-0 items-center justify-center rounded-full" :class="told.missed ? tonePlate(`danger`) : `bg-content/6 text-muted`">
+        <span :class="ui.disc({ size: `md`, tone: told.missed ? `danger` : `neutral`, solid: told.missed })">
             <Icon :name="entry.log.video ? `video` : `phone`" class="text-xs" />
         </span>
         <p class="flex min-w-0 items-baseline gap-2">

@@ -133,7 +133,7 @@ const shortcut = computed(() => commandShortcut(`alerts.goTo`));
     <button
         v-if="front && clock && folded"
         type="button"
-        class="flex w-full cursor-pointer items-center gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-overlay"
+        class="ui-row-select flex w-full items-center gap-2.5 px-3 py-2.5 text-left"
         aria-expanded="false"
         :aria-label="t(`alerts.card.unfold`)"
         @click="fold(false)"

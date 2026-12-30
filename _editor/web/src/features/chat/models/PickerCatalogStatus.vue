@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { RouterLink } from "vue-router";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
@@ -28,14 +29,14 @@ const harnessBlocked = computed(() => {
     <ComputerLaneStatus v-if="harnessBlocked !== undefined" :harness="harnessBlocked" />
     <template v-else-if="!computer && provider !== undefined && !withheld && hasSignIn(provider) && !providerReady(provider)">
         <p v-if="rowCount > 0" class="px-3 py-1.5 text-2xs text-subtle">{{ t(`chat.modelPicker.connectToCheckModels`) }}</p>
-        <RouterLink v-else :to="modelsPath({ provider })" class="block px-3 py-1.5 text-2xs text-link hover:underline" @click="emit(`navigate`, $event)">
+        <RouterLink v-else :to="modelsPath({ provider })" :class="ui.textButton({ size: `xs`, inline: true }, `block px-3 py-1.5`)" @click="emit(`navigate`, $event)">
             {{ t(`chat.modelPicker.connectToDiscoverModels`) }}
         </RouterLink>
     </template>
     <template v-else-if="rowCount === 0">
         <div v-if="state === `error`" class="flex items-center gap-2 px-3 py-1.5 text-2xs text-danger">
             <span>{{ t(`chat.modelPicker.couldntLoadModels`) }}</span>
-            <button type="button" class="text-link hover:underline" @click="emit(`retry`)">{{ t(`ui.action.retry`) }}</button>
+            <button type="button" :class="ui.textButton({ inline: true })" @click="emit(`retry`)">{{ t(`ui.action.retry`) }}</button>
         </div>
         <div v-else-if="state === `loaded`" class="px-3 py-1.5 text-2xs text-subtle">{{ t(`chat.modelPicker.noModelsDiscovered`) }}</div>
         <div v-else class="flex items-center gap-2 px-3 py-1.5 text-2xs text-subtle">

@@ -179,7 +179,7 @@ const press = (entry: Notification, action: NotificationAction): void | Promise<
                 class="pointer-events-auto max-w-full"
                 :class="[
                     widthOf(entry),
-                    drawsItself(entry) ? `ui-anchored-surface rounded-xl` : `rounded-lg border border-line-strong bg-card p-3 shadow-lg max-md:p-3.5`,
+                    drawsItself(entry) ? `ui-anchored-surface rounded-xl` : `ui-panel p-3 max-md:p-3.5`,
                     dismissing(entry) !== undefined && `touch-pan-y`,
                 ]"
                 :role="ROLE[entry.kind]"

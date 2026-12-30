@@ -6,6 +6,10 @@ import { toneTint } from "@intentic/ui";
 
 /** The diagram's own ground inside the card, so its boxes read as one figure rather than as more of the card. */
 export const FIGURE = `m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3`;
+/** The same ground for a figure that states its own gaps, or none (steps joined by a line). */
+export const FIGURE_LOOSE = `m-0 flex flex-col rounded-lg border border-line-subtle bg-canvas/60 p-3`;
+/** The glyph that leads a line of a figure, on its own small plate. */
+export const GLYPH = `grid size-5 shrink-0 place-items-center rounded-md border border-line-subtle bg-card text-2xs text-muted`;
 /** A thing in a diagram: a step, a file, a machine. */
 export const BOX = `inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-line bg-card px-1.5 py-0.5 text-2xs text-content`;
 /** The same box, for the step a mechanism removes or makes cheaper. */

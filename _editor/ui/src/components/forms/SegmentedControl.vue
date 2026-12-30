@@ -364,7 +364,7 @@ const optionClass = (active: boolean): string => (variant === `underline` ? unde
             this option to the marks it filters to.
          --><span
                 v-else-if="option.hue !== undefined"
-                class="mr-1.5 h-1.5 w-1.5 shrink-0 self-center rounded-full"
+                :class="ui.dot(`mr-1.5 self-center`)"
                 :style="{ backgroundColor: `hsl(${option.hue} 55% 52%)` }"
             /><!--
             -->{{ option.label }}<span v-if="option.detail !== undefined" class="max-w-48 truncate whitespace-pre font-normal text-subtle tabular-nums">{{ ` ${option.detail}` }}</span

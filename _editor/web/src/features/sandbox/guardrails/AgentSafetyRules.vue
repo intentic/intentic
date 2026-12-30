@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import { COMMAND_RULE_CATALOG, type CommandRuleTier } from "@intentic/sandbox-contract/policy/safety-policy";
 import type { CommandLocus } from "@intentic/sandbox-contract/schemas/command-admission";
 import RuleCommand from "../../../components/RuleCommand.vue";
@@ -73,8 +74,7 @@ const rowTitle = (label: string) => label.charAt(0).toUpperCase() + label.slice(
                         v-for="pattern in rule.patterns"
                         :key="pattern.code"
                         v-tooltip.top="pattern.qualifier === undefined ? undefined : qualifierWords(pattern.qualifier)"
-                        class="inline-flex max-w-full items-center rounded bg-overlay px-1.5 py-0.5 text-2xs font-normal"
-                        :class="pattern.qualifier !== undefined ? `cursor-help` : undefined"
+                        :class="ui.token({ words: true }, `inline-flex max-w-full items-center`, pattern.qualifier !== undefined ? `cursor-help` : undefined)"
                     >
                         <RuleCommand :command="pattern.code" />
                     </span>

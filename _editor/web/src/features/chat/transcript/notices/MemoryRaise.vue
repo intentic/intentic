@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { SandboxResourcesDialog } from "@intentic/ui";
+import { SandboxResourcesDialog, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { engineMemoryGib, type ResourcesForm } from "@intentic/ui/sandbox-resources";
 import { computed, ref } from "vue";
@@ -40,7 +40,7 @@ const apply = async (resources: ResourcesForm): Promise<void> => {
         <span aria-hidden="true">·</span>
         <button
             type="button"
-            class="touch-target shrink-0 font-medium text-link hover:underline disabled:cursor-default disabled:text-subtle disabled:hover:no-underline"
+            :class="ui.textButton({ inline: true }, `shrink-0 font-medium`)"
             :disabled="selfResources.applying.value"
             v-tooltip.top="{ title: t(`chat.chatHeld.noRestart`), note: t(`chat.chatHeld.messageWaits`) }"
             @click="resizing = true"

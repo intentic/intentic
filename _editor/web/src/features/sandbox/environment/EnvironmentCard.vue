@@ -355,7 +355,7 @@ useStepLanding(REBUILD_ANCHOR, rebuildStep);
                         <template v-if="route === `checkout`" #default>
                             <RouterLink
                                 :to="here(page.sandboxSettings(undefined, { hash: settingHash(`overview-rebuild`) }))"
-                                class="text-xs font-medium text-link hover:underline"
+                                :class="ui.textButton({ flush: true }, `font-medium`)"
                                 data-executor="checkout"
                                 >{{ t(`sandbox.environmentCard.goToRebuild`) }}</RouterLink
                             >

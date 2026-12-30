@@ -48,7 +48,7 @@ const pressAttrs = () => {
     <component
         :is="$slots[`control`] ? `div` : to === undefined ? `button` : RouterLink"
         v-bind="$slots[`control`] ? {} : { ...(to === undefined ? { type: `button` } : { to }), ...pressAttrs() }"
-        class="flex h-full w-full items-stretch overflow-hidden rounded-lg bg-card text-left shadow-sm transition-colors hover:bg-overlay"
+        class="ui-card ui-card-press flex h-full w-full items-stretch overflow-hidden text-left p-0"
         :class="$attrs.class"
         :style="$attrs.style"
     >

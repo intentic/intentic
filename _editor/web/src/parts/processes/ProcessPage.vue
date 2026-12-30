@@ -12,7 +12,7 @@
      had about its run rather than falling to nothing under the reader. A page whose run it never saw end says so plainly,
      with the way back. -->
 <script setup lang="ts">
-import { Button, Meter, Page, SandboxLogo, SectionHeader, toneDot, tonePlate, toneTint, useCopied } from "@intentic/ui";
+import { Button, Meter, Page, SandboxLogo, SectionHeader, toneDot, ui, useCopied } from "@intentic/ui";
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, shallowRef, watch } from "vue";
@@ -131,13 +131,13 @@ const press = (act: ProcessAction): void => emit(`act`, act, undefined, report.v
                                 :class="
                                     toneDot(
                                         `success`,
-                                        `pointer-events-none absolute -bottom-2 -right-2 hidden size-9 rounded-full motion-safe:block motion-safe:animate-[ui-beacon-ping_1100ms_cubic-bezier(0,0,0.2,1)_380ms_1_both]`,
+                                        `pointer-events-none absolute -bottom-2 -right-2 hidden size-10 rounded-full motion-safe:block motion-safe:animate-[ui-beacon-ping_1100ms_cubic-bezier(0,0,0.2,1)_380ms_1_both]`,
                                     )
                                 "
                                 aria-hidden="true"
                             ></span>
                             <span
-                                :class="tonePlate(`success`, `absolute -bottom-2 -right-2 flex size-9 items-center justify-center rounded-full text-base ring-4 ring-canvas`)"
+                                :class="ui.disc({ size: `xl`, tone: `success`, solid: true }, `absolute -bottom-2 -right-2 ring-4 ring-canvas`)"
                                 data-process-done-mark
                             >
                                 <Icon name="check" class="motion-safe:animate-[ui-check-in_360ms_cubic-bezier(0.2,0.9,0.3,1.25)_220ms_both]" aria-hidden="true" />
@@ -183,7 +183,7 @@ const press = (act: ProcessAction): void => emit(`act`, act, undefined, report.v
 
                         <Meter v-if="share !== undefined" :value="share" size="md" :label="tile.title" :valuetext="statusLine" class="w-full" />
 
-                        <div v-if="report.failure" :class="toneTint(`danger`, `soft`, `flex flex-col gap-1 rounded-lg px-4 py-3`)" data-process-failure>
+                        <div v-if="report.failure" :class="ui.region({ tone: `danger`, size: `lg` }, `flex flex-col gap-1`)" data-process-failure>
                             <span class="text-xs font-medium text-danger">{{ t(`processes.page.failedBecause`) }}</span>
                             <p class="whitespace-pre-line text-sm text-content">{{ report.failure }}</p>
                         </div>
@@ -191,7 +191,7 @@ const press = (act: ProcessAction): void => emit(`act`, act, undefined, report.v
                         <div v-if="needs.length > 0" class="flex flex-col gap-2" data-process-needs>
                             <SectionHeader :label="t(`processes.page.needs`)" :heading="2" />
                             <ul class="flex flex-col gap-2">
-                                <li v-for="need in needs" :key="need.id" class="flex flex-col gap-2 rounded-lg bg-card p-3 shadow-sm">
+                                <li v-for="need in needs" :key="need.id" class="ui-card flex flex-col gap-2 p-3">
                                     <div class="flex min-w-0 flex-col gap-0.5">
                                         <span class="text-sm font-medium text-content">{{ need.label }}</span>
                                         <span v-if="need.detail" class="whitespace-pre-line text-xs text-muted" data-process-need-detail>{{ need.detail }}</span>

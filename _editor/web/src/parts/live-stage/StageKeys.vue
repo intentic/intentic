@@ -2,7 +2,7 @@
 import { Icon } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { heldKey } from "../../components/heldKey";
+import { heldKey, heldKeyLook } from "../../components/heldKey";
 import type { ArmedKeys, Modifier, TypedKey } from "../../models/browsers/armedKeys";
 import type { PasteEvent } from "../../models/browsers/inputSink";
 import { pasteHere } from "../../models/browsers/pasteHere";
@@ -65,22 +65,20 @@ const giveBack = (event: FocusEvent): void => {
     }
 };
 
-const KEY = `inline-flex h-11 min-w-10 shrink-0 select-none items-center justify-center rounded-md border px-2 text-xs font-medium active:bg-overlay`;
-const PLAIN = `border-line bg-canvas text-content`;
-const ARMED = `border-primary-500/60 bg-primary-500/16 text-accent`;
+const WIDTH = `min-w-10 px-2`;
 </script>
 
 <template>
     <div class="flex shrink-0 items-center border-t border-line bg-card" @mousedown.prevent @contextmenu.prevent @focusin="giveBack">
         <div class="scrollbar-none flex min-w-0 flex-1 touch-pan-x items-center gap-1 overflow-x-auto overscroll-x-contain px-1.5 py-1">
-            <button type="button" :class="[KEY, armed.on.ctrl ? ARMED : PLAIN]" :aria-pressed="armed.on.ctrl" @click="armed.toggle(`ctrl`)">
+            <button type="button" :class="heldKeyLook(WIDTH, armed.on.ctrl)" :aria-pressed="armed.on.ctrl" @click="armed.toggle(`ctrl`)">
                 {{ modifierName(`ctrl`) }}
             </button>
             <button
                 v-for="key in LINE"
                 :key="key.code"
                 type="button"
-                :class="[KEY, PLAIN]"
+                :class="heldKeyLook(WIDTH)"
                 :aria-label="key.name"
                 @pointerdown="hold(key)"
                 @pointercancel="release"
@@ -89,12 +87,12 @@ const ARMED = `border-primary-500/60 bg-primary-500/16 text-accent`;
             >
                 {{ key.label }}
             </button>
-            <button type="button" :class="[KEY, PLAIN]" @click="pasteNow">{{ t(`browsers.keys.paste`) }}</button>
+            <button type="button" :class="heldKeyLook(WIDTH)" @click="pasteNow">{{ t(`browsers.keys.paste`) }}</button>
             <button
                 v-for="modifier in [`alt`, `shift`] as const"
                 :key="modifier"
                 type="button"
-                :class="[KEY, armed.on[modifier] ? ARMED : PLAIN]"
+                :class="heldKeyLook(WIDTH, armed.on[modifier])"
                 :aria-pressed="armed.on[modifier]"
                 @click="armed.toggle(modifier)"
             >
@@ -104,7 +102,7 @@ const ARMED = `border-primary-500/60 bg-primary-500/16 text-accent`;
                 v-for="key in FAR"
                 :key="key.code"
                 type="button"
-                :class="[KEY, PLAIN]"
+                :class="heldKeyLook(WIDTH)"
                 @pointerdown="hold(key)"
                 @pointercancel="release"
                 @pointerleave="release"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CopyButton } from "@intentic/ui";
+import { CopyButton, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { type FailureFactKey, type FailureRun, failureDetails } from "../../../../models/conversations/transcript/failureDetails";
@@ -33,7 +33,7 @@ const facts = computed(() => details.value.facts.map((fact) => ({ ...fact, label
             class="max-h-32 overflow-auto border-l-2 border-line pl-2.5 break-words whitespace-pre-line text-muted select-text"
         >
             <template v-for="(run, index) in prose" :key="index"
-                ><a v-if="`url` in run" :href="run.url" target="_blank" rel="noopener noreferrer" class="touch-target text-link hover:underline">{{
+                ><a v-if="`url` in run" :href="run.url" target="_blank" rel="noopener noreferrer" :class="ui.textButton({ inline: true })">{{
                     run.label
                 }}</a
                 ><template v-else>{{ run.text }}</template></template
@@ -58,7 +58,7 @@ const facts = computed(() => details.value.facts.map((fact) => ({ ...fact, label
             :href="details.learnMore"
             target="_blank"
             rel="noopener noreferrer"
-            class="touch-target inline-flex items-center gap-1 self-start text-link hover:underline"
+            :class="ui.textButton({ inline: true }, `inline-flex items-center self-start`)"
             >{{ t(`chat.failure.learnMore`) }}<Icon name="external-link" class="text-2xs"
         /></a>
     </div>

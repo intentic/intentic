@@ -6,7 +6,7 @@
      An account with nothing paid yet goes to Stripe's page for this sandbox; everyone else's press is the platform's
      `changePlan`, whose refusal is said here, at the press. The restart itself is drawn where the plan is read. -->
 <script setup lang="ts">
-import { Button, Modal, Notice, toneFill } from "@intentic/ui";
+import { Button, Modal, Notice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useId, watch } from "vue";
 import { formatDayShort } from "../../../models/hosted-plan/hostedHours";
@@ -113,9 +113,7 @@ const choiceId = useId();
                 </template>
             </dl>
 
-            <p v-if="offer.restarts" class="rounded-lg px-3 py-2 text-xs text-content" :class="toneFill(`info`, `strong`)">
-                {{ t(`settings.plans.restartNote`, { name: machine.name }) }}
-            </p>
+            <Notice v-if="offer.restarts" tone="info">{{ t(`settings.plans.restartNote`, { name: machine.name }) }}</Notice>
             <p v-if="offer.price" class="text-xs text-muted" data-plan-price>{{ offer.price }}</p>
 
             <Notice v-if="failure" :of="failure" />

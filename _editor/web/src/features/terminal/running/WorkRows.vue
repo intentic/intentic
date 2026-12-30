@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { SectionHeader, timeAgo } from "@intentic/ui";
+import { SectionHeader, timeAgo, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { KINDS } from "../../../models/terminal/terminalMeta";
@@ -24,14 +24,14 @@ const lastOutput = (row: WorkTerminalRow): string | undefined =>
     row.activityAt > 0 ? t(`terminal.workTerminals.lastOutput`, { ago: timeAgo(row.activityAt, { days: true }) }) : undefined;
 // A finished job's last output is when it ended, since the pane went quiet with it.
 const endedAt = (row: WorkTerminalRow): string | undefined => (row.activityAt > 0 ? timeAgo(row.activityAt, { days: true }) : undefined);
-const ROW = `flex items-center gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-overlay active:bg-overlay pointer-coarse:min-h-12 pointer-coarse:gap-3 pointer-coarse:px-3`;
+const ROW = ui.menuRow({ size: `md` }, `pointer-coarse:gap-3 pointer-coarse:px-3`);
 </script>
 
 <template>
     <SectionHeader v-if="live" :label="t(`shared.running`)" density="dense" class="px-2 py-1.5 pointer-coarse:px-3" />
     <button v-for="row in rows" :key="row.session" type="button" :class="ROW" @click="open(row)">
         <!-- Live dot, then the kind glyph (sparkles for an agent shell, bolt for a job), from the same table the pills use. -->
-        <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="row.asking ? 'bg-warning' : 'bg-link'"></span>
+        <span :class="ui.dot({ tone: row.asking ? `warning` : `primary` })"></span>
         <Icon :name="KINDS[row.kind].icon" class="shrink-0 text-2xs text-muted pointer-coarse:text-sm" />
         <span class="min-w-0 flex-1">
             <span class="block truncate text-xs text-content pointer-coarse:text-sm">{{ row.name }}</span>
@@ -53,7 +53,7 @@ const ROW = `flex items-center gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg
     />
     <button v-for="row in finished" :key="row.session" type="button" :class="ROW" @click="open(row)">
         <!-- Hollow dot against the live one above: same row, spent. -->
-        <span class="h-1.5 w-1.5 shrink-0 rounded-full border border-subtle"></span>
+        <span :class="ui.dot({ hollow: true })"></span>
         <Icon :name="KINDS[row.kind].icon" class="shrink-0 text-2xs text-subtle pointer-coarse:text-sm" />
         <span class="min-w-0 flex-1">
             <span class="block truncate text-xs text-muted pointer-coarse:text-sm">{{ row.name }}</span>

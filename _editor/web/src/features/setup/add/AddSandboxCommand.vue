@@ -83,7 +83,7 @@ const { mobile } = add;
             </span>
         </p>
         <!-- The machine said exactly what broke: its words, problem and fix per check (a replay keeps them). -->
-        <div v-else :class="toneRim(`danger`, `strong`, `ui-card flex flex-col gap-1.5 p-3 text-xs`)" role="alert">
+        <div v-else :class="toneRim(`danger`, `strong`, `ui-card flex flex-col gap-1.5 border p-3 text-xs`)" role="alert">
             <span class="font-medium text-danger">{{ t(`setup.setup.failedOnYourMachine`) }}</span>
             <ul class="flex flex-col gap-1.5" data-replay="diagnostic">
                 <li v-for="failure in reportFailures" :key="failure.check" class="min-w-0 text-2xs">

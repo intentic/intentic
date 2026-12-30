@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useDevice } from "@intentic/ui";
+import { ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { useAccess } from "../../../../client/sandbox/access/useAccess";
@@ -30,10 +30,16 @@ const editable = computed(
     <!-- In the gutter's own column (the fork mark's lane), costing no width. Taller on a phone rather than a touch-target: an
          overlay would reach back over the bubble's own expand press. -->
     <div v-if="editable" class="chat-prompt-edit pointer-events-none absolute inset-y-0 left-full">
+        <!-- allow(recipes): as wide as the gutter, whose column it is -->
         <button
             type="button"
-            class="chat-prompt-beside pointer-events-auto flex h-7 w-[var(--chat-gutter)] cursor-pointer items-center justify-center rounded-md text-subtle transition hover:bg-overlay hover:text-content max-md:h-10"
-            :class="mobile ? `opacity-40` : `opacity-0 focus-visible:opacity-100 group-hover:opacity-100`"
+            :class="
+                ui.iconButton(
+                    { size: `md`, tone: `subtle` },
+                    `chat-prompt-beside pointer-events-auto w-[var(--chat-gutter)] transition after:hidden max-md:h-10`,
+                    mobile ? `opacity-40` : `opacity-0 focus-visible:opacity-100 group-hover:opacity-100`,
+                )
+            "
             v-tooltip.right="{ title: t(`chat.chatMessageView.editMessageShort`), note: t(`chat.chatMessageView.replacesWhatFollows`) }"
             :aria-label="t(`chat.words.editMessage`)"
             @click.stop="conversation.transcript.beginEdit(message)"

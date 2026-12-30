@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { formatCount } from "@intentic/ui";
+import { formatCount, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, useTemplateRef } from "vue";
 import { commandShortcut } from "../../../workbench/commands/useCommands";
@@ -41,7 +41,7 @@ defineExpose({ focus });
     >
         <Icon name="terminal" class="text-sm" />
         <span v-if="count > 0" class="font-mono text-2xs tabular-nums">{{ formatCount(count) }}</span>
-        <span v-if="asking" class="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true"></span>
+        <span v-if="asking" :class="ui.dot({ tone: `warning` })" aria-hidden="true"></span>
         <Icon name="chevrons-up" class="text-xs" />
     </button>
 </template>

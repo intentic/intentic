@@ -74,5 +74,7 @@ const heldPercent = computed(() => {
             :class="[METER_TONES[tone].fill, grow ? `ui-grow-slide` : `transition-transform duration-500`]"
             :style="{ transform: `translateX(${(heldPercent ?? percent ?? 0) - 100}%)`, ...(grow ? { '--ui-grow-i': growStep } : {}) }"
         />
+        <!-- Marks laid over the fill: a threshold, the steps of a plan. -->
+        <slot />
     </div>
 </template>

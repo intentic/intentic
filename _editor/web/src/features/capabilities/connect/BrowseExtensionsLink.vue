@@ -15,7 +15,7 @@ const { publishedCount, verifiedCount } = defineProps<{
 <template>
     <RouterLink
         :to="here(page.sandboxSettings(`extensions`, { query: { view: `browse` } }))"
-        class="flex items-center gap-3 rounded-lg bg-card shadow-sm px-3 py-2.5 transition-colors hover:bg-overlay"
+        class="ui-card ui-card-press flex items-center gap-3 px-3 py-2.5"
     >
         <Icon name="search" class="shrink-0 text-link" />
         <span class="min-w-0 flex-1">

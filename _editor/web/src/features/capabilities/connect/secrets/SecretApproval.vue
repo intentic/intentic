@@ -165,7 +165,7 @@ const SCOPES = computed(() => [
                     <p v-if="!namesEveryone" class="text-xs text-subtle">{{ t(`capabilities.secretApproval.othersUnlisted`) }}</p>
                     <p v-else-if="approverChoices.length <= 1" class="text-xs text-subtle">
                         {{ approverChoices.length === 0 ? t(`capabilities.secretApproval.nobodyYet`) : t(`capabilities.secretApproval.onlyYou`) }}
-                        <RouterLink :to="here(page.sandboxSettings(`access`))" class="text-link hover:underline">{{ t(`capabilities.secretApproval.accessTab`) }}</RouterLink>
+                        <RouterLink :to="here(page.sandboxSettings(`access`))" :class="ui.textButton({ inline: true })">{{ t(`capabilities.secretApproval.accessTab`) }}</RouterLink>
                     </p>
                     <span v-if="approvers.length === 0" class="text-xs text-warning">{{ t(`capabilities.secretApproval.nameAtLeastOne`) }}</span>
                 </div>

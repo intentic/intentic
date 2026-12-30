@@ -5,7 +5,7 @@
      Overview's facts beside the sleep switch, since both are about the machine it stands on. Drawn only where the Docker
      capability asks for the GPU, or something about the GPU is already set; changing it is a settings write, and one that sends `gpu` without the pause resumes. -->
 <script setup lang="ts">
-import { Notice, StatusBadge, ToggleSwitch } from "@intentic/ui";
+import { Notice, StatusBadge, ToggleSwitch, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, useId } from "vue";
 import { useTier } from "../../../client/sandbox/useTier";
@@ -63,7 +63,7 @@ const setAll = (value: boolean): void => {
         <template v-if="refusal || gpu.pausedFor !== undefined" #below>
             <div v-if="gpu.pausedFor !== undefined" data-gpu="paused" class="flex min-w-0 flex-col items-start gap-1">
                 <span class="min-w-0 break-words text-muted">{{ gpu.pausedFor }}</span>
-                <button v-if="canShip" type="button" class="shrink-0 font-medium text-link hover:underline" :disabled="save.isPending.value" @click="resume">
+                <button v-if="canShip" type="button" :class="ui.textButton({ inline: true }, `shrink-0 font-medium`)" :disabled="save.isPending.value" @click="resume">
                     {{ t(`sandbox.sandboxOverview.gpuResume`) }}
                 </button>
             </div>

@@ -24,6 +24,7 @@ const FLEX = { start: `flex-start`, center: `center`, end: `flex-end` } as const
                 alignItems: FLEX[box.align],
             }"
         >
+            <!-- allow(drawn-roles): a picture held up over the page, not a panel -->
             <img :src="src" :alt="alt" class="max-h-full min-h-0 max-w-full min-w-0 rounded-lg border border-line-strong bg-card object-contain shadow-2xl" />
         </div>
     </Teleport>

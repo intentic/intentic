@@ -1,5 +1,6 @@
 <!-- One line's shape, over the composer (ChatDockLine) or in a list of asks: its glyph in the state's colour, what it is, a detail under it, and its presses at the end. -->
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import type { IconName } from "@intentic/ui";
 import { computed, useSlots } from "vue";
 import { DOCK_INK, type DockTone } from "./dockSeats";
@@ -58,8 +59,7 @@ const marked = computed(() => !bare || slots[`mark`] !== undefined);
                     <button
                         v-if="opens !== undefined"
                         type="button"
-                        class="min-w-0 rounded-sm text-left text-content underline decoration-subtle decoration-dotted underline-offset-3 transition hover:decoration-current hover:decoration-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link"
-                        :class="!prose && `truncate font-medium`"
+                        :class="ui.textButton({ tone: `content`, dotted: true, inline: true }, `min-w-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link`, !prose && `truncate font-medium`)"
                         v-tooltip.top="{ title: opens }"
                         @click="emit(`open`)"
                     >

@@ -1,7 +1,7 @@
 <!-- What saying yes to an update, a rebuild or a rollback does, drawn rather than told: the steps in the order they land
      with how long each takes, the agents the restart cuts, and that the files stay. -->
 <script setup lang="ts">
-import { Checkbox, type IconName, toneWash, ui } from "@intentic/ui";
+import { Checkbox, type IconName, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
@@ -76,7 +76,7 @@ const agentsLabel = computed(() =>
     <div class="flex flex-col gap-3">
         <ol class="flex flex-col gap-3">
             <li v-for="step in steps" :key="step.label" class="flex items-start gap-2.5">
-                <span :class="toneWash(step.done ? `success` : `primary`, `grid size-6 shrink-0 place-items-center rounded-full`)">
+                <span :class="ui.disc({ tone: step.done ? `success` : `primary` })">
                     <Icon :name="step.icon" />
                 </span>
                 <span class="min-w-0 flex-1">
@@ -88,7 +88,7 @@ const agentsLabel = computed(() =>
 
             <!-- The restart's cost, on the same rail as the steps: who it cuts, and whether they carry on after. -->
             <li v-if="count > 0" class="flex items-start gap-2.5">
-                <span :class="toneWash(resumes ? `primary` : `warning`, `grid size-6 shrink-0 place-items-center rounded-full`)">
+                <span :class="ui.disc({ tone: resumes ? `primary` : `warning` })">
                     <Icon :name="resumes ? `pause` : `stop`" />
                 </span>
                 <div class="flex min-w-0 flex-1 flex-col gap-1.5">

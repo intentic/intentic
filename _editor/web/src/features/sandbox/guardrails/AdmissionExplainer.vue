@@ -2,7 +2,7 @@
 import { Icon, InfoHint, toneInk, toneTint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { ARROW, BOX, LANE } from "../../../components/explainerAtoms";
+import { ARROW, BOX, FIGURE, LANE } from "../../../components/explainerAtoms";
 
 // The (i) beside "Work your own setup starts": a gate. The five kinds of trigger the rows below name, gathered by a brace
 // into one setting, whose three answers each lead somewhere: run, wait in Asks, or never run. Then the one rule that composes it with an automation's own "hold for approval": the stricter of
@@ -64,7 +64,7 @@ const STRICTER = toneTint(
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`sandbox.guardrails.admission.explainer.title`) }}</p>
 
-            <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE">
                 <!-- The triggers in a row, a brace gathering them into the gate, its three answers and where each leads. -->
                 <div class="flex flex-wrap justify-center gap-1">
                     <span v-for="trigger in TRIGGERS" :key="trigger.key" :class="TRIGGER"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import type { ActionItem } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { basename } from "@intentic/ui/path";
@@ -150,7 +151,6 @@ watch(
 
 // The one block a turn's documents stand in, as wide as a page standing alone.
 const LINES = `chat-inset flex w-full max-w-110 flex-col divide-y divide-line-subtle overflow-hidden border border-line`;
-const QUIET_PRESS = `touch-target cursor-pointer text-subtle underline-offset-2 transition-colors hover:text-content hover:underline`;
 </script>
 
 <template>
@@ -184,7 +184,7 @@ const QUIET_PRESS = `touch-target cursor-pointer text-subtle underline-offset-2 
                 @open="open(row)"
             />
         </ul>
-        <button v-if="more > 0" type="button" class="self-start text-xs" :class="QUIET_PRESS" @click="all = true">
+        <button v-if="more > 0" type="button" :class="ui.textButton({ tone: `subtle` }, `self-start`)" @click="all = true">
             {{ t(`chat.chatTurnDeliverables.more`, { count: more }) }}
         </button>
         <!-- The project's own pages, said once and quietly; the press is the word, not the line. -->
@@ -192,7 +192,7 @@ const QUIET_PRESS = `touch-target cursor-pointer text-subtle underline-offset-2 
             <Icon name="code" class="text-2xs" />
             <span>{{ t(`chat.chatTurnDeliverables.aside`, { count: aside.length }, aside.length) }}</span>
             <span aria-hidden="true">·</span>
-            <button type="button" :class="QUIET_PRESS" :aria-expanded="asideShown" @click="asideShown = !asideShown">
+            <button type="button" :class="ui.textButton({ tone: `subtle`, inline: true })" :aria-expanded="asideShown" @click="asideShown = !asideShown">
                 {{ asideShown ? t(`chat.chatTurnShots.hide`) : t(`chat.chatTurnShots.show`) }}
             </button>
         </p>

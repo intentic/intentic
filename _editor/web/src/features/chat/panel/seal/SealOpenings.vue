@@ -4,7 +4,7 @@
      as a warning, never as danger: it is a fact the reader is owed, not something broken. -->
 <script setup lang="ts">
 import type { SealOpen } from "@intentic/sandbox-contract/schemas/seal";
-import { Button, formatDayMonthTime, toneFill } from "@intentic/ui";
+import { Button, formatDayMonthTime, ui } from "@intentic/ui";
 import { useSealPress } from "../../session/chatPresses";
 import { useT } from "@intentic/ui/i18n";
 import { formatUntil } from "@intentic/ui/time";
@@ -36,8 +36,7 @@ const untilLine = (open: SealOpen): string =>
         <div
             v-for="open in opens"
             :key="open.id"
-            class="flex flex-col gap-1 rounded-xl px-3 py-2 text-xs"
-            :class="toneFill(`warning`, `soft`)"
+            :class="ui.region({ tone: `warning` }, `flex flex-col gap-1`)"
             role="note"
             :data-seal-opening="openingStanding(open)"
         >

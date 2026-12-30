@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Icon, Notice, toneTint } from "@intentic/ui";
+import { Button, Notice } from "@intentic/ui";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { usePaneView } from "../../../models/conversations/panel/useChat-view";
@@ -61,17 +61,11 @@ const activeAccountReauth = computed(() => {
             </template>
         </Notice>
         <!-- Proactive re-auth: the credential exists but can no longer refresh, surfaced here (before an opaque mid-turn failure) with a jump to reconnect. -->
-        <RouterLink
-            v-if="activeAccountReauth"
-            :to="modelsPath({ provider })"
-            class="flex items-start gap-2 rounded-xl border px-3 py-2 text-left text-2xs text-warning"
-            :class="toneTint(`warning`, `strong`)"
-        >
-            <Icon name="exclamation-triangle" class="shrink-0" />
-            <span
-                >{{ activeAccountReauth.detail ?? t(`chat.chatPaneNotices.accountNeedsToReconnected`) }}
-                <span class="font-semibold underline">{{ t(`ui.action.reconnect`) }}</span></span
-            >
-        </RouterLink>
+        <Notice v-if="activeAccountReauth" tone="warning" size="sm">
+            {{ activeAccountReauth.detail ?? t(`chat.chatPaneNotices.accountNeedsToReconnected`) }}
+            <template #actions>
+                <Button :as="RouterLink" :to="modelsPath({ provider })" size="small" thumb tier="quiet">{{ t(`ui.action.reconnect`) }}</Button>
+            </template>
+        </Notice>
     </template>
 </template>

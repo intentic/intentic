@@ -25,7 +25,7 @@ const NAME_WIDTHS = [`w-24`, `w-32`, `w-20`];
     <CatalogGrid :roomy="roomy" aria-hidden="true">
         <!-- A tile's own padding and two lines of its own type, so the grid neither grows nor shrinks when they replace it: as a
              height typed here it was 2px short a tile, and a list of nine landed 18px lower (2026-12-23). -->
-        <div v-for="tile in tiles" :key="tile" class="flex items-stretch overflow-hidden rounded-lg bg-card shadow-sm">
+        <div v-for="tile in tiles" :key="tile" class="ui-card flex items-stretch overflow-hidden p-0">
             <span class="skeleton block w-11 shrink-0 rounded-none" />
             <div class="min-w-0 flex-1 px-2.5 py-2">
                 <span class="flex h-[1lh] items-center text-xs"

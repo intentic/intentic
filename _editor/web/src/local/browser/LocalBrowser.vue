@@ -17,7 +17,7 @@
 <script setup lang="ts">
 import { oneLine } from "@intentic/base/one-line";
 import { passedOn } from "@intentic/base/tracking";
-import { AnchoredOverlay, Icon, ui } from "@intentic/ui";
+import { AnchoredOverlay, DropZone, Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 import type {
@@ -423,7 +423,6 @@ const fromMenu = (verb: () => void): void => {
     menuOpen.value = false;
     verb();
 };
-const MENU_ROW = `flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-content transition-colors hover:bg-content/5`;
 
 let stops: readonly (() => void)[] = [];
 onMounted(async () => {
@@ -566,7 +565,7 @@ onBeforeUnmount(() => {
                             :class="
                                 ui.textButton(
                                     { tone: `quiet`, size: `xs`, flush: true },
-                                    `h-6 shrink-0 rounded-full px-2 tabular-nums hover:bg-content/5`,
+                                    `h-6 shrink-0 rounded-full px-2 tabular-nums hover:bg-overlay`,
                                 )
                             "
                             :aria-label="t(`local.browser.resetZoom`)"
@@ -691,13 +690,13 @@ onBeforeUnmount(() => {
                             v-for="one in commands.filter(({ listed }) => listed)"
                             :key="one.id"
                             type="button"
-                            :class="MENU_ROW"
+                            :class="ui.menuRow()"
                             @click="fromMenu(one.run)"
                         >
                             <Icon :name="one.icon" class="shrink-0 text-2xs text-muted" />
                             <span class="min-w-0 flex-1 truncate">{{ one.name }}</span>
                         </button>
-                        <SearchEngineRow :row="MENU_ROW" />
+                        <SearchEngineRow />
                     </div>
                 </AnchoredOverlay>
                 <HistoryPanel
@@ -742,10 +741,7 @@ onBeforeUnmount(() => {
             @laid="onLaid"
         >
             <!-- What is dropped here opens; over a page in front, which is above it, the page's own say. -->
-            <div
-                v-if="dragging || filesOver"
-                class="pointer-events-none absolute inset-2 rounded-sm border-2 border-dashed border-primary-500/60 bg-primary-500/6"
-            ></div>
+            <DropZone v-if="dragging || filesOver" />
         </BrowserStage>
     </div>
 </template>

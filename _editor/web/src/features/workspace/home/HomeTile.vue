@@ -1,7 +1,7 @@
 <!-- One home tile: a glyph (or, for a picture or video, the thing itself) over a name; the quick look on hover carries the facts. -->
 <script setup lang="ts">
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
-import { explorerColorClass, type IconName, iconForEntry } from "@intentic/ui";
+import { explorerColorClass, iconForEntry, type IconName, ui } from "@intentic/ui";
 import { computed, ref } from "vue";
 import { focusInput } from "@intentic/ui/inline-rename";
 import { edgeFor, screenScale, thumbnailKind } from "../../../models/workspace/home/thumbnails";
@@ -132,7 +132,7 @@ const { src, as, shown, failed, onPicture, onVideoMetadata, onVideoFrame, onErro
             ></video>
             <!-- Says a picture is a video before the quick look plays it. -->
             <span v-if="kind === 'video' && shown" class="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden="true">
-                <span class="flex size-5 items-center justify-center rounded-full bg-black/55 text-[0.55rem] text-white ring-1 ring-white/25">
+                <span :class="ui.disc({ size: `xs`, film: true }, `text-3xs`)">
                     <Icon name="play" class="translate-x-px" />
                 </span>
             </span>
@@ -148,7 +148,7 @@ const { src, as, shown, failed, onPicture, onVideoMetadata, onVideoFrame, onErro
             <!-- The tree's own sign that it is on its way: a dimmed tile alone reads as disabled, not as working. -->
             <span
                 v-if="pending"
-                class="pointer-events-none absolute top-0 right-2 flex size-4 items-center justify-center rounded-full bg-card ring-1 ring-line/60"
+                :class="ui.disc({ plate: true, size: `2xs` }, `pointer-events-none absolute top-0 right-2`)"
                 aria-hidden="true"
             >
                 <Icon name="spinner" :spin="true" class="text-[0.6rem] text-subtle" />

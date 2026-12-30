@@ -13,6 +13,7 @@ import {
     type RowTone,
     StatusBadge,
     timeAgo,
+    ui,
 } from "@intentic/ui";
 import { formatFixed } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -152,7 +153,7 @@ const leadOf = (finding: ActivityFinding): { icon: `eye-slash` | `eye` | `times`
                         v-tooltip.top="
                             `${providerLabel(share.provider)} · ${share.trusted ? t(`sandbox.agentPrivacyShield.trusted`) : t(`sandbox.agentPrivacyShield.untrusted`)}`
                         "
-                        class="inline-flex items-center gap-1.5 rounded-md bg-content/5 px-2 py-1 text-content"
+                        :class="ui.token({ tone: `content`, words: true }, `inline-flex items-center gap-1.5`)"
                     >
                         <PrivacyProviderMark :provider="share.provider" :local="providerOf(share.provider)?.local ?? false" class="text-xs" />
                         <span class="text-2xs">{{ providerLabel(share.provider) }}</span>

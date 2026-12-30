@@ -3,7 +3,7 @@
      where there is one. -->
 <script setup lang="ts">
 import type { MachineStanding } from "@intentic/sandbox-contract/schemas/offload";
-import { Icon, type IconName, type Tone, toneDot } from "@intentic/ui";
+import { Icon, type IconName, type Tone, ui } from "@intentic/ui";
 
 const { held = false } = defineProps<{
     icon: IconName;
@@ -36,7 +36,7 @@ const TONE = { calm: `success`, busy: `warning`, full: `danger` } as const satis
                     <slot name="mark" />
                 </span>
                 <span class="flex min-w-0 items-center gap-1.5 text-2xs text-subtle">
-                    <span v-if="standing !== undefined" :class="toneDot(TONE[standing], `size-1.5 shrink-0 rounded-full`)" aria-hidden="true" />
+                    <span v-if="standing !== undefined" :class="ui.dot({ tone: TONE[standing] })" aria-hidden="true" />
                     <span class="min-w-0">{{ line }}</span>
                 </span>
             </span>

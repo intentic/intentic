@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import type { AgentRepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useId } from "vue";
@@ -52,7 +53,7 @@ const listId = useId();
             }}</span>
             <button
                 type="button"
-                class="inline-flex shrink-0 items-center gap-0.5 text-link underline-offset-2 hover:underline"
+                :class="ui.textButton({ inline: true }, `inline-flex shrink-0 items-center`)"
                 :aria-expanded="open"
                 :aria-controls="listId"
                 @click="open = !open"
@@ -77,7 +78,7 @@ const listId = useId();
                     <li
                         v-for="label in entry.into"
                         :key="label"
-                        class="max-w-full truncate rounded bg-overlay px-1.5 py-px font-mono text-muted"
+                        :class="ui.token(`max-w-full truncate`)"
                         v-tooltip.bottom.overflow="label"
                     >
                         {{ label }}

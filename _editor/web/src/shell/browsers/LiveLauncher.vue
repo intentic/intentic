@@ -3,7 +3,7 @@
      search box as its start page, the way a new browser tab offers the places one goes. What is already on the strip
      reads as open, and picking it brings it to front rather than opening it twice. -->
 <script setup lang="ts">
-import { type IconName, SectionHeader } from "@intentic/ui";
+import { type IconName, SectionHeader, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 
@@ -50,7 +50,7 @@ const offersNothing = (group: LaunchGroup): boolean => group.items.every((item) 
                 :key="item.key"
                 type="button"
                 role="menuitem"
-                class="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-content transition-colors hover:bg-content/5"
+                :class="ui.menuRow()"
                 @click="emit(`pick`, item.key)"
             >
                 <Icon :name="item.icon" class="shrink-0 text-2xs" :class="item.tint ?? `text-muted`" />
@@ -73,7 +73,7 @@ const offersNothing = (group: LaunchGroup): boolean => group.items.every((item) 
                     v-for="item in group.items"
                     :key="item.key"
                     type="button"
-                    class="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border border-line bg-card px-3 py-2 text-left transition-colors hover:border-line-strong hover:bg-overlay"
+                    class="ui-card ui-card-press flex min-w-0 items-center gap-2.5 px-3 py-2 text-left"
                     @click="emit(`pick`, item.key)"
                 >
                     <Icon :name="item.icon" class="shrink-0 text-sm" :class="item.tint ?? `text-muted`" />

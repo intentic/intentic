@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Icon } from "@intentic/ui";
+import { Icon, ui } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -93,7 +93,7 @@ const why = computed(() => {
                         <template #title
                             ><button
                                 type="button"
-                                class="max-w-48 truncate align-bottom font-medium text-link hover:underline pointer-coarse:-my-2.5 pointer-coarse:py-2.5"
+                                :class="ui.textButton({ inline: true }, `max-w-48 truncate align-bottom font-medium pointer-coarse:-my-2.5 pointer-coarse:py-2.5`)"
                                 @click="after.open()"
                             >
                                 {{ after.title }}
@@ -104,7 +104,7 @@ const why = computed(() => {
                         <template #title
                             ><button
                                 type="button"
-                                class="max-w-48 truncate align-bottom font-medium text-link hover:underline pointer-coarse:-my-2.5 pointer-coarse:py-2.5"
+                                :class="ui.textButton({ inline: true }, `max-w-48 truncate align-bottom font-medium pointer-coarse:-my-2.5 pointer-coarse:py-2.5`)"
                                 @click="after.open()"
                             >
                                 {{ after.title }}

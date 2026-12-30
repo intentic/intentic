@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { EnvironmentRecurring } from "@intentic/sandbox-contract/schemas/environment";
-import { BrandMark, Button, Code, timeAgo } from "@intentic/ui";
+import { BrandMark, Button, Code, timeAgo, ui } from "@intentic/ui";
 import { computed, ref } from "vue";
 import { useTier } from "../../../client/sandbox/useTier";
 import { startAgent } from "../../../models/fleet/agentActions";
@@ -168,8 +168,7 @@ const brief = (): string =>
                             :key="session"
                             v-tooltip.top="entry.sessionTitles?.[session] === undefined ? undefined : session"
                             :to="here(page.agent(session))"
-                            class="max-w-full truncate text-link hover:underline"
-                            :class="entry.sessionTitles?.[session] === undefined ? `font-mono` : undefined"
+                            :class="ui.textButton({ inline: true }, `max-w-full truncate`, entry.sessionTitles?.[session] === undefined ? `font-mono` : undefined)"
                         >
                             {{ entry.sessionTitles?.[session] ?? session }}
                         </RouterLink>

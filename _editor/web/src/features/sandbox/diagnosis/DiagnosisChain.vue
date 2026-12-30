@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import type { ChainLink, LinkState } from "./presentation";
 
@@ -30,7 +31,7 @@ const stateWord = (state: LinkState): string => {
         <li v-for="(link, index) in links" :key="link.id" class="flex min-w-0 items-center gap-1.5">
             <span v-if="index > 0" class="h-px w-3 bg-line" aria-hidden="true" />
             <Icon v-if="link.state === `working`" name="spinner" spin class="size-3 shrink-0 text-info" aria-hidden="true" />
-            <span v-else class="size-2 shrink-0 rounded-full" :class="DOT[link.state]" aria-hidden="true" />
+            <span v-else :class="ui.dot({ size: `md` }, DOT[link.state])" aria-hidden="true" />
             <span class="truncate" :class="{ 'font-medium text-content': link.state === `down` }">{{ link.label }}</span>
             <span class="sr-only">{{ stateWord(link.state) }}</span>
         </li>

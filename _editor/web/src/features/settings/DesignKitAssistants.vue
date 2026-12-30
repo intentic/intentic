@@ -62,7 +62,7 @@ function download(): void {
 <template>
     <section id="assistants" aria-labelledby="assistants-title" class="flex w-full max-w-3xl scroll-mt-4 flex-col gap-4">
         <SectionHeader label="Role marks" :heading="2" id="assistants-title" />
-        <div class="flex flex-wrap items-center gap-x-8 gap-y-4 rounded-xl bg-card px-5 py-4 shadow-sm">
+        <div class="flex flex-wrap items-center gap-x-8 gap-y-4 ui-card px-5 py-4">
             <div ref="preview"><RoleFace :role :size="96" /></div>
             <div class="flex min-w-[min(100%,12rem)] flex-1 flex-col gap-2">
                 <label class="flex flex-col gap-1 text-xs text-muted">

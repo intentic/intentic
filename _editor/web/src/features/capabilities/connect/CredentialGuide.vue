@@ -4,7 +4,7 @@ import type { CapabilityCatalogEntry } from "@intentic/capability-catalog";
 import { computed } from "vue";
 import { entryGuide } from "../../../models/capabilities/catalogCopy";
 import { guideParts, guidePartsPrefixed, guideTokenUrl, isCommand } from "../../../models/capabilities/credentialGuide";
-import { CopyButton } from "@intentic/ui";
+import { CopyButton, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 
 const t = useT();
@@ -36,7 +36,7 @@ const steps = computed<readonly string[]>(() => guide.value?.steps ?? []);
                 :href="tokenUrl"
                 target="_blank"
                 rel="noreferrer"
-                class="inline-flex items-center gap-1 text-xs text-link hover:underline"
+                :class="ui.textButton({ flush: true }, `inline-flex`)"
             >
                 {{ linkLabel }} <Icon name="external-link" />
             </a>
@@ -61,7 +61,7 @@ const steps = computed<readonly string[]>(() => guide.value?.steps ?? []);
                 <template v-for="(part, partIndex) in guideParts(step)" :key="partIndex">
                     <!-- A command gets a line of its own with a copy button: nobody selects a hundred characters by hand. -->
                     <span v-if="isCommand(part)" class="mt-1.5 flex items-start gap-1.5">
-                        <code class="min-w-0 flex-1 rounded bg-canvas px-2 py-1.5 font-mono text-2xs break-all text-content select-all">{{
+                        <code :class="ui.token({ tone: `content` }, `min-w-0 flex-1 break-all select-all`)">{{
                             part.text.trim()
                         }}</code>
                         <CopyButton :text="part.text.trim()" />

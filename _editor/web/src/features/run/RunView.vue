@@ -317,7 +317,7 @@ const EXAMPLE = `{
                             <template #icon><Icon name="sparkles" /></template>
                         </Button>
                     </template>
-                    <pre class="mx-auto mt-4 max-w-full overflow-x-auto rounded-lg bg-canvas px-3 py-2 text-left font-mono text-2xs text-content">{{ EXAMPLE }}</pre>
+                    <pre :class="ui.output(`mx-auto mt-4 max-w-full`)">{{ EXAMPLE }}</pre>
                 </EmptyState>
 
                 <template v-if="standing || !mobile">

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Device } from "@intentic/sandbox-contract/schemas/devices";
-import { Button, ConfirmDialog, Icon, Notice, toneTint, ui } from "@intentic/ui";
+import { Button, ConfirmDialog, Icon, Notice, ui } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { errorMessage } from "@intentic/base/errors";
@@ -121,7 +121,7 @@ const repair = async (): Promise<void> => {
 <template>
     <!-- Title, one sentence, then the action row: the reader learns what is wrong, why, and the one thing that fixes it,
          without a paragraph. What the fix does is said beside its button, quietly, rather than above it as prose. -->
-    <section v-if="notices.length > 0" :class="toneTint(`warning`, `strong`, `flex flex-col gap-4 rounded-lg border px-4 py-3`)">
+    <section v-if="notices.length > 0" :class="ui.region({ tone: `warning`, size: `lg` }, `flex flex-col gap-4`)">
         <div v-for="(notice, index) of notices" :key="`${notice.fault}:${index}`" class="flex items-start gap-3 text-sm">
             <Icon name="exclamation-triangle" class="shrink-0 text-warning" aria-hidden="true" />
             <div class="flex min-w-0 flex-1 flex-col gap-1">
@@ -222,7 +222,7 @@ const repair = async (): Promise<void> => {
                 <!-- Plain mono chips, selectable by hand: a copy button on a one-word chip sits on top of the word. -->
                 <p v-if="notice.keys?.length && openDetails === `${notice.fault}:${index}`" class="flex flex-wrap items-center gap-1.5 text-2xs text-muted">
                     <span>{{ t(`sandbox.containerHealthCard.missingEnv`) }}</span>
-                    <code v-for="key of notice.keys" :key="key" class="rounded bg-content/10 px-1 py-0.5 font-mono text-content select-all">{{ key }}</code>
+                    <code v-for="key of notice.keys" :key="key" :class="ui.token({ tone: `content` }, `select-all`)">{{ key }}</code>
                 </p>
             </div>
         </div>

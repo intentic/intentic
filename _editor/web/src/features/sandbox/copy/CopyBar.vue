@@ -42,7 +42,7 @@ const size = computed(() => {
 <template>
     <!-- On the canvas, so what scrolls under it does not show through. -->
     <div class="sticky bottom-0 z-10 -mx-1 bg-canvas px-1 pb-4 pt-2" data-copy-bar>
-        <div class="flex flex-col divide-y divide-line-subtle rounded-xl border border-line bg-card">
+        <div class="ui-card flex flex-col divide-y divide-line-subtle p-0">
             <label v-if="tally.holdsCredentials" class="flex items-center gap-3 px-4 py-2.5" :class="allowed ? `cursor-pointer` : ``">
                 <span class="min-w-0 flex-1">
                     <span class="block text-sm text-content">{{ t(`sandbox.copy.withSignIns`) }}</span>

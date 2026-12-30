@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { Button, useDevice } from "@intentic/ui";
+import { Button, ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
@@ -203,7 +203,7 @@ watch(
             <div class="max-w-md text-sm text-muted" role="status">
                 <p>
                     {{ t(`home.failed`) }}
-                    <button type="button" class="ml-3 underline" @click="retry++">{{ t(`home.retry`) }}</button>
+                    <button type="button" :class="ui.textButton({ dotted: true, inline: true }, `ml-3`)" @click="retry++">{{ t(`home.retry`) }}</button>
                 </p>
                 <p class="mt-1 text-xs">{{ failure }}</p>
             </div>

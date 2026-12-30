@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, toneTint } from "@intentic/ui";
+import { Button, ui } from "@intentic/ui";
 import { formatClock } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { isHomeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
@@ -37,7 +37,7 @@ const detailsId = useId();
 </script>
 
 <template>
-    <div class="flex w-full flex-col gap-1.5 rounded-lg border px-3.5 py-2" :class="toneTint(parts.tone, `soft`)" role="status" data-notice-strip>
+    <div :class="ui.region({ tone: parts.tone }, `flex w-full flex-col gap-1.5`)" role="status" data-notice-strip>
         <!-- One line while the pane has room: the sentence, its time, then its presses at the line's end, as a notice row
              keeps its chevron there. The sentence wraps in place before the presses give up the line, and in a narrow pane
              they wrap under it, right-aligned, the time staying beside the words. -->

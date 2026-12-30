@@ -70,7 +70,7 @@ watch(paragraphs, measure, { flush: `post` });
             <span v-for="(paragraph, at) in paragraphs" :key="at" :class="brief ? `` : `block not-first:mt-2`">
                 <template v-if="brief && at > 0">{{ ` ` }}</template>
                 <template v-for="(part, index) in paragraph" :key="index">
-                    <a v-if="part.href" :href="part.href" target="_blank" rel="noopener noreferrer nofollow ugc" class="text-link hover:underline">{{
+                    <a v-if="part.href" :href="part.href" target="_blank" rel="noopener noreferrer nofollow ugc" :class="ui.textButton({ inline: true })">{{
                         part.text
                     }}</a>
                     <template v-else>{{ part.text }}</template>

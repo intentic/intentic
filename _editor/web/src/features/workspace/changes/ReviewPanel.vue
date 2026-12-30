@@ -1474,13 +1474,12 @@ defineExpose({
                          total. Worn by the logo rather than beside it, so the chip leads with one mark, not a row. -->
                     <span
                         v-if="originMark(entry.id)"
-                        class="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full"
-                        :class="originMark(entry.id)!.dot"
+                        :class="ui.dot({}, `absolute -right-0.5 -top-0.5`, originMark(entry.id)!.dot)"
                     ></span>
                     <!-- The same corner, spent on a different wait: the chip's commit-message sentence still being written. -->
                     <span
                         v-else-if="originDrafting(entry.id)"
-                        class="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-current opacity-60"
+                        :class="ui.dot(`absolute -right-0.5 -top-0.5 opacity-60`)"
                     ></span>
                 </span>
                 <!-- Named on every chip, cut short: two sessions on one provider differ by little else. Lit, the label cedes

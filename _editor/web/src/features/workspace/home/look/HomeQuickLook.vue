@@ -322,7 +322,7 @@ onBeforeUnmount(() => {
             <div
                 v-if="entry !== undefined && plan !== undefined"
                 ref="box"
-                class="ui-home-move pointer-events-none fixed z-[1000] flex flex-col overflow-hidden rounded-lg border border-line bg-card shadow-lg"
+                class="ui-panel ui-home-move pointer-events-none fixed z-[1000] flex flex-col overflow-hidden"
                 :style="style"
                 role="tooltip"
             >

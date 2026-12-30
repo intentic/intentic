@@ -161,7 +161,7 @@ const canSkip = computed(() => first.value?.can.some((hand) => hand !== `seek`) 
                 </button>
                 <button
                     type="button"
-                    class="flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-content text-canvas transition-transform hover:scale-105 active:scale-95"
+                    :class="ui.iconButton({ size: `xl`, round: true, solid: `ink` })"
                     :aria-label="first.going ? t(`local.browser.playing.pause`) : t(`local.browser.playing.play`)"
                     @click="turn(first)"
                 >

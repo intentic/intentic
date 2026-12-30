@@ -10,7 +10,6 @@ import {
     Row,
     RowGroup,
     SandboxLogo,
-    toneHover,
     ui,
     vAction,
 } from "@intentic/ui";
@@ -326,14 +325,14 @@ const saveStyledLogo = async (image: string): Promise<void> => {
                         <div class="flex w-44 flex-col gap-0.5">
                             <button
                                 type="button"
-                                class="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-content transition-colors hover:bg-content/5"
+                                :class="ui.menuRow({ size: `md` })"
                                 @click="stylizeLogo"
                             >
                                 <Icon name="palette" class="shrink-0 text-sm text-muted" />{{ t(`sandbox.logoStyle.menu`) }}
                             </button>
                             <button
                                 type="button"
-                                class="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-content transition-colors hover:bg-content/5"
+                                :class="ui.menuRow({ size: `md` })"
                                 @click="changeLogo"
                             >
                                 <Icon name="image" class="shrink-0 text-sm text-muted" />{{
@@ -343,8 +342,7 @@ const saveStyledLogo = async (image: string): Promise<void> => {
                             <button
                                 v-if="logo"
                                 type="button"
-                                class="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-danger transition-colors"
-                                :class="toneHover(`danger`)"
+                                :class="ui.menuRow({ size: `md`, tone: `danger` })"
                                 v-action="removeLogo"
                             >
                                 <Icon name="trash" class="shrink-0 text-sm" />{{ t(`sandbox.sandboxOverview.removeLogo`) }}

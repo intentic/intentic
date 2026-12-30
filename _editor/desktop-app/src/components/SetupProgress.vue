@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Notice, ui } from "@intentic/ui";
+import { Meter, Notice, ui } from "@intentic/ui";
 import { computed, nextTick, ref, watch } from "vue";
 import type { RunEvent } from "../desktop";
 import type { ProgressView } from "../setupPlan";
@@ -77,7 +77,7 @@ const marks = computed(() => {
     });
 });
 // The bar's one colour: the ember while it moves, and the status the run ended on.
-const fillClass = computed(() => (failed.value ? `bg-danger` : parked.value ? `bg-warning` : `bg-primary-fill`));
+const barTone = computed(() => (failed.value ? `danger` : parked.value ? `warning` : `accent`));
 
 // Filters PowerShell's error-record furniture (source excerpt, CategoryInfo, FullyQualifiedErrorId) so a "last N
 // lines of stderr" rule shows the actual message, not boilerplate.
@@ -140,21 +140,9 @@ watch(
 
         <!-- THE PLAN IS THE BAR: one whisper of a division per step, spaced by how long that step takes, so the
              shape of the wait is visible without ten rows of it being counted. -->
-        <div
-            v-if="!blocked"
-            class="relative h-1.5 overflow-hidden rounded-full bg-content/15"
-            role="progressbar"
-            :aria-valuenow="view.percent"
-            aria-valuemin="0"
-            aria-valuemax="100"
-        >
-            <span
-                class="absolute inset-y-0 left-0 rounded-full transition-[width] duration-500 ease-out"
-                :class="fillClass"
-                :style="{ width: `${view.percent}%` }"
-            />
+        <Meter v-if="!blocked" role="progressbar" :tone="barTone" :value="view.percent / 100" :label="heading">
             <span v-for="mark in marks" :key="mark" class="absolute inset-y-0 w-px bg-canvas/35" :style="{ left: `${mark * 100}%` }" />
-        </div>
+        </Meter>
 
         <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-subtle">
             <span v-if="position && !done && !failed">{{
@@ -174,7 +162,7 @@ watch(
                     <Icon v-if="step.state === `done`" name="check" class="text-success" />
                     <Icon v-else-if="step.state === `running`" name="spinner" spin class="text-link" />
                     <!-- Neither done nor coming: a run that stopped is not still working through its list. -->
-                    <span v-else class="size-1 rounded-full bg-current opacity-40" />
+                    <span v-else :class="ui.dot({ size: `xs` }, `opacity-40`)" />
                 </span>
                 <span :class="step.state === `running` ? `min-w-0 flex-1 text-content` : `min-w-0 flex-1 text-subtle`">{{ step.label }}</span>
             </li>

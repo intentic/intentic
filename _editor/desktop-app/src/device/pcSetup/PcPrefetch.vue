@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, formatBytes, ui } from "@intentic/ui";
+import { Button, formatBytes, Meter, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import type { LocalPrefetch } from "@intentic/web/local-host";
 import { computed } from "vue";
@@ -83,16 +83,7 @@ const percent = computed(() => {
                     {{ t(`desktop.pcSetup.prefetch.anyway`) }}
                 </button>
             </div>
-            <div
-                class="h-1 overflow-hidden rounded-full bg-line"
-                role="progressbar"
-                :aria-valuenow="percent"
-                aria-valuemin="0"
-                aria-valuemax="100"
-                :aria-label="t(`desktop.pcSetup.prefetch.label`)"
-            >
-                <div class="h-full rounded-full bg-primary-500/60 transition-[width] duration-700 ease-smooth" :style="{ width: `${percent}%` }"></div>
-            </div>
+            <Meter role="progressbar" :value="percent / 100" :label="t(`desktop.pcSetup.prefetch.label`)" />
         </template>
     </div>
 </template>

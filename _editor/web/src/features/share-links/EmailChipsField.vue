@@ -3,7 +3,7 @@
      No label of its own on screen: it opens under the answer that asked for it, which names it, and `label` names it for
      a screen reader. -->
 <script setup lang="ts">
-import { Icon, toneWash } from "@intentic/ui";
+import { Icon, toneWash, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { ref } from "vue";
 import { addEmails, isEmail } from "../../models/share-links/shareLinkDraft";
@@ -70,7 +70,7 @@ const remove = (email: string): void => {
             <span class="truncate">{{ email }}</span>
             <button
                 type="button"
-                class="touch-target flex size-4 shrink-0 items-center justify-center rounded text-subtle hover:bg-overlay hover:text-content"
+                :class="ui.iconButton({ size: `xs`, tone: `subtle` })"
                 :aria-label="t(`shareLinks.emailChips.remove`, { email })"
                 @click.stop="remove(email)"
             >

@@ -9,7 +9,6 @@ import {
     SectionHeader,
     StatusBadge,
     SurfaceGround,
-    toneDot,
     ui,
     useOsPreference,
 } from "@intentic/ui";
@@ -527,14 +526,14 @@ const finePrint = computed(
                     <div class="flex flex-col gap-2.5 pb-1 pl-6 pt-1">
                         <p class="text-2xs text-muted">
                             {{ t(`sandbox.sandboxUpdateCard.developerChangesLead`) }}
-                            <a href="https://intentic.dev/docs/updates/" target="_blank" rel="noopener" class="text-link hover:underline">{{
+                            <a href="https://intentic.dev/docs/updates/" target="_blank" rel="noopener" :class="ui.textButton({ inline: true })">{{
                                 t(`sandbox.sandboxUpdateCard.whatUpdatesNeverBreak`)
                             }}</a
                             >.
                         </p>
                         <ul class="flex flex-col gap-1.5">
                             <li v-for="note in breakingNotes" :key="note" class="flex gap-2 text-2xs text-content">
-                                <span :class="toneDot(`warning`, `mt-1.5 h-1 w-1 shrink-0 rounded-full`)" aria-hidden="true" />
+                                <span :class="ui.dot({ tone: `warning`, size: `xs` }, `mt-1.5`)" aria-hidden="true" />
                                 <span>{{ note }}</span>
                             </li>
                         </ul>

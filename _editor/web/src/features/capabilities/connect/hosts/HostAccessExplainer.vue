@@ -2,7 +2,7 @@
 import { Icon, toneDot, toneTint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { ARROW, BOX, BOX_FADED, LANE } from "../../../../components/explainerAtoms";
+import { ARROW, BOX, BOX_FADED, FIGURE, LANE } from "../../../../components/explainerAtoms";
 import { deviceSwitchGlyph } from "../../../../models/sandbox/devices/deviceSwitches";
 import { hostPresets } from "../../model/previews";
 
@@ -49,7 +49,7 @@ const DIM = `border-dashed border-line text-subtle`;
     <div class="flex flex-col gap-3 text-xs">
         <p class="m-0 font-medium text-content">{{ t(`capabilities.hostAccess.explainer.${group}`) }}</p>
 
-        <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+        <figure :class="FIGURE">
             <!-- Agents: each posture as the row of switches it sets. -->
             <template v-if="group === `agents`">
                 <div class="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5">

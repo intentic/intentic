@@ -44,7 +44,7 @@ const dismissed = ref(false);
         <!-- Verbatim, wrapped rather than scrolled sideways: a folder path is the long line, and its end is the part that matters. -->
         <pre
             v-if="open && detail !== undefined"
-            class="max-h-48 overflow-auto rounded-lg border border-line bg-canvas p-2 font-mono text-2xs leading-relaxed whitespace-pre-wrap break-all text-subtle"
+            :class="ui.output(`max-h-48 break-all text-subtle`)"
         >{{ detail }}</pre>
     </div>
 </template>

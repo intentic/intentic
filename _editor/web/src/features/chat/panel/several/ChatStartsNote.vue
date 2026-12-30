@@ -37,7 +37,7 @@ const dismiss = (): void => {
 </script>
 
 <template>
-    <div v-if="lines.length > 0" class="flex items-start gap-2 rounded-xl border border-line bg-card px-3 py-2 text-2xs text-muted shadow-sm" role="status" data-starts-note>
+    <div v-if="lines.length > 0" class="ui-card flex items-start gap-2 px-3 py-2 text-2xs text-muted" role="status" data-starts-note>
         <ul class="flex min-w-0 flex-1 flex-col gap-1">
             <li v-for="{ start, why, face } in lines" :key="start.conversationId" class="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span class="min-w-[12rem] flex-1">

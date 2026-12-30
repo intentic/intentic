@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Meter } from "@intentic/ui";
 import { computed } from "vue";
 import type { HostedWaitView } from "./hostedWait";
 
@@ -13,23 +14,13 @@ const { wait, page = false } = defineProps<{ wait: Pick<HostedWaitView, `steps` 
 const share = computed(() => {
     const done = wait.steps.filter((step) => step.state === `done`).length;
     const going = wait.steps.some((step) => step.state === `active`) ? 0.5 : 0;
-    return wait.steps.length === 0 ? 0 : Math.round(((done + going) / wait.steps.length) * 100);
+    return wait.steps.length === 0 ? 0 : (done + going) / wait.steps.length;
 });
 const active = computed(() => wait.steps.find((step) => step.state === `active`)?.label);
 </script>
 
 <template>
-    <div
-        class="h-2 overflow-hidden rounded-full bg-content/10"
-        role="progressbar"
-        :aria-label="active"
-        aria-valuemin="0"
-        aria-valuemax="100"
-        :aria-valuenow="share"
-        data-hosted-bar
-    >
-        <div class="h-full rounded-full bg-primary-400 transition-[width] duration-500 ease-out" :style="{ width: `${Math.max(share, 2)}%` }" />
-    </div>
+    <Meter role="progressbar" size="md" :label="active ?? ``" :value="Math.max(share, 0.02)" data-hosted-bar />
     <ol class="flex flex-col gap-2">
         <li v-for="step in wait.steps" :key="step.key" class="flex items-center gap-2.5" :class="page ? `text-sm` : `text-xs`">
             <Icon

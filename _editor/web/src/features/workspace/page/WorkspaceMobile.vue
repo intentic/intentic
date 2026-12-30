@@ -747,8 +747,7 @@ const addActions = computed<readonly ActionItem[]>(() => [
                     v-for="toggle in matchToggles()"
                     :key="toggle.label"
                     type="button"
-                    class="flex h-8 w-9 items-center justify-center rounded-lg font-mono text-xs leading-none text-muted transition-colors active:bg-overlay"
-                    :class="{ 'bg-primary-600/20 text-link': toggle.state.value }"
+                    :class="ui.iconButton({ size: `lg`, on: toggle.state.value }, `font-mono text-xs leading-none`)"
                     :aria-pressed="toggle.state.value"
                     :aria-label="toggle.title"
                     @click="toggle.state.value = !toggle.state.value"
@@ -861,7 +860,7 @@ const addActions = computed<readonly ActionItem[]>(() => [
             <div class="flex flex-col gap-0.5">
                 <button
                     type="button"
-                    class="flex h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-overlay"
+                    :class="ui.menuRow({ size: `lg` })"
                     :aria-pressed="newestFirst"
                     @click="toggleNewestFirst()"
                 >
@@ -872,7 +871,7 @@ const addActions = computed<readonly ActionItem[]>(() => [
                 </button>
                 <button
                     type="button"
-                    class="flex h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-overlay"
+                    :class="ui.menuRow({ size: `lg` })"
                     :aria-pressed="layout.showIgnored.value"
                     @click="layout.toggleShowIgnored()"
                 >
@@ -883,7 +882,7 @@ const addActions = computed<readonly ActionItem[]>(() => [
                 </button>
                 <button
                     type="button"
-                    class="flex h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-overlay"
+                    :class="ui.menuRow({ size: `lg` })"
                     :aria-pressed="layout.hideTests.value"
                     @click="layout.toggleHideTests()"
                 >
@@ -894,7 +893,7 @@ const addActions = computed<readonly ActionItem[]>(() => [
                 </button>
                 <button
                     type="button"
-                    class="flex h-12 items-center gap-3 rounded-lg px-3 text-left text-sm active:bg-overlay"
+                    :class="ui.menuRow({ size: `lg` })"
                     :aria-pressed="layout.hideTechnical.value"
                     @click="layout.toggleHideTechnical()"
                 >

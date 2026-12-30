@@ -33,8 +33,8 @@ const failed = computed(() => rows.value.some((row) => failure(row) !== undefine
         :aria-label="t(`terminal.backgroundProcesses.backgroundProcesses`)"
     >
         <Icon name="cog" class="text-xs" />
-        <span v-if="failed" class="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-danger"></span>
-        <span v-else-if="runningCount > 0" class="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-success"></span>
+        <span v-if="failed" :class="ui.dot({ tone: `danger` }, `absolute right-0.5 top-0.5`)"></span>
+        <span v-else-if="runningCount > 0" :class="ui.dot({ tone: `success` }, `absolute right-0.5 top-0.5`)"></span>
     </button>
 
     <AnchoredOverlay v-model="open" :anchor="trigger ?? undefined" side="bottom" cross="end">

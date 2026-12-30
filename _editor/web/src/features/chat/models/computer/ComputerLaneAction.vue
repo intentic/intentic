@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { computed } from "vue";
 import { startHarness } from "../../../../models/conversations/accounts/computerSignIn";
@@ -21,7 +22,7 @@ const { busy, pressLabel, shortLabel } = useHarnessAttempt(() => harness.value);
     <button
         v-if="harness !== undefined && harness.asked && !busy"
         type="button"
-        class="text-2xs text-link hover:underline"
+        :class="ui.textButton({ size: `xs`, flush: true })"
         :aria-label="pressLabel"
         data-harness-press
         @click="startHarness(provider)"

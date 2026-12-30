@@ -99,15 +99,14 @@ const rowRefusal = computed(() => (open.value ? undefined : refusal.value));
     <Row icon="user" :title="t(`sandbox.agentCommitAuthor.yours`)" :description data-commit-identity>
         <template #control>
             <span v-if="state === undefined" class="skeleton block h-5 w-40 rounded" aria-hidden="true" />
-            <!-- The value is the press that changes it, as a profile's facts are: no box at rest, the wash on hover. Pulled out by its
-                 own padding so the words keep the row's edge, and allowed that much wider than its cluster, or it clips them. -->
+            <!-- Allowed its own padding wider than its cluster, or it clips the words. -->
             <button
                 v-else-if="kept !== undefined"
                 :ref="setAnchor"
                 type="button"
                 :aria-label="t(`sandbox.agentCommitAuthor.change`)"
                 :aria-expanded="open"
-                class="-mx-2 flex min-w-0 max-w-[calc(100%+1rem)] cursor-pointer flex-col items-end rounded-md px-2 py-1 text-right transition-colors hover:bg-content/5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary-500"
+                :class="ui.value(`max-w-[calc(100%+1rem)] items-end text-right`)"
                 data-commit-identity-value
                 @click="edit"
             >

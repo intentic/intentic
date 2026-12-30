@@ -1,7 +1,7 @@
 <!-- The sign-in screen's other accounts (loginAccounts.ts): the ones still signed in on this browser, each one press from
      being active again, when nobody's session is. Rows on the screen's own frame, face and address, nothing more. -->
 <script setup lang="ts">
-import { Avatar, Notice, SectionHeader } from "@intentic/ui";
+import { Avatar, Notice, SectionHeader, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import type { DeviceSession } from "../../client/auth/useAuth";
 
@@ -20,7 +20,7 @@ const t = useT();
             v-for="account in accounts"
             :key="account.token"
             type="button"
-            class="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm text-content transition-colors hover:bg-content/5"
+            :class="ui.menuRow({ size: `lg` })"
             data-test="continue-as-row"
             @click="emit(`continue`, account)"
         >

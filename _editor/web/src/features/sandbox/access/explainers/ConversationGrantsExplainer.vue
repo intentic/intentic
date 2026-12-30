@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Icon, InfoHint, toneInk, toneRim, toneTint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { LANE, SEGMENT } from "../../../../components/explainerAtoms";
+import { FIGURE_LOOSE, LANE, SEGMENT } from "../../../../components/explainerAtoms";
 
 // The (i) beside "Conversation permissions": when a revoke bites, drawn as one conversation's track. The turn running
 // when Revoke is pressed keeps the yes it mounted to its end; the next time the conversation would use it, it runs
@@ -20,7 +20,7 @@ const POLE = toneRim(`danger`, `strong`, `w-0 flex-1 border-s`);
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`needs.grants.explainer.conversationTitle`) }}</p>
 
-            <figure class="m-0 flex flex-col gap-1.5 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE_LOOSE" class="gap-1.5">
                 <span :class="LANE" class="flex items-center gap-1"><Icon name="comments" />{{ t(`needs.grants.explainer.oneConversation`) }}</span>
 
                 <!-- The track, and the pin through it a little way into the running turn: pressed while it runs, and what

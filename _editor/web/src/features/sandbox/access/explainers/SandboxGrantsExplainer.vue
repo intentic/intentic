@@ -2,7 +2,7 @@
 import { Icon, InfoHint, toneInk, toneRim, toneTint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { LANE } from "../../../../components/explainerAtoms";
+import { FIGURE, LANE } from "../../../../components/explainerAtoms";
 
 // The (i) beside "Sandbox-wide permissions": when a revoke bites, drawn as two lanes cut by the Revoke pin. Each yes
 // still runs in the turn under way; from the next turn a hook set is asked about again, and an extension waits for the
@@ -46,7 +46,7 @@ const NEXT = `${CELL} border border-dashed border-line-strong bg-card text-conte
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`needs.grants.explainer.sandboxTitle`) }}</p>
 
-            <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE">
                 <!-- Columns: this turn (each yes by name), the pin, the next turn. The pin's pole is one cell down every row. -->
                 <div class="grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5">
                     <span class="col-start-2 row-span-3 row-start-1 flex flex-col items-center self-stretch" aria-hidden="true">

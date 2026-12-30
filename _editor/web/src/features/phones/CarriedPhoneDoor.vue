@@ -1,6 +1,6 @@
 <!-- The way to their own phone's rules for somebody who only has a home here: a quiet line under its chat, there while they carry one. -->
 <script setup lang="ts">
-import { Icon } from "@intentic/ui";
+import { Icon, ui } from "@intentic/ui";
 import { formatClock } from "@intentic/ui/format";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
@@ -24,7 +24,7 @@ const until = computed(() => {
     <RouterLink
         v-if="carried.length > 0"
         :to="here(page.phones(carried.length === 1 ? carried[0]!.phone : undefined))"
-        class="touch-target inline-flex min-w-0 items-baseline gap-1.5 whitespace-nowrap text-muted transition-colors hover:text-content"
+        :class="ui.textButton({ tone: `quiet`, inline: true }, `inline-flex min-w-0 whitespace-nowrap`)"
         data-carried-phone
     >
         <Icon name="mobile" />

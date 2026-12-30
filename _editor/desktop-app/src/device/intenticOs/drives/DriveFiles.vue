@@ -116,7 +116,7 @@ onMounted(() => void go(``));
                 <li
                     v-for="entry in entries.slice(first, last)"
                     :key="entry.name"
-                    class="flex items-center gap-2 rounded-md px-2 py-0.5 text-xs hover:bg-content/5"
+                    class="flex items-center gap-2 rounded-md px-2 py-0.5 text-xs hover:bg-overlay"
                     :class="{ 'text-subtle': entry.hidden }"
                     :title="entry.kind === `link` ? t(`desktop.os.drives.files.link`) : undefined"
                 >

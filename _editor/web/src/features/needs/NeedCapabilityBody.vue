@@ -281,7 +281,7 @@ const guideSteps = computed<readonly string[]>(() => entry.value?.guide?.steps ?
                 <details v-if="!lead && (tokenUrl || guideSteps.length > 0)" class="text-2xs text-muted">
                     <summary class="cursor-pointer text-xs text-link">{{ t(`needs.capability.howToGet`) }}</summary>
                     <div class="mt-1.5 flex flex-col gap-1.5">
-                        <a v-if="tokenUrl" :href="tokenUrl" target="_blank" rel="noreferrer" class="inline-flex items-center gap-1 text-link hover:underline">
+                        <a v-if="tokenUrl" :href="tokenUrl" target="_blank" rel="noreferrer" :class="ui.textButton({ inline: true }, `inline-flex items-center`)">
                             {{ entry.guide?.linkLabel ?? t(`needs.capability.createToken`) }} <Icon name="external-link" />
                         </a>
                         <ol v-if="guideSteps.length > 0" class="flex list-decimal flex-col gap-1 pl-4 leading-relaxed break-words marker:text-subtle">

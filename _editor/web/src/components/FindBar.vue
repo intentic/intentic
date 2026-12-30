@@ -40,7 +40,7 @@ const step = (way: `previous` | `next`): void => (way === `next` ? emit(`next`) 
 </script>
 
 <template>
-    <div class="flex items-center gap-1" :class="inline ? `min-w-0` : `rounded-md border border-line bg-card px-1.5 py-1 shadow-md`" role="search" data-find-bar @keydown.esc.prevent.stop="emit(`close`)">
+    <div class="flex items-center gap-1" :class="inline ? `min-w-0` : `ui-panel px-1.5 py-1`" role="search" data-find-bar @keydown.esc.prevent.stop="emit(`close`)">
         <SearchBar
             ref="field"
             v-model="query"

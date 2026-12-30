@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BrandMark, Icon, SandboxLogo, toneInk } from "@intentic/ui";
+import { BrandMark, Icon, SandboxLogo, toneInk, ui } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import type { OsMark } from "@intentic/ui/device-machine";
 import { useT } from "@intentic/ui/i18n";
@@ -75,7 +75,7 @@ const route = computed(() => t(`sandbox.placement.handover.route`, { from: hando
                     <span class="flex size-4 shrink-0 items-center justify-center">
                         <Icon v-if="stage.state === `done`" name="check-circle" :class="toneInk(`success`, `text-sm`)" aria-hidden="true" />
                         <Icon v-else-if="stage.state === `now`" name="spinner" spin :class="toneInk(`info`, `text-sm`)" aria-hidden="true" />
-                        <span v-else class="size-2 rounded-full border border-line-strong" aria-hidden="true" />
+                        <span v-else :class="ui.dot({ size: `md`, hollow: true })" aria-hidden="true" />
                     </span>
                     <span class="min-w-0" :class="stage.state === `next` ? `text-subtle` : `text-content`">{{ stage.words }}</span>
                 </li>

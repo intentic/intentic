@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { DisclosureRow, formatTokens, Notice, Row, RowGroup, RowNote, timeAgo, ToggleSwitch, Verdict } from "@intentic/ui";
+import { DisclosureRow, formatTokens, Notice, Row, RowGroup, RowNote, timeAgo, ToggleSwitch, ui, Verdict } from "@intentic/ui";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { useSavings } from "../../usage/useSavings";
@@ -172,7 +172,7 @@ const gaps = computed(() => savings.value?.input.gaps.slice(0, 5) ?? []);
                     <div class="flex min-w-0 flex-col gap-4">
                         <p class="text-2xs text-subtle">
                             {{ summary.detail }}
-                            <RouterLink v-if="summary.measured" :to="here(page.sandboxSettings(`usage`))" class="ml-1 whitespace-nowrap text-link hover:underline">{{
+                            <RouterLink v-if="summary.measured" :to="here(page.sandboxSettings(`usage`))" :class="ui.textButton({ inline: true }, `ml-1 whitespace-nowrap`)">{{
                                 t(`sandbox.agentCommandOutput.breakdown`)
                             }}</RouterLink>
                         </p>

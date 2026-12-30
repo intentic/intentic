@@ -99,7 +99,7 @@ const openAdded = (): void => {
                 <DeviceKindTiles v-if="kinds.length > 0" :kinds="kinds" @pick="(kind) => void adding.pick(kind)" />
                 <p v-else :class="ui.emptyState()">
                     {{ t(`sandbox.addDevice.noKinds`) }}
-                    <RouterLink :to="here(page.sandboxSettings(`extensions`))" class="text-link hover:underline">{{
+                    <RouterLink :to="here(page.sandboxSettings(`extensions`))" :class="ui.textButton({ inline: true })">{{
                         t(`sandbox.addDevice.openExtensions`)
                     }}</RouterLink>
                 </p>

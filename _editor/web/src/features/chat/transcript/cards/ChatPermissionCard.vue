@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { ChildMove, ChildRun } from "@intentic/sandbox-contract/events/requests";
-import { ContextMenu, toneFill, ui } from "@intentic/ui";
+import { ContextMenu, ui } from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
 import { useT } from "@intentic/ui/i18n";
 import { computed, inject, ref } from "vue";
@@ -137,7 +137,7 @@ const allowItems = computed<MenuItem[]>(() => [
             <!-- The reason to be careful, first and plain: a tinted strip on the card, not a box, with the rule that decides it. -->
             <p
                 v-if="outside"
-                :class="toneFill(`warning`, `strong`, `flex min-w-0 items-start gap-2 rounded-md px-2.5 py-1.5 text-xs leading-snug text-content`)"
+                :class="ui.region({ tone: `warning` }, `flex min-w-0 items-start gap-2 leading-snug`)"
                 data-child-reason
             >
                 <Icon name="exclamation-triangle" class="shrink-0 text-warning" aria-hidden="true" />
@@ -149,7 +149,7 @@ const allowItems = computed<MenuItem[]>(() => [
                     >.
                     <RouterLink
                         :to="here(page.sandboxSettings(`guardrails`))"
-                        class="ml-1 whitespace-nowrap text-warning underline decoration-dotted underline-offset-3 hover:decoration-solid"
+                        :class="ui.textButton({ tone: `warning`, dotted: true, inline: true }, `ml-1 whitespace-nowrap`)"
                         >{{ t(`chat.chatChildAgentAsk.setRule`) }}</RouterLink
                     >
                 </span>

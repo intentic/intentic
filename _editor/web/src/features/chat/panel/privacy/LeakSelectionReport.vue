@@ -191,7 +191,7 @@ const send = async (): Promise<void> => {
         <button
             ref="chip"
             type="button"
-            :class="ui.overlayChip(`fixed z-50 bg-overlay shadow-md`)"
+            :class="ui.chip({ float: true }, `fixed z-50`)"
             :style="chipStyle"
             :aria-label="t(`chat.leakSelectionReport.action`)"
             :aria-expanded="open"

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { formatCount, Icon, InfoHint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { BOX, BOX_FADED, BOX_GOOD, LANE } from "../../../../components/explainerAtoms";
+import { BOX, BOX_FADED, BOX_GOOD, FIGURE, LANE } from "../../../../components/explainerAtoms";
 
 // The (i) on Sandbox access when a route reads "Never called": why that is no verdict. Two screens of one extension,
 // each with the route it calls: the one you opened has a count, the one you have not opened leaves its route reading
@@ -20,7 +20,7 @@ const ROUTE = `flex min-w-0 items-center gap-1.5 rounded-md border border-line b
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`sandbox.extensionRow.neverCalledExplainer.title`) }}</p>
 
-            <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE">
                 <!-- Screen, the call it makes, the route as the list shows it. A path is literal in every language. -->
                 <div class="grid grid-cols-[auto_1rem_minmax(0,1fr)] items-center gap-x-1.5 gap-y-2">
                     <span :class="BOX"><Icon name="window-maximize" />{{ t(`sandbox.extensionRow.neverCalledExplainer.opened`) }}</span>

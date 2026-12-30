@@ -4,7 +4,7 @@
 <script setup lang="ts">
 import type { Need } from "@intentic/sandbox-contract/schemas/needs";
 import type { PhoneRulesNeed } from "@intentic/sandbox-contract/schemas/phone-rules";
-import { Notice } from "@intentic/ui";
+import { Notice, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import ChatDecisionButton from "../../../components/ChatDecisionButton.vue";
@@ -32,7 +32,7 @@ const { busy, notice, yes } = useNeedYes(() => props.need);
         <ul class="flex list-disc flex-col gap-1 pl-4 text-xs text-content" data-phone-changes>
             <li v-for="change in changes" :key="change">{{ change }}</li>
         </ul>
-        <RouterLink :to="here(page.phones(subject.phone))" class="self-start text-2xs text-link hover:underline">{{
+        <RouterLink :to="here(page.phones(subject.phone))" :class="ui.textButton({ size: `xs`, flush: true }, `self-start`)">{{
             t(`needs.phoneRules.all`, { phone: subject.device ?? subject.phone })
         }}</RouterLink>
         <div class="flex flex-wrap items-center gap-2">

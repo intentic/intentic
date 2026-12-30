@@ -117,8 +117,7 @@ const pickConnection = (event: Event): void => {
                 :href="link.url"
                 target="_blank"
                 rel="noreferrer"
-                class="float-right inline-flex items-center gap-1 font-normal text-link hover:underline"
-                :class="link.narrow ? `@3xl:hidden` : ``"
+                :class="ui.textButton({ inline: true }, `float-right inline-flex items-center font-normal`, link.narrow ? `@3xl:hidden` : ``)"
             >
                 {{ link.label }} <Icon name="external-link" class="text-2xs" />
             </a>

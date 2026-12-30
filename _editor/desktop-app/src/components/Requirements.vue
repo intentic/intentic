@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, ui } from "@intentic/ui";
+import { Button, Meter, ui } from "@intentic/ui";
 import { computed, ref } from "vue";
 import type { Requirement, RequirementAction, RequirementProgress, SessionEnd } from "../desktop";
 import { useT } from "@intentic/ui/i18n";
@@ -177,16 +177,13 @@ const sessionNote = computed(() => {
                         <p class="text-xs leading-relaxed text-muted">{{ requirement.problem }}</p>
                         <!-- Live detail replaces the static remedy once the row is running; after a failure it is the reason, and what to do. -->
                         <!-- A measured job gets a bar that fills: a number changing in a sentence is easy to miss, a bar moving is not. -->
-                        <div
+                        <Meter
                             v-if="barOf(requirement.id) !== undefined"
-                            class="mt-1 h-1.5 overflow-hidden rounded-full bg-content/15"
+                            class="mt-1"
                             role="progressbar"
-                            :aria-valuenow="barOf(requirement.id)"
-                            aria-valuemin="0"
-                            aria-valuemax="100"
-                        >
-                            <span class="block h-full rounded-full bg-link transition-[width] duration-700 ease-out" :style="{ width: `${barOf(requirement.id)}%` }" />
-                        </div>
+                            :value="(barOf(requirement.id) ?? 0) / 100"
+                            :label="requirement.problem"
+                        />
                         <p
                             v-if="stateOf(requirement.id)?.detail"
                             class="text-xs leading-relaxed tabular-nums"

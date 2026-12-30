@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BrandMark, Icon, SandboxLogo, type Tip, type TipRow, toneDot } from "@intentic/ui";
+import { BrandMark, Icon, SandboxLogo, type Tip, type TipRow, ui } from "@intentic/ui";
 import { computed } from "vue";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { useT } from "@intentic/ui/i18n";
@@ -109,7 +109,7 @@ const said = computed(() =>
                 <Icon v-if="agentInFlight(side.key) !== undefined" name="spinner" spin class="text-xs text-muted" aria-hidden="true" />
                 <template v-else>
                     <BrandMark :size="20" :name="side.label" :icon="side.mark.icon" :tint="side.mark.tint" plain :idle="side.tone === `neutral`" />
-                    <span :class="toneDot(side.tone, `absolute -bottom-0.5 -right-0.5 size-2 rounded-full ring-2 ring-card`)" aria-hidden="true" />
+                    <span :class="ui.dot({ tone: side.tone, size: `md`, cut: `card` }, `absolute -bottom-0.5 -right-0.5`)" aria-hidden="true" />
                 </template>
             </span>
             <span v-if="line.gone">{{ line.gone }}</span>

@@ -41,7 +41,6 @@ const press = (): void => {
         emit(`press`, button.value);
     }
 };
-const QUIET = `flex h-7 min-w-0 shrink-0 items-center overflow-hidden rounded-full transition-colors ui-off`;
 </script>
 
 <template>
@@ -53,8 +52,7 @@ const QUIET = `flex h-7 min-w-0 shrink-0 items-center overflow-hidden rounded-fu
         v-else-if="gauges.length > 0"
         ref="button"
         type="button"
-        :class="[QUIET, item.on === true ? `bg-content/8 text-content` : `text-muted hover:bg-content/5 hover:text-content`]"
-        class="gap-3 px-2.5"
+        :class="ui.iconButton({ size: `md`, round: true, on: item.on === true, wide: true }, `min-w-0 gap-3 overflow-hidden px-2.5`)"
         :disabled="item.off"
         aria-haspopup="dialog"
         :aria-label="item.label"
@@ -71,8 +69,7 @@ const QUIET = `flex h-7 min-w-0 shrink-0 items-center overflow-hidden rounded-fu
         v-else-if="isTold && item.tone"
         ref="button"
         type="button"
-        :class="QUIET"
-        class="px-1.5 hover:bg-content/5"
+        :class="ui.iconButton({ size: `md`, round: true, wide: true }, `min-w-0 overflow-hidden`)"
         :disabled="item.off"
         v-tooltip.bottom="tip"
         @click="press"
@@ -86,11 +83,7 @@ const QUIET = `flex h-7 min-w-0 shrink-0 items-center overflow-hidden rounded-fu
         ref="button"
         type="button"
         :class="
-            ui.textButton(
-                { tone: `quiet`, flush: true },
-                `h-7 shrink-0 overflow-hidden rounded-full px-2.5 hover:bg-content/5`,
-                item.on === true && `bg-content/8`,
-            )
+            ui.iconButton({ size: `md`, round: true, on: item.on === true, wide: true }, `min-w-0 overflow-hidden px-2.5 text-xs`)
         "
         :disabled="item.off"
         :aria-pressed="item.on === true ? true : undefined"

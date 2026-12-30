@@ -105,7 +105,7 @@ const offAt = computed(() => (full && operable && !removable ? turnedOffAt(item)
             />
             <p v-if="offAt" class="text-2xs text-subtle">
                 {{ t(`sandbox.environmentContents.${offAt.words}`) }}
-                <RouterLink :to="offAt.to" class="font-medium text-link hover:underline">{{
+                <RouterLink :to="offAt.to" :class="ui.textButton({ inline: true }, `font-medium`)">{{
                     t(`sandbox.environmentContents.${offAt.link}`)
                 }}</RouterLink>
             </p>

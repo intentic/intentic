@@ -136,7 +136,7 @@ onScopeDispose(() => resized.disconnect());
             :key="tab.id"
             role="presentation"
             class="group flex max-w-48 shrink-0 items-center gap-1.5 border-r border-r-line pl-3 pr-2 text-xs"
-            :class="ui.tab(tab.id === active, tab.id === active ? `ui-row-select-on` : `hover:bg-content/6`)"
+            :class="ui.tab(tab.id === active, tab.id === active ? `ui-row-select-on` : `hover:bg-overlay`)"
             v-tooltip.bottom="hint(tab)"
             v-middleclick="() => emit('close', tab.id)"
             @click="emit('select', tab.id)"

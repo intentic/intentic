@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Icon, type Tip } from "@intentic/ui";
+import { Icon, type Tip, ui } from "@intentic/ui";
 import { computed } from "vue";
 import { setProjectScope } from "../../../app/projectScope";
 import { workspaceDir } from "../../../app/workspaceScope";
@@ -37,7 +37,7 @@ const hint = computed((): Tip => ({
         <span class="min-w-0 flex-1 truncate">{{ t(`workspace.workspaceScopeNote.onlyProject`, { project }) }}</span>
         <button
             type="button"
-            class="shrink-0 cursor-pointer rounded-sm px-1 text-muted transition-colors hover:bg-content/5 hover:text-content"
+            :class="ui.textButton({ tone: `quiet`, inline: true }, `shrink-0`)"
             @click="setProjectScope(undefined)"
         >
             {{ t(`workspace.workspaceScopeNote.showEverything`) }}

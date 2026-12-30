@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Icon, toneInk } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { ARROW, BOX, LANE } from "../../../components/explainerAtoms";
+import { ARROW, BOX, FIGURE, LANE } from "../../../components/explainerAtoms";
 
 // What the (i) beside "Tool calling" draws, inside its FieldHint: the daemon's smoke test (endpoint-smoke.ts), one request
 // offering one trivial tool, get_weather, sent once per model in the background; then the two ways a model answers it and
@@ -40,7 +40,7 @@ const OUTCOMES = [
     <div class="flex flex-col gap-3 text-xs">
         <p class="m-0 font-medium text-content">{{ t(`capabilities.toolCallsExplainer.title`) }}</p>
 
-        <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+        <figure :class="FIGURE">
             <!-- The test: one tool offered to each model, once, with nobody waiting on it. -->
             <div class="flex min-w-0 flex-wrap items-center gap-1.5">
                 <span :class="BOX" class="font-mono"><Icon name="wrench" class="text-subtle" />get_weather</span>

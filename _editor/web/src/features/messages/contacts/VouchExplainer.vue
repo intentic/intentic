@@ -2,7 +2,7 @@
 import { Icon, InfoHint, toneInk, toneTint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { ARROW, BOX } from "../../../components/explainerAtoms";
+import { ARROW, BOX, FIGURE } from "../../../components/explainerAtoms";
 
 // The (i) beside "What you vouch for": the vouch from the signer's side. A miniature of the claims form, each claim
 // marked by whether you checked it yourself; the checked ones go into the stamp, signed with this sandbox's key, and
@@ -35,7 +35,7 @@ const STAMP = toneTint(`info`, `soft`, `flex min-w-0 items-center gap-1.5 rounde
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`sandbox.messages.attestations.vouchExplainer.title`) }}</p>
 
-            <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE">
                 <!-- The form, in miniature: label, value, and whether you checked it. -->
                 <div
                     class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-lg border border-line bg-card px-2 py-1.5 text-2xs"

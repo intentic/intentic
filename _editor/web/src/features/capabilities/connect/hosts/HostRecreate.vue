@@ -397,9 +397,9 @@ const command = (os: CommandOs): string => {
                     <!-- Offered here, not just at setup, since this is the moment reaching for the app repeatedly starts to pay off. -->
                     <p v-if="!terse" class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-2xs text-subtle">
                         <span>{{ t(`capabilities.hostRecreate.skipTerminalNextTime`) }}</span>
-                        <a :href="DESKTOP_DOWNLOADS.windows" class="text-link hover:underline">{{ t(`capabilities.hostRecreate.intenticWindows`) }}</a>
+                        <a :href="DESKTOP_DOWNLOADS.windows" :class="ui.textButton({ inline: true })">{{ t(`capabilities.hostRecreate.intenticWindows`) }}</a>
                         <span>·</span>
-                        <a :href="DESKTOP_DOWNLOADS.linuxAppImage" class="text-link hover:underline">Linux</a>
+                        <a :href="DESKTOP_DOWNLOADS.linuxAppImage" :class="ui.textButton({ inline: true })">Linux</a>
                         <span>{{ t(`capabilities.hostRecreate.doesButton`) }}</span>
                     </p>
                 </div>

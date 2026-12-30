@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Loaded } from "@intentic/extension-api";
-import { Await, Button, Modal, Notice, RowGroup, RowNote, useDevice } from "@intentic/ui";
+import { Await, Button, Modal, Notice, RowGroup, RowNote, ui, useDevice } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { formatBytes, formatDateTime, timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -189,7 +189,7 @@ const openTile = (tile: DiskTile): void => open(pageKeyOf(tile));
                     <Notice
                         :of="{ tone: `warning`, title: t(`sandbox.sandboxStorageCard.largeCheckout`, { repo: repo.repo, bytes: formatBytes(repo.bytes) }) }"
                     />
-                    <RouterLink :to="here(page.sandboxSettings(`roles`, { query: { repositories: `true` } }))" class="text-xs text-link hover:underline">{{
+                    <RouterLink :to="here(page.sandboxSettings(`roles`, { query: { repositories: `true` } }))" :class="ui.textButton({ flush: true })">{{
                         t(`sandbox.sandboxStorageCard.chooseRepositories`)
                     }}</RouterLink>
                 </div>

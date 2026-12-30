@@ -11,6 +11,7 @@
 import { Comment, computed, Fragment, isVNode, onBeforeUnmount, ref, Text, useId, type VNode } from "vue";
 import CopyButton from "../primitives/CopyButton.vue";
 import Icon from "../primitives/Icon.vue";
+import StandsAs from "../feedback/StandsAs.vue";
 import SandboxLogo from "./SandboxLogo.vue";
 import {
     type CardPart,
@@ -34,10 +35,10 @@ import {
     stateCopyNews,
 } from "./deviceDetail.js";
 import { runnerLine } from "./deviceRunner.js";
-import type { StatusVariant } from "../feedback/statusBadge.js";
 import { useT } from "../../i18n/index.js";
-import { toneFill, toneTint } from "../../lib/tone.js";
+import { toneTint } from "../../lib/tone.js";
 import type { Tip } from "../../lib/tooltip.js";
+import { ui } from "../../lib/ui.js";
 
 const t = useT();
 
@@ -111,26 +112,6 @@ const TONE = { content: `text-content`, muted: `text-muted`, subtle: `text-subtl
 // The code face runs a size larger than the sans beside it, so a path or an address is set a step down to sit level.
 const partClass = (part: CardPart): string[] => [TONE[part.tone], part.mono === true ? `font-mono text-2xs` : ``];
 
-// Where the sandbox stands, as a dot and a word in the line's own ink rather than a chip: a list of cards each wearing
-// two or three pills read as a wall of tags. Only a state worth acting on takes its colour into the word.
-// The dot is the word's own `::before`, so it costs no element; while the row is busy a spinner stands in for it.
-const STATUS_DOT = `before:size-1.5 before:shrink-0 before:rounded-full`;
-const DOT = {
-    success: `before:bg-success`,
-    warning: `before:bg-warning`,
-    danger: `before:bg-danger`,
-    info: `before:bg-info`,
-    neutral: `before:bg-subtle`,
-    primary: `before:bg-primary`,
-} as const satisfies Record<StatusVariant, string>;
-const WORD = {
-    success: `text-muted`,
-    warning: `text-warning`,
-    danger: `text-danger`,
-    info: `text-muted`,
-    neutral: `text-subtle`,
-    primary: `text-muted`,
-} as const satisfies Record<StatusVariant, string>;
 
 // Whether a slot, rendered for this row, draws anything. A caller's `v-if` that came up false still renders, as a
 // comment, so "the caller passed #sync" is not "this row has an offer": every other row drew its name over nothing.
@@ -226,7 +207,7 @@ onBeforeUnmount(() => clearTimeout(flashTimer));
             <div v-if="item.kind === `idle`" class="mt-3 flex min-w-0 flex-col gap-0.5 px-1">
                 <button
                     type="button"
-                    class="flex w-fit cursor-pointer items-center gap-1.5 text-xs font-medium text-muted transition-colors hover:text-content"
+                    :class="ui.textButton({ tone: `quiet`, flush: true }, `font-medium`)"
                     :aria-expanded="idleShown"
                     @click="idleChosen = !idleShown"
                 >
@@ -241,7 +222,7 @@ onBeforeUnmount(() => clearTimeout(flashTimer));
             <section
                 v-else
                 :id="blockId(item.group)"
-                class="ui-row-select flex min-w-0 flex-col gap-2 rounded-xl bg-card px-4 py-3 shadow-sm transition-colors duration-500"
+                class="ui-card flex min-w-0 flex-col gap-2 px-4 py-3 transition-colors duration-500"
                 :class="[
                     selected.includes(item.group.sandboxId) ? `ui-row-select-on` : undefined,
                     flashing === blockId(item.group) ? toneTint(`warning`) : undefined,
@@ -269,17 +250,13 @@ onBeforeUnmount(() => clearTimeout(flashTimer));
                             >
                                 {{ untitled(item.group) ? t(`ui.deviceDetail.unnamed`) : item.group.title }}
                             </h3>
-                            <span
-                                class="inline-flex shrink-0 items-center gap-1.5 text-2xs"
-                                :class="[
-                                    WORD[cardStatus(item.group, busy.includes(item.group.sandboxId)).variant],
-                                    busy.includes(item.group.sandboxId) ? undefined : [STATUS_DOT, DOT[cardStatus(item.group, false).variant]],
-                                ]"
+                            <StandsAs
+                                class="text-2xs"
+                                :tone="cardStatus(item.group, busy.includes(item.group.sandboxId)).variant"
+                                :word="cardStatus(item.group, busy.includes(item.group.sandboxId)).label"
+                                :busy="busy.includes(item.group.sandboxId)"
                                 v-tooltip.top="cardStatus(item.group, busy.includes(item.group.sandboxId)).hint"
-                            >
-                                <Icon v-if="busy.includes(item.group.sandboxId)" name="spinner" spin class="text-2xs text-info" aria-hidden="true" />
-                                {{ cardStatus(item.group, busy.includes(item.group.sandboxId)).label }}
-                            </span>
+                            />
                             <span v-if="item.group.sandbox?.tunnelRunning === false" class="shrink-0 text-2xs text-warning">{{ t(`ui.deviceDetail.tunnelOff`) }}</span>
                             <!-- A runner is another sandbox's execution container: whose it is, said where the eye already is. -->
                             <span v-if="runnerLine(item.group.sandbox)" class="shrink-0 text-2xs text-muted" v-tooltip.top="runnerLine(item.group.sandbox)?.hint">{{
@@ -341,7 +318,7 @@ onBeforeUnmount(() => clearTimeout(flashTimer));
                          remedy: so it opens into a block of its own, with the verbs that settle it at its foot. -->
                     <div
                         v-if="item.group.folder && conflicts.get(item.group.sandboxId)"
-                        :class="toneFill(`warning`, `soft`, `flex min-w-0 flex-col gap-2 rounded-lg px-3 py-2.5`)"
+                        :class="ui.region({ tone: `warning` }, `flex min-w-0 flex-col gap-2`)"
                     >
                         <p class="text-xs text-content">{{ conflicts.get(item.group.sandboxId)?.lead }}</p>
                         <ul class="flex min-w-0 flex-col gap-1">
@@ -379,7 +356,7 @@ onBeforeUnmount(() => clearTimeout(flashTimer));
                                 <button
                                     v-if="portHolder(groups, port)"
                                     type="button"
-                                    class="rounded text-muted underline decoration-dotted underline-offset-2 transition-colors hover:text-content"
+                                    :class="ui.textButton({ tone: `quiet`, dotted: true, inline: true })"
                                     @click="showHolder(portHolder(groups, port)!)"
                                 >
                                     {{ t(`ui.deviceDetail.show`) }}

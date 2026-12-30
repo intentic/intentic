@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Icon, InfoHint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
+import { FIGURE } from "../../../../../components/explainerAtoms";
 
 // The (i) beside a Tools section's name: how the mechanism works, drawn rather than told, then the two things a reader
 // weighs it by, what they notice in the chat and what it does to the tokens a turn costs. The diagram is a picture of
@@ -23,7 +24,7 @@ const { label, title, experience, tokens } = defineProps<{
         <div class="flex flex-col gap-3 text-xs">
             <p class="font-medium text-content">{{ title }}</p>
             <!-- The diagram on a ground of its own, so its boxes read as one figure rather than as more of the card. -->
-            <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE">
                 <slot />
                 <figcaption class="text-2xs text-subtle">{{ t(`sandbox.explainers.schematic`) }}</figcaption>
             </figure>

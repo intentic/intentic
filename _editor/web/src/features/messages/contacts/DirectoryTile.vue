@@ -28,7 +28,7 @@ const offers = computed(() => (card.value.offers.some((offer) => offer !== `mess
 </script>
 
 <template>
-    <article class="flex min-w-0 flex-col gap-2.5 rounded-xl bg-card p-3.5" :data-directory-hit="card.address" :data-confirmed="hit.confirmed">
+    <article class="ui-card flex min-w-0 flex-col gap-2.5 p-3.5" :data-directory-hit="card.address" :data-confirmed="hit.confirmed">
         <header class="flex items-center gap-3">
             <Avatar :size="card.personal === true ? FACE_SIZES.card : FACE_SIZES.row" :name="card.name" :src="sandboxFace(card.fingerprint)" />
             <div class="min-w-0 flex-1">

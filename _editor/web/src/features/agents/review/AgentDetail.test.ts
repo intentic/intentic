@@ -35,7 +35,7 @@ jest.doMock("@intentic/ui", () => {
     const empty = (name: string) => defineComponent({ name, render: () => null });
     return {
         ...realUi,
-        ui: { iconButton: () => `` },
+        ui: realUi.ui,
         Modal: empty(`Modal`),
         Notice: empty(`Notice`),
         ResponsiveOverlay: empty(`ResponsiveOverlay`),

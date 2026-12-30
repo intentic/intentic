@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Icon, InfoHint, toneInk, toneTint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { ARROW, BOX, BOX_GOOD, LANE } from "../../../components/explainerAtoms";
+import { ARROW, BOX, BOX_GOOD, FIGURE_LOOSE, LANE } from "../../../components/explainerAtoms";
 
 // The (i) beside "Waiting for your approval": why an extension written straight into the workspace waits. Two lanes
 // that end in the same place, drawn so the only difference is the gate: one that landed was said yes to in its land's
@@ -21,7 +21,7 @@ const POWERS = [`w-12`, `w-8`] as const;
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`sandbox.extensionsInstalled.waitingExplainer.title`) }}</p>
 
-            <figure class="m-0 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE_LOOSE">
                 <!-- Lane, its yes, the way on, the outcome: one grid, so both "Runs" line up and the gate is what differs. -->
                 <div class="grid grid-cols-[auto_auto_minmax(1rem,1fr)_auto] items-center gap-x-2 gap-y-3">
                     <span :class="LANE" class="flex items-center gap-1"

@@ -216,8 +216,8 @@ const restingLine = computed(() => {
                         :class="standing === `asking` ? `text-warning` : standing === `inviting` ? `text-subtle` : `text-muted`"
                         >{{ restingLine }}</span
                     >
-                    <span v-if="standing === `working`" class="ui-freshness-dot h-1.5 w-1.5 shrink-0 rounded-full text-link" aria-hidden="true"></span>
-                    <span v-else-if="standing === `asking`" class="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true"></span>
+                    <span v-if="standing === `working`" :class="ui.dot({ live: true }, `text-link`)" aria-hidden="true"></span>
+                    <span v-else-if="standing === `asking`" :class="ui.dot({ tone: `warning` })" aria-hidden="true"></span>
                     <span v-else-if="contextWarn !== undefined" class="shrink-0 text-2xs tabular-nums text-warning"
                         >{{ t(`chat.chatPaneStatus.context`) }} {{ contextWarn }}%</span
                     >
@@ -247,7 +247,7 @@ const restingLine = computed(() => {
                         <IdentityTile :session="session" class="h-6 w-6 text-2xs" />
                         <span class="min-w-0 flex-1 truncate text-xs font-medium text-content">{{ title ?? t(`chat.words.newChat`) }}</span>
                         <span v-if="streaming" class="inline-flex shrink-0 items-center gap-1.5 text-2xs text-link">
-                            <span class="ui-freshness-dot h-1.5 w-1.5 rounded-full" aria-hidden="true"></span>{{ t(`ui.status.working`) }}
+                            <span :class="ui.dot({ live: true })" aria-hidden="true"></span>{{ t(`ui.status.working`) }}
                         </span>
                         <Icon name="arrow-right" class="shrink-0 text-2xs text-subtle transition-colors group-hover:text-content" />
                     </span>

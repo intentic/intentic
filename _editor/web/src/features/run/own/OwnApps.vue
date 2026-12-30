@@ -5,7 +5,7 @@
      itself never starts one, since what these start can take an hour or write over a disk. -->
 <script setup lang="ts">
 import type { ViewBadge } from "@intentic/extension-api";
-import { AnchoredOverlay, BottomSheet, Icon, Section, type Signal, toneFill, ui, useDevice, useHoverIntent } from "@intentic/ui";
+import { AnchoredOverlay, BottomSheet, Icon, Section, type Signal, ui, useDevice, useHoverIntent } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, inject, nextTick, ref, shallowRef, watch } from "vue";
 import AppIcon from "../apps/AppIcon.vue";
@@ -175,8 +175,7 @@ const hidden = computed(() => standing.value.length - shown.value.length);
                 v-for="{ app, spot, name } in failures"
                 :key="`${app.key}@${spot.place}`"
                 type="button"
-                class="flex w-full cursor-pointer items-baseline gap-2 rounded-xl px-3 py-2 text-left text-xs"
-                :class="toneFill(`danger`)"
+                :class="ui.region({ tone: `danger` }, `flex w-full cursor-pointer items-baseline gap-2 text-left`)"
                 aria-haspopup="dialog"
                 :data-own-failure="app.key"
                 @click="press($event, app)"

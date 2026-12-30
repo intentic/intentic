@@ -87,7 +87,7 @@ const resumeSetup = (id: string) => finishOnHome(id);
         <div class="flex flex-col gap-6">
             <!-- A first run's checklist, the phone's door to it as the rail's ring is the desktop's: on top while it lasts,
                  since on a first run there is nothing else here yet to put first. -->
-            <div v-if="tour.visible.value" class="rounded-xl border border-line bg-card" data-tour="ring">
+            <div v-if="tour.visible.value" class="ui-card p-0" data-tour="ring">
                 <SurfaceGround><GettingStartedList fill /></SurfaceGround>
             </div>
             <!-- First on the page: the rail's sandbox badge is what brought the reader here, one row per pending item. -->

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import type { Tip } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
@@ -116,7 +117,7 @@ const labelOf = (lane: PickerLane): string =>
                 :class="{ 'opacity-50': !ready(lane) }"
             />
             <!-- The current provider's dot: independent of the filter selection; both must be legible at once. -->
-            <span v-if="active(lane)" class="absolute right-1 top-1 h-1 w-1 rounded-full bg-primary-500" aria-hidden="true"></span>
+            <span v-if="active(lane)" :class="ui.dot({ size: `xs`, tone: `primary` }, `absolute right-1 top-1`)" aria-hidden="true"></span>
             <!-- One corner, one fault, the one a person can act on first: a broken account, then the provider failing turns
                  (which waiting answers), then a lane not theirs to run. A provider with a broken account has an account,
                  so it is never the locked one. -->

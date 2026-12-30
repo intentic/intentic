@@ -3,9 +3,7 @@ import { computed } from "vue";
 import {
     formatAge,
     formatResetSoonOrAt,
-    meterFill,
     meterTint,
-    meterTrack,
     type PlanLimitPool,
     poolGroupName,
     poolGroups,
@@ -17,7 +15,7 @@ import {
 import { poolNote } from "../../../models/providers/usage/usageNotes";
 import type { AccountHeadroom } from "../../../models/providers/capacity/heardRunOut";
 import { poolPace } from "../../../models/providers/capacity/usagePace";
-import PaceMark from "../../../parts/providers/PaceMark.vue";
+import AllowanceMeter from "../../../parts/providers/AllowanceMeter.vue";
 import { useT } from "@intentic/ui/i18n";
 
 // What an account has left, as the small table a meter opens on hover (UsageMeter): one line a limit, how long it runs,
@@ -101,18 +99,7 @@ const notes = computed(() =>
                 <template v-for="row in section.rows" :key="row.pool.id">
                     <!-- The limit the next turn meets first is in full ink: the one the figure beside the meter came from. -->
                     <span class="max-w-36 truncate text-xs" :class="row.pool.id === headroom.binding?.id ? `text-content` : `text-muted`">{{ row.label }}</span>
-                    <!-- The fill is what is left; a spent limit tints its empty track, so it can't read as no reading at all. The
-                         tick is where an even spend would have the fill by now. -->
-                    <span class="relative block">
-                        <span class="block h-1.5 overflow-hidden rounded-full" :class="meterTrack(row.pool.percent)">
-                            <span
-                                class="ui-meter-fill block h-full rounded-full"
-                                :class="usageTone(row.pool.percent)"
-                                :style="{ width: `${meterFill(row.pool.percent)}%`, ...meterTint(row.pool.percent) }"
-                            />
-                        </span>
-                        <PaceMark :pace="poolPace(row.pool)" />
-                    </span>
+                    <AllowanceMeter :spent="row.pool.percent" :pace="poolPace(row.pool)" />
                     <span class="text-right text-xs font-medium tabular-nums" :class="usageTone(row.pool.percent)" :style="meterTint(row.pool.percent)">{{ row.figure }}</span>
                     <span class="text-right text-2xs tabular-nums text-subtle">{{ row.resets }}</span>
                     <span v-if="row.note !== undefined" class="col-span-4 -mt-0.5 block w-0 min-w-full text-2xs first-letter:uppercase" :class="row.note.tone">{{ row.note.text }}</span>

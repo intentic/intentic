@@ -147,7 +147,7 @@ const INK = `[text-shadow:var(--wallpaper-ink-shadow,none)]`;
         </DesktopTab>
         <div v-else-if="failed !== undefined" class="flex flex-1 items-center justify-center p-4">
             <EmptyState
-                class="rounded-xl border border-line bg-card py-6 shadow-lg"
+                class="ui-panel py-6"
                 size="page"
                 icon="exclamation-triangle"
                 tone="danger"

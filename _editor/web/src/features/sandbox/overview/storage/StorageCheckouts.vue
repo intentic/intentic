@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { CheckoutPress, CheckoutUsage } from "@intentic/sandbox-contract/schemas/metrics";
-import { Button, ConfirmDialog, type Tip } from "@intentic/ui";
+import { Button, ConfirmDialog, type Tip, ui } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { formatBytes, timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -103,7 +103,7 @@ const freeLanded = (): void => {
                     <RouterLink
                         v-if="row.state !== `leftover`"
                         :to="mobileChatPath(row.id)"
-                        class="min-w-0 truncate text-xs text-content hover:underline"
+                        :class="ui.textButton({ tone: `content`, size: `sm`, inline: true }, `min-w-0 truncate`)"
                         v-tooltip.top.overflow="nameOf(row)"
                         >{{ nameOf(row) }}</RouterLink
                     >
@@ -155,7 +155,7 @@ const freeLanded = (): void => {
         <button
             v-if="rows.length > LEADING_CHECKOUTS + 1"
             type="button"
-            class="flex cursor-pointer items-center gap-1.5 self-start text-xs text-muted hover:text-content"
+            :class="ui.textButton({ tone: `quiet`, flush: true }, `self-start`)"
             :aria-expanded="showAll"
             @click="showAll = !showAll"
         >

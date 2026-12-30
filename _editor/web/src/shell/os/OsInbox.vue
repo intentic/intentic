@@ -91,7 +91,7 @@ const go = (id: string): void => {
                 v-for="place in waiting"
                 :key="place.id"
                 type="button"
-                class="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-start transition-colors hover:bg-overlay"
+                :class="ui.menuRow({ size: `md` })"
                 @click="go(place.id)"
             >
                 <span class="flex size-5 shrink-0 items-center justify-center overflow-hidden rounded">
@@ -104,7 +104,7 @@ const go = (id: string): void => {
                 v-for="place in working"
                 :key="place.id"
                 type="button"
-                class="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-start transition-colors hover:bg-overlay"
+                :class="ui.menuRow({ size: `md` })"
                 @click="go(place.id)"
             >
                 <span class="flex size-5 shrink-0 items-center justify-center overflow-hidden rounded opacity-70">

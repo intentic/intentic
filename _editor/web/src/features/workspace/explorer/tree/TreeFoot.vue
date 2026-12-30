@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -29,7 +30,7 @@ const selected = computed(() => selectionLine(countSelection(selection, entryAt)
     <button
         v-if="technical > 0"
         type="button"
-        class="flex w-full shrink-0 items-center gap-1.5 px-2 py-1 text-left text-2xs italic text-subtle transition-colors hover:text-content"
+        :class="ui.textButton({ tone: `subtle`, flush: true, size: `xs` }, `w-full shrink-0 px-2 py-1 italic`)"
         v-tooltip.top="{ title: t(`workspace.workspaceTree.showFiles`), note: t(`workspace.workspaceTree.technicalKinds`) }"
         @click="emit(`showTechnical`)"
     >

@@ -6,7 +6,7 @@
 import type { WalletPaymentRow } from "@intentic/api-contract";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import { WalletNetworkSchema } from "@intentic/sandbox-contract/schemas/capabilities";
-import { Button, CopyButton, Meter, Notice, type NoticeModel } from "@intentic/ui";
+import { Button, CopyButton, Meter, Notice, type NoticeModel, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -101,7 +101,7 @@ const withdrawFormOpen = computed(() => withdrawing.value && withdrawal.value.va
             :href="fundLink"
             target="_blank"
             rel="noopener noreferrer"
-            class="text-xs text-link hover:underline"
+            :class="ui.textButton({ flush: true })"
             data-wallet-fund-link
             >{{ testnet ? t(`wallet.fund.openFaucet`) : t(`wallet.fund.openOnramp`) }}</a
         >

@@ -64,7 +64,7 @@ const everything = (go: boolean): Promise<void> => answer(asks.value.map(({ id }
             <ul class="flex flex-col gap-3 pl-7">
                 <li v-for="item in shown" :key="item.id" class="flex min-w-0 items-start gap-2">
                     <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <a v-if="item.url !== undefined" :href="item.url" target="_blank" rel="noreferrer" class="line-clamp-2 break-words text-xs text-content underline-offset-2 hover:underline">{{ item.title }}</a>
+                        <a v-if="item.url !== undefined" :href="item.url" target="_blank" rel="noreferrer" :class="ui.textButton({ tone: `content`, size: `sm`, inline: true }, `line-clamp-2 break-words`)">{{ item.title }}</a>
                         <span v-else class="line-clamp-2 break-words text-xs text-content">{{ item.title }}</span>
                         <button v-if="item.note !== undefined" type="button" class="whitespace-pre-line break-words text-left text-2xs leading-4 text-muted" :class="read.has(item.id) ? `` : `line-clamp-3`" :aria-expanded="read.has(item.id)" @click="unfold(item.id)">{{ item.note }}</button>
                     </div>

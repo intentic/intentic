@@ -2,6 +2,7 @@
      them. A computer's pairing (hosts/HostConnectDialog.vue) and a phone's (PhoneConnectDialog.vue) draw with it; the
      list around them is an `<ol>`. -->
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import type { IconName } from "@intentic/ui/icons";
 
 const { waiting = false, last = false } = defineProps<{
@@ -18,8 +19,7 @@ const { waiting = false, last = false } = defineProps<{
     <li class="flex gap-3">
         <span class="flex flex-col items-center">
             <span
-                class="grid size-8 shrink-0 place-items-center rounded-full bg-content/8"
-                :class="waiting ? `text-muted motion-safe:animate-pulse` : `text-accent`"
+                :class="ui.disc({ size: `lg`, tone: waiting ? `neutral` : `primary` }, waiting && `motion-safe:animate-pulse`)"
             >
                 <Icon :name="icon" />
             </span>

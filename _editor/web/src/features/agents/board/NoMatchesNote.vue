@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 // The filter's own empty state, not the board's: agents exist, just none matched. It quotes the query as it was matched,
 // spaces at the ends kept so a stray one shows inside the quotes, and offers a way out of each rule that narrowed it.
 import { searchTermOf } from "@intentic/sandbox-contract/schemas/agent-search";
@@ -10,7 +11,7 @@ const t = useT();
 const { filter } = defineProps<{ filter: Pick<ReturnType<typeof useAgentFilter>, "query" | "matchCase"> }>();
 const { query, matchCase } = filter;
 const asked = computed(() => searchTermOf(query.value));
-const link = `font-medium text-link underline-offset-2 hover:underline`;
+const link = ui.textButton({ inline: true }, `font-medium`);
 </script>
 
 <template>

@@ -166,7 +166,7 @@ const press = (): void => {
                 <dd class="-mx-1.5 min-w-0">
                     <button
                         type="button"
-                        class="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-1.5 py-0.5 text-left transition-colors hover:bg-overlay focus:outline-none focus-visible:bg-overlay"
+                        :class="ui.menuRow()"
                         :aria-expanded="open"
                         data-child-message-toggle
                         @click="open = !open"

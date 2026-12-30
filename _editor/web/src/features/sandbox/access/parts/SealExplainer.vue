@@ -2,7 +2,7 @@
 import { Avatar, Icon, InfoHint, toneInk, toneTint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { LANE } from "../../../../components/explainerAtoms";
+import { FIGURE, LANE } from "../../../../components/explainerAtoms";
 
 // The (i) beside "Who reads whose conversations": what private means, drawn as a seal. The app, every agent and your own
 // agent each reach for a private conversation and stop at the seal line above it; opening one anyway rings its author
@@ -35,7 +35,7 @@ const SHELL = toneTint(`warning`, `strong`, `inline-flex shrink-0 items-center g
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`sandbox.sealHouse.explainer.title`) }}</p>
 
-            <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE">
                 <!-- Who reaches for it: three columns, each stopped by a cross at the seal line. -->
                 <div class="grid grid-cols-3 gap-1.5">
                     <span v-for="who in KEPT_OUT" :key="who.key" class="flex min-w-0 flex-col items-center">

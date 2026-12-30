@@ -2,6 +2,7 @@
      "by hand" for one started from the editor or `host-audio`), then how long it has run, when it stops by itself and
      whether its sound is being kept (hearing.ts `sessionFacts`). -->
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import type { ListeningSession } from "@intentic/sandbox-contract/schemas/audio";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
@@ -28,7 +29,7 @@ const starter = computed(() => {
 
 <template>
     <span>
-        <RouterLink v-if="starter" :to="starter.to" class="text-link hover:underline" @click.stop>{{ starter.name }}</RouterLink>
+        <RouterLink v-if="starter" :to="starter.to" :class="ui.textButton({ inline: true })" @click.stop>{{ starter.name }}</RouterLink>
         <template v-else>{{ t(`sandbox.listening.byHand`) }}</template>
         <!-- Each fact kept whole, so a line too narrow for all of them breaks between facts rather than inside one. -->
         <template v-for="fact in facts" :key="fact"> · <span class="whitespace-nowrap">{{ fact }}</span></template>

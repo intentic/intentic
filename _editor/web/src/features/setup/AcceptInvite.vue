@@ -226,13 +226,13 @@ const switchAccount = async (): Promise<void> => {
                 <!-- The clickwrap, before anything is sent: a first sign-in from here makes the account. -->
                 <p class="mt-4 text-2xs leading-relaxed text-subtle">
                     {{ t(`auth.login.weKeepEmailAddress`) }}
-                    <a href="https://intentic.dev/terms/" target="_blank" rel="noopener" class="text-link hover:underline">{{ t(`auth.login.terms`) }}</a
+                    <a href="https://intentic.dev/terms/" target="_blank" rel="noopener" :class="ui.textButton({ inline: true })">{{ t(`auth.login.terms`) }}</a
                     >,
-                    <a href="https://intentic.dev/acceptable-use/" target="_blank" rel="noopener" class="text-link hover:underline">{{
+                    <a href="https://intentic.dev/acceptable-use/" target="_blank" rel="noopener" :class="ui.textButton({ inline: true })">{{
                         t(`auth.login.acceptableUsePolicy`)
                     }}</a>
                     {{ t(`auth.login.and`) }}
-                    <a href="https://intentic.dev/privacy/" target="_blank" rel="noopener" class="text-link hover:underline">{{ t(`auth.login.privacyPolicy`) }}</a
+                    <a href="https://intentic.dev/privacy/" target="_blank" rel="noopener" :class="ui.textButton({ inline: true })">{{ t(`auth.login.privacyPolicy`) }}</a
                     >.
                 </p>
             </template>

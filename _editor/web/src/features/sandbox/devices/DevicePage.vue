@@ -17,7 +17,6 @@ import {
     SandboxResourcesDialog,
     StatusBadge,
     toneDot,
-    toneFill,
     toneInk,
     ui,
     useDevice,
@@ -474,7 +473,7 @@ const stripTone = computed(() => (shownErrands.value.some((errand) => errand.ton
             <DeviceAgentNotes v-if="pictured && machineNotes.length > 0" :notes="machineNotes" />
 
             <!-- WHAT WANTS A HAND, each a press that opens the part holding its fix; the open one is said there instead. -->
-            <div v-if="pictured && shownErrands.length > 0" :class="toneFill(stripTone, `soft`, `flex min-w-0 flex-col gap-1 rounded-lg px-3 py-2`)">
+            <div v-if="pictured && shownErrands.length > 0" :class="ui.region({ tone: stripTone }, `flex min-w-0 flex-col gap-1`)">
                 <button
                     v-for="errand in listedErrands"
                     :key="errand.key"

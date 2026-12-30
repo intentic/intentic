@@ -40,7 +40,7 @@ const rows = computed(() => (all.value ? [...list.rows, ...list.more] : list.row
                     data-figure
                     :data-eater="row.key"
                     class="group relative isolate flex h-7 w-full min-w-0 items-center gap-2 overflow-hidden rounded-md px-2.5 text-left text-xs"
-                    :class="row.opens === undefined ? `` : `hover:bg-content/5`"
+                    :class="row.opens === undefined ? `` : `hover:bg-overlay`"
                     v-tooltip.top="row.tip"
                     @click="row.opens !== undefined && emit(`open`, row.opens)"
                 >

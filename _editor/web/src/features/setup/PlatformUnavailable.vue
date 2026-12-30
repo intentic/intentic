@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, toneWash } from "@intentic/ui";
+import { Button, ui } from "@intentic/ui";
 import { onUnmounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useT } from "@intentic/ui/i18n";
@@ -53,8 +53,8 @@ onUnmounted(() => {
 <template>
     <main class="flex min-h-dvh items-center justify-center bg-canvas px-4 text-content">
         <section class="flex w-full max-w-sm flex-col items-center gap-4 text-center">
-            <span :class="toneWash(`warning`, `flex h-12 w-12 items-center justify-center rounded-full`)">
-                <Icon name="cloud" class="text-lg" />
+            <span :class="ui.disc({ size: `2xl`, tone: `warning` })">
+                <Icon name="cloud" />
             </span>
             <div>
                 <h1 class="text-lg font-semibold">{{ t(`setup.platformUnavailable.intenticIsntReachable`) }}</h1>

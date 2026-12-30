@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { FRESH_KINDS, type FreshKind } from "@intentic/sandbox-contract/schemas/agent";
-import { SegmentedControl } from "@intentic/ui";
+import { SegmentedControl, ui } from "@intentic/ui";
 import { FRESH_ICONS } from "../../../../models/fleet/freshKinds";
 import { useT } from "@intentic/ui/i18n";
 import { computed, watch } from "vue";
@@ -50,7 +50,7 @@ watch(provider, (_now, before) => {
 <template>
     <div
         v-if="pending !== undefined"
-        class="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl border border-line bg-card px-3 py-2 text-2xs text-muted shadow-sm"
+        class="ui-card flex flex-wrap items-center gap-x-2 gap-y-1.5 px-3 py-2 text-2xs text-muted"
         data-fresh-draft
     >
         <Icon name="link" class="shrink-0 text-link" />
@@ -72,7 +72,7 @@ watch(provider, (_now, before) => {
         <SegmentedControl v-if="options.length > 1" v-model="kind" :options="options" size="xs" class="shrink-0" />
         <button
             type="button"
-            class="touch-target flex shrink-0 cursor-pointer items-center rounded-sm text-subtle hover:text-content"
+            :class="ui.textButton({ tone: `subtle`, inline: true }, `flex shrink-0 items-center`)"
             :aria-label="t(`agents.freshSession.unlink`)"
             v-tooltip.top="{ title: t(`agents.freshSession.unlink`), note: t(`agents.freshSession.unlinkNote`) }"
             @click="unlinkFresh(conversation)"

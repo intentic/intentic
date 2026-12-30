@@ -4,7 +4,7 @@
      in from it. Pressing the side opens it in the inspector, where its agent, its errands and its screen and terminals
      are. -->
 <script setup lang="ts">
-import { BrandMark, Icon, type StatusVariant, toneDot, toneInk } from "@intentic/ui";
+import { BrandMark, Icon, type StatusVariant, toneInk, ui } from "@intentic/ui";
 import { timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -65,7 +65,7 @@ const terminals = computed(() => {
             <span class="min-w-0 truncate" :class="[heads ? MAP_HEADING : `text-xs`, tone === `neutral` ? `text-muted` : `text-content`]" data-select-title>{{ environmentTitle(side) }}</span>
             <span class="inline-flex shrink-0 items-center gap-1.5" :class="tone === `neutral` ? `text-subtle` : toneInk(`warning`)">
                 <Icon v-if="working" name="spinner" spin class="text-2xs text-info" aria-hidden="true" />
-                <span v-else :class="toneDot(tone, `size-1.5 rounded-full`)" aria-hidden="true" />
+                <span v-else :class="ui.dot({ tone })" aria-hidden="true" />
                 <template v-if="tone !== `success`">{{ deviceState(side.device, readAt) }}</template>
             </span>
             <Icon v-if="errand" name="exclamation-circle" class="shrink-0 text-xs" :class="toneInk(errand)" :aria-label="t(`sandbox.machineMap.wantsAHand`)" />

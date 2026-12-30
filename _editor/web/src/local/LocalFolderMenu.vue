@@ -155,7 +155,6 @@ const pickFolder = (event: MouseEvent): void => {
     replacing(`:folder`, () => host.pickFolder());
 };
 
-const rowClass = `group flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-content/5`;
 const pickFailure = computed(() => (failure.value?.key === `:folder` ? failure.value.message : undefined));
 </script>
 
@@ -165,7 +164,7 @@ const pickFailure = computed(() => (failure.value?.key === `:folder` ? failure.v
         ref="trigger"
         type="button"
         class="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left transition-colors"
-        :class="open ? `ui-row-select-on` : `hover:bg-content/5`"
+        :class="open ? `ui-row-select-on` : `hover:bg-overlay`"
         :aria-label="t(`local.folderMenu.switchFolder`, { name })"
         aria-haspopup="menu"
         :aria-expanded="open"
@@ -180,7 +179,7 @@ const pickFailure = computed(() => (failure.value?.key === `:folder` ? failure.v
     <AnchoredOverlay v-model="open" :anchor="trigger ?? undefined" side="bottom" cross="start" menu>
         <div class="flex w-80 flex-col gap-0.5 p-1">
             <!-- The folder this window shows, picked, with the whole path the header has no room for. -->
-            <div class="ui-row-select-on flex items-center gap-2 rounded-md px-2 py-1 text-xs">
+            <div :class="ui.menuRow({ on: true }, `cursor-default`)">
                 <Icon :name="face?.file === undefined ? `folder-open` : `file`" class="shrink-0 text-sm" data-select-glyph />
                 <span class="flex min-w-0 flex-1 flex-col">
                     <span class="truncate" data-select-title>{{ name }}</span>
@@ -189,7 +188,7 @@ const pickFailure = computed(() => (failure.value?.key === `:folder` ? failure.v
             </div>
 
             <!-- Any other folder, by the app's picker, in this window's place. -->
-            <button type="button" :class="rowClass" data-test="folder-menu-open-folder" @click="pickFolder">
+            <button type="button" :class="ui.menuRow()" data-test="folder-menu-open-folder" @click="pickFolder">
                 <span class="flex h-5 w-5 shrink-0 items-center justify-center text-muted">
                     <Icon :name="working === `:folder` ? `spinner` : `folder-open`" :spin="working === `:folder`" class="text-sm" />
                 </span>
@@ -205,7 +204,7 @@ const pickFailure = computed(() => (failure.value?.key === `:folder` ? failure.v
                 <SectionHeader :label="t(`local.folderMenu.recent`)" density="dense" class="px-2 py-1" />
                 <div class="flex max-h-72 flex-col gap-0.5 overflow-y-auto">
                     <template v-for="place in others" :key="place.path">
-                        <div :class="rowClass" role="button" tabindex="0" @click="press(place, $event)" @keydown.enter.prevent="press(place, $event)">
+                        <div :class="ui.menuRow({}, `group`)" role="button" tabindex="0" @click="press(place, $event)" @keydown.enter.prevent="press(place, $event)">
                             <span class="flex h-5 w-5 shrink-0 items-center justify-center text-subtle">
                                 <Icon :name="working === place.path ? `spinner` : `folder`" :spin="working === place.path" class="text-xs" />
                             </span>
@@ -243,7 +242,7 @@ const pickFailure = computed(() => (failure.value?.key === `:folder` ? failure.v
                             <Notice v-if="failure?.key === place.path" tone="danger" class="text-2xs">{{ failure.message }}</Notice>
                             <div v-else class="flex items-center gap-2 text-2xs text-muted">
                                 <span class="min-w-0 flex-1">{{ t(`local.folderMenu.goneOffer`) }}</span>
-                                <button type="button" class="shrink-0 text-link hover:underline" @click="forget(place.path)">
+                                <button type="button" :class="ui.textButton({ inline: true }, `shrink-0`)" @click="forget(place.path)">
                                     {{ t(`ui.action.remove`) }}
                                 </button>
                             </div>

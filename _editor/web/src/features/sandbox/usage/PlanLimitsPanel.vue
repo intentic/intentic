@@ -34,7 +34,7 @@ import {
 import { planRows } from "../../../models/providers/usage/planRows";
 import { poolResetNote } from "../../../models/providers/usage/usageNotes";
 import { formatRunOut, poolPace } from "../../../models/providers/capacity/usagePace";
-import PaceMark from "../../../parts/providers/PaceMark.vue";
+import AllowanceMeter from "../../../parts/providers/AllowanceMeter.vue";
 import PlanLimitsSkeleton, { SPLIT } from "./PlanLimitsSkeleton.vue";
 import { useT } from "@intentic/ui/i18n";
 import { modelsHref } from "../../../lib/routes/modelsPath";
@@ -313,7 +313,7 @@ const roster = computed(() => {
                                         >
                                         <span class="text-xs tabular-nums text-subtle">{{ group.total }}</span>
                                         <!-- The action is the door when there is one to open; a sign-in is redone where it was made. -->
-                                        <RouterLink v-if="group.fix === `reconnect`" :to="modelsHref()" class="ml-auto text-2xs text-link hover:underline">{{
+                                        <RouterLink v-if="group.fix === `reconnect`" :to="modelsHref()" :class="ui.textButton({ size: `xs`, flush: true }, `ml-auto`)">{{
                                             group.action
                                         }}</RouterLink>
                                         <span v-else-if="group.action !== ``" class="ml-auto text-2xs text-subtle">{{ group.action }}</span>
@@ -333,7 +333,7 @@ const roster = computed(() => {
                                                 :href="row.state.url"
                                                 target="_blank"
                                                 rel="noopener noreferrer"
-                                                class="min-w-0 truncate text-link hover:underline"
+                                                :class="ui.textButton({ inline: true }, `min-w-0 truncate`)"
                                                 >{{ row.label }}</a
                                             >
                                             <span v-else class="min-w-0 truncate text-muted">{{ row.label }}</span>
@@ -342,7 +342,7 @@ const roster = computed(() => {
                                         <button
                                             v-if="group.hidden > 0"
                                             type="button"
-                                            class="cursor-pointer text-2xs text-link hover:underline"
+                                            :class="ui.textButton({ size: `xs`, flush: true })"
                                             @click="attentionExpanded = true"
                                         >
                                             {{ t(`sandbox.planLimitsPanel.more`, { hidden: group.hidden }) }}
@@ -430,24 +430,17 @@ const roster = computed(() => {
                                                             }}
                                                         </span>
                                                     </span>
-                                                    <!-- Drains as turns spend it: the fill is what is left. A spent pool tints its empty track, so
-                                                         it can't be mistaken for one with no reading. A nested pool draws thinner, the one holding
-                                                         it being the headline, and fades while that one is spent: its room waits on the holder. -->
-                                                    <div
+                                                    <!-- A nested pool draws thinner, the one holding it being the headline, and fades while that one is
+                                                         spent: its room waits on the holder. -->
+                                                    <AllowanceMeter
                                                         v-tooltip.top="poolTip(pool, capped ? (heldBy ?? parent) : undefined)"
-                                                        class="relative order-last min-w-0 flex-1 basis-full @xl:order-none @xl:basis-0"
+                                                        class="order-last min-w-0 flex-1 basis-full @xl:order-none @xl:basis-0"
                                                         :class="capped ? `opacity-40` : ``"
-                                                    >
-                                                        <div class="overflow-hidden rounded-full" :class="[meterTrack(pool.percent), depth > 0 ? `h-1` : `h-1.5`]">
-                                                            <div
-                                                                class="ui-meter-fill ui-grow-x h-full rounded-full"
-                                                                :class="usageTone(pool.percent)"
-                                                                :style="{ width: `${meterFill(pool.percent)}%`, ...meterTint(pool.percent), '--ui-grow-i': poolIndex }"
-                                                            />
-                                                        </div>
-                                                        <!-- Where an even spend would have the fill by now: past it is room to spare, short of it is spending ahead. -->
-                                                        <PaceMark :pace="capped ? undefined : poolPace(pool)" />
-                                                    </div>
+                                                        :spent="pool.percent"
+                                                        :pace="capped ? undefined : poolPace(pool)"
+                                                        :thin="depth > 0"
+                                                        :grow-step="poolIndex"
+                                                    />
                                                     <span
                                                         class="shrink-0 whitespace-nowrap text-right text-2xs tabular-nums @xl:w-20"
                                                         :class="[usageTone(pool.percent), capped ? `opacity-40` : ``]"
@@ -482,7 +475,7 @@ const roster = computed(() => {
                                             </span>
                                         </div>
                                         <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs">
-                                            <button type="button" class="cursor-pointer text-link hover:underline" @click="openRoster(group.provider)">
+                                            <button type="button" :class="ui.textButton({ inline: true })" @click="openRoster(group.provider)">
                                                 {{ t(`sandbox.planLimitsPanel.viewAccounts`) }}
                                             </button>
                                             <!-- Never a silent cap: a strip that shows 24 of 31 says so. -->

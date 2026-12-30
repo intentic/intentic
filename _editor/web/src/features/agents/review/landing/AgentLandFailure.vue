@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, CopyButton, toneTint } from "@intentic/ui";
+import { Button, CopyButton, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { landFailure, retryLand } from "../../../../models/agent-status/agentStatus-attention";
@@ -14,7 +14,7 @@ const details = computed(() => props.agent.landFailure?.reason ?? props.agent.fa
 </script>
 
 <template>
-    <div v-if="line !== undefined" :class="toneTint(`danger`, `soft`, `mx-2 mt-2 shrink-0 rounded-md border p-2.5 text-xs`)">
+    <div v-if="line !== undefined" :class="ui.region({ tone: `danger` }, `mx-2 mt-2 shrink-0`)">
         <div class="flex flex-wrap items-center gap-2">
             <p role="status" class="min-w-0 flex-1 break-words text-danger">{{ t(`agents.agentStatus.couldntLand`, { reason: line }) }}</p>
             <Button v-if="canChat" size="small" tier="boring" @click="emit('chat')">{{ t(`agents.agentStatus.openChat`) }}</Button>
@@ -24,7 +24,7 @@ const details = computed(() => props.agent.landFailure?.reason ?? props.agent.fa
         <details v-if="details" class="mt-2 text-2xs text-muted">
             <summary class="cursor-pointer rounded hover:text-content">{{ t(`agents.agentStatus.landDetails`) }}</summary>
             <div class="mt-1 flex justify-end"><CopyButton :text="details" :label="t(`ui.action.copy`)" /></div>
-            <pre class="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-canvas p-2 font-mono text-content">{{ details }}</pre>
+            <pre :class="ui.output(`mt-1 max-h-48`)">{{ details }}</pre>
         </details>
     </div>
 </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { basePx, Button, Row, toneFill, tonePlate, useDevice } from "@intentic/ui";
+import { basePx, Button, Row, toneFill, ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import type { LandedCard } from "./providerGrid";
@@ -39,7 +39,7 @@ const tabLine = computed(() => (landing.tab === undefined ? undefined : t(`conne
         <template #lead="{ mark }">
             <span class="flex shrink-0 items-center justify-center" :style="{ width: basePx(mark) }">
                 <!-- The one solid mark on the list: every other row leads with a meter or a dot. -->
-                <span :class="tonePlate(`success`, `flex size-5 items-center justify-center rounded-full`)">
+                <span :class="ui.disc({ size: `xs`, tone: `success`, solid: true })">
                     <Icon name="check" class="text-2xs motion-safe:animate-[ui-check-in_320ms_cubic-bezier(0.2,0.9,0.3,1.25)_160ms_both]" />
                 </span>
             </span>

@@ -111,7 +111,7 @@ const key = (event: KeyboardEvent): void => {
                 spellcheck="false"
                 :class="[
                     LINES,
-                    `-mx-1.5 resize-none overflow-hidden rounded-md border-0 bg-transparent px-1.5 text-transparent caret-primary-500 outline-none transition-colors hover:bg-content/4 focus:bg-content/4 selection:bg-primary-500/30`,
+                    `-mx-1.5 resize-none overflow-hidden rounded-md border-0 bg-transparent px-1.5 text-transparent caret-primary-500 outline-none transition-colors hover:bg-overlay focus:bg-content/4 selection:bg-primary-500/30`,
                 ]"
                 data-wake="edit"
                 @input="typed"

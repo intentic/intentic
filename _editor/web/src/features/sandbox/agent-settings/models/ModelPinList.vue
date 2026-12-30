@@ -71,7 +71,7 @@ const emit = defineEmits<{ promote: [number]; remove: [number]; edit: [number, H
                 <RouterLink
                     v-if="!entry.ready && entry.choice"
                     :to="modelsPath({ provider: entry.choice.provider })"
-                    class="shrink-0 text-2xs text-warning underline-offset-2 hover:underline"
+                    :class="ui.textButton({ tone: `warning`, size: `xs`, inline: true }, `shrink-0`)"
                 >
                     <!-- An entry naming an account that is gone: the provider may well be connected, the account is not. -->
                     {{ entry.accountGone ? t(`sandbox.modelPinList.accountGone`) : t(`sandbox.modelPinList.notConnected`) }}

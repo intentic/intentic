@@ -316,7 +316,7 @@ defineExpose({ driving: view.driving, toggle, focus: () => field.focus() });
             "
             @click="toggle"
         >
-            <span v-if="view.driving.value" class="size-1.5 rounded-full bg-current"></span>
+            <span v-if="view.driving.value" :class="ui.dot()"></span>
             {{ view.driving.value ? t(`desktop.desktop.handBack`) : t(`desktop.desktop.takeOver`) }}
         </button>
         <button
@@ -378,7 +378,7 @@ defineExpose({ driving: view.driving, toggle, focus: () => field.focus() });
 
             <!-- Said on a tap that went nowhere: who has the desktop, and the way to use it. -->
             <div v-if="watchHint && !view.driving.value && !gone" class="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-3">
-                <div class="pointer-events-auto flex min-h-9 items-center gap-3 rounded-full border border-line bg-card px-3.5 py-1 shadow-lg">
+                <div class="ui-glass pointer-events-auto flex min-h-9 items-center gap-3 rounded-full px-3.5 py-1">
                     <span class="text-xs text-content">{{ t(`desktop.desktop.watchingOnly`) }}</span>
                     <!-- A phone has it in the bar under the picture. -->
                     <button v-if="!phone" type="button" :class="ui.chip({ on: true }, `-mr-2.5 shrink-0 font-medium`)" @click="toggle">
@@ -388,7 +388,7 @@ defineExpose({ driving: view.driving, toggle, focus: () => field.focus() });
             </div>
             <div
                 v-if="touch && !phone && view.driving.value"
-                class="absolute bottom-3 right-3 z-[2] flex rounded-lg border border-line bg-card shadow-lg"
+                class="ui-glass absolute bottom-3 right-3 z-[2] flex rounded-lg"
             >
                 <StageTouch :field="field" :trackpad="{ on: trackpad, set: view.touch.setTrackpad }" />
             </div>
@@ -405,7 +405,7 @@ defineExpose({ driving: view.driving, toggle, focus: () => field.focus() });
             <!-- Beside the stage, not in it: a press on this card is the page's, never a click sent to the desktop. -->
             <div v-if="empty" class="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
                 <div
-                    class="pointer-events-auto flex max-w-sm flex-col items-center gap-2 rounded-lg border border-line bg-card px-5 py-4 text-center shadow-lg"
+                    class="ui-panel pointer-events-auto flex max-w-sm flex-col items-center gap-2 px-5 py-4 text-center"
                 >
                     <Icon name="screen" class="text-2xl text-subtle" />
                     <p class="text-sm font-medium text-content">{{ t(`desktop.desktop.emptyTitle`) }}</p>

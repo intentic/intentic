@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Icon, toneFill } from "@intentic/ui";
+import { Button, Notice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { type AccountGraph, type Exposure, YOU_ID } from "./accountGraph";
@@ -29,10 +29,13 @@ const focusOf = (exposure: Exposure): string => (exposure.to === YOU_ID ? exposu
     <section v-if="rows.length > 0" class="flex flex-col gap-1.5" :aria-label="t(`settings.accessMap.exposure.heading`)">
         <h3 class="text-xs font-medium text-muted">{{ t(`settings.accessMap.exposure.heading`) }}</h3>
         <ul class="flex flex-col gap-1">
-            <li v-for="row in rows" :key="row.key" class="flex items-center gap-2 rounded-md px-3 py-1.5" :class="toneFill(`warning`, `soft`)">
-                <Icon name="exclamation-triangle" class="shrink-0 text-xs text-warning" />
-                <span class="min-w-0 flex-1 text-sm wrap-anywhere text-content">{{ row.words }}</span>
-                <Button v-if="showable" size="small" tier="quiet" :label="t(`settings.accessMap.exposure.show`)" @click="emit(`show`, focusOf(row.exposure))" />
+            <li v-for="row in rows" :key="row.key">
+                <Notice tone="warning" role="note">
+                    {{ row.words }}
+                    <template v-if="showable" #actions>
+                        <Button size="small" tier="quiet" :label="t(`settings.accessMap.exposure.show`)" @click="emit(`show`, focusOf(row.exposure))" />
+                    </template>
+                </Notice>
             </li>
         </ul>
     </section>

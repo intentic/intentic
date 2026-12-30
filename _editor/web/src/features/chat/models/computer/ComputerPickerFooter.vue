@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { SectionHeader } from "@intentic/ui";
+import { SectionHeader, ui } from "@intentic/ui";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -49,7 +49,7 @@ const failure = computed(() =>
             <button
                 v-else-if="harness?.asked"
                 type="button"
-                class="shrink-0 text-2xs text-link hover:underline"
+                :class="ui.textButton({ size: `xs`, flush: true }, `shrink-0`)"
                 :aria-label="t(`chat.computer.harness.signOut`, named)"
                 data-harness-sign-out
                 @click="presses.signOut(provider)"

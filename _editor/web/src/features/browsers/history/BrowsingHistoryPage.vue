@@ -154,7 +154,7 @@ const onKeydown = (event: KeyboardEvent): void => {
                                 v-for="choice in clearChoices"
                                 :key="choice.span"
                                 type="button"
-                                class="flex cursor-pointer items-center rounded-md px-2 py-1 text-left text-xs text-content transition-colors hover:bg-content/5"
+                                :class="ui.menuRow()"
                                 @click="clear(choice.span)"
                             >
                                 {{ choice.label }}
@@ -212,7 +212,7 @@ const onKeydown = (event: KeyboardEvent): void => {
                         }}</span>
                         <button
                             type="button"
-                            class="flex size-6 shrink-0 items-center justify-center rounded-full text-subtle opacity-0 transition-opacity hover:bg-content/10 hover:text-content focus-visible:opacity-100 group-hover/entry:opacity-100 max-sm:order-2 pointer-coarse:opacity-100"
+                            :class="ui.iconButton({ tone: `subtle`, round: true }, `opacity-0 transition-opacity focus-visible:opacity-100 group-hover/entry:opacity-100 max-sm:order-2 pointer-coarse:opacity-100`)"
                             :aria-label="t(`browsers.omnibox.remove`)"
                             v-tooltip.bottom="t(`ui.action.remove`)"
                             @click.stop.prevent="forget({ kind: `urls`, urls: [entry.url] })"

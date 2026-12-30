@@ -8,7 +8,7 @@
      (tone.ts `diffMark`), and the box glyph the rail tile the sandbox becomes. The bubble's words are an example, and the
      file under the diff is the one that example would touch. -->
 <script setup lang="ts">
-import { RoleFace, Avatar, Icon, diffMark, toneDot, tonePlate } from "@intentic/ui";
+import { Avatar, diffMark, Icon, RoleFace, toneDot, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { useAuth } from "../../client/auth/useAuth";
 
@@ -98,7 +98,7 @@ const ARROW_GLYPH = `rotate-90 @2xl:rotate-0`;
                     <span v-for="(line, index) in DIFF" :key="index" class="flex h-2.5 items-center pl-1.5" :class="diffMark(line.added ? `added` : `removed`, `rule`)">
                         <span class="h-1 rounded-full" :class="[line.width, toneDot(line.added ? `success` : `danger`)]" />
                     </span>
-                    <span class="absolute -right-2.5 -top-2.5 grid size-6 place-items-center rounded-full shadow-sm" :class="tonePlate(`success`)">
+                    <span :class="ui.disc({ tone: `success`, solid: true }, `absolute -right-2.5 -top-2.5`)">
                         <Icon name="check" class="text-xs" :aria-label="t(`home.firstRun.steps.keep.kept`)" role="img" />
                     </span>
                 </div>

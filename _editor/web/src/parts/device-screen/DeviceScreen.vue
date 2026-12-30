@@ -691,6 +691,7 @@ const moreActions = computed(() => [
                         />
                     </svg>
                 </div>
+                <!-- allow(drawn-roles): the far pointer, over whatever its screen shows -->
                 <div
                     v-if="lockedDot"
                     class="pointer-events-none absolute z-[2] h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white bg-black/70"
@@ -737,7 +738,7 @@ const moreActions = computed(() => [
                 class="pointer-events-none absolute inset-x-0 z-10 flex justify-center px-4"
                 :class="touch ? 'top-12' : 'top-3'"
             >
-                <span class="rounded-md bg-card/90 px-3 py-1.5 text-xs text-content shadow-lg">
+                <span class="ui-glass rounded-md px-3 py-1.5 text-xs text-content">
                     <template v-if="fullscreenNote">{{
                         lock.keysCaptured.value ? t(`sandbox.deviceScreen.keysCaptured`, { name }) : t(`sandbox.deviceScreen.keysNotCaptured`)
                     }}</template>
@@ -746,7 +747,7 @@ const moreActions = computed(() => [
             </div>
 
             <div v-if="watchHint && !driving" class="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-3">
-                <div class="pointer-events-auto flex min-h-9 items-center gap-3 rounded-full border border-line bg-card px-3.5 py-1 shadow-lg">
+                <div class="ui-glass pointer-events-auto flex min-h-9 items-center gap-3 rounded-full px-3.5 py-1">
                     <span class="text-xs text-content">{{
                         screen.readOnly.value ? t(`sandbox.deviceScreen.watchingNote`) : t(`sandbox.deviceScreen.viewOnly`)
                     }}</span>
@@ -762,7 +763,7 @@ const moreActions = computed(() => [
                 </div>
             </div>
 
-            <div v-if="touch && !onPhone && driving" class="absolute bottom-3 right-3 z-[2] flex rounded-lg border border-line bg-card shadow-lg">
+            <div v-if="touch && !onPhone && driving" class="ui-glass absolute bottom-3 right-3 z-[2] flex rounded-lg">
                 <StageTouch :field="input.field" :trackpad="trackpad" />
             </div>
         </div>

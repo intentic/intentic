@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import { computed, inject, ref } from "vue";
 import { useT } from "@intentic/ui/i18n";
 import { TRANSCRIPT_HOLD } from "./useStickToBottom";
@@ -37,7 +38,7 @@ const toggle = (event: MouseEvent): void => {
         <button
             v-if="folds"
             type="button"
-            class="self-start px-2.5 pt-0.5 pb-1.5 text-2xs text-link transition-colors hover:underline"
+            :class="ui.textButton({ size: `xs`, inline: true }, `self-start px-2.5 pt-0.5 pb-1.5`)"
             :aria-expanded="open"
             @click="toggle"
         >

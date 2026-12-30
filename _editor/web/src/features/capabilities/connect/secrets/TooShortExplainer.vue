@@ -3,7 +3,7 @@ import { Icon, InfoHint, toneInk, toneTint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { SECRET_MASK_MIN } from "@intentic/sandbox-contract/schemas/secrets";
 import { computed } from "vue";
-import { LANE } from "../../../../components/explainerAtoms";
+import { FIGURE, LANE } from "../../../../components/explainerAtoms";
 
 // The (i) beside "Too short to hide": why a short value reaches the model, drawn as a ruler and three sample lines. The
 // ruler measures a six-character value against the floor (SECRET_MASK_MIN) that masks a value wherever it stands. The
@@ -36,7 +36,7 @@ const MASKED = toneTint(`success`, `soft`, `rounded-xs border px-0.5`);
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`capabilities.secretTooShort.explainer.title`, { min: SECRET_MASK_MIN }) }}</p>
 
-            <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE">
                 <!-- The ruler: one cell a character, the value's six filled, the floor at the far end. -->
                 <div class="flex items-center gap-2">
                     <code class="shrink-0 font-mono text-2xs text-content">{{ VALUE }}</code>

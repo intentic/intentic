@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ModelRole } from "@intentic/sandbox-contract/models/model-roles";
 import JobChip from "./JobChip.vue";
+import { dropTray } from "./useJobDrag";
 
 // Jobs on no setup, as chips straight under their heading: those waiting to be placed, and the roles that follow the
 // chat. Outlined only while a job that belongs here is in flight, as a setup's own jobs are, and pulled out by its own
@@ -24,8 +25,8 @@ const emit = defineEmits<{ grab: [PointerEvent, ModelRole, HTMLElement]; job: [M
 <template>
     <div
         :data-setup-drop="target ? `unassigned` : undefined"
-        class="-mx-2 flex min-h-10 flex-wrap items-center gap-1.5 rounded-lg border border-dashed p-2 transition-colors"
-        :class="over ? `border-link bg-link/10` : dropping ? `border-line` : `border-transparent`"
+        class="-mx-2 flex min-h-10 flex-wrap items-center gap-1.5 rounded-lg p-2"
+        :class="dropTray(over, dropping)"
     >
         <ul v-if="roles.length > 0" class="contents" :aria-label="label">
             <li v-for="role in roles" :id="`model-job-${role}`" :key="role">

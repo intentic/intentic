@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import type { CapabilityCatalogEntry } from "@intentic/capability-catalog";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
-import { Button, ContextMenu, CopyButton, DisclosureRow, type IconName, Notice, type NoticeModel, StatusBadge } from "@intentic/ui";
+import { Button, ContextMenu, CopyButton, DisclosureRow, type IconName, Notice, type NoticeModel, StatusBadge, ui } from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, ref } from "vue";
 import { type ConnectionState, detailSaidByRow, rebuildStep, signsInByHand } from "../../../../models/capabilities/connections";
@@ -208,7 +208,7 @@ const verbs = computed<Verb[]>(() => {
                         :href="link.url"
                         target="_blank"
                         rel="noreferrer"
-                        class="inline-flex items-center gap-1 px-1 text-xs whitespace-nowrap text-link hover:underline"
+                        :class="ui.textButton({ flush: true }, `inline-flex px-1 whitespace-nowrap`)"
                     >
                         {{ link.label }} <Icon name="external-link" />
                     </a>
@@ -259,7 +259,7 @@ const verbs = computed<Verb[]>(() => {
             <!-- Shows whatever the daemon actually said: the phone's menu path, a refusal, or "waiting…" in between. -->
             <span v-if="pendingStep" class="text-xs" :class="stepInk">{{ pendingStep }}</span>
             <!-- The tail is the way out of the state it describes, so it stays visible rather than clamped into the row. -->
-            <RouterLink v-if="needsRebuild" :to="here(page.sandboxSettings(`environment`))" class="text-2xs text-warning hover:underline">
+            <RouterLink v-if="needsRebuild" :to="here(page.sandboxSettings(`environment`))" :class="ui.textButton({ tone: `warning`, size: `xs`, inline: true })">
                 {{ t(`capabilities.capabilityInstanceRow.finishSetup`, { detail: instance.status.detail ?? t(`capabilities.words.needsSandboxRebuild`) }) }}
             </RouterLink>
         </div>

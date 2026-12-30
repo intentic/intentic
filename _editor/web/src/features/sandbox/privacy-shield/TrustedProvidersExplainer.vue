@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Icon, InfoHint, toneInk, toneTint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { LANE } from "../../../components/explainerAtoms";
+import { FIGURE_LOOSE, LANE } from "../../../components/explainerAtoms";
 
 // The (i) beside "Trusted providers": one sample line with a name in it, forking to the two kinds of provider. A trusted
 // one reads the name as it is; every other one, while the shield is on, reads the token the name became (tokens.ts
@@ -23,7 +23,7 @@ const LINE = `flex min-w-0 flex-wrap items-center gap-1 rounded-md border border
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`sandbox.agentPrivacyShield.explainer.title`) }}</p>
 
-            <figure class="m-0 flex flex-col gap-1 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE_LOOSE" class="gap-1">
                 <!-- The line as it leaves this machine. -->
                 <span :class="LINE" class="self-center">
                     <span class="text-muted">{{ t(`sandbox.agentPrivacyShield.explainer.to`) }}</span>

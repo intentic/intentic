@@ -72,8 +72,7 @@ const slid = (event: Event): void => {
                 type="button"
                 role="radio"
                 :aria-checked="place.default"
-                class="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-overlay focus-visible:bg-overlay focus-visible:outline-none"
-                :class="place.default ? `font-medium text-content` : `text-muted hover:text-content`"
+                :class="ui.menuRow({ tone: place.default ? `content` : `muted` }, place.default && `font-medium`)"
                 @click="pick(place.id, place.default)"
             >
                 <span class="flex w-3.5 shrink-0 justify-center text-link"><Icon v-if="place.default" name="check" /></span>

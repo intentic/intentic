@@ -1,6 +1,6 @@
 <!-- A narrow pane's way between a hub's sections: the open one named on one control, the rail's whole index a press away. -->
 <script setup lang="ts">
-import { type NavGroup, NavRail, ResponsiveOverlay } from "@intentic/ui";
+import { type NavGroup, NavRail, ResponsiveOverlay, ui } from "@intentic/ui";
 import { countBadgePlate } from "@intentic/ui/count-badge";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -69,8 +69,7 @@ const elsewhereRunning = computed(() => (elsewhere.value !== undefined && `runni
         <Icon name="chevron-down" class="ml-1 shrink-0 text-2xs text-subtle" aria-hidden="true" />
         <span
             v-if="elsewhereTone !== undefined"
-            class="pointer-events-none absolute -right-0.5 -top-0.5 size-2.5 rounded-full ring-2 ring-canvas"
-            :class="countBadgePlate(elsewhereTone)"
+            :class="[ui.dot({ size: `lg`, cut: `canvas` }, `pointer-events-none absolute -right-0.5 -top-0.5`), countBadgePlate(elsewhereTone)]"
             aria-hidden="true"
         />
         <span

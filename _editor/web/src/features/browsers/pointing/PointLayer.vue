@@ -3,6 +3,7 @@
      name, each pick numbered, and the area a drag spans. Boxes are kept in the picture's pixels and placed on the stage
      afresh whenever either changes size (pointGeometry.ts). -->
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import { computed, onBeforeUnmount, onMounted, ref, type StyleValue } from "vue";
 import { onStage, type Rect, type Size } from "./pointGeometry";
 import type { Pointing } from "./usePointing";
@@ -76,7 +77,7 @@ const down = (event: PointerEvent): void => {
             class="pointer-events-none absolute rounded-sm border-2 border-primary-500"
             :style="place(pick.box)"
         >
-            <span class="absolute -left-2.5 -top-2.5 flex size-5 items-center justify-center rounded-full bg-primary-500 text-3xs font-semibold text-white shadow">
+            <span :class="ui.disc({ tone: `primary`, solid: true, size: `xs` }, `absolute -left-2.5 -top-2.5 font-semibold shadow`)">
                 {{ index + 1 }}
             </span>
         </div>

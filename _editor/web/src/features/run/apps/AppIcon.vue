@@ -2,7 +2,7 @@
      point under it while it is up, in its state's tone; a ring round it while something of it is on its way; at its corner
      what it asks of the reader; the computer it is for at its foot. A second line only where the name does not say enough. -->
 <script setup lang="ts">
-import { basePx, Icon, type IconName, type Signal, toneDot, toneInk } from "@intentic/ui";
+import { basePx, Icon, type IconName, type Signal, toneDot, toneInk, ui } from "@intentic/ui";
 import { ICON_BOX } from "./iconGrid";
 import IconRing from "./IconRing.vue";
 
@@ -23,13 +23,13 @@ const { ring } = defineProps<{
 <template>
     <button
         type="button"
-        class="flex min-w-0 cursor-pointer flex-col items-center gap-1 rounded-xl px-1 pt-1.5 pb-1.5 transition-colors hover:bg-overlay/70 focus-visible:bg-overlay focus:outline-none aria-expanded:bg-overlay/70"
+        class="ui-row-select flex min-w-0 flex-col items-center gap-1 rounded-xl px-1 py-1.5 aria-expanded:bg-overlay/70"
     >
         <span class="relative flex items-center justify-center" :style="{ width: basePx(ICON_BOX), height: basePx(ICON_BOX) }">
             <slot />
             <IconRing v-if="ring !== undefined" :ring="ring" class="absolute inset-0 size-full text-primary-600" />
             <Icon v-if="corner !== undefined" :name="corner.icon" class="absolute top-0.5 right-0.5 rounded-full bg-card text-sm" :class="toneInk(corner.tone)" />
-            <span v-if="foot !== undefined" class="absolute right-0.5 bottom-0.5 flex size-4.5 items-center justify-center rounded-full bg-card text-muted ring-1 ring-line-subtle">
+            <span v-if="foot !== undefined" :class="ui.disc({ plate: true, size: `2xs` }, `absolute right-0.5 bottom-0.5`)">
                 <Icon :name="foot" class="text-2xs" />
             </span>
             <!-- On the ring's line while there is one. -->

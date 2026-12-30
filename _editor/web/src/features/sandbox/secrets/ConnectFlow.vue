@@ -582,7 +582,7 @@ watch(flow, (live) => {
                     </template>
                     <!-- Still caught on the owner's machine while the field is out: either way finishes it. -->
                     <span v-if="watching" class="flex items-center gap-1.5 text-muted">
-                        <span class="size-1.5 rounded-full bg-primary-500 motion-safe:animate-pulse"></span>{{
+                        <span :class="ui.dot({ tone: `primary`, live: true })"></span>{{
                             t(`sandbox.connectFlow.alsoWatching`, { where: watchedOn })
                         }}
                     </span>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BrandMark, type Cross, ResponsiveOverlay, toneInk } from "@intentic/ui";
+import { BrandMark, type Cross, ResponsiveOverlay, toneInk, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { machineMark } from "../../../models/sandbox/devices/deviceRows";
@@ -52,8 +52,7 @@ const pick = (target: MoveTarget): void => {
                 :key="target.key"
                 type="button"
                 role="menuitem"
-                class="flex min-w-0 items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors"
-                :class="takes(target.verdict) ? `cursor-pointer hover:bg-content/5` : `cursor-default`"
+                :class="ui.menuRow({ size: `md` })"
                 :aria-disabled="!takes(target.verdict)"
                 @click="pick(target)"
             >

@@ -185,7 +185,7 @@ watch(
                 :ref="(el) => setTabEl(tab.id, el)"
                 data-tab
                 class="group flex shrink-0 items-center gap-1.5 border-r border-r-line px-3 py-1.5 text-xs"
-                :class="ui.tab(tab.id === active, tab.id === active ? `ui-row-select-on` : `hover:bg-content/6`)"
+                :class="ui.tab(tab.id === active, tab.id === active ? `ui-row-select-on` : `hover:bg-overlay`)"
                 v-tooltip.bottom="tabHint(tab)"
                 v-middleclick="() => emit('close', tab.id)"
                 @click="emit('select', tab.id)"

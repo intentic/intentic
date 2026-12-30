@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { S2sCardOffer } from "@intentic/sandbox-contract/schemas/s2s";
-import { Icon } from "@intentic/ui";
+import { Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { languageName } from "../../models/messages/directory";
 import { GRANT_ICONS, grantWord } from "../../models/messages/grantWords";
@@ -27,7 +27,7 @@ const t = useT();
     <div class="flex min-w-0 flex-col gap-2" data-card-body>
         <p v-if="description.trim() !== ``" class="line-clamp-3 whitespace-pre-line text-sm leading-snug text-content" data-card-description>{{ description }}</p>
         <div v-if="keywords.length > 0" class="flex flex-wrap gap-1" data-card-tags>
-            <span v-for="keyword in keywords" :key="keyword" class="rounded-md bg-line-subtle px-1.5 py-0.5 text-2xs leading-none text-muted" data-card-keyword>{{ keyword }}</span>
+            <span v-for="keyword in keywords" :key="keyword" :class="ui.token({ words: true })" data-card-keyword>{{ keyword }}</span>
         </div>
         <div v-if="(offers && offers.length > 0) || languages.length > 0 || $slots[`facts`]" class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted" data-card-facts>
             <span v-if="offers && offers.length > 0" class="inline-flex flex-wrap items-center gap-x-2.5 gap-y-1" data-card-offers>

@@ -23,18 +23,15 @@ const picking = defineModel<boolean>("picking", { default: false });
 const inviteAnchor = useTemplateRef<HTMLElement>(`inviteAnchor`);
 const devicesAnchor = useTemplateRef<HTMLElement>(`devicesAnchor`);
 
-const PRESS = `bg-content/8 text-content hover:bg-content/14`;
 // What is on wears the accent; a microphone that is off is the one thing here somebody has to notice, so it is turned over.
-const ON = `bg-primary-fill text-fill-content hover:bg-primary-fill-hover hover:text-fill-content`;
-const press = (state?: `on` | `struck`): string =>
-    ui.iconButton({ size: `xl`, round: true }, PRESS, state === `on` && ON, state === `struck` && `bg-content text-canvas hover:bg-content/85 hover:text-canvas`);
+const press = (solid: `accent` | `ink` | `soft` = `soft`): string => ui.iconButton({ size: `xl`, round: true, solid });
 </script>
 
 <template>
     <div class="flex items-center justify-center gap-2.5" role="toolbar" :aria-label="t(`calls.going`)">
         <button
             type="button"
-            :class="press(muted ? `struck` : undefined)"
+            :class="press(muted ? `ink` : `soft`)"
             :aria-label="muted ? t(`calls.unmute`) : t(`calls.mute`)"
             :aria-pressed="muted"
             v-tooltip.top="muted ? t(`calls.unmute`) : t(`calls.mute`)"
@@ -45,7 +42,7 @@ const press = (state?: `on` | `struck`): string =>
         </button>
         <button
             type="button"
-            :class="press(seen ? `on` : undefined)"
+            :class="press(seen ? `accent` : `soft`)"
             :aria-label="seen ? t(`calls.cameraOff`) : t(`calls.cameraOn`)"
             :aria-pressed="seen"
             v-tooltip.top="seen ? t(`calls.cameraOff`) : t(`calls.cameraOn`)"
@@ -57,7 +54,7 @@ const press = (state?: `on` | `struck`): string =>
         <button
             v-if="canShareScreen()"
             type="button"
-            :class="press(sharing ? `on` : undefined)"
+            :class="press(sharing ? `accent` : `soft`)"
             :aria-label="sharing ? t(`calls.unshare`) : t(`calls.share`)"
             :aria-pressed="sharing"
             v-tooltip.top="sharing ? t(`calls.unshare`) : t(`calls.share`)"
@@ -93,7 +90,7 @@ const press = (state?: `on` | `struck`): string =>
         </button>
         <button
             type="button"
-            :class="ui.iconButton({ size: `xl`, round: true }, `bg-danger-fill text-fill-content hover:bg-danger-fill hover:text-fill-content hover:brightness-110`)"
+            :class="ui.iconButton({ size: `xl`, round: true, solid: `danger` })"
             :aria-label="t(`calls.hangUp`)"
             v-tooltip.top="t(`calls.hangUp`)"
             data-call-hang-up

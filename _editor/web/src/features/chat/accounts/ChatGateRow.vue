@@ -18,7 +18,7 @@ const { spin = false, wide = false } = defineProps<{
 </script>
 
 <template>
-    <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-2xl bg-card shadow-sm px-4 py-3 text-2xs text-muted">
+    <div class="ui-card flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 text-2xs text-muted">
         <Icon :name="icon" :spin="spin" class="shrink-0" :class="tone" />
         <span class="flex-1 text-left" :class="wide ? `min-w-[12rem]` : `min-w-0`"><slot /></span>
         <!-- The presses wrap among themselves rather than past the card's edge, in a chat as narrow as a docked column. -->

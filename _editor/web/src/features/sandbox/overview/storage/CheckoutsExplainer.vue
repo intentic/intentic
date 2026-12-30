@@ -3,7 +3,7 @@ import { Icon, InfoHint } from "@intentic/ui";
 import { formatBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { ARROW, BOX, BOX_GOOD, LANE, SEGMENT } from "../../../../components/explainerAtoms";
+import { ARROW, BOX, BOX_GOOD, FIGURE, LANE, SEGMENT } from "../../../../components/explainerAtoms";
 
 // The (i) beside the Conversation checkouts count: what a checkout is, and what each press on its row frees, drawn
 // rather than told. One sample conversation's copy as a folder on its tab, holding the parts its row names (its
@@ -52,7 +52,7 @@ const BACK = `col-start-3 -mt-0.5 flex min-w-0 items-center gap-1 text-[0.625rem
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`sandbox.storageCheckouts.explainer.title`) }}</p>
 
-            <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE">
                 <!-- The copy: a folder with its conversation on the tab, its parts as fills inside it, sized like the row's. -->
                 <div class="flex min-w-0 flex-col">
                     <span

@@ -37,7 +37,7 @@ const press = (): void => {
         :aria-label="said"
         v-tooltip.right="said"
         class="group/batch flex w-full min-w-0 items-center gap-2.5 rounded-lg text-left"
-        :class="[folds ? `px-3 py-2 transition-colors hover:bg-overlay/40 pointer-coarse:py-3` : ``, fit === `tile` ? `justify-center` : fit === `mini` ? `flex-wrap gap-y-1` : ``]"
+        :class="[folds ? `px-3 py-2 transition-colors hover:bg-overlay pointer-coarse:py-3` : ``, fit === `tile` ? `justify-center` : fit === `mini` ? `flex-wrap gap-y-1` : ``]"
         @click="press"
     >
         <span class="flex h-5.5 w-4.5 shrink-0 items-center justify-center">

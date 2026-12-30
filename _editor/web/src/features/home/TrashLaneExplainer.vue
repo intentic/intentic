@@ -2,7 +2,7 @@
 import { Icon, InfoHint, SandboxLogo } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { ARROW, BOX_FADED, BOX_GOOD } from "../../components/explainerAtoms";
+import { ARROW, BOX_FADED, BOX_GOOD, FIGURE } from "../../components/explainerAtoms";
 
 // The (i) over each lane of Recently deleted: what a restore brings back, which the lane decides (sandbox-trash.ts
 // restoreSandbox). A box in the trash on the left, the box it comes back as on the right, the press between. In the cloud
@@ -28,7 +28,7 @@ const ADDRESS = `truncate font-mono text-[0.625rem] leading-none`;
                 {{ cloud ? t(`sandbox.recentlyDeleted.explainer.cloudTitle`) : t(`sandbox.recentlyDeleted.explainer.ownTitle`) }}
             </p>
 
-            <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE">
                 <div
                     class="grid items-center gap-x-1.5 gap-y-1"
                     :class="

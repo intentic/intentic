@@ -3,6 +3,7 @@ import { Icon, InfoHint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { BOX, FIGURE, LANE } from "../../../components/explainerAtoms";
+import HintSwitch from "../../../components/hint/HintSwitch.vue";
 
 // The (i) beside "More you can switch on": unlike Recommended above it, nothing here is applied from this page. Each row
 // is off here and carries a Change that leads to the page the protection lives on (dataProtection.ts MEASURE_LINKS),
@@ -24,10 +25,6 @@ const ROWS = computed(
             { key: `local`, name: t(`sandbox.dataProtection.measure.localModels.name`), page: t(`shared.models`), icon: `sparkles` },
         ] as const,
 );
-
-// A switch drawn small, off here and on at its page: the shape every toggle in the editor has.
-const TRACK = `flex h-2.5 w-4.5 shrink-0 items-center rounded-full p-px`;
-const KNOB = `size-2 rounded-full bg-card`;
 </script>
 
 <template>
@@ -42,7 +39,7 @@ const KNOB = `size-2 rounded-full bg-card`;
                     <template v-for="row in ROWS" :key="row.key">
                         <!-- The row on this page: off, and its name. -->
                         <span class="flex min-w-0 items-center gap-1.5 text-2xs leading-tight text-content">
-                            <span :class="TRACK" class="justify-start bg-line-strong" aria-hidden="true"><span :class="KNOB" /></span>
+                            <HintSwitch />
                             <span class="min-w-0">{{ row.name }}</span>
                         </span>
                         <!-- Its Change, which leaves for the page the protection lives on. -->
@@ -52,7 +49,7 @@ const KNOB = `size-2 rounded-full bg-card`;
                         <!-- That page, where the same switch is on once it is changed there. -->
                         <span :class="BOX">
                             <Icon :name="row.icon" class="text-subtle" />{{ row.page }}
-                            <span :class="TRACK" class="ms-1 justify-end bg-primary-fill" aria-hidden="true"><span :class="KNOB" /></span>
+                            <HintSwitch on class="ms-1" />
                         </span>
                     </template>
                 </div>

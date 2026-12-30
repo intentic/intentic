@@ -2,7 +2,7 @@
      `large` as a program on a desktop: an app by its own mark, everything else as the strip has it. A site whose icon is not
      known goes by its first letter, as on a new tab. -->
 <script setup lang="ts">
-import { SandboxLogo } from "@intentic/ui";
+import { SandboxLogo, ui } from "@intentic/ui";
 import Icon from "@intentic/ui/icon";
 import AppMark from "../../../features/run/apps/AppMark.vue";
 import TabMark from "../../../features/browsers/strip/TabMark.vue";
@@ -25,7 +25,7 @@ const { face, large = false } = defineProps<{ face: OpenFace; large?: boolean }>
     </span>
     <span
         v-else-if="face.icon === `globe`"
-        class="flex size-6 shrink-0 items-center justify-center rounded-full bg-content/6 text-2xs text-muted uppercase"
+        :class="ui.disc({}, `uppercase`)"
         aria-hidden="true"
     >
         <img v-if="face.favicon !== undefined" :src="face.favicon" alt="" draggable="false" class="size-4 object-contain" />

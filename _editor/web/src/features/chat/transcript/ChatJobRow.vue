@@ -9,7 +9,7 @@ import { usePaneView } from "../../../models/conversations/panel/useChat-view";
 import { useChatSurface } from "../../../models/conversations/tools/chatToolSurface";
 import { jobPhase, portsLine } from "./jobPhase";
 import { useT } from "@intentic/ui/i18n";
-import { formatElapsed } from "@intentic/ui";
+import { formatElapsed, ui } from "@intentic/ui";
 import { useAudience } from "../../../app/useAudience";
 import { plainToolWords } from "../../../lib/toolWords/toolWords";
 import { useToolCalls } from "../../../models/conversations/tools/useToolCalls";
@@ -173,7 +173,7 @@ const tip = computed((): TooltipValue => ({ title: shownLabel.value, note: statu
                 <button
                     v-if="terminal !== undefined"
                     type="button"
-                    class="-mr-1 flex shrink-0 items-center rounded p-0.5 transition-colors hover:bg-overlay hover:text-content max-md:-mr-2.5 max-md:min-w-9 max-md:justify-center max-md:self-stretch"
+                    :class="ui.iconButton({ size: `xs`, tone: `subtle` }, `-mr-1`)"
                     v-tooltip.top="t(`chat.words.watchTerminal`)"
                     :aria-label="t(`chat.words.watchTerminal`)"
                     @click="surface.watchTerminal?.(terminal)"

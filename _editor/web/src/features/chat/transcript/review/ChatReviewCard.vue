@@ -101,7 +101,7 @@ const draftFix = (findings: readonly ReviewFinding[]): void => {
                         />
                         <span class="min-w-0" :class="finding.outcome === undefined ? `text-content` : `text-subtle`">
                             <template v-for="(part, at) in summaryParts(finding.summary)" :key="at">
-                                <code v-if="part.code" class="rounded-xs bg-content/7 px-1 font-mono">{{ part.text }}</code>
+                                <code v-if="part.code" :class="ui.token()">{{ part.text }}</code>
                                 <template v-else>{{ part.text }}</template>
                             </template>
                         </span>
@@ -133,7 +133,7 @@ const draftFix = (findings: readonly ReviewFinding[]): void => {
                     </div>
                     <p v-if="expanded.has(index) && detailOf(finding)" class="pl-4.5 whitespace-pre-wrap text-muted">
                         <template v-for="(part, at) in summaryParts(detailOf(finding)!)" :key="at">
-                            <code v-if="part.code" class="rounded-xs bg-content/7 px-1 font-mono">{{ part.text }}</code>
+                            <code v-if="part.code" :class="ui.token()">{{ part.text }}</code>
                             <template v-else>{{ part.text }}</template>
                         </template>
                     </p>

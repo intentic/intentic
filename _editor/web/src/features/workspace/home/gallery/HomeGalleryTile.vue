@@ -1,7 +1,7 @@
 <!-- One picture of the home's gallery: the picture (or a video's frame) at the size its row gave it, over its name on one line. -->
 <script setup lang="ts">
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
-import { explorerColorClass, type IconName, iconForEntry } from "@intentic/ui";
+import { explorerColorClass, iconForEntry, type IconName, ui } from "@intentic/ui";
 import { formatDuration } from "@intentic/ui/format";
 import { computed, ref, useTemplateRef } from "vue";
 import { focusInput } from "@intentic/ui/inline-rename";
@@ -250,31 +250,28 @@ const duration = computed(() => {
             <!-- On its way in (HomeTile.vue's sign), where the expand button would sit: there is nothing to look at yet. -->
             <span
                 v-if="pending"
-                class="pointer-events-none absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-full bg-card/85 ring-1 ring-line/60 backdrop-blur-sm"
+                class="ui-glass pointer-events-none absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-full"
                 aria-hidden="true"
             >
                 <Icon name="spinner" :spin="true" class="text-[0.65rem] text-subtle" />
             </span>
             <span
                 v-if="kind === 'video'"
-                class="pointer-events-none absolute right-1.5 bottom-1.5 flex h-5 items-center gap-1 rounded-full bg-black/60 px-1.5 text-2xs font-medium text-white tabular-nums backdrop-blur-sm"
+                class="ui-caption pointer-events-none absolute right-1.5 bottom-1.5"
             >
                 <Icon name="play" class="text-[0.55rem]" aria-hidden="true" />
                 <span v-if="duration !== undefined">{{ duration }}</span>
                 <span v-else class="sr-only">{{ t(`workspace.homeGallery.video`) }}</span>
             </span>
-            <Icon
-                v-if="entry.link !== undefined"
-                name="link"
-                class="absolute top-1.5 left-1.5 rounded bg-black/50 p-0.5 text-[0.65rem] text-white"
-                :aria-label="t(`workspace.words.symlink`)"
-            />
+            <span v-if="entry.link !== undefined" :class="ui.disc({ size: `xs`, film: true }, `absolute top-1.5 left-1.5`)">
+                <Icon name="link" :aria-label="t(`workspace.words.symlink`)" />
+            </span>
             <!-- The larger view, offered where the pointer is and nowhere else: a hover raises nothing by itself, and Space on
                  the selected picture does the same. Its own press, so it neither selects nor opens the tile under it. -->
             <button
                 v-if="kind !== undefined && shown"
                 type="button"
-                class="absolute top-1.5 right-1.5 flex size-7 items-center justify-center rounded-full bg-card/85 text-content opacity-0 shadow-sm ring-1 ring-line/60 transition group-hover:opacity-100 group-hover:backdrop-blur-sm hover:bg-card focus-visible:opacity-100 focus-visible:backdrop-blur-sm"
+                :class="ui.iconButton({ size: `md`, round: true, float: true }, `absolute top-1.5 right-1.5 opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100`)"
                 :aria-label="t(`workspace.homeLightbox.view`)"
                 v-tooltip.bottom="{ title: t(`workspace.homeLightbox.view`), keys: t(`ui.keys.space`) }"
                 @click.stop="emit('view')"

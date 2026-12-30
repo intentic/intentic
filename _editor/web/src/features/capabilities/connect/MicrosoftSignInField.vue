@@ -86,7 +86,7 @@ const status = computed(() => {
             <Icon v-if="fresh || stored" name="check-circle" class="ml-1 text-2xs text-success" />
         </span>
         <!-- The code, Microsoft's page beside it, and the wait: everything the person needs without leaving this row. -->
-        <div v-if="phase.kind === `waiting`" class="flex flex-col gap-1.5 rounded-lg bg-card px-3 py-2 shadow-sm">
+        <div v-if="phase.kind === `waiting`" class="ui-card flex flex-col gap-1.5 px-3 py-2">
             <span class="text-2xs text-muted">{{ t(`capabilities.microsoftSignInField.typeCode`) }}</span>
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                 <div class="flex items-center gap-1 rounded-md border border-line bg-canvas py-0.5 pl-2.5 pr-0.5">
@@ -115,7 +115,7 @@ const status = computed(() => {
                     :href="phase.page"
                     target="_blank"
                     rel="noreferrer"
-                    class="inline-flex items-center gap-1 text-xs text-link hover:underline"
+                    :class="ui.textButton({ flush: true }, `inline-flex`)"
                     @click="copyCode"
                 >
                     {{ t(`capabilities.microsoftSignInField.openPage`) }} <Icon name="external-link" />
@@ -131,7 +131,7 @@ const status = computed(() => {
             </div>
         </div>
         <!-- Signed in, unless a Reconnect is getting its code (the button below then shows it loading). -->
-        <div v-else-if="fresh && phase.kind !== `starting`" class="flex items-center gap-3 rounded-lg bg-card px-3 py-2 shadow-sm">
+        <div v-else-if="fresh && phase.kind !== `starting`" class="ui-card flex items-center gap-3 px-3 py-2">
             <BrandMark :size="24" name="Microsoft" :art="MICROSOFT_MARK" />
             <span class="min-w-0 flex-1">
                 <span class="block truncate text-xs text-content">

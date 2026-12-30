@@ -19,23 +19,23 @@ const OWNS = {
     iconButton: [
         {
             test: (t) => /^(?:h|w|size)-(?:\d|auto|px|full|fit|\[)/u.test(bare(t)),
-            say: `the box is the size variant: \`{ size: "xs" | "sm" | "md" | "lg" | "xl" }\` (20, 24, 28, 32, 40px)`,
+            say: `the box is the size variant: \`{ size: "xs" | "sm" | "md" | "lg" | "xl" }\` (20, 24, 28, 32, 40px), \`{ wide: true }\` with words beside the glyph`,
         },
         { test: (t) => /^rounded(?:-|$)/u.test(bare(t)), say: `the radius follows the size variant; a circle is \`{ round: true }\`` },
         {
             test: (t) => /^text-(?:muted|subtle|content|danger)$/u.test(bare(t)) || /^bg-(?:overlay|danger\/\d+)$/u.test(bare(t)),
-            say: `ink and fill are the tone and state variants: \`{ tone: "muted" | "subtle" | "danger" }\`, \`{ on: true }\` for pressed`,
+            say: `ink and fill are the tone and state variants: \`{ tone: "muted" | "subtle" | "danger" }\`, \`{ on: true }\` for pressed, \`{ solid: "soft" | "ink" | "accent" | "danger" }\` for one filled at rest`,
         },
     ],
     textButton: [
         {
             test: (t) => prefix(t) === `` && /^text-(?:2xs|xs|sm)$/u.test(bare(t)),
-            say: `the type size is the size variant: \`{ size: "xs" | "sm" }\``,
+            say: `the type size is the size variant: \`{ size: "xs" | "sm" | "md" }\``,
         },
         { test: (t) => bare(t).startsWith('gap-'), say: `the gap to an icon steps with the size variant` },
         {
             test: (t) => /^text-(?:muted|subtle|content|link|danger)$/u.test(bare(t)) || /^(?:no-)?underline$/u.test(bare(t)),
-            say: `ink and underline are the tone variant: \`{ tone: "link" | "quiet" | "subtle" | "danger" }\``,
+            say: `ink and underline are the tone variant: \`{ tone: "link" | "quiet" | "subtle" | "danger" | "warning" | "content" }\``,
         },
         { test: (t) => t === `my-0` || t === `min-h-0`, say: `sitting inside a line of text is \`{ flush: true }\`` },
     ],

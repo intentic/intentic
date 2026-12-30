@@ -10,7 +10,7 @@
 <script setup lang="ts">
 import type { ShikiLang } from "@intentic/code-read/langs";
 import { COMPOSE_UPDATE_COMMAND } from "@intentic/sandbox-run";
-import { Code, CopyButton, toneFill } from "@intentic/ui";
+import { Code, CopyButton, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { environment } from "../../../../app/environments/environment";
@@ -86,7 +86,7 @@ const steps = computed<Step[]>(() => [
         <ol class="flex flex-col gap-3">
             <li v-for="(step, index) in steps" :key="step.key" :data-step="step.key" class="flex min-w-0 flex-col gap-1.5">
                 <div class="flex items-center gap-2">
-                    <span :class="toneFill(`neutral`, `soft`, `flex size-5 shrink-0 items-center justify-center rounded-full text-2xs font-medium text-muted`)">
+                    <span :class="ui.disc({ size: `xs` }, `font-medium`)">
                         {{ index + 1 }}
                     </span>
                     <p class="min-w-0 flex-1 text-xs text-content">

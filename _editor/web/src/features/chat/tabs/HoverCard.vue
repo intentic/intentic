@@ -173,7 +173,7 @@ defineExpose({ show, hide });
 <!-- `overflow-hidden` both caps the content to the placement's height and lets full-bleed pictures sit flush against the rounded corners. -->
         <div
             v-if="placement"
-            class="pointer-events-none fixed z-50 flex min-w-[12rem] flex-col overflow-hidden rounded-lg border border-line-strong bg-card px-3 py-2 shadow-lg"
+            class="ui-panel pointer-events-none fixed z-50 flex min-w-[12rem] flex-col overflow-hidden px-3 py-2"
             :style="{
                 maxWidth: `${placement.width}px`,
                 maxHeight: `${placement.maxHeight}px`,

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BrandMark, Icon, toneDot, toneFill, toneInk, ui } from "@intentic/ui";
+import { BrandMark, Icon, toneInk, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { machineMark, machineVerdict } from "../../../models/sandbox/devices/deviceRows";
@@ -79,7 +79,7 @@ const frame = computed(() => {
         <header class="flex min-w-0 items-start gap-2.5">
             <span v-tooltip.top="state.word" class="relative shrink-0">
                 <BrandMark :size="32" :name="column.label" :icon="mark.icon" :tint="mark.tint" />
-                <span :class="toneDot(state.variant, `absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full ring-2 ring-canvas`)" aria-hidden="true"></span>
+                <span :class="ui.dot({ tone: state.variant, size: `lg`, cut: `canvas` }, `absolute -bottom-0.5 -right-0.5`)" aria-hidden="true"></span>
             </span>
             <div class="flex min-w-0 flex-1 flex-col">
                 <span class="truncate text-base font-semibold leading-6 text-content">{{ column.label }}</span>
@@ -100,7 +100,7 @@ const frame = computed(() => {
         </header>
 
         <!-- The verdict, while a card is weighed: one line in its tone, in the place every column keeps it. -->
-        <p v-if="verdict" :class="toneFill(verdict.tone, `soft`, `rounded-lg px-2.5 py-1.5 text-xs font-medium`)" role="status">
+        <p v-if="verdict" :class="ui.region({ tone: verdict.tone }, `font-medium`)" role="status">
             <span :class="verdict.kind === `same` ? `text-muted` : toneInk(verdict.tone)">{{ verdict.words }}</span>
         </p>
 

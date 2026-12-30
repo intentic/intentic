@@ -153,7 +153,7 @@ const onShow = async (): Promise<void> => {
                             <Icon :name="row.icon as IconName" class="shrink-0 text-2xs" :class="row.tone ?? `text-muted`" />
                             <span class="min-w-0 truncate text-sm text-content">{{ row.title }}</span>
                             <span class="min-w-0 flex-1 truncate text-2xs text-subtle">{{ row.detail }}</span>
-                            <kbd v-if="row.chord" class="shrink-0 rounded border border-line bg-overlay px-1.5 py-0.5 font-mono text-2xs text-muted">{{
+                            <kbd v-if="row.chord" class="ui-keycap">{{
                                 row.chord
                             }}</kbd>
                         </button>

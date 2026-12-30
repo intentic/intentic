@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Icon } from "@intentic/ui";
+import { Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
@@ -29,7 +29,7 @@ const cancel = (): void => conversation.value.turn.outbox.cancel(entry.messageId
     >
         <Icon name="clock" class="text-2xs" />
         <span>{{ t(`chat.chatMessageView.waitingToSend`) }}</span>
-        <button type="button" class="touch-target cursor-pointer text-content hover:underline" @click="sendNow">
+        <button type="button" :class="ui.textButton({ tone: `content`, inline: true })" @click="sendNow">
             {{ t(`chat.chatMessageView.sendNow`) }}
         </button>
         <button type="button" class="touch-target cursor-pointer hover:text-content hover:underline" @click="cancel">

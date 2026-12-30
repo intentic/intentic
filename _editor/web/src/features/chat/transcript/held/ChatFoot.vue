@@ -40,7 +40,7 @@ watch(held, (isHeld) => {
 
 <template>
     <!-- Over a composer (the quick bar) it is a card of its own, since whatever page it floats on shows through a bare row. -->
-    <div v-if="parts.length > 0" class="flex flex-col gap-2" :class="compact ? `rounded-xl bg-card shadow-sm px-3 py-2` : `chat-line-opens items-end pt-1`">
+    <div v-if="parts.length > 0" class="flex flex-col gap-2" :class="compact ? `ui-card px-3 py-2` : `chat-line-opens items-end pt-1`">
         <!-- Each stands in a column as wide as its widest message, so its line breaks where the messages' own edge is and keeps
              to their right edge (ChatHeldStatus). Over the quick bar's composer the card is the column. A send fades in only
              once it has taken a moment (chat-sending), so one that lands at once never flickers. -->

@@ -14,6 +14,7 @@ import { modelChoiceLabel, pinAccountLabel } from "../../../../models/providers/
 import { modelLabelFor } from "../../../../models/providers/providerCatalog";
 import { type PinChange, pinChanges, type SetupView } from "./modelSetups";
 import { setupName } from "./roleWords";
+import { dropTray } from "./useJobDrag";
 import { useT } from "@intentic/ui/i18n";
 
 // One setup: its name, the models it runs on in try order, and the jobs put on it. The jobs area is where a dragged job
@@ -203,7 +204,7 @@ const zoneLabel = computed(() => t(`sandbox.agentModels.jobsOn`, { name: name.va
 <template>
     <!-- One surface per setup, and nothing boxed inside it: the models are plain rows, the jobs are chips straight on the
          card. Text weight and spacing tell them apart, so the card reads as one thing rather than four nested ones. -->
-    <section class="flex flex-col gap-3 rounded-xl bg-card px-4 py-3 shadow-sm" :aria-label="name">
+    <section class="ui-card flex flex-col gap-3 px-4 py-3" :aria-label="name">
         <header class="flex min-h-8 items-center gap-2">
             <h3 class="flex min-w-0 text-sm font-medium text-content">
                 <InlineRename
@@ -259,8 +260,8 @@ const zoneLabel = computed(() => t(`sandbox.agentModels.jobsOn`, { name: name.va
              rest the chips sit on the card itself, pulled out by the zone's own padding so they line up with the rows. -->
         <div
             :data-setup-drop="setup.id"
-            class="-mx-2 flex min-h-10 flex-wrap items-center gap-1.5 rounded-lg border border-dashed p-2 transition-colors"
-            :class="over ? `border-link bg-link/10` : dropping ? `border-line` : `border-transparent`"
+            class="-mx-2 flex min-h-10 flex-wrap items-center gap-1.5 rounded-lg p-2"
+            :class="dropTray(over, dropping)"
         >
             <ul v-if="setup.roles.length > 0" class="contents" :aria-label="zoneLabel">
                 <li v-for="role in setup.roles" :id="`model-job-${role}`" :key="role">

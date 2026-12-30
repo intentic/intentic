@@ -1,7 +1,7 @@
 <!-- What is attached to the words: one picture whole at its own shape, several side by side. A press opens it where it is
      posted. A picture its host no longer serves takes no room. -->
 <script setup lang="ts">
-import { Icon } from "@intentic/ui";
+import { Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import type { AlertMedia } from "@intentic/sandbox-contract/schemas/alerts";
 import { computed, ref } from "vue";
@@ -37,7 +37,7 @@ const drop = (url: string): void => {
                 @error="drop(item.url)"
             />
             <span v-if="item.kind === `video`" class="absolute inset-0 flex items-center justify-center" aria-hidden="true">
-                <span class="flex size-10 items-center justify-center rounded-full bg-black/60 text-white"><Icon name="play" /></span>
+                <span :class="ui.disc({ size: `xl`, film: true })"><Icon name="play" /></span>
             </span>
         </component>
     </div>

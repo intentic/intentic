@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, type ButtonTier, Icon } from "@intentic/ui";
+import { Button, type ButtonTier, Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { RouterLink, useRouter } from "vue-router";
 import { here, page } from "../../../../lib/routes/links";
@@ -43,7 +43,7 @@ const reconnect = (capability: `github` | `gitlab` | undefined): void => {
         <Icon name="spinner" spin class="shrink-0 text-2xs text-link" />
         <i18n-t keypath="workspace.backup.fixingBy" tag="span" scope="global" class="min-w-0 truncate">
             <template #conversation>
-                <RouterLink :to="here(page.agent(action.conversation))" class="text-link hover:underline">{{
+                <RouterLink :to="here(page.agent(action.conversation))" :class="ui.textButton({ inline: true })">{{
                     conversationTitle(action.conversation)
                 }}</RouterLink>
             </template>
@@ -92,7 +92,7 @@ const reconnect = (capability: `github` | `gitlab` | undefined): void => {
     <RouterLink
         v-else-if="action.kind === `publish`"
         :to="here(page.sandboxSettings(`environment`, { hash: PUBLISH_ANCHOR }))"
-        class="text-xs text-link hover:underline"
+        :class="ui.textButton({ flush: true })"
         >{{ maker ? t(`workspace.backup.setUp`) : words.publish }}</RouterLink
     >
 

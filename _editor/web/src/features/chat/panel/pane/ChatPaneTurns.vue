@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, EmptyState, Icon, vSkeletonSource } from "@intentic/ui";
+import { Button, EmptyState, Icon, ui, vSkeletonSource } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, defineAsyncComponent, inject, provide, ref, watch } from "vue";
 import { loadChunk } from "@intentic/ui/chunk";
@@ -250,7 +250,7 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
             <!-- The press is the words, not the row — a full-width button would light up on any pointer crossing the top with no visible edges. -->
             <button
                 type="button"
-                class="touch-target cursor-pointer text-2xs text-subtle transition-colors hover:text-content disabled:cursor-default disabled:text-subtle"
+                :class="ui.textButton({ tone: `subtle`, size: `xs`, flush: true })"
                 :disabled="conversation.transcript.loadingOlder.value"
                 @click="conversation.transcript.loadOlder()"
             >

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Icon, type IconName, InfoHint } from "@intentic/ui";
-import { ARROW, AREA_GOOD, LANE } from "./explainerAtoms";
+import { AREA_GOOD, ARROW, FIGURE, LANE } from "./explainerAtoms";
 
 // The (i) a settings section says what it is for in, and the only place it says so: the page under it starts with its
 // rows, never with a line repeating the card. Inside, it is glanced at, not read: the one sentence the section needs as
@@ -49,7 +49,7 @@ const TILE = `flex min-w-0 flex-1 flex-col items-center gap-1 rounded-md border 
         <span class="flex flex-col gap-3 text-xs">
             <span class="font-medium text-content">{{ title }}</span>
             <!-- The steps on a ground of their own, so their tiles read as one figure rather than as more of the card. -->
-            <span v-if="steps.length > 0" class="flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <span v-if="steps.length > 0" :class="FIGURE">
                 <span v-if="lane" :class="LANE">{{ lane }}</span>
                 <span class="flex items-stretch gap-1">
                     <template v-for="(step, index) in steps" :key="step.label">

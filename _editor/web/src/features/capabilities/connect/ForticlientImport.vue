@@ -133,7 +133,7 @@ const protocolOf = (connection: ForticlientConnection): string => (connection.pr
                             v-for="connection in connections"
                             :key="`${connection.provider}-${connection.id}`"
                             type="button"
-                            class="flex flex-col gap-0.5 rounded-md bg-canvas px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-overlay"
+                            :class="ui.menuRow({ size: `md` }, `flex-col items-start gap-0.5`)"
                             @click="emit(`pick`, connection)"
                         >
                             <span class="flex items-baseline gap-2">

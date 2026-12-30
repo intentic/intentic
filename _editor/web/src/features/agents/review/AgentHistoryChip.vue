@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { formatDayMonth, StatusBadge, toneTint } from "@intentic/ui";
+import { formatDayMonth, StatusBadge, toneFill, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onBeforeUnmount, ref } from "vue";
 import type { AgentHistoryEntry } from "../fleet/useAgentHistory";
@@ -106,7 +106,7 @@ onBeforeUnmount(close);
             <div
                 v-if="placement"
                 ref="card"
-                class="fixed z-50 flex flex-col gap-2 overflow-y-auto rounded-lg border border-line-strong bg-card p-3 shadow-lg"
+                class="ui-panel fixed z-50 flex flex-col gap-2 overflow-y-auto p-3"
                 :style="{ left: `${placement.left}px`, top: `${placement.top}px`, width: `${placement.width}px`, maxHeight: `${placement.maxHeight}px` }"
                 @mouseenter="settle(true, 0)"
                 @mouseleave="settle(false, CLOSE_DELAY)"
@@ -121,11 +121,7 @@ onBeforeUnmount(close);
                     <li v-for="commit in commits" :key="commit.sha">
                         <button
                             type="button"
-                            class="group flex w-full items-start gap-2 rounded-md px-1.5 py-1 text-left transition-colors"
-                            :class="[
-                                graphs.get(commit.repo) === undefined ? 'cursor-default' : 'hover:bg-overlay',
-                                commit.sha === current.sha && commits.length > 1 ? toneTint(`success`, `strong`) : '',
-                            ]"
+                            :class="ui.menuRow({}, `group items-start px-1.5`, commit.sha === current.sha && commits.length > 1 && toneFill(`success`, `strong`))"
                             :disabled="graphs.get(commit.repo) === undefined"
                             @click="emit('openGraph', commit.repo)"
                         >

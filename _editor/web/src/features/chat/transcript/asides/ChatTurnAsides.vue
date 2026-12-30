@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import { computed, inject, ref, useTemplateRef } from "vue";
 import type { TipRow, TooltipValue } from "@intentic/ui";
 import type { TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
@@ -162,7 +163,7 @@ const tip = computed((): TooltipValue => {
                 <!-- Where the reader just asked to see a run: the one press that keeps every run open, in every chat. -->
                 <button
                     type="button"
-                    class="touch-target self-start text-2xs text-subtle transition-colors hover:text-content"
+                    :class="ui.textButton({ tone: `subtle`, size: `xs`, flush: true }, `self-start`)"
                     @click="setShowToolCalls(true)"
                 >
                     {{ t(`chat.chatTurnAsides.alwaysShowSteps`) }}
@@ -179,7 +180,7 @@ const tip = computed((): TooltipValue => {
         <button
             v-if="merged === `open-last`"
             type="button"
-            class="touch-target self-start text-2xs text-subtle transition-colors hover:text-content"
+            :class="ui.textButton({ tone: `subtle`, size: `xs`, flush: true }, `self-start`)"
             @click="setShowToolCalls(true)"
         >
             {{ t(`chat.chatTurnAsides.alwaysShowSteps`) }}

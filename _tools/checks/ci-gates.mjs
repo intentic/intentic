@@ -64,6 +64,7 @@ export const CI_REPORTED = {
     "dead-code": "unused exports and dependencies (ratcheted)",
     "tooltip-words": "hover label wording",
     "row-lines": "a list row's wording",
+    "drawn-roles": "one look per role in the editor",
     tailwind: "class-attribute style",
     marks: "icon placement style",
     buttons: "button component choice",

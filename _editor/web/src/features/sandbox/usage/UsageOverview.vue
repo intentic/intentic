@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { UsageRollupRow } from "@intentic/sandbox-contract/schemas/providers/usage";
-import { Card, formatCompact, formatElapsed, formatMoney, formatPercent } from "@intentic/ui";
+import { Card, formatCompact, formatElapsed, formatMoney, formatPercent, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
 import { phoneTextScale } from "../../../app/environments/phoneTextScale";
@@ -234,7 +234,7 @@ const pin = (index: number | undefined): void => {
                     <button
                         v-if="pinned !== undefined"
                         type="button"
-                        class="grid size-5 shrink-0 cursor-pointer place-items-center rounded-full text-subtle hover:bg-content/8 hover:text-content"
+                        :class="ui.iconButton({ size: `xs`, tone: `subtle`, round: true })"
                         :aria-label="t(`sandbox.usageOverview.wholeRange`)"
                         v-tooltip.top="t(`sandbox.usageOverview.wholeRange`)"
                         @click="pin(undefined)"

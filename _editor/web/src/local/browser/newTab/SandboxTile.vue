@@ -3,7 +3,7 @@
      computer the person signs in on. The one this PC came with stands there on this PC whatever they pinned, so it has none
      here. -->
 <script setup lang="ts">
-import { Icon } from "@intentic/ui";
+import { Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import type { LocalBrowserListed } from "../../../app/environments/localHost";
@@ -36,8 +36,7 @@ const pinWords = computed(() => (box.pinned === true ? t(`local.browser.newTab.u
         <button
             v-if="box.own !== true"
             type="button"
-            class="sandbox-tile-pin absolute top-1 left-1/2 flex size-6 cursor-pointer items-center justify-center rounded-full bg-card text-2xs transition-opacity hover:text-content focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-primary-500 pointer-coarse:opacity-100"
-            :class="box.pinned === true ? `text-link` : `text-muted opacity-0 group-hover:opacity-100`"
+            :class="ui.iconButton({ round: true, float: true }, `sandbox-tile-pin absolute top-1 left-1/2 transition-opacity focus-visible:opacity-100 pointer-coarse:opacity-100`, box.pinned === true ? `text-link` : `opacity-0 group-hover:opacity-100`)"
             :aria-label="pinWords"
             :aria-pressed="box.pinned === true"
             v-tooltip.top="pinWords"

@@ -86,7 +86,7 @@ const labels = computed(() => ({
                 spellcheck="false"
                 :maxlength="PRIVACY_TITLE_MAX"
                 :aria-label="t(`sandbox.agentPrivacyShield.ownList.titleField`)"
-                class="field-bare -mx-1 min-w-0 flex-1 rounded px-1 py-0.5 text-xs font-medium text-content hover:bg-content/5"
+                class="field-bare -mx-1 min-w-0 flex-1 rounded px-1 py-0.5 text-xs font-medium text-content hover:bg-overlay"
                 @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
                 @keydown.esc.prevent="title = list.title"
                 @blur="commitTitle"

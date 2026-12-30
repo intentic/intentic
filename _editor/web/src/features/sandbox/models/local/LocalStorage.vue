@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { localModelGb } from "@intentic/capability-catalog";
 import type { LocalModelFitResponse } from "@intentic/sandbox-contract/contracts/endpoints.contract";
-import { RowGroup } from "@intentic/ui";
+import { Meter, RowGroup, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, ref } from "vue";
@@ -85,12 +85,14 @@ const moreOf = (ask: DiscardAsk): MenuItem[] => [
             <template v-if="memory.parts" #below>
                 <div class="flex flex-col gap-2 px-[calc(0.25rem+1px)]">
                     <!-- The bar repeats the figures printed under it, so a screen reader is given those. -->
-                    <div class="flex h-2 gap-px overflow-hidden rounded-full bg-primary-600/15" aria-hidden="true" data-local-memory-bar>
-                        <span v-for="part in memory.parts" :key="part.key" class="h-full shrink-0" :class="part.fill" :style="{ width: part.width }" />
-                    </div>
+                    <Meter size="md" :value="undefined" data-local-memory-bar>
+                        <span class="absolute inset-0 flex gap-px">
+                            <span v-for="part in memory.parts" :key="part.key" class="h-full shrink-0" :class="part.fill" :style="{ width: part.width }" />
+                        </span>
+                    </Meter>
                     <ul class="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-2xs text-muted">
                         <li v-for="part in memory.parts" :key="part.key" class="flex items-center gap-1.5">
-                            <span class="size-2 shrink-0 rounded-full" :class="part.fill" aria-hidden="true" />{{ part.label }}
+                            <span :class="ui.dot({ size: `md` }, part.fill)" aria-hidden="true" />{{ part.label }}
                             <span class="tabular-nums text-content">{{ part.size }}</span>
                         </li>
                     </ul>

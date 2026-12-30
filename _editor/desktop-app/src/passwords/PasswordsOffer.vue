@@ -15,7 +15,7 @@ const PASSWORDS = localPath(`passwords`);
 </script>
 
 <template>
-    <section v-if="passwordsOffered" class="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl bg-card p-4 shadow-sm" data-passwords-offer>
+    <section v-if="passwordsOffered" class="ui-card flex flex-wrap items-center gap-x-4 gap-y-3 p-4" data-passwords-offer>
         <div class="flex min-w-0 flex-1 items-start gap-2.5 text-sm">
             <Icon name="key" class="shrink-0 text-subtle" />
             <div class="min-w-0">

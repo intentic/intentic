@@ -3,7 +3,7 @@
      way to decide on it first. -->
 <script setup lang="ts">
 import type { EnvironmentItem } from "@intentic/sandbox-contract/schemas/environment";
-import { BrandMark } from "@intentic/ui";
+import { BrandMark, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { here, page } from "../../../../lib/routes/links";
 import { environmentVisual } from "../../environment/environmentVisual";
@@ -32,7 +32,7 @@ const t = useT();
         <p v-else-if="brings" class="text-xs text-muted" data-update-brings>{{ t(`sandbox.sandboxUpdateCard.alsoEnvironment`) }}</p>
         <p v-if="asking" class="text-xs text-muted" data-update-asking>
             {{ t(`sandbox.sandboxUpdateCard.approveFirst`) }}
-            <RouterLink :to="here(page.sandboxSettings(`environment`))" class="font-medium text-link hover:underline">{{
+            <RouterLink :to="here(page.sandboxSettings(`environment`))" :class="ui.textButton({ inline: true }, `font-medium`)">{{
                 t(`sandbox.sandboxUpdateCard.reviewChange`)
             }}</RouterLink>
         </p>

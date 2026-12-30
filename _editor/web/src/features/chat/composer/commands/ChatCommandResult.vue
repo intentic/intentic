@@ -69,7 +69,7 @@ const pickEffort = (value: string, label: string): void => {
 <template>
     <div
         v-if="result !== undefined"
-        class="flex flex-col gap-1.5 rounded-xl border border-line bg-card px-3 py-2 text-2xs text-muted shadow-sm"
+        class="ui-card flex flex-col gap-1.5 px-3 py-2 text-2xs text-muted"
         role="status"
         aria-live="polite"
     >
@@ -125,7 +125,7 @@ const pickEffort = (value: string, label: string): void => {
                     </div>
                 </div>
             </template>
-            <RouterLink v-if="canShip" :to="here(page.sandboxSettings(`usage`))" class="self-start text-link hover:underline">{{ t(`chat.slashCommands.openUsage`) }}</RouterLink>
+            <RouterLink v-if="canShip" :to="here(page.sandboxSettings(`usage`))" :class="ui.textButton({ inline: true }, `self-start`)">{{ t(`chat.slashCommands.openUsage`) }}</RouterLink>
         </template>
 
         <template v-else-if="result.kind === `context`">

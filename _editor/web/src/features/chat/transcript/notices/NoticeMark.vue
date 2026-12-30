@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { type IconName, type Tone, toneDot, toneWash } from "@intentic/ui";
+import { type IconName, type Tone, ui } from "@intentic/ui";
 
 /* A NOTICE'S MARK, which says what kind of thing happened before a word is read: a ring in its tone with the glyph
    inside for anything that ended some way (finished, failed, fired, refused), a spinner for a wait still running, and a
@@ -25,11 +25,11 @@ const { tone, icon, spinning = false, size = `md` } = defineProps<{
         aria-hidden="true"
         data-notice-bead
     >
-        <span :class="toneDot(`neutral`, `size-1.5 rounded-full`)" />
+        <span :class="ui.dot({ tone: `neutral` })" />
     </span>
     <span
         v-else
-        :class="toneWash(tone, `inline-flex shrink-0 items-center justify-center rounded-full`, size === `md` ? `size-4 text-3xs` : `size-3.5 text-[0.5625rem]`)"
+        :class="ui.disc({ tone, size: `2xs` }, size === `sm` && `-mx-px`)"
         aria-hidden="true"
     >
         <Icon :name="icon" />

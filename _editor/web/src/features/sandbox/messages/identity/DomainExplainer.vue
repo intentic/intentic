@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Avatar, Icon, InfoHint, toneTint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { ARROW, BOX, BOX_FADED, BOX_GOOD, LANE } from "../../../../components/explainerAtoms";
+import { ARROW, BOX, BOX_FADED, BOX_GOOD, FIGURE, LANE } from "../../../../components/explainerAtoms";
 import { sandboxFace } from "../../../../models/messages/sandboxFace";
 
 // The (i) beside "Custom domains": an own domain as the address that outlives a host. Contacts add the domain; under
@@ -23,7 +23,7 @@ const RECORD = `flex min-w-0 items-center gap-1 rounded-md border border-line bg
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`sandbox.messages.domains.explainer.title`) }}</p>
 
-            <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE">
                 <!-- Contacts and the domain share a row, so the arrow centres on the domain; the hosts hang under it. -->
                 <div class="grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-2">
                     <span class="flex flex-col items-center gap-0.5 text-[0.625rem] leading-none text-subtle">

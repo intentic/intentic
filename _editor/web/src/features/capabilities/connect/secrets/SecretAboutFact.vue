@@ -1,5 +1,6 @@
 <!-- How a secret came to be here: who asked for it or made it, when, and what they said it was for, with the way back to them. -->
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import type { SecretAbout } from "@intentic/sandbox-contract/schemas/secrets";
 import { timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -49,11 +50,11 @@ const link = computed(() => (about.link?.startsWith(`https://`) === true ? about
             <span :class="VALUE_TEXT">
                 {{ said
                 }}<template v-if="conversation">
-                    · <RouterLink :to="conversation.to" class="text-link hover:underline">{{ conversation.title }}</RouterLink></template
+                    · <RouterLink :to="conversation.to" :class="ui.textButton({ inline: true })">{{ conversation.title }}</RouterLink></template
                 >
             </span>
             <span v-if="about.where" :class="VALUE_NOTE">{{ about.where }}</span>
-            <a v-if="link" :href="link" target="_blank" rel="noopener noreferrer" class="text-xs text-link hover:underline">{{
+            <a v-if="link" :href="link" target="_blank" rel="noopener noreferrer" :class="ui.textButton({ flush: true })">{{
                 t(`capabilities.secretAbout.getNew`)
             }}</a>
         </span>

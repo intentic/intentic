@@ -1,6 +1,6 @@
 <!-- THE APP'S INSTALL, DRAWN ON THE PAGE IT WAS STARTED FROM. -->
 <script setup lang="ts">
-import { Button, Notice, ui } from "@intentic/ui";
+import { Button, Meter, Notice, ui } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { computed, watch } from "vue";
 import { DESKTOP_LAUNCHER_LINK, desktopTakesProcesses, openDesktopLink } from "../../app/environments/desktop";
@@ -92,7 +92,7 @@ const headed = computed(() => sessionEnd.value !== undefined || pcSetup.value ||
     <!-- ON HOME'S PAGE (`inPlace`, 2026-11-22) the page's header already says where it runs, the step of how many, the
          time left and the percent: no card of its own around the bar, no heading that repeats them, and the page's type. A
          wait keeps its heading there, since what it waits for is the news. -->
-    <div v-if="report.state !== `done`" class="flex flex-col" :class="inPlace ? `gap-3 text-sm` : `gap-2 rounded-lg bg-card p-3 shadow-sm`">
+    <div v-if="report.state !== `done`" class="flex flex-col" :class="inPlace ? `gap-3 text-sm` : `ui-card gap-2 p-3`">
         <template v-if="report.state === `running` || report.state === `waiting`">
             <div v-if="!inPlace || headed" class="flex items-baseline gap-2" :class="inPlace ? `text-sm` : `text-2xs`">
                 <span class="flex-1 font-medium text-content">
@@ -110,13 +110,12 @@ const headed = computed(() => sessionEnd.value !== undefined || pcSetup.value ||
                     <span v-if="!putAway" class="font-mono tabular-nums text-muted">{{ report.percent }}%</span>
                 </template>
             </div>
-            <div v-if="!putAway && !pcSetup" class="overflow-hidden rounded-full" :class="inPlace ? `h-2 bg-content/10` : `h-1.5 bg-canvas`">
-                <div
-                    class="h-full rounded-full transition-[width] duration-500 ease-out"
-                    :class="report.state === `waiting` ? `bg-warning` : `bg-primary-400`"
-                    :style="{ width: `${Math.max(report.percent, 2)}%` }"
-                />
-            </div>
+            <Meter
+                v-if="!putAway && !pcSetup"
+                :value="Math.max(report.percent, 2) / 100"
+                :tone="report.state === `waiting` ? `warning` : `accent`"
+                :size="inPlace ? `md` : `sm`"
+            />
             <!-- The download in the app's own counts: what the bar alone could not say when its estimate ran out. -->
             <p v-if="figures" class="text-muted" :class="inPlace ? `text-sm` : `text-2xs`" data-replay="diagnostic">
                 {{

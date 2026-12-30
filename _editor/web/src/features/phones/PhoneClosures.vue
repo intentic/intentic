@@ -1,7 +1,7 @@
 <!-- Apps closed for a while, now or soon: what, until when, why and what to do instead, with the way to open them early or ask for it. -->
 <script setup lang="ts">
 import type { PhoneClosure, PhoneException, PhoneTimeAnswer, PhoneTimeAsk } from "@intentic/sandbox-contract/schemas/phone-rules";
-import { Button, Row, ROW_BLOCK_PAD, RowGroup, useRowDensity } from "@intentic/ui";
+import { Button, Row, ROW_BLOCK_PAD, RowGroup, ui, useRowDensity } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { closureWhen } from "../../models/phone-rules/closureWords";
 import type { AppName, PhoneApp } from "../../models/phone-rules/phoneApps";
@@ -56,7 +56,7 @@ const byWords = (closure: PhoneClosure): string =>
                     :href="closure.instead.url"
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="block w-fit text-link hover:underline"
+                    :class="ui.textButton({ inline: true }, `block`)"
                     >{{ closure.instead.label }}</a
                 >
                 <span v-else-if="closure.instead !== undefined" class="block">{{ closure.instead.label }}</span>

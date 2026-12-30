@@ -154,7 +154,7 @@ const menuItems = computed<MenuItem[]>(() => {
                     }}</span>
                     <span
                         v-if="hasWork(tabByName.get(name)) && stopOf(name) === undefined"
-                        class="size-1.5 shrink-0 rounded-full bg-link"
+                        :class="ui.dot({ tone: `primary` })"
                         aria-hidden="true"
                     ></span>
                 </button>

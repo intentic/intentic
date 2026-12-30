@@ -3,6 +3,7 @@
 import { nextTick, onMounted, ref, watch } from "vue";
 import Icon from "../primitives/Icon.vue";
 import { useT } from "../../i18n/index.js";
+import { ui } from "../../lib/ui.js";
 
 const t = useT();
 
@@ -53,7 +54,7 @@ onMounted(() => void toTail());
     <div class="flex flex-col gap-1">
         <div
             ref="pane"
-            class="max-h-48 overflow-auto rounded-lg border border-line bg-canvas p-2 font-mono text-2xs leading-relaxed text-subtle"
+            :class="ui.output(`max-h-48 text-subtle`)"
             @scroll="onScroll"
         >
             <p v-if="lines.length === 0" class="text-muted">{{ empty ?? t(`ui.status.working`) }}</p>

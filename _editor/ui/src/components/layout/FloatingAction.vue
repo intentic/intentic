@@ -20,6 +20,7 @@ const { onClick } = defineProps<{
 <template>
     <!-- The position rides a wrapper, so PrimeVue's own button rules cannot override it. The wrapper is opaque, since the
          button's tier is a tint: floated over a list, the rows under it showed through the press. -->
+    <!-- allow(drawn-roles): the ground a round press floats on, a shape no panel has -->
     <div data-lane-floor class="absolute bottom-4 right-4 z-10 rounded-full bg-card shadow-lg">
         <!-- allow(buttons): THE UPLOAD FAB, and the exception the vocabulary already names (see ui.ts). A floating
              action button is a 56px circle by definition — the size IS the affordance on a phone — so it is the one

@@ -4,7 +4,7 @@
      with the other errands of a first run, and the ring stays on the rail for them once the checklist is put away. -->
 <script setup lang="ts">
 import type { SandboxSummary } from "@intentic/api-contract";
-import { browserOwnsClick, Button, SectionHeader } from "@intentic/ui";
+import { browserOwnsClick, Button, SectionHeader, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { nextTick } from "vue";
 import { RouterLink, useRouter } from "vue-router";
@@ -65,7 +65,7 @@ const resumeSetup = (option: SandboxSummary) => finishOnHome(option.id);
                 <RouterLink
                     :to="item.to"
                     data-menu-row
-                    class="flex items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-content/5"
+                    :class="ui.menuRow()"
                     @click="dismiss"
                 >
                     <span class="flex h-5 w-5 shrink-0 items-center justify-center" :class="ROW_TONE[item.tone]">
@@ -92,7 +92,7 @@ const resumeSetup = (option: SandboxSummary) => finishOnHome(option.id);
                 :key="option.id"
                 :to="resumeSetup(option)"
                 data-menu-row
-                class="group flex items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-content/5"
+                :class="ui.menuRow(`group`)"
                 @click="dismiss"
             >
                 <span class="flex h-5 w-5 shrink-0 items-center justify-center text-subtle">
@@ -119,7 +119,7 @@ const resumeSetup = (option: SandboxSummary) => finishOnHome(option.id);
                 :key="item.message"
                 :to="item.to"
                 data-menu-row
-                class="flex items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-content/5"
+                :class="ui.menuRow()"
                 @click="(event: MouseEvent) => followRow(event, item.to)"
             >
                 <span class="flex h-5 w-5 shrink-0 items-center justify-center text-subtle">

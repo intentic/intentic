@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { DataFlow } from "@intentic/sandbox-contract/schemas/compliance";
-import { Notice, Row, RowGroup, type Tone, toneDot, toneInk } from "@intentic/ui";
+import { Notice, Row, RowGroup, type Tone, toneInk, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import HintedTitle from "./HintedTitle.vue";
@@ -70,7 +70,7 @@ const dataOf = (flow: DataFlow): string => t(`sandbox.dataProtection.data.${keyO
                     <template #description>
                         <span class="flex flex-wrap gap-x-3 gap-y-0.5">
                             <span v-for="fact in flowFacts(flow, recommends)" :key="fact.text" class="flex items-center gap-1.5">
-                                <span :class="toneDot(fact.tone, `size-1.5 shrink-0 rounded-full`)" aria-hidden="true"></span>
+                                <span :class="ui.dot({ tone: fact.tone })" aria-hidden="true"></span>
                                 <span :class="inkOf(fact.tone)">{{ fact.text }}</span>
                             </span>
                         </span>

@@ -333,7 +333,7 @@ const rowTone = (entry: AuditEntry): `default` | `warning` | `danger` => {
                 <Button v-if="run === undefined && filtering" tier="boring" size="small" :label="t(`ui.action.clearFilter`)" @click="clearFilters" />
             </div>
             <!-- `overflow-clip`, not `hidden`: it rounds the rows' corners without becoming the scroller the day headings stick to. -->
-            <div v-else class="overflow-clip rounded-xl bg-card shadow-sm">
+            <div v-else class="ui-card overflow-clip p-0">
                 <div v-for="day in days" :key="day.label">
                     <div class="sticky top-0 z-1 border-b border-line-subtle bg-card px-4 py-2">
                         <SectionHeader :label="day.label" :heading="3" density="dense" />

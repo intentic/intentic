@@ -2,7 +2,7 @@
 import { Icon, type IconName, InfoHint, toneInk } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { BOX, BOX_FADED } from "../../components/explainerAtoms";
+import { BOX, BOX_FADED, FIGURE } from "../../components/explainerAtoms";
 
 // The (i) beside "First copy": what the copy leaves behind, drawn as the folder itself. The reader's folder by its own
 // name, a few sample entries under it: the ones that go across solid and ticked, the four kinds the sync never takes
@@ -38,7 +38,7 @@ const BRANCH = `relative ps-3 before:absolute before:start-0 before:top-1/2 befo
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`local.project.copyExplainer.title`) }}</p>
 
-            <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE">
                 <span class="flex min-w-0 items-center gap-1.5 font-mono text-2xs text-content">
                     <Icon name="folder-open" class="shrink-0 text-subtle" /><span class="truncate">{{ name }}/</span>
                 </span>

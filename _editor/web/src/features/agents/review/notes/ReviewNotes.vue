@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Notice } from "@intentic/ui";
+import { Notice, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { stopAgent } from "../../../../models/fleet/agentActions";
@@ -89,7 +89,7 @@ const mainBranch = computed(() => changes.conflicts.value?.find((conflict) => co
             <span class="min-w-0 flex-1 truncate" v-tooltip.bottom.overflow="resolvingPaths.join(`, `)">{{
                 t(`agents.agentReviewPanel.markersLeft`, { count: resolvingPaths.length }, resolvingPaths.length)
             }}</span>
-            <button type="button" class="shrink-0 text-link underline-offset-2 hover:underline" @click="openChanges">
+            <button type="button" :class="ui.textButton({ inline: true }, `shrink-0`)" @click="openChanges">
                 {{ t(`agents.agentConflictReport.openChanges`) }}
             </button>
         </div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Meter } from "@intentic/ui";
 import { computed } from "vue";
 import type { MachineHours } from "../../../models/hosted-plan/hostedHours";
 
@@ -20,13 +21,6 @@ const low = computed(() => props.hours.meter !== undefined && props.hours.meter.
             <span class="text-xs font-medium text-content">{{ props.hours.label }}</span>
             <span class="text-2xs tabular-nums" :class="spent ? `text-warning` : `text-muted`">{{ props.hours.line }}</span>
         </div>
-        <div v-if="props.hours.meter" class="h-1.5 w-full overflow-hidden rounded-full bg-content/10" role="presentation">
-            <!-- Growing, the recipe moves the width too; a utility's transition list would outrank it and drop the growth. -->
-            <div
-                class="h-full rounded-full"
-                :class="[low ? `bg-warning` : `bg-primary-fill`, props.grow ? `ui-grow-x` : `transition-[width]`]"
-                :style="{ width: `${Math.round(props.hours.meter.fraction * 100)}%` }"
-            />
-        </div>
+        <Meter v-if="props.hours.meter" :value="props.hours.meter.fraction" :tone="low ? `warning` : `accent`" :grow="props.grow" />
     </div>
 </template>

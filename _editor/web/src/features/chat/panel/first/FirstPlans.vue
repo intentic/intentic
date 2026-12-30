@@ -7,7 +7,7 @@
      them, for a reader with another sandbox, the way to have its plans and all else here (parts/copies/CopyOffer.vue). -->
 <script setup lang="ts">
 import { providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
-import { Button } from "@intentic/ui";
+import { Button, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, inject, onBeforeUnmount, ref } from "vue";
 import { RouterLink } from "vue-router";
@@ -74,7 +74,7 @@ onBeforeUnmount(() => {
                 </span>
             </Button>
         </div>
-        <RouterLink :to="modelsHref()" class="touch-target text-xs text-link hover:underline" data-first-plan-other>{{
+        <RouterLink :to="modelsHref()" :class="ui.textButton({ flush: true })" data-first-plan-other>{{
             t(`chat.firstPlans.other`)
         }}</RouterLink>
         <CopyOffer v-if="!startersOnBoard" />

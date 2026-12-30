@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Icon, type Tip, ui, ContextMenu } from "@intentic/ui";
+import { Button, ContextMenu, DropZone, Icon, type Tip, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from "vue";
 import { useRouter } from "vue-router";
@@ -315,10 +315,7 @@ onUnmounted(() => {
                     />
                 </div>
                 <!-- The folder taking a drop, drawn over its tree as the workspace draws it; a folder row lights its own ring. -->
-                <div
-                    v-if="rootDragging"
-                    class="pointer-events-none absolute inset-1 z-10 rounded-sm border-2 border-dashed border-primary-500/60 bg-primary-500/6"
-                ></div>
+                <DropZone v-if="rootDragging" />
             </template>
         </LocalExplorer>
         <div class="relative flex min-h-0 min-w-0 flex-1">
@@ -356,15 +353,8 @@ onUnmounted(() => {
                     </Button>
                 </template>
             </EditorPane>
-            <!-- Where a drop lands, said over the documents while files are over the window. Opaque, since what it covers is
-                 centred too (the empty folder's own words) and would read through it. -->
-            <div
-                v-if="rootDragging"
-                class="pointer-events-none absolute inset-2 z-10 flex flex-col items-center justify-center gap-2 rounded-sm border-2 border-dashed border-primary-500/60 bg-canvas/95 text-accent"
-            >
-                <Icon name="upload" class="text-2xl" />
-                <span class="text-xs font-medium">{{ t(`local.localFiles.dropFilesToAdd`, { name: face?.name ?? `` }) }}</span>
-            </div>
+            <!-- Where a drop lands, said over the documents while files are over the window. -->
+            <DropZone v-if="rootDragging" :label="t(`local.localFiles.dropFilesToAdd`, { name: face?.name ?? `` })" />
         </div>
         <!-- Ctrl/Cmd+P: this folder's files alone, each opened here. -->
         <QuickOpen :open-file="openKept" />

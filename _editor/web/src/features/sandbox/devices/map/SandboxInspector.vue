@@ -2,7 +2,7 @@
      while sandboxes are being picked, the bar that acts on all of them over a short list of the picked, each with the
      box that drops it from the batch. The list's own answer (a batch's) is said here once, not under any one row. -->
 <script setup lang="ts">
-import { cardStatus, Checkbox, type DeviceSandboxGroup, Icon, isUntitled, SandboxLogo } from "@intentic/ui";
+import { cardStatus, Checkbox, type DeviceSandboxGroup, Icon, isUntitled, SandboxLogo, StandsAs } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import type { MachineRow, DeviceRow } from "../../../../models/sandbox/devices/deviceRows";
 import type { useMoveTo } from "../../placement/useMoveTo";
@@ -11,7 +11,7 @@ import type { SandboxSelection } from "../batch/sandboxSelection";
 import DeviceOpFailure from "../runners/DeviceOpFailure.vue";
 import type { DeviceOps } from "../runners/deviceOps";
 import type { MapPart } from "./machineMap";
-import { DOT, PANEL, STATUS_DOT, WORD } from "./panel";
+import { PANEL } from "./panel";
 import SandboxPanel from "./SandboxPanel.vue";
 
 const t = useT();
@@ -66,17 +66,12 @@ const emit = defineEmits<{ stopPicking: []; refetch: []; open: [part: MapPart] }
                     />
                     <SandboxLogo :image="logoOf(group)" :name="isUntitled(group) ? undefined : group.title" :size="18" />
                     <span class="min-w-0 flex-1 truncate text-xs text-content">{{ isUntitled(group) ? t(`ui.deviceDetail.unnamed`) : group.title }}</span>
-                    <span
+                    <StandsAs
                         class="text-2xs"
-                        :class="[
-                            WORD[cardStatus(group, ops.workingIds.value.includes(group.sandboxId)).variant],
-                            ops.workingIds.value.includes(group.sandboxId) ? `inline-flex items-center gap-1.5` : [STATUS_DOT, DOT[cardStatus(group, false).variant]],
-                        ]"
-                    >
-                        <Icon v-if="ops.workingIds.value.includes(group.sandboxId)" name="spinner" spin class="text-2xs text-info" aria-hidden="true" />{{
-                            cardStatus(group, ops.workingIds.value.includes(group.sandboxId)).label
-                        }}
-                    </span>
+                        :tone="cardStatus(group, ops.workingIds.value.includes(group.sandboxId)).variant"
+                        :word="cardStatus(group, ops.workingIds.value.includes(group.sandboxId)).label"
+                        :busy="ops.workingIds.value.includes(group.sandboxId)"
+                    />
                 </div>
                 <DeviceOpFailure
                     v-if="ops.failure.value?.key === ops.rowKey(group)"

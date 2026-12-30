@@ -58,7 +58,7 @@ const choose = (id: string): void => {
                 <li v-for="(sandbox, nth) in sandboxes" :key="sandbox.id">
                     <button
                         type="button"
-                        class="flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-overlay"
+                        :class="ui.menuRow({ size: `md` })"
                         :aria-pressed="nth === 0"
                         @click="choose(sandbox.id)"
                     >

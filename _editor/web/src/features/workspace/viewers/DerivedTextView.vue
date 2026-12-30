@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, CopyButton, EmptyState, formatElapsed, formatTokens, Markdown, timeAgo, toneTint } from "@intentic/ui";
+import { Button, CopyButton, EmptyState, formatElapsed, formatTokens, Markdown, Notice, timeAgo } from "@intentic/ui";
 import { messageOr, useLatest, useNow } from "@intentic/ui/async";
 import { computed, ref, watch } from "vue";
 import { changeEpochOf, derivedEpochOf } from "../../../models/workspace/changes/useWorkspaceLive";
@@ -232,19 +232,11 @@ const emptyMessage = computed(() => {
                 </Button>
             </div>
             <!-- The file moved on under its text. Said plainly, since everything below is then about an older file, and
-                 saying whether a fix is already on its way is the difference between a warning and a chore. Drawn by hand
-                 rather than as a <Notice strip>, whose glyph cannot spin while the new reading is on its way. -->
-            <div
-                v-if="shadow.stale"
-                class="flex shrink-0 items-center gap-2 border-b px-3 py-1.5 text-2xs text-warning"
-                :class="toneTint(`warning`, `strong`)"
-            >
-                <Icon :name="waiting ? `spinner` : `exclamation-triangle`" :spin="waiting" class="shrink-0 text-[0.7rem]" />
-                <span>
-                    {{ t(`workspace.derivedTextView.fileChangedAfterText`) }}
-                    <template v-if="waiting">{{ t(`workspace.derivedTextView.beingReadNow`) }}</template>
-                </span>
-            </div>
+                 saying whether a fix is already on its way is the difference between a warning and a chore. -->
+            <Notice v-if="shadow.stale" tone="warning" size="sm" strip :icon="waiting ? `spinner` : `exclamation-triangle`">
+                {{ t(`workspace.derivedTextView.fileChangedAfterText`) }}
+                <template v-if="waiting">{{ t(`workspace.derivedTextView.beingReadNow`) }}</template>
+            </Notice>
             <!-- Every cap and degradation the derivation hit, shown rather than stored. -->
             <ConversionNotes :notes="shadow.notes.map((text) => ({ text }))" />
             <div class="ui-softscroll min-h-0 flex-1 overflow-auto bg-canvas px-6 py-5 max-md:px-4">

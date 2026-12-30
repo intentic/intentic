@@ -134,7 +134,7 @@ const LABEL = computed(() => (creating.value ? `text-sm font-medium text-content
 // The hint answers "how do I write this", so it sits between the question and the box, and reads below the label.
 // A rewrite's value is also where it changes: no box at rest, a wash under the pointer and while the caret is in it,
 // pulled out by its own padding so its words line up with everything else in the column rather than with the wash.
-const WASH = `-mx-2 rounded-md transition-colors hover:bg-content/5 focus-within:bg-content/5`;
+const WASH = `-mx-2 rounded-md transition-colors hover:bg-overlay focus-within:bg-content/5`;
 // A new skill's value is a blank to fill: the field frame, a step of room under the hint.
 const FRAME = `ui-field-shell mt-1`;
 const PROBLEM = `flex items-center gap-1.5 text-xs text-danger`;

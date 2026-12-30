@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import TourMark from "../../tour/TourMark.vue";
-import { Button, Icon, Meter, Notice, ResponsiveOverlay, ui, useDevice } from "@intentic/ui";
+import { Button, DropZone, Icon, Meter, Notice, ResponsiveOverlay, ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { type ComponentPublicInstance, computed, nextTick, provide, ref, shallowRef, watch } from "vue";
 import { RouterLink, useRouter } from "vue-router";
@@ -589,15 +589,12 @@ defineExpose({ listen: toggleVoice });
         @dragleave="staging.onDragLeave"
         @drop.prevent.stop="staging.onDrop"
     >
-        <div
-            v-if="dragDepth > 0"
-            class="pointer-events-none absolute inset-1 z-30 rounded-xl border-2 border-dashed border-primary-500 bg-primary-500/10"
-        ></div>
+        <DropZone v-if="dragDepth > 0" />
         <!-- Floats over the transcript's corner rather than a header, since a pane has no header of its own. -->
         <button
             v-if="closable"
             type="button"
-            class="touch-target absolute top-2 right-2 z-20 flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg bg-card/70 text-subtle backdrop-blur-sm transition-colors hover:bg-overlay hover:text-content"
+            :class="ui.iconButton({ tone: `subtle`, float: true }, `absolute top-2 right-2 z-20`)"
             v-tooltip.bottom="closeHint"
             :aria-label="t(`chat.chatPane.closePane`)"
             @pointerdown.stop

@@ -6,6 +6,7 @@ import { FACE_SIZES } from "../brand/roleFace.js";
 import Icon from "../primitives/Icon.vue";
 import Row from "./Row.vue";
 import type { IconName } from "../../icons/iconSets.js";
+import { ui } from "../../lib/ui.js";
 import { ROW_BLOCK_PAD, ROW_TIERS, ROW_TOGGLE_SIZES, ROW_WASH_BLEED, type RowDensity, type RowTone, useRowDensity, useRowFlushInline } from "./row.js";
 
 const {
@@ -193,7 +194,7 @@ const wrapperBleed = computed(() => (flushInline && (wrapperSelect.value !== `` 
                     :aria-expanded="open"
                     :aria-controls="bodyId"
                     :aria-label="toggleLabel ?? title"
-                    class="flex shrink-0 cursor-pointer items-center rounded-sm text-subtle hover:text-content focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary-500"
+                    :class="ui.textButton({ tone: `subtle`, inline: true }, `flex shrink-0 items-center`)"
                     @click="onPairClick"
                 >
                     <!-- Rotation, not an icon swap: `chevron-up`/`chevron-down` are two names a caller could get backwards. -->

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ActionItem } from "@intentic/ui";
+import { ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 
 // WHAT CAN BE DONE WITH ONE MESSAGE, floated over its top edge while the pointer is on it or a key brought the focus in,
@@ -16,8 +17,6 @@ defineProps<{
     held: boolean;
 }>();
 const emit = defineEmits<{ react: [emoji: string]; pick: [from: HTMLElement] }>();
-
-const PRESS = `flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-content/10 hover:text-content`;
 
 const t = useT();
 </script>
@@ -37,7 +36,7 @@ const t = useT();
                     v-for="emoji in reactions.quick"
                     :key="emoji"
                     type="button"
-                    :class="[PRESS, `text-sm`, reactions.worn.has(emoji) ? `bg-primary-600/20` : ``]"
+                    :class="ui.iconButton({ size: `md`, on: reactions.worn.has(emoji) }, `text-sm`)"
                     :aria-label="t(`agents.agentReactions.markWith`, { emoji })"
                     :aria-pressed="reactions.worn.has(emoji)"
                     :data-react="emoji"
@@ -47,7 +46,7 @@ const t = useT();
                 </button>
                 <button
                     type="button"
-                    :class="PRESS"
+                    :class="ui.iconButton({ size: `md` })"
                     :aria-label="t(`agents.agentReactions.addReaction`)"
                     v-tooltip.top="t(`agents.agentReactions.addReaction`)"
                     data-react-more
@@ -61,7 +60,7 @@ const t = useT();
                 v-for="action in actions"
                 :key="action.id"
                 type="button"
-                :class="PRESS"
+                :class="ui.iconButton({ size: `md` })"
                 :aria-label="action.label"
                 :data-act="action.id"
                 v-tooltip.top="action.label"

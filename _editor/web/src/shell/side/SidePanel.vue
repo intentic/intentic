@@ -492,7 +492,7 @@ commandsWhileMounted(() => [
              tab order nor read out: a press on it is the press on its icon. -->
         <div
             v-if="glanceCard"
-            class="side-glance absolute z-30 cursor-pointer rounded-lg border border-line-strong bg-card shadow-2xl"
+            class="ui-panel side-glance absolute z-30 cursor-pointer"
             :style="glanceCard.box"
             aria-hidden="true"
             @pointerenter="stay"

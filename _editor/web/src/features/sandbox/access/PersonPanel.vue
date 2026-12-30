@@ -251,7 +251,7 @@ const signInId = useId();
 </script>
 
 <template>
-    <section class="flex flex-col gap-5 rounded-xl bg-card p-4 shadow-sm md:p-5" :aria-label="email">
+    <section class="ui-card flex flex-col gap-5 p-4 md:p-5" :aria-label="email">
         <!-- The person as their card draws them, so a long address gives way the same way here; the presses about them
              (send the invite again, take access away) sit after it and drop under it when the panel is narrow. -->
         <div class="flex flex-wrap items-center gap-x-3 gap-y-2">

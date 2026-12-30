@@ -4,7 +4,7 @@
      is said under the fields once Save was pressed, a refusal under the buttons. -->
 <script setup lang="ts">
 import type { WalletCardholder } from "@intentic/api-contract";
-import { Button, LeaveAsk, Notice, type NoticeModel, ui } from "@intentic/ui";
+import { Button, Checkbox, LeaveAsk, Notice, type NoticeModel, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { activeLocale, useT } from "@intentic/ui/i18n";
 import { computed, reactive, ref } from "vue";
@@ -110,8 +110,8 @@ const submit = async (): Promise<void> => {
                 </select></label
             >
         </div>
-        <label class="flex cursor-pointer items-baseline gap-2 text-xs text-content">
-            <input v-model="draft.acceptTerms" type="checkbox" class="shrink-0 accent-primary-600" data-cardholder="acceptTerms" />
+        <label class="flex cursor-pointer items-start gap-2 text-xs text-content">
+            <Checkbox v-model="draft.acceptTerms" binary size="small" class="shrink-0" data-cardholder="acceptTerms" />
             <span>{{ t(`wallet.cardholder.acceptTerms`) }}</span>
         </label>
         <p v-if="attempted && problem" class="text-2xs text-warning" data-cardholder-problem>{{ problem }}</p>

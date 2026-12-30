@@ -173,7 +173,7 @@
     [data-skin|="sanctum"] .p-select-overlay,
     [data-skin|="sanctum"] .p-multiselect-overlay,
     [data-skin|="sanctum"] .p-autocomplete-overlay,
-    [data-skin|="sanctum"] .ui-anchored-surface {
+    [data-skin|="sanctum"] :is(.ui-anchored-surface, .ui-panel) {
         background-color: var(--sanctum-overlay);
     }
 

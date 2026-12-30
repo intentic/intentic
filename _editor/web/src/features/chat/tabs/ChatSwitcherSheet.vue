@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BottomSheet, SearchBar, timeAgo } from "@intentic/ui";
+import { BottomSheet, SearchBar, timeAgo, ui } from "@intentic/ui";
 import { useVocabulary } from "../../../workbench/views/vocabulary";
 import { useSettled } from "@intentic/ui/async";
 import { ref, watch } from "vue";
@@ -83,7 +83,7 @@ const startNew = (): void => {
             <button
                 v-if="!readOnly"
                 type="button"
-                class="flex h-12 items-center gap-2.5 rounded-lg px-2 text-left text-sm text-link active:bg-overlay"
+                :class="ui.menuRow({ size: `lg` }, `text-link`)"
                 @click="startNew"
             >
                 <span class="flex h-6 w-6 shrink-0 items-center justify-center"><Icon name="plus" class="text-base" /></span>
@@ -110,7 +110,7 @@ const startNew = (): void => {
                 <span
                     v-if="conversations.length > 1"
                     role="button"
-                    class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-subtle active:bg-content/10"
+                    :class="ui.iconButton({ size: `lg`, tone: `subtle` })"
                     @click.stop="emit('close', new Set([c.conversationId]))"
                     :aria-label="t(`chat.words.closeChat`)"
                 >

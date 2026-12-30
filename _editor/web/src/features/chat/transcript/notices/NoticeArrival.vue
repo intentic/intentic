@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { agentWordsBody } from "@intentic/sandbox-contract/events/agent-words";
-import { Markdown, type Tip, toneInk } from "@intentic/ui";
+import { Markdown, type Tip, toneInk, ui } from "@intentic/ui";
 import { formatClock, formatDateTime } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useId } from "vue";
@@ -191,7 +191,7 @@ const opens = computed(() => bodyOf(head.value) !== undefined || head.value.watc
                 <li v-for="row in rows" :key="row.id" data-notice-arrival-row>
                     <button
                         type="button"
-                        class="group/row flex min-h-7 w-full min-w-0 items-center gap-2 rounded-md px-1.5 text-left text-2xs hover:bg-overlay/60"
+                        :class="ui.menuRow({}, `group/row min-h-7 px-1.5 py-0 text-2xs`)"
                         :aria-expanded="openRow === row.id"
                         @click="openRow = openRow === row.id ? undefined : row.id"
                     >

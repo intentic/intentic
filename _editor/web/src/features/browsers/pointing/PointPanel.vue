@@ -46,7 +46,7 @@ const send = async (): Promise<void> => {
 
 <template>
     <div class="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-between gap-2 p-3">
-        <div class="pointer-events-auto flex items-center gap-2.5 rounded-full border border-line bg-card py-1 pl-3.5 pr-1 shadow-lg">
+        <div class="ui-glass pointer-events-auto flex items-center gap-2.5 rounded-full py-1 pl-3.5 pr-1">
             <Icon name="pointer" class="shrink-0 text-2xs text-link" />
             <span class="text-xs font-medium text-content">{{ t(`browsers.point.on`) }}</span>
             <span v-if="pointing.picking.value" class="flex items-center gap-1.5 text-xs text-muted">
@@ -62,11 +62,11 @@ const send = async (): Promise<void> => {
         <div
             v-if="pointing.picks.value.length > 0"
             data-point-tray
-            class="pointer-events-auto flex w-full max-w-2xl flex-col gap-2 rounded-lg border border-line bg-card p-3 shadow-lg"
+            class="ui-panel pointer-events-auto flex w-full max-w-2xl flex-col gap-2 p-3"
         >
             <ol class="flex max-h-48 flex-col gap-1.5 overflow-y-auto overflow-x-hidden">
                 <li v-for="(pick, index) in pointing.picks.value" :key="pick.id" class="flex items-center gap-2 max-sm:flex-wrap">
-                    <span class="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary-500 text-3xs font-semibold text-white">{{
+                    <span :class="ui.disc({ tone: `primary`, solid: true, size: `xs` }, `font-semibold`)">{{
                         index + 1
                     }}</span>
                     <img v-if="pick.thumb" :src="pick.thumb" alt="" class="h-8 w-12 shrink-0 rounded-sm object-cover" />

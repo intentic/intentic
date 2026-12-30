@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import { computed } from "vue";
 import type { CacheClock } from "@intentic/sandbox-contract/schemas/keep-warm";
 import { warmBandAt, type WarmChoice, warmRefreshTimes } from "../../models/fleet/promptCache";
@@ -52,8 +53,7 @@ const embers = computed(() =>
         <span
             v-for="(ember, index) in embers"
             :key="index"
-            class="absolute top-1/2 size-1 -translate-1/2 rounded-full transition-colors duration-300"
-            :class="ember.lit ? 'bg-link' : 'bg-content/25'"
+            :class="ui.dot({ size: `xs`, tone: ember.lit ? `primary` : `neutral` }, `absolute top-1/2 -translate-1/2 transition-colors duration-300`)"
             :style="{ left: ember.left }"
             :data-ember="ember.lit ? `lit` : `dim`"
         />

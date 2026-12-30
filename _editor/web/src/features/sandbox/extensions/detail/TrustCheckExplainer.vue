@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Icon, InfoHint, toneInk } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { ARROW, BOX, BOX_GOOD, LANE } from "../../../../components/explainerAtoms";
+import { ARROW, BOX, BOX_GOOD, FIGURE_LOOSE, GLYPH, LANE } from "../../../../components/explainerAtoms";
 import type { TrustHint } from "./trustChecks";
 
 // The (i) on a trust line in Discover: what that one check looks at, drawn. The scan is a sieve every file of the pinned
@@ -12,10 +12,6 @@ import type { TrustHint } from "./trustChecks";
 const t = useT();
 
 const { label, hint } = defineProps<{ label: string; hint: TrustHint }>();
-
-const FIGURE = `m-0 flex flex-col rounded-lg border border-line-subtle bg-canvas/60 p-3`;
-// A file's glyph on a plate, the size a chip's mark is.
-const GLYPH = `grid size-5 shrink-0 place-items-center rounded-md border border-line-subtle bg-card text-2xs text-muted`;
 </script>
 
 <template>
@@ -24,7 +20,7 @@ const GLYPH = `grid size-5 shrink-0 place-items-center rounded-md border border-
             <!-- THE SCAN: the commit's files, through fixed rules, to a verdict. -->
             <template v-if="hint.kind === `scan`">
                 <p class="m-0 font-medium text-content">{{ t(`sandbox.discoverDetail.trustHint.scanTitle`) }}</p>
-                <figure :class="FIGURE" class="items-center gap-1.5">
+                <figure :class="FIGURE_LOOSE" class="items-center gap-1.5">
                     <span class="flex items-center gap-1">
                         <span :class="BOX" class="font-mono"><Icon name="git-branch" />{{ hint.commit }}</span>
                         <span v-for="n in 4" :key="n" :class="GLYPH"><Icon name="file" /></span>
@@ -43,7 +39,7 @@ const GLYPH = `grid size-5 shrink-0 place-items-center rounded-md border border-
             <!-- THE AUDIT: an agent reads the commit against a policy, and the gate opens. -->
             <template v-else-if="hint.kind === `audit`">
                 <p class="m-0 font-medium text-content">{{ t(`sandbox.discoverDetail.trustHint.auditTitle`) }}</p>
-                <figure :class="FIGURE">
+                <figure :class="FIGURE_LOOSE">
                     <div class="flex items-center gap-1.5">
                         <!-- The code it read: the commit, and bars standing in for its lines. -->
                         <span class="flex shrink-0 flex-col gap-1 rounded-md border border-line bg-card p-1.5">
@@ -70,7 +66,7 @@ const GLYPH = `grid size-5 shrink-0 place-items-center rounded-md border border-
             <!-- ISOLATION: the page the bundle shares, and the one door that is checked. -->
             <template v-else>
                 <p class="m-0 font-medium text-content">{{ t(`sandbox.discoverDetail.trustHint.isolationTitle`) }}</p>
-                <figure :class="FIGURE" class="gap-2">
+                <figure :class="FIGURE_LOOSE" class="gap-2">
                     <span class="flex items-center gap-1.5">
                         <span class="flex gap-0.5" aria-hidden="true">
                             <span v-for="n in 3" :key="n" class="size-1.5 rounded-full bg-line-strong" />

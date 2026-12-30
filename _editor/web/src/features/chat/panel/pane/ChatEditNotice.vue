@@ -36,7 +36,7 @@ const keepBoth = (): void => {
 <template>
     <div
         v-if="editing !== undefined"
-        class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-primary-500/40 bg-card px-3 py-2 text-2xs text-muted shadow-sm"
+        class="ui-card flex flex-wrap items-center gap-x-2 gap-y-1 border border-primary-500/40 px-3 py-2 text-2xs text-muted"
     >
         <Icon name="pencil" class="shrink-0 text-link" />
         <!-- A floor, not `min-w-0`: the presses beside it are a thumb's size on a phone, and squeezed between them the line

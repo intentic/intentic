@@ -206,7 +206,7 @@ const dropOnFolder = (target: string): void => {
                         </span>
                         <button
                             type="button"
-                            class="flex size-6 shrink-0 items-center justify-center rounded-full text-subtle opacity-0 transition-opacity hover:bg-content/10 hover:text-content focus-visible:opacity-100 group-hover/entry:opacity-100 pointer-coarse:opacity-100"
+                            :class="ui.iconButton({ tone: `subtle`, round: true }, `opacity-0 transition-opacity focus-visible:opacity-100 group-hover/entry:opacity-100 pointer-coarse:opacity-100`)"
                             :aria-label="t(`browsers.bookmarks.edit`)"
                             v-tooltip.bottom="t(`browsers.bookmarks.edit`)"
                             @click.stop="editCard(node, $event)"
@@ -215,7 +215,7 @@ const dropOnFolder = (target: string): void => {
                         </button>
                         <button
                             type="button"
-                            class="flex size-6 shrink-0 items-center justify-center rounded-full text-subtle opacity-0 transition-opacity hover:bg-content/10 hover:text-content focus-visible:opacity-100 group-hover/entry:opacity-100 pointer-coarse:opacity-100"
+                            :class="ui.iconButton({ tone: `subtle`, round: true }, `opacity-0 transition-opacity focus-visible:opacity-100 group-hover/entry:opacity-100 pointer-coarse:opacity-100`)"
                             :aria-label="t(`ui.action.remove`)"
                             v-tooltip.bottom="t(`ui.action.remove`)"
                             @click.stop="bookmarks.remove(node.id)"

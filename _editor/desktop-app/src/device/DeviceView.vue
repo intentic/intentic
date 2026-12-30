@@ -1,17 +1,5 @@
 <script setup lang="ts">
-import {
-    agentLines,
-    Button,
-    DeviceAgentNotes,
-    DeviceEnvironmentRow,
-    DeviceRunLog,
-    Notice,
-    Page,
-    Section,
-    type Tip,
-    ui,
-    vAction,
-} from "@intentic/ui";
+import { agentLines, Button, DeviceAgentNotes, DeviceEnvironmentRow, DeviceRunLog, Notice, Page, Section, type Tip, ui, vAction } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { usePoll } from "@intentic/ui/async";
 import { computed, onMounted } from "vue";
@@ -213,7 +201,7 @@ onMounted(() => {
 
                 <!-- THIS COMPUTER'S MASTHEAD, the workspace's own for a machine of one environment (face.ts says what it keeps
                      behind its ⋯). On a card like the sandboxes under it: only the way to the board sits on the window's picture. -->
-                <section class="rounded-xl bg-card px-4 py-3.5 shadow-sm">
+                <section class="ui-card px-4 py-3.5">
                 <DeviceEnvironmentRow
                     :masthead="true"
                     :name="machineName"
@@ -270,7 +258,7 @@ onMounted(() => {
             <!-- Covers installs a .deb/.rpm release has no artifact for, and copies whose signature check can no longer pass. -->
             <Notice v-else-if="update.kind === `manual`" tone="warning" class="items-center">
                 <span>{{ update.reason }}</span>
-                <button type="button" class="ml-2 cursor-pointer text-left text-link hover:underline" @click="openUrl(update.url)">
+                <button type="button" :class="ui.textButton({ inline: true }, `ml-2`)" @click="openUrl(update.url)">
                     {{ t(`desktop.app.getLatestVersion`) }}
                 </button>
             </Notice>
@@ -298,7 +286,7 @@ onMounted(() => {
             <PcSetupCard />
 
             <!-- A SETUP HANDED OVER FROM THE WORKSPACE leads the page while it is here: the one thing on it with minutes of its own. -->
-            <section v-if="setupMode" class="flex flex-col gap-4 rounded-xl bg-card shadow-sm p-5">
+            <section v-if="setupMode" class="ui-card flex flex-col gap-4 p-5">
                 <header class="flex items-start gap-3 text-base">
                     <Icon name="box" class="shrink-0 text-lg text-link" />
                     <div class="min-w-0 flex-1">
@@ -413,7 +401,7 @@ onMounted(() => {
             </section>
 
             <!-- A sync enrollment in flight: folder picked in the system dialog, same script as the card's one-liner, narrating here. -->
-            <section v-if="syncSetup" class="flex flex-col gap-3 rounded-xl bg-card shadow-sm p-4">
+            <section v-if="syncSetup" class="ui-card flex flex-col gap-3 p-4">
                 <div class="flex items-start gap-2.5 text-sm">
                     <Icon name="sync" class="text-link" />
                     <div class="min-w-0 flex-1">

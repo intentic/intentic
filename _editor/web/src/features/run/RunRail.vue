@@ -5,7 +5,7 @@
      same numbers on them, beside the same field; a phone has room for one of the two, the field while an app is looked
      for. -->
 <script setup lang="ts">
-import { Button, Icon, type NavGroup, NavRail, Row, SearchBar, SegmentedControl, toneDot, ui, useCompact, useDevice } from "@intentic/ui";
+import { Button, Icon, type NavGroup, NavRail, Row, SearchBar, SegmentedControl, ui, useCompact, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, ref } from "vue";
 import RunBadge from "./RunBadge.vue";
@@ -113,7 +113,7 @@ const leave = (): void => {
                     <span class="flex items-center gap-2">
                         <span
                             v-if="entry.point !== undefined"
-                            :class="toneDot(entry.point, `size-1.5 rounded-full`)"
+                            :class="ui.dot({ tone: entry.point })"
                             role="img"
                             :aria-label="pointWords(entry.point)"
                         />

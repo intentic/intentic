@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { machinesOf } from "@intentic/sandbox-contract/schemas/devices";
-import { Button, Icon, SegmentedControl, toneFill, toneInk, ui } from "@intentic/ui";
+import { Button, Icon, SegmentedControl, toneInk, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { RouterLink, type RouteLocationRaw } from "vue-router";
@@ -70,7 +70,7 @@ const title = computed(() => t(`sandbox.placement.title`, { name: ask.name, from
 </script>
 
 <template>
-    <section :class="toneFill(tone, `soft`, `@container flex flex-col gap-3 rounded-xl px-4 py-3`)" :aria-label="title">
+    <section :class="ui.region({ tone, size: `lg` }, `@container flex flex-col gap-3`)" :aria-label="title">
         <div class="flex flex-col gap-3 @2xl:flex-row @2xl:items-center">
             <div class="flex min-w-0 flex-1 flex-col gap-0.5">
                 <p class="text-sm font-medium text-content">{{ title }}</p>

@@ -47,7 +47,7 @@ const picked = computed({
 </script>
 
 <template>
-    <div v-if="first" class="flex items-start gap-2 rounded-lg bg-card px-3 py-2 text-xs text-content shadow-sm">
+    <div v-if="first" class="ui-card flex items-start gap-2 px-3 py-2 text-xs text-content">
         <Icon name="link" class="shrink-0 text-2xs text-subtle" />
         <div class="flex min-w-0 flex-1 flex-col gap-1.5">
             <span v-if="tokenOwn">{{ t(`capabilities.gitConnectionField.tokenInstead`, { provider }) }}</span>

@@ -1520,7 +1520,7 @@ const { floats } = useBrowsersFloating();
                         rows: [{ label: t(`browsers.browsers.account`), value: account }],
                     }"
                 >
-                    <span class="flex size-5 shrink-0 items-center justify-center rounded-full bg-card text-muted">
+                    <span :class="ui.disc({ plate: true, size: `xs` })">
                         <Icon name="user" class="text-3xs" />
                     </span>
                     <span v-if="!compact" class="max-w-28 truncate">{{ account }}</span>
@@ -1535,7 +1535,7 @@ const { floats } = useBrowsersFloating();
                         v-tooltip.bottom="{ title: t(`browsers.browsers.handBack`), note: t(`browsers.browsers.agentCarriesOn`) }"
                         @click="handBack"
                     >
-                        <span class="size-1.5 rounded-full bg-primary-500"></span>
+                        <span :class="ui.dot({ tone: `primary` })"></span>
                         {{ compact ? t(`browsers.browsers.handBack`) : t(`browsers.browsers.inControlHandBack`) }}
                     </button>
                     <template v-else>
@@ -1773,7 +1773,7 @@ const { floats } = useBrowsersFloating();
                         </button>
                         <div
                             v-else
-                            class="pointer-events-auto flex w-full max-w-2xl flex-col gap-2 rounded-lg border border-warning-600/40 bg-card p-3 shadow-lg"
+                            class="ui-panel pointer-events-auto flex w-full max-w-2xl flex-col gap-2 p-3"
                         >
                             <div class="flex items-start gap-2 text-xs">
                                 <Icon name="exclamation-triangle" class="shrink-0 text-sm text-warning" />
@@ -1818,12 +1818,12 @@ const { floats } = useBrowsersFloating();
 
                     <!-- Expands inline, not in a popover: an anchored panel here would open right over the ask card it's queued behind. -->
                     <div v-if="queuedHelp.length > 0" class="pointer-events-auto flex w-full max-w-2xl flex-col items-center gap-2">
-                        <div v-if="queueOpen" class="flex w-full flex-col gap-0.5 rounded-lg border border-line bg-card p-1 shadow-lg">
+                        <div v-if="queueOpen" class="ui-panel flex w-full flex-col gap-0.5 p-1">
                             <button
                                 v-for="session in queuedHelp"
                                 :key="session.name"
                                 type="button"
-                                class="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-content/5"
+                                :class="ui.menuRow({ size: `md` })"
                                 @click="
                                     queueOpen = false;
                                     showWindow(session.name);
@@ -1950,7 +1950,7 @@ const { floats } = useBrowsersFloating();
                         >
                         <span
                             v-if="helpBehind"
-                            class="absolute right-1.5 top-1.5 size-2 rounded-full bg-warning ring-2 ring-card"
+                            :class="ui.dot({ size: `md`, tone: `warning`, cut: `card` }, `absolute right-1.5 top-1.5`)"
                             aria-hidden="true"
                         ></span>
                     </button>

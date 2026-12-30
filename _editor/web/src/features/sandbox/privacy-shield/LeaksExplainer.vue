@@ -2,7 +2,7 @@
 import { Icon, type IconName, InfoHint, toneInk, toneTint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { LANE } from "../../../components/explainerAtoms";
+import { FIGURE, LANE } from "../../../components/explainerAtoms";
 
 // The (i) beside "Leaks": a leak and its two cures, drawn as a small table of what an untrusted provider reads. Two
 // columns, the value that leaked and another one like it; three rows, before anything, after reporting it (that exact
@@ -64,7 +64,7 @@ const RAW_CHIP = toneTint(`warning`, `strong`, `justify-self-start rounded-sm bo
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`sandbox.agentPrivacyShield.leaks.explainer.title`) }}</p>
 
-            <figure class="m-0 flex flex-col gap-2 rounded-lg border border-line-subtle bg-canvas/60 p-3">
+            <figure :class="FIGURE">
                 <span :class="LANE" class="flex items-center gap-1"
                     ><Icon name="cpu" />{{ t(`sandbox.agentPrivacyShield.leaks.explainer.reads`) }}</span
                 >

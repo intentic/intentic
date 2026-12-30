@@ -22,7 +22,7 @@ const t = useT();
             note: writing ? t(`workspace.fileViewer.draftNote`) : t(`workspace.fileViewer.liveNote`),
         }"
     >
-        <span class="size-1.5 shrink-0 animate-pulse rounded-full bg-success" aria-hidden="true"></span>
+        <span :class="ui.dot({ tone: `success`, live: true })" aria-hidden="true"></span>
         <span>{{ writing ? t(`workspace.fileViewer.writing`) : t(`workspace.fileViewer.live`) }}</span>
     </button>
 </template>

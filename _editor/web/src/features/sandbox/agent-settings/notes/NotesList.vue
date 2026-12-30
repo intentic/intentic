@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { type Tip, timeAgo, ui } from "@intentic/ui";
+import { Meter, timeAgo, type Tip, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { byUse, leavesSoon, type ListedNote } from "../../../../models/notes/useNotes";
@@ -56,7 +56,7 @@ const tipOf = (note: ListedNote): Tip => {
                 <button
                     type="button"
                     data-note
-                    class="flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-md px-2 py-1 text-left text-sm transition-colors hover:bg-content/5"
+                    :class="ui.menuRow({ size: `lg` })"
                     :aria-label="nameOf(note)"
                     v-tooltip.top="tipOf(note)"
                     @click="emit(`open`, note.path)"
@@ -70,9 +70,7 @@ const tipOf = (note: ListedNote): Tip => {
                         </span>
                     </span>
                     <Icon v-if="note.keep" name="lock" class="shrink-0 text-xs text-subtle" aria-hidden="true" />
-                    <span class="hidden h-1 w-16 shrink-0 overflow-hidden rounded-full bg-content/5 @md:block" aria-hidden="true">
-                        <span class="block h-full rounded-full bg-accent" :style="{ width: `${(note.conversations / most) * 100}%` }" />
-                    </span>
+                    <Meter :value="note.conversations / most" class="w-16 shrink-0 @max-md:hidden" />
                     <span class="w-6 shrink-0 text-right text-xs tabular-nums" :class="note.conversations === 0 ? `text-subtle` : `text-content`">{{ note.conversations }}</span>
                 </button>
             </li>

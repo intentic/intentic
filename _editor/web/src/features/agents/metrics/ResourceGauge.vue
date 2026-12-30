@@ -15,8 +15,8 @@ const emit = defineEmits<{ pick: [] }>();
         data-figure
         :data-gauge="gauge.key"
         :aria-pressed="picked"
-        class="flex min-w-0 flex-col gap-2 rounded-lg p-2.5 text-left transition-colors"
-        :class="picked ? `bg-content/8` : `hover:bg-content/5`"
+        class="ui-row-select flex min-w-0 flex-col gap-2 rounded-lg p-2.5 text-left"
+        :class="{ 'ui-row-select-on': picked }"
         v-tooltip.bottom="gauge.warn ? { ...gauge.hint, tone: `warning` } : gauge.hint"
         @click="emit(`pick`)"
     >

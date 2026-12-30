@@ -5,7 +5,7 @@
      its fields (kindSlots.ts `formTail`); nothing on a daemon older than the test. -->
 <script setup lang="ts">
 import { errorMessage } from "@intentic/base/errors";
-import { Button, Icon, type Tone, toneDot, ui } from "@intentic/ui";
+import { Button, Icon, type Tone, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
 import { rpcQuery } from "../../../client/sandbox/rpcQuery";
@@ -100,7 +100,7 @@ const testable = (row: ToolCallRow): boolean => row.state !== `helper` && row.st
         </span>
         <ul class="flex flex-col">
             <li v-for="row in shown" :key="row.id" class="flex items-start gap-2 py-1.5" :data-tool-calls="row.state">
-                <span :class="toneDot(TONES[row.state], `mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full`)" aria-hidden="true" />
+                <span :class="ui.dot({ tone: TONES[row.state] }, `mt-1.5`)" aria-hidden="true" />
                 <div class="flex min-w-0 flex-1 flex-col gap-0.5">
                     <div class="flex min-w-0 flex-wrap items-baseline gap-x-2">
                         <span class="min-w-0 truncate text-sm text-content" v-tooltip.top.overflow="row.label">{{ row.label }}</span>

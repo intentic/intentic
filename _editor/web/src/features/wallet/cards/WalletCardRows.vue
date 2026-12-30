@@ -56,7 +56,7 @@ const cancel = async (cardId: string): Promise<void> => {
                             :href="line.approvalUrl"
                             target="_blank"
                             rel="noopener noreferrer"
-                            class="text-link hover:underline"
+                            :class="ui.textButton({ inline: true })"
                             data-card-approve-in-link
                             >{{ t(`wallet.cards.approveInLink`) }}</a
                         >

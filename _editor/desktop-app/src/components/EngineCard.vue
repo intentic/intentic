@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Notice, ui } from "@intentic/ui";
+import { Button, Meter, Notice, ui } from "@intentic/ui";
 import { formatDateLong, formatPercent } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, watch } from "vue";
@@ -124,17 +124,9 @@ const copies = computed(() => keptCopiesOf(props.status));
 
         <!-- Under way: a bar that fills for what can say how far, and moves on regardless for what cannot. -->
         <template v-if="progress">
-            <div
-                class="h-1.5 overflow-hidden rounded-full bg-content/15"
-                role="progressbar"
-                :aria-valuenow="bar"
-                aria-valuemin="0"
-                aria-valuemax="100"
-                :aria-label="heading"
-            >
-                <span v-if="bar !== undefined" class="block h-full rounded-full bg-link transition-[width] duration-700 ease-out" :style="{ width: `${bar}%` }" />
-                <span v-else class="block h-full w-full rounded-full bg-link/50 motion-safe:animate-pulse" />
-            </div>
+            <Meter role="progressbar" :aria-valuenow="bar" :value="bar === undefined ? undefined : bar / 100" :label="heading">
+                <span v-if="bar === undefined" class="absolute inset-0 rounded-full bg-primary-600/45 motion-safe:animate-pulse" />
+            </Meter>
             <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-2xs">
                 <span class="min-w-0 flex-1 truncate text-content" v-tooltip.top="progress.install?.sentence">{{ stepLabel }}</span>
                 <span v-if="bytes" class="shrink-0 tabular-nums text-subtle">{{ bytes }}</span>

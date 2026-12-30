@@ -1,7 +1,7 @@
 <!-- An app on one place, on its card: where, what it does there now and since when, everything it takes there as a button
      each, and behind Details what it runs and its log. A failure's log is open already: it is what the reader came for. -->
 <script setup lang="ts">
-import { Button, Icon, toneDot, toneInk, ui } from "@intentic/ui";
+import { Button, Icon, toneInk, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, inject, onBeforeUnmount } from "vue";
 import { blockWords, placeGlyph, placeName } from "../apps/appWords";
@@ -39,7 +39,7 @@ onBeforeUnmount(() => {
         <div v-if="state !== undefined" class="flex flex-col gap-0.5 text-xs">
             <p class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
                 <span class="flex min-w-0 items-center gap-1.5 text-content"><Icon :name="placeGlyph(spot.place, apps)" class="shrink-0 text-muted" /><span class="truncate">{{ placeName(spot.place) }}</span></span>
-                <span class="flex items-center gap-1.5" :class="toneInk(state.tone)"><span :class="toneDot(state.tone, `size-1.5 rounded-full`)" aria-hidden="true" />{{ state.words }}</span>
+                <span class="flex items-center gap-1.5" :class="toneInk(state.tone)"><span :class="ui.dot({ tone: state.tone })" aria-hidden="true" />{{ state.words }}</span>
                 <span v-if="built?.warns !== undefined" v-tooltip="built.tip" :class="toneInk(`warning`)">{{ built.warns }}</span>
                 <span v-if="blocked !== undefined" class="text-subtle">{{ blocked }}</span>
             </p>

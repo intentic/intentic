@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Notice, Row, RowGroup, RowNote, StatusBadge, ToggleSwitch } from "@intentic/ui";
+import { Notice, Row, RowGroup, RowNote, StatusBadge, ToggleSwitch, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
@@ -48,7 +48,7 @@ const profile = computed(() => sandboxSectionPath(`messages`));
         </template>
         <RowNote v-if="wordless" icon="info-circle" data-listing-wordless>
             {{ t(`sandbox.messages.listing.invite.noDescription`) }}
-            <RouterLink :to="profile" class="text-link hover:underline">{{ t(`sandbox.messages.listing.invite.describe`) }}</RouterLink>
+            <RouterLink :to="profile" :class="ui.textButton({ inline: true })">{{ t(`sandbox.messages.listing.invite.describe`) }}</RouterLink>
         </RowNote>
         <RowNote v-if="notice" variant="block"><Notice :of="notice" /></RowNote>
     </RowGroup>

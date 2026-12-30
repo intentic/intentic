@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { PersonalDataClass } from "@intentic/sandbox-contract/schemas/privacy";
 import { leakWordKey, type PrivacyLeakWord, type PrivacyProposal } from "@intentic/sandbox-contract/schemas/privacy-leaks";
-import { Button, formatDate, formatDateTime, Notice, type NoticeModel, Row } from "@intentic/ui";
+import { Button, formatDate, formatDateTime, Notice, type NoticeModel, Row, ui } from "@intentic/ui";
 import { formatFixed } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -85,7 +85,7 @@ const time = computed(() => ledgerTime(proposal.at));
                             v-for="(sample, index) in measured.control.samples"
                             :key="index"
                             v-tooltip.top="sample.value"
-                            class="flex items-baseline gap-1 rounded bg-content/5 px-1.5 py-0.5"
+                            :class="ui.token({ words: true }, `flex items-baseline gap-1`)"
                         >
                             <span class="font-mono text-content">{{ sample.outline }}</span>
                             <span class="text-3xs text-subtle">{{ kinds[sample.class] }}</span>
@@ -101,7 +101,7 @@ const time = computed(() => ledgerTime(proposal.at));
                     <li v-for="(row, index) in rules" :key="`rule-${index}`" class="flex min-w-0 flex-col py-1">
                         <span class="flex items-baseline gap-1.5">
                             <span class="truncate text-xs text-content">{{ row.rule.title }}</span>
-                            <span class="shrink-0 rounded bg-content/5 px-1.5 py-0.5 text-3xs text-subtle">{{
+                            <span :class="ui.token({ words: true }, `shrink-0`)">{{
                                 row.rule.match === `pattern`
                                     ? t(`sandbox.agentPrivacyShield.rule.matchPattern`)
                                     : t(`sandbox.agentPrivacyShield.rule.matchTerms`)
@@ -115,7 +115,7 @@ const time = computed(() => ledgerTime(proposal.at));
                     <li v-for="(row, index) in lists" :key="`list-${index}`" class="flex min-w-0 flex-col py-1">
                         <span class="flex items-baseline gap-1.5">
                             <span class="truncate text-xs text-content">{{ row.list.title }}</span>
-                            <span class="shrink-0 rounded bg-content/5 px-1.5 py-0.5 text-3xs text-subtle">{{ LIST_KINDS[row.list.kind] }}</span>
+                            <span :class="ui.token({ words: true }, `shrink-0`)">{{ LIST_KINDS[row.list.kind] }}</span>
                         </span>
                         <span class="break-words text-muted">{{ row.words }}</span>
                     </li>

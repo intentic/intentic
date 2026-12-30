@@ -87,7 +87,7 @@ const { save, saving } = useSaveFile(() => props.message);
 <template>
     <div ref="root" class="flex w-full min-w-0 flex-col gap-1.5" :class="out ? `items-end` : `items-start`" data-message-files>
         <MessageMedia v-if="pictures.length > 0 || videos.length > 0" :message="message" :pictures="pictures" :videos="videos" :out="out" @unreadable="emit(`unreadable`, $event)" />
-        <div v-for="name in sounds" :key="name" class="rounded-xl border border-line-subtle bg-card px-3 py-2">
+        <div v-for="name in sounds" :key="name" class="ui-card px-3 py-2">
             <ChatAudioChip :name="name" :path="`${message}/${name}`" :src="playable.get(name)" />
         </div>
         <MessagePage

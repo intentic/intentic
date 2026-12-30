@@ -237,12 +237,12 @@ const choose = (id: string, input: `click` | `enter`): void => {
             <RouterLink
                 v-if="user !== null"
                 :to="toHome(undefined, page.account())"
-                class="flex size-11 items-center justify-center rounded-xl text-muted hover:bg-content/5 hover:text-content"
+                :class="ui.iconButton({ size: `xl` })"
                 :aria-label="t(`shared.settings`)"
             >
                 <Icon name="user" aria-hidden="true" />
             </RouterLink>
-            <RouterLink v-else :to="signInAt(HOME_PATH)" class="rounded-lg px-3 py-2 text-sm text-link hover:bg-content/5">{{
+            <RouterLink v-else :to="signInAt(HOME_PATH)" :class="ui.textButton({ size: `md` }, `px-3`)">{{
                 t(`home.firstRun.signIn`)
             }}</RouterLink>
         </div>
@@ -250,8 +250,7 @@ const choose = (id: string, input: `click` | `enter`): void => {
         <div v-for="box in boxes" :key="box.id" class="flex w-full shrink-0 items-center gap-1 rounded-xl">
             <button
                 type="button"
-                class="relative flex min-w-0 flex-1 items-center gap-3 rounded-xl p-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-link"
-                :class="selected(box.id) ? `ui-row-select-on` : `hover:bg-content/5`"
+                :class="ui.menuRow({ size: `lg`, on: selected(box.id) }, `relative flex-1 rounded-xl p-2`)"
                 :aria-label="labelOf(box)"
                 :aria-current="selected(box.id) ? 'true' : undefined"
                 @click="choose(box.id, 'click')"
@@ -267,7 +266,7 @@ const choose = (id: string, input: `click` | `enter`): void => {
             <button
                 v-if="!homeOnly"
                 type="button"
-                class="flex size-11 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-content/5 hover:text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-link"
+                :class="ui.iconButton({ size: `xl` })"
                 :aria-label="t(`sandbox.sandboxSwitcher.settingsOf`, { name: box.name })"
                 @click="openSettings(box.id)"
             >
@@ -277,7 +276,7 @@ const choose = (id: string, input: `click` | `enter`): void => {
         <span class="relative flex shrink-0">
             <button
                 type="button"
-                class="flex min-h-11 flex-1 items-center gap-3 rounded-xl p-2 text-left text-muted hover:bg-content/5 hover:text-content"
+                :class="ui.menuRow({ size: `lg`, tone: `muted` }, `flex-1`)"
                 @click="add"
                 @pointerenter="warmAddSandbox"
                 @focus="warmAddSandbox"
@@ -342,7 +341,7 @@ const choose = (id: string, input: `click` | `enter`): void => {
             >
                 <span
                     v-if="drag.carried.value === box.id"
-                    class="absolute inset-1 rounded-lg border-2 border-dashed border-primary-500/70 bg-primary-500/10"
+                    class="ui-drop-zone absolute inset-1"
                     aria-hidden="true"
                 ></span>
                 <SandboxTileFace v-else :image="box.image ?? null" :name="box.name" :presence="presenceAt(box)">
@@ -358,7 +357,7 @@ const choose = (id: string, input: `click` | `enter`): void => {
         </TransitionGroup>
         <!-- The tile itself, held above the rail: raised and shadowed, the rail's own ground behind a logo drawn on nothing. -->
         <SortableLift :box="drag.lift.value">
-            <span v-if="lifted" class="flex size-full items-center justify-center overflow-hidden rounded-lg bg-card text-lg shadow-xl ring-1 ring-line-strong">
+            <span v-if="lifted" class="ui-panel flex size-full items-center justify-center overflow-hidden text-lg">
                 <SandboxLogo :image="lifted.image ?? null" :name="lifted.name" class="rounded-lg" />
             </span>
         </SortableLift>

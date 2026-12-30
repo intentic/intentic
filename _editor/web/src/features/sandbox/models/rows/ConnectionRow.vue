@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { basePx, type IconName, InlineRename, Row, toneFill, useDevice } from "@intentic/ui";
+import { basePx, type IconName, InlineRename, Row, toneFill, ui, useDevice } from "@intentic/ui";
 import { computed } from "vue";
 import type { AccountHeadroom } from "../../../../models/providers/capacity/heardRunOut";
 import { useT } from "@intentic/ui/i18n";
@@ -95,7 +95,7 @@ const GLYPH = {
         <template #lead="{ mark: size }">
             <span class="flex shrink-0 items-center justify-center" :style="{ width: basePx(size) }">
                 <Icon v-if="icon !== undefined" :name="icon" class="text-sm" :class="GLYPH[mark]" />
-                <span v-else class="size-2 rounded-full" :class="DOT[mark]" />
+                <span v-else :class="ui.dot({ size: `md` }, DOT[mark])" />
             </span>
         </template>
         <template #title>

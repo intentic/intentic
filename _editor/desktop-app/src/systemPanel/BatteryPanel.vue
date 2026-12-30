@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Meter } from "@intentic/ui";
 import type { IntenticOsBarStatus } from "@intentic/sandbox-contract/schemas/intentic-os";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -13,9 +14,9 @@ const t = useT();
 const { status } = defineProps<{ status: IntenticOsBarStatus | undefined }>();
 
 const battery = computed(() => batteryOf(status?.power));
-const fill = computed(() => {
+const tone = computed(() => {
     const state = battery.value?.state;
-    return state === `low` ? `bg-warning` : state === `charging` || state === `full` ? `bg-success` : `bg-link`;
+    return state === `low` ? `warning` : state === `charging` || state === `full` ? `success` : `accent`;
 });
 const stateWord = computed(() => {
     const state = battery.value?.state;
@@ -30,16 +31,6 @@ const stateWord = computed(() => {
                 t(`desktop.os.power.percent`, { percent: battery.percent })
             }}</span>
         </PanelHead>
-        <div
-            v-if="battery"
-            class="h-1.5 overflow-hidden rounded-full bg-content/10"
-            role="meter"
-            aria-valuemin="0"
-            aria-valuemax="100"
-            :aria-valuenow="battery.percent"
-            :aria-label="t(`desktop.os.power.level`)"
-        >
-            <div class="h-full rounded-full" :class="fill" :style="{ width: `${battery.percent}%` }" />
-        </div>
+        <Meter v-if="battery" :tone :value="battery.percent / 100" :label="t(`desktop.os.power.level`)" />
     </div>
 </template>

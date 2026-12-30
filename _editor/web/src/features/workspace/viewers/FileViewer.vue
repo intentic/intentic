@@ -756,7 +756,7 @@ const onEditorSave = (value: string): void =>
             <!-- Tab row's chip says the view shows an agent's copy; this says this file specifically came from the shared workspace. -->
             <span
                 v-if="viewAgent !== undefined && fromShared"
-                class="inline-flex shrink-0 items-center gap-1 rounded-md bg-overlay px-1.5 py-0.5 text-2xs text-muted"
+                :class="ui.token({ words: true }, `inline-flex shrink-0 items-center gap-1`)"
                 v-tooltip.bottom="sharedTip"
             >
                 <Icon name="folder" class="text-[0.65rem]" /> {{ t(`workspace.words.sharedFolder`) }}
@@ -835,7 +835,7 @@ const onEditorSave = (value: string): void =>
                 <Icon name="save" class="text-xs" />
                 <span
                     v-if="dirtyThis"
-                    class="pointer-events-none absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full border border-card bg-warning"
+                    :class="ui.dot({ size: `md`, tone: `warning` }, `pointer-events-none absolute -top-0.5 -right-0.5 border border-card`)"
                     aria-hidden="true"
                 ></span>
             </button>

@@ -3,6 +3,7 @@
      workspace, in this window's place, which is the one press that goes there. Devices keeps its fuller card for the
      app's own runs on this computer, one press away. -->
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import { localPath } from "@intentic/sandbox-contract/app-routes";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -53,7 +54,7 @@ const answer = (act: ProcessAction, need?: string, on?: ProcessReport): void => 
 
 <template>
     <ProcessPage :id="id" :report="report" data-local-process @act="answer">
-        <RouterLink v-if="onDevices && devices" :to="`/${devices.path}`" class="w-fit text-xs text-link hover:underline">{{
+        <RouterLink v-if="onDevices && devices" :to="`/${devices.path}`" :class="ui.textButton({ flush: true })">{{
             t(`processes.page.devices`)
         }}</RouterLink>
     </ProcessPage>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Icon, Row, RowGroup, RowNote, ToggleSwitch } from "@intentic/ui";
+import { Button, Icon, Row, RowGroup, RowNote, ToggleSwitch, ui } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -68,7 +68,7 @@ const wordSettings = computed(() => here(page.sandboxSettings(`agent`, { query: 
                 <RouterLink
                     v-if="canShip"
                     :to="wordSettings"
-                    class="-me-2 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium text-content transition-colors hover:bg-content/5"
+                    :class="ui.value(`-mx-0 -me-2 flex-row items-center gap-1.5 text-sm font-medium text-content`)"
                 >
                     {{ word }}<Icon name="chevron-right" class="text-2xs text-subtle" aria-hidden="true" />
                     <span class="sr-only">{{ t(`settings.settingsVoice.wordChange`) }}</span>

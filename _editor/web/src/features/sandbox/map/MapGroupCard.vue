@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BrandMark, Icon, toneDot } from "@intentic/ui";
+import { BrandMark, Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import MapNodeButton from "./MapNodeButton.vue";
@@ -94,11 +94,12 @@ const blockEdge = computed(() => {
                     </span>
                 </span>
                 <span class="flex shrink-0 items-center gap-1.5">
-                    <span v-if="trouble !== undefined" class="size-1.5 rounded-full" :class="toneDot(trouble)" />
+                    <span v-if="trouble !== undefined" :class="ui.dot({ tone: trouble })" />
                     <span class="text-xs tabular-nums" :class="lighting !== undefined && litCount > 0 ? `font-medium text-content` : `text-subtle`">{{ count }}</span>
                 </span>
             </button>
             <!-- How much of the group the focus reaches, as a share: read at a glance where the count needs reading. -->
+            <!-- allow(drawn-roles): the group's own foot, in the ink the map gave it -->
             <span v-if="lighting !== undefined" class="pointer-events-none absolute inset-x-3 bottom-1 h-0.5 overflow-hidden rounded-full bg-line-subtle">
                 <span class="block h-full rounded-full bg-(--map-ink) opacity-60 transition-[width]" :style="{ width: `${(100 * litCount) / group.nodes.length}%` }" />
             </span>

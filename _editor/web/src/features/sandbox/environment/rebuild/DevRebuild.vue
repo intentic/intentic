@@ -2,7 +2,7 @@
 import { devRebuildLogPath } from "@intentic/sandbox-contract/schemas/devices";
 import type { CheckoutFreshness } from "@intentic/sandbox-contract/schemas/environment";
 import { shellQuote } from "@intentic/sandbox-run/quote";
-import { ConfirmDialog, formatElapsed, Notice, Picker, Row } from "@intentic/ui";
+import { ConfirmDialog, formatElapsed, Notice, Picker, Row, ui } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
 import CheckoutChanges from "./CheckoutChanges.vue";
 import DevRebuildProgress, { type SwapPolicy } from "./DevRebuildProgress.vue";
@@ -287,7 +287,7 @@ const machine = useHostLabel(() => hostId.value);
 
                 <ol class="flex flex-col gap-3">
                     <li v-for="step in STEPS" :key="step.label" class="flex items-start gap-2.5">
-                        <span class="mt-px grid size-6 shrink-0 place-items-center rounded-full bg-primary-600/15 text-accent">
+                        <span :class="ui.disc({ tone: `primary` })">
                             <Icon :name="step.icon" />
                         </span>
                         <span class="min-w-0 flex-1">

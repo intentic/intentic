@@ -100,7 +100,7 @@ const undo = (): void => {
                                 <span class="min-w-0">
                                     <span class="flex items-baseline gap-1.5">
                                         <span class="truncate text-xs text-content">{{ row.rule.title }}</span>
-                                        <span class="shrink-0 rounded bg-content/5 px-1.5 py-0.5 text-3xs text-subtle">{{
+                                        <span :class="ui.token({ words: true }, `shrink-0`)">{{
                                             row.rule.match === `pattern`
                                                 ? t(`sandbox.agentPrivacyShield.rule.matchPattern`)
                                                 : t(`sandbox.agentPrivacyShield.rule.matchTerms`)
@@ -127,7 +127,7 @@ const undo = (): void => {
                                     type="button"
                                     tabindex="-1"
                                     aria-hidden="true"
-                                    class="flex shrink-0 cursor-pointer items-center text-subtle transition-colors hover:text-content"
+                                    :class="ui.textButton({ tone: `subtle`, inline: true }, `flex shrink-0 items-center`)"
                                     @click="editing = editing === row.rule.id ? undefined : row.rule.id"
                                 >
                                     <Icon name="chevron-right" class="text-2xs transition-transform" :class="editing === row.rule.id ? `rotate-90` : ``" />

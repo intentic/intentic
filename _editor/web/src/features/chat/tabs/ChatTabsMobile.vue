@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ui } from "@intentic/ui";
 import { computed, ref } from "vue";
 import { useVocabulary } from "../../../workbench/views/vocabulary";
 import { startAgent } from "../../../models/fleet/agentActions";
@@ -39,7 +40,7 @@ const sheetOpen = ref(false);
         <!-- The whole title area opens the conversation sheet: the biggest possible touch target. -->
         <button
             type="button"
-            class="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left active:bg-overlay"
+            :class="ui.menuRow({ size: `lg` }, `flex-1`)"
             @click="sheetOpen = true"
         >
             <Icon v-if="activeLook" v-bind="headerGlyph(activeLook)" />

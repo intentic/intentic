@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { type CommandOs, Notice } from "@intentic/ui";
+import { type CommandOs, Notice, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { RouterLink } from "vue-router";
 import RunCommand from "../../components/RunCommand.vue";
@@ -33,7 +33,7 @@ const reachable = useHostRunning(() => slug.value);
         <span class="block font-medium">{{ t(`sandbox.sandboxOutdatedNotice.title`) }}</span>
         <span class="mt-0.5 block">{{ missing }}</span>
         <span class="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-2xs">
-            <RouterLink :to="here(page.sandboxSettings(`overview`))" data-update class="font-medium text-link hover:underline">{{
+            <RouterLink :to="here(page.sandboxSettings(`overview`))" data-update :class="ui.textButton({ inline: true }, `font-medium`)">{{
                 t(`sandbox.sandboxOutdatedNotice.update`)
             }}</RouterLink>
             <span v-if="!reachable" class="text-subtle">{{ t(`sandbox.sandboxOutdatedNotice.manual`) }}</span>

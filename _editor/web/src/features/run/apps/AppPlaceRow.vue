@@ -6,7 +6,7 @@
 <script setup lang="ts">
 import type { AppFit, AppListing } from "@intentic/sandbox-contract/schemas/native-apps";
 import { FIX_JOB } from "@intentic/sandbox-contract/state/fixes/job-on-ladder";
-import { Button, ConfirmDialog, Icon, Meter, Picker, type PickerOption, Row, toneDot, toneFill, ui } from "@intentic/ui";
+import { Button, ConfirmDialog, Icon, Meter, Picker, type PickerOption, Row, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import ProgressBar from "primevue/progressbar";
 import { computed, inject, ref } from "vue";
@@ -56,13 +56,7 @@ const installableHere = computed(
 );
 
 // Filled while it takes presses, a warning while connected but refusing, a hollow ring while asleep (RunLane's dot).
-const DOT = `size-1.5 shrink-0 rounded-full`;
-const dot = computed(() => {
-    if (!row.place.online) {
-        return `${DOT} border border-subtle`;
-    }
-    return toneDot(block.value === undefined ? `success` : `warning`, DOT);
-});
+const dot = computed(() => ui.dot(row.place.online ? { tone: block.value === undefined ? `success` : `warning` } : { hollow: true }));
 
 // A way that runs with a limit worth knowing says it first, beside what a run showed.
 const limits = computed(() => (fit.value?.verdict === `issues` ? fit.value.note : undefined));
@@ -106,7 +100,7 @@ const remove = (): void => {
     }
 };
 // Its mark keeps to its words, whatever wraps under them.
-const STRIP = `mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-2 rounded-lg px-3 py-2 text-xs text-content`;
+const STRIP = `mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-2`;
 </script>
 
 <template>
@@ -189,7 +183,7 @@ const STRIP = `mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-2 rounded-lg px-
             </div>
 
             <!-- The installer asks something: in its window on the sandbox's desktop, or on the computer's own screen. -->
-            <div v-else-if="waiting && job !== undefined" :class="[STRIP, toneFill(`warning`, `soft`)]">
+            <div v-else-if="waiting && job !== undefined" :class="ui.region({ tone: `warning` }, STRIP)">
                 <span class="flex min-w-0 grow basis-64 items-baseline gap-x-3">
                     <Icon name="question-circle" class="shrink-0 text-warning" />
                     <span class="min-w-0">{{ asks }}</span>
@@ -200,7 +194,7 @@ const STRIP = `mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-2 rounded-lg px-
                 </span>
             </div>
 
-            <div v-else-if="failed && job !== undefined" :class="[STRIP, toneFill(`danger`, `soft`)]">
+            <div v-else-if="failed && job !== undefined" :class="ui.region({ tone: `danger` }, STRIP)">
                 <span class="flex min-w-0 grow basis-64 items-baseline gap-x-3">
                     <Icon name="exclamation-circle" class="shrink-0 text-danger" />
                     <span class="min-w-0 break-words">{{ jobWords(job) }}</span>
@@ -216,7 +210,7 @@ const STRIP = `mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-2 rounded-lg px-
                 />
             </div>
 
-            <div v-else-if="installed?.problem !== undefined" :class="[STRIP, toneFill(`danger`, `soft`)]">
+            <div v-else-if="installed?.problem !== undefined" :class="ui.region({ tone: `danger` }, STRIP)">
                 <span class="flex min-w-0 grow basis-64 items-baseline gap-x-3">
                     <Icon name="exclamation-circle" class="shrink-0 text-danger" />
                     <span class="min-w-0 break-words">{{ installed.problem }}</span>
@@ -233,7 +227,7 @@ const STRIP = `mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-2 rounded-lg px-
             </div>
 
             <!-- One press lifts what blocks this way here; once pressed, what it waits on, and where that is answered. -->
-            <div v-else-if="blocked && fit?.lift !== undefined && block === undefined" :class="[STRIP, toneFill(`warning`, `soft`)]">
+            <div v-else-if="blocked && fit?.lift !== undefined && block === undefined" :class="ui.region({ tone: `warning` }, STRIP)">
                 <span class="flex min-w-0 grow basis-64 items-baseline gap-x-3">
                     <Icon name="circle-half" class="shrink-0 text-warning" />
                     <span class="min-w-0">

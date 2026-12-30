@@ -485,7 +485,7 @@ onBeforeUnmount(() => {
                     >
                         <!-- The walk's own strip: position in it, and a way past a tile. -->
                         <template v-if="walking" #lead>
-                            <div class="mb-4 flex items-center gap-2 rounded-lg bg-card shadow-sm px-3 py-2">
+                            <div class="ui-card mb-4 flex items-center gap-2 px-3 py-2">
                                 <Icon name="sparkles" class="text-info" />
                                 <span class="text-xs text-content">{{ t(`capabilities.capabilities.recommendedSetup`) }}</span>
                                 <span class="text-2xs text-muted">{{ t(`capabilities.capabilities.left`, { count: walkQueue.length }) }}</span>
@@ -519,7 +519,7 @@ onBeforeUnmount(() => {
                             <RouterLink
                                 v-if="soleInstance && soleRebuildStep(soleInstance)"
                                 :to="here(pages.sandboxSettings(`environment`))"
-                                class="inline-flex w-fit items-center gap-1 text-xs text-warning hover:underline"
+                                :class="ui.textButton({ tone: `warning`, flush: true }, `inline-flex`)"
                             >
                                 <Icon name="exclamation-triangle" />
                                 {{ soleInstance.status.detail ?? t(`capabilities.words.needsSandboxRebuild`)

@@ -21,11 +21,16 @@ export {
 } from "./lib/address/portPreview.js";
 export {
     type ChipVariants,
+    type DiscVariants,
+    type DotVariants,
     type IconButtonVariants,
     type InputVariants,
+    type MenuRowVariants,
     type Recipe,
+    type RegionVariants,
     type SectionLabelVariants,
     type TextButtonVariants,
+    type TokenVariants,
     ui,
 } from "./lib/ui.js";
 export {
@@ -150,6 +155,8 @@ export { type ImageViewState } from "./components/primitives/imageView.js";
 // machine behind it is at `@intentic/ui/inline-rename`, for the surfaces that draw their own field (a tab strip, a
 // card that must not open while it is being renamed) and must consult the edit.
 export { default as InlineRename } from "./components/forms/InlineRename.vue";
+// Where files carried over a pane will land, drawn over it, with words when the pane has room to say it.
+export { default as DropZone } from "./components/feedback/DropZone.vue";
 export { default as InfoDialog } from "./components/overlays/InfoDialog.vue";
 export { default as Beacon } from "./components/feedback/Beacon.vue";
 export { default as InfoHint } from "./components/feedback/InfoHint.vue";
@@ -395,6 +402,7 @@ export { type MeterStretch, meterSwatch, type MeterTone } from "./components/cha
 export { default as StatStrip } from "./components/charts/StatStrip.vue";
 // The one tag (a state, a verdict, a source): no box, the tone's glyph and quiet words; `loud` is a plate, for what asks
 // the reader to act. It replaced the pill, its hand-written `ui-status-pill` copies and the `toneWash` word boxes.
+export { default as StandsAs } from "./components/feedback/StandsAs.vue";
 export { default as StatusBadge, type StatusVariant } from "./components/feedback/StatusBadge.vue";
 export { default as StepSection } from "./components/layout/StepSection.vue";
 // A measured figure (value, unit, qualifier, sample) drawn at one of three ranks (card, settings row, inline).

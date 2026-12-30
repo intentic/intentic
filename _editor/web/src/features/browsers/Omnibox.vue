@@ -206,7 +206,7 @@ defineExpose({ focus });
             :type="siteButton ? 'button' : undefined"
             :aria-label="siteButton ? siteLabel : undefined"
             class="flex shrink-0 items-center justify-center"
-            :class="siteButton ? '-ml-1 size-6 cursor-pointer rounded-full hover:bg-content/10' : ''"
+            :class="siteButton ? '-ml-1 size-6 cursor-pointer rounded-full hover:bg-overlay' : ''"
             v-tooltip.bottom="glyph === 'lock' ? secureLabel : glyph === 'unlock' ? insecureLabel : undefined"
             @click="siteButton && pressSite($event)"
         >

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Avatar, Icon } from "@intentic/ui";
+import { Avatar, Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { identityHue } from "../../../lib/identityHue";
@@ -82,7 +82,7 @@ const edge = computed(() => {
             >
             <span class="truncate text-subtle first-letter:uppercase" :class="compact ? `min-w-0 flex-1 text-right text-2xs` : `text-xs`">{{ line }}</span>
         </span>
-        <span v-if="principal.self" class="shrink-0 rounded-md bg-overlay px-1.5 py-0.5 text-3xs font-medium text-muted">{{ t(`sandbox.sandboxMap.you`) }}</span>
+        <span v-if="principal.self" :class="ui.token({ words: true }, `shrink-0`)">{{ t(`sandbox.sandboxMap.you`) }}</span>
         <span
             v-else-if="principal.waiting !== undefined"
             class="shrink-0 rounded-md bg-warning-tint px-1.5 py-0.5 text-3xs font-medium text-warning"

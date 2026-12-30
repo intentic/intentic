@@ -33,9 +33,6 @@ const { reactions, tools = [], filing = [], menu = false, row = false, sheet = f
 
 const emit = defineEmits<{ react: [emoji: string]; pick: [from: HTMLElement]; menu: [event: MouseEvent] }>();
 
-// One shape for every press in the bar: a 28px square on a 24px glyph box, its fill an ink tint, since the bar is a
-// floating surface and a surface-named fill would vanish on it in the light look.
-const PRESS = `flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-content/10 hover:text-content disabled:cursor-default disabled:opacity-40`;
 </script>
 
 <template>
@@ -64,7 +61,7 @@ const PRESS = `flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center 
                 v-for="action in tools"
                 :key="action.id"
                 type="button"
-                :class="[PRESS, action.danger === true ? 'hover:text-danger' : '']"
+                :class="ui.iconButton({ size: `md`, tone: action.danger === true ? `danger` : `muted` })"
                 :aria-label="action.label"
                 :disabled="action.disabled"
                 v-tooltip.top="action.hint ?? action.label"
@@ -78,7 +75,7 @@ const PRESS = `flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center 
                     v-for="emoji in reactions.quick"
                     :key="emoji"
                     type="button"
-                    :class="[PRESS, 'text-sm', reactions.worn.has(emoji) ? 'bg-primary-600/20' : '']"
+                    :class="ui.iconButton({ size: `md`, on: reactions.worn.has(emoji) }, `text-sm`)"
                     :aria-label="t(`agents.agentReactions.markWith`, { emoji })"
                     :aria-pressed="reactions.worn.has(emoji)"
                     :disabled="reactions.busy"
@@ -89,7 +86,7 @@ const PRESS = `flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center 
                 </button>
                 <button
                     type="button"
-                    :class="PRESS"
+                    :class="ui.iconButton({ size: `md` })"
                     :aria-label="t(`agents.agentReactions.addReaction`)"
                     :disabled="reactions.busy"
                     v-tooltip.top="t(`agents.agentReactions.addReaction`)"
@@ -103,7 +100,7 @@ const PRESS = `flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center 
                 v-for="action in filing"
                 :key="action.id"
                 type="button"
-                :class="[PRESS, action.danger === true ? 'hover:text-danger' : '']"
+                :class="ui.iconButton({ size: `md`, tone: action.danger === true ? `danger` : `muted` })"
                 :aria-label="action.label"
                 :disabled="action.disabled"
                 v-tooltip.top="action.hint ?? action.label"
@@ -114,7 +111,7 @@ const PRESS = `flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center 
             <button
                 v-if="menu"
                 type="button"
-                :class="PRESS"
+                :class="ui.iconButton({ size: `md` })"
                 :aria-label="t(`ui.action.moreActions`)"
                 aria-haspopup="menu"
                 v-tooltip.top="t(`ui.action.moreActions`)"

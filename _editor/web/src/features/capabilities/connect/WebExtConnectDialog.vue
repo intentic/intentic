@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { WEBEXT_PAIR_MESSAGE, WEBEXT_PAIRED_MESSAGE, webextPairingCode } from "@intentic/sandbox-contract/protocol/doors/webext-links";
-import { Button, Code, Icon, Notice } from "@intentic/ui";
+import { Button, Code, Icon, Notice, ui } from "@intentic/ui";
 import { computed, ref } from "vue";
 import { openDesktopLink } from "../../../app/environments/desktop";
 import { desktopBrowserPairLink, desktopPairsBrowser } from "../../../app/environments/pairing/desktopPairing";
@@ -123,7 +123,7 @@ pairWhileOpen(props, peers, {
                     >.
                 </Notice>
                 <template v-else>
-                    <a v-if="install !== ``" :href="install" target="_blank" rel="noreferrer" class="underline">{{
+                    <a v-if="install !== ``" :href="install" target="_blank" rel="noreferrer" :class="ui.textButton({ dotted: true, inline: true })">{{
                         t(`capabilities.webExtConnectDialog.installExtension`)
                     }}</a>
                     <Code :code="code" :wrap="true" />

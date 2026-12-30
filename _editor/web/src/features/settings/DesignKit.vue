@@ -76,6 +76,7 @@ import HintLanes from "../../components/hint/HintLanes.vue";
 import WakeKit from "../chat/wake/WakeKit.vue";
 import DesignKitAssistants from "./DesignKitAssistants.vue";
 import DesignKitDock from "./DesignKitDock.vue";
+import DesignKitRoles from "./DesignKitRoles.vue";
 import { KIT_MASTHEAD, KIT_PAIRINGS, KIT_PORTS, KIT_SANDBOXES, kitFileVerbs } from "./designKitDevices";
 
 const { scheme } = useTheme();
@@ -256,6 +257,7 @@ const pickedTier = ref(`collaborator`);
         </PageHeader>
 
         <div class="flex flex-col gap-10 pb-16">
+            <DesignKitRoles />
             <DesignKitAssistants />
             <DesignKitDock />
             <WakeKit />

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Icon, SandboxLogo, type Tip, useDevice } from "@intentic/ui";
+import { Button, Icon, SandboxLogo, type Tip, ui, useDevice } from "@intentic/ui";
 import type { IconName } from "@intentic/ui/icons";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -70,7 +70,7 @@ const fleetWords = (sandbox: GraphSandbox): string | undefined => {
     <div class="flex flex-col gap-6">
         <section v-for="group in groups" :key="group.standing" class="flex flex-col gap-2">
             <h3 class="text-xs font-medium text-muted">{{ group.label() }}</h3>
-            <div class="flex flex-col divide-y divide-line-subtle rounded-lg border border-line-subtle bg-card">
+            <div class="ui-card flex flex-col divide-y divide-line-subtle p-0">
                 <article v-for="sandbox in group.sandboxes" :key="sandbox.id" class="flex flex-col gap-1.5 px-3 py-2.5">
                     <header class="flex min-w-0 items-center gap-2.5">
                         <SandboxLogo :size="22" :image="sandbox.image ?? null" :name="sandbox.name" class="shrink-0 rounded-md" />
@@ -98,7 +98,7 @@ const fleetWords = (sandbox: GraphSandbox): string | undefined => {
                     </p>
                     <ul v-if="rowsOf(sandbox.id).length > 0" class="flex flex-col gap-1 pl-8">
                         <li v-for="row in rowsOf(sandbox.id)" :key="row.key" class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-0.5">
-                            <RouterLink v-if="row.placement" :to="row.placement" :class="[HEAD, `text-link hover:underline`]" v-tooltip.top="placementTip">{{
+                            <RouterLink v-if="row.placement" :to="row.placement" :class="ui.textButton({}, HEAD, `block`)" v-tooltip.top="placementTip">{{
                                 row.head
                             }}</RouterLink>
                             <span v-else :class="[HEAD, row.broken ? `text-muted line-through` : `text-content`]">{{ row.head }}</span>
@@ -115,7 +115,7 @@ const fleetWords = (sandbox: GraphSandbox): string | undefined => {
 
         <section v-if="graph.machines.length > 0" class="flex flex-col gap-2">
             <h3 class="text-xs font-medium text-muted">{{ t(`settings.accessMap.columnReaches`) }}</h3>
-            <div class="flex flex-col divide-y divide-line-subtle rounded-lg border border-line-subtle bg-card">
+            <div class="ui-card flex flex-col divide-y divide-line-subtle p-0">
                 <article v-for="machine in graph.machines" :key="machine.id" class="flex flex-col gap-1.5 px-3 py-2.5">
                     <header class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
                         <span class="flex min-w-0 flex-1 basis-36 items-center gap-2.5">
@@ -135,7 +135,7 @@ const fleetWords = (sandbox: GraphSandbox): string | undefined => {
                     </header>
                     <ul v-if="rowsOf(machine.id).length > 0" class="flex flex-col gap-1 pl-8">
                         <li v-for="row in rowsOf(machine.id)" :key="row.key" class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-0.5">
-                            <RouterLink v-if="row.placement" :to="row.placement" :class="[HEAD, `text-link hover:underline`]" v-tooltip.top="placementTip">{{
+                            <RouterLink v-if="row.placement" :to="row.placement" :class="ui.textButton({}, HEAD, `block`)" v-tooltip.top="placementTip">{{
                                 row.head
                             }}</RouterLink>
                             <span v-else :class="[HEAD, `text-content`]">{{ row.head }}</span>

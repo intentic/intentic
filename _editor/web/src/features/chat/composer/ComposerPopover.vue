@@ -15,7 +15,7 @@ defineProps<{
 </script>
 
 <template>
-    <div class="absolute bottom-full left-0 right-0 z-20 mb-1 overflow-hidden rounded-xl border border-line-strong bg-card shadow-lg">
+    <div class="ui-panel absolute bottom-full left-0 right-0 z-20 mb-1 overflow-hidden">
         <SectionHeader :label="title" density="dense" class="border-b border-line px-3 py-1.5" data-popover-header>
             <template #mark><Icon :name="icon" class="text-2xs text-subtle" /></template>
             <template v-if="busy" #info><Icon name="spinner" class="text-2xs text-subtle" spin /></template>

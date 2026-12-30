@@ -80,7 +80,7 @@ const grant = async (on: boolean): Promise<void> => {
         </template>
     </Notice>
     <!-- Granted: said for as long as it holds, since this conversation's reads leave unmasked while it does. -->
-    <div v-else-if="standing?.kind === `granted`" class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-card px-3 py-2 text-left text-2xs text-muted shadow-sm">
+    <div v-else-if="standing?.kind === `granted`" class="ui-card flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-left text-2xs text-muted">
         <Icon name="shield" class="shrink-0" />
         <span class="min-w-[14rem] flex-1">
             {{ t(`chat.chatPaneNotices.privacyGranted`, { provider: standing.label }) }}

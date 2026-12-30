@@ -2,7 +2,7 @@
      its licence where the reader can turn it off, is told whose it is and can read the terms, all in the one place: here. -->
 <script setup lang="ts">
 import { errorMessage } from "@intentic/base/errors";
-import { AnchoredOverlay, Button, ToggleSwitch } from "@intentic/ui";
+import { AnchoredOverlay, Button, ToggleSwitch, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { ref } from "vue";
 import type { LocalBrowserH264, LocalBrowserHost } from "../../app/environments/localHost";
@@ -59,7 +59,7 @@ defineExpose({ open });
             <p v-if="failed" class="text-2xs text-danger" role="alert">{{ failed }}</p>
             <div class="flex flex-col items-start gap-1.5 border-t border-line pt-3 text-2xs text-muted">
                 <span>{{ CISCOS }}</span>
-                <button type="button" class="cursor-pointer text-link hover:underline" :aria-expanded="terms !== undefined" @click="run(read())">
+                <button type="button" :class="ui.textButton({ inline: true })" :aria-expanded="terms !== undefined" @click="run(read())">
                     {{ t(`local.browser.h264.licence`) }}
                 </button>
                 <p v-if="terms" class="max-h-60 w-full overflow-y-auto whitespace-pre-wrap wrap-anywhere">{{ terms }}</p>

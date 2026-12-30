@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { SettingValue } from "@intentic/extension-api";
 import type { SettingContribution } from "@intentic/extension-manifest";
-import { Notice, type NoticeModel, Picker, ToggleSwitch, ui } from "@intentic/ui";
+import { ChoiceRows, Notice, type NoticeModel, Picker, ToggleSwitch, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { inject, onMounted, ref } from "vue";
 import { EXTENSION_SETTINGS, extensionSettingsStore } from "../../extensions/useExtensionSettings";
@@ -64,7 +64,6 @@ const choicesOf = (setting: SettingContribution): { value: string; label: string
         description: setting.enumDescriptions?.[index] || undefined,
     }));
 const listed = (setting: SettingContribution): boolean => setting.type === `enum` && (setting.enumDescriptions?.length ?? 0) > 0;
-const radioName = (setting: SettingContribution): string => `${extensionId}:${setting.key}`;
 </script>
 
 <template>
@@ -130,31 +129,14 @@ const radioName = (setting: SettingContribution): string => `${extensionId}:${se
 
             <p v-if="setting.description && !listed(setting)" class="max-w-prose text-xs leading-relaxed text-muted">{{ setting.description }}</p>
 
-            <!-- Each choice is the whole row to press, its line under its name; the picked one is marked by its dot and weight. -->
-            <div v-if="listed(setting)" role="radiogroup" :aria-label="setting.title" class="-mx-2 mt-1 flex flex-col">
-                <label
-                    v-for="choice in choicesOf(setting)"
-                    :key="choice.value"
-                    class="flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-2 transition-colors hover:bg-content/5"
-                >
-                    <input
-                        type="radio"
-                        class="mt-1 shrink-0 accent-primary-600"
-                        :name="radioName(setting)"
-                        :value="choice.value"
-                        :checked="String(valueOf(setting) ?? ``) === choice.value"
-                        @change="setValue(setting, choice.value)"
-                    />
-                    <span class="min-w-0">
-                        <span
-                            class="block text-sm"
-                            :class="String(valueOf(setting) ?? ``) === choice.value ? `font-medium text-content` : `text-muted`"
-                            >{{ choice.label }}</span
-                        >
-                        <span v-if="choice.description" class="block max-w-prose text-xs leading-relaxed text-subtle">{{ choice.description }}</span>
-                    </span>
-                </label>
-            </div>
+            <ChoiceRows
+                v-if="listed(setting)"
+                :model-value="String(valueOf(setting) ?? ``)"
+                :label="setting.title"
+                :options="choicesOf(setting).map(({ value, label, description }) => ({ value, title: label, note: description }))"
+                across="never"
+                @update:model-value="(value) => value !== undefined && setValue(setting, value)"
+            />
 
             <!-- Under a list of choices, what holds whichever is picked reads as its footnote. -->
             <p v-if="setting.description && listed(setting)" class="mt-1 max-w-prose text-xs leading-relaxed text-subtle">

@@ -10,6 +10,7 @@ TypeScript source with no build of its own. The editor, the Desktop app's launch
 - Tone strengths are spelled only in `lib/tone.ts`. Sizes, inks and radii are recipe variants in `lib/ui.ts`, not class overrides.
 - A surface reads the shadow and light tokens in `styles/semantic-colors.css`; it never writes a shadow of its own.
 - A translucent ground (a wash, a plate, a chip, `bg-content/5`) is mixed from `--ui-light`, never from the ink, so a look that answers that one colour restyles them all. What floats on content wears `.ui-glass`.
+- What a thing IS has one drawing: a state's dot (`ui.dot`), the disc behind a mark (`ui.disc`), a menu's row (`ui.menuRow`), a word that acts (`ui.textButton`), a value edited where it is read (`ui.value`), a quoted name (`ui.token`), a floating panel (`.ui-panel`), a card (`.ui-card`). Classes that spell one out fail `drawn-roles`; the pointer's one wash is `hover:bg-overlay`.
 - Old recipe names (`ui.x("classes")`, `linkButton`, `inputSm`) still work because installed extensions call them.
 - Use the primitive (`SegmentedControl`, `SearchBar`, `DisclosureRow`, `DatePicker`, `TimeField`) instead of drawing a copy.
 - A new control with a value or a popup registers with `useAgentControl`, so agents can work it.

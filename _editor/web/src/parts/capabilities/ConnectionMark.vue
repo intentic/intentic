@@ -3,7 +3,7 @@
      while something is moving it. In its colours while it works; the same shape in gray while it is off or not made yet,
      since which computer is asleep is the first thing its row is read for. -->
 <script setup lang="ts">
-import { BrandMark, type StatusVariant, type TooltipValue, toneDot } from "@intentic/ui";
+import { BrandMark, type StatusVariant, type TooltipValue, ui } from "@intentic/ui";
 import { computed } from "vue";
 import type { CapabilityMark } from "../../models/capabilities/tiles";
 
@@ -44,7 +44,7 @@ const spoken = computed(() => (mark.says === undefined ? label : `${mark.says}, 
         <span v-if="busy" class="absolute -right-1 -bottom-1 flex size-3.5 items-center justify-center rounded-full bg-card">
             <Icon name="spinner" spin class="text-2xs text-info" aria-hidden="true" />
         </span>
-        <span v-else-if="tone === undefined" class="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border border-line-strong bg-card ring-2 ring-card" />
-        <span v-else :class="toneDot(tone, `absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-card`)" />
+        <span v-else-if="tone === undefined" :class="ui.dot({ size: `lg`, hollow: true, cut: `card` }, `absolute -right-0.5 -bottom-0.5 bg-card`)" />
+        <span v-else :class="ui.dot({ tone, size: `lg`, cut: `card` }, `absolute -right-0.5 -bottom-0.5`)" />
     </span>
 </template>

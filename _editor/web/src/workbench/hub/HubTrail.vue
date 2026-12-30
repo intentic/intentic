@@ -23,7 +23,7 @@ const t = useT();
             <Icon name="arrow-left" />
         </RouterLink>
         <template v-else>
-            <RouterLink :to="to" class="flex min-h-8 shrink-0 items-center text-muted transition-colors hover:text-content">{{ from }}</RouterLink>
+            <RouterLink :to="to" :class="ui.textButton({ tone: `quiet`, inline: true }, `flex min-h-8 shrink-0 items-center`)">{{ from }}</RouterLink>
             <Icon name="chevron-right" class="shrink-0 text-2xs text-subtle" aria-hidden="true" />
         </template>
         <span class="min-w-0 truncate font-medium text-content" aria-current="page">{{ page }}</span>
