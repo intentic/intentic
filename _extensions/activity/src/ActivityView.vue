@@ -81,7 +81,7 @@ const voiceSpeakers = computed(() => {
             density="compact"
             :flush="true"
             :title="`#${status.voice.channelName}`"
-            class="rounded-lg bg-card shadow-sm px-3 py-2"
+            class="ui-card px-3 py-2"
         >
             <template #description>{{ t(`activityView.voiceMinutes`, { minutes: voiceMinutes, speakers: voiceSpeakers }) }}</template>
             <template #control><StatusBadge variant="info" :label="t(`activityView.transcribing`)" size="xs" /></template>

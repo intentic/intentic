@@ -6,17 +6,18 @@ import { computed } from "vue";
 // neutral. Rotated so the arc starts at 12 o'clock and fills clockwise.
 // `tintTrack` draws the track in the arc's own colour, faintly: for a meter that drains, an empty ring is a state worth
 // its colour (a spent allowance), and a neutral track alone would read the same as no reading at all.
-const { value, size = 14, stroke = 2, tintTrack = false } = defineProps<{ value: number; size?: number; stroke?: number; tintTrack?: boolean }>();
+// No `value` is a wait whose length nobody knows: a short arc that turns, until there is a share to draw.
+const { value, size = 14, stroke = 2, tintTrack = false } = defineProps<{ value: number | undefined; size?: number; stroke?: number; tintTrack?: boolean }>();
 
 const radius = computed(() => (size - stroke) / 2);
 const circumference = computed(() => 2 * Math.PI * radius.value);
 // Clamp 0-100 so a stray out-of-range or NaN value can't invert or break the arc.
-const safe = computed(() => (Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 0));
+const safe = computed(() => (value === undefined ? 22 : Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 0));
 const offset = computed(() => circumference.value * (1 - safe.value / 100));
 </script>
 
 <template>
-    <svg :width="size" :height="size" :viewBox="`0 0 ${size} ${size}`" class="-rotate-90 shrink-0" aria-hidden="true">
+    <svg :width="size" :height="size" :viewBox="`0 0 ${size} ${size}`" class="-rotate-90 shrink-0" :class="{ 'motion-safe:animate-[spin_2.4s_linear_infinite]': value === undefined }" aria-hidden="true">
         <circle
             :cx="size / 2"
             :cy="size / 2"

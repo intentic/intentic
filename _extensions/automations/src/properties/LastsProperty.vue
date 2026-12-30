@@ -1,6 +1,6 @@
 <!-- How long an automation lasts, the page's third axis ("Forever", "Until it fires", "Until Dec 4, 09:00"), changed where it is said. -->
 <script setup lang="ts">
-import { instantOf, localInputOf } from "@intentic/extension-ui";
+import { instantOf, localInputOf, ui } from "@intentic/extension-ui";
 import { automationAxes } from "@intentic/sandbox-contract/schemas/automation-axes";
 import type { Automation, AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
 import { computed, ref } from "vue";
@@ -8,7 +8,7 @@ import { lastsWords } from "../axes/axesWords";
 import EndsFields from "../schedule/EndsFields.vue";
 import PropertyPopover from "./PropertyPopover.vue";
 import PropertyRow from "./PropertyRow.vue";
-import { EDITABLE_VALUE, FIXED_VALUE } from "./propertyLook";
+import { FIXED_VALUE } from "./propertyLook";
 import { useAutomationPatch } from "./useAutomationPatch";
 import { t } from "../i18n.js";
 
@@ -61,7 +61,7 @@ const save = async (): Promise<void> => {
 <template>
     <PropertyRow :label="t(`axes.lasts`)">
         <span v-if="fixed" :class="FIXED_VALUE" class="text-sm text-content">{{ said }}</span>
-        <button v-else ref="anchor" type="button" :class="EDITABLE_VALUE" class="text-sm text-content" :aria-label="t(`axes.change`, { now: said })" @click="begin">
+        <button v-else ref="anchor" type="button" :class="ui.value(`text-sm text-content`)" :aria-label="t(`axes.change`, { now: said })" @click="begin">
             {{ said }}
         </button>
 

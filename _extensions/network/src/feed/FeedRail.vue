@@ -3,6 +3,7 @@
      face its own cards do: a Nostr key its key's face, a publication its logo, or a face drawn for it when it has none.
      On a phone, a picker. -->
 <script setup lang="ts">
+import { ui } from "@intentic/extension-ui/roles";
 import { Avatar, type IconName, type NavGroup, NavRail, Picker, type PickerOptions, Row, useDevice } from "@intentic/extension-ui";
 import { computed } from "vue";
 import { t } from "../i18n.js";
@@ -92,7 +93,7 @@ const options = computed<PickerOptions<string>>(() => [
                     <Avatar :size="mark" :name="row.source.label" :src="faceOf(row.source)" />
                 </template>
                 <template #meta>
-                    <span v-if="row.failing" v-tooltip.bottom="row.source?.lastError ?? t(`rail.failing`)" class="size-1.5 rounded-full bg-danger" :aria-label="t(`rail.failing`)" role="img"></span>
+                    <span v-if="row.failing" v-tooltip.bottom="row.source?.lastError ?? t(`rail.failing`)" :class="ui.dot({ tone: `danger` })" :aria-label="t(`rail.failing`)" role="img"></span>
                     <span v-else-if="row.source !== undefined && !row.source.enabled" class="text-subtle">{{ t(`rail.off`) }}</span>
                     <span v-else class="tabular-nums">{{ row.count }}</span>
                 </template>

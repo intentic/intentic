@@ -1,12 +1,10 @@
 <!-- What runs when a draft fires, the page's second axis, in a line ("A new agent", "Continues Weekly review", "Your assistant", "Notifies you"); pressed, the panel where that is chosen. -->
 <script setup lang="ts">
-import { Picker, type PickerOption } from "@intentic/extension-ui";
+import { ChoiceRows, Picker, type PickerOption, ui } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
 import { since } from "../cronSchedule";
-import ChoiceList from "../properties/ChoiceList.vue";
 import PropertyPopover from "../properties/PropertyPopover.vue";
 import PropertyRow from "../properties/PropertyRow.vue";
-import { EDITABLE_VALUE } from "../properties/propertyLook";
 import AssistantPicker from "../fields/AssistantPicker.vue";
 import { useAssistants, useConversations } from "../useAutomations";
 import type { AutomationFormState } from "../useAutomationForm";
@@ -66,13 +64,13 @@ const done = (): void => {
 
 <template>
     <PropertyRow :label="t(`axes.runs`)">
-        <button ref="anchor" type="button" :class="EDITABLE_VALUE" class="text-sm text-content" :aria-label="t(`thenProperty.change`, { now: said })" @click="begin">
+        <button ref="anchor" type="button" :class="ui.value(`text-sm text-content`)" :aria-label="t(`thenProperty.change`, { now: said })" @click="begin">
             {{ said }}
             <span v-if="shownError" class="text-xs text-danger">{{ shownError }}</span>
         </button>
 
         <PropertyPopover v-model="open" :anchor="anchor" :header="t(`axes.runs`)" :can-save="conversationError === undefined && memberError === undefined" @save="done" @cancel="cancel">
-            <ChoiceList v-model="form.target" :choices="CHOICES" :label="t(`axes.runs`)" />
+            <ChoiceRows v-model="form.target" across="never" :options="CHOICES" :label="t(`axes.runs`)" />
             <Picker
                 v-if="form.target === `conversation`"
                 v-model="form.conversationId"

@@ -295,7 +295,7 @@ const fieldLabel = computed(() => (item.kind === `text` ? t(`app.detail.text`) :
                     <input
                         :id="`${uid}-username`"
                         v-model="usernameDraft"
-                        class="field-bare ui-field-lit -mx-1 w-full min-w-0 rounded-md px-1 transition-colors hover:bg-content/5"
+                        class="field-bare ui-field-lit -mx-1 w-full min-w-0 rounded-md px-1 transition-colors hover:bg-overlay"
                         maxlength="256"
                         autocomplete="off"
                         spellcheck="false"
@@ -315,8 +315,7 @@ const fieldLabel = computed(() => (item.kind === `text` ? t(`app.detail.text`) :
                     <button
                         ref="valueAnchor"
                         type="button"
-                        class="-mx-1 cursor-pointer self-start rounded-md px-1 text-left text-sm text-content transition-colors hover:bg-content/5"
-                        :class="revealed !== undefined ? `break-all font-mono` : `tracking-widest`"
+                        :class="ui.value(`self-start text-sm text-content`, revealed !== undefined ? `break-all font-mono` : `tracking-widest`)"
                         :aria-label="item.kind === `text` ? t(`app.detail.newText`) : t(`app.detail.newPassword`)"
                         v-tooltip.top="item.kind === `text` ? t(`app.detail.newText`) : t(`app.detail.newPassword`)"
                         @click="changingValue = true"
@@ -352,7 +351,7 @@ const fieldLabel = computed(() => (item.kind === `text` ? t(`app.detail.text`) :
                 <ProseField
                     :id="`${uid}-note`"
                     v-model="noteDraft"
-                    class="-mx-2 rounded-md transition-colors hover:bg-content/5"
+                    class="-mx-2 rounded-md transition-colors hover:bg-overlay"
                     maxlength="500"
                     :placeholder="t(`app.detail.addNote`)"
                     @blur="writeNote"

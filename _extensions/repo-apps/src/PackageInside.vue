@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { PackageUnit, PackageUnitEdge, WorkspacePackage } from "@intentic/sandbox-contract/schemas/workspace/workspace-graph";
-import { Await, Card, Notice, noticeOf, RowGroup, RowNote, Row, StatStrip, ui } from "@intentic/extension-ui";
+import { Await, Card, Notice, noticeOf, RowGroup, RowNote, Row, StatStrip } from "@intentic/extension-ui";
+import { ui } from "@intentic/extension-ui/roles";
 import { computed, ref, toRef, watch } from "vue";
 import { isUpward, stackOf, unitLinks } from "./layerModel";
 import UpwardExplainer from "./UpwardExplainer.vue";
@@ -123,12 +124,12 @@ const imprint = computed(() => `repo-apps.package-inside:${props.repo}/${props.n
                                 <span class="flex max-w-56 items-center gap-1 truncate font-mono text-2xs text-content">
                                     <span
                                         v-if="inCycle.has(unit.id)"
-                                        class="h-1.5 w-1.5 shrink-0 rounded-full bg-warning"
+                                        :class="ui.dot({ tone: `warning` })"
                                         :title="t(`dependenciesView.inside.inCycle`)"
                                     ></span>
                                     <span
                                         v-if="upwardFrom.has(unit.id)"
-                                        class="h-1.5 w-1.5 shrink-0 rounded-full bg-danger"
+                                        :class="ui.dot({ tone: `danger` })"
                                         :title="t(`dependenciesView.inside.reachesUp`)"
                                     ></span>
                                     {{ unit.id }}

@@ -1,10 +1,10 @@
 <!-- How long a draft lasts, the page's third axis, in a line ("Forever", "Until it fires", "Until Nov 4, 09:00"); pressed, the panel where that is chosen. -->
 <script setup lang="ts">
+import { ui } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
 import { lastsWords } from "../axes/axesWords";
 import PropertyPopover from "../properties/PropertyPopover.vue";
 import PropertyRow from "../properties/PropertyRow.vue";
-import { EDITABLE_VALUE } from "../properties/propertyLook";
 import EndsFields from "../schedule/EndsFields.vue";
 import type { AutomationFormState } from "../useAutomationForm";
 import { t } from "../i18n.js";
@@ -34,7 +34,7 @@ const cancel = (): void => {
 
 <template>
     <PropertyRow :label="t(`axes.lasts`)">
-        <button ref="anchor" type="button" :class="EDITABLE_VALUE" class="text-sm text-content" :aria-label="t(`axes.change`, { now: said })" @click="begin">
+        <button ref="anchor" type="button" :class="ui.value(`text-sm text-content`)" :aria-label="t(`axes.change`, { now: said })" @click="begin">
             {{ said }}
             <span v-if="shownError" class="text-xs text-danger">{{ shownError }}</span>
         </button>

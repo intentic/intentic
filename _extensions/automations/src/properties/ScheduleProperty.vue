@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import type { Automation, AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
 import { asZone, localZone, type Zone } from "@intentic/sandbox-contract/time";
-import { formatDateTime, formatWhen, instantOf, localInputOf, MomentField } from "@intentic/extension-ui";
+import { formatDateTime, formatWhen, instantOf, localInputOf, MomentField, ui } from "@intentic/extension-ui";
 import { computed, reactive, ref } from "vue";
 import { cronOf, defaultSchedule, nextIn, parseCron, previewOf } from "../cronSchedule";
 import { scheduleSentence } from "../detail/scheduleWords";
@@ -10,7 +10,7 @@ import ScheduleFields from "../schedule/ScheduleFields.vue";
 import { useSandboxZone } from "../useAutomations";
 import PropertyPopover from "./PropertyPopover.vue";
 import PropertyRow from "./PropertyRow.vue";
-import { EDITABLE_VALUE, FIXED_VALUE } from "./propertyLook";
+import { FIXED_VALUE } from "./propertyLook";
 import { useAutomationPatch } from "./useAutomationPatch";
 import { t } from "../i18n.js";
 
@@ -121,7 +121,7 @@ const save = async (): Promise<void> => {
             v-if="clock"
             ref="anchor"
             type="button"
-            :class="EDITABLE_VALUE"
+            :class="ui.value()"
             :aria-label="t(`scheduleProperty.change`, { now: said.text })"
             @click="begin"
         >

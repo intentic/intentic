@@ -112,9 +112,11 @@ const described = useRowLines(() => (description !== undefined && description !=
 // On a group with no surface of its own (a dialog's), the row keeps its height and gives up its side inset.
 const flushInline = useRowFlushInline();
 
-// The two numbers a face changes, read once so the row's padding and mark size agree.
+// The two things a face changes: the mark's size, and a padding kept thin so the face fits the row's height. A block under
+// the headline fills that height, and the thin padding set it against the card's edge, so there the tier's own holds. Read
+// as the row is drawn, since a slot that comes and goes is nothing a computed hears of.
 const mark = computed(() => (lead === `face` ? FACE_SIZES.row : TIERS[tier.value].mark));
-const pad = computed(() => (lead === `face` ? TIERS[tier.value].facePad : TIERS[tier.value].pad));
+const pad = (): string => (lead === `face` && slots[`below`] === undefined ? TIERS[tier.value].facePad : TIERS[tier.value].pad);
 
 // See `controls`: from `md` up every row keeps the one trailing cluster.
 const { mobile } = useDevice();
@@ -250,7 +252,7 @@ const washes = computed(() => interactive || selected || href !== undefined || a
         class="group flex w-full flex-wrap content-center items-center justify-between gap-x-4 gap-y-2 text-left"
         :class="[
             // The tier's height for a bare or a described row (row.ts), which a flush row leaves to the container padding it.
-            flush ? `` : [pad, described ? TIERS[tier].heightDescribed : TIERS[tier].heightBare],
+            flush ? `` : [pad(), described ? TIERS[tier].heightDescribed : TIERS[tier].heightBare],
             flushInline ? (washes ? ROW_WASH_BLEED_FULL : `!px-0`) : ``,
             // The app's one hover wash and one pick: the plate, its icon in the accent (styles/utilities.css). This used to
             // carry its own `hover:bg-content/5`: the same 5% by luck rather than by reference.

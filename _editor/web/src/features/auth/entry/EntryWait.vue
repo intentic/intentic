@@ -11,13 +11,7 @@ const { done = false } = defineProps<{
 <template>
     <div class="flex flex-col items-center gap-4">
         <div class="relative grid size-20 place-items-center" aria-hidden="true">
-            <ProgressRing
-                :value="done ? 100 : 22"
-                :size="80"
-                :stroke="2.5"
-                class="absolute inset-0 size-full text-content"
-                :class="done ? `` : `motion-safe:animate-[spin_2.4s_linear_infinite]`"
-            />
+            <ProgressRing :value="done ? 100 : undefined" :size="80" :stroke="2.5" class="absolute inset-0 size-full text-content" />
             <AppBrand shape="mark" class="text-3xl text-brand-500!" />
         </div>
         <div class="text-sm text-muted" role="status"><slot /></div>

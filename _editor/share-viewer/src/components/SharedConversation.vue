@@ -11,6 +11,7 @@ import ChatToolCard from "@intentic/web/features/chat/tools/ChatToolCard.vue";
 import ChatReviewCard from "@intentic/web/features/chat/transcript/review/ChatReviewCard.vue";
 import { computed, onBeforeUnmount, onMounted, provide, ref } from "vue";
 import { useT } from "@intentic/ui/i18n";
+import Divider from "@intentic/ui/src/components/layout/Divider.vue";
 
 // Draws a shared conversation with the app's own markdown engine and tool card, adding only the bubble, thinking fold
 // and day markers around them. Deliberately not ChatMessageView (the live row): a record has no pending card, no
@@ -110,11 +111,7 @@ const toggleThinking = (index: number): void => {
         <!-- No copy delegation here: <Markdown> binds its own code-block button; a second listener would double it. -->
         <main class="chat-turns flex flex-1 flex-col">
             <template v-for="(message, index) in payload.messages" :key="index">
-                <div v-if="dayMarks.get(index)" class="flex items-center gap-2 py-1 text-2xs text-subtle">
-                    <span class="h-px flex-1 bg-line"></span>
-                    <span>{{ dayMarks.get(index) }}</span>
-                    <span class="h-px flex-1 bg-line"></span>
-                </div>
+                <Divider v-if="dayMarks.get(index)" class="py-1" :word="dayMarks.get(index)" />
 
                 <div v-if="message.role === 'user'" class="chat-stack flex flex-col items-end">
                     <div class="chat-surface max-w-[85%] rounded-lg px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap text-content">

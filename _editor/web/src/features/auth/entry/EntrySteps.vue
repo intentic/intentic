@@ -1,5 +1,7 @@
 <!-- Where a sign-in stands, in one row of names: what is behind is ticked, what is ahead is quiet. -->
 <script setup lang="ts">
+import { type Tone, ui } from "@intentic/ui";
+
 const { steps, at, stalled = false } = defineProps<{
     readonly steps: readonly string[];
     /** The step the reader is on; past the last one, all of them are done. */
@@ -8,15 +10,7 @@ const { steps, at, stalled = false } = defineProps<{
     readonly stalled?: boolean;
 }>();
 
-const mark = (index: number): string => {
-    if (index < at) {
-        return `text-success`;
-    }
-    if (index > at) {
-        return `text-muted`;
-    }
-    return stalled ? `text-warning` : `text-accent`;
-};
+const toneOf = (index: number): Tone => (index < at ? `success` : index > at ? `neutral` : stalled ? `warning` : `primary`);
 </script>
 
 <template>
@@ -28,7 +22,7 @@ const mark = (index: number): string => {
             :class="index === at ? `font-medium text-content` : `text-muted`"
             :aria-current="index === at ? `step` : undefined"
         >
-            <span class="step-mark flex size-6 shrink-0 items-center justify-center rounded-full text-xs tabular-nums" :class="mark(index)">
+            <span :class="ui.disc({ tone: toneOf(index), plate: true }, `tabular-nums`)">
                 <Icon v-if="index < at" name="check" />
                 <template v-else>{{ index + 1 }}</template>
             </span>
@@ -36,11 +30,3 @@ const mark = (index: number): string => {
         </li>
     </ol>
 </template>
-
-<style scoped>
-/* The app's small plate, opaque: it stands on the picture. */
-.step-mark {
-    background: var(--ui-plate), var(--color-card);
-    box-shadow: var(--ui-plate-shadow);
-}
-</style>

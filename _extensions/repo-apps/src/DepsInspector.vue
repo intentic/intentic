@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { WorkspaceDepEdge, WorkspacePackage } from "@intentic/sandbox-contract/schemas/workspace/workspace-graph";
-import { Button, Icon, Section, ui } from "@intentic/extension-ui";
+import { Button, Icon, Section } from "@intentic/extension-ui";
+import { ui } from "@intentic/extension-ui/roles";
 import { computed } from "vue";
 import { isFinding, shortName, usageOf, type Area, type Closure } from "./depModel";
 import { t } from "./i18n.js";
@@ -38,13 +39,13 @@ const tone = (edge: WorkspaceDepEdge): string => (isFinding(edge) ? `text-danger
         <dl v-if="closure" class="grid grid-cols-2 gap-2 text-2xs">
             <div>
                 <dt class="flex items-center gap-1 text-muted">
-                    <span class="h-2 w-2 rounded-full bg-warning"></span>{{ t(`dependenciesView.uses`) }}
+                    <span :class="ui.dot({ tone: `warning`, size: `md` })"></span>{{ t(`dependenciesView.uses`) }}
                 </dt>
                 <dd class="text-lg font-semibold leading-tight text-content">{{ closure.uses.size }}</dd>
             </div>
             <div>
                 <dt class="flex items-center gap-1 text-muted">
-                    <span class="h-2 w-2 rounded-full bg-info"></span>{{ t(`dependenciesView.usedBy`) }}
+                    <span :class="ui.dot({ tone: `info`, size: `md` })"></span>{{ t(`dependenciesView.usedBy`) }}
                 </dt>
                 <dd class="text-lg font-semibold leading-tight text-content">{{ closure.usedBy.size }}</dd>
             </div>

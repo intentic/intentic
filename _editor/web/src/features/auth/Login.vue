@@ -1,6 +1,6 @@
 <!-- The sign-in screen. -->
 <script setup lang="ts">
-import { Button, Card, Notice, ui, vAction } from "@intentic/ui";
+import { Button, Card, Divider, Notice, ui, vAction } from "@intentic/ui";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useGoogleReturn } from "../../client/auth/googleReturn";
@@ -9,9 +9,9 @@ import type { SignInOptions } from "@intentic/api-contract";
 import { useBrowserHandoff } from "./browserHandoff";
 import EmailCodeSignIn from "./EmailCodeSignIn.vue";
 import EntryHeadline from "./entry/EntryHeadline.vue";
-import EntryOr from "./entry/EntryOr.vue";
 import EntryScreen from "./entry/EntryScreen.vue";
 import EntrySteps from "./entry/EntrySteps.vue";
+import EntryTerms from "./entry/EntryTerms.vue";
 import PhoneSignIn from "./phone/PhoneSignIn.vue";
 import LoginAccounts from "./LoginAccounts.vue";
 import { useLoginAccounts } from "./loginAccounts";
@@ -185,12 +185,12 @@ watch(
             </Button>
         </template>
 
-        <EntryHeadline v-if="adding" :beats="[t(`auth.accounts.addTitle`)]" data-test="add-title" />
-        <EntryHeadline v-else :beats="[t(`ui.action.signIn`), hosted ? t(`hostedStart.loginTitle`) : t(`auth.login.buildAgents`)]" />
-        <p class="mt-3 max-w-[40ch] text-balance text-base text-muted">
-            <template v-if="adding">{{ t(`auth.accounts.addDetail`, { email: adding.email }) }}</template>
-            <template v-else>{{ hosted ? t(`hostedStart.loginDetail`) : t(`auth.login.sharedAgents`) }}</template>
-        </p>
+        <EntryHeadline v-if="adding" :beats="[t(`auth.accounts.addTitle`)]" data-test="add-title">
+            {{ t(`auth.accounts.addDetail`, { email: adding.email }) }}
+        </EntryHeadline>
+        <EntryHeadline v-else :beats="[t(`ui.action.signIn`), hosted ? t(`hostedStart.loginTitle`) : t(`auth.login.buildAgents`)]">
+            {{ hosted ? t(`hostedStart.loginDetail`) : t(`auth.login.sharedAgents`) }}
+        </EntryHeadline>
 
         <Card class="mt-7 w-full p-6">
             <LoginAccounts v-if="!addAsked" :accounts="remaining" :failure="accounts.failure.value" class="mb-4" @continue="accounts.continueWith" />
@@ -255,7 +255,7 @@ watch(
             <!-- The second way in, under Google's: a code mailed to any address. Inside the app it runs in place (the
                  code is typed), so it stays while Google's sign-in waits in the browser. -->
             <template v-if="options.email">
-                <EntryOr v-if="options.google || (options.phone && !addAsked)" />
+                <Divider v-if="options.google || (options.phone && !addAsked)" class="my-4" :word="t(`shared.or`)" />
                 <EmailCodeSignIn
                     surface="login"
                     :in-app="inApp"
@@ -267,15 +267,7 @@ watch(
                 />
             </template>
 
-            <p class="mt-5 text-pretty text-xs text-subtle [&_a]:underline [&_a:hover]:text-content">
-                {{ t(`auth.login.weKeepEmailAddress`) }}
-                <!-- Named separately from Terms since breaching it can destroy a hosted machine without notice. -->
-                <a href="https://intentic.dev/terms/" target="_blank" rel="noopener">{{ t(`auth.login.terms`) }}</a
-                >, <a href="https://intentic.dev/acceptable-use/" target="_blank" rel="noopener">{{ t(`auth.login.acceptableUsePolicy`) }}</a>
-                {{ t(`auth.login.and`) }}
-                <a href="https://intentic.dev/privacy/" target="_blank" rel="noopener">{{ t(`auth.login.privacyPolicy`) }}</a
-                >.
-            </p>
+            <EntryTerms class="mt-5" />
         </Card>
 
         <!-- Not while adding an account: the reader is past the first steps, with an account already here. -->

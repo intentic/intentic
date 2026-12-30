@@ -136,6 +136,7 @@ export const DagGraph =
     defineAsyncComponent(() => loadChunk(() => import("./components/charts/DagGraph.vue"))) as typeof DagGraphView;
 // <Row> plus the expand chevron, ARIA state, open tint and indented rail: the app's one expandable record row.
 export { default as DisclosureRow } from "./components/rows/DisclosureRow.vue";
+export { default as Divider } from "./components/layout/Divider.vue";
 // Row's tier constants (padding, gaps, tones), plus `useRowDensity`: a tier is declared once on <RowGroup> and
 // read by every row on that surface. Needed only for a row that can't be expressed as a <Row>.
 export { ROW_BLOCK_PAD, ROW_TIERS, type RowTone, useRowDensity } from "./components/rows/row.js";

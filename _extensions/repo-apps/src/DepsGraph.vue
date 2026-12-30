@@ -141,7 +141,7 @@ const selectedPackage = computed(() => (selected.value === undefined ? undefined
                     {{ t(`dependenciesView.graph.focus`, { area: focusLabel }) }}
                     <button
                         type="button"
-                        class="text-muted hover:text-content"
+                        :class="ui.iconButton({ size: `xs` })"
                         :aria-label="t(`dependenciesView.graph.clearFocus`)"
                         @click="focusArea = undefined"
                     >

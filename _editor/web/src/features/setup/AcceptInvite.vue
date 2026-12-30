@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AppBrand, Button, Notice, type NoticeModel, ui } from "@intentic/ui";
+import { Button, Card, Divider, type IconName, Notice, type NoticeModel } from "@intentic/ui";
 import { noticeFrom, noticeOf } from "@intentic/ui/async";
 import { noteReload } from "@intentic/ui/reload-reason";
 import type { InvitePreview, SignInOptions } from "@intentic/api-contract";
@@ -14,6 +14,10 @@ import { toTop } from "../../lib/routes/links";
 import { desktopVersion } from "../../app/environments/desktop";
 import { inNativeShell } from "../../workbench/window/capacitor";
 import EmailCodeSignIn from "../auth/EmailCodeSignIn.vue";
+import EntryHeadline from "../auth/entry/EntryHeadline.vue";
+import EntryScreen from "../auth/entry/EntryScreen.vue";
+import EntryTerms from "../auth/entry/EntryTerms.vue";
+import EntryWait from "../auth/entry/EntryWait.vue";
 import PhoneSignIn from "../auth/phone/PhoneSignIn.vue";
 import { GOOGLE_ONLY, readSignInOptions } from "../auth/signInOptions";
 import { onOsScreen } from "../../app/environments/osScreen";
@@ -159,125 +163,109 @@ const switchAccount = async (): Promise<void> => {
     noteReload(`sign-out`);
     globalThis.location.assign(router.resolve(toTop(`invite`, { token })).href);
 };
+
+interface OnePress {
+    readonly headline: string;
+    readonly label: string;
+    readonly icon: IconName;
+    readonly act: () => Promise<void>;
+}
+
+// The states of a reader who is signed in, each answered by one press.
+const press = computed<OnePress | undefined>(() => {
+    switch (view.value) {
+        case `accept`: {
+            return {
+                headline: t(`setup.acceptInvite.youreInvited`),
+                label: t(`setup.acceptInvite.acceptInvitation`),
+                icon: `check`,
+                act: accept,
+            };
+        }
+        case `open`: {
+            return {
+                headline: t(`setup.acceptInvite.youreAllSet`),
+                label: t(`setup.acceptInvite.openSandbox`),
+                icon: `arrow-right`,
+                act: accept,
+            };
+        }
+        case `wrong-account`: {
+            return {
+                headline: t(`setup.acceptInvite.wrongAccount`),
+                label: t(`shell.words.switchAccount`),
+                icon: `sync`,
+                act: switchAccount,
+            };
+        }
+        default: {
+            return undefined;
+        }
+    }
+});
 </script>
 
 <template>
-    <div class="flex min-h-screen w-full items-center justify-center bg-canvas p-6 text-content">
-        <div class="w-full max-w-sm">
-            <AppBrand class="mb-10 text-2xl" />
+    <EntryScreen>
+        <!-- No card while it loads: nothing is being asked, so there is nothing to put one round. -->
+        <EntryWait v-if="view === `loading`">{{ t(`setup.acceptInvite.loadingInvite`) }}</EntryWait>
 
-            <div v-if="view === 'loading'" class="flex items-center gap-3 text-sm text-muted">
-                <Icon name="spinner" spin />
-                <span>{{ t(`setup.acceptInvite.loadingInvite`) }}</span>
-            </div>
+        <!-- Each of these says it all in its own lines: the link leads nowhere, and only whoever sent it can mend that. -->
+        <EntryHeadline v-else-if="view === `invalid`" :beats="[t(`setup.acceptInvite.inviteNotFound`)]">{{ t(`setup.acceptInvite.inviteLinkInvalidRevoked`) }}</EntryHeadline>
+        <EntryHeadline v-else-if="view === `expired`" :beats="[t(`setup.acceptInvite.inviteExpired`)]">{{ t(`setup.acceptInvite.inviteLinkExpiredAsk`) }}</EntryHeadline>
 
-            <!-- Nothing to say about the invite itself; the notice below says why. -->
-            <template v-else-if="view === 'unchecked'" />
-
-            <template v-else-if="view === 'invalid'">
-                <h2 class="text-2xl font-semibold tracking-tight">{{ t(`setup.acceptInvite.inviteNotFound`) }}</h2>
-                <p class="mt-2 text-sm text-muted">{{ t(`setup.acceptInvite.inviteLinkInvalidRevoked`) }}</p>
-            </template>
-
-            <template v-else-if="view === 'expired'">
-                <h2 class="text-2xl font-semibold tracking-tight">{{ t(`setup.acceptInvite.inviteExpired`) }}</h2>
-                <p class="mt-2 text-sm text-muted">{{ t(`setup.acceptInvite.inviteLinkExpiredAsk`) }}</p>
-            </template>
-
-            <template v-else-if="view === 'signin'">
-                <h2 class="text-2xl font-semibold tracking-tight">{{ t(`setup.acceptInvite.youreInvited`) }}</h2>
+        <template v-else-if="view === `signin`">
+            <EntryHeadline :beats="[t(`setup.acceptInvite.youreInvited`)]">
                 <!-- Method-neutral where a code is offered too; Google's own words where it is the only way in. -->
-                <i18n-t v-if="options.email" keypath="setup.acceptInvite.invitedToOpenSandboxAs" tag="p" class="mt-2 text-sm text-muted" scope="global">
-                    <template #sandbox
-                        ><span class="font-medium text-content">{{ sandboxName }}</span></template
-                    >
-                    <template #email
-                        ><span class="font-medium text-content">{{ invitedEmail }}</span></template
-                    >
+                <i18n-t v-if="options.email" keypath="setup.acceptInvite.invitedToOpenSandboxAs" scope="global">
+                    <template #sandbox><span class="font-medium text-content">{{ sandboxName }}</span></template>
+                    <template #email><span class="font-medium text-content wrap-anywhere">{{ invitedEmail }}</span></template>
                 </i18n-t>
-                <i18n-t v-else keypath="setup.acceptInvite.invitedToOpenSandbox" tag="p" class="mt-2 text-sm text-muted" scope="global">
-                    <template #sandbox
-                        ><span class="font-medium text-content">{{ sandboxName }}</span></template
-                    >
-                    <template #email
-                        ><span class="font-medium text-content">{{ invitedEmail }}</span></template
-                    >
+                <i18n-t v-else keypath="setup.acceptInvite.invitedToOpenSandbox" scope="global">
+                    <template #sandbox><span class="font-medium text-content">{{ sandboxName }}</span></template>
+                    <template #email><span class="font-medium text-content wrap-anywhere">{{ invitedEmail }}</span></template>
                 </i18n-t>
-                <Button v-if="options.google" :label="t(`auth.words.continueGoogle`)" tier="boring" class="mt-6 w-full justify-center" @click="signIn">
+            </EntryHeadline>
+            <Card class="mt-7 flex w-full flex-col p-6">
+                <Notice v-if="error" :of="error" class="mb-4 text-left" />
+                <Button v-if="options.google" :label="t(`auth.words.continueGoogle`)" tier="boring" class="w-full justify-center" @click="signIn">
                     <template #icon><Icon name="google" /></template>
                 </Button>
                 <!-- Intentic OS's screen, which has no browser: Google on the reader's phone, which brings this invite back. -->
-                <PhoneSignIn v-if="options.phone" class="mt-6" :destination="route.fullPath" />
+                <PhoneSignIn v-if="options.phone" :destination="route.fullPath" />
                 <!-- The invited address, locked: the platform accepts this invite for no other, so no other is offered. -->
                 <template v-if="options.email && invitedEmail !== undefined">
-                    <span v-if="options.google || options.phone" class="my-3 block text-center text-2xs text-subtle">{{
-                        t(`auth.login.or`)
-                    }}</span>
+                    <Divider v-if="options.google || options.phone" class="my-4" :word="t(`shared.or`)" />
                     <!-- The mail's link comes back to this invite: followed rather than typed, it would otherwise land on Home. -->
-                    <EmailCodeSignIn
-                        surface="invite"
-                        :class="options.google || options.phone ? `` : `mt-6`"
-                        :locked-email="invitedEmail"
-                        :in-app="inApp"
-                        :google-offered="options.google"
-                        :return-to="route.fullPath"
-                    />
+                    <EmailCodeSignIn surface="invite" :locked-email="invitedEmail" :in-app="inApp" :google-offered="options.google" :return-to="route.fullPath" />
                 </template>
                 <!-- The clickwrap, before anything is sent: a first sign-in from here makes the account. -->
-                <p class="mt-4 text-2xs leading-relaxed text-subtle">
-                    {{ t(`auth.login.weKeepEmailAddress`) }}
-                    <a href="https://intentic.dev/terms/" target="_blank" rel="noopener" :class="ui.textButton({ inline: true })">{{ t(`auth.login.terms`) }}</a
-                    >,
-                    <a href="https://intentic.dev/acceptable-use/" target="_blank" rel="noopener" :class="ui.textButton({ inline: true })">{{
-                        t(`auth.login.acceptableUsePolicy`)
-                    }}</a>
-                    {{ t(`auth.login.and`) }}
-                    <a href="https://intentic.dev/privacy/" target="_blank" rel="noopener" :class="ui.textButton({ inline: true })">{{ t(`auth.login.privacyPolicy`) }}</a
-                    >.
-                </p>
-            </template>
+                <EntryTerms class="mt-5" />
+            </Card>
+        </template>
 
-            <template v-else-if="view === 'accept'">
-                <h2 class="text-2xl font-semibold tracking-tight">{{ t(`setup.acceptInvite.youreInvited`) }}</h2>
-                <i18n-t keypath="setup.acceptInvite.invitedToSandboxTo" tag="p" class="mt-2 text-sm text-muted" scope="global">
-                    <template #sandbox
-                        ><span class="font-medium text-content">{{ sandboxName }}</span></template
-                    >
+        <!-- One press, and nothing else asked: no card round it. -->
+        <template v-else-if="press">
+            <EntryHeadline :beats="[press.headline]">
+                <i18n-t v-if="view === `accept`" keypath="setup.acceptInvite.invitedToSandboxTo" scope="global">
+                    <template #sandbox><span class="font-medium text-content">{{ sandboxName }}</span></template>
                     <template #grant>{{ grantSentence }}</template>
                 </i18n-t>
-                <Button tier="accent" :label="t(`setup.acceptInvite.acceptInvitation`)" class="mt-6 w-full justify-center" :loading="busy" @click="accept">
-                    <template #icon><Icon name="check" /></template>
-                </Button>
-            </template>
-
-            <template v-else-if="view === 'wrong-account'">
-                <h2 class="text-2xl font-semibold tracking-tight">{{ t(`setup.acceptInvite.wrongAccount`) }}</h2>
-                <i18n-t keypath="setup.acceptInvite.inviteIsForButSignedIn" tag="p" class="mt-2 text-sm text-muted" scope="global">
-                    <template #invited
-                        ><span class="font-medium text-content">{{ invitedEmail }}</span></template
-                    >
-                    <template #current
-                        ><span class="font-medium text-content">{{ user?.email }}</span></template
-                    >
+                <i18n-t v-else-if="view === `open`" keypath="setup.acceptInvite.alreadyHaveAccessTo" scope="global">
+                    <template #sandbox><span class="font-medium text-content">{{ sandboxName }}</span></template>
                 </i18n-t>
-                <Button :label="t(`shell.words.switchAccount`)" tier="boring" class="mt-6 w-full justify-center" @click="switchAccount">
-                    <template #icon><Icon name="sync" /></template>
-                </Button>
-            </template>
-
-            <template v-else>
-                <h2 class="text-2xl font-semibold tracking-tight">{{ t(`setup.acceptInvite.youreAllSet`) }}</h2>
-                <i18n-t keypath="setup.acceptInvite.alreadyHaveAccessTo" tag="p" class="mt-2 text-sm text-muted" scope="global">
-                    <template #sandbox
-                        ><span class="font-medium text-content">{{ sandboxName }}</span></template
-                    >
+                <i18n-t v-else keypath="setup.acceptInvite.inviteIsForButSignedIn" scope="global">
+                    <template #invited><span class="font-medium text-content wrap-anywhere">{{ invitedEmail }}</span></template>
+                    <template #current><span class="font-medium text-content wrap-anywhere">{{ user?.email }}</span></template>
                 </i18n-t>
-                <Button tier="accent" :label="t(`setup.acceptInvite.openSandbox`)" class="mt-6 w-full justify-center" :loading="busy" @click="accept">
-                    <template #icon><Icon name="arrow-right" /></template>
-                </Button>
-            </template>
+            </EntryHeadline>
+            <Notice v-if="error" :of="error" class="mt-7 w-full text-left" />
+            <Button :label="press.label" tier="accent" class="mt-7" :loading="busy" @click="press.act">
+                <template #icon><Icon :name="press.icon" /></template>
+            </Button>
+        </template>
 
-            <Notice v-if="error" :of="error" class="mt-4" />
-        </div>
-    </div>
+        <!-- Nothing to say about the invite itself; the notice says why. -->
+        <Card v-else class="w-full p-6"><Notice v-if="error" :of="error" class="text-left" /></Card>
+    </EntryScreen>
 </template>

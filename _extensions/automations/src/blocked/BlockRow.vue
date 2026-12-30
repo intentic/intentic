@@ -1,6 +1,6 @@
 <!-- Somebody no agent is started on by itself: who, why and until when, and under it who flagged them, on what, and what it stopped since. -->
 <script setup lang="ts">
-import { appLink, Button, DisclosureRow, formatDateTime, Icon, type IconName } from "@intentic/extension-ui";
+import { appLink, Button, DisclosureRow, formatDateTime, Icon, type IconName, ui } from "@intentic/extension-ui";
 import type { BlockView } from "@intentic/sandbox-contract/schemas/blocks";
 import { computed } from "vue";
 import { nextIn, since } from "../cronSchedule";
@@ -51,12 +51,12 @@ const author = computed(() => ({ agent: t(`blocked.byAgent`), person: block.by.k
             <div class="flex flex-col gap-3 pt-1 pb-1">
                 <p v-if="block.why !== ``" class="text-sm text-content">{{ block.why }}</p>
                 <p class="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-xs text-muted">
-                    <a v-if="agentLink" v-bind="agentLink" class="text-link underline-offset-2 hover:underline">{{ author }}</a>
+                    <a v-if="agentLink" v-bind="agentLink" :class="ui.textButton({ inline: true })">{{ author }}</a>
                     <span v-else>{{ author }}</span>
                     <span class="text-subtle" v-tooltip.top="formatDateTime(block.at)">{{ since(block.at) }}</span>
                     <template v-if="block.on">
                         <span class="text-subtle" aria-hidden="true">·</span>
-                        <a v-if="block.on.url" :href="block.on.url" target="_blank" rel="noopener" class="min-w-0 truncate text-link underline-offset-2 hover:underline">{{ block.on.title }}</a>
+                        <a v-if="block.on.url" :href="block.on.url" target="_blank" rel="noopener" :class="ui.textButton({ inline: true }, `min-w-0 truncate`)">{{ block.on.title }}</a>
                         <span v-else class="min-w-0 truncate">{{ block.on.title }}</span>
                     </template>
                 </p>
@@ -65,7 +65,7 @@ const author = computed(() => ({ agent: t(`blocked.byAgent`), person: block.by.k
                     <h4 class="text-xs font-medium text-muted">{{ t(`blocked.stoppedSince`) }}</h4>
                     <ul class="flex flex-col gap-0.5">
                         <li v-for="input in stopped" :key="input.id" class="flex min-w-0 items-baseline gap-2 text-xs">
-                            <a v-if="input.url" :href="input.url" target="_blank" rel="noopener" class="min-w-0 truncate text-link underline-offset-2 hover:underline">{{ input.title }}</a>
+                            <a v-if="input.url" :href="input.url" target="_blank" rel="noopener" :class="ui.textButton({ inline: true }, `min-w-0 truncate`)">{{ input.title }}</a>
                             <span v-else class="min-w-0 truncate text-content">{{ input.title }}</span>
                             <span class="shrink-0 text-subtle">{{ since(input.at) }}</span>
                         </li>

@@ -22,6 +22,8 @@ const sourceOnly = new Map([
     // Mounting a catalog is the host's job (extension-host/loader.ts); on the bridge it would let one extension
     // overwrite another's words. In-repo tests reach it through the source alias.
     ["i18n", ["registerExtensionMessages"]],
+    // No bridge at all: its `ui` is the kit's own carried in the extension's bundle, for a host whose `ui` has fewer roles.
+    ["roles", ["ui"]],
 ]);
 
 // Runtime (value) export names declared by an `export { … } from "…"` file: excludes `export type { … }` blocks and

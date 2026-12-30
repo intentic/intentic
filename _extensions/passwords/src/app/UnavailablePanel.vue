@@ -2,7 +2,7 @@
      draws its stages as it reaches them: what is done, what runs now and what the person does for it (a Windows prompt
      to answer), what is still to come. A person watching a disabled button for minutes cannot tell working from stuck. -->
 <script setup lang="ts">
-import { Button, Icon, messageOr } from "@intentic/extension-ui";
+import { Button, Icon, messageOr, Meter, ui } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
 import { t } from "../i18n.js";
 import type { FixProgress, StatusFix } from "./port.js";
@@ -100,7 +100,7 @@ const run = async (): Promise<void> => {
                     <Icon v-if="stateOf(index) === `done`" name="check-circle" class="text-success" />
                     <Icon v-else-if="stateOf(index) === `now`" name="spinner" spin class="text-info" />
                     <Icon v-else-if="stateOf(index) === `failed`" name="exclamation-circle" class="text-danger" />
-                    <span v-else class="size-2 rounded-full bg-line" />
+                    <span v-else :class="ui.dot({ hollow: true, size: `md` })" />
                 </span>
                 <span class="flex min-w-0 flex-col gap-0.5">
                     <span
@@ -114,9 +114,7 @@ const run = async (): Promise<void> => {
                     <span v-if="step.hint && stateOf(index) === `now`" class="text-xs text-info" role="status">{{ step.hint }}</span>
                     <template v-if="progress && stateOf(index) === `now`">
                         <span class="text-xs text-muted" role="status">{{ fixProgressLine(progress) }}</span>
-                        <span v-if="percent !== undefined" class="mt-0.5 h-1 w-48 max-w-full overflow-hidden rounded-full bg-line" role="progressbar" :aria-valuenow="Math.floor(percent)" aria-valuemin="0" aria-valuemax="100">
-                            <span class="block h-full rounded-full bg-info transition-[width] duration-300" :style="{ width: `${percent}%` }" />
-                        </span>
+                        <Meter v-if="percent !== undefined" class="mt-0.5 w-48 max-w-full" :value="percent / 100" :label="step.label" />
                     </template>
                 </span>
             </li>

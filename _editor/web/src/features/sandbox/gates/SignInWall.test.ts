@@ -3,7 +3,8 @@
 // Step-up: the passkey the sandbox requires, or the walk through adding a first one, with the owner's recovery code.
 import "@intentic/testing/dom";
 import type { DaemonSession } from "@intentic/sandbox-contract/schemas/system";
-import { nextTick, ref } from "vue";
+import PrimeVue from "primevue/config";
+import { type Component, h, nextTick, ref } from "vue";
 import * as vueRouterOriginal from "vue-router";
 import { takeBrowserHandoffDestination } from "../../auth/browserHandoff";
 import { mounting } from "../../../testing/mounting";
@@ -59,15 +60,17 @@ jest.doMock(`../../../client/session/passkeySignIn`, () => ({
 }));
 
 const { default: SignInWall } = await import("./SignInWall.vue");
+const { Modal } = await import("@intentic/ui");
 const { dismissSignIn, offerPasskey, raiseSignIn, sameBearer } = await import("../../../client/session/signInPrompt");
 
 const TARGET = { sandboxId: `sb-1`, base: `https://daemon.test`, connectToken: `connect` };
 
-const mount = async (): Promise<HTMLElement> => {
-    const el = draw(SignInWall);
+// The wall is a dialog, so it stands at the end of the page rather than where it is mounted.
+const mount = async (component: Component = SignInWall): Promise<HTMLElement> => {
+    draw(component, {}, { plugins: [(app) => app.use(PrimeVue)] });
     await nextTick();
     await nextTick();
-    return el;
+    return document.body;
 };
 
 // By what it says or, for a compact one ("Passkey"), the name it gives a screen reader ("Use a passkey").
@@ -187,7 +190,7 @@ it(`only the owner is offered a recovery code, and it is spent under the proof t
     let el = await mount();
     expect(el.textContent).not.toContain(`recovery code`);
     dismissSignIn();
-    document.body.innerHTML = ``;
+    draw.unmount();
 
     activeSandbox.value = { ...SANDBOX, tier: `owner` };
     const outcome = raiseSignIn({ kind: `step-up`, target: TARGET, enrolled: true, bearer: sameBearer(`google-proof`) });
@@ -236,35 +239,45 @@ describe(`the way out of the wall`, () => {
     });
 });
 
-// 2026-12-16, rog: New sandbox's Connect in the desktop app raised this wall for the Google proof its probe carries. At
-// z-50 the wall stood behind PrimeVue's modal masks, and that dialog cannot be put away while its press is out: nothing
-// on screen could settle the wait, and the whole window was stuck.
+// 2026-12-16, rog: New sandbox's Connect in the desktop app raised this wall for the Google proof its probe carries. It
+// stood behind the dialog's own mask, and that dialog cannot be put away while its press is out: nothing on screen could
+// settle the wait, and the whole window was stuck.
 describe(`over the dialog whose press raised it`, () => {
-    // PrimeVue's `config.zIndex.modal`: each open dialog's mask takes the next number above it.
-    const MODAL_BASE = 1100;
-    const wall = (): HTMLElement | null => document.querySelector(`[data-testid="sign-in-wall"]`);
+    const closed = jest.fn();
+    const Connecting: Component = {
+        setup: () => () => [h(Modal, { open: true, header: `New sandbox`, "onUpdate:open": closed }, () => `connecting`), h(SignInWall)],
+    };
+    // Each open dialog's mask, which PrimeVue gives the next number up as it opens.
+    const tierOf = (inside: Element | null | undefined): number => Number(inside?.closest<HTMLElement>(`.p-dialog-mask`)?.style.zIndex);
 
-    it(`paints above the masks of dialogs ten deep`, async () => {
-        await mount();
+    beforeEach(() => {
+        closed.mockReset();
+        needsSignIn.value = false;
+        activeSandbox.value = { ...SANDBOX, tier: `owner`, lastSeenAt: `2026-09-28T08:44:00Z`, removedAt: null };
+    });
 
-        const tier = /\bz-\[(\d+)\]/u.exec(wall()?.className ?? ``)?.[1];
-        expect(Number(tier)).toBeGreaterThan(MODAL_BASE + 10);
+    const raisedOver = async (): Promise<Element | null> => {
+        await mount(Connecting);
+        await settle();
+        needsSignIn.value = true;
+        await settle();
+        return document.querySelector(`[data-testid="sign-in-wall"]`);
+    };
+
+    it(`stands above that dialog's mask`, async () => {
+        const wall = await raisedOver();
+        const dialog = [...document.querySelectorAll(`.p-dialog-title`)].find((title) => title.textContent === `New sandbox`);
+
+        expect(tierOf(wall)).toBeGreaterThan(tierOf(dialog));
     });
 
     it(`keeps Esc to itself, so the dialog under it is not closed along with it`, async () => {
-        activeSandbox.value = { ...SANDBOX, tier: `owner`, lastSeenAt: `2026-09-28T08:44:00Z`, removedAt: null };
-        const underneath = jest.fn();
-        document.addEventListener(`keydown`, underneath);
-        try {
-            await mount();
-            wall()?.dispatchEvent(new KeyboardEvent(`keydown`, { key: `Escape`, bubbles: true }));
-            await settle();
+        await raisedOver();
+        document.dispatchEvent(new KeyboardEvent(`keydown`, { code: `Escape`, key: `Escape`, bubbles: true }));
+        await settle();
 
-            expect(cancelSignIn).toHaveBeenCalledTimes(1);
-            expect(underneath).not.toHaveBeenCalled();
-        } finally {
-            document.removeEventListener(`keydown`, underneath);
-        }
+        expect(cancelSignIn).toHaveBeenCalledTimes(1);
+        expect(closed).not.toHaveBeenCalled();
     });
 });
 

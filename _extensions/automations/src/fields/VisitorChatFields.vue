@@ -1,7 +1,7 @@
 <!-- Where a Visitor chat is embedded and who may use it: its sites, its door, its bot check, its greeting and disclosure, and its daily ceiling. -->
 <script setup lang="ts">
 import { WEBCHAT_DAILY_MAX_DEFAULT } from "@intentic/sandbox-contract/schemas/automations";
-import { Icon, ToggleSwitch, ui } from "@intentic/extension-ui";
+import { Checkbox, Icon, ToggleSwitch, ui } from "@intentic/extension-ui";
 import { computed } from "vue";
 import type { AutomationFormState } from "../useAutomationForm";
 import { t } from "../i18n.js";
@@ -115,7 +115,7 @@ const ANTI_BOT_OPTIONS = computed(
                 <input v-model="form.greeting" :placeholder="t(`automationFields.hiAskMeAnything`)" :class="ui.input()" />
             </label>
             <label class="flex items-center gap-2 text-sm">
-                <input v-model="form.aiDisclosure" type="checkbox" />
+                <Checkbox v-model="form.aiDisclosure" binary />
                 {{ t(`automationFields.aiDisclosure`) }}
             </label>
             <label v-if="form.aiDisclosure" class="ui-field">

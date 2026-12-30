@@ -1,7 +1,7 @@
 <!-- Words from the network, as text: line breaks kept, http(s) addresses as links that open in a new tab, nothing else
      interpreted. Folded to a few lines with "Show more" when longer, so one long post cannot fill the screen. -->
 <script setup lang="ts">
-import { ui } from "@intentic/extension-ui";
+import { ui } from "@intentic/extension-ui/roles";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { t } from "../i18n.js";
 import { segmentsOf } from "./envelope";
@@ -51,7 +51,7 @@ watch(() => text, () => requestAnimationFrame(measure));
                     :href="segment.href"
                     target="_blank"
                     rel="noopener noreferrer nofollow ugc"
-                    class="text-link hover:underline"
+                    :class="ui.textButton({ inline: true })"
                     @click.stop
                     >{{ segment.label }}</a
                 >

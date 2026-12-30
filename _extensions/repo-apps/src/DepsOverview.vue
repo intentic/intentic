@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { WorkspaceDepEdge, WorkspaceDepUsage, WorkspacePackage } from "@intentic/sandbox-contract/schemas/workspace/workspace-graph";
-import { Row, RowGroup, RowNote, StatStrip } from "@intentic/extension-ui";
+import { Row, RowGroup, RowNote, StatStrip, ui } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
 import { areaMatrix, heightsOf, impliedEdges, isRuntime, shortName, usageOf, type Area, type Finding } from "./depModel";
 import { t } from "./i18n.js";
@@ -133,7 +133,7 @@ const usageTable = computed(() =>
                             <th v-for="area in areas" :key="area.id" class="h-28 w-8 align-bottom font-normal">
                                 <button
                                     type="button"
-                                    class="max-h-28 truncate text-muted hover:text-content"
+                                    :class="ui.textButton({ tone: `quiet`, size: `xs`, flush: true }, `max-h-28 truncate`)"
                                     :style="{ writingMode: `vertical-rl`, transform: `rotate(180deg)` }"
                                     :title="t(`dependenciesView.matrix.openArea`, { area: area.label })"
                                     @click="emit(`openArea`, area.id)"
@@ -148,7 +148,7 @@ const usageTable = computed(() =>
                             <th class="pr-2 text-right font-normal">
                                 <button
                                     type="button"
-                                    class="inline-flex max-w-48 items-center gap-1.5 text-muted hover:text-content"
+                                    :class="ui.textButton({ tone: `quiet`, size: `xs`, flush: true }, `max-w-48`)"
                                     :title="t(`dependenciesView.matrix.openArea`, { area: row.label })"
                                     @click="emit(`openArea`, row.id)"
                                 >

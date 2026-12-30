@@ -25,7 +25,7 @@ const when = computed(() => (shared.datePublished === undefined ? undefined : ti
         :href="href"
         target="_blank"
         rel="noopener noreferrer nofollow ugc"
-        class="mt-2 block overflow-hidden rounded-xl border border-line transition-colors hover:bg-content/3"
+        class="mt-2 block overflow-hidden rounded-xl border border-line transition-colors hover:bg-overlay"
         @click.stop
     >
         <template v-if="quote">

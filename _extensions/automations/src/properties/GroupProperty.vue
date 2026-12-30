@@ -7,7 +7,6 @@ import { useAutomations } from "../useAutomations";
 import { useShelves } from "../shelves/useShelves";
 import PropertyPopover from "./PropertyPopover.vue";
 import PropertyRow from "./PropertyRow.vue";
-import { EDITABLE_VALUE } from "./propertyLook";
 import { useAutomationPatch } from "./useAutomationPatch";
 import { t } from "../i18n.js";
 
@@ -68,7 +67,7 @@ const save = async (): Promise<void> => {
 
 <template>
     <PropertyRow :label="t(`groupProperty.group`)">
-        <button ref="anchor" type="button" :class="EDITABLE_VALUE" :aria-label="t(`groupProperty.change`, { now: shelf.label })" @click="begin">
+        <button ref="anchor" type="button" :class="ui.value()" :aria-label="t(`groupProperty.change`, { now: shelf.label })" @click="begin">
             <span class="text-sm text-content">{{ shelf.label }}</span>
             <span v-if="why" class="text-xs text-subtle">{{ why }}</span>
         </button>

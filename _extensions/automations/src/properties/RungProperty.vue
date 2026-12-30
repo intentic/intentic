@@ -1,13 +1,11 @@
 <!-- Where an automation's new agents run: the rung of the model ladder its job is on, by its name and the model it tries first, moved onto another where it is shown. -->
 <script setup lang="ts">
 import { type AutomationSummary, automationJob } from "@intentic/sandbox-contract/schemas/automations";
-import { appLink, ui } from "@intentic/extension-ui";
+import { appLink, ChoiceRows, ui } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
 import { host } from "../host";
-import ChoiceList from "./ChoiceList.vue";
 import PropertyPopover from "./PropertyPopover.vue";
 import PropertyRow from "./PropertyRow.vue";
-import { EDITABLE_VALUE } from "./propertyLook";
 import { rungChoices, runsOn } from "./rungWords";
 import { useAutomationPatch } from "./useAutomationPatch";
 import { t } from "../i18n.js";
@@ -59,7 +57,7 @@ const jobsLink = computed(() => appLink(host().href(jobs.value), () => host().na
 
 <template>
     <PropertyRow :label="t(`rungProperty.label`)">
-        <button ref="anchor" type="button" :class="EDITABLE_VALUE" :aria-label="t(`rungProperty.change`, { now: said })" @click="begin">
+        <button ref="anchor" type="button" :class="ui.value()" :aria-label="t(`rungProperty.change`, { now: said })" @click="begin">
             <template v-if="now.kind === `rung`">
                 <span class="text-sm text-content">{{ now.name }}</span>
                 <span class="text-xs text-subtle">{{ now.models ?? t(`rungProperty.noModels`) }}</span>
@@ -75,7 +73,7 @@ const jobsLink = computed(() => appLink(host().href(jobs.value), () => host().na
         </button>
 
         <PropertyPopover v-model="open" :anchor="anchor" :header="t(`rungProperty.label`)" :saving="saving" :error="error" :can-save="picked !== ``" @save="save">
-            <ChoiceList v-if="choices.length > 0" v-model="picked" :choices="choices" :label="t(`rungProperty.label`)" />
+            <ChoiceRows v-if="choices.length > 0" v-model="picked" across="never" :options="choices" :label="t(`rungProperty.label`)" />
             <a v-if="!drafting" v-bind="jobsLink" :class="ui.textButton()" class="self-start text-xs">{{ t(`rungProperty.editRungs`) }}</a>
         </PropertyPopover>
     </PropertyRow>

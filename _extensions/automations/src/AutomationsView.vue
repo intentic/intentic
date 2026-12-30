@@ -477,7 +477,7 @@ const toggleDetail = (id: string): void => {
                     </RowGroup>
                     <div v-else :class="ui.emptyState('py-5')">
                         {{ t(`automationsView.nothingMatchesFilter`) }}
-                        <button type="button" class="cursor-pointer text-link hover:underline" @click="search = ``">
+                        <button type="button" :class="ui.textButton({ inline: true })" @click="search = ``">
                             {{ t(`automationsView.showAll`) }}
                         </button>
                     </div>
@@ -557,7 +557,7 @@ const toggleDetail = (id: string): void => {
                             {{ t(`automationsView.nothingMatchesFilter`) }}
                             <button
                                 type="button"
-                                class="cursor-pointer text-link hover:underline"
+                                :class="ui.textButton({ inline: true })"
                                 @click="
                                     search = '';
                                     view = 'all';

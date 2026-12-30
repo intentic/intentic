@@ -137,6 +137,8 @@ export {
     type PickerOption,
     type PickerOptions,
     ProgressRing,
+    // The same share as a bar, in the accent or a state's tone.
+    Meter,
     // How a view scopes what it shows to one repository: in <SplitView>'s #actions after <ProjectChip>, bound to the
     // URL's `?repo=` through `api.route`, left out when the host bound the view to a repository. Never a rail column.
     RepoPicker,
@@ -163,6 +165,8 @@ export {
     SectionHeader,
     SearchBar,
     SegmentedControl,
+    // One answer of a few where each needs its line of meaning; short words that say it all are a `SegmentedControl`.
+    ChoiceRows,
     // A day off a month's grid and a typed time of day with its list: never the browser's own date and time popups.
     DatePicker,
     TimeField,
@@ -186,8 +190,13 @@ export {
     SplitView,
     StatStrip,
     StatusBadge,
+    // A state as its mark and its word, outside a badge. The mark alone is `ui.dot({ tone })`.
+    StandsAs,
     type StatusVariant,
     StepSection,
+    // A hairline with a word in it ("or" between two ways); and what a file is dropped on.
+    Divider,
+    DropZone,
     timeWindows,
     type TimeWindow,
     timeWindowWords,

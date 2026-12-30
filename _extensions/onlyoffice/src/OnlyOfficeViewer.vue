@@ -509,7 +509,7 @@ const capabilitiesLink = appLink(host().href(host().links.capabilities()), () =>
                                 <Checkbox :model-value="autoStart" binary @update:model-value="setAutoStart" />
                                 {{ t(`onlyOfficeViewer.startSandboxNowOn`) }}
                             </label>
-                            <a v-bind="settingsLink" class="text-xs text-subtle hover:underline">{{ t(`onlyOfficeViewer.extensionSettings`) }}</a>
+                            <a v-bind="settingsLink" :class="ui.textButton({ tone: `subtle` })">{{ t(`onlyOfficeViewer.extensionSettings`) }}</a>
                         </template>
                     </template>
                     <template v-else-if="status?.state === 'pulling'">

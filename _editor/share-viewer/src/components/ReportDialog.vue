@@ -2,7 +2,9 @@
 import { type ShareReportBody, ShareReportReasonSchema } from "@intentic/api-contract/ingress/share-schemas";
 import { useT } from "@intentic/ui/i18n";
 import { ui } from "@intentic/ui/recipes";
-import { computed, ref, watch } from "vue";
+import Checkbox from "@intentic/ui/src/components/forms/Checkbox.vue";
+import ChoiceRows from "@intentic/ui/src/components/forms/ChoiceRows.vue";
+import { computed, ref, useId, watch } from "vue";
 import type { ShareSession } from "../session";
 import PrimaryButton from "./PrimaryButton.vue";
 
@@ -18,6 +20,7 @@ type Reason = (typeof ShareReportReasonSchema.options)[number];
 const REASONS: readonly Reason[] = ShareReportReasonSchema.options;
 
 const dialog = ref<HTMLDialogElement>();
+const reasonId = useId();
 const reason = ref<Reason>();
 const details = ref(``);
 const email = ref(``);
@@ -74,13 +77,15 @@ const send = async (): Promise<void> => {
         <form v-else class="flex flex-col gap-4 px-5 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]" @submit.prevent="send">
             <h2 class="text-xl font-semibold tracking-tight">{{ t(`viewer.report.title`) }}</h2>
 
-            <fieldset class="flex flex-col gap-1">
-                <legend class="mb-1.5 text-xs text-muted">{{ t(`viewer.report.reason`) }}</legend>
-                <label v-for="option in REASONS" :key="option" class="flex min-h-10 cursor-pointer items-center gap-3 rounded-lg px-2 text-sm hover:bg-overlay">
-                    <input v-model="reason" type="radio" name="reason" :value="option" class="size-4 accent-primary-500" />
-                    <span>{{ t(`viewer.report.reasons.${option}`) }}</span>
-                </label>
-            </fieldset>
+            <div class="flex flex-col gap-1.5">
+                <p :id="reasonId" class="text-xs text-muted">{{ t(`viewer.report.reason`) }}</p>
+                <ChoiceRows
+                    v-model="reason"
+                    across="never"
+                    :labelled-by="reasonId"
+                    :options="REASONS.map((value) => ({ value, title: t(`viewer.report.reasons.${value}`) }))"
+                />
+            </div>
 
             <label class="flex flex-col gap-1.5">
                 <span class="text-xs text-muted">{{ t(`viewer.report.details`) }} <span class="text-subtle">({{ t(`viewer.report.optional`) }})</span></span>
@@ -93,7 +98,7 @@ const send = async (): Promise<void> => {
             </label>
 
             <label class="flex cursor-pointer items-start gap-3">
-                <input v-model="includeKey" type="checkbox" class="mt-0.5 size-4 shrink-0 accent-primary-500" />
+                <Checkbox v-model="includeKey" binary class="mt-0.5 shrink-0" />
                 <span class="flex flex-col gap-0.5">
                     <span class="text-sm">{{ t(`viewer.report.includeKey`) }}</span>
                     <span class="text-xs text-subtle">{{ t(`viewer.report.includeKeyLine`) }}</span>

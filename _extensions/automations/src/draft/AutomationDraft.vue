@@ -263,7 +263,7 @@ const promptPlaceholder = computed(() =>
                     :placeholder="t(`automationDraft.namePlaceholder`)"
                     :aria-label="t(`automationDraft.name`)"
                     :aria-invalid="nameShown !== undefined"
-                    class="field-bare -mx-1 w-full min-w-0 rounded-sm px-1 transition-colors hover:bg-content/5"
+                    class="field-bare -mx-1 w-full min-w-0 rounded-sm px-1 transition-colors hover:bg-overlay"
                     :class="nameShown ? `text-danger` : ``"
                     @blur="markTouched(`name`)"
                     @keydown.enter.prevent="submit"
@@ -277,7 +277,7 @@ const promptPlaceholder = computed(() =>
                     maxlength="200"
                     :placeholder="t(`automationDraft.notePlaceholder`)"
                     :aria-label="t(`automationDraft.note`)"
-                    class="field-bare -mx-1 w-full min-w-0 rounded-sm px-1 text-xs text-muted transition-colors hover:bg-content/5"
+                    class="field-bare -mx-1 w-full min-w-0 rounded-sm px-1 text-xs text-muted transition-colors hover:bg-overlay"
                     @keydown="sendFromField"
                 />
             </template>
@@ -354,7 +354,7 @@ const promptPlaceholder = computed(() =>
                             <!-- What it is told, written in the type it will be read in, with no box around it. -->
                             <Section :label="promptLabel">
                                 <!-- The whole block takes the caret, not only its first line: an empty document is one line tall. -->
-                                <div class="-mx-2 min-h-16 cursor-text rounded-md px-2 py-1 transition-colors hover:bg-content/5" @click="focusPrompt">
+                                <div class="-mx-2 min-h-16 cursor-text rounded-md px-2 py-1 transition-colors hover:bg-overlay" @click="focusPrompt">
                                     <MarkdownDocument
                                         v-model="form.prompt"
                                         editable

@@ -16,8 +16,7 @@ const go = (link: string): void => {
 
 <template>
     <EntryScreen>
-        <EntryHeadline :beats="[t(`desktop.machineFace.nothingHere`)]" />
-        <p class="mt-3 max-w-[40ch] text-balance text-base text-muted">{{ t(`desktop.machineFace.nothingHereBody`) }}</p>
+        <EntryHeadline :beats="[t(`desktop.machineFace.nothingHere`)]">{{ t(`desktop.machineFace.nothingHereBody`) }}</EntryHeadline>
         <div class="mt-7 flex flex-wrap justify-center gap-2">
             <Button tier="accent" :label="t(`desktop.machineFace.thisComputer`)" @click="go(`intentic://launcher?to=files`)">
                 <template #icon><Icon name="arrow-left" /></template>

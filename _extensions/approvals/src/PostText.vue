@@ -66,7 +66,7 @@ const escape = (): void => {
     <div
         v-else
         ref="box"
-        class="-mx-2 -my-1 max-w-read rounded-md px-2 py-1 transition-colors hover:bg-content/5"
+        class="-mx-2 -my-1 max-w-read rounded-md px-2 py-1 transition-colors hover:bg-overlay"
         :class="writing ? `` : `cursor-text`"
         :tabindex="writing ? -1 : 0"
         :aria-label="writing ? undefined : t(`approvalsView.edit`, { item: label })"

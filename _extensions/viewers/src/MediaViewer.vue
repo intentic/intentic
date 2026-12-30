@@ -601,7 +601,7 @@ watch(
             </div>
             <div
                 v-if="coarse && speedOpen"
-                class="absolute z-10 min-w-20 overflow-y-auto rounded-lg border border-line bg-card py-1 shadow-lg"
+                class="absolute z-10 min-w-20 overflow-y-auto ui-panel py-1"
                 style="max-height: calc(100dvh - 8rem)"
                 :class="hasVideo ? `right-3 bottom-16` : `left-1/2 bottom-24 -translate-x-1/2`"
             >
@@ -671,7 +671,7 @@ watch(
                     </button>
                     <div
                         v-if="speedOpen"
-                        class="absolute bottom-full right-0 mb-1 overflow-hidden rounded-md border border-line bg-card py-1 shadow-lg"
+                        class="absolute bottom-full right-0 mb-1 overflow-hidden ui-panel py-1"
                     >
                         <button
                             v-for="speed in SPEEDS"

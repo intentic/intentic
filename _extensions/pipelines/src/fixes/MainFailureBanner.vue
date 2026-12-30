@@ -374,7 +374,7 @@ onBeforeUnmount(() => {
         :data-main-failure="`${failure.repo}:${failure.branch}`"
         :data-state="view.state"
         :aria-label="t(`mainFailure.title`, { branch: failure.branch })"
-        :class="toneRim(`danger`, `strong`, `relative overflow-hidden rounded-xl border bg-card shadow-sm`)"
+        :class="toneRim(`danger`, `strong`, `ui-card relative overflow-hidden border p-0`)"
     >
         <span aria-hidden="true" :class="toneDot(`danger`, `absolute inset-y-0 left-0 w-1`)" />
 

@@ -47,11 +47,10 @@ const behind = computed(() => reading.late && (details.length > 0 || chain.lengt
                 <!-- It glides between two beats, and closes as the page comes in (SandboxGate.vue `gate-leaving`). Sized by its
                      box, which follows the reader's text size, or the logo would sit off its centre. -->
                 <ProgressRing
-                    :value="reading.share === undefined ? 22 : reading.share * 100"
+                    :value="reading.share === undefined ? undefined : reading.share * 100"
                     :size="112"
                     :stroke="3"
                     class="absolute inset-0 size-full [&>circle:last-child]:transition-[stroke-dashoffset] [&>circle:last-child]:duration-700 [&>circle:last-child]:ease-linear in-[.gate-leaving]:[&>circle:last-child]:duration-200 in-[.gate-leaving]:[&>circle:last-child]:[stroke-dashoffset:0]"
-                    :class="reading.share === undefined ? `motion-safe:animate-[spin_2.4s_linear_infinite]` : ``"
                 />
                 <span
                     class="flex transition-[opacity,filter] duration-700 ease-linear"

@@ -1437,28 +1437,19 @@
             "signInAgain": "Se reconnecter",
             "ledeNeeded": "Il faut votre compte pour cela.",
             "waitingTitle": "Terminez dans votre navigateur",
-            "waitingLong": "Bloqué ? Utilisez l’e-mail ci-dessous.",
-            "agree": "En continuant, vous acceptez nos {terms}, {use} et {privacy}.",
-            "acceptableUse": "Usage acceptable",
-            "privacy": "Confidentialité"
+            "waitingLong": "Bloqué ? Utilisez l’e-mail ci-dessous."
         },
         "login": {
-            "acceptableUsePolicy": "Politique d'usage acceptable",
-            "and": "et",
             "buildAgents": "Construire avec des agents",
-            "privacyPolicy": "Politique de confidentialité",
-            "terms": "Conditions",
             "threeStepsToFirst": "Trois étapes jusqu'à votre premier agent",
             "twoStepsToFirst": "Deux étapes jusqu'à votre premier agent",
-            "weKeepEmailAddress": "Nous conservons votre adresse e-mail et l'adresse de votre espace de travail, rien d'autre. En continuant, vous acceptez nos",
             "sharedAgents": "Des agents IA partagés pour votre équipe.",
             "stepSignIn": "Connectez-vous avec Google",
             "stepSandboxWaiting": "Votre sandbox vous attend",
             "stepPasteCommand": "Collez une commande",
             "stepInstallApp": "Installez l'application",
             "signInDidntFinish": "Impossible de terminer cette connexion. Continuez plutôt avec Google ci-dessous.",
-            "stepSignInAnyWay": "Connectez-vous avec Google ou par e-mail",
-            "or": "ou"
+            "stepSignInAnyWay": "Connectez-vous avec Google ou par e-mail"
         },
         "useAuth": {
             "accountDeletionFailed": "La suppression du compte a échoué.",
@@ -1553,6 +1544,13 @@
             "follows": "Cet écran se connecte",
             "codeLabel": "Code à scanner avec votre téléphone pour vous connecter",
             "newCode": "Nouveau code"
+        },
+        "terms": {
+            "kept": "Nous conservons votre adresse e-mail et l'adresse de votre espace de travail, rien d'autre.",
+            "agree": "En continuant, vous acceptez nos {terms}, la {use} et la {privacy}.",
+            "terms": "Conditions",
+            "use": "Politique d'usage acceptable",
+            "privacy": "Politique de confidentialité"
         }
     },
     "browsers": {
@@ -11881,7 +11879,6 @@
             "continueInBrowser": "Continuez dans votre navigateur",
             "notNow": "Pas maintenant",
             "openBrowser": "Ouvrir le navigateur",
-            "or": "ou",
             "passkeyNotAdded": "La clé d'accès n'a pas été ajoutée.",
             "passkeySignInIncomplete": "La connexion par clé d'accès n'a pas abouti.",
             "recoveryCodeRefused": "Ce code de récupération n'a pas ouvert le sandbox.",
@@ -17101,7 +17098,8 @@
         "worthKnowing": "Bon à savoir",
         "needsALook": "Demande un coup d'œil",
         "harness": "Moteur",
-        "share": "Partager"
+        "share": "Partager",
+        "or": "ou"
     },
     "shell": {
         "skipToContent": "Aller au contenu principal",
@@ -18372,7 +18370,6 @@
             "tip": "Apporter",
             "title": "Apporter un projet",
             "privateRepository": "Dépôt privé ?",
-            "or": "ou",
             "uploadFiles": "Envoyer des fichiers",
             "dropTitle": "Glisser-déposer",
             "dropNote": "Déposez les fichiers n'importe où",

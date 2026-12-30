@@ -3,6 +3,7 @@
      them), pictures come straight from their hosts without a referrer, a video is its still with a play mark that opens
      the original, and media the author or source marked sensitive stays covered until asked. -->
 <script setup lang="ts">
+import { ui } from "@intentic/extension-ui/roles";
 import { Icon, ImageView, Modal } from "@intentic/extension-ui";
 import { computed, ref, shallowRef } from "vue";
 import { t } from "../i18n.js";
@@ -75,7 +76,7 @@ const press = (item: Media): void => {
                 :class="covered ? `blur-2xl` : ``"
             />
             <span v-if="item[`@type`] === `VideoObject` && !covered" class="absolute inset-0 flex items-center justify-center" aria-hidden="true">
-                <span class="flex size-12 items-center justify-center rounded-full bg-black/60 text-lg text-white shadow-md"><Icon name="play" /></span>
+                <span :class="ui.disc({ film: true, size: `2xl` })"><Icon name="play" /></span>
             </span>
             <span
                 v-if="item.caption !== undefined && !covered"

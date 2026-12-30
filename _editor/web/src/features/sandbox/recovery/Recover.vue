@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, ui } from "@intentic/ui";
+import { Button, Row, RowGroup, SandboxLogo, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onMounted } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
@@ -8,6 +8,8 @@ import { normalizeDaemonUrl } from "../../../lib/daemonUrl";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { rememberedAccount } from "../../../client/directory/deviceDirectory";
 import { NOTHING_TO_OPEN_PATH } from "../../../app/environments/nothingToOpen";
+import EntryHeadline from "../../auth/entry/EntryHeadline.vue";
+import EntryScreen from "../../auth/entry/EntryScreen.vue";
 import { liveRecoveryDeps } from "./recoveryDeps";
 import { type Candidate, useRecovery } from "./useRecovery";
 import { ADD_SANDBOX_HOME_PATH } from "../../../models/sandbox/addSandbox";
@@ -63,7 +65,6 @@ const toneOf = (candidate: Candidate): string => {
 };
 
 const hostOf = (daemonUrl: string): string => new URL(daemonUrl).host;
-const initialOf = (name: string): string => name.trim().slice(0, 1).toUpperCase();
 
 const open = async (): Promise<void> => {
     await router.push(`/`);
@@ -79,37 +80,25 @@ onMounted(async () => {
 </script>
 
 <template>
-    <main class="flex min-h-dvh items-center justify-center bg-canvas px-4 py-8 text-content">
-        <section class="flex w-full max-w-lg flex-col gap-5">
-            <header class="flex flex-col gap-1">
-                <h1 class="text-lg font-semibold">{{ t(`sandbox.recover.title`) }}</h1>
-                <p class="text-xs text-muted">{{ reset ? t(`sandbox.recover.recordsReset`) : t(`sandbox.recover.lostTrack`) }}</p>
-            </header>
+    <EntryScreen>
+        <EntryHeadline :beats="[t(`sandbox.recover.title`)]">{{ reset ? t(`sandbox.recover.recordsReset`) : t(`sandbox.recover.lostTrack`) }}</EntryHeadline>
 
-            <ul class="flex flex-col gap-2" :aria-busy="busy">
-                <li
-                    v-for="candidate in candidates"
-                    :key="candidate.entry.daemonUrl"
-                    class="flex items-center gap-3 rounded-md border border-line bg-card px-3 py-2"
-                >
-                    <img v-if="candidate.entry.image" :src="candidate.entry.image" alt="" class="h-8 w-8 shrink-0 rounded" />
-                    <span v-else class="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-subtle/10 text-xs font-semibold">{{
-                        initialOf(candidate.entry.name)
-                    }}</span>
-                    <div class="min-w-0 flex-1">
-                        <p class="truncate text-sm font-medium">{{ candidate.entry.name }}</p>
-                        <p class="truncate text-2xs text-muted">{{ hostOf(candidate.entry.daemonUrl) }}</p>
-                        <p class="text-2xs" :class="toneOf(candidate)">{{ statusOf(candidate) }}</p>
-                    </div>
+        <RowGroup class="mt-7 w-full" :aria-busy="busy">
+            <Row
+                v-for="candidate in candidates"
+                :key="candidate.entry.daemonUrl"
+                lead="face"
+                :title="candidate.entry.name"
+                :description="hostOf(candidate.entry.daemonUrl)"
+                indent
+            >
+                <template #lead="{ mark }">
+                    <SandboxLogo :image="candidate.entry.image" :name="candidate.entry.name" :size="mark" plated class="shrink-0 rounded-md" />
+                </template>
+                <template #control>
                     <Button
-                        :tier="recoverable
-                        >
-                        1
-                        ?
-                        `boring`
-                        :
-                        `accent`"
                         v-if="candidate.state.kind === `recoverable`"
+                        :tier="recoverable > 1 ? `boring` : `accent`"
                         :label="t(`sandbox.recover.reconnect`)"
                         size="small"
                         @click="reconnect(candidate.entry, candidate.state.sandboxId)"
@@ -130,22 +119,18 @@ onMounted(async () => {
                         {{ t(`sandbox.recover.forget`) }}
                     </button>
                     <Icon v-else-if="candidate.state.kind === `checking` || candidate.state.kind === `reconnecting`" name="spinner" spin class="text-muted" />
-                    <Icon v-else name="check-circle" class="text-success" />
-                </li>
-            </ul>
+                    <Icon v-else-if="candidate.state.kind === `reconnected`" name="check-circle" class="text-success" />
+                </template>
+                <template #below><p class="-mt-1 text-xs" :class="toneOf(candidate)">{{ statusOf(candidate) }}</p></template>
+            </Row>
+        </RowGroup>
 
-            <div class="flex flex-wrap items-center gap-2">
-                <Button tier="accent" v-if="recoverable > 1" :label="t(`sandbox.recover.reconnectAll`)" :disabled="busy" @click="reconnectAll" />
-                <Button
-                    v-if="reconnected > 0"
-                    :label="t(`sandbox.recover.openWorkspace`)"
-                    :tier="recoverable > 0 ? `boring` : `accent`"
-                    @click="open"
-                />
-                <Button v-if="checked && anyOffline" :label="t(`sandbox.recover.checkAgain`)" tier="boring" :disabled="busy" @click="check" />
-            </div>
+        <div class="mt-5 flex flex-wrap items-center justify-center gap-2">
+            <Button v-if="recoverable > 1" tier="accent" :label="t(`sandbox.recover.reconnectAll`)" :disabled="busy" @click="reconnectAll" />
+            <Button v-if="reconnected > 0" :label="t(`sandbox.recover.openWorkspace`)" :tier="recoverable > 0 ? `boring` : `accent`" @click="open" />
+            <Button v-if="checked && anyOffline" :label="t(`sandbox.recover.checkAgain`)" tier="boring" :disabled="busy" @click="check" />
+        </div>
 
-            <RouterLink :to="ADD_SANDBOX_HOME_PATH" :class="ui.textButton({ tone: `quiet` }, `self-start`)">{{ t(`sandbox.recover.setUpNew`) }}</RouterLink>
-        </section>
-    </main>
+        <RouterLink :to="ADD_SANDBOX_HOME_PATH" :class="ui.textButton({ tone: `quiet` }, `mt-4`)">{{ t(`sandbox.recover.setUpNew`) }}</RouterLink>
+    </EntryScreen>
 </template>

@@ -1437,28 +1437,19 @@
             "signInAgain": "Vuelve a iniciar sesión",
             "ledeNeeded": "Eso necesita tu cuenta.",
             "waitingTitle": "Termina en tu navegador",
-            "waitingLong": "¿Atascado? Usa el correo de abajo.",
-            "agree": "Al continuar aceptas nuestras {terms}, {use} y {privacy}.",
-            "acceptableUse": "Uso aceptable",
-            "privacy": "Privacidad"
+            "waitingLong": "¿Atascado? Usa el correo de abajo."
         },
         "login": {
-            "acceptableUsePolicy": "Política de uso aceptable",
-            "and": "y",
             "buildAgents": "Construye con agentes",
-            "privacyPolicy": "Política de privacidad",
-            "terms": "Condiciones",
             "threeStepsToFirst": "Tres pasos hasta tu primer agente",
             "twoStepsToFirst": "Dos pasos hasta tu primer agente",
-            "weKeepEmailAddress": "Guardamos tu dirección de correo y la dirección de tu espacio de trabajo, y nada más. Al continuar aceptas nuestras",
             "sharedAgents": "Agentes de IA compartidos para tu equipo.",
             "stepSignIn": "Inicia sesión con Google",
             "stepSandboxWaiting": "Tu sandbox te espera",
             "stepPasteCommand": "Pega un comando",
             "stepInstallApp": "Instala la app",
             "signInDidntFinish": "No se pudo completar ese inicio de sesión. Continúa con Google más abajo.",
-            "stepSignInAnyWay": "Inicia sesión con Google o con tu correo",
-            "or": "o"
+            "stepSignInAnyWay": "Inicia sesión con Google o con tu correo"
         },
         "useAuth": {
             "accountDeletionFailed": "No se pudo eliminar la cuenta.",
@@ -1553,6 +1544,13 @@
             "follows": "Esta pantalla inicia sesión",
             "codeLabel": "Código para escanear con el móvil e iniciar sesión",
             "newCode": "Código nuevo"
+        },
+        "terms": {
+            "kept": "Guardamos tu dirección de correo y la dirección de tu espacio de trabajo, y nada más.",
+            "agree": "Al continuar aceptas nuestras {terms}, la {use} y la {privacy}.",
+            "terms": "Condiciones",
+            "use": "Política de uso aceptable",
+            "privacy": "Política de privacidad"
         }
     },
     "browsers": {
@@ -11881,7 +11879,6 @@
             "continueInBrowser": "Continúa en tu navegador",
             "notNow": "Ahora no",
             "openBrowser": "Abrir navegador",
-            "or": "o",
             "passkeyNotAdded": "No se ha añadido la clave de acceso.",
             "passkeySignInIncomplete": "No se ha completado el inicio de sesión con clave de acceso.",
             "recoveryCodeRefused": "Ese código de recuperación no ha abierto el sandbox.",
@@ -17101,7 +17098,8 @@
         "worthKnowing": "Conviene saber",
         "needsALook": "Necesita revisión",
         "harness": "Motor",
-        "share": "Compartir"
+        "share": "Compartir",
+        "or": "o"
     },
     "shell": {
         "skipToContent": "Saltar al contenido principal",
@@ -18372,7 +18370,6 @@
             "tip": "Traer proyecto",
             "title": "Trae un proyecto",
             "privateRepository": "¿Repositorio privado?",
-            "or": "o",
             "uploadFiles": "Subir archivos",
             "dropTitle": "Arrastrar y soltar",
             "dropNote": "Suelta archivos en cualquier parte",

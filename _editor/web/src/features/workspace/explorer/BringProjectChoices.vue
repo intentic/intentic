@@ -2,7 +2,7 @@
      workspace and the "Bring a project in" dialog, so the choices read the same wherever they are asked. -->
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { type AgentRunChoice, Button, ui } from "@intentic/ui";
+import { type AgentRunChoice, Button, Divider, ui } from "@intentic/ui";
 import { useRouter } from "vue-router";
 import { useAudience } from "../../../app/useAudience";
 import { here, page } from "../../../lib/routes/links";
@@ -109,9 +109,7 @@ const connectHost = (): void => {
             </p>
         </form>
 
-        <p v-if="clones && asksAddress" class="flex items-center gap-3 text-2xs text-subtle" aria-hidden="true">
-            <span class="h-px flex-1 bg-line"></span>{{ t(`workspace.bringProject.or`) }}<span class="h-px flex-1 bg-line"></span>
-        </p>
+        <Divider v-if="clones && asksAddress" :word="t(`shared.or`)" />
 
         <!-- 2 and 3: the alternatives, side by side. Dropping files anywhere on the panel still works; this is its button. -->
         <div class="grid gap-2" :class="uploads ? `grid-cols-2` : ``">

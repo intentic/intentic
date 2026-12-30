@@ -51,7 +51,7 @@ const open = (entry: RunEntry): void => {
                     :is="entry.newest.conversationId ? `button` : `div`"
                     :type="entry.newest.conversationId ? `button` : undefined"
                     class="group/item relative flex w-full items-start gap-3 rounded-md px-2 py-1.5 text-left"
-                    :class="entry.newest.conversationId ? `cursor-pointer hover:bg-content/5` : ``"
+                    :class="entry.newest.conversationId ? `cursor-pointer hover:bg-overlay` : ``"
                     :aria-label="entry.newest.conversationId ? t(`automationRow.openTranscriptRun`, { at: formatDateTime(entry.newest.at) }) : undefined"
                     @click="open(entry)"
                 >

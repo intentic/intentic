@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AnchoredOverlay, Button, formatCount, iconForEntry, type Side } from "@intentic/ui";
+import { AnchoredOverlay, Button, Divider, formatCount, iconForEntry, type Side } from "@intentic/ui";
 import { formatBytes } from "@intentic/ui/format";
 import { extensionOf } from "@intentic/ui/file-format";
 import { type ComponentPublicInstance, computed, onBeforeUnmount, ref, useTemplateRef } from "vue";
@@ -228,11 +228,7 @@ onBeforeUnmount(() => clearTimeout(timer));
                     <template v-else>
                         <pre class="font-mono text-2xs leading-relaxed whitespace-pre text-muted">{{ look?.head }}</pre>
                         <!-- Never a bare gap: the reader has to know the two halves aren't continuous. -->
-                        <p v-if="omitted > 0" class="my-2 flex items-center gap-2 text-2xs whitespace-nowrap text-subtle">
-                            <span class="h-px flex-1 bg-line"></span>
-                            {{ formatBytes(omitted) }} {{ t(`chat.chatFileChip.notShown`) }}
-                            <span class="h-px flex-1 bg-line"></span>
-                        </p>
+                        <Divider v-if="omitted > 0" class="my-2 whitespace-nowrap" :word="`${formatBytes(omitted)} ${t(`chat.chatFileChip.notShown`)}`" />
                         <pre v-if="look?.tail" class="font-mono text-2xs leading-relaxed whitespace-pre text-muted">{{ look.tail }}</pre>
                     </template>
                 </div>

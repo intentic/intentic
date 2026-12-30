@@ -15,6 +15,7 @@ import {
     SegmentedControl,
     StatusBadge,
     timeAgo,
+    ui,
     vAction,
 } from "@intentic/extension-ui";
 import type { GitActionResult, GitCommit } from "@intentic/sandbox-contract/schemas/git/git-history";
@@ -738,7 +739,7 @@ const runPending = (): Promise<void> => {
                                     {{ commit.sha }}
                                     <button
                                         type="button"
-                                        class="text-subtle hover:text-content"
+                                        :class="ui.iconButton({ size: `xs` })"
                                         @click="copy(commit.sha)"
                                         v-tooltip.top="t(`gitHistoryTab.copySha`)"
                                     >

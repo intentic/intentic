@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { S2sSentBy, S2sThreadMessage } from "@intentic/sandbox-contract/schemas/s2s";
-import { Avatar, Await, Button, DropZone, toneFill, useBackDismiss, useDevice } from "@intentic/ui";
+import { Avatar, Await, Button, Divider, DropZone, toneFill, useBackDismiss, useDevice } from "@intentic/ui";
 import { formatDayHeading } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useTemplateRef, watch } from "vue";
@@ -270,14 +270,10 @@ const sent = (): void => {
                             <template v-for="entry in entries" :key="entry.key">
                                 <h3 v-if="entry.kind === `day`" class="pt-6 pb-1 text-center text-2xs font-medium text-subtle first-letter:uppercase" :data-day="entry.day">{{ formatDayHeading(entry.day) }}</h3>
                                 <!-- Another thread takes over: its subject, or, back in one without, a line alone. -->
-                                <p v-else-if="entry.kind === `topic`" class="mt-6 flex items-center gap-3 text-xs" role="separator" :aria-label="entry.subject ?? t(`sandbox.messages.chat.noTopic`)" data-topic>
-                                    <span v-if="entry.subject" class="max-w-[80%] truncate font-semibold text-content">{{ entry.subject }}</span>
-                                    <span class="h-px flex-1 bg-line-subtle" />
-                                </p>
-                                <p v-else-if="entry.kind === `unread`" class="mt-5 flex items-center gap-3 text-2xs font-semibold text-link" role="separator" data-unread>
-                                    <span class="h-px flex-1 bg-primary-500/40" />
-                                    {{ t(`sandbox.messages.chat.unread`) }}
-                                </p>
+                                <Divider v-else-if="entry.kind === `topic`" at="start" class="mt-6" role="separator" :aria-label="entry.subject ?? t(`sandbox.messages.chat.noTopic`)" data-topic>
+                                    <span v-if="entry.subject" class="max-w-[80%] truncate text-xs font-semibold text-content">{{ entry.subject }}</span>
+                                </Divider>
+                                <Divider v-else-if="entry.kind === `unread`" at="end" tone="accent" class="mt-5" role="separator" data-unread :word="t(`sandbox.messages.chat.unread`)" />
                                 <TaskCard v-else-if="entry.kind === `task`" :task="entry.task" :manages="canShip" class="mt-5 @md:ml-10" />
                                 <CallLogLine v-else-if="entry.kind === `call`" :entry="entry" :partner="partner" class="mt-5" />
                                 <ChatMessage

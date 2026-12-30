@@ -1,6 +1,6 @@
 <!-- The agents waiting for a password: who asks, for which place and why, the password that fits, and the person's answer. -->
 <script setup lang="ts">
-import { Button, Icon, messageOr, Notice, ui } from "@intentic/extension-ui";
+import { Button, ChoiceRows, Icon, messageOr, Notice, ui } from "@intentic/extension-ui";
 import { timeAgo } from "@intentic/extension-ui/format";
 import type { KeyringNeedAnswer } from "@intentic/sandbox-contract/schemas/keyring";
 import { computed, reactive, ref } from "vue";
@@ -83,20 +83,16 @@ const answers = computed<readonly { readonly how: KeyringNeedAnswer; readonly la
 
             <Notice v-if="errors.get(request.id)" tone="danger" size="sm" @dismiss="errors.delete(request.id)">{{ errors.get(request.id) }}</Notice>
 
-            <fieldset v-if="request.matches.length > 1" class="flex flex-col gap-1">
-                <legend class="mb-1 text-2xs text-subtle">{{ t(`app.requests.use`) }}</legend>
-                <label v-for="name in request.matches" :key="name" class="flex cursor-pointer items-center gap-2 text-sm text-content">
-                    <input
-                        type="radio"
-                        :name="`need-${request.id}`"
-                        :value="name"
-                        :checked="(picked.get(request.id) ?? request.matches[0]) === name"
-                        @change="picked.set(request.id, name)"
-                    />
-                    {{ titleOf(name) }}
-                    <span v-if="usernameOf(name)" class="text-xs text-muted">{{ usernameOf(name) }}</span>
-                </label>
-            </fieldset>
+            <div v-if="request.matches.length > 1" class="flex flex-col gap-1">
+                <p :id="`need-${request.id}`" class="text-2xs text-subtle">{{ t(`app.requests.use`) }}</p>
+                <ChoiceRows
+                    across="never"
+                    :labelled-by="`need-${request.id}`"
+                    :options="request.matches.map((name) => ({ value: name, title: titleOf(name), note: usernameOf(name) }))"
+                    :model-value="picked.get(request.id) ?? request.matches[0]"
+                    @update:model-value="(name) => name !== undefined && picked.set(request.id, name)"
+                />
+            </div>
             <p v-else-if="request.matches.length === 1" class="text-xs text-muted">
                 {{ t(`app.requests.use`) }} <span class="font-medium text-content">{{ titleOf(request.matches[0] ?? ``) }}</span>
                 <template v-if="usernameOf(request.matches[0] ?? ``)"> · {{ usernameOf(request.matches[0] ?? ``) }}</template>

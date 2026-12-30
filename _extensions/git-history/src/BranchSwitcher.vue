@@ -192,7 +192,7 @@ const confirmDelete = async (name: string): Promise<void> => {
                                         : t(`branchSwitcher.delete`, { name: branch.name })
                                 }}
                             </span>
-                            <button type="button" class="text-2xs text-muted hover:text-content" @click="armedDelete = undefined">
+                            <button type="button" :class="ui.textButton({ tone: `quiet`, size: `xs` })" @click="armedDelete = undefined">
                                 {{ t(`branchSwitcher.cancel`) }}
                             </button>
                             <Button tier="accent" size="small" tone="danger" :disabled="busy" @click="() => confirmDelete(branch.name)">
@@ -207,7 +207,7 @@ const confirmDelete = async (name: string): Promise<void> => {
                     <button
                         v-if="!creating"
                         type="button"
-                        class="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs text-muted transition-colors hover:bg-overlay hover:text-content"
+                        :class="ui.menuRow({ tone: `muted` })"
                         @click="creating = true"
                     >
                         <Icon name="plus" class="text-2xs" />

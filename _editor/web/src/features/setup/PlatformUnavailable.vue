@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { Button, ui } from "@intentic/ui";
+import { Button } from "@intentic/ui";
 import { onUnmounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useT } from "@intentic/ui/i18n";
 import { usePoll } from "@intentic/ui/async";
 import { platformRetry } from "../../client/auth/platformRetry";
+import EntryHeadline from "../auth/entry/EntryHeadline.vue";
+import EntryScreen from "../auth/entry/EntryScreen.vue";
 import DirectSandboxes from "../sandbox/recovery/DirectSandboxes.vue";
 import { normalizeDaemonUrl } from "../../lib/daemonUrl";
 import { toTop } from "../../lib/routes/links";
@@ -51,22 +53,14 @@ onUnmounted(() => {
 </script>
 
 <template>
-    <main class="flex min-h-dvh items-center justify-center bg-canvas px-4 text-content">
-        <section class="flex w-full max-w-sm flex-col items-center gap-4 text-center">
-            <span :class="ui.disc({ size: `2xl`, tone: `warning` })">
-                <Icon name="cloud" />
-            </span>
-            <div>
-                <h1 class="text-lg font-semibold">{{ t(`setup.platformUnavailable.intenticIsntReachable`) }}</h1>
-                <p class="mt-1 text-xs text-muted">{{ t(`setup.platformUnavailable.signInNotChanged`) }}</p>
-            </div>
-            <div class="flex flex-wrap justify-center gap-2">
-                <Button :label="t(`ui.action.tryAgain`)" tier="accent" @click="retry" />
-                <Button v-if="thisComputer" :label="t(`setup.platformUnavailable.useThisComputer`)" tier="boring" @click="openThisComputersSandboxes" />
-            </div>
-            <p v-if="thisComputer" class="-mt-2 text-2xs text-subtle">{{ t(`setup.platformUnavailable.thisComputerNote`) }}</p>
-            <!-- What still works: the sandboxes themselves, opened without intentic. -->
-            <DirectSandboxes :focus-url="focusUrl" />
-        </section>
-    </main>
+    <EntryScreen>
+        <EntryHeadline :beats="[t(`setup.platformUnavailable.intenticIsntReachable`)]">{{ t(`setup.platformUnavailable.signInNotChanged`) }}</EntryHeadline>
+        <div class="mt-7 flex flex-wrap justify-center gap-2">
+            <Button :label="t(`ui.action.tryAgain`)" tier="accent" @click="retry" />
+            <Button v-if="thisComputer" :label="t(`setup.platformUnavailable.useThisComputer`)" tier="boring" @click="openThisComputersSandboxes" />
+        </div>
+        <p v-if="thisComputer" class="mt-2 text-xs text-subtle">{{ t(`setup.platformUnavailable.thisComputerNote`) }}</p>
+        <!-- What still works: the sandboxes themselves, opened without intentic. -->
+        <DirectSandboxes class="mt-8" :focus-url="focusUrl" />
+    </EntryScreen>
 </template>

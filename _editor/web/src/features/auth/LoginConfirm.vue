@@ -3,7 +3,7 @@
 import { Button, Card, Notice, type NoticeModel } from "@intentic/ui";
 import { noticeFrom, noticeOf } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { z } from "zod";
 import { track } from "../../app/analytics";
@@ -13,7 +13,9 @@ import { toTop } from "../../lib/routes/links";
 import { returnPath } from "../../lib/routes/signIn";
 import { failureReason } from "./emailCodeEvents";
 import EmailCodeSignIn from "./EmailCodeSignIn.vue";
+import EntryHeadline from "./entry/EntryHeadline.vue";
 import EntryScreen from "./entry/EntryScreen.vue";
+import EntryTerms from "./entry/EntryTerms.vue";
 
 // THE MAIL'S LINK, `/login/confirm?email=…&code=…[&returnTo=…]`, `returnTo` being where the code was asked for (the
 // platform writes it only when `returnPath` passes it, and it is read here by the same rule before anything goes there). It never signs in on load: mail scanners fetch every
@@ -44,6 +46,8 @@ const complete = email !== undefined && plausibleAddress(email) && code?.length 
 
 const state = ref<`ready` | `signing-in` | `refused` | `done`>(`ready`);
 const notice = ref<NoticeModel>();
+// Whether the page still has its question to put: a broken link has none, and a spent one asks for a code instead.
+const asking = computed(() => complete && state.value !== `refused`);
 
 // The router keeps the address it navigated to in the history entry's own state (`current`), so that copy is cleared
 // with the bar's: a code left there would ride the tab's history after the page is gone.
@@ -85,7 +89,15 @@ const brokenNotice = noticeOf(t(`auth.loginConfirm.linkIncomplete`), { tone: `wa
 
 <template>
     <EntryScreen>
-        <Card class="flex w-full flex-col p-6">
+        <EntryHeadline v-if="asking" :beats="[t(`auth.loginConfirm.title`)]">
+            <i18n-t keypath="auth.loginConfirm.signInAs" scope="global">
+                <template #email
+                    ><span class="font-semibold text-content wrap-anywhere">{{ email }}</span></template
+                >
+            </i18n-t>
+        </EntryHeadline>
+
+        <Card class="flex w-full flex-col p-6" :class="{ 'mt-7': asking }">
             <!-- A link with a part missing: the sign-in page is where a code can be asked for again. -->
             <template v-if="!complete">
                 <Notice :of="brokenNotice" class="text-left" />
@@ -99,34 +111,20 @@ const brokenNotice = noticeOf(t(`auth.loginConfirm.linkIncomplete`), { tone: `wa
             </template>
 
             <template v-else>
-                <h1 class="text-xl font-semibold tracking-tight text-content">{{ t(`auth.loginConfirm.title`) }}</h1>
-                <i18n-t keypath="auth.loginConfirm.signInAs" tag="p" class="mt-2 text-balance text-base text-muted" scope="global">
-                    <template #email
-                        ><span class="font-semibold text-content wrap-anywhere">{{ email }}</span></template
-                    >
-                </i18n-t>
                 <div role="status">
-                    <Notice v-if="notice" :of="notice" class="mt-4 text-left" />
+                    <Notice v-if="notice" :of="notice" class="mb-4 text-left" />
                 </div>
                 <Button
                     tier="accent"
                     :label="t(`auth.loginConfirm.confirm`)"
-                    class="mt-5 w-full justify-center"
+                    class="w-full justify-center"
                     :loading="state === `signing-in` || state === `done`"
                     @click="confirm"
                 >
                     <template #icon><Icon name="sign-in" /></template>
                 </Button>
-                <!-- The first sign-in makes the account, so the terms stand here as they did where the code was asked for. -->
-                <p class="mt-5 text-pretty text-xs text-subtle [&_a]:underline [&_a:hover]:text-content">
-                    {{ t(`auth.login.weKeepEmailAddress`) }}
-                    <a href="https://intentic.dev/terms/" target="_blank" rel="noopener noreferrer">{{ t(`auth.login.terms`) }}</a
-                    >, <a href="https://intentic.dev/acceptable-use/" target="_blank" rel="noopener noreferrer">{{ t(`auth.login.acceptableUsePolicy`) }}</a>
-                    {{ t(`auth.login.and`) }}
-                    <a href="https://intentic.dev/privacy/" target="_blank" rel="noopener noreferrer">{{ t(`auth.login.privacyPolicy`) }}</a
-                    >.
-                </p>
-                <p class="mt-3 text-xs text-subtle">{{ t(`auth.loginConfirm.notYou`) }}</p>
+                <EntryTerms class="mt-5" />
+                <p class="mt-3 text-xs text-balance text-subtle">{{ t(`auth.loginConfirm.notYou`) }}</p>
             </template>
         </Card>
     </EntryScreen>

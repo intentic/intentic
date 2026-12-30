@@ -46,12 +46,12 @@ const t = useT();
                         <span class="text-muted">{{ sender.name }}</span>
                     </template>
                     <template #intentic>
-                        <a :href="PLATFORM_SITE_ORIGIN" target="_blank" rel="noopener" class="text-link hover:underline">Intentic</a>
+                        <a :href="PLATFORM_SITE_ORIGIN" target="_blank" rel="noopener" :class="ui.textButton({ inline: true })">Intentic</a>
                     </template>
                 </i18n-t>
                 <i18n-t v-else keypath="viewer.bar.sharedVia" scope="global">
                     <template #intentic>
-                        <a :href="PLATFORM_SITE_ORIGIN" target="_blank" rel="noopener" class="text-link hover:underline">Intentic</a>
+                        <a :href="PLATFORM_SITE_ORIGIN" target="_blank" rel="noopener" :class="ui.textButton({ inline: true })">Intentic</a>
                     </template>
                 </i18n-t>
             </p>

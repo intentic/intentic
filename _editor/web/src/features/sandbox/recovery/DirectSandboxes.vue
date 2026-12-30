@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Notice, type NoticeModel } from "@intentic/ui";
+import { Button, Notice, type NoticeModel, Row, RowGroup, SandboxLogo } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onMounted, ref } from "vue";
@@ -59,7 +59,6 @@ const statusOf = (entry: RememberedSandbox): string => {
 
 const placeOf = (entry: RememberedSandbox): string =>
     entry.daemonUrl === props.focusUrl ? t(`sandbox.directSandboxes.linked`) : new URL(entry.daemonUrl).host;
-const initialOf = (name: string): string => name.trim().slice(0, 1).toUpperCase();
 
 onMounted(async () => {
     await Promise.all(
@@ -136,22 +135,18 @@ const withPasskey = async (entry: RememberedSandbox): Promise<void> => {
 </script>
 
 <template>
-    <section v-if="entries.length > 0" class="flex w-full max-w-sm flex-col gap-3 text-left">
-        <div>
-            <h2 class="text-sm font-semibold">{{ t(`sandbox.directSandboxes.title`) }}</h2>
-            <p class="mt-1 text-xs text-muted">{{ t(`sandbox.directSandboxes.detail`) }}</p>
-        </div>
-        <ul class="flex flex-col gap-2">
-            <li v-for="entry in entries" :key="entry.daemonUrl" class="flex flex-col gap-2 rounded-md border border-line bg-card px-3 py-2">
-                <div class="flex items-center gap-3">
-                    <img v-if="entry.image" :src="entry.image" alt="" class="h-7 w-7 shrink-0 rounded" />
-                    <span v-else class="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-subtle/10 text-xs font-semibold">{{
-                        initialOf(entry.name)
-                    }}</span>
-                    <div class="min-w-0 flex-1">
-                        <p class="truncate text-sm font-medium">{{ entry.name }}</p>
-                        <p class="truncate text-2xs text-muted">{{ placeOf(entry) }} · {{ statusOf(entry) }}</p>
-                    </div>
+    <section v-if="entries.length > 0" class="flex w-full flex-col gap-3 text-left">
+        <RowGroup :label="t(`sandbox.directSandboxes.title`)">
+            <Row
+                v-for="entry in entries"
+                :key="entry.daemonUrl"
+                lead="face"
+                :title="entry.name"
+                :description="`${placeOf(entry)} · ${statusOf(entry)}`"
+                indent
+            >
+                <template #lead="{ mark }"><SandboxLogo :image="entry.image" :name="entry.name" :size="mark" plated class="shrink-0 rounded-md" /></template>
+                <template #control>
                     <Button
                         :label="t(`sandbox.directSandboxes.open`)"
                         size="small"
@@ -160,41 +155,44 @@ const withPasskey = async (entry: RememberedSandbox): Promise<void> => {
                         :disabled="opening !== undefined"
                         @click="open(entry)"
                     />
-                </div>
-                <div v-if="heldSession(entry.id)" class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <Button :label="t(`sandbox.directSandboxes.openOwnCopy`)" size="small" tier="boring" @click="openOwnCopy(entry)" />
-                    <span class="text-2xs text-subtle">{{ t(`sandbox.directSandboxes.ownCopyNote`) }}</span>
-                </div>
-            </li>
-        </ul>
-        <!-- No account on this device: how to say who is opening it. -->
-        <div v-if="choosing" class="flex flex-col gap-2 rounded-md border border-line bg-card px-3 py-3">
-            <p class="text-xs text-muted">{{ t(`sandbox.directSandboxes.whoIsOpening`, { name: choosing.name }) }}</p>
-            <div class="flex flex-wrap gap-2">
-                <Button
-                    :label="t(`auth.words.continueGoogle`)"
-                    size="small"
-                    tier="boring"
-                    :disabled="opening !== undefined"
-                    :loading="opening === choosing.daemonUrl"
-                    @click="withGoogle(choosing)"
-                >
-                    <template #icon><Icon name="google" /></template>
-                </Button>
-                <Button
-                    v-if="passkeysWork"
-                    :label="t(`sandbox.signInWall.usePasskey2`)"
-                    size="small"
-                    tier="boring"
-                    :disabled="opening !== undefined"
-                    @click="withPasskey(choosing)"
-                >
-                    <template #icon><Icon name="key" /></template>
-                </Button>
-            </div>
-            <p v-if="passkeysWork" class="text-2xs text-subtle">{{ t(`sandbox.directSandboxes.passkeyNote`) }}</p>
-            <Notice v-if="passkeyNotice" :of="passkeyNotice" />
-        </div>
-        <p v-if="declined" class="text-xs text-warning">{{ t(`sandbox.directSandboxes.signInToOpen`) }}</p>
+                </template>
+                <template v-if="heldSession(entry.id) || choosing?.daemonUrl === entry.daemonUrl" #below>
+                    <div v-if="heldSession(entry.id)" class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <Button :label="t(`sandbox.directSandboxes.openOwnCopy`)" size="small" tier="boring" @click="openOwnCopy(entry)" />
+                        <span class="text-2xs text-subtle">{{ t(`sandbox.directSandboxes.ownCopyNote`) }}</span>
+                    </div>
+                    <!-- No account on this device: how to say who is opening it. -->
+                    <div v-if="choosing?.daemonUrl === entry.daemonUrl" class="flex flex-col gap-2">
+                        <p class="text-xs text-muted">{{ t(`sandbox.directSandboxes.whoIsOpening`, { name: entry.name }) }}</p>
+                        <div class="flex flex-wrap gap-2">
+                            <Button
+                                :label="t(`auth.words.continueGoogle`)"
+                                size="small"
+                                tier="boring"
+                                :disabled="opening !== undefined"
+                                :loading="opening === entry.daemonUrl"
+                                @click="withGoogle(entry)"
+                            >
+                                <template #icon><Icon name="google" /></template>
+                            </Button>
+                            <Button
+                                v-if="passkeysWork"
+                                :label="t(`sandbox.signInWall.usePasskey2`)"
+                                size="small"
+                                tier="boring"
+                                :disabled="opening !== undefined"
+                                @click="withPasskey(entry)"
+                            >
+                                <template #icon><Icon name="key" /></template>
+                            </Button>
+                        </div>
+                        <p v-if="passkeysWork" class="text-2xs text-subtle">{{ t(`sandbox.directSandboxes.passkeyNote`) }}</p>
+                        <Notice v-if="passkeyNotice" :of="passkeyNotice" />
+                    </div>
+                </template>
+            </Row>
+        </RowGroup>
+        <Notice v-if="declined" tone="warning">{{ t(`sandbox.directSandboxes.signInToOpen`) }}</Notice>
+        <p class="text-center text-xs text-balance text-subtle">{{ t(`sandbox.directSandboxes.detail`) }}</p>
     </section>
 </template>

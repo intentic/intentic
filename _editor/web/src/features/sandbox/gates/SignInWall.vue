@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import type { DaemonSession } from "@intentic/sandbox-contract/schemas/system";
-import { Avatar, Button, Notice, type NoticeModel, SandboxLogo, ui, useTheme, vAction } from "@intentic/ui";
+import { Avatar, Button, Divider, Modal, Notice, type NoticeModel, SandboxLogo, ui, useTheme, vAction } from "@intentic/ui";
 import { noticeFrom, noticeOf } from "@intentic/ui/async";
-import FocusTrap from "primevue/focustrap";
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, ref, shallowRef, useId, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useAuth } from "../../../client/auth/useAuth";
 import { useBrowserHandoff } from "../../auth/browserHandoff";
+import EntryTrail from "../../auth/entry/EntryTrail.vue";
 import PhoneSignIn from "../../auth/phone/PhoneSignIn.vue";
 import { onOsScreen } from "../../../app/environments/osScreen";
 import { useGoogleIdentity } from "../../../client/auth/useGoogleIdentity";
@@ -49,16 +49,22 @@ const osScreen = onOsScreen();
 // Decided once: WebAuthn is a property of the window, and the desktop shells' webviews may lack it.
 const passkeysWork = browserSupportsPasskeys();
 
-const stepUp = computed(() => (prompt.value?.kind === `step-up` ? prompt.value : undefined));
-const choose = computed(() => (prompt.value?.kind === `choose` ? prompt.value : undefined));
+// An account with no Google sign-in never has Google's gate raised: the prompt alone is what puts this wall up.
+const visible = computed(() => needsSignIn.value || prompt.value?.kind === `step-up` || prompt.value?.withoutGoogle === true);
+// The prompt the card is drawn from, which outlives its answer by the moment the card takes to leave.
+const asked = shallowRef(prompt.value);
+watch([prompt, visible], () => {
+    if (visible.value) {
+        asked.value = prompt.value;
+    }
+});
+const stepUp = computed(() => (asked.value?.kind === `step-up` ? asked.value : undefined));
+const choose = computed(() => (asked.value?.kind === `choose` ? asked.value : undefined));
 const passkeyOffered = computed(() => choose.value?.passkey === true && passkeysWork);
 // The account's email road on this sandbox, when it has one (sandboxSession.ts emailRoadFor).
 const emailRoad = computed(() => choose.value?.email);
-// An account with no Google sign-in: no Google surface at all, and the prompt alone is what raises this wall.
+// An account with no Google sign-in is shown no Google surface at all.
 const withoutGoogle = computed(() => choose.value?.withoutGoogle === true);
-const visible = computed(() => needsSignIn.value || stepUp.value !== undefined || withoutGoogle.value);
-// Tab stays inside the gate while it is up, as it does in every <Modal>.
-const vFocustrap = FocusTrap;
 // Only the owner holds recovery codes; the platform's own roster says who the reader is before any session exists.
 const isOwner = computed(() => sandbox.active.value?.tier === `owner`);
 
@@ -66,7 +72,7 @@ const isOwner = computed(() => sandbox.active.value?.tier === `owner`);
 // prompt, as a refused proof's retry or a setup's attach does) the open one. Undefined for an address the platform
 // does not list, which the card then calls "your sandbox".
 const opening = computed(() => {
-    const current = prompt.value;
+    const current = asked.value;
     if (current === undefined) {
         return sandbox.active.value;
     }
@@ -74,7 +80,7 @@ const opening = computed(() => {
     return id === undefined ? undefined : (sandbox.sandboxes.value.find((row) => row.id === id) ?? (sandbox.active.value?.id === id ? sandbox.active.value : undefined));
 });
 const heading = computed(() => opening.value?.name ?? t(`sandbox.signInWall.signInToReach`));
-// The heading is a name alone; a screen reader hears what the dialog asks.
+const nameId = useId();
 const dialogName = computed(() => (opening.value === undefined ? heading.value : t(`sandbox.signInWall.signInTo`, { name: opening.value.name })));
 
 const busy = ref(false);
@@ -272,47 +278,28 @@ const backToSetup = async (): Promise<void> => {
 </script>
 
 <template>
-    <!-- A dialog drawn by hand, because it owns a centred sign-in layout and its tests read it where it mounts: the
-         same scrim and box as every <Modal> (dialog.css), the same semantics, a trapped Tab, and Esc for "Not now"
-         wherever that is the way out (never for Back to setup, which leaves the page). Over every <Modal>, on the tier
-         SignInDialog.vue takes: the press that raised it is often a dialog's own, and that dialog cannot be put away
-         while its press is out. (2026-12-16) At z-50 it stood behind PrimeVue's masks (1101 and up): New sandbox's
-         Connect in the desktop app waited on a sign-in nobody could see or press, and the whole window was stuck. Esc
-         stops here, so a dialog under it is not closed along with it. -->
-    <div
-        v-if="visible"
-        class="ui-scrim fixed inset-0 z-[1150] flex items-center justify-center p-6"
-        data-testid="sign-in-wall"
-        @keydown.esc.stop="working || !isOwner ? notNow() : undefined"
+    <!-- The kit's dialog around a layout of its own: the card opens on who is opening what, not on a title. Often raised by a
+         press in another dialog, which cannot be put away while that press is out, so it lies over it (the newest dialog
+         does) and Esc is its alone. Esc and a press beside it are "Not now", wherever that is the way out: never for Back to
+         setup, which leaves the page, nor while the sign-in is in the browser. -->
+    <Modal
+        :open="visible"
+        size="sm"
+        :chrome="false"
+        :scroll="false"
+        :labelled-by="nameId"
+        :dismissable="(working || !isOwner) && !waitingInBrowser"
+        @update:open="notNow"
     >
-        <div
-            v-focustrap
-            class="ui-dialog-surface relative w-full max-w-sm overflow-hidden px-6 pb-5 pt-8"
-            role="dialog"
-            aria-modal="true"
-            :aria-label="dialogName"
-        >
-            <div class="relative flex flex-col items-center text-center">
+        <div class="max-h-[calc(100dvh-2rem)] overflow-y-auto px-6 pt-8 pb-5" data-testid="sign-in-wall">
+            <!-- The heading is a name alone; a screen reader hears what the dialog asks. -->
+            <span :id="nameId" class="sr-only">{{ dialogName }}</span>
+            <div class="flex flex-col items-center text-center">
                 <!-- Who is opening what, and the state between them: you, a lock (or a key, or the browser), the sandbox. -->
-                <div class="flex items-center" aria-hidden="true" data-testid="sign-in-emblem">
-                    <template v-if="user">
-                        <Avatar :size="44" :src="user.image" :name="user.name" />
-                        <span class="w-5 border-t-2 border-dotted border-line-strong"></span>
-                    </template>
-                    <span
-                        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-line bg-card text-muted shadow-sm"
-                        :class="waitingInBrowser ? `motion-safe:animate-pulse` : ``"
-                    >
-                        <Icon :name="glyph" class="text-sm" />
-                    </span>
-                    <span class="w-5 border-t-2 border-dotted border-line-strong"></span>
-                    <span
-                        class="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl"
-                        :class="opening?.image ? `border border-line bg-card` : `bg-overlay`"
-                    >
-                        <SandboxLogo :size="44" :image="opening?.image ?? null" :name="opening?.name" />
-                    </span>
-                </div>
+                <EntryTrail :glyph="glyph" :live="waitingInBrowser" data-testid="sign-in-emblem">
+                    <template v-if="user" #from><Avatar :size="44" :src="user.image" :name="user.name" /></template>
+                    <template #to><SandboxLogo :size="44" :image="opening?.image ?? null" :name="opening?.name" /></template>
+                </EntryTrail>
 
                 <h2 class="mt-5 break-words text-lg font-semibold leading-snug text-content">{{ heading }}</h2>
                 <p v-if="user?.email" class="break-all text-sm text-muted">{{ user.email }}</p>
@@ -377,14 +364,9 @@ const backToSetup = async (): Promise<void> => {
                             </Button>
                             <!-- `color-scheme: light` matches Google's button iframe so the browser paints no opaque canvas behind it. -->
                             <div v-else ref="btn" class="flex justify-center" style="color-scheme: light"></div>
-                            <p
-                                v-if="!desktop && googleDidntLoad"
-                                class="rounded-md bg-overlay px-3 py-2 text-left text-xs leading-snug text-muted"
-                                role="note"
-                                data-testid="google-didnt-load"
-                            >
+                            <Notice v-if="!desktop && googleDidntLoad" size="xs" class="text-left" data-testid="google-didnt-load">
                                 {{ t(`sandbox.signInWall.googleDidntLoad`) }}
-                            </p>
+                            </Notice>
                         </template>
                         <!-- Intentic OS's screen: Google on the reader's phone, which this wall follows. -->
                         <PhoneSignIn v-else-if="primary === `phone`" :destination="router.currentRoute.value.fullPath" />
@@ -399,14 +381,10 @@ const backToSetup = async (): Promise<void> => {
                             <span>{{ t(`sandbox.signInWall.continue`) }}</span>
                             <Icon name="arrow-right" />
                         </Button>
-                        <p v-if="outdatedNote" class="rounded-md bg-overlay px-3 py-2 text-left text-xs leading-snug text-muted" role="note">
-                            {{ outdatedNote }}
-                        </p>
+                        <Notice v-if="outdatedNote" size="xs" class="text-left">{{ outdatedNote }}</Notice>
 
                         <template v-if="emailAlternative || passkeyAlternative">
-                            <div v-if="primary" class="flex items-center gap-3 text-2xs text-subtle" aria-hidden="true">
-                                <span class="h-px flex-1 bg-line"></span>{{ t(`sandbox.signInWall.or`) }}<span class="h-px flex-1 bg-line"></span>
-                            </div>
+                            <Divider v-if="primary" :word="t(`shared.or`)" />
                             <div class="flex gap-2">
                                 <Button
                                     v-if="passkeyAlternative"
@@ -454,5 +432,5 @@ const backToSetup = async (): Promise<void> => {
                 </div>
             </div>
         </div>
-    </div>
+    </Modal>
 </template>

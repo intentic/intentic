@@ -65,7 +65,7 @@ class SignInView(private val activity: ComponentActivity, private val browser: B
     private val inBrowser = ui.button(activity.getString(R.string.sandbox_sign_in_wall_continue_in_browser), Ui.Tier.QUIET) { openBrowser() }
     private val ways = ui.column(
         google,
-        ui.spaced(ui.text(activity.getString(R.string.auth_login_or), Ui.Type.META, R.color.subtle).apply { gravity = Gravity.CENTER }, top = 16, bottom = 16),
+        ui.spaced(ui.text(activity.getString(R.string.shared_or), Ui.Type.META, R.color.subtle).apply { gravity = Gravity.CENTER }, top = 16, bottom = 16),
         email.ask,
         ui.spaced(inBrowser, top = 16),
     )
@@ -214,16 +214,16 @@ class SignInView(private val activity: ComponentActivity, private val browser: B
         }
     }
 
-    // The agreement a press here makes, in the web dialog's one line (SignInDialog.vue), its three pages behind their names.
+    // The agreement a press here makes, in the web's own line (EntryTerms.vue), its three pages behind their names.
     private fun agreement(): View {
         val pages = listOf(
-            R.string.auth_login_terms to "terms",
-            R.string.auth_sign_in_dialog_acceptable_use to "acceptable-use",
-            R.string.auth_sign_in_dialog_privacy to "privacy",
+            R.string.auth_terms_terms to "terms",
+            R.string.auth_terms_use to "acceptable-use",
+            R.string.auth_terms_privacy to "privacy",
         )
         val line = SpannableStringBuilder()
         var from = 0
-        val pattern = activity.getString(R.string.auth_sign_in_dialog_agree)
+        val pattern = activity.getString(R.string.auth_terms_agree)
         for (place in Regex("%(\\d)\\\$s").findAll(pattern)) {
             line.append(pattern, from, place.range.first)
             from = place.range.last + 1

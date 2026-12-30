@@ -1,12 +1,10 @@
 <!-- Whether a fire goes ahead by itself, waits for the owner, or waits a while first: the setting that matters most about work nobody watches. -->
 <script setup lang="ts">
 import type { AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
-import { ui } from "@intentic/extension-ui";
+import { ChoiceRows, ui } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
-import ChoiceList from "./ChoiceList.vue";
 import PropertyPopover from "./PropertyPopover.vue";
 import PropertyRow from "./PropertyRow.vue";
-import { EDITABLE_VALUE } from "./propertyLook";
 import { useAutomationPatch } from "./useAutomationPatch";
 import { t } from "../i18n.js";
 
@@ -73,7 +71,7 @@ const save = async (): Promise<void> => {
 
 <template>
     <PropertyRow :label="t(`gateProperty.label`)">
-        <button ref="anchor" type="button" :class="EDITABLE_VALUE" :aria-label="t(`gateProperty.change`, { now: said })" @click="begin">
+        <button ref="anchor" type="button" :class="ui.value()" :aria-label="t(`gateProperty.change`, { now: said })" @click="begin">
             <span class="text-sm text-content">{{ said }}</span>
             <span v-if="note" class="text-xs text-subtle">{{ note }}</span>
         </button>
@@ -87,7 +85,7 @@ const save = async (): Promise<void> => {
             :can-save="picked !== `delay` || seconds > 0"
             @save="save"
         >
-            <ChoiceList v-model="picked" :choices="CHOICES" :label="t(`gateProperty.label`)" />
+            <ChoiceRows v-model="picked" across="never" :options="CHOICES" :label="t(`gateProperty.label`)" />
             <label v-if="picked === `delay`" class="flex items-center gap-2 pl-9 text-xs text-muted">
                 {{ t(`gateProperty.waitFor`) }}
                 <input v-model.number="seconds" type="number" min="1" class="w-20" :class="ui.input()" />

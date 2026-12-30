@@ -1437,28 +1437,19 @@
             "signInAgain": "Sign in again",
             "ledeNeeded": "That needs your account.",
             "waitingTitle": "Finish in your browser",
-            "waitingLong": "Stuck? Use email below.",
-            "agree": "By continuing you accept our {terms}, {use} and {privacy}.",
-            "acceptableUse": "Acceptable use",
-            "privacy": "Privacy"
+            "waitingLong": "Stuck? Use email below."
         },
         "login": {
-            "acceptableUsePolicy": "Acceptable Use Policy",
-            "and": "and",
             "buildAgents": "Build with agents",
-            "privacyPolicy": "Privacy Policy",
-            "terms": "Terms",
             "threeStepsToFirst": "Three steps to your first agent",
             "twoStepsToFirst": "Two steps to your first agent",
-            "weKeepEmailAddress": "We keep your email address and your workspace's address, and nothing else. By continuing you agree to our",
             "sharedAgents": "Shared AI agents for your team.",
             "stepSignIn": "Sign in with Google",
             "stepSandboxWaiting": "Your sandbox is waiting",
             "stepPasteCommand": "Paste one command",
             "stepInstallApp": "Install the app",
             "signInDidntFinish": "Couldn't finish that sign-in. Continue with Google below instead.",
-            "stepSignInAnyWay": "Sign in with Google or email",
-            "or": "or"
+            "stepSignInAnyWay": "Sign in with Google or email"
         },
         "useAuth": {
             "accountDeletionFailed": "Account deletion failed.",
@@ -1553,6 +1544,13 @@
             "follows": "This screen signs in",
             "codeLabel": "Code to scan with your phone to sign in",
             "newCode": "New code"
+        },
+        "terms": {
+            "kept": "We keep your email address and your workspace's address, and nothing else.",
+            "agree": "By continuing you agree to our {terms}, {use} and {privacy}.",
+            "terms": "Terms",
+            "use": "Acceptable Use Policy",
+            "privacy": "Privacy Policy"
         }
     },
     "browsers": {
@@ -11881,7 +11879,6 @@
             "continueInBrowser": "Continue in your browser",
             "notNow": "Not now",
             "openBrowser": "Open browser",
-            "or": "or",
             "passkeyNotAdded": "The passkey wasn't added.",
             "passkeySignInIncomplete": "The passkey sign-in didn't complete.",
             "recoveryCodeRefused": "That recovery code didn't open the sandbox.",
@@ -17101,7 +17098,8 @@
         "worthKnowing": "Worth knowing",
         "needsALook": "Needs a look",
         "harness": "Engine",
-        "share": "Share"
+        "share": "Share",
+        "or": "or"
     },
     "shell": {
         "skipToContent": "Skip to main content",
@@ -18372,7 +18370,6 @@
             "tip": "Bring in",
             "title": "Bring a project in",
             "privateRepository": "Private repository?",
-            "or": "or",
             "uploadFiles": "Upload files",
             "dropTitle": "Drag and drop",
             "dropNote": "Drop files anywhere here",

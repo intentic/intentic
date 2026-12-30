@@ -4,7 +4,7 @@
     <string name="auth_login_build_agents">Buduj z agentami</string>
     <string name="auth_login_shared_agents">Wspólni agenci AI dla twojego zespołu.</string>
     <string name="auth_words_continue_google">Kontynuuj przez Google</string>
-    <string name="auth_login_or">lub</string>
+    <string name="shared_or">lub</string>
     <string name="auth_email_sign_in_address_label">Adres e-mail</string>
     <string name="auth_email_sign_in_address_placeholder">ty@example.com</string>
     <string name="auth_email_sign_in_email_me_code">Wyślij mi kod logowania</string>
@@ -33,10 +33,10 @@
     <string name="auth_desktop_auth_complete_expired">To logowanie już wygasło. Zaloguj się ponownie z aplikacji.</string>
     <string name="auth_sign_in_dialog_session_ended">Sesja wygasła</string>
     <string name="auth_sign_in_dialog_sign_in_again">Zaloguj się ponownie</string>
-    <string name="auth_sign_in_dialog_agree">Kontynuując, akceptujesz %1$s, %2$s i %3$s.</string>
-    <string name="auth_login_terms">Regulamin</string>
-    <string name="auth_sign_in_dialog_acceptable_use">Dopuszczalne użytkowanie</string>
-    <string name="auth_sign_in_dialog_privacy">Prywatność</string>
+    <string name="auth_terms_agree">Kontynuując, akceptujesz %1$s, %2$s i %3$s.</string>
+    <string name="auth_terms_terms">Regulamin</string>
+    <string name="auth_terms_use">Zasady dopuszczalnego użytkowania</string>
+    <string name="auth_terms_privacy">Politykę prywatności</string>
     <string name="home_first_run_title">Poznaj swój sandboks</string>
     <string name="home_first_run_line">Prywatny komputer, na którym agenci AI pracują nad twoimi projektami.</string>
     <string name="home_first_run_create">Utwórz sandboks</string>

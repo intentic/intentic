@@ -2,7 +2,7 @@
 the chat it came from. -->
 <script setup lang="ts">
 import type { ApprovalMaker, ApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
-import { appLink, Icon, timeAgo } from "@intentic/extension-ui";
+import { appLink, Icon, timeAgo, ui } from "@intentic/extension-ui";
 import { computed } from "vue";
 import { triesOf } from "./failure/failure";
 import { host } from "./host";
@@ -39,13 +39,13 @@ const chat = computed(() => {
         <template v-if="role"><span v-if="standing" class="text-subtle"> · </span>{{ role }}</template>
         <template v-if="answers">
             <span v-if="standing || role" class="text-subtle"> · </span>
-            <a :href="answers" target="_blank" rel="noopener" class="text-link hover:underline" v-tooltip.top="answers"
+            <a :href="answers" target="_blank" rel="noopener" :class="ui.textButton({ inline: true })" v-tooltip.top="answers"
                 >{{ t(`approvalsView.seeThread`) }}<Icon name="external-link" class="ml-1 text-2xs"
             /></a>
         </template>
         <template v-if="chat">
             <span v-if="standing || role || answers" class="text-subtle"> · </span>{{ t(`approvalMeta.from`) }}
-            <a v-bind="chat" class="text-link hover:underline">{{ maker?.title ?? t(`approvalMeta.unnamedChat`) }}</a>
+            <a v-bind="chat" :class="ui.textButton({ inline: true })">{{ maker?.title ?? t(`approvalMeta.unnamedChat`) }}</a>
         </template>
     </span>
 </template>

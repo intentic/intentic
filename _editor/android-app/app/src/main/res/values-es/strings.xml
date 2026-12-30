@@ -4,7 +4,7 @@
     <string name="auth_login_build_agents">Construye con agentes</string>
     <string name="auth_login_shared_agents">Agentes de IA compartidos para tu equipo.</string>
     <string name="auth_words_continue_google">Continuar con Google</string>
-    <string name="auth_login_or">o</string>
+    <string name="shared_or">o</string>
     <string name="auth_email_sign_in_address_label">Correo electrónico</string>
     <string name="auth_email_sign_in_address_placeholder">tu@example.com</string>
     <string name="auth_email_sign_in_email_me_code">Envíame un código de inicio de sesión</string>
@@ -33,10 +33,10 @@
     <string name="auth_desktop_auth_complete_expired">Ese inicio de sesión ya había caducado. Vuelve a iniciar sesión desde la app.</string>
     <string name="auth_sign_in_dialog_session_ended">Sesión finalizada</string>
     <string name="auth_sign_in_dialog_sign_in_again">Vuelve a iniciar sesión</string>
-    <string name="auth_sign_in_dialog_agree">Al continuar aceptas nuestras %1$s, %2$s y %3$s.</string>
-    <string name="auth_login_terms">Condiciones</string>
-    <string name="auth_sign_in_dialog_acceptable_use">Uso aceptable</string>
-    <string name="auth_sign_in_dialog_privacy">Privacidad</string>
+    <string name="auth_terms_agree">Al continuar aceptas nuestras %1$s, la %2$s y la %3$s.</string>
+    <string name="auth_terms_terms">Condiciones</string>
+    <string name="auth_terms_use">Política de uso aceptable</string>
+    <string name="auth_terms_privacy">Política de privacidad</string>
     <string name="home_first_run_title">Conoce tu sandbox</string>
     <string name="home_first_run_line">Un ordenador privado donde agentes de IA trabajan en tus proyectos.</string>
     <string name="home_first_run_create">Crear un sandbox</string>

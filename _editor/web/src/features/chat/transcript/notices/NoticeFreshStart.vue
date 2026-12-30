@@ -5,7 +5,7 @@
      given, summary and all, as the one beside the opening day does for the first (ChatSystemPrompt). -->
 <script setup lang="ts">
 import { sandboxNoticeOf } from "@intentic/sandbox-contract/events/sandbox-notice";
-import { Icon } from "@intentic/ui";
+import { Divider, Icon } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { useAudience } from "../../../../app/useAudience";
@@ -29,8 +29,7 @@ const cleared = computed(() => {
 
 <template>
     <div class="flex w-full flex-col items-center gap-1 py-2 text-2xs text-subtle" data-fresh-start>
-        <div class="flex w-full items-center gap-2">
-            <span class="h-px flex-1 bg-line" aria-hidden="true" />
+        <Divider class="w-full">
             <div class="flex shrink-0 items-center gap-0.5">
                 <span class="inline-flex items-center gap-1 font-medium text-muted">
                     <Icon :name="cleared ? `eraser` : `refresh`" class="text-2xs" />{{ t(`chat.noticeFreshStart.label`) }}
@@ -38,8 +37,7 @@ const cleared = computed(() => {
                 <!-- A plain-words reader gets the paperclip above instead, as on a chat's first message (ChatMessageView). -->
                 <ChatSystemPrompt v-if="message.notes?.length && !maker" :conversation-id="conversation.conversationId" :notes="message.notes" fresh />
             </div>
-            <span class="h-px flex-1 bg-line" aria-hidden="true" />
-        </div>
+        </Divider>
         <p class="max-w-prose px-3 text-center text-balance">{{ line }}</p>
     </div>
 </template>

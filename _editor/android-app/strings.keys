@@ -6,7 +6,7 @@
 auth.login.buildAgents
 auth.login.sharedAgents
 auth.words.continueGoogle
-auth.login.or
+shared.or
 auth.emailSignIn.addressLabel
 auth.emailSignIn.addressPlaceholder
 auth.emailSignIn.emailMeCode
@@ -35,10 +35,10 @@ auth.googleReturn.didntFinish
 auth.desktopAuthComplete.expired
 auth.signInDialog.sessionEnded
 auth.signInDialog.signInAgain
-auth.signInDialog.agree
-auth.login.terms
-auth.signInDialog.acceptableUse
-auth.signInDialog.privacy
+auth.terms.agree
+auth.terms.terms
+auth.terms.use
+auth.terms.privacy
 
 # No sandbox yet.
 home.firstRun.title

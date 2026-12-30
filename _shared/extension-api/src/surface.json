@@ -1,5 +1,5 @@
 {
-    "version": "2.107.0",
+    "version": "2.108.0",
     "manifestSchema": "d6f81d25ad4ae6cf3a09443aa08877d402cfd70bda639340175ac5690559ebac",
     "since": {
         "manifest": {
@@ -251,6 +251,7 @@
             "Card": "2.31.0",
             "ChangeStatusMark": "2.31.0",
             "Checkbox": "2.31.0",
+            "ChoiceRows": "2.108.0",
             "Code": "2.31.0",
             "CodeField": "2.31.0",
             "ConfirmDialog": "2.31.0",
@@ -261,6 +262,8 @@
             "DatePicker": "2.37.0",
             "DiffStat": "2.31.0",
             "DisclosureRow": "2.31.0",
+            "Divider": "2.108.0",
+            "DropZone": "2.108.0",
             "FilterBar": "2.31.0",
             "Icon": "2.31.0",
             "ImageView": "2.31.0",
@@ -272,6 +275,7 @@
             "Markdown": "2.31.0",
             "MarkdownDocument": "2.31.0",
             "MarkdownFigure": "2.31.0",
+            "Meter": "2.108.0",
             "Modal": "2.31.0",
             "MomentField": "2.95.0",
             "NavRail": "2.31.0",
@@ -305,6 +309,7 @@
             "SkeletonRows": "2.31.0",
             "SkeletonSnapshot": "2.31.0",
             "SplitView": "2.31.0",
+            "StandsAs": "2.108.0",
             "StatStrip": "2.31.0",
             "StatusBadge": "2.31.0",
             "StatusTally": "2.31.0",
@@ -392,6 +397,30 @@
             "vAction": "2.31.0",
             "vSkeletonSource": "2.31.0",
             "wordDiff": "2.31.0"
+        },
+        "uiRecipes": {
+            "addTile": "2.107.0",
+            "chip": "2.107.0",
+            "disc": "2.108.0",
+            "dot": "2.108.0",
+            "emptyState": "2.107.0",
+            "iconButton": "2.107.0",
+            "input": "2.107.0",
+            "inputInline": "2.107.0",
+            "inputSm": "2.107.0",
+            "linkButton": "2.107.0",
+            "menuRow": "2.108.0",
+            "output": "2.108.0",
+            "overlayChip": "2.107.0",
+            "region": "2.108.0",
+            "sectionLabel": "2.107.0",
+            "sectionLabelSm": "2.107.0",
+            "tab": "2.107.0",
+            "tabStrip": "2.107.0",
+            "textAction": "2.107.0",
+            "textButton": "2.107.0",
+            "token": "2.108.0",
+            "value": "2.108.0"
         }
     }
 }

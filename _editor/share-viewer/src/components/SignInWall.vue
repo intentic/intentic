@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { activeLocale, useT } from "@intentic/ui/i18n";
 import { ui } from "@intentic/ui/recipes";
+import Divider from "@intentic/ui/src/components/layout/Divider.vue";
 import { computed, nextTick, onMounted, ref } from "vue";
 import { useCooldown } from "../cooldown";
 import { loadGoogleIdentity } from "../google";
@@ -123,11 +124,7 @@ onMounted(async () => {
     <StatusScreen :title="title" :line="again ? t(`viewer.wall.signInAgain`) : t(`viewer.wall.signInLine`)">
         <template v-if="googleClientId !== null && !googleFailed">
             <div ref="googleSlot" class="flex min-h-11 w-full justify-center" />
-            <div class="flex items-center gap-3 text-2xs text-subtle" aria-hidden="true">
-                <span class="h-px flex-1 bg-line"></span>
-                <span>{{ t(`viewer.wall.or`) }}</span>
-                <span class="h-px flex-1 bg-line"></span>
-            </div>
+            <Divider :word="t(`viewer.wall.or`)" />
         </template>
 
         <form v-if="step === `email`" class="flex flex-col gap-3" @submit.prevent="sendCode">

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, ConfirmDialog, Notice } from "@intentic/extension-ui";
+import { Button, ConfirmDialog, Notice, ui } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
 import { t } from "./i18n.js";
 import type { RepoState, ScannersVerb } from "./wire";
@@ -42,7 +42,7 @@ const turnOn = (): void => {
                         :href="`${repo.url}/settings/security_analysis`"
                         target="_blank"
                         rel="noopener"
-                        class="text-link underline-offset-2 hover:underline"
+                        :class="ui.textButton({ inline: true })"
                         >{{ repo.project }}</a
                     >
                 </li>

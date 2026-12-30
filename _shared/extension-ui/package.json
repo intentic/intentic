@@ -56,6 +56,11 @@
             "types": "./dist/types/extension-ui/src/i18n.d.ts",
             "default": "./dist/i18n.js"
         },
+        "./roles": {
+            "@intentic/src": "./src/roles.ts",
+            "types": "./dist/types/extension-ui/src/roles.d.ts",
+            "default": "./dist/roles.js"
+        },
         "./names": "./names.mjs",
         "./check": "./check/extension.mjs"
     },
@@ -70,6 +75,7 @@
     "devDependencies": {
         "@intentic/tsconfig": "workspace:*",
         "@intentic/ui": "workspace:*",
+        "rolldown": "catalog:",
         "typescript": "catalog:typescript6",
         "vue": "catalog:",
         "vue-tsc": "catalog:"

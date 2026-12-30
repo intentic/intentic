@@ -9,11 +9,15 @@
 //   card, sections nothing spaces, a row's own height, an icon nudged by hand);
 // - a name imported from the kit or the API that the manifest's `engines.intentic` floor does not have, read off the
 //   API's surface record (surface.json), so a bundle never reaches a host whose link would fail;
+// - a recipe called off the kit's own `ui` (`ui.disc`) that floor does not have, which would throw as the view draws: such
+//   an extension takes `ui` from the `roles` subpath instead, which carries the recipes to an older editor;
+// - a look the kit has a name for, spelled out in classes (check/drawn-roles.mjs), which the kit's next change leaves behind;
 // - a @intentic/sandbox-contract subpath extension-api's EXTENSION_WIRE does not list: the contract keeps those within a
 //   major of the extension API, and any other can go in a product release, under a `^1.x` range, with nothing saying so.
 // Pure: the caller hands in the files, the manifest, the surface record and the wire list. check/cli.mjs is the command
 // around it.
 import { extensionUiDeprecated, extensionUiNames, extensionUiRetired } from "../names.mjs";
+import { drawnRoles, isPicture, uncommented } from "./drawn-roles.mjs";
 import { glyphFindings, sectionFindings } from "./kit-decisions.mjs";
 import { blank } from "./scan.mjs";
 
@@ -114,6 +118,34 @@ const templateFindings = ({ path, text }) => {
     );
 };
 
+// A role the kit draws, spelled out by hand.
+const roleFindings = (file) => (isPicture(file.path) ? [] : sourceFindings(file, drawnRoles(file.path, uncommented(file.text))));
+
+// The kit's `ui` taken from its root, which is the host's own and has the recipes of that host alone.
+const HOST_UI = /import\s*\{[^}]*\bui\b(?!\s+as)[^}]*\}\s*from\s*["']@intentic\/extension-ui["']/u;
+const RECIPE = /\bui\.(\w+)\s*\(/gu;
+
+// A recipe the floor's host lacks, called on that host's `ui`.
+const recipeFindings = (files, floor, recipes) => {
+    if (recipes === undefined) {
+        return [];
+    }
+    const { since, start } = arrivals(recipes);
+    return files
+        .filter((file) => HOST_UI.test(file.text))
+        .flatMap((file) =>
+            sourceFindings(
+                file,
+                [...uncommented(file.text).matchAll(RECIPE)].flatMap(({ index, 1: name }) => {
+                    const arrived = since.get(name);
+                    return arrived === undefined || arrived === start || compare(arrived, floor) <= 0
+                        ? []
+                        : [{ index, why: `\`ui.${name}\` came with extension API ${arrived}, and a host from ${floor} has none to call: import \`ui\` from "${KIT}/roles", which carries it, or raise engines.intentic to "^${arrived}"` }];
+                }),
+            ),
+        );
+};
+
 // Whether `engines.intentic` is a range the host reads, and whether its floor has every name the sources import.
 const enginesFindings = (files, range, surface) => {
     const floor = floorOf(range);
@@ -138,11 +170,15 @@ const enginesFindings = (files, range, surface) => {
         .map(({ name, from, index, file }) => ({ name, at: `${file.path}:${lineOf(file.text, index)}`, since: groups[from].since.get(name), start: groups[from].start }))
         .filter(({ since, start }) => since !== undefined && since !== start && compare(since, floor) > 0);
     const highest = needs.map(({ since }) => since).toSorted(compare).at(-1);
+    const uncarried = recipeFindings(files, floor, surface.since.uiRecipes);
     if (highest === undefined) {
-        return [];
+        return uncarried;
     }
     const lacked = needs.map(({ name, at, since }) => `\`${name}\` (${at}, from ${since})`).join(`, `);
-    return [{ at: MANIFEST, why: `engines.intentic "${range}" admits hosts from ${floor}, which lack ${lacked}: such a host refuses the bundle at link, so raise it to "^${highest}"` }];
+    return [
+        { at: MANIFEST, why: `engines.intentic "${range}" admits hosts from ${floor}, which lack ${lacked}: such a host refuses the bundle at link, so raise it to "^${highest}"` },
+        ...uncarried,
+    ];
 };
 
 // Every specifier naming the wire contract, from an import, a re-export, a side-effect import or a dynamic one; a
@@ -173,5 +209,5 @@ const wireFindings = (file, wire) =>
 export const extensionFindings = ({ files, manifest, surface, wire }) =>
     [
         ...enginesFindings(files, manifest?.engines?.intentic, surface),
-        ...files.flatMap((file) => [...importFindings(file), ...memberFindings(file), ...templateFindings(file), ...wireFindings(file, wire)]),
+        ...files.flatMap((file) => [...importFindings(file), ...memberFindings(file), ...templateFindings(file), ...roleFindings(file), ...wireFindings(file, wire)]),
     ].toSorted((a, b) => a.at.localeCompare(b.at, undefined, { numeric: true }));

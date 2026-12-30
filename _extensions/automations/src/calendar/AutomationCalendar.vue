@@ -119,11 +119,11 @@ const dimmed = (id: string): boolean => hovered.value !== undefined && hovered.v
 const SLOT_TONE: Record<EntryState, string> = {
     upcoming: `bg-link/10 text-link hover:bg-link/20`,
     paused: `border border-dashed border-line-strong text-subtle hover:text-muted`,
-    completed: `bg-content/5 text-muted hover:bg-content/10`,
+    completed: `bg-content/5 text-muted hover:bg-overlay`,
     error: toneWash(`danger`),
-    skipped: `border border-line-subtle text-subtle hover:bg-content/5`,
-    interrupted: `border border-line-subtle text-subtle hover:bg-content/5`,
-    carried: `border border-line-subtle text-subtle hover:bg-content/5`,
+    skipped: `border border-line-subtle text-subtle hover:bg-overlay`,
+    interrupted: `border border-line-subtle text-subtle hover:bg-overlay`,
+    carried: `border border-line-subtle text-subtle hover:bg-overlay`,
 };
 const slotIcon = (entry: CalendarEntry): IconName => {
     if (entry.state === `upcoming`) {
@@ -298,7 +298,7 @@ const HOUR_LINES = {
                 </h3>
                 <template v-for="entry in day.items" :key="entry.key">
                     <div v-if="isCurrentWeek && entry.key === firstAhead" class="flex items-center gap-2 px-1" aria-hidden="true">
-                        <span class="size-1.5 rounded-full bg-primary-500"></span>
+                        <span :class="ui.dot({ tone: `primary` })"></span>
                         <span class="h-px flex-1 bg-primary-500/50"></span>
                     </div>
                     <button
@@ -320,7 +320,7 @@ const HOUR_LINES = {
 
         <!-- The week grid. The day heads and the lane scroll with it, pinned, so all three share one width and the columns
              line up whatever the scrollbar takes. -->
-        <div v-else class="relative overflow-hidden rounded-lg bg-card shadow-sm">
+        <div v-else class="ui-card relative overflow-hidden p-0">
             <div ref="scroller" class="overflow-y-auto" :style="{ height: `clamp(24rem, calc(100dvh - 14rem), 48rem)` }">
                 <div class="sticky top-0 z-10 bg-card">
                     <div class="grid border-b border-line-subtle" :style="GRID">
@@ -432,7 +432,7 @@ const HOUR_LINES = {
                         </div>
 
                         <div v-if="column.today" class="pointer-events-none absolute inset-x-0 z-3 h-0.5 bg-primary-500" :style="{ top: `${nowTop}px` }" aria-hidden="true">
-                            <span class="absolute -left-1 size-2 rounded-full bg-primary-500" :style="{ top: `-3px` }"></span>
+                            <span :class="ui.dot({ tone: `primary`, size: `md` }, `absolute -left-1`)" :style="{ top: `-3px` }"></span>
                         </div>
                     </div>
                 </div>
@@ -454,7 +454,7 @@ const HOUR_LINES = {
             <span v-tooltip.top="week.elsewhere.map((automation) => automation.id).join(`, `)">
                 {{ t(`calendar.elsewhere`, { count: week.elsewhere.length }, week.elsewhere.length) }}
             </span>
-            <button type="button" class="cursor-pointer text-link hover:underline" @click="emit(`list`)">{{ t(`calendar.openList`) }}</button>
+            <button type="button" :class="ui.textButton({ inline: true })" @click="emit(`list`)">{{ t(`calendar.openList`) }}</button>
         </p>
 
         <!-- No sheet title on a phone: the card names its automation itself, and a second name above it would only repeat. -->

@@ -24,8 +24,8 @@
         transition-duration: var(--motion-quick);
     }
 
-    /* THE SAME SCRIM AND BOX, BY CLASS, for the one dialog that cannot be a <Modal>: the sign-in gate, which owns its
-       centred layout and its own mounting (SignInWall.vue). Anything else uses <Modal>. */
+    /* THE SAME SCRIM AND BOX, BY CLASS, for what covers a part of the page rather than the window (the board's own question,
+       BoardAsk.vue), or a page that loads no PrimeVue (share-viewer's report). Anything else is a <Modal>. */
     .ui-scrim {
         background-color: var(--ui-scrim);
         -webkit-backdrop-filter: blur(var(--ui-scrim-blur));

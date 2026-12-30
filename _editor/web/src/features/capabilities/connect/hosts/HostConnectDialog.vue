@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { userDistrosOf } from "@intentic/sandbox-contract/schemas/hosts";
-import { Button, DisclosureRow, type NoticeModel, Notice, RowGroup, SegmentedControl, noticeFrom } from "@intentic/ui";
+import { Button, DisclosureRow, Divider, type NoticeModel, Notice, RowGroup, SegmentedControl, noticeFrom } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
 import { useDevices } from "../../../../models/sandbox/devices/useDevices";
 import { HOST_DOOR, pairWhileOpen, usePeerConnect } from "../../../../models/sandbox/devices/usePeerConnect";
@@ -259,11 +259,7 @@ pairWhileOpen(props, peers, {
                         </Button>
                         <span v-if="pairingHere" class="text-xs text-muted" role="status">{{ t(`capabilities.hostConnectDialog.connectingThisComputer`) }}</span>
                     </div>
-                    <p class="flex items-center gap-3 text-xs text-subtle">
-                        <span class="h-px flex-1 bg-line" aria-hidden="true" />
-                        {{ t(`capabilities.hostConnectDialog.orAnother`) }}
-                        <span class="h-px flex-1 bg-line" aria-hidden="true" />
-                    </p>
+                    <Divider :word="t(`capabilities.hostConnectDialog.orAnother`)" />
                 </div>
 
                 <!-- A command taken by hand (selected, then copied) has left the page as surely as one taken by its button. -->

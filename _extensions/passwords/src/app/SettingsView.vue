@@ -1,6 +1,6 @@
 <!-- Passwords' settings on this computer: where passwords are remembered from, how it unlocks and locks (Windows Hello, the passphrase), the recovery key as the passphrase's backup, places never saved for, and import. -->
 <script setup lang="ts">
-import { Button, Icon, messageOr, Notice, Section, ToggleSwitch, ui } from "@intentic/extension-ui";
+import { Button, Icon, messageOr, Meter, Notice, Section, ToggleSwitch, ui } from "@intentic/extension-ui";
 import type { KeyringOrigin } from "@intentic/sandbox-contract/schemas/keyring";
 import { originKey } from "@intentic/sandbox-contract/policy/keyring-origins";
 import { computed, onMounted, ref, shallowRef } from "vue";
@@ -276,9 +276,7 @@ const forget = (origin: KeyringOrigin): Promise<void> =>
                         <span class="text-2xs" :class="waiting === `update` ? `text-info` : `text-subtle`">
                             {{ (waiting === `update` ? updateStep : undefined) ?? t(`app.settings.updateReady`, { version: keyringUpdate.version, available: behindAgent }) }}
                         </span>
-                        <span v-if="waiting === `update` && updatePercent !== undefined" class="mt-1.5 h-1 w-full max-w-xs overflow-hidden rounded-full bg-line" role="progressbar" :aria-valuenow="Math.floor(updatePercent)" aria-valuemin="0" aria-valuemax="100">
-                            <span class="block h-full rounded-full bg-info transition-[width] duration-300" :style="{ width: `${updatePercent}%` }" />
-                        </span>
+                        <Meter v-if="waiting === `update` && updatePercent !== undefined" class="mt-1.5 w-full max-w-xs" :value="updatePercent / 100" :label="keyringUpdate.fix.label" />
                     </div>
                     <Button
                         tier="accent"
@@ -302,9 +300,7 @@ const forget = (origin: KeyringOrigin): Promise<void> =>
                         <span class="text-2xs" :class="waiting === `update` ? `text-info` : `text-warning`">
                             {{ (waiting === `update` ? updateStep : undefined) ?? t(`app.settings.passphraseNeedsUpdate`, { version: keyringUpdate.version }) }}
                         </span>
-                        <span v-if="waiting === `update` && updatePercent !== undefined" class="mt-1.5 h-1 w-full max-w-xs overflow-hidden rounded-full bg-line" role="progressbar" :aria-valuenow="Math.floor(updatePercent)" aria-valuemin="0" aria-valuemax="100">
-                            <span class="block h-full rounded-full bg-info transition-[width] duration-300" :style="{ width: `${updatePercent}%` }" />
-                        </span>
+                        <Meter v-if="waiting === `update` && updatePercent !== undefined" class="mt-1.5 w-full max-w-xs" :value="updatePercent / 100" :label="keyringUpdate.fix.label" />
                     </div>
                     <Button
                         tier="accent"

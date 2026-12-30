@@ -1437,28 +1437,19 @@
             "signInAgain": "Erneut anmelden",
             "ledeNeeded": "Dafür brauchst du dein Konto.",
             "waitingTitle": "Im Browser abschließen",
-            "waitingLong": "Hängt es? Nimm unten die E-Mail.",
-            "agree": "Wenn du fortfährst, akzeptierst du unsere {terms}, {use} und {privacy}.",
-            "acceptableUse": "Nutzungsrichtlinie",
-            "privacy": "Datenschutz"
+            "waitingLong": "Hängt es? Nimm unten die E-Mail."
         },
         "login": {
-            "acceptableUsePolicy": "Richtlinie zur akzeptablen Nutzung",
-            "and": "und",
             "buildAgents": "Mit Agenten bauen",
-            "privacyPolicy": "Datenschutzerklärung",
-            "terms": "Nutzungsbedingungen",
             "threeStepsToFirst": "Drei Schritte bis zu Ihrem ersten Agenten",
             "twoStepsToFirst": "Zwei Schritte zu Ihrem ersten Agenten",
-            "weKeepEmailAddress": "Wir speichern Ihre E-Mail-Adresse und die Adresse Ihres Workspace, sonst nichts. Wenn Sie fortfahren, stimmen Sie zu:",
             "sharedAgents": "Gemeinsame KI-Agenten für dein Team.",
             "stepSignIn": "Mit Google anmelden",
             "stepSandboxWaiting": "Ihre Sandbox wartet",
             "stepPasteCommand": "Einen Befehl einfügen",
             "stepInstallApp": "Die App installieren",
             "signInDidntFinish": "Diese Anmeldung konnte nicht abgeschlossen werden. Fahren Sie stattdessen unten mit Google fort.",
-            "stepSignInAnyWay": "Mit Google oder E-Mail anmelden",
-            "or": "oder"
+            "stepSignInAnyWay": "Mit Google oder E-Mail anmelden"
         },
         "useAuth": {
             "accountDeletionFailed": "Löschen des Kontos fehlgeschlagen.",
@@ -1553,6 +1544,13 @@
             "follows": "Dieser Bildschirm meldet sich an",
             "codeLabel": "Code zum Scannen mit dem Handy, um sich anzumelden",
             "newCode": "Neuer Code"
+        },
+        "terms": {
+            "kept": "Gespeichert werden nur die E-Mail-Adresse und die Adresse des Workspace, sonst nichts.",
+            "agree": "Mit der Anmeldung gelten unsere {terms}, die {use} und die {privacy}.",
+            "terms": "Nutzungsbedingungen",
+            "use": "Richtlinie zur akzeptablen Nutzung",
+            "privacy": "Datenschutzerklärung"
         }
     },
     "browsers": {
@@ -11881,7 +11879,6 @@
             "continueInBrowser": "Im Browser fortfahren",
             "notNow": "Nicht jetzt",
             "openBrowser": "Browser öffnen",
-            "or": "oder",
             "passkeyNotAdded": "Der Passkey wurde nicht hinzugefügt.",
             "passkeySignInIncomplete": "Die Anmeldung per Passkey wurde nicht abgeschlossen.",
             "recoveryCodeRefused": "Dieser Wiederherstellungscode hat die Sandbox nicht geöffnet.",
@@ -17101,7 +17098,8 @@
         "worthKnowing": "Wissenswert",
         "needsALook": "Braucht einen Blick",
         "harness": "Engine",
-        "share": "Teilen"
+        "share": "Teilen",
+        "or": "oder"
     },
     "shell": {
         "skipToContent": "Zum Hauptinhalt springen",
@@ -18372,7 +18370,6 @@
             "tip": "Hereinholen",
             "title": "Projekt hereinholen",
             "privateRepository": "Privates Repository?",
-            "or": "oder",
             "uploadFiles": "Dateien hochladen",
             "dropTitle": "Ziehen und ablegen",
             "dropNote": "Dateien einfach hier ablegen",

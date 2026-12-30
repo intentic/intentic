@@ -138,7 +138,7 @@ const signInThroughTheApp = async (
     await expect(window).toHaveURL(/\/home$/u);
     expect(await signedInAs(webview)).toBeUndefined();
     await window.locator(`[data-home-no-sandbox]`).getByRole(`link`, { name: LABELS.signIn, exact: true }).click();
-    const dialog = window.getByTestId(`sign-in-dialog`).getByRole(`dialog`);
+    const dialog = window.getByRole(`dialog`).filter({ has: window.getByTestId(`sign-in-dialog`) });
     await expect(dialog).toBeVisible();
     await expect(window, `the app's window must stay on the view it was asked from`).toHaveURL(/\/home$/u);
     await dialog.getByRole(`button`, { name: LABELS.continueInBrowser }).click();

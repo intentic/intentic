@@ -147,6 +147,23 @@ test(`a range the host cannot read, a name the kit lacks and an unreadable surfa
     assert.deepEqual(extensionFindings({ files: [{ path: `src/a.ts`, text: `export const a = 1;\n` }], manifest: { engines: { intentic: `^2.0.0` } }, surface: undefined }), []);
 });
 
+test(`a look the kit has a name for, spelled out in classes, is refused; a drawing of a screen is not`, () => {
+    const dot = view(``, `<span class="size-1.5 rounded-full bg-success"></span>`);
+    assert.match(why(judge(dot))[0], /ui\.dot/u);
+    assert.deepEqual(judge(dot, `^2.34.0`, `src/PipelineExplainer.vue`), []);
+});
+
+test(`a recipe newer than the engines floor is refused on the host's own ui, and carried by the roles subpath`, () => {
+    const surface = { ...SURFACE, since: { ...SURFACE.since, uiRecipes: { textButton: `2.20.0`, disc: `2.34.0` } } };
+    const found = (from, engines) =>
+        why(extensionFindings({ files: [{ path: `src/View.vue`, text: view(`import { ui } from "${from}";`, `<i :class="[ui.disc({ size: 'md' }), ui.textButton()]"></i>`) }], manifest: { engines: { intentic: engines } }, surface }));
+    const refused = found(`@intentic/extension-ui`, `^2.20.0`);
+    assert.equal(refused.length, 1);
+    assert.match(refused[0], /`ui\.disc` came with extension API 2\.34\.0.*"@intentic\/extension-ui\/roles".*raise engines\.intentic to "\^2\.34\.0"/u);
+    assert.deepEqual(found(`@intentic/extension-ui`, `^2.34.0`), []);
+    assert.deepEqual(found(`@intentic/extension-ui/roles`, `^2.20.0`), []);
+});
+
 test(`a finding that is right to keep says so in place`, () => {
     assert.deepEqual(judge(view(`// allow(kit-check): kept for the desktop entry\nimport { SkeletonSnapshot } from "@intentic/extension-ui";`)), []);
 });

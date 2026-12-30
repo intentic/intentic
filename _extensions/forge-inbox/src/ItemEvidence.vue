@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { DiffStat, InfoTable, messageOr, Notice, SkeletonRows, timeAgo } from "@intentic/extension-ui";
+import { DiffStat, InfoTable, messageOr, Notice, SkeletonRows, timeAgo, ui } from "@intentic/extension-ui";
 import { computed } from "vue";
 import { t } from "./i18n.js";
 import { useDetail } from "./useInbox";
@@ -41,7 +41,7 @@ const who = (author: string | undefined, own: boolean): string => (own ? t(`desc
 <template>
     <div class="flex flex-col gap-3 py-1">
         <p v-if="item.fixedBy" class="text-sm">
-            <a v-if="item.fixedBy.url" :href="item.fixedBy.url" target="_blank" rel="noopener" class="font-mono text-xs text-link underline-offset-2 hover:underline">{{ item.fixedBy.sha.slice(0, 7) }}</a>
+            <a v-if="item.fixedBy.url" :href="item.fixedBy.url" target="_blank" rel="noopener" :class="ui.textButton({ size: `sm`, inline: true }, `font-mono`)">{{ item.fixedBy.sha.slice(0, 7) }}</a>
             <span v-else class="font-mono text-xs">{{ item.fixedBy.sha.slice(0, 7) }}</span>
             {{ item.fixedBy.pushed ? t(`evidence.fixedPushed`, { subject: item.fixedBy.subject }) : t(`evidence.fixedLocal`, { subject: item.fixedBy.subject }) }}
         </p>

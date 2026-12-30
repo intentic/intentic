@@ -3590,6 +3590,9 @@ importers:
       '@intentic/ui':
         specifier: workspace:*
         version: link:../../_editor/ui
+      rolldown:
+        specifier: 'catalog:'
+        version: 1.6.0
       typescript:
         specifier: catalog:typescript6
         version: 6.0.3

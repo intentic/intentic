@@ -4,7 +4,7 @@
     <string name="auth_login_build_agents">Build with agents</string>
     <string name="auth_login_shared_agents">Shared AI agents for your team.</string>
     <string name="auth_words_continue_google">Continue with Google</string>
-    <string name="auth_login_or">or</string>
+    <string name="shared_or">or</string>
     <string name="auth_email_sign_in_address_label">Email address</string>
     <string name="auth_email_sign_in_address_placeholder">you@example.com</string>
     <string name="auth_email_sign_in_email_me_code">Email me a sign-in code</string>
@@ -33,10 +33,10 @@
     <string name="auth_desktop_auth_complete_expired">That sign-in had already expired. Sign in from the app again.</string>
     <string name="auth_sign_in_dialog_session_ended">Session ended</string>
     <string name="auth_sign_in_dialog_sign_in_again">Sign in again</string>
-    <string name="auth_sign_in_dialog_agree">By continuing you accept our %1$s, %2$s and %3$s.</string>
-    <string name="auth_login_terms">Terms</string>
-    <string name="auth_sign_in_dialog_acceptable_use">Acceptable use</string>
-    <string name="auth_sign_in_dialog_privacy">Privacy</string>
+    <string name="auth_terms_agree">By continuing you agree to our %1$s, %2$s and %3$s.</string>
+    <string name="auth_terms_terms">Terms</string>
+    <string name="auth_terms_use">Acceptable Use Policy</string>
+    <string name="auth_terms_privacy">Privacy Policy</string>
     <string name="home_first_run_title">Meet your sandbox</string>
     <string name="home_first_run_line">A private computer where AI agents work on your projects.</string>
     <string name="home_first_run_create">Create a sandbox</string>

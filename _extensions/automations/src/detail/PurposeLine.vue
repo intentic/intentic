@@ -4,7 +4,6 @@ import type { Automation, AutomationSummary } from "@intentic/sandbox-contract/s
 import { ui } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
 import PropertyPopover from "../properties/PropertyPopover.vue";
-import { EDITABLE_VALUE } from "../properties/propertyLook";
 import { useAutomationPatch } from "../properties/useAutomationPatch";
 import { t } from "../i18n.js";
 
@@ -44,7 +43,7 @@ const save = async (): Promise<void> => {
 </script>
 
 <template>
-    <button ref="anchor" type="button" :class="EDITABLE_VALUE" :aria-label="t(`purposeLine.change`, { now: purpose })" @click="begin">
+    <button ref="anchor" type="button" :class="ui.value()" :aria-label="t(`purposeLine.change`, { now: purpose })" @click="begin">
         <span class="text-base leading-relaxed break-words text-content">{{ purpose }}</span>
     </button>
     <PropertyPopover v-model="open" :anchor="anchor" :header="t(`purposeLine.purpose`)" :saving="saving" :error="error" @save="save">

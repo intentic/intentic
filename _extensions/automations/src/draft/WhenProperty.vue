@@ -1,7 +1,7 @@
 <!-- What wakes a draft, said as the opened automation says it ("Every day at 09:00", "Discord live · message"), with when that next is; pressed, the panel where its kind and its details are chosen. -->
 <script setup lang="ts">
 import { localZone } from "@intentic/sandbox-contract/time";
-import { formatDateTime, formatWhen, SegmentedControl } from "@intentic/extension-ui";
+import { formatDateTime, formatWhen, SegmentedControl, ui } from "@intentic/extension-ui";
 import { computed, ref, toRaw } from "vue";
 import { nextIn } from "../cronSchedule";
 import { scheduleSentence } from "../detail/scheduleWords";
@@ -9,7 +9,6 @@ import TriggerFields from "../fields/TriggerFields.vue";
 import { useTriggerKinds } from "../fields/triggerKinds";
 import PropertyPopover from "../properties/PropertyPopover.vue";
 import PropertyRow from "../properties/PropertyRow.vue";
-import { EDITABLE_VALUE } from "../properties/propertyLook";
 import type { AutomationFormState } from "../useAutomationForm";
 import { t } from "../i18n.js";
 
@@ -74,7 +73,7 @@ const cancel = (): void => {
 
 <template>
     <PropertyRow :label="t(`whenProperty.when`)">
-        <button ref="anchor" type="button" :class="EDITABLE_VALUE" :aria-label="t(`whenProperty.change`, { now: said.text })" @click="begin">
+        <button ref="anchor" type="button" :class="ui.value()" :aria-label="t(`whenProperty.change`, { now: said.text })" @click="begin">
             <span class="text-sm" :class="[said.unset ? `text-subtle` : `text-content`, said.code ? `font-mono` : ``]">{{ said.text }}</span>
             <span v-if="note" class="text-xs" :class="note.danger ? `text-danger` : `text-subtle`">{{ note.text }}</span>
         </button>

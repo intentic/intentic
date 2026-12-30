@@ -444,4 +444,10 @@
 // 2.107.0 (2026-12-30) lets an owed problem (`api.problems`) say it is `urgent`: what was found through the day now
 // waits for one batch a night, and one that is urgent still starts at once. Additive: an older host ignores it and starts
 // every one at once, so it needs no higher `engines.intentic` floor. The recorded surface is unchanged.
-export const extensionApiVersion = "2.107.0";
+// 2.108.0 (2026-12-30): `@intentic/extension-ui` gains the parts an extension drew by hand: `Meter` (a bar that fills),
+// `ChoiceRows` (one answer of a few, each with its line), `StandsAs` (a state as its mark and word), `DropZone` and
+// `Divider`; and the kit's `ui` gains the roles `dot`, `disc`, `menuRow`, `value`, `token`, `output` and `region`. The
+// record now dates the recipes too (`uiRecipes`), since calling one a host lacks throws as the view draws. Additive: an
+// extension that imports a part raises its `engines.intentic` floor to here; one that wants only the roles and still
+// opens on older editors takes `ui` from the new subpath `@intentic/extension-ui/roles`, which carries them along.
+export const extensionApiVersion = "2.108.0";

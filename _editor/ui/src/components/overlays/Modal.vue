@@ -7,6 +7,7 @@ import { type ControlActions, EXTRA_CONTROL_ACTIONS, useAgentControl } from "../
 import { useOverlayLeave } from "../../composables/leaveAsk.js";
 import { useDevice } from "../../composables/useDevice.js";
 import { useSheetDrag } from "../../composables/useSheetDrag.js";
+import { useModalStack } from "./modalStack.js";
 import { provideSurfaceGround } from "./surfaceGround.js";
 
 const {
@@ -217,7 +218,10 @@ const settleFocus = (): void => {
     }
 };
 
+const stack = useModalStack();
+
 const onShow = (): void => {
+    stack.opened();
     watchEdges();
     emit(`show`);
     // PrimeVue waits until the entrance animation ends to move focus. A quick Tab must already stay in the box.
@@ -230,10 +234,14 @@ const onShow = (): void => {
 };
 
 const onHide = (): void => {
+    stack.closed();
     unwatchEdges();
     emit(`hide`);
 };
-onBeforeUnmount(unwatchEdges);
+onBeforeUnmount(() => {
+    stack.closed();
+    unwatchEdges();
+});
 
 // An attribute that is `undefined` is left off the element, and a `style` merges with the inline one PrimeVue lays out
 // the box with. The two aria names are attributes on <Dialog> in the template instead: PrimeVue lays a component's own
@@ -264,7 +272,7 @@ const pt = computed(() => ({
         :modal="true"
         :draggable="false"
         :dismissable-mask="dismissable"
-        :close-on-escape="dismissable"
+        :close-on-escape="dismissable && !stack.covered.value"
         :show-header="chrome"
         :header="header"
         :position="sheet ? `bottom` : position"

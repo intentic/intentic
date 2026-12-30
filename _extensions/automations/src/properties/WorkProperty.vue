@@ -1,11 +1,10 @@
 <!-- Where what its agents change goes: into the workspace as any agent's work does, or onto the conversation's card until a person accepts it. -->
 <script setup lang="ts">
+import { ChoiceRows, ui } from "@intentic/extension-ui";
 import type { AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
 import { computed, ref } from "vue";
-import ChoiceList from "./ChoiceList.vue";
 import PropertyPopover from "./PropertyPopover.vue";
 import PropertyRow from "./PropertyRow.vue";
-import { EDITABLE_VALUE } from "./propertyLook";
 import { useAutomationPatch } from "./useAutomationPatch";
 import { t } from "../i18n.js";
 
@@ -47,12 +46,12 @@ const save = async (): Promise<void> => {
 
 <template>
     <PropertyRow :label="t(`workProperty.label`)">
-        <button ref="anchor" type="button" :class="EDITABLE_VALUE" class="text-sm text-content" :aria-label="t(`workProperty.change`, { now: said })" @click="begin">
+        <button ref="anchor" type="button" :class="ui.value(`text-sm text-content`)" :aria-label="t(`workProperty.change`, { now: said })" @click="begin">
             {{ said }}
         </button>
 
         <PropertyPopover v-model="open" :anchor="anchor" :header="t(`workProperty.label`)" :saving="saving" :error="error" can-save @save="save">
-            <ChoiceList v-model="picked" :choices="CHOICES" :label="t(`workProperty.label`)" />
+            <ChoiceRows v-model="picked" across="never" :options="CHOICES" :label="t(`workProperty.label`)" />
         </PropertyPopover>
     </PropertyRow>
 </template>

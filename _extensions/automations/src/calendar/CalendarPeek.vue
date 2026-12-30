@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AutomationRun, AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
 import { localZone } from "@intentic/sandbox-contract/time";
-import { Button, formatDateTime, Icon, type IconName, ToggleSwitch } from "@intentic/extension-ui";
+import { Button, formatDateTime, Icon, type IconName, ToggleSwitch, ui } from "@intentic/extension-ui";
 import { computed } from "vue";
 import type { EntryState } from "./calendarModel";
 import { nextIn } from "../cronSchedule";
@@ -100,7 +100,7 @@ const openTranscript = (): void => {
             <template v-if="ahead">
                 <p v-for="caveat in caveats" :key="caveat" class="text-2xs text-subtle">{{ caveat }}</p>
             </template>
-            <button v-if="run?.conversationId" type="button" class="flex cursor-pointer items-center gap-1 self-start text-2xs text-link hover:underline" @click="openTranscript">
+            <button v-if="run?.conversationId" type="button" :class="ui.textButton({ size: `xs` })" @click="openTranscript">
                 {{ t(`calendar.peek.openTranscript`) }}
                 <Icon name="chevron-right" class="text-3xs" />
             </button>

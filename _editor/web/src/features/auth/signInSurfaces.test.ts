@@ -2,6 +2,7 @@
 // desktop webview), where Google's button renders and accepts clicks but does nothing. The rule lives in
 // useGoogleIdentity; add a new surface to `SURFACES` below to hold it to the same rule.
 import "@intentic/testing/dom";
+import PrimeVue from "primevue/config";
 import { type App, type Component, createApp, h, nextTick, ref } from "vue";
 import { IconStub } from "@intentic/ui/testing";
 import * as actualVueRouter from "vue-router";
@@ -82,11 +83,13 @@ const mount = async (component: Component): Promise<HTMLElement> => {
     document.body.append(el);
     app = createApp({ render: () => h(component) });
     app.component(`Icon`, IconStub);
+    app.use(PrimeVue);
     app.mount(el);
     await new Promise((resolve) => setTimeout(resolve));
     await nextTick();
     await nextTick();
-    return el;
+    // The page: the wall and the dialog stand at its end, not where they are mounted.
+    return document.body;
 };
 
 // Presses everything on the surface that can be pressed.

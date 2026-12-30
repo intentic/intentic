@@ -61,7 +61,7 @@ const undo = async (toast: Toast): Promise<void> => {
             <div
                 v-for="toast in toasts"
                 :key="toast.id"
-                class="pointer-events-auto flex items-start gap-3 rounded-xl border border-line bg-card px-4 py-3 shadow-lg text-sm"
+                class="pointer-events-auto flex items-start gap-3 ui-panel px-4 py-3 text-sm"
                 @mouseenter="pause(toast.id)"
                 @mouseleave="start(toast.id)"
                 @focusin="pause(toast.id)"

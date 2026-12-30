@@ -31,7 +31,11 @@ const props = defineProps<{
     readonly forCloud?: boolean;
 }>();
 
-const emit = defineEmits<{ signedIn: [] }>();
+const emit = defineEmits<{
+    signedIn: [];
+    /** Whether a code is on its way to the reader's mail, and this is where it is typed. */
+    codeSent: [sent: boolean];
+}>();
 
 const t = useT();
 
@@ -74,6 +78,7 @@ const cloudNeedsGoogle = computed(() => props.forCloud === true && props.googleO
 
 // The code field takes the keyboard the moment it appears: the reader's next act is to type what just arrived.
 watch(step, async (now) => {
+    emit(`codeSent`, now === `code`);
     if (now === `code`) {
         await nextTick();
         codeInput.value?.focus();

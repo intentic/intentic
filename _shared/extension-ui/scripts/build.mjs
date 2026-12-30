@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { rolldown } from "rolldown";
 import { byName, root as ROOT } from "../../../_tools/checks/lib/repo.mjs";
 import { extensionUiNames } from "../names.mjs";
 
@@ -89,6 +90,8 @@ const uiDeclaration = (spec) => {
 // condition other than `.`), so a new one cannot be published without its bridge. Each needs a `src/<name>.ts` and a
 // re-export block in src/index.ts — the bridge below is generated off that block, and extensionUiNames.test.ts fails
 // a subpath export the block leaves out.
+// The one entry that is code of its own rather than a bridge: what it holds is for a host that lacks it (src/roles.ts).
+const CARRIED = `roles`;
 const SUBPATHS = Object.entries(JSON.parse(readFileSync(join(PKG, `package.json`), `utf8`)).exports)
     .filter(([key, entry]) => key !== `.` && entry?.[`@intentic/src`] !== undefined)
     .map(([key]) => key.slice(`./`.length));
@@ -244,10 +247,27 @@ const barrelCount = bridge(
 // One bridge per narrowed entry point, each holding the names index.ts re-exports from that file, so a subpath and
 // the barrel can never disagree about what it carries.
 const indexTypes = readFileSync(join(DIST, `types/extension-ui/src/index.d.ts`), `utf8`);
-const subpathCounts = SUBPATHS.map((subpath) => {
+const subpathCounts = SUBPATHS.filter((subpath) => subpath !== CARRIED).map((subpath) => {
     const names = [...exportedNames(indexTypes, new RegExp(`/${subpath}\\.js$`, `u`), true)];
     return `dist/${subpath}.js: ${bridge(subpath, names, [`// The kit's ${subpath} entry point, off the same host bridge as ./index.js.`], `helpers`)}`;
 });
+
+// Everything it needs is in the file but the kit itself, which an extension's own build leaves to the host.
+const carried = await rolldown({
+    input: join(PKG, `src/${CARRIED}.ts`),
+    external: [`@intentic/extension-ui`],
+    platform: `neutral`,
+    logLevel: `warn`,
+    resolve: { mainFields: [`module`, `main`] },
+    // An extension's own build is a library's, which leaves this for a later bundler to answer, and none comes.
+    transform: { define: { "process.env.NODE_ENV": JSON.stringify(`production`) } },
+});
+const { output } = await carried.write({ file: join(DIST, `${CARRIED}.js`), format: `esm`, minify: true });
+// A browser has no `process`: a view that met one crashed as it drew (2026-12-30, "process is not defined").
+if (/\bprocess\./u.test(output[0].code)) {
+    throw new Error(`dist/${CARRIED}.js reads \`process\`, which no browser has: answer it in \`define\` above`);
+}
+subpathCounts.push(`dist/${CARRIED}.js: ${Math.round(output[0].code.length / 1024)} KB`);
 
 // ── 6. Put it in place ──
 // File by file, each by a rename, so whoever reads dist/ meanwhile finds every file there, old or new. The folder itself

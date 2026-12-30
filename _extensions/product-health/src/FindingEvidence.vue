@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { appLink, formatCount, formatDateTime, InfoTable, Markdown, Notice } from "@intentic/extension-ui";
+import { appLink, formatCount, formatDateTime, InfoTable, Markdown, Notice, ui } from "@intentic/extension-ui";
 import { fixOutcomeOf } from "@intentic/sandbox-contract/state/fix-closing";
 import { computed } from "vue";
 import { host } from "./host";
@@ -53,7 +53,7 @@ const evidence = computed(() => Object.entries(finding.untrusted));
             <h4 class="text-xs font-medium text-muted">{{ t(`evidence.points`) }}</h4>
             <ul class="flex flex-col gap-0.5">
                 <li v-for="link in finding.code" :key="`${link.repo}:${link.path}:${link.line ?? 0}`" class="flex flex-wrap items-baseline gap-2 text-sm">
-                    <a v-bind="linkOf(link)" class="font-mono text-xs text-link underline-offset-2 hover:underline break-all">{{ linkWords(link) }}</a>
+                    <a v-bind="linkOf(link)" :class="ui.textButton({ size: `sm`, inline: true }, `font-mono break-all`)">{{ linkWords(link) }}</a>
                     <span class="text-xs text-muted">{{ t(`evidence.why.${link.why}`) }}</span>
                 </li>
             </ul>

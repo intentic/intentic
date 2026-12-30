@@ -301,11 +301,12 @@ const beats = computed(() => [t(`auth.desktopAuth.beatCheckBrowser`), t(`auth.de
                     ? [t(`auth.desktopAuth.signedIn`), onPhone ? t(`auth.desktopAuth.backToComputer`) : t(`auth.desktopAuth.backToApp`)]
                     : [t(`auth.desktopAuth.finishHere`), onPhone ? t(`auth.desktopAuth.computerWaiting`) : t(`auth.desktopAuth.appWaiting`)]
             "
-        />
-        <!-- The reason this tab exists. -->
-        <p v-if="stage !== `done` || error" class="mt-3 max-w-[40ch] text-balance text-base text-muted">
-            {{ onPhone ? t(`auth.desktopAuth.phoneSignsInComputer`) : t(`auth.desktopAuth.appCantShowGoogles`) }}
-        </p>
+        >
+            <!-- The reason this tab exists. -->
+            <template v-if="stage !== `done` || error" #default>
+                {{ onPhone ? t(`auth.desktopAuth.phoneSignsInComputer`) : t(`auth.desktopAuth.appCantShowGoogles`) }}
+            </template>
+        </EntryHeadline>
 
         <!-- Whichever single thing this moment asks of the reader. -->
         <Card class="mt-7 flex w-full flex-col p-6">

@@ -8,6 +8,7 @@ import { extensionApiVersion } from "@intentic/extension-api";
 import { EXTENSION_WIRE } from "@intentic/extension-api/wire";
 import { extensionUiDeprecated, extensionUiNames, extensionUiRetired } from "@intentic/extension-ui/names";
 import { CONTRIBUTION_POINTS, ExtensionManifestSchema, ListenerContributionSchema, manifestJsonSchema } from "@intentic/extension-manifest";
+import { ui } from "@intentic/ui/recipes";
 
 // extensionApiVersion is an author's only signal for host compatibility, so every member of the surface it stands for has
 // the version it arrived in in extension-api's surface.json, and this fails when the live surface and that record
@@ -110,6 +111,9 @@ const liveSurface = (): Record<string, readonly string[]> => ({
     // What @intentic/extension-ui exports (names.mjs, the list its shim re-exports): a bundle links these by name as it
     // does the package's own, and RepoRail left them on 2026-10-12 with nothing recording it.
     uiKitExports: extensionUiNames,
+    // What the kit's `ui` can be asked for (2.108.0): a bundle links `ui` and calls its members as it draws, so one the host
+    // lacks passes the link and throws in the view.
+    uiRecipes: Object.keys(ui),
 });
 
 const MINOR = /^\d+\.\d+\.0$/u;

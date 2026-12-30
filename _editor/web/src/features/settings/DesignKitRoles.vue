@@ -1,6 +1,6 @@
 <!-- The looks a line of markup reaches for most, each under the name to ask for it by (`drawn-roles` refuses them spelled out). -->
 <script setup lang="ts">
-import { DropZone, Icon, Meter, SectionHeader, StandsAs, ui } from "@intentic/ui";
+import { Divider, DropZone, Icon, Meter, ProgressRing, SectionHeader, StandsAs, ui } from "@intentic/ui";
 
 const TONES = [`success`, `warning`, `danger`, `info`, `neutral`, `primary`] as const;
 const DISCS = [`2xs`, `xs`, `sm`, `md`, `lg`, `xl`, `2xl`] as const;
@@ -66,6 +66,17 @@ const METERS = [`accent`, `muted`, `success`, `warning`, `danger`] as const;
             <dd class="m-0"><button type="button" :class="ui.value()"><span class="text-sm text-content">Every Tuesday at 11:07</span></button></dd>
             <dt>&lt;Meter&gt;</dt>
             <dd class="m-0 flex flex-wrap items-center gap-4"><Meter v-for="tone in METERS" :key="tone" class="w-24" :tone :value="0.6" /></dd>
+            <dt>&lt;ProgressRing&gt;</dt>
+            <dd class="m-0 flex flex-wrap items-center gap-4">
+                <ProgressRing :value="60" :size="20" />
+                <span class="flex items-center gap-1.5"><ProgressRing :value="undefined" :size="20" />a wait nobody can measure</span>
+            </dd>
+            <dt>&lt;Divider&gt;</dt>
+            <dd class="m-0 flex flex-col gap-3">
+                <Divider word="or" />
+                <Divider at="start" word="Earlier" />
+                <Divider at="end" tone="accent" word="New" />
+            </dd>
             <dt>ui.region</dt>
             <dd class="m-0"><div :class="ui.region({ tone: `warning` })">A part of a page that belongs to a state: rows, a form, a choice.</div></dd>
             <dt>surfaces</dt>
