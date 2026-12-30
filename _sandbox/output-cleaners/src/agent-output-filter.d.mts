@@ -30,9 +30,6 @@ export interface FilterRunOptions {
     readonly holdout?: number;
     // Where the pass keeps raw-output/, output-cache/ and filter-stats.jsonl; undefined keeps nothing.
     readonly logsDir?: string | undefined;
-    readonly rawOutputDir?: string | undefined;
-    readonly outputCacheDir?: string | undefined;
-    readonly filterStatsPath?: string | undefined;
     // This run's raw-output file name, unique per command.
     readonly runName?: string | undefined;
     // Scopes the repeat cache to one session.
@@ -43,7 +40,6 @@ export interface FilterRunOptions {
     // Test runs: where they are recorded (`dir`, absent to record none), the directory the command started in and who ran
     // it. A test run that failed ends with its digest (test-digest.mjs); absent, no digest is made.
     readonly outcomes?: { readonly dir?: string | undefined; readonly cwd: string; readonly by?: string | undefined } | undefined;
-    readonly cwd?: string | undefined;
     readonly random?: () => number;
     readonly now?: () => number;
 }

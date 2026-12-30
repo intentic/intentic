@@ -39,6 +39,8 @@ export interface RoleAsk<T> {
     // spend what is there instead of a constant chosen against a 200k window.
     readonly prompt: string | ((room: number) => string);
     readonly answer: RoleAnswer<T>;
+    // How long each model may take to write the whole answer, for one longer than a line (sealed-request.ts `budgetMs`).
+    readonly budgetMs?: number;
     // Absent on an ask no decision model may answer, whose setup's decision models are then stepped over.
     readonly decision?: RoleDecision<T> | undefined;
 }

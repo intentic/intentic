@@ -31,6 +31,7 @@ import { admittedPlacement, assertAgentExecutionContext, type AgentExecutionCont
 const SEALED_SYSTEM_PROMPT = "Answer with exactly what the prompt asks for and nothing else. No preamble, no explanation, no code fences.";
 
 // The whole call's ceiling, longer for a model asked to think; the sentence always names the fast-path figure.
+// A job whose answer is long names a ceiling of its own (`SealedAsk.budgetMs`).
 const DEADLINE_MS = 20_000;
 const THINKING_DEADLINE_MS = 90_000;
 // A picture's: Codex's image generation took 26.8 s for a square one (2026-12-14) and a large or edited one takes up to
@@ -67,6 +68,8 @@ export interface SealedAsk {
     // The conversation the job is for, where it has one (a land's commit subject, a chat's title): a grant the owner
     // made there counts for it, on the wire and in the shield's own reading alike.
     readonly conversationId?: string | undefined;
+    // How long the whole answer may take where it is longer than a line; absent is the one-line deadline.
+    readonly budgetMs?: number | undefined;
     // The caller's cancel: a second click, a closed panel.
     readonly signal: AbortSignal;
 }
@@ -155,6 +158,8 @@ type RunOutcome = { readonly answer: SealedPicture } | { readonly refusal: Error
 // What a run's frames said, as they come: the prose, every picture filed, and why a picture tool call failed.
 interface RunReading {
     text: string;
+    // The runtime closed the prose it was writing, before any stop.
+    closed: boolean;
     readonly pictures: string[];
     readonly failedPictures: string[];
 }
@@ -172,11 +177,13 @@ const readPictures = (event: Extract<AgentEvent, { kind: "tool_call_update" }>, 
 
 // The answer a finished run gives: its prose for a one-line ask, which must not be empty; for a picture, the pictures it
 // made, and with none its own words or the tool's failure as the refusal. Empty covers every quiet ending alike; only the
-// clock is worth naming.
-const finished = (reading: RunReading, want: SealedWant, deadline: SealedDeadline): RunOutcome => {
+// clock is worth naming. Prose a stop cut off is no answer either, however much of it there is: a summary that ended
+// mid-sentence at the deadline opened the next session as if it were whole (6 of 14 read, 2026-12-30). Prose the runtime
+// had closed is whole, though its loop was still winding down when the clock ran out.
+const finished = (reading: RunReading, want: SealedWant, deadline: SealedDeadline, stopped: boolean): RunOutcome => {
     const text = reading.text.trim();
     if (!want.drawing) {
-        if (text === "") {
+        if (text === "" || (stopped && !reading.closed)) {
             throw deadline.unanswered();
         }
         return { answer: { text, pictures: [] } };
@@ -246,7 +253,7 @@ const runOnce = async (
     attempt: { readonly signal: AbortSignal; readonly stop: () => void; readonly want: SealedWant },
 ): Promise<RunOutcome> => {
     const { stop } = attempt;
-    const reading: RunReading = { text: "", pictures: [], failedPictures: [] };
+    const reading: RunReading = { text: "", closed: false, pictures: [], failedPictures: [] };
     let sessionId: string | undefined;
     let answered = false;
     // The one request goes out no earlier than this: what its answer may settle (providerAnswered).
@@ -262,6 +269,10 @@ const runOnce = async (
             sessionId = event.sessionId;
         } else if (event.kind === "delta" && event.parentToolUseId === undefined) {
             reading.text += event.text;
+            reading.closed = false;
+        } else if (event.kind === "text_end" && event.parentToolUseId === undefined) {
+            // A runtime told to stop closes what it was writing too, which says nothing of its being whole.
+            reading.closed = !attempt.signal.aborted;
         } else if (event.kind === "tool_call_update") {
             readPictures(event, reading);
         } else if (event.kind === "provider_retry" && (event.nextAttemptAt ?? 0) - Date.now() > MAX_RETRY_WAIT_MS) {
@@ -282,7 +293,7 @@ const runOnce = async (
             providerAnswered(services, ask.provider, plan.account, plan.request.spec.model, askedAt);
         }
     }
-    return finished(reading, attempt.want, deadline);
+    return finished(reading, attempt.want, deadline, attempt.signal.aborted);
 };
 
 // Plans and runs the request, and plans it once more after a spent allowance: the refusal filed against one account is
@@ -356,8 +367,9 @@ const runSealed = async (services: Services, asked: SealedAsk, want: SealedWant)
     // The caller's cancel is forwarded rather than passed through, since an answer must tear the loop down too. Covers
     // every attempt: a rung the chain is waiting on must not double its budget by being planned again.
     const abort = new AbortController();
-    const budget = want.drawing ? PICTURE_DEADLINE_MS : sendableThinking(ask.effort, ask.thinking) === true ? THINKING_DEADLINE_MS : DEADLINE_MS;
-    const deadline = sealedDeadline(ask.signal, budget, () => abort.abort(), want.drawing ? PICTURE_DEADLINE_MS : DEADLINE_MS);
+    const plain = want.drawing ? PICTURE_DEADLINE_MS : (ask.budgetMs ?? DEADLINE_MS);
+    const budget = !want.drawing && sendableThinking(ask.effort, ask.thinking) === true ? Math.max(plain, THINKING_DEADLINE_MS) : plain;
+    const deadline = sealedDeadline(ask.signal, budget, () => abort.abort(), plain);
     const input: RoutedAgentTurn = {
         prompt: sealed.prompt,
         agent: ask.provider,

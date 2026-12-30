@@ -1,5 +1,4 @@
-import { defaultGit, type GitRunner } from "@intentic/base/git";
-import { gitdClient } from "../gitd-client.js";
+import type { GitRunner } from "@intentic/base/git";
 import { keptBySha, readBySha } from "./by-sha.js";
 
 // HOW COMMITS STAND TO EACH OTHER, asked of git as few times as the answers move. Every read of a conversation starts with
@@ -18,12 +17,6 @@ export const isAncestor = async (dir: string, ancestor: string, descendant: stri
     }
     try {
         return await readBySha("is-ancestor", dir, [ancestor, descendant], git, async () => {
-            if (git === defaultGit) {
-                const fast = await gitdClient()?.isAncestor(dir, ancestor, descendant);
-                if (fast !== undefined) {
-                    return fast;
-                }
-            }
             try {
                 await git(dir, ["merge-base", "--is-ancestor", ancestor, descendant]);
                 return true;
@@ -75,15 +68,7 @@ const forksWhereItDid = async (dir: string, fork: Fork, line: string, tip: strin
 /** The newest commit the line at `line` and the branch at `tip` share; undefined for unrelated histories, or a commit git
  *  cannot read. */
 export const mergeBaseOf = async (dir: string, line: string, tip: string, git: GitRunner): Promise<string | undefined> => {
-    const read = async (): Promise<string> => {
-        if (git === defaultGit) {
-            const fast = await gitdClient()?.mergeBase(dir, line, tip);
-            if (fast !== undefined) {
-                return fast.base ?? "";
-            }
-        }
-        return (await git(dir, ["merge-base", line, tip])).stdout.trim();
-    };
+    const read = async (): Promise<string> => (await git(dir, ["merge-base", line, tip])).stdout.trim();
     try {
         if (!keptBySha([line, tip], git)) {
             return (await read()) || undefined;
@@ -118,8 +103,7 @@ export const treesOf = async (dir: string, revs: readonly string[], git: GitRunn
     const known = keptBySha(revs, git) ? new Map(revs.flatMap((rev) => (trees.has(rev) ? [[rev, trees.get(rev) ?? ""]] : []))) : new Map<string, string>();
     const asked = [...new Set(revs)].filter((rev) => !known.has(rev));
     if (asked.length > 0) {
-        const fast = git === defaultGit ? await gitdClient()?.treesOf(dir, asked) : undefined;
-        const found = fast ?? lines((await git(dir, ["rev-parse", ...asked.map((rev) => `${rev}^{tree}`)])).stdout);
+        const found = lines((await git(dir, ["rev-parse", ...asked.map((rev) => `${rev}^{tree}`)])).stdout);
         for (const [index, rev] of asked.entries()) {
             const tree = found[index];
             if (tree === undefined) {

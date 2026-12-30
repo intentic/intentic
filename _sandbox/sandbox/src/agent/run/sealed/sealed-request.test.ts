@@ -323,6 +323,82 @@ test("a loop that ignores its stop is walked away from shortly after the deadlin
     }
 });
 
+// What a request came to by `ms`: its answer, why it failed, or undefined while it still runs.
+const settledBy = async (request: () => Promise<string>, ...ms: readonly number[]): Promise<(string | undefined)[]> => {
+    jest.useFakeTimers();
+    try {
+        let outcome: string | undefined;
+        void request().then(
+            (answer) => {
+                outcome = `answered: ${answer}`;
+            },
+            (error: unknown) => {
+                outcome = error instanceof Error ? error.message : String(error);
+            },
+        );
+        const seen: (string | undefined)[] = [];
+        let now = 0;
+        for (const at of ms) {
+            await advanceTimersByTimeAsync(at - now);
+            now = at;
+            seen.push(outcome);
+        }
+        return seen;
+    } finally {
+        jest.useRealTimers();
+    }
+};
+
+const writing = (text: string): AgentEvent => ({ kind: "delta", text });
+
+const until = (signal: AbortSignal): Promise<void> => new Promise((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+
+// 2026-12-30: hand-off summaries ended mid-sentence at the deadline and opened the next session as if they were whole.
+test("prose the deadline cut off is the deadline's failure, though the runtime closed it on being stopped", async () => {
+    for (const closing of [[], [{ kind: "text_end" }]] satisfies AgentEvent[][]) {
+        const { adapter } = arm(async function* ({ context }) {
+            yield writing("The user asked for a rebuild. Still open: the");
+            await until(context.base.signal);
+            yield* closing;
+        });
+        expect(await settledBy(() => runSealedRequest(services(adapter).fake, ask()), 19_900, 22_000)).toEqual([undefined, "the model did not answer within 20s"]);
+    }
+});
+
+test("prose the runtime had closed is the answer, though its loop never wound down", async () => {
+    const { adapter } = arm(async function* () {
+        yield writing("fix: tree truncation");
+        yield { kind: "text_end" };
+        await new Promise<never>(() => {});
+    });
+    expect(await settledBy(() => runSealedRequest(services(adapter).fake, ask()), 22_000)).toEqual(["answered: fix: tree truncation"]);
+});
+
+test("prose begun again after a closed line is cut off like any other", async () => {
+    const { adapter } = arm(async function* ({ context }) {
+        yield writing("Reading the transcript.");
+        yield { kind: "text_end" };
+        yield writing(" The user asked for");
+        await until(context.base.signal);
+    });
+    expect(await settledBy(() => runSealedRequest(services(adapter).fake, ask()), 22_000)).toEqual(["the model did not answer within 20s"]);
+});
+
+test("a job that names its own budget is given it, and refused by that figure", async () => {
+    const taking = (ms: number) =>
+        arm(async function* ({ context }) {
+            yield writing("The user asked for a rebuild.");
+            await Promise.race([until(context.base.signal), new Promise((resolve) => setTimeout(resolve, ms))]);
+            yield writing(" It is done.");
+        }).adapter;
+    const long = ask({ budgetMs: 60_000 });
+    expect(await settledBy(() => runSealedRequest(services(taking(45_000)).fake, long), 30_000, 45_000)).toEqual([
+        undefined,
+        "answered: The user asked for a rebuild. It is done.",
+    ]);
+    expect(await settledBy(() => runSealedRequest(services(taking(90_000)).fake, long), 59_900, 62_000)).toEqual([undefined, "the model did not answer within 60s"]);
+});
+
 // Two Cursor accounts behind one arm that picks the first one the filed limits leave room on, as cursorAccountForTurn
 // does; the frames say whether that account still has Composer.
 // `said` is the refusal as the account's loop words it: coded by the runtime, or only in the provider's words, as an ACP

@@ -62,11 +62,6 @@ const READ_ONLY_GIT_VERBS: ReadonlySet<string> = new Set([
     "blame",
 ]);
 
-// Merged into a call's env when operating on an ephemeral worktree checkout (reconstructible from main + branch ref):
-// skips `core.fsync=all` so WSL2 VHDX journal flushes don't stall every parallel agent on worktree setup.
-const EPHEMERAL_GIT_ENV = "INTENTIC_GIT_EPHEMERAL";
-export const EPHEMERAL_GIT: Readonly<Record<string, string>> = { [EPHEMERAL_GIT_ENV]: "1" };
-
 const withoutDurability = (globals: readonly string[]): readonly string[] => {
     const out: string[] = [];
     for (let i = 0; i < globals.length; i += 1) {
@@ -88,16 +83,14 @@ export const GIT_GLOBAL_ARGS = ["--no-optional-locks", ...GIT_CONFIG_ARGS] as co
 const GIT_GLOBAL_READ_ARGS: readonly string[] = withoutDurability(GIT_GLOBAL_ARGS);
 
 // The globals and env one call runs with: the hooks pin dropped from the globals for a call that asks for the
-// repository's hooks, durability args skipped for pure read-only verbs or ephemeral checkouts, and internal flags
-// dropped from the env.
+// repository's hooks, durability args skipped for pure read-only verbs, and the hooks flag dropped from the env.
 const globalsFor = (
     globals: readonly string[],
     subcommand: string,
     env: Readonly<Record<string, string>> | undefined,
 ): { readonly globals: readonly string[]; readonly env: Readonly<Record<string, string>> | undefined } => {
     const wantHooks = env?.[REPO_HOOKS_ENV] === "run";
-    const wantEphemeral = env?.[EPHEMERAL_GIT_ENV] === "1";
-    const skipDurability = wantEphemeral || READ_ONLY_GIT_VERBS.has(subcommand);
+    const skipDurability = READ_ONLY_GIT_VERBS.has(subcommand);
     let nextGlobals = globals;
     if (skipDurability && !wantHooks && globals === GIT_GLOBAL_ARGS) {
         nextGlobals = GIT_GLOBAL_READ_ARGS;
@@ -111,10 +104,10 @@ const globalsFor = (
         }
         nextGlobals = filtered;
     }
-    if (env?.[REPO_HOOKS_ENV] === undefined && env?.[EPHEMERAL_GIT_ENV] === undefined) {
+    if (env?.[REPO_HOOKS_ENV] === undefined) {
         return { globals: nextGlobals, env };
     }
-    const { [REPO_HOOKS_ENV]: _hooks, [EPHEMERAL_GIT_ENV]: _ephemeral, ...rest } = env;
+    const { [REPO_HOOKS_ENV]: _hooks, ...rest } = env;
     return { globals: nextGlobals, env: Object.keys(rest).length === 0 ? undefined : rest };
 };
 

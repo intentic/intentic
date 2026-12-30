@@ -265,7 +265,7 @@ const askRung = (
     pin: ModelPin,
     prompt: string,
     signal: AbortSignal,
-    conversationId: string | undefined,
+    options: { readonly conversationId: string | undefined; readonly budgetMs: number | undefined },
 ): Promise<string> => {
     assertAgentExecutionContext(execution);
     return runSealedRequest(services, {
@@ -278,7 +278,8 @@ const askRung = (
         ...opt("effort", pin.effort),
         ...opt("thinking", pin.thinking),
         ...opt("fast", pin.fast),
-        ...opt("conversationId", conversationId),
+        ...opt("conversationId", options.conversationId),
+        ...opt("budgetMs", options.budgetMs),
         signal,
     });
 };
@@ -417,7 +418,7 @@ export const askRoleModel = async <T>(
     // Its questions as they stand where the rung decides, the prompt otherwise.
     const putTo = async (choice: ModelPin, { prompt, decision }: RungForm<T>): Promise<T> =>
         decision === undefined
-            ? readRoleAnswer(ask.answer, await askRung(services, execution, choice, prompt, signal, options.conversationId))
+            ? readRoleAnswer(ask.answer, await askRung(services, execution, choice, prompt, signal, { conversationId: options.conversationId, budgetMs: ask.budgetMs }))
             : decideOnRung(services, execution, choice, decision, signal, { conversationId: options.conversationId, last: choice === chain.at(-1) });
     // Stepped over without asking, reported with the reason that stood in the way.
     const skip = (choice: ModelPin, reason: string): void => {

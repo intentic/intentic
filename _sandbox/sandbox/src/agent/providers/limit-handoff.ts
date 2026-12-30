@@ -259,6 +259,10 @@ const SUMMARY_ANSWER = {
     unusable: (value: string): string | undefined => (value.length < 200 ? "the summary was too short to carry the conversation" : undefined),
 };
 
+// How long a model may take over the whole summary. At a helper's usual 20 seconds the slow ones had written 2,700 to 7,500
+// characters of what runs to 10,000 (2026-12-30), and what they had was used as it stood.
+const SUMMARY_BUDGET_MS = 60_000;
+
 // Room left for the transcript once the instructions and the answer are allowed for, in characters.
 const PROMPT_SLACK = 40_000;
 
@@ -288,6 +292,7 @@ export const summaryNote = async (
                 prompt: (room) =>
                     `${params.instructions ?? SUMMARY_INSTRUCTIONS}\n\n<transcript>\n${renderRecord(params.rows, Number.isFinite(room) ? Math.max(20_000, room - PROMPT_SLACK) : 600_000)}\n</transcript>`,
                 answer: SUMMARY_ANSWER,
+                budgetMs: SUMMARY_BUDGET_MS,
             },
             params.signal ?? new AbortController().signal,
             { conversationId: params.conversationId, ...opt("excludeProviders", params.spentProvider === undefined ? undefined : [params.spentProvider]) },
